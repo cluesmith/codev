@@ -31,29 +31,63 @@
  * `decisions`; Spec 2125 section 3), so it learns that without spending a query on a refusal.
  * It is trimmed to the 65 536-byte cap and marked `truncated` by its encoder
  * (`encodeDiscoveryAnswer`).
+ *
+ * A query may instead ask for a read (Spec 2125 sections 6 and 7), answered here too, after the
+ * same steps 10 to 12:
+ *
+ * 1. The grant union: a grant of the read's capability (`read` for `machine` and `agents`,
+ *    `read-decisions` for `decisions`) among those of check 3; otherwise `no-grant`, with `detail`
+ *    naming the capability.
+ * 2. The same per-peer limit as discovery, taken before the read is built, so a refusal past
+ *    this point (`busy`, `no-such-agent`, `too-large`) counts against it.
+ * 3. A `workspace` that no workspace here answers to is `no-such-agent`, said in `detail`.
+ * 4. The read is built from this Tower's projection (`reads.ts`) within 4 seconds, or what is left
+ *    of the answer deadline if less; past that, `busy` with `retryAfterSec`, and the build runs on.
+ *    A read is never held.
+ * 5. Every read is one page (`next: null`); one too large for an answer is `too-large`.
  */
 
 import type Database from 'better-sqlite3';
-import type { PeerDiscoveredAddress, PeerReadName, PeerStatement, PeerWireAddress } from '@cluesmith/codev-types';
+import {
+  PEER_MAX_ANSWER_BYTES,
+  PEER_PROTOCOL_VERSION,
+  PEER_READ_CAPABILITY,
+  type PeerDiscoveredAddress,
+  type PeerQueryPayload,
+  type PeerQueryWhat,
+  type PeerReadName,
+  type PeerReadPage,
+  type PeerStatement,
+  type PeerWireAddress,
+} from '@cluesmith/codev-types';
 import { isSameWorkspace } from '../utils/workspace-address.js';
-import { isWireAddress, readQueryPayload, statementRoles, type ReceiverAnswer } from './contract.js';
+import { isWireAddress, readPageJson, readQueryPayload, statementRoles, type ReceiverAnswer } from './contract.js';
 import { notCoordinatorDetail } from './coordinator.js';
+import { settlesWithin } from './deadline.js';
 import {
   admittingSubject,
   countedGrants,
   grantsConsideredFor,
+  grantsCounted,
   grantSubjectsOf,
   matchGrant,
   readsAllowed,
   type GrantsConsidered,
   type GrantWorld,
 } from './grants.js';
+import { buildRead, type PeerReadSources } from './reads.js';
 import { listGrants, type PeerGrant, type PeerGrantSubject } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
 import type { RecipientLookup } from './receiver.js';
 
-/** The most discovery queries from one peer this Tower answers in a minute (contract section 7). */
+/** The most queries from one peer this Tower answers in a minute, discovery and reads together (contract section 7). */
 export const QUERIES_PER_PEER_PER_MINUTE = 10;
+
+/** How long a read may take to build: inside the 5-second answer deadline, with room to answer (Spec 2125). */
+export const READ_BUILD_MS = 4_000;
+
+/** The seconds a read refused `busy` asks its asker to wait before asking again. */
+export const READ_BUSY_RETRY_AFTER_SEC = 10;
 
 const MINUTE_MS = 60_000;
 
@@ -83,12 +117,27 @@ export interface DiscoveryAnswer {
   reads: PeerReadName[];
 }
 
-/** What a query came to: the answer, and which grant subject let it be answered (for the record). */
-export interface QueryOutcome {
-  answer: ReceiverAnswer | DiscoveryAnswer;
+/** R's answer to a read it answers: one page. Encoded by `encodeReadAnswer`. */
+export interface ReadAnswer {
+  outcome: 'answered';
+  page: PeerReadPage;
+}
+
+/**
+ * What a query came to: the answer, or a read that failed to build in time (`failed`, which the
+ * receiver does not answer); with which grant subject let it be answered and what it asked, for the
+ * record either way.
+ */
+export type QueryOutcome = QueryResult & {
+  /** What it asked, once its payload was read: `addresses`, or the read's name. */
+  what: PeerQueryWhat | null;
+};
+
+/** A query's outcome before what it asked is added. */
+type QueryResult = ({ answer: ReceiverAnswer | DiscoveryAnswer | ReadAnswer } | { failed: unknown }) & {
   /** Set once the asker was found to hold a grant here (step 14), whatever came after. */
   admittedBy: PeerGrantSubject | null;
-}
+};
 
 /**
  * The answered queries of each peer in the current minute. In memory: a restart starts a
@@ -172,6 +221,9 @@ export interface DiscoveryDeps {
   workspaces(): readonly DiscoveryWorkspace[];
   resolveRecipient(address: PeerWireAddress): RecipientLookup;
   limit: QueryLimit;
+  /** What the reads are built from (Spec 2125). */
+  reads: PeerReadSources;
+  log(level: 'INFO' | 'WARN' | 'ERROR', message: string): void;
 }
 
 /** A verified query, as the receiver holds it. */
@@ -179,30 +231,58 @@ export interface VerifiedQuery {
   statement: PeerStatement;
   payload: Uint8Array;
   receivedAt: number;
+  /** When the answer is due (contract section 5: within 5 seconds of the body), on `now()`'s clock. */
+  answerBy: number;
 }
 
-/** Steps 10 to 15 for a query, then the answer. Synchronous: nothing waits, and nothing is stored. */
-export function answerQuery(deps: DiscoveryDeps, request: VerifiedQuery): QueryOutcome {
+/**
+ * Steps 10 to 15 for a query, then the answer: discovery's, or a read's (Spec 2125). Nothing is
+ * stored. Only a read waits, on its build, and never past its deadline.
+ */
+export async function answerQuery(deps: DiscoveryDeps, request: VerifiedQuery): Promise<QueryOutcome> {
   const { statement } = request;
   const db = deps.db();
-  const peer = statement.fromTowerId;
-  const refused = (answer: ReceiverAnswer, admittedBy: PeerGrantSubject | null = null): QueryOutcome => ({ answer, admittedBy });
+  let what: PeerQueryWhat | null = null;
+  const refused = (answer: ReceiverAnswer, admittedBy: PeerGrantSubject | null = null): QueryOutcome => ({ answer, admittedBy, what });
 
   if (!isRemoteMessagingOn(db)) return refused({ outcome: 'refused', reason: 'remote-off' });
   if (!statement.sameOwner) return refused({ outcome: 'refused', reason: 'no-grant' });
 
   const read = readQueryPayload(request.payload, request.receivedAt);
   if (!read.ok) return refused({ outcome: 'refused', reason: read.reason });
+  const payload = read.payload;
+  what = payload.what;
 
   // Check 3 (Spec 2125), as a message meets it.
   const registration = deps.registration();
-  const considered = grantsConsideredFor(peer, statementRoles(statement), registration);
+  const considered = grantsConsideredFor(statement.fromTowerId, statementRoles(statement), registration);
   const grants = countedGrants(listGrants(db, grantSubjectsOf(considered)), considered);
+  const context: QueryContext = { deps, request, registration, considered, grants };
+  return payload.what === 'addresses'
+    ? { ...discover(context, refused), what }
+    : { ...(await answerRead(context, { ...payload, what: payload.what }, refused)), what };
+}
+
+/** What both kinds of query have once the payload has been read and the grants gathered. */
+interface QueryContext {
+  deps: DiscoveryDeps;
+  request: VerifiedQuery;
+  registration: string | null;
+  considered: GrantsConsidered;
+  /** Every grant that counts for the asker, of any capability. */
+  grants: PeerGrant[];
+}
+
+type Refuse = (answer: ReceiverAnswer, admittedBy?: PeerGrantSubject | null) => QueryOutcome;
+
+/** Discovery: steps 14 and 15, then the addresses the grants cover and the reads they allow. */
+function discover({ deps, request, registration, considered, grants }: QueryContext, refused: Refuse): QueryResult {
+  const { statement } = request;
   if (grants.length === 0) {
-    const detail = notCoordinatorDetail(db, statement, registration);
+    const detail = notCoordinatorDetail(deps.db(), statement, registration);
     return refused({ outcome: 'refused', reason: 'no-grant', ...(detail === undefined ? {} : { detail }) });
   }
-  const taken = deps.limit.take(peer, deps.now());
+  const taken = deps.limit.take(statement.fromTowerId, deps.now());
   // Refused here, the query was admitted by every grant that counted.
   if (!taken.ok) return refused({ outcome: 'refused', reason: 'rate-limited', retryAfterSec: taken.retryAfterSec }, admittingSubject(grants));
 
@@ -221,4 +301,77 @@ export function answerQuery(deps: DiscoveryDeps, request: VerifiedQuery): QueryO
     answer: { outcome: 'answered', addresses: discovered.addresses, reads: readsAllowed(grants, considered) },
     admittedBy: admittingSubject(contributing.length > 0 ? contributing : grants),
   };
+}
+
+/** A read's payload: what discovery's is not. */
+type ReadPayload = PeerQueryPayload & { what: PeerReadName };
+
+/** A read (Spec 2125): the capability, the shared limit, the workspace, then the build within its deadline. */
+async function answerRead({ deps, request, registration, considered, grants }: QueryContext, payload: ReadPayload, refused: Refuse): Promise<QueryResult> {
+  const { statement } = request;
+  const capability = PEER_READ_CAPABILITY[payload.what];
+  const admitting = grantsCounted(grants, considered, capability);
+  if (admitting.length === 0) {
+    const detail =
+      notCoordinatorDetail(deps.db(), statement, registration) ??
+      `No grant here lets ${statement.fromTowerSlug} make the ${payload.what} read: it needs the ${capability} capability`;
+    return refused({ outcome: 'refused', reason: 'no-grant', detail });
+  }
+  const admittedBy = admittingSubject(admitting);
+  const taken = deps.limit.take(statement.fromTowerId, deps.now());
+  if (!taken.ok) return refused({ outcome: 'refused', reason: 'rate-limited', retryAfterSec: taken.retryAfterSec }, admittedBy);
+  // Every read here is one page, so this Tower has given no cursor it could read back.
+  if (payload.page !== undefined) {
+    return refused({ outcome: 'refused', reason: 'malformed', detail: 'This Tower cannot read the page cursor: it answers every read in one page' }, admittedBy);
+  }
+
+  let workspacePath: string | null = null;
+  if (payload.workspace !== undefined) {
+    workspacePath = deps.reads.workspaceNamed(payload.workspace);
+    if (workspacePath === null) {
+      return refused({ outcome: 'refused', reason: 'no-such-agent', detail: `No workspace here answers to ${payload.workspace}` }, admittedBy);
+    }
+  }
+
+  // A failure becomes a value, so one that comes after the deadline is logged, not left unhandled.
+  const attempt = buildRead(deps.reads, payload.what, workspacePath).then(
+    (result) => ({ ok: true as const, result }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
+  const ms = Math.max(0, Math.min(READ_BUILD_MS, request.answerBy - deps.now()));
+  const settled = await settlesWithin(attempt, ms);
+  if (!settled.settled) {
+    void attempt.then((late) => {
+      if (!late.ok) deps.log('WARN', `Peer: the ${payload.what} read for ${statement.fromTowerSlug} failed after its deadline (${errorKind(late.error)})`);
+    });
+    return refused(
+      {
+        outcome: 'refused',
+        reason: 'busy',
+        retryAfterSec: READ_BUSY_RETRY_AFTER_SEC,
+        detail: `This Tower could not build the ${payload.what} read in time to answer`,
+      },
+      admittedBy,
+    );
+  }
+  if (!settled.value.ok) return { failed: settled.value.error, admittedBy };
+
+  const page: PeerReadPage = { v: PEER_PROTOCOL_VERSION, outcome: 'answered', next: null, ...settled.value.result };
+  const bytes = Buffer.byteLength(readPageJson(page), 'utf8');
+  if (bytes > PEER_MAX_ANSWER_BYTES) {
+    return refused(
+      {
+        outcome: 'refused',
+        reason: 'too-large',
+        detail: `This Tower's ${payload.what} read is ${bytes} bytes, more than one answer holds (${PEER_MAX_ANSWER_BYTES})`,
+      },
+      admittedBy,
+    );
+  }
+  return { answer: { outcome: 'answered', page }, admittedBy };
+}
+
+/** An error as a log line may name it: its class only, since a message could quote a value. */
+function errorKind(err: unknown): string {
+  return err instanceof Error ? err.constructor.name : typeof err;
 }

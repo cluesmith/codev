@@ -18,6 +18,7 @@
  *   GET  /api/peer/log            the record of cross-Tower attempts [?tower=<tower-ref>][&limit=<n>]
  *   GET  /api/peer/coordinator    the account's coordinator here: who, what it may do, the answer, the reminder (no cloud call)
  *   POST /api/peer/coordinator    a person's answer to the coordinator question (a yes is a human's act)
+ *   GET  /api/peer/read           one read of this Tower ?read=machine|agents|decisions[&workspace=<name>] (Spec 2125)
  *
  * Turning the switch on and adding a grant widen who may put text into an agent's prompt, or
  * read this Tower, so each requires `humanApproved: true`, which the CLI sends only for
@@ -41,6 +42,7 @@
 import type http from 'node:http';
 import type Database from 'better-sqlite3';
 import {
+  PEER_READ_NAMES,
   REMOTE_REFUSED_ERROR,
   type PeerCloudRelay,
   type PeerGrantChange,
@@ -55,6 +57,8 @@ import {
   type PeerLogResponse,
   type PeerOutboxResponse,
   type PeerPanelResponse,
+  type PeerReadName,
+  type PeerReadResponse,
   type PeerRevokeResponse,
   type PeerShowResponse,
   type PeerStatusResponse,
@@ -86,6 +90,7 @@ import { COORDINATOR_BUNDLE, ROLE_GRANTS, coordinatorView } from '../peer/consen
 import { listingScope, type PeerListRefresh } from '../peer/peer-list.js';
 import type { PeerShowResult } from '../peer/sender.js';
 import type { Outbox } from '../peer/outbox.js';
+import { buildRead, type PeerReadSources } from '../peer/reads.js';
 import { clockSkewSince } from '../peer/records.js';
 import { heldOutboxForWorkspace, marksByPeer, outboxMessageView, peerNamer, queueHeads, readLog } from '../peer/surfaces.js';
 import { countReleasedWaiting, countReleasedWaitingFromCoordinator } from '../db/mailbox.js';
@@ -150,6 +155,8 @@ export interface PeerRouteDeps {
   settings: () => ResolvedPeerSettings;
   /** Codev Cloud, as the sending Tower sees it. */
   cloud: () => PeerCloudRouteDeps;
+  /** What this Tower's reads are built from (Spec 2125): the projection that also answers a peer. */
+  reads: PeerReadSources;
   log: (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
 }
 
@@ -861,6 +868,28 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
     });
   }
 
+  /**
+   * `GET /api/peer/read` (Spec 2125 section 7): this Tower's own read, whole, from the projection
+   * that answers a peer, so the two shapes are one. No answer cap applies to it. `workspace` narrows
+   * it to the workspace that answers to that name here. Asking another Tower is not served here.
+   */
+  async function getRead(url: URL): Promise<PeerReadResponse> {
+    const read = url.searchParams.get('read');
+    if (read === null || !(PEER_READ_NAMES as readonly string[]).includes(read)) {
+      throw new RequestError(400, 'INVALID_PARAMS', `'read' must be one of: ${PEER_READ_NAMES.join(', ')}.`);
+    }
+    if (url.searchParams.has('tower')) {
+      throw new RequestError(400, 'INVALID_PARAMS', "This Tower reads only itself: 'tower' is not served here.");
+    }
+    const name = url.searchParams.get('workspace');
+    let workspacePath: string | null = null;
+    if (name !== null) {
+      workspacePath = deps.reads.workspaceNamed(name);
+      if (workspacePath === null) throw new RequestError(404, 'NOT_FOUND', `No workspace here answers to ${name}.`);
+    }
+    return buildRead(deps.reads, read as PeerReadName, workspacePath);
+  }
+
   function getLimits(): PeerLimitsResponse {
     let settings: ResolvedPeerSettings;
     try {
@@ -905,6 +934,9 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
           break;
         case 'status':
           if (method === 'GET') return sendJson(res, 200, getStatus());
+          break;
+        case 'read':
+          if (method === 'GET') return sendJson(res, 200, await getRead(url));
           break;
         case 'outbox':
           if (method === 'GET') return sendJson(res, 200, getOutbox(url));

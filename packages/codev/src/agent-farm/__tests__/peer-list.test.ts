@@ -37,6 +37,7 @@ import { peerGrant, peerLimits, peerList, peerOn, type PeerDeps } from '../comma
 import { resolvePeerSettings } from '../../lib/config.js';
 import { StandInRelay, type StandInAccount, type StandInLimits, type StandInTower } from './helpers/stand-in-relay.js';
 import { ManualClock, connectBareSession, type BareSession } from './helpers/peer-cloud-fixtures.js';
+import { NO_READS } from './helpers/peer-read-fixtures.js';
 
 const T0 = 1_764_100_000_000;
 const ISO = (ms: number) => new Date(ms).toISOString();
@@ -494,6 +495,7 @@ describe("walkthrough step 1: 'afx peer list' on mbp, with the switch off", () =
       db: () => db,
       now: () => clock.now,
       world: () => ({ registered: [{ workspacePath: '/work/codev', explicitName: null }], running: ['/work/codev'], architectsOf: () => ['main'] }),
+      reads: NO_READS,
       ownTower: () => ({ name: registration?.towerName ?? null, towerId: registration?.towerId ?? null }),
       settings: () => resolvePeerSettings({}),
       cloud: () => ({

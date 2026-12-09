@@ -23,6 +23,7 @@ import { Sender, machineManagerNotDeliverableMessage, type PeerSendRequest } fro
 import { setSwitch } from '../peer/switch.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
+import { NO_READS } from './helpers/peer-read-fixtures.js';
 
 const T0 = Date.UTC(2026, 11, 2, 6, 0, 0, 0);
 const SELF = '01JMBP000000000000000000AA';
@@ -146,6 +147,7 @@ describe('inbound: the payload and the receiver', () => {
         lookups.push(address);
         return { found: false, reason: 'no-such-agent' };
       },
+      reads: NO_READS,
       discoverable: () => [],
       deliverWithin: async () => ({ started: false }),
       onHeldChanged: () => {},

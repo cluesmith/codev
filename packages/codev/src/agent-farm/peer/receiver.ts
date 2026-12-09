@@ -17,7 +17,9 @@
  * never writes a terminal: delivery is the mailbox's, through the render gate under the
  * per-agent then per-terminal locks. A body is never logged or recorded.
  *
- * A query (discovery, Decision 6) is handed to `discovery.ts`, which stores nothing.
+ * A query (discovery, Decision 6, or a read, Spec 2125) is handed to `discovery.ts`, which stores
+ * nothing. A read is built within the same deadline, and is never held: one not built in time is
+ * refused `busy`.
  *
  * Spec 2125, check 3: the grants considered for a request are the sending Tower's, plus the
  * account's coordinator role's when the request's own verified statement names the sender as the
@@ -39,10 +41,20 @@ import type { PeerRequestHandler, VerifiedPeerRequest } from '../lib/tunnel-clie
 import { enqueueRemote, holdForRelease, listHeldRemote, readRemoteSender } from '../db/mailbox.js';
 import type { DbMailbox } from '../db/types.js';
 import { formatRemoteMessage, normalizeRemoteFrameBody, remoteReplyRoute, type RemoteOrigin } from '../utils/message-format.js';
-import { encodeDiscoveryAnswer, encodeReceiverAnswer, readMessagePayload, statementRoles, type EncodedAnswer, type ReceiverAnswer } from './contract.js';
+import {
+  encodeDiscoveryAnswer,
+  encodeReadAnswer,
+  encodeReceiverAnswer,
+  readMessagePayload,
+  statementRoles,
+  type EncodedAnswer,
+  type ReceiverAnswer,
+} from './contract.js';
 import { describeCoordinatorChange, notCoordinatorDetail, observeCoordinator } from './coordinator.js';
-import { answerQuery, QueryLimit, type DiscoveryAnswer, type DiscoveryWorkspace } from './discovery.js';
+import { settlesWithin } from './deadline.js';
+import { answerQuery, QueryLimit, type DiscoveryAnswer, type DiscoveryWorkspace, type ReadAnswer } from './discovery.js';
 import { admittingSubject, grantsConsideredFor, grantSubjectsOf, matchGrant, type GrantRecipient, type GrantWorld } from './grants.js';
+import type { PeerReadSources } from './reads.js';
 import { recordInbound, recordUnanswered, type InboundFacts } from './records.js';
 import { countUndeliveredAccepted, currentAnswer, duplicateAnswer, getAccepted, listGrants, type PeerAcceptedRow } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
@@ -81,6 +93,8 @@ export interface ReceiverDeps {
   resolveRecipient(address: PeerWireAddress): RecipientLookup;
   /** This Tower's workspaces and the agents discovery may list (plan phase 10). */
   discoverable(): readonly DiscoveryWorkspace[];
+  /** What the reads are built from (Spec 2125): the local machine reads, as the `/api/machine*` routes make them. */
+  reads: PeerReadSources;
   /**
    * One gate attempt for the agent, as a local send makes, if its turn on the per-agent
    * serializer comes within `ms`. Not started: the row stays held for the backstop.
@@ -99,8 +113,14 @@ export function createReceiver(deps: ReceiverDeps): PeerRequestHandler {
   return (request) => receive(deps, queryLimit, request);
 }
 
-/** What the receiver answers: a message's answer, a refusal of a query, or discovery's answer. */
-type Answer = ReceiverAnswer | DiscoveryAnswer;
+/** What the receiver answers: a message's answer, a refusal of a query, discovery's answer, or a read's page. */
+type Answer = ReceiverAnswer | DiscoveryAnswer | ReadAnswer;
+
+function encodeAnswer(answer: Answer): EncodedAnswer {
+  if ('page' in answer) return encodeReadAnswer(answer.page);
+  if ('addresses' in answer) return encodeDiscoveryAnswer(answer.addresses, answer.reads);
+  return encodeReceiverAnswer(answer);
+}
 
 /** What the record and the log may say of a request: never its body. */
 interface Known {
@@ -122,6 +142,8 @@ async function receive(deps: ReceiverDeps, queryLimit: QueryLimit, request: Veri
       toAddress: null,
       payloadSize: request.payload.length,
       admittedBy: null,
+      queryWhat: null,
+      answerSize: null,
     },
     label: `${statement.kind} ${statement.requestId} from ${statement.fromTowerSlug}`,
   };
@@ -129,9 +151,10 @@ async function receive(deps: ReceiverDeps, queryLimit: QueryLimit, request: Veri
   const registration = deps.registration();
   observeStatement(deps, known, statement, registration);
   let answer: Answer;
+  let encoded: EncodedAnswer;
   try {
     if (statement.kind === 'query') {
-      const queried = answerQuery(
+      const queried = await answerQuery(
         {
           db: deps.db,
           now: deps.now,
@@ -140,14 +163,19 @@ async function receive(deps: ReceiverDeps, queryLimit: QueryLimit, request: Veri
           workspaces: deps.discoverable,
           resolveRecipient: deps.resolveRecipient,
           limit: queryLimit,
+          reads: deps.reads,
+          log: deps.log,
         },
         request,
       );
-      answer = queried.answer;
       known.facts.admittedBy = queried.admittedBy;
+      known.facts.queryWhat = queried.what;
+      if ('failed' in queried) throw queried.failed;
+      answer = queried.answer;
     } else {
       answer = await decide(deps, request, known, registration);
     }
+    encoded = encodeAnswer(answer);
   } catch (err) {
     // The tunnel client resets the stream, and the cloud tells the sender `no-answer`; the
     // sender holds the message and retries, and step 9 answers the retry if it was stored.
@@ -155,9 +183,11 @@ async function receive(deps: ReceiverDeps, queryLimit: QueryLimit, request: Veri
     guarded(deps, known, () => recordUnanswered(deps.db(), known.facts));
     throw err;
   }
+  // An answered query's size, never its content (Spec 2125 section 8).
+  if (answer.outcome === 'answered') known.facts.answerSize = encoded.body.length;
   guarded(deps, known, () => recordInbound(deps.db(), known.facts, answer));
   deps.log('INFO', `Peer: ${known.label}${known.facts.toAddress ? ` → ${known.facts.toAddress}` : ''}: ${describe(answer)}`);
-  return answer.outcome === 'answered' ? encodeDiscoveryAnswer(answer.addresses, answer.reads) : encodeReceiverAnswer(answer);
+  return encoded;
 }
 
 /**
@@ -264,7 +294,7 @@ async function decide(deps: ReceiverDeps, request: VerifiedPeerRequest, known: K
       deps.log('ERROR', `Peer: ${known.label}: the delivery attempt failed (${errorKind(err)}); the message stays held`);
     },
   );
-  if (!(await settlesWithin(attempt, msLeft))) {
+  if (!(await settlesWithin(attempt, msLeft)).settled) {
     deps.log('INFO', `Peer: ${known.label}: the delivery was still running at the deadline; answered with its state then`);
   }
   const current = getAccepted(db, peer, statement.requestId);
@@ -303,6 +333,7 @@ function remoteAddressText(towerSlug: string, sender: PeerWireSenderAddress | nu
 }
 
 function describe(answer: Answer): string {
+  if ('page' in answer) return `answered, the ${answer.page.read} read`;
   if (answer.outcome === 'answered') {
     const reads = answer.reads.length === 0 ? '' : `, may read ${answer.reads.join(', ')}`;
     return `answered, ${answer.addresses.length} address${answer.addresses.length === 1 ? '' : 'es'}${reads}`;
@@ -319,19 +350,6 @@ function guarded(deps: ReceiverDeps, known: Known, write: () => void): void {
     write();
   } catch (err) {
     deps.log('WARN', `Peer: ${known.label} not recorded (${errorKind(err)})`);
-  }
-}
-
-/** Whether `work` settles within `ms`: false at the deadline, with `work` left running. */
-async function settlesWithin(work: Promise<void>, ms: number): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<false>((resolve) => {
-    timer = setTimeout(() => resolve(false), ms);
-  });
-  try {
-    return await Promise.race([work.then(() => true as const), deadline]);
-  } finally {
-    clearTimeout(timer);
   }
 }
 

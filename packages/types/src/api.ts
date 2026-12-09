@@ -1,5 +1,6 @@
 import type { ServedAgentState } from './agent-state.js';
-import type { PeerCloudLimits, PeerListedSwitchState, PeerOutcome, PeerReadName, PeerRequestKind } from './peer-wire.js';
+import type { PeerCloudLimits, PeerListedSwitchState, PeerOutcome, PeerQueryWhat, PeerReadName, PeerRequestKind } from './peer-wire.js';
+import type { PeerReadResult } from './peer-reads.js';
 import type { MachineManagerState } from './machine-manager.js';
 import type { WorkspaceCopyOf } from './workspace-copy.js';
 
@@ -1239,6 +1240,13 @@ export interface PeerShowResponse {
   reads: PeerReadName[] | null;
 }
 
+/**
+ * `GET /api/peer/read?read=machine|agents|decisions[&workspace=<name>]` (Spec 2125 section 7): one
+ * read of this Tower, whole, from the projection that answers a peer. `workspace` narrows it to the
+ * workspace that answers to that name here.
+ */
+export type PeerReadResponse = PeerReadResult;
+
 /** `GET /api/peer/towers`: my other Towers, fetched from Codev Cloud within the call budget, else cached. */
 export interface PeerTowersResponse {
   remoteMessaging: 'on' | 'off';
@@ -1468,6 +1476,15 @@ export interface PeerLogEntry {
   payloadSize: number | null;
   outcome: PeerOutcome;
   reason: string | null;
+  /**
+   * A query's read (Spec 2125 section 8): `addresses` for discovery, else the read's name; `null`
+   * for a message, and for a query recorded before this or refused before its payload was read.
+   * A counted row keeps it, so a minute of one read is counted apart from discovery's. Absent from
+   * a Tower older than this field.
+   */
+  read: PeerQueryWhat | null;
+  /** An answered query's size in bytes, never its content; `null` otherwise. Absent from a Tower older than this field. */
+  answerSize: number | null;
   /**
    * Inbound: which grant subject admitted it (Spec 2125), `coordinator` only when the role was
    * needed, i.e. no grant to the sending Tower itself admitted it; `null` for a request no grant

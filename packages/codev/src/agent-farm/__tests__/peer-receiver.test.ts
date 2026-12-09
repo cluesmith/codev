@@ -45,6 +45,7 @@ import { isSubmissionInFlight, resetSubmissionChains, submitToSession } from '..
 import type { GateProfile, GateVerdict } from '../servers/render-gate.js';
 import type { PeerEntryEvent, VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { messagePayload, queryPayload } from './helpers/stand-in-relay.js';
+import { NO_READS } from './helpers/peer-read-fixtures.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 /** The walkthrough's moment (Spec 1940, stage 2). */
@@ -173,6 +174,7 @@ class Fixture {
     registration: () => this.registration,
     limits: () => this.limits,
     resolveRecipient: (address) => this.lookup(address),
+    reads: NO_READS,
     discoverable: () => [
       {
         workspacePath: CODEV,
@@ -784,6 +786,7 @@ describe('eager withdrawal through the peer routes', () => {
       db: () => f.db,
       now: () => f.clock.now,
       world: () => f.world,
+      reads: NO_READS,
       ownTower: () => ({ name: 'devvm', towerId: SELF }),
       settings: () => resolvePeerSettings({}),
       // No cloud behind these routes: the listing is the one seeded here, and nothing is reported.

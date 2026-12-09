@@ -272,3 +272,34 @@
   main's "messages" help) and peer.ts (my grant output with main's `modeSentence(mode, true)`).
   Test expectations now say "Messages are delivered directly." The store's invariant error says
   "a message grant". No dependency changes.
+
+## Phase 5: reads_receiver (2026-12-09)
+
+- Context refresh at the consent → reads_receiver boundary (architect-directed). Carry-forwards
+  done first, in e1d862e7b: `grant --coordinator` reads the latest listing always, as a yes does;
+  one predicate (`speaksOfRoles` in contract.ts) for "the listing says nothing of roles", used by
+  consent, connect, peer-list and the grant route's reading.
+- The reads at the receiving Tower: `codev-types/peer-reads.ts` holds the shapes and one rule table
+  (`PEER_READ_RULES`) that both halves read; `peer/reads.ts` projects, cleans, bounds and orders
+  (receiving side) and checks a page (asking side, for phase 6). Capability, shared 10/min limit,
+  workspace, 4 s build deadline (`busy` + retryAfterSec 10), one page, `too-large` past the cap.
+  The same projection answers the local `GET /api/peer/read`.
+- Choices made here, for the reviews to see:
+  - `workspace` resolves as a message's address does (running first, then on record), and narrows
+    by workspace key. Resolved after the limit is taken, so a bad name counts against it.
+  - `busy` is a refusal only for a query: S reads a message refused `busy` as tower-error, so a
+    message can never be wrongly refused as final; a held `busy` stays the message's reason.
+  - A read whose build fails in time is not answered (as any receiver failure: the cloud says
+    no-answer), and its record keeps the read's name and admitting subject. A failure after the
+    deadline is logged by class only.
+  - A narrowed machine read keeps the machine-wide fields whole and lists only that workspace in
+    `workspaces`, `memory.byWorkspace` and each volume's `workspaces`.
+  - `afx peer log` names a read ("query agents from mbp"); discovery reads as before ("query from
+    mbp"); a refused busy read says "too busy to answer a read", a held busy message "held (busy)".
+- Surprise: the machine reads leave out workspaces in a temp directory (test artifacts), so a
+  two-Tower e2e listed none. The reads e2e gives devvm its own TMPDIR rather than changing that
+  rule. And devvm's 10 queries a minute from one peer: the e2e restarts devvm between its halves.
+- Measurement (scratch Tower, one workspace, the stand-in's forward to the answer): machine 121 ms
+  (1 475 B), agents 3 ms (595 B), decisions 2 ms (381 B).
+- Noticed, not touched: issue-2126-retired-names-adoption.test.ts has two type errors from before
+  this phase (tests are not typechecked by the build).

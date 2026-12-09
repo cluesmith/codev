@@ -1335,6 +1335,24 @@ describe('peer store: the record', () => {
     });
     expect(store.listRecords(db, { peerTowerId: PEER, limit: 1 })).toEqual([expect.objectContaining({ id, count: 1, aggregate: false })]);
   }, FLOOD_TIMEOUT_MS);
+
+  it("keys a counted row by the query's read too, and keeps it on the row (Spec 2125)", () => {
+    const db = freshDb();
+    const minute = Math.floor(T0 / 60_000) * 60_000;
+    const flood = (at: number, queryWhat: store.PeerQueryWhat | null) =>
+      store.countAggregate(db, { direction: 'inbound', at, sender: { peerTowerId: PEER }, outcome: 'refused', reason: 'rate-limited', queryWhat, admittedBy: 'tower' });
+    for (const what of ['agents', 'agents', 'addresses', 'decisions', 'agents'] as const) flood(minute + 1_000, what);
+    const rows = store.listRecords(db).map((r) => [r.queryWhat, r.count, r.admittedBy]);
+    expect(rows).toHaveLength(3);
+    expect(rows).toEqual(expect.arrayContaining([['agents', 3, 'tower'], ['addresses', 1, 'tower'], ['decisions', 1, 'tower']]));
+    // A read's size goes on its own row, never its content.
+    const id = store.insertRecord(db, {
+      direction: 'inbound', at: minute + 2_000, kind: 'query', peerTowerId: PEER, peerSlug: 'ana-s-mbp', tunnelSession: null,
+      messageId: null, fromAddress: null, toAddress: null, payloadSize: 40, outcome: 'answered', reason: null,
+      queryWhat: 'machine', answerSize: 1_234, admittedBy: 'coordinator',
+    });
+    expect(store.listRecords(db, { limit: 1 })).toEqual([expect.objectContaining({ id, queryWhat: 'machine', answerSize: 1_234, admittedBy: 'coordinator' })]);
+  });
 });
 
 describe('peer store: accepted-once rows', () => {

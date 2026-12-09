@@ -33,7 +33,7 @@
  *    that listing; until it has been fetched, no tower-ref resolves.
  */
 
-import { PEER_COORDINATOR_ROLE, type AgentAddress, type PeerReadName, type TowerRef } from '@cluesmith/codev-types';
+import { PEER_COORDINATOR_ROLE, PEER_READ_CAPABILITY, PEER_READ_NAMES, type AgentAddress, type PeerReadName, type TowerRef } from '@cluesmith/codev-types';
 import { parseAddress, parseTowerRef } from '@cluesmith/codev-sdk/address';
 import {
   findRegisteredWorkspace,
@@ -125,8 +125,8 @@ export function countedGrants(grants: readonly PeerGrant[], considered: GrantsCo
   );
 }
 
-/** The grants of one capability that count for a request. */
-function grantsCounted(
+/** The grants of one capability that count for a request: for a read, those that admit it. */
+export function grantsCounted(
   grants: readonly PeerGrant[],
   considered: GrantsConsidered,
   capability: PeerGrant['capability'],
@@ -202,10 +202,10 @@ export function grantsAllow(grants: readonly PeerGrant[], considered: GrantsCons
   return grantsCounted(grants, considered, capability).length > 0;
 }
 
-/** The reads each read capability admits (Spec 2125 section 3). */
+/** The reads each read capability admits (Spec 2125 section 3), from the one table both Towers read. */
 export const READS_OF_CAPABILITY: Readonly<Record<PeerReadCapability, readonly PeerReadName[]>> = {
-  read: ['machine', 'agents'],
-  'read-decisions': ['decisions'],
+  read: PEER_READ_NAMES.filter((name) => PEER_READ_CAPABILITY[name] === 'read'),
+  'read-decisions': PEER_READ_NAMES.filter((name) => PEER_READ_CAPABILITY[name] === 'read-decisions'),
 };
 
 /** The reads the grants `considered` let the sender make, in the wire's order: discovery's `reads`. */

@@ -95,6 +95,7 @@ import {
   runningWorkspacePaths,
   peerSenderOf,
   isMachineManagerSender,
+  resolveRemoteWorkspace,
   type MessageRecipient,
   type ResolveError,
   type ResolveResult,
@@ -106,6 +107,7 @@ import { addressBook } from './tower-address-book.js';
 import { handleCommandRoute, COMMAND_ROUTE } from './command-relay.js';
 import { handleCanvasRoute, CANVAS_ROUTE_PREFIX } from './canvas-relay.js';
 import { createPeerRouteHandler, PEER_ROUTE_PREFIX, type PeerRouteDeps } from './peer-routes.js';
+import type { PeerReadSources } from '../peer/reads.js';
 import { peerCloudRouteDeps, peerOutbox, peerSender } from '../peer/cloud-wiring.js';
 import { outboxMessageBody, outboxMessageView, peerNamer } from '../peer/surfaces.js';
 import { getOutbox } from '../peer/store.js';
@@ -241,6 +243,20 @@ const overviewCache = new OverviewCache({ probe: probeGhGraphqlRateLimit });
 // Spec 2045: the machine's agents read, built from the overview's functions and its cache's held
 // forge facts, and shared across callers as the overview's builds are.
 const machineAgentsRead = new SharedMachineAgentsRead(towerMachineAgentsSources(overviewCache));
+
+/**
+ * What the reads of this Tower are built from (Spec 2125 section 6), for the peer routes and for a
+ * peer's read alike: the same calls the `/api/machine*` routes make, the agents read's shared build
+ * included (without the IDE's availability, which no read carries).
+ */
+export function towerPeerReadSources(shellperSocketDir: () => string | null): PeerReadSources {
+  return {
+    machine: () => readMachineStatus(towerMachineStatusSources(shellperSocketDir)),
+    agents: () => machineAgentsRead.read(),
+    decisions: () => readMachineDecisions(towerMachineDecisionsSources()),
+    workspaceNamed: (name) => resolveRemoteWorkspace(name),
+  };
+}
 
 /**
  * Forget the builds shared across requests: the overview's (Issue #2036) and the machine's agents
@@ -441,6 +457,7 @@ function peerRouteDeps(ctx: RouteContext): PeerRouteDeps {
     // Tower-global, from the user-global layer, as the mailbox settings are read.
     settings: () => resolvePeerSettings(loadConfig(homedir())),
     cloud: peerCloudRouteDeps,
+    reads: towerPeerReadSources(() => ctx.getShellperManager()?.socketDir ?? null),
     log: ctx.log,
   };
 }

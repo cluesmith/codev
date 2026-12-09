@@ -49,10 +49,27 @@ export const TEST_PEER_BACKOFF_ENV = 'AF_TEST_PEER_BACKOFF_MS';
 
 /** The back-off base the outbox runs with: the protocol's, unless a test Tower sets its own. */
 export function outboxBackoffBaseMs(env: NodeJS.ProcessEnv = process.env): number | undefined {
-  const value = env[TEST_PEER_BACKOFF_ENV];
+  return testMilliseconds(env, TEST_PEER_BACKOFF_ENV);
+}
+
+/**
+ * The test-only environment variable that delays every read this Tower builds for a peer, in
+ * milliseconds (Spec 2125, the deadline e2e), so a scratch Tower can be too slow to answer one.
+ * Honoured and checked as {@link TEST_PEER_BACKOFF_ENV} is.
+ */
+export const TEST_PEER_READ_DELAY_ENV = 'AF_TEST_PEER_READ_DELAY_MS';
+
+/** How long a test Tower delays each read it builds for a peer; `undefined` on every other Tower. */
+export function peerReadDelayMs(env: NodeJS.ProcessEnv = process.env): number | undefined {
+  return testMilliseconds(env, TEST_PEER_READ_DELAY_ENV);
+}
+
+/** A test-only millisecond setting: read only under `NODE_ENV=test`, and a positive whole number or a loud failure. */
+function testMilliseconds(env: NodeJS.ProcessEnv, name: string): number | undefined {
+  const value = env[name];
   if (env.NODE_ENV !== 'test' || value === undefined) return undefined;
   if (!/^[1-9][0-9]{0,8}$/.test(value)) {
-    throw new Error(`${TEST_PEER_BACKOFF_ENV} must be a positive whole number of milliseconds, got "${value}"`);
+    throw new Error(`${name} must be a positive whole number of milliseconds, got "${value}"`);
   }
   return Number(value);
 }

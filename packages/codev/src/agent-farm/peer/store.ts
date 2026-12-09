@@ -21,11 +21,13 @@ import type Database from 'better-sqlite3';
 import { coordinatorAmong, isRoleList, type ListingCoordinator, type ReceiverAnswer } from './contract.js';
 import {
   PEER_MESSAGE_LIFETIME_MS,
+  PEER_QUERY_WHATS,
   type PeerCloudLimits,
   type PeerHeldReason,
   type PeerListedSwitchState,
   type PeerListingTower,
   type PeerOutcome,
+  type PeerQueryWhat,
   type PeerRequestKind,
   type PeerSwitchState,
 } from '@cluesmith/codev-types';
@@ -87,8 +89,7 @@ export const PEER_RECORD_DIRECTIONS = ['outbound', 'inbound'] as const;
 export type PeerRecordDirection = (typeof PEER_RECORD_DIRECTIONS)[number];
 
 /** A query's read, as the record keeps it (Spec 2125 section 8): discovery is `addresses`. */
-export const PEER_QUERY_WHATS = ['addresses', 'machine', 'agents', 'decisions'] as const;
-export type PeerQueryWhat = (typeof PEER_QUERY_WHATS)[number];
+export { PEER_QUERY_WHATS, type PeerQueryWhat };
 
 /** Where an observation of the account's coordinator came from (Spec 2125 section 2). */
 export const PEER_COORDINATOR_SOURCES = ['statement', 'listing'] as const;

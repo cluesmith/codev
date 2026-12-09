@@ -29,6 +29,7 @@ import { REMOTE_BODY_REMOVED_CODE_POINTS, SLUG_PATTERN, verifyRelayedRequest } f
 import { createReceiver, type RecipientLookup } from '../peer/receiver.js';
 import { formatBuilderMessage, formatCrossWorkspaceMessage, normalizeRemoteFrameBody } from '../utils/message-format.js';
 import { createSeededGenerator, type SeededGenerator } from './helpers/seeded-generator.js';
+import { NO_READS } from './helpers/peer-read-fixtures.js';
 
 const SEED = Number(process.env.PEER_FRAME_SEED ?? 1967);
 const CASES = 600;
@@ -220,6 +221,7 @@ function receivingTower() {
     limits: () => ({ acceptedPerPeerPerMinute: 1_000_000, undeliveredPerPeer: 1_000_000 }),
     resolveRecipient: lookup,
     // A query stores nothing and writes no frame, whatever discovery would list.
+    reads: NO_READS,
     discoverable: () => [{ workspacePath: CODEV, addressName: 'codev', seats: [{ kind: 'architect', name: 'main', live: true }] }],
     // Only what is stored matters here: the gate is the mailbox's, and it writes the stored frame.
     deliverWithin: async () => ({ started: false }),

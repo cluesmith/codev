@@ -808,14 +808,22 @@ export interface PeerLogOptions extends PeerPortOption {
 /** Who and what an entry is about, as the log prints it. */
 function entrySubject(entry: PeerLogEntry): string {
   const arrow = entry.direction === 'outbound' ? `to ${entry.peer ?? '?'}` : `from ${entry.peer ?? (entry.tunnelSession === null ? '?' : 'an unverified sender')}`;
-  const kind = entry.kind ?? 'request';
+  // Absent from a Tower older than the field (one not restarted since its upgrade).
+  const what = entry.read ?? null;
+  // A counted row has no kind; one that names what it asked was a query. Discovery is named as before.
+  const read = what === null || what === 'addresses' ? '' : ` ${what}`;
+  const kind = `${entry.kind ?? (what === null ? 'request' : 'query')}${read}`;
   const route = entry.from !== null || entry.to !== null ? `  ${entry.from ?? '?'} → ${entry.to ?? '?'}` : '';
   return `${kind} ${arrow}${route}`;
 }
 
-/** The outcome an entry records, with its reason, and when only the role admitted it, that (Spec 2125). */
+/**
+ * The outcome an entry records, with its reason, and when only the role admitted it, that (Spec
+ * 2125). A read refused `busy` is worded apart from a message held `busy` at a busy prompt.
+ */
 function entryOutcome(entry: PeerLogEntry): string {
-  const outcome = entry.reason === null ? entry.outcome : `${entry.outcome} (${entry.reason})`;
+  const reason = entry.outcome === 'refused' && entry.reason === 'busy' ? 'too busy to answer a read' : entry.reason;
+  const outcome = reason === null ? entry.outcome : `${entry.outcome} (${reason})`;
   return entry.admittedBy === 'coordinator' ? `${outcome}, as ${COORDINATOR_WORDS}` : outcome;
 }
 
@@ -837,6 +845,7 @@ export function logLine(entry: PeerLogEntry): string {
   if (entry.aggregate) parts.push(`×${entry.count} until ${at(entry.lastAt)}`);
   if (entry.messageId !== null) parts.push(`id ${entry.messageId}`);
   if (entry.payloadSize !== null) parts.push(`${entry.payloadSize} B`);
+  if ((entry.answerSize ?? null) !== null) parts.push(`answer ${entry.answerSize} B`);
   if (entry.message !== null) parts.push(`message now: ${entry.message.state}${entry.message.state === 'held' ? ` (${entry.message.reason})` : ''}`);
   return parts.join('  ');
 }

@@ -56,6 +56,7 @@ import { encodeMessagePayload } from '../peer/contract.js';
 import type { PeerLogResponse, PeerOutboxResponse, PeerStatusResponse } from '@cluesmith/codev-types';
 import { resolvePeerSettings, type CodevConfig } from '../../lib/config.js';
 import type { RegisteredWorkspace } from '../utils/workspace-address.js';
+import { NO_READS } from './helpers/peer-read-fixtures.js';
 
 const T0 = Date.UTC(2026, 10, 1, 12, 0, 0);
 const CODEV = '/work/codev';
@@ -149,6 +150,7 @@ beforeEach(async () => {
     db: () => db,
     now: () => clock.now,
     world: () => ({ registered, running: [CODEV, OTHER], architectsOf: (ws) => architects.get(ws) ?? [] }),
+    reads: NO_READS,
     ownTower: () => ({ name: 'ana-s-mbp', towerId: '01JSELF0000000000000000AAA' }),
     settings: () => resolvePeerSettings(config.value),
     cloud: () => ({
@@ -1251,6 +1253,37 @@ describe('afx peer log', () => {
     expect((await run((d) => peerLog({ tower: 'nowhere' }, d))).error).toContain("No Tower named 'nowhere'");
     expect((await run((d) => peerLog({ tower: 'mbp' }, d))).printed).toEqual([
       `${ISO(harness.clock.now)}  in   request from mbp  refused (rate-limited)  ×1 until ${ISO(harness.clock.now)}`,
+    ]);
+  });
+
+  it('names a read and its answer size, and words a read refused busy apart from a message held busy (Spec 2125)', async () => {
+    const inbound = (at: number, fields: Partial<store.PeerRecordInput>) =>
+      store.insertRecord(harness.db, {
+        direction: 'inbound', at, kind: 'query', peerTowerId: MBP, peerSlug: 'mbp', tunnelSession: null, messageId: null,
+        fromAddress: null, toAddress: null, payloadSize: 40, outcome: 'answered', reason: null, ...fields,
+      });
+    const now = harness.clock.now;
+    inbound(now - 5_000, { queryWhat: 'agents', answerSize: 1_234, admittedBy: 'tower' });
+    inbound(now - 4_000, { queryWhat: 'decisions', outcome: 'refused', reason: 'busy', admittedBy: 'coordinator' });
+    inbound(now - 3_000, {
+      kind: 'message', messageId: 'm-1', fromAddress: 'codev:architect:main', toAddress: 'codev:architect:local', outcome: 'held', reason: 'busy',
+    });
+    inbound(now - 2_000, { queryWhat: 'addresses', answerSize: 90, admittedBy: 'tower' });
+    store.countAggregate(harness.db, { direction: 'inbound', at: now - 1_000, sender: { peerTowerId: MBP }, outcome: 'refused', reason: 'rate-limited', queryWhat: 'machine', admittedBy: 'tower' });
+    expect((await run((d) => peerLog({ tower: 'mbp' }, d))).printed).toEqual([
+      `${ISO(now - 1_000)}  in   query machine from mbp  refused (rate-limited)  ×1 until ${ISO(now - 1_000)}`,
+      `${ISO(now - 2_000)}  in   query from mbp  answered  40 B  answer 90 B`,
+      `${ISO(now - 3_000)}  in   message from mbp  codev:architect:main → codev:architect:local  held (busy)  id m-1  40 B`,
+      `${ISO(now - 4_000)}  in   query decisions from mbp  refused (too busy to answer a read), as the account's coordinator  40 B`,
+      `${ISO(now - 5_000)}  in   query agents from mbp  answered  40 B  answer 1234 B`,
+    ]);
+    const raw = await harness.raw('GET', '/api/peer/log?peer=mbp');
+    expect((raw.body as { entries: Array<{ read: unknown; answerSize: unknown }> }).entries.map((e) => [e.read, e.answerSize])).toEqual([
+      ['machine', null],
+      ['addresses', 90],
+      [null, null],
+      ['decisions', null],
+      ['agents', 1_234],
     ]);
   });
 

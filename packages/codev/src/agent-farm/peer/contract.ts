@@ -37,6 +37,7 @@ import {
   PEER_MESSAGE_LIFETIME_MS,
   PEER_PROTOCOL_VERSION,
   PEER_PROTOCOLS_SPOKEN,
+  PEER_READ_MAX_CURSOR_CHARS,
   PEER_READ_NAMES,
   PEER_ROLE_NAME_PATTERN,
   type PeerAnswer,
@@ -53,6 +54,7 @@ import {
   type PeerOutcome,
   type PeerQueryPayload,
   type PeerReadName,
+  type PeerReadPage,
   type PeerReceiverRefusalReason,
   type PeerRequestKind,
   type PeerRole,
@@ -197,6 +199,21 @@ const LINE_ENDINGS = /\r\n|\r|\u2028|\u2029/g;
  */
 export function normalizeRemoteBody(text: string): string {
   return text.replace(LINE_ENDINGS, '\n').replace(REMOVED_PATTERN, '');
+}
+
+const LONE_SURROGATES = /[\uD800-\uDFFF]/gu;
+
+/**
+ * `text` without the excluded code points and without lone surrogates: what the receiving Tower
+ * does to every string a read carries (Spec 2125 section 6, "Bounds").
+ */
+export function withoutExcludedCodePoints(text: string): string {
+  return text.replace(LONE_SURROGATES, '').replace(EXCLUDED_PATTERN_GLOBAL, '');
+}
+
+/** Does `text` hold an excluded code point or a lone surrogate? The asking Tower refuses a read string that does. */
+export function holdsExcludedCodePoint(text: string): boolean {
+  return EXCLUDED_PATTERN.test(text) || LONE_SURROGATE.test(text);
 }
 
 /** An answer's `detail`, made safe to print: no excluded code point, at most 500 characters. */
@@ -672,10 +689,37 @@ export function encodeMessagePayload(message: {
   return finishPayload(JSON.stringify(payload));
 }
 
-/** Serialise the payload of kind `query`. */
-export function encodeQueryPayload(sentAt: number): PayloadEncodeResult {
+/** What a read query names (Spec 2125 section 7): the read, and a workspace and a page cursor when it has them. */
+export interface ReadQuery {
+  what: PeerReadName;
+  workspace?: string;
+  page?: string;
+}
+
+/** A page cursor as the query carries it: 1 to 512 base64url characters. */
+const CURSOR_PATTERN = new RegExp(`^[A-Za-z0-9_-]{1,${PEER_READ_MAX_CURSOR_CHARS}}$`);
+
+function isReadQueryWorkspace(value: unknown): value is string {
+  return typeof value === 'string' && isAddressComponent(value);
+}
+
+/** Serialise the payload of kind `query`: discovery without `read`, else the read it names. */
+export function encodeQueryPayload(sentAt: number, read?: ReadQuery): PayloadEncodeResult {
   if (!isJsonInteger(sentAt, 0)) return { ok: false, reason: 'malformed' };
-  const payload: PeerQueryPayload = { sentAt, what: 'addresses' };
+  if (read === undefined) return finishPayload(JSON.stringify({ sentAt, what: 'addresses' } satisfies PeerQueryPayload));
+  if (
+    !(PEER_READ_NAMES as readonly unknown[]).includes(read.what) ||
+    (read.workspace !== undefined && !isReadQueryWorkspace(read.workspace)) ||
+    (read.page !== undefined && !(typeof read.page === 'string' && CURSOR_PATTERN.test(read.page)))
+  ) {
+    return { ok: false, reason: 'malformed' };
+  }
+  const payload: PeerQueryPayload = {
+    sentAt,
+    what: read.what,
+    ...(read.workspace === undefined ? {} : { workspace: read.workspace }),
+    ...(read.page === undefined ? {} : { page: read.page }),
+  };
   return finishPayload(JSON.stringify(payload));
 }
 
@@ -760,15 +804,36 @@ export function readMessagePayload(bytes: Uint8Array, now: number): PayloadReadR
   return { ok: true, payload: { sentAt, to, from, body } };
 }
 
-/** R's step 12 for kind `query`. */
+/**
+ * R's step 12 for kind `query`: discovery (`addresses`, and nothing else), or a read (Spec 2125
+ * section 7) with an optional `workspace` that is an address component and an optional `page` of
+ * 1 to 512 base64url characters. Anything else is `malformed`, which is also how a Tower older than
+ * reads answers a read.
+ */
 export function readQueryPayload(bytes: Uint8Array, now: number): PayloadReadResult<PeerQueryPayload> {
   const parsed = parseJsonObject(bytes);
   if (!parsed.ok || parsed.duplicateKeys) return { ok: false, reason: 'malformed' };
-  const { sentAt, what } = parsed.value;
-  if (!isJsonInteger(sentAt, 0) || what !== 'addresses') return { ok: false, reason: 'malformed' };
+  const { sentAt, what, workspace, page } = parsed.value;
+  if (!isJsonInteger(sentAt, 0)) return { ok: false, reason: 'malformed' };
+  let payload: PeerQueryPayload;
+  if (what === 'addresses') {
+    if (workspace !== undefined || page !== undefined) return { ok: false, reason: 'malformed' };
+    payload = { sentAt, what };
+  } else if ((PEER_READ_NAMES as readonly unknown[]).includes(what)) {
+    if (workspace !== undefined && !isReadQueryWorkspace(workspace)) return { ok: false, reason: 'malformed' };
+    if (page !== undefined && !(typeof page === 'string' && CURSOR_PATTERN.test(page))) return { ok: false, reason: 'malformed' };
+    payload = {
+      sentAt,
+      what: what as PeerReadName,
+      ...(workspace === undefined ? {} : { workspace }),
+      ...(page === undefined ? {} : { page }),
+    };
+  } else {
+    return { ok: false, reason: 'malformed' };
+  }
   const refusal = sentAtRefusal(sentAt, now);
   if (refusal !== null) return { ok: false, reason: refusal };
-  return { ok: true, payload: { sentAt, what } };
+  return { ok: true, payload };
 }
 
 // ===========================================================================
@@ -848,9 +913,16 @@ export type ReceiverAnswer =
   | { outcome: 'held'; reason: PeerHeldReason; duplicate?: boolean; detail?: string }
   | {
       outcome: 'refused';
-      reason: Exclude<PeerReceiverRefusalReason, 'unsupported-version' | 'rate-limited'>;
+      reason: Exclude<PeerReceiverRefusalReason, 'unsupported-version' | 'rate-limited' | 'busy'>;
       detail?: string;
       duplicate?: boolean;
+    }
+  | {
+      outcome: 'refused';
+      /** Spec 2125: a read not built within its deadline. Given only to a read. */
+      reason: 'busy';
+      retryAfterSec: number;
+      detail?: string;
     }
   | {
       outcome: 'refused';
@@ -920,6 +992,20 @@ function knownReads(names: readonly unknown[]): PeerReadName[] {
   return PEER_READ_NAMES.filter((name) => names.includes(name));
 }
 
+/**
+ * The JSON of one page of a read (Spec 2125 section 7), its envelope first:
+ * `{ "v", "outcome", "read", "next", "unlisted", "<read>" }`.
+ */
+export function readPageJson(page: PeerReadPage): string {
+  const object = (page as unknown as Record<string, unknown>)[page.read];
+  return JSON.stringify({ v: page.v, outcome: page.outcome, read: page.read, next: page.next, unlisted: page.unlisted, [page.read]: object });
+}
+
+/** Encode one page of a read. It must fit the answer cap: past it this throws, as every encoder here does. */
+export function encodeReadAnswer(page: PeerReadPage): EncodedAnswer {
+  return encodeAnswerJson('answered', readPageJson(page));
+}
+
 // ===========================================================================
 // Section 6: answers, as S reads them
 // ===========================================================================
@@ -938,6 +1024,7 @@ const RECEIVER_REFUSAL_REASONS: readonly PeerReceiverRefusalReason[] = [
   'mismatch',
   'dismissed',
   'malformed',
+  'busy',
 ];
 
 /** The outcomes R may give, by the kind of request. */
@@ -1008,10 +1095,13 @@ function isMediaTypeJson(contentType: string | undefined): boolean {
 /** Who an answer's status says decided, which fixes the outcomes and fields its body may have. */
 type AnswerSource = { decidedBy: 'receiver'; kind: PeerRequestKind } | { decidedBy: 'cloud'; status: number };
 
+/** `busy` refuses only a read (Spec 2125): a message refused `busy` does not fit, and is held as `tower-error`. */
+const MESSAGE_REFUSAL_REASONS = RECEIVER_REFUSAL_REASONS.filter((reason) => reason !== 'busy');
+
 function allowedReasons(source: AnswerSource, outcome: PeerOutcome): readonly string[] {
   if (source.decidedBy === 'cloud') return CLOUD_ANSWERS[source.status]?.reasons ?? [];
   if (outcome === 'held') return HELD_REASONS;
-  if (outcome === 'refused') return RECEIVER_REFUSAL_REASONS;
+  if (outcome === 'refused') return source.kind === 'query' ? RECEIVER_REFUSAL_REASONS : MESSAGE_REFUSAL_REASONS;
   return [];
 }
 
@@ -1046,8 +1136,10 @@ function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, sour
     if (!reasons.includes(body.reason as string)) return null;
     out.reason = body.reason;
   }
-  // Fields that go with a reason are read only with the reason the outcome accepted.
-  if (out.reason === 'rate-limited' && body.retryAfterSec !== undefined) {
+  // Fields that go with a reason are read only with the reason the outcome accepted. A refused
+  // `busy` (a read) carries `retryAfterSec`; a held `busy` (a message) never does.
+  const retries = out.reason === 'rate-limited' || (outcome === 'refused' && out.reason === 'busy');
+  if (retries && body.retryAfterSec !== undefined) {
     if (!isJsonInteger(body.retryAfterSec, 0)) return null;
     out.retryAfterSec = body.retryAfterSec;
   }

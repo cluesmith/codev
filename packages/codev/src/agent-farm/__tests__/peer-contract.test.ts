@@ -31,6 +31,7 @@ import {
   encodeDiscoveryAnswer,
   encodeMessagePayload,
   encodeQueryPayload,
+  encodeReadAnswer,
   encodeReceiverAnswer,
   encodeSwitchStateReport,
   isRoleList,
@@ -41,6 +42,7 @@ import {
   printableDetail,
   readMessagePayload,
   readPeerListing,
+  readPageJson,
   readQueryPayload,
   readRelayRequestHeaders,
   statementRoles,
@@ -558,12 +560,48 @@ describe('the payload', () => {
     if (!encoded.ok) throw new Error('refused');
     expect(Buffer.from(encoded.bytes).toString('utf8')).toBe(`{"sentAt":${NOW},"what":"addresses"}`);
     expect(readQueryPayload(encoded.bytes, NOW)).toEqual({ ok: true, payload: { sentAt: NOW, what: 'addresses' } });
-    expect(readQueryPayload(utf8(`{"sentAt":${NOW},"what":"agents"}`), NOW)).toEqual({ ok: false, reason: 'malformed' });
+    expect(readQueryPayload(utf8(`{"sentAt":${NOW},"what":"processes"}`), NOW)).toEqual({ ok: false, reason: 'malformed' });
     expect(readQueryPayload(utf8(`{"what":"addresses"}`), NOW)).toEqual({ ok: false, reason: 'malformed' });
     expect(readQueryPayload(utf8(`{"sentAt":${NOW + 300_001},"what":"addresses"}`), NOW)).toEqual({
       ok: false,
       reason: 'clock-skew',
     });
+  });
+
+  it("R's step 12 for a read (Spec 2125 section 7): the read, a workspace that is an address component, a cursor", () => {
+    for (const what of ['machine', 'agents', 'decisions'] as const) {
+      const encoded = encodeQueryPayload(NOW, { what, workspace: 'codev' });
+      if (!encoded.ok) throw new Error('refused');
+      expect(Buffer.from(encoded.bytes).toString('utf8')).toBe(`{"sentAt":${NOW},"what":"${what}","workspace":"codev"}`);
+      expect(readQueryPayload(encoded.bytes, NOW)).toEqual({ ok: true, payload: { sentAt: NOW, what, workspace: 'codev' } });
+    }
+    const cursor = 'A'.repeat(512);
+    const paged = encodeQueryPayload(NOW, { what: 'agents', page: cursor });
+    if (!paged.ok) throw new Error('refused');
+    expect(readQueryPayload(paged.bytes, NOW)).toEqual({ ok: true, payload: { sentAt: NOW, what: 'agents', page: cursor } });
+    expect(readQueryPayload(utf8(`{"sentAt":${NOW},"what":"machine"}`), NOW)).toEqual({ ok: true, payload: { sentAt: NOW, what: 'machine' } });
+
+    const malformed = [
+      // Discovery names no workspace and no page.
+      `{"sentAt":${NOW},"what":"addresses","workspace":"codev"}`,
+      `{"sentAt":${NOW},"what":"addresses","page":"AAAA"}`,
+      // A workspace is an address component.
+      `{"sentAt":${NOW},"what":"machine","workspace":""}`,
+      `{"sentAt":${NOW},"what":"machine","workspace":"Codev"}`,
+      `{"sentAt":${NOW},"what":"machine","workspace":"code v"}`,
+      `{"sentAt":${NOW},"what":"machine","workspace":7}`,
+      // A cursor is 1 to 512 base64url characters.
+      `{"sentAt":${NOW},"what":"agents","page":""}`,
+      `{"sentAt":${NOW},"what":"agents","page":"${'A'.repeat(513)}"}`,
+      `{"sentAt":${NOW},"what":"agents","page":"a+b/"}`,
+      `{"sentAt":${NOW},"what":"agents","page":null}`,
+      `{"sentAt":${NOW},"what":"agents","what":"agents"}`,
+    ];
+    for (const text of malformed) expect(readQueryPayload(utf8(text), NOW), text).toEqual({ ok: false, reason: 'malformed' });
+    expect(encodeQueryPayload(NOW, { what: 'machine', workspace: 'Codev' })).toEqual({ ok: false, reason: 'malformed' });
+    expect(encodeQueryPayload(NOW, { what: 'agents', page: 'A'.repeat(513) })).toEqual({ ok: false, reason: 'malformed' });
+    expect(encodeQueryPayload(NOW, { what: 'processes' as 'agents' })).toEqual({ ok: false, reason: 'malformed' });
+    expect(readQueryPayload(utf8(`{"sentAt":${NOW + 300_001},"what":"decisions"}`), NOW)).toEqual({ ok: false, reason: 'clock-skew' });
   });
 
   it('accepts only addresses a payload may carry', () => {
@@ -790,6 +828,72 @@ describe("answers as R writes them", () => {
     const oneMore = JSON.stringify({ ...answer, addresses: addresses.slice(0, answer.addresses.length + 1) });
     expect(byteLength(oneMore)).toBeGreaterThan(65_536);
     expect(classifyRelayAnswer(encodedAsCall(encoded), query)).toMatchObject({ outcome: 'answered' });
+  });
+});
+
+describe("a read's answers as R writes them, and busy as a refusal (Spec 2125)", () => {
+  const page = {
+    v: 1 as const,
+    outcome: 'answered' as const,
+    next: null,
+    read: 'decisions' as const,
+    unlisted: 0,
+    decisions: { generatedAt: '2026-12-09T00:00:00.000Z', workspaces: [] },
+  };
+
+  it('writes the envelope first, then the read, as one page', () => {
+    expect(readPageJson(page)).toBe(
+      '{"v":1,"outcome":"answered","read":"decisions","next":null,"unlisted":0,"decisions":{"generatedAt":"2026-12-09T00:00:00.000Z","workspaces":[]}}',
+    );
+    const encoded = encodeReadAnswer(page);
+    expect(encoded.headers).toEqual({ 'content-type': 'application/json', [PEER_HEADER.outcome]: 'answered' });
+    expect(Buffer.from(encoded.body).toString('utf8')).toBe(readPageJson(page));
+  });
+
+  it('throws rather than send a page past the answer cap', () => {
+    const big = { ...page, decisions: { generatedAt: page.decisions.generatedAt, workspaces: [{ path: 'x'.repeat(70_000) }] } };
+    expect(() => encodeReadAnswer(big as unknown as typeof page)).toThrow();
+  });
+
+  it('refuses a read busy with retryAfterSec, which S reads as the receiver\'s refusal of a query only', () => {
+    const encoded = encodeReceiverAnswer({ outcome: 'refused', reason: 'busy', retryAfterSec: 10, detail: 'too slow' });
+    expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toEqual({
+      v: 1,
+      outcome: 'refused',
+      reason: 'busy',
+      retryAfterSec: 10,
+      detail: 'too slow',
+    });
+    expect(classifyRelayAnswer(encodedAsCall(encoded), query)).toEqual({
+      decidedBy: 'receiver',
+      status: 200,
+      outcome: 'refused',
+      reason: 'busy',
+      answer: { v: 1, outcome: 'refused', reason: 'busy', retryAfterSec: 10, detail: 'too slow' },
+    });
+    // A message is never refused busy: S cannot take that as final, so it is a fault of the Tower.
+    expect(classifyRelayAnswer(encodedAsCall(encoded), message)).toMatchObject({ decidedBy: 'none', reason: 'tower-error' });
+  });
+
+  it('keeps busy a held reason for a message, with no retryAfterSec', () => {
+    const held = encodeReceiverAnswer({ outcome: 'held', reason: 'busy' });
+    expect(classifyRelayAnswer(encodedAsCall(held), message)).toMatchObject({
+      decidedBy: 'receiver',
+      outcome: 'held',
+      reason: 'busy',
+      answer: { v: 1, outcome: 'held', reason: 'busy' },
+    });
+    const stray = classifyRelayAnswer(answered(200, { v: 1, outcome: 'held', reason: 'busy', retryAfterSec: 10 }), message);
+    expect(stray.answer).toEqual({ v: 1, outcome: 'held', reason: 'busy' });
+  });
+
+  it('types busy with retryAfterSec, and retryAfterSec with no other refusal but rate-limited', () => {
+    // @ts-expect-error a busy refusal says when to ask again
+    const noRetry: Parameters<typeof encodeReceiverAnswer>[0] = { outcome: 'refused', reason: 'busy' };
+    expect(noRetry.outcome).toBe('refused');
+    // @ts-expect-error `retryAfterSec` goes only with `rate-limited` and `busy`
+    const stray: Parameters<typeof encodeReceiverAnswer>[0] = { outcome: 'refused', reason: 'too-large', retryAfterSec: 3 };
+    expect(stray.outcome).toBe('refused');
   });
 });
 

@@ -140,6 +140,10 @@ export const PEER_MAX_ROLES = 8;
 export const PEER_READ_NAMES = ['machine', 'agents', 'decisions'] as const;
 export type PeerReadName = (typeof PEER_READ_NAMES)[number];
 
+/** What a query asks (Spec 2125 sections 7 and 8): discovery is `addresses`; the rest are reads. */
+export const PEER_QUERY_WHATS = ['addresses', ...PEER_READ_NAMES] as const;
+export type PeerQueryWhat = (typeof PEER_QUERY_WHATS)[number];
+
 // ---------------------------------------------------------------------------
 // Section 4: the relay call, S → C.
 // ---------------------------------------------------------------------------
@@ -182,10 +186,17 @@ export interface PeerMessagePayload {
   body: string;
 }
 
-/** The payload of kind `query` (discovery). */
+/**
+ * The payload of kind `query`: discovery (`addresses`), or one of the reads (Spec 2125 section 7).
+ * `workspace` and `page` go only with a read: `workspace` narrows it to the workspace that answers
+ * to that name (an address component), and `page` is the cursor an earlier page of the same read
+ * gave as `next` (at most 512 base64url characters), which the asker never reads or builds.
+ */
 export interface PeerQueryPayload {
   sentAt: number;
-  what: 'addresses';
+  what: PeerQueryWhat;
+  workspace?: string;
+  page?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -256,7 +267,13 @@ export type PeerReceiverRefusalReason =
   | 'unsupported-version'
   | 'mismatch'
   | 'dismissed'
-  | 'malformed';
+  | 'malformed'
+  /**
+   * Spec 2125: a read this Tower could not build within 4 seconds, with `retryAfterSec`. Given only
+   * to reads, which only Towers that know reads ask. Distinct from a held message's `busy`: the
+   * outcome says which it is.
+   */
+  | 'busy';
 
 /** Why C refuses a relay call. */
 export type PeerCloudRefusalReason =
@@ -301,7 +318,7 @@ export type PeerAnswer =
   | (PeerAnswerBase & {
       outcome: 'refused';
       reason: PeerReceiverRefusalReason | PeerCloudRefusalReason;
-      /** Seconds until the sender may try again; only with `rate-limited`. */
+      /** Seconds until the sender may try again; only with `rate-limited`, and with `busy` (a read). */
       retryAfterSec?: number;
       /** The versions the answering party speaks; with `unsupported-version`. */
       supported?: number[];

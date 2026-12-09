@@ -31,6 +31,7 @@ import { createReceiver, type ReceiverDeps } from '../peer/receiver.js';
 import { setSwitch } from '../peer/switch.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
+import { NO_READS } from './helpers/peer-read-fixtures.js';
 
 const T0 = Date.UTC(2026, 11, 8, 6, 0, 0, 0);
 const OLD = { [RETIRED_MACHINE_MANAGER_ENV]: '1' };
@@ -140,6 +141,7 @@ describe("a message from another Tower addressed by 4.0.0's kind", () => {
         lookups.push(address);
         return { found: false, reason: 'no-such-agent' };
       },
+      reads: NO_READS,
       discoverable: () => [],
       deliverWithin: async () => ({ started: false }),
       onHeldChanged: () => {},

@@ -24,8 +24,8 @@ import type Database from 'better-sqlite3';
 import type { PeerOutcome, PeerRequestKind } from '@cluesmith/codev-types';
 import type { PeerEntryEvent } from '../lib/tunnel-client.js';
 import type { ReceiverAnswer } from './contract.js';
-import type { DiscoveryAnswer } from './discovery.js';
-import { countAggregate, insertRecord, type PeerGrantSubject } from './store.js';
+import type { DiscoveryAnswer, ReadAnswer } from './discovery.js';
+import { countAggregate, insertRecord, type PeerGrantSubject, type PeerQueryWhat } from './store.js';
 
 /** What the receiver knows of a request it was handed, at the point it answered. */
 export interface InboundFacts {
@@ -41,14 +41,19 @@ export interface InboundFacts {
   payloadSize: number;
   /** Once a grant admitted it (step 14): whether the sending Tower's own did, or only the role's (Spec 2125). */
   admittedBy: PeerGrantSubject | null;
+  /** A query's read once its payload was read (Spec 2125): `addresses`, or the read's name. */
+  queryWhat: PeerQueryWhat | null;
+  /** An answered query's size in bytes, never its content. */
+  answerSize: number | null;
 }
 
 /**
  * Record one answer the receiver gave, to a message or a query, with the grant subject that
- * admitted it. A `rate-limited` refusal is a flood and is counted against the sending Tower,
- * kept apart by that subject; every other answer is its own row.
+ * admitted it, and for a query what it asked and the answer's size. A `rate-limited` refusal is a
+ * flood and is counted against the sending Tower, kept apart by that subject and by what was asked,
+ * so a minute of one read is one row apart from discovery's; every other answer is its own row.
  */
-export function recordInbound(db: Database.Database, facts: InboundFacts, answer: ReceiverAnswer | DiscoveryAnswer): void {
+export function recordInbound(db: Database.Database, facts: InboundFacts, answer: ReceiverAnswer | DiscoveryAnswer | ReadAnswer): void {
   const reason = 'reason' in answer ? answer.reason : null;
   if (answer.outcome === 'refused' && answer.reason === 'rate-limited') {
     countAggregate(db, {
@@ -57,6 +62,7 @@ export function recordInbound(db: Database.Database, facts: InboundFacts, answer
       sender: { peerTowerId: facts.peerTowerId },
       outcome: 'refused',
       reason,
+      queryWhat: facts.queryWhat,
       admittedBy: facts.admittedBy,
     });
     return;
@@ -74,6 +80,8 @@ export function recordInbound(db: Database.Database, facts: InboundFacts, answer
     payloadSize: facts.payloadSize,
     outcome: answer.outcome,
     reason,
+    queryWhat: facts.queryWhat,
+    answerSize: facts.answerSize,
     admittedBy: facts.admittedBy,
   });
 }
@@ -96,6 +104,7 @@ export function recordUnanswered(db: Database.Database, facts: InboundFacts): vo
     payloadSize: facts.payloadSize,
     outcome: 'unavailable',
     reason: 'no-answer',
+    queryWhat: facts.queryWhat,
     admittedBy: facts.admittedBy,
   });
 }

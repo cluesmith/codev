@@ -14,6 +14,7 @@ import {
   handleTunnelEndpoint,
   type TunnelDeps,
 } from '../servers/tower-tunnel.js';
+import { NO_READS } from './helpers/peer-read-fixtures.js';
 
 // ---------------------------------------------------------------------------
 // Mocks (vi.hoisted ensures these exist before vi.mock factories run)
@@ -102,6 +103,7 @@ vi.mock('../peer/cloud-wiring.js', () => ({
   shutdownPeerCloud: vi.fn(),
   startPeerOutbox: vi.fn(),
   currentRegistration: () => null,
+  peerReadDelayMs: () => undefined,
 }));
 
 vi.mock('../lib/nonce-store.js', () => ({
@@ -141,6 +143,7 @@ function makeDeps(overrides: Partial<TunnelDeps> = {}): TunnelDeps {
     log: vi.fn(),
     workspaceTerminals: new Map(),
     terminalManager: null,
+    peerReads: NO_READS,
     ...overrides,
   };
 }

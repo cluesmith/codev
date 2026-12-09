@@ -212,6 +212,8 @@ export function logEntryView(record: PeerRecordRow, nameOf: PeerNamer, sent: Rea
     payloadSize: record.payloadSize,
     outcome: record.outcome,
     reason: record.reason,
+    read: record.queryWhat ?? null,
+    answerSize: record.answerSize ?? null,
     admittedBy: record.admittedBy ?? null,
     message,
   };

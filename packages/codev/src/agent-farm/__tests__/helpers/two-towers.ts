@@ -285,16 +285,17 @@ export class HarnessTower {
   }
 
   /**
-   * A builder as `afx spawn` leaves one: a worktree directory, a live inert terminal, and
-   * its row in this Tower's database naming the architect that spawned it. A test Tower has
-   * no spawn, so the row is written here, into this Tower's own throwaway database.
+   * A builder as `afx spawn` leaves one: a worktree directory, a live inert terminal (running
+   * `script`, by default the inert one), and its row in this Tower's database naming the
+   * architect that spawned it. A test Tower has no spawn, so the row is written here, into
+   * this Tower's own throwaway database.
    */
-  async addBuilder(workspacePath: string, id: string, dirName: string, spawnedBy: string): Promise<string> {
+  async addBuilder(workspacePath: string, id: string, dirName: string, spawnedBy: string, script = INERT_SCRIPT): Promise<string> {
     const worktree = join(workspacePath, '.builders', dirName);
     mkdirSync(worktree, { recursive: true });
     const res = await this.json<unknown>('POST', '/api/terminals', {
       command: '/bin/sh',
-      args: ['-c', INERT_SCRIPT],
+      args: ['-c', script],
       cwd: worktree,
       cols: 80,
       rows: 24,

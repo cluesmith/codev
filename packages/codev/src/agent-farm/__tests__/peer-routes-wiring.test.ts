@@ -19,13 +19,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as store from '../peer/store.js';
 import { handleRequest, type RouteContext } from '../servers/tower-routes.js';
+import { getInstances } from '../servers/tower-instances.js';
 
 const holder = vi.hoisted(() => ({ db: null as unknown as Database.Database }));
 vi.mock('../db/index.js', () => ({ getGlobalDb: () => holder.db, getDb: () => holder.db, closeDb: vi.fn() }));
@@ -75,6 +76,8 @@ vi.mock('../servers/tower-messages.js', () => ({
   broadcastMessage: vi.fn(),
   runningWorkspacePaths: vi.fn(() => []),
   isResolveError: vi.fn((r: unknown) => typeof r === 'object' && r !== null && 'code' in r),
+  // The workspace a read names: `codev` only, as the registry in this file has it.
+  resolveRemoteWorkspace: vi.fn((name: string) => (name === 'codev' ? workspace : null)),
 }));
 vi.mock('../utils/message-format.js', () => ({
   formatArchitectMessage: vi.fn((_to: string, msg: string) => msg),
@@ -314,6 +317,27 @@ describe('the peer routes through handleRequest', () => {
     ]);
     // A role grant names no Tower in the list's "may message".
     expect((await call('GET', '/api/peer/towers')).body.towers).toMatchObject([{ towerId: DEVVM, mayMessage: [] }]);
+  });
+
+  it("answer this Tower's own read from the projection a peer gets, narrowed to a workspace, and refuse what it cannot serve (Spec 2125)", async () => {
+    // The decisions read covers the running workspaces: this one, a directory without a decisions file.
+    mkdirSync(workspace);
+    const running = [{ workspacePath: workspace, workspaceName: 'codev', running: true }] as unknown as Awaited<ReturnType<typeof getInstances>>;
+    vi.mocked(getInstances).mockResolvedValueOnce(running).mockResolvedValueOnce(running);
+    const read = await call('GET', '/api/peer/read?read=decisions');
+    expect(read.status).toBe(200);
+    expect(Object.keys(read.body).sort()).toEqual(['decisions', 'read', 'unlisted']);
+    expect(read.body).toMatchObject({ read: 'decisions', unlisted: 0 });
+    const decisions = read.body.decisions as { generatedAt: string; workspaces: Array<Record<string, unknown>> };
+    expect(decisions.workspaces).toEqual([{ path: workspace, name: 'codev', hasFile: false, items: null }]);
+
+    const narrowed = await call('GET', '/api/peer/read?read=decisions&workspace=codev');
+    expect((narrowed.body.decisions as typeof decisions).workspaces.map((w) => w.path)).toEqual([workspace]);
+    expect(await call('GET', '/api/peer/read?read=decisions&workspace=nowhere')).toMatchObject({ status: 404, body: { error: 'NOT_FOUND' } });
+    expect(await call('GET', '/api/peer/read?read=processes')).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });
+    expect(await call('GET', '/api/peer/read')).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });
+    expect(await call('GET', '/api/peer/read?read=machine&tower=devvm')).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });
+    expect((await call('POST', '/api/peer/read?read=machine')).status).toBe(405);
   });
 
   it('answer an unknown peer path with a coded 404, so a client can tell it from an older Tower', async () => {
