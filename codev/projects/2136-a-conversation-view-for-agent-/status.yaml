@@ -20,17 +20,17 @@ plan_phases:
     status: complete
   - id: page_drawing
     title: 'Drawing the conversation: markdown, renderers, one column'
-    status: in_progress
+    status: complete
   - id: page_stream_and_switch
     title: The setting, the switch and the stream in the dashboard
-    status: pending
+    status: in_progress
   - id: page_live_and_cards
     title: The live card, the swap and the cards in the page
     status: pending
   - id: prefix_e2e_and_contract
     title: End to end through the prefix, and the release contract check
     status: pending
-current_plan_phase: page_drawing
+current_plan_phase: page_stream_and_switch
 gates:
   spec-approval:
     status: approved
@@ -46,8 +46,8 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 3
-build_complete: true
+iteration: 1
+build_complete: false
 history:
   - iteration: 1
     plan_phase: setting_and_wire
@@ -218,7 +218,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2136/codev/projects/2136-a-conversation-view-for-agent-/2136-page_drawing-iter3-claude.txt
 started_at: '2026-12-09T01:54:47.182Z'
-updated_at: '2026-12-09T12:16:00.607Z'
+updated_at: '2026-12-09T12:16:03.345Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-09T03:23:48.491Z'
@@ -238,6 +238,8 @@ context_refreshes:
   - boundary: plan-phase:page_drawing
     at: '2026-12-09T10:35:49.940Z'
     acknowledged_at: '2026-12-09T10:37:11.255Z'
+  - boundary: plan-phase:page_stream_and_switch
+    at: '2026-12-09T12:16:03.345Z'
 force_advanced:
   phase: page_drawing
   iteration: 3
