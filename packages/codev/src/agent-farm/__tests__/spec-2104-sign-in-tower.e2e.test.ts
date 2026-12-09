@@ -51,7 +51,6 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
   let claude: StubClaude;
   let workspace: string;
   let unnamed: string;
-  let towerTmp: string;
 
   /** The stub's `auth status` from now on: the CLI prints the status and exits 1 when signed out. */
   function setSignedIn(signedIn: boolean): void {
@@ -107,8 +106,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
     claude = createStubClaude();
     setSignedIn(false);
 
+    // Tower lists no workspace under a temp directory (`isTempDirectory`: its TMPDIR, and `/tmp/`
+    // on Linux), and the status route and `afx status` read that listing. The workspaces go where
+    // the other e2e workspaces go instead.
+    const testBase = path.join(os.homedir(), '.agent-farm', 'test-workspaces');
+    fs.mkdirSync(testBase, { recursive: true });
     const newWorkspace = (prefix: string): string => {
-      const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+      const dir = fs.realpathSync(fs.mkdtempSync(path.join(testBase, prefix)));
       fs.mkdirSync(path.join(dir, 'codev'));
       fs.writeFileSync(path.join(dir, 'codev', '.keep'), '');
       execFileSync('git', ['init', '-q'], { cwd: dir, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
@@ -121,12 +125,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
     // Its architects run the stub with no harness named: the gate cannot tell their sign-in.
     unnamed = newWorkspace('codev-2104-unnamed-');
 
-    // Tower lists no workspace inside its temp directory (`isTempDirectory`), and the status route
-    // and `afx status` read that listing. A person's workspace is never there; this one is, so the
-    // scratch Tower gets a temp directory of its own instead.
-    towerTmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2104-tower-tmp-')));
     tower = await TestTower.create({
-      TMPDIR: towerTmp,
       CODEV_TOWER_HARNESS_PATH: stubs,
       CODEV_CLAUDE_BIN: claude.bin,
       // The architects are the stub harness too; Tower detects no harness from the command, so they
@@ -148,7 +147,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2104 S1–S2 — a scratch T
     }
     await tower?.destroy();
     claude?.cleanup();
-    for (const dir of [stubs, workspace, unnamed, towerTmp]) if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of [stubs, workspace, unnamed]) if (dir) fs.rmSync(dir, { recursive: true, force: true });
   }, 60_000);
 
   it('S1: neither the Machine Manager nor the architect starts, and every surface says `not signed in` with `claude auth login`', async () => {
