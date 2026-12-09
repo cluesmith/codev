@@ -15,6 +15,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { MachineManagerActionResponse, MachineManagerState } from '@cluesmith/codev-types';
+import { firstRunScreenWords, isFirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
 import { Terminal } from '../components/Terminal.js';
 import { getAuthHeaders } from '../lib/api.js';
 import { getApiBase } from '../lib/constants.js';
@@ -46,11 +47,20 @@ export function describeMachineManager(state: MachineManagerState | null): strin
         ? `Running${harness}.`
         : sentence(`Running${harness}; whether it is ready is not known: ${state.reason}`);
     case 'not-ready':
+      // Spec 2104 (F1): a first-run screen the render gate named, in the sdk's words, and the way
+      // to answer it here: its terminal, below.
+      if (isFirstRunScreen(state.firstRunScreen)) {
+        const answer = state.firstRunScreen === 'sign-in' ? 'Sign in' : 'Answer it';
+        return `Not ready${harness}: ${firstRunScreenWords(state.firstRunScreen)}. ${answer} in its terminal, below.`;
+      }
       // Tower's own reason points to `afx manager attach`; here the terminal is on screen. Tower
       // only knows no ready prompt appeared in time, so this says what that may mean, not which.
       return `Not ready${harness}: it has not reached its ready prompt in the time Tower allows. `
         + 'Its terminal, below, may be showing a folder-trust or sign-in prompt to answer there, '
         + 'or it may still be starting.';
+    case 'not-signed-in':
+      // Spec 2104 S1 (#2102): its reason names the sign-in command and that Tower starts it.
+      return sentence(`Not started${harness}: ${state.reason}`);
     case 'stopped':
       return state.reason ? sentence(`Stopped: ${state.reason}`) : 'Stopped.';
     case 'off':
@@ -146,6 +156,10 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
         <p className="codev-mm-pane__status" role="status" data-state={state?.state ?? 'unknown'}>
           {describeMachineManager(state)}
         </p>
+        {/* Spec 2104 S1: started without a sign-in check, its command naming no known harness. */}
+        {state?.signInNotChecked && (
+          <p className="codev-mm-pane__note">Sign-in not checked: {state.signInNotChecked.replace(/^sign-in not checked: /, '')}.</p>
+        )}
         {label !== null && (
           <div className="codev-mm-pane__controls">
             <button

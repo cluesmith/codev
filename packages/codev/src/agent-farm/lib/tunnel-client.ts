@@ -246,6 +246,21 @@ const BLOCKED_PATH_SEGMENT = /(^|\/)api\/(tunnel\/|ide(\/|$)|shutdown(\/|$)|agen
 export const TUNNEL_PROXY_HEADER = 'x-codev-tunnel-proxy';
 
 /**
+ * Whether a request reached Tower through Codev Cloud's tunnel: the one check every route that
+ * refuses tunnel-borne requests uses (grants, the remote-messaging switch, inbox release,
+ * workspace import, cutover, shutdown). Any value of the marker counts: for a refusal the
+ * wider test is the safe one.
+ */
+export function isOverTunnel(req: Pick<http.IncomingMessage, 'headers'>): boolean {
+  return req.headers[TUNNEL_PROXY_HEADER] !== undefined;
+}
+
+/** The refusal's text, one sentence naming the act: "<act> is done on this Tower's own machine, …". */
+export function notOverTunnelMessage(act: string): string {
+  return `${act} is done on this Tower's own machine, not through Codev Cloud.`;
+}
+
+/**
  * Headers this client owns outright: whatever the cloud side sent under these
  * names is dropped before ours is stamped, so none of them can be forged or
  * suppressed from outside (#1586).

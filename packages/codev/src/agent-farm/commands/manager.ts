@@ -30,10 +30,10 @@ export function isLiveState(state: MachineManagerStateName): boolean {
 /**
  * One line for a person: the state, then its harness and, for a live harness whose screen
  * Tower cannot read, that its readiness is not known. `running (claude)`,
- * `running (opencode; readiness not known)`, `not ready (claude)`, `off`.
+ * `running (opencode; readiness not known)`, `not ready (claude)`, `not signed in (claude)`, `off`.
  */
 export function describeMachineManagerState(mm: MachineManagerState): string {
-  const name = mm.state === 'not-ready' ? 'not ready' : mm.state;
+  const name = mm.state === 'not-ready' ? 'not ready' : mm.state === 'not-signed-in' ? 'not signed in' : mm.state;
   const notes: string[] = [];
   if (mm.harness) notes.push(mm.harness);
   if (isLiveState(mm.state) && !mm.readinessKnown) notes.push('readiness not known');
@@ -45,7 +45,7 @@ function colouredState(mm: MachineManagerState): string {
   const text = describeMachineManagerState(mm);
   if (mm.state === 'running') return chalk.green(text);
   if (mm.state === 'failed') return chalk.red(text);
-  if (mm.state === 'not-ready' || mm.state === 'starting') return chalk.yellow(text);
+  if (mm.state === 'not-ready' || mm.state === 'not-signed-in' || mm.state === 'starting') return chalk.yellow(text);
   return chalk.gray(text);
 }
 
@@ -56,6 +56,8 @@ function colouredState(mm: MachineManagerState): string {
 export function renderMachineManagerUnderTower(mm: MachineManagerState): void {
   logger.kv('  Machine Manager', colouredState(mm));
   if (mm.reason) logger.info(`    ${mm.reason}`);
+  // Spec 2104 S1: started without a sign-in check, its command naming no harness Codev knows.
+  if (mm.signInNotChecked) logger.info(`    ${mm.signInNotChecked}`);
 }
 
 /** Why Tower could not be asked, worded for a person. */
@@ -91,6 +93,7 @@ export async function managerStatus(options: ManagerOptions & { json?: boolean }
   logger.kv('  Since', age === null ? mm.since : `${mm.since} (${age === 'just now' ? age : `${age} ago`})`);
   if (mm.terminalId) logger.kv('  Terminal', mm.terminalId);
   if (mm.reason) logger.kv('  Reason', mm.reason);
+  if (mm.signInNotChecked) logger.kv('  Sign-in', mm.signInNotChecked);
 }
 
 /**

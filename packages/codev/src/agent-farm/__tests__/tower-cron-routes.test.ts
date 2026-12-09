@@ -11,8 +11,10 @@ import type { RouteContext } from '../servers/tower-routes.js';
 // Mocks
 // ============================================================================
 
-const { mockGetAllTasks, mockExecuteTask, mockGetTaskId, mockDbPrepare } = vi.hoisted(() => ({
+const { mockGetAllTasks, mockExecuteTask, mockGetTaskId, mockDbPrepare, mockCronHold } = vi.hoisted(() => ({
   mockGetAllTasks: vi.fn(() => []),
+  // Spec 2104 (C2): why a workspace's tasks are held; null for every workspace unless a test says.
+  mockCronHold: vi.fn((_ws: string): string | null => null),
   mockExecuteTask: vi.fn(async () => ({ result: 'success', output: 'ok' })),
   mockGetTaskId: vi.fn((ws: string, name: string) => `${ws}:${name}`),
   mockDbPrepare: vi.fn().mockReturnValue({
@@ -26,6 +28,7 @@ vi.mock('../servers/tower-cron.js', () => ({
   executeTask: (task: unknown) => mockExecuteTask(task),
   getTaskId: (ws: string, name: string) => mockGetTaskId(ws, name),
   loadWorkspaceTasks: vi.fn(() => []),
+  cronHold: (ws: string) => mockCronHold(ws),
 }));
 
 vi.mock('../db/index.js', () => ({
@@ -206,6 +209,27 @@ describe('GET /api/cron/tasks', () => {
     expect(body[0].workspacePath).toBe('/ws');
     expect(body[0].last_run).toBe(1000);
     expect(body[0].last_result).toBe('success');
+    expect(body[0].held).toBeNull();
+  });
+
+  it("marks each task of a held workspace with the scheduler's reason (Spec 2104 C2)", async () => {
+    mockGetAllTasks.mockReturnValue([
+      { name: 'Copied', schedule: '@hourly', enabled: true, command: 'a', message: 'A', target: 'architect', timeout: 30, workspacePath: '/copy' },
+      { name: 'Local', schedule: '@hourly', enabled: true, command: 'b', message: 'B', target: 'architect', timeout: 30, workspacePath: '/local' },
+    ]);
+    mockCronHold.mockImplementation((ws: string) => (ws === '/copy' ? 'copy until cutover' : null));
+    try {
+      const list = makeRes();
+      await handleRequest(makeReq('GET', '/api/cron/tasks'), list, makeCtx());
+      expect(JSON.parse(list._body).map((t: { name: string; held: string | null }) => [t.name, t.held]))
+        .toEqual([['Copied', 'copy until cutover'], ['Local', null]]);
+
+      const status = makeRes();
+      await handleRequest(makeReq('GET', '/api/cron/tasks/Copied/status?workspace=/copy'), status, makeCtx());
+      expect(JSON.parse(status._body).held).toBe('copy until cutover');
+    } finally {
+      mockCronHold.mockImplementation(() => null);
+    }
   });
 
   it('filters by workspace query param', async () => {

@@ -5,13 +5,55 @@
  * Tower is the single daemon that manages all workspaces.
  */
 
+import os from 'node:os';
+import { formatCopyNotice, type HeldStart, type SignInNotChecked } from '@cluesmith/codev-types';
 import type { StartOptions } from '../types.js';
 import { getConfig } from '../utils/index.js';
 import { logger, fatal } from '../utils/logger.js';
 import { openBrowser } from '../utils/shell.js';
-import { getTowerClient } from '../lib/tower-client.js';
+import { getTowerClient, type TowerClient } from '../lib/tower-client.js';
 import { checkTower } from '../lib/tower-check.js';
+import { runTrustOffer } from '../lib/claude-trust.js';
+import { askOnTerminal, isInteractiveTerminal } from '../lib/terminal-question.js';
 import { towerStart } from './tower.js';
+import { towerAnswerTrustCall, trustAnswerRecorder, type AnswerTrustCall } from '../lib/workspace-import/trust-answer.js';
+import { printable } from '../lib/unprintable.js';
+
+/** What `start` uses of the Tower client. */
+export type StartTowerClient = Pick<TowerClient, 'towerPort' | 'probeHealth' | 'activateWorkspace' | 'getWorkspaceUrl'>;
+
+/** Seams; production passes nothing and gets the real ones. */
+export interface StartDeps {
+  client?: StartTowerClient;
+  /** The home directory holding Claude Code's `.claude.json`, for the trust offer (Spec 2104 F2). */
+  homeDir?: string;
+  /** Whether a person can answer the trust offer: stdin and stdout are both terminals. */
+  interactive?: boolean;
+  ask?: (question: string) => Promise<string>;
+  /** Records the answer to the trust offer; Tower's import route by default. */
+  answerTrust?: AnswerTrustCall;
+}
+
+/**
+ * Spec 2104 (S1–S2, #2102): what `afx workspace start` says of the architects Tower held back
+ * because their harness reports signed out: one line each, with the sign-in command, then that
+ * Tower keeps them waiting only while it runs.
+ */
+export function heldStartLines(held: readonly HeldStart[]): string[] {
+  if (held.length === 0) return [];
+  return [
+    ...held.map((h) => `Architect '${printable(h.agent)}' not started: ${h.words}.`),
+    'Tower keeps them waiting while it runs; after a Tower restart, run `afx workspace start` again.',
+  ];
+}
+
+/**
+ * Spec 2104 S1: one line per architect started without a sign-in check, because its command names
+ * no harness Codev knows; the words name the setting that tells Tower its harness.
+ */
+export function signInNotCheckedLines(notChecked: readonly SignInNotChecked[]): string[] {
+  return notChecked.map((n) => `Architect '${printable(n.agent)}': ${n.words}.`);
+}
 
 /**
  * Start via tower API (Phase 3 - Spec 0090)
@@ -21,7 +63,7 @@ import { towerStart } from './tower.js';
  * 2. Call tower's activate API
  * 3. Open browser to tower URL
  */
-export async function start(options: StartOptions = {}): Promise<void> {
+export async function start(options: StartOptions = {}, deps: StartDeps = {}): Promise<void> {
   const config = getConfig();
   const workspacePath = config.workspaceRoot;
 
@@ -29,7 +71,7 @@ export async function start(options: StartOptions = {}): Promise<void> {
   logger.kv('Workspace', workspacePath);
 
   // Create tower client
-  const client = getTowerClient();
+  const client = deps.client ?? getTowerClient();
 
   // Check if tower is running. Only a refused connection means "start one": a Tower that
   // accepted the connection but did not answer is left alone, never replaced (#1901).
@@ -62,12 +104,36 @@ export async function start(options: StartOptions = {}): Promise<void> {
   }
   // Issue #2083: an architect Tower cannot identify will have its mail held.
   for (const notice of result.mailNotices ?? []) logger.warn(notice);
+  // Spec 2104 (C1): a copy says so; its cron tasks are held until cutover (C2).
+  if (result.copyOf) {
+    logger.warn(`This workspace is a ${printable(formatCopyNotice(result.copyOf))}. `
+      + 'Its cron tasks are held. When it should be the live one, run `afx workspace cutover` here.');
+  }
+  // Spec 2104 (S1): architects not started because their harness reports signed out.
+  const held = result.held ?? [];
+  for (const line of heldStartLines(held)) logger.warn(line);
+  // Spec 2104 (S1): architects started without a sign-in check (their command names no known harness).
+  for (const line of signInNotCheckedLines(result.signInNotChecked ?? [])) logger.info(line);
+  // Spec 2104 (F2): the deferred trust offer. Made only here, by this command in the person's
+  // terminal: Tower's own activations (reconcile, the dashboard) never reach this code.
+  if (result.pendingTrustOffer && result.pendingTrustOffer.length > 0) {
+    await runTrustOffer({
+      home: deps.homeDir ?? os.homedir(),
+      paths: result.pendingTrustOffer,
+      io: {
+        interactive: deps.interactive ?? isInteractiveTerminal(),
+        ask: deps.ask ?? askOnTerminal,
+        print: (line) => console.log(printable(line)),
+      },
+      record: trustAnswerRecorder(deps.answerTrust ?? towerAnswerTrustCall(client.towerPort.port), workspacePath),
+    });
+  }
 
   // Get workspace URL from tower
   const workspaceUrl = client.getWorkspaceUrl(workspacePath);
 
   logger.blank();
-  logger.success('Agent Farm started!');
+  logger.success(held.length > 0 ? 'Workspace activated; its architects start once signed in.' : 'Agent Farm started!');
   logger.kv('Overview', workspaceUrl);
 
   // Open browser only if Tower wasn't already running (user already has it open)

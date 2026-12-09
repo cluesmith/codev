@@ -33,7 +33,7 @@ import base, { MACHINE_MANAGER_SUITE } from './playwright.config.js';
 import { checkPeersDir, liveDirs, peersDirs } from './src/agent-farm/__tests__/e2e/peers-isolation.js';
 import { MACHINE_MANAGER_RUN_ROOT } from './src/agent-farm/__tests__/e2e/machine-manager-teardown.js';
 import { OFF_TOWER_GRACE_MS, offTower, prepareOffTower } from './src/agent-farm/__tests__/e2e/machine-manager-off-tower.js';
-import { prepareUsageTower, USAGE_STUB_SERVER, usageTower, usageTowerEnv } from './src/agent-farm/__tests__/e2e/machine-manager-usage-tower.js';
+import { prepareUsageTower, USAGE_STUB_SERVER, usageTower, usageTowerEnv, writeSignedInClaudeStub } from './src/agent-farm/__tests__/e2e/machine-manager-usage-tower.js';
 import { emptyUsageHome } from './src/agent-farm/__tests__/e2e/usage-home-env.js';
 
 const LIVE_TOWER_PORT = 4100;
@@ -59,6 +59,10 @@ if (created) prepareOffTower(off);
 // Spec 2093: the third Tower, whose usage read finds made-up quota, and the stub it calls.
 const usage = usageTower(dirs, Number(port));
 if (created) prepareUsageTower(usage);
+// Spec 2104 S1: Tower checks claude's sign-in before it starts the Machine Manager. The main and
+// the off Tower check this stub, which reports signed in, never the machine's own claude.
+const signedInClaude = path.join(path.dirname(dirs.agentFarm), 'signed-in-claude', 'claude');
+if (created) writeSignedInClaudeStub(signedInClaude);
 
 export default defineConfig({
   ...base,
@@ -83,6 +87,7 @@ export default defineConfig({
         CODEV_TOWER_MACHINE_MANAGER: '',
         CODEV_TOWER_MACHINE_MANAGER_COMMAND: `${process.execPath} ${STUB}`,
         TOWER_ARCHITECT_CMD: `${process.execPath} ${ARCHITECT_STUB}`,
+        CODEV_CLAUDE_BIN: signedInClaude,
         // Spec 2093 (R11): no real credential, endpoint or agy for the Overview's figures.
         ...emptyUsageHome(path.join(dirs.home, 'empty-usage-home')),
       },
@@ -102,6 +107,7 @@ export default defineConfig({
         CODEV_TOWER_MACHINE_MANAGER_COMMAND: off.command,
         CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS: String(OFF_TOWER_GRACE_MS),
         TOWER_ARCHITECT_CMD: `${process.execPath} ${ARCHITECT_STUB}`,
+        CODEV_CLAUDE_BIN: signedInClaude,
         ...emptyUsageHome(path.join(off.dirs.home, 'empty-usage-home')),
       },
     },

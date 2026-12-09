@@ -13,7 +13,9 @@
 
 import { basename, dirname, join } from 'node:path';
 import { parseWorktreeList, type WorktreeEntry } from '../../commands/check/roots.js';
-import { UNPRINTABLE_CHAR } from './unprintable.js';
+import { printable, UNPRINTABLE_CHAR } from './unprintable.js';
+
+export { printable };
 import { comparablePath } from './builder-scaffold.js';
 import { gitArgv, gitComplaint } from './git-argv.js';
 
@@ -81,15 +83,6 @@ export function parseHold(lockText: string): ParsedHold {
   if (codevHold !== 1 || typeof by !== 'string' || typeof at !== 'string' || typeof reason !== 'string') return foreign;
   if (!isSetterSpelling(by) || !isHoldTimestamp(at) || validateHoldReason(reason) !== null) return foreign;
   return { kind: 'codev', record: { by, at, reason } };
-}
-
-/**
- * Text safe to print: control characters and bidirectional overrides are shown as `\uXXXX`
- * escapes. A foreign lock's reason is anyone's text, and printed raw an escape sequence could
- * rewrite the terminal.
- */
-export function printable(text: string): string {
-  return text.replace(new RegExp(UNPRINTABLE_CHAR.source, 'g'), (ch) => `\\u${ch.codePointAt(0)!.toString(16).padStart(4, '0')}`);
 }
 
 /** One line naming a hold, as cleanup's reasons and the hold commands print it. */

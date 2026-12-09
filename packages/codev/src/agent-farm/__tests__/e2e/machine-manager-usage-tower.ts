@@ -120,6 +120,24 @@ function writeScript(file: string, lines: string[]): void {
   fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o755 });
 }
 
+/**
+ * A `claude` the harness check reads as installed and signed in, and nothing else: it answers
+ * `--version` and `auth status` only. The suites' Towers pin their claude check to it
+ * (`CODEV_CLAUDE_BIN`), so no check runs the machine's own claude, and the sign-in gate (Spec 2104
+ * S1) starts their Machine Manager whatever that claude would say under a scratch home.
+ */
+export function writeSignedInClaudeStub(file: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeScript(file, [
+    '#!/bin/sh',
+    'case "$1" in',
+    // The check refuses a claude older than the review lane's floor.
+    `  --version) echo "${CLAUDE_MIN_VERSION} (Claude Code)" ;;`,
+    `  auth) echo '${JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'max' })}' ;;`,
+    'esac',
+  ]);
+}
+
 /** Its directories, stubs and fixture home. Before it starts; once per run. */
 export function prepareUsageTower(tower: UsageTower): void {
   for (const dir of [...Object.values(tower.dirs), tower.harnessPath]) fs.mkdirSync(dir, { recursive: true });
@@ -129,14 +147,7 @@ export function prepareUsageTower(tower: UsageTower): void {
   const which = ['/usr/bin/which', '/bin/which'].find((p) => fs.existsSync(p));
   if (!which) throw new Error('no which on this host');
   fs.symlinkSync(which, path.join(tower.harnessPath, 'which'));
-  writeScript(path.join(tower.harnessPath, 'claude'), [
-    '#!/bin/sh',
-    'case "$1" in',
-    // The check refuses a claude older than the review lane's floor.
-    `  --version) echo "${CLAUDE_MIN_VERSION} (Claude Code)" ;;`,
-    `  auth) echo '${JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'max' })}' ;;`,
-    'esac',
-  ]);
+  writeSignedInClaudeStub(path.join(tower.harnessPath, 'claude'));
   writeScript(path.join(tower.harnessPath, 'codex'), [
     '#!/bin/sh',
     'case "$1" in',

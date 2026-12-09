@@ -46,8 +46,8 @@ afterEach(() => {
 });
 
 describe('Spec 2093 — migration v23 (owner_input_blocks)', () => {
-  it('is not the newest step: v24 (Issue #2113) and v25 (Issue #2126) follow it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(25);
+  it('is not the newest step: v24 (Issue #2113), v25 (Issue #2126) and v26 (Spec 2104) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(26);
   });
 
   it('walks a v22 database to v23, adding the table and touching no other', () => {

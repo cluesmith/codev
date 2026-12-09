@@ -37,13 +37,17 @@ export function machineManagerPresence(): MachineManagerPresence | null {
  * (waiting on a prompt in its terminal, often a folder-trust or sign-in prompt), starting,
  * stopped or failed. Null when it is running, whatever the hold: then the hold's own reason
  * says why. The hold's reason itself is unchanged (`busy` or `no-live-pty`); this is words for
- * a person, beside it.
+ * a person, beside it. While it is not ready at a first-run screen the render gate named (Spec
+ * 2104 F1), its state's reason is that screen's words (`notReadyReason`), so the note names it.
  */
 export function machineManagerHoldNote(state: MachineManagerState): string | null {
   const why = state.reason === null ? '' : `: ${state.reason}`;
   switch (state.state) {
     case 'not-ready':
       return `The Machine Manager is not ready${why}. Messages to it are delivered once it reaches its ready prompt.`;
+    case 'not-signed-in':
+      // Spec 2104 S1: its reason names the sign-in command.
+      return `The Machine Manager has not started${why}. Messages to it are delivered once it has started and reached its ready prompt.`;
     case 'starting':
       return 'The Machine Manager is starting. Messages to it are delivered once it reaches its ready prompt.';
     case 'stopped':

@@ -51,6 +51,8 @@ vi.mock('../state.js', () => ({
   getArchitectByName: (ws: string, name: string) => mockGetArchitectByName(ws, name),
   lookupBuilderSpawningArchitect: (id: string, ws?: string) => mockLookupBuilderSpawningArchitect(id, ws),
   getRegisteredWorkspaces: () => mockGetRegisteredWorkspaces(),
+  // Spec 2104: no workspace here is a copy.
+  workspaceCopyOf: () => null,
 }));
 
 import { addressBook } from '../servers/tower-address-book.js';
