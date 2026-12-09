@@ -1,0 +1,14 @@
+id: '2145'
+title: call-inter-agent-communication
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-09T03:34:23.404Z'
+updated_at: '2026-12-09T03:34:23.405Z'
