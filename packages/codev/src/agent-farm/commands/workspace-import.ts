@@ -54,6 +54,7 @@ import { ArchiveReader, type ValidatedArchive, type ValidatedEntry } from '../li
 import { conversationsRoot } from '../lib/workspace-export/conversations.js';
 import { harnessFromCommand } from '../lib/workspace-export/rows.js';
 import { resumeCommandFor } from '../lib/workspace-import/builder-notices.js';
+import { notSupportedOnWindows } from '../lib/workspace-import/not-on-windows.js';
 import { importPathRefusals } from '../lib/workspace-import/protected-paths.js';
 import { towerAnswerTrustCall, trustAnswerRecorder, type AnswerTrustCall } from '../lib/workspace-import/trust-answer.js';
 import {
@@ -157,7 +158,6 @@ export class ImportFailedError extends Error {
   }
 }
 
-const WINDOWS_REASON = 'a workspace moves by absolute path, and Windows paths, links and conversation folders are not handled yet.';
 const DRY_RUN_TIMEOUT_MS = 2 * 60_000;
 /** Tower parses up to 72 MiB of rows and writes them in one transaction. */
 const IMPORT_TIMEOUT_MS = 10 * 60_000;
@@ -508,7 +508,7 @@ function agentHarnesses(rows: WorkspaceRows | null, commands: WorkspaceCommands 
 
 /** `afx workspace import`. Throws, with the reason, on any refusal or failure. */
 export async function workspaceImport(options: WorkspaceImportOptions, deps: WorkspaceImportDeps = {}): Promise<WorkspaceImportResult> {
-  if (isWindows()) throw new Error(`afx workspace import is not supported on Windows: ${WINDOWS_REASON}`);
+  if (isWindows()) throw new Error(notSupportedOnWindows('afx workspace import'));
   const platform = hostPlatform();
   if (platform !== 'darwin' && platform !== 'linux') {
     throw new Error(`afx workspace import is not supported on ${platform}: it runs on macOS and Linux.`);

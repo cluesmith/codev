@@ -50,7 +50,9 @@ import {
   workspacePathRefusal,
 } from '../lib/workspace-import/validate.js';
 import { conversationsRoot, knownConversationPaths } from '../lib/workspace-export/conversations.js';
+import { notSupportedOnWindows } from '../lib/workspace-import/not-on-windows.js';
 import { isOverTunnel, notOverTunnelMessage } from '../lib/tunnel-client.js';
+import { isWindows } from '../../lib/platform.js';
 import { printable } from '../lib/unprintable.js';
 import { getRegisteredWorkspaces, getWorkspaceImport, insertWorkspaceImport, setCutover, setTrustAnswered } from '../state.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
@@ -406,6 +408,8 @@ function writeImport(db: Database.Database, input: WriteInput, deps: WorkspaceIm
  * copy's trust offer. Every refusal is listed, each naming its item.
  */
 export async function answerImportRecords(body: unknown, deps: WorkspaceImportDeps): Promise<Answer> {
+  // E2: no import can be made here (the command refuses), so no request is taken either.
+  if (isWindows()) return badRequest(notSupportedOnWindows('Importing a workspace'));
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return badRequest('the request must be a JSON object');
   const fields = body as Record<string, unknown>;
   if (Object.prototype.hasOwnProperty.call(fields, 'answerTrust')) return answerTrustOffer(fields, deps);
@@ -525,6 +529,8 @@ function cutoverRefused(status: number, code: CutoverRefusalCode, message: strin
  * and names them in the answer, or says why they could not be started.
  */
 export function answerCutover(body: unknown, deps: WorkspaceImportDeps): CutoverAnswer {
+  // E2: a Tower on Windows holds no copy (import refuses there), so there is nothing to cut over.
+  if (isWindows()) return cutoverRefused(400, 'BAD_REQUEST', notSupportedOnWindows('Cutover'));
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return cutoverRefused(400, 'BAD_REQUEST', 'the request must be a JSON object');
   }

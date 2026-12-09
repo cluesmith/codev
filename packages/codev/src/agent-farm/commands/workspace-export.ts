@@ -40,6 +40,7 @@ import {
   classifyExportRows, MIN_EXPORT_SCHEMA_VERSION, readRawExportRows, readRegisteredWorkspaces, type ExportRowsRead, type RawExportRows,
 } from '../lib/workspace-export/rows.js';
 import { walkWorkspace, type EnvLink, type WalkEntry, type WalkResult } from '../lib/workspace-export/walk.js';
+import { notSupportedOnWindows } from '../lib/workspace-import/not-on-windows.js';
 import { protectedMatches } from '../lib/workspace-import/protected-paths.js';
 import { isWithin } from '../lib/workspace-removal-contract.js';
 import { stripUserinfo } from '../utils/git-origin.js';
@@ -90,7 +91,6 @@ export class ExportRefusedError extends Error {
   }
 }
 
-const WINDOWS_REASON = 'a workspace moves by absolute path, and Windows paths, links and conversation folders are not handled yet.';
 const LIST_COMMAND = 'afx workspace list';
 
 // ============================================================================
@@ -522,7 +522,7 @@ async function writeConversations(writer: ArchiveWriter, selection: Conversation
 
 /** `afx workspace export`. Throws, with the reason, on any refusal or failure; writes nothing then. */
 export async function workspaceExport(options: WorkspaceExportOptions, deps: WorkspaceExportDeps = {}): Promise<WorkspaceExportResult> {
-  if (isWindows()) throw new Error(`afx workspace export is not supported on Windows: ${WINDOWS_REASON}`);
+  if (isWindows()) throw new Error(notSupportedOnWindows('afx workspace export'));
   const platform = hostPlatform();
   if (platform !== 'darwin' && platform !== 'linux') {
     throw new Error(`afx workspace export is not supported on ${platform}: it runs on macOS and Linux.`);

@@ -90,7 +90,8 @@ async function resume(): Promise<void> {
 beforeEach(() => {
   originalCwd = process.cwd();
   originalHome = process.env.HOME;
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'spec-2104-resume-')));  // tmp-residue: removed in afterEach
+  // The OS's own spelling (on Windows the long name, not RUNNER~1), the form Tower keys rows by.
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'spec-2104-resume-')));  // tmp-residue: removed in afterEach
   ws = join(root, 'ws');
   mkdirSync(join(ws, '.codev'), { recursive: true });
   for (const dir of ['roles', 'protocols/bugfix']) {

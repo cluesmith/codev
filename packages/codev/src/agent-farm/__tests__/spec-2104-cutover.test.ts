@@ -8,6 +8,9 @@
  *   to No; `--yes`; no `--yes` off a terminal refuses; the printed command for the original.
  * - Codev never touches the original: the peer sender and `fetch` are stubbed, and asserted
  *   never called by the route or the command.
+ *
+ * Cutover runs only on macOS and Linux (E2): on Windows, where no copy can exist, these suites
+ * are skipped; the Windows refusals are tested here with the platform forced.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -67,6 +70,7 @@ const { workspaceCutover, cutoverQuestion, startupLine, architectMessagesLine, S
 const SOURCE = { towerId: 'tower-0001', towerSlug: 'studio-mac', hostname: 'studio.example.invalid' };
 const COPY_OF: WorkspaceCopyOf = { ...SOURCE, exportedAt: '2026-12-01T10:00:00.000Z' };
 const NOW = Date.parse('2026-12-08T09:30:00.000Z');
+const onWindows = process.platform === 'win32';
 
 let ws: string;
 let fetchSpy: ReturnType<typeof vi.fn>;
@@ -136,7 +140,7 @@ function neverTouchedAnotherTower(): void {
 // The route
 // ============================================================================
 
-describe('Spec 2104 C6: the cutover route', () => {
+describe.skipIf(onWindows)('Spec 2104 C6: the cutover route', () => {
   it('cuts over: sets cutover_at and queues one local message for each architect, in one answer', () => {
     importRecord(ws);
     architect(ws, 'main');
@@ -191,6 +195,22 @@ describe('Spec 2104 C6: the cutover route', () => {
       expect(answer.body).toMatchObject({ ok: false, code: 'BAD_REQUEST' });
     }
     expect(getWorkspaceImport(ws, db())?.cutoverAt).toBeNull();
+  });
+
+  it('refuses on Windows, changing nothing (E2)', () => {
+    importRecord(ws);
+    architect(ws, 'main');
+    forceHostPlatform('win32');
+    expect(answerCutover({ workspacePath: ws }, routeDeps())).toEqual({
+      status: 400,
+      body: {
+        ok: false,
+        code: 'BAD_REQUEST',
+        message: 'Cutover is not supported on Windows: a workspace moves by absolute path, and Windows paths, links and conversation folders are not handled yet.',
+      },
+    });
+    expect(getWorkspaceImport(ws, db())?.cutoverAt).toBeNull();
+    expect(mailbox()).toEqual([]);
   });
 
   it('a second cutover is refused, and queues nothing more', () => {
@@ -342,7 +362,7 @@ function commandDeps(workspaces: AddressBookWorkspace[], opts: { interactive?: b
   return { deps, run };
 }
 
-describe('Spec 2104 C6: afx workspace cutover', () => {
+describe.skipIf(onWindows)('Spec 2104 C6: afx workspace cutover', () => {
   it('with --yes, cuts over the workspace holding the working directory and prints what to run on the original', async () => {
     const { deps, run } = commandDeps([listed(ws, COPY_OF)], { cwd: join(ws) });
     const result = await workspaceCutover({ yes: true }, deps);
@@ -428,7 +448,7 @@ describe('Spec 2104 C6: afx workspace cutover', () => {
   it('refuses on Windows before asking Tower anything', async () => {
     forceHostPlatform('win32');
     const addressBook = vi.fn();
-    await expect(workspaceCutover({ yes: true }, { addressBook })).rejects.toThrow('afx workspace cutover does not run on Windows');
+    await expect(workspaceCutover({ yes: true }, { addressBook })).rejects.toThrow('afx workspace cutover is not supported on Windows: a workspace moves by absolute path');
     expect(addressBook).not.toHaveBeenCalled();
   });
 
@@ -497,7 +517,7 @@ async function onTerminal(typed: string, marker: string): Promise<string> {
   });
 }
 
-describe('Spec 2104 C6: the question on a pseudo-terminal', () => {
+describe.skipIf(onWindows)('Spec 2104 C6: the question on a pseudo-terminal', () => {
   it('Enter keeps the default, No; y cuts over', async () => {
     const declined = join(dir, 'declined.json');
     const out = await onTerminal('\r', declined);

@@ -22,6 +22,7 @@ import {
   type SourceTower,
 } from '@cluesmith/codev-types';
 import { hostPlatform } from '../../lib/platform.js';
+import { notSupportedOnWindows } from '../lib/workspace-import/not-on-windows.js';
 import { expandHomePath } from '../../lib/host-paths.js';
 import { TowerClient } from '../lib/tower-client.js';
 import { askOnTerminal, isInteractiveTerminal } from '../lib/terminal-question.js';
@@ -86,7 +87,6 @@ export function architectMessagesLine(messagesQueued: number): string {
   return `${who} a message saying so, delivered at its next clear prompt.`;
 }
 
-const WINDOWS_REASON = 'a workspace moves by absolute path, and Windows paths, links and conversation folders are not handled yet.';
 const LIST_COMMAND = 'afx workspace list';
 
 // ============================================================================
@@ -205,7 +205,7 @@ export async function workspaceCutover(
   deps: WorkspaceCutoverDeps = {},
 ): Promise<WorkspaceCutoverResult> {
   const print = deps.print ?? ((line: string) => console.log(line));
-  if (hostPlatform() === 'win32') throw new Error(`afx workspace cutover does not run on Windows: ${WINDOWS_REASON}`);
+  if (hostPlatform() === 'win32') throw new Error(notSupportedOnWindows('afx workspace cutover'));
 
   const book = await (deps.addressBook ?? towerAddressBook(options.port))();
   const workspace = resolveCutoverWorkspace(options.workspace, deps.cwd ?? process.cwd(), deps.homeDir ?? os.homedir(), book.workspaces);

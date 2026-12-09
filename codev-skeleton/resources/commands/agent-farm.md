@@ -327,7 +327,8 @@ afx workspace cutover                       # when this copy should be the live 
 Until cutover the imported workspace is a **copy**: the original may still be running, so each
 surface labels it `copy of <tower> · not cut over`, its cron tasks are held, and its stopped
 builders refuse mail. Codev never stops or changes the original. Native Windows is not supported
-yet: the three commands exit at once saying so.
+yet: the three commands exit at once saying so, and a Tower on Windows refuses import and cutover
+requests.
 
 #### afx workspace export
 

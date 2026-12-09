@@ -665,8 +665,10 @@ describe('Spec 2104 S1/S2 — the Machine Manager waits for the sign-in', () => 
     fs.writeFileSync(path.join(root, 'home', '.codev', 'config.json'), JSON.stringify({}));
     const bin = path.join(root, 'bin');
     fs.mkdirSync(bin);
-    fs.symlinkSync(process.execPath, path.join(bin, 'claude'));
-    process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = path.join(bin, 'claude');
+    // Windows finds a command on PATH only with one of its PATHEXT extensions.
+    const claude = path.join(bin, process.platform === 'win32' ? 'claude.exe' : 'claude');
+    fs.symlinkSync(process.execPath, claude);
+    process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = claude;
     restartTower();
     await startMachineManager();
     expect(shellper.createSession).not.toHaveBeenCalled();

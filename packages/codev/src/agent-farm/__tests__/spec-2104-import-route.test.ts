@@ -31,6 +31,7 @@ import { getTaskId } from '../servers/tower-cron.js';
 import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
 import { answerImportRecords, handleImportRecords, type WorkspaceImportDeps } from '../servers/workspace-import.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
+import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 
 const onWindows = process.platform === 'win32';
 const MAIN_SESSION = '11111111-1111-4111-8111-111111111111';
@@ -399,6 +400,17 @@ describe.skipIf(onWindows)('Spec 2104 import route: validates what it is given',
     expect(answer.status).toBe(400);
     expect(refusalsOf(answer.body)).toEqual([['WORKSPACE_PATH', 'workspacePath']]);
     if (!answer.body.ok) expect(answer.body.refusals[0].message).toContain('Windows path');
+  });
+
+  it('refuses on Windows, a trust answer included, writing nothing (E2)', async () => {
+    forceHostPlatform('win32');
+    const message = 'Importing a workspace is not supported on Windows: a workspace moves by absolute path, and Windows paths, links and conversation folders are not handled yet.';
+    for (const body of [request({ conversationFolders: placeConversations() }), request({ dryRun: true }), { workspacePath: ws, answerTrust: { at: '2026-12-10T08:00:00.000Z' } }]) {
+      const answer = await answerImportRecords(body, deps());
+      expect(answer.status).toBe(400);
+      expect(answer.body).toEqual({ ok: false, refusals: [{ code: 'BAD_REQUEST', item: 'request', message }] });
+    }
+    expectNothingWritten();
   });
 
   it('refuses a request of the wrong shape', async () => {

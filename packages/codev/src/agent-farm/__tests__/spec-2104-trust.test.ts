@@ -100,7 +100,8 @@ describe('Spec 2104 F2: writeTrustFlags', () => {
         '/w/absent': { hasTrustDialogAccepted: true },
       },
     });
-    expect(statSync(stateFile()).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX modes to keep.
+    if (!onWindows) expect(statSync(stateFile()).mode & 0o777).toBe(0o600);
     expect(readFileSync(stateFile(), 'utf8')).toMatch(/^\{\n {2}"numStartups": 7,\n[\s\S]*\}\n$/);
     expectNoTempFiles(home);
   });

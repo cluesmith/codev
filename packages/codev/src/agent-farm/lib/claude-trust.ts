@@ -230,7 +230,7 @@ function replaceIfUnchanged(file: string, expected: string, text: string): boole
 /** A folder's own MCP server file, relative to it. */
 export const PROJECT_MCP_FILE = '.mcp.json';
 /** A folder's own Claude Code settings files, relative to it, which can hold hooks. */
-export const PROJECT_SETTINGS_FILES: readonly string[] = [join('.claude', 'settings.json'), join('.claude', 'settings.local.json')];
+export const PROJECT_SETTINGS_FILES: readonly string[] = ['.claude/settings.json', '.claude/settings.local.json'];
 
 export type ConfigRead<T> =
   | { state: 'absent' }

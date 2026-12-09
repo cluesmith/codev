@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { formatCopyLabel, type ImportedFrom } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { importedFromJson } from '../db/types.js';
@@ -42,7 +42,8 @@ vi.mock('../db/index.js', () => {
 const state = await import('../state.js');
 const { getDb } = await import('../db/index.js');
 
-const WS = '/work/copied';
+// Already in the form state.ts keys rows by on every platform (on Windows, a drive-letter path).
+const WS = resolve('/work/copied');
 const FROM: ImportedFrom = {
   towerId: 'tower-0001',
   towerSlug: 'studio-mac',
