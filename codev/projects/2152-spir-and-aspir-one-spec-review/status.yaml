@@ -1,0 +1,14 @@
+id: '2152'
+title: spir-and-aspir-one-spec-review
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-09T15:55:35.642Z'
+updated_at: '2026-12-09T15:55:35.642Z'
