@@ -41,3 +41,17 @@
   still said "mailbox": fixed to "the inbox table"; I had wrongly filed them as internal names);
   claude APPROVE with nits: `modeSentence(mode, now)` replaces the string `.replace`, the
   `overview-changed` body no longer says "held set", and one plural check instead of two.
+
+## 2026-12-09 — merge after approval
+
+- Owner approved (main-180). Merged main (PR #2140) → Tower Integration Tests failed 3× in a row on
+  `bugfix-2083-wrapper-architect.e2e` ("wrapper never printed 'wrapper ready'", empty terminal).
+  Architect: known bug #2131 (early PTY output lost before Tower subscribes), fixed on main by
+  PR #2132 (25a6dee7e). With it merged, CI went green on 70719bf86.
+- Main then moved to 736a8dc5a (Spec 2104, workspace export/import, PR #2133). Two conflicts
+  (lessons-learned.md, workspace-remove.ts), both "their new lines + our wording". Per the
+  architect, the person-facing "mail" text Spec 2104 added was renamed here under the same rules:
+  16 occurrences (afx skill ×4, agent-farm.md ×6, arch.md ×2 (one now names `mailbox.detail`),
+  CHANGELOG ×2, the `afx workspace export` report ×2), plus its two test assertions.
+- Worktree gotcha after merging main: rebuild packages/types, sdk and core and `pnpm install`
+  (new `tar-stream` dep), or codev's typecheck and tests fail on stale package builds.
