@@ -53,6 +53,7 @@ import {
   type ServedAgentState,
 } from '@cluesmith/codev-types';
 import { isSameWorkspace } from '../utils/workspace-address.js';
+import { workspaceKey } from '../utils/workspace-path.js';
 import { holdsExcludedCodePoint, readPageJson, withoutExcludedCodePoints } from './contract.js';
 
 /** What the reads are built from: the local machine reads, as the `/api/machine*` routes make them. */
@@ -311,6 +312,12 @@ export function projectMachine(status: MachineStatus, workspacePath: string | nu
     machineManager: { state: status.machineManager.state, since: status.machineManager.since },
   };
   const { object, unlisted } = boundRead('machine', raw);
+  // Section 6: the per-workspace lists hold only the read's workspaces, so each page carries the
+  // entries of its own. Memory is counted by shellper, which a workspace not listed (one in a temp
+  // directory, one left out by a bound) can have.
+  const listed = new Set(object.workspaces.map((w) => workspaceKey(w.path)));
+  if (object.memory.byWorkspace !== null) object.memory.byWorkspace = object.memory.byWorkspace.filter((m) => listed.has(workspaceKey(m.workspace)));
+  for (const volume of object.volumes) volume.workspaces = volume.workspaces.filter((path) => listed.has(workspaceKey(path)));
   byPath(object.workspaces);
   for (const workspace of object.workspaces) workspace.agents.sort(machineAgentOrder);
   object.memory.byWorkspace?.sort((a, b) => byteOrder(a.workspace, b.workspace));
@@ -694,22 +701,25 @@ function pageStart(projection: ReadProjection, workspaces: readonly WorkspaceJso
 
 /**
  * The `machine` read's per-workspace entries outside `workspaces`: its memory by workspace and each
- * volume's workspace paths. Each goes on the page of the workspace whose range of paths holds it:
- * (the path before it, its own path], the last workspace's reaching to the end. So one whose
- * workspace is not listed is still sent, and on exactly one page unless a page resends it.
+ * volume's workspace paths. Each goes on the page that first carries its workspace.
  */
 interface MachineExtras {
   memory: Array<{ workspace: string }>;
   volumes: string[][];
 }
 
-function machineExtrasIn(object: Json, low: string | null, high: string | null): MachineExtras {
-  const inRange = (path: string) => (low === null || byteOrder(path, low) > 0) && (high === null || byteOrder(path, high) <= 0);
-  const memory = (object.memory as { byWorkspace: Array<{ workspace: string }> | null }).byWorkspace;
-  return {
-    memory: memory === null ? [] : memory.filter((m) => inRange(m.workspace)),
-    volumes: (object.volumes as Array<{ workspaces: string[] }>).map((v) => v.workspaces.filter(inRange)),
+/** Each workspace's entries outside `workspaces`, by its key. Throws for an entry that names no workspace of the read. */
+function machineExtrasByWorkspace(object: Json, workspaces: readonly WorkspaceJson[]): Map<string, MachineExtras> {
+  const volumes = object.volumes as Array<{ workspaces: string[] }>;
+  const extras = new Map<string, MachineExtras>(workspaces.map((w) => [workspaceKey(w.path), { memory: [], volumes: volumes.map(() => []) }]));
+  const of = (path: string): MachineExtras => {
+    const found = extras.get(workspaceKey(path));
+    if (found === undefined) throw new Error("reads: a per-workspace entry of the machine read names a workspace the read does not list");
+    return found;
   };
+  for (const entry of (object.memory as { byWorkspace: Array<{ workspace: string }> | null }).byWorkspace ?? []) of(entry.workspace).memory.push(entry);
+  volumes.forEach((volume, k) => volume.workspaces.forEach((path) => of(path).volumes[k].push(path)));
+  return extras;
 }
 
 /** A read this Tower cannot cut into pages: an entry and the machine-wide fields together outgrow one answer. Its message quotes no value. */
@@ -775,19 +785,8 @@ export function pageRead(
     memory.push(...extras.memory);
     extras.volumes.forEach((paths, k) => volumes[k].push(...paths));
   };
-  const last = workspaces.length - 1;
-  const extrasFor = (index: number): MachineExtras =>
-    machineExtrasIn(object, index === 0 ? null : workspaces[index - 1].path, index === last ? null : workspaces[index].path);
-  /** Past a workspace's own path: nothing, unless it is the last, whose range reaches to the end. */
-  const extrasAfter = (index: number): MachineExtras => machineExtrasIn(object, workspaces[index].path, index === last ? null : workspaces[index].path);
-
-  // A page that starts past every workspace still carries the per-workspace entries after the last.
-  if (isMachine && start.index === workspaces.length) {
-    const tail = machineExtrasIn(object, workspaces.length === 0 ? null : workspaces[last].path, null);
-    room -= extrasCost(tail);
-    if (room < 0) throw new ReadUnpageable(`reads: the ${read} read's machine-wide fields do not fit one answer`);
-    addExtras(tail);
-  }
+  const extrasOf = isMachine ? machineExtrasByWorkspace(object, workspaces) : null;
+  if (room < 0) throw new ReadUnpageable(`reads: the ${read} read's fields outside its workspaces do not fit one answer`);
 
   let lastWhole: string | null = null;
   let next: { path: string; inner: InnerKey | null; fileVersion: string | null } | null = null;
@@ -797,8 +796,8 @@ export function pageRead(
     const entries = partial?.entries ?? innerEntries(read, workspace);
     const shell = emptied(read, workspace);
     if (partial !== null) shell[partial.mark] = true;
-    // A continued workspace's other entries up to its own path went with it on the page before.
-    const extras = !isMachine ? null : partial?.mark === 'continued' ? extrasAfter(index) : extrasFor(index);
+    // A continued workspace's entries elsewhere went with it on the page before.
+    const extras = extrasOf === null || partial?.mark === 'continued' ? null : (extrasOf.get(workspaceKey(workspace.path)) as MachineExtras);
 
     let cost = jsonBytes(shell) + commaIf(placed.length) + (extras === null ? 0 : extrasCost(extras));
     const counts = new Map<InnerEntry['list'], number>();

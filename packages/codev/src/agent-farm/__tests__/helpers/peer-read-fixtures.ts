@@ -320,7 +320,7 @@ export function largeAgentsReport(count: number, builders = 3, bigOne = false): 
 /**
  * A machine read past one answer: `count` workspaces under long paths, each with an architect and
  * builders, its memory and its place on one of two volumes; and a memory entry for a workspace
- * that is not listed, which still has to arrive on some page. The middle workspace has 800 builders,
+ * that is not listed, which the read leaves out. The middle workspace has 800 builders,
  * more than one answer holds, so it is split.
  */
 export function largeMachineStatus(count: number): MachineStatus {

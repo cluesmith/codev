@@ -431,7 +431,12 @@
   - each page's time is its arrival at the asker, not the page's `generatedAt` (the `machine`
     read has none); the joined `generatedAt` is the first page's;
   - a read stops at 10 pages (`too-many-pages`, incomplete), the receiver's limit per minute;
-  - the cursor's age is checked both ways (a clock moved back over 10 minutes refuses it too).
+  - the cursor's age is checked both ways (a clock moved back over 10 minutes refuses it too);
+  - the 10-page stop makes a longer read unreachable, not slow: `--workspace` narrows `machine` and
+    `agents`, but one workspace's decisions past 10 pages (some 600 long open items) has no
+    narrower filter;
+  - each page builds the whole read again (the machine read's later pages cost what its first
+    does, about 200 to 330 ms on the e2e's 401 workspaces), so a 10-page read is 10 builds.
 - From the phase 6 notes: `continued` added to `PeerMachineWorkspace` and its rule; the
   `too-large` read wording removed with the receiver's refusal (a read is never refused too-large
   now); `remote.pages` counts pages; an incomplete read still exits 1.
@@ -446,3 +451,15 @@
   `[measure]` lines print only with vitest's `--disableConsoleIntercept`.
 - Not reachable through a real projection, so tested at the unit level only: `pageRead` throwing
   for an entry that cannot fit (the receiver's catch logs and answers nothing).
+- Phase 7 review, iteration 1: codex REQUEST_CHANGES, claude APPROVE.
+  - Codex (fixed): the per-workspace entries of a workspace the read does not list (memory is
+    counted by shellper, so a temp-directory workspace or one a bound left out can have some) were
+    sent by path range, against section 6's "hold only that page's workspaces"; many of them would
+    all fall on one page and could make the read unpageable. `projectMachine` now keeps only the
+    entries of listed workspaces (so the local read, in the remote shape, leaves them out too), and
+    `pageRead` sends each workspace's entries with its first part; an entry naming no listed
+    workspace throws. New test: 3 000 such entries (about 400 KB) are left out, every page is under
+    the cap, the joined read equals the projection.
+  - Claude, non-blocking: the first paging e2e made 8 queries against devvm's 10 a minute with no
+    restart; it now restarts devvm before each read. The 10-page stop and the per-page rebuild are
+    in the PR-body list above.

@@ -584,7 +584,9 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
         ['agents', undefined],
         ['decisions', 'codev'],
       ];
-      for (const [read, workspace] of cases) {
+      for (const [index, [read, workspace]] of cases.entries()) {
+        // A fresh minute of devvm's query limit for each read: their pages together come near it.
+        if (index > 0) await restoreB();
         const pages: Array<{ bytes: number; ms: number }> = [];
         let page: string | undefined;
         do {

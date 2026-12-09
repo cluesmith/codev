@@ -490,17 +490,45 @@ describe('pages', () => {
       for (const field of ['codevVersion', 'load', 'cpus', 'harnesses', 'machineManager'] as const) expect(object[field]).toEqual(whole[field]);
       expect({ ...object.memory, byWorkspace: null }).toEqual({ ...whole.memory, byWorkspace: null });
       expect(object.volumes.map((v) => ({ ...v, workspaces: [] }))).toEqual(whole.volumes.map((v) => ({ ...v, workspaces: [] })));
-      // Every path on a volume of this page is one of this page's workspaces.
+      // Every path in a per-workspace list of this page is one of this page's workspaces.
       const here = new Set(object.workspaces.map((w) => w.path));
       for (const volume of object.volumes) for (const path of volume.workspaces) expect(here.has(path), path).toBe(true);
+      for (const entry of object.memory.byWorkspace) expect(here.has(entry.workspace), entry.workspace).toBe(true);
       memory.push(...object.memory.byWorkspace.map((m) => m.workspace));
       onVolumes.push(...object.volumes.flatMap((v) => v.workspaces));
     }
-    // Each per-workspace entry is sent once, the memory of a workspace that is not listed included.
+    // Each per-workspace entry is sent once; the memory of a workspace the read does not list is not in it.
     expect(new Set(memory).size).toBe(memory.length);
     expect(memory.sort()).toEqual(whole.memory.byWorkspace.map((m) => m.workspace).sort());
-    expect(memory).toContain('/w/0003-unlisted');
+    expect(whole.memory.byWorkspace.map((m) => m.workspace)).not.toContain('/w/0003-unlisted');
     expect(onVolumes.sort()).toEqual(whole.volumes.flatMap((v) => v.workspaces).sort());
+  });
+
+  it("leaves out per-workspace entries naming a workspace the machine read does not list, however many (they never pile onto one page)", async () => {
+    const status = largeMachineStatus(20);
+    // 3 000 workspaces with shellpers that the read does not list (a temp directory, a bound), each
+    // on a volume too: some 400 KB of entries, were they sent.
+    const notListed = Array.from({ length: 3_000 }, (_, i) => `/w/not-listed-${String(i).padStart(4, '0')}-${'n'.repeat(90)}`);
+    status.memory.byWorkspace = [...status.memory.byWorkspace!, ...notListed.map((workspace) => ({ workspace, rss: 1 }))];
+    status.volumes[1].workspaces = [...status.volumes[1].workspaces, ...notListed];
+    const projection = await buildProjection(sourcesOf({ machine: () => status }), 'machine', null);
+    const whole = (projection.result as Extract<PeerReadResult, { read: 'machine' }>).machine;
+    const listed = whole.workspaces.map((w) => w.path);
+    expect(listed).toHaveLength(20);
+    expect(whole.memory.byWorkspace!.map((m) => m.workspace).sort()).toEqual([...listed].sort());
+    expect(whole.volumes.flatMap((v) => v.workspaces).sort()).toEqual([...listed].sort());
+    expect(projection.result.unlisted).toBe(0);
+
+    const pages = pagesOf(() => projection);
+    for (const { bytes } of pages) expect(bytes).toBeLessThanOrEqual(PEER_MAX_ANSWER_BYTES);
+    expect(joined('machine', pages)).toEqual(projection.result);
+  });
+
+  it('refuses to page a machine read whose per-workspace entries name a workspace it does not list', async () => {
+    const projection = await buildProjection(sourcesOf({ machine: () => largeMachineStatus(3) }), 'machine', null);
+    const machine = (projection.result as Extract<PeerReadResult, { read: 'machine' }>).machine;
+    machine.memory.byWorkspace!.push({ workspace: '/w/elsewhere', rss: 1 });
+    expect(() => pageRead(projection, { workspace: null, position: null, key: KEY, now: NOW })).toThrow('names a workspace the read does not list');
   });
 
   it('one workspace whose decisions alone pass the cap arrives in consecutive pages of whole items, marked continued', async () => {
@@ -755,7 +783,7 @@ describe("the asker's join of pages", () => {
         },
       }) as unknown as PeerReadResult;
     const joinedRead = joinReadPages('machine', [
-      page([w0, { ...w1, agents: w1.agents.slice(0, 2) }], [w0.path, w1.path, '/w/0003-unlisted'], null),
+      page([w0, { ...w1, agents: w1.agents.slice(0, 2) }], [w0.path, w1.path], null),
       page([{ ...w1, agents: w1.agents.slice(1), continued: true }, w2, w3], [w2.path, w3.path], 9),
     ]);
     expect(joinedRead).toEqual(whole);
