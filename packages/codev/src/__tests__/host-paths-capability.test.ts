@@ -97,6 +97,15 @@ describe('POSIX implementation: the pre-refactor forms, verbatim except canonica
 
     afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+    it("keeps the old answer for a not-yet-existing file reached through a symlinked dir and '..'", () => {
+      // The parent is followed physically, as before #2160: the parent of the link's TARGET, not
+      // of the link. Passes on the code before #2160 too.
+      mkdirSync(join(real, 'sub'));
+      const sublink = join(root, 'sublink');
+      symlinkSync(join(real, 'sub'), sublink);
+      expect(p.canonicalFilePath(`${sublink}/../new.md`)).toBe(join(realpathSync(real), 'new.md'));
+    });
+
     it('canonicalizes like the plain spelling when the intermediate directory is absent', () => {
       const plain = p.canonicalFilePath(join(link, 'doc.md'));
       expect(plain).toBe(join(realpathSync(real), 'doc.md'));

@@ -2,7 +2,7 @@
  * Host paths on macOS and Linux (Spec 1658, Amendment 2, phase A2-2).
  *
  * Each method is the POSIX branch its call site used to carry, moved verbatim, except
- * `canonicalFilePath`'s fallback for a path that does not exist (#2160).
+ * `canonicalFilePath`'s last fallback, for a path whose parent does not exist (#2160).
  * See `host-paths.ts` for the contract. Leaf module: node builtins only.
  */
 
@@ -101,10 +101,17 @@ export const posixHostPaths: HostPaths = Object.freeze<HostPaths>({
     try {
       return realpathSync(raw);
     } catch {
-      // Not there (yet): resolve lexically, then realpath the deepest existing ancestor and
-      // re-attach the rest. A path through a directory that does not exist (`dir/nested/../a.md`)
-      // then canonicalizes like its plain spelling, symlinks in the ancestor included (macOS
-      // `/var` → `/private/var`), instead of falling back to the bare lexical form.
+      // The file is not there (yet): its real parent, followed physically as before, so
+      // `<symlinked dir>/../a.md` names the parent of the link's target.
+    }
+    try {
+      return path.join(realpathSync(path.dirname(raw)), path.basename(raw));
+    } catch {
+      // The parent is not there either: resolve lexically, then realpath the deepest existing
+      // ancestor and re-attach the rest. A path through a directory that does not exist
+      // (`dir/nested/../a.md`) then canonicalizes like its plain spelling, symlinks in the ancestor
+      // included (macOS `/var` → `/private/var`), instead of falling back to the bare lexical
+      // form (#2160).
       const resolved = path.resolve(raw);
       const rest: string[] = [];
       for (let dir = resolved; ; dir = path.dirname(dir)) {
