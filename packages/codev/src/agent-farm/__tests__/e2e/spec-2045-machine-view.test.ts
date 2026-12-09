@@ -847,15 +847,15 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await showMachineViewTab(page, 'Workspaces');
     await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
 
-    // Workspaces: decisions first, then asking, then activity; open where something needs or does
-    // work. Architects: main, then by name (`ide`, not running, included). Builders: asking, gate,
-    // working, idle, exited.
+    // Workspaces: by name (Issue #2138), so shop-api's open decision and docs-site's asking architect
+    // do not move them ahead; open where something needs or does work. Architects: main, then by name
+    // (`ide`, not running, included). Builders: asking, gate, working, idle, exited.
     expect(await rowNames(page)).toEqual([
       'codev', 'main', 'aspir-2045', 'air-2044', 'bugfix-2039', '2 finished builders',
       'ide', 'pir-1980', 'review', 'aspir-1990', 'aspir-2033',
-      'shop-api', 'no architect', 'bugfix-321',
       'docs-site', 'main',
       'mobile-app',
+      'shop-api', 'no architect', 'bugfix-321',
       'Stopped workspaces · 3',
     ]);
     await expect(treeRow(page, 'codev')).toContainText('2 architects · 8 builders');
@@ -924,8 +924,9 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     expect(await focusedRow(page)).toBe('Stopped workspaces · 3');
     await page.keyboard.press('ArrowRight');
     await expect(treeRow(page, 'Stopped workspaces · 3')).toHaveAttribute('aria-expanded', 'true');
+    // Stopped workspaces by name too, not by when each was last used (Issue #2138).
     await page.keyboard.press('ArrowDown');
-    expect(await focusedRow(page)).toBe('old-api');
+    expect(await focusedRow(page)).toBe('blog');
     await page.keyboard.press('Home');
     expect(await focusedRow(page)).toBe('codev');
 
@@ -1304,9 +1305,9 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
       // architect that is not running); main and air-2044 working. The finished spir-2010 and
       // bugfix-2001, and the exited aspir-2033, are left out.
       /^codev.*2 decisions.*2 architects · 5 builders · 2 working18\.4M1 h 48 min$/,
-      /^shop-api.*1 decision.*1 builder4\.1M36 min$/,
       /^docs-site.*1 asking.*1 architect920K0 min$/,
       /^mobile-app.*1 architect00 min$/,
+      /^shop-api.*1 decision.*1 builder4\.1M36 min$/,
     ], { timeout: 15_000 });
     await expect(table.locator('tfoot tr')).toHaveText(/^All23\.4M2 h 24 min$/);
     await expect(workspaces.locator('.codev-machine-overview__table-note')).toHaveText(

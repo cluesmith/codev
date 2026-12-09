@@ -246,14 +246,17 @@ right. Where the mockup and this spec differ, this spec wins (named under Constr
     separate gate state.
   - An agent Tower serves no state for reads by the SDK's PTY-silence rule: idle when silent past
     its threshold, otherwise working.
-- [ ] **R8a. Order.** Workspaces: those with open decisions first, then those with an agent asking,
-  then by most recent activity; ties by name. A workspace's **activity time** is *now* while any of
-  its agents is working; otherwise the newest served-state change of its agents
+- [ ] **R8a. Order.** Workspaces: by the name the row shows (case-blind, numbers by value), ties by
+  path; the running rows and the stopped group are each in this order. Open decisions, an agent
+  asking and recent activity do not move a row: its chips and state show them. (Issue #2138, the
+  owner's ruling after using the page: this order replaced "open decisions first, then an agent
+  asking, then by most recent activity", and for stopped workspaces "open decisions first, then the
+  most recently used", because rows that moved whenever a decision opened or an agent went idle
+  could not be found.) A workspace's **activity time**, which R5's "idle 2 d" reads, is *now* while
+  any of its agents is working; otherwise the newest served-state change of its agents
   (`agentState.since`, the moment each went idle, asking or exited; `lastDataAt` for an agent Tower
-  serves no state for). So a workspace at work ranks above one that just went idle, and working
-  workspaces tie and order by name rather than reshuffling on every PTY frame (PTY output is never
-  the clock). Architects: `main` first, then by name. Builders: asking, then at a gate, then
-  working, then idle, then by id.
+  serves no state for). PTY output is never the clock. Architects: `main` first, then by name.
+  Builders: asking, then at a gate, then working, then idle, then by id.
 - [ ] **R8b. Expansion.** Expanded by default: every running workspace with an open decision, an
   agent asking, or an agent working; the others start collapsed to their row. What the person
   expands or collapses (workspaces, finished-builder folds, the stopped group) is remembered in the

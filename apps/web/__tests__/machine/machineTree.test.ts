@@ -3,7 +3,15 @@
  * the stopped group and the order.
  */
 import { describe, it, expect } from 'vitest';
-import { agentStatus, askingChip, buildMachineTree, builderPhaseText, machineRowKey, machineRowPlace } from '../../src/machine/machineTree.js';
+import {
+  agentStatus,
+  askingChip,
+  buildMachineTree,
+  builderPhaseText,
+  machineRowKey,
+  machineRowPlace,
+  workspaceActivityTime,
+} from '../../src/machine/machineTree.js';
 import type { MachineArchitectNode, MachineTree, MachineWorkspaceNode } from '../../src/machine/machineTree.js';
 import { machineActivityState } from '@cluesmith/codev-sdk/builder-helpers';
 import { DAY, HOUR, MIN, NOW, agentsReport, ago, architect, builder, served, workspace } from './fixtures.js';
@@ -247,7 +255,7 @@ describe('workspace rows (R5)', () => {
         builder('done-work', { phase: 'complete', protocolPhase: 'complete' }),
       ],
     })]));
-    expect(ws).toMatchObject({ asking: 0, askingChip: null, working: false, activityAt: NOW - 3 * DAY, idle: 'idle 3 d' });
+    expect(ws).toMatchObject({ asking: 0, askingChip: null, working: false, idle: 'idle 3 d' });
   });
 
   it('says "idle 2 d" when none of its agents works and its activity is a day old', () => {
@@ -272,14 +280,29 @@ describe('workspace rows (R5)', () => {
     expect(ws.architects.map((a) => a.name)).toEqual(['main']);
   });
 
-  it('orders running workspaces by decisions, asking, then activity', () => {
+  it('orders running workspaces by name: open decisions, an agent asking and recent activity do not move a row (Issue #2138)', () => {
     const t = tree([
-      workspace('quiet', { architects: [architect('main', { agentState: served('idle', { since: ago(HOUR) }) })] }),
+      workspace('quiet', { architects: [architect('main', { agentState: served('idle', { since: ago(DAY) }) })] }),
+      workspace('ruling', { architects: [architect('main', { agentState: served('idle', { since: ago(2 * DAY) }) })] }),
+      workspace('Kiosk', { architects: [architect('main', { agentState: served('needs-input') })] }),
       workspace('busy', { builders: [builder('a-1')] }),
-      workspace('asking', { architects: [architect('main', { agentState: served('needs-input') })] }),
-      workspace('ruling', { architects: [architect('main', { agentState: served('idle', { since: ago(DAY) }) })] }),
+      workspace('app10'),
+      workspace('app2'),
     ], { ruling: 1 });
-    expect(t.running.map((w) => w.name)).toEqual(['ruling', 'asking', 'busy', 'quiet']);
+    expect(t.running.map((w) => w.name)).toEqual(['app2', 'app10', 'busy', 'Kiosk', 'quiet', 'ruling']);
+    // The rows still say what used to move them.
+    const row = (name: string) => t.running.find((w) => w.name === name)!;
+    expect(row('ruling').decisionsChip).toBe('1 decision');
+    expect(row('Kiosk').askingChip).toBe('1 asking');
+    expect(row('busy').working).toBe(true);
+  });
+
+  it('breaks a tie of names by path', () => {
+    const t = tree([
+      workspace('codev', { path: '/Users/zed/codev' }),
+      workspace('codev', { path: '/Users/amy/codev' }),
+    ]);
+    expect(t.running.map((w) => w.path)).toEqual(['/Users/amy/codev', '/Users/zed/codev']);
   });
 });
 
@@ -293,17 +316,50 @@ describe('stopped workspaces', () => {
     ], { pending: 2 });
     expect(t.counts).toBe('1 running · 3 stopped');
     expect(t.stopped).toMatchObject({ key: 'stopped', count: 3, withDecisions: 1, label: 'Stopped workspaces · 3 · 1 with open decisions' });
+    // By name (Issue #2138): open decisions and when each was last used do not move a row.
     expect(t.stopped.workspaces.map((w) => [w.name, w.decisionsChip])).toEqual([
-      ['pending', '2 decisions'],
       ['new', null],
       ['old', null],
+      ['pending', '2 decisions'],
     ]);
+  });
+
+  it('are ordered by name as the running ones are: case-blind, numbers by value, ties by path', () => {
+    const t = tree([
+      workspace('web10', { running: false, lastUsed: ago(HOUR) }),
+      workspace('Web2', { running: false, lastUsed: null }),
+      workspace('api', { running: false, lastUsed: ago(30 * DAY), path: '/Users/zed/api' }),
+      workspace('api', { running: false, lastUsed: ago(DAY), path: '/Users/amy/api' }),
+    ]);
+    expect(t.stopped.workspaces.map((w) => w.path)).toEqual(['/Users/amy/api', '/Users/zed/api', '/Users/dev/Web2', '/Users/dev/web10']);
   });
 
   it('says no more than the count when none has open decisions', () => {
     const t = tree([workspace('off', { running: false })]);
     expect(t.stopped.label).toBe('Stopped workspaces · 1');
     expect(tree([]).stopped).toMatchObject({ count: 0, workspaces: [] });
+  });
+});
+
+describe('workspace activity time (what "idle 2 d" reads)', () => {
+  it('is now while any agent works', () => {
+    expect(workspaceActivityTime([
+      { state: 'idle', since: ago(HOUR) },
+      { state: 'working', since: ago(5 * HOUR) },
+    ], NOW)).toBe(NOW);
+  });
+
+  it('is otherwise the newest state change (idle, asking or exited)', () => {
+    expect(workspaceActivityTime([
+      { state: 'idle', since: ago(HOUR) },
+      { state: 'exited', since: ago(10 * MIN) },
+      { state: 'asking', since: ago(30 * MIN) },
+    ], NOW)).toBe(NOW - 10 * MIN);
+  });
+
+  it('is null when no time is known', () => {
+    expect(workspaceActivityTime([{ state: 'idle', since: null }], NOW)).toBeNull();
+    expect(workspaceActivityTime([], NOW)).toBeNull();
   });
 });
 

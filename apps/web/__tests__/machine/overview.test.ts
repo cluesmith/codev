@@ -170,7 +170,7 @@ describe('Spec 2093 R3: the Overview, Workspaces block', () => {
 
   it('lists every agent that is asking, in the tree\'s words and order, landing on its row', () => {
     const block = overviewWorkspaces(tree(), null, time, NO_USAGE);
-    // codev first: the tree puts the workspace with an agent working first (R8a).
+    // codev first: the tree orders its workspaces by name (R8a, Issue #2138).
     expect(block.asking).toEqual([
       { key: machineRowKey.builder('/Users/dev/codev', 'air-2044'), who: 'codev › air-2044', detail: 'asking a question · 2 min' },
       { key: machineRowKey.architect('/Users/dev/docs-site', 'main'), who: 'docs-site › main', detail: 'at a permission prompt: Bash npm run deploy · 4 min' },
@@ -283,6 +283,13 @@ describe('Spec 2093 R3, R4: the table\'s Your time column', () => {
     expect(block.timeNote).toBe(OVERVIEW_TIME_NOTE);
     // Still never a stopped count in the heading.
     expect(block.heading).toBe('Workspaces · 3 running');
+  });
+
+  it('orders the stopped rows as the tree orders its workspaces: case-blind, numbers by value (Issue #2138)', () => {
+    // A byte-order compare would give Zeta, api, web10, web2.
+    const usage = usageWith([['/Users/dev/Zeta', 6], ['/Users/dev/web10', 6], ['/Users/dev/api', 6], ['/Users/dev/web2', 6]]);
+    const block = overviewWorkspaces(tree(), null, time, usage);
+    expect(block.rows.filter((row) => row.kind === 'stopped').map((row) => row.name)).toEqual(['api', 'web2', 'web10', 'Zeta']);
   });
 
   it('"All" equals the sum of the rows above it', () => {
