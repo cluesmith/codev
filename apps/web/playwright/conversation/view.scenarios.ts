@@ -9,7 +9,7 @@
 import { expect, type Locator } from '@playwright/test';
 import type { ConversationEntry } from '@cluesmith/codev-types';
 import { prompt, resetFixtures } from '../../__tests__/conversation/fixtures.js';
-import { type PaneDriver, type PaneTab, type Place, type Viewport } from './driver.js';
+import { type PaneDriver, type PaneTab, type Place, type TerminalTraffic, type Viewport } from './driver.js';
 
 export interface PaneScenario {
   name: string;
@@ -60,6 +60,12 @@ async function settledResizes(driver: PaneDriver, id: string): Promise<number> {
   }
 }
 
+/** A terminal's traffic once it has sent no resize for a while. */
+async function settledTraffic(driver: PaneDriver, id: string): Promise<TerminalTraffic> {
+  await settledResizes(driver, id);
+  return await driver.terminalTraffic(id);
+}
+
 async function nextFrames(driver: PaneDriver): Promise<void> {
   await driver.page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }
@@ -104,6 +110,73 @@ const offMeansToday: PaneScenario = {
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
     expect(driver.requests.filter(request => request.includes('api/conversation/'))).toEqual([]);
+  },
+};
+
+const terminalsAsToday: PaneScenario = {
+  name: 'Off means today for the terminals: with the setting off, and on a non-Claude tab with it on, each terminal keeps its one connection, its size and its resize count, with nothing of the view in it',
+  async run(driver) {
+    resetFixtures();
+    await driver.setSetting('off');
+    await driver.openPage([
+      { id: 'architect', harness: 'claude', pane: 'left', entries: [prompt('The architect says')] },
+      { id: 'shell', harness: null, kind: 'shell', pane: 'right' },
+      { id: 'builder-codex', harness: 'codex', pane: 'right' },
+      { id: 'builder-claude', harness: 'claude', pane: 'right', entries: [prompt('The builder says')] },
+    ], HERE);
+    const { page } = driver;
+    const rightTabs = ['builder-codex', 'builder-claude', 'shell'];
+    const all = ['architect', ...rightTabs];
+    // Each right-pane tab shown once and left until its terminal is fitted (the Terminal fits 150 ms after
+    // its container's size changes), so each has been laid out and sized.
+    const atLoad = new Map<string, TerminalTraffic>();
+    for (const id of rightTabs) {
+      await driver.showTab(id);
+      await page.waitForTimeout(300);
+      atLoad.set(id, await settledTraffic(driver, id));
+    }
+    atLoad.set('architect', await settledTraffic(driver, 'architect'));
+
+    // The size Tower was given: an agent's terminal in the right pane, as the bare shell beside it.
+    expect(atLoad.get('builder-codex')!.size).not.toBeNull();
+    expect(atLoad.get('builder-codex')!.size).toEqual(atLoad.get('shell')!.size);
+    expect(atLoad.get('builder-claude')!.size).toEqual(atLoad.get('shell')!.size);
+    for (const id of all) expect(atLoad.get(id)!.connections, id).toBe(1);
+    await expect(page.locator('.cv-view, .agent-pane-view, .agent-pane-terminal-covered, [inert]')).toHaveCount(0);
+
+    const expectAsAtLoad = async (ids: readonly string[]) => {
+      for (const id of ids) {
+        const now = await driver.terminalTraffic(id);
+        expect({ resizes: now.resizes, size: now.size, connections: now.connections }, id).toEqual({
+          resizes: atLoad.get(id)!.resizes,
+          size: atLoad.get(id)!.size,
+          connections: 1,
+        });
+      }
+    };
+
+    // Shown again in turn: nothing is resized or reconnected.
+    for (const id of rightTabs) {
+      await driver.showTab(id);
+      await page.waitForTimeout(300);
+    }
+    await expectAsAtLoad(all);
+
+    // The setting turned on: the Claude Code tabs get the view over their terminals; the codex tab and
+    // the shell are untouched, and no terminal is resized or reconnected, the covered ones included.
+    await driver.setSetting('on');
+    await driver.showTab('builder-claude');
+    await expectConversation(driver.tab('builder-claude'));
+    await expectConversation(driver.tab('architect'));
+    await page.waitForTimeout(300);
+    await driver.showTab('builder-codex');
+    await expect(driver.tab('builder-codex').locator('.cv-view, .agent-pane-view, .agent-pane-terminal-covered, [inert]')).toHaveCount(0);
+    await expect(conversationControl(driver.tab('builder-codex'))).toHaveCount(0);
+    await page.waitForTimeout(300);
+    await driver.showTab('shell');
+    await expect(driver.tab('shell').locator('.agent-pane, .cv-view')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    await expectAsAtLoad(all);
   },
 };
 
@@ -318,4 +391,4 @@ const tenTabs: PaneScenario = {
   },
 };
 
-export const viewScenarios: readonly PaneScenario[] = [offMeansToday, oneSetting, perTabSwitch, longSessions, reconnecting, tenTabs];
+export const viewScenarios: readonly PaneScenario[] = [offMeansToday, terminalsAsToday, oneSetting, perTabSwitch, longSessions, reconnecting, tenTabs];

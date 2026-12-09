@@ -14,6 +14,7 @@ import type {
   PaneTab,
   Place,
   StreamCounts,
+  TerminalTraffic,
   Viewport,
 } from './driver.js';
 
@@ -216,11 +217,17 @@ export class FixturePaneDriver implements PaneDriver {
     }, [path, text] as const);
   }
 
-  async terminalTraffic(id: string): Promise<{ resizes: number; frames: string[]; connections: number }> {
+  async terminalTraffic(id: string): Promise<TerminalTraffic> {
     const path = this.socketPath(id);
     return await this.page.evaluate(where => {
-      const record = (window as unknown as { __ptys: Record<string, { resizes: unknown[]; frames: string[]; connections: number }> }).__ptys[where];
-      return { resizes: record?.resizes.length ?? 0, frames: [...(record?.frames ?? [])], connections: record?.connections ?? 0 };
+      type Record = { resizes: Array<{ cols: number; rows: number }>; frames: string[]; connections: number };
+      const record = (window as unknown as { __ptys: { [path: string]: Record | undefined } }).__ptys[where];
+      return {
+        resizes: record?.resizes.length ?? 0,
+        size: record?.resizes.at(-1) ?? null,
+        frames: [...(record?.frames ?? [])],
+        connections: record?.connections ?? 0,
+      };
     }, path);
   }
 

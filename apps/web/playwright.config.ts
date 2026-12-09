@@ -18,6 +18,22 @@ export default defineConfig({
     browserName: 'chromium',
     baseURL: 'http://localhost:5197',
   },
+  projects: [
+    { name: 'chromium', testIgnore: ['terminal-in-agent-pane.spec.ts'] },
+    // Spec 2136: the terminal suites again, unchanged, with the fixture's Terminal inside AgentPane and
+    // the conversation view's setting off, as the dashboard draws every agent tab now
+    // (`fixture/terminal.tsx`).
+    {
+      name: 'terminal-in-agent-pane',
+      testMatch: ['terminal-in-agent-pane.spec.ts', 'ime-replace.spec.ts', 'replay-and-dropped-keys.spec.ts'],
+      use: {
+        storageState: {
+          cookies: [],
+          origins: [{ origin: 'http://localhost:5197', localStorage: [{ name: 'codev.fixture.terminalIn', value: 'agent-pane' }] }],
+        },
+      },
+    },
+  ],
   webServer: {
     command: 'pnpm exec vite --port 5197 --strictPort',
     port: 5197,

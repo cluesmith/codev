@@ -11,8 +11,18 @@
  *   Terminal wrote into xterm.
  */
 import { createRoot } from 'react-dom/client';
+import { AgentPane } from '../../src/components/AgentPane.js';
 import { Terminal } from '../../src/components/Terminal.js';
+import { useConversationSetting } from '../../src/conversation/useConversationSetting.js';
 import { installFakePty, ptyDrop, ptyRecord, ptyWrite } from './fake-pty-socket.js';
+
+/**
+ * Spec 2136: the Playwright project `terminal-in-agent-pane` (playwright.config.ts) runs these suites,
+ * unchanged, with the Terminal as the dashboard now draws a Claude Code agent's tab: inside AgentPane,
+ * the setting read from the stub Tower, which holds it off. The key is in the context's storage.
+ */
+const TERMINAL_IN_KEY = 'codev.fixture.terminalIn';
+const inAgentPane = window.localStorage.getItem(TERMINAL_IN_KEY) === 'agent-pane';
 
 const PATH = '/ws/terminal/fixture';
 installFakePty({ replayComplete: new URLSearchParams(window.location.search).get('replay') === 'complete', writesTo: PATH });
@@ -23,4 +33,10 @@ Object.assign(window as unknown as Record<string, unknown>, {
   __ptyDrop: (ms: number) => ptyDrop(PATH, ms),
 });
 
-createRoot(document.getElementById('root')!).render(<Terminal wsPath={PATH} />);
+function TerminalInAgentPane() {
+  const setting = useConversationSetting();
+  return <AgentPane tabId="fixture" terminalId="fixture" harness="claude" pane="right" active setting={setting} wsPath={PATH} />;
+}
+
+createRoot(document.getElementById('root')!).render(inAgentPane ? <TerminalInAgentPane /> : <Terminal wsPath={PATH} />);
+document.body.dataset.terminalIn = inAgentPane ? 'agent-pane' : 'bare';

@@ -80,6 +80,14 @@ export interface Place {
   workspace: string;
 }
 
+/** What a terminal has sent Tower. */
+export interface TerminalTraffic {
+  resizes: number;
+  size: { cols: number; rows: number } | null;
+  frames: string[];
+  connections: number;
+}
+
 /** The streams Tower holds for this device's pages: open now, and asked for in all. */
 export interface StreamCounts {
   open: number;
@@ -116,10 +124,10 @@ export interface PaneDriver {
   /** Output written into a tab's terminal. */
   writeTerminal(id: string, text: string): Promise<void>;
   /**
-   * What a tab's terminal has sent Tower: its resize frames and data frames (keys), and the connections
-   * it has opened.
+   * What a tab's terminal has sent Tower: its resize frames and the size the last one set, its data
+   * frames (keys), and the connections it has opened.
    */
-  terminalTraffic(id: string): Promise<{ resizes: number; frames: string[]; connections: number }>;
+  terminalTraffic(id: string): Promise<TerminalTraffic>;
   /** The text on a tab's terminal screen. */
   terminalScreen(id: string): Promise<string>;
   /** This Tower's dashboard in a second browser context: another device, here on `place`. */
