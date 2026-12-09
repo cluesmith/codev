@@ -16,14 +16,7 @@ import {
   machineActivityState,
 } from '@cluesmith/codev-sdk/builder-helpers';
 import type { MachineActivity, MachineActivityReading } from '@cluesmith/codev-sdk/builder-helpers';
-import {
-  compareArchitectNames,
-  compareBuilders,
-  compareStoppedWorkspaces,
-  compareText,
-  compareWorkspaces,
-  workspaceActivityTime,
-} from './machineOrder.js';
+import { compareArchitectNames, compareBuilders, compareText, compareWorkspaces } from './machineOrder.js';
 import { MACHINE_NOUN } from './machineNoun.js';
 
 // ---------------------------------------------------------------------------
@@ -161,7 +154,7 @@ export interface MachineArchitectNode {
   status: MachineAgentStatus | null;
   /** It has a terminal to open: running, and its agent has not exited. */
   hasTerminal: boolean;
-  /** Its builders that are not finished, in R8a's order. */
+  /** Its builders that are not finished, in R8a's order (`compareBuilders`). */
   builders: MachineBuilderNode[];
   /** Its finished builders, folded; null when it has none. */
   finished: MachineFinishedFold | null;
@@ -189,8 +182,6 @@ export interface MachineWorkspaceNode {
   working: boolean;
   /** Its agents on show (live architects, builders not folded away) in each state: what `asking` and `working` count. */
   activity: Record<'working' | 'asking' | 'idle', number>;
-  /** R8a's activity time (epoch ms); null when unknown. */
-  activityAt: number | null;
   /** "idle 2 d", for its collapsed row: none of its agents works and its activity is a day old or more. */
   idle: string | null;
   /** Why its agents could not all be read (R13a); null when they were. */
@@ -203,7 +194,6 @@ export interface MachineStoppedWorkspaceNode {
   key: string;
   path: string;
   name: string;
-  lastUsed: string | null;
   decisions: number;
   decisionsChip: string | null;
 }
@@ -215,11 +205,12 @@ export interface MachineStoppedGroup {
   withDecisions: number;
   /** "Stopped workspaces · 36", and " · 2 with open decisions" when any have them. */
   label: string;
+  /** By name (`compareWorkspaces`), as the running workspaces are. */
   workspaces: MachineStoppedWorkspaceNode[];
 }
 
 export interface MachineTree {
-  /** Running workspaces, in R8a's order. */
+  /** Running workspaces, by name (`compareWorkspaces`). */
   running: MachineWorkspaceNode[];
   stopped: MachineStoppedGroup;
   /** "4 running · 36 stopped". */
@@ -231,6 +222,23 @@ export interface MachineTree {
 // ---------------------------------------------------------------------------
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A workspace's activity time (epoch ms), for its "idle 2 d": `now` while any of its agents is working;
+ * otherwise the newest time one of them changed state (went idle, asking or exited: the reading's
+ * `since`). Null when no agent's time is known. It no longer orders the rows (Issue #2138).
+ */
+export function workspaceActivityTime(readings: readonly MachineActivityReading[], now: number): number | null {
+  if (readings.some((reading) => reading.state === 'working')) return now;
+  let newest: number | null = null;
+  for (const reading of readings) {
+    if (reading.since === null) continue;
+    const at = Date.parse(reading.since);
+    if (Number.isNaN(at)) continue;
+    if (newest === null || at > newest) newest = at;
+  }
+  return newest;
+}
 
 function plural(n: number, one: string, many: string): string {
   return n === 1 ? `${n} ${one}` : `${n} ${many}`;
@@ -389,7 +397,6 @@ function runningWorkspaceNode(ws: MachineAgentsWorkspace, decisions: number, now
     askingChip: askingChip(asking),
     working,
     activity,
-    activityAt,
     idle: idleAge === null ? null : `idle ${idleAge}`,
     error: ws.error,
     architects: architectNodes(ws, live, builders, now),
@@ -418,12 +425,11 @@ export function buildMachineTree({ agents, openDecisions, now }: MachineTreeInpu
         key: machineRowKey.stoppedWorkspace(ws.path),
         path: ws.path,
         name: ws.name,
-        lastUsed: ws.lastUsed,
         decisions,
         decisionsChip: decisions > 0 ? plural(decisions, 'decision', 'decisions') : null,
       };
     })
-    .sort(compareStoppedWorkspaces);
+    .sort(compareWorkspaces);
   const withDecisions = stoppedWorkspaces.filter((ws) => ws.decisions > 0).length;
   return {
     running,
