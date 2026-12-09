@@ -264,3 +264,11 @@
   - FOR THE PR BODY (deviations, spec-literal): the `unreadable` connect row exits 0 even when an
     explicit --allow/--deny-coordinator could not be carried out (unlike `tower-unavailable`);
     `--deny-coordinator` with no coordinator named records nothing and prints nothing.
+
+## Between phases 4 and 5 (2026-12-09)
+
+- Merged main at e56a4081d (#2148's "messages" wording for Spec 2104's text, #2154's porch
+  wording). Two conflicts, both mechanical: cli.ts (my --read/--read-decisions options beside
+  main's "messages" help) and peer.ts (my grant output with main's `modeSentence(mode, true)`).
+  Test expectations now say "Messages are delivered directly." The store's invariant error says
+  "a message grant". No dependency changes.
