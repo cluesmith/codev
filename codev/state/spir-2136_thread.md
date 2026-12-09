@@ -668,3 +668,16 @@ name 76151dba9, as phase 3's named c2d47f9ab.
 - Early screenshots sent to the architect (scratch, not committed): look-1280x800.png and look-390x844.png.
   Noted to them, unchanged pending their call: on the phone the sent message's closed line truncates before
   "· delivered"; a message's first line on its closed line uses the monospace font of tool arguments.
+
+## 2026-12-09 ~14:25 UTC — Architect's rulings on the early screenshots (in words, 12:17 UTC)
+
+The look matches the owner's four requirements. To fold into step 7 or 8, whichever touches the list first,
+with no extra review round:
+1. The delivery verdict (sent message) and the sender (received message) stay visible at any width: outside
+   the truncating part (the text takes the ellipsis; the verdict/sender does not shrink). Test at 390 px with
+   the longest verdict.
+2. A message's closed line uses the replies' proportional font; monospace only for tool arguments and code.
+3. Phone rows are taller than desktop: deliberate (R14.4 / SC1.19, 44 px buttons under `pointer: coarse`;
+   each closed row is its toggle). Say so in the PR; otherwise keep the desktop's rhythm.
+4. The open/close marker beside a reply is faint: measure it as a control in the contrast check; fix until it
+   passes (the owner needs it to close long replies).
