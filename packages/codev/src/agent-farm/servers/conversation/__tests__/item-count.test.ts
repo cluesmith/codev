@@ -66,9 +66,9 @@ describe('ConversationItemCounter', () => {
       assistant('m2', text('Done.')),
       assistant('m2', text('Really done.')),
     ];
-    const forward = new ConversationItemCounter();
+    const forward = new ConversationItemCounter('forward');
     entries.forEach(e => forward.add(e));
-    const backward = new ConversationItemCounter();
+    const backward = new ConversationItemCounter('backward');
     [...entries].reverse().forEach(e => backward.add(e));
     expect(backward.count).toBe(forward.count);
     expect(forward.count).toBe(5);
@@ -93,14 +93,90 @@ describe('ConversationItemCounter', () => {
       { ...base(), type: 'system', subtype: 'compact_boundary' },
       { ...base(), type: 'system', subtype: 'turn_duration', durationMs: 1200 },
     ])).toBe(2);
-    expect(countConversationItems([
-      { ...base(), type: 'queue-operation', operation: 'enqueue', content: 'later' },
-      { ...base(), type: 'queue-operation', operation: 'dequeue' },
-      { ...base(), type: 'queue-operation', operation: 'popAll' },
-    ])).toBe(1);
   });
 
   it('counts each unknown, image and withheld block of an assistant entry', () => {
     expect(countConversationItems([assistant('m1', { type: 'unknown' }, { type: 'image' }, { type: 'withheld', reason: 'system-reminder' })])).toBe(3);
+  });
+});
+
+const queue = (operation: 'enqueue' | 'dequeue' | 'remove' | 'popAll', content?: string): ConversationEntry =>
+  ({ ...base(), type: 'queue-operation', operation, ...(content === undefined ? {} : { content }) });
+
+function both(entries: ConversationEntry[]): { forward: number; backward: number } {
+  const forward = new ConversationItemCounter('forward');
+  entries.forEach(e => forward.add(e));
+  const backward = new ConversationItemCounter('backward');
+  [...entries].reverse().forEach(e => backward.add(e));
+  return { forward: forward.count, backward: backward.count };
+}
+
+describe('ConversationItemCounter: queued lines', () => {
+  it.each<[string, ConversationEntry[], number]>([
+    ['a line still queued', [queue('enqueue', 'a')], 1],
+    ['a line taken by dequeue', [queue('enqueue', 'a'), queue('dequeue')], 0],
+    ['the oldest of two taken by dequeue', [queue('enqueue', 'a'), queue('enqueue', 'b'), queue('dequeue')], 1],
+    ['a line taken by remove, by its content', [queue('enqueue', 'a'), queue('enqueue', 'b'), queue('remove', 'b')], 1],
+    ['every line taken by popAll', [queue('enqueue', 'a'), queue('enqueue', 'b'), queue('popAll')], 0],
+    ['a line queued after popAll', [queue('enqueue', 'a'), queue('popAll'), queue('enqueue', 'b')], 1],
+    ['a taking whose line is before the run', [queue('dequeue'), queue('remove', 'z'), queue('enqueue', 'a')], 1],
+  ])('%s', (_label, entries, expected) => {
+    expect(both(entries)).toEqual({ forward: expected, backward: expected });
+  });
+
+  it('a line taken into the turn is drawn once, as the prompt it became, not also as a queued line', () => {
+    const prompt: ConversationEntry = { ...base(), type: 'user', message: { role: 'user', content: [text('Also check the tests.')] } };
+    const entries = [queue('enqueue', 'Also check the tests.'), assistant('m1', toolUse('t1')), queue('remove', 'Also check the tests.'), prompt];
+    expect(both(entries)).toEqual({ forward: 2, backward: 2 });
+  });
+
+  it('read forward, a taking is a negative step; read backward, never', () => {
+    const forward = new ConversationItemCounter('forward');
+    forward.add(queue('enqueue', 'a'));
+    expect(forward.peek(queue('dequeue'))).toBe(-1);
+    expect(forward.count).toBe(1);
+    expect(forward.add(queue('popAll'))).toBe(-1);
+    const backward = new ConversationItemCounter('backward');
+    expect(backward.add(queue('popAll'))).toBe(0);
+    expect(backward.add(queue('enqueue', 'a'))).toBe(0);
+  });
+
+  it('agrees forward and backward over every contiguous run of well-formed queue histories', () => {
+    // A small deterministic generator, so a failure names its seed.
+    let seed = 2136;
+    const random = (n: number): number => {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31;
+      return seed % n;
+    };
+    for (let round = 0; round < 200; round++) {
+      const history: ConversationEntry[] = [];
+      const queued: string[] = [];
+      for (let i = 0; i < 24; i++) {
+        const choice = random(10);
+        if (choice < 4 || queued.length === 0) {
+          const content = `line-${random(4)}`;
+          queued.push(content);
+          history.push(queue('enqueue', content));
+        } else if (choice < 6) {
+          queued.shift();
+          history.push(queue('dequeue'));
+        } else if (choice < 8) {
+          const [content] = queued.splice(random(queued.length), 1);
+          history.push(queue('remove', content));
+        } else if (choice < 9) {
+          queued.length = 0;
+          history.push(queue('popAll'));
+        } else {
+          history.push(assistant(`m${random(3)}`, text('reply')));
+        }
+      }
+      for (let start = 0; start < history.length; start++) {
+        for (let end = start + 1; end <= history.length; end++) {
+          const run = history.slice(start, end);
+          const { forward, backward } = both(run);
+          expect({ round, start, end, backward }).toEqual({ round, start, end, backward: forward });
+        }
+      }
+    }
   });
 });

@@ -126,6 +126,14 @@ describe('Spec 2136: the conversation view setting (scratch Tower)', () => {
     for (const ws of workspaces) expect(await read(ws)).toEqual({ conversationView: 'off' });
   });
 
+  it('answers 405 to other methods at the root and under a workspace alike', async () => {
+    for (const url of [settingUrl(), settingUrl(workspaces[0])]) {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      expect(res.status).toBe(405);
+      expect(res.headers.get('allow')).toBe('GET, PUT');
+    }
+  });
+
   it('refuses a body that is not the setting', async () => {
     const res = await fetch(settingUrl(workspaces[1]), {
       method: 'PUT',

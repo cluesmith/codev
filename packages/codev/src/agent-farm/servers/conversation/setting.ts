@@ -39,9 +39,10 @@ function isSettingValue(value: unknown): value is ConversationViewSettingValue {
 }
 
 /**
- * The setting, read from `owner_settings` once and kept in memory; a write updates both. A row
- * holding anything but `on` or `off` is an error, never read as off: the database is the only
- * writer's, so such a row means something else wrote it.
+ * The setting, read from `owner_settings` once and kept in memory; a write updates both. Tower is
+ * the only writer: a row changed by another process is not seen until Tower restarts. A row
+ * holding anything but `on` or `off` is an error, never read as off, since something other than
+ * Tower wrote it.
  */
 export class ConversationViewSettingStore extends EventEmitter {
   private value: ConversationViewSettingValue | null = null;

@@ -156,12 +156,19 @@ export interface ConversationSystemEntry extends ConversationEntryBase {
   type: 'system';
   subtype: ConversationSystemSubtype;
   durationMs?: number;
+  /** A slash command's output (`local_command` only; cut and stripped of reminders like a tool result's text). */
+  content?: string;
 }
 
 /** A line queued at the terminal while the agent worked (R8.10). */
 export interface ConversationQueueEntry extends ConversationEntryBase {
   type: 'queue-operation';
-  operation: 'enqueue' | 'dequeue' | 'popAll';
+  /**
+   * `enqueue` adds a line; `dequeue` takes the oldest; `remove` takes the line with this content
+   * (Claude Code took it into the running turn, where it arrives as a queued prompt); `popAll`
+   * takes every line.
+   */
+  operation: 'enqueue' | 'dequeue' | 'remove' | 'popAll';
   content?: string;
 }
 
@@ -172,11 +179,14 @@ export type ConversationEntry =
   | ConversationSystemEntry
   | ConversationQueueEntry;
 
+/** The order a counter is fed entries in: the record's own (the page), or newest first (Tower). */
+export type ConversationCountDirection = 'forward' | 'backward';
+
 /**
  * Counts the conversation items (R5.1) a run of entries draws: the one count Tower bounds windows
- * and pages by (`CONVERSATION_WINDOW_ITEMS`) and the page's item model is tested to agree with.
- * Entries may be added in any order (Tower reads backward from the end of the record, the page
- * forward); the count depends only on which entries were added.
+ * and pages by (`CONVERSATION_WINDOW_ITEMS`), reading backward from the end of the record, and the
+ * page's item model is tested to agree with, reading forward. Fed the same contiguous run of a
+ * record in either direction, it reaches the same count.
  *
  * - A user entry holding only tool results draws none (each result joins its call); any other
  *   user entry draws one (a prompt, a message, a slash command, a compaction summary, an interrupt).
@@ -185,32 +195,40 @@ export type ConversationEntry =
  *   message (`message.id`, which spans entries): one text item and one "Thought for N s" per
  *   message. An entry without a `message.id` joins nothing.
  * - `local_command` and `compact_boundary` draw one; `turn_duration` draws none.
- * - A queued line draws one when enqueued; dequeue and popAll draw none. A line that has left the
- *   queue is no longer drawn, so a window holding its enqueue draws one item fewer than counted:
- *   the only place the count runs over what is drawn, and only by the lines queued in the window.
+ * - A queued line is drawn while it is in the queue: an enqueue draws one, and a dequeue, a
+ *   remove or a popAll takes away the lines it takes out of the queue within the run. Read
+ *   forward that is a negative step; read backward, a line taken out later never counts.
  */
 export class ConversationItemCounter {
   private readonly joined = new Set<string>();
   private total = 0;
+  /** Forward: the queued lines' contents, oldest first. */
+  private queued: string[] = [];
+  /** Backward: takings seen (newer) whose lines have not been met yet. */
+  private dequeuesAhead = 0;
+  private readonly removesAhead = new Map<string, number>();
+  private popAllAhead = false;
+
+  constructor(readonly direction: ConversationCountDirection = 'forward') {}
 
   /** The items counted so far. */
   get count(): number {
     return this.total;
   }
 
-  /** What `entry` would add, without adding it. */
+  /** What `entry` would add (negative when, read forward, it takes queued lines away), without adding it. */
   peek(entry: ConversationEntry): number {
-    return this.measure(entry, null);
+    return this.step(entry, false);
   }
 
-  /** Add `entry`, returning the items it added. */
+  /** Add `entry`, returning the items it added (negative when, read forward, it takes queued lines away). */
   add(entry: ConversationEntry): number {
-    const added = this.measure(entry, this.joined);
+    const added = this.step(entry, true);
     this.total += added;
     return added;
   }
 
-  private measure(entry: ConversationEntry, record: Set<string> | null): number {
+  private step(entry: ConversationEntry, commit: boolean): number {
     switch (entry.type) {
       case 'user': {
         const content = entry.message.content;
@@ -234,20 +252,72 @@ export class ConversationItemCounter {
           pending.add(key);
           added += 1;
         }
-        if (record !== null) for (const key of pending) record.add(key);
+        if (commit) for (const key of pending) this.joined.add(key);
         return added;
       }
       case 'system':
         return entry.subtype === 'turn_duration' ? 0 : 1;
       case 'queue-operation':
-        return entry.operation === 'enqueue' ? 1 : 0;
+        return this.direction === 'forward' ? this.queueForward(entry, commit) : this.queueBackward(entry, commit);
+    }
+  }
+
+  private queueForward(entry: ConversationQueueEntry, commit: boolean): number {
+    const content = entry.content ?? '';
+    switch (entry.operation) {
+      case 'enqueue':
+        if (commit) this.queued.push(content);
+        return 1;
+      case 'dequeue':
+        if (this.queued.length === 0) return 0;
+        if (commit) this.queued.shift();
+        return -1;
+      case 'remove': {
+        const index = this.queued.indexOf(content);
+        if (index === -1) return 0;
+        if (commit) this.queued.splice(index, 1);
+        return -1;
+      }
+      case 'popAll': {
+        const taken = this.queued.length;
+        if (commit) this.queued = [];
+        return -taken;
+      }
+    }
+  }
+
+  private queueBackward(entry: ConversationQueueEntry, commit: boolean): number {
+    const content = entry.content ?? '';
+    switch (entry.operation) {
+      case 'enqueue': {
+        if (this.popAllAhead) return 0;
+        const removes = this.removesAhead.get(content) ?? 0;
+        if (removes > 0) {
+          if (commit) this.removesAhead.set(content, removes - 1);
+          return 0;
+        }
+        if (this.dequeuesAhead > 0) {
+          if (commit) this.dequeuesAhead -= 1;
+          return 0;
+        }
+        return 1;
+      }
+      case 'dequeue':
+        if (commit) this.dequeuesAhead += 1;
+        return 0;
+      case 'remove':
+        if (commit) this.removesAhead.set(content, (this.removesAhead.get(content) ?? 0) + 1);
+        return 0;
+      case 'popAll':
+        if (commit) this.popAllAhead = true;
+        return 0;
     }
   }
 }
 
 /** The items a run of entries draws, by `ConversationItemCounter`'s rule. */
 export function countConversationItems(entries: readonly ConversationEntry[]): number {
-  const counter = new ConversationItemCounter();
+  const counter = new ConversationItemCounter('forward');
   for (const entry of entries) counter.add(entry);
   return counter.count;
 }
