@@ -78,3 +78,17 @@
   the lifecycle route rejects unknown keys; no resize counter, no seeded flag, no delay proxy, no axe;
   markdown-it and DOMPurify are already in the lockfile; the Tower+browser Playwright suites are
   nightly-only, so page behaviour goes into apps/web's fixture suite (every PR).
+
+## 2026-12-09 — Plan review round 1 and the gate
+
+- Codex REQUEST_CHANGES, Claude COMMENT; every point taken (rebuttal in
+  `codev/projects/2136-…/2136-plan-iter1-rebuttals.md`). Biggest changes: nine phases (the page split
+  into model / drawing / stream and switch / live and cards); page scenarios written once against a
+  driver and run on a stub every PR and on a real Tower through the prefix in phase 9 (SC1.16 covers
+  every scenario); cursors defined both ways with a bounded, race-free `after()`; entries deduplicated
+  before item expansion; window bound 640 KiB of encoded bytes so SC1.8's 1 MB holds with the
+  uncompressed view chunk counted; captures recorded first in phase 4 with three privacy layers;
+  the reporter resends without `record` on a 400.
+- The dark-only theme and two-agents-on-screen findings are now **Amendments A and B** for the owner,
+  each with the alternative the plan builds if declined and the files that differ.
+- At `plan-approval`.
