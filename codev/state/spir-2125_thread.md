@@ -252,3 +252,15 @@
 - Flaky (pre-existing, Spec 1967 phase 9 / #2034): peer-send.e2e "the receiving Tower restarts
   with mail waiting for it" once held the message `busy: no-region-end` on the gate; it passed on
   the next run. Untouched by this spec (the gate). Name it in the review's Flaky Tests.
+- Flaky (pre-existing): session-manager.test.ts "applies crashLoopFallback after repeated fast
+  failures" timed out at 30 s in porch's full unit run after the phase 4 rebuttal; passes alone.
+  Shellper auto-restart, untouched here. Name it in the review's Flaky Tests.
+- Phase 4 review, iteration 2: codex APPROVE, claude APPROVE. Claude's non-blocking notes:
+  - CARRY TO PHASE 5 (fix in place): `grant --coordinator` refreshes only 'when-unnamed' while a
+    yes now refreshes always; section 7 says both are refused against the latest listing. Make
+    grant --coordinator use 'always' too.
+  - CARRY TO PHASE 5: `not-said` comes from `self.roles` alone in consent.ts/listingAtConnectOf,
+    from self plus entries in peer-list.observeCoordinator: share one predicate.
+  - FOR THE PR BODY (deviations, spec-literal): the `unreadable` connect row exits 0 even when an
+    explicit --allow/--deny-coordinator could not be carried out (unlike `tower-unavailable`);
+    `--deny-coordinator` with no coordinator named records nothing and prints nothing.
