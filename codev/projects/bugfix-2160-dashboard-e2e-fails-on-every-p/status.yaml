@@ -1,7 +1,7 @@
 id: bugfix-2160
 title: dashboard-e2e-fails-on-every-p
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-09T21:12:40.605Z'
-updated_at: '2026-12-09T21:18:34.683Z'
+updated_at: '2026-12-09T22:09:19.147Z'
