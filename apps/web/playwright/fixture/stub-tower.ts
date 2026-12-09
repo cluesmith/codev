@@ -22,8 +22,8 @@
  *   holds these; `recordFound: false`, a session whose record is not there yet (R3.9);
  * - `POST __stub/conversation/<id>/events` `{ events }`: `entries` events append to the record and reach
  *   every open stream with their cursor; any other event reaches them as it is. As Tower does, a stream
- *   that opens later is sent every open live card (after its window) and then the state; `live-end`
- *   closes a card; `session` with `recordFound: true` makes the record found, and is followed by its
+ *   that opens later is sent the session's frozen cards (`live`, then their `live-end not-recorded`),
+ *   every open live card (after its window) and then the state; `live-end recorded` closes a card; `session` with `recordFound: true` makes the record found, and is followed by its
  *   window;
  * - `POST __stub/conversation/<id>/drop` `{ ms }`: end every open stream, and refuse new ones for `ms`;
  * - `GET __stub/streams`: `{ open, opened }`, the conversation streams this context holds open now, and
@@ -58,6 +58,8 @@ interface StubConversation {
   state: ConversationStateEvent | null;
   /** The open live cards' last events, in the order they began. */
   live: Map<string, ConversationLiveEvent>;
+  /** The cards never recorded (R6.9): their last `live`, then their end, sent to every stream that opens. */
+  frozen: ConversationStreamEvent[][];
 }
 
 const conversations = new Map<string, StubConversation>();
@@ -163,7 +165,8 @@ function openStream(tower: StubTower, conversation: StubConversation, id: string
   send(res, { type: 'hello', protocol: CONVERSATION_PROTOCOL, supported: true, agent: { kind: 'builder', id }, verified: true, version: '2.1.340' });
   send(res, { type: 'session', sessionId: conversation.sessionId, recordFound: conversation.recordFound });
   if (conversation.recordFound) sendWindow(res, conversation, after);
-  // As Tower: every open card after the window, then the state (`stream.ts`'s start).
+  // As Tower: the frozen cards, every open card after the window, then the state (`stream.ts`'s start).
+  for (const card of conversation.frozen) for (const event of card) send(res, event);
   for (const card of conversation.live.values()) send(res, card);
   send(res, conversation.state ?? { type: 'state', activity: null, since: null, turnStart: null, needsInput: null });
   conversation.streams.add(res);
@@ -208,7 +211,11 @@ function pushEvents(conversation: StubConversation, events: readonly Conversatio
     }
     if (event.type === 'state') conversation.state = event;
     if (event.type === 'live') conversation.live.set(event.id, event);
-    if (event.type === 'live-end') conversation.live.delete(event.id);
+    if (event.type === 'live-end') {
+      const last = conversation.live.get(event.id);
+      if (last !== undefined && event.reason === 'not-recorded') conversation.frozen.push([last, event]);
+      conversation.live.delete(event.id);
+    }
     for (const res of conversation.streams) send(res, event);
   }
 }
@@ -322,6 +329,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
         recordFound: body.recordFound ?? true,
         state: null,
         live: new Map(),
+        frozen: [],
       });
       json(res, 200, { ok: true });
       return true;

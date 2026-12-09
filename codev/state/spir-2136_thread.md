@@ -917,3 +917,11 @@ headings of this day were estimated the same way and may run ahead too.)
     each stream; both fail with the old headers.
   - The PR keeps the prepared proxy answer, including that Codev Cloud's relay is untested. The architect
     will ask for a trial through the real relay on a scratch target once the branch is complete.
+- Phase 8 iteration 2 reviews: Codex REQUEST_CHANGES (2 points), Claude APPROVE (the same 2, as notes).
+  - **A card never recorded is lost at a reconnect** (R6.9). Fixed by having Tower keep the session's frozen cards
+    and send them to every joining stream. `live-end not-recorded` gains a required `after`, the newest entry
+    Tower had read, an addition to R13.1 to name in the PR.
+    Limit: with no stream open at the freeze, `after` is the newest entry read before the last stream left.
+  - **The 16-id cap on swaps.** Removed. The ids are cleared with the session's items, with no swap counted.
+  - Each fix has a mutation-checked test, plus the browser scenario "R6.9 a card that froze while the stream was
+    away…". Chromium 76 passed in 1.1 min; Firefox and WebKit 52 passed on the live spec.

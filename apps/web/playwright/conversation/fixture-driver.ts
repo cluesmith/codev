@@ -127,7 +127,9 @@ export class FixtureDriver implements ConversationDriver {
   async replyNotRecorded(): Promise<void> {
     const ended = this.cards;
     this.cards = [];
-    await this.push(ended.map(id => ({ type: 'live-end' as const, id, reason: 'not-recorded' as const })));
+    // As Tower: after the newest entry it had read when the card froze.
+    const after = this.newest;
+    await this.push(ended.map(id => ({ type: 'live-end' as const, id, reason: 'not-recorded' as const, after })));
   }
 
   async dropStream(ms: number): Promise<void> {

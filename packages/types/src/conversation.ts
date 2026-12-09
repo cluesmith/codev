@@ -488,12 +488,15 @@ export interface ConversationLiveEvent {
   more?: boolean;
 }
 
-/** The live card ends: `recorded` gives way to the formatted reply, `not-recorded` freezes and marks it. */
-export interface ConversationLiveEndEvent {
-  type: 'live-end';
-  id: string;
-  reason: 'recorded' | 'not-recorded';
-}
+/**
+ * The live card ends: `recorded` gives way to the formatted reply; `not-recorded` freezes and marks it
+ * (R6.9), kept after entry `after`: the newest entry Tower had read when it froze (null: none). Tower
+ * sends each of the session's frozen cards again, `live` then this, to every stream that joins, so a
+ * page that was away when the card froze, or opened since, holds it too.
+ */
+export type ConversationLiveEndEvent =
+  | { type: 'live-end'; id: string; reason: 'recorded' }
+  | { type: 'live-end'; id: string; reason: 'not-recorded'; after: string | null };
 
 /**
  * `misfit`'s reason when Tower could not read the record at all (gone is not this: that is

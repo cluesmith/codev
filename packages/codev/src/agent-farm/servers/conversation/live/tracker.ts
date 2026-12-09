@@ -24,7 +24,10 @@
  *   formatted reply. A reply recorded before any reading found it is remembered, so a later reading of
  *   its rows does not start a card for it.
  * - **Never recorded** (R6.9): `live-end not-recorded` for every card still open 5 s after the turn
- *   ends (the reporter's turn end, or an interrupt in the record).
+ *   ends (the reporter's turn end, or an interrupt in the record), with `after`, the newest entry read
+ *   then. The page keeps such a card, frozen, until the session changes, so Tower keeps it too: every
+ *   stream that joins is sent each of the session's frozen cards again (`live`, then the `live-end`),
+ *   and the tracker is not forgotten while it holds one.
  * - **Extraction off** (`CODEV_CONVERSATION_LIVE_EXTRACTION=off`, read at Tower start; SC1.12): no mark,
  *   and every card the fallback; the mirror is still read for the status line's facts.
  *
@@ -288,6 +291,10 @@ class AgentTracker {
   private markTries = 0;
   private turn: Turn | null = null;
   private cards: Card[] = [];
+  /** This session's cards never recorded (R6.9): sent again to every stream that joins. */
+  private frozen: Array<{ last: ConversationLiveEvent; end: ConversationLiveEndEvent }> = [];
+  /** The newest entry read, by record time: where a card that freezes now stays (R6.9). */
+  private newest: { uuid: string; at: number } | null = null;
   /** Bullets of this turn's replies already recorded: never a new card. */
   private done: IMarker[] = [];
   /** The next reading of the mirror: at least `readMs` after the one before, whatever it was for. */
@@ -320,6 +327,10 @@ class AgentTracker {
   ready(sink: LiveSink): void {
     if (this.disposed || !this.joining.delete(sink)) return;
     this.sinks.add(sink);
+    for (const card of this.frozen) {
+      this.deliver(sink, card.last);
+      this.deliver(sink, card.end);
+    }
     for (const card of this.cards) if (card.last !== null) this.deliver(sink, card.last);
     this.openUnseenTurn();
     this.schedule();
@@ -369,6 +380,8 @@ class AgentTracker {
     this.closeTurn(Number.POSITIVE_INFINITY);
     for (const card of this.cards) if (card.giveUp !== null) clearTimeout(card.giveUp);
     this.cards = [];
+    this.frozen = [];
+    this.newest = null;
     this.pendingEnds.clear();
     this.seen = new Map();
     this.lastReplyAt = null;
@@ -411,6 +424,7 @@ class AgentTracker {
     for (const card of this.cards) if (card.giveUp !== null) clearTimeout(card.giveUp);
     this.disposed = true;
     this.cards = [];
+    this.frozen = [];
     this.sinks.clear();
     this.joining.clear();
     this.pendingEnds.clear();
@@ -427,8 +441,9 @@ class AgentTracker {
     const uuids = new Set<string>();
     for (const entry of entries) {
       uuids.add(entry.uuid);
-      if (this.seen.has(entry.uuid)) continue;
       const at = Date.parse(entry.timestamp);
+      if (Number.isFinite(at) && (this.newest === null || at >= this.newest.at)) this.newest = { uuid: entry.uuid, at };
+      if (this.seen.has(entry.uuid)) continue;
       this.seen.set(entry.uuid, at);
       if (!Number.isFinite(at)) continue;
       if (entry.type === 'user') {
@@ -486,7 +501,10 @@ class AgentTracker {
       else card.bullet.dispose();
     }
     if (card.last === null) return; // never shown: nothing to end
-    const event: ConversationLiveEndEvent = { type: 'live-end', id: card.id, reason };
+    const event: ConversationLiveEndEvent = reason === 'recorded'
+      ? { type: 'live-end', id: card.id, reason }
+      : { type: 'live-end', id: card.id, reason, after: this.newest?.uuid ?? null };
+    if (reason === 'not-recorded') this.frozen.push({ last: card.last, end: event });
     for (const sink of this.sinks) {
       if (uuid === null) {
         this.deliver(sink, event);
@@ -797,7 +815,7 @@ class AgentTracker {
 
   /** A tracker with no stream, no open turn and no card is dropped. */
   private forgetIfIdle(): void {
-    if (this.disposed || this.sinks.size > 0 || this.joining.size > 0 || this.cards.length > 0) return;
+    if (this.disposed || this.sinks.size > 0 || this.joining.size > 0 || this.cards.length > 0 || this.frozen.length > 0) return;
     if (this.turn !== null && !this.turn.ended) return;
     this.dispose();
     this.onIdle();

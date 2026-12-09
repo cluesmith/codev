@@ -258,6 +258,37 @@ const swapAcrossDrop: Scenario = {
   },
 };
 
+// --- R6.9 across a drop: a card never recorded stays ---
+
+const frozenAcrossDrop: Scenario = {
+  name: 'R6.9 a card that froze while the stream was away is still there after the reconnect, and on a page opened later, in its place',
+  async run(driver) {
+    const { page } = driver;
+    await driver.open(earlier(3));
+    await driver.startLive(textCard('t1', 'A reply the record never gets.'));
+    const card = liveCard(page);
+    await expect(card.locator('.cv-live-line')).toHaveText(['A reply the record never gets.']);
+
+    await driver.dropStream(1_500);
+    await expect(page.locator('.cv-stream-status')).toHaveText(/Reconnecting/);
+    // The turn ends while the page is away, and the reply never reaches the record; the conversation
+    // goes on.
+    await driver.replyNotRecorded();
+    await driver.append([prompt('The next prompt')]);
+    await expect(page.locator('.cv-stream-status')).toHaveText('');
+    const NOT_RECORDED = 'From the terminal: Claude Code did not record this reply';
+    const kinds = (view: Page) => view.locator('.cv-list > article').evaluateAll(elements => elements.map(element => element.getAttribute('data-kind')));
+    for (const view of [page, await driver.anotherPage()]) {
+      await expect(liveCard(view).locator('.cv-live-mark')).toHaveText(NOT_RECORDED);
+      await expect(liveCard(view).locator('.cv-live-line')).toHaveText(['A reply the record never gets.']);
+      expect((await kinds(view)).slice(-2)).toEqual(['live', 'prompt']);
+      // Not a swap: nothing is announced.
+      await expect(view.locator('.cv-view [role="status"].cv-sr-only')).not.toHaveText('Reply complete');
+      if (view !== page) await view.close();
+    }
+  },
+};
+
 // --- SC1.22, live half: the card comes back whole ---
 
 const liveReconnect: Scenario = {
@@ -328,4 +359,4 @@ const teamwork: Scenario = {
   },
 };
 
-export const liveScenarios: readonly Scenario[] = [fallbackAlone, cardText, swapAtBottom, swapAbove, swapInside, swapAcrossDrop, liveReconnect, teamwork];
+export const liveScenarios: readonly Scenario[] = [fallbackAlone, cardText, swapAtBottom, swapAbove, swapInside, swapAcrossDrop, frozenAcrossDrop, liveReconnect, teamwork];

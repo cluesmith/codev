@@ -259,7 +259,8 @@ describe('the swap', () => {
     await wait(LIVE_NOT_RECORDED_MS - 100);
     expect(p.events.some(item => item.event.type === 'live-end')).toBe(false);
     await wait(200);
-    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'not-recorded' });
+    // Nothing read: the card stays after nothing of Tower's (the page keeps it where it is).
+    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'not-recorded', after: null });
   });
 
   it('an interrupt in the record ends the turn: not-recorded 5 s later', async () => {
@@ -269,9 +270,11 @@ describe('the swap', () => {
     await startTurn();
     draw(screen, turnScreen(PARAGRAPH));
     await wait(600);
-    attachment.recorded([userText('[Request interrupted by user]')], false);
+    const interrupt = userText('[Request interrupted by user]');
+    attachment.recorded([interrupt], false);
     await wait(LIVE_NOT_RECORDED_MS + 100);
-    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'not-recorded' });
+    // The card stays after the newest entry read when it froze.
+    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'not-recorded', after: interrupt.uuid });
   });
 
   it('a reply recorded within the 5 s still swaps', async () => {
@@ -288,6 +291,49 @@ describe('the swap', () => {
     expect(p.events.filter(item => item.event.type === 'live-end').map(item => item.event)).toEqual([
       { type: 'live-end', id: 'card-1', reason: 'recorded' },
     ]);
+  });
+
+  it('a card never recorded is sent again, frozen, to a stream that joins later, even once every stream has left', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    const earlier = assistantText('An earlier reply.');
+    attachment.recorded([earlier], false);
+    // The page goes away; the turn ends and the card freezes while no stream is open.
+    attachment.detach();
+    report(store, 'turn-ended');
+    await wait(LIVE_NOT_RECORDED_MS + 100);
+    const last = lives(p).at(-1)!;
+    // The page comes back (or another opens): the card, then its end, before anything else.
+    const back = page();
+    open(back);
+    expect(back.events.map(item => item.event)).toEqual([
+      last,
+      { type: 'live-end', id: 'card-1', reason: 'not-recorded', after: earlier.uuid },
+    ]);
+    // And again for the next.
+    const another = page();
+    open(another);
+    expect(another.events.map(item => item.event)).toEqual(back.events.map(item => item.event));
+  });
+
+  it('a new session forgets the frozen cards', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    report(store, 'turn-ended');
+    await wait(LIVE_NOT_RECORDED_MS + 100);
+    attachment.detach();
+    report(store, 'session-started');
+    const next = page();
+    open(next);
+    expect(next.events).toEqual([]);
   });
 });
 
@@ -597,7 +643,7 @@ describe('a page whose stream throws', () => {
     report(store, 'turn-ended');
     await wait(LIVE_NOT_RECORDED_MS + 100);
     expect(logs).toEqual([expect.stringMatching(/^ERROR conversation: sending the live card to a page failed/)]);
-    expect(good.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'not-recorded' });
+    expect(good.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'not-recorded', after: null });
   });
 
   it('when sent the open cards as it opens: logged, and the others carry on', async () => {

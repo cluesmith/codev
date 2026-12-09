@@ -19,9 +19,10 @@
  * The feed also holds the **live cards** (R6): the reply in progress, one card per text block, from
  * `live` events. `live-end recorded` removes a card in favour of the formatted reply (Tower sends it
  * after the entry that replaces the card, R6.8); `not-recorded` freezes and marks it, kept in its place
- * until the session changes (R6.9). A stream that (re)connects is sent every open card whole after its
- * window and before its `state` (`stream.ts`'s start), so an open card not sent again by that `state`
- * ended while the page was away: its reply is in the entries the reconnect brought, and it goes.
+ * until the session changes (R6.9). A stream that (re)connects is sent the session's frozen cards (each
+ * `live`, then its end) and every open card whole, after its window and before its `state` (`stream.ts`'s
+ * start), so an open card not sent again by that `state` was recorded while the page was away: its reply
+ * is in the entries the reconnect brought, and it goes.
  *
  * Streams are read with `fetch`, the key in a header, from URLs relative to the page (R12.1, R12.2).
  */
@@ -54,9 +55,6 @@ export const STEADY_MS = BACKOFF_MAX_MS;
 /** Tower pings every 15 s: a stream silent for three pings is taken as dropped. */
 export const SILENCE_MS = 45_000;
 
-/** How many of the latest swapped cards a snapshot names: more than can end between two renders. */
-export const SWAPS_KEPT = 16;
-
 /** A live card as the page holds it (R6). */
 export interface LiveCardState {
   id: string;
@@ -67,8 +65,8 @@ export interface LiveCardState {
   /** `live-end not-recorded`: frozen and marked "Claude Code did not record this reply" (R6.9). */
   frozen: boolean;
   /**
-   * For a frozen card: the newest entry the page held when it froze, so the card keeps its place as
-   * the conversation goes on (null: before every entry).
+   * For a frozen card: the newest entry Tower had read when it froze (`live-end`'s `after`), so the
+   * card keeps its place as the conversation goes on (null: before every entry).
    */
   after: string | null;
 }
@@ -328,6 +326,8 @@ export class ConversationFeed {
         version: null,
         verified: false,
         live: [],
+        // No revision: a session's end is not a swap.
+        swapped: { ids: [], revision: this.state.swapped.revision },
       });
     }
     if (event.sessionId !== null) {
@@ -343,6 +343,8 @@ export class ConversationFeed {
   /** A card's `live`: the whole card as it stands, new or replacing what the page held. */
   private liveCard(event: ConversationLiveEvent): void {
     this.unconfirmed?.delete(event.id);
+    // A frozen card never changes: Tower sends it again only to a stream that joins (R6.9).
+    if (this.state.live.some(held => held.id === event.id && held.frozen)) return;
     const card: LiveCardState = { id: event.id, event, receivedAt: this.deps.now(), frozen: false, after: null };
     const live = this.state.live.some(held => held.id === event.id)
       ? this.state.live.map(held => (held.id === event.id ? card : held))
@@ -358,15 +360,16 @@ export class ConversationFeed {
       this.update({ live: this.state.live.filter(card => card.id !== event.id), swapped: this.swappedAlso([event.id]) });
       return;
     }
-    const after = this.log.entries.at(-1)?.uuid ?? null;
+    if (this.state.live.some(card => card.id === event.id && card.frozen)) return;
+    const { after } = event;
     this.update({ live: this.state.live.map(card => (card.id === event.id ? { ...card, frozen: true, after } : card)) });
   }
 
   /**
    * At a (re)connect's first `state`: the open cards Tower did not send again ended while the page was
-   * away. Their replies came with the entries since the cursor, so their going is a swap: the reader
-   * inside one keeps their place, and "Reply complete" is said (R6.8, R14.1). A card that ended unrecorded
-   * while the page was away cannot be told from one recorded; it goes too.
+   * away, recorded (Tower sends a frozen card again, R6.9). Their replies came with the entries since the
+   * cursor, so their going is a swap: the reader inside one keeps their place, and "Reply complete" is
+   * said (R6.8, R14.1).
    */
   private confirmCards(): Partial<FeedSnapshot> {
     const gone = this.unconfirmed;
@@ -378,12 +381,13 @@ export class ConversationFeed {
   }
 
   /**
-   * A swap of `ids`, added to the latest swapped ids: several cards can end before the page draws again
-   * (Tower ends every card a window's entries replace in one tick), and the view anchors on whichever
-   * the reader was in.
+   * A swap of `ids`, added to every card swapped this session: any number can end before the page draws
+   * again (Tower ends every card a window's entries replace in one tick), and the view anchors on
+   * whichever the reader was in. Not capped, like the entries: one id per reply recorded while the page
+   * is open, whose entry the page holds too; dropped with the session's items.
    */
   private swappedAlso(ids: readonly string[]): FeedSnapshot['swapped'] {
-    return { ids: [...this.state.swapped.ids, ...ids].slice(-SWAPS_KEPT), revision: this.state.swapped.revision + 1 };
+    return { ids: [...this.state.swapped.ids, ...ids], revision: this.state.swapped.revision + 1 };
   }
 
   private entries(event: ConversationEntriesEvent): void {

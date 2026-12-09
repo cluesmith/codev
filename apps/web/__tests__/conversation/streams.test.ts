@@ -13,7 +13,6 @@ import {
   LINGER_MS,
   SILENCE_MS,
   STEADY_MS,
-  SWAPS_KEPT,
   parseFrame,
   type ConversationFeed,
   type StreamDeps,
@@ -555,19 +554,19 @@ describe('the live cards (plan phase 8, R6)', () => {
     expect(feed.snapshot().swapped).toEqual({ ids: ['a'], revision: before + 1 });
 
     const snapshot = feed.snapshot();
-    request.push({ type: 'live-end', id: 'never-held', reason: 'recorded' }, { type: 'live-end', id: 'never-held', reason: 'not-recorded' });
+    request.push({ type: 'live-end', id: 'never-held', reason: 'recorded' }, { type: 'live-end', id: 'never-held', reason: 'not-recorded', after: null });
     await settle();
     expect(feed.snapshot()).toBe(snapshot);
   });
 
-  it('`not-recorded` freezes the card after the newest entry held, and a new session drops it', async () => {
+  it('`not-recorded` freezes the card after the entry Tower names, and a new session drops it', async () => {
     const { feed, request } = await opened('t1', 'right', [prompt('one'), prompt('two')]);
     request.push(live('a'));
     await settle();
-    request.push({ type: 'live-end', id: 'a', reason: 'not-recorded' });
+    const named = feed.snapshot().entries[0].uuid;
+    request.push({ type: 'live-end', id: 'a', reason: 'not-recorded', after: named });
     await settle();
-    const newest = feed.snapshot().entries.at(-1)!.uuid;
-    expect(feed.snapshot().live).toMatchObject([{ id: 'a', frozen: true, after: newest }]);
+    expect(feed.snapshot().live).toMatchObject([{ id: 'a', frozen: true, after: named }]);
     expect(feed.snapshot().swapped.revision).toBe(0);
 
     request.push(session('s2'), windowOf([prompt('three')], 'd1', '0', false, 's2'));
@@ -578,7 +577,7 @@ describe('the live cards (plan phase 8, R6)', () => {
   it('after a reconnect, a card Tower sends again stays whole and one it does not is dropped at the first state; a frozen one stays', async () => {
     const { feed, request } = await opened('t1', 'right', [prompt('one')]);
     request.push(live('open-still'), live('ended-away'), live('frozen'));
-    request.push({ type: 'live-end', id: 'frozen', reason: 'not-recorded' });
+    request.push({ type: 'live-end', id: 'frozen', reason: 'not-recorded', after: null });
     await settle();
     request.end();
     await settle();
@@ -620,7 +619,35 @@ describe('the live cards (plan phase 8, R6)', () => {
     expect(feed.snapshot().swapped.revision).toBe(0);
   });
 
-  it('cards ended before the page draws again are all named in the swap, the latest kept', async () => {
+  it('a card that froze while the page was away freezes when Tower sends it again; a frozen card sent again stays as it was; neither is a swap', async () => {
+    const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+    const first = feed.snapshot().entries[0].uuid;
+    request.push(live('held-frozen'), { type: 'live-end', id: 'held-frozen', reason: 'not-recorded', after: first }, live('froze-away'));
+    await settle();
+    const heldFrozen = feed.snapshot().live[0];
+    request.end();
+    await settle();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const again = requests[requests.length - 1];
+    // As Tower at a reconnect: the entries since, then each frozen card (`live`, then its end), then the state.
+    again.push(
+      hello(),
+      session(),
+      more([prompt('two')], 'c2'),
+      live('held-frozen', { text: 'reply held-frozen' }),
+      { type: 'live-end', id: 'held-frozen', reason: 'not-recorded', after: first },
+      live('froze-away', { text: 'reply froze-away, as it froze' }),
+      { type: 'live-end', id: 'froze-away', reason: 'not-recorded', after: first },
+      state(),
+    );
+    await settle();
+    expect(ids(feed)).toEqual(['held-frozen', 'froze-away']);
+    expect(feed.snapshot().live[0]).toBe(heldFrozen);
+    expect(feed.snapshot().live[1]).toMatchObject({ frozen: true, after: first, event: { text: 'reply froze-away, as it froze' } });
+    expect(feed.snapshot().swapped.revision).toBe(0);
+  });
+
+  it('cards ended before the page draws again are all named in the swap, however many; a new session clears them, not a swap', async () => {
     const { feed, request } = await opened('t1', 'right', [prompt('one')]);
     request.push(live('a'), live('b'));
     await settle();
@@ -630,11 +657,16 @@ describe('the live cards (plan phase 8, R6)', () => {
     expect(ids(feed)).toEqual([]);
     expect(feed.snapshot().swapped.ids).toEqual(['a', 'b']);
     expect(feed.snapshot().swapped.revision).toBe(2);
-    // The list stays bounded.
-    const many = Array.from({ length: SWAPS_KEPT + 3 }, (_, index) => `m${index}`);
+    // None is dropped, however many end at once.
+    const many = Array.from({ length: 40 }, (_, index) => `m${index}`);
     request.push(...many.map(id => live(id)));
     request.push(...many.map(id => ({ type: 'live-end', id, reason: 'recorded' }) as ConversationStreamEvent));
     await settle();
-    expect(feed.snapshot().swapped.ids).toEqual(many.slice(-SWAPS_KEPT));
+    expect(feed.snapshot().swapped.ids).toEqual(['a', 'b', ...many]);
+    expect(feed.snapshot().swapped.revision).toBe(2 + many.length);
+    // A new session's items replace the old: its swaps go, and no swap is counted.
+    request.push(session('s2'), windowOf([prompt('three')], 'd1', '0', false, 's2'));
+    await settle();
+    expect(feed.snapshot().swapped).toEqual({ ids: [], revision: 2 + many.length });
   });
 });

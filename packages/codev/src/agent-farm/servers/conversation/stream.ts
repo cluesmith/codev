@@ -23,8 +23,9 @@
  *   and ends.
  * - The live card (R6, `live/tracker.ts`): `live` while a reply streams into the terminal and the
  *   record holds nothing of it, and `live-end` when the recorded reply takes its place (sent after the
- *   entry that does) or never comes. A stream that (re)connects is sent every open card whole, after
- *   its window. Every entry a stream sends is shown to the cards, for the swap.
+ *   entry that does) or never comes. A stream that (re)connects is sent, after its window, the
+ *   session's frozen cards (`live`, then their `live-end not-recorded`) and every open card whole.
+ *   Every entry a stream sends is shown to the cards, for the swap.
  *
  * Streams are held in their own set, at most `CONVERSATION_STREAM_CAP`, apart from `api/events`'
  * clients. Each shares its record's reader (`RecordReaderRegistry`) with every other stream of the
