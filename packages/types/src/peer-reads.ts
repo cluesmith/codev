@@ -156,13 +156,17 @@ export interface PeerAgentsArchitect {
   agentState: PeerAgentState | null;
 }
 
-/** `issueTitle`, `planPhases`, `worktreePath`, `tabId`, `lastDataAt` and `pr.draft` are not read. */
+/**
+ * `issueTitle`, `planPhases`, `worktreePath`, `tabId`, `lastDataAt` and `pr.draft` are not read.
+ * `protocol`, `phase` and `protocolPhase` are null for a builder porch does not drive: one in soft
+ * mode, or one whose porch state is not written yet (locally, the empty string).
+ */
 export interface PeerAgentsBuilder {
   id: string;
   issueId: string | null;
-  protocol: string;
-  phase: string;
-  protocolPhase: string;
+  protocol: string | null;
+  phase: string | null;
+  protocolPhase: string | null;
   progress: number;
   blockedGate: string | null;
   blockedSince: string | null;
@@ -425,9 +429,9 @@ export const PEER_READ_RULES = {
                 fields: {
                   id: name,
                   issueId: nameOrNull,
-                  protocol: name,
-                  phase: name,
-                  protocolPhase: name,
+                  protocol: nameOrNull,
+                  phase: nameOrNull,
+                  protocolPhase: nameOrNull,
                   progress: { kind: 'integer', max: PEER_READ_MAX_PROGRESS },
                   blockedGate: nameOrNull,
                   blockedSince: instantOrNull,

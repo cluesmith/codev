@@ -147,6 +147,8 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
 
     // The builder: its terminal prints a sentinel, and its porch state names a project.
     worktree = await b.addBuilder(wsB, BUILDER, 'spir-1940', 'main', `printf '%s\\n' ${PLANTED.terminal}; ${INERT_SCRIPT}`);
+    // A builder porch does not drive (soft mode): no project id in its worktree's name.
+    await b.addBuilder(wsB, 'builder-task-tidy', 'task-tidy', 'main');
     const project = join(worktree, 'codev', 'projects', '1940-reads');
     mkdirSync(project, { recursive: true });
     writeFileSync(
@@ -241,6 +243,7 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
     expect(codev.architects.map((x) => x.name)).toEqual(['main', 'local']);
     expect(codev.builders).toEqual([
       expect.objectContaining({ id: 'spir-1940', issueId: '1940', protocol: 'spir', phase: 'reads_receiver', protocolPhase: 'implement', spawnedByArchitect: 'main' }),
+      expect.objectContaining({ id: 'task-tidy', issueId: null, protocol: null, phase: null, protocolPhase: null, spawnedByArchitect: 'main' }),
     ]);
     const decisions = answers.decisions?.decisions as { workspaces: Array<{ path: string; hasFile: boolean; items: unknown[] }> };
     expect(decisions.workspaces.find((w) => w.path === wsB)).toEqual({

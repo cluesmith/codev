@@ -191,12 +191,26 @@ describe('cleaning and bounds, by field rule', () => {
     builders.push(builderRow('builder-f', { issueId: '' }));
     const read = projectAgents(report) as Extract<ReturnType<typeof projectAgents>, { read: 'agents' }>;
     const kept = read.agents.workspaces.find((w) => w.path === '/w/b')!.builders;
-    expect(kept.map((b) => b.id)).toEqual(['builder-a', 'builder-b', 'builder-e', 'builder-f']);
+    expect(kept.map((b) => b.id)).toEqual(['builder-a', 'builder-b', 'builder-d', 'builder-e', 'builder-f']);
+    expect(kept.find((b) => b.id === 'builder-d')!.phase).toBeNull();
     expect(kept.find((b) => b.id === 'builder-e')!.agentState).toBeNull();
     // An empty issue id is outside the bound of a name, and the field is nullable.
     expect(kept.find((b) => b.id === 'builder-f')!.issueId).toBeNull();
     // A builder left out of a workspace is not a workspace left out.
     expect(read.unlisted).toBe(0);
+  });
+
+  it('lists a builder porch does not drive, its protocol and phases null, never leaves it out', () => {
+    // The overview reports a soft-mode builder (a task-* or worktree-* worktree, or one whose
+    // status.yaml is not written yet) with the empty string for all three.
+    const report = agentsReport();
+    report.workspaces[0].builders.push(builderRow('task-tidy', { issueId: null, protocol: '', phase: '', protocolPhase: '' }));
+    const read = projectAgents(report) as Extract<ReturnType<typeof projectAgents>, { read: 'agents' }>;
+    const soft = read.agents.workspaces.find((w) => w.path === '/w/b')!.builders.find((b) => b.id === 'task-tidy');
+    expect(soft).toMatchObject({ id: 'task-tidy', issueId: null, protocol: null, phase: null, protocolPhase: null });
+    // The asking Tower takes it as sent.
+    const sent = JSON.parse(JSON.stringify(read.agents));
+    expect(validateReadPage('agents', sent)).toEqual({ ok: true, object: sent });
   });
 
   it('writes a time with a zone as its UTC instant', () => {
@@ -337,8 +351,8 @@ describe("the asker's check of a page", () => {
     delete missing.workspaces[1].builders[1].issueId;
     misfits.push([missing, 'agents.workspaces[1].builders[1].issueId']);
     const nulled = structuredClone(agents);
-    nulled.workspaces[1].builders[0].protocol = null;
-    misfits.push([nulled, 'agents.workspaces[1].builders[0].protocol']);
+    nulled.workspaces[1].builders[0].id = null;
+    misfits.push([nulled, 'agents.workspaces[1].builders[0].id']);
     const enumMisfit = structuredClone(agents);
     (enumMisfit.workspaces[1].builders[1].agentState as { state: string }).state = 'sleeping';
     misfits.push([enumMisfit, 'agents.workspaces[1].builders[1].agentState.state']);

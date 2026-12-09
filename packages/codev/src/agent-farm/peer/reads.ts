@@ -84,7 +84,8 @@ const TIME_FIELDS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/;
 /**
  * Does `text` name a time that exists: a month of the year, a day of that month, an hour of the
  * day, a minute and a second? `Date.parse` would read 30 February as 2 March, and 24:00 as the next
- * day: such a time is refused, never moved.
+ * day: such a time is refused, never moved. The month's last day is day 0 of the next month, and
+ * `setUTCFullYear` counts months from 0, so the month as written (from 1) names that next month.
  */
 function namesARealTime(text: string): boolean {
   const fields = TIME_FIELDS.exec(text);
@@ -302,6 +303,11 @@ export function projectMachine(status: MachineStatus, workspacePath: string | nu
   return { read: 'machine', unlisted, machine: object };
 }
 
+/** A local value that says "none" with the empty string, as the read says it: null. */
+function noneIfEmpty(text: string): string | null {
+  return text === '' ? null : text;
+}
+
 /** The `agents` read of `report`: section 6's fields, bounded and ordered, narrowed to one workspace when given. */
 export function projectAgents(
   report: Pick<MachineAgentsReport, 'generatedAt' | 'workspaces'>,
@@ -320,9 +326,9 @@ export function projectAgents(
         builders: w.builders.map((b) => ({
           id: b.id,
           issueId: b.issueId,
-          protocol: b.protocol,
-          phase: b.phase,
-          protocolPhase: b.protocolPhase,
+          protocol: noneIfEmpty(b.protocol),
+          phase: noneIfEmpty(b.phase),
+          protocolPhase: noneIfEmpty(b.protocolPhase),
           progress: b.progress,
           blockedGate: b.blockedGate,
           blockedSince: b.blockedSince,

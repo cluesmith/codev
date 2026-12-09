@@ -312,3 +312,18 @@
   capabilities (codev-types `PEER_READ_CAPABILITIES`); the aggregate-key comment corrected; a page
   serialised once. FOR THE PR BODY's test map: the plan's `peer-records.test.ts` counted-row key
   coverage is in peer-storage-migration.test.ts and peer-discovery.test.ts.
+- Phase 5 review, iteration 2: codex APPROVE, claude COMMENT. Claude found a real one, fixed in
+  place: a builder porch does not drive (a `task-*`/`worktree-*` worktree, or one spawned before
+  its status.yaml) has `protocol`, `phase` and `protocolPhase` as '' locally; the 1-byte minimum
+  of a name dropped the whole builder from the `agents` read, uncounted and unlogged. Those three
+  are now `string | null` on the wire (null for the local ''), as `issueId`, `spawnedByArchitect`
+  and `blockedGate` already were in the same bound row. FOR THE PR BODY (a shape choice the spec
+  leaves open): the three are nullable. A side effect of the general rule: an over-long phase is
+  now null rather than leaving its builder out. The e2e has a real soft builder on devvm.
+  Claude's other notes, no change: a machine-wide ReadOutOfBound leaves the read unanswered (the
+  asker hears no-answer; no refusal reason fits, and the log names the field); the coordinator
+  detail masking the capability detail is section 9's wording.
+- Full unit run after that fix, at load average 24: 19 failures in four consult-launcher files
+  (claude-cli.test.ts, agy-auth-cache, agy-lane-model, bugfix-2049-agy-failure-reasons), all
+  "Worker forks emitted error" or stub binaries that could not start (exit 127); six files did not
+  run. All four pass alone (174 tests). Load, not this change: the review's Flaky Tests names them.
