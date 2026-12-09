@@ -138,3 +138,10 @@
   `peer-storage-migration.test.ts`, which pins the migration log lines; fixed. The rerun passed
   (build 30 s, tests 499 s). The architect was told the full suite runs past ten minutes. Phase 1
   is now in its two-way review (codex, claude).
+- Second allowlist gap, ruled by the architect at 05:02 UTC: a slash command's output is a `system`
+  `local_command` entry with a top-level `content` string, which R4.2 did not pass. Build in phase 2
+  with conditions: `content` passes on `local_command` system entries ONLY (string, same reminder
+  stripping and cut), and the allowlist test shows another subtype's `content` still dropped; drawn
+  closed by default (R5.14's slash-output row); fixtures invented only (real output can carry
+  account names and usage figures); the contract check asserts the entry's shape; listed in the PR
+  beside the queued-line one, in the same R4.1/R4.2 amendment.
