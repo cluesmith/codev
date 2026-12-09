@@ -152,8 +152,8 @@ beforeAll(async () => {
   db.prepare("INSERT INTO known_workspaces (workspace_path, name, address_name) VALUES (?, 'myrepo', 'myrepo')").run(ws);
   db.prepare('INSERT INTO architect (workspace_path, id, pid, port, cmd, started_at, terminal_id, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .run(ws, 'main', 4242, 4300, ARCHITECT_CMD, '2026-12-01T00:00:00.000Z', 'term-main', MAIN_SESSION);
-  db.prepare(`INSERT INTO builders (workspace_path, id, name, port, pid, status, phase, worktree, branch, type, terminal_id, started_at, updated_at)
-    VALUES (?, 'spir-7', 'Spec 7', 4400, 5151, 'implementing', 'implement', ?, 'builder/spir-7', 'spec', 'term-b', '2026-12-01T01:00:00.000Z', '2026-12-01T02:00:00.000Z')`)
+  db.prepare(`INSERT INTO builders (workspace_path, id, name, port, pid, status, phase, worktree, branch, type, issue_number, terminal_id, started_at, updated_at)
+    VALUES (?, 'spir-7', 'Spec 7', 4400, 5151, 'implementing', 'implement', ?, 'builder/spir-7', 'spec', '7', 'term-b', '2026-12-01T01:00:00.000Z', '2026-12-01T02:00:00.000Z')`)
     .run(ws, wt);
   db.prepare("INSERT INTO cron_tasks (id, workspace_path, task_name, last_run, last_result, enabled) VALUES ('c1', ?, 'nightly', 1700000000, 'success', 1)").run(ws);
   db.close();
@@ -328,7 +328,8 @@ describe.skipIf(onWindows)('Spec 2104 afx workspace import', () => {
       expect(lines).toContain(`Trust: the offer to re-apply the source's Claude Code trust decisions for ${w.ws} is kept for the next `
         + '`afx workspace start` of this workspace, run in your terminal (it is made only in your terminal, and stdin and stdout here are not both one).');
       expect(lines).toContain(`Next: start its architects with \`afx workspace start\`, run in ${w.ws}.`);
-      expect(lines).toContain('Builders are registered and stopped; resume one with `afx spawn <id> --resume` (spir-7).');
+      // `afx spawn` takes the builder's issue, not its id.
+      expect(lines).toContain('Builders are registered and stopped; resume each with its command: `afx spawn 7 --resume` (spir-7).');
       expect(lines.some((l) => l.startsWith('Cutover: ') && l.includes('afx workspace cutover') && l.includes('Codev never touches the original'))).toBe(true);
       expect(lines.some((l) => l.startsWith('Sign-in'))).toBe(false);
     });

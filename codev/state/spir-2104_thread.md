@@ -666,3 +666,36 @@ The F2 offer, at import and deferred to `afx workspace start`, in the CLI only.
   held; spawn note without a check, same wrapper with `builderHarness` refused; pane note) and the
   scratch-Tower e2e (a second workspace with no setting starts while the named one is held).
   The existing tests now name the stub's harness in settings.
+
+## Phase 12: whole-move E2E, Windows check and docs — 2026-12-08
+
+- `spec-2104-workspace-move.e2e.test.ts` (E1 / E2E-1): two scratch machines, each its own Tower
+  (port, state dir, db, sockets), HOME and stub harness, every step through the built `afx`. The
+  harness is a new stub (`helpers/workspace-move-stub.mjs`) behind a wrapper named `claude` that each
+  machine's `~/.codev/config.json` names as `shell.architect` / `shell.builder`: it records its args
+  in that machine's own file and, on `--session-id`, writes a synthetic transcript with a `cwd` (the
+  Machine Manager stub's `{"type":"stub"}` line has none, so export would not carry it). Harness
+  checks run a signed-in stub claude CLI. Workspace under `~/.agent-farm/test-workspaces/` (the
+  existing e2e seam; Linux CI's `/tmp/` prefix rule would hide a tmpdir workspace whatever TMPDIR is).
+- A is real, not hand-written rows: `afx workspace start` mints the architect's session, and the
+  two builders are started with `afx spawn <issue> --resume` in worktrees made beforehand that hold
+  a `.builder-prompt.txt` (so no forge call). Export runs while A runs: `afx workspace stop`
+  deletes builder rows, so a stopped workspace would export no builders.
+- B: dry run, import, `git status` per worktree equal to the source's, `afx workspace start`
+  launches the stub with `--resume <session>` (row unchanged, first message queued from
+  `af-import`, `copyOf` listed, `afx cron list` shows `held: copy until cutover`),
+  `afx spawn 42 --resume` prints the C4 warning and resumes the carried builder session, a send to
+  the stopped spir-43 is refused (`STOPPED_IMPORTED`, no mailbox row), cutover clears the label and
+  the hold. 7/7 in ~18 s. A mutation (transcript removed in B before start) fails it on `--resume`.
+- Two wording bugs found by reading the real CLI output, fixed in place: import's next steps said
+  `afx spawn <id> --resume (builder-spir-42, …)`, but `afx spawn` takes the issue; it now prints
+  each builder's own command through `resumeCommandFor(id, issueNumber)`, the function the C5
+  refusal uses. Cutover printed "Each of its architect has a message"; now `architectMessagesLine`.
+- Docs in both trees: agent-farm.md (a "Moving a workspace" walkthrough, export, import, cutover;
+  sign-in and copy notes in workspace start; `copyOf` in workspace list; a copy's conversation
+  folders in workspace remove; spawn's sign-in refusal and import warning; send's STOPPED_IMPORTED;
+  the cron hold), overview.md, the afx skill (three copies), arch.md (imported workspaces and copy
+  state), CHANGELOG. `codev-skeleton/roles/machine-manager.md`'s `afx workspace remove` text is
+  still true; left as is.
+- E2 (Windows): the refusals are the commands' unit tests; the Windows workflow is dispatched on
+  the branch after this commit and linked in the PR.

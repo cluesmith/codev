@@ -79,6 +79,13 @@ export function startupLine(startup: CutoverStartup | undefined): string {
   return `@startup cron tasks started at cutover, once each, as at a Tower start: ${n} (${startup.started.map((name) => printable(name)).join(', ')}).`;
 }
 
+/** What the cutover queued for the workspace's architects: one message each (C6). */
+export function architectMessagesLine(messagesQueued: number): string {
+  if (messagesQueued === 0) return 'It has no architects to tell.';
+  const who = messagesQueued === 1 ? 'Its architect has' : `Each of its ${messagesQueued} architects has`;
+  return `${who} a message saying so, delivered at its next clear prompt.`;
+}
+
 const WINDOWS_REASON = 'a workspace moves by absolute path, and Windows paths, links and conversation folders are not handled yet.';
 const LIST_COMMAND = 'afx workspace list';
 
@@ -233,9 +240,7 @@ export async function workspaceCutover(
   print(`${shown} is now the live workspace on this Tower (cut over at ${answer.cutoverAt}). It is no longer labelled a copy.`);
   print(startupLine(answer.startup));
   print(SCHEDULE_TIMING_LINE);
-  print(answer.messagesQueued === 0
-    ? 'It has no architects to tell.'
-    : `Each of its ${answer.messagesQueued === 1 ? 'architect' : `${answer.messagesQueued} architects`} has a message saying so, delivered at its next clear prompt.`);
+  print(architectMessagesLine(answer.messagesQueued));
   print(`Codev did not stop the original on ${tower}. On that machine, stop it: run \`afx workspace stop\` from ${shown}.`);
   print("Until then, both sides' architects are live.");
   return {

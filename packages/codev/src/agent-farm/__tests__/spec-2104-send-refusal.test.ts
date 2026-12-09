@@ -23,6 +23,7 @@ vi.mock('../lib/tower-client.js', () => ({
 }));
 
 const { send } = await import('../commands/send.js');
+const { resumeCommandFor } = await import('../lib/workspace-import/builder-notices.js');
 
 const REFUSAL = 'spir-9 is stopped on this Tower. It came by import from studio-mac (exported 2026-12-01T10:00:00.000Z), '
   + 'where its original may still be running. Resume it here with: afx spawn 9 --resume';
@@ -84,5 +85,12 @@ describe('Spec 2104 C5: afx send to a stopped imported builder of a copy', () =>
     expect(sends).toHaveLength(1);
     expect(errors).toEqual([`[error] ${REFUSAL} (STOPPED_IMPORTED)`]);
     expect(printed.join('\n')).not.toMatch(/held|delivered/i);
+  });
+});
+
+describe('Spec 2104 C4/C5: the command that resumes an imported builder', () => {
+  it('names the issue `afx spawn` takes, and the id for a builder with none', () => {
+    expect(resumeCommandFor('builder-spir-9', '9')).toBe('afx spawn 9 --resume');
+    expect(resumeCommandFor('builder-task-ab12', null)).toBe('afx spawn builder-task-ab12 --resume');
   });
 });

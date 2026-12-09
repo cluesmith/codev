@@ -473,6 +473,39 @@ reused across repos); `utils`/`annotations` are UUID-keyed. `state.ts` reads/wri
 `db/consolidate.ts` (marker-gated boot one-off + the manual `afx db consolidate <path>`). See
 `packages/codev/src/agent-farm/db/schema.ts` (`GLOBAL_SCHEMA`, migration v14) for the full schema.
 
+#### Imported workspaces and copy state (Spec 2104)
+
+`afx workspace export` writes one archive of a workspace (`commands/workspace-export.ts`; the
+format, reader and writer in `lib/workspace-archive/`, the selection in `lib/workspace-export/`):
+the folder, its `known_workspaces`, `architect`, `builders` and `cron_tasks` rows without runtime
+columns, and its agents' Claude Code transcripts chosen per session by their recorded `cwd`. It
+opens `global.db` read-only and never migrates it, so it reads schema v17 onward. `afx workspace
+import` (`commands/workspace-import.ts`) validates the archive and rows, writes the folder and the
+conversation folders by exclusive create, then calls Tower's import route
+(`servers/workspace-import.ts`), which writes the rows, the import record and one held first message
+per architect (sender `af-import`) in one transaction. The workspace keeps its absolute path on the
+new machine; nothing rewrites paths.
+
+- **`workspace_imports`** (migration v26): one row per imported workspace, keyed by
+  `workspace_path`: `source` (JSON `{towerId, towerSlug, hostname}` of the Tower it came from),
+  `exported_at`, `imported_at`, `archive_sha256`, `conversation_folders` (JSON array of the folders
+  the import created, which `afx workspace remove` of a copy deletes), `trust_offer` (the paths the
+  source's Claude Code trusted, NULL for none) and `trust_answered_at` (the trust offer is made once,
+  at import or at the next `afx workspace start` on a terminal), and `cutover_at`.
+- **`imported_from`** on `architect` and `builders`: JSON `{towerId, towerSlug, hostname,
+  exportedAt}`, NULL for a row that did not come by import, kept after cutover as its origin. Every
+  writer of those tables keeps it (no `INSERT OR REPLACE`, which would drop it).
+- **A copy** is a workspace with a `workspace_imports` row and `cutover_at` NULL;
+  `workspaceCopyOf()` in `state.ts` is the one reader. It drives the label (`copyOf` on Tower's
+  workspace APIs and `afx workspace list --json`; wording in `codev-types` `workspace-copy.ts`), the
+  cron hold (`cronHold()` in `tower-cron.ts`: a copy's tasks, `@startup` included, do not fire, and
+  a copy state that cannot be read holds them too), the send refusal (`STOPPED_IMPORTED` for a
+  stopped imported builder of a copy; `importedBuilderOfCopy()` in `state.ts`) and the warning on
+  `afx spawn --resume`. `afx workspace cutover` sets `cutover_at` through Tower's cutover route,
+  which runs each `@startup` task once and queues a message to each architect (sender
+  `af-cutover`). It never contacts the source Tower. The import and cutover routes refuse a request
+  that comes through Codev Cloud's tunnel.
+
 #### State Operations (from `state.ts`)
 
 All state operations are synchronous for simplicity:

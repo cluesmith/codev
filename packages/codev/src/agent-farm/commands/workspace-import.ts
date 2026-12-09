@@ -53,6 +53,7 @@ import { ArchiveRefusal } from '../lib/workspace-archive/entries.js';
 import { ArchiveReader, type ValidatedArchive, type ValidatedEntry } from '../lib/workspace-archive/reader.js';
 import { conversationsRoot } from '../lib/workspace-export/conversations.js';
 import { harnessFromCommand } from '../lib/workspace-export/rows.js';
+import { resumeCommandFor } from '../lib/workspace-import/builder-notices.js';
 import { importPathRefusals } from '../lib/workspace-import/protected-paths.js';
 import { towerAnswerTrustCall, trustAnswerRecorder, type AnswerTrustCall } from '../lib/workspace-import/trust-answer.js';
 import {
@@ -729,7 +730,8 @@ async function report(
 
   print(`Next: start its architects with \`afx workspace start\`, run in ${plan.workspacePath}.`);
   if (plan.rows !== null && plan.rows.builders.length > 0) {
-    print(`Builders are registered and stopped; resume one with \`afx spawn <id> --resume\` (${plan.rows.builders.map((b) => b.id).join(', ')}).`);
+    const resumes = plan.rows.builders.map((b) => `\`${resumeCommandFor(b.id, b.issue_number)}\` (${b.id})`);
+    print(`Builders are registered and stopped; resume each with its command: ${resumes.join(', ')}.`);
   }
   print(`Cutover: this workspace is a copy, and the original on ${tower} may still be live. `
     + 'When this copy should be the live one, run `afx workspace cutover` here, then stop the original there '

@@ -62,7 +62,7 @@ const { answerCutover, handleCutover } = await import('../servers/workspace-impo
 const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
 const { cutoverMessageText, CUTOVER_SENDER } = await import('../lib/workspace-import/first-message.js');
 const { initCron, shutdownCron, tick, runStartupTasksAtCutover } = await import('../servers/tower-cron.js');
-const { workspaceCutover, cutoverQuestion, startupLine, SCHEDULE_TIMING_LINE } = await import('../commands/workspace-cutover.js');
+const { workspaceCutover, cutoverQuestion, startupLine, architectMessagesLine, SCHEDULE_TIMING_LINE } = await import('../commands/workspace-cutover.js');
 
 const SOURCE = { towerId: 'tower-0001', towerSlug: 'studio-mac', hostname: 'studio.example.invalid' };
 const COPY_OF: WorkspaceCopyOf = { ...SOURCE, exportedAt: '2026-12-01T10:00:00.000Z' };
@@ -371,6 +371,12 @@ describe('Spec 2104 C6: afx workspace cutover', () => {
       'Tower did not say whether it started the @startup cron tasks (it is older than this command); they run when Tower next starts.',
     );
     expect(SCHEDULE_TIMING_LINE).toContain('within a minute');
+  });
+
+  it('says which architects were told: none, its one architect, or each of several', () => {
+    expect(architectMessagesLine(0)).toBe('It has no architects to tell.');
+    expect(architectMessagesLine(1)).toBe('Its architect has a message saying so, delivered at its next clear prompt.');
+    expect(architectMessagesLine(3)).toBe('Each of its 3 architects has a message saying so, delivered at its next clear prompt.');
   });
 
   it('on a terminal asks once, and cuts over only on yes', async () => {

@@ -11,8 +11,8 @@ import type { ImportedBuilderOfCopy } from '../../state.js';
  * The command that resumes the builder: `afx spawn` takes the builder's issue, not its id. A
  * builder with no issue is named by its id, as the spec words it.
  */
-export function resumeCommandFor(builderId: string, imported: ImportedBuilderOfCopy): string {
-  return `afx spawn ${imported.issueNumber ?? builderId} --resume`;
+export function resumeCommandFor(builderId: string, issueNumber: string | null): string {
+  return `afx spawn ${issueNumber ?? builderId} --resume`;
 }
 
 /** C5: why a send to the builder is refused while it has no live terminal. */
@@ -21,7 +21,7 @@ export function stoppedImportedBuilderText(builderId: string, imported: Imported
   return (
     `${builderId} is stopped on this Tower. It came by import from ${formatSourceTower(importedFrom)} ` +
     `(exported ${importedFrom.exportedAt}), where its original may still be running. ` +
-    `Resume it here with: ${resumeCommandFor(builderId, imported)}`
+    `Resume it here with: ${resumeCommandFor(builderId, imported.issueNumber)}`
   );
 }
 
