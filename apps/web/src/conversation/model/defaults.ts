@@ -1,0 +1,164 @@
+/**
+ * Open or closed by default, per item kind (Spec 2136, R5.14): the table as data, the one source
+ * the components and the tests read, and each kind's closed line.
+ *
+ * The owner's rule: everything is present; what is not critical to the person is drawn closed,
+ * one line that opens on a click.
+ */
+
+import { primaryArgument, type ConversationItem, type ConversationRow, type PromptPart } from './items.js';
+import { firstLine, receivedMessageLine, verdictText } from './messages.js';
+
+/**
+ * Every kind the view draws: the items and rows the model makes, and the cards later phases add
+ * (an ask or "waiting in the terminal" card, the live card, the start-up card).
+ */
+export type FoldKind = ConversationRow['kind'] | 'ask' | 'live' | 'startup';
+
+/** What a closed item shows (R5.14's third column). */
+export type ClosedShows =
+  /** The kind never closes. */
+  | 'never'
+  | 'first-line'
+  | 'tool-and-first-question'
+  | 'plan'
+  | 'sender-and-first-line'
+  | 'recipient-first-line-and-verdict'
+  | 'tool-and-argument'
+  | 'thought'
+  | 'label'
+  | 'description-and-status'
+  | 'command';
+
+export interface KindDefault {
+  kind: FoldKind;
+  /** Drawn open in the Default position. */
+  open: boolean;
+  closed: ClosedShows;
+  /** Collapse all, or the item's own control, can close it. */
+  canClose: boolean;
+}
+
+/** R5.14, row by row. */
+export const KIND_DEFAULTS: Readonly<Record<FoldKind, KindDefault>> = {
+  prompt: { kind: 'prompt', open: true, closed: 'never', canClose: false },
+  text: { kind: 'text', open: true, closed: 'first-line', canClose: true },
+  ask: { kind: 'ask', open: true, closed: 'never', canClose: false },
+  live: { kind: 'live', open: true, closed: 'never', canClose: false },
+  'api-error': { kind: 'api-error', open: true, closed: 'never', canClose: false },
+  interrupted: { kind: 'interrupted', open: true, closed: 'never', canClose: false },
+  question: { kind: 'question', open: true, closed: 'tool-and-first-question', canClose: true },
+  plan: { kind: 'plan', open: true, closed: 'plan', canClose: true },
+  message: { kind: 'message', open: false, closed: 'sender-and-first-line', canClose: true },
+  'sent-message': { kind: 'sent-message', open: false, closed: 'recipient-first-line-and-verdict', canClose: true },
+  tool: { kind: 'tool', open: false, closed: 'tool-and-argument', canClose: true },
+  thought: { kind: 'thought', open: false, closed: 'thought', canClose: true },
+  compacted: { kind: 'compacted', open: false, closed: 'label', canClose: true },
+  subagent: { kind: 'subagent', open: false, closed: 'description-and-status', canClose: true },
+  slash: { kind: 'slash', open: false, closed: 'command', canClose: true },
+  queued: { kind: 'queued', open: true, closed: 'never', canClose: false },
+  session: { kind: 'session', open: true, closed: 'never', canClose: false },
+  time: { kind: 'time', open: true, closed: 'never', canClose: false },
+  startup: { kind: 'startup', open: true, closed: 'never', canClose: false },
+  'terminal-only': { kind: 'terminal-only', open: true, closed: 'never', canClose: false },
+};
+
+/** A closed item's one line: `label: detail`, with an error marked so a failure is never hidden. */
+export interface ClosedLine {
+  label: string;
+  detail: string;
+  error: boolean;
+}
+
+/** The line as one string. */
+export function closedLineText(line: ClosedLine): string {
+  return line.detail === '' ? line.label : `${line.label}: ${line.detail}`;
+}
+
+/** "Thought for N s", or "Thought" when Claude Code recorded no duration. */
+export function thoughtLabel(durationMs: number | null): string {
+  if (durationMs === null) return 'Thought';
+  const seconds = Math.round(durationMs / 1000);
+  return seconds < 1 ? 'Thought for less than 1 s' : `Thought for ${seconds} s`;
+}
+
+function partLine(part: PromptPart | undefined): string {
+  if (part === undefined) return '';
+  switch (part.type) {
+    case 'text':
+      return firstLine(part.text);
+    case 'message':
+      return receivedMessageLine(part.message);
+    case 'image':
+      return 'Image';
+    case 'withheld':
+      return 'Hidden text';
+    case 'unknown':
+      return 'Shown only in the terminal';
+  }
+}
+
+function messageLine(parts: readonly PromptPart[], origin: string | null): ClosedLine {
+  const messages = parts.flatMap(part => (part.type === 'message' ? [part.message] : []));
+  const more = parts.length > 1 ? ` (and ${parts.length - 1} more)` : '';
+  const first = messages[0];
+  if (first === undefined) {
+    return { label: `From ${origin ?? 'Claude Code'}`, detail: `${partLine(parts[0])}${more}`, error: false };
+  }
+  switch (first.source) {
+    case 'afx':
+      return { label: `From ${first.from}`, detail: `${firstLine(first.body)}${more}`, error: false };
+    case 'task':
+      return { label: `${first.summary}${more}`, detail: '', error: false };
+    case 'injected':
+      return { label: `From ${first.origin}`, detail: `${firstLine(first.text)}${more}`, error: false };
+  }
+}
+
+/** What a closed item shows (R5.14); null for a kind that never closes. */
+export function closedLine(item: ConversationItem): ClosedLine | null {
+  const error = 'result' in item && item.result !== null && item.result.isError;
+  switch (item.kind) {
+    case 'text':
+      return { label: firstLine(item.text), detail: '', error: false };
+    case 'question':
+      return { label: item.name, detail: firstLine(primaryArgument(item.name, item.input)), error };
+    case 'plan':
+      return { label: 'Plan', detail: '', error };
+    case 'message':
+      return messageLine(item.parts, item.origin);
+    case 'sent-message': {
+      const sent = item.sent;
+      const written = sent === null ? '' : sent.message !== null ? firstLine(sent.message)
+        : sent.messageFile !== null ? `(from ${sent.messageFile})` : '';
+      const verdict = verdictText(item.verdict);
+      return {
+        label: `To ${sent?.to ?? 'unknown'}`,
+        detail: verdict === '' ? written : `${written} · ${verdict}`,
+        error: error || item.verdict?.kind === 'failed',
+      };
+    }
+    case 'tool':
+      return { label: item.name, detail: firstLine(primaryArgument(item.name, item.input)), error };
+    case 'thought':
+      return { label: thoughtLabel(item.durationMs), detail: '', error: false };
+    case 'compacted':
+      return { label: 'Compacted', detail: '', error: false };
+    case 'subagent': {
+      const fields = typeof item.input === 'object' && item.input !== null ? item.input as Record<string, unknown> : {};
+      const description = typeof fields.description === 'string' && fields.description !== '' ? fields.description : 'Sub-agent';
+      return { label: firstLine(description), detail: item.result === null ? 'Running' : 'Done', error };
+    }
+    case 'slash': {
+      if (item.command === null) return { label: 'Command output', detail: '', error: item.output?.stream === 'stderr' };
+      const command = item.command.args === '' ? item.command.name : `${item.command.name} ${item.command.args}`;
+      return { label: firstLine(command), detail: '', error: item.output?.stream === 'stderr' };
+    }
+    case 'prompt':
+    case 'api-error':
+    case 'interrupted':
+    case 'terminal-only':
+    case 'queued':
+      return null;
+  }
+}

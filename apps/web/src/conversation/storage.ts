@@ -1,0 +1,91 @@
+/**
+ * What the conversation view remembers per device (Spec 2136, R2.5, R5.3, R5.13), in the browser's
+ * storage under `codev.conversationView.v1.`:
+ *
+ * - `hideMessages`: `true` or `false` (Hide messages; off by default);
+ * - `fold`: `default`, `expanded` or `collapsed` (Expand all / Collapse all; `default` by default);
+ * - `tab:<tower path>|<workspace>|<tab id>`: `conversation` or `terminal` (the per-tab switch;
+ *   no key means `conversation`).
+ *
+ * Storage that is unavailable or throws leaves the default in force for the visit: a read gives the
+ * default, and a write says it was not stored.
+ */
+
+import { FOLD_POSITIONS, type FoldPosition } from './model/fold.js';
+
+export const STORAGE_PREFIX = 'codev.conversationView.v1.';
+
+export type TabMode = 'conversation' | 'terminal';
+
+/** The part of `Storage` the view uses. */
+export type ViewStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+/** The page's local storage, or null where the browser will not give it (it can throw on access). */
+function localStorageOrNull(): ViewStorage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function read(key: string, storage: ViewStorage | null): string | null {
+  if (storage === null) return null;
+  try {
+    return storage.getItem(STORAGE_PREFIX + key);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the value was stored. */
+function write(key: string, value: string, storage: ViewStorage | null): boolean {
+  if (storage === null) return false;
+  try {
+    storage.setItem(STORAGE_PREFIX + key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readHideMessages(storage: ViewStorage | null = localStorageOrNull()): boolean {
+  return read('hideMessages', storage) === 'true';
+}
+
+export function writeHideMessages(hide: boolean, storage: ViewStorage | null = localStorageOrNull()): boolean {
+  return write('hideMessages', String(hide), storage);
+}
+
+export function readFoldPosition(storage: ViewStorage | null = localStorageOrNull()): FoldPosition {
+  const value = read('fold', storage);
+  return FOLD_POSITIONS.find(position => position === value) ?? 'default';
+}
+
+export function writeFoldPosition(position: FoldPosition, storage: ViewStorage | null = localStorageOrNull()): boolean {
+  return write('fold', position, storage);
+}
+
+/** The per-tab key's part after the prefix (R2.5). */
+export function tabKey(towerPath: string, workspace: string, tabId: string): string {
+  return `tab:${towerPath}|${workspace}|${tabId}`;
+}
+
+export function readTabMode(
+  towerPath: string,
+  workspace: string,
+  tabId: string,
+  storage: ViewStorage | null = localStorageOrNull(),
+): TabMode {
+  return read(tabKey(towerPath, workspace, tabId), storage) === 'terminal' ? 'terminal' : 'conversation';
+}
+
+export function writeTabMode(
+  towerPath: string,
+  workspace: string,
+  tabId: string,
+  mode: TabMode,
+  storage: ViewStorage | null = localStorageOrNull(),
+): boolean {
+  return write(tabKey(towerPath, workspace, tabId), mode, storage);
+}
