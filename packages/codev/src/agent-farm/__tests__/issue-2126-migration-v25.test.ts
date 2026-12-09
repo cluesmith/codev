@@ -69,8 +69,8 @@ afterEach(() => {
 });
 
 describe('Issue #2126 — migration v25', () => {
-  it('is the newest step', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(25);
+  it('is not the newest step: v26 (Spec 2136) follows it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(26);
   });
 
   describe('from a 4.0.0 database with its Site Manager running', () => {
@@ -138,11 +138,11 @@ describe('Issue #2126 — migration v25', () => {
         VALUES ('t-arch', '/w/one', 'architect', 'main', 11, '/run/a.sock', 12, 1000, 'Architect', '/w/one')`).run();
     });
 
-    it('walks v20 to v25 to the same shape, carrying its sessions, with no site_manager ever made', () => {
+    it('walks v20 to v26 to the same shape, carrying its sessions, with no site_manager ever made', () => {
       expect(markers().at(-1)).toBe(19);
       const before = db.prepare('SELECT id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time, label, cwd FROM terminal_sessions').all();
       migrate();
-      expect(markers()).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+      expect(markers()).toEqual(Array.from({ length: 26 }, (_, i) => i + 1));
       expect(db.prepare('SELECT id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time, label, cwd FROM terminal_sessions').all()).toEqual(before);
       expectFreshShape();
       expect(tablesOf(db)).not.toContain('site_manager');

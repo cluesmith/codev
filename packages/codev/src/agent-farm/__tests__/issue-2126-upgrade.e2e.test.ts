@@ -7,7 +7,7 @@
  *   Migration v25 renames the row and moves the identity record, and Tower reconnects that same
  *   Machine Manager (terminal, shellper, process and conversation) and starts no second one:
  *   adopted, not doubled (#2109).
- * - From 3.3.8, which had no Machine Manager: the chain runs v20 to v25 and exactly one starts.
+ * - From 3.3.8, which had no Machine Manager: the chain runs v20 to v26 and exactly one starts.
  *   (Its workspace sessions are carried by the migration, issue-2126-migration-v25.test.ts; Tower
  *   never reconnects a workspace under a temp directory, which is where a test's must live.)
  *
@@ -60,7 +60,7 @@ describe.skipIf(process.platform === 'win32')('Issue #2126 — upgrading with se
     expect(alive(stubPid)).toBe(true);
     expect(t.identity()).toEqual(identity);
     expect(t.query("SELECT name FROM sqlite_master WHERE name = 'site_manager'")).toEqual([]);
-    expect(t.query('SELECT MAX(version) AS v FROM _migrations')).toEqual([{ v: 25 }]);
+    expect(t.query('SELECT MAX(version) AS v FROM _migrations')).toEqual([{ v: 26 }]);
 
     // Nothing started a second one, then or a moment later (Tower's own start runs after boot).
     await settle(1_500);
@@ -71,7 +71,7 @@ describe.skipIf(process.platform === 'win32')('Issue #2126 — upgrading with se
     expect(state.state).not.toBe('stopped');
   }, 120_000);
 
-  it('from 3.3.8, which had no Machine Manager: the chain runs to v25 and exactly one starts', async () => {
+  it('from 3.3.8, which had no Machine Manager: the chain runs to v26 and exactly one starts', async () => {
     tower = await TestTower.create();
     const t = tower;
     createReleaseDb(t.dbPath, '3.3.8').close();
@@ -79,7 +79,7 @@ describe.skipIf(process.platform === 'win32')('Issue #2126 — upgrading with se
     await t.start();
     await t.waitUntil(() => t.machineManagerRows().length === 1 && t.runs().length === 1, 30_000, 'the Machine Manager to start');
     expect(t.query('SELECT version FROM _migrations WHERE version >= 19 ORDER BY version')).toEqual(
-      [19, 20, 21, 22, 23, 24, 25].map((version) => ({ version })),
+      [19, 20, 21, 22, 23, 24, 25, 26].map((version) => ({ version })),
     );
     expect(t.query("SELECT name FROM sqlite_master WHERE name IN ('site_manager', 'machine_manager')")).toEqual([{ name: 'machine_manager' }]);
     expect(t.machineManagerRows()[0]).toMatchObject({ workspace_path: null, type: 'machine-manager' });

@@ -101,3 +101,35 @@
   any run expected to take over ten minutes of full CPU; captures and real Claude Code turns on a
   scratch Tower only, `--model` on the command line, never `/model`, nothing under `~/.claude` edited;
   everything a person reads says messages, not mail.
+
+## 2026-12-09 — Phase 1 (setting_and_wire) under way
+
+- Built: `owner_settings` (schema + migration v26; six tests that pinned 25 moved to 26, including
+  `issue-2126-upgrade.e2e.test.ts`, which the plan's list missed); the wire types in
+  `packages/types/src/conversation.ts`; the setting store and route (`conversation/setting.ts`) at
+  the root and under every workspace, broadcast as `conversation-view-setting`; the reporter's
+  `record` (from `transcript_path`, on session-started and turn-started) with one resend without it
+  on a 400; the route's validation; the store keeps `record` per session and emits
+  `AGENT_LIFECYCLE_EVENT` for every applied report.
+- Decided in the types: content always arrives as blocks (a string becomes one text block); text
+  withheld for an unbalanced reminder is its own block `{ type: 'withheld' }`; tool-result parts
+  other than text and image (such as `tool_reference`) become `unknown`; queue entries carry a
+  Tower-given `uuid` (the record gives them none). `conversationItemCount` is an UPPER bound (one
+  message's text and thinking blocks are separate entries the page joins), so phase 5's agreement
+  test is "never more than", not "equal".
+- Spec gap raised with the architect (answer pending, needed in phase 2): a line queued at the
+  terminal and taken in mid-turn is recorded as queue-operation `remove` (reason
+  `absorbed_mid_turn`) plus an `attachment` of type `queued_command`, both outside R4.1; as written,
+  mid-turn prompts and notifications would vanish and every such session would be a misfit.
+- Architect's ruling (04:34 UTC): build it in phase 2 with five conditions: a `queued_command`
+  with origin `human` is the person's prompt, drawn where it was taken in, through the same message
+  parsing (one code path); `remove` passes operation and content only, and a queued line is never
+  drawn twice (tested, including a reconnect between enqueue and attachment); every other attachment
+  type stays dropped and the allowlist test names `queued_command` as the only one passed; the
+  release contract check asserts both facts; R4.1 and R11.2 amended in this PR, marked as found while
+  building, and listed in the PR as additions the architect accepted.
+- Sampling rule from the architect: Claude Code records of OTHER workspaces are private to them,
+  even for structure and counts. Sample only this workspace's records (the codev folder and its
+  builder folders) or scratch-Tower records. The format facts above were re-checked on this
+  workspace's records alone, which also show `remove` with reasons `delivered_to_agent` and none,
+  and `queued_command` attachments with no origin.

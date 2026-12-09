@@ -84,6 +84,8 @@ const WS = resolvePath('/nonexistent-spec-1595/workspace');
 const WORKTREE = join(WS, '.builders', 'spir-1595-agent-attention');
 const NOW = Date.now();
 
+const RECORD = '/home/x/.claude/projects/-repo/session-1.jsonl';
+
 function report(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     agent: { kind: 'builder', worktreePath: WORKTREE },
@@ -189,6 +191,13 @@ describe('handleAgentLifecycle: validation', () => {
     ['an unknown needs-input kind', report({ event: 'needs-input', needsInput: { kind: 'menu' } })],
     ['an unknown needs-input key', report({ event: 'needs-input', needsInput: { kind: 'other', html: '<b>' } })],
     ['a control character in the summary', report({ event: 'needs-input', needsInput: { kind: 'permission', summary: 'a\nb' } })],
+    ['record on a tool-activity event', report({ event: 'tool-activity', record: RECORD })],
+    ['record on a needs-input event', report({ event: 'needs-input', record: RECORD })],
+    ['record on a turn-ended event', report({ event: 'turn-ended', record: RECORD })],
+    ['a relative record', report({ record: 'projects/p/session-1.jsonl' })],
+    ['an empty record', report({ record: '' })],
+    ['a record that is not a string', report({ record: 42 })],
+    ['a control character in the record', report({ record: '/home/x/.claude/projects/p/a\nb.jsonl' })],
   ];
   for (const [label, body] of malformed) {
     it(`rejects ${label} with a 400 and only a code`, async () => {
@@ -206,12 +215,23 @@ describe('handleAgentLifecycle: validation', () => {
     ['sessionId over 128', { sessionId: 's'.repeat(129) }],
     ['tool over 64', { event: 'needs-input', needsInput: { kind: 'permission', tool: 't'.repeat(65) } }],
     ['summary over 200', { event: 'needs-input', needsInput: { kind: 'permission', summary: 's'.repeat(201) } }],
+    ['record over 4096', { record: `/${'r'.repeat(4096)}` }],
   ];
   for (const [label, overrides] of overLimit) {
     it(`rejects a field over its limit: ${label}`, async () => {
       expect((await post(report(overrides))).status).toBe(400);
     });
   }
+
+  it.each([['session-started'], ['turn-started']])('keeps a record on a %s report (Spec 2136)', async (event) => {
+    const res = await post(report({ event, record: RECORD }));
+    expect(res.status).toBe(204);
+    expect(store.get(WS, 'builder-spir-1595')).toMatchObject({ record: RECORD });
+  });
+
+  it('accepts a record exactly at its limit', async () => {
+    expect((await post(report({ record: `/${'r'.repeat(4095)}` }))).status).toBe(204);
+  });
 
   it('accepts fields exactly at their limits', async () => {
     const res = await post(report({

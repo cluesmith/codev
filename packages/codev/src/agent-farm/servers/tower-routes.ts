@@ -171,6 +171,7 @@ import {
 } from './tower-instances.js';
 import { OverviewCache } from './overview.js';
 import { handleAgentLifecycle } from './agent-state/route.js';
+import { handleConversationViewSetting } from './conversation/setting.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
 import { applyLiveAgentFacts, liveArchitects, liveBuilderRoleIds } from './live-agents.js';
@@ -364,6 +365,10 @@ const ROUTES: Record<string, RouteEntry> = {
     store: agentStateStore,
     resolve: identity => resolveAgentIdentity(identity),
   }),
+  // Spec 2136: the owner's conversation view setting, one value for the whole Tower; also served
+  // under every workspace's base (handleWorkspaceRoutes).
+  'GET /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
+  'PUT /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
   'GET /api/browse':      (_req, res, url) => handleBrowse(res, url),
   'POST /api/create':     (req, res, _url, ctx) => handleCreateWorkspace(req, res, ctx),
   'POST /api/launch':     (req, res) => handleLaunchInstance(req, res),
@@ -3918,6 +3923,11 @@ async function handleWorkspaceRoutes(
   // Phase 4 (Spec 0090): Handle workspace APIs directly instead of proxying to dashboard-server
   if (isApiCall) {
     const apiPath = subPath.replace(/^api\/?/, '');
+
+    // Spec 2136: the conversation view setting, Tower-wide (the same value as at the root).
+    if (apiPath === 'conversation-view/setting') {
+      return handleConversationViewSetting(req, res, ctx);
+    }
 
     // GET /api/state - Return workspace state (architect, builders, shells)
     if (req.method === 'GET' && (apiPath === 'state' || apiPath === '')) {

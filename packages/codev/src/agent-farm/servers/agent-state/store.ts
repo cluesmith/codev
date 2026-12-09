@@ -32,6 +32,13 @@ export const MAX_FUTURE_SKEW_MS = 60_000;
 /** Raised on every accepted report that changes a served field. */
 export const AGENT_STATE_CHANGED = 'agent-state-changed';
 
+/**
+ * Raised on every report the store applies (`changed` or `unchanged`; never `stale` or
+ * `future`), with the report's event name: the conversation view (Spec 2136) follows sessions
+ * and marks a turn's start by it, whether or not a served field moved.
+ */
+export const AGENT_LIFECYCLE_EVENT = 'agent-lifecycle-event';
+
 /** One agent's reported activity, as held in memory. */
 export interface StoredAgentActivity {
   /** The harness session the activity belongs to. */
@@ -50,6 +57,12 @@ export interface StoredAgentActivity {
   backgroundWork: boolean;
   /** Present only while `activity` is `needs-input`. */
   needsInput?: NeedsInputDetail;
+  /**
+   * Spec 2136: where the session's record is, as the harness reported it (not yet checked: the
+   * conversation view checks it before reading). Kept for the session; a report from another
+   * session without one clears it. Not served.
+   */
+  record: string | null;
 }
 
 /** The payload of `AGENT_STATE_CHANGED`. */
@@ -63,6 +76,15 @@ export interface AgentStateChange {
    * this flag (liveness flips), is a transition and is broadcast promptly (Issue #2036).
    */
   timestampOnly?: boolean;
+}
+
+/** The payload of `AGENT_LIFECYCLE_EVENT`. */
+export interface AgentLifecycleNotice {
+  workspacePath: string;
+  agentId: string;
+  event: AgentLifecycleEvent['event'];
+  sessionId: string;
+  outcome: 'changed' | 'unchanged';
 }
 
 /**
@@ -127,6 +149,13 @@ function detailFor(event: AgentLifecycleEvent, previous: StoredAgentActivity | u
   return event.needsInput;
 }
 
+/** The record a report leaves held: its own, else the same session's, else none. */
+function recordFor(event: AgentLifecycleEvent, previous: StoredAgentActivity | undefined): string | null {
+  if (event.record !== undefined) return event.record;
+  if (previous !== undefined && previous.sessionId === event.sessionId) return previous.record;
+  return null;
+}
+
 export class AgentStateStore extends EventEmitter {
   private readonly entries = new Map<string, StoredAgentActivity>();
 
@@ -153,7 +182,7 @@ export class AgentStateStore extends EventEmitter {
       // The hold and its served time stay; only the ordering watermark moves, so a
       // delayed report older than this one is still ignored.
       this.entries.set(key, { ...previous, latestHookAt: event.at });
-      return 'unchanged';
+      return this.applied(workspacePath, agentId, event, 'unchanged');
     }
 
     const activity = activityFor(event);
@@ -168,6 +197,7 @@ export class AgentStateStore extends EventEmitter {
       reportedAt: event.at,
       latestHookAt: event.at,
       backgroundWork: event.event === 'turn-ended' && event.backgroundWork === true,
+      record: recordFor(event, previous),
     };
     if (activity === 'needs-input') {
       const detail = detailFor(event, previous);
@@ -181,10 +211,21 @@ export class AgentStateStore extends EventEmitter {
       || previous.backgroundWork !== next.backgroundWork
       || !sameDetail(previous.needsInput, next.needsInput);
     const timestampMoved = previous !== undefined && previous.reportedAt !== next.reportedAt;
-    if (!transition && !timestampMoved) return 'unchanged';
+    if (!transition && !timestampMoved) return this.applied(workspacePath, agentId, event, 'unchanged');
     const change: AgentStateChange = { workspacePath, agentId, timestampOnly: !transition };
     this.emit(AGENT_STATE_CHANGED, change);
-    return 'changed';
+    return this.applied(workspacePath, agentId, event, 'changed');
+  }
+
+  private applied(
+    workspacePath: string,
+    agentId: string,
+    event: AgentLifecycleEvent,
+    outcome: 'changed' | 'unchanged',
+  ): 'changed' | 'unchanged' {
+    const notice: AgentLifecycleNotice = { workspacePath, agentId, event: event.event, sessionId: event.sessionId, outcome };
+    this.emit(AGENT_LIFECYCLE_EVENT, notice);
+    return outcome;
   }
 
   /** Every agent the store holds state for. */
@@ -203,5 +244,8 @@ export class AgentStateStore extends EventEmitter {
   }
 }
 
-/** Tower's one store. Nothing subscribes to its change event except the broadcaster. */
+/**
+ * Tower's one store. Nothing subscribes to its change event except the broadcaster and, while
+ * the setting is on, the conversation view's streams (Spec 2136).
+ */
 export const agentStateStore = new AgentStateStore();

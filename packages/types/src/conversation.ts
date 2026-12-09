@@ -1,0 +1,322 @@
+/**
+ * The conversation view's wire contract, step 1 (Spec 2136, R13).
+ *
+ * Tower reads a Claude Code agent's session record, passes the page an allowlist of it (R4) and
+ * streams it as server-sent events whose `data` is one JSON object of `ConversationStreamEvent`,
+ * told apart by `type`. Both Tower and the dashboard import these types; nothing else crosses
+ * between them (#1189).
+ *
+ * Step 2's shapes (`ask`, `ask-done`, the terminal's `line` and `key` frames) belong to #2141 and
+ * are not here.
+ */
+
+/** The stream's protocol version, sent in `hello`. */
+export const CONVERSATION_PROTOCOL = 1;
+
+/** The most conversation items one window or page carries (R5.11), counted by `conversationItemCount`. */
+export const CONVERSATION_WINDOW_ITEMS = 300;
+
+/**
+ * The most bytes of entries one window or page carries: the UTF-8 length of each entry's JSON as
+ * sent, summed. With the view's code chunk, keeps the first paint under SC1.8's 1 MB. The newest
+ * entry of a window is sent even when it alone passes this bound, since an entry is never split.
+ */
+export const CONVERSATION_WINDOW_BYTES = 640 * 1024;
+
+/** Each string in a tool call's input is cut at this many UTF-8 bytes (R4.3). */
+export const TOOL_INPUT_CUT_BYTES = 64 * 1024;
+
+/** Each text part of a tool result is cut at this many UTF-8 bytes (R4.3). */
+export const TOOL_RESULT_CUT_BYTES = 16 * 1024;
+
+// --- The setting (R2.3, R13.5) ---
+
+/** The owner's setting, one per Tower. No stored value means `off`. */
+export type ConversationViewSettingValue = 'on' | 'off';
+
+/** The body of `GET` and `PUT api/conversation-view/setting`, and of its `PUT` reply. */
+export interface ConversationViewSetting {
+  conversationView: ConversationViewSettingValue;
+}
+
+// --- Entries: what leaves Tower (R4) ---
+
+/** A text block. A record's string content arrives as one of these. */
+export interface ConversationTextBlock {
+  type: 'text';
+  text: string;
+}
+
+/**
+ * Text Tower would not pass (R4.4): it held a `<system-reminder>` that could not be separated
+ * safely, so the whole text is withheld and the page says so, with Open terminal.
+ */
+export interface ConversationWithheldBlock {
+  type: 'withheld';
+  reason: 'system-reminder';
+}
+
+/** A thinking block. Claude Code records no thinking text, and Tower would not pass it. */
+export interface ConversationThinkingBlock {
+  type: 'thinking' | 'redacted_thinking';
+}
+
+/** An image: a placeholder; its data never leaves Tower. */
+export interface ConversationImageBlock {
+  type: 'image';
+}
+
+/** A block of a type Tower does not pass (R11.2): the page shows "Shown only in the terminal". */
+export interface ConversationUnknownBlock {
+  type: 'unknown';
+}
+
+/**
+ * Where a string in a tool call's input was cut (R4.3): the path of keys and indexes from `input`
+ * to the string, and how many bytes of it were not sent. The string itself stays a string.
+ */
+export interface ConversationInputCut {
+  path: Array<string | number>;
+  cut: number;
+}
+
+/** A tool call: its id, the tool's name and its input (each string cut at `TOOL_INPUT_CUT_BYTES`). */
+export interface ConversationToolUseBlock {
+  type: 'tool_use';
+  id: string;
+  name: string;
+  input: unknown;
+  cuts?: ConversationInputCut[];
+}
+
+/** A text part of a tool result, cut at `TOOL_RESULT_CUT_BYTES`; `cut` is the bytes not sent. */
+export interface ConversationResultTextPart {
+  type: 'text';
+  text: string;
+  cut?: number;
+}
+
+/** A part of a tool result. A record's string result arrives as one text part. */
+export type ConversationResultPart =
+  | ConversationResultTextPart
+  | ConversationImageBlock
+  | ConversationWithheldBlock
+  | ConversationUnknownBlock;
+
+/** A tool's result, attached by the page to the call with the same id. */
+export interface ConversationToolResultBlock {
+  type: 'tool_result';
+  tool_use_id: string;
+  is_error?: boolean;
+  content: ConversationResultPart[];
+}
+
+export type ConversationBlock =
+  | ConversationTextBlock
+  | ConversationWithheldBlock
+  | ConversationThinkingBlock
+  | ConversationImageBlock
+  | ConversationToolUseBlock
+  | ConversationToolResultBlock
+  | ConversationUnknownBlock;
+
+interface ConversationEntryBase {
+  /**
+   * The record entry's own `uuid`. A queue operation has none in the record, so Tower gives it
+   * one from the line's place in the file, stable for as long as the file's identity is.
+   */
+  uuid: string;
+  /** ISO time the entry was written. */
+  timestamp: string;
+  isSidechain?: boolean;
+}
+
+/** The person's prompt, a prompt Tower or Claude Code injected, or tool results. */
+export interface ConversationUserEntry extends ConversationEntryBase {
+  type: 'user';
+  isCompactSummary?: boolean;
+  permissionMode?: string;
+  /** Who sent the prompt, as Claude Code records it (R5.8). */
+  origin?: { kind: string };
+  message: { role: 'user'; content: ConversationBlock[] };
+}
+
+/** One block of the agent's message; a message spans entries with the same `message.id`. */
+export interface ConversationAssistantEntry extends ConversationEntryBase {
+  type: 'assistant';
+  isApiErrorMessage?: boolean;
+  thinkingDurationMs?: number;
+  message: { id?: string; role: 'assistant'; content: ConversationBlock[] };
+}
+
+/** The three `system` subtypes that pass (R4.1). */
+export type ConversationSystemSubtype = 'local_command' | 'turn_duration' | 'compact_boundary';
+
+export interface ConversationSystemEntry extends ConversationEntryBase {
+  type: 'system';
+  subtype: ConversationSystemSubtype;
+  durationMs?: number;
+}
+
+/** A line queued at the terminal while the agent worked (R8.10). */
+export interface ConversationQueueEntry extends ConversationEntryBase {
+  type: 'queue-operation';
+  operation: 'enqueue' | 'dequeue' | 'popAll';
+  content?: string;
+}
+
+/** An allowlisted record entry, as Tower passes it. */
+export type ConversationEntry =
+  | ConversationUserEntry
+  | ConversationAssistantEntry
+  | ConversationSystemEntry
+  | ConversationQueueEntry;
+
+/**
+ * How many conversation items an entry can add (R5.1), the one count Tower bounds windows by and
+ * the page's item model is checked against. An upper bound on what the page draws from it: the
+ * page joins the text blocks, and the thinking blocks, of one message written as several entries,
+ * which each count here, so a window within `CONVERSATION_WINDOW_ITEMS` by this count never draws
+ * more.
+ *
+ * - A user entry holding only tool results adds none (each result joins its call); any other
+ *   user entry adds one (a prompt, a message, a slash command, a compaction summary, an interrupt).
+ * - An assistant entry adds one per block (text, thinking, a tool call, an unknown block).
+ * - `local_command` and `compact_boundary` add one; `turn_duration` adds none (nothing is drawn).
+ * - A queued line adds one when enqueued; dequeue and popAll add none.
+ */
+export function conversationItemCount(entry: ConversationEntry): number {
+  switch (entry.type) {
+    case 'user': {
+      const content = entry.message.content;
+      if (content.length === 0) return 0;
+      return content.every(block => block.type === 'tool_result') ? 0 : 1;
+    }
+    case 'assistant':
+      return entry.message.content.length;
+    case 'system':
+      return entry.subtype === 'turn_duration' ? 0 : 1;
+    case 'queue-operation':
+      return entry.operation === 'enqueue' ? 1 : 0;
+  }
+}
+
+// --- The stream (R13.1) and pages (R13.2) ---
+
+/** Why the view is not offered for a terminal. */
+export type ConversationUnsupportedReason = 'setting-off' | 'not-an-agent' | 'not-claude-code';
+
+/** Who the stream's agent is. */
+export interface ConversationAgent {
+  kind: 'architect' | 'builder';
+  id: string;
+}
+
+/**
+ * The stream's first event. `supported: false` ends the stream. `verified` is whether the release
+ * contract check has passed for the session's Claude Code version (R11.5), and `version` is that
+ * version, when the record has one.
+ */
+export interface ConversationHelloEvent {
+  type: 'hello';
+  protocol: typeof CONVERSATION_PROTOCOL;
+  supported: boolean;
+  reason?: ConversationUnsupportedReason;
+  agent?: ConversationAgent;
+  verified: boolean;
+  version?: string;
+}
+
+/** The agent's current session, and whether its record has been found yet (R3.2, R3.9). */
+export interface ConversationSessionEvent {
+  type: 'session';
+  sessionId: string | null;
+  recordFound: boolean;
+}
+
+/**
+ * Entries, oldest first. `cursor` is the position after the last entry, where a reconnect resumes
+ * (`?after=`). An initial window (`initial: true`) also carries `earliest`, the position of its
+ * first entry, where "Show earlier" pages back from; `hasEarlier` says whether there is more before it.
+ */
+export interface ConversationEntriesEvent {
+  type: 'entries';
+  sessionId: string;
+  entries: ConversationEntry[];
+  initial: boolean;
+  cursor: string;
+  earliest?: string;
+  hasEarlier: boolean;
+}
+
+/** The record was replaced or shrank, or the cursor is stale: an initial window follows (R3.5). */
+export interface ConversationResetEvent {
+  type: 'reset';
+  sessionId: string;
+  reason: 'replaced' | 'shrunk' | 'cursor-stale';
+}
+
+/** The agent's turn state (Spec 1595), at connect and on every change. */
+export interface ConversationStateEvent {
+  type: 'state';
+  activity: 'working' | 'needs-input' | 'idle' | null;
+  /** Epoch ms the activity began. */
+  since: number | null;
+  needsInput: { kind?: string; tool?: string; summary?: string } | null;
+}
+
+/**
+ * The live card (R6): the reply's text held so far, from its first word (`mode: 'text'`), or the
+ * fallback (`mode: 'fallback'`). `more` adds the closing line: the screen moved on in a way the
+ * held text could not follow.
+ */
+export interface ConversationLiveEvent {
+  type: 'live';
+  id: string;
+  mode: 'text' | 'fallback';
+  activity: 'writing' | 'thinking';
+  elapsedMs: number;
+  tokens?: number;
+  text?: string;
+  more?: boolean;
+}
+
+/** The live card ends: `recorded` gives way to the formatted reply, `not-recorded` freezes and marks it. */
+export interface ConversationLiveEndEvent {
+  type: 'live-end';
+  id: string;
+  reason: 'recorded' | 'not-recorded';
+}
+
+/** The record holds a shape step 1 does not understand: the page hands the person the terminal (R11.2). */
+export interface ConversationMisfitEvent {
+  type: 'misfit';
+  reason: string;
+  version: string;
+}
+
+/** Sent every 15 s, so a proxy keeps the stream open. */
+export interface ConversationPingEvent {
+  type: 'ping';
+}
+
+export type ConversationStreamEvent =
+  | ConversationHelloEvent
+  | ConversationSessionEvent
+  | ConversationEntriesEvent
+  | ConversationResetEvent
+  | ConversationStateEvent
+  | ConversationLiveEvent
+  | ConversationLiveEndEvent
+  | ConversationMisfitEvent
+  | ConversationPingEvent;
+
+/**
+ * `GET api/conversation/{terminalId}/entries?before={cursor}&limit={n}`: entries before the cursor,
+ * oldest first; `cursor` is the position of the first, for the next page back. A stale cursor is a 409.
+ */
+export interface ConversationEntriesPage {
+  entries: ConversationEntry[];
+  cursor: string;
+  hasEarlier: boolean;
+}

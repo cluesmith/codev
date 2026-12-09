@@ -7,6 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { AgentLifecycleEvent } from '@cluesmith/codev-types';
 import {
   AgentStateStore,
+  AGENT_LIFECYCLE_EVENT,
   AGENT_STATE_CHANGED,
   MAX_FUTURE_SKEW_MS,
 } from '../store.js';
@@ -281,5 +282,81 @@ describe('AgentStateStore: keys and drop', () => {
     ]);
     store.drop(WS, ID);
     expect(store.agents()).toEqual([{ workspacePath: '/other', agentId: 'main' }]);
+  });
+});
+
+describe('AgentStateStore: the session record and lifecycle notices (Spec 2136)', () => {
+  const RECORD = '/home/x/.claude/projects/-repo/s1.jsonl';
+
+  it('keeps a reported record for its session, through reports that carry none', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'session-started', record: RECORD, at: NOW - 300 }));
+    expect(store.get(WS, ID)?.record).toBe(RECORD);
+    store.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 200 }));
+    store.apply(WS, ID, event({ event: 'turn-ended', at: NOW - 100 }));
+    expect(store.get(WS, ID)?.record).toBe(RECORD);
+  });
+
+  it('replaces the record when a later report names another', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ record: RECORD, at: NOW - 300 }));
+    store.apply(WS, ID, event({ record: '/home/x/.claude/projects/-repo/moved.jsonl', at: NOW - 200 }));
+    expect(store.get(WS, ID)?.record).toBe('/home/x/.claude/projects/-repo/moved.jsonl');
+  });
+
+  it('clears the record when the session changes without one', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ record: RECORD, at: NOW - 300 }));
+    store.apply(WS, ID, event({ sessionId: 's2', event: 'session-started', at: NOW - 200 }));
+    expect(store.get(WS, ID)?.record).toBeNull();
+  });
+
+  it('holds no record for an agent whose reporter sends none', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event());
+    expect(store.get(WS, ID)?.record).toBeNull();
+  });
+
+  it('a record alone changes no served field', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ at: NOW - 300 }));
+    const listener = vi.fn();
+    store.on(AGENT_STATE_CHANGED, listener);
+    expect(store.apply(WS, ID, event({ record: RECORD, at: NOW - 300 }))).toBe('unchanged');
+    expect(store.get(WS, ID)?.record).toBe(RECORD);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('notifies every applied report, changed or not, with its event and session', () => {
+    const store = makeStore();
+    const notices = vi.fn();
+    store.on(AGENT_LIFECYCLE_EVENT, notices);
+    store.apply(WS, ID, event({ event: 'session-started', at: NOW - 300 }));
+    store.apply(WS, ID, event({ event: 'session-started', at: NOW - 300 }));
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 200 }));
+    expect(notices.mock.calls.map(([n]) => n)).toEqual([
+      { workspacePath: WS, agentId: ID, event: 'session-started', sessionId: 's1', outcome: 'changed' },
+      { workspacePath: WS, agentId: ID, event: 'session-started', sessionId: 's1', outcome: 'unchanged' },
+      { workspacePath: WS, agentId: ID, event: 'turn-started', sessionId: 's1', outcome: 'changed' },
+    ]);
+  });
+
+  it('notifies a claim-less turn end held by background work as unchanged', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 100 }));
+    const notices = vi.fn();
+    store.on(AGENT_LIFECYCLE_EVENT, notices);
+    store.apply(WS, ID, event({ event: 'turn-ended', at: NOW - 40 }));
+    expect(notices).toHaveBeenCalledWith(expect.objectContaining({ event: 'turn-ended', outcome: 'unchanged' }));
+  });
+
+  it('does not notify a stale or a future report', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ at: NOW - 100 }));
+    const notices = vi.fn();
+    store.on(AGENT_LIFECYCLE_EVENT, notices);
+    expect(store.apply(WS, ID, event({ at: NOW - 200 }))).toBe('stale');
+    expect(store.apply(WS, ID, event({ at: NOW + MAX_FUTURE_SKEW_MS + 1 }))).toBe('future');
+    expect(notices).not.toHaveBeenCalled();
   });
 });

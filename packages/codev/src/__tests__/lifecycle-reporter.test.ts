@@ -61,7 +61,8 @@ afterAll(() => {
 // Stub Tower
 // ---------------------------------------------------------------------------
 
-type StubMode = 'accept' | 'hang' | 'error';
+/** `old-tower` answers 400 to a body carrying `record`, as a Tower older than Spec 2136 does. */
+type StubMode = 'accept' | 'hang' | 'error' | 'reject' | 'old-tower';
 
 interface Received {
   method: string;
@@ -93,6 +94,12 @@ async function startStub(mode: StubMode): Promise<Stub> {
       } else if (mode === 'error') {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end('{"error":"boom"}');
+      } else if (mode === 'reject' || (mode === 'old-tower' && 'record' in JSON.parse(body))) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end('{"error":"INVALID_EVENT"}');
+      } else if (mode === 'old-tower') {
+        res.writeHead(204);
+        res.end();
       }
     });
   });
@@ -374,6 +381,93 @@ describe('lifecycle reporter fail-open', () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toBe('');
     expect(result.elapsedMs).toBeLessThan(LIFECYCLE_HOOK_TIMEOUT_SECONDS * 1000);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The session's record (Spec 2136, R3.1)
+// ---------------------------------------------------------------------------
+
+describe('lifecycle reporter record field', () => {
+  const RECORD = '/home/someone/.claude/projects/-repo/sess-1.jsonl';
+
+  it.each([
+    ['SessionStart', hook('SessionStart', { source: 'startup', transcript_path: RECORD }), 'session-started'],
+    ['UserPromptSubmit', hook('UserPromptSubmit', { prompt: 'go', transcript_path: RECORD }), 'turn-started'],
+  ])('%s carries transcript_path as record', async (_label, payload, event) => {
+    const { result, bodies } = await report(payload);
+    expect(result).toMatchObject({ code: 0, stdout: '' });
+    expect(bodies).toEqual([expect.objectContaining({ event, record: RECORD })]);
+    expect(parseLifecycleEvent(bodies[0])).toMatchObject({ event, record: RECORD });
+  });
+
+  it.each([
+    ['PostToolUse', hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, transcript_path: RECORD })],
+    ['PermissionRequest', hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls' }, transcript_path: RECORD })],
+    ['Notification', hook('Notification', { notification_type: 'idle_prompt', transcript_path: RECORD })],
+    ['Stop', hook('Stop', { transcript_path: RECORD })],
+  ])('%s carries no record', async (_label, payload) => {
+    const { bodies } = await report(payload);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty('record');
+    expect(parseLifecycleEvent(bodies[0])).not.toBeNull();
+  });
+
+  it.each([
+    ['no transcript_path', {}],
+    ['an empty transcript_path', { transcript_path: '' }],
+    ['a transcript_path that is not a string', { transcript_path: 42 }],
+    ['a transcript_path over 4096 characters', { transcript_path: `/${'a'.repeat(4096)}` }],
+  ])('sends the report without record given %s', async (_label, fields) => {
+    const { bodies } = await report(hook('UserPromptSubmit', fields));
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty('record');
+    expect(parseLifecycleEvent(bodies[0])).toMatchObject({ event: 'turn-started' });
+  });
+
+  it('drops record, and still reports, when it would take the body past 8 KB', async () => {
+    const worktree = `/${'w'.repeat(4000)}`;
+    const record = `/${'r'.repeat(4095)}`;
+    const { bodies } = await report(hook('UserPromptSubmit', { transcript_path: record }), { CODEV_BUILDER_WORKTREE: worktree });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty('record');
+    expect(parseLifecycleEvent(bodies[0])).toMatchObject({ event: 'turn-started', agent: { worktreePath: worktree } });
+  });
+
+  it('resends once without record when Tower rejects the report (a Tower older than the script)', async () => {
+    const stub = await startStub('old-tower');
+    const result = await runReporter(hook('UserPromptSubmit', { transcript_path: RECORD }), reporterEnv(stub.port));
+    expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
+    const bodies = stub.received.map(r => JSON.parse(r.body) as Record<string, unknown>);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatchObject({ record: RECORD });
+    const { record: _sent, ...withoutRecord } = bodies[0];
+    expect(bodies[1]).toEqual(withoutRecord);
+    expect(result.elapsedMs).toBeLessThan(LIFECYCLE_HOOK_TIMEOUT_SECONDS * 1000);
+  });
+
+  it('does not resend when Tower rejects a second time', async () => {
+    const stub = await startStub('reject');
+    const result = await runReporter(hook('SessionStart', { transcript_path: RECORD }), reporterEnv(stub.port));
+    expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
+    expect(stub.received).toHaveLength(2);
+  });
+
+  it('does not resend a rejected report that carried no record', async () => {
+    const stub = await startStub('reject');
+    const result = await runReporter(hook('Stop', { transcript_path: RECORD }), reporterEnv(stub.port));
+    expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
+    expect(stub.received).toHaveLength(1);
+  });
+
+  it.each([
+    ['errors', 'error' as const],
+    ['hangs', 'hang' as const],
+  ])('does not resend when Tower %s', async (_label, mode) => {
+    const stub = await startStub(mode);
+    const result = await runReporter(hook('UserPromptSubmit', { transcript_path: RECORD }), reporterEnv(stub.port));
+    expect(result).toMatchObject({ code: 0, stdout: '', stderr: '' });
+    expect(stub.received).toHaveLength(1);
   });
 });
 

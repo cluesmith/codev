@@ -28,6 +28,7 @@ import {
   MAILBOX_COLUMNS,
   MAILBOX_INDEXES,
   OWNER_INPUT_BLOCKS_SCHEMA,
+  OWNER_SETTINGS_SCHEMA,
   PEER_SCHEMA,
   MACHINE_MANAGER_SCHEMA,
   TERMINAL_SESSIONS_COLUMNS,
@@ -35,7 +36,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 25;
+export const GLOBAL_CURRENT_VERSION = 26;
 
 export interface GlobalMigrationOptions {
   /**
@@ -735,6 +736,18 @@ export function runGlobalMigrations(
       db.prepare('INSERT INTO _migrations (version) VALUES (25)').run();
     })();
     log('[info] Renamed the Site Manager to the Machine Manager in terminal_sessions and its identity table (Issue #2126)');
+  }
+
+  // Migration v26: the owner's settings (Spec 2136). One new table from OWNER_SETTINGS_SCHEMA, the
+  // same text GLOBAL_SCHEMA embeds; no other table is touched, and no row is written (no row means
+  // each setting's default). One transaction: a failure leaves neither the table nor the marker.
+  const v26 = db.prepare('SELECT version FROM _migrations WHERE version = 26').get();
+  if (!v26) {
+    db.transaction(() => {
+      db.exec(OWNER_SETTINGS_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (26)').run();
+    })();
+    log('[info] Added the owner_settings table (Spec 2136)');
   }
 }
 

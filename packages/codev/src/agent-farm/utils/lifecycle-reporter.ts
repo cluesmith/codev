@@ -19,7 +19,11 @@
  *
  * Fail-open by construction (SC15): every hook is `async`, the script makes one
  * request with a sub-second deadline and no retry, writes nothing to stdout
- * (so it can never make a permission decision), and always exits 0. The hook
+ * (so it can never make a permission decision), and always exits 0. The one
+ * exception to "no retry" (Spec 2136): a report carrying `record` that Tower
+ * rejects as invalid (400, as a Tower older than the script does for any field
+ * it does not know) is sent once more without it, inside the same overall
+ * deadline, so that Tower still gets the turn state. The hook
  * command is a shell wrapper that exits 0 silently even when the script is
  * missing. Neither file embeds a secret: the local key is read at hook time.
  *
@@ -80,6 +84,7 @@ const MAX_BODY_BYTES = 8192;
 const MAX_SESSION_ID_LENGTH = 128;
 const MAX_TOOL_LENGTH = 64;
 const MAX_SUMMARY_LENGTH = 200;
+const MAX_RECORD_LENGTH = 4096;
 
 function done() {
   process.exit(0);
@@ -130,13 +135,21 @@ function needsInputDetail(input) {
   return detail;
 }
 
-// Claude hook payload -> neutral { event, needsInput?, backgroundWork? }, or null.
+// Where Claude Code writes the session's record (Spec 2136), passed to Tower as
+// given: Tower checks it before reading. Undefined when absent or too long.
+function recordPath(input) {
+  const value = input.transcript_path;
+  if (typeof value !== 'string' || !value || value.length > MAX_RECORD_LENGTH) return undefined;
+  return value;
+}
+
+// Claude hook payload -> neutral { event, needsInput?, backgroundWork?, record? }, or null.
 function translate(input) {
   switch (input.hook_event_name) {
     case 'SessionStart':
-      return { event: 'session-started' };
+      return { event: 'session-started', record: recordPath(input) };
     case 'UserPromptSubmit':
-      return { event: 'turn-started' };
+      return { event: 'turn-started', record: recordPath(input) };
     case 'PostToolUse':
       return { event: 'tool-activity' };
     case 'PreToolUse':
@@ -192,7 +205,10 @@ function towerPort() {
   return port >= 1 && port <= 65535 ? port : null;
 }
 
-function post(body, key, port) {
+// One request; onStatus gets the response's status once it has been read.
+// An error or the deadline ends the script.
+function post(body, key, port, onStatus) {
+  let timer = null;
   const req = http.request({
     host: '127.0.0.1',
     port: port,
@@ -205,11 +221,14 @@ function post(body, key, port) {
     },
   }, (res) => {
     res.resume();
-    res.on('end', done);
+    res.on('end', () => {
+      clearTimeout(timer);
+      onStatus(res.statusCode);
+    });
     res.on('error', done);
   });
   req.on('error', done);
-  setTimeout(() => {
+  timer = setTimeout(() => {
     req.destroy();
     done();
   }, REQUEST_DEADLINE_MS);
@@ -241,12 +260,21 @@ function main(raw) {
   const event = { agent: agent, sessionId: sessionId, event: translated.event, at: at };
   if (translated.needsInput) event.needsInput = translated.needsInput;
   if (translated.backgroundWork !== undefined) event.backgroundWork = translated.backgroundWork;
+  if (translated.record !== undefined) event.record = translated.record;
 
-  const body = JSON.stringify(event);
-  if (Buffer.byteLength(body) > MAX_BODY_BYTES) return done();
   const port = towerPort();
   if (port === null) return done();
-  post(body, key, port);
+  let body = JSON.stringify(event);
+  if (Buffer.byteLength(body) > MAX_BODY_BYTES && event.record !== undefined) {
+    delete event.record;
+    body = JSON.stringify(event);
+  }
+  if (Buffer.byteLength(body) > MAX_BODY_BYTES) return done();
+  post(body, key, port, (status) => {
+    if (status !== 400 || event.record === undefined) return done();
+    delete event.record;
+    post(JSON.stringify(event), key, port, done);
+  });
 }
 
 // A stdin that never closes must not keep the hook alive.

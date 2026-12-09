@@ -365,6 +365,20 @@ CREATE INDEX IF NOT EXISTS idx_owner_input_blocks_start ON owner_input_blocks(bl
 `;
 
 /**
+ * Spec 2136 (R2.3): settings that belong to Tower's owner rather than to a workspace, one row per key.
+ * The conversation view's setting is the first (`conversation-view`, `on` or `off`); no row means the
+ * setting's default. Never mirrored into a workspace's `.codev/config.json` or `~/.codev/config.json`.
+ * Created by GLOBAL_SCHEMA and migration v26.
+ */
+export const OWNER_SETTINGS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS owner_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+`;
+
+/**
  * Global registry schema (global.db)
  * Stores terminal sessions and migrations across all workspaces
  */
@@ -513,4 +527,5 @@ CREATE TABLE IF NOT EXISTS mailbox (${MAILBOX_COLUMNS});
 ${MAILBOX_INDEXES}
 
 ${PEER_SCHEMA}
-${OWNER_INPUT_BLOCKS_SCHEMA}`;
+${OWNER_INPUT_BLOCKS_SCHEMA}
+${OWNER_SETTINGS_SCHEMA}`;

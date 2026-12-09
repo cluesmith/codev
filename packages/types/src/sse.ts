@@ -7,6 +7,7 @@ export type SSEEventType =
   | 'notification'
   | 'builder-spawned'
   | 'mailbox-escalation'
+  | 'conversation-view-setting'
   | 'machine-manager-not-ready'
   | 'connected'
   | 'heartbeat';
@@ -26,6 +27,15 @@ export interface BuilderSpawnedPayload {
   terminalId: string;
   roleId: string;
   workspacePath: string;
+}
+
+/**
+ * Payload carried in the `body` field of a `conversation-view-setting` notification (Spec 2136,
+ * R13.5). JSON-stringified on the wire; parse before use. Broadcast to every open page of every
+ * workspace when the owner turns the conversation view on or off, so it applies at once everywhere.
+ */
+export interface ConversationViewSettingPayload {
+  conversationView: 'on' | 'off';
 }
 
 /**
