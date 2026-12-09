@@ -388,7 +388,7 @@ export async function peerGrant(options: PeerGrantOptions, deps: PeerDeps = defa
     deps.out.success(`${tower} (your Tower) may message ${recipientsText(added)} on this Tower. ${modeSentence(mode)}`);
   }
   if (changed.length > 0) {
-    deps.out.success(`${tower} (your Tower) may still message ${recipientsText(changed)} on this Tower. ${modeSentence(mode).replace('is ', 'is now ')}`);
+    deps.out.success(`${tower} (your Tower) may still message ${recipientsText(changed)} on this Tower. ${modeSentence(mode).replace('are ', 'are now ')}`);
   }
   if (unchanged.length > 0) {
     deps.out.success(`${tower} (your Tower) already may message ${recipientsText(unchanged)} on this Tower. ${modeSentence(mode)}`);
