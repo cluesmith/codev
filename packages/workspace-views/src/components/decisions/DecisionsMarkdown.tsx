@@ -82,6 +82,17 @@ const LANGUAGE_CLASS_RE = /^language-/;
 const CELL_ALIGN_RE = /^\s*text-align\s*:\s*(left|center|right)\s*;?\s*$/i;
 
 /**
+ * #2155: what rendering item markdown without a DOM throws (a server render). The DOM is what parses
+ * and sanitizes the markdown, so without one there is nothing safe to show: never the markdown
+ * unsanitized (DOMPurify returns its input unchanged where it has no DOM), and never an empty card
+ * that looks loaded. Importing the views needs no DOM; only rendering does.
+ */
+const BROWSER_ONLY =
+  'workspace-views: the views render only in a browser: they need its DOM to sanitize item markdown, ' +
+  'and there is none here (a server render?). Mount them on the client: in a server-rendering ' +
+  'framework, from a client component that is not rendered on the server.';
+
+/**
  * The item markdown as HTML, through {@link ITEM_HTML}, with every image source that is not an
  * http(s) URL parked in {@link PARKED_SRC}: the browser would resolve a workspace path against the
  * page's own URL, which does not serve workspace files (the host's `image` does), and must not show
@@ -90,6 +101,7 @@ const CELL_ALIGN_RE = /^\s*text-align\s*:\s*(left|center|right)\s*;?\s*$/i;
  * Parsed in inert documents, so nothing loads before the source is parked.
  */
 function decisionsHtml(source: string): string {
+  if (typeof DOMParser === 'undefined') throw new Error(BROWSER_ONLY);
   const rendered = new DOMParser().parseFromString(renderMarkdown(source), 'text/html');
   // Alignment survives the pass as `align`, since no `style` attribute does.
   for (const cell of rendered.body.querySelectorAll('th[style], td[style]')) {

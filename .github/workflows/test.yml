@@ -407,3 +407,10 @@ jobs:
         working-directory: packages/codev
         run: node scripts/verify-install.mjs cluesmith-codev-*.tgz ../core/cluesmith-codev-core-*.tgz ../sdk/cluesmith-codev-sdk-*.tgz ../types/cluesmith-codev-types-*.tgz
 
+      # #2155: the Work and Decisions views another page imports (workspace-views/), from the same
+      # tarballs: installed into an empty project that has only React, install scripts off; a
+      # consumer type-checked against the folder's declarations, and one card rendered in jsdom.
+      - name: Verify the workspace-views folder from the tarball
+        working-directory: packages/codev
+        run: node scripts/verify-workspace-views.mjs cluesmith-codev-*.tgz ../core/cluesmith-codev-core-*.tgz ../sdk/cluesmith-codev-sdk-*.tgz ../types/cluesmith-codev-types-*.tgz
+

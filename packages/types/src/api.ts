@@ -121,6 +121,11 @@ export interface DashboardState {
    */
   decisionsEnabled?: boolean;
   /**
+   * #2155: the version of the decisions routes this Tower serves ({@link DECISIONS_API}). Absent
+   * from a Tower that predates it.
+   */
+  decisionsApi?: number;
+  /**
    * Spec 2104 (C1): the original this workspace is a copy of, until `afx workspace cutover`;
    * null for a workspace that is not a copy. Absent from a Tower that predates it.
    */
@@ -679,6 +684,16 @@ export interface TeamApiResponse {
 }
 
 // --- Decisions (GET/POST /workspace/:path/api/decisions…, Spec 1819) ---
+
+/**
+ * #2155: the version of the decisions routes, for a page that shows the Decisions views against a
+ * Tower: the three routes under a workspace's base (`api/decisions`, `api/decisions/rule`,
+ * `api/decisions/image`) and `GET /api/machine/decisions`. Served as `decisionsApi` on the workspace
+ * state (`DashboardState`) and on `MachineDecisionsReport`. Raised only by a change a host must know
+ * about (a route or field removed, or its meaning changed); a new field, route or refusal code does
+ * not raise it.
+ */
+export const DECISIONS_API = 1;
 
 /**
  * A heading timestamp, resolved to an instant only from the zone written in it or, failing

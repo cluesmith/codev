@@ -48,6 +48,8 @@ test-results/
 packages/codev/dashboard-dist/
 # Embedded sidebar vsix + manifest (built by scripts/build-ide-extension.mjs, Spec 1789)
 packages/codev/ide-extension/
+# The Work and Decisions views, built for another page (scripts/build-workspace-views.mjs, #2155)
+packages/codev/workspace-views/
 apps/web/dist/
 
 # three.js vendored at build time from the `three` devDependency (copy-three.mjs);

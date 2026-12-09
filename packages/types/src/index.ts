@@ -242,6 +242,7 @@ export {
   type DecisionsRefusalCode,
   type DecisionsReadResponse,
   type DecisionsRuleResponse,
+  DECISIONS_API,
   type SetWorkspaceAddressNameRequest,
   type SetWorkspaceAddressNameResponse,
   type AddressBookAgent,

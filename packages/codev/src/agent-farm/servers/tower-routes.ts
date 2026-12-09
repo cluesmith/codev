@@ -52,6 +52,7 @@ import {
   LEGACY_WEB_KEY_HEADER,
   VSCODE_USER_SENDER,
   DECISIONS_TAB_SENDER,
+  DECISIONS_API,
   TOWER_LIVENESS_ROUTE,
   REMOTE_HELD_ON_FAULT_ERROR,
   REMOTE_REFUSED_ERROR,
@@ -4267,6 +4268,8 @@ async function handleWorkspaceState(
     hostname: (() => { try { const c = readCloudConfig(); return c ? (c.display_name ?? c.tower_name) : undefined; } catch { return undefined; } })(),
     teamEnabled: await hasTeam(path.join(workspacePath, 'codev', 'team')),
     decisionsEnabled: await decisionsFilePresent(workspacePath, ctx.log),
+    // #2155: what a page showing the Decisions views reads before calling the routes.
+    decisionsApi: DECISIONS_API,
     // Spec 2104 (C1): the dashboard header labels a copy until it is cut over.
     copyOf: workspaceCopyOf(workspacePath),
   };
