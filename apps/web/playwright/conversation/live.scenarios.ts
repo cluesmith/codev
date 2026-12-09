@@ -227,6 +227,37 @@ const swapInside: Scenario = {
   },
 };
 
+/** A block's top, measured from the conversation scroller's top (the header above it may change height). */
+async function topInScroller(target: Locator): Promise<number> {
+  return target.evaluate(element => element.getBoundingClientRect().top - element.closest('.cv-scroll')!.getBoundingClientRect().top);
+}
+
+const swapAcrossDrop: Scenario = {
+  name: 'SC1.13 a reader inside a card whose reply was recorded while the stream was away keeps the paragraph, and hears "Reply complete"',
+  viewports: [DESKTOP, PHONE],
+  async run(driver) {
+    const { page } = driver;
+    await openWithCard(driver);
+    const line = await lineHeight(page);
+    const sixth = liveCard(page).locator('.cv-live-line').nth(5);
+    const view = await metrics(page);
+    const sixthTop = await sixth.evaluate(element => element.getBoundingClientRect().top);
+    await scrollTo(page, view.scrollTop + (sixthTop - view.top) + line);
+    expect((await firstInView(page)).kind).toBe('live');
+
+    await driver.dropStream(1_500);
+    await expect(page.locator('.cv-stream-status')).toHaveText(/Reconnecting/);
+    const before = await topInScroller(sixth);
+    expect(before).toBeLessThan(0);
+    // Recorded while away: the reconnect brings the reply, and the card is not sent again.
+    await driver.recordReply([assistant('reply-1', [text(REPLY)])]);
+    await expect(liveCard(page)).toHaveCount(0);
+    await expect(page.locator('.cv-view [role="status"].cv-sr-only')).toHaveText('Reply complete');
+    const formatted = rowsOf(page, 'text').locator('.cv-md p', { hasText: 'Paragraph 6 begins here' });
+    expect(Math.abs((await topInScroller(formatted)) - before)).toBeLessThanOrEqual(line);
+  },
+};
+
 // --- SC1.22, live half: the card comes back whole ---
 
 const liveReconnect: Scenario = {
@@ -297,4 +328,4 @@ const teamwork: Scenario = {
   },
 };
 
-export const liveScenarios: readonly Scenario[] = [fallbackAlone, cardText, swapAtBottom, swapAbove, swapInside, liveReconnect, teamwork];
+export const liveScenarios: readonly Scenario[] = [fallbackAlone, cardText, swapAtBottom, swapAbove, swapInside, swapAcrossDrop, liveReconnect, teamwork];

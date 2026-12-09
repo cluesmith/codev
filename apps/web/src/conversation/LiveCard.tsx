@@ -27,7 +27,8 @@ export const MORE_LINE = 'More is being written; the whole reply appears here wh
 export const NOT_RECORDED = 'From the terminal: Claude Code did not record this reply';
 
 /** A box-drawing character: a row the reply draws as a table or a box keeps its columns. */
-const BOX = /[─-╿]/u;
+/** Unicode's Box Drawing block, U+2500 to U+257F. */
+const BOX = /[\u2500-\u257F]/u;
 
 /** The card's text as blocks: a paragraph per line, a run of box-drawn lines as one, and the breaks. */
 export type LiveBlock = { type: 'line'; text: string } | { type: 'box'; lines: string[] } | { type: 'gap' };

@@ -83,7 +83,8 @@ export class ScrollKeeper extends Component<ScrollKeeperProps> {
     const contentChanged = this.props.contentRevision !== previous.contentRevision;
     const swapped = this.props.swapRevision !== previous.swapRevision;
     if (snapshot === null || (this.props.shown && !previous.shown)) {
-      // Drawn again: back to where the reader was.
+      // Drawn again: back to where the reader was. A swap in the same update is placed this way too: the
+      // place saved when the view was last shown is the reader's, and the snapshot was taken hidden.
       this.place(element, restoredScrollTop(this.saved, element, id => rowTop(element, id)));
     } else if (contentChanged && snapshot.place.atBottom) {
       this.place(element, element.scrollHeight - element.clientHeight);

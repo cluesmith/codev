@@ -13,6 +13,7 @@ import {
   LINGER_MS,
   SILENCE_MS,
   STEADY_MS,
+  SWAPS_KEPT,
   parseFrame,
   type ConversationFeed,
   type StreamDeps,
@@ -588,14 +589,52 @@ describe('the live cards (plan phase 8, R6)', () => {
     again.push(hello(), session(), more([prompt('the reply that ended a card')], 'c2'));
     await settle();
     expect(ids(feed)).toEqual(['open-still', 'ended-away', 'frozen']);
+    const before = feed.snapshot().swapped.revision;
     again.push(live('open-still', { text: 'reply open-still, whole' }), state());
     await settle();
     expect(ids(feed)).toEqual(['open-still', 'frozen']);
+    // The card that ended while away went as a swap: anchored and announced like one (R6.8, R14.1).
+    expect(feed.snapshot().swapped.revision).toBe(before + 1);
+    expect(feed.snapshot().swapped.ids.at(-1)).toBe('ended-away');
     expect(feed.snapshot().live[0].event.text).toBe('reply open-still, whole');
 
     // Later states drop nothing: a card that begins after the reconnect is kept.
+    const settled = feed.snapshot().swapped;
     again.push(live('new'), state());
     await settle();
     expect(ids(feed)).toEqual(['open-still', 'frozen', 'new']);
+    expect(feed.snapshot().swapped).toBe(settled);
+  });
+
+  it('a reconnect that finds every card sent again counts no swap', async () => {
+    const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+    request.push(live('a'));
+    await settle();
+    request.end();
+    await settle();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const again = requests[requests.length - 1];
+    again.push(hello(), session(), live('a'), state());
+    await settle();
+    expect(ids(feed)).toEqual(['a']);
+    expect(feed.snapshot().swapped.revision).toBe(0);
+  });
+
+  it('cards ended before the page draws again are all named in the swap, the latest kept', async () => {
+    const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+    request.push(live('a'), live('b'));
+    await settle();
+    // As Tower ends every card a window's entries replace: in one read.
+    request.push(more([prompt('reply a'), prompt('reply b')], 'c2'), { type: 'live-end', id: 'a', reason: 'recorded' }, { type: 'live-end', id: 'b', reason: 'recorded' });
+    await settle();
+    expect(ids(feed)).toEqual([]);
+    expect(feed.snapshot().swapped.ids).toEqual(['a', 'b']);
+    expect(feed.snapshot().swapped.revision).toBe(2);
+    // The list stays bounded.
+    const many = Array.from({ length: SWAPS_KEPT + 3 }, (_, index) => `m${index}`);
+    request.push(...many.map(id => live(id)));
+    request.push(...many.map(id => ({ type: 'live-end', id, reason: 'recorded' }) as ConversationStreamEvent));
+    await settle();
+    expect(feed.snapshot().swapped.ids).toEqual(many.slice(-SWAPS_KEPT));
   });
 });

@@ -54,6 +54,9 @@ export const STEADY_MS = BACKOFF_MAX_MS;
 /** Tower pings every 15 s: a stream silent for three pings is taken as dropped. */
 export const SILENCE_MS = 45_000;
 
+/** How many of the latest swapped cards a snapshot names: more than can end between two renders. */
+export const SWAPS_KEPT = 16;
+
 /** A live card as the page holds it (R6). */
 export interface LiveCardState {
   id: string;
@@ -352,22 +355,35 @@ export class ConversationFeed {
     this.unconfirmed?.delete(event.id);
     if (!this.state.live.some(card => card.id === event.id)) return;
     if (event.reason === 'recorded') {
-      this.update({
-        live: this.state.live.filter(card => card.id !== event.id),
-        swapped: { ids: [event.id], revision: this.state.swapped.revision + 1 },
-      });
+      this.update({ live: this.state.live.filter(card => card.id !== event.id), swapped: this.swappedAlso([event.id]) });
       return;
     }
     const after = this.log.entries.at(-1)?.uuid ?? null;
     this.update({ live: this.state.live.map(card => (card.id === event.id ? { ...card, frozen: true, after } : card)) });
   }
 
-  /** At a (re)connect's first `state`: the open cards Tower did not send again have ended. */
+  /**
+   * At a (re)connect's first `state`: the open cards Tower did not send again ended while the page was
+   * away. Their replies came with the entries since the cursor, so their going is a swap: the reader
+   * inside one keeps their place, and "Reply complete" is said (R6.8, R14.1). A card that ended unrecorded
+   * while the page was away cannot be told from one recorded; it goes too.
+   */
   private confirmCards(): Partial<FeedSnapshot> {
     const gone = this.unconfirmed;
     this.unconfirmed = null;
-    if (gone === null || gone.size === 0) return {};
-    return { live: this.state.live.filter(card => !gone.has(card.id)) };
+    if (gone === null) return {};
+    const ended = this.state.live.filter(card => gone.has(card.id)).map(card => card.id);
+    if (ended.length === 0) return {};
+    return { live: this.state.live.filter(card => !gone.has(card.id)), swapped: this.swappedAlso(ended) };
+  }
+
+  /**
+   * A swap of `ids`, added to the latest swapped ids: several cards can end before the page draws again
+   * (Tower ends every card a window's entries replace in one tick), and the view anchors on whichever
+   * the reader was in.
+   */
+  private swappedAlso(ids: readonly string[]): FeedSnapshot['swapped'] {
+    return { ids: [...this.state.swapped.ids, ...ids].slice(-SWAPS_KEPT), revision: this.state.swapped.revision + 1 };
   }
 
   private entries(event: ConversationEntriesEvent): void {

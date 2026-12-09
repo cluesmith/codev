@@ -887,3 +887,26 @@ headings of this day were estimated the same way and may run ahead too.)
   - 44 px phone rows (B(3));
   - the cross-browser harness notes;
   - the dashboard's other event stream (the setting) is not changed: its WebKit behaviour is untested.
+
+## 2026-12-09 15:25 UTC — Phase 8, iteration 1: reviews and fixes
+
+- Reviews: Codex REQUEST_CHANGES (2 points), Claude APPROVE (4 notes). Responses are in
+  `2136-page_live_and_cards-iter1-rebuttals.md`.
+  - Codex 1: a card that ended while the page was away was dropped without counting as a swap, so a
+    reader inside it jumped and "Reply complete" was not said. Fixed: those cards go as a swap.
+    - New scenario: a reader inside the card while the reply is recorded during a drop, desktop and phone.
+    - Without the fix it fails at the announcement, and separately at the anchoring (moved 1263 and
+      1458 px, against a limit of 19.5 px).
+    - Limit: a card that ended unrecorded while away goes as a swap too; the page cannot tell it apart.
+  - Codex 2 (also Claude's first note): two cards ending in one read named only the second. Fixed:
+    `swapped.ids` keeps the latest 16.
+  - Claude: a comment on the swap placed by the shown branch; the box-drawing range written as escapes;
+    the 62 s run time goes in the PR.
+- Results: apps/web vitest 1452 passed; `check-types` clean; Playwright Chromium 75 passed in 63 s;
+  Firefox and WebKit 76 passed.
+- Architect's asks of 14:50 UTC:
+  - for the PR: the WebKit finding with its numbers, and the buffering-proxy answer. The answer is
+    prepared: Tower's tunnel pipes the response as it comes; Codev Cloud's relay to the browser is not in
+    this repo and is untested; nothing here covers a generic buffering proxy. `X-Accel-Buffering: no`
+    and `Cache-Control: no-transform` could be offered as a cheap partial cover;
+  - after this review round closes: the two fixture screenshots again.
