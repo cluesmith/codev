@@ -99,3 +99,17 @@ overrule. Keep that commit separable.
 - Not done, offered to main: an escalated `no-profile` hold still gets the stuck-composer line in
   `afx status`. The brief did not list it. Its words (`noProfileCauses`) need the agent kind, which
   the overview does not serve for that reason.
+
+## no-profile folded in (2026-12-10, main's ruling)
+
+main: fold it in, since the same wrong "interrupt it" advice for one more reason would ship the line
+this PR fixes. Budget about 80 lines.
+
+- The overview's per-request facts (`withHeldFacts`, renamed from `withNoSessionFacts`) now give a
+  `no-profile` hold its `agentKind` (`agentKindOf`: architect, builder, or null).
+- `noProfileHold(kind)` in gate-profiles.ts is the one source of the words. The owner notice composes
+  from it, byte-identical, now pinned by an exact-text test. `afx status` prints one line per
+  escalated no-profile agent in those words, with `'afx inbox' lists them`. A hold served without its
+  kind throws.
+- 43 production lines. Four status cases fail on the round-3 status.ts. The route test also checks
+  that `agentKind` is served. Folded into the #2189 commit.
