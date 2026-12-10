@@ -526,9 +526,15 @@ ruling main-190 ("default-skip", 2026-12-10 01:56:24 UTC).
    refs/remotes/origin/<branch>`, and the online one, `git remote set-head origin --auto`. This
    deliberately differs from `resolveDefaultBranch` (which guesses `main` when `origin/HEAD` is
    unset): that helper picks a branch to compare against, where a wrong guess costs a wrong diff;
-   this guard decides whether a write may land on the base, where a wrong guess could push to it. Porch pushes with `-u` to the branch's push remote
-   by git's precedence (S13); a push remote of `.` (a local upstream) is refused, as there is no
-   remote to carry the record.
+   this guard decides whether a write may land on the base, where a wrong guess could push to it.
+   Porch pushes to the branch's push remote by git's precedence (S13), with `-u` only when the
+   branch has no upstream yet (`<b>@{upstream}` does not resolve); a push remote of `.` (a local
+   upstream) is refused, as there is no remote to carry the record.
+   *Amended 2026-12-10:* this spec first said "pushes with `-u`" unconditionally. The architect
+   accepted the departure at plan review. With a fork set as `pushRemote` or `remote.pushDefault`,
+   `-u` would rewrite the branch's upstream to the fork, changing the user's configuration, where
+   plain `git push` leaves it alone. `-u` is kept for the case it exists for: a new branch getting
+   upstream tracking.
 9. **`porch repair [--apply]`.** Dry-run by default; reads and fetches only.
    - **Scope:** every project in the checkout's `codev/projects/` whose phase is not terminal and
      whose PR is merged per the forge. The PR comes from the file; else from the forge's merged
@@ -578,6 +584,11 @@ ruling main-190 ("default-skip", 2026-12-10 01:56:24 UTC).
    listed on the same terms as an unaffiliated PR (when the forge says a review is outstanding),
    with the PR's own age. The builder records it with `porch done --pr`, and the architect brings
    it to the human as a merge word like any PR.
+   *Reading, recorded 2026-12-10 (accepted by the architect at plan review):* "no gate waiting on
+   *that* PR" means the PR is not the one the builder's `pr` gate decides: the gate's recorded
+   `pr`, or, before that gate is requested, the last `pr_history` entry, which is the PR it will
+   be asked for. Read literally, the rule would list every builder PR still under review before
+   porch asks anyone, undoing #927's rule that a PR row appears only when porch asks a human.
 12. **Edges.**
    - *Mixed versions.* `GateStatus.pr` is additive: an older porch writes gates without it (new
      readers fall back to the last `pr_history` entry for the `pr` gate, else `no PR on record`);
