@@ -7,7 +7,7 @@
 import type { RecordRejection } from './record-location.js';
 
 export interface ConversationCounters {
-  /** Record files opened: a reader's own handle, and each window's or page's. */
+  /** Record files opened: each of a reader's reads (it holds no handle between them), and each window's or page's. */
   recordsOpened: number;
   /** Reads of record bytes. */
   recordReads: number;

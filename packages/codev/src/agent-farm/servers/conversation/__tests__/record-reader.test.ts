@@ -558,6 +558,25 @@ describe('a record that shrinks or is replaced (R3.5)', () => {
     expect(open()).toBe(before);
   });
 
+  // On Windows a file held open cannot be replaced by a rename (the replacement tests above failed with
+  // EPERM there while the reader kept a handle): a reader following its record holds none between reads.
+  descriptors('holds the record open only while it reads, never between reads', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const open = () => readdirSync(process.platform === 'linux' ? '/proc/self/fd' : '/dev/fd').length;
+    const before = open();
+    const reader = readerFor();
+    const heard = recorder();
+    const { cursor } = await reader.window();
+    expect(open()).toBe(before);
+    joined(reader.follow(cursor, heard.listener));
+    appendFileSync(path, lines(prompt(2)));
+    reader.pollNow();
+    expect(heard.entries()).toEqual(['p-2']);
+    expect(open()).toBe(before);
+    expect(uuids(windowOf(await reader.before(cursor)).entries)).toEqual(['p-1']);
+    expect(open()).toBe(before);
+  });
+
   it('learns the version from a window, never from a page back', async () => {
     writeFileSync(path, lines(prompt(1, { version: '2.1.339' }), prompt(2, { version: '2.1.340' })));
     const reader = readerFor({ windowItems: 1 });

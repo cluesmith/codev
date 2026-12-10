@@ -15,8 +15,12 @@
  * - A cursor names the session, the file's identity and a byte offset on a line boundary (R3.6).
  * - Every file the reader opens is checked, after it is opened, to be the record R3.1 accepts (its
  *   path still resolving to itself inside `<Claude home>/projects`, and the same device and inode as
- *   the open file), so a record replaced by a link leading elsewhere is never read. Windows read
- *   through handles of their own are held to that checked identity.
+ *   the open file), so a record replaced by a link leading elsewhere is never read. Every later read,
+ *   the tail's included, opens the path again and goes on only while it is that checked file; windows
+ *   read through handles of their own are held to the same identity.
+ * - The record is never held open between reads. On Windows a file that is held open cannot be replaced
+ *   by a rename, so a handle kept while following would make another program's replacement of the
+ *   record fail (as the replacement tests did on the Windows runner).
  *
  * Every line goes through `allowEntry` (the allowlist). A complete line that is not a JSON object is
  * skipped, counted and logged once per session; a misfit is reported to the caller and logged once
@@ -234,7 +238,7 @@ export class RecordReader {
   /** The Claude Code version of the newest entry read (for `hello.version`); never sent as an entry field. */
   version: string | undefined;
 
-  private fd: number | null = null;
+  /** The checked file the tail follows (device and inode); null until the reader settles on one. */
   private identity: FileIdentity | null = null;
   /** The end of the last complete line taken. */
   private tailOffset = 0;
@@ -294,7 +298,10 @@ export class RecordReader {
     const cursor = this.usableCursor(cursorText);
     if ('refused' in cursor) return cursor;
     if (this.tailOffset - cursor.offset > this.limits.followMaxRecordBytes) return { refused: 'too-far' };
-    const taken = this.takeLines(this.read(this.fd as number, cursor.offset, this.tailOffset), cursor.offset);
+    const caught = this.withRecord(fd => this.read(fd, cursor.offset, this.tailOffset));
+    // Replaced since the poll above: the cursor names a file that is no longer there.
+    if (caught === null) return { refused: 'stale' };
+    const taken = this.takeLines(caught, cursor.offset);
     const counter = new ConversationItemCounter('forward');
     let bytes = 0;
     for (const entry of taken.entries) {
@@ -316,39 +323,39 @@ export class RecordReader {
 
   /**
    * Check the file now: take any complete lines added (telling followers), or reset when it shrank
-   * or was replaced. Opens the file on first use. Throws when it cannot be read.
+   * or was replaced. Settles on the file on first use. Throws when it cannot be read.
    */
   pollNow(): void {
     this.assertRunning();
-    if (this.fd === null) {
+    if (this.identity === null) {
       this.open();
       return;
     }
     const stat = statSync(this.path, { bigint: true });
-    if (!sameIdentity({ dev: stat.dev, ino: stat.ino }, this.identity as FileIdentity)) {
+    if (!sameIdentity({ dev: stat.dev, ino: stat.ino }, this.identity)) {
       // The reader settles on the new file before its followers hear of it, so one that reads again
       // at once finds it settled; they are dropped even when the new file cannot be opened.
-      const previous = this.fd;
-      this.fd = null;
+      this.identity = null;
       let failure: { error: unknown } | null = null;
       try {
         this.open();
       } catch (error) {
         failure = { error };
       }
-      closeSync(previous);
       this.reset('replaced');
       if (failure !== null) throw failure.error;
       return;
     }
     const size = Number(stat.size);
     if (size < this.readOffset) {
-      this.position(this.fd, size);
+      // Replaced between the look and the read: the next poll resets for that.
+      if (this.withRecord(fd => this.position(fd, size)) === null) return;
       this.reset('shrunk');
       return;
     }
     if (size === this.readOffset) return;
-    const added = this.read(this.fd, this.readOffset, size);
+    const added = this.withRecord(fd => this.read(fd, this.readOffset, size));
+    if (added === null) return;
     this.readOffset += added.length;
     const data = this.pending.length === 0 ? added : Buffer.concat([this.pending, added]);
     const lastNewline = data.lastIndexOf(NEWLINE);
@@ -370,13 +377,13 @@ export class RecordReader {
     this.stopped = true;
     this.followers.clear();
     this.stopPolling();
-    this.closeFile();
   }
 
   private assertRunning(): void {
     if (this.stopped) throw new Error(`record reader of session ${this.sessionId} is stopped`);
   }
 
+  /** Settle on the file at the path: open it, check it (R3.1), start the tail at its end, close it. */
   private open(): void {
     const fd = openSync(this.path, 'r');
     this.counters.recordsOpened += 1;
@@ -384,14 +391,29 @@ export class RecordReader {
       const stat = fstatSync(fd, { bigint: true });
       const identity = { dev: stat.dev, ino: stat.ino };
       this.assertContained(identity);
-      this.identity = identity;
       this.position(fd, Number(stat.size));
       if (this.version === undefined) this.version = this.versionAtTail(fd);
-    } catch (err) {
+      this.identity = identity;
+    } finally {
       closeSync(fd);
-      throw err;
     }
-    this.fd = fd;
+  }
+
+  /**
+   * Open the path, and run `use` on it only while it is still the file the tail follows (the checked
+   * identity); close it again either way. Null when the path now names another file: the next poll
+   * resets for that.
+   */
+  private withRecord<T>(use: (fd: number) => T): T | null {
+    const fd = openSync(this.path, 'r');
+    this.counters.recordsOpened += 1;
+    try {
+      const stat = fstatSync(fd, { bigint: true });
+      if (!sameIdentity({ dev: stat.dev, ino: stat.ino }, this.identity as FileIdentity)) return null;
+      return use(fd);
+    } finally {
+      closeSync(fd);
+    }
   }
 
   /**
@@ -414,13 +436,6 @@ export class RecordReader {
     this.tailOffset = lastLineBoundary((start, end) => this.read(fd, start, end), size, this.limits.chunkBytes);
     this.pending = this.read(fd, this.tailOffset, size);
     this.readOffset = this.tailOffset + this.pending.length;
-  }
-
-  private closeFile(): void {
-    if (this.fd === null) return;
-    const fd = this.fd;
-    this.fd = null;
-    closeSync(fd);
   }
 
   /**
@@ -449,7 +464,7 @@ export class RecordReader {
     return undefined;
   }
 
-  /** Read `[start, end)` of the open record, counted. */
+  /** Read `[start, end)` of the record open as `fd`, counted. */
   private read(fd: number, start: number, end: number): Buffer {
     this.counters.recordReads += 1;
     return readExactly(fd, start, end);
@@ -531,8 +546,9 @@ export class RecordReader {
     if (cursor.sessionId !== this.sessionId) return { refused: 'stale' };
     if (!sameIdentity(cursor.identity, this.identity as FileIdentity)) return { refused: 'stale' };
     if (cursor.offset > this.tailOffset) return { refused: 'stale' };
-    if (cursor.offset > 0 && this.read(this.fd as number, cursor.offset - 1, cursor.offset)[0] !== NEWLINE) {
-      return { refused: 'stale' };
+    if (cursor.offset > 0) {
+      const before = this.withRecord(fd => this.read(fd, cursor.offset - 1, cursor.offset));
+      if (before === null || before[0] !== NEWLINE) return { refused: 'stale' };
     }
     return cursor;
   }
