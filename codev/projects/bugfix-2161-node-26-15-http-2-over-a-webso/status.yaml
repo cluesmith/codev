@@ -1,7 +1,7 @@
 id: bugfix-2161
 title: node-26-15-http-2-over-a-webso
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-09T21:59:10.736Z'
-updated_at: '2026-12-10T06:26:04.003Z'
+updated_at: '2026-12-10T06:26:14.018Z'
 pr_history:
   - phase: pr
     pr_number: 2165
