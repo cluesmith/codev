@@ -3,7 +3,7 @@ import { ConnectionManager } from './connection-manager.js';
 import { wireCommandProvider } from './command-relay.js';
 import { fireActivity, setActivityHooks, setActivityHooksSuppressed } from './activity-hooks.js';
 import { loadActivityHooks } from './load-activity-hooks.js';
-import { TerminalManager } from './terminal-manager.js';
+import { TerminalManager, terminalSizeItemView } from './terminal-manager.js';
 import { openResolvedArchitect, type ResolvableArchitect } from './open-architect.js';
 import { OverviewCache } from './views/overview-data.js';
 import { spawnBuilder } from './commands/spawn.js';
@@ -325,6 +325,27 @@ export async function activate(context: vscode.ExtensionContext) {
 	terminalManager = new TerminalManager(connectionManager, outputChannel, context.extensionUri, overviewCache);
 	context.subscriptions.push({ dispose: () => terminalManager?.dispose() });
 
+	// Who sets the active Codev terminal's size, when this window does not (Spec 2202): the one
+	// line the dashboard shows above a terminal, here as a status-bar item whose click takes the
+	// size. Shown only while another window (or none) holds it and the real size differs from
+	// what this panel would fit, so a window without Codev terminals never shows it.
+	const terminalSizeItem = vscode.window.createStatusBarItem('codev.terminalSize', vscode.StatusBarAlignment.Right, 100);
+	terminalSizeItem.name = 'Codev Terminal Size';
+	terminalSizeItem.command = 'codev.useThisWindowsSize';
+	context.subscriptions.push(terminalSizeItem);
+	const syncTerminalSizeItem = (): void => {
+		const line = terminalManager?.getActiveSizeLine() ?? null;
+		if (!line) {
+			terminalSizeItem.hide();
+			return;
+		}
+		const view = terminalSizeItemView(line);
+		terminalSizeItem.text = view.text;
+		terminalSizeItem.tooltip = view.tooltip;
+		terminalSizeItem.show();
+	};
+	context.subscriptions.push(terminalManager.onDidChangeSizeLine(syncTerminalSizeItem));
+
 	// Per-builder pending review-comment queues (#1037). The watcher root is
 	// this window's workspace folder — in the main checkout that covers every
 	// `.builders/<id>/` queue file for cross-window sync.
@@ -354,6 +375,11 @@ export async function activate(context: vscode.ExtensionContext) {
 		vscode.window.onDidChangeActiveTerminal(() => {
 			syncTerminalFocusContext();
 			announceActiveBuilderFromTerminal();
+			// A terminal the person brings forward in a focused window takes its size (Spec 2202).
+			if (vscode.window.state.focused) {
+				terminalManager?.takeSizeForActive('focused');
+			}
+			syncTerminalSizeItem();
 		}));
 	syncTerminalFocusContext(); // seed initial state
 
@@ -378,6 +404,9 @@ export async function activate(context: vscode.ExtensionContext) {
 				// permanently-gone connection, so it needs no opt-in the way the
 				// repaint below does.
 				terminalManager?.rearmAllOnWake();
+				// Back in this window with a Codev terminal active: it takes that terminal's size
+				// (Spec 2202), before the opt-in repaint below, which only the holder sends.
+				terminalManager?.takeSizeForActive('focused');
 				const enabled = vscode.workspace
 					.getConfiguration('codev')
 					.get<boolean>('terminal.repaintOnRefocus', false);
@@ -1748,6 +1777,11 @@ export async function activate(context: vscode.ExtensionContext) {
 		reg('codev.openDevUrl', (urlArg?: unknown) => openDevUrl(connectionManager!, urlArg)),
 		reg('codev.pasteImage', () =>
 			pasteImage(connectionManager!, terminalManager!)),
+		reg('codev.useThisWindowsSize', () => {
+			if (!terminalManager?.takeSizeForActive('asked')) {
+				vscode.window.showInformationMessage('Codev: the active terminal is not a Codev terminal.');
+			}
+		}),
 		reg('codev.refreshTeam', () => teamProvider.refresh()),
 		reg('codev.openWorktreeFolder', (arg: vscode.TreeItem | string | undefined) =>
 			openWorktreeFolder(connectionManager!, extractBuilderId(arg))),

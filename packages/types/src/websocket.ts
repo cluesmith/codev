@@ -94,6 +94,21 @@ export interface TerminalSizePayload {
   by?: string;
 }
 
+/**
+ * Whether a `size` frame's payload is one a client can use: whole positive columns and rows, a
+ * known holder, and a text label if any. Every client checks Tower's frames with this one function.
+ */
+export function isTerminalSizePayload(payload: unknown): payload is TerminalSizePayload {
+  const p = payload as Partial<TerminalSizePayload> | null;
+  return Boolean(
+    p &&
+      Number.isInteger(p.cols) && (p.cols as number) > 0 &&
+      Number.isInteger(p.rows) && (p.rows as number) > 0 &&
+      (p.holder === 'you' || p.holder === 'other' || p.holder === 'none') &&
+      (p.by === undefined || typeof p.by === 'string'),
+  );
+}
+
 /** The event behind a change of a terminal's size or holder (`GET /api/terminals/:id/viewers`, Tower's log). */
 export type TerminalSizeEvent =
   | 'typed'

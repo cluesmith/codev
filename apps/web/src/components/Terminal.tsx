@@ -16,7 +16,7 @@ import { EscapeBuffer } from '../lib/escapeBuffer.js';
 import { attachImeInput, type ImeInputBridge } from '../lib/imeInput.js';
 import { handleOsc52, nativeSelectKey, paneIsSeen } from '../lib/osc52.js';
 import { BackoffController, classifyUpgradeError } from '@cluesmith/codev-sdk/reconnect-policy';
-import { terminalWsProtocols, type TerminalSizePayload, type TerminalTakeReason } from '@cluesmith/codev-types';
+import { isTerminalSizePayload, terminalWsProtocols, type TerminalSizePayload, type TerminalTakeReason } from '@cluesmith/codev-types';
 import {
   BASE_FONT_SIZE,
   drawingFor,
@@ -858,7 +858,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
             const msg = JSON.parse(new TextDecoder().decode(payload));
             if (msg.type === 'seq' && typeof msg.payload?.seq === 'number') {
               rc.lastSeq = msg.payload.seq;
-            } else if (msg.type === 'size' && isSizePayload(msg.payload)) {
+            } else if (msg.type === 'size' && isTerminalSizePayload(msg.payload)) {
               // Spec 2202: the real size and who holds it. Before the replay ends it only says
               // what to write the replay at; after, the layout follows it.
               sizing.mode = 'new';
@@ -1227,17 +1227,6 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         <VirtualKeyboard wsRef={wsRef} modifierRef={modifierRef} onKeySent={handleVirtualKeySent} onKeyDropped={noteKeyDropped} />
       )}
     </div>
-  );
-}
-
-/** Whether a `size` frame's payload is one this client can use (Spec 2202). */
-function isSizePayload(payload: unknown): payload is TerminalSizePayload {
-  const p = payload as Partial<TerminalSizePayload> | null;
-  return Boolean(
-    p &&
-      Number.isInteger(p.cols) && (p.cols as number) > 0 &&
-      Number.isInteger(p.rows) && (p.rows as number) > 0 &&
-      (p.holder === 'you' || p.holder === 'other' || p.holder === 'none'),
   );
 }
 

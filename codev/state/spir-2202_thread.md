@@ -151,3 +151,27 @@ Deviation from the plan: the "may this pane fit?" decision is in Terminal's layo
 `safeFit()` calls (ScrollController now takes any `fit()`), not inside `safeFit()`; covered by
 `Terminal.size-holder.test.tsx` (ResizeObserver, visibility, refresh never re-fit a non-holder).
 After the runs: no stray process from this worktree; the scratch dirs removed.
+
+## 2026-12-10 — step 3 (VS Code)
+After a context refresh. Main asked about issue 2210 (Refresh cannot make the app redraw when
+the window's size equals the terminal's). Answer: not in this PR. Step 2 is closed, and the fix
+needs a window-to-Tower `redraw` frame that the approved spec does not have. It should be a
+follow-up bugfix built on `PtySession.redrawForViewer()`. Main agreed: it comes right after
+this PR.
+The adapter says `?kind=vscode` and keeps the panel's size apart from what it draws. It never
+keeps or sends the size VS Code reports back while an override is active. When another window
+(or none) holds the size and the real size fits the panel, it draws it
+(`onDidOverrideDimensions`); a bigger one wraps (VS Code's limit). A status-bar item ("Sized by
+Chrome on macOS (177×60)") shows while the active Codev terminal does not hold the size and the
+sizes differ; its click and the new command *Codev: Use This Window's Size* send `take`
+(`asked`). Becoming the active terminal while VS Code is focused, and VS Code regaining focus,
+send `take` (`focused`). Only the holder nudges (#1047, #1052). The replay is written at the real
+size when it fits, the holder's included, and the panel's size is reported only after the last
+chunk. A Tower that sends no `size` gets today's behaviour, and there the command sends a plain
+resize.
+The `size`-frame check moved to codev-types (`isTerminalSizePayload`), so the dashboard and VS
+Code use one function. VS Code unit suite 2141 passed (1 skipped), web Terminal tests 138 passed (1 skipped); every new
+behaviour was mutation-checked (each test fails with its line of the adapter removed). Not checked
+by hand: builders do not start the IDE here. Whether VS Code reports the overridden size back
+through `setDimensions` is unverified. The adapter works either way, except in one case: a panel
+resized to exactly the drawn size while drawing it reads as the echo and is not recorded.

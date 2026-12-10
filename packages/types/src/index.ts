@@ -8,6 +8,7 @@ export {
   terminalWsProtocols,
   TERMINAL_SIZE_LIMITS,
   isTerminalSize,
+  isTerminalSizePayload,
   type ControlMessage,
   type DecodedFrame,
   type TerminalViewerKind,
