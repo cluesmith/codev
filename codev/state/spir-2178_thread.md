@@ -21,3 +21,15 @@ What the code says (the findings the spec is built on):
 
 Open with the architect: the done-when's "architect on a third harness" cannot run here (no third
 drivable harness); the spec uses a third profile and names agy launch support as a follow-on.
+
+## 2026-12-10, spec review and gate
+
+Review ran once (codex, claude), after the load dropped below 18. Both REQUEST_CHANGES, both answered in
+`2178-specify-iter1-rebuttals.md`. Changes: a profile's command is argv in both roles (Codev quotes it into
+the builder script), the record keeps arrays as JSON in a new `command` column; the sign-in gate checks each
+agent on its own harness; `TOWER_ARCHITECT_CMD` stays a per-launch stub for default architects;
+`workspace start --profile` replaces main's surviving record; `--shell` excluded; `afx profiles --json` shape
+fixed; R9 reworded to what is true; the VS Code pick gets a modal for `choose: person` and the relay cannot
+choose. Kept: R4f refuses a profile Codev cannot deliver to (the issue asks for it; the default path still
+warns), the one-off `--cmd` (the issue asks for it), and the VS Code pick.
+Stopped at spec-approval. Critical question for the person: third harness vs third profile in the done-when.
