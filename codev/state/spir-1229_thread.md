@@ -122,3 +122,48 @@ Kept for the architect's word at `plan-approval`:
 - **The narrow reading of contract 11.** Claude agreed with both choices.
 - **A checkpoint PR after phase 5,** which claude suggested. It is named in the plan as the
   architect's choice, and not taken.
+
+## 2026-12-10: Implement, step 1 (state_write_safety)
+
+Plan approved (owner ruling main-192, one PR, no checkpoint PR). Context refreshed at the
+implement boundary, then started step 1.
+
+Built:
+
+- **`porch/git-target.ts`.** `resolveWriteTarget(checkout)` decides, before anything is written,
+  whether a state record may land. It refuses a detached HEAD, a repository with no remote, a
+  repository where no remote records a default branch (both fixes printed: offline
+  `git symbolic-ref`, online `git remote set-head`), a branch that is a default branch recorded by
+  any remote, and a push remote of `.`. Otherwise it returns the push remote by git's own
+  precedence (`branch.<b>.pushRemote`, `remote.pushDefault`, `branch.<b>.remote`, `origin`) and
+  whether `<b>@{upstream}` resolves. A git read that fails for any other reason throws naming
+  the command, never reads as "no branch". `StateWriteRefusedError` carries the reason.
+- **`porch/real-io.ts`.** `porchRealIoEnabled()`: off under vitest unless
+  `CODEV_PORCH_TEST_REAL_IO=1`. Phase 2's forge reads will use the same switch.
+- **`writeStateAndCommit`.** With real IO off it writes the file and returns, as before. With it
+  on, the target is resolved first (a refusal writes nothing), then write, add, commit, and
+  `git push [-u] <pushRemote> HEAD` (`-u` only without an upstream).
+- **`__tests__/helpers/real-repo.ts`.** Scratch repositories (bare `origin`, a clone with
+  `origin/HEAD` recorded), isolated git config, fake HOME, the opt-in set per test.
+
+Found on the way: the worktree had no `node_modules`; installed with `pnpm install --offline`
+(local store only, nothing downloaded).
+
+Tests (`spec-1229-base-guard.test.ts`, 14, real git against bare remotes, driven through
+`porch approve` and `porch done`):
+
+- **S12:** refusals on `main` (the only copy), on `main` in a fork layout (`origin/HEAD` upstream,
+  `remote.pushDefault=fork`), on a detached HEAD, with no remote HEAD recorded (both fixes printed;
+  after the offline fix the write lands and is pushed), and with no remote at all (no
+  `origin/HEAD` fix offered). Each asserts the file's bytes, HEAD, `git status --porcelain` and
+  every remote's refs are unchanged. A remote HEAD pointing outside its remote fails naming
+  `set-head`, and writes nothing.
+- **S13:** `branch.<b>.pushRemote=fork` lands on fork, origin untouched, `branch.<b>.remote` and
+  the upstream (`origin/main`) unchanged; nothing configured pushes to origin and sets
+  upstream; `remote.pushDefault=fork` on a branch tracking `origin/main` pushes to fork and keeps
+  the upstream; `pushRemote` beats `pushDefault`; `branch.<b>.remote` alone is used; `.` refused.
+- **Opt-in:** without it, a non-git directory still gets its `status.yaml` (no git, no target
+  check); with it, a non-git directory fails naming the git command and writes nothing.
+
+Mutation check: disabling the base-branch refusal fails 2 tests; always passing `-u` fails 3
+(the upstream-preservation ones). Porch's 47 test files (764 tests) pass unchanged.
