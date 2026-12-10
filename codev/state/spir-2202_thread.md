@@ -1,0 +1,47 @@
+# spir-2202 thread — one terminal, many viewers, one size
+
+## 2026-12-10 — spawned, brief received
+
+Architect brief (main): measure and reproduce first, on a scratch Tower with two browser pages of
+different sizes on one terminal and an agy-shaped full-screen stand-in; name any second cause
+before the design is fixed. Then a short, plain spec around the issue's direction. Review trial:
+one round on spec, one on plan, none per step. Stop at spec-approval.
+
+### Code read so far (what sends a size today)
+
+- Tower: `tower-websocket.ts` applies every `resize` control frame as it arrives; REST
+  `POST /api/terminals/:id/resize` does the same (`afx attach`'s path). No viewer identity.
+- Dashboard `Terminal.tsx`: sends its size on socket open, after the replay is painted, on every
+  local fit that changes cols/rows (ResizeObserver, visibility, layout settle), and on the
+  refresh button. Hidden tabs are `display:none` and skip the fit, but on a reconnect they still
+  send the size they last fitted (stale).
+- VS Code `terminal-adapter.ts`: sends on connect, on every `setDimensions`, and an rows-1/rows
+  nudge on connect (if blank) and on window refocus (opt-in setting).
+- `afx attach`: SIGWINCH → resize through Tower REST, or straight to the shellper.
+- Tower itself: `nudgeRepaint` (#2164) shrinks by a row and restores to the requested size.
+- The render gate's mirror follows the applied size (#1482) — unaffected by who asks.
+
+### Measured on a scratch Tower (port 14222, own agent-farm and socket dirs, invented workspace)
+
+Two headless Chromium pages on one shell, running an Ink-style stand-in (full-width frame in the
+normal buffer, redrawn in place by erasing its last N lines: the shape of agy/claude/codex). Each
+page's sent `resize` frames were recorded, and Tower's size sampled every 100 ms.
+
+- Opening a window takes the size: A (1400 px) held 177x60; B (700 px) opened and Tower went to
+  87x30 within 50 ms.
+- A window's re-fit takes it back: A's viewport changed by 20 px, Tower went to 174x60.
+- Typing does not take it: a key in A left Tower at B's 87x30.
+- A reconnect takes it: A's socket dropped and reopened; A re-sent 177x60, Tower applied it.
+- A hidden pane takes it: B's pane set `display:none` (an inactive tab), socket dropped, B
+  reconnected unseen and re-sent 87x30; Tower applied it.
+- A phone (390 px) opening squeezed the agent on the desktop to 47 columns.
+- The window narrower than the size shows exactly the owner's picture: each frame line wraps,
+  the erase-N-lines redraw misses the wrapped halves, frames stack over each other.
+- Second cause, confirmed: the replay is drawn at the size at the time (177 cols) and written into
+  the new window's own grid (69 cols), so its history stays garbled even after that window takes
+  the size and the app redraws its current frame correctly.
+
+Not reproduced separately: "one word per line" and "first letter in the last column". Both fit a
+very narrow holder and a line wider than the window, respectively; the repro did not hit them.
+tmux check: `tmux 3.5a` default `window-size` is `latest` (the most recently active client).
+VS Code check: `Pseudoterminal.onDidOverrideDimensions` can pin a smaller size, never a larger one.
