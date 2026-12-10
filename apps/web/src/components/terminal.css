@@ -107,13 +107,6 @@
   color: #ffb4b4;
 }
 
-.terminal-select-hint {
-  padding: 0 4px;
-  color: #b0b0b0;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
 /*
  * Keys typed while the socket was closed were dropped (Issue #2119). Top left, clear of the
  * toolbar (top right) and of the phone's virtual keys (bottom); under the toolbar if they meet.
