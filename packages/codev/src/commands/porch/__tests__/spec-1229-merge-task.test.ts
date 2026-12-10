@@ -272,7 +272,12 @@ describe('Spec 1229 S7: the merge task names the PR and the head, and only when 
     const head = seedProject(repo);
     // The script reads CODEV_REPO; the command line itself reads CODEV_MERGE_NOTE.
     const script = path.join(path.dirname(repo.checkout), 'merge.sh');
-    fs.writeFileSync(script, '#!/bin/sh\ngh pr merge "$CODEV_PR_NUMBER" --repo "$CODEV_REPO" --match-head-commit "$CODEV_PR_HEAD_SHA"\n');
+    // Its comment names the token, and once read it: neither is a read, so the token stays unprinted.
+    fs.writeFileSync(
+      script,
+      '#!/bin/sh\n# CODEV_API_TOKEN is not needed here (it was: --token "$CODEV_API_TOKEN")\n' +
+        'gh pr merge "$CODEV_PR_NUMBER" --repo "$CODEV_REPO" --match-head-commit "$CODEV_PR_HEAD_SHA"\n',
+    );
     const SECRET = 'tok-SECRET-1229-never-printed';
     writeForgeConfig(repo, {
       'pr-merge': `sh ${script} --note "$CODEV_MERGE_NOTE"`,
@@ -293,6 +298,7 @@ describe('Spec 1229 S7: the merge task names the PR and the head, and only when 
     expect(everything).not.toContain('CODEV_API_TOKEN');
     expect(task.description).not.toContain('does not set');
     expect(task.description).toContain('A hand-written pr-merge override binds the head only if it uses CODEV_PR_HEAD_SHA.');
+    expect(task.description).toContain('The line carries only the forge settings the command reads as shell variables');
   });
 
   it('a variable the merge command reads that the configuration does not set is named, never printed empty', async () => {
@@ -310,6 +316,20 @@ describe('Spec 1229 S7: the merge task names the PR and the head, and only when 
       "The command reads CODEV_MERGE_METHOD, which this workspace's forge configuration does not set: the line above leaves it unset.",
     );
     expect(JSON.stringify(result)).not.toContain('tok-unread');
+  });
+
+  it('the Gitea preset reads CODEV_REPO through the helper it sources: a configured repo is printed, a token is not', async () => {
+    const repo = realRepo();
+    const head = seedProject(repo);
+    writeForgeConfig(repo, { provider: 'gitea', repo: 'acme/widgets', 'api-token': 'tok-gitea' });
+    forgeAnswers({ state: 'open', headSha: head });
+
+    const result = await next(repo.checkout, ID);
+
+    const task = only(result.tasks);
+    expect(task.description).toMatch(new RegExp(`   CODEV_REPO=acme/widgets CODEV_PR_NUMBER=${PR} CODEV_PR_HEAD_SHA=${head} \\S*gitea\\S*pr-merge\\.sh`));
+    expect(JSON.stringify(result)).not.toContain('tok-gitea');
+    expect(task.description).not.toContain('does not set');
   });
 
   it('the preset pr-merge reads no forge setting: a configured repo or token is not printed', async () => {

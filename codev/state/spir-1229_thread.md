@@ -917,3 +917,32 @@ safe.
 Mutation check: printing every configured key fails 6 tests across the merge task, the unit file
 and the repair; the old ask-only branch fails the legacy test. `tsc` is clean. 9 files, 233 tests
 pass (merge task, verify, repair, the six-protocol e2e, presets, next, done, forge).
+
+### Round 2: both reviewers on the delta since round 1 (`ca223cf2a..b4af884ed`)
+
+Both returned REQUEST_CHANGES, and both were right, about the printed-env scan only. They agreed
+the overview, base-guard, CRLF and verify-text changes are correct.
+
+- **codex**: a bare `CODEV_*` name (a comment, a literal argument, a data file) counted as a read,
+  so it could print a token the command never reads. Also, stat-then-read left a window and the
+  read was uncapped.
+  - Fix: only shell expansions count (`$CODEV_X`, `${CODEV_X…}`, `${#CODEV_X}`), and comment
+    lines are skipped.
+  - The file is read through one descriptor (`O_NONBLOCK`, `fstat`) up to the size checked.
+- **claude**: a blocking regression. The Gitea `pr-merge.sh` sources
+  `"$(dirname "$0")/_lib.sh"`, which reads `CODEV_REPO`, so the narrowed line dropped it with no
+  note.
+  - Fix: the scan follows `. file` / `source file`: the path as written when it has no expansion,
+    and each plain name on the line in the script's directory (at most 16 files).
+  - Tests cover the shipped Gitea preset and a merge task on a Gitea workspace.
+- **Both**: S3's "one pr-view per PR per Tower run" no longer holds for an open PR, which is now
+  re-read hourly. Recorded as item 16 in the review's changes from the spec, for the architect to
+  accept.
+- **claude's question** on `git remote add up/stream` portability: Windows run 48552741459 ran
+  `spec-1229-base-guard`, 15/15 passed. Linux and macOS ran it unskipped.
+
+Mutation checks:
+- bare names count and comments are read: 2 tests fail;
+- sourced files not followed: 3 tests fail.
+
+`tsc` is clean. The reviewer outputs are kept locally as `1229-pr-delta-{codex,claude}.txt`, gitignored like round 1's.

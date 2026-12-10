@@ -244,7 +244,9 @@ export async function buildMergeTask(
       `   ${merge.line}\n\n` +
       unsetNote(merge.unset) +
       `   The pr-merge preset passes the head to the forge, which refuses the merge if PR #${pr}'s head is no longer ${head}. ` +
-      `A hand-written pr-merge override binds the head only if it uses CODEV_PR_HEAD_SHA.\n\n` +
+      `A hand-written pr-merge override binds the head only if it uses CODEV_PR_HEAD_SHA. ` +
+      `The line carries only the forge settings the command reads as shell variables ($CODEV_…), in itself, in a script it names or in a file that script sources; ` +
+      `a setting read any other way is not printed.\n\n` +
       `3. After the merge, porch records nothing that reaches the base. Tell the architect:\n\n` +
       `   afx send architect "Project ${id} complete. PR merged. Ready for cleanup."`,
   });

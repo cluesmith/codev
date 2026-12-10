@@ -52,6 +52,7 @@ Smaller calls, each also reported in the thread:
 13. **An unreadable remote leaves alone every project whose branch it might hold** (mine; the architect agreed to keep it strict): *Why:* that remote's copy could hold the newest record, and with it an approval. This is also why the main checkout's dry run currently lists no repairs.
 14. **PIR `review.md` loses its unbound `{{pr_merge_command}}` block** (mine, under retirement R11). *Why:* a merge command without the head would let a merge take another head.
 15. **`porch rollback` to verify drops `verify_skip_reason`** (mine, step 7): *Why:* if the reopened verify is later approved, keeping the skip would leave the record showing two outcomes.
+16. **S3's bound for a PR read as open** (codex, PR review round 1; recorded here after codex's delta review noted the spec still reads the old way): S3 says one `pr-view` per distinct PR per Tower run. A PR outside the overview's lists whose answer is `open` is now read again once an hour (`OPEN_PR_STATE_TTL_MS`). Merged and closed keep S3's rule, and `codev doctor`'s bound text states the hourly read. *Why:* an `open` answer held for the Tower run would show a gate as waiting for the rest of the run after its PR merged, the very defect S1 is about.
 
 ## Deviations from Plan
 
@@ -154,28 +155,51 @@ No review per plan phase (trial ruling). In its place, each step ran a mutation 
 - **Concern**: the latest PR is read with no gate waiting → **N/A**: disclosed, and stated in the doctor bound.
 - **Concern**: `recordedBaseNames` lists every remote ref on each write → **Addressed**: it now lists `refs/remotes/**/HEAD`. A single `*` would miss a remote whose name holds a slash; a new test pins that case.
 - **Concern**: `porch init` refuses in a repository with no remote → **Rebutted**: this is not a regression, since every transition there already failed at the push. A local-only mode is a follow-up.
-- **Concern**: the forge settings are echoed in the merge command → **N/A**: they are non-secret keys from a committed file.
+- **Concern**: the forge settings are echoed in the merge command → **N/A** at first: I called them non-secret keys from a committed file. **The architect's integration review overruled that**, since an adopter's key may hold a token. Fixed in `b4af884ed`, and tightened in round 2.
 - **Concern**: the tree moved during the review → **Explained**: my own commit of codex's fix.
 
 ### Commits after the last review round
 
-Porch requested the `pr` gate after round 1, so every commit below came after the reviewers' last look. On the architect's instruction, both reviewers ran again on this delta (round 2, below). The first two fixes answer round 1:
+Porch requested the `pr` gate after round 1, so every commit below came after the reviewers' last look. On the architect's instruction, both reviewers ran again on this delta (round 2, below).
 
-- `f3646a113`: in the overview, a merged list entry beats the open list, and an `open` `pr-view` answer is held for one hour (`OPEN_PR_STATE_TTL_MS`) instead of for the Tower run. This also updates the doctor bound text and its docs. It came from codex.
-- `078485cea`: the base guard lists only `refs/remotes/**/HEAD`, with a test for a remote whose name holds a slash. It came from claude's observation 3.
+- `f3646a113` (codex, round 1): in the overview, a merged list entry beats the open list, and an `open` `pr-view` answer is held for one hour (`OPEN_PR_STATE_TTL_MS`) instead of for the Tower run. This also updates the doctor bound text and its docs.
+- `078485cea` (claude's observation 3, round 1): the base guard lists only `refs/remotes/**/HEAD`, with a test for a remote whose name holds a slash.
+- `de69ff4e5`: a fix for a Windows failure in this PR's own text tests.
+  - The Windows workflow failed 28 cases, in `spec-1229-merge-last-text` and in the line this PR changed in `bugfix-1902-prompt-sweep`.
+  - The cause: a Windows checkout has CRLF line endings, and those cases compared whole lines and paragraphs written with `\n`.
+  - Both tests now read with LF line endings. They pass against CRLF copies of every protocol and role file (84 of 84), and on the files as they are.
+- `b4af884ed`: the architect's integration review (REQUEST_CHANGES, two points).
+  - **Forge settings in printed commands.** The merge task printed every non-concept forge key into the task text, so an adopter's key holding a token would reach the terminal, Tower's state and logs. The repair's printed `pr-create` line did the same. Both now print only the `CODEV_*` names the command reads (`forgeEnvForPrintedCommand` in `lib/forge.ts`). A name the command reads that nothing sets is named in the task, never printed empty.
+  - **The verify task's branch.** It was decided by `context.verify_ask_reason` alone. It now uses `verifyAsked`, the rule `porch done` applies, so a legacy `verify-approval` request with no reason reads "already requested: porch done keeps the request" instead of "nobody is asked". `porch next` itself returns `gate_pending` for that state, so no builder saw the wrong text; the function is consistent anyway, and a test pins both.
+- The round-2 commit, below: what "reads" means for that scan.
 
-Both have regression tests and a mutation check, and the real-git porch suites (72 tests) and the overview, doctor and `afx status` suites pass.
+Each has regression tests and a mutation check.
 
-A later commit answers the architect's integration review (REQUEST_CHANGES, two points):
+### PR Review (Round 2: the delta since round 1)
 
-- **Forge settings in printed commands.** The merge task printed every non-concept forge key into the task text, so an adopter's key holding a token would reach the terminal, Tower's state and logs. The repair's printed `pr-create` line did the same. Both now print only the `CODEV_*` names the command reads (`forgeEnvForPrintedCommand` in `lib/forge.ts`): the names in the command line, plus those in any regular text file it names, within 1 MiB, never a device. A name the command reads that nothing sets is named in the task, not printed empty. Tests:
-  - an unreferenced key's value appears nowhere in the task JSON, while a referenced one does;
-  - the preset prints no configured key;
-  - the repair's fixture carries an unread token that its printed output never shows;
-  - a new `spec-1229-printed-forge-env` unit file.
-- **The verify task's branch.** It was decided by `context.verify_ask_reason` alone. It now uses `verifyAsked`, the rule `porch done` applies. A legacy `verify-approval` request with no reason now reads "already requested: porch done keeps the request", where it said "nobody is asked". `porch next` itself returns `gate_pending` for that state, so no builder saw the wrong text. The function is now consistent anyway, and a test pins both.
+Both reviewers were given `ca223cf2a..b4af884ed` and asked to review it alone. Their full outputs sit beside round 1's in the project directory, which is not committed (`codev/projects/*/*.txt` is ignored); every point they raised is answered below. Each flagged a working-tree change during its run: those were my own edits answering the other lane.
 
-A third commit fixes a Windows failure in this PR's own text tests. The Windows workflow failed 28 cases in `spec-1229-merge-last-text` and in the line this PR changed in `bugfix-1902-prompt-sweep`. A Windows checkout has CRLF line endings, and those cases compared whole lines and paragraphs written with `\n`. Both tests now read with LF line endings. They pass against CRLF copies of every protocol and role file (84 of 84), and on the files as they are.
+#### Codex (REQUEST_CHANGES)
+- **Concern**: the scan counted any `CODEV_*` text as a read. A comment, a literal argument or a data file naming a key would print that key's value.
+  → **Addressed**: only a shell read counts: `$CODEV_X`, `${CODEV_X…}` or `${#CODEV_X}`, with comment lines skipped. This matches how every shipped script reads its inputs; they name variables bare only in `#` comments. Tests cover a comment naming the token, one reading it, a bare name, a literal argument and a data file, and the merge-task test's script now carries such a comment. The mutant (bare names count, comments read) fails 2 tests.
+- **Concern**: stat-then-read left a window, and the read was uncapped.
+  → **Addressed**: the file is opened once (`O_NONBLOCK`, so a FIFO swapped in cannot block), checked on the descriptor (`fstat`: a regular file within 1 MiB), and read only to the size checked. A file that changes meanwhile is skipped. A test shows a FIFO neither blocks nor counts, and that a symlinked script is followed.
+- **Concern**: the spec's S3 still says one `pr-view` per PR per Tower run.
+  → **Recorded**: item 16 under "Changes from the spec's wording". The approved spec's text is left as approved.
+
+#### Claude (REQUEST_CHANGES)
+- **Concern (blocking)**: the Gitea `pr-merge.sh` sources `"$(dirname "$0")/_lib.sh"`, which reads `CODEV_REPO`. The scan saw only the command's own words, so for a Gitea workspace with `forge.repo` set the printed line dropped `CODEV_REPO`, with no note.
+  → **Addressed**: the scan follows what a scanned script sources (`. file` / `source file`, at most 16 files, each once).
+  - A path with no expansion is taken as written.
+  - Each plain name on the line is also looked for in the script's own directory. This catches the `dirname "$0"` and `"$DIR/lib.sh"` idioms.
+
+  Tests cover the shipped Gitea preset, which reads `CODEV_REPO`, and a merge task on a Gitea workspace, where `CODEV_REPO=acme/widgets` is printed and a configured token is not. A unit test covers the dirname idiom, a variable directory, a plain path, a sourcing loop and an unnamed sibling, which is not read. The mutant (sourced files not followed) fails 3 tests.
+- **Concern**: the S3 bound is looser than the spec's checkbox. → **Recorded**: item 16, as for codex. It is for the architect to accept.
+- **Question**: is a remote named `up/stream` accepted by every CI git? → **Answered**: the test has no skip, and it passed on Linux, macOS and Windows. On Windows run 48552741459 (head `de69ff4e5`), `spec-1229-base-guard` ran all 15 tests and passed.
+- **Noted, not changed**:
+  - The unquoted preset path breaks the scan for an install path with a space. It breaks execution the same way, and that is pre-existing.
+  - The verify text for an approved gate with no `requested_at` is unreachable at this task.
+  - A `/proc` pseudo-file is skipped: its stat size is 0, so the read-to-size check rejects it.
 
 ## Lessons Learned
 

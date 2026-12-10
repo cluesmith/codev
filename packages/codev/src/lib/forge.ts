@@ -13,8 +13,8 @@
  * @see codev/specs/589-non-github-repository-support.md
  */
 
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { resolve, dirname, basename } from 'node:path';
+import { closeSync, constants as fsConstants, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { resolve, dirname, basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IssueIdKind } from '@cluesmith/codev-types';
 import { loadConfig as loadCodevConfig } from './config.js';
@@ -597,30 +597,101 @@ export function buildForgeEnv(forgeConfig: ForgeConfig | null): Record<string, s
 
 /** A script file read for its CODEV_* references is read only up to this size. */
 const REFERENCE_SCAN_MAX_BYTES = 1024 * 1024;
-const CODEV_NAME = /\bCODEV_[A-Z0-9_]+\b/g;
+/**
+ * A shell read of a CODEV_* variable: `$CODEV_X`, `${CODEV_X}`, `${CODEV_X:-…}`, `${#CODEV_X}`.
+ * A bare name (in a comment, a usage line, a literal argument) is not a read.
+ */
+const CODEV_EXPANSION = /\$\{?#?(CODEV_[A-Z0-9_]+)/g;
+
+function expandedNames(text: string, into: Set<string>): void {
+  for (const match of text.matchAll(CODEV_EXPANSION)) into.add(match[1]);
+}
 
 /**
- * The CODEV_* names a concept command reads: those in the command line itself, and those in any
- * word of it that names a readable text file (the preset's script, or an override's), resolved
- * against `cwd`. A word that is not a file, a file too large to scan, or a binary adds nothing.
+ * The text of `file` when it is a regular file within the scan cap, or null. Opened once and
+ * read through that descriptor: no device is opened (a stat comes first), a FIFO swapped in after
+ * the stat cannot block the open (O_NONBLOCK) and fails the descriptor's own check, and the read
+ * stops at the size checked, so a file that changes meanwhile is skipped rather than read past it.
+ */
+function readScannableFile(file: string): string | null {
+  try {
+    const before = statSync(file);
+    if (!before.isFile() || before.size > REFERENCE_SCAN_MAX_BYTES) return null;
+  } catch {
+    return null; // not a file: a program name, a flag
+  }
+  let fd: number;
+  try {
+    fd = openSync(file, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));
+  } catch {
+    return null;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > REFERENCE_SCAN_MAX_BYTES) return null;
+    const bytes = Buffer.alloc(stat.size + 1);
+    let length = 0;
+    while (length < bytes.length) {
+      const read = readSync(fd, bytes, length, bytes.length - length, null);
+      if (read === 0) break;
+      length += read;
+    }
+    if (length !== stat.size) return null; // changed while read
+    const content = bytes.subarray(0, length);
+    if (content.includes(0)) return null; // a binary
+    return content.toString('utf-8');
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** At most this many files are scanned for one command: the script, what it sources, and theirs. */
+const REFERENCE_SCAN_MAX_FILES = 16;
+
+/**
+ * The files a `. file` / `source file` line may name. A path with no expansion is taken as
+ * written (against `cwd`, as the shell would). The usual idiom names a helper beside the script
+ * through an expansion (`"$(dirname "$0")/_lib.sh"`, `"$DIR/lib.sh"`), so each plain name on the
+ * line is also looked for in the script's own directory; a name that is no file there adds nothing.
+ */
+function sourcedFiles(line: string, scriptDir: string, cwd: string): string[] {
+  const match = /^\s*(?:\.|source)\s+(.*)$/.exec(line);
+  if (!match) return [];
+  const files: string[] = [];
+  const first = match[1].split(/\s+/)[0].replace(/^["']|["']$/g, '');
+  if (first && !/[$`]/.test(first)) files.push(resolve(cwd, first));
+  for (const name of match[1].match(/[^\s"'`/$(){};|&]+/g) ?? []) files.push(join(scriptDir, name));
+  return files;
+}
+
+/**
+ * Spec 1229: the CODEV_* variables a concept command reads as shell variables: the expansions in
+ * the command line, in each word of it that names a regular text file (the preset's script, or an
+ * override's), resolved against `cwd`, and in the files those source (`sourcedFiles`; the Gitea
+ * presets read CODEV_REPO in their sourced `_lib.sh`), comment lines skipped. Static and
+ * conservative by design: a variable read any other way (a node or python script's own
+ * environment API) is not found, so its value is never printed; a commented-out or merely named
+ * variable is not counted.
  */
 export function referencedForgeNames(command: string, cwd: string): Set<string> {
-  const names = new Set(command.match(CODEV_NAME) ?? []);
-  for (const word of command.match(/'[^']*'|"[^"]*"|\S+/g) ?? []) {
-    const unquoted = /^(['"]).*\1$/s.test(word) ? word.slice(1, -1) : word;
-    const file = resolve(cwd, unquoted);
-    let text: string;
-    try {
-      // Only a regular file within the cap: a device (/dev/stdin, /dev/zero) is never read.
-      const stat = statSync(file);
-      if (!stat.isFile() || stat.size > REFERENCE_SCAN_MAX_BYTES) continue;
-      const bytes = readFileSync(file);
-      if (bytes.includes(0)) continue;
-      text = bytes.toString('utf-8');
-    } catch {
-      continue; // not a readable file: a program name, a flag, a directory
+  const names = new Set<string>();
+  expandedNames(command, names);
+  const queue = (command.match(/'[^']*'|"[^"]*"|\S+/g) ?? [])
+    .map((word) => resolve(cwd, /^(['"]).*\1$/s.test(word) ? word.slice(1, -1) : word));
+  const scanned = new Set<string>();
+  while (queue.length > 0 && scanned.size < REFERENCE_SCAN_MAX_FILES) {
+    const file = queue.shift() as string;
+    if (scanned.has(file)) continue;
+    const text = readScannableFile(file);
+    if (text === null) continue;
+    scanned.add(file);
+    for (const line of text.split(/\r?\n/)) {
+      if (/^\s*#/.test(line)) continue;
+      expandedNames(line, names);
+      queue.push(...sourcedFiles(line, dirname(file), cwd));
     }
-    for (const name of text.match(CODEV_NAME) ?? []) names.add(name);
   }
   return names;
 }
