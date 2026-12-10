@@ -1,0 +1,59 @@
+# bugfix-2189 thread
+
+## Investigate (2026-12-10)
+
+Brief from main: #2189, and #2191 too if it stays small.
+
+**#2189 root cause.** `commands/status.ts` `renderMailboxSummary(heldCount, escalated, atScreen)`
+knows only that the workspace has escalated mail (`OverviewData.mailboxEscalated`) and whether some
+agent's newest held row names a recognised screen (`heldDetails`). It never learns why the mail is
+held, so any escalation that is not at a screen gets the stuck-composer line with `afx interrupt <id>`.
+That includes `no-live-pty` holds: a stopped builder, a listed builder with a dead session, and a
+shell. The overview carries no hold reason, and the facts that tell those three apart
+(`noSessionFacts` in `servers/mailbox-wiring.ts`: builder row/terminal, whether the registry lists a
+terminal, the resume command) exist only in Tower. PR #2186 gave them to the owner notice only.
+
+**#2189 fix shape.**
+- `heldSummaryForWorkspace` also returns the newest counted row's reason.
+- The overview serves `heldReasons` per agent: reason, escalated, and the session facts for a
+  `no-live-pty` hold, applied in `handleOverview` from Tower's registry the way the live agent facts
+  are.
+- The no-session wording moves to the sdk (`noSessionHold`) and the notice composes its text from it,
+  so its bytes do not change. `afx status` prints one line per escalated no-session agent from the
+  same words. A stuck composer keeps today's line, and a screen keeps what #2184 gives it.
+
+**#2191.** `afx machine agents` prints the peer `agents` projection (`peer/reads.ts`
+`projectAgents`). Its `agentStateOf` keeps only `{state, since}`, as Spec 2125 section 6 requires.
+The local `MachineAgentsReport` already has the dialog's `needsInput` (from #2184, via
+`applyLiveAgentFacts`). The fix adds an optional `needsInput {kind, words}` to the read: words only
+when kind is `dialog`, which are Tower's own words, never a reported permission summary. It is
+optional so a read of an older Tower still passes the check. The renderer lists agents that need a
+person first. This amends one row of Spec 2125 section 6.
+
+Estimate sent to main: about 450 LOC together, each half under 300.
+
+## Fix (2026-12-10)
+
+main ruled: one PR, two commits. On #2191, only identifiers cross to another Tower and the
+reader writes the words; an id it does not know reads "needs a person". Update the Spec 2125
+section 6 row, and in the PR body give the amendment its own heading as one the owner may
+overrule. Keep that commit separable.
+
+- Commit 1 (#2189). `heldSummaryForWorkspace` returns `latestReason`. The overview serves
+  `heldReasons` (agent, reason, escalated), and `handleOverview` adds the registry facts for a
+  `no-live-pty` hold (`withNoSessionFacts`, which returns a new record: the overview's nested objects are shared between callers). `NoSessionFacts` moved to codev-types. The sdk's
+  `noSessionHold` holds the three wordings. The notice composes from it, byte-identical (#2182's
+  exact-text tests are unchanged and pass). `afx status` prints one line per escalated no-session
+  agent. The four no-session status cases fail on the old status.ts.
+- Commit 2 (#2191). `NeedsInputDetail.screen` is Tower's recognised-screen id, set by
+  `withRecognisedScreen`. The peer agents read's `agentState.needsInput {kind, screen}` is
+  optional. `screen` is bounded as an identifier (new string kind `screen`: 1–64 bytes, lowercase
+  words joined by `:` or `-`), and the projection sends only ids `isRecognisedScreen` knows. The
+  sdk's `describePeerNeedsInput` words it on the reader side. The renderer has a "Needs a person"
+  section after "Waiting at a gate", and `--json` adds `words`. The section 6 test fixtures learned
+  optional keys (`needsInput?`). 11 tests fail on the old projection, renderer and command.
+- Surprise: tests are outside codev's tsconfig, so vitest never typechecks them. I ran a temp
+  tsconfig over the touched test files, which found a too-narrow fixture type of mine (fixed). It
+  also found pre-existing `ParsedStatus` errors in overview.test.ts (lines 575+, not touched here).
+- The worktree had no node_modules: `pnpm install --frozen-lockfile --offline` (local store, no
+  download).
