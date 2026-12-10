@@ -39,14 +39,14 @@ const base = { registered: true, uptime: null, towerName: 'scratch-2180' };
 
 describe('issue #2180: the Tower page cloud indicator', () => {
   it('says another Tower took the registration and when this one tries again, with the remedy in its title', () => {
-    const notice = "Another Tower signed in with this registration and took its place. This Tower tries again at 09:15 (in 15 min). Run 'afx tower connect' again on the Tower that should keep the registration.";
+    const notice = "Another Tower signed in with this registration and took its place. This Tower tries again at 09:15 (in 15 min). To end it, connect one of them afresh ('afx tower connect' there) so each has its own registration, or stop the other Tower.";
     const nextAttemptAt = '2026-12-10T09:15:30.000Z';
     const at = new Date(nextAttemptAt);
     const clock = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
     const out = render({ ...base, state: 'displaced', nextAttemptAt, notice });
     expect(out).toContain(`another Tower took this registration; tries again at ${clock}`);
     expect(out).toContain('cloud-dot--red');
-    expect(out).toContain('title="Another Tower signed in with this registration and took its place. This Tower tries again at 09:15 (in 15 min). Run &#39;afx tower connect&#39; again');
+    expect(out).toContain('title="Another Tower signed in with this registration and took its place. This Tower tries again at 09:15 (in 15 min). To end it, connect one of them afresh');
     expect(out).toContain('cloudConnect()');
   });
 

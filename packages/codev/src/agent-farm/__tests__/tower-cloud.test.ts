@@ -344,7 +344,7 @@ describe('tower cloud commands (Phase 5)', () => {
 
     it('prints the Tower\'s words for a displaced connection (issue #2180)', async () => {
       writeCloudConfig(TEST_CONFIG);
-      const notice = "Another Tower signed in with this registration and took its place, so this Tower stopped connecting. Run 'afx tower connect' again on the Tower that should keep the registration.";
+      const notice = "Another Tower signed in with this registration and took its place. This Tower tries again at 10:16 (in 16 min). To end it, connect one of them afresh ('afx tower connect' there) so each has its own registration, or stop the other Tower.";
       const mockServer = http.createServer((req, res) => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({

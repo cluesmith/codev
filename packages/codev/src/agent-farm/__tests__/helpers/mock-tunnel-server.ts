@@ -36,6 +36,11 @@ export interface MockTunnelServerOptions {
   /** Disconnect after auth (before H2) */
   disconnectAfterAuth?: boolean;
   /**
+   * As the service does (issue #2180): a good sign-in closes every other open tunnel
+   * connection with 4409 `displaced`, so two clients on one registration displace each other.
+   */
+  displaceOnSignIn?: boolean;
+  /**
    * Offer per-message deflate on the WebSocket server (default off, matching
    * `ws`'s server default). Lets a test observe whether the tunnel client
    * negotiates compression on the shared tunnel (#1677).
@@ -306,6 +311,11 @@ export class MockTunnelServer {
     }
 
     // Auth success
+    if (this.options.displaceOnSignIn) {
+      for (const other of this.wsConnections) {
+        if (other !== ws && other.readyState === WebSocket.OPEN) other.close(4409, 'displaced');
+      }
+    }
     ws.send(JSON.stringify({
       type: 'auth_ok',
       towerId: this.options.towerId,

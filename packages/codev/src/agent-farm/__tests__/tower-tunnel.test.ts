@@ -1059,8 +1059,10 @@ describe('tower-tunnel', () => {
       const at = NOW + 15 * 60_000 + 30_000;
       const notice = tunnelNotice({ ...quiet, state: 'displaced', displaced: { since: NOW, tries: 0 }, nextAttemptAt: at }, NOW);
       expect(notice).toContain('Another Tower signed in with this registration and took its place.');
-      expect(notice).toContain(`This Tower tries again at ${clock(at)} (in 16 min), then less often, down to once an hour`);
-      expect(notice).toContain("run 'afx tower connect' again on the Tower that should keep the registration");
+      expect(notice).toContain(`This Tower tries again at ${clock(at)} (in 16 min).`);
+      // True for two live Towers on one registration: they take turns, at most one swap an hour.
+      expect(notice).toContain('While another Tower uses the same registration, the two take turns holding it, swapping less and less often, down to at most once an hour.');
+      expect(notice).toContain("To end it, connect one of them afresh ('afx tower connect' there) so each has its own registration, or stop the other Tower.");
       expect(notice).toContain('copied state directory');
       expect(notice).not.toContain('stopped connecting');
     });
@@ -1137,7 +1139,7 @@ describe('tower-tunnel', () => {
 
       expect(deps.log).toHaveBeenCalledWith('ERROR', expect.stringContaining("Cloud connection: Another Tower signed in with this registration"));
       expect(deps.log).toHaveBeenCalledWith('ERROR', expect.stringContaining(`tries again at ${clock(at)}`));
-      expect(deps.log).toHaveBeenCalledWith('ERROR', expect.stringContaining("'afx tower connect' again"));
+      expect(deps.log).toHaveBeenCalledWith('ERROR', expect.stringContaining("connect one of them afresh ('afx tower connect' there)"));
     });
 
     it('logs each slow retry, and a retry displaced again as a WARN with the next time', async () => {

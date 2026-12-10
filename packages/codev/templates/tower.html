@@ -1678,8 +1678,8 @@
         return;
       }
 
-      // Issue #2180: another Tower signed in with this registration, and this one stopped. The
-      // words and the remedy are the Tower's own (`notice`); Connect registers this Tower again.
+      // Issue #2180: another Tower signed in with this registration, and this one retries slowly.
+      // The words and the remedy are the Tower's own (`notice`); Connect tries again at once.
       if (status.state === 'displaced') {
         // Issue #2180: a displaced Tower retries on a slow curve; say when, on the viewer's clock.
         const next = status.nextAttemptAt ? new Date(status.nextAttemptAt) : null;

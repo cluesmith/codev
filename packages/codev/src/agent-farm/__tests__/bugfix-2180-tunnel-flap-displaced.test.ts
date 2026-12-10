@@ -16,6 +16,7 @@ import {
   DISPLACED_CLOSE_CODE,
   DISPLACED_CLOSE_REASON,
   RATE_LIMITED_FAILURE,
+  DISPLACED_CURVE_HOLD_MS,
 } from '../lib/tunnel-client.js';
 import { MockTunnelServer } from './helpers/mock-tunnel-server.js';
 
@@ -242,6 +243,71 @@ describe('issue #2180: a tunnel closed right after each sign-in', () => {
     await waitFor(() => delays.length === 2);
     expect(client.getState()).toBe('disconnected');
     expect(delays[1]).toBe(calculateBackoff(1, () => 0.5));
+  });
+
+  /** Long holds in fake time: no heartbeat, or its pong timeout would end them before real sockets answer. */
+  function withoutHeartbeat(): void {
+    vi.spyOn(TunnelClient.prototype as unknown as { startHeartbeat: () => void }, 'startHeartbeat').mockImplementation(() => {});
+  }
+
+  it('keeps its place on the slow curve after the displaced state ends, until a connection holds DISPLACED_CURVE_HOLD_MS', async () => {
+    withoutHeartbeat();
+    client.connect();
+    await waitFor(() => client.getState() === 'connected');
+    await beDisplaced();
+    await vi.advanceTimersByTimeAsync(delays[0]);
+    await waitFor(() => client.getState() === 'connected');
+
+    // Normal again after the stable minute...
+    await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS);
+    expect(client.getDisplaced()).toBeNull();
+    // ...but displaced again within two hours, it goes on from its place: 30 min, not 15.
+    await beDisplaced();
+    expect(delays[1]).toBe(SLOW[1]);
+    expect(client.getDisplaced()).toEqual({ since: expect.any(Number), tries: 1 });
+
+    // A connection that holds two hours forgets the place: the next displacement starts at 15.
+    await vi.advanceTimersByTimeAsync(delays[1]);
+    await waitFor(() => client.getState() === 'connected');
+    await vi.advanceTimersByTimeAsync(DISPLACED_CURVE_HOLD_MS);
+    await beDisplaced();
+    expect(delays[2]).toBe(SLOW[0]);
+  });
+
+  it('two live Towers on one registration take turns, settling at one swap an hour', async () => {
+    withoutHeartbeat();
+    // The stand-in displaces the older connection whenever another signs in, as the service does.
+    server.configure({ displaceOnSignIn: true });
+    const other = newClient();
+    // newClient() reset `delays`; record both Towers' slow waits into one list, in order.
+    const waits: string[] = [];
+    for (const [name, tower] of [['A', client], ['B', other]] as const) {
+      tower.onStateChange((state) => {
+        if (state !== 'displaced') return;
+        const at = Date.now();
+        queueMicrotask(() => {
+          const next = tower.getNextAttemptAt();
+          if (next !== null) waits.push(`${name} ${(next - at) / 60_000} min`);
+        });
+      });
+    }
+    try {
+      client.connect();
+      await waitFor(() => client.getState() === 'connected');
+      other.connect();
+      await waitFor(() => other.getState() === 'connected' && client.getState() === 'displaced');
+
+      for (let swap = 0; swap < 7; swap++) {
+        const [waiting, holding] = client.getState() === 'displaced' ? [client, other] : [other, client];
+        await vi.advanceTimersByTimeAsync(waiting.getNextAttemptAt()! - Date.now());
+        await waitFor(() => waiting.getState() === 'connected' && holding.getState() === 'displaced');
+      }
+
+      // Each holds past the stable minute, yet neither starts over at 15: 15, 30, then hourly.
+      expect(waits).toEqual(['A 15.5 min', 'B 15.5 min', 'A 30.5 min', 'B 30.5 min', 'A 60.5 min', 'B 60.5 min', 'A 60.5 min', 'B 60.5 min']);
+    } finally {
+      other.disconnect();
+    }
   });
 
   it('drops the slow retry on a deliberate disconnect', async () => {

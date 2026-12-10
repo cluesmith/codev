@@ -171,13 +171,14 @@ export interface TunnelPeerOptions {
  * half-opens.
  *
  * `displaced` (issue #2180): the service closed the current connection because another Tower
- * signed in with this registration. The client does not reconnect by itself: any retry would
- * take the registration back from the Tower that holds it, which would then be displaced in
- * turn. A new client (a Tower restart, Connect, `afx tower connect`) starts again.
+ * signed in with this registration. Any retry takes the registration back from the Tower that
+ * holds it, so the client retries on a slow curve only (DISPLACED_RETRY_DELAYS_MS), and every
+ * failed attempt meanwhile stays `displaced`. A new client (a Tower restart, Connect,
+ * `afx tower connect`) tries at once.
  */
 export type TunnelState = 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'displaced';
 
-/** Since when this Tower is displaced, and how many slow retries it has made since (issue #2180). */
+/** Since when this Tower is displaced, and its place on the slow curve: the slow retries made (issue #2180). */
 export interface TunnelDisplaced {
   since: number;
   tries: number;
@@ -410,10 +411,20 @@ export const DISPLACED_CLOSE_REASON = 'displaced';
  * close, then 30, then every 60, never the 1 to 60 s curve. A retry takes the registration back
  * from the Tower holding it, so each costs at most one swap per interval; it exists because a
  * Tower may be a machine whose owner's only way in is this link, and a park for ever there is a
- * lock-out. A retry that is displaced again, refused, or fails stays on this curve; a connection
- * that lasts STABLE_CONNECTION_MS leaves it.
+ * lock-out. A retry that is displaced again, refused, or fails stays on this curve. A connection
+ * that lasts STABLE_CONNECTION_MS ends the displaced state; the curve's position is kept until one
+ * holds DISPLACED_CURVE_HOLD_MS.
  */
 export const DISPLACED_RETRY_DELAYS_MS = [15 * 60_000, 30 * 60_000, 60 * 60_000] as const;
+
+/**
+ * How long a connection must hold before a displaced Tower's place on the slow curve is forgotten
+ * (issue #2180): twice its longest step. Two live Towers on one registration each hold until the
+ * other's next try, up to the longest step plus its jitter; were the place forgotten at the stable
+ * minute (or at an hour), each would start over at 15 minutes and they would swap that often for
+ * ever. Kept this long, they settle at one swap an hour.
+ */
+export const DISPLACED_CURVE_HOLD_MS = 2 * DISPLACED_RETRY_DELAYS_MS[DISPLACED_RETRY_DELAYS_MS.length - 1];
 
 /** Up to a minute of jitter on each slow retry, so Towers displaced together do not all return at once. */
 export const DISPLACED_RETRY_JITTER_MS = 60_000;
@@ -847,7 +858,10 @@ export class TunnelClient {
   private flapSince: number | null = null;
   /** Set by a displacing close; while set, every attempt waits on the slow curve. See `getDisplaced`. */
   private displacedSince: number | null = null;
+  /** The place on the slow curve: kept past the displaced state, until a connection holds DISPLACED_CURVE_HOLD_MS. */
   private displacedTries = 0;
+  /** Pending while a connection is younger than DISPLACED_CURVE_HOLD_MS and the curve has a place to forget. */
+  private curveHoldTimer: ReturnType<typeof setTimeout> | null = null;
   private consecutiveFailures = 0;
   private rateLimitCount = 0;
   private destroyed = false;
@@ -898,8 +912,9 @@ export class TunnelClient {
   }
 
   /**
-   * Issue #2180: since when another Tower's sign-in displaced this one, and the slow retries made
-   * since; null once a connection has lasted STABLE_CONNECTION_MS, or never displaced.
+   * Issue #2180: since when another Tower's sign-in displaced this one, and its place on the slow
+   * curve (the slow retries made, counted until a connection holds DISPLACED_CURVE_HOLD_MS); null
+   * once a connection has lasted STABLE_CONNECTION_MS, or never displaced.
    */
   getDisplaced(): TunnelDisplaced | null {
     if (this.displacedSince === null) return null;
@@ -942,6 +957,7 @@ export class TunnelClient {
       this.authFailureLogged = false;
       // The back-off counters reset only once this connection has lasted (issue #2180).
       this.armStableTimer();
+      this.armCurveHoldTimer();
     } else if (newState === 'disconnected' || newState === 'auth_failed' || newState === 'deregistered' || newState === 'displaced') {
       if (prev === 'connected' && this.stableTimer !== null && !this.destroyed) {
         this.flapCloses++;
@@ -953,6 +969,7 @@ export class TunnelClient {
         this.flapSince = null;
       }
       this.clearStableTimer();
+      this.clearCurveHoldTimer();
       this.connectedAt = null;
     }
     for (const listener of this.stateListeners) {
@@ -987,6 +1004,7 @@ export class TunnelClient {
     this.flapSince = null;
     this.displacedSince = null;
     this.displacedTries = 0;
+    this.clearCurveHoldTimer();
     this.setState('disconnected', 'disconnect() called');
     this.lastFailure = null;
   }
@@ -1064,9 +1082,26 @@ export class TunnelClient {
       this.rateLimitCount = 0;
       this.flapCloses = 0;
       this.flapSince = null;
+      // Displaced no longer; the slow curve's place is kept (armCurveHoldTimer).
       this.displacedSince = null;
-      this.displacedTries = 0;
     }, this.options.stableAfterMs ?? STABLE_CONNECTION_MS);
+  }
+
+  /** Issue #2180: forget the slow curve's place once a connection has held DISPLACED_CURVE_HOLD_MS. */
+  private armCurveHoldTimer(): void {
+    this.clearCurveHoldTimer();
+    if (this.displacedTries === 0) return;
+    this.curveHoldTimer = setTimeout(() => {
+      this.curveHoldTimer = null;
+      this.displacedTries = 0;
+    }, DISPLACED_CURVE_HOLD_MS);
+  }
+
+  private clearCurveHoldTimer(): void {
+    if (this.curveHoldTimer) {
+      clearTimeout(this.curveHoldTimer);
+      this.curveHoldTimer = null;
+    }
   }
 
   private clearStableTimer(): void {

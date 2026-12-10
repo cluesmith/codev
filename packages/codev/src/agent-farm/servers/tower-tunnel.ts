@@ -298,7 +298,8 @@ function tunnelFacts(client: TunnelClient): TunnelFacts {
 /** Where a second Tower on one registration comes from, and what to do (issue #2180). */
 const SECOND_TOWER_REMEDY =
   'Two Towers usually come to share a registration through a copied state directory ' +
-  "(~/.agent-farm, or a CODEV_AGENT_FARM_DIR made from one): run 'afx tower connect' again on the Tower that should keep the registration.";
+  "(~/.agent-farm, or a CODEV_AGENT_FARM_DIR made from one). To end it, connect one of them afresh ('afx tower connect' there) " +
+  'so each has its own registration, or stop the other Tower.';
 
 /** A time of day on this machine's clock, `HH:MM`. */
 function clockTime(at: number): string {
@@ -320,8 +321,9 @@ export function tunnelNotice(facts: TunnelFacts, now: number = Date.now()): stri
     const when = facts.nextAttemptAt === null
       ? 'shortly'
       : `at ${clockTime(facts.nextAttemptAt)} (in ${inWords(facts.nextAttemptAt - now)})`;
-    return `Another Tower signed in with this registration and took its place. This Tower tries again ${when}, ` +
-      `then less often, down to once an hour, and each try takes the registration back from the other Tower. ${SECOND_TOWER_REMEDY}`;
+    return `Another Tower signed in with this registration and took its place. This Tower tries again ${when}. ` +
+      'While another Tower uses the same registration, the two take turns holding it, swapping less and less often, ' +
+      `down to at most once an hour. ${SECOND_TOWER_REMEDY}`;
   }
   const next =
     facts.state === 'connected' ? 'connected again for now'
