@@ -393,6 +393,21 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Spec 2178: what this workspace can start a builder or an architect on.
+  program
+    .command('profiles')
+    .description('List the launch profiles this workspace can start a builder or an architect on')
+    .option('--json', 'Output machine-readable JSON')
+    .action(async (options) => {
+      const { profiles } = await import('./commands/profiles.js');
+      try {
+        await profiles({ json: options.json });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
   // Attach command
   program
     .command('attach')

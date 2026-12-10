@@ -99,13 +99,40 @@ export function warnIfMailWillBeHeld(
 
 const BUILDER_LAUNCH_SCRIPT = '.builder-start.sh';
 
-/** A configured command line's command: the first word, as Tower launches it. */
+/**
+ * The start notice for a workspace's default architect (its `shell.architect`), or null when its
+ * mail can be delivered. An architect runs its command's first word directly, with no launch script.
+ * Shared by `codev doctor` and `afx profiles` (Spec 2178), so both say the same thing.
+ */
+export function defaultArchitectMailNotice(workspace: CodevConfig): string | null {
+  return heldMailNotice('architect', 'the architect', {
+    command: commandOf(workspace.shell?.architect, 'claude'),
+    scriptHarness: () => null,
+    configuredHarness: () => configuredHarnessIn(workspace, 'architect'),
+  });
+}
+
+/**
+ * The start notice for a workspace's default builders (their `shell.builder`), or null when their
+ * mail can be delivered. A builder's terminal runs its launch script, which identifies only a
+ * harness named exactly in command position. Shared by `codev doctor` and `afx profiles`.
+ */
+export function defaultBuilderMailNotice(workspace: CodevConfig): string | null {
+  const builder = commandLine(workspace.shell?.builder, 'claude');
+  return heldMailNotice('builder', 'builders', {
+    command: BUILDER_LAUNCH_SCRIPT,
+    scriptHarness: () => harnessInvokedIn(builder),
+    configuredHarness: () => configuredHarnessIn(workspace, 'builder'),
+  }, `"${commandOf(builder, 'claude')}"`);
+}
+
 /** A configured command as the launch side runs it: joined, with environment variables expanded. */
 function commandLine(line: string | string[] | undefined, fallback: string): string {
   const joined = Array.isArray(line) ? line.join(' ') : line;
   return expandEnvVars(joined ?? '').trim() || fallback;
 }
 
+/** A configured command line's command: the first word, as Tower launches it. */
 function commandOf(line: string | string[] | undefined, fallback: string): string {
   return commandLine(line, fallback).split(/\s+/)[0];
 }
@@ -122,18 +149,8 @@ function commandOf(line: string | string[] | undefined, fallback: string): strin
  */
 export function configuredMailNotices(workspace: CodevConfig, machine: CodevConfig): string[] {
   const notices: Array<string | null> = [];
-  const architect = commandOf(workspace.shell?.architect, 'claude');
-  notices.push(heldMailNotice('architect', 'the architect', {
-    command: architect,
-    scriptHarness: () => null,
-    configuredHarness: () => configuredHarnessIn(workspace, 'architect'),
-  }));
-  const builder = commandLine(workspace.shell?.builder, 'claude');
-  notices.push(heldMailNotice('builder', 'builders', {
-    command: BUILDER_LAUNCH_SCRIPT,
-    scriptHarness: () => harnessInvokedIn(builder),
-    configuredHarness: () => configuredHarnessIn(workspace, 'builder'),
-  }, `"${commandOf(builder, 'claude')}"`));
+  notices.push(defaultArchitectMailNotice(workspace));
+  notices.push(defaultBuilderMailNotice(workspace));
   if (machine.machineManager?.enabled !== false) {
     notices.push(heldMailNotice('machine-manager', 'the Machine Manager', {
       command: commandOf(machine.shell?.machineManager ?? machine.shell?.architect, 'claude'),

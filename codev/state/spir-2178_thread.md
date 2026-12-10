@@ -80,3 +80,13 @@ default and --cmd; agy block asked for at the start of Phase 1, Phase 8 blocks w
 unreadable record refuses / no auto-restart, never default; export/import C8 reads the recorded harness, export
 writes the columns only for profile/one-off records; record mail tier sits after the detect guard (opencode
 stays held); overview cost measured as a read count, no timing benchmark, no cache.
+
+## 2026-12-10, implement: Phase 1 (launch_profiles)
+
+Plan approved by the owner (main-207); I ran porch approve. Worktree had no node_modules: installed from the
+lockfile (all from the local pnpm store, nothing downloaded). Phase 1 delivered: `profiles` in config (whole
+replacement per name, null removes, each layer validated as read so errors name the file),
+`utils/launch-profiles.ts` (validation, default record, providerForRecord, resolver for R3/R4 a-h,
+describeLaunch for R9), `afx profiles [--json]`, `LaunchProfileListing` in codev-types, OpenCode marked
+builder-only through a new `serves` capability on HarnessProvider, configuredMailNotices split per role so
+`afx profiles` and doctor say the same thing. Build and full unit suite green (14,204 passed).

@@ -1619,6 +1619,29 @@ export interface TowerVersionInfo {
   startedAt: string;
 }
 
+// --- Launch profiles (Spec 2178) ---
+
+/**
+ * One entry of `afx profiles --json`: what a workspace can start a builder or an architect on.
+ * `default` (the workspace's `shell.*` command) comes first, once per role; then each profile.
+ */
+export interface LaunchProfileListing {
+  /** The profile's name, or `default`. */
+  name: string;
+  /** The roles it can start. */
+  for: Array<'builder' | 'architect'>;
+  /** The harness it names; null for a `default` whose command names none. */
+  harness: string | null;
+  /** `person` when starting on it needs `--a-human-explicitly-approved-this`. */
+  choose: 'anyone' | 'person';
+  /** The config file it came from; for `default`, the `shell.*` settings and their files. */
+  definedIn: string;
+  /** Whether a start on it would pass Codev's checks here (on this CLI's PATH). */
+  startsHere: boolean;
+  /** The refusal when it would not start; for `default`, a held-mail notice it would print, else null. */
+  why: string | null;
+}
+
 // --- Tower liveness (GET /health/live) ---
 
 /** The route CLI commands probe to tell a busy Tower from one that is not running (#1977). */

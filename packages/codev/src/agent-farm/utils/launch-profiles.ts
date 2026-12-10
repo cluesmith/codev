@@ -1,0 +1,431 @@
+/**
+ * Launch profiles (Spec 2178): named commands a person writes into config once, then starts a
+ * builder or an architect on by name. This module holds the config shape and its validation, the
+ * record every start keeps (`LaunchRecord`), and the one resolver that turns a choice into that
+ * record or into R4's first refusal.
+ *
+ * Words: a "launch profile" (user text: "profile") is a command and its harness; it is not a
+ * "screen profile" (the mailbox's `GateProfile`, resolved by `gate-profiles.ts`), which this module
+ * only consults for R4f.
+ *
+ * A profile's command is argv, never a shell line: nothing in it is expanded, and a word carrying
+ * `$` or a backtick is refused at load, because a `shell.*` command moved into a profile would
+ * otherwise run with that text literally.
+ */
+
+import { basename } from 'node:path';
+import type { CodevConfig } from '../../lib/config.js';
+import { findOnHostPath } from '../../lib/host-executable.js';
+import { resolveProfile } from '../servers/gate-profiles.js';
+import {
+  detectHarnessFromCommand,
+  resolveHarness,
+  type CustomHarnessConfig,
+  type HarnessProvider,
+} from './harness.js';
+
+/** The two roles a person starts an agent in. */
+export type LaunchRole = 'builder' | 'architect';
+
+/** Who may choose a profile without the person's flag (R3). */
+export type LaunchChooser = 'anyone' | 'person';
+
+/** A profile as config defines it, after validation. */
+export interface LaunchProfile {
+  name: string;
+  /** The program and its arguments, as argv. */
+  command: string[];
+  harness: string;
+  for: LaunchRole[];
+  choose: LaunchChooser;
+}
+
+/**
+ * What every start records for its agent (R5): the profile name (`default`, `one-off` or a
+ * profile's name), the command as it was written, and the harness's name.
+ *
+ * `command` is an array of words for a profile or one-off, and for `default` the `shell.*` text
+ * before expansion, run at each relaunch exactly as the default path runs it. `harness` is null only
+ * for a `default` whose command names no harness (a wrapper script with no `shell.*Harness`): every
+ * relaunch then resolves it from the recorded command alone, as the default path does today.
+ */
+export interface LaunchRecord {
+  profile: string;
+  command: string[] | string;
+  harness: string | null;
+}
+
+/** What a person (or an architect on their word) asked to start on. */
+export type LaunchChoice =
+  | { kind: 'default' }
+  | { kind: 'profile'; name: string }
+  | { kind: 'one-off'; command: string[]; harness: string };
+
+/** The reserved names: `default` is the workspace's `shell.*` command; `one-off` is `--cmd`. */
+export const RESERVED_PROFILE_NAMES: readonly string[] = ['default', 'one-off'];
+
+const PROFILE_NAME = /^[a-z0-9-]{1,32}$/;
+const PROFILE_KEYS: readonly string[] = ['command', 'harness', 'for', 'choose'];
+const ROLES: readonly LaunchRole[] = ['builder', 'architect'];
+const CHOOSERS: readonly LaunchChooser[] = ['anyone', 'person'];
+
+/** How each role is named in a sentence. */
+const ROLE_WORDS: Record<LaunchRole, string> = { builder: 'builders', architect: 'architects' };
+
+// =============================================================================
+// Command words
+// =============================================================================
+
+/**
+ * A command as argv: an array is taken as written, a string is split on whitespace (as Tower splits
+ * an architect's command). Throws, prefixed with `where`, when it is empty, holds a non-string word,
+ * or a word carries `$` or a backtick.
+ */
+export function parseCommandWords(value: unknown, where: string): string[] {
+  let words: unknown[];
+  if (typeof value === 'string') {
+    words = value.trim().split(/\s+/).filter((w) => w !== '');
+  } else if (Array.isArray(value)) {
+    words = value;
+  } else {
+    throw new Error(`${where}: "command" must be a string or an array of strings`);
+  }
+  if (words.length === 0) throw new Error(`${where}: "command" is empty`);
+  words.forEach((word, i) => {
+    if (typeof word !== 'string') {
+      throw new Error(`${where}: "command" word ${i + 1} is not a string`);
+    }
+    if (word.includes('$') || word.includes('`')) {
+      throw new Error(
+        `${where}: "command" word ${i + 1} contains ${word.includes('$') ? '"$"' : 'a backtick'}. ` +
+        'A profile command is never handed to a shell, so nothing in it is expanded; ' +
+        'point "command" at a wrapper script for anything that needs a shell.',
+      );
+    }
+  });
+  if ((words[0] as string) === '') throw new Error(`${where}: "command" has no program`);
+  return words as string[];
+}
+
+/** A command's program: its first word. */
+export function programOf(command: string[] | string): string {
+  return (Array.isArray(command) ? command[0] : command.trim().split(/\s+/)[0]) ?? '';
+}
+
+/** A recorded command as one line of text (the words joined with spaces). */
+export function commandText(command: string[] | string): string {
+  return Array.isArray(command) ? command.join(' ') : command;
+}
+
+// =============================================================================
+// Validation (R1)
+// =============================================================================
+
+/** Validate one profile from config file `file`. Throws, naming the profile and the file. */
+export function validateProfile(name: string, value: unknown, file: string): LaunchProfile {
+  const where = `Profile "${name}" in ${file}`;
+  if (!PROFILE_NAME.test(name)) {
+    throw new Error(`${where}: a profile name is lowercase letters, digits and hyphens, at most 32`);
+  }
+  if (RESERVED_PROFILE_NAMES.includes(name)) {
+    throw new Error(`${where}: "${name}" is reserved (default is the workspace's shell.* command; one-off is --cmd)`);
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`${where}: expected an object with "command" and "harness"`);
+  }
+  const obj = value as Record<string, unknown>;
+  const unknownKeys = Object.keys(obj).filter((k) => !PROFILE_KEYS.includes(k));
+  if (unknownKeys.length > 0) {
+    throw new Error(`${where}: unknown key ${unknownKeys.map((k) => `"${k}"`).join(', ')} (a profile has ${PROFILE_KEYS.join(', ')})`);
+  }
+  if (obj.command === undefined) throw new Error(`${where}: missing required "command"`);
+  const command = parseCommandWords(obj.command, where);
+  if (typeof obj.harness !== 'string' || obj.harness.trim() === '') {
+    throw new Error(`${where}: missing required "harness" (a built-in harness or one defined in the "harness" block)`);
+  }
+  let roles: LaunchRole[] = [...ROLES];
+  if (obj.for !== undefined) {
+    if (!Array.isArray(obj.for) || obj.for.length === 0 || !obj.for.every((r) => ROLES.includes(r as LaunchRole))) {
+      throw new Error(`${where}: "for" must be ["builder"], ["architect"] or both`);
+    }
+    roles = [...new Set(obj.for as LaunchRole[])];
+  }
+  let choose: LaunchChooser = 'anyone';
+  if (obj.choose !== undefined) {
+    if (!CHOOSERS.includes(obj.choose as LaunchChooser)) {
+      throw new Error(`${where}: "choose" must be "anyone" or "person"`);
+    }
+    choose = obj.choose as LaunchChooser;
+  }
+  return { name, command, harness: obj.harness, for: roles, choose };
+}
+
+/**
+ * Validate the `profiles` section of one config file as it is read. A `null` entry removes a
+ * lower layer's profile and is valid; a `null` section removes them all.
+ */
+export function validateProfilesLayer(raw: unknown, file: string): void {
+  if (raw === undefined || raw === null) return;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`"profiles" in ${file} must be an object mapping a name to a profile`);
+  }
+  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (value === null) continue;
+    validateProfile(name, value, file);
+  }
+}
+
+/**
+ * Merge one layer's `profiles` over the lower layers': a name in the higher layer replaces the
+ * lower entry whole (a merged profile could pair a command with a harness nobody wrote together),
+ * `null` removes it, and a name in only one layer is kept.
+ */
+export function mergeProfilesLayer(base: unknown, layer: Record<string, unknown>): Record<string, unknown> {
+  const merged: Record<string, unknown> = typeof base === 'object' && base !== null && !Array.isArray(base)
+    ? { ...(base as Record<string, unknown>) }
+    : {};
+  for (const [name, value] of Object.entries(layer)) {
+    if (value === null) delete merged[name];
+    else merged[name] = value;
+  }
+  return merged;
+}
+
+/** The profiles a loaded config defines, validated (load already refused a malformed one). */
+export function profilesOf(config: Pick<CodevConfig, 'profiles'>): LaunchProfile[] {
+  return Object.entries(config.profiles ?? {}).map(([name, value]) => validateProfile(name, value, 'config'));
+}
+
+// =============================================================================
+// The default (the workspace's shell.* command)
+// =============================================================================
+
+/** The `shell.*` text a role's default runs, before expansion (an array joined with spaces). */
+export function defaultCommandText(role: LaunchRole, config: Pick<CodevConfig, 'shell'>): string {
+  const line = role === 'architect' ? config.shell?.architect : config.shell?.builder;
+  const text = Array.isArray(line) ? line.join(' ') : line;
+  return text && text.trim() !== '' ? text : 'claude';
+}
+
+/** The harness a role's default names: `shell.*Harness`, else the one its command identifies, else null. */
+export function defaultHarnessName(role: LaunchRole, config: Pick<CodevConfig, 'shell'>, command: string): string | null {
+  const configured = role === 'architect' ? config.shell?.architectHarness : config.shell?.builderHarness;
+  return configured ?? detectHarnessFromCommand(command) ?? null;
+}
+
+/**
+ * The record of a start on the default. `commandOverride` is a command the start runs in place of
+ * the `shell.*` text (the global `--builder-cmd`), recorded as what it ran.
+ */
+export function defaultLaunchRecord(
+  role: LaunchRole,
+  config: Pick<CodevConfig, 'shell'>,
+  commandOverride?: string,
+): LaunchRecord {
+  const command = commandOverride ?? defaultCommandText(role, config);
+  return { profile: 'default', command, harness: defaultHarnessName(role, config, command) };
+}
+
+/**
+ * The provider that runs a record. A recorded name is used as written; only the custom `harness`
+ * block it names is read again (R5). A record whose harness is null resolves from its recorded
+ * command alone, never from the current `shell.*Harness`. Throws as `resolveHarness` does: an
+ * unknown name (a removed custom block) or a retired one.
+ */
+export function providerForRecord(
+  record: LaunchRecord,
+  customHarnesses: CodevConfig['harness'],
+): HarnessProvider {
+  const custom = customHarnesses as Record<string, CustomHarnessConfig> | undefined;
+  if (record.harness !== null) return resolveHarness(record.harness, custom);
+  return resolveHarness(undefined, custom, commandText(record.command));
+}
+
+// =============================================================================
+// Output (R9)
+// =============================================================================
+
+/**
+ * A launch as output and logs may show it: the profile, the harness and at most the command's
+ * first word, never its arguments.
+ */
+export function describeLaunch(record: LaunchRecord): string {
+  const harness = record.harness ?? '(none named)';
+  return `${record.profile} · ${harness} (${basename(programOf(record.command))})`;
+}
+
+// =============================================================================
+// Resolution (R3, R4)
+// =============================================================================
+
+/** R4's steps, in the order a start is checked. */
+export type LaunchRefusalStep = 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h';
+
+export type LaunchResolution =
+  | { ok: true; record: LaunchRecord; provider: HarnessProvider; profile?: LaunchProfile }
+  | { ok: false; step: LaunchRefusalStep; message: string };
+
+export interface ResolveLaunchOptions {
+  /** R3: `--a-human-explicitly-approved-this` was given. */
+  approved: boolean;
+  /** Skip R3: `afx profiles` reports `choose` on its own and lists the other verdicts. */
+  skipApproval?: boolean;
+  /** R4h's lookup of the program. Defaults to this process's `PATH` (or the path itself). */
+  findProgram?: (program: string) => string | null;
+  /** The config files read, named by R4a's refusal. */
+  configFiles?: string[];
+}
+
+/** The flag that records a person's decision (R3), as `porch approve` takes it. */
+export const PERSON_APPROVAL_FLAG = '--a-human-explicitly-approved-this';
+
+/**
+ * The harness a name identifies by the mailbox's rule (R4g): agy or Antigravity by its basename
+ * (as `resolveProfile` matches it), else the built-in `detectHarnessFromCommand` finds; null when
+ * it identifies none (a custom harness named for the person's own setup, a wrapper script).
+ */
+export function mailboxHarnessOf(name: string): string | null {
+  const base = basename(name).toLowerCase();
+  if (base.includes('agy') || base.includes('antigravity')) return 'agy';
+  return detectHarnessFromCommand(name) ?? null;
+}
+
+/**
+ * Resolve a start's choice for `role` against a loaded config: the record to keep and the provider
+ * that runs it, or the first of R4's refusals, in the spec's order, each naming what is missing and
+ * what fixes it. A profile or one-off never falls back to the default.
+ *
+ * The default is resolved as today: it is never refused here (a retired or unknown default harness
+ * throws, as it does at launch), and its held-mail case only warns (#2083).
+ */
+export function resolveLaunchChoice(
+  role: LaunchRole,
+  choice: LaunchChoice,
+  config: Pick<CodevConfig, 'shell' | 'harness' | 'profiles'>,
+  options: ResolveLaunchOptions,
+): LaunchResolution {
+  if (choice.kind === 'default') {
+    const record = defaultLaunchRecord(role, config);
+    return { ok: true, record, provider: providerForRecord(record, config.harness) };
+  }
+
+  let profile: LaunchProfile | undefined;
+  let command: string[];
+  let harnessName: string;
+  let label: string;
+  if (choice.kind === 'profile') {
+    const profiles = profilesOf(config);
+    profile = profiles.find((p) => p.name === choice.name);
+    // a. Not defined.
+    if (!profile) {
+      const defined = profiles.map((p) => p.name);
+      const files = options.configFiles && options.configFiles.length > 0 ? options.configFiles.join(', ') : 'none';
+      return {
+        ok: false,
+        step: 'a',
+        message: `No profile named "${choice.name}". ` +
+          (defined.length > 0 ? `Defined profiles: ${defined.join(', ')}. ` : 'No profiles are defined. ') +
+          `Config files read: ${files}. Define it under "profiles", or run 'afx profiles' to see what can be chosen.`,
+      };
+    }
+    // b. Not for this role.
+    if (!profile.for.includes(role)) {
+      return {
+        ok: false,
+        step: 'b',
+        message: `Profile "${profile.name}" is for ${profile.for.map((r) => ROLE_WORDS[r]).join(' and ')} only, not ${ROLE_WORDS[role]}. ` +
+          `Add "${role}" to its "for", or choose another profile.`,
+      };
+    }
+    // c. The person's flag (R3).
+    if (profile.choose === 'person' && !options.approved && !options.skipApproval) {
+      return {
+        ok: false,
+        step: 'c',
+        message: `Profile "${profile.name}" is marked "choose": "person": starting on it needs ${PERSON_APPROVAL_FLAG}, ` +
+          'given only when the person named this choice.',
+      };
+    }
+    command = profile.command;
+    harnessName = profile.harness;
+    label = `profile "${profile.name}"`;
+  } else {
+    // c. A one-off is the one choice no person has written down (R3).
+    if (!options.approved && !options.skipApproval) {
+      return {
+        ok: false,
+        step: 'c',
+        message: `A one-off command (--cmd) needs ${PERSON_APPROVAL_FLAG}, given only when the person named this choice. ` +
+          'A command used more than once belongs in a profile.',
+      };
+    }
+    command = choice.command;
+    harnessName = choice.harness;
+    label = 'the one-off command';
+  }
+
+  // d. The harness is unknown or retired: the resolver's own words.
+  let provider: HarnessProvider;
+  try {
+    provider = resolveHarness(harnessName, config.harness as Record<string, CustomHarnessConfig> | undefined);
+  } catch (err) {
+    return { ok: false, step: 'd', message: `${capitalize(label)} names harness "${harnessName}": ${(err as Error).message}` };
+  }
+
+  // e. The harness cannot serve this role.
+  if (provider.serves && !provider.serves.includes(role)) {
+    return {
+      ok: false,
+      step: 'e',
+      message: `${capitalize(label)} names harness "${harnessName}", which can run ${provider.serves.map((r) => ROLE_WORDS[r]).join(' and ')} only, ` +
+        `not ${ROLE_WORDS[role]}. Choose a profile on another harness.`,
+    };
+  }
+
+  // f. No screen profile: Codev cannot deliver messages to it. Judged as a running agent is: by the
+  // command's program first, then by the named harness's name.
+  const program = programOf(command);
+  if (!resolveProfile({ command: program }) && !resolveProfile({ command: harnessName })) {
+    return {
+      ok: false,
+      step: 'f',
+      message: `${capitalize(label)} runs "${basename(program)}" on harness "${harnessName}": Codev cannot deliver messages to it ` +
+        '(the mailbox has a screen profile for claude, codex and agy only). Choose a profile whose program or harness is one of them.',
+    };
+  }
+
+  // g. The program and the harness identify different harnesses: the running command decides
+  // delivery (PIR #1475), so the pair would misdeliver.
+  const byProgram = mailboxHarnessOf(program);
+  const byHarness = mailboxHarnessOf(harnessName);
+  if (byProgram !== null && byHarness !== null && byProgram !== byHarness) {
+    return {
+      ok: false,
+      step: 'g',
+      message: `${capitalize(label)} runs "${basename(program)}", which is ${byProgram}, on harness "${harnessName}", which is ${byHarness}: ` +
+        `messages would be delivered as to ${byProgram} while the launch is ${byHarness}'s. Name the harness that drives "${basename(program)}".`,
+    };
+  }
+
+  // h. The program is not installed.
+  const find = options.findProgram ?? ((p: string) => findOnHostPath(p));
+  if (find(program) === null) {
+    const how = /[\\/]/.test(program) ? 'no executable file at that path' : 'not found on PATH';
+    return {
+      ok: false,
+      step: 'h',
+      message: `${capitalize(label)} runs "${basename(program)}", which is not installed here (${how}). Install it, or fix the profile's "command".`,
+    };
+  }
+
+  const record: LaunchRecord = {
+    profile: choice.kind === 'profile' ? choice.name : 'one-off',
+    command: [...command],
+    harness: harnessName,
+  };
+  return { ok: true, record, provider, ...(profile ? { profile } : {}) };
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
