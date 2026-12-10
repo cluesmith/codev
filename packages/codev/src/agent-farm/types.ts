@@ -185,6 +185,7 @@ export interface SendOptions {
   all?: boolean;        // Send to all builders
   file?: string;        // File to include in message
   interrupt?: boolean;  // Send Ctrl+C first to ensure prompt is ready
+  force?: boolean;      // With interrupt: write it even into a dialog only a person answers (Issue #2146)
   raw?: boolean;        // Skip structured formatting
   noEnter?: boolean;    // Don't send Enter after message
   /**
@@ -221,6 +222,7 @@ export interface SendOptions {
 export interface InterruptOptions {
   builder?: string;     // Builder ID / short id (required)
   noEnter?: boolean;    // Write ESC alone, without the trailing Enter
+  force?: boolean;      // Write it even into a dialog only a person answers (Issue #2146); Tower refuses otherwise
 }
 
 /**
@@ -236,6 +238,7 @@ export interface ResetOptions {
   file?: string;         // Addendum read from the CALLER's filesystem (48KB cap)
   dryRun?: boolean;      // Print the payloads; write nothing to the builder
   interruptFirst?: boolean;  // ESC before the save request, for a wedged builder
+  force?: boolean;       // Write its ESCs even into a dialog only a person answers (Issue #2146)
   mode?: 'strict' | 'soft';  // Override when the builder prompt file is gone
   timeout?: number;      // Seconds to wait for the save-state receipt
   minBytes?: number;     // Minimum state-file size to count as substantive
