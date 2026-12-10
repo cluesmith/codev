@@ -140,3 +140,18 @@ once it lands; my snapshot members are what its wait probes.
   root only through the target the first signal reached; a reparented self-leader is recorded
   (unsignalled) for the wait; stale test header. Kept: group tie from all first-read leaders
   (that is what catches leader-exited, members-reparented leftovers; start time guards each).
+
+## 2026-12-10 — CMAP round 3 (on 1fe9075b2)
+
+- codex REQUEST_CHANGES: an own-session descendant reparented BETWEEN the two reads (its
+  intermediate parent exited) shows as ppid 1 / pgid = itself, was recorded but never signalled.
+  Fixed: outside the tree, leading its own group, it is signalled on the start-time proof like a
+  reparented group member (two-table unit test). Also: Windows run on the final head (doing).
+- claude COMMENT, fixed: Tower's gracefulShutdown fired PtySession.kill() and process.exit()ed
+  in the same tick, so in-process PTY sessions got NO signal now that the teardown reads the
+  table first. kill()/TerminalManager.shutdown()/shutdownTerminals() now return promises and
+  gracefulShutdown awaits. killSession's SIGKILL escalation is called off once the wait sees the
+  tree gone (old code SIGKILLed only survivors; real-shellper test waits 5.5 s for it). The
+  root's escalation re-checks its start time (unconditional -root SIGKILL is pre-existing on
+  main; this only narrows it). Stale killSession doc.
+- Noted only: 2 table reads per teardown; one bad ps row → group-only teardown (strict by design).
