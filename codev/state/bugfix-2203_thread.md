@@ -20,3 +20,19 @@ the refresh button. The jsdom test `Terminal.osc52.test.tsx` passes the same way
 toolbar hint; the #2149 commits touched no docs. So the issue's docs item changes nothing.
 
 **Scope:** a few dozen lines of deletion plus test updates. Fits BUGFIX.
+
+## Fix (2026-12-10)
+
+- `Terminal.tsx`: removed the `selectHint` state and prop, the `.terminal-select-hint` span, the
+  `onWriteParsed` mouse-tracking watcher and its dispose. `terminal.css`: removed its rule.
+  `macOptionClickForcesSelection: true` and `selectKey` (for the refused-copy note) stay. Nothing
+  touched near the sizing code (spir-2202 reworks that).
+- Tests: the jsdom test and the Chromium check now expect no hint once tracking is on (the Chromium
+  check waits for xterm 5.5.0's `enable-mouse-events` class, so the write is known parsed) and an
+  empty toolbar text. Run against the old `Terminal.tsx`/`terminal.css`, both fail (the span is
+  found); with the fix, both pass. All 8 checks in `reconnect-and-osc52.spec.ts` pass.
+- Screenshot: `codev/reviews/bugfix-2203/bugfix-2203-no-select-hint.png`.
+- A fresh worktree needs the workspace packages built before `apps/web`'s suite imports cleanly
+  (types, sdk, artifact-canvas): 17 files failed to import until then, with no test failing.
+- The architect's brief arrived mid-fix: hold builds and full suites while the 1-minute load is
+  above 30. Load read 40, so I stopped the rebuild and suite run and am waiting for it to drop.
