@@ -53,6 +53,8 @@ const PROMPT = [
   'Then open the PR.',
 ].join('\n');
 const AGENT_LINE = `claude --model opus --dangerously-skip-permissions --settings /home/me/.agent-farm/hooks/settings.json ${PROMPT}`;
+/** The case as measured: the prompt names the script, and nothing on the line parses as a config. */
+const MEASURED_LINE = `claude --model opus --settings /home/me/settings.json Fix isShellper: it tests cmdline.includes('shellper-main.js'). ${'x'.repeat(21_000)}`;
 
 const LAUNCHD = entry(1, 0, '/sbin/launchd');
 const TOWER = entry(50, 1, 'node codev-tower-daemon');
@@ -130,7 +132,20 @@ describe('#2201: afx cleanup — what uses a builder worktree', () => {
   const session = [LAUNCHD, TOWER, own, launch, agent, toolShell];
   const inWorktree = new Map([[100, WT], [101, WT], [102, WT], [103, WT]]);
 
-  it("the builder's own agent, its prompt naming the script, is its own session: stopped, no blocker", () => {
+  const ownSession = {
+    cwds: inWorktree,
+    terminals: { ok: true as const, terminals: [{ id: 't-own', pid: 100, label: 'bugfix-1813' }] },
+    ownTerminalId: 't-own',
+    recordedOwnPid: 100,
+  };
+
+  it("as measured: the builder's own agent, its prompt naming the script, is its own session: stopped, no blocker", () => {
+    const measured = entry(102, 101, MEASURED_LINE);
+    const users = classifyWorktreeUsers(input({ ...ownSession, census: [LAUNCHD, TOWER, own, launch, measured, toolShell] }));
+    expect(users).toEqual({ stop: [own], blockers: [] });
+  });
+
+  it("a prompt that also quotes a config with this worktree's cwd: the agent is not taken for a shellper to stop", () => {
     const users = classifyWorktreeUsers(
       input({
         census: session,
