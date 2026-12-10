@@ -135,3 +135,17 @@ shrink (up to 1 s), not follow it immediately.
 The fail-fast check itself is a few lines, but the issue also asks for a two-Tower integration
 test, docs, and an ownership-marker decision, and it changes Tower start-up for anyone who sets
 `CODEV_AGENT_FARM_DIR`. Named in the PR instead.
+
+## PR #2171 and review (2026-12-10)
+
+- Porch's full suite under Node 26.15.0 tripped only on #2161 (stand-in-relay.test.ts). Under Node
+  26.3.1, as briefed: once a single load-induced timeout in stub-bin.test.ts (a flake; passes
+  alone), then green twice. Every heavy run waited for a 1-minute load of 18 or less (main's rule).
+- CMAP round 1: codex COMMENT (link the final-head Windows run), claude APPROVE. Fixed from the
+  notes: the arm is spent only once the shrink lands; `unavailable` means nothing changed; the
+  restore's redraw is settled; the never-nudged test triggers its draw by signal, not a timer.
+- CMAP round 2: codex COMMENT (Windows run pending), claude APPROVE. Fixed: a reconnect no
+  longer clears an unspent arm; a reconnect mid-nudge re-asserts the requested size.
+- Windows on the final code: attempt 1 lost its runner, attempt 2 hit a peer-pipeline.test.ts
+  flake (also seen on spir-2136's run, unrelated code), attempt 3 green.
+- #2166 left out (named in the PR).
