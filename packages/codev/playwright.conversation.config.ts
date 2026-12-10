@@ -51,6 +51,9 @@ function towerServer(tower: ConversationTower, extra: Record<string, string>) {
       // The key is the one in the Tower's own state directory, never an override from the caller.
       CODEV_TOWER_KEY: '',
       CODEV_TOWER_MACHINE_MANAGER: 'off',
+      // Tower's claude version and sign-in checks run the suite's stand-in, never the person's Claude
+      // Code: signed out under the scratch HOME, it would hold every architect back (Spec 2104).
+      CODEV_CLAUDE_BIN: tower.claudeCheck,
       // Each workspace's config names its architect: the suite's echo stub named `claude`, which
       // draws what is written to its terminal. An override here would replace it.
       TOWER_ARCHITECT_CMD: '',

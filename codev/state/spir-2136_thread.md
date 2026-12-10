@@ -1041,3 +1041,21 @@ headings of this day were estimated the same way and may run ahead too.)
   fails every time, so it is not flaky; it is outside this spec, and I've reported it to the architect.
 - **The workflow change failed bugfix-1935's guard.** That guard requires every browser step that runs past a
   failure to need `install-browsers` to have succeeded. Both new Firefox/WebKit steps now do.
+- **Merged origin/main (a4333b516), at the architect's request.** Main brings the canvas-relay fix (PR #2162),
+  nothing served for a stopped workspace (PR #2158), and the Decisions views built into packages/codev (PR
+  #2159).
+  - Both sides had taken migration v26: main for Spec 2104's workspace_imports, this branch for owner_settings.
+    The Tower on main (restarted onto c1076aa53 today) already holds marker 26 as Spec 2104's. Kept as v26,
+    this branch's step would be skipped there and the table never made. So owner_settings is now **v27**, and
+    `GLOBAL_CURRENT_VERSION` is 27.
+  - Its test is renamed `spec-2136-migration-v27.test.ts` and runs against a database marked up to v26. The
+    other migration tests that pin the version or list later steps now name both.
+  - New dependencies (`tar-stream`, `tsdown`) installed with `pnpm install --offline`, nothing downloaded.
+  - The plan still says v26 for this step; it is the approved plan, so this note and the review carry the change.
+- **After the merge, every real-Tower test failed: "architect never got a terminal".** Main's sign-in gate
+  (Spec 2104) holds back an architect whose harness reports signed out. The suite's stub is named `claude`
+  (the view needs the claude harness), so it was checked. The check ran the real `claude` on PATH under the
+  Towers' scratch HOME, where it is signed out. CI, with no `claude` installed, would have answered "unknown"
+  and started it, so this broke only on a machine with Claude Code. Each test Tower now gets
+  `CODEV_CLAUDE_BIN` pointing at a stand-in that answers only `--version` and `auth status --json`, as signed
+  in. The person's Claude Code no longer runs inside the suite at all.
