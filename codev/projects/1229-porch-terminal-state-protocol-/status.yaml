@@ -29,14 +29,14 @@ plan_phases:
     status: complete
   - id: repair_listing
     title: 'porch repair dry run: scope, PR matching, sources, listing'
-    status: in_progress
+    status: complete
   - id: repair_apply
     title: 'porch repair --apply: guarded commit, push, printed pr-create'
-    status: pending
+    status: in_progress
   - id: protocol_text
     title: Merge-last text in both trees, roles, prompts and skills
     status: pending
-current_plan_phase: repair_listing
+current_plan_phase: repair_apply
 gates:
   spec-approval:
     status: approved
@@ -53,11 +53,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T11:04:11.910Z'
+updated_at: '2026-12-10T11:04:29.395Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
@@ -89,6 +89,8 @@ context_refreshes:
   - boundary: plan-phase:repair_listing
     at: '2026-12-10T10:32:46.271Z'
     acknowledged_at: '2026-12-10T10:33:34.007Z'
+  - boundary: plan-phase:repair_apply
+    at: '2026-12-10T11:04:29.394Z'
 force_advanced:
   phase: plan
   iteration: 1
