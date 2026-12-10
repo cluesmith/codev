@@ -1268,3 +1268,11 @@ applyGeometry(), which the repaint nudge also calls; resizeCount now counts in a
 nudge's two resizes count (tested in main's nudge file). Windows failed my 50 MB window read at 329 ms
 against my own 200 ms bound; now half of SC1.8's 2 s, with bytesRead as the structural guard and the
 time reported.
+
+## 2026-12-10 07:55 UTC: migration v28
+
+Spec 2125 merged with v27, so owner_settings is v28. Conflicts were the migrations file and six
+migration tests' "the step after this one" titles; resolved as v27 then v28. New test file
+spec-2136-migration-v28.test.ts covers a database at 27 (this step alone) and one at 26 (both, in
+order). The load reached 86 meanwhile (other builders' suites); a mis-quoted grep had started codev's
+full suite, which I stopped; only targeted files ran after.

@@ -163,3 +163,18 @@ read took 329 ms against a 200 ms bound. The earlier Windows runs passed it; thi
 reading the record forward is structural (the window reads under a fifth of the record, `bytesRead`),
 and it stays. The time is now held to half of SC1.8's budget, 1,000 ms, and reported in the test's
 meta.
+
+## Merging main at e2558407d (#2168, the account's coordinator, Spec 2125): migration v28
+
+- Spec 2125 merged first and holds migration v27, so `owner_settings` is now v28 and
+  `GLOBAL_CURRENT_VERSION` is 28, per the architect's ruling of 00:27 UTC (whichever merges second takes
+  the next number).
+- Conflicts: `db/migrations.ts` (both import lists kept; main's step stays v27, this branch's follows it
+  as v28) and six migration tests that each named v27 as the step after theirs, now v27 (Spec 2125) then
+  v28 (Spec 2136), their version assertions at 28. Main's check that v27's line is logged last now
+  checks the last two lines, v27's then v28's.
+- The upgrade paths: `spec-2136-migration-v28.test.ts` takes a database at 27 (this step alone, one log
+  line, markers 1 to 28) and one at 26 (v27's line, then v28's, markers 1 to 28, both tables made).
+  `peer-storage-migration.test.ts` walks a v20 database on real tables through both, in order.
+- No tunnel or peer file overlapped. Both sides changed `tower-routes.ts`, `tower-server.ts`,
+  `schema.ts` and the types' `api.ts` and `index.ts`, on different lines.
