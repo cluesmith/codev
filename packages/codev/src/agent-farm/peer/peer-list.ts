@@ -22,11 +22,12 @@
  */
 
 import type Database from 'better-sqlite3';
-import { PEER_PROTOCOLS_SPOKEN, type PeerCloudRelay, type PeerListingTower, type PeerListProblem } from '@cluesmith/codev-types';
+import { PEER_PROTOCOLS_SPOKEN, type PeerCloudRelay, type PeerListing, type PeerListingTower, type PeerListProblem } from '@cluesmith/codev-types';
 import { parseTowerRef } from '@cluesmith/codev-sdk/address';
 import type { TunnelRelayStatus } from '../lib/tunnel-client.js';
 import { isSecureCloud, type CloudClient, type ListingPurpose } from './cloud-client.js';
-import type { CloudRouteFailureReason } from './contract.js';
+import { listingCoordinator, speaksOfRoles, type CloudRouteFailureReason } from './contract.js';
+import { describeCoordinatorChange, observeCoordinator } from './coordinator.js';
 import { listedWhen } from './grants.js';
 import { forgetListingUnlessFor, listTowerNames, readListing, readListingRelay, writeListing, type CachedListing } from './store.js';
 
@@ -43,6 +44,18 @@ export interface OwnRegistration {
 /** The registration a cached listing belongs to: the cloud's server URL and this Tower's id. */
 export function listingScope(registration: Pick<OwnRegistration, 'serverUrl' | 'towerId'>): string {
   return `${registration.serverUrl.replace(/\/+$/, '')} ${registration.towerId}`;
+}
+
+/**
+ * The server URL and Tower id a {@link listingScope} was made from. A URL holds no space and a
+ * Tower id none, so the last space is the one `listingScope` put there. Throws on anything else.
+ */
+export function parseListingScope(scope: string): { serverUrl: string; towerId: string } {
+  const at = scope.lastIndexOf(' ');
+  if (at <= 0 || at === scope.length - 1 || scope.indexOf(' ') !== at) {
+    throw new Error('peer list: not a registration as listingScope writes one');
+  }
+  return { serverUrl: scope.slice(0, at), towerId: scope.slice(at + 1) };
 }
 
 export interface PeerListDeps {
@@ -182,9 +195,12 @@ export class PeerList {
       this.oldCloud = null;
       this.evidenceScope = scope;
     }
-    if (forgetListingUnlessFor(this.deps.db(), scope)) {
-      this.deps.log('INFO', "Peer: this Tower's Codev Cloud registration changed; the peer list cached for the previous one is dropped");
-    }
+    const dropped = forgetListingUnlessFor(this.deps.db(), scope);
+    const what = [
+      dropped.listing ? 'the peer list cached for the previous one is dropped' : null,
+      dropped.coordinator ? "the account's coordinator remembered for the previous one is forgotten" : null,
+    ].filter((part) => part !== null);
+    if (what.length > 0) this.deps.log('INFO', `Peer: this Tower's Codev Cloud registration changed; ${what.join('; ')}`);
     return registration;
   }
 
@@ -299,12 +315,40 @@ export class PeerList {
     }
     writeListing(
       db,
-      { relay: listing.relay, limits: listing.limits, towers: listing.towers, fetchedFor: listingScope(current) },
+      {
+        relay: listing.relay,
+        limits: listing.limits,
+        towers: listing.towers,
+        // Spec 2125 (C-5): absent from a cloud that predates roles, and kept absent.
+        ...(listing.self.roles === undefined ? {} : { selfRoles: listing.self.roles }),
+        fetchedFor: listingScope(current),
+      },
       this.deps.now(),
     );
     this.listingSeq = ++this.seq;
     if (listing.self.slug !== current.towerName) this.deps.adoptOwnName(listing.self.towerId, listing.self.slug);
+    this.observeCoordinator(listing, scope);
     return { fresh: true, problem: null, retryAfterSec: null, listing: readListing(db) };
+  }
+
+  /**
+   * A listing that speaks of roles is a sighting of the account's coordinator (Spec 2125 section 2),
+   * timed by this Tower's clock as it arrived: this Tower, another, or none. One that does not
+   * speak of roles ({@link speaksOfRoles}: a cloud that predates them) says nothing of it; one that
+   * does is read by the rule `grant --coordinator` reads the cached copy by, so the two never
+   * disagree on whether the listing names a coordinator. A failure is logged and changes nothing
+   * else: the listing is kept.
+   */
+  private observeCoordinator(listing: PeerListing, scope: string): void {
+    if (!speaksOfRoles(listing.self.roles, listing.towers)) return;
+    const named = listingCoordinator(listing);
+    const holder = named === null ? null : named === 'self' ? { towerId: listing.self.towerId, slug: listing.self.slug } : named;
+    try {
+      const outcome = observeCoordinator(this.deps.db(), { holder, at: this.deps.now(), source: 'listing' }, scope);
+      if (outcome.kind === 'changed') this.deps.log('INFO', `Peer: ${describeCoordinatorChange(outcome)}`);
+    } catch (err) {
+      this.deps.log('WARN', `Peer: the account's coordinator in the peer list could not be recorded (${(err as Error).constructor.name})`);
+    }
   }
 
   // -------------------------------------------------------------------------

@@ -26,7 +26,15 @@ import { getGlobalDb } from '../db/index.js';
 import { readSwitch } from '../peer/switch.js';
 import { createReceiver } from '../peer/receiver.js';
 import { recordEntryEvent } from '../peer/records.js';
-import { onTunnelAuthOk, setTunnelSessionSource, shutdownPeerCloud, startPeerOutbox } from '../peer/cloud-wiring.js';
+import {
+  currentRegistration,
+  onTunnelAuthOk,
+  peerReadDelayMs,
+  setTunnelSessionSource,
+  shutdownPeerCloud,
+  startPeerOutbox,
+} from '../peer/cloud-wiring.js';
+import type { PeerReadSources } from '../peer/reads.js';
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
 import { liveGrantWorld, resolveRemoteRecipient } from './tower-messages.js';
 import { discoverableWorkspaces } from './tower-address-book.js';
@@ -59,6 +67,29 @@ export interface TunnelDeps {
   log: (level: 'INFO' | 'ERROR' | 'WARN', message: string) => void;
   workspaceTerminals: WorkspaceKeyedMap<WorkspaceTerminals>;
   terminalManager: TerminalManager | null;
+  /** What a peer's read of this Tower is built from (Spec 2125): the routes' own machine reads. */
+  peerReads: PeerReadSources;
+}
+
+/** The reads a peer's read is built from, set by initTunnel() (a test Tower's delay included). */
+let peerReads: PeerReadSources | null = null;
+
+function initializedPeerReads(): PeerReadSources {
+  if (peerReads === null) throw new Error('Tunnel not initialized: no reads to answer a peer with');
+  return peerReads;
+}
+
+/**
+ * `reads`, each of its builds started `delayMs` late: a test Tower that is too slow to answer a read
+ * in time (`AF_TEST_PEER_READ_DELAY_MS`). Every other Tower builds at once.
+ */
+function delayedReads(reads: PeerReadSources, delayMs: number | undefined): PeerReadSources {
+  if (delayMs === undefined) return reads;
+  const later = <T>(read: () => Promise<T>) => async (): Promise<T> => {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    return read();
+  };
+  return { ...reads, machine: later(reads.machine), agents: later(reads.agents), decisions: later(reads.decisions) };
 }
 
 // ============================================================================
@@ -195,10 +226,17 @@ const PEER_OPTIONS: TunnelPeerOptions = {
     db: getGlobalDb,
     now: Date.now,
     world: liveGrantWorld,
+    registration: currentRegistration,
     // Tower-global, from the user-global layer, as the mailbox settings are read.
     limits: () => resolvePeerSettings(loadConfig(os.homedir())).limits,
     resolveRecipient: resolveRemoteRecipient,
     discoverable: discoverableWorkspaces,
+    reads: {
+      machine: () => initializedPeerReads().machine(),
+      agents: () => initializedPeerReads().agents(),
+      decisions: () => initializedPeerReads().decisions(),
+      workspaceNamed: (name) => initializedPeerReads().workspaceNamed(name),
+    },
     deliverWithin: (workspacePath, toAgent, ms) => deliverRemoteWithin(logToTower, workspacePath, toAgent, ms),
     onHeldChanged: notifyHeldStateChanged,
     log: logToTower,
@@ -436,6 +474,8 @@ export async function initTunnel(
 ): Promise<void> {
   _deps = deps;
   _getInstances = callbacks.getInstances;
+  // A test Tower's delay is read once, here: a value that is not a number fails Tower's start.
+  peerReads = delayedReads(deps.peerReads, peerReadDelayMs());
   switchReadFailing = false;
   setTunnelSessionSource(getTunnelPeerSession, logToTower);
   // Mail this Tower holds for its peers resumes from its rows, whether or not it is
@@ -488,6 +528,7 @@ export function shutdownTunnel(): void {
   }
   _deps = null;
   _getInstances = null;
+  peerReads = null;
 }
 
 
