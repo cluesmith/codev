@@ -10,7 +10,7 @@ import { ShellperProcess, type IShellperPty, type PtyOptions, type ShellperAuth 
 import { ShellperClient } from '../shellper-client.js';
 import { isWindows, resetHostPlatformForTests } from '../../lib/platform.js';
 import { testEndpointIn } from './shellper-test-endpoint.js';
-import { stopShellperTrees } from './shellper-tree-teardown.js';
+import { isRunning, killProcessAndGroup, stopShellperTrees } from './shellper-tree-teardown.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 
 // Real-shellper tests are skipped in CI, where the child cannot resolve the
@@ -1072,6 +1072,45 @@ describe('SessionManager', () => {
 
       expect(manager.holdsSession('terminal-2176b')).toBe(true);
       expect(pidAlive(info.pid)).toBe(true);
+    }, 20000);
+  });
+
+  // Issue #1813: Tower's stop of a session (killSession) must end every process of it. The PTY
+  // child runs in a session of its own, outside the shellper's group, and here it leaves a
+  // descendant that ignores the hangup. Signalling the shellper alone ended the shell, not that
+  // descendant, which kept running with its cwd in the folder. Real shellper.
+  describe.skipIf(skipRealShellper)('killSession ends every process of the session (Issue #1813)', () => {
+    const shellperScript = path.resolve(
+      path.dirname(new URL(import.meta.url).pathname),
+      '../../../dist/terminal/shellper-main.js',
+    );
+
+    it('ends a descendant of the PTY child that the hangup does not end', async () => {
+      const pidFile = path.join(socketDir, 'descendant.pid');
+      const manager = new SessionManager({ socketDir, shellperScript, nodeExecutable: process.execPath });
+      await manager.createSession({
+        sessionId: 'tree-1813',
+        command: '/bin/sh',
+        args: ['-c', `trap '' HUP; sleep 600 & echo $! > ${pidFile}; wait`],
+        cwd: '/tmp',
+        env: { PATH: process.env.PATH || '/usr/bin:/bin' },
+        cols: 80,
+        rows: 24,
+      });
+      shellperPids.add(manager.getSessionInfo('tree-1813')!.pid);
+      const deadline = Date.now() + 5000;
+      while (!fs.existsSync(pidFile) || fs.readFileSync(pidFile, 'utf8').trim() === '') {
+        if (Date.now() > deadline) throw new Error('the PTY child never started its descendant');
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      const descendant = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      try {
+        expect(await manager.killSession('tree-1813')).toBe(true);
+
+        expect(isRunning(descendant)).toBe(false);
+      } finally {
+        if (isRunning(descendant)) killProcessAndGroup(descendant);
+      }
     }, 20000);
   });
 
@@ -2651,7 +2690,7 @@ describe('crash-loop give-up (Issue #1224)', () => {
     };
   }
 
-  it('SIGTERMs the shellper process group on give-up', () => {
+  it('SIGTERMs the shellper process group on give-up', async () => {
     // Spec 1658: the POSIX branch's group signal; pin the seam on every host.
     // The Windows give-up reaps the session tree instead (process-tree tests).
     forceHostPlatform('linux');
@@ -2679,8 +2718,9 @@ describe('crash-loop give-up (Issue #1224)', () => {
       (manager as any).setupAutoRestart(session, 'giveup-1');
       session.client.emit('exit', { code: 1, signal: null });
 
-      // The whole process group is signalled (negative pid).
-      expect(killed).toContainEqual([-HUSK_PID, 'SIGTERM']);
+      // The whole process group is signalled (negative pid), once the teardown has read the
+      // process table (#1813).
+      await vi.waitFor(() => expect(killed).toContainEqual([-HUSK_PID, 'SIGTERM']));
       // Give-up surfaced as a session-error, and the session was dropped.
       expect(errors.some((m) => m.includes('Max restarts'))).toBe(true);
       expect((manager as any).sessions.has('giveup-1')).toBe(false);
