@@ -12,6 +12,8 @@ import {
   compareAttention,
   deriveAttention,
   describeNeedsInput,
+  describePeerNeedsInput,
+  NEEDS_A_PERSON,
   formatAge,
   isAtDialog,
   isIdleWaiting,
@@ -646,5 +648,28 @@ describe('isAtDialog (Issue #2146)', () => {
     expect(isAtDialog({ agentState: { ...base, state: 'idle', needsInput: { kind: 'dialog' } } })).toBe(false);
     expect(isAtDialog({ agentState: null })).toBe(false);
     expect(isAtDialog({})).toBe(false);
+  });
+});
+
+describe('describePeerNeedsInput (Issue #2191): the reader words what a read carries as identifiers', () => {
+  it("words a recognised screen's id as Tower words it locally", () => {
+    expect(describePeerNeedsInput({ kind: 'dialog', screen: 'dialog:account' })).toBe(
+      'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal',
+    );
+    expect(describePeerNeedsInput({ kind: 'dialog', screen: 'sign-in' })).toBe('waiting for you to sign in');
+  });
+
+  it('words a dialog whose id this reader does not know, or none, as needs a person', () => {
+    expect(NEEDS_A_PERSON).toBe('needs a person');
+    expect(describePeerNeedsInput({ kind: 'dialog', screen: 'dialog:from-a-later-codev' })).toBe(NEEDS_A_PERSON);
+    expect(describePeerNeedsInput({ kind: 'dialog', screen: null })).toBe(NEEDS_A_PERSON);
+    // No detail at all: an older Tower sends none, and an agent may report needs-input without one.
+    expect(describePeerNeedsInput(undefined)).toBe(NEEDS_A_PERSON);
+  });
+
+  it('words any other kind by its kind alone, as no detail arrives', () => {
+    expect(describePeerNeedsInput({ kind: 'permission', screen: null })).toBe('at a permission prompt');
+    expect(describePeerNeedsInput({ kind: 'question', screen: null })).toBe('asking a question');
+    expect(describePeerNeedsInput({ kind: 'other', screen: null })).toBe('needs input');
   });
 });

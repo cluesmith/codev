@@ -240,7 +240,8 @@ describe('Issue #2146 — the words', () => {
     const served = withRecognisedScreen(idle, 'dialog:account', Date.parse('2026-12-09T21:40:00Z'))!;
     expect(served).toEqual({
       ...idle, state: 'needs-input', since: '2026-12-09T21:40:00.000Z', source: 'tower',
-      needsInput: { kind: 'dialog', summary: ACCOUNT_WORDS },
+      // `screen` is Tower's own id for what it recognised: what a read from another Tower carries (#2191).
+      needsInput: { kind: 'dialog', summary: ACCOUNT_WORDS, screen: 'dialog:account' },
     });
     expect(describeNeedsInput(served.needsInput)).toBe(ACCOUNT_WORDS);
     // No screen, or a dead agent whose last screen outlives it: unchanged.

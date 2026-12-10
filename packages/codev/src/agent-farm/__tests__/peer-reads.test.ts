@@ -31,7 +31,9 @@ import {
   type PeerReadPage,
   type PeerReadResult,
   type PeerReadRule,
+  type ServedAgentState,
 } from '@cluesmith/codev-types';
+import { DIALOGS, FIRST_RUN_SCREENS, dialogGateDetail, firstRunGateDetail, isRecognisedScreen } from '@cluesmith/codev-sdk/hold-verdict';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import {
   READ_CURSOR_TTL_MS,
@@ -69,6 +71,7 @@ import {
   largeMachineStatus,
   longDecisionItem,
   machineStatus,
+  s,
   servedState,
   type Keys,
 } from './helpers/peer-read-fixtures.js';
@@ -77,18 +80,29 @@ import {
 // Section 6's keys, written out from the spec
 // ---------------------------------------------------------------------------
 
-/** The key set a rule describes, its optional fields (the pages' markers) left out. */
+/** The pages' markers, written only where they apply. */
+const PAGING_MARKS = new Set(['continued', 'restarted']);
+
+/** The key set a rule describes: the pages' markers left out, any other optional field marked `?`. */
 function keysOfRule(rule: PeerReadRule): Keys {
   if (rule.kind === 'object') {
-    return Object.fromEntries(Object.entries(rule.fields).flatMap(([key, field]) => (field.optional ? [] : [[key, keysOfRule(field)]])));
+    return Object.fromEntries(
+      Object.entries(rule.fields).flatMap(([key, field]) =>
+        PAGING_MARKS.has(key) ? [] : [[field.optional ? `${key}?` : key, keysOfRule(field)]],
+      ),
+    );
   }
   if (rule.kind === 'list') return rule.of.kind === 'object' ? [keysOfRule(rule.of)] : null;
   return null;
 }
 
 describe('the allowlist and the projections have exactly section 6 keys', () => {
-  it('holds the codev-types allowlist to section 6, with continued and restarted as the only optional fields', () => {
+  it('holds the codev-types allowlist to section 6: continued and restarted mark pages, and needsInput is optional', () => {
     for (const read of ['machine', 'agents', 'decisions'] as const) expect(keysOfRule(PEER_READ_RULES[read]), read).toEqual(SECTION_6_KEYS[read]);
+    // Issue #2191: a Tower older than it sends no needsInput, and its read still checks.
+    const agentState = PEER_READ_RULES.agents.fields.workspaces.of.fields.builders.of.fields.agentState;
+    expect(agentState.fields.needsInput).toMatchObject({ optional: true });
+    expect(PEER_READ_RULES.agents.fields.workspaces.of.fields.architects.of.fields.agentState).toBe(agentState);
     expect(Object.keys(PEER_READ_RULES.agents.fields.workspaces.of.fields).filter((key) => key === 'continued')).toEqual(['continued']);
     expect(PEER_READ_RULES.decisions.fields.workspaces.of.fields.continued).toMatchObject({ optional: true });
     expect(PEER_READ_RULES.decisions.fields.workspaces.of.fields.restarted).toMatchObject({ optional: true });
@@ -118,13 +132,18 @@ describe('the allowlist and the projections have exactly section 6 keys', () => 
     expect(answers[1]).toMatchObject({ agents: { workspaces: [{ path: '/w/a', unreadable: false }, { path: '/w/b', unreadable: true }] } });
   });
 
-  it('leaves shells out of the machine read, and the served state but its state and since', () => {
+  it('leaves shells out of the machine read, and of the served state all but its state, since and what it waits on by kind', () => {
     const machine = projectMachine(machineStatus()) as Extract<ReturnType<typeof projectMachine>, { read: 'machine' }>;
     const agents = machine.machine.workspaces.find((w) => w.path === '/w/b')!.agents;
     expect(agents.map((a) => a.kind)).toEqual(['architect', 'architect', 'builder', 'builder']);
     const read = projectAgents(agentsReport()) as Extract<ReturnType<typeof projectAgents>, { read: 'agents' }>;
     const b = read.agents.workspaces.find((w) => w.path === '/w/b')!;
-    expect(b.architects.find((a) => a.name === 'zed')!.agentState).toEqual({ state: 'needs-input', since: SINCE });
+    // The served tool and summary are not carried: a permission prompt reads as its kind alone.
+    expect(b.architects.find((a) => a.name === 'zed')!.agentState).toEqual({
+      state: 'needs-input',
+      since: SINCE,
+      needsInput: { kind: 'permission', screen: null },
+    });
     expect(b.builders.find((x) => x.id === 'builder-b')!.pr).toEqual({ number: 7, merged: false });
   });
 
@@ -339,6 +358,86 @@ describe("section 6's order", () => {
     };
     expect((await buildRead(sources, 'decisions', '/w/b')).read).toBe('decisions');
     expect(asked).toEqual(['decisions']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Issue #2191: what a needs-input agent waits on crosses by identifiers only
+// ---------------------------------------------------------------------------
+
+describe('Issue #2191: what a needs-input agent waits on crosses as identifiers, never as screen text', () => {
+  const ACCOUNT_WORDS = 'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal';
+
+  /** The agents read of one workspace whose one builder is served `needsInput`. */
+  function readOf(needsInput: NonNullable<ServedAgentState['needsInput']>) {
+    const report = agentsReport();
+    report.workspaces = [{ ...report.workspaces[0], builders: [builderRow('builder-x', { agentState: servedState('x', { needsInput }) })] }];
+    const read = projectAgents(report) as Extract<ReturnType<typeof projectAgents>, { read: 'agents' }>;
+    return { needsInput: read.agents.workspaces[0].builders[0].agentState!.needsInput, json: JSON.stringify(read) };
+  }
+
+  it("carries a recognised dialog by its id, and none of the words Tower serves for it", () => {
+    const { needsInput, json } = readOf({ kind: 'dialog', summary: ACCOUNT_WORDS, screen: 'dialog:account' });
+    expect(needsInput).toEqual({ kind: 'dialog', screen: 'dialog:account' });
+    expect(json).not.toContain('which account');
+    expect(readOf({ kind: 'dialog', summary: 'waiting for you to sign in', screen: 'sign-in' }).needsInput).toEqual({ kind: 'dialog', screen: 'sign-in' });
+  });
+
+  it('carries no screen id outside the fixed set Tower knows: screen text, an unknown id, none at all', () => {
+    for (const screen of ['Exit Claude Code', 'dialog:unknown', SENTINEL, undefined]) {
+      const { needsInput, json } = readOf({ kind: 'dialog', summary: s('dialog-summary'), ...(screen === undefined ? {} : { screen }) });
+      expect(needsInput).toEqual({ kind: 'dialog', screen: null });
+      expect(json).not.toContain(SENTINEL);
+    }
+  });
+
+  it("never carries a reported permission's tool or summary, which quote a command or a path", () => {
+    const { needsInput, json } = readOf({ kind: 'permission', tool: s('tool'), summary: `rm -rf /home/${s('summary')}`, screen: 'dialog:account' });
+    expect(needsInput).toEqual({ kind: 'permission', screen: null });
+    expect(json).not.toContain(SENTINEL);
+    expect(json).not.toContain('rm -rf');
+  });
+
+  it('carries nothing of it for an agent that is not at needs-input', () => {
+    const report = agentsReport();
+    const working = servedState('w', { state: 'working', needsInput: { kind: 'dialog', summary: s('stale'), screen: 'dialog:account' } });
+    report.workspaces = [{ ...report.workspaces[0], builders: [builderRow('builder-w', { agentState: working })] }];
+    const read = projectAgents(report) as Extract<ReturnType<typeof projectAgents>, { read: 'agents' }>;
+    expect(read.agents.workspaces[0].builders[0].agentState).toEqual({ state: 'working', since: SINCE });
+  });
+
+  it('bounds a screen id as an identifier: lowercase words joined by : or -, at most 64 bytes', () => {
+    // Every id Tower can send, from the fixed set itself (CMAP): one that did not fit would make the
+    // asking Tower refuse the whole agents page.
+    const ids = [...FIRST_RUN_SCREENS.map(firstRunGateDetail), ...DIALOGS.map(dialogGateDetail)];
+    expect(ids.length).toBeGreaterThanOrEqual(6);
+    for (const id of ids) {
+      expect(isRecognisedScreen(id), id).toBe(true);
+      expect(fitsReadString('screen', id), id).toBe(true);
+    }
+    for (const text of ['', 'waiting at a dialog', 'Exit', 'dialog:', ':account', 'a'.repeat(65), `dialog${ZWSP}`]) {
+      expect(fitsReadString('screen', text), JSON.stringify(text)).toBe(false);
+    }
+  });
+
+  it("the asker refuses screen text where an id belongs, drops any text field beside the ids, and takes an older Tower's read without them", () => {
+    const page = (needsInput: unknown) => {
+      const report = agentsReport();
+      report.workspaces = [{ ...report.workspaces[0], builders: [builderRow('builder-x', { agentState: servedState('x') })] }];
+      const object = JSON.parse(JSON.stringify((projectAgents(report) as { agents: unknown }).agents));
+      const agentState = object.workspaces[0].builders[0].agentState;
+      if (needsInput === undefined) delete agentState.needsInput;
+      else agentState.needsInput = needsInput;
+      return object;
+    };
+    const field = 'agents.workspaces[0].builders[0].agentState.needsInput';
+    expect(validateReadPage('agents', page({ kind: 'dialog', screen: 'waiting at a Claude Code dialog' }))).toEqual({ ok: false, field: `${field}.screen` });
+    expect(validateReadPage('agents', page({ kind: 'screen-text', screen: null }))).toEqual({ ok: false, field: `${field}.kind` });
+    const smuggled = validateReadPage('agents', page({ kind: 'dialog', screen: 'dialog:account', summary: s('smuggled'), words: s('words') }));
+    expect(smuggled.ok).toBe(true);
+    expect(JSON.stringify(smuggled)).not.toContain(SENTINEL);
+    const older = validateReadPage('agents', page(undefined));
+    expect(older.ok && older.object.workspaces[0].builders[0].agentState).toEqual({ state: 'needs-input', since: SINCE });
   });
 });
 

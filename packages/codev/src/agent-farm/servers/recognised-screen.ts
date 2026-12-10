@@ -130,7 +130,8 @@ export function withRecognisedScreen(
     activity: served?.activity ?? null,
     activityAt: served?.activityAt ?? null,
     backgroundWork: served?.backgroundWork ?? false,
-    needsInput: { kind: 'dialog', summary: recognisedScreenWords(detail) ?? undefined },
+    // Issue #2191: `screen` is the id a read from another Tower carries in place of the words.
+    needsInput: { kind: 'dialog', summary: recognisedScreenWords(detail) ?? undefined, screen: detail },
   };
 }
 

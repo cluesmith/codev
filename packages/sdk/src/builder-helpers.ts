@@ -1,4 +1,5 @@
-import type { ArchitectState, NeedsInputDetail, OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
+import type { ArchitectState, NeedsInputDetail, OverviewBuilder, OverviewData, PeerNeedsInput, ServedAgentState } from '@cluesmith/codev-types';
+import { recognisedScreenWords } from './hold-verdict.js';
 
 /**
  * Threshold (ms) for treating a builder as "idle, likely waiting on input".
@@ -129,6 +130,24 @@ export function describeNeedsInput(detail: NeedsInputDetail | undefined): string
   const subject = [detail.tool, detail.summary].filter((part): part is string => !!part).join(' ');
   if (subject === '') { return 'at a permission prompt'; }
   return `at a permission prompt: ${subject}`;
+}
+
+/** Issue #2191: what a reader says for an agent at a screen whose id it does not know. */
+export const NEEDS_A_PERSON = 'needs a person';
+
+/**
+ * Issue #2191: the words for what a `needs-input` agent waits on, read from another Tower (or
+ * this one's read) by identifiers only. A dialog's screen id is worded here, by the reader, from
+ * the same words Tower serves locally. An id this reader does not know reads as
+ * {@link NEEDS_A_PERSON}. Any other kind gets {@link describeNeedsInput}'s words for that kind
+ * with no detail, because a read carries none. No detail at all also reads as
+ * {@link NEEDS_A_PERSON}: an older Tower sends none, and an agent may report `needs-input` without
+ * one.
+ */
+export function describePeerNeedsInput(needsInput: PeerNeedsInput | undefined): string {
+  if (needsInput === undefined) return NEEDS_A_PERSON;
+  if (needsInput.kind === 'dialog') { return recognisedScreenWords(needsInput.screen) ?? NEEDS_A_PERSON; }
+  return describeNeedsInput({ kind: needsInput.kind });
 }
 
 /**
