@@ -907,7 +907,7 @@ points), and a workspace whose path is longer is counted in `unlisted` instead o
 - A read is never held. Offline, unreachable, rate limited, or busy (the other Tower could not
   build it within 4 seconds: "ask again in N seconds") all exit 1 with the reason. A missing
   capability names the command to run there: `On devvm: afx peer grant mbp --read`, or
-  `afx peer coordinator allow` when this Tower is the account's coordinator. A Tower older than
+  `On devvm: afx peer coordinator allow` when this Tower is the account's coordinator. A Tower older than
   reads: "its Codev is probably older than remote reads. Upgrade Codev on devvm."
 
 The landing page's Machine view reads the same report for the Overview's machine line, and three
@@ -1538,7 +1538,8 @@ On devvm, `local` receives the frame shown under `afx send` and replies with the
 last line.
 
 **The account's coordinator (Spec 2125).** Codev Cloud may name one Tower of the account its
-coordinator: the owner sets it in their signed-in session, and no Tower key or token can set it.
+coordinator. It decides which Tower holds the role; the role changes only in the owner's signed-in
+session, and no Tower key or token can set it.
 Its statement for each request says whether the sending Tower holds the role at that moment, and a
 grant on the role applies to that Tower only then: it follows the role when it moves to another
 Tower, or to a replaced machine with a new Tower id. A role grant is bound to the registration it

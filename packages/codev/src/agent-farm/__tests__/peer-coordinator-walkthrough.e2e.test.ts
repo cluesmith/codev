@@ -23,11 +23,14 @@
  * 4. **Revoke and off.** `afx peer off` refuses everything and keeps the grants; `revoke
  *    --coordinator --read` stops the machine and agents reads and keeps the rest; `--read-decisions`
  *    the decisions read; `revoke --coordinator` stops the messages too.
- * 5. **Mixed versions** (section 9): a cloud without the designation (the role's grants match
- *    nothing, saying why; connect asks nothing; no reminder); a receiving Tower older than reads
- *    (an unknown `what` refused `malformed`, and a discovery answer without `reads`, both forged by
- *    the stand-in as such a Tower answers); and the CLI newer than its running Tower (a server that
- *    answers as one: healthy, and its catch-all 404 for the new routes).
+ * 5. **Mixed versions**, four of section 9's six rows: a cloud without the designation (the role's
+ *    grants match nothing, saying why; connect asks nothing; no reminder); a receiving Tower older
+ *    than reads (an unknown `what` refused `malformed`, and a discovery answer without `reads`, both
+ *    forged by the stand-in as such a Tower answers); and the CLI newer than its running Tower (a
+ *    server that answers as one: healthy, and its catch-all 404 for the new routes). The other two
+ *    rows are how Towers released before this spec behave, which no code here runs: a receiving
+ *    Tower older than role grants ignores `fromTowerRoles` (today's `no-grant`), and an asking Tower
+ *    older than reads never asks one and ignores `reads` in a discovery answer.
  *
  * A fresh machine is made by stopping devvm (its workspace deactivated first, which ends its
  * shellpers), removing its `cloud-config.json` and database, and starting it again. Its earlier

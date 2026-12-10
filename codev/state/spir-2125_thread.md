@@ -506,3 +506,15 @@
   e-mail. mbp is a stand-in record with no Tower behind it, so the panel shows it offline.
 - `docs/faq.md` teaches `afx tower connect`, so it got the same sentence as README and tips (my
   first pass had judged it to have no peer content).
+- Phase 8 review, iteration 1: codex REQUEST_CHANGES, claude APPROVE.
+  - Codex (fixed): the skill and command reference said "the owner sets" the coordinator; C-2 says
+    the service decides, and it changes only in the owner's signed-in session. Reworded in all six
+    copies.
+  - Codex (rebutted): "connect does not ask again after a recorded no" is not in section 5's table.
+    The spec's test list (line 747) says `--reauth` does not ask again, which only adds anything if
+    it covers a no; the reminder treats a no as an answer under the registration (section 4);
+    `peer-connect.e2e` tests it. FOR THE PR BODY: section 5's table has no row for a recorded no;
+    connect follows line 747 (beside `--deny-coordinator` honoured when the bundle is whole).
+  - Claude (minor, taken): the walkthrough's docblock says path 5 is four of section 9's six rows
+    (the other two are how Towers released before this spec behave); the command reference's
+    capability refusal carries `On devvm:`; a v27 renumber must also change arch.md.

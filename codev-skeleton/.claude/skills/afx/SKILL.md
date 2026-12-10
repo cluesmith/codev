@@ -271,8 +271,9 @@ receiving, and starts off. Set up two Towers in this order:
 4. **Find the address**: `afx peer show <tower>` on the sending Tower.
 5. **Send**: `afx send afx://<tower>/codev:architect:local "…"`.
 
-**The account's coordinator.** Codev Cloud may name one Tower of the account its coordinator (the
-owner sets it in their signed-in session). Then `afx tower connect` asks the person connecting
+**The account's coordinator.** Codev Cloud may name one Tower of the account its coordinator (it
+decides which, and the role changes only in the owner's signed-in session). Then
+`afx tower connect` asks the person connecting
 whether the coordinator may message every architect on this Tower and read it; a yes turns remote
 messaging on and grants that, with no further step. A Tower connected before that shows a reminder
 (`afx tower status`, `afx peer list`, `afx peer coordinator`, `codev doctor`, the Peers panel) until
