@@ -83,3 +83,21 @@ The architect asked for two commits, one per part. `tunnel-client.ts` and `tower
 both parts, so I staged each part's hunks into the index (`git apply --cached`, plus a built
 part-2 version of `tunnel-client.ts`, whose `retryNow` and `disconnect` share a hunk) and left the
 working tree as it was. Commit 1 is the clean stop; commit 2 is try now, plus this log.
+
+## PR #2196 and its review rounds (2026-12-10)
+
+- codex r1 REQUEST_CHANGES: a try while the auth breaker held took the old path (reset, new
+  client). Now `resetCircuitBreaker()` then `retryNow()` on the same client. Note: a key refused
+  after a client has connected means `deregistered` (#1871), so `auth_failed` is only ever a
+  client that never connected; my first test of it assumed otherwise and timed out.
+- claude r1 APPROVE, non-blocking points taken: `--retry` conflicts, refused vs timed-out
+  wording, the page's non-JSON refusal, a test for the `connecting` guard. Declined: awaiting
+  the old client's close inside `connectTunnel`, because the config watcher's 500 ms re-check
+  could then start a second connect and leave two live clients.
+- codex r2 REQUEST_CHANGES, a real hole: a second `disconnect()` returned at once, and closes of
+  clients retired by a reconnect were never awaited by a stop. Fixed: `disconnect()` returns the
+  close under way; `retireClient()` tracks every retired close; `shutdownTunnel()` waits for all.
+- codex r3: SDK `TowerTunnelRetry` lacked `flapping`/`displaced` (types only).
+- Final: codex r4 APPROVE, claude r3 APPROVE on 4a94652; Windows workflow success on 4a94652
+  (run 48589655600); earlier Windows runs cancelled as the head moved. Possible follow-up for
+  the architect: the VS Code connect could use `retryTunnel()` and show the outcome.
