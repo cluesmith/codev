@@ -1026,3 +1026,13 @@ My readings, sent to the architect to confirm:
 
 Mutants (every key printed; no word boundary; hidden never reported) fail 11, 2 and 2 tests.
 Rebuttals and review updated.
+
+The architect confirmed both readings (14:18), the text being "one level, as you have it". My code
+followed helpers transitively, so it now stops after one level:
+- the line;
+- the scripts it names;
+- the `*.sh` helpers those name.
+
+A helper's own `.`/`source` line names a file porch does not read, so it gets the
+"cannot see" note. Gitea's `_lib.sh` sources nothing, so the preset is unaffected. A test pins the
+depth, and the transitive mutant fails it.

@@ -60,6 +60,14 @@ describe('forgeEnvForPrintedCommand: a configured variable is printed only when 
     expect(printed).toEqual({ env: { CODEV_REPO: 'acme/widgets' }, unset: [], hidden: false });
   });
 
+  it('one level deep: a helper\'s own helper is not read, and its source line gets the note (architect, 14:18)', () => {
+    write('merge.sh', '#!/bin/sh\n. "$(dirname "$0")/a.sh"\ngh pr merge "$CODEV_PR_NUMBER"\n');
+    write('a.sh', 'echo "$CODEV_HOST"\n. "$(dirname "$0")/b.sh"\n');
+    write('b.sh', 'echo "$CODEV_REPO"\n');
+    const printed = forgeEnvForPrintedCommand(`sh ${path.join(dir, 'merge.sh')}`, config, dir, ['CODEV_PR_NUMBER']);
+    expect(printed).toEqual({ env: { CODEV_HOST: 'git.example' }, unset: [], hidden: true });
+  });
+
   it('a script mentioned only on a comment line is not read', () => {
     write('merge.sh', '#!/bin/sh\n# see other.sh for the token flow\ngh pr merge "$CODEV_PR_NUMBER"\n');
     write('other.sh', 'echo "$CODEV_API_TOKEN"\n');

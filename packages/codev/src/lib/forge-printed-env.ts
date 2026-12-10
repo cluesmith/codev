@@ -11,12 +11,13 @@
  * - A key's variable is printed if and only if its name occurs as a whole word in the command's
  *   text, whatever the quoting or escaping around it. A name inside single quotes is printed: the
  *   command's author named it, which is harmless. No spelling that names the variable is missed.
- * - The command's text is the command line, each script a word of it names, and each `*.sh` file
- *   those scripts name outside a comment line that sits beside them or in the checkout (how a
- *   preset reaches its sourced `_lib.sh`), up to 16 files of 1 MiB. A binary or a device is never
- *   read.
- * - A command that builds a name indirectly (`eval`, `${!x}`), or sources a file porch did not
- *   find, gets no value for it; the task says so in one line.
+ * - The command's text is read one level deep: the command line, each script a word of it names,
+ *   and each `*.sh` helper those scripts name outside a comment line, beside them or in the
+ *   checkout (how a preset reaches its sourced `_lib.sh`). A helper's own helpers are not read.
+ *   At most 16 files of 1 MiB; a binary or a device is never read.
+ * - A command that builds a name indirectly (`eval`, `${!x}`), or has a `.`/`source` line naming
+ *   no file porch read (a helper's helper among them), gets no value for it; the task says so in
+ *   one line.
  */
 
 import { closeSync, constants as fsConstants, fstatSync, openSync, readSync, statSync } from 'node:fs';
@@ -76,32 +77,43 @@ export interface CommandText {
   hidden: boolean;
 }
 
-/** The text a command names its variables in: see the module comment. */
+/** A script's lines outside comment lines. */
+function codeLines(text: string): string[] {
+  return text.split(/\r?\n/).filter((line) => !/^\s*#/.test(line));
+}
+
+/** The files a code line of `script` may name as `*.sh` helpers: beside the script, or in the checkout. */
+function helperCandidates(line: string, script: string, cwd: string): string[] {
+  return (line.match(/[A-Za-z0-9_.+-]+\.sh\b/g) ?? []).flatMap((name) => [join(dirname(script), name), resolve(cwd, name)]);
+}
+
+/** The text a command names its variables in, one level deep: see the module comment. */
 export function commandText(command: string, cwd: string): CommandText {
-  const parts = [command];
-  const codeParts = [command];
+  const files: Array<{ file: string; text: string }> = [];
   const read = new Set<string>();
-  const queue = (command.match(/'[^']*'|"[^"]*"|\S+/g) ?? [])
-    .map((word) => resolve(cwd, word.replace(/^(['"])(.*)\1$/s, '$2')));
-  let hidden = false;
-  while (queue.length > 0 && read.size < SCAN_MAX_FILES) {
-    const file = queue.shift() as string;
-    if (read.has(file)) continue;
+  const take = (file: string): boolean => {
+    if (read.has(file) || read.size >= SCAN_MAX_FILES) return false;
     const text = readText(file);
-    if (text === null) continue;
+    if (text === null) return false;
     read.add(file);
-    parts.push(text);
-    for (const line of text.split(/\r?\n/)) {
-      if (/^\s*#/.test(line)) continue; // a comment may mention another script; it does not run it
-      codeParts.push(line);
-      const named = (line.match(/[A-Za-z0-9_.+-]+\.sh\b/g) ?? []).flatMap((name) => [join(dirname(file), name), resolve(cwd, name)]);
-      queue.push(...named);
-      // A `.`/`source` line naming no file porch can find: what it reads is out of sight.
-      if (/^\s*(?:\.|source)\s/.test(line) && !named.some((candidate) => readText(candidate) !== null)) hidden = true;
-    }
+    files.push({ file, text });
+    return true;
+  };
+  // The scripts the line names.
+  for (const word of command.match(/'[^']*'|"[^"]*"|\S+/g) ?? []) take(resolve(cwd, word.replace(/^(['"])(.*)\1$/s, '$2')));
+  // The helpers those scripts name; a helper's own helpers are not read.
+  for (const { file, text } of [...files]) {
+    for (const line of codeLines(text)) for (const candidate of helperCandidates(line, file, cwd)) take(candidate);
   }
-  const code = codeParts.join('\n');
-  return { text: parts.join('\n'), code, hidden: hidden || /\beval\b|\$\{!/.test(code) };
+  // A `.`/`source` line naming no file porch read: what it reads is out of sight.
+  const unseenSource = files.some(({ file, text }) => codeLines(text).some((line) =>
+    /^\s*(?:\.|source)\s/.test(line) && !helperCandidates(line, file, cwd).some((candidate) => read.has(candidate))));
+  const code = [command, ...files.flatMap(({ text }) => codeLines(text))].join('\n');
+  return {
+    text: [command, ...files.map(({ text }) => text)].join('\n'),
+    code,
+    hidden: unseenSource || /\beval\b|\$\{!/.test(code),
+  };
 }
 
 /** Whether `text` holds `name` as a whole word. */

@@ -302,8 +302,8 @@ The next commit deletes the lexer (`lexShell`, the word splitter, the path idiom
 - the same bounded, device-safe file read;
 - notes for unset names and for hidden reads.
 
-Two readings of the ruling are mine, and the architect has them to confirm:
-- **"The command's text".** It is the command line, each script a word of it names, and each `*.sh` helper such a script names outside a comment line, beside it or in the checkout. A preset's command line is a bare path, and the Gitea preset names `CODEV_REPO` only in its sourced `_lib.sh` (claude's blocking point in round 2), so the command line alone would drop it.
+Two readings of the ruling are mine. The architect confirmed both at 14:18:
+- **"The command's text".** It is the command line, each script a word of it names, and each `*.sh` helper such a script names outside a comment line, beside it or in the checkout. This is **one level** deep, as the architect confirmed at 14:18: a helper's own helpers are not read, and a `.`/`source` line naming a file porch did not read gets the note. My first commit followed helpers transitively; the next commit makes it one level, and a test pins the depth. A preset's command line is a bare path, and the Gitea preset names `CODEV_REPO` only in its sourced `_lib.sh` (claude's blocking point in round 2), so the command line alone would drop it.
 - **What counts as "indirect".** `eval`, `${!x}`, and a `.`/`source` line naming no file porch found.
 
 The "unset" note counts names outside comment lines only. Gitea's helper documents `CODEV_SINCE_DATE` in a comment, so counting comments would make every Gitea merge task claim an unset variable.
