@@ -31,12 +31,16 @@ export function isLiveState(state: MachineManagerStateName): boolean {
  * One line for a person: the state, then its harness and, for a live harness whose screen
  * Tower cannot read, that its readiness is not known. `running (claude)`,
  * `running (opencode; readiness not known)`, `not ready (claude)`, `not signed in (claude)`, `off`.
+ * A harness or a readiness that is absent (a `machine` read of another Tower carries neither, Spec
+ * 2125) is not said.
  */
-export function describeMachineManagerState(mm: MachineManagerState): string {
+export function describeMachineManagerState(
+  mm: Pick<MachineManagerState, 'state'> & Partial<Pick<MachineManagerState, 'harness' | 'readinessKnown'>>,
+): string {
   const name = mm.state === 'not-ready' ? 'not ready' : mm.state === 'not-signed-in' ? 'not signed in' : mm.state;
   const notes: string[] = [];
   if (mm.harness) notes.push(mm.harness);
-  if (isLiveState(mm.state) && !mm.readinessKnown) notes.push('readiness not known');
+  if (isLiveState(mm.state) && mm.readinessKnown === false) notes.push('readiness not known');
   return notes.length > 0 ? `${name} (${notes.join('; ')})` : name;
 }
 

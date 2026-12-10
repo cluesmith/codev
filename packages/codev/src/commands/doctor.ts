@@ -66,6 +66,7 @@ import { WindowsJobHelper } from '../lib/platform/windows/job-objects.js';
 import { SUPPORTED_TOWER_LAUNCH_PATHS, TOWER_IN_SESSION_WARNING } from '../agent-farm/commands/windows/tower-lifecycle.js';
 import http from 'node:http';
 import { resolveTowerPort, TowerPortError, type ResolvedTowerPort } from '../agent-farm/lib/tower-port.js';
+import { getTowerClient, type TowerClient } from '../agent-farm/lib/tower-client.js';
 import {
   measureSessionLogs,
   resolveLogRetentionDays,
@@ -242,6 +243,27 @@ export function doctorTowerPort(
       },
     };
   }
+}
+
+/** What doctor says of the account's coordinator (Spec 2125): the reminder's lines, or nothing. */
+export type CoordinatorReminderCheck =
+  | { kind: 'none' }
+  | { kind: 'reminder'; lines: string[] }
+  | { kind: 'unreadable'; why: string };
+
+/**
+ * The coordinator reminder, from the running Tower's `GET /api/peer/status` (no call to Codev
+ * Cloud). An information line, never a failure. Nothing when Tower is not running, or is older
+ * than the reminder; a Tower that answered with an error is said to be unreadable, not quiet.
+ */
+export async function checkCoordinatorReminder(client: Pick<TowerClient, 'getPeerStatus'>): Promise<CoordinatorReminderCheck> {
+  const outcome = await client.getPeerStatus();
+  if (!outcome.ok) {
+    if (outcome.notRunning || outcome.unknownRoute) return { kind: 'none' };
+    return { kind: 'unreadable', why: outcome.error };
+  }
+  const reminder = outcome.result.coordinatorReminder ?? null;
+  return reminder === null ? { kind: 'none' } : { kind: 'reminder', lines: reminder.split('\n') };
 }
 
 /** GET /health on the local Tower; null when nothing answers with JSON. */
@@ -1767,6 +1789,15 @@ export async function doctor(): Promise<number> {
       console.log(`  ${chalk.blue('-')} ${towerEnv.summary}`);
     } else {
       console.log(`  ${chalk.green('✓')} ${towerEnv.summary}`);
+    }
+  }
+  // Spec 2125: the coordinator reminder, as information; nothing when Tower is not running.
+  if (towerPort.ok) {
+    const reminder = await checkCoordinatorReminder(getTowerClient(towerPort.tower.port));
+    if (reminder.kind === 'reminder') {
+      for (const line of reminder.lines) console.log(`  ${chalk.blue('i')} ${line}`);
+    } else if (reminder.kind === 'unreadable') {
+      console.log(`  ${chalk.blue('-')} The account's coordinator: Tower's answer could not be read (${reminder.why})`);
     }
   }
   console.log('');

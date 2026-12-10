@@ -1,0 +1,87 @@
+id: '2125'
+title: messaging-between-towers-accep
+protocol: spir
+phase: verify
+plan_phases:
+  - id: contract_roles
+    title: The coordinator role on the wire, and the shared vectors
+    status: complete
+  - id: grant_model
+    title: 'Grant model: subjects, capabilities, every-architect and registration binding'
+    status: complete
+  - id: coordinator_receiver
+    title: 'The coordinator at the receiving Tower: per-request check, held mail, holder record, discovery'
+    status: complete
+  - id: consent
+    title: 'Consent: afx peer coordinator, the question at connect, the reminder and the Peers panel'
+    status: complete
+  - id: reads_receiver
+    title: 'Reads at the receiving Tower: projections, bounds, capabilities and deadline, one page'
+    status: complete
+  - id: reads_asker
+    title: 'Reads from the asking Tower: strict validation and the afx site commands'
+    status: complete
+  - id: reads_pages
+    title: 'Pages: authenticated cursors at the receiving Tower, following and joining at the asking Tower'
+    status: complete
+  - id: docs_walkthrough
+    title: Docs, skills and role files in both trees, and the end-to-end walkthrough
+    status: complete
+current_plan_phase: null
+gates:
+  spec-approval:
+    status: approved
+    requested_at: '2026-12-08T19:27:01.490Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-08T19:44:32.471Z'
+  plan-approval:
+    status: approved
+    requested_at: '2026-12-08T20:09:10.492Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-08T23:08:14.671Z'
+  pr:
+    status: approved
+    requested_at: '2026-12-10T01:41:38.085Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-10T07:25:03.434Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-08T19:04:47.480Z'
+updated_at: '2026-12-10T07:25:12.644Z'
+context_refreshes:
+  - boundary: enter:plan
+    at: '2026-12-08T19:44:35.329Z'
+    acknowledged_at: '2026-12-08T19:45:40.007Z'
+  - boundary: plan-phase:grant_model
+    at: '2026-12-08T23:31:09.114Z'
+    acknowledged_at: '2026-12-08T23:32:10.799Z'
+  - boundary: plan-phase:coordinator_receiver
+    at: '2026-12-09T00:24:29.873Z'
+    acknowledged_at: '2026-12-09T00:25:33.606Z'
+  - boundary: plan-phase:consent
+    at: '2026-12-09T18:00:54.739Z'
+    acknowledged_at: '2026-12-09T18:01:08.030Z'
+  - boundary: plan-phase:reads_receiver
+    at: '2026-12-09T19:41:54.407Z'
+    acknowledged_at: '2026-12-09T19:41:58.831Z'
+  - boundary: plan-phase:reads_asker
+    at: '2026-12-09T21:36:01.366Z'
+    acknowledged_at: '2026-12-09T21:37:14.529Z'
+  - boundary: plan-phase:reads_pages
+    at: '2026-12-09T22:52:56.897Z'
+    acknowledged_at: '2026-12-09T22:54:14.272Z'
+  - boundary: plan-phase:docs_walkthrough
+    at: '2026-12-10T00:08:03.851Z'
+    acknowledged_at: '2026-12-10T00:09:11.136Z'
+  - boundary: enter:review
+    at: '2026-12-10T01:12:10.541Z'
+    acknowledged_at: '2026-12-10T01:13:19.298Z'
+pr_history:
+  - phase: review
+    pr_number: 2168
+    branch: builder/spir-2125
+    created_at: '2026-12-10T01:31:26.548Z'
+pr_ready_for_human: false

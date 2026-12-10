@@ -279,10 +279,11 @@ describe('Spec 2041 — whole-table mailbox readers with machine-scope mail pres
       workspace_path: null,
       to_agent: 'manager',
       remote_tower_id: 'tower-x',
+      remote_sender: null,
       released_at: null,
     };
     holder.db.prepare('INSERT INTO peer_settings (id, remote_messaging, remote_messaging_changed_at) VALUES (1, 1, 1)').run();
 
-    expect(remoteMailAllowed(holder.db, { architectsOf: () => [] } as never, row)).toBe(false);
+    expect(remoteMailAllowed(holder.db, { architectsOf: () => [] } as never, null, row)).toBe(false);
   });
 });

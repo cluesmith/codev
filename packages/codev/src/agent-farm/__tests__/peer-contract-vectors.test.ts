@@ -6,13 +6,22 @@
  * Each case's HMAC-SHA-256 and SHA-256 are computed here with `node:crypto` directly and
  * compared with the file BEFORE the case goes through `peer/contract.ts`, so a misreading
  * of the contract in that module cannot also be mirrored in what checks it.
+ *
+ * Spec 2125 (C-10) adds the roles: statement cases for `fromTowerRoles` (each verified one says
+ * which roles R reads from it, `rolesRead`), and `listingCases` for the listing's `roles`.
  */
 
 import { describe, it, expect } from 'vitest';
 import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { decodeBase64Url, verifyRelayedRequest } from '../peer/contract.js';
+import {
+  decodeBase64Url,
+  listingCoordinator,
+  readPeerListing,
+  statementRoles,
+  verifyRelayedRequest,
+} from '../peer/contract.js';
 
 interface VectorCase {
   name: string;
@@ -24,11 +33,45 @@ interface VectorCase {
   receiverNow: number;
   verdict: 'verified' | 'not-verified' | 'refused';
   reason: string | null;
+  /** Spec 2125: the roles R reads from a verified case that is about roles; `[]` when absent. */
+  rolesRead?: string[];
+}
+
+interface ListingCase {
+  name: string;
+  /** The listing's body, base64url. */
+  listing: string;
+  fits: boolean;
+  /** `"self"`, a listed Tower's id, or `null`; `null` whenever the listing does not fit. */
+  coordinator: string | null;
 }
 
 const vectors = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../../../types/fixtures/peer-contract-vectors.json', import.meta.url)), 'utf8'),
-) as { protocol: number; cases: VectorCase[] };
+) as { protocol: number; cases: VectorCase[]; listingCases: ListingCase[] };
+
+/** The JSON text of a case's statement, mapped to base64url first (one case uses the standard alphabet). */
+function statementObject(c: VectorCase): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(bytesOf(c.statement.replace(/\+/g, '-').replace(/\//g, '_')).toString('utf8'));
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Which way a value breaks C-4's role rule, judged here without contract.ts: `null` when it fits.
+ * The categories are what the coverage tests below require the file to exercise.
+ */
+function roleRuleBreach(value: unknown): 'not-a-list' | 'too-many' | 'repeated' | 'not-a-string' | 'bad-name' | null {
+  if (!Array.isArray(value)) return 'not-a-list';
+  if (value.length > 8) return 'too-many';
+  if (value.some((role) => typeof role !== 'string')) return 'not-a-string';
+  if (value.some((role) => !/^[a-z][a-z0-9-]{0,31}$/.test(role as string))) return 'bad-name';
+  if (new Set(value).size !== value.length) return 'repeated';
+  return null;
+}
 
 /** Node's own decoder: lenient, which is right for an independent check of the bytes. */
 const bytesOf = (base64url: string) => Buffer.from(base64url, 'base64url');
@@ -156,6 +199,98 @@ describe('peer contract vectors: through contract.ts', () => {
   it('names the deciding step of every case that is not verified', () => {
     for (const c of vectors.cases) {
       if (c.verdict !== 'verified') expect(c.name, c.name).toMatch(/\(step \d/);
+    }
+  });
+
+  it('reads the roles of every verified case: rolesRead, and none for a case without fromTowerRoles', () => {
+    for (const c of vectors.cases.filter((v) => v.verdict === 'verified')) {
+      const result = verifyRelayedRequest({
+        statementHeader: c.statement,
+        macHeader: c.mac,
+        body: bytesOf(c.payload),
+        sessionSecret: decodeBase64Url(c.secret),
+        receiverTowerId: c.receiverTowerId,
+        now: c.receiverNow,
+      });
+      if (result.verdict !== 'verified') throw new Error(`${c.name}: not verified`);
+      expect(statementRoles(result.statement), c.name).toEqual(c.rolesRead ?? []);
+      if (c.rolesRead === undefined) expect(statementObject(c), c.name).not.toHaveProperty('fromTowerRoles');
+    }
+  });
+});
+
+describe('peer contract vectors: roles in the statement (Spec 2125, C-4)', () => {
+  const withRoles = vectors.cases.filter((c) => statementObject(c)?.fromTowerRoles !== undefined);
+
+  it('covers absent, [], ["coordinator"] on both kinds, and an unknown role ignored', () => {
+    const verified = vectors.cases.filter((c) => c.verdict === 'verified' && c.rolesRead !== undefined);
+    const reads = verified.map((c) => ({ kind: statementObject(c)?.kind, sent: statementObject(c)?.fromTowerRoles, read: c.rolesRead }));
+    expect(reads).toContainEqual({ kind: 'message', sent: undefined, read: [] });
+    expect(reads).toContainEqual({ kind: 'message', sent: [], read: [] });
+    expect(reads).toContainEqual({ kind: 'message', sent: ['coordinator'], read: ['coordinator'] });
+    expect(reads).toContainEqual({ kind: 'query', sent: ['coordinator'], read: ['coordinator'] });
+    expect(reads).toContainEqual({ kind: 'query', sent: [], read: [] });
+    expect(reads).toContainEqual({ kind: 'message', sent: ['observer'], read: [] });
+  });
+
+  it('agrees with the role rule judged here: a case is verified exactly when its fromTowerRoles fits', () => {
+    // A key given twice is invisible once parsed (JSON.parse keeps the last); step 4 refuses it whatever the value.
+    const givenTwice = withRoles.filter((c) => /given twice as a key/.test(c.name));
+    expect(givenTwice.map((c) => c.verdict)).toEqual(['not-verified']);
+    for (const c of withRoles.filter((v) => !givenTwice.includes(v))) {
+      const breach = roleRuleBreach(statementObject(c)?.fromTowerRoles);
+      expect(c.verdict, c.name).toBe(breach === null ? 'verified' : 'not-verified');
+      if (breach !== null) expect(c.name, c.name).toMatch(/\(step 4\)$/);
+    }
+  });
+
+  it('breaks the rule each way C-4 names: not a list, more than 8, repeated, not a string, a name outside the pattern', () => {
+    const breaches = new Set(withRoles.map((c) => roleRuleBreach(statementObject(c)?.fromTowerRoles)));
+    for (const breach of ['not-a-list', 'too-many', 'repeated', 'not-a-string', 'bad-name'] as const) {
+      expect(breaches.has(breach), breach).toBe(true);
+    }
+  });
+});
+
+describe('peer contract vectors: roles in the listing (Spec 2125, C-5)', () => {
+  const body = (c: ListingCase) => JSON.parse(bytesOf(c.listing).toString('utf8')) as {
+    self: { roles?: unknown };
+    towers: Array<{ towerId: string; roles?: unknown }>;
+  };
+
+  it('has uniquely named listing cases', () => {
+    expect(vectors.listingCases.length).toBeGreaterThan(10);
+    expect(new Set(vectors.listingCases.map((c) => c.name)).size).toBe(vectors.listingCases.length);
+  });
+
+  it.each(vectors.listingCases)('$name', (c) => {
+    const result = readPeerListing(bytesOf(c.listing));
+    expect(result.ok, result.ok ? c.name : `${c.name}: ${result.problem}`).toBe(c.fits);
+    if (!result.ok) return;
+    const coordinator = listingCoordinator(result.listing);
+    expect(coordinator === null || coordinator === 'self' ? coordinator : coordinator.towerId).toBe(c.coordinator);
+  });
+
+  it('covers a listing without roles, each holder of the role, and each way of not fitting', () => {
+    const fitting = vectors.listingCases.filter((c) => c.fits);
+    expect(fitting.map((c) => c.coordinator)).toEqual(expect.arrayContaining([null, 'self']));
+    expect(fitting.some((c) => c.coordinator !== null && c.coordinator !== 'self')).toBe(true);
+    expect(fitting.some((c) => [body(c).self, ...body(c).towers].every((t) => t.roles === undefined))).toBe(true);
+
+    const notFitting = vectors.listingCases.filter((c) => !c.fits);
+    const breaches = new Set<string>();
+    for (const c of notFitting) {
+      const lists = [body(c).self, ...body(c).towers].filter((t) => t.roles !== undefined).map((t) => t.roles);
+      const breach = lists.map(roleRuleBreach).find((b) => b !== null);
+      if (breach) breaches.add(breach);
+      else {
+        const holders = lists.filter((roles) => (roles as string[]).includes('coordinator')).length;
+        expect(holders, c.name).toBeGreaterThan(1);
+        breaches.add('two-coordinators');
+      }
+    }
+    for (const breach of ['not-a-list', 'too-many', 'repeated', 'not-a-string', 'bad-name', 'two-coordinators']) {
+      expect(breaches.has(breach), breach).toBe(true);
     }
   });
 });

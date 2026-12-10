@@ -144,6 +144,47 @@ describe('each auth_ok', () => {
     expect(logged).toEqual(['INFO Peer: a connection made under a registration since replaced answered; its relay state is not taken in']);
   });
 
+  /** Listing calls made through the stubbed fetch so far. */
+  const listingCalls = () => vi.mocked(globalThis.fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/peer/towers')).length;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('fetches the peer list once after an auth_ok that states a relay, within the call budget (Spec 2125)', async () => {
+    wiring.setTunnelSessionSource(() => null, (level, message) => logged.push(`${level} ${message}`));
+    wiring.onTunnelAuthOk('available', 'off', CONNECTED_AS);
+    await settle();
+    expect(listingCalls()).toBe(1);
+    // The listing it fetched is the cached one now.
+    expect(wiring.peerCloud().list.cached().towers.map((t) => t.slug)).toEqual(['devvm']);
+    // A second auth_ok within the budget makes no second call, and logs nothing for it.
+    wiring.onTunnelAuthOk('available', 'off', CONNECTED_AS);
+    await settle();
+    expect(listingCalls()).toBe(1);
+    expect(logged).toEqual([]);
+  });
+
+  it('fetches nothing after an auth_ok without a relay, or one from a replaced registration', async () => {
+    for (const relay of ['null', 'absent', 'unsupported', 'malformed', 'insecure', 'not-stated'] as const) {
+      wiring.onTunnelAuthOk(relay, 'off', CONNECTED_AS);
+    }
+    holder.config = { tower_id: '01JOTHER00000000000000000A', tower_name: 'other', api_key: 'ctk_other', server_url: 'http://127.0.0.1:9' };
+    wiring.onTunnelAuthOk('available', 'off', CONNECTED_AS);
+    await settle();
+    expect(listingCalls()).toBe(0);
+  });
+
+  it('logs a failed fetch after an auth_ok, and changes nothing else', async () => {
+    wiring.setTunnelSessionSource(() => null, (level, message) => logged.push(`${level} ${message}`));
+    vi.mocked(globalThis.fetch).mockImplementation(async () => {
+      throw new TypeError('fetch failed');
+    });
+    wiring.onTunnelAuthOk('available', 'off', CONNECTED_AS);
+    await vi.waitFor(() => expect(logged).toEqual([
+      'INFO Peer: the peer list could not be fetched after connecting (cloud-unreachable); the cached list stands',
+    ]));
+    expect(wiring.peerCloudRouteDeps().relay()).toEqual({ state: 'available', why: null });
+    expect(cancelSwitchReport).toHaveBeenCalledTimes(1);
+  });
+
   it('reports a change made after the auth was sent, and only to a cloud with a relay', () => {
     setSwitch('on');
     wiring.onTunnelAuthOk('available', 'on', CONNECTED_AS);

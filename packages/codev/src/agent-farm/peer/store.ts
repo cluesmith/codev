@@ -17,15 +17,20 @@
  * two can never disagree.
  */
 
+import { randomBytes } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import type { ReceiverAnswer } from './contract.js';
+import { coordinatorAmong, isRoleList, type ListingCoordinator, type ReceiverAnswer } from './contract.js';
 import {
   PEER_MESSAGE_LIFETIME_MS,
+  PEER_QUERY_WHATS,
+  PEER_READ_CAPABILITIES,
   type PeerCloudLimits,
   type PeerHeldReason,
   type PeerListedSwitchState,
   type PeerListingTower,
   type PeerOutcome,
+  type PeerQueryWhat,
+  type PeerReadCapabilityName,
   type PeerRequestKind,
   type PeerSwitchState,
 } from '@cluesmith/codev-types';
@@ -40,12 +45,29 @@ export const PEER_MIN_RETENTION_DAYS = 30;
 // Value sets
 // ===========================================================================
 
-export const PEER_GRANT_SCOPES = ['front-door', 'architect', 'architects', 'all'] as const;
+export const PEER_GRANT_SCOPES = ['front-door', 'architect', 'architects', 'every-architect', 'all'] as const;
 /**
- * What a grant covers (Decision 4): a workspace's front door (resolved when mail arrives),
- * one architect by name, every architect of a workspace, or everything on this Tower.
+ * What a mail grant covers (Decision 4; Spec 2125 section 3): a workspace's front door (resolved
+ * when mail arrives), one architect by name, every architect of a workspace, every architect of
+ * every workspace on this Tower, or everything on this Tower.
  */
 export type PeerGrantScope = (typeof PEER_GRANT_SCOPES)[number];
+
+/** The scopes that name no workspace: they cover the whole Tower. */
+const TOWER_WIDE_SCOPES: readonly PeerGrantScope[] = ['every-architect', 'all'];
+
+export const PEER_GRANT_SUBJECTS = ['tower', 'coordinator'] as const;
+/** Who a grant is for (Spec 2125 section 3): a peer Tower, by its id, or the account's coordinator role. */
+export type PeerGrantSubject = (typeof PEER_GRANT_SUBJECTS)[number];
+
+export const PEER_GRANT_CAPABILITIES = ['mail', ...PEER_READ_CAPABILITIES] as const;
+/**
+ * What a grant lets its subject do (Spec 2125 section 3): send mail to its recipients, make the
+ * `machine` and `agents` reads, or make the `decisions` read.
+ */
+export type PeerGrantCapability = (typeof PEER_GRANT_CAPABILITIES)[number];
+/** The capabilities that are reads: they have no recipients and no mode, and cover the whole Tower. */
+export type PeerReadCapability = PeerReadCapabilityName;
 
 export const PEER_GRANT_MODES = ['deliver', 'hold'] as const;
 /** What happens to mail a grant admits: delivered, or held for release by a human. */
@@ -68,6 +90,13 @@ const LISTED_SWITCH_STATES: readonly PeerListedSwitchState[] = ['on', 'off', 'un
 
 export const PEER_RECORD_DIRECTIONS = ['outbound', 'inbound'] as const;
 export type PeerRecordDirection = (typeof PEER_RECORD_DIRECTIONS)[number];
+
+/** A query's read, as the record keeps it (Spec 2125 section 8): discovery is `addresses`. */
+export { PEER_QUERY_WHATS, type PeerQueryWhat };
+
+/** Where an observation of the account's coordinator came from (Spec 2125 section 2). */
+export const PEER_COORDINATOR_SOURCES = ['statement', 'listing'] as const;
+export type PeerCoordinatorSource = (typeof PEER_COORDINATOR_SOURCES)[number];
 
 /**
  * A reason as the record and the outbox store it. Reasons come from answers (the contract's
@@ -141,6 +170,14 @@ interface DbPeerSettings {
   listing_relay_protocols: string | null;
   listing_limits: string | null;
   listing_scope: string | null;
+  listing_self_roles: string | null;
+  coordinator_tower_id: string | null;
+  coordinator_slug: string | null;
+  coordinator_observed_at: number | null;
+  coordinator_scope: string | null;
+  coordinator_answer: string | null;
+  coordinator_answered_at: number | null;
+  coordinator_answer_scope: string | null;
 }
 
 function readSettingsRow(db: Database.Database): DbPeerSettings | null {
@@ -177,6 +214,84 @@ export function writeRemoteMessaging(db: Database.Database, state: PeerSwitchSta
 }
 
 // ===========================================================================
+// peer_settings: the key that signs read cursors (Spec 2125 section 6, "Pages")
+// ===========================================================================
+
+/** The length of the key that signs read cursors, in bytes. */
+export const READ_CURSOR_KEY_BYTES = 32;
+
+/**
+ * The key that signs this Tower's read cursors: 32 random bytes, made on first use and kept, so a
+ * cursor still verifies after a restart. Made by a statement that keeps a key already there and a
+ * read back, so two first uses agree on one key. A row made here leaves the switch off, as no row does.
+ */
+export function readCursorKey(db: Database.Database): Buffer {
+  const kept = storedCursorKey(db);
+  if (kept !== null) return kept;
+  db.prepare(
+    `INSERT INTO peer_settings (id, read_cursor_key) VALUES (1, ?)
+     ON CONFLICT(id) DO UPDATE SET read_cursor_key = COALESCE(peer_settings.read_cursor_key, excluded.read_cursor_key)`,
+  ).run(randomBytes(READ_CURSOR_KEY_BYTES));
+  const made = storedCursorKey(db);
+  if (made === null) throw new Error('peer store: the read cursor key was not kept');
+  return made;
+}
+
+/** The kept cursor key; `null` when none is kept yet. One of any other length is refused loudly. */
+function storedCursorKey(db: Database.Database): Buffer | null {
+  const row = db.prepare('SELECT read_cursor_key FROM peer_settings WHERE id = 1').get() as { read_cursor_key: unknown } | undefined;
+  const key = row?.read_cursor_key ?? null;
+  if (key === null) return null;
+  if (!Buffer.isBuffer(key) || key.length !== READ_CURSOR_KEY_BYTES) {
+    throw new Error(`peer store: the read cursor key is not ${READ_CURSOR_KEY_BYTES} bytes`);
+  }
+  return key;
+}
+
+// ===========================================================================
+// peer_settings: a person's answer about the account's coordinator (Spec 2125 section 4)
+// ===========================================================================
+
+export const PEER_COORDINATOR_ANSWERS = ['allow', 'deny', 'grant'] as const;
+/**
+ * What a person answered: a yes (`allow`), a no (`deny`), or a choice of what the role may do
+ * (`grant`, from `afx peer grant --coordinator`).
+ */
+export type PeerCoordinatorAnswer = (typeof PEER_COORDINATOR_ANSWERS)[number];
+
+export interface CoordinatorAnswerRecord {
+  answer: PeerCoordinatorAnswer;
+  answeredAt: number;
+  /** The registration the answer was given under (`listingScope`): it stands only while Tower holds it. */
+  registration: string;
+}
+
+/** The last answer a person gave, under whichever registration; `null` if none was ever given. */
+export function readCoordinatorAnswer(db: Database.Database): CoordinatorAnswerRecord | null {
+  const row = readSettingsRow(db);
+  if (row === null || row.coordinator_answer === null) return null;
+  return {
+    answer: oneOf(row.coordinator_answer, PEER_COORDINATOR_ANSWERS, 'coordinator answer'),
+    answeredAt: epochMs(row.coordinator_answered_at, 'coordinator answer time'),
+    registration: nonEmpty(row.coordinator_answer_scope, 'coordinator answer registration'),
+  };
+}
+
+/** Record a person's answer, with its time and the registration it was given under. Replaces any earlier one. */
+export function writeCoordinatorAnswer(db: Database.Database, answer: PeerCoordinatorAnswer, registration: string, now: number): void {
+  db.prepare(
+    `INSERT INTO peer_settings (id, coordinator_answer, coordinator_answered_at, coordinator_answer_scope) VALUES (1, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET coordinator_answer = excluded.coordinator_answer,
+                                   coordinator_answered_at = excluded.coordinator_answered_at,
+                                   coordinator_answer_scope = excluded.coordinator_answer_scope`,
+  ).run(
+    oneOf(answer, PEER_COORDINATOR_ANSWERS, 'coordinator answer'),
+    epochMs(now, 'now'),
+    nonEmpty(registration, 'coordinator answer registration'),
+  );
+}
+
+// ===========================================================================
 // peer_towers, peer_tower_names: the cached listing
 // ===========================================================================
 
@@ -185,6 +300,8 @@ export interface ListingToCache {
   relay: { protocols: number[] } | null;
   limits: PeerCloudLimits;
   towers: readonly PeerListingTower[];
+  /** The roles the listing's `self` holds (Spec 2125, C-5); absent when the listing did not say (an older cloud). */
+  selfRoles?: readonly string[];
   /**
    * The registration the listing was fetched under (`listingScope` in `peer/peer-list.ts`):
    * the cloud's server URL and this Tower's id. A cache for another is not this Tower's.
@@ -199,6 +316,12 @@ export interface CachedListing {
   relayProtocols: number[] | null;
   /** The cloud's own limits as the last listing gave them; `null` if never listed. */
   limits: PeerCloudLimits | null;
+  /**
+   * The roles this Tower holds, as the last listing's `self` gave them (Spec 2125, C-5). Absent
+   * when this Tower has never listed its peers, or its cloud predates roles and said nothing.
+   */
+  selfRoles?: string[];
+  /** Each Tower carries `roles` only when it holds one; absent reads as none (C-5). */
   towers: PeerListingTower[];
 }
 
@@ -208,15 +331,23 @@ interface DbPeerTower {
   online: number;
   protocols: string;
   remote_messaging: string;
+  roles: string;
+}
+
+function roleList(value: unknown, what: string): string[] {
+  if (isRoleList(value)) return [...value];
+  throw new Error(`peer store: ${what} must be a list of roles, got ${JSON.stringify(value)}`);
 }
 
 function toListingTower(row: DbPeerTower): PeerListingTower {
+  const roles = roleList(parseJson(row.roles, 'peer_towers.roles'), 'peer_towers.roles');
   return {
     towerId: row.tower_id,
     slug: row.slug,
     online: row.online === 1,
     protocols: protocolList(parseJson(row.protocols, 'peer_towers.protocols'), 'peer_towers.protocols'),
     remoteMessaging: oneOf(row.remote_messaging, LISTED_SWITCH_STATES, 'listed switch state'),
+    ...(roles.length > 0 ? { roles } : {}),
   };
 }
 
@@ -232,18 +363,20 @@ export function writeListing(db: Database.Database, listing: ListingToCache, now
   const scope = nonEmpty(listing.fetchedFor, 'listing registration');
   const relay = listing.relay === null ? null : JSON.stringify(protocolList(listing.relay.protocols, 'relay protocols'));
   const limits = JSON.stringify(cloudLimits(listing.limits));
+  const selfRoles = listing.selfRoles === undefined ? null : JSON.stringify(roleList(listing.selfRoles, 'listing self roles'));
   const towers = listing.towers.map((t) => ({
     tower_id: nonEmpty(t.towerId, 'tower id'),
     slug: nonEmpty(t.slug, 'tower slug'),
     online: t.online === true ? 1 : 0,
     protocols: JSON.stringify(protocolList(t.protocols, 'tower protocols')),
     remote_messaging: oneOf(t.remoteMessaging, LISTED_SWITCH_STATES, 'listed switch state'),
+    roles: JSON.stringify(roleList(t.roles ?? [], 'tower roles')),
   }));
   db.transaction(() => {
     if (readListingScope(db) !== scope) db.prepare('DELETE FROM peer_tower_names').run();
     db.prepare('DELETE FROM peer_towers').run();
     const insertTower = db.prepare(
-      'INSERT INTO peer_towers (tower_id, slug, online, protocols, remote_messaging) VALUES (@tower_id, @slug, @online, @protocols, @remote_messaging)',
+      'INSERT INTO peer_towers (tower_id, slug, online, protocols, remote_messaging, roles) VALUES (@tower_id, @slug, @online, @protocols, @remote_messaging, @roles)',
     );
     const noteName = db.prepare(
       `INSERT INTO peer_tower_names (tower_id, slug, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?)
@@ -254,12 +387,14 @@ export function writeListing(db: Database.Database, listing: ListingToCache, now
       noteName.run(tower.tower_id, tower.slug, at, at);
     }
     db.prepare(
-      `INSERT INTO peer_settings (id, listing_refreshed_at, listing_relay_protocols, listing_limits, listing_scope) VALUES (1, ?, ?, ?, ?)
+      `INSERT INTO peer_settings (id, listing_refreshed_at, listing_relay_protocols, listing_limits, listing_scope, listing_self_roles)
+       VALUES (1, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET listing_refreshed_at = excluded.listing_refreshed_at,
                                      listing_relay_protocols = excluded.listing_relay_protocols,
                                      listing_limits = excluded.listing_limits,
-                                     listing_scope = excluded.listing_scope`,
-    ).run(at, relay, limits, scope);
+                                     listing_scope = excluded.listing_scope,
+                                     listing_self_roles = excluded.listing_self_roles`,
+    ).run(at, relay, limits, scope, selfRoles);
   })();
 }
 
@@ -268,27 +403,40 @@ function readListingScope(db: Database.Database): string | null {
 }
 
 /**
- * Drop the cached listing and every former name, in one transaction, unless they were
- * fetched under the registration `scope`: after this Tower registers with another account,
- * Tower id or cloud, the previous registration's Towers are not its peers. Grants are a
- * human's and stay. Returns whether anything was dropped.
+ * Drop the cached listing, every former name and the remembered coordinator (Spec 2125), in one
+ * transaction, unless they were fetched under the registration `scope`: after this Tower registers
+ * with another account, Tower id or cloud, the previous registration's Towers are not its peers.
+ * Grants are a human's and stay, and so does the record of coordinator changes. Returns which of
+ * the two was dropped: the listing (its Towers and former names), the remembered coordinator.
  *
  * Read on every peer-list read, so the common answers cost one row read: the scope is this
  * one's, or there is none. A cached Tower or name exists only with a scope, since
  * {@link writeListing} sets it and this drops all three together.
  */
-export function forgetListingUnlessFor(db: Database.Database, scope: string): boolean {
+export function forgetListingUnlessFor(db: Database.Database, scope: string): { listing: boolean; coordinator: boolean } {
   nonEmpty(scope, 'listing registration');
-  const cachedFor = readListingScope(db);
-  if (cachedFor === null || cachedFor === scope) return false;
+  const settings = readSettingsRow(db);
+  const listingStale = settings?.listing_scope != null && settings.listing_scope !== scope;
+  const holderStale = settings?.coordinator_scope != null && settings.coordinator_scope !== scope;
+  const dropped = { listing: listingStale, coordinator: holderStale };
+  if (!listingStale && !holderStale) return dropped;
   db.transaction(() => {
-    db.prepare('DELETE FROM peer_towers').run();
-    db.prepare('DELETE FROM peer_tower_names').run();
-    db.prepare(
-      'UPDATE peer_settings SET listing_refreshed_at = NULL, listing_relay_protocols = NULL, listing_limits = NULL, listing_scope = NULL WHERE id = 1',
-    ).run();
+    if (listingStale) {
+      db.prepare('DELETE FROM peer_towers').run();
+      db.prepare('DELETE FROM peer_tower_names').run();
+      db.prepare(
+        `UPDATE peer_settings SET listing_refreshed_at = NULL, listing_relay_protocols = NULL, listing_limits = NULL, listing_scope = NULL,
+                                  listing_self_roles = NULL WHERE id = 1`,
+      ).run();
+    }
+    if (holderStale) {
+      db.prepare(
+        `UPDATE peer_settings SET coordinator_tower_id = NULL, coordinator_slug = NULL, coordinator_observed_at = NULL,
+                                  coordinator_scope = NULL WHERE id = 1`,
+      ).run();
+    }
   })();
-  return true;
+  return dropped;
 }
 
 /** The cached listing's time and stated relay, without its Towers (read on every relay decision). */
@@ -310,11 +458,23 @@ function listingRelayOf(settings: DbPeerSettings | null): Pick<CachedListing, 'r
 export function readListing(db: Database.Database): CachedListing {
   const settings = readSettingsRow(db);
   const towers = (db.prepare('SELECT * FROM peer_towers ORDER BY slug, tower_id').all() as DbPeerTower[]).map(toListingTower);
+  const selfRoles =
+    settings?.listing_self_roles == null ? null : roleList(parseJson(settings.listing_self_roles, 'listing self roles'), 'listing self roles');
   return {
     ...listingRelayOf(settings),
     limits: settings?.listing_limits == null ? null : cloudLimits(parseJson(settings.listing_limits, 'listing limits')),
+    ...(selfRoles === null ? {} : { selfRoles }),
     towers,
   };
+}
+
+/**
+ * Who the cached listing names as the account's coordinator (Spec 2125, C-5): this Tower, another,
+ * or none (never listed, an older cloud, or an account without one). Read by the same rule as a
+ * listing just fetched.
+ */
+export function cachedCoordinator(listing: CachedListing): ListingCoordinator {
+  return coordinatorAmong(listing.selfRoles, listing.towers);
 }
 
 export interface PeerTowerName {
@@ -335,47 +495,221 @@ export function listTowerNames(db: Database.Database, towerId?: string): PeerTow
 }
 
 // ===========================================================================
+// peer_settings, peer_coordinator_changes: the account's coordinator as this Tower last saw it
+// (Spec 2125 section 2). For display and the record only: authorization never reads it.
+// ===========================================================================
+
+/** A Tower named as the account's coordinator. */
+export interface CoordinatorHolder {
+  towerId: string;
+  slug: string;
+}
+
+/** What this Tower remembers of the account's coordinator, under one registration. */
+export interface CoordinatorMemory {
+  /** The Tower last seen holding the role; `null` when the last observation named none. */
+  holder: CoordinatorHolder | null;
+  /** When that observation was made (a statement's `issuedAt`, or a listing's arrival). */
+  observedAt: number;
+  /** The registration it was observed under (`listingScope`). */
+  registration: string;
+}
+
+/** The remembered coordinator, under whichever registration; `null` if nothing has been observed. */
+export function readCoordinatorMemory(db: Database.Database): CoordinatorMemory | null {
+  const row = readSettingsRow(db);
+  if (row === null || row.coordinator_observed_at === null) return null;
+  const towerId = row.coordinator_tower_id;
+  return {
+    holder: towerId === null ? null : { towerId: nonEmpty(towerId, 'coordinator tower id'), slug: nonEmpty(row.coordinator_slug, 'coordinator slug') },
+    observedAt: epochMs(row.coordinator_observed_at, 'coordinator observation time'),
+    registration: nonEmpty(row.coordinator_scope, 'coordinator registration'),
+  };
+}
+
+/** A change of holder, as the record keeps it. */
+export interface CoordinatorChangeInput {
+  at: number;
+  from: CoordinatorHolder | null;
+  to: CoordinatorHolder | null;
+  source: PeerCoordinatorSource;
+}
+
+export interface CoordinatorChangeRow extends CoordinatorChangeInput {
+  id: number;
+}
+
+/**
+ * Remember `memory`, and record `change` when the holder changed, in one transaction: the record
+ * never says a change the memory does not hold, nor the reverse.
+ */
+export function rememberCoordinator(db: Database.Database, memory: CoordinatorMemory, change: CoordinatorChangeInput | null): void {
+  const holder = memory.holder === null ? null : { towerId: nonEmpty(memory.holder.towerId, 'coordinator tower id'), slug: nonEmpty(memory.holder.slug, 'coordinator slug') };
+  const observedAt = epochMs(memory.observedAt, 'coordinator observation time');
+  const registration = nonEmpty(memory.registration, 'coordinator registration');
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO peer_settings (id, coordinator_tower_id, coordinator_slug, coordinator_observed_at, coordinator_scope) VALUES (1, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET coordinator_tower_id = excluded.coordinator_tower_id,
+                                     coordinator_slug = excluded.coordinator_slug,
+                                     coordinator_observed_at = excluded.coordinator_observed_at,
+                                     coordinator_scope = excluded.coordinator_scope`,
+    ).run(holder?.towerId ?? null, holder?.slug ?? null, observedAt, registration);
+    if (change !== null) {
+      db.prepare(
+        'INSERT INTO peer_coordinator_changes (at, from_tower_id, from_slug, to_tower_id, to_slug, source) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(
+        epochMs(change.at, 'coordinator change time'),
+        change.from === null ? null : nonEmpty(change.from.towerId, 'former coordinator id'),
+        change.from === null ? null : nonEmpty(change.from.slug, 'former coordinator slug'),
+        change.to === null ? null : nonEmpty(change.to.towerId, 'coordinator id'),
+        change.to === null ? null : nonEmpty(change.to.slug, 'coordinator slug'),
+        oneOf(change.source, PEER_COORDINATOR_SOURCES, 'coordinator change source'),
+      );
+    }
+  })();
+}
+
+interface DbCoordinatorChange {
+  id: number;
+  at: number;
+  from_tower_id: string | null;
+  from_slug: string | null;
+  to_tower_id: string | null;
+  to_slug: string | null;
+  source: string;
+}
+
+function holderOf(towerId: string | null, slug: string | null, what: string): CoordinatorHolder | null {
+  if (towerId === null) return null;
+  return { towerId: nonEmpty(towerId, `${what} id`), slug: nonEmpty(slug, `${what} slug`) };
+}
+
+/**
+ * The recorded changes of coordinator, newest first: those at or after `since` when it is given,
+ * those a Tower was part of (before or after) when `towerId` is given, at most `limit`.
+ */
+export function listCoordinatorChanges(
+  db: Database.Database,
+  options: { since?: number; towerId?: string; limit: number },
+): CoordinatorChangeRow[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM peer_coordinator_changes
+       WHERE at >= @since AND (@tower IS NULL OR from_tower_id = @tower OR to_tower_id = @tower)
+       ORDER BY at DESC, id DESC LIMIT @limit`,
+    )
+    .all({ since: options.since ?? 0, tower: options.towerId ?? null, limit: nonNegativeInt(options.limit, 'limit') }) as DbCoordinatorChange[];
+  return rows.map((r) => ({
+    id: r.id,
+    at: r.at,
+    from: holderOf(r.from_tower_id, r.from_slug, 'former coordinator'),
+    to: holderOf(r.to_tower_id, r.to_slug, 'coordinator'),
+    source: oneOf(r.source, PEER_COORDINATOR_SOURCES, 'coordinator change source'),
+  }));
+}
+
+// ===========================================================================
 // peer_grants
 // ===========================================================================
 
-/** Which grant: the peer, and what it covers. */
+/**
+ * Which grant (Spec 2125 section 3): its subject, its capability and, for mail, what it covers.
+ *
+ * | Field | A Tower's grant | The role's grant |
+ * |---|---|---|
+ * | `peerTowerId` | the peer Tower's id | `null` |
+ *
+ * | Field | `mail` | `read`, `read-decisions` |
+ * |---|---|---|
+ * | `scope` | what it covers | `null` |
+ * | `workspacePath` | the workspace key; `null` for `all` and `every-architect` | `null` |
+ * | `architect` | set exactly when the scope is `architect` | `null` |
+ */
 export interface PeerGrantKey {
-  peerTowerId: string;
-  scope: PeerGrantScope;
-  /** The workspace key (`normalizeWorkspacePath`); `null` exactly when the scope is `all`. */
+  subject: PeerGrantSubject;
+  peerTowerId: string | null;
+  capability: PeerGrantCapability;
+  scope: PeerGrantScope | null;
   workspacePath: string | null;
-  /** The architect's name; set exactly when the scope is `architect`. */
   architect: string | null;
 }
 
 export interface PeerGrant extends PeerGrantKey {
-  mode: PeerGrantMode;
+  /** What happens to the mail it admits; `null` for a read capability. */
+  mode: PeerGrantMode | null;
+  /**
+   * The registration a role grant was made under (`listingScope`: the cloud's server URL and this
+   * Tower's id), and the only one it applies under; `null` for a Tower's grant.
+   */
+  registration: string | null;
   createdAt: number;
   updatedAt: number;
 }
 
+/**
+ * A key as a writer names it. `subject` and `capability` may be left out for a Tower's mail grant,
+ * the only kind there was before Spec 2125 and the meaning migration v27 gives every row it copies
+ * (the same defaults as the DDL's). A key that leaves them out and does not fit that kind is refused.
+ */
+export type PeerGrantKeyInput = Omit<PeerGrantKey, 'subject' | 'capability'> & Partial<Pick<PeerGrantKey, 'subject' | 'capability'>>;
+
+/** A grant as a writer names it: its key, its mode, and for the role the registration it is bound to. */
+export type PeerGrantInput = PeerGrantKeyInput & { mode: PeerGrantMode | null; registration?: string | null };
+
 interface DbPeerGrant {
+  subject: string;
   peer_tower_id: string;
+  capability: string;
   workspace_path: string;
   scope: string;
   architect: string;
   mode: string;
+  registration: string;
   created_at: number;
   updated_at: number;
 }
 
-/** The stored form of a key: '' stands for "none" in the two columns the primary key needs non-null. */
-function grantKeyColumns(key: PeerGrantKey): { peer_tower_id: string; workspace_path: string; scope: PeerGrantScope; architect: string } {
+interface DbPeerGrantKey {
+  subject: PeerGrantSubject;
+  peer_tower_id: string;
+  capability: PeerGrantCapability;
+  workspace_path: string;
+  scope: string;
+  architect: string;
+}
+
+const GRANT_KEY_WHERE =
+  'subject = @subject AND peer_tower_id = @peer_tower_id AND capability = @capability AND workspace_path = @workspace_path AND scope = @scope AND architect = @architect';
+
+/**
+ * The stored form of a key, each field checked against the others: '' stands for "none" in the
+ * columns the primary key needs non-null (see PEER_GRANTS_COLUMNS).
+ */
+function grantKeyColumns(key: PeerGrantKeyInput): DbPeerGrantKey {
+  const subject = oneOf(key.subject ?? 'tower', PEER_GRANT_SUBJECTS, 'grant subject');
+  const capability = oneOf(key.capability ?? 'mail', PEER_GRANT_CAPABILITIES, 'grant capability');
+  if ((subject === 'tower') !== (key.peerTowerId !== null)) {
+    throw new Error(`peer store: a grant names a peer Tower exactly when its subject is a Tower (subject ${subject})`);
+  }
+  const peer = key.peerTowerId === null ? '' : nonEmpty(key.peerTowerId, 'grant peer Tower id');
+  if (capability !== 'mail') {
+    if (key.scope !== null || key.workspacePath !== null || key.architect !== null) {
+      throw new Error(`peer store: a ${capability} grant has no recipients (scope, workspace or architect)`);
+    }
+    return { subject, peer_tower_id: peer, capability, workspace_path: '', scope: '', architect: '' };
+  }
   const scope = oneOf(key.scope, PEER_GRANT_SCOPES, 'grant scope');
-  const peer = nonEmpty(key.peerTowerId, 'grant peer Tower id');
-  if ((scope === 'all') !== (key.workspacePath === null)) {
-    throw new Error(`peer store: a grant has a workspace exactly when its scope is not 'all' (scope ${scope})`);
+  if (TOWER_WIDE_SCOPES.includes(scope) !== (key.workspacePath === null)) {
+    throw new Error(`peer store: a message grant has a workspace exactly when its scope is not 'all' or 'every-architect' (scope ${scope})`);
   }
   if ((scope === 'architect') !== (key.architect !== null)) {
     throw new Error(`peer store: a grant names an architect exactly when its scope is 'architect' (scope ${scope})`);
   }
   return {
+    subject,
     peer_tower_id: peer,
+    capability,
     workspace_path: key.workspacePath === null ? '' : nonEmpty(key.workspacePath, 'grant workspace'),
     scope,
     architect: key.architect === null ? '' : nonEmpty(key.architect, 'grant architect'),
@@ -383,61 +717,98 @@ function grantKeyColumns(key: PeerGrantKey): { peer_tower_id: string; workspace_
 }
 
 function toGrant(row: DbPeerGrant): PeerGrant {
+  const subject = oneOf(row.subject, PEER_GRANT_SUBJECTS, 'grant subject');
+  const capability = oneOf(row.capability, PEER_GRANT_CAPABILITIES, 'grant capability');
+  const peerTowerId = subject === 'tower' ? nonEmpty(row.peer_tower_id, 'grant peer Tower id') : null;
+  const registration = subject === 'coordinator' ? nonEmpty(row.registration, 'role grant registration') : null;
+  const times = { createdAt: row.created_at, updatedAt: row.updated_at };
+  if (capability !== 'mail') {
+    return { subject, peerTowerId, capability, scope: null, workspacePath: null, architect: null, mode: null, registration, ...times };
+  }
   const scope = oneOf(row.scope, PEER_GRANT_SCOPES, 'grant scope');
   return {
-    peerTowerId: row.peer_tower_id,
+    subject,
+    peerTowerId,
+    capability,
     scope,
-    workspacePath: scope === 'all' ? null : row.workspace_path,
+    workspacePath: TOWER_WIDE_SCOPES.includes(scope) ? null : row.workspace_path,
     architect: scope === 'architect' ? row.architect : null,
     mode: oneOf(row.mode, PEER_GRANT_MODES, 'grant mode'),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    registration,
+    ...times,
   };
 }
 
 /**
- * Add a grant, or change the mode of the one with this key (its creation time is kept).
- * The checks a human's command makes first (the workspace is registered, the architect
- * exists) are phase 4's; this enforces only the key's shape.
+ * Add a grant, or update the one with this key (its creation time is kept): a mail grant's mode,
+ * and a role grant's registration, which rebinds a role grant made under an earlier registration
+ * to the one it is written under. The checks a human's command makes first (the workspace is
+ * registered, the architect exists, the listing names a coordinator) are the routes'; this
+ * enforces the key's shape, a mode exactly for mail, and a registration exactly for the role.
  */
-export function putGrant(db: Database.Database, grant: PeerGrantKey & { mode: PeerGrantMode }, now: number): PeerGrant {
+export function putGrant(db: Database.Database, grant: PeerGrantInput, now: number): PeerGrant {
   const key = grantKeyColumns(grant);
-  const mode = oneOf(grant.mode, PEER_GRANT_MODES, 'grant mode');
+  const mode = key.capability === 'mail' ? oneOf(grant.mode, PEER_GRANT_MODES, 'grant mode') : '';
+  if (key.capability !== 'mail' && grant.mode !== null) {
+    throw new Error(`peer store: a ${key.capability} grant has no mode`);
+  }
+  const registration = grant.registration ?? null;
+  if ((key.subject === 'coordinator') !== (registration !== null)) {
+    throw new Error(`peer store: a grant names a registration exactly when its subject is the coordinator role (subject ${key.subject})`);
+  }
   const at = epochMs(now, 'now');
   db.prepare(
-    `INSERT INTO peer_grants (peer_tower_id, workspace_path, scope, architect, mode, created_at, updated_at)
-     VALUES (@peer_tower_id, @workspace_path, @scope, @architect, @mode, @at, @at)
-     ON CONFLICT(peer_tower_id, workspace_path, scope, architect) DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at`,
-  ).run({ ...key, mode, at });
-  const row = db
-    .prepare('SELECT * FROM peer_grants WHERE peer_tower_id = @peer_tower_id AND workspace_path = @workspace_path AND scope = @scope AND architect = @architect')
-    .get(key) as DbPeerGrant;
-  return toGrant(row);
+    `INSERT INTO peer_grants (subject, peer_tower_id, capability, workspace_path, scope, architect, mode, registration, created_at, updated_at)
+     VALUES (@subject, @peer_tower_id, @capability, @workspace_path, @scope, @architect, @mode, @registration, @at, @at)
+     ON CONFLICT(subject, peer_tower_id, capability, workspace_path, scope, architect)
+     DO UPDATE SET mode = excluded.mode, registration = excluded.registration, updated_at = excluded.updated_at`,
+  ).run({ ...key, mode, registration: registration === null ? '' : nonEmpty(registration, 'role grant registration'), at });
+  return toGrant(db.prepare(`SELECT * FROM peer_grants WHERE ${GRANT_KEY_WHERE}`).get(key) as DbPeerGrant);
 }
 
 /** Remove one grant. Returns true if it existed. */
-export function removeGrant(db: Database.Database, key: PeerGrantKey): boolean {
-  const info = db
-    .prepare('DELETE FROM peer_grants WHERE peer_tower_id = @peer_tower_id AND workspace_path = @workspace_path AND scope = @scope AND architect = @architect')
-    .run(grantKeyColumns(key));
-  return info.changes > 0;
+export function removeGrant(db: Database.Database, key: PeerGrantKeyInput): boolean {
+  return db.prepare(`DELETE FROM peer_grants WHERE ${GRANT_KEY_WHERE}`).run(grantKeyColumns(key)).changes > 0;
 }
 
 /**
- * Remove every grant that covers one workspace, from any peer and in any scope but `all`
+ * Remove every grant that covers one workspace, from any subject and in any scope that names one
  * (Spec 2041: the workspace was removed). Returns how many were removed.
  */
 export function removeGrantsForWorkspace(db: Database.Database, workspacePath: string): number {
   return db.prepare('DELETE FROM peer_grants WHERE workspace_path = ?').run(nonEmpty(workspacePath, 'grant workspace')).changes;
 }
 
-/** Every grant, or a peer's, in a stable order. With none, this Tower admits no remote mail. */
-export function listGrants(db: Database.Database, peerTowerId?: string): PeerGrant[] {
-  const rows = (
-    peerTowerId === undefined
-      ? db.prepare('SELECT * FROM peer_grants ORDER BY peer_tower_id, workspace_path, scope, architect').all()
-      : db.prepare('SELECT * FROM peer_grants WHERE peer_tower_id = ? ORDER BY workspace_path, scope, architect').all(peerTowerId)
-  ) as DbPeerGrant[];
+/**
+ * Whose grants to list: a Tower's (`towerId`), the coordinator role's, or both, as the grants
+ * considered for one request are (Spec 2125 section 2, check 3).
+ */
+export interface PeerGrantSubjects {
+  towerId: string | null;
+  coordinator: boolean;
+}
+
+const GRANT_ORDER = "CASE subject WHEN 'tower' THEN 0 ELSE 1 END, peer_tower_id, capability, workspace_path, scope, architect";
+
+/**
+ * Grants in a stable order, a Tower's before the role's: every grant; one Tower's (`peerTowerId`,
+ * as before Spec 2125); or those of a Tower, the role, or both. With none, this Tower admits no
+ * remote mail and answers no read.
+ */
+export function listGrants(db: Database.Database, which?: string | PeerGrantSubjects): PeerGrant[] {
+  const subjects: PeerGrantSubjects | undefined = typeof which === 'string' ? { towerId: which, coordinator: false } : which;
+  let rows: DbPeerGrant[];
+  if (subjects === undefined) {
+    rows = db.prepare(`SELECT * FROM peer_grants ORDER BY ${GRANT_ORDER}`).all() as DbPeerGrant[];
+  } else {
+    rows = db
+      .prepare(
+        `SELECT * FROM peer_grants
+         WHERE (subject = 'tower' AND peer_tower_id = @tower) OR (subject = 'coordinator' AND @coordinator = 1)
+         ORDER BY ${GRANT_ORDER}`,
+      )
+      .all({ tower: subjects.towerId ?? '', coordinator: subjects.coordinator ? 1 : 0 }) as DbPeerGrant[];
+  }
   return rows.map(toGrant);
 }
 
@@ -906,6 +1277,12 @@ export interface PeerRecordInput {
   payloadSize: number | null;
   outcome: PeerOutcome;
   reason: string | null;
+  /** A query's read (Spec 2125); `null` (or absent) for a message, and for a query recorded without one. */
+  queryWhat?: PeerQueryWhat | null;
+  /** An answered query's size in bytes, never its content; `null` (or absent) otherwise. */
+  answerSize?: number | null;
+  /** Inbound: the grant subject that admitted it (Spec 2125); `null` (or absent) when none did, and outbound. */
+  admittedBy?: PeerGrantSubject | null;
 }
 
 /** A flooded attempt, counted rather than stored (Departures, C5). */
@@ -916,6 +1293,10 @@ export interface PeerAggregateInput {
   sender: { peerTowerId: string } | { tunnelSession: string };
   outcome: PeerOutcome;
   reason: string | null;
+  /** Kept apart in the count, so a minute of one read is not counted with discovery or mail. */
+  queryWhat?: PeerQueryWhat | null;
+  /** Kept apart in the count, so what the role admitted is not counted with what a Tower grant did. */
+  admittedBy?: PeerGrantSubject | null;
 }
 
 export interface PeerRecordRow extends PeerRecordInput {
@@ -943,6 +1324,13 @@ interface DbPeerRecord {
   payload_size: number | null;
   outcome: string;
   reason: string | null;
+  query_what: string | null;
+  answer_size: number | null;
+  admitted_by: string | null;
+}
+
+function optionalOneOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T | null {
+  return value === null || value === undefined ? null : oneOf(value, allowed, what);
 }
 
 function toRecord(row: DbPeerRecord): PeerRecordRow {
@@ -963,6 +1351,9 @@ function toRecord(row: DbPeerRecord): PeerRecordRow {
     payloadSize: row.payload_size,
     outcome: oneOf(row.outcome, OUTCOMES, 'record outcome'),
     reason: reasonToken(row.reason, 'record reason'),
+    queryWhat: optionalOneOf(row.query_what, PEER_QUERY_WHATS, 'record query read'),
+    answerSize: row.answer_size,
+    admittedBy: optionalOneOf(row.admitted_by, PEER_GRANT_SUBJECTS, 'record admitting subject'),
   };
 }
 
@@ -972,8 +1363,8 @@ export function insertRecord(db: Database.Database, record: PeerRecordInput): nu
   const info = db
     .prepare(
       `INSERT INTO peer_records (direction, first_at, last_at, count, aggregate_key, kind, peer_tower_id, peer_slug, tunnel_session,
-                                 message_id, from_address, to_address, payload_size, outcome, reason)
-       VALUES (?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                 message_id, from_address, to_address, payload_size, outcome, reason, query_what, answer_size, admitted_by)
+       VALUES (?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       oneOf(record.direction, PEER_RECORD_DIRECTIONS, 'record direction'),
@@ -989,29 +1380,39 @@ export function insertRecord(db: Database.Database, record: PeerRecordInput): nu
       record.payloadSize === null ? null : nonNegativeInt(record.payloadSize, 'payload size'),
       oneOf(record.outcome, OUTCOMES, 'record outcome'),
       reasonToken(record.reason, 'record reason'),
+      optionalOneOf(record.queryWhat, PEER_QUERY_WHATS, 'record query read'),
+      record.answerSize == null ? null : nonNegativeInt(record.answerSize, 'answer size'),
+      optionalOneOf(record.admittedBy, PEER_GRANT_SUBJECTS, 'record admitting subject'),
     );
   return Number(info.lastInsertRowid);
 }
 
 /**
- * Count one flooded attempt: the row for its direction, sender, outcome, reason and minute
- * gains one, keeping the first and last times; the first attempt of a minute creates it.
+ * Count one flooded attempt: the row for its direction, sender, outcome, reason, read, admitting
+ * subject and minute gains one, keeping the first and last times; the first attempt of a minute
+ * creates it. A counted row has no answer size, since it stands for many attempts.
  */
 export function countAggregate(db: Database.Database, attempt: PeerAggregateInput): void {
   const at = epochMs(attempt.at, 'record time');
   const direction = oneOf(attempt.direction, PEER_RECORD_DIRECTIONS, 'record direction');
   const outcome = oneOf(attempt.outcome, OUTCOMES, 'record outcome');
   const reason = reasonToken(attempt.reason, 'record reason');
+  const queryWhat = optionalOneOf(attempt.queryWhat, PEER_QUERY_WHATS, 'record query read');
+  const admittedBy = optionalOneOf(attempt.admittedBy, PEER_GRANT_SUBJECTS, 'record admitting subject');
   const peerTowerId = 'peerTowerId' in attempt.sender ? nonEmpty(attempt.sender.peerTowerId, 'sender Tower id') : null;
   const tunnelSession = 'tunnelSession' in attempt.sender ? nonEmpty(attempt.sender.tunnelSession, 'tunnel session') : null;
   const minute = Math.floor(at / MINUTE_MS) * MINUTE_MS;
-  const key = JSON.stringify([direction, peerTowerId, tunnelSession, outcome, reason, minute]);
+  // The two Spec 2125 fields join the key only when one is set: a count with neither (an unverified
+  // request's, say) keeps the key it had before them. A rate-limited message now carries the grant
+  // subject that admitted it, so its rows split by subject.
+  const extra = queryWhat === null && admittedBy === null ? [] : [queryWhat, admittedBy];
+  const key = JSON.stringify([direction, peerTowerId, tunnelSession, outcome, reason, minute, ...extra]);
   db.prepare(
-    `INSERT INTO peer_records (direction, first_at, last_at, count, aggregate_key, peer_tower_id, tunnel_session, outcome, reason)
-     VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)
+    `INSERT INTO peer_records (direction, first_at, last_at, count, aggregate_key, peer_tower_id, tunnel_session, outcome, reason, query_what, admitted_by)
+     VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(aggregate_key) WHERE aggregate_key IS NOT NULL
      DO UPDATE SET count = count + 1, first_at = MIN(first_at, excluded.first_at), last_at = MAX(last_at, excluded.last_at)`,
-  ).run(direction, at, at, key, peerTowerId, tunnelSession, outcome, reason);
+  ).run(direction, at, at, key, peerTowerId, tunnelSession, outcome, reason, queryWhat, admittedBy);
 }
 
 /** The record, newest first; a peer's when `peerTowerId` is given. */
@@ -1035,14 +1436,17 @@ export interface PeerPruneResult {
   records: number;
   outbox: number;
   accepted: number;
+  /** Recorded changes of the account's coordinator (Spec 2125), pruned with the record. */
+  coordinatorChanges: number;
 }
 
 /**
  * Remove what the peer tables no longer need to keep. The retention asked for is raised to
  * {@link PEER_MIN_RETENTION_DAYS}, since a Tower keeps its record for at least 30 days.
  * Removes record rows, ordinary and aggregate, last touched before the retention; resolved
- * outbox rows resolved before it; and accepted-once rows past their own expiry, which does
- * not depend on the retention. A held outbox row is never removed.
+ * outbox rows resolved before it; recorded coordinator changes observed before it; and
+ * accepted-once rows past their own expiry, which does not depend on the retention. A held
+ * outbox row is never removed.
  */
 export function prunePeerStorage(db: Database.Database, retentionDays: number, now: number): PeerPruneResult {
   if (!Number.isFinite(retentionDays)) {
@@ -1058,5 +1462,6 @@ export function prunePeerStorage(db: Database.Database, retentionDays: number, n
       .prepare("DELETE FROM peer_outbox WHERE state != 'held' AND resolved_at IS NOT NULL AND resolved_at < ?")
       .run(cutoff).changes,
     accepted: db.prepare('DELETE FROM peer_accepted WHERE expires_at < ?').run(at).changes,
+    coordinatorChanges: db.prepare('DELETE FROM peer_coordinator_changes WHERE at < ?').run(cutoff).changes,
   }))();
 }

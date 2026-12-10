@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../commands/tower-cloud.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../commands/tower-cloud.js')>()),
-  towerRegister: vi.fn(async () => {}),
+  towerRegister: vi.fn(async () => 0),
 }));
 
 vi.mock('../utils/logger.js', () => ({
@@ -59,6 +59,21 @@ describe('Issue #2108: afx tower connect flags', () => {
 
   it('--name reaches towerRegister', async () => {
     expect(await connectWith('--name', 'lab-box')).toMatchObject({ name: 'lab-box' });
+  });
+
+  it("Spec 2125: the coordinator answers and the human's flag reach towerRegister, and its exit status is the command's", async () => {
+    expect(await connectWith('--allow-coordinator', '--a-human-explicitly-approved-this')).toMatchObject({
+      allowCoordinator: true,
+      humanApproved: true,
+    });
+    vi.mocked(towerRegister).mockClear();
+    const denied = await connectWith('--deny-coordinator');
+    expect(denied).toMatchObject({ denyCoordinator: true });
+    expect(denied.allowCoordinator).toBeUndefined();
+    vi.mocked(towerRegister).mockClear();
+    vi.mocked(towerRegister).mockResolvedValueOnce(1);
+    await expect(runAgentFarm(['tower', 'connect'])).rejects.toThrow('__exit__');
+    expect(exit).toHaveBeenCalledWith(1);
   });
 
   it('--name with --reauth is refused before anything runs', async () => {
