@@ -249,3 +249,17 @@ an over-limit paste through the stand-in relay into a scratch Tower.
   the upload, and the reset can discard the 408 first. It accepts either now (8/8 alone, 28/28 x3 whole file).
 - Flaky, not mine: issue-2126-retired-names.e2e.test.ts failed once in Tower Integration on 3b672b1db (reads
   Tower's output as soon as the port opens); named in the PR, told the architect.
+- Architect's integration review on cfe74679c: APPROVE; asked to SEE the paste limit in a browser. Wrote
+  e2e/bugfix-2161-paste-limit.test.ts (Playwright, decisions config: scratch Tower, own port/state/socket dirs) and a
+  VS Code unit test of the command's message (real SDK client, stubbed fetch).
+- The browser test found an EXISTING bug: an image pasted by a paste event (context menu, phone long-press) was never
+  uploaded. xterm.js's paste handler on its focused textarea calls stopPropagation, so Terminal's bubbling listener on
+  the container never saw a real paste, and only the clipboard's text went in. The jsdom tests dispatch on the container
+  with xterm mocked, which hid it. Architect said fix in place: capture-phase listener, stopPropagation only when
+  Terminal takes an image (sent or refused). Text paste unchanged; image+text now pastes the image on both paths
+  (before: the shortcut pasted the image, the paste event the text).
+- Suite: 10 cases (2 paths x image over/at the limit, text only, image+text at/over the limit). Mutations, each run on
+  a rebuilt dashboard: old Terminal -> the 4 paste-event image cases fail; no page size check -> the 4 over-limit cases;
+  text pasted twice -> the text case (2 vs 1); no stopPropagation -> the 2 image+text paste-event cases.
+- Load rule (architect, 01:32Z): heavy runs one at a time, only under a 1-minute load of 18; waited for it twice.
+- Windows Unit on cfe74679c: only peer-pipeline (#2069) failed, twice; reran.

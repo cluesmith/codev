@@ -55,7 +55,7 @@ jobs:
       # dir.
       # It runs even when the suite above fails, but not when there is no browser to launch
       # (#1935): a failed install is reported once, at its own step, not as launch errors.
-      - name: Run Decisions tab and workspace SVG tests
+      - name: Run Decisions tab, workspace SVG and paste-limit tests
         if: ${{ !cancelled() && steps.install-browsers.outcome == 'success' }}
         working-directory: packages/codev
         env:
