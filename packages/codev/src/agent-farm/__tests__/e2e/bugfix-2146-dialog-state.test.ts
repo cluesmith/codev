@@ -3,7 +3,8 @@
  *
  * Tower serves an agent whose screen shows a dialog only a person answers (here Claude Code's
  * "This session belongs to another account") as `needs-input` with a `dialog` detail, and records a
- * hold there as `busy:dialog:account`. This mocks `/api/state`, `/api/overview` and `/api/inbox` and
+ * hold there under the gate detail `dialog:account`, shown as `busy:dialog (…)`. This mocks
+ * `/api/state`, `/api/overview` and `/api/inbox` and
  * asserts, in a real browser against the built dashboard bundle:
  *
  *   - the builder card says what the builder waits at, in words, even for a builder at a porch gate;

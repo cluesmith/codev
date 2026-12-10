@@ -112,18 +112,19 @@ export async function submitUnlessRecognisedScreen(
 
 /**
  * The served state of an agent whose screen shows `detail`: `needs-input`, with the screen's words
- * as a `dialog` detail. Unchanged when it shows none, and for a dead agent, whose last screen
- * outlives it.
+ * as a `dialog` detail, since `drawnAt`: the session's last output, which a screen waiting for a
+ * person is (its draw), or now when unknown. Unchanged when it shows none, and for a dead agent,
+ * whose last screen outlives it.
  */
 export function withRecognisedScreen(
   served: ServedAgentState | null,
   detail: RecognisedScreenDetail | null,
-  now: number = Date.now(),
+  drawnAt: number = Date.now(),
 ): ServedAgentState | null {
   if (detail === null || served?.state === 'dead') return served;
   return {
     state: 'needs-input',
-    since: served?.since ?? new Date(now).toISOString(),
+    since: new Date(Number.isFinite(drawnAt) ? drawnAt : Date.now()).toISOString(),
     source: 'tower',
     alive: served?.alive ?? null,
     activity: served?.activity ?? null,

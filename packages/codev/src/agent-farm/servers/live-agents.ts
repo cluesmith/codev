@@ -67,6 +67,7 @@ export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup
       agentState: withRecognisedScreen(
         serveAgentState(agentWorkspace, architectName, { blocked: false, blockedSince: null, phase: '' }),
         peekRecognisedScreen(session, { kind: 'architect', scope: agentWorkspace }),
+        session.lastDataAt,
       ),
       lastDataAt,
     });
@@ -119,7 +120,7 @@ export function applyLiveAgentFacts(
 ): LiveAgentFacts {
   const agentWorkspace = normalizeWorkspacePath(workspaceRoot);
   const builderTabIds = new Map<string, string>();
-  const screens = new Map<string, RecognisedScreenDetail>();
+  const screens = new Map<string, { screen: RecognisedScreenDetail; drawnAt: number }>();
   for (const [builderId, terminalId] of entry.builders) {
     const ptySession = manager.getSession(terminalId);
     if (!ptySession) { continue; }
@@ -128,7 +129,7 @@ export function applyLiveAgentFacts(
     builder.lastDataAt = new Date(ptySession.lastDataAt).toISOString();
     builderTabIds.set(builder.roleId!, builderId);
     const screen = peekRecognisedScreen(ptySession, { kind: 'builder', scope: agentWorkspace });
-    if (screen !== null) screens.set(builder.roleId!, screen);
+    if (screen !== null) screens.set(builder.roleId!, { screen, drawnAt: ptySession.lastDataAt });
   }
 
   for (const builder of builders) {
@@ -139,7 +140,8 @@ export function applyLiveAgentFacts(
         blockedSince: builder.blockedSince,
         phase: builder.phase,
       }),
-      screens.get(builder.roleId) ?? null,
+      screens.get(builder.roleId)?.screen ?? null,
+      screens.get(builder.roleId)?.drawnAt,
     );
   }
 

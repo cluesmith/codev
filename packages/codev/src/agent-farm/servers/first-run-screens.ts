@@ -149,7 +149,10 @@ function dialogAtBottom(lines: readonly string[]): { heading: readonly string[];
   while (top >= 0 && !RULE.test(lines[top])) top--;
   // With no top rule on screen the dialog's heading cannot be told from the transcript above it,
   // so it has none: the shape still names a dialog, but never by words that may only be quoted.
-  return { heading: top >= 0 ? lines.slice(top + 1, selected) : [], choices: lines.slice(selected, footer) };
+  // The choices run from the top of the box, so a selection moved down the list still has the
+  // choices above it (CMAP).
+  if (top < 0) return { heading: [], choices: lines.slice(selected, footer) };
+  return { heading: lines.slice(top + 1, selected), choices: lines.slice(top + 1, footer) };
 }
 
 /**

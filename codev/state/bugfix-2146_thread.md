@@ -50,3 +50,27 @@
 - Surprise: the sdk imports codev-types as types only (zero runtime deps), so the shared error code
   is mirrored as a local constant typed against it, as REMOTE_HELD_ON_FAULT already was.
 - `afx status` names no `afx interrupt` in its held-mail hint when a hold is at a recognised screen.
+
+## 2026-12-10 pr
+
+- Merged main (the coordinator PR) into the branch: one conflict, the sdk tower-client's shared
+  type-import line; kept main's and added the new error code.
+- Load rule raised to 30 by the owner mid-run.
+- Porch check: the afx skill edit needed the shipped-skill hash history regenerated
+  (`generate-skill-hashes`), which only the full suite caught. `spec-1647-posix-script-exec`
+  (the TERM-trap timeout test) failed once and passed on rerun: flaky, unrelated, named in the PR.
+- `apps/web` MachineView mount test fails on this Mac's Node v26 (its global `localStorage` is
+  undefined there, so `lib/api.ts` throws before any fetch); unrelated, named in the PR.
+- PR #2184. CMAP round 1: codex REQUEST_CHANGES (the screen was read before the per-terminal lock,
+  so a dialog drawn while keys waited for it could still take them); claude APPROVE with minor
+  notes. Round 2: codex REQUEST_CHANGES again (peek() returns null for unparsed output, so a
+  just-drawn dialog read as clear). Final shape: keys are written only when a read INSIDE the lock
+  is clear; an unread screen flushes and retries (3 attempts) and is then refused, saying so; an
+  interrupt's mailbox row is made and claimed inside that locked write, so a refusal leaves no
+  row; the delayed ^C flushes first and fires only on a clear read.
+- Declined #2182 (repeating no-live-pty notice) as not small: the drainer's once-per-episode guard
+  lasts a Tower lifetime, so the repeat needs a repro; handed to bugfix-2182 with that finding.
+- Round 3: codex COMMENT (non-blocking: a selection moved below "Exit Claude Code" lost the
+  account label; a dialog's age reused the previous state's `since`), claude APPROVE (doc nits).
+  Fixed all: the account dialog's choices are read from the whole box under its top rule, and a
+  dialog's `since` is the session's last output (its draw).

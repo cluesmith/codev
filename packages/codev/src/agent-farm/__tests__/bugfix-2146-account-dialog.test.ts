@@ -133,6 +133,18 @@ describe('Issue #2146 — the recorded dialog is named, everywhere the screen is
   });
 });
 
+describe('Issue #2146 — the account dialog with its selection moved (CMAP)', () => {
+  it('is still the account dialog when the person has moved the selection down its list', async () => {
+    const [cols, rows] = sizeOf(RECORDED[1]);
+    const text = await viewportText(fixture(RECORDED[1]), cols, rows);
+    // As drawn: "  ❯ Exit Claude Code" above "    Change login". Move the mark down one.
+    const moved = text.replace('  ❯ Exit Claude Code', '    Exit Claude Code').replace('    Change login', '  ❯ Change login');
+    expect(moved).toContain('  ❯ Change login');
+    expect(moved).not.toContain('❯ Exit Claude Code');
+    expect(recognizeDialog('claude', moved)).toBe('account');
+  });
+});
+
 describe('Issue #2146 — anchored to the live bottom of the screen', () => {
   it('the recorded dialog lines quoted above a live composer mid-turn are not the dialog: the gate reads a clean prompt', async () => {
     const [cols, rows] = sizeOf(QUOTED);
@@ -224,8 +236,12 @@ describe('Issue #2146 — the words', () => {
       state: 'idle', since: '2026-12-09T19:03:00.000Z', source: 'harness', alive: true,
       activity: 'idle', activityAt: '2026-12-09T19:03:00.000Z', backgroundWork: false,
     };
-    const served = withRecognisedScreen(idle, 'dialog:account')!;
-    expect(served).toEqual({ ...idle, state: 'needs-input', source: 'tower', needsInput: { kind: 'dialog', summary: ACCOUNT_WORDS } });
+    // Since the dialog was drawn (the session's last output), not since the state before it (CMAP).
+    const served = withRecognisedScreen(idle, 'dialog:account', Date.parse('2026-12-09T21:40:00Z'))!;
+    expect(served).toEqual({
+      ...idle, state: 'needs-input', since: '2026-12-09T21:40:00.000Z', source: 'tower',
+      needsInput: { kind: 'dialog', summary: ACCOUNT_WORDS },
+    });
     expect(describeNeedsInput(served.needsInput)).toBe(ACCOUNT_WORDS);
     // No screen, or a dead agent whose last screen outlives it: unchanged.
     expect(withRecognisedScreen(idle, null)).toBe(idle);
