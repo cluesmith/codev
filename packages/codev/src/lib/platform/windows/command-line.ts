@@ -46,6 +46,11 @@ export function unquoteWindowsCommandLine(cmdline: string): string {
  * argument: whitespace outside quotes ends it; `2n` backslashes before a `"` become `n` and the
  * quote opens or closes a quoted run; `2n+1` become `n` and a literal `"`; other backslashes are
  * literal; consecutive quotes follow the system's rule (a third quote in a row is a literal one).
+ *
+ * That is shell32's rule, as Wine reproduces it: inside quotes, `""` gives a literal `"` and ends
+ * the quoted run (`"a""b c"` is `a"b` and `c`). Programs built on the post-2008 C runtime, node.exe
+ * among them, keep the run open there (`a"b c`). libuv's quoting, which Tower's spawns use, never
+ * writes `""`, so a real shellper's line splits the same under both.
  */
 export function splitWindowsCommandLine(cmdline: string): string[] {
   const args: string[] = [];

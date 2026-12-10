@@ -146,11 +146,34 @@ export function isShellperProcess(proc: ProcessLine, windows: boolean = isWindow
 
 /**
  * POSIX: a process whose line has a shellper's shape but whose program the process table did not
- * give (it exited between the two reads, or the read failed). It is not a shellper; a reader that
- * stops shellpers names it rather than stop it.
+ * give (another user's process, one gone between the reads, or a failed read). It is not a
+ * shellper; a reader that stops shellpers names it rather than stop it.
  */
 export function isUnreadShellper(proc: ProcessLine, windows: boolean = isWindows()): boolean {
   return !windows && proc.program === undefined && configOfJoinedArgv(proc.cmdline) !== null;
+}
+
+/**
+ * `isUnreadShellper`, for the Tower whose socket directory is `socketDir`: its config's
+ * `socketPath` is in that directory, the scope a read shellper gets (`isShellperInScope`). Another
+ * user's shellper, whose program Linux will not show this user, names its own socket directory,
+ * so it never holds up this Tower's readers. Always false on Windows, where nothing is unread.
+ */
+export function isUnreadShellperInScope(proc: ProcessLine, socketDir: string): boolean {
+  if (isWindows() || proc.program !== undefined) return false;
+  return socketPathInDir(socketPathOfConfig(configOfJoinedArgv(proc.cmdline)), socketDir);
+}
+
+/** The `socketPath` field of a POSIX config argument, parsed whole; null when absent or empty. */
+function socketPathOfConfig(config: string | null): string | null {
+  if (config === null) return null;
+  const socketPath = (JSON.parse(config) as { socketPath?: unknown }).socketPath;
+  return typeof socketPath === 'string' && socketPath !== '' ? socketPath : null;
+}
+
+/** Whether a POSIX `socketPath` is a socket directly in `socketDir`. */
+function socketPathInDir(socketPath: string | null, socketDir: string): boolean {
+  return socketPath !== null && path.posix.dirname(path.posix.normalize(socketPath)) === path.posix.resolve(socketDir);
 }
 
 /**
@@ -160,10 +183,7 @@ export function isUnreadShellper(proc: ProcessLine, windows: boolean = isWindows
  * process is not a shellper or the config names no socket.
  */
 export function shellperSocketPath(proc: ProcessLine): string | null {
-  const config = shellperConfigOf(proc, false);
-  if (config === null) return null;
-  const socketPath = (JSON.parse(config) as { socketPath?: unknown }).socketPath;
-  return typeof socketPath === 'string' && socketPath !== '' ? socketPath : null;
+  return socketPathOfConfig(shellperConfigOf(proc, false));
 }
 
 /**
@@ -187,8 +207,7 @@ export function isShellperInScope(proc: ProcessLine, socketDir: string): boolean
     const configured = config === null ? null : readJsonStringField(config, 'socketDir');
     return configured !== null && sameWindowsPath(configured, socketDir);
   }
-  const socketPath = shellperSocketPath(proc);
-  return socketPath !== null && path.posix.dirname(path.posix.normalize(socketPath)) === path.posix.resolve(socketDir);
+  return socketPathInDir(shellperSocketPath(proc), socketDir);
 }
 
 /**
@@ -203,8 +222,9 @@ export function towerSocketDir(env: NodeJS.ProcessEnv = process.env): string {
 /**
  * The shellpers in a process table that belong to the Tower whose socket directory is
  * `socketDir`, and the others (#2117): a force stop of one Tower must not reach another's
- * sessions on the same machine. `unread` are processes with a shellper's line whose program could
- * not be read (`isUnreadShellper`): in neither list, never stopped. `selfPid` (the caller) is in none.
+ * sessions on the same machine. `unread` are processes with a shellper's line for this Tower whose
+ * program could not be read (`isUnreadShellperInScope`): in neither list, never stopped. `selfPid`
+ * (the caller) is in none.
  */
 export function shellpersOfTower(
   entries: ReadonlyArray<{ pid: number } & ProcessLine>,
@@ -216,7 +236,7 @@ export function shellpersOfTower(
   const unread: number[] = [];
   for (const entry of entries) {
     if (entry.pid === selfPid) continue;
-    if (isUnreadShellper(entry)) unread.push(entry.pid);
+    if (isUnreadShellperInScope(entry, socketDir)) unread.push(entry.pid);
     if (!isShellperProcess(entry)) continue;
     (isShellperInScope(entry, socketDir) ? ours : others).push(entry.pid);
   }

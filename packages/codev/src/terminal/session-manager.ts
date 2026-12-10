@@ -43,7 +43,7 @@ import { killSessionTree, waitForTreeExit, TreeTableUnreadableError, type TreeSn
 import { getTowerJobHelper, sessionJobName, type JobAssignOutcome, type WindowsJobHelper } from '../lib/platform/windows/job-objects.js';
 import { listProcessCensus } from '../agent-farm/servers/process-census.js';
 import { WINDOWS_CENSUS_TIMEOUT_MS } from '../lib/platform/windows/process-census.js';
-import { isShellperInScope, isUnreadShellper, shellperConfigOf, shellperSocketPath } from './shellper-cmdline.js';
+import { isShellperInScope, isUnreadShellperInScope, shellperConfigOf, shellperSocketPath } from './shellper-cmdline.js';
 import { readJsonStringField } from './shellper-config-field.js';
 import { isDeliberateExit, type ExitMessage } from './shellper-protocol.js';
 import { DEFER_PTY_DEADLINE_MS } from './shellper-process.js';
@@ -1235,7 +1235,7 @@ export class SessionManager extends EventEmitter {
       // socketDir (`/run` never matches `/run2`). A process whose command line only mentions the
       // script or the directory is not one, nor is one that does not run node (#2201).
       for (const entry of census) {
-        if (isUnreadShellper(entry)) {
+        if (isUnreadShellperInScope(entry, this.config.socketDir)) {
           this.log(`Orphan scan: pid ${entry.pid} has a shellper's command line but what it runs could not be read; left running`);
           continue;
         }

@@ -164,7 +164,8 @@ jobs:
   # lose that race often, as an uncaught ERR_INTERNAL_ASSERTION. The unit job pins Node 22;
   # this runs only the tunnel, relay and peer test files, and the paste-through-tunnel e2e, on
   # the current Node release line, so a Node release that changes the race fails here first.
-  # Its exit code is taken as is: an unhandled error fails it.
+  # Its exit code is taken as is: an unhandled error fails it. It also runs #2201's real-shellper
+  # census e2e on that line (its last step); the job keeps its name, a check name others may require.
   tunnel-current-node:
     name: Tunnel Tests (current Node)
     needs: push-kind
@@ -206,9 +207,11 @@ jobs:
         working-directory: packages/codev
         run: pnpm exec vitest run --config vitest.e2e.config.ts src/agent-farm/__tests__/bugfix-2161-paste-through-tunnel.e2e.test.ts
 
-      # #2201: a real shellper must read as one through the census (`ps -o ucomm` is `node`) on the
-      # current Node line too; a runtime that renames its main thread would hide every shellper from
-      # cleanup, the orphan scan and the force stop. The Tower integration job covers the pinned line.
+      # #2201: a real shellper must read as one through the census on the current Node line too. On
+      # Linux the census reads a process's program from /proc/<pid>/exe, because `ucomm` is the main
+      # thread's name there and Node v26.15.0 renamed it `node-MainThread` (this test caught it). It
+      # is the guard against the next such change, which would hide every shellper from cleanup, the
+      # orphan scan and the force stop. The Tower integration job runs it on the pinned line.
       - name: Run the real-shellper census e2e
         working-directory: packages/codev
         run: pnpm exec vitest run --config vitest.e2e.config.ts --reporter=verbose src/terminal/__tests__/bugfix-2201-real-shellper-census.e2e.test.ts

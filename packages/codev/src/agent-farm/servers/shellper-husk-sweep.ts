@@ -27,7 +27,7 @@ import { listProcessCensus, type ProcessCensusEntry } from './process-census.js'
 import { getProcessStartTime, PID_REUSE_TOLERANCE_MS } from '../../terminal/session-manager.js';
 import { reapShellpers } from './architect-session-holder.js';
 import { processes, type StartTimeLookup } from '../../lib/platform/processes.js';
-import { isShellperInScope, isUnreadShellper, shellperTeardownIdentities } from '../../terminal/shellper-cmdline.js';
+import { isShellperInScope, isUnreadShellperInScope, shellperTeardownIdentities } from '../../terminal/shellper-cmdline.js';
 
 /**
  * True for the console host ConPTY runs under a Windows PTY owner
@@ -213,7 +213,7 @@ export async function sweepShellperHusks(
   });
 
   // A shellper's line whose program the census could not read is not swept: named here (#2201).
-  const unread = census.filter((entry) => isUnreadShellper(entry)).map((entry) => entry.pid);
+  const unread = census.filter((entry) => isUnreadShellperInScope(entry, opts.socketDir)).map((entry) => entry.pid);
   if (unread.length > 0) opts.log?.(`Not sweeping ${unread.length} process(es) with a shellper's command line whose program could not be read: ${unread.join(', ')}`);
 
   if (pids.length > 0) {

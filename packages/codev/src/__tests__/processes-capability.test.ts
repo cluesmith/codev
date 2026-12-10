@@ -43,7 +43,7 @@ import { processes } from '../lib/platform/processes.js';
 import { posixProcesses, readProcCwds, readProcStartTime, readStartTimes } from '../lib/platform/posix/processes.js';
 import { windowsProcesses } from '../lib/platform/windows/processes.js';
 import { PID_REUSE_TOLERANCE_MS } from '../terminal/pid-reuse.js';
-import { useHostPlatform } from './helpers/host-platform.js';
+import { forceHostPlatform, useHostPlatform } from './helpers/host-platform.js';
 
 beforeEach(() => {
   childProcess.execFile.mockReset();
@@ -261,7 +261,9 @@ describe('Spec 1448 — strict census: a failed read rejects where census() reso
   });
 
   it('a readable table resolves the same entries census() gives', async () => {
-    // The table, and the census's second read (#2201): what each process runs.
+    // The table, and the census's program read (#2201): on macOS `ps -o ucomm`, which this mock
+    // answers (Linux reads /proc/<pid>/exe instead, tested in process-census.test.ts).
+    forceHostPlatform('darwin');
     childProcess.execFile.mockImplementation((...args: unknown[]) => {
       const cb = args[args.length - 1] as (err: Error | null, stdout: string, stderr: string) => void;
       const programs = (args[1] as string[]).includes('pid=,ucomm=');

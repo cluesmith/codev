@@ -424,6 +424,14 @@ describe("#2201: Tower's orphan scan, which kills what it finds", () => {
     expect(lines.some((line) => line.includes('pid 12349') && line.includes('could not be read'))).toBe(true);
   });
 
+  it("another user's shellper, unread (Linux shows no other user's exe) and with its socket in its own directory, is not this Tower's: not named", async () => {
+    const lines: string[] = [];
+    const theirs: [number, string] = [12350, shellperLine({ cwd: '/home/them/ws', socketPath: '/home/them/.codev/run/shellper-1.sock' })];
+    const found = await scan([shellperRow, theirs], { 12350: null }, (line) => lines.push(line));
+    expect(found).toEqual([{ pid: 12345, socketPath: `${RUN}/shellper-1.sock` }]);
+    expect(lines.some((line) => line.includes('12350'))).toBe(false);
+  });
+
   it('reads a process table past 1 MB, as a busy machine has, rather than finding nothing', async () => {
     const others: Array<[number, string]> = Array.from({ length: 600 }, (_, i) => [20000 + i, `node /srv/app-${i}.js ${'a'.repeat(2000)}`]);
     const rows = [...others, shellperRow];
@@ -450,6 +458,12 @@ describe("#2201: workspace removal's look for this Tower's shellpers", () => {
     forceHostPlatform('darwin');
     simulateCensus([real, [12349, shellperLine({ cwd: WT, socketPath: `${RUN}/shellper-2.sock` })]], { 12349: null });
     await expect(towerShellpers()).rejects.toThrow(/12349/);
+  });
+
+  it("another user's unread shellper, its socket in its own directory, never holds the removal up", async () => {
+    forceHostPlatform('darwin');
+    simulateCensus([real, [12350, shellperLine({ cwd: WT, socketPath: '/home/them/.codev/run/shellper-1.sock' })]], { 12350: null });
+    expect(await towerShellpers()).toEqual([{ pid: 12345, cwd: WT }]);
   });
 });
 

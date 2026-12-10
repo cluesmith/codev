@@ -34,6 +34,8 @@ describe('bugfix #2117: a force stop picks only its own Tower\'s shellpers', () 
       shellper(14, '/scratch/a/run/shellper-self.sock'),
       // #2201: a shellper's line whose program was not read is in neither list, and named.
       { ...shellper(15, '/scratch/a/run/shellper-4.sock'), program: undefined },
+      // #2201: unread too, but its socket is another Tower's (another user's): not this one's to name.
+      { ...shellper(16, '/scratch/b/run/shellper-5.sock'), program: undefined },
     ];
     expect(shellpersOfTower(table, '/scratch/a/run', 14)).toEqual({ ours: [10], others: [11, 12], unread: [15] });
   });

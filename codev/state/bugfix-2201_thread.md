@@ -167,3 +167,34 @@ to the executable, `/proc/<pid>/exe`, read only for lines that name the script; 
 - Version managers: fnm and Homebrew resolve to a file named `node` (realpath on this Mac); the
   CI toolcache is measured by the e2e; nvm, Volta, asdf, mise not measured.
 Local: e2e 2 passed + 1 skipped (Linux-only) on macOS; related suites 29 files, 1114 passed.
+
+**CI measurement of the /proc read (49bad1141), both Node lines, Linux 7.0 (Azure):**
+- Node v22.23.5 at `/opt/hostedtoolcache/node/22.23.5/x64/bin/node`: shellper `program="node"`.
+- Node v26.15.0 at `/opt/hostedtoolcache/node/26.15.0/x64/bin/node`: shellper `program="node"`.
+- Runtime copy deleted under a running shellper: link `/tmp/codev-2201-…/bin/node (deleted)`,
+  `program="node"`, still a shellper, still ours. Both lines.
+- The `sh` wrapper reads `dash` (Ubuntu's sh): never a shellper, never stopped.
+- The #2117 test's real stand-in processes also read through the real `/proc` in the Linux unit job.
+One Linux unit failure on that head: `processes-capability.test.ts` 'a readable table…' mocked
+`ps` for the program read without forcing darwin, so on Linux it took the /proc path. Fixed.
+
+**CMAP on 49bad1141:** codex APPROVE (no issues). claude REQUEST_CHANGES: blocking was the PR
+body on GitHub, still the eaaec38 revision (the new body, with the caller map the architect asked
+for, goes up with this head) and Windows on an old head (rerun on the final head). Its others:
+- Taken: unread was unscoped, so on a shared Linux host another user's real shellper (EACCES on
+  its exe) would make `afx workspace remove` refuse for good, and be named by this Tower's orphan
+  scan, husk sweep and force stop. New `isUnreadShellperInScope(proc, socketDir)`: unread counts
+  only when its config's socketPath is in this Tower's socket dir, the scope a read shellper gets.
+  Cleanup's classify keeps the unscoped test (it scopes by the worktree). Tests for each.
+- Taken: the CI step's comment still said `ucomm`; the job comment now names the e2e step (the
+  job keeps its name, a check name others may require).
+- Taken as a doc sentence: `splitWindowsCommandLine` follows shell32's rule as Wine reproduces
+  it (`"a""b c"` is `a"b` and `c`, measured); node.exe's post-2008 C runtime keeps the quoted run
+  open there. libuv never writes `""`, so real shellper lines split the same under both.
+- Stated, not changed: the macOS lenient census's second `ps` costs 0.03 s against the table's
+  0.09 s (measured here), on `/health` too. Narrowing it to `ps -p <pids>` would need exit-status
+  handling for pids gone meanwhile; not worth it for 0.03 s.
+- Scope: the architect accepted one root cause with ten readers (22:57Z) and asked for the map.
+
+**Local on the final tree:** full unit suite 14,778 passed, 119 skipped, 0 failed (load 5-10);
+related suites 29 files 1,114 passed earlier on 49bad1141; e2e on macOS 2 passed + 1 Linux-only.
