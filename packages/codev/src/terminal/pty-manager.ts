@@ -42,6 +42,8 @@ interface ErrorResponse {
 
 export class TerminalManager {
   private sessions: Map<string, PtySession> = new Map();
+  /** Teardowns that have not yet signalled, removed sessions' included (#1813). */
+  private readonly pendingTeardowns = new Set<Promise<void>>();
   private wss: WebSocketServer | null = null;
   private readonly config: Required<TerminalManagerConfig>;
   /** Spec 2093 (R4): told of each live-client input chunk, with its session's id. */
@@ -245,13 +247,25 @@ export class TerminalManager {
     return undefined;
   }
 
-  /** Kill and remove a session. */
-  killSession(id: string): boolean {
+  /**
+   * Kill and remove a session: it leaves the map at once. Resolves once its teardown has
+   * signalled, which reads the process table first (#1813) and is bounded as that read is; false
+   * when there is no such session.
+   */
+  async killSession(id: string): Promise<boolean> {
     const session = this.sessions.get(id);
     if (!session) return false;
-    session.kill();
+    const teardown = this.track(session.kill());
     this.sessions.delete(id);
+    await teardown;
     return true;
+  }
+
+  /** A teardown still signalling, kept until it has, so a shutdown right after a stop waits for it. */
+  private track(teardown: Promise<void>): Promise<void> {
+    const pending = teardown.finally(() => this.pendingTeardowns.delete(pending));
+    this.pendingTeardowns.add(pending);
+    return pending;
   }
 
   /**
@@ -454,14 +468,16 @@ export class TerminalManager {
       return true;
     }
 
-    // DELETE /api/terminals/:id
+    // DELETE /api/terminals/:id — answered once the teardown has signalled (#1813)
     if (method === 'DELETE' && subpath === '') {
-      if (!this.killSession(id)) {
-        this.sendError(res, 404, 'NOT_FOUND', `Session ${id} not found`);
-        return true;
-      }
-      res.writeHead(204);
-      res.end();
+      void this.killSession(id).then((found) => {
+        if (!found) {
+          this.sendError(res, 404, 'NOT_FOUND', `Session ${id} not found`);
+          return;
+        }
+        res.writeHead(204);
+        res.end();
+      });
       return true;
     }
 
@@ -552,7 +568,6 @@ export class TerminalManager {
    * it reads the process table first (#1813), so Tower awaits it before exiting.
    */
   shutdown(): Promise<void> {
-    const teardowns: Promise<void>[] = [];
     for (const session of this.sessions.values()) {
       if (session.shellperBacked) {
         // Shellper-backed sessions survive Tower restart. Detach listeners
@@ -561,13 +576,14 @@ export class TerminalManager {
         session.detachShellper();
         continue;
       }
-      teardowns.push(session.kill());
+      this.track(session.kill());
     }
     this.sessions.clear();
     if (this.wss) {
       this.wss.close();
     }
-    return Promise.all(teardowns).then(() => {});
+    // Every teardown still signalling, a stopped session's included.
+    return Promise.all([...this.pendingTeardowns]).then(() => {});
   }
 }
 

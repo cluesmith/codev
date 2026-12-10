@@ -367,7 +367,8 @@ export const START_TIME_PRECISION_MS = 1000 + 1000 / LINUX_USER_HZ;
 /** A descendant the teardown recorded: its process group, and its start time (see `recordDescendants`). */
 interface PosixMember extends TreeMember {
   pgid: number;
-  creationTime: number;
+  /** Null when its start time could not be read; such a member is never `identified`. */
+  creationTime: number | null;
   /** Signalled by its pid, or by the group it leads. */
   signalled: boolean;
   /** Its start time proves its identity, so an unchanged start time later still names it. */
@@ -396,8 +397,11 @@ interface PosixMember extends TreeMember {
  *   group, never by its pid.
  * The same start-time test decides the escalation, later, when no read can show the tree: only
  * a member whose start time proves its identity is SIGKILLed by its pid (see `escalateTree`).
- * A descendant whose start time cannot be read (it exited), or that the second read shows
- * nowhere, or outside the tree in a group neither recorded nor its own, is not recorded. Every
+ * A descendant the second read shows under the root is signalled even when its start time could
+ * not be read (a ps or /proc read that failed): it is recorded without one, never identified, so
+ * never SIGKILLed by its pid, and the caller's wait follows it while it answers. One outside the
+ * tree with no start time has nothing to prove it and is not recorded, nor is one the second
+ * read shows nowhere, or outside the tree in a group neither recorded nor its own. Every
  * recorded one is in the snapshot, so the caller's wait reports it if it survives.
  */
 async function recordDescendants(rootPid: number, opts: KillSessionTreeOptions): Promise<{ members: PosixMember[]; rootStart: number | null }> {
@@ -420,8 +424,9 @@ async function recordDescendants(rootPid: number, opts: KillSessionTreeOptions):
     const under = stillUnder.has(row.pid);
     const inGroup = pgidNow !== undefined && pgidNow !== row.pid && groups.has(pgidNow);
     const leadsOwn = pgidNow !== undefined && pgidNow === row.pid;
-    if (started === null || !(under || inGroup || leadsOwn)) return [];
-    const identified = started + START_TIME_PRECISION_MS <= readAt;
+    if (!(under || inGroup || leadsOwn)) return [];
+    if (started === null && !under) return [];
+    const identified = started !== null && started + START_TIME_PRECISION_MS <= readAt;
     // The group is the second read's: a descendant that set its own group or session between the
     // reads is reached through that group, not the one it left.
     return [{ pid: row.pid, pgid: pgidNow ?? row.pgid, creationTime: started, signalled: under || identified, identified }];
