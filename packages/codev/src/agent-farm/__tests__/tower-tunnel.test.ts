@@ -12,6 +12,7 @@ import {
   initTunnel,
   shutdownTunnel,
   handleTunnelEndpoint,
+  tunnelNotice,
   type TunnelDeps,
 } from '../servers/tower-tunnel.js';
 import { NO_READS } from './helpers/peer-read-fixtures.js';
@@ -31,6 +32,10 @@ const {
   mockDisconnect,
   mockGetState,
   mockGetUptime,
+  mockGetLastFailure,
+  mockGetFlapping,
+  mockGetDisplaced,
+  mockGetNextAttemptAt,
   mockSendMetadata,
   mockOnStateChange,
   mockOnAuthOk,
@@ -55,6 +60,10 @@ const {
   mockDisconnect: vi.fn(),
   mockGetState: vi.fn().mockReturnValue('disconnected'),
   mockGetUptime: vi.fn().mockReturnValue(null),
+  mockGetLastFailure: vi.fn().mockReturnValue(null),
+  mockGetFlapping: vi.fn().mockReturnValue(null),
+  mockGetDisplaced: vi.fn().mockReturnValue(null),
+  mockGetNextAttemptAt: vi.fn().mockReturnValue(null),
   mockSendMetadata: vi.fn(),
   mockOnStateChange: vi.fn(),
   mockOnAuthOk: vi.fn(),
@@ -84,11 +93,17 @@ vi.mock('../lib/cloud-config.js', () => ({
 vi.mock('../lib/tunnel-client.js', () => ({
   TUNNEL_PROXY_HEADER: 'x-codev-tunnel-proxy',
   AUTH_RETRY_FAILED_MARKER: 'half-open retry failed',
+  RATE_LIMITED_FAILURE: 'auth rejected: rate_limited',
+  STABLE_CONNECTION_MS: 60_000,
   TunnelClient: class MockTunnelClient {
     connect = mockConnect;
     disconnect = mockDisconnect;
     getState = mockGetState;
     getUptime = mockGetUptime;
+    getLastFailure = mockGetLastFailure;
+    getFlapping = mockGetFlapping;
+    getDisplaced = mockGetDisplaced;
+    getNextAttemptAt = mockGetNextAttemptAt;
     sendMetadata = mockSendMetadata;
     onStateChange = mockOnStateChange;
     onAuthOk = mockOnAuthOk;
@@ -104,6 +119,7 @@ vi.mock('../peer/cloud-wiring.js', () => ({
   startPeerOutbox: vi.fn(),
   currentRegistration: () => null,
   peerReadDelayMs: () => undefined,
+  tunnelStableMs: () => undefined,
 }));
 
 vi.mock('../lib/nonce-store.js', () => ({
@@ -1015,6 +1031,163 @@ describe('tower-tunnel', () => {
 
       // No reconnection should happen
       expect(mockConnect.mock.calls.length).toBe(connectCallsBefore);
+    });
+  });
+
+  // =========================================================================
+  // Issue #2180: displaced, rate limited, flapping — in words, with the remedy
+  // =========================================================================
+
+  describe('issue #2180: the words for a displaced, rate-limited or flapping tunnel', () => {
+    const NOW = Date.parse('2026-12-10T08:00:00Z');
+    const quiet = { lastFailure: null, flapping: null, displaced: null, nextAttemptAt: null };
+    /** `HH:MM` on this machine's clock, as the words give a time. */
+    const clock = (at: number) => {
+      const d = new Date(at);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+
+    afterEach(() => {
+      mockGetState.mockReturnValue('disconnected');
+      mockGetLastFailure.mockReturnValue(null);
+      mockGetFlapping.mockReturnValue(null);
+      mockGetDisplaced.mockReturnValue(null);
+      mockGetNextAttemptAt.mockReturnValue(null);
+    });
+
+    it('says another Tower took the registration, when this one tries again, and the remedy, when displaced', () => {
+      const at = NOW + 15 * 60_000 + 30_000;
+      const notice = tunnelNotice({ ...quiet, state: 'displaced', displaced: { since: NOW, tries: 0 }, nextAttemptAt: at }, NOW);
+      expect(notice).toContain('Another Tower signed in with this registration and took its place.');
+      expect(notice).toContain(`This Tower tries again at ${clock(at)} (in 16 min).`);
+      // True for two live Towers on one registration: they take turns, at most one swap an hour.
+      expect(notice).toContain('While another Tower uses the same registration, the two take turns holding it, swapping less and less often, down to at most once an hour.');
+      expect(notice).toContain("To end it, connect one of them afresh ('afx tower connect' there) so each has its own registration, or stop the other Tower.");
+      expect(notice).toContain('copied state directory');
+      expect(notice).not.toContain('stopped connecting');
+    });
+
+    it('reads a displaced Tower whose retry was refused as rate limited as displaced, not only rate limited', () => {
+      const notice = tunnelNotice(
+        { ...quiet, state: 'displaced', lastFailure: 'auth rejected: rate_limited', displaced: { since: NOW, tries: 1 }, nextAttemptAt: NOW + 30 * 60_000 },
+        NOW,
+      );
+      expect(notice).toMatch(/^Another Tower signed in with this registration/);
+      expect(notice).toContain('tries again at');
+      expect(notice).toContain('(in 30 min)');
+    });
+
+    it('reads a rate-limited sign-in as another Tower holding the registration, with the next attempt', () => {
+      const notice = tunnelNotice(
+        { ...quiet, state: 'disconnected', lastFailure: 'auth rejected: rate_limited', nextAttemptAt: NOW + 300_000 },
+        NOW,
+      );
+      expect(notice).toContain('refusing this Tower\'s sign-ins for now (rate limited)');
+      expect(notice).toContain('another Tower holds this registration');
+      expect(notice).toContain('next attempt in 5 min');
+      expect(notice).toContain("afx tower connect");
+    });
+
+    it('says the link is flapping and how often', () => {
+      const notice = tunnelNotice(
+        { ...quiet, state: 'disconnected', flapping: { closes: 7, since: NOW - 10 * 60_000 }, nextAttemptAt: NOW + 60_000 },
+        NOW,
+      );
+      expect(notice).toContain('The link is flapping');
+      expect(notice).toContain('within 60 s of sign-in 7 times in a row over 10 min');
+      expect(notice).toContain('next attempt in 1 min');
+    });
+
+    it('says nothing when the connection is well', () => {
+      expect(tunnelNotice({ ...quiet, state: 'connected' }, NOW)).toBeNull();
+      expect(tunnelNotice({ ...quiet, state: 'disconnected', lastFailure: 'connection error: ECONNREFUSED', nextAttemptAt: NOW + 2500 }, NOW)).toBeNull();
+    });
+
+    it('serves the state, the flapping and the words on GET status', async () => {
+      mockReadCloudConfig.mockReturnValue(FAKE_CONFIG);
+      await initTunnel(makeDeps(), { getInstances: async () => [] });
+      mockGetState.mockReturnValue('displaced');
+      mockGetLastFailure.mockReturnValue('another Tower signed in with this registration (code 4409: displaced)');
+      mockGetFlapping.mockReturnValue({ closes: 3, since: NOW });
+      mockGetDisplaced.mockReturnValue({ since: NOW, tries: 2 });
+      mockGetNextAttemptAt.mockReturnValue(NOW + 60 * 60_000);
+
+      const { res, body } = makeRes();
+      await handleTunnelEndpoint(makeReq('GET'), res, 'status');
+      const parsed = JSON.parse(body());
+      expect(parsed.state).toBe('displaced');
+      expect(parsed.flapping).toEqual({ closes: 3, since: '2026-12-10T08:00:00.000Z' });
+      expect(parsed.displaced).toEqual({ since: '2026-12-10T08:00:00.000Z', tries: 2 });
+      expect(parsed.nextAttemptAt).toBe('2026-12-10T09:00:00.000Z');
+      expect(parsed.notice).toContain('Another Tower signed in with this registration');
+      expect(parsed.notice).toContain(`tries again at ${clock(NOW + 60 * 60_000)}`);
+    });
+
+    it('logs a displaced connection as an ERROR with the remedy', async () => {
+      mockReadCloudConfig.mockReturnValue(FAKE_CONFIG);
+      const deps = makeDeps();
+      await initTunnel(deps, { getInstances: async () => [] });
+      const onState = mockOnStateChange.mock.calls[0][0] as (s: string, p: string, reason?: string) => void;
+
+      mockGetState.mockReturnValue('displaced');
+      mockGetDisplaced.mockReturnValue({ since: Date.now(), tries: 0 });
+      onState('displaced', 'connected', 'another Tower signed in with this registration (code 4409: displaced)');
+      // The client schedules its slow retry right after the transition.
+      const at = Date.now() + 15 * 60_000;
+      mockGetNextAttemptAt.mockReturnValue(at);
+      await Promise.resolve();
+
+      expect(deps.log).toHaveBeenCalledWith('ERROR', expect.stringContaining("Cloud connection: Another Tower signed in with this registration"));
+      expect(deps.log).toHaveBeenCalledWith('ERROR', expect.stringContaining(`tries again at ${clock(at)}`));
+      expect(deps.log).toHaveBeenCalledWith('ERROR', expect.stringContaining("connect one of them afresh ('afx tower connect' there)"));
+    });
+
+    it('logs each slow retry, and a retry displaced again as a WARN with the next time', async () => {
+      mockReadCloudConfig.mockReturnValue(FAKE_CONFIG);
+      const deps = makeDeps();
+      await initTunnel(deps, { getInstances: async () => [] });
+      const onState = mockOnStateChange.mock.calls[0][0] as (s: string, p: string, reason?: string) => void;
+
+      onState('connecting', 'displaced', 'retry 1 after another Tower took this registration');
+      expect(deps.log).toHaveBeenCalledWith('INFO', 'Tunnel: displaced → connecting (retry 1 after another Tower took this registration)');
+
+      mockGetState.mockReturnValue('displaced');
+      mockGetDisplaced.mockReturnValue({ since: Date.now() - 16 * 60_000, tries: 1 });
+      onState('displaced', 'connecting', 'auth rejected: rate_limited');
+      const at = Date.now() + 30 * 60_000;
+      mockGetNextAttemptAt.mockReturnValue(at);
+      await Promise.resolve();
+
+      expect(deps.log).toHaveBeenCalledWith('WARN', expect.stringContaining(`Another Tower signed in with this registration and took its place. This Tower tries again at ${clock(at)}`));
+      expect(deps.log).not.toHaveBeenCalledWith('ERROR', expect.anything());
+    });
+
+    it('logs each close of a flapping link as a WARN naming how often and the next attempt', async () => {
+      mockReadCloudConfig.mockReturnValue(FAKE_CONFIG);
+      const deps = makeDeps();
+      await initTunnel(deps, { getInstances: async () => [] });
+      const onState = mockOnStateChange.mock.calls[0][0] as (s: string, p: string, reason?: string) => void;
+
+      mockGetFlapping.mockReturnValue({ closes: 4, since: Date.now() - 30_000 });
+      onState('disconnected', 'connected', 'websocket closed (code 1000)');
+      // The client schedules the next attempt right after the transition.
+      mockGetNextAttemptAt.mockReturnValue(Date.now() + 16_500);
+      await Promise.resolve();
+
+      expect(deps.log).toHaveBeenCalledWith('WARN', expect.stringMatching(/The link is flapping: .* 4 times in a row .*next attempt in 17 s/));
+    });
+
+    it('does not call a single early close flapping', async () => {
+      mockReadCloudConfig.mockReturnValue(FAKE_CONFIG);
+      const deps = makeDeps();
+      await initTunnel(deps, { getInstances: async () => [] });
+      const onState = mockOnStateChange.mock.calls[0][0] as (s: string, p: string, reason?: string) => void;
+
+      onState('disconnected', 'connected', 'websocket closed (code 1006)');
+      await Promise.resolve();
+
+      const warns = (deps.log as ReturnType<typeof vi.fn>).mock.calls.filter(([level]) => level === 'WARN');
+      expect(warns).toEqual([]);
     });
   });
 });

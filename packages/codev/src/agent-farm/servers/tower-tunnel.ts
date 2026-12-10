@@ -15,6 +15,10 @@ import {
   TunnelClient,
   TUNNEL_PROXY_HEADER,
   AUTH_RETRY_FAILED_MARKER,
+  RATE_LIMITED_FAILURE,
+  STABLE_CONNECTION_MS,
+  type TunnelDisplaced,
+  type TunnelFlapping,
   type TunnelState,
   type TunnelIdentity,
   type TunnelPeerOptions,
@@ -33,6 +37,7 @@ import {
   setTunnelSessionSource,
   shutdownPeerCloud,
   startPeerOutbox,
+  tunnelStableMs,
 } from '../peer/cloud-wiring.js';
 import type { PeerReadSources } from '../peer/reads.js';
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
@@ -271,6 +276,69 @@ function logRelay(config: CloudConfig, identity: TunnelIdentity): void {
   }
 }
 
+/** What the words about the cloud connection are made from (issue #2180): a client's own reads. */
+export interface TunnelFacts {
+  state: TunnelState;
+  lastFailure: string | null;
+  flapping: TunnelFlapping | null;
+  displaced: TunnelDisplaced | null;
+  nextAttemptAt: number | null;
+}
+
+function tunnelFacts(client: TunnelClient): TunnelFacts {
+  return {
+    state: client.getState(),
+    lastFailure: client.getLastFailure(),
+    flapping: client.getFlapping(),
+    displaced: client.getDisplaced(),
+    nextAttemptAt: client.getNextAttemptAt(),
+  };
+}
+
+/** Where a second Tower on one registration comes from, and what to do (issue #2180). */
+const SECOND_TOWER_REMEDY =
+  'Two Towers usually come to share a registration through a copied state directory ' +
+  "(~/.agent-farm, or a CODEV_AGENT_FARM_DIR made from one). To end it, connect one of them afresh ('afx tower connect' there) " +
+  'so each has its own registration, or stop the other Tower.';
+
+/** A time of day on this machine's clock, `HH:MM`. */
+function clockTime(at: number): string {
+  const d = new Date(at);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function inWords(ms: number): string {
+  if (ms < 60_000) return `${Math.max(1, Math.ceil(ms / 1000))} s`;
+  return `${Math.round(ms / 60_000)} min`;
+}
+
+/**
+ * Issue #2180: what is wrong with the cloud connection, in words and with the remedy, or null
+ * when nothing is. One text for `afx tower status`, the dashboard and the Tower log.
+ */
+export function tunnelNotice(facts: TunnelFacts, now: number = Date.now()): string | null {
+  if (facts.state === 'displaced') {
+    const when = facts.nextAttemptAt === null
+      ? 'shortly'
+      : `at ${clockTime(facts.nextAttemptAt)} (in ${inWords(facts.nextAttemptAt - now)})`;
+    return `Another Tower signed in with this registration and took its place. This Tower tries again ${when}. ` +
+      'While another Tower uses the same registration, the two take turns holding it, swapping less and less often, ' +
+      `down to at most once an hour. ${SECOND_TOWER_REMEDY}`;
+  }
+  const next =
+    facts.state === 'connected' ? 'connected again for now'
+      : facts.state === 'connecting' || facts.nextAttemptAt === null ? 'signing in again now'
+        : `next attempt in ${inWords(facts.nextAttemptAt - now)}`;
+  if (facts.state !== 'connected' && facts.lastFailure === RATE_LIMITED_FAILURE) {
+    return `The service is refusing this Tower's sign-ins for now (rate limited); ${next}. It does so when another Tower holds this registration, or after too many sign-ins. ${SECOND_TOWER_REMEDY}`;
+  }
+  if (facts.flapping) {
+    const { closes, since } = facts.flapping;
+    return `The link is flapping: the service closed this Tower's connection within ${STABLE_CONNECTION_MS / 1000} s of sign-in ${closes} times in a row over ${inWords(now - since)}, so it retries on a growing back-off; ${next}. The likely cause is another Tower using this registration. ${SECOND_TOWER_REMEDY}`;
+  }
+  return null;
+}
+
 /**
  * Create or reconnect the tunnel client using the given config.
  * Sets up state change listeners and sends initial metadata.
@@ -290,6 +358,7 @@ async function connectTunnel(config: CloudConfig): Promise<TunnelClient> {
     apiKey: config.api_key,
     towerId: config.tower_id,
     localPort: _deps.port,
+    stableAfterMs: tunnelStableMs(),
     peer: {
       ...PEER_OPTIONS,
       remoteMessaging: () => {
@@ -315,6 +384,17 @@ async function connectTunnel(config: CloudConfig): Promise<TunnelClient> {
     }
     if (state === 'deregistered') {
       markDeregistered(config);
+    }
+    // Issue #2180. Read on a microtask: the client schedules its next attempt synchronously
+    // right after this transition, and the words name when it is.
+    if (state === 'displaced' || (state === 'disconnected' && prev === 'connected' && client.getFlapping())) {
+      queueMicrotask(() => {
+        const facts = tunnelFacts(client);
+        const notice = tunnelNotice(facts);
+        // The first displacement is an ERROR; a slow retry that ends displaced again, a WARN.
+        const level = state === 'displaced' && !facts.displaced?.tries ? 'ERROR' : 'WARN';
+        if (notice) _deps?.log(level, `Cloud connection: ${notice}`);
+      });
     }
   });
 
@@ -854,6 +934,7 @@ export async function handleTunnelEndpoint(
     const deregistered = Boolean(config?.deregistered_at);
     const state = deregistered ? 'deregistered' : (tunnelClient?.getState() ?? 'disconnected');
     const uptime = deregistered ? null : (tunnelClient?.getUptime() ?? null);
+    const facts = deregistered || !tunnelClient ? null : tunnelFacts(tunnelClient);
 
     const response: Record<string, unknown> = {
       registered: config !== null && !deregistered,
@@ -862,6 +943,13 @@ export async function handleTunnelEndpoint(
       hostname: os.hostname(),
       // Why the connection is down, while it is (the client's last failure; already sanitized).
       lastFailure: deregistered || state === 'connected' ? null : (tunnelClient?.getLastFailure() ?? null),
+      // Issue #2180: sign-ins closed in a row within a minute, and what is wrong in words.
+      flapping: facts?.flapping ? { closes: facts.flapping.closes, since: new Date(facts.flapping.since).toISOString() } : null,
+      // Issue #2180: since when another Tower's sign-in displaced this one, and its slow retries.
+      displaced: facts?.displaced ? { since: new Date(facts.displaced.since).toISOString(), tries: facts.displaced.tries } : null,
+      // When the client tries next, while it waits to.
+      nextAttemptAt: facts?.nextAttemptAt ? new Date(facts.nextAttemptAt).toISOString() : null,
+      notice: facts ? tunnelNotice(facts) : null,
       // Issue #2113: the reporting of the owner's time to Codev Cloud, while it is on.
       timeReporting: timeReportingStatus(),
     };

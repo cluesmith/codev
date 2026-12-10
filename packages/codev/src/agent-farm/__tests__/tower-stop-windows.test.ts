@@ -112,21 +112,44 @@ describe('stopTowerWindows', () => {
 });
 
 describe('forceKillTowerWindows', () => {
-  it('kills every shellper session tree with its job, then Tower\'s tree', async () => {
+  const SOCKET_DIR = 'C:\\Users\\me\\.codev\\run';
+
+  it('kills every shellper session tree of this Tower with its job, then Tower\'s tree', async () => {
     forceHostPlatform('win32');
     try {
       const census = [
         { pid: 500, ppid: 1, rssKb: 1, cmdline: 'node tower-server.js 4100', creationTime: 5 },
-        { pid: 700, ppid: 1, rssKb: 1, cmdline: windowsShellperCmdline({ sessionId: 's-700' }), creationTime: 7 },
+        { pid: 700, ppid: 1, rssKb: 1, cmdline: windowsShellperCmdline({ sessionId: 's-700', socketDir: SOCKET_DIR }), creationTime: 7 },
         { pid: 800, ppid: 700, rssKb: 1, cmdline: 'cmd.exe', creationTime: 8 },
       ];
       const { deps } = fakeDeps({ alive: new Set([500, 700, 800]), listeners: () => [500], census: async () => census });
 
-      expect(await forceKillTowerWindows(4100, deps)).toBe(2);
+      expect(await forceKillTowerWindows(4100, deps, SOCKET_DIR)).toBe(2);
 
       expect(deps.killTree).toHaveBeenNthCalledWith(1, 700, { rootStartTime: 7, jobName: 'Local\\codev-session-s-700' });
       expect(deps.killTree).toHaveBeenNthCalledWith(2, 500, { rootStartTime: 5 });
       expect(deps.releaseLock).toHaveBeenCalledWith(500);
+    } finally {
+      resetHostPlatformForTests();
+    }
+  });
+
+  // #2117: two Towers on one machine, each with its own socket directory.
+  it("leaves another Tower's shellper alone and names it", async () => {
+    forceHostPlatform('win32');
+    try {
+      const census = [
+        { pid: 500, ppid: 1, rssKb: 1, cmdline: 'node tower-server.js 4100', creationTime: 5 },
+        { pid: 700, ppid: 1, rssKb: 1, cmdline: windowsShellperCmdline({ sessionId: 's-700', socketDir: SOCKET_DIR }), creationTime: 7 },
+        { pid: 900, ppid: 1, rssKb: 1, cmdline: windowsShellperCmdline({ sessionId: 's-900', socketDir: 'C:\\scratch\\run' }), creationTime: 9 },
+      ];
+      const { deps } = fakeDeps({ alive: new Set([500, 700, 900]), listeners: () => [500], census: async () => census });
+
+      expect(await forceKillTowerWindows(4100, deps, SOCKET_DIR)).toBe(2);
+
+      expect(deps.killTree).not.toHaveBeenCalledWith(900, expect.anything());
+      expect(deps.log.warn).toHaveBeenCalledWith(expect.stringContaining('Left 1 shellper(s) of another Tower running'));
+      expect(deps.log.warn).toHaveBeenCalledWith(expect.stringContaining('900'));
     } finally {
       resetHostPlatformForTests();
     }
@@ -140,7 +163,7 @@ describe('forceKillTowerWindows', () => {
         throw new Error('blocked');
       },
     });
-    expect(await forceKillTowerWindows(4100, deps)).toBe(1);
+    expect(await forceKillTowerWindows(4100, deps, SOCKET_DIR)).toBe(1);
     expect(deps.log.warn).toHaveBeenCalledWith(expect.stringContaining('blocked'));
   });
 
@@ -151,13 +174,13 @@ describe('forceKillTowerWindows', () => {
       alive.delete(500);
       throw new Error('teardown of pid 500 ran taskkill only, without a descendant snapshot');
     });
-    expect(await forceKillTowerWindows(4100, deps)).toBe(1);
+    expect(await forceKillTowerWindows(4100, deps, SOCKET_DIR)).toBe(1);
 
     const stubborn = fakeDeps({ alive: new Set([600]), listeners: () => [600] });
     stubborn.deps.killTree = vi.fn(async () => {
       throw new Error('skipped');
     });
-    expect(await forceKillTowerWindows(4100, stubborn.deps)).toBe(0);
+    expect(await forceKillTowerWindows(4100, stubborn.deps, SOCKET_DIR)).toBe(0);
   });
 });
 

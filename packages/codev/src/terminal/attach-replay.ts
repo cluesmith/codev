@@ -23,9 +23,14 @@ export type ReplayClient = { send: (data: Buffer | string) => void };
 /** Matches the Tower log signature; WARN is the desync detection signal. */
 export type ReplayLog = (level: 'INFO' | 'WARN', msg: string) => void;
 
+/**
+ * `repaint`: the replay paints the whole terminal from nothing (a snapshot, or every ring
+ * line of a fresh attach), not a continuation of what the client already shows. A client
+ * holding an earlier screen clears it first, or the replay lands on top of it (#2123).
+ */
 export type AttachReplay =
-  | { kind: 'snapshot'; data: string }
-  | { kind: 'lines'; lines: string[] };
+  | { kind: 'snapshot'; data: string; repaint: true }
+  | { kind: 'lines'; lines: string[]; repaint: boolean };
 
 /**
  * Attach `client` to `session` and compute its replay payload. `sinceSeq` is the
@@ -50,7 +55,7 @@ export async function attachWithReplay(
     // so the routing cannot go stale before the client is registered.
     await session.gateScreen?.read();
     if (session.screenBufferType !== 'alternate') {
-      return { kind: 'lines', lines: session.attachResume(client, sinceSeq) };
+      return { kind: 'lines', lines: session.attachResume(client, sinceSeq), repaint: false };
     }
   }
 
@@ -59,7 +64,7 @@ export async function attachWithReplay(
   if (snap.ok && session.bytesWritten === snap.token) {
     session.addClient(client);
     log?.('INFO', `replay-snapshot session=${session.id} bytes=${snap.data.length}`);
-    return { kind: 'snapshot', data: snap.data };
+    return { kind: 'snapshot', data: snap.data, repaint: true };
   }
 
   let reason: string;
@@ -90,7 +95,7 @@ export async function attachWithReplay(
   );
 
   if (sinceSeq !== null) {
-    return { kind: 'lines', lines: session.attachResume(client, sinceSeq) };
+    return { kind: 'lines', lines: session.attachResume(client, sinceSeq), repaint: false };
   }
-  return { kind: 'lines', lines: session.attach(client) };
+  return { kind: 'lines', lines: session.attach(client), repaint: true };
 }

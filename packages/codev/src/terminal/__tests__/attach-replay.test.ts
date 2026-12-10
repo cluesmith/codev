@@ -46,6 +46,8 @@ describe('attachWithReplay (PIR #1354)', () => {
     const logs: string[] = [];
     const replay = await attachWithReplay(session, nullClient, null, (level, msg) => logs.push(`${level} ${msg}`));
     expect(replay.kind).toBe('snapshot');
+    // A snapshot paints the whole terminal: a client holding a screen clears it first (#2123).
+    expect(replay.repaint).toBe(true);
     expect(session.clientCount).toBe(1);
     expect(logs.some((l) => l.startsWith('INFO replay-snapshot session=route-1'))).toBe(true);
   });
@@ -56,7 +58,7 @@ describe('attachWithReplay (PIR #1354)', () => {
     await session.gateScreen!.read();
     const replaySpy = vi.spyOn(session, 'replaySnapshot');
     const replay = await attachWithReplay(session, nullClient, session.ringBuffer.currentSeq - 1, undefined);
-    expect(replay).toEqual({ kind: 'lines', lines: ['line three'] });
+    expect(replay).toEqual({ kind: 'lines', lines: ['line three'], repaint: false });
     expect(replaySpy).not.toHaveBeenCalled();
     expect(session.clientCount).toBe(1);
   });
@@ -96,6 +98,8 @@ describe('attachWithReplay (PIR #1354)', () => {
     expect(session.screenBufferType).toBe('alternate');
     const replay = await attachWithReplay(session, nullClient, session.ringBuffer.currentSeq, undefined);
     expect(replay.kind).toBe('snapshot');
+    // A resume answered with a snapshot repaints too: it carries the scrollback the client holds (#2123).
+    expect(replay.repaint).toBe(true);
     if (replay.kind !== 'snapshot') return;
     expect(replay.data).toContain('TUI SCREEN');
   });
@@ -108,7 +112,7 @@ describe('attachWithReplay (PIR #1354)', () => {
     const session = new PtySession(config);
     const logs: string[] = [];
     const replay = await attachWithReplay(session, nullClient, null, (level, msg) => logs.push(`${level} ${msg}`));
-    expect(replay).toEqual({ kind: 'lines', lines: [] });
+    expect(replay).toEqual({ kind: 'lines', lines: [], repaint: true });
     expect(logs).toEqual(['INFO replay-snapshot-fallback session=route-idle reason=no-mirror bytesWritten=0']);
   });
 
@@ -121,6 +125,8 @@ describe('attachWithReplay (PIR #1354)', () => {
     const logs: string[] = [];
     const replay = await attachWithReplay(session, nullClient, null, (level, msg) => logs.push(`${level} ${msg}`));
     expect(replay.kind).toBe('lines');
+    // Every ring line of a fresh attach: a repaint as well (#2123).
+    expect(replay.repaint).toBe(true);
     if (replay.kind !== 'lines') return;
     expect(replay.lines).toEqual(['recoverable content']);
     expect(session.clientCount).toBe(1);
@@ -140,5 +146,6 @@ describe('attachWithReplay (PIR #1354)', () => {
     const replay = await attachWithReplay(session, nullClient, session.ringBuffer.currentSeq, undefined);
     // getSince for a caught-up alt-screen client returns just the partial — exactly today.
     expect(replay.kind).toBe('lines');
+    expect(replay.repaint).toBe(false);
   });
 });

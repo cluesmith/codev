@@ -126,6 +126,7 @@ function diskFigure(machine: MachineStatus): MachineFigure {
 const CLOUD_TROUBLE: Partial<Record<TunnelStatus['state'], string>> = {
   disconnected: 'Codev Cloud disconnected',
   auth_failed: 'Codev Cloud disconnected: auth failed',
+  displaced: 'Codev Cloud disconnected: another Tower took this registration',
 };
 
 function cloudFigures(cloud: MachineLineInput['cloud']): MachineFigure[] {

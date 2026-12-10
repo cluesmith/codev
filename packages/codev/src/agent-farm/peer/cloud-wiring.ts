@@ -64,6 +64,19 @@ export function peerReadDelayMs(env: NodeJS.ProcessEnv = process.env): number | 
   return testMilliseconds(env, TEST_PEER_READ_DELAY_ENV);
 }
 
+/**
+ * The test-only environment variable that sets how long a tunnel connection must last before
+ * its back-off resets (Issue #2180; `STABLE_CONNECTION_MS`, a minute, everywhere else). The
+ * two-Tower tests drop a tunnel seconds after it signs in, again and again, and need each
+ * reconnect as prompt as the first. Honoured and checked as {@link TEST_PEER_BACKOFF_ENV} is.
+ */
+export const TEST_TUNNEL_STABLE_ENV = 'AF_TEST_TUNNEL_STABLE_MS';
+
+/** How long a test Tower's tunnel must last to count as stable; `undefined` on every other Tower. */
+export function tunnelStableMs(env: NodeJS.ProcessEnv = process.env): number | undefined {
+  return testMilliseconds(env, TEST_TUNNEL_STABLE_ENV);
+}
+
 /** A test-only millisecond setting: read only under `NODE_ENV=test`, and a positive whole number or a loud failure. */
 function testMilliseconds(env: NodeJS.ProcessEnv, name: string): number | undefined {
   const value = env[name];

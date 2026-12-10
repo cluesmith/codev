@@ -76,10 +76,11 @@ describe('WS attach serves the O(screen) snapshot (PIR #1354, real PTY + real WS
     await once(ws, 'open');
     await until(() => frames.length >= 2);
 
-    // The replay payload, then the frame that says the replay has ended (#2119).
+    // The replay payload, then the frame that says the replay has ended (#2119), and that a
+    // snapshot repaints the terminal (#2123).
     const decoded = frames.map((f) => decodeFrame(f));
     expect(decoded[0].type).toBe('data');
-    expect(decoded[1]).toEqual({ type: 'control', message: { type: 'replay-complete', payload: {} } });
+    expect(decoded[1]).toEqual({ type: 'control', message: { type: 'replay-complete', payload: { repaint: true } } });
 
     // First data frame is the replay payload.
     const dataFrames = decoded.filter((f) => f.type === 'data');
