@@ -258,9 +258,11 @@ export function readStartTimes(pids: readonly number[]): Promise<Map<number, num
   if (process.platform !== 'darwin') return Promise.resolve(times);
   return new Promise((resolve) => {
     try {
+      // Bounded like the table read: Tower's shutdown and porch's signal relay await this.
       // windows-console: posix-only (the POSIX processes capability)
-      execFile('ps', ['-p', [...times.keys()].join(','), '-o', 'pid=,lstart='], (_err, stdout) => {
-        // ps exits non-zero when a listed pid is gone, and still prints the others.
+      execFile('ps', ['-p', [...times.keys()].join(','), '-o', 'pid=,lstart='], { timeout: TREE_TABLE_LIMIT_MS, maxBuffer: 4 * 1024 * 1024 }, (_err, stdout) => {
+        // ps exits non-zero when a listed pid is gone, and still prints the others; one that
+        // timed out leaves the start times it did not print unknown.
         for (const line of (stdout ?? '').split('\n')) {
           const fields = /^\s*(\d+)\s+(\S.*)$/.exec(line);
           if (!fields || !times.has(Number(fields[1]))) continue;
@@ -420,7 +422,9 @@ async function recordDescendants(rootPid: number, opts: KillSessionTreeOptions):
     const leadsOwn = pgidNow !== undefined && pgidNow === row.pid;
     if (started === null || !(under || inGroup || leadsOwn)) return [];
     const identified = started + START_TIME_PRECISION_MS <= readAt;
-    return [{ pid: row.pid, pgid: row.pgid, creationTime: started, signalled: under || identified, identified }];
+    // The group is the second read's: a descendant that set its own group or session between the
+    // reads is reached through that group, not the one it left.
+    return [{ pid: row.pid, pgid: pgidNow ?? row.pgid, creationTime: started, signalled: under || identified, identified }];
   });
   return { members, rootStart };
 }
