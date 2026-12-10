@@ -133,6 +133,9 @@ function realPty(): IShellperPty {
   };
 }
 
+/** A log entry's first line: the masked screen description follows it on its own lines. */
+const firstLine = (entry: string): string => entry.split('\n')[0];
+
 const cleanups: Array<() => void> = [];
 afterEach(() => {
   while (cleanups.length) {
@@ -229,7 +232,7 @@ function ports(session: PtySession, writes: string[], logs: string[]): DeliveryP
     resolveProfile: () => AGY_PROFILE,
     classify: (s, p) => classifyAgentScreen(s, p),
     composerFingerprint: (s, p) => composerFingerprintForSession(s, p),
-    requestRepaint: (s) => requestRepaintForSession(s, (_level, msg) => { logs.push(msg); }),
+    requestRepaint: (s, p) => requestRepaintForSession(s, (_level, msg) => { logs.push(msg); }, p),
     writeMessage: (_s, msg, _noEnter, precheck) => {
       const abort = precheck();
       if (abort) return { status: 'aborted', abort };
@@ -342,10 +345,14 @@ describe.skipIf(process.platform === 'win32')('#2199 a held message on an adopte
     expect(mailbox.getById(db, second.id)?.detail).toBe('no-composer-marker');
     expect(rig.resizes).toEqual([]);
     expect(writes).toHaveLength(1);
-    expect(logs).toEqual([
+    expect(logs.map(firstLine)).toEqual([
       '[inbox] terminal term-heron: no composer on the screen copy the gate reads; did not ask the app to redraw ' +
-        '(not-armed): the gate has read a composer on its screen copy since Tower adopted it',
+        '(not-armed): the gate has read a composer on its screen copy since Tower adopted it. ' +
+        'What the gate read (masked, shape only):',
     ]);
+    // Delivery handed the port the profile it classified with, so the entry names agy's anchors.
+    expect(logs[0]).toContain("\n  80x24, alternate buffer, cursor at row ");
+    expect(logs[0]).toContain("; profile agy\n  no row starts with this profile's marker\n");
   }, 30_000);
 });
 
@@ -495,16 +502,17 @@ describe('#2199 a hold that is not nudged is logged once per hold episode', () =
     const client = fakeClient();
     adopt(session, client);
     const logs: string[] = [];
-    const ask = () => requestRepaintForSession(session, (_level, msg) => { logs.push(msg); });
+    const ask = () => requestRepaintForSession(session, (_level, msg) => { logs.push(msg); }, AGY_PROFILE);
 
     client.landing = [false, false, false];
     for (let pass = 0; pass < 3; pass++) {
       expect((await classifyAgentScreen(session, AGY_PROFILE)).detail).toBe('no-composer-marker');
       expect(await ask()).toBe(false);
     }
-    expect(logs).toEqual([
+    expect(logs.map(firstLine)).toEqual([
       '[inbox] terminal term-plover: no composer on the screen copy the gate reads; did not ask the app to redraw ' +
-        '(unavailable): the resize to 80x23 could not be sent to its session process',
+        '(unavailable): the resize to 80x23 could not be sent to its session process. ' +
+        'What the gate read (masked, shape only):',
     ]);
 
     // The composer shows (the hold ends), then goes away again: a new hold, logged once more.
@@ -516,7 +524,113 @@ describe('#2199 a hold that is not nudged is logged once per hold episode', () =
       expect(await ask()).toBe(false);
     }
     expect(logs).toHaveLength(2);
-    expect(logs[1]).toMatch(/\(not-armed\): the gate has read a composer on its screen copy since Tower adopted it$/);
+    expect(firstLine(logs[1])).toMatch(/\(not-armed\): the gate has read a composer on its screen copy since Tower adopted it\. What the gate read/);
     session.detachShellper();
+  });
+});
+
+// A hold nothing will redraw explains itself (Issue #2199, architect's ask at 21:15Z): the log entry
+// carries a masked description of the screen copy the gate read, naming which of the profile's
+// anchors failed, with no cell text. Each frame below fails one agy anchor; every cell of text in
+// them is a word that must never reach the log.
+describe('#2199 a hold that is not nudged describes the screen it read, masked', () => {
+  const RULE = '─'.repeat(80);
+  const TRANSCRIPT = (n: number) => Array.from({ length: n }, (_, i) => `HERONSECRET transcript line ${i} with words`).join('\r\n');
+
+  /** A Tower-launched session (no arm), its mirror fed `frame`, asked once: the one log entry. */
+  async function describeHold(frame: string): Promise<{ detail: string; shape: string[] }> {
+    const session = fakeSession();
+    const client = fakeClient();
+    session.attachShellper(client, Buffer.alloc(0), 4242, 'shellper-plover');
+    client.emit('data', Buffer.from(frame));
+    const verdict = await classifyAgentScreen(session, AGY_PROFILE);
+    const logs: string[] = [];
+    expect(await requestRepaintForSession(session, (_level, msg) => { logs.push(msg); }, AGY_PROFILE)).toBe(false);
+    session.detachShellper();
+    expect(logs).toHaveLength(1);
+    const [head, ...shape] = logs[0].split('\n');
+    expect(head).toMatch(/\(not-armed\): Tower launched this session itself.*What the gate read \(masked, shape only\):$/);
+    return { detail: verdict.detail, shape: shape.map((l) => l.trimStart()) };
+  }
+
+  /** The words a description may use; any other word would be text copied from a cell. */
+  const VOCABULARY = new Set((
+    'x normal alternate buffer cursor at row rows col profile agy no starts with this profile\'s marker text on the ' +
+    'lowest of passes every anchor fails not cell fg rgb palette default bold dim is a measured colour composer ' +
+    'region end below it blank length first glyph rule other unreadable'
+  ).split(' '));
+  const wordsOf = (shape: string[]) => shape.join(' ').split(/[^A-Za-z']+/).filter((w) => w !== '');
+
+  it('the field shape: a finished reply, blank rows and a footer, no input row', async () => {
+    const frame = '\x1b[H\x1b[2J' + TRANSCRIPT(12) + '\x1b[24;1H? for shortcuts PLOVERFOOTER';
+    const { detail, shape } = await describeHold(frame);
+    expect(detail).toBe('no-composer-marker');
+    expect(shape[0]).toBe('80x24, normal buffer, cursor at row 24 col 29; profile agy');
+    expect(shape[1]).toBe("no row starts with this profile's marker");
+    expect(shape.slice(2)).toHaveLength(12);
+    expect(shape[2]).toBe('row 13: blank');
+    expect(shape[12]).toBe('row 23: blank');
+    expect(shape[13]).toBe('row 24: cursor, length 28, first glyph other at col 1, fg default');
+  });
+
+  it('the cursor-row anchor: the composer is drawn but the cursor is parked elsewhere', async () => {
+    const frame = '\x1b[H\x1b[2J' + TRANSCRIPT(19) + `\x1b[21;1H${RULE}\x1b[22;1H${MARK} ${HINT}\x1b[23;1H${RULE}` +
+      '\x1b[24;1H  standin-model   ~/ws';
+    const { detail, shape } = await describeHold(frame);
+    expect(detail).toBe('no-composer-marker');
+    expect(shape[0]).toBe('80x24, normal buffer, cursor at row 24 col 23; profile agy');
+    expect(shape[1]).toBe('marker text on 1 row: row 22 fails: not the cursor row');
+    expect(shape).toContain('row 21: length 80, first glyph rule at col 1, fg default, region end');
+    expect(shape).toContain('row 22: length 39, first glyph marker at col 1, fg rgb(138,180,248)');
+    expect(shape).toContain('row 24: cursor, length 22, first glyph other at col 3, fg default');
+  });
+
+  it('the colour anchor: the marker on the cursor row in a colour agy was never measured in', async () => {
+    const frame = '\x1b[H\x1b[2J' + TRANSCRIPT(19) + `\x1b[21;1H${RULE}\x1b[22;1H\x1b[38;5;2m>\x1b[39m ${HINT}` +
+      `\x1b[23;1H${RULE}\x1b[22;3H`;
+    const { detail, shape } = await describeHold(frame);
+    expect(detail).toBe('no-composer-marker');
+    expect(shape[1]).toBe('marker text on 1 row: row 22 fails: marker cell fg palette 2 is not a measured marker colour');
+    expect(shape).toContain('row 22: cursor, length 39, first glyph marker at col 1, fg palette 2');
+  });
+
+  it('the weight half of the colour anchor: agy 1.5.x\'s marker colour, but bold', async () => {
+    const frame = '\x1b[H\x1b[2J' + TRANSCRIPT(19) + `\x1b[21;1H${RULE}\x1b[22;1H\x1b[1;38;2;138;180;248m>\x1b[22;39m ${HINT}` +
+      `\x1b[23;1H${RULE}\x1b[22;3H`;
+    const { shape } = await describeHold(frame);
+    expect(shape[1]).toBe(
+      'marker text on 1 row: row 22 fails: marker cell fg rgb(138,180,248) bold is not a measured marker colour',
+    );
+  });
+
+  it('the region-end anchor: a composer marker with no rule or status row below it', async () => {
+    const frame = '\x1b[H\x1b[2J' + TRANSCRIPT(20) + `\x1b[22;1H${RULE}\x1b[24;1H${MARK} ${HINT}\x1b[24;3H`;
+    const { detail, shape } = await describeHold(frame);
+    expect(detail).toBe('no-region-end');
+    expect(shape[1]).toBe('marker text on 1 row: row 24 passes every anchor');
+    expect(shape[2]).toBe('composer marker on row 24; no region-end row below it');
+    expect(shape[shape.length - 1]).toBe('row 24: cursor, length 39, first glyph marker at col 1, fg rgb(138,180,248)');
+  });
+
+  it('copies no cell text: every word in every description is the describer\'s own', async () => {
+    const frames = [
+      '\x1b[H\x1b[2J' + TRANSCRIPT(12) + '\x1b[24;1H? for shortcuts PLOVERFOOTER',
+      '\x1b[?1049h\x1b[H\x1b[2J' + TRANSCRIPT(19) + `\x1b[21;1H${RULE}\x1b[22;1H${MARK} draft HERONDRAFT typed` +
+        `\x1b[23;1H${RULE}\x1b[24;1H  standin-model ~/ws HERONSTATUS`,
+      '\x1b[H\x1b[2J' + Array.from({ length: 23 }, (_, i) => `> echoed turn ${i} HERONECHO`).join('\r\n'),
+    ];
+    for (const frame of frames) {
+      const { shape } = await describeHold(frame);
+      const words = wordsOf(shape);
+      expect(words.length).toBeGreaterThan(10);
+      expect(words.filter((w) => !VOCABULARY.has(w))).toEqual([]);
+      expect(shape.join('\n')).not.toMatch(/HERON|PLOVER|shortcuts|transcript|standin|draft|echoed|Accept/);
+    }
+  });
+
+  it('a long screen of marker-text rows names only the lowest three', async () => {
+    const frame = '\x1b[H\x1b[2J' + Array.from({ length: 23 }, (_, i) => `> echoed turn ${i}`).join('\r\n');
+    const { shape } = await describeHold(frame);
+    expect(shape[1]).toMatch(/^marker text on 23 rows \(the lowest 3 of 23\): row 21 fails: .*, row 22 fails: .*, row 23 fails: /);
   });
 });

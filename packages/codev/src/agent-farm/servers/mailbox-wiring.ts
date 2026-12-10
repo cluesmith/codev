@@ -26,6 +26,7 @@ import {
   bufferLines,
   classifyBuffer,
   composerRegionFingerprint,
+  describeScreenShape,
   type GateProfile,
   type GateVerdict,
 } from './render-gate.js';
@@ -291,9 +292,11 @@ const repaintSkipLogged = new WeakSet<DeliverySession>();
  * whether this session qualifies (adopted from a replay, no composer read on it since, not yet
  * nudged), so a call for any other session changes nothing and answers `false`; that is logged
  * with its reason once per hold episode (Issue #2199), so a hold that stays can be read from the
- * log.
+ * log. The same entry carries a masked description of the screen copy the gate read
+ * ({@link describeScreenShape}: shape only, never text), naming which of `profile`'s anchors
+ * failed, so a hold nothing will redraw explains itself without anyone reading the screen.
  */
-export async function requestRepaintForSession(session: DeliverySession, log: LogFn): Promise<boolean> {
+export async function requestRepaintForSession(session: DeliverySession, log: LogFn, profile: GateProfile): Promise<boolean> {
   const pty = session as PtySession;
   if (typeof pty.nudgeRepaint !== 'function') return false;
   const outcome = await pty.nudgeRepaint();
@@ -301,10 +304,16 @@ export async function requestRepaintForSession(session: DeliverySession, log: Lo
   if (outcome === 'not-armed' || outcome === 'unavailable') {
     if (!repaintSkipLogged.has(session)) {
       repaintSkipLogged.add(session);
+      let shape = ['no screen copy: the session has drawn nothing'];
+      if (pty.gateScreen) {
+        const { term, cols, rows } = await pty.gateScreen.read();
+        shape = describeScreenShape(term, cols, rows, profile);
+      }
       log(
         'INFO',
         `[inbox] terminal ${pty.id}: no composer on the screen copy the gate reads; did not ask the app ` +
-          `to redraw (${outcome}): ${pty.repaintNudgeSkipReason}`,
+          `to redraw (${outcome}): ${pty.repaintNudgeSkipReason}. What the gate read (masked, shape only):\n` +
+          shape.map((line) => `  ${line}`).join('\n'),
       );
     }
     return false;
@@ -434,7 +443,7 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
     // Same mirror as `classify`, read synchronously so the in-lock precheck can use it too.
     composerFingerprint: (session, profile) => composerFingerprintForSession(session, profile),
     // Issue #2164: one redraw for an app Tower adopted from a replay that holds no current frame.
-    requestRepaint: (session) => requestRepaintForSession(session, log),
+    requestRepaint: (session, profile) => requestRepaintForSession(session, log, profile),
     // Issue #1365: the write edge takes the session's per-terminal submission lock as a
     // LEAF inside the per-agent serializer, so a gated delivery and a concurrent
     // `--interrupt`/`--escape` can no longer interleave. The precheck is the delivery

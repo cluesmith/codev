@@ -203,12 +203,13 @@ export interface DeliveryPorts {
    * The live binding shrinks the terminal by a row and restores it, at most once per Tower
    * attach and only while the gate has read no composer on the screen since Tower adopted the
    * session from its process's replay (Issue #2199: output alone does not count); at any other
-   * time it does nothing, and says why in Tower's log once per hold. Resolves `true` when it
+   * time it does nothing, and says why in Tower's log once per hold, with a masked description
+   * of the screen read under `profile` (Issue #2199: which anchor failed, never text). Resolves `true` when it
    * changed the terminal's size (so the screen may now differ and is worth reading again),
    * `false` when it did nothing. Writes no byte to the app's input. Optional so that test ports need not model
    * it; a port without it never nudges.
    */
-  requestRepaint?(session: DeliverySession): Promise<boolean>;
+  requestRepaint?(session: DeliverySession, profile: GateProfile): Promise<boolean>;
   /**
    * Write a formatted message (text + Enter, unless `noEnter`) to the session as ONE
    * submission on the session's per-terminal lock, and report what actually happened.
@@ -984,7 +985,7 @@ export async function deliverAgentMail(
   // read the screen again and carry on as usual: deliver if it is clean, hold if not. The
   // TOCTOU samples are re-taken for the new read; nothing between them has been written.
   if (!verdict.clean && isUnverifiedScreen(verdict.detail) && ports.requestRepaint) {
-    if (await ports.requestRepaint(session)) {
+    if (await ports.requestRepaint(session, profile)) {
       tokenBefore = ringToken(session, profile);
       inputSeqBefore = session.inputSeq;
       verdict = await ports.classify(session, profile);

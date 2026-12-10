@@ -206,7 +206,7 @@ function ports(rig: Rig, writes: string[], withNudge: boolean): DeliveryPorts {
     resolveProfile: () => AGY_PROFILE,
     classify: (s, p) => classifyAgentScreen(s, p),
     composerFingerprint: (s, p) => composerFingerprintForSession(s, p),
-    ...(withNudge ? { requestRepaint: (s) => requestRepaintForSession(s, () => {}) } : {}),
+    ...(withNudge ? { requestRepaint: (s, p) => requestRepaintForSession(s, () => {}, p) } : {}),
     writeMessage: (_s, msg, _noEnter, precheck) => {
       const abort = precheck();
       if (abort) return { status: 'aborted', abort };
