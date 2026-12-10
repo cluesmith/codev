@@ -57,7 +57,7 @@ import { printable } from '../lib/unprintable.js';
 import { getRegisteredWorkspaces, getWorkspaceImport, insertWorkspaceImport, setCutover, setTrustAnswered } from '../state.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
 import { formatBuilderMessage } from '../utils/message-format.js';
-import { parseJsonBody } from '../utils/server-utils.js';
+import { parseJsonBody, BodyTooLargeError, refuseOversizedBody } from '../utils/server-utils.js';
 import { validateProposedName } from '../utils/workspace-address.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { getTaskId, runStartupTasksAtCutover } from './tower-cron.js';
@@ -615,8 +615,9 @@ export async function handleCutover(
       ? cutoverRefused(403, 'NOT_OVER_TUNNEL', notOverTunnelMessage('Cutting over a copy'))
       : answerCutover(await parseJsonBody(req), deps);
   } catch (err) {
+    if (err instanceof BodyTooLargeError) return refuseOversizedBody(req, res, cutoverRefused(413, 'BAD_REQUEST', err.message).body);
     const message = (err as Error).message;
-    answer = message === 'Invalid JSON' || message === 'Request body too large'
+    answer = message === 'Invalid JSON'
       ? cutoverRefused(400, 'BAD_REQUEST', message)
       : { status: 500, body: { ok: false, code: 'BAD_REQUEST', message: `Tower could not record the cutover, and changed nothing: ${message}` } };
   }
@@ -660,8 +661,9 @@ export async function handleImportRecords(
       ? refused(403, [{ code: 'NOT_OVER_TUNNEL', item: 'request', message: notOverTunnelMessage('Importing a workspace') }])
       : await answerImportRecords(await parseJsonBody(req, IMPORT_RECORDS_MAX_BODY_BYTES), deps);
   } catch (err) {
+    if (err instanceof BodyTooLargeError) return refuseOversizedBody(req, res, badRequest(err.message).body);
     const message = (err as Error).message;
-    answer = message === 'Invalid JSON' || message === 'Request body too large'
+    answer = message === 'Invalid JSON'
       ? badRequest(message)
       : refused(500, [{ code: 'WRITE_FAILED', item: 'request', message: `Tower could not write the import, and wrote nothing: ${message}` }]);
   }

@@ -1,5 +1,6 @@
-import { TOWER_KEY_HEADER } from '@cluesmith/codev-types';
+import { TOWER_KEY_HEADER, PASTE_IMAGE_MAX_BYTES } from '@cluesmith/codev-types';
 import { getApiBase } from './constants.js';
+import { PasteImageTooLargeError } from './paste-image.js';
 
 // Shared types from @cluesmith/codev-types
 export type {
@@ -350,8 +351,14 @@ export async function stopAll(): Promise<void> {
   if (!res.ok) throw new Error(await res.text());
 }
 
-/** Upload a pasted image to the server and return the temp file path (Issue #252). */
+/**
+ * Upload a pasted image to the server and return the temp file path (Issue #252). An image over
+ * the limit is refused here, with no request (PasteImageTooLargeError): Tower would refuse it with
+ * 413 anyway, and an over-limit upload through the cloud tunnel is what can cost the tunnel
+ * session on older Node lines (#2161).
+ */
 export async function uploadPasteImage(blob: Blob): Promise<{ path: string }> {
+  if (blob.size > PASTE_IMAGE_MAX_BYTES) throw new PasteImageTooLargeError(blob.size);
   const res = await fetch(apiUrl('api/paste-image'), {
     method: 'POST',
     headers: {
