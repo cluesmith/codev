@@ -1,7 +1,7 @@
 id: bugfix-2193
 title: cloud-link-an-already-register
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T15:11:45.494Z'
-updated_at: '2026-12-10T15:19:09.115Z'
+updated_at: '2026-12-10T15:53:47.708Z'
