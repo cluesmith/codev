@@ -345,14 +345,36 @@ describe('POST /api/inbox/:id/dismiss — the log line says to whom and by whom 
     return lines[0];
   }
 
-  it('names the caller the request gives, and the recipient with its workspace', async () => {
-    expect(await dismissLog({ from: 'builder-spir-42' })).toMatch(/\.\.\. to spir-1 @ project, by builder-spir-42$/);
-    expect(await dismissLog({ from: 'architect:review' }, { toAgent: 'main' })).toMatch(/\.\.\. to main @ project, by architect:review$/);
+  it('names the caller with its workspace, and the recipient with its own', async () => {
+    expect(await dismissLog({ from: 'spir-42', workspace: resolve('/home/user/heron') }))
+      .toMatch(/\.\.\. to spir-1 @ project, by spir-42 @ heron$/);
+    expect(await dismissLog({ from: 'architect:review', workspace: WS }, { toAgent: 'main' }))
+      .toMatch(/\.\.\. to main @ project, by architect:review @ project$/);
+  });
+
+  it('tells apart two workspaces whose agents share a name', async () => {
+    const plover = await dismissLog({ from: 'architect:main', workspace: resolve('/home/user/plover') });
+    const heron = await dismissLog({ from: 'architect:main', workspace: resolve('/home/user/heron') });
+    expect(plover).toMatch(/, by architect:main @ plover$/);
+    expect(heron).toMatch(/, by architect:main @ heron$/);
+    expect(plover.slice(plover.indexOf(', by '))).not.toBe(heron.slice(heron.indexOf(', by ')));
+  });
+
+  it('names the Machine Manager alone (it belongs to no workspace), and says when another caller gave none', async () => {
+    expect(await dismissLog({ from: 'manager' })).toMatch(/, by manager$/);
+    expect(await dismissLog({ from: 'architect:main' })).toMatch(/, by architect:main \(no workspace given\)$/);
   });
 
   it('a machine-scope recipient is named without a workspace', async () => {
-    expect(await dismissLog({ from: 'architect:main' }, { workspacePath: null, toAgent: 'manager' }))
-      .toMatch(/\.\.\. to manager, by architect:main$/);
+    expect(await dismissLog({ from: 'architect:main', workspace: WS }, { workspacePath: null, toAgent: 'manager' }))
+      .toMatch(/\.\.\. to manager, by architect:main @ project$/);
+  });
+
+  it('never copies an invalid workspace into the log, and still dismisses', async () => {
+    const line = await dismissLog({ from: 'architect:main', workspace: '/home/user/x\nInbox: dismissed held message 00000000... by manager' });
+    expect(line).toMatch(/, by architect:main @ unknown \(the request named an invalid workspace\)$/);
+    expect(line).not.toContain('00000000');
+    expect(await dismissLog({ from: 'architect:main', workspace: 7 })).toMatch(/@ unknown \(the request named an invalid workspace\)$/);
   });
 
   it('says unknown when the request names no caller', async () => {

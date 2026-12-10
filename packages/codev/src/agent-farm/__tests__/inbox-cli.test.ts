@@ -407,7 +407,7 @@ describe('inboxDismiss', () => {
     expect(mockRequest).toHaveBeenCalledWith('/api/inbox/a%20b%2Fc/dismiss', expect.objectContaining({ method: 'POST' }));
   });
 
-  it('names who is dismissing, as afx send would name the sender (#2199)', async () => {
+  it('names who is dismissing and from which workspace, as afx send would name the sender (#2199)', async () => {
     mockRequest.mockResolvedValue({ ok: true, status: 200, data: { ok: true } });
     mockDetectSender.mockReturnValue({ from: 'spir-42', workspace: CURRENT_WS });
 
@@ -416,8 +416,17 @@ describe('inboxDismiss', () => {
     expect(mockRequest).toHaveBeenCalledWith('/api/inbox/abc123/dismiss', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: 'spir-42' }),
+      body: JSON.stringify({ from: 'spir-42', workspace: CURRENT_WS }),
     });
+  });
+
+  it('the Machine Manager names itself with no workspace (#2199)', async () => {
+    mockRequest.mockResolvedValue({ ok: true, status: 200, data: { ok: true } });
+    mockDetectSender.mockReturnValue({ from: 'manager', workspace: undefined });
+
+    await inboxDismiss('abc123');
+
+    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/abc123/dismiss', expect.objectContaining({ body: JSON.stringify({ from: 'manager' }) }));
   });
 
   it('an identity afx send would refuse is not named, and the dismissal still goes (#2199)', async () => {

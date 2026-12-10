@@ -119,7 +119,7 @@ import { getOutbox } from '../peer/store.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { PeerSendHeldOnFaultError, type PeerSendResult } from '../peer/sender.js';
 import { agentIdReservationError, isRemoteAddress, localAddressOnlyMessage, namesATower } from '../utils/agent-names.js';
-import { formatAddress } from '@cluesmith/codev-sdk/address';
+import { formatAddress, MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
 import {
   formatArchitectMessage,
@@ -3603,12 +3603,16 @@ function remoteSenderOf(row: DbMailbox): { remoteSender: string | null; remoteOw
 const INBOX_DISMISS_MAX_BODY_BYTES = 4 * 1024;
 
 /**
- * Who asked for a dismissal, for Tower's log line (Issue #2199): the `from` the request names,
- * which `afx inbox dismiss` resolves as `afx send` does, checked with the predicate the send route
- * checks it with. `unknown` when it names none; a body that is not JSON or an identity that fails
- * the check is logged as `unknown` with why, never copied into the log, and the dismissal goes
- * ahead. An oversized body is refused before anything is dismissed, as every body reader here
- * refuses one: rethrown for `handleRequest` to drain and answer (#2161).
+ * Who asked for a dismissal, for Tower's log line (Issue #2199): the `from` and `workspace` the
+ * request names, which `afx inbox dismiss` resolves as `afx send` does, read as the send route
+ * reads them (`isSafeSenderId`; a workspace string, keyed by `workspaceKey`). The caller is named
+ * with its workspace, as the log names a workspace (its directory name), since one agent name
+ * (`architect:main`, a builder id) recurs across the workspaces of one Tower. The Machine Manager
+ * belongs to no workspace and is named alone. `unknown` when the request names no caller; a body
+ * that is not JSON, or an identity or workspace that fails its check, is logged with why and never
+ * copied into the log, and the dismissal goes ahead. An oversized body is refused before anything
+ * is dismissed, as every body reader here refuses one: rethrown for `handleRequest` to drain and
+ * answer (#2161).
  */
 async function dismissCaller(req: http.IncomingMessage): Promise<string> {
   let body: unknown;
@@ -3618,9 +3622,16 @@ async function dismissCaller(req: http.IncomingMessage): Promise<string> {
     if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
     return 'unknown (the request body could not be read)';
   }
-  const from = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).from : undefined;
+  const fields = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+  const { from, workspace } = fields;
   if (from === undefined) return 'unknown';
-  return typeof from === 'string' && isSafeSenderId(from) ? from : 'unknown (the request named an invalid identity)';
+  if (typeof from !== 'string' || !isSafeSenderId(from)) return 'unknown (the request named an invalid identity)';
+  if (workspace === undefined) return from === MACHINE_MANAGER_ADDRESS ? from : `${from} (no workspace given)`;
+  // A control character would let a workspace forge log lines; refused, never copied.
+  if (typeof workspace !== 'string' || workspace === '' || /[\u0000-\u001f\u007f]/.test(workspace)) {
+    return `${from} @ unknown (the request named an invalid workspace)`;
+  }
+  return `${from} @ ${scopeLabel(workspaceKey(workspace))}`;
 }
 
 /**

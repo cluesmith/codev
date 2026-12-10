@@ -520,21 +520,22 @@ export async function inboxRelease(id: string, options: InboxReleaseOptions = {}
 export async function inboxDismiss(id: string, options: InboxDismissOptions = {}): Promise<void> {
   const client = getTowerClient(options.port);
 
-  // Issue #2199: Tower logs who dismissed, so the request names this terminal's identity as
-  // `afx send` resolves it. An identity `afx send` would refuse to send under is not named, and
+  // Issue #2199: Tower logs who dismissed, so the request names this terminal's identity and
+  // workspace as `afx send` resolves them (the Machine Manager has none). An identity `afx send` would refuse to send under is not named, and
   // Tower logs the dismissal as by `unknown`; the dismissal itself does not depend on it.
   // Loaded here, not at the top: `afx inbox` is loaded on demand to stay cheap, and only a
   // dismissal needs the send module.
   const { detectSender } = await import('./send.js');
-  let from: string | undefined;
+  let caller: { from: string; workspace?: string } | Record<string, never> = {};
   try {
-    from = detectSender().from;
+    const { from, workspace } = detectSender();
+    caller = workspace === undefined ? { from } : { from, workspace };
   } catch {
-    from = undefined;
+    caller = {};
   }
   const result = await client.request<InboxDismissResponse>(
     `/api/inbox/${encodeURIComponent(id)}/dismiss`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(from === undefined ? {} : { from }) },
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(caller) },
   );
   if (!result.ok) {
     fatal(result.error || `Failed to dismiss '${id}'`);
