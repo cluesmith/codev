@@ -177,6 +177,27 @@ describe('issue #2193: the body-less connect tries again with the Tower\'s own c
     expect((await tryNow()).body).toMatchObject({ tried: true, state: 'connected' });
   });
 
+  it("lets a person's try out of the auth breaker, once, on the Tower's own client", async () => {
+    // A key refused from the first sign-in parks the client (a key refused after a connection
+    // means deregistered instead, issue #1871); it half-opens on its own only every 15 minutes.
+    cloud.configure({ forceError: 'invalid_api_key' });
+    await initTunnel(deps, { getInstances: async () => [] });
+    await until(async () => (await status()).state === 'auth_failed');
+    expect(cloud.authKeys).toHaveLength(1);
+
+    // Still refused: one attempt, answered with its outcome, and the breaker holds again.
+    const refused = await tryNow();
+    expect(refused.body).toMatchObject({ success: true, tried: true, state: 'auth_failed', lastFailure: 'auth rejected: invalid_api_key' });
+    expect(cloud.authKeys).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(cloud.authKeys).toHaveLength(2);
+
+    // The key is taken now (the refusal was transient): the try connects.
+    cloud.configure({ forceError: undefined });
+    expect((await tryNow()).body).toMatchObject({ success: true, tried: true, state: 'connected' });
+    expect(cloud.authKeys).toHaveLength(3);
+  });
+
   it('tries nothing while connected, and says so', async () => {
     await initTunnel(deps, { getInstances: async () => [] });
     await until(async () => (await status()).state === 'connected');

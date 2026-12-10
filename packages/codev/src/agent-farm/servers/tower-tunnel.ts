@@ -886,7 +886,10 @@ export async function handleTunnelEndpoint(
       // its waits (the slow curve's place, the rate limit's count); a new client would forget them.
       // The answer is the attempt's outcome, as `GET status` reports it.
       const own = tunnelClient;
-      if (own && tunnelRegistration && sameCredentials(tunnelRegistration, config) && own.getState() !== 'auth_failed') {
+      if (own && tunnelRegistration && sameCredentials(tunnelRegistration, config)) {
+        // A person's try is the auth breaker's way out, as this route always was (#1372): it
+        // half-opens on its own only every AUTH_RETRY_INTERVAL_MS. Reset on the same client.
+        if (own.getState() === 'auth_failed') own.resetCircuitBreaker();
         const tried = own.retryNow();
         if (tried) await attemptEnded(own);
         res.writeHead(200, { 'Content-Type': 'application/json' });
