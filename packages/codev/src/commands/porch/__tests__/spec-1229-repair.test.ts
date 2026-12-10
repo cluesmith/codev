@@ -24,7 +24,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import * as yaml from 'js-yaml';
 import { cli, pending } from '../index.js';
 import {
@@ -37,9 +37,9 @@ import { setPrStateReaderForTests } from '../../../lib/pr-state-read.js';
 import { REAL_GIT } from '../../check/__tests__/helpers/git-fixture.js';
 import { useRealRepo, type RealRepo } from './helpers/real-repo.js';
 import { createScratchForge, type ScratchForge } from './helpers/scratch-forge.js';
-import { printedForgeEnvNotes } from '../../../lib/forge-printed-env.js';
+import { runPrintedLine } from './helpers/printed-line.js';
 
-const UNREAD_SECRET = 'tok-SECRET-repair-1229';
+const FORGE_TOKEN = 'tok-SECRET-repair-1229';
 const REPO = path.resolve(__dirname, '../../../../../../');
 const PROTOCOLS = ['bugfix', 'air', 'pir', 'spir'] as const;
 
@@ -109,8 +109,8 @@ function setUp(repo: RealRepo, wrappers: ForgeWrappers = {}): ScratchForge {
   for (const name of PROTOCOLS) {
     files[`codev/protocols/${name}/protocol.json`] = fs.readFileSync(path.join(REPO, 'codev-skeleton/protocols', name, 'protocol.json'), 'utf-8');
   }
-  // An adopter's own forge key, read by no concept: its value must never be printed (Spec 1229).
-  files['.codev/config.json'] = JSON.stringify({ forge: { ...forge.config, 'api-token': UNREAD_SECRET }, porch: { consultation: { models: 'none' } } }, null, 2);
+  // An adopter's token: pr-create receives it, and nothing porch prints holds it (Spec 1229).
+  files['.codev/config.json'] = JSON.stringify({ forge: { ...forge.config, 'api-token': FORGE_TOKEN }, porch: { consultation: { models: 'none' } } }, null, 2);
   repo.commit(repo.checkout, files, 'shipped protocols and the scratch forge');
   repo.git(repo.checkout, 'push', '-q', 'origin', 'main');
   vi.stubEnv('PATH', `${forge.trapBin}${path.delimiter}${process.env.PATH ?? ''}`);
@@ -1080,31 +1080,32 @@ describe.skipIf(process.platform === 'win32')('porch repair --apply (Spec 1229, 
     expect(printed).toContain(`Committed ${(applied.commit as string).slice(0, 10)} on porch-repair: ${applied.title} (4 files).`);
     expect(printed).toContain('Pushed to origin.');
     expect(printed).toContain(applied.prCreate as string);
-    // The printed line carries only what pr-create reads: the configured token is nowhere.
-    expect(printed).not.toContain(UNREAD_SECRET);
-    expect(applied.prCreate).not.toContain('CODEV_API_TOKEN');
-    expect(applied.prCreateNotes).toEqual([]);
-    expect(printed).not.toContain('does not set');
-    const notes = printedForgeEnvNotes({ unset: ['CODEV_PR_DRAFT', 'CODEV_PR_REPO'], hidden: true }, 'pr-create');
-    const withNotes = formatRepairApplied({ ...applied, prCreateNotes: notes }).join('\n');
-    expect(withNotes).toContain(
-      "The command names CODEV_PR_DRAFT, CODEV_PR_REPO, which this workspace's forge configuration does not set: the line above leaves them unset.",
-    );
-    expect(withNotes).toContain('This pr-create command reads forge settings the task cannot see: export them yourself.');
+    // The printed line is codev forge with the repair's own four inputs: no configured value, no
+    // configured name as an assignment, not the command, in the listing or what --apply prints.
+    expect(applied.prCreate?.startsWith('codev forge pr-create CODEV_PR_TITLE=')).toBe(true);
+    for (const text of [printed, applied.listing, applied.body]) {
+      expect(text).not.toContain(FORGE_TOKEN);
+      expect(text).not.toMatch(/CODEV_(API_TOKEN|REPO)=/);
+      expect(text).not.toContain(forge.config['pr-create'] as string);
+    }
     // With pr-create disabled, the body is printed for a PR opened by hand.
     const byHand = formatRepairApplied({ ...applied, prCreate: null }).join('\n');
     expect(byHand).toContain(`pr-create is disabled for this forge: open a PR from porch-repair into main by hand, titled "${applied.title}", with this body:\n\n${applied.body.trimEnd()}`);
 
-    // The printed command, run by sh, hands pr-create the title, the body and the head byte for byte.
-    const ran = spawnSync('sh', ['-c', applied.prCreate as string], { cwd: repo.checkout, env: process.env, encoding: 'utf-8' });
+    // The printed command, as pasted, hands pr-create the title, the body and the head byte for
+    // byte, and the configured token, read inside codev forge.
+    const ran = await runPrintedLine(applied.prCreate as string, repo.checkout);
     expect(ran.status, ran.stderr).toBe(0);
+    expect(ran.argv.slice(0, 2)).toEqual(['forge', 'pr-create']);
     const created = forge.prs().find((pr) => pr.headRefName === 'porch-repair');
     expect(created?.createdWith).toMatchObject({
       CODEV_PR_TITLE: applied.title,
       CODEV_PR_BODY: applied.body,
       CODEV_PR_HEAD: 'porch-repair',
       CODEV_PR_BASE: 'main',
+      CODEV_API_TOKEN: FORGE_TOKEN,
     });
+    expect(JSON.parse(ran.stdout)).toMatchObject({ number: created?.number });
     expect(created?.body).toBe(applied.body);
     expect(created?.title).toBe(applied.title);
 

@@ -60,7 +60,6 @@ import {
 } from './protocol.js';
 import { PROJECTS_DIR, STATE_YAML_OPTIONS } from './state.js';
 import { executeForgeCommandDetailed, getForgeCommand, isHybridProvider, loadForgeConfig, type ForgeConfig } from '../../lib/forge.js';
-import { forgeEnvForPrintedCommand, printedForgeEnvNotes } from '../../lib/forge-printed-env.js';
 import { isRateLimitError } from '../../lib/forge-rate-limit.js';
 import { gateEnded, gatePrNumber, normalizePrState, type PrState } from '../../lib/pr-state.js';
 import { readPrView, type PrView } from '../../lib/pr-state-read.js';
@@ -1160,12 +1159,11 @@ export interface RepairApplied {
   /** The push; null with no commit. A failed push keeps the commit, and names the command that retries it. */
   push: { ok: true; remote: string } | { ok: false; remote: string; error: string; retry: string } | null;
   /**
-   * The command that opens the PR, its variables set; null with no commit, or when `pr-create` is
-   * disabled. It carries only the forge settings the command reads (Spec 1229).
+   * The command that opens the PR: `codev forge pr-create` with the repair's own inputs, its forge
+   * configuration read inside that command and never printed (Spec 1229). Null with no commit, or
+   * when `pr-create` is disabled.
    */
   prCreate: string | null;
-  /** What the `pr-create` line leaves out: variables it names that nothing sets, settings it reads out of porch's sight. */
-  prCreateNotes: string[];
 }
 
 const CUT_A_BRANCH = [
@@ -1263,7 +1261,7 @@ export async function applyRepair(workspaceRoot: string): Promise<RepairApplied>
   const title = `chore(porch): repair ${plural(files.length, 'stranded project record')}`;
   const listing = formatRepairPlan(plan, 'apply').map((line) => stripVTControlCharacters(line)).join('\n') + '\n';
   const body = formatRepairBody(plan).join('\n') + '\n';
-  const nothing = { plan, branch: target.branch, base, title, body, listing, files: [], commit: null, push: null, prCreate: null, prCreateNotes: [] };
+  const nothing = { plan, branch: target.branch, base, title, body, listing, files: [], commit: null, push: null, prCreate: null };
   if (files.length === 0) return nothing;
   const bodyChars = [...body].length;
   if (bodyChars > PR_BODY_MAX_CHARS) {
@@ -1315,15 +1313,12 @@ export async function applyRepair(workspaceRoot: string): Promise<RepairApplied>
       retry: ['git', 'push', ...(target.hasUpstream ? [] : ['-u']), shellWord(target.pushRemote), shellWord(target.branch)].join(' '),
     };
 
-  const forgeConfig = loadForgeConfig(checkout);
-  const command = getForgeCommand('pr-create', forgeConfig);
   const given = { CODEV_PR_TITLE: title, CODEV_PR_BODY: body, CODEV_PR_HEAD: target.branch, CODEV_PR_BASE: base.name };
-  const printed = command === null ? null : forgeEnvForPrintedCommand(command, forgeConfig, checkout, Object.keys(given));
-  const prCreate = command === null || printed === null ? null : [
-    ...Object.entries({ ...printed.env, ...given }).map(([key, value]) => `${key}=${shellWord(value)}`),
-    command,
+  const prCreate = getForgeCommand('pr-create', loadForgeConfig(checkout)) === null ? null : [
+    'codev forge pr-create',
+    ...Object.entries(given).map(([key, value]) => `${key}=${shellWord(value)}`),
   ].join(' ');
-  return { plan, branch: target.branch, base, title, body, listing, files, commit, push, prCreate, prCreateNotes: printed === null ? [] : printedForgeEnvNotes(printed, 'pr-create') };
+  return { plan, branch: target.branch, base, title, body, listing, files, commit, push, prCreate };
 }
 
 /** What `--apply` did, after the listing: the commit, the push, and the command that opens the PR. */
@@ -1354,7 +1349,6 @@ export function formatRepairApplied(applied: RepairApplied): string[] {
     '',
     applied.prCreate,
   );
-  if (applied.prCreateNotes.length > 0) lines.push('', ...applied.prCreateNotes);
   return lines;
 }
 

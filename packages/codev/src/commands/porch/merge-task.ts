@@ -2,8 +2,8 @@
  * The merge task `porch next` hands at a project's final record (Spec 1229, contracts 4 and 7).
  *
  * Everything the base needs is written before the merge, so the merge must take exactly the
- * head that carries porch's final record. The task names the PR and that head and gives the
- * `pr-merge` command with both (`CODEV_PR_NUMBER`, `CODEV_PR_HEAD_SHA`), and only when three
+ * head that carries porch's final record. The task names the PR and that head and gives
+ * `codev forge pr-merge` with both (`CODEV_PR_NUMBER`, `CODEV_PR_HEAD_SHA`), and only when three
  * identities agree: the local head, the push remote's tip of the branch, and the forge's head
  * for the PR. A disagreement, or a git read that fails, hands no merge command and says why.
  *
@@ -15,8 +15,7 @@
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { getForgeCommand, loadForgeConfig, type ForgeConfig } from '../../lib/forge.js';
-import { forgeEnvForPrintedCommand, printedForgeEnvNotes } from '../../lib/forge-printed-env.js';
+import { getForgeCommand, loadForgeConfig } from '../../lib/forge.js';
 import { isFullCommitId, type PrState } from '../../lib/pr-state.js';
 import { readPrState } from '../../lib/pr-state-read.js';
 import { shellWord } from '../../lib/shell-quote.js';
@@ -94,22 +93,13 @@ async function readPushedTip(worktreeRoot: string): Promise<Read<PushedTip>> {
 }
 
 /**
- * The `pr-merge` command line for PR `pr` at `head`, and what the task must say about what the
- * line leaves out. It carries only the forge settings the command reads (`forgeEnvForPrintedCommand`):
- * the task text reaches the terminal, Tower and logs, and a configuration key may hold a secret.
+ * The command line that merges PR `pr` at `head`: `codev forge pr-merge` with the task's own two
+ * inputs and nothing else. The forge configuration is read inside that command, as porch reads it,
+ * never printed: the task text reaches the terminal, Tower's state and logs, and a configuration
+ * key may hold a token (Spec 1229, the architect's ruling).
  */
-function mergeCommandLine(
-  command: string,
-  forgeConfig: ForgeConfig | null,
-  cwd: string,
-  pr: number,
-  head: string,
-): { line: string; notes: string } {
-  const given = { CODEV_PR_NUMBER: String(pr), CODEV_PR_HEAD_SHA: head };
-  const printed = forgeEnvForPrintedCommand(command, forgeConfig, cwd, Object.keys(given));
-  const assignments = Object.entries({ ...printed.env, ...given }).map(([key, value]) => `${key}=${shellWord(value)}`);
-  const notes = printedForgeEnvNotes(printed, 'pr-merge').map((note) => `   ${note}\n\n`).join('');
-  return { line: [...assignments, command].join(' '), notes };
+export function mergeCommandLine(pr: number, head: string): string {
+  return `codev forge pr-merge CODEV_PR_NUMBER=${shellWord(String(pr))} CODEV_PR_HEAD_SHA=${shellWord(head)}`;
 }
 
 /**
@@ -208,9 +198,7 @@ export async function buildMergeTask(
     forgeNote = `The forge reports the same head for PR #${pr}.`;
   }
 
-  const forgeConfig = loadForgeConfig(workspaceRoot);
-  const command = getForgeCommand('pr-merge', forgeConfig);
-  if (command === null) {
+  if (getForgeCommand('pr-merge', loadForgeConfig(workspaceRoot)) === null) {
     return complete(completed, {
       subject: `PR #${pr} is complete for review`,
       activeForm: `Handing PR #${pr} to the maintainers`,
@@ -223,7 +211,6 @@ export async function buildMergeTask(
     });
   }
 
-  const merge = mergeCommandLine(command, forgeConfig, worktreeRoot, pr, head);
   return complete(completed, {
     subject: `Merge PR #${pr} at ${head.slice(0, 12)}`,
     activeForm: `Merging PR #${pr}`,
@@ -234,11 +221,11 @@ export async function buildMergeTask(
       `   Merge only when it reports CLEAR for head ${head} (its header shows "head ${head.slice(0, 12)}"). ` +
       `On ATTENTION, or another head, do not merge: resolve what it names, then run porch next ${id} again.\n\n` +
       `2. Merge exactly this head, with a merge commit. Do NOT squash merge:\n\n` +
-      `   ${merge.line}\n\n` +
-      merge.notes +
-      `   The pr-merge preset passes the head to the forge, which refuses the merge if PR #${pr}'s head is no longer ${head}. ` +
-      `A hand-written pr-merge override binds the head only if it uses CODEV_PR_HEAD_SHA. ` +
-      `The line carries only the forge settings whose variable the command, or a script it names, names.\n\n` +
+      `   ${mergeCommandLine(pr, head)}\n\n` +
+      `   codev forge runs this workspace's pr-merge command with its forge configuration read inside, as porch runs it, ` +
+      `so no setting is on the line; it passes the command's output and exit code through. ` +
+      `The pr-merge preset passes the head to the forge, which refuses the merge if PR #${pr}'s head is no longer ${head}. ` +
+      `A hand-written pr-merge override binds the head only if it uses CODEV_PR_HEAD_SHA.\n\n` +
       `3. After the merge, porch records nothing that reaches the base. Tell the architect:\n\n` +
       `   afx send architect "Project ${id} complete. PR merged. Ready for cleanup."`,
   });

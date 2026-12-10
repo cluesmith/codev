@@ -1036,3 +1036,24 @@ followed helpers transitively, so it now stops after one level:
 A helper's own `.`/`source` line names a file porch does not read, so it gets the
 "cannot see" note. Gitea's `_lib.sh` sources nothing, so the preset is unaffected. A test pins the
 depth, and the transitive mutant fails it.
+
+## The integration review of 8ec5f0e86: codev forge (2026-12-10)
+
+The architect's integration review came back REQUEST_CHANGES on one point. The by-name rule still
+printed a configured value whenever its name occurred, so a concept script using
+CODEV_API_TOKEN would put the token into the task. Their ruling (14:54): print no configured value;
+the printed line runs a Codev command that reads the configuration inside.
+
+What changed:
+- **The command.** `codev forge <concept> [CODEV_NAME=value ...]` (commands/forge.ts) runs the
+  concept through executeForgeCommandDetailed and passes output and exit code through.
+- **Refusals** (exit 2, nothing run): an unknown concept, checked against the concept list so a
+  token's key never runs; a disabled concept; a non-CODEV_* input, named without its value.
+- **Time limit**: 10 minutes, not 30 s, so a merge run by hand is not cut short.
+- **The printed lines.** The merge task prints `codev forge pr-merge` with its two inputs, and
+  the repair prints `codev forge pr-create` with its four.
+- **Deleted:** forge-printed-env.ts and its tests.
+- **Docs:** the codev, porch and forge skills, both trees' codev.md, forge.md and arch.md.
+- **Tests:** the dispatcher, on Windows too; the built binary; the merge task and the repair,
+  each running the printed line as pasted through a shell-parse helper; the six-protocol e2e
+  merging through it. All six mutants are killed.

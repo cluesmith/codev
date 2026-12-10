@@ -56,3 +56,11 @@ Still addressed under the new rule:
 - the bounded, device-safe read (codex, round 2);
 - no silent loss: `eval`, `${!x}` or an unfound sourced file gets the one-line note "This pr-merge command reads forge settings the task cannot see: export them yourself."
 
+
+## The integration review of `8ec5f0e86`: accepted, and the design changed on the architect's ruling
+
+The integration review (REQUEST_CHANGES, one point) found that the by-name rule still printed a configured value whenever its name occurred in the command or a script it names. A concept script that uses or documents `CODEV_API_TOKEN` would put the token into the task JSON, the terminal, Tower's state and the logs. The same applies to the repair's `pr-create` line.
+
+**Accepted.** The architect checked it in `lib/forge-printed-env.ts` and ruled (14:54 UTC): a printed line carries no configured value at all. The printed line is now `codev forge <concept>` with the caller's own `CODEV_*` inputs, and that command reads the configuration inside the process, as porch does. The by-name module, its notes and its tests are deleted. The review's "Changes from the spec's wording" item 17 and its last Consultation Feedback section say what changed and how it is tested.
+
+I found no reason the dispatcher is wrong. One choice is mine, and I say so here: its time limit is 10 minutes, not porch's 30-second probe limit, so a merge run by hand is not cut short; a run past it exits 124 and says the forge may have acted.

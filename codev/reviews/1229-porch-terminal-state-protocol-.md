@@ -53,6 +53,7 @@ Smaller calls, each also reported in the thread:
 14. **PIR `review.md` loses its unbound `{{pr_merge_command}}` block** (mine, under retirement R11). *Why:* a merge command without the head would let a merge take another head.
 15. **`porch rollback` to verify drops `verify_skip_reason`** (mine, step 7): *Why:* if the reopened verify is later approved, keeping the skip would leave the record showing two outcomes.
 16. **S3's bound for a PR read as open** (codex, PR review round 1; recorded here after codex's delta review noted the spec still reads the old way): S3 says one `pr-view` per distinct PR per Tower run. A PR outside the overview's lists whose answer is `open` is now read again once an hour (`OPEN_PR_STATE_TTL_MS`). Merged and closed keep S3's rule, and `codev doctor`'s bound text states the hourly read. *Why:* an `open` answer held for the Tower run would show a gate as waiting for the rest of the run after its PR merged, the very defect S1 is about.
+17. **The merge task prints `codev forge pr-merge`, not the `pr-merge` command** (the architect's ruling at the integration review, 2026-12-10 14:54 UTC): the spec says the task gives the forge's `pr-merge` command with `CODEV_PR_NUMBER` and `CODEV_PR_HEAD_SHA`. The task now prints `codev forge pr-merge CODEV_PR_NUMBER=<N> CODEV_PR_HEAD_SHA=<sha>`, and `porch repair --apply` prints `codev forge pr-create` with its four inputs. `codev forge` (`commands/forge.ts`) reads the forge configuration inside the process and runs the concept through `executeForgeCommandDetailed`, the path porch's own forge calls take. *Why:* any printed command that runs the concept raw must carry the configured settings it needs on the line. A concept script may use a token-holding key, so its value would reach the task JSON, the terminal, Tower's state and the logs. Six rounds of narrowing which keys to print kept that fault; a dispatcher that reads the configuration itself removes it.
 
 ## Deviations from Plan
 
@@ -171,7 +172,7 @@ Porch requested the `pr` gate after round 1, so every commit below came after th
 - `b4af884ed`: the architect's integration review (REQUEST_CHANGES, two points).
   - **Forge settings in printed commands.** The merge task printed every non-concept forge key into the task text, so an adopter's key holding a token would reach the terminal, Tower's state and logs. The repair's printed `pr-create` line did the same. Both now print only the `CODEV_*` names the command reads (`forgeEnvForPrintedCommand`, now in `lib/forge-printed-env.ts`; rounds 2 and 3 below settled what "reads" means). A name the command reads that nothing sets is named in the task, never printed empty.
   - **The verify task's branch.** It was decided by `context.verify_ask_reason` alone. It now uses `verifyAsked`, the rule `porch done` applies, so a legacy `verify-approval` request with no reason reads "already requested: porch done keeps the request" instead of "nobody is asked". `porch next` itself returns `gate_pending` for that state, so no builder saw the wrong text; the function is consistent anyway, and a test pins both.
-- `692ab5fc2` (round 2), `7cc22a91d` (round 3) and `86c8a6f63` (round 4) refined what "reads" means for that scan. The architect's ruling then replaced the scan with a rule by name (below), and the commit after `86c8a6f63` implements it.
+- `692ab5fc2` (round 2), `7cc22a91d` (round 3) and `86c8a6f63` (round 4) refined what "reads" means for that scan. The architect's first ruling replaced the scan with a rule by name (`473322972`, `a6173a635`). The second ruling, at the integration review of `8ec5f0e86`, replaced the printed settings altogether with `codev forge` (below).
 
 Each has regression tests and a mutation check.
 
@@ -290,6 +291,8 @@ Both reviewers asked for changes. They agreed that the round-3 points were resol
 
 ### The architect's ruling after round 4: by name, not by shell meaning
 
+*Superseded by the ruling at the integration review (next section). The by-name module and its tests are deleted.*
+
 The architect ruled (2026-12-10, 14:11 UTC): stop growing the lexer. Four rounds on shell cases showed the rule was wrong, not the parser. The leak was printing keys the command never *names*, so:
 - a key's variable is printed **if and only if** `CODEV_<KEY>` occurs as a whole word in the command's text, whatever the quoting or escaping;
 - everything else is never printed;
@@ -318,6 +321,46 @@ Tests:
 - a device, binary, directory or FIFO is not read.
 
 The three mutants fail 11, 2 and 2 tests: every key printed; no word boundary; hidden never reported.
+
+### The architect's ruling at the integration review: print no configured value
+
+The integration review of `8ec5f0e86` came back REQUEST_CHANGES on one point, and the architect checked it in `lib/forge-printed-env.ts` before ruling (2026-12-10, 14:54 UTC). The by-name rule still printed a configured value whenever its name occurred in the command or a script it named. A concept script that legitimately uses, or merely documents, `CODEV_API_TOKEN` would put the token into:
+- the task JSON;
+- the terminal;
+- Tower's state;
+- the logs.
+
+The repair's `pr-create` line had the same fault. The ruling: a printed line carries no configured value at all, so the design changes rather than narrowing again.
+
+- **`codev forge <concept> [CODEV_NAME=value ...]`** (`commands/forge.ts`, wired in `cli.ts`):
+  - reads the forge configuration inside the process and runs the concept through `executeForgeCommandDetailed`;
+  - passes the concept's stdout, its stderr on failure, and its exit code through;
+  - refuses, with exit 2 and nothing run, an unknown concept, a disabled one, and an input whose name is not `CODEV_*`;
+  - checks unknown against the concept list, not the configuration, so a token's key is never run as a command;
+  - prints no environment, no resolved command and no configured value. A configuration that cannot be parsed is reported without the parser's message, which can quote the file.
+  - Its time limit is 10 minutes, not porch's 30-second probe limit, so a merge run by hand is not cut short.
+- **The merge task** prints `codev forge pr-merge CODEV_PR_NUMBER=<N> CODEV_PR_HEAD_SHA=<sha>`.
+- **`porch repair --apply`** prints `codev forge pr-create` with its title, body, head and base.
+- **Deleted:** `lib/forge-printed-env.ts`, its notes ("unset", "hidden") and its tests.
+- **Changed:** `ForgeCommandError` gains an optional `stdout`, so a failing concept's output can pass through.
+
+Tests:
+- the dispatcher (`spec-1229-codev-forge.test.ts`, eight cases, on every platform except the time-limit case);
+- the built binary (`cli/forge.e2e.test.ts`);
+- the merge task and the repair, which run the printed line as pasted: the shell parses it and this checkout's `codev forge` runs it (`helpers/printed-line.ts`). With a token-holding key the concept script uses, the task JSON, porch's printed output and the repair listing hold the value nowhere and the name in no assignment, and the concept still receives the value;
+- a failing concept exits non-zero through the command;
+- the six-protocol end to end, which now merges through `codev forge`.
+
+Mutants and how many tests each fails:
+
+| Mutant | Tests failed |
+|---|---|
+| Configuration not read | 5 |
+| Any configuration key runs | 1 |
+| Any input name accepted | 1 |
+| Exit code flattened | 2 |
+| A disabled concept runs | 1 |
+| A token printed on the line | 6 |
 
 ## Lessons Learned
 

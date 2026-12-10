@@ -419,6 +419,19 @@ Each concept shows where its command comes from (`default`, `preset` or `overrid
 executable it needs; a missing executable is a warning. The `overview` line is described under
 [Tower Overview](#tower-overview-overview-bundle).
 
+## Running a Concept by Hand: `codev forge`
+
+`codev forge <concept> [CODEV_NAME=value ...]` runs one concept exactly as porch runs it. The
+`forge` configuration is read inside the command, and every non-concept key becomes its
+`CODEV_<KEY>` variable there, as it does for porch's own calls. Only the caller's own inputs go
+on the line. Porch prints this command for the concepts a person runs:
+- the merge task's `codev forge pr-merge CODEV_PR_NUMBER=<N> CODEV_PR_HEAD_SHA=<sha>`;
+- `porch repair --apply`'s `codev forge pr-create ...`.
+
+A key such as an API token therefore never appears in a task, the terminal or a log. The
+concept's output and exit code pass through. An unknown concept, a disabled one, or an input
+name that is not `CODEV_*` is refused with exit 2, and nothing runs.
+
 ## Writing Custom Concept Commands
 
 A concept command is any shell command that:

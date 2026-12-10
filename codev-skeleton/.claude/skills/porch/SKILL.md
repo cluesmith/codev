@@ -46,7 +46,7 @@ Run `porch next`, do the tasks it returns, run `porch done` when the phase work 
 
 ## The merge comes last
 
-After the gate that decides the merge (and, for SPIR and ASPIR, the `verify` phase), `porch next` writes the project's final record, pushes it, and hands the merge task: the PR, the head that carries that record, and the forge's `pr-merge` command for exactly that head. Merge only from that task, once `codev check pr` reports `CLEAR` on that head; the builder's thread goes in before the merge too. After the merge porch records nothing, so there is no merge to record.
+After the gate that decides the merge (and, for SPIR and ASPIR, the `verify` phase), `porch next` writes the project's final record, pushes it, and hands the merge task: the PR, the head that carries that record, and `codev forge pr-merge` for exactly that head, which runs this workspace's `pr-merge` with its forge settings read inside, never on the line. Merge only from that task, once `codev check pr` reports `CLEAR` on that head; the builder's thread goes in before the merge too. After the merge porch records nothing, so there is no merge to record.
 
 **SPIR and ASPIR verify before the merge.** The builder shows the PR's head running every time and writes it in its thread. The human's `verify-approval` is asked only when the architect asks: the builder records the ask with `porch verify <id> --ask "<reason>"`, and `porch done` in `verify` then requests the gate. Unasked, `porch done` records verify as not requested.
 

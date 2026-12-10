@@ -1,7 +1,8 @@
 # codev - Project Management CLI
 
 The `codev` command manages project setup, maintenance, and framework-level operations, and
-runs the read-only `codev check` commands architects use at merge and cleanup time.
+runs the read-only `codev check` commands architects use at merge and cleanup time, and
+`codev forge`, which runs one forge concept as porch runs it.
 
 ## Synopsis
 
@@ -578,6 +579,33 @@ partial. Paths are repository-relative; SHAs are full.
 | `remote` | `{ remoteSha, relation }`: `relation` is `matches`, `ahead`, `behind`, `diverged` or `absent`; `remoteSha` is `null` when absent |
 | `pr` | `{ number?, state?, mergedHead? }` |
 | `ignored` | `{ keep, regenerable, links: [{ path, target, missing }], scaffold }`: `keep` is the keep-list files that would be lost, `regenerable` the count above, `links` the keep-list links that block removal (`missing` when the target does not exist), `scaffold` spawn's links among the ignored files |
+
+### codev forge
+
+Runs one forge concept the way porch runs it (Spec 1229).
+
+```
+codev forge <concept> [CODEV_NAME=value ...]
+```
+
+This workspace's forge configuration (`.codev/config.json`'s `forge` section and the provider
+preset) is read inside the command, through the same path porch's own forge calls take, and
+never put on the command line. The arguments are the caller's own inputs only. Porch prints
+this command wherever a person runs a concept by hand:
+- the merge task gives `codev forge pr-merge CODEV_PR_NUMBER=<N> CODEV_PR_HEAD_SHA=<sha>`;
+- `porch repair --apply` gives `codev forge pr-create` with the title, body, head and base.
+
+The printed text reaches the terminal, Tower's state and logs, and a forge key may hold a
+token, so no configured value is printed.
+
+- **Output.** The concept's stdout and exit code pass through. When it fails, its stderr passes
+  through too, followed by one line naming the exit code. A concept still running after 10
+  minutes is stopped with exit 124.
+- **Refusals** exit 2 and run nothing:
+  - a name that is not a forge concept (a configuration key such as a token's is never run);
+  - a concept the configuration disables;
+  - an input whose name is not `CODEV_*`, named without its value.
+- **Never printed:** the environment, the resolved command, or a configured value.
 
 ---
 

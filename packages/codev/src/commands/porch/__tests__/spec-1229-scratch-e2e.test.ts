@@ -14,7 +14,8 @@
  * the PR through the forge and records it with `porch done --pr`, runs `porch done`, approves a
  * gate only when `porch next` waits at one, and — for SPIR and ASPIR — shows the head in its
  * thread in verify, recording the architect's ask with `porch verify --ask` in the asked runs.
- * When `porch next` hands the merge task, the driver runs the merge line exactly as handed.
+ * When `porch next` hands the merge task, the driver runs the merge line exactly as handed: the
+ * shell parses it and this checkout's `codev forge` runs it (`helpers/printed-line.ts`).
  *
  * What is asserted is read from git and the forge, not from porch's word: the base's
  * status.yaml after the merge, the merge commit's parents, the branch tips, and a `porch next`
@@ -24,7 +25,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import * as yaml from 'js-yaml';
 import { approve, done, verifyAsk } from '../index.js';
 import { next } from '../next.js';
@@ -34,6 +34,7 @@ import { setPrStateReaderForTests } from '../../../lib/pr-state-read.js';
 import type { PorchNextResponse, ProjectState } from '../types.js';
 import { useRealRepo, type RealRepo } from './helpers/real-repo.js';
 import { createScratchForge, type ScratchForge } from './helpers/scratch-forge.js';
+import { runPrintedLine, type PrintedLineRun } from './helpers/printed-line.js';
 
 const REPO = path.resolve(__dirname, '../../../../../../');
 const SHIPPED = ['bugfix', 'air', 'pir', 'maintain', 'spir', 'aspir'] as const;
@@ -286,10 +287,9 @@ function mergeTaskOf(response: PorchNextResponse, log: Transcript): MergeTask {
   return { subject: task.subject, line, head };
 }
 
-/** Run a handed command line in the worktree, as the builder pastes it. */
-function runLine(repo: RealRepo, line: string): { status: number; stdout: string; stderr: string } {
-  const result = spawnSync('sh', ['-c', line], { cwd: repo.checkout, env: process.env, encoding: 'utf-8' });
-  return { status: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
+/** Run a handed `codev forge` line in the worktree, as the builder pastes it (`helpers/printed-line.ts`). */
+function runLine(repo: RealRepo, line: string): Promise<PrintedLineRun> {
+  return runPrintedLine(line, repo.checkout);
 }
 
 function showOnBase(repo: RealRepo, rev: string, file: string): string {
@@ -317,7 +317,7 @@ posix('Spec 1229 S9: each PR-carrying protocol leaves the base terminal at the m
       expect(repo.git(repo.checkout, 'log', '-1', '--format=%s', task.head).trim()).toMatch(new RegExp(`^chore\\(porch\\): ${run.id} `));
 
       const baseBefore = repo.tip(repo.origin, 'main')!;
-      const merged = runLine(repo, task.line);
+      const merged = await runLine(repo, task.line);
       expect(merged.status, merged.stderr).toBe(0);
 
       // The forge merged exactly the handed head, as a merge commit on the base.
@@ -373,7 +373,7 @@ posix('Spec 1229 S9: a push after porch\'s head', () => {
     const baseBefore = repo.tip(repo.origin, 'main');
 
     const later = project.commitAndPush({ 'notes.md': 'one more thing\n' }, 'one more thing');
-    const refused = runLine(repo, task.line);
+    const refused = await runLine(repo, task.line);
 
     expect(refused.status).not.toBe(0);
     expect(refused.stderr).toContain(`refusing: PR #${pr}'s head is ${later}, not ${task.head}`);
