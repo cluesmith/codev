@@ -126,15 +126,24 @@ describe('Issue #2193: afx tower connect --retry', () => {
     expect(printed(logger.error)[0]).toBe("No Tower answered (Tower not running). A Tower connects with its registration when it starts: 'afx tower start'.");
   });
 
+  it('says the Tower did not answer in time, apart from no Tower at all', async () => {
+    retryTunnel.mockResolvedValue({ ok: false, status: 0, error: 'Request timeout' });
+    expect(await retry()).toBe(1);
+    expect(printed(logger.error)[0]).toBe("The Tower did not answer in time (Request timeout); 'afx tower status' shows how its connection stands.");
+  });
+
   it("gives the Tower's own refusal", async () => {
     retryTunnel.mockResolvedValue({ ok: false, status: 400, error: "Not registered. Run 'afx tower connect' or use the Connect button in the Tower UI." });
     expect(await retry()).toBe(1);
     expect(printed(logger.error)[0]).toBe("Not registered. Run 'afx tower connect' or use the Connect button in the Tower UI.");
   });
 
-  it('is refused with --reauth, before anything runs', async () => {
-    await expect(runAgentFarm(['tower', 'connect', '--retry', '--reauth'])).rejects.toThrow('__exit__');
-    expect(exit).not.toHaveBeenCalledWith(0);
+  it('is refused with any flag of a registration or a sign-in, before anything runs', async () => {
+    for (const flags of [['--reauth'], ['--headless'], ['--no-headless'], ['--allow-coordinator', '--a-human-explicitly-approved-this'], ['--deny-coordinator']]) {
+      exit.mockClear();
+      await expect(runAgentFarm(['tower', 'connect', '--retry', ...flags]), flags.join(' ')).rejects.toThrow('__exit__');
+      expect(exit, flags.join(' ')).not.toHaveBeenCalledWith(0);
+    }
     expect(retryTunnel).not.toHaveBeenCalled();
     expect(towerRegister).not.toHaveBeenCalled();
   });

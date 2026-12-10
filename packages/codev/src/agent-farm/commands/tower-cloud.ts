@@ -358,8 +358,11 @@ export async function towerRetry(options: { port?: number } = {}): Promise<numbe
 
   const result = await getTowerClient(options.port).retryTunnel();
   if (!result.ok) {
-    if (result.status === 0) {
+    if (result.status === 0 && result.connectionRefused) {
       fatal(`No Tower answered (${result.error}). A Tower connects with its registration when it starts: 'afx tower start'.`);
+    }
+    if (result.status === 0) {
+      fatal(`The Tower did not answer in time (${result.error}); 'afx tower status' shows how its connection stands.`);
     }
     fatal(result.error ?? `The Tower refused to try again (HTTP ${result.status}).`);
   }

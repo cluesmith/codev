@@ -240,9 +240,6 @@ export class MockTunnelServer {
     }
   }
 
-  /** Every tunnel connection's close as the stand-in saw it (1006: no close frame), oldest first (issue #2193). */
-  closes: Array<{ code: number; reason: string }> = [];
-
   /**
    * Change how later connections are answered, e.g. `{ acceptKey: 'none' }` to
    * reject every key as a cloud-side delete does, or a new `slug` for a rename.
@@ -257,6 +254,8 @@ export class MockTunnelServer {
   httpRequests: string[] = [];
   /** API keys presented in auth messages, oldest first, successful or not */
   authKeys: string[] = [];
+  /** Every tunnel connection's close as the stand-in saw it (1006: no close frame), oldest first (issue #2193). */
+  closes: Array<{ code: number; reason: string }> = [];
 
   /** Get the number of active H2 sessions */
   getActiveSessionCount(): number {

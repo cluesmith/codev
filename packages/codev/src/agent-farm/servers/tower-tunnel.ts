@@ -392,9 +392,12 @@ async function attemptEnded(client: TunnelClient): Promise<void> {
 async function connectTunnel(config: CloudConfig): Promise<TunnelClient> {
   if (!_deps) throw new Error('Tunnel not initialized');
 
-  // Disconnect existing client if any
+  // Disconnect existing client if any. Issue #2193: its close frame is written now, before the new
+  // client is built; the close's answer is not awaited here. Awaiting it (up to CLOSE_WAIT_MS) would
+  // let the config watcher, which fires 500 ms after a registration's own connect and skips only a
+  // client already connected, start a second connectTunnel meanwhile, and leave two live clients.
   if (tunnelClient) {
-    tunnelClient.disconnect();
+    void tunnelClient.disconnect();
   }
 
   // The switch as this client's last `auth` stated it, for the `auth_ok` that answers it.

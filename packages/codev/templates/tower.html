@@ -1783,7 +1783,7 @@
       renderCloudStatus(lastCloudStatus);
       try {
         const res = await authFetch('./api/tunnel/connect', { method: 'POST' });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) {
           showToast('Could not try again: ' + (data.error || ('HTTP ' + res.status)), 'error');
         } else if (data.state === 'connected') {

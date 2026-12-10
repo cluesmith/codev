@@ -1658,7 +1658,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   const connectOptions = (cmd: Command) => cmd
     // Issue #2193: a registered Tower's way to try its connection now, never a new registration
     .addOption(new Option('--retry', 'Try the cloud connection again now with this Tower\'s registration (no new registration; says when it is not registered)')
-      .conflicts(['reauth', 'claim', 'name', 'service']))
+      .conflicts(['reauth', 'claim', 'name', 'service', 'headless', 'allowCoordinator', 'denyCoordinator', 'aHumanExplicitlyApprovedThis']))
     .option('--reauth', 'Update API key without changing tower name')
     .option('--claim', 'Take the name back from a disconnected tower you own, instead of registering as <name>-2')
     // --headless before --no-headless leaves it unset by default: towerRegister then decides

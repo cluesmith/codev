@@ -57,6 +57,21 @@ describe('issue #2193: retryNow tries at once and keeps the waits', () => {
     expect(server.authKeys).toHaveLength(1);
   });
 
+  it('does nothing while signing in, so the socket in use is not replaced', async () => {
+    // This stand-in takes each socket and never answers its sign-in.
+    let sockets = 0;
+    (server as unknown as { handleConnection: () => void }).handleConnection = () => { sockets++; };
+    client.connect();
+    await waitFor(() => sockets === 1);
+    expect(client.getState()).toBe('connecting');
+    const inUse = (client as unknown as { ws: unknown }).ws;
+
+    expect(client.retryNow()).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(sockets).toBe(1);
+    expect((client as unknown as { ws: unknown }).ws).toBe(inUse);
+  });
+
   it('does nothing once disconnected on purpose', async () => {
     client.connect();
     await waitFor(() => client.getState() === 'connected');

@@ -79,7 +79,7 @@ describe('issue #2193: Try now on the Tower page', () => {
 });
 
 /** Run the page's cloudRetry against a stubbed fetch; returns what it asked and what it showed. */
-async function retry(answer: { status: number; body: Record<string, unknown> } | Error) {
+async function retry(answer: { status: number; body: Record<string, unknown> | null } | Error) {
   const calls: Array<{ url: string; init: Record<string, unknown> }> = [];
   const toasts: Array<[string, string | undefined]> = [];
   let refreshed = 0;
@@ -94,7 +94,14 @@ async function retry(answer: { status: number; body: Record<string, unknown> } |
     async (url: string, init: Record<string, unknown>) => {
       calls.push({ url, init });
       if (answer instanceof Error) throw answer;
-      return { ok: answer.status < 400, status: answer.status, json: async () => answer.body };
+      return {
+        ok: answer.status < 400,
+        status: answer.status,
+        json: async () => {
+          if (answer.body === null) throw new SyntaxError('Unexpected token < in JSON');
+          return answer.body;
+        },
+      };
     },
     (message: string, type?: string) => toasts.push([message, type]),
     () => { refreshed++; },
@@ -122,6 +129,11 @@ describe('issue #2193: Try now retries this registration and says how it ended',
   it("gives the Tower's refusal in its words", async () => {
     const { toasts } = await retry({ status: 400, body: { success: false, error: "Not registered. Run 'afx tower connect'." } });
     expect(toasts).toEqual([["Could not try again: Not registered. Run 'afx tower connect'.", 'error']]);
+  });
+
+  it('says the status when a refusal is not JSON, not a parse error', async () => {
+    const { toasts } = await retry({ status: 502, body: null });
+    expect(toasts).toEqual([['Could not try again: HTTP 502', 'error']]);
   });
 
   it('says the try could not be made when the Tower does not answer', async () => {
