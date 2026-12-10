@@ -436,7 +436,10 @@
     `agents`, but one workspace's decisions past 10 pages (some 600 long open items) has no
     narrower filter;
   - each page builds the whole read again (the machine read's later pages cost what its first
-    does, about 200 to 330 ms on the e2e's 401 workspaces), so a 10-page read is 10 builds.
+    does, about 200 to 330 ms on the e2e's 401 workspaces), so a 10-page read is 10 builds;
+  - the `machine` read (local `--workspace`/`--tower` shape, and remote) leaves out memory counted
+    for a workspace it does not list, such as one in a temp directory: section 6's paging rule over
+    the table's "as is". Its bytes stay in `fleetRss`.
 - From the phase 6 notes: `continued` added to `PeerMachineWorkspace` and its rule; the
   `too-large` read wording removed with the receiver's refusal (a read is never refused too-large
   now); `remote.pages` counts pages; an incomplete read still exits 1.
@@ -467,3 +470,9 @@
   stopped workspace shows its line only), ported to `machine-render.ts`, where phase 6 moved the
   renderer. After #2156 a stopped workspace is on no volume, so the e2e's machine read is 3 pages
   (65 144, 65 171, 11 161 B); agents and decisions unchanged. All 14 reads e2e tests pass.
+- Phase 7 review, iteration 2: codex APPROVE, claude APPROVE. Added before it: a test for a read
+  stopped by this Tower taking the other's name between pages (`registration-changed`), the one new
+  error path without its own test. Claude's notes, no change: an empty last page is possible when
+  the workspaces after the cursor's were removed (harmless; the join takes it); `cost <= room` in
+  `pageRead` is not dead, it ends a page at a workspace with no inner entries whose shell does not
+  fit; the `_restarted` binding stays.
