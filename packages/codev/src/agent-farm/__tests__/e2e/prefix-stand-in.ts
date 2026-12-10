@@ -10,8 +10,8 @@
  * - Anything else is refused with 404 and recorded: a path outside the prefix (an absolute URL
  *   in the page escapes it) and any path under `/__tower/`, which the cloud refuses (spec,
  *   Constraints).
- * - Every answer carries the cloud's Content-Security-Policy ({@link CLOUD_CSP}) and
- *   `X-Frame-Options: SAMEORIGIN`, so the browser enforces what the cloud would.
+ * - Every answer carries the cloud's Content-Security-Policy ({@link CLOUD_CSP}, or the `csp` it is
+ *   given) and `X-Frame-Options: SAMEORIGIN`, so the browser enforces what the cloud would.
  * - `Host` is rewritten to the Tower's own, as a reverse proxy does; Tower refuses a Host that is
  *   not a loopback name.
  *
@@ -35,14 +35,25 @@ import type { AddressInfo } from 'node:net';
 /** The tunnel client's mark on what it carries (`TUNNEL_PROXY_HEADER` in `tunnel-client.ts`). */
 const TUNNEL_MARKER = 'x-codev-tunnel-proxy';
 
-/** What Codev Cloud's proxy allows (spec, Constraints): same origin only, inline scripts, no eval. */
+/**
+ * What Codev Cloud's proxy allows on a proxied Tower page (spec, Constraints): same origin only,
+ * inline scripts, no eval. The file viewer's `blob:` URLs are allowed for images, media and frames
+ * (#2055), and for nothing else: no plugin content at all (`object-src 'none'`), and no `blob:`
+ * worker (`worker-src` is left to fall back to `script-src`). The cloud's analytics host is left
+ * out: no Tower page loads anything from it.
+ */
 export const CLOUD_CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self'",
   "connect-src 'self'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "frame-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'self' http://localhost:*",
 ].join('; ');
 
 /**
@@ -92,6 +103,8 @@ export interface PrefixStandInOptions {
   host?: string;
   /** Stamp the tunnel client's marker on what it passes on, as Codev Cloud's tunnel does (default off). */
   tunnelMarker?: boolean;
+  /** The content policy every answer carries (default {@link CLOUD_CSP}). */
+  csp?: string;
 }
 
 /** Start the stand-in on a free loopback port. */
@@ -135,7 +148,7 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       requests.push({ method, path, status });
       res.writeHead(status, {
         ...answer.headers,
-        'content-security-policy': CLOUD_CSP,
+        'content-security-policy': options.csp ?? CLOUD_CSP,
         'x-frame-options': 'SAMEORIGIN',
       });
       answer.pipe(res);

@@ -22,8 +22,8 @@
  *   a live update that keeps place, the filter, each icon's target in another tab (locally and
  *   under the prefix stand-in), the disabled IDE icon, a refused Start, and 360 px.
  * - **Under Codev Cloud's policy** (the prefix stand-in): item content stays inert (R19a), a
- *   Decisions image is refused and the item can still be ruled, and the pane's files are hashed,
- *   cached and gzipped (R19c).
+ *   Decisions image loads from a `blob:` URL and the item can still be ruled, and the pane's files
+ *   are hashed, cached and gzipped (R19c).
  * - **The Overview (#2060, Spec 2093).** Its blocks in the owner's order (Machine, Decisions,
  *   Workspaces), the Workspaces block's table and no stopped count; each kind of row lands on its tab
  *   at its row (a decision open and in view; an agent or a workspace open, in view and focused),
@@ -1599,11 +1599,11 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     expect(STAND_IN.refused).toEqual([]);
   });
 
-  test("a Decisions image is refused under the cloud's img-src: the card says Image not loaded, and the item can still be ruled", async ({ page }) => {
-    // Today Codev Cloud's policy is `img-src 'self' data:` (CLOUD_CSP), and the card shows a workspace
-    // image as a `blob:` URL, which that refuses. The cloud's proposed change adds `blob:` to its
-    // img-src; when it lands, this image will load and this test flips (the architect's ruling: the
-    // fix is the cloud's, and the card's loading does not change here).
+  test("a Decisions image loads under the cloud's img-src, and the item can still be ruled", async ({ page }) => {
+    // The card shows a workspace image from a `blob:` URL. Codev Cloud's policy was `img-src 'self'
+    // data:`, which refused it, and the card said Image not loaded; the cloud has since added `blob:`
+    // to its img-src for a proxied Tower page (CLOUD_CSP), so the image loads (#2055). The card's
+    // loading did not change: the fix was the cloud's, as the architect ruled.
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
     fs.mkdirSync(path.join(ALPHA, 'codev/state/decision-assets'), { recursive: true });
     fs.writeFileSync(path.join(ALPHA, 'codev/state/decision-assets/site-layout.png'), png);
@@ -1621,10 +1621,14 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     const itemCard = card(row, 'Take the stacked layout?');
     await expect(itemCard).toBeVisible({ timeout: 15_000 });
 
-    const note = itemCard.locator('.decisions-image-missing');
-    await expect(note).toHaveText('Image not loaded Stacked layout decision-assets/site-layout.png', { timeout: 10_000 });
-    await expect(note).toHaveAttribute('title', 'The browser did not show this image.');
-    await expect.poll(() => violations(page)).toEqual([expect.stringMatching(/^img-src blob/)]);
+    const image = itemCard.locator('img[alt="Stacked layout"]');
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0)), {
+      message: 'the image is shown',
+      timeout: 10_000,
+    }).toBe(1);
+    expect(await image.getAttribute('src')).toMatch(/^blob:/);
+    await expect(itemCard.locator('.decisions-image-missing')).toHaveCount(0);
+    expect(await violations(page)).toEqual([]);
 
     const before = readDecisions(ALPHA);
     await itemCard.getByRole('radio', { name: /^approve/ }).check();
