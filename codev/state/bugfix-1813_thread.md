@@ -166,3 +166,23 @@ once it lands; my snapshot members are what its wait probes.
   group-only (no start times); POSIX reaps pass rootStartTime that only Windows honours (POSIX
   census has no start time), so a pid reused between census and reap now has its descendants
   signalled too. Follow-up, needs census start times.
+
+## 2026-12-10 — architect accepted the departure
+
+- 17:22Z the architect accepted, in words, signalling at any age a pid the second read shows
+  under the root. Filed #2198 (POSIX census start times / rootStartTime on POSIX, area/tower);
+  added crashLoopFallback (30 s timeout at load ~27, 1.4 s alone) to #2076. Head held at
+  015c2ed93 for the architect's review; this note commits with the merge-time state.
+
+## 2026-12-10 — second integration review (on 015c2ed93)
+
+- (1) a descendant the second read shows UNDER the root but whose start time could not be read
+  was dropped: against the agreed rule, and a transient ps//proc failure left the PTY child.
+  Now recorded with creationTime null, signalled, never identified (no SIGKILL by pid); the
+  wait follows it by liveness. Null and not under → still unrecorded.
+- (2) TerminalManager.killSession dropped session.kill()'s promise: DELETE could answer before
+  any signal, and a shutdown after a stop could not await the removed session. killSession is
+  now async (session leaves the map at once, resolves after the signal); pending teardowns are
+  tracked and shutdown awaits all of them; DELETE answers after; endTerminal and the Machine
+  Manager stop/rollback await it. Bounded by the 5 s reads.
+- Root start-time note added to #2198 as asked, not in this PR.
