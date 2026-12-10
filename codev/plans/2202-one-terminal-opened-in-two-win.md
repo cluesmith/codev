@@ -1,3 +1,8 @@
+---
+approved: 2026-12-10
+validated: [codex, claude]
+---
+
 # Plan: One terminal, several windows: the size belongs to the window in use
 
 **Specification**: [codev/specs/2202-one-terminal-opened-in-two-win.md](../specs/2202-one-terminal-opened-in-two-win.md)
@@ -290,9 +295,10 @@ smaller real size unwrapped; a status-bar item for the line and the button.
   gated; legacy mode.
 - `apps/vscode/src/__tests__/terminal-manager.test.ts` (extended): active-terminal take and the
   status-bar state.
-- Once, by hand in the Extension Development Host against the scratch Tower of Phase 2: whether
-  VS Code calls `setDimensions` while an override is active (the adapter is written not to rely
-  on it either way); result noted in the thread.
+- Not checked by hand: builders do not start the IDE on this machine (architect, 2026-12-10).
+  Whether VS Code calls `setDimensions` while an override is active stays unverified; the adapter
+  is written not to rely on it either way. The PR names this as NOT checked, with what the
+  adapter's unit tests do cover.
 
 ### Phase 4: afx attach: take the size on start, resize and typing; release on detach
 
@@ -352,9 +358,16 @@ take.
 | Drawing smaller breaks mouse, selection or links | Med | High | Shrink by xterm font size, not a CSS transform; Phase 2's browser test clicks, selects and follows a link |
 | PR 2200 or 2172 lands mid-way and conflicts | High | Med | Touch the nudge only through a new method; one "hidden" check for `covered`; rebase before each phase |
 | Typing detection counts mouse or replies | Med | Med | `isPersonInput` table tests per encoding |
-| VS Code reports the overridden size as its own | Med | Low | Keep the panel size apart; clear the override before a take; checked once by hand |
+| VS Code reports the overridden size as its own | Med | Low | Keep the panel size apart; clear the override before a take; not checked by hand (named in the PR) |
 | Old Tower plus new client misreads the order | Low | Med | Legacy mode keyed on no `size` before `replay-complete`; tested in web and VS Code |
 | A test touches the live Tower or home | Low | High | Only the scratch-Tower config; no real agent; stray-process check after |
+
+## Platform check
+
+Terminals are platform code: the on-demand Windows workflow is dispatched on the PR's final head
+(`gh workflow run windows.yml --ref builder/spir-2202 -f purpose='…' -f suites=true`) and the run
+is linked in the PR. `origin/main` is merged before step 1 if PR 2200 has landed, and again
+before the PR.
 
 ## Documentation Updates
 
