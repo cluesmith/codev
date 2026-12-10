@@ -18,6 +18,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { RATE_LIMITED_FAILURE } from '@cluesmith/codev-types';
 
 const towerHtmlPath = path.resolve(import.meta.dirname, '../../../templates/tower.html');
 const html = fs.readFileSync(towerHtmlPath, 'utf-8');
@@ -315,7 +316,7 @@ describe('Spec 2045 R19b: the Machine view is mounted, and the hatch stands in w
     expect(calls.update).toEqual([{
       reading: null,
       readError: null,
-      cloud: { registered: true, state: 'connected' },
+      cloud: { registered: true, state: 'connected', lastFailure: null, flapping: null },
       peers: null,
       shown: true,
       tab: 'overview',
@@ -702,5 +703,24 @@ describe("Spec 2093 R2: the page says \"workspace\" (the owner's ruling)", () =>
     `)(async () => ({ adopted: false }), (message: string) => toasts.push(message)) as (path: string) => Promise<void>;
     await launchPath('/w/gamma');
     expect(toasts).toEqual(['Workspace launching...']);
+  });
+});
+
+describe('Issue #2193: the machine line hears why the cloud is down', () => {
+  const cloudForMachineView = new Function(`${fnSource('cloudForMachineView(status)')}; return cloudForMachineView;`)() as
+    (status: Record<string, unknown> | null) => Record<string, unknown> | null;
+
+  it('hands the line the last failure and any flap beside registered and state, and not the long notice', () => {
+    const flapping = { closes: 3, since: '2026-12-10T10:00:00.000Z' };
+    expect(cloudForMachineView({
+      registered: true, state: 'disconnected', lastFailure: RATE_LIMITED_FAILURE, flapping,
+      notice: 'The service is refusing this Tower\'s sign-ins for now (rate limited); …', towerName: 'scratch',
+    })).toEqual({ registered: true, state: 'disconnected', lastFailure: RATE_LIMITED_FAILURE, flapping });
+  });
+
+  it('hands null for both from a Tower that predates them, and nothing for no status', () => {
+    expect(cloudForMachineView({ registered: true, state: 'disconnected' }))
+      .toEqual({ registered: true, state: 'disconnected', lastFailure: null, flapping: null });
+    expect(cloudForMachineView(null)).toBeNull();
   });
 });

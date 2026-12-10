@@ -1634,6 +1634,14 @@ export interface PeerLogResponse {
 
 // --- Tunnel (GET /api/tunnel/status) ---
 
+/**
+ * The `lastFailure` a Tower reports while the service refuses its sign-ins as rate limited (issue
+ * #2180). Rate limited is not a state of its own: the Tower is `disconnected` with this failure.
+ * The tunnel client sets it; the status route's notice and the Overview's machine line (issue
+ * #2193) read it.
+ */
+export const RATE_LIMITED_FAILURE = 'auth rejected: rate_limited';
+
 export interface TunnelStatus {
   /** False for a deregistered registration, whose credentials stay on disk (Issue #1871). */
   registered: boolean;
@@ -1643,6 +1651,11 @@ export interface TunnelStatus {
    */
   state: 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'displaced' | 'error';
   uptime: number | null;
+  /**
+   * Why the connection is down, while it is: the client's last failure (sanitized), e.g.
+   * {@link RATE_LIMITED_FAILURE}; null once connected. Absent from a Tower that predates it.
+   */
+  lastFailure?: string | null;
   /**
    * Issue #2180: connections in a row the service closed within a minute of sign-in, and when the
    * first signed in (ISO); null while the link is not flapping. Absent from a Tower that predates it.

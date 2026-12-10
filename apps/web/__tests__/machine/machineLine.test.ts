@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildMachineLine, formatSize } from '../../src/machine/machineLine.js';
 import type { MachineLineInput } from '../../src/machine/machineLine.js';
+import { RATE_LIMITED_FAILURE } from '@cluesmith/codev-types';
 import type { MachineHarness, MachineStatus, MachineVolume } from '@cluesmith/codev-types';
 
 const GB = 1024 ** 3;
@@ -130,6 +131,31 @@ describe('thresholds', () => {
     // Silent, as the page header is: a status that could not be read, and a deregistered Tower.
     expect(warnings(line({ cloud: { registered: true, state: 'error' } }))).toEqual([]);
     expect(warnings(line({ cloud: { registered: false, state: 'deregistered' } }))).toEqual([]);
+  });
+
+  // Issue #2193: rate limited and flapping are not states of their own, and both fell through to
+  // plain "Codev Cloud disconnected" (a flap while up or signing in, to nothing).
+  it('names a rate-limited and a flapping link, which are not states of their own', () => {
+    const rateLimited = { registered: true, state: 'disconnected', lastFailure: RATE_LIMITED_FAILURE } as const;
+    const flapping = { closes: 3, since: '2026-12-10T10:00:00.000Z' };
+    expect(warnings(line({ cloud: rateLimited }))).toEqual(['Codev Cloud disconnected: rate limited']);
+    // Any other failure is plain disconnected, as before.
+    expect(warnings(line({ cloud: { registered: true, state: 'disconnected', lastFailure: 'connection closed (1006)' } })))
+      .toEqual(['Codev Cloud disconnected']);
+    // Signing in again after the refusal is connecting, silent as the header is.
+    expect(warnings(line({ cloud: { ...rateLimited, state: 'connecting' } }))).toEqual([]);
+    // A flap is told whatever the state, as the header's amber dot tells it.
+    for (const state of ['disconnected', 'connecting', 'connected'] as const) {
+      expect(warnings(line({ cloud: { registered: true, state, flapping } })), state).toEqual(['Codev Cloud flapping: dropped 3 times']);
+    }
+    // Displaced and auth failed keep their own words, as in the header.
+    expect(warnings(line({ cloud: { registered: true, state: 'displaced', flapping } })))
+      .toEqual(['Codev Cloud disconnected: another Tower took this registration']);
+    expect(warnings(line({ cloud: { registered: true, state: 'auth_failed', flapping } }))).toEqual(['Codev Cloud disconnected: auth failed']);
+    // Both: rate limited first, as the Tower's notice puts it.
+    expect(warnings(line({ cloud: { ...rateLimited, flapping } }))).toEqual(['Codev Cloud disconnected: rate limited']);
+    // A Tower that is not registered says nothing, whatever it carries.
+    expect(warnings(line({ cloud: { ...rateLimited, registered: false, flapping } }))).toEqual([]);
   });
 
   it("carries the Peers panel's tunnel and clock warnings", () => {
