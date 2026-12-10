@@ -1,9 +1,42 @@
 id: '1229'
 title: porch-terminal-state-protocol-
 protocol: spir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: state_write_safety
+    title: 'Safe state writes: base guard, push remote, real-git test opt-in'
+    status: in_progress
+  - id: gate_pr_tie
+    title: Gate-to-PR tie and forge PR-state reads
+    status: pending
+  - id: porch_readers
+    title: porch pending and porch status read the PR state
+    status: pending
+  - id: tower_readers
+    title: Overview, afx status, machine read and doctor apply the PR state
+    status: pending
+  - id: dashboard_views
+    title: Builder card and attention list show merged gates and follow-on PRs
+    status: pending
+  - id: head_bound_merge
+    title: Head-bound merge task, merge presets, no post-merge records
+    status: pending
+  - id: verify_before_merge
+    title: 'SPIR/ASPIR verify before the merge: porch verify --ask, done, approve, status'
+    status: pending
+  - id: six_protocol_e2e
+    title: Fake forge and the six-protocol scratch-repository end-to-end
+    status: pending
+  - id: repair_listing
+    title: 'porch repair dry run: scope, PR matching, sources, listing'
+    status: pending
+  - id: repair_apply
+    title: 'porch repair --apply: guarded commit, push, printed pr-create'
+    status: pending
+  - id: protocol_text
+    title: Merge-last text in both trees, roles, prompts and skills
+    status: pending
+current_plan_phase: state_write_safety
 gates:
   spec-approval:
     status: approved
@@ -20,15 +53,17 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T02:54:20.787Z'
+updated_at: '2026-12-10T02:54:23.264Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
     acknowledged_at: '2026-12-10T01:59:58.530Z'
+  - boundary: enter:implement
+    at: '2026-12-10T02:54:23.263Z'
 force_advanced:
   phase: plan
   iteration: 1
