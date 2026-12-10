@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { killShellperProcesses } from '../commands/cleanup.js';
 import { execFile } from 'node:child_process';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
+import { logger } from '../utils/logger.js';
 
 // Mock execFile to simulate ps output
 vi.mock('node:child_process', async () => {
@@ -42,11 +43,21 @@ beforeEach(() => {
 describe('killShellperProcesses (Bugfix #389)', () => {
   const worktree = '/workspace/.builders/bugfix-42-login-fails';
 
-  function simulatePsOutput(stdout: string): void {
-    mockExecFile.mockImplementation((_cmd, _args, callback) => {
-      (callback as (err: Error | null, stdout: string) => void)(null, stdout);
+  /**
+   * `ps` answers the shellper search with `stdout`, and the teardown's process-table read
+   * (#1813) with `groupTable`: by default each shellper alone, with no descendants.
+   */
+  function simulatePsOutput(stdout: string, groupTable: Error | string = '    1     0     1\n'): void {
+    mockExecFile.mockImplementation(((_cmd: string, args: readonly string[], ...rest: unknown[]) => {
+      const callback = rest[rest.length - 1] as (err: Error | null, stdout: string) => void;
+      if (args.includes('pid=,ppid=,pgid=')) {
+        if (groupTable instanceof Error) callback(groupTable, '');
+        else callback(null, groupTable);
+      } else {
+        callback(null, stdout);
+      }
       return {} as ReturnType<typeof execFile>;
-    });
+    }) as unknown as typeof execFile);
   }
 
   function simulatePsError(): void {
@@ -126,6 +137,27 @@ describe('killShellperProcesses (Bugfix #389)', () => {
     expect(killed).toBe(1);
     expect(killSpy).toHaveBeenCalledWith(-12345, 'SIGTERM');
     expect(killSpy).toHaveBeenCalledWith(12345, 'SIGTERM');
+  });
+
+  it('stops every shellper, warning for each, when the process table cannot be read (#1813)', async () => {
+    simulatePsOutput(
+      `  PID ARGS\n` +
+      `12345 node /path/to/shellper-main.js {"command":"/bin/bash","args":[],"cwd":"${worktree}","socketPath":"/tmp/shellper-abc.sock"}\n` +
+      `12346 node /path/to/shellper-main.js {"command":"/bin/bash","args":[],"cwd":"${worktree}","socketPath":"/tmp/shellper-def.sock"}\n`,
+      new Error('ps failed'),
+    );
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+
+    const killed = await killShellperProcesses(worktree);
+
+    // Only each shellper's group could be signalled; neither counts as a stopped tree.
+    expect(killed).toBe(0);
+    expect(killSpy).toHaveBeenCalledWith(-12345, 'SIGTERM');
+    expect(killSpy).toHaveBeenCalledWith(-12346, 'SIGTERM');
+    expect(warn.mock.calls.map(([line]) => line)).toEqual([
+      expect.stringMatching(/^Shellper pid 12345: could not read the process table, so only the process group of 12345 was signalled: ps failed/),
+      expect.stringMatching(/^Shellper pid 12346: could not read the process table, so only the process group of 12346 was signalled: ps failed/),
+    ]);
   });
 
   it('returns 0 when no shellper processes found', async () => {

@@ -122,6 +122,17 @@ describe('killSessionTree on POSIX', () => {
     expect(kill.mock.calls).toEqual([[-4321, 'SIGTERM'], [-4321, 'SIGCONT']]);
   });
 
+  it('says nothing was signalled when the process table cannot be read and the root is gone (#1813)', async () => {
+    const kill = vi.fn(() => {
+      throw esrch();
+    });
+    const groupTable = async () => {
+      throw new Error('ps failed: timed out');
+    };
+    await expect(killSessionTree(4321, { kill, groupTable, startTime: startedLongAgo }))
+      .rejects.toThrow('could not read the process table, so nothing was signalled (process 4321 is gone): ps failed: timed out');
+  });
+
   it('falls back to the single pid when the group signal fails, only if asked', async () => {
     const groupFails = vi.fn((pid: number) => {
       if (pid < 0) throw esrch();
