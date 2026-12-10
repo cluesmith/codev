@@ -1433,6 +1433,8 @@ async function handleWorkspaceAction(
         success: true,
         adopted: result.adopted,
         ...(result.mailNotices ? { mailNotices: result.mailNotices } : {}),
+        // Spec 2178 (R6): architects started on the default because their row had no record.
+        ...(result.launchNotices ? { launchNotices: result.launchNotices } : {}),
         // Spec 2104 (C1): `afx workspace start` labels a copy until it is cut over.
         copyOf: workspaceCopyOf(workspacePath),
         // Spec 2104 (F2): a trust offer still waiting for the person. Tower only reports it;
@@ -3295,6 +3297,7 @@ async function handleSend(
             resolveProfileForSession(session, {
               kind: agentKindOf(result.workspacePath, toAgent),
               scope: result.workspacePath,
+              name: toAgent,
             })?.app,
           ),
         );

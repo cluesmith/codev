@@ -103,7 +103,8 @@ export interface CrashLoopFallback {
  * respawning the retired command.
  */
 export interface FreshLaunch {
-  next: () => { args: string[]; env?: Record<string, string> } | { stop: true } | null;
+  /** `reason`, when given, is what the pane is told instead of the retired-harness words. */
+  next: () => { args: string[]; env?: Record<string, string> } | { stop: true; reason?: string } | null;
 }
 
 /**
@@ -116,10 +117,13 @@ export interface FreshLaunch {
  * known only at exit time, so the caller decides then. This layer stays
  * agnostic of what the args mean.
  *
- * Returning null means "relaunch with the args as they stand".
+ * Returning null means "relaunch with the args as they stand". Returning
+ * `{ stop: true, reason }` means "do NOT relaunch — end the session instead"
+ * (Spec 2178: the agent's recorded harness can no longer run, and running its
+ * command on another harness would be the fail-open case #1338 closed).
  */
 export interface CrashRelaunch {
-  next: () => { args: string[]; env?: Record<string, string> } | null;
+  next: () => { args: string[]; env?: Record<string, string> } | { stop: true; reason: string } | null;
   /**
    * Spec 2104 S1 (#2102): asked on a failing exit that will relaunch, after `next`. A function
    * returned holds the relaunch back: nothing is scheduled, `session-relaunch-held` is emitted with
@@ -1537,9 +1541,9 @@ export class SessionManager extends EventEmitter {
           // binary, so rerunning it would be fail-open. Fail closed: do not respawn.
           // End the session and surface the reason in the pane (session-gave-up →
           // PtySession.notice), the same visible-teardown UX as the fast-exit valve.
-          const reason =
-            `Not relaunching '${session.options.command}' after a clean exit: its harness has been ` +
-            `retired. Reconfigure the architect to a supported harness and respawn.`;
+          const reason = fresh.reason ??
+            (`Not relaunching '${session.options.command}' after a clean exit: its harness has been ` +
+            `retired. Reconfigure the architect to a supported harness and respawn.`);
           this.log(`Session ${sessionId} not rerun (harness retired): ${reason}`);
           this.emit('session-gave-up', sessionId, reason);
           this.removeDeadSession(sessionId);
@@ -1573,7 +1577,15 @@ export class SessionManager extends EventEmitter {
       // same exit replaces them, and not on the exit that gives up below, which
       // relaunches nothing.
       if (session.restartCount < (session.options.maxRestarts ?? 50)) {
-        this.applyCrashRelaunch(session, sessionId);
+        const stopped = this.applyCrashRelaunch(session, sessionId);
+        if (stopped !== null) {
+          // Spec 2178: the caller says this session cannot be relaunched (its recorded
+          // harness is gone). End it with the reason in the pane, as the clean-exit stop does.
+          this.log(`Session ${sessionId} not relaunched after a failing exit: ${stopped}`);
+          this.emit('session-gave-up', sessionId, stopped);
+          this.removeDeadSession(sessionId);
+          return;
+        }
       }
 
       // Issue #1149: a fast-failing process (e.g. an unresumable `--resume`
@@ -1689,21 +1701,24 @@ export class SessionManager extends EventEmitter {
    * Issue #2066: swap the session's launch options to what the caller's
    * `crashRelaunch` returns for this failing exit; null keeps them. A throw is
    * logged and keeps them too: it runs inside the exit handler, where an
-   * escaped error would skip the respawn altogether.
+   * escaped error would skip the respawn altogether. Returns the reason when
+   * the caller says not to relaunch at all (Spec 2178), else null.
    */
-  private applyCrashRelaunch(session: ManagedSession, sessionId: string): void {
+  private applyCrashRelaunch(session: ManagedSession, sessionId: string): string | null {
     const relaunch = session.options.crashRelaunch;
-    if (!relaunch) return;
+    if (!relaunch) return null;
     let next: ReturnType<CrashRelaunch['next']>;
     try {
       next = relaunch.next();
     } catch (err) {
       this.log(`Session ${sessionId} crash relaunch failed: ${(err as Error).message}; relaunching with the current args`);
-      return;
+      return null;
     }
-    if (!next) return;
+    if (!next) return null;
+    if ('stop' in next) return next.reason;
     session.options.args = next.args;
     if (next.env) session.options.env = next.env;
+    return null;
   }
 
   /**

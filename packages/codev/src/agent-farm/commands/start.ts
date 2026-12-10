@@ -102,6 +102,8 @@ export async function start(options: StartOptions = {}, deps: StartDeps = {}): P
   if (result.adopted) {
     logger.info('Workspace auto-adopted (codev/ directory created)');
   }
+  // Spec 2178 (R6): an architect started before profiles is now recorded on the default.
+  for (const notice of result.launchNotices ?? []) logger.info(notice);
   // Issue #2083: an architect Tower cannot identify will have its mail held.
   for (const notice of result.mailNotices ?? []) logger.warn(notice);
   // Spec 2104 (C1): a copy says so; its cron tasks are held until cutover (C2).

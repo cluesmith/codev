@@ -16,7 +16,9 @@ import {
   type ContextFsPort,
 } from '../commands/reset/context.js';
 import type { MailScope } from '../db/mailbox.js';
+import { getArchitectByName } from '../state.js';
 import { expandEnvVars } from '../utils/config.js';
+import { isLaunchRecord } from '../utils/launch-profiles.js';
 import {
   configuredHarnessIn,
   heldMailNotice,
@@ -43,13 +45,15 @@ export interface SessionIdentity {
 }
 
 /**
- * Which agent a session serves, for the config tier of profile resolution: the kind decides
- * which `shell.*Harness` setting names its harness, the scope which config holds it. A `null`
- * kind (a plain shell) has no such setting.
+ * Which agent a session serves, for the record and config tiers of profile resolution: the kind
+ * decides which `shell.*Harness` setting names its harness, the scope which config holds it. A
+ * `null` kind (a plain shell) has no such setting. `name` is the agent's name in its scope, by
+ * which an architect's launch record is read (Spec 2178).
  */
 export interface SessionAgent {
   kind: ConfiguredAgentKind | null;
   scope: MailScope;
+  name?: string;
 }
 
 /**
@@ -68,11 +72,30 @@ function configuredHarnessFor(agent: SessionAgent | undefined): string | null {
   }
 }
 
-/** The sources a live session offers: its command, its launch script, its agent's configured harness. */
+/**
+ * The harness an architect's launch record names (Spec 2178, R5), read at each resolution. Null
+ * for any other agent, for an architect with no record or one whose command names no harness, and
+ * when the record cannot be read: the config tier then applies, as it did before records.
+ */
+function recordedHarnessFor(agent: SessionAgent | undefined): string | null {
+  if (agent?.kind !== 'architect' || agent.scope === null || !agent.name) return null;
+  try {
+    const launch = getArchitectByName(agent.scope, agent.name)?.launch;
+    return launch !== undefined && isLaunchRecord(launch) ? launch.harness : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The sources a live session offers: its command, its agent's launch record, its launch script,
+ * its agent's configured harness.
+ */
 export function sessionProfileSources(session: SessionIdentity, agent: SessionAgent | undefined): AgentProfileSources {
   return {
     command: session.command,
     args: session.launchArgs,
+    recordedHarness: () => recordedHarnessFor(agent),
     scriptHarness: () => harnessFromLaunchScript(NODE_FS_PORT, session.cwd),
     configuredHarness: () => configuredHarnessFor(agent),
   };

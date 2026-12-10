@@ -840,17 +840,19 @@ export class TowerClient {
    * answer, null when there is none, absent from a Tower that predates it.
    * `held` (Spec 2104 S1): the architects Tower did not start because their harness reports signed
    * out, one per architect; absent from a Tower that predates it.
+   * `launchNotices` (Spec 2178 R6): one line per architect started on the workspace default because
+   * its row had no launch record; absent from a Tower that predates it.
    */
   async activateWorkspace(
     workspacePath: string
   ): Promise<{
     ok: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null; pendingTrustOffer?: string[] | null; held?: HeldStart[];
-    signInNotChecked?: SignInNotChecked[];
+    signInNotChecked?: SignInNotChecked[]; launchNotices?: string[];
   }> {
     const encoded = encodeWorkspacePath(workspacePath);
     const result = await this.request<{
       success: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null; pendingTrustOffer?: string[] | null; held?: HeldStart[];
-      signInNotChecked?: SignInNotChecked[];
+      signInNotChecked?: SignInNotChecked[]; launchNotices?: string[];
     }>(
       `/api/workspaces/${encoded}/activate`,
       { method: 'POST' }
@@ -869,6 +871,7 @@ export class TowerClient {
       pendingTrustOffer: result.data?.pendingTrustOffer,
       held: result.data?.held,
       signInNotChecked: result.data?.signInNotChecked,
+      launchNotices: result.data?.launchNotices,
     };
   }
 

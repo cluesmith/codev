@@ -110,3 +110,30 @@ only for profile/one-off records, refuses a workspace with an unreadable record 
 refusals), and C8 reads the recorded harness first on both export and import. Import validates the columns
 (all three or none, a record Codev writes, never a default, printable names; new RowRule `launch-record`).
 Adjacent: the import CLI's sign-in list now names a carried record's harness, not only the cmd's.
+
+## 2026-12-10, implement: Phase 3 (architect_relaunch_from_record)
+
+Context refreshed at the phase boundary; re-oriented from the state file. One resolver now sits behind
+every Tower architect launch: `servers/architect-launch.ts` `architectLaunchFor(workspace, name, {mode})`
+reads the row's record (else the current default, with R6's notice for an older row), applies
+`TOWER_ARCHITECT_CMD` only to a `default` record (harness resolved from the stub as today, never
+recorded), and resolves the provider from the record, reading only the custom `harness` block again. The
+four duplicated command blocks in tower-instances/tower-terminals are gone. The tower-utils factories take
+an optional `launch`; without it they behave as before (tower-utils/tower-instances/MM/afx architect tests
+pass unedited).
+
+Decisions inside the plan's latitude:
+- A removed custom block (or retired harness) stops a crash relaunch outright. `CrashRelaunch.next` gained a
+  `{ stop, reason }` answer in session-manager (the clean-exit stop gained an optional reason too), because
+  "relaunch with the args as they stand" would still run the command.
+- The reconnect re-bake takes the launch as a thunk, resolved inside `buildArchitectReconnectRestartOptions`:
+  any failure (unreadable record or row, harness gone, config unloadable) configures no auto-restart.
+- A row read that throws at a start launches the default without writing a record, so a transient read
+  error can never overwrite a recorded profile.
+- An unrecorded sibling's liveness is still judged by the workspace harness (it starts on the default); a
+  recorded one by its own; a record that cannot run keeps the row (addArchitect then refuses with the reason).
+- Mail: `recordedHarness` tier after the running command and its #1475 guard, before script and config.
+
+One existing fixture edited: tower-terminals.test.ts's db mock gained `getDb` (no rows). Those four tests had
+passed only because the row read threw and the old code degraded to a plain-command restart; the approved
+plan makes a failed read configure no auto-restart. Assertions unchanged.

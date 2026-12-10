@@ -20,6 +20,7 @@ import { resolveProfile } from '../servers/gate-profiles.js';
 import {
   detectHarnessFromCommand,
   resolveHarness,
+  RetiredHarnessError,
   type CustomHarnessConfig,
   type HarnessProvider,
 } from './harness.js';
@@ -256,6 +257,42 @@ export function providerForRecord(
   const custom = customHarnesses as Record<string, CustomHarnessConfig> | undefined;
   if (record.harness !== null) return resolveHarness(record.harness, custom);
   return resolveHarness(undefined, custom, commandText(record.command));
+}
+
+/**
+ * A recorded harness that config no longer defines: its custom `harness` block was removed (or
+ * no longer builds a provider). A start on it refuses and a relaunch stops (R5), as for a retired
+ * harness (#1338); it never runs on another harness in its place.
+ */
+export class LaunchHarnessGoneError extends Error {
+  constructor(public readonly harnessName: string, message: string) {
+    super(message);
+    this.name = 'LaunchHarnessGoneError';
+  }
+}
+
+/**
+ * {@link providerForRecord} for an agent's launch, read again at each launch and relaunch (R5):
+ * a retired harness throws `RetiredHarnessError` as it does today, and a named harness config no
+ * longer defines throws {@link LaunchHarnessGoneError}, naming `who`, the harness, and what fixes
+ * it: restoring the block, or `rechoose` (the way to choose again for this agent).
+ */
+export function recordedProvider(
+  record: LaunchRecord,
+  customHarnesses: CodevConfig['harness'],
+  who: string,
+  rechoose: string,
+): HarnessProvider {
+  try {
+    return providerForRecord(record, customHarnesses);
+  } catch (err) {
+    if (err instanceof RetiredHarnessError || record.harness === null) throw err;
+    throw new LaunchHarnessGoneError(
+      record.harness,
+      `${who} was started on harness "${record.harness}", which config no longer defines (${(err as Error).message.split('\n')[0]}). ` +
+      `It is not run on another harness in its place: restore the "harness" block, or ${rechoose}.`,
+    );
+  }
 }
 
 // =============================================================================

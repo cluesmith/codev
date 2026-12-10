@@ -378,7 +378,7 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
   return {
     getSessionForAgent: (ws, agent) => resolveLiveSessionForAgent(ws, agent),
     resolveProfile: (session, scope, toAgent) =>
-      resolveProfileForSession(session, { kind: agentKindOf(scope, toAgent), scope }),
+      resolveProfileForSession(session, { kind: agentKindOf(scope, toAgent), scope, name: toAgent }),
     classify: (session, profile) => classifyAgentScreen(session, profile),
     // Issue #1664: the composer-stability signal that replaced whole-screen output quiescence.
     // Same mirror as `classify`, read synchronously so the in-lock precheck can use it too.

@@ -18,6 +18,8 @@ import { getArchitectHarness, identifiedArchitectHarness } from '../utils/config
 import { architectKey, signInGate } from './sign-in-gate.js';
 import { notSignedInWords } from '../../lib/harness-checks.js';
 import { RetiredHarnessError, type HarnessProvider } from '../utils/harness.js';
+import { LaunchHarnessGoneError } from '../utils/launch-profiles.js';
+import type { ArchitectLaunchSpec } from './architect-launch.js';
 import { resolveLifecycleReporterInjection } from '../utils/lifecycle-reporter.js';
 import { getArchitectByName, setArchitectSessionId } from '../state.js';
 import type { CrashLoopFallback, CrashRelaunch, FreshLaunch, ReconnectRestartOptions } from '../../terminal/session-manager.js';
@@ -201,7 +203,11 @@ export const MIME_TYPES: Record<string, string> = {
  * configured harness to determine the correct CLI args and env vars.
  * Returns args and env for the caller to merge into session creation.
  */
-export function buildArchitectArgs(baseArgs: string[], workspacePath: string): { args: string[]; env: Record<string, string> } {
+export function buildArchitectArgs(
+  baseArgs: string[],
+  workspacePath: string,
+  provider?: HarnessProvider,
+): { args: string[]; env: Record<string, string> } {
   const codevDir = path.join(workspacePath, 'codev');
   const bundledRolesDir = path.resolve(import.meta.dirname, '../../../skeleton/roles');
   const config: RoleConfig = { codevDir, bundledRolesDir, workspaceRoot: workspacePath };
@@ -216,7 +222,10 @@ export function buildArchitectArgs(baseArgs: string[], workspacePath: string): {
   // addArchitect → {success:false, error}, the `afx architect` CLI prints
   // .message). The non-launch liveness predicate is handled separately in
   // siblingRegistrationIsLive.
-  const harness = getArchitectHarness(workspacePath);
+  //
+  // Spec 2178: a launch from the architect's record passes its `provider`, resolved from the
+  // record (R5), and current config is not read for it.
+  const harness = provider ?? getArchitectHarness(workspacePath);
   // Spec 1595: the lifecycle reporter rides on every launch built here, with or
   // without a role. The resume primary in resolveArchitectLaunch bypasses this
   // funnel and applies it itself.
@@ -358,11 +367,20 @@ export function sessionHasLiveHolder(
 export function siblingRegistrationIsLive(
   workspacePath: string,
   sessionId: string | null,
-  opts?: { homeDir?: string; log?: (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void },
+  opts?: {
+    homeDir?: string;
+    log?: (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
+    /**
+     * Spec 2178 (R5): the sibling's own launch, from its record. Its liveness is judged by its
+     * recorded harness, never the workspace's: an agy sibling (a custom harness, no session) is
+     * live without a conversation id, so it is kept, not pruned.
+     */
+    launch?: ArchitectLaunchSpec;
+  },
 ): boolean {
   let harness: HarnessProvider;
   try {
-    harness = getArchitectHarness(workspacePath);
+    harness = opts?.launch ? opts.launch.provider : getArchitectHarness(workspacePath);
   } catch (err) {
     if (err instanceof RetiredHarnessError) {
       // Don't prune: returning `true` keeps the user's sibling row so a later
@@ -439,6 +457,8 @@ export function resolveArchitectLaunch(opts: {
   hasLiveHolder?: (sessionId: string) => boolean;
   /** Optional logger, so the divert-to-fresh decision (Issue #1224) is diagnosable. */
   log?: (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
+  /** Spec 2178 (R5): the architect's launch from its record; without it, current config is read as before. */
+  launch?: ArchitectLaunchSpec;
 }): {
   args: string[];
   env: Record<string, string>;
@@ -448,11 +468,11 @@ export function resolveArchitectLaunch(opts: {
 } {
   const { workspacePath, baseArgs, storedSessionId, homeDir } = opts;
   const hasLiveHolder = opts.hasLiveHolder ?? sessionHasLiveHolder;
-  const harness = getArchitectHarness(workspacePath);
+  const harness = opts.launch ? opts.launch.provider : getArchitectHarness(workspacePath);
 
   // 1. No resumable-session support → plain fresh, nothing to persist.
   if (!harness.session) {
-    return { ...buildArchitectArgs(baseArgs, workspacePath), sessionId: null, resumed: false };
+    return { ...buildArchitectArgs(baseArgs, workspacePath, harness), sessionId: null, resumed: false };
   }
 
   // Issue #1149: emergency escape hatch. When the stored id passes the
@@ -478,6 +498,7 @@ export function resolveArchitectLaunch(opts: {
     const fresh = buildArchitectArgs(
       [...baseArgs, ...harness.session.newSessionArgs(fallbackSessionId)],
       workspacePath,
+      harness,
     );
     return {
       ...architectResumeLaunch(harness, harness.session, baseArgs, storedSessionId),
@@ -489,7 +510,7 @@ export function resolveArchitectLaunch(opts: {
 
   // 3. Fresh: mint an id, pin the session to it, persist it via the returned id.
   const sessionId = crypto.randomUUID();
-  const built = buildArchitectArgs([...baseArgs, ...harness.session.newSessionArgs(sessionId)], workspacePath);
+  const built = buildArchitectArgs([...baseArgs, ...harness.session.newSessionArgs(sessionId)], workspacePath, harness);
   return { ...built, sessionId, resumed: false };
 }
 
@@ -527,7 +548,12 @@ export function resolveArchitectRestart(
   workspacePath: string,
   architectName: string,
   baseArgs: string[],
-  opts?: { homeDir?: string; log?: (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void },
+  opts?: {
+    homeDir?: string;
+    log?: (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
+    /** Spec 2178 (R5): the architect's launch from its record. */
+    launch?: ArchitectLaunchSpec;
+  },
 ): {
   args: string[];
   env: Record<string, string>;
@@ -539,6 +565,7 @@ export function resolveArchitectRestart(
   const storedSessionId = getArchitectByName(workspacePath, architectName)?.sessionId ?? null;
   const resolved = resolveArchitectLaunch({
     workspacePath, name: architectName, baseArgs, storedSessionId, homeDir: opts?.homeDir, log: opts?.log,
+    ...(opts?.launch ? { launch: opts.launch } : {}),
     // Issue #1224: never run the live-holder check on the restart-bake path. The
     // holder of this session at bake time is THIS shellper's own child (its argv
     // carries --resume <id>), so a self-detection would bake fresh restart args
@@ -611,14 +638,24 @@ export function buildArchitectFreshLaunch(opts: {
   baseArgs: string[];
   baseEnv: Record<string, string>;
   log: (level: 'INFO' | 'ERROR' | 'WARN', message: string) => void;
+  /**
+   * Spec 2178 (R5): the architect's launch from its record, captured when the session is built.
+   * Each rerun runs that record; only a custom harness's block is looked up again, and a block that
+   * is gone stops the rerun rather than running another harness.
+   */
+  launch?: ArchitectLaunchSpec;
 }): FreshLaunch {
-  const { workspacePath, architectName, baseArgs, baseEnv, log } = opts;
+  const { workspacePath, architectName, baseArgs, baseEnv, log, launch } = opts;
   return {
     next: () => {
       let harness: HarnessProvider;
       try {
-        harness = getArchitectHarness(workspacePath);
+        harness = launch ? launch.currentProvider() : getArchitectHarness(workspacePath);
       } catch (err) {
+        if (err instanceof LaunchHarnessGoneError) {
+          log('WARN', `Architect '${architectName}' not relaunched on clean exit in ${workspacePath}: ${err.message}`);
+          return { stop: true, reason: err.message };
+        }
         // Issue #1338: the architect's configured harness was retired AFTER this
         // session launched (a custom `gemini` harness removed, or a config edit
         // before this clean exit). Two hazards, both handled by failing closed:
@@ -640,13 +677,14 @@ export function buildArchitectFreshLaunch(opts: {
       // No resumable-session concept for this harness: there is no recovery to
       // disable, so a plain rebuild of the launch args is already "fresh".
       if (!harness.session) {
-        const built = buildArchitectArgs(baseArgs, workspacePath);
+        const built = buildArchitectArgs(baseArgs, workspacePath, harness);
         return { args: built.args, env: { ...baseEnv, ...built.env } };
       }
       const sessionId = crypto.randomUUID();
       const built = buildArchitectArgs(
         [...baseArgs, ...harness.session.newSessionArgs(sessionId)],
         workspacePath,
+        harness,
       );
       try {
         setArchitectSessionId(workspacePath, architectName, sessionId);
@@ -682,6 +720,11 @@ export function buildArchitectFreshLaunch(opts: {
  * signed out (the sign-in gate's last reading), and runs once it signs in. A harness that cannot
  * be resolved, a command that names no harness Codev knows, or a reading that is not signed out,
  * relaunches as before.
+ *
+ * Spec 2178 (R5): with `launch`, the architect's record captured when the session is built, the
+ * harness is the recorded one, for both the relaunch and the sign-in check. Its custom block is
+ * looked up again at each exit; a block that is gone, or a retired harness, stops the relaunch
+ * rather than running the recorded command on another harness.
  */
 export function buildArchitectCrashRelaunch(opts: {
   workspacePath: string;
@@ -691,16 +734,23 @@ export function buildArchitectCrashRelaunch(opts: {
   /** Test seam: pins the home dir the ownership check resolves the session store under. */
   homeDir?: string;
   log: (level: 'INFO' | 'ERROR' | 'WARN', message: string) => void;
+  /** Spec 2178 (R5): the architect's launch from its record. */
+  launch?: ArchitectLaunchSpec;
 }): CrashRelaunch {
-  const { workspacePath, architectName, baseArgs, baseEnv, homeDir, log } = opts;
+  const { workspacePath, architectName, baseArgs, baseEnv, homeDir, log, launch } = opts;
   return {
     next: () => {
       let harness: HarnessProvider;
       let sessionId: string | null;
       try {
-        harness = getArchitectHarness(workspacePath);
+        harness = launch ? launch.currentProvider() : getArchitectHarness(workspacePath);
         sessionId = getArchitectByName(workspacePath, architectName)?.sessionId ?? null;
       } catch (err) {
+        if (launch && (err instanceof LaunchHarnessGoneError || err instanceof RetiredHarnessError)) {
+          const why = err.message.split('\n')[0];
+          log('WARN', `Architect '${architectName}' not relaunched after a failing exit in ${workspacePath}: ${why}`);
+          return { stop: true, reason: `Not relaunched: ${why}` };
+        }
         log('WARN', `Architect '${architectName}' crash relaunch could not resolve its harness or conversation (${err instanceof Error ? err.message : err}); relaunching with the current args in ${workspacePath}`);
         return null;
       }
@@ -715,7 +765,7 @@ export function buildArchitectCrashRelaunch(opts: {
       if (!gate) return null;
       let harnessName: string | null;
       try {
-        harnessName = identifiedArchitectHarness(workspacePath).harness;
+        harnessName = launch ? launch.record.harness : identifiedArchitectHarness(workspacePath).harness;
       } catch (err) {
         log('WARN', `Architect '${architectName}' crash relaunch could not resolve its harness for the sign-in check (${err instanceof Error ? err.message : err}); relaunching in ${workspacePath}`);
         return null;
@@ -749,22 +799,46 @@ export function buildArchitectCrashRelaunch(opts: {
  * itself) with no role injection. Any OTHER harness-resolution error still
  * degrades to the plain configured command so a transient failure can reconnect
  * (identity preserved via `cleanEnv`, Spec 786).
+ *
+ * Spec 2178 (R5): with `launch`, the restart is re-baked from the architect's record, not from
+ * config: `launch` resolves it (`architectLaunchFor` in `relaunch` mode), and every factory below
+ * runs that record. A launch that cannot be resolved (an unreadable record or row, a harness that
+ * is gone or retired, a config that cannot be loaded) configures no auto-restart, logged at WARN:
+ * the live process is reconnected, and nothing re-arms the default over a recorded agent.
+ * `cmdParts` is the command without a record; with `launch` it is not read.
  */
 export function buildArchitectReconnectRestartOptions(opts: {
   workspacePath: string;
   architectName: string;
-  cmdParts: string[];
+  cmdParts?: string[];
+  launch?: () => { spec: ArchitectLaunchSpec; argv: string[] };
   cleanEnv: Record<string, string>;
   includeFreshLaunch: boolean;
   log: (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
 }): ReconnectRestartOptions | undefined {
-  const { workspacePath, architectName, cmdParts, cleanEnv, includeFreshLaunch, log } = opts;
+  const { workspacePath, architectName, cleanEnv, includeFreshLaunch, log } = opts;
+  let cmdParts: string[];
+  let launch: ArchitectLaunchSpec | undefined;
+  if (opts.launch) {
+    try {
+      const resolved = opts.launch();
+      cmdParts = resolved.argv;
+      launch = resolved.spec;
+    } catch (err) {
+      log('WARN', `Architect '${architectName}' auto-restart not configured in ${workspacePath}: ${err instanceof Error ? err.message.split('\n')[0] : err}`);
+      return undefined;
+    }
+  } else if (opts.cmdParts) {
+    cmdParts = opts.cmdParts;
+  } else {
+    throw new Error('buildArchitectReconnectRestartOptions needs cmdParts or launch');
+  }
   const command = cmdParts[0];
   const baseArgs = cmdParts.slice(1);
   try {
     // Issue #832: revive the same conversation on auto-restart via the stored id.
     const { args: architectArgs, env: harnessEnv, sessionId, resumed, storedSessionId, fallback } =
-      resolveArchitectRestart(workspacePath, architectName, baseArgs);
+      resolveArchitectRestart(workspacePath, architectName, baseArgs, launch ? { launch } : undefined);
     if (resumed && storedSessionId) {
       log('INFO', `Resuming architect '${architectName}' session ${storedSessionId.slice(0, 8)}… on shellper restart in ${workspacePath}`);
     }
@@ -792,13 +866,13 @@ export function buildArchitectReconnectRestartOptions(opts: {
     // the ORIGINAL baseArgs, never `architectArgs` — the latter may carry --resume.
     if (includeFreshLaunch) {
       restartOptions.freshLaunch = buildArchitectFreshLaunch({
-        workspacePath, architectName, baseArgs, baseEnv: cleanEnv, log,
+        workspacePath, architectName, baseArgs, baseEnv: cleanEnv, log, ...(launch ? { launch } : {}),
       });
     }
     // Issue #2066: a failing exit resumes the row's conversation once it exists
     // (after a clean-exit rerun the harness runs a newly pinned id).
     restartOptions.crashRelaunch = buildArchitectCrashRelaunch({
-      workspacePath, architectName, baseArgs, baseEnv: cleanEnv, log,
+      workspacePath, architectName, baseArgs, baseEnv: cleanEnv, log, ...(launch ? { launch } : {}),
     });
     // Issue #1149: degrade a fast-failing resume to a fresh launch.
     if (resumed && storedSessionId && fallback) {

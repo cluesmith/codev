@@ -59,6 +59,12 @@ vi.mock('../db/index.js', () => ({
       return { run: mockDbRun, all: mockDbAll };
     },
   }),
+  // Spec 2178: an architect's restart is re-baked from its row (its launch record), read through
+  // state's getDb. No row here, so it re-bakes on the workspace default; a read that throws would
+  // configure no auto-restart at all.
+  getDb: () => ({
+    prepare: () => ({ get: () => undefined, all: () => [], run: () => ({ changes: 0 }) }),
+  }),
 }));
 
 vi.mock('../utils/file-tabs.js', () => ({
