@@ -1224,3 +1224,18 @@ both resolved as unions, and migration v27 stands (main is at 26). Claude's note
 refuses a HOME holding the person's home; the AgentPane comment says what happens when the harness
 arrives late (one resize at mount, as before); stream backpressure is a follow-up. SC1.28 stays the
 owner's look, as the architect arranged.
+
+## 2026-12-10 05:20 UTC: PR review round 2 and the architect's integration review
+
+The architect asked for a second PR round with the diff (round 1's was empty) on the commits no round
+had seen. Codex: covered terminal and reader sound; REQUEST_CHANGES on the contract check's reminder
+item passing with no sample (now needs one). Claude: APPROVE, four notes, all changed (reader header,
+the replay guard's test, no refit while covered, recordsOpened asserted).
+
+The architect's integration review: REQUEST_CHANGES, the stream ignored backpressure. Now bounded:
+Tower ends a stream whose page leaves 1 MiB beyond its last window unread, destroying the response.
+A window is not counted, since one can pass any fixed bound (uncut text) and counting it would loop a
+slow page. Surprise while testing on the real Tower: a reader that is not reading never sees the end
+until it reads what was queued, so through a stalled tunnel the page learns of it when the stall
+clears or after 45 s of silence. What the page missed was more than a window, so it got reset and the
+latest window; the test pages back to check every item once.

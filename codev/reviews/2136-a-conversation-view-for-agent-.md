@@ -163,6 +163,25 @@ Every run used scratch Towers (ports 14338–14340) with their own state, socket
 - **The live card on the wire** (a bound, not a measurement; Claude's note in phase 4, round 3): each
   `live` event carries the card's whole text so far. With at most 2 events a second and the text capped
   at 64 KiB (R6.5), one card costs a page at most about 128 KiB a second while a long reply streams.
+- **What Tower holds for a page that stops reading** (the architect's integration review, 2026-12-10):
+  at most 1 MiB beyond the stream's last window (`CONVERSATION_STREAM_QUEUE_BYTES`).
+  - **The rule.** Before each tick's first write, and before each nudge, Tower compares what it still
+    has queued for the page (`writableLength`) with the bound. Past it, Tower ends the stream: it
+    destroys the response, which frees what it held, and logs one line of numbers and no text. The page
+    reconnects by cursor (R3.7) and gets its open cards whole. A stream that keeps stalling keeps being
+    ended; nothing is queued past this.
+  - **Why 1 MiB.** The largest card is sent whole twice a second, so 1 MiB is about 8 s of a page not
+    reading. That covers a tab switch, a collection pause or a tunnel's brief stall. Worst case, with
+    every stream stalled at once: 64 × (1 MiB + a window + one tick).
+  - **Why a window does not count.** An entry is never split, and prompt and reply text are not cut, so
+    one window can pass any fixed bound. Counting it would end a slow page's stream on every reconnect,
+    forever, downloading the window each time.
+  - **Measured** (`stream.test.ts`, a raw socket that reads the opening and then nothing). On this Mac,
+    Tower ended the stream after 29 of the largest cards (about 1.9 MB sent; the kernel's buffers took
+    the rest). Its queue at the end was 1,050,296 bytes against a bound of 1,049,629: 1 MiB plus the
+    1,053-byte opening. Before each tick it never passed the bound, and after a write never more than
+    one card (65,635 bytes) past it. A page that reads kept its stream through a 2 MiB window and 4 MiB of
+    cards.
 - **Tower's CPU while streaming** (two streams and a live card for a minute, and, at the architect's
   ask, four streams on one record). Measured on 2026-12-10 at 02:10 UTC on the final head, 464df020e:
   Tower was recompiled, so its reader opens the record for each read. The 1-minute load was 15 to 17
@@ -1016,7 +1035,7 @@ reviewed from the files on disk.
   unknown harness would leave a terminal Tower never identifies unsized.
 - **Concern**: the conversation stream ignores backpressure, while a live card can send 64 KiB twice a
   second → **N/A here**: the same as `/api/events`, and bounded by the 64-stream cap; added to Follow-up
-  Items.
+  Items. *Since fixed in this PR, at the architect's integration review (round 2).*
 - **Concern**: (nit) the replay's guard refuses a state folder holding the default, but not a HOME holding
   the person's home (`--home /Users`) → **Addressed**: it is refused now, with a test for a parent folder
   and the root of the person's drive. The first version of that test used `/`, which on Windows is the
@@ -1027,6 +1046,50 @@ reviewed from the files on disk.
 - **Concern**: SC1.28 must use the final head → **Agreed**: noted for whoever runs it.
 - *Not a concern*: the reviewer notes that `Connection: keep-alive` is forbidden on HTTP/2. Tower serves
   over `node:http`, so it is correct here.
+
+### PR Review (Round 2, on 250e4b984, with the diff)
+
+Run by hand at the architect's direction, because porch holds the `pr` gate. The context file
+(`2136-review-iter2-context.md`) sent both lanes to the eleven commits no round had seen, the covered
+terminal and the record reader first. The architect's integration review came in during the round.
+The full answers are in `2136-review-iter2-rebuttals.md`.
+
+#### Codex — REQUEST_CHANGES
+- Codex finds the covered terminal and the record reader sound.
+- **Concern**: the contract check's `system-reminder` item passes on nothing. `written > 0` counted
+  entries Tower never passes, so a tag renamed only in the texts Tower passes would leave no sample
+  → **Addressed**: the item also needs at least one passed text holding a reminder, and at least one
+  reminder's words checked. It has not been run against Claude Code since. On 2.1.341 one passed text
+  held a reminder; whether its words were long enough to be checked is not in the report's row. The
+  next release's run shows it, and if there is no sample then, the item fails.
+
+#### Claude — APPROVE
+- **Note**: the reader's header overstated: a window holds its handle across its chunks →
+  **Addressed**: header corrected, and a window read is now timed in the test (1.2 ms median, 1.7 ms at
+  most, for a 414 KB record on this Mac).
+- **Note**: `flushInitialBuffer`'s covered guard had no unit test → **Addressed**: tests with a replay
+  and an empty one, covered and not. The covered test fails without the guard.
+- **Note**: a pane resized and restored while covered could leave a stale screen, since Tower skips the
+  same-size resize → **Addressed at the cause**: a covered terminal is no longer refitted as its pane
+  changes. The mount's and the replay's fits stay, and uncovering fits it once. A test fails without
+  the gate.
+- **Note**: `recordsOpened` was never asserted → **Addressed**: one open per grown read, none for 200
+  idle polls.
+
+#### The architect's integration review — REQUEST_CHANGES
+- **Concern**: the stream ignores what `res.write()` returns. A page that stops reading made Tower
+  queue without bound: up to 128 KiB a second per stream, across 64 streams, on the owner's only way in
+  → **Addressed** in this PR (Costs measured: the rule, why 1 MiB, why a window does not count).
+  - Tower's half (`stream.test.ts`): a raw socket that stops reading. The stream is ended with the
+    bound's numbers, its queue never passing the bound, and its place under the cap released. Back by
+    cursor, it gets the missed reply once and the card whole. A page that reads keeps its stream.
+  - The page's half (real Tower, "the stream bound"): the prefix stand-in stops reading Tower's answer
+    and Tower ends the stream. When the stall clears, the page reconnects. It gets `reset` and the
+    latest window, since what it missed is more than a window. Paged back to the start, the history
+    shows once, all 72 calls once, and the card whole.
+  - Found while testing: a reader that is not reading learns of the end only after the bytes still
+    unread. So through a stalled tunnel the page finds out when the stall clears, or after 45 s of
+    silence. Tower's memory is freed at once either way.
 
 ## Lessons Learned
 
@@ -1164,9 +1227,8 @@ worker under Node 26. That was the local Node setting, not the test; with
 - After Esc, which fires no hook, a new prompt counts as the same turn until the interrupt's entry is
   read. Step 2's Stop (R7.2–R7.5, #2128) is where this belongs.
 - `/api/events` has the buffering headers but not the cork and nudge; its WebKit behaviour is untested.
-- Neither event stream waits for `drain`: a stalled client's answers queue in Node's buffer. The
-  conversation stream's live card makes each event larger (up to 64 KiB, twice a second); the only bound
-  is the 64-stream cap. (Claude's PR review.)
+- `/api/events` does not wait for `drain` either: a stalled client's events queue in Node's buffer. Its
+  events are small, unlike the conversation stream's live card, which is now bounded (Costs measured).
 - A light theme: SC1.18, SC1.24 and SC1.26 apply to it once the dashboard has one (Amendment A).
 - Pre-existing type errors: 12 in 5 apps/web test files outside `check-types` (`activityFeed`,
   `Terminal.fit-scroll`, `Terminal.reconnect`, `useOverview.stability`, `useSSE.reconnect`). Also,
