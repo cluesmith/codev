@@ -59,6 +59,13 @@ export interface ConversationDriver {
   dropStream(ms: number): Promise<void>;
   /** Reload the page; the device's storage stays. */
   reload(): Promise<void>;
+  /**
+   * The page goes away (closed, or a phone ended it): every stream it held closes. Until `comeBack`,
+   * `recordReply` and `replyNotRecorded` wait on no page.
+   */
+  leave(): Promise<void>;
+  /** The view opened again where it was, a new page load; resolves once it holds the record's newest entry. */
+  comeBack(): Promise<void>;
   /** The same view in a second page of this device; resolves once it holds what the first holds. */
   anotherPage(): Promise<Page>;
   /** How many times the view has asked to switch its tab to the terminal (Open terminal, the header's switch). */

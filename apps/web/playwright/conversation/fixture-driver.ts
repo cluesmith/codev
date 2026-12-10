@@ -57,6 +57,8 @@ export class FixtureDriver implements ConversationDriver {
   private newest: string | null = null;
   /** The live cards still open, in the order they began. */
   private cards: string[] = [];
+  /** Where the page was, while it is away (`leave`). */
+  private away: string | null = null;
 
   private constructor(
     private readonly context: BrowserContext,
@@ -121,7 +123,7 @@ export class FixtureDriver implements ConversationDriver {
       { type: 'entries', sessionId: '', entries: [...entries], initial: false, cursor: '', hasEarlier: false },
       ...(card === undefined ? [] : [{ type: 'live-end' as const, id: card, reason: 'recorded' as const }]),
     ]);
-    await this.waitForHeld(entries.map(entry => entry.uuid));
+    if (this.away === null) await this.waitForHeld(entries.map(entry => entry.uuid));
   }
 
   async replyNotRecorded(): Promise<void> {
@@ -138,6 +140,19 @@ export class FixtureDriver implements ConversationDriver {
 
   async reload(): Promise<void> {
     await this.page.reload();
+    await this.waitForNewest();
+  }
+
+  async leave(): Promise<void> {
+    this.away = this.page.url();
+    await this.page.goto('about:blank');
+  }
+
+  async comeBack(): Promise<void> {
+    const url = this.away;
+    if (url === null) throw new Error('the page has not left');
+    this.away = null;
+    await this.page.goto(url);
     await this.waitForNewest();
   }
 

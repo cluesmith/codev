@@ -335,6 +335,8 @@ export class TowerDriver implements ConversationDriver {
   private lastState: AgentState | null = null;
   /** Other devices' contexts opened on this agent (`anotherDeviceAt`). */
   private readonly devices: BrowserContext[] = [];
+  /** The page has left (`leave`) and not come back. */
+  private away = false;
 
   private constructor(
     private readonly calls: TowerCalls,
@@ -430,7 +432,7 @@ export class TowerDriver implements ConversationDriver {
   /** As Claude Code: the reply recorded, then (its last) the turn's end. */
   async recordReply(entries: readonly ConversationEntry[]): Promise<void> {
     this.newest = this.agent().record.write(entries).at(-1) ?? this.newest;
-    await this.waitForNewest();
+    if (!this.away) await this.waitForNewest();
     this.cardsOpen = Math.max(0, this.cardsOpen - 1);
     if (this.cardsOpen === 0) await this.endTurn(Date.now());
   }
@@ -463,6 +465,20 @@ export class TowerDriver implements ConversationDriver {
   async reload(): Promise<void> {
     await this.page.reload();
     await this.showAgent(this.page);
+    await this.waitForNewest();
+  }
+
+  async leave(): Promise<void> {
+    this.away = true;
+    await this.page.goto('about:blank');
+    this.timeline.push(`${new Date().toISOString()} page left`);
+  }
+
+  async comeBack(): Promise<void> {
+    if (!this.away) throw new Error('the page has not left');
+    this.away = false;
+    this.timeline.push(`${new Date().toISOString()} page back`);
+    await this.goto();
     await this.waitForNewest();
   }
 

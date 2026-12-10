@@ -1276,3 +1276,47 @@ migration tests' "the step after this one" titles; resolved as v27 then v28. New
 spec-2136-migration-v28.test.ts covers a database at 27 (this step alone) and one at 26 (both, in
 order). The load reached 86 meanwhile (other builders' suites); a mis-quoted grep had started codev's
 full suite, which I stopped; only targeted files ran after.
+
+## 2026-12-10 08:50 UTC: SC1.28, the owner's scratch Tower, running; a fault found while preparing it
+
+Running on 9f678de4a exactly (dist and dashboard built after the last source commit):
+- **Port 4871**, loopback only (127.0.0.1). Tower pid 95668; its shellper 96463; the replay 96335
+  (npm), 96427 and 96433 (tsx).
+- Own directories: state `/Users/mwk/codev-scratch-2136/state`, HOME `/Users/mwk/codev-scratch-2136/home`,
+  sockets `/tmp/c2136s28`. Not under /tmp: Tower leaves workspaces under /tmp out of its lists, so
+  the first page could not reach one there. Machine Manager off, no IDE record, and the claude checks
+  answered by a stand-in script. No real Claude Code runs.
+- The replay is a scratchpad variant of `scripts/conversation-replay.mts` (every third turn has tools and
+  no reply text, to show R6.9's dropped card); not committed.
+- Checked at 390x844 and 1280x800: the page opens in Conversation, no horizontal overflow, no console
+  errors. R2.6 held: 80x24 unchanged while a page showed the conversation; Terminal fitted it once.
+
+The fault, in this branch's tracker: a page that leaves mid-turn and comes back after the turn ends
+gets a frozen "Claude Code did not record this reply" card beside the recorded reply. Only a stream feeds
+the record to the tracker, so with none open the 5 s give-up fires unanswered. Reproduced with two
+curl streams (turn 14 of the first run: stream A left at paragraph 10; stream B, 13 s after the turn
+ended, got the recorded reply u58 and the frozen card). My first look at the page made three such cards
+by closing its page mid-turn; the Tower was restarted clean before reporting.
+
+## 2026-12-10 09:10 UTC: the fix, deferring the verdict
+
+The architect chose (a), fix now, and preferred deferring to dropping: "the tracker has read nothing, so it
+decides nothing". Built that way. When the 5 s run out with no stream open, the card waits, undecided.
+The next stream's first entries settle it after the swap has read them:
+- the reply is in them: the card was replaced and is never sent;
+- not in them, and they reach back to the card: frozen `not-recorded`, which is then true;
+- they don't reach back (a window that starts after it, or no record): it goes unsaid.
+
+Bounded because no card starts with no stream open. The wire is unchanged; the stream passes its window's
+`hasEarlier` to the tracker.
+
+Tests:
+- seven tracker tests, four of which fail on the old tracker;
+- two browser scenarios, both drivers, desktop and phone (the drivers gain `leave()` and `comeBack()`). On
+  real Towers with the old tracker built, the "recorded while away" scenario fails at both sizes; with the
+  new one, all four pass.
+
+The scratch Tower stays on 9f678de4a until the fixed head is green, then restarts on exactly that head.
+To rebuild for the real-Tower suite I ran only `tsc` (not `pnpm build`, whose clean step would delete
+`dist` under the running scratch Tower). The dashboard was not rebuilt; Tower serves it from disk, and no
+dashboard source changed.

@@ -608,7 +608,7 @@ class ConversationStream {
       this.nudgeTimer.unref();
     }
     // Once the page has an entry, a card it replaces may end (R6.8).
-    if (event.type === 'entries') this.live?.recorded(event.entries, event.initial);
+    if (event.type === 'entries') this.live?.recorded(event.entries, event.initial, event.hasEarlier);
   }
 
   /** Write a window (`send`), and keep its size: the queue's bound does not count it. */

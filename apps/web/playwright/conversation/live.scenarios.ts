@@ -306,6 +306,54 @@ const frozenAcrossDrop: Scenario = {
   },
 };
 
+// --- R6.9 with no page open: Tower decides nothing it has not read ---
+
+/** Tower gives up on a card 5 s after its turn ends: waited past, it does so with no page open. */
+const PAST_GIVE_UP_MS = 6_500;
+
+// Only a page's stream reads the record for the swap. A page closed mid-reply (a phone put away), the
+// reply recorded and the turn ended while none is open: the page that comes back gets the reply, never a
+// card saying Claude Code did not record it.
+const leftWhileRecorded: Scenario = {
+  name: 'R6.9 a page closed mid-reply and opened after the turn ended shows the recorded reply, and no "did not record"',
+  viewports: [DESKTOP, PHONE],
+  async run(driver) {
+    const { page } = driver;
+    await driver.open(earlier(3));
+    await driver.startLive(textCard('t1', 'The reply starts here.\n\nA second paragraph.'));
+    await expect(liveCard(page).locator('.cv-live-line')).toHaveText(['The reply starts here.', 'A second paragraph.']);
+
+    await driver.leave();
+    await driver.recordReply([assistant('reply-1', [text('The reply starts here.\n\nA second paragraph.\n\nA third, written after the page left.')])]);
+    await page.waitForTimeout(PAST_GIVE_UP_MS);
+    await driver.comeBack();
+    await expect(rowsOf(page, 'text').last()).toContainText('A third, written after the page left.');
+    await expect(liveCard(page)).toHaveCount(0);
+    await expect(page.getByText('From the terminal: Claude Code did not record this reply')).toHaveCount(0);
+  },
+};
+
+// The same, the reply never recorded: the page that comes back reads the record, finds no reply, and
+// the card is kept, frozen and marked, which is then true.
+const leftNeverRecorded: Scenario = {
+  name: 'R6.9 a page closed mid-reply and opened after a turn whose reply was never recorded shows the card, frozen and marked',
+  viewports: [DESKTOP, PHONE],
+  async run(driver) {
+    const { page } = driver;
+    await driver.open(earlier(3));
+    await driver.startLive(textCard('t1', 'A reply the record never gets.'));
+    await expect(liveCard(page).locator('.cv-live-line')).toHaveText(['A reply the record never gets.']);
+
+    await driver.leave();
+    await driver.replyNotRecorded();
+    await page.waitForTimeout(PAST_GIVE_UP_MS);
+    await driver.comeBack();
+    await expect(liveCard(page).locator('.cv-live-mark')).toHaveText('From the terminal: Claude Code did not record this reply');
+    await expect(liveCard(page).locator('.cv-live-line')).toHaveText(['A reply the record never gets.']);
+    await expect(liveCard(page).locator('.cv-live-status')).toHaveCount(0);
+  },
+};
+
 // --- SC1.22, live half: the card comes back whole ---
 
 const liveReconnect: Scenario = {
@@ -376,4 +424,4 @@ const teamwork: Scenario = {
   },
 };
 
-export const liveScenarios: readonly Scenario[] = [fallbackAlone, fallbackNeverRecorded, cardText, swapAtBottom, swapAbove, swapInside, swapAcrossDrop, frozenAcrossDrop, liveReconnect, teamwork];
+export const liveScenarios: readonly Scenario[] = [fallbackAlone, fallbackNeverRecorded, cardText, swapAtBottom, swapAbove, swapInside, swapAcrossDrop, frozenAcrossDrop, leftWhileRecorded, leftNeverRecorded, liveReconnect, teamwork];

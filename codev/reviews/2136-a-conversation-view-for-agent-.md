@@ -94,10 +94,11 @@ pane) were approved with the plan (main-178).
       showing text. Build: the phase 9 working tree, committed 26 minutes later as c639276a8. The run's
       script does not count words; the count was taken afterwards from the scratch run's own session
       record.
-- [ ] SC1.28 A scratch Tower for the owner. Not done yet: it must run the PR's final build, so it is
-      started once the PR exists and before the owner decides. The architect will be told how to open it.
-      The architect has also asked for a trial through the real Codev Cloud relay; one scratch Tower can
-      serve both.
+- [ ] SC1.28 A scratch Tower for the owner. Started on 9f678de4a (2026-12-10 08:45 UTC, port 4871,
+      loopback only, its own state, HOME and socket directories) and the architect told how to open it.
+      Preparing it found a fault in the live card (see "Found preparing SC1.28"), so it is restarted on
+      the head that fixes it, once that head's checks and Windows run are green; the thread records the
+      restart. The trial through the real Codev Cloud relay was run in two parts (below).
 
 ### SC1.20: the contract check report
 
@@ -472,7 +473,10 @@ Each has a mutation-checked tracker test.
     opening and the check". Each stages a rename over the record while the reader has it open, which
     Windows refuses: the race they check cannot happen there. They now run on POSIX only, named so in
     the test file. The peer-pipeline flake (below) failed again in the same run. The third run
-    (48460702670, on 73640d2b9) passed: 13,484 tests, none failed, peer-pipeline included.
+    (48460702670, on 73640d2b9) passed: 13,484 tests, none failed, peer-pipeline included. Every run
+    since is listed in the PR body; the last before the fix found preparing SC1.28, 48499191399 on
+    9f678de4a, passed at the first attempt (13,901 tests, none failed), and the PR body names the run on
+    the head that carries the fix.
   - **What the skipped race leaves on Windows** (the architect asked, 2026-12-10 02:52 UTC), measured:
     1. **Claude Code only appends to a record.** On this worktree's own eight session records (Claude
        Code 2.1.340, 13 compactions, 71 MB), each file was born at its first entry's second and kept one
@@ -525,6 +529,41 @@ Each has a mutation-checked tracker test.
     The phone then switches to Terminal: one resize, to the phone's width. A second phone page opening
     on the tab it remembers as Terminal sizes the terminal as today. It passes; with the old `Terminal`
     built into the dashboard it fails, the desktop page alone having resized the terminal twice.
+
+### Found preparing SC1.28 (2026-12-10, at the `pr` gate)
+
+- **A page that left mid-reply came back to "Claude Code did not record this reply" beside the recorded
+  reply.** Only a page's stream reads the record for the swap (R6.8). When the last page left mid-turn,
+  Tower kept the card; the turn ended and the reply was recorded with no stream to read it; 5 s later
+  the card ended `not-recorded`, and Tower sent it, frozen, to every page that opened later in the
+  session. The page then showed the formatted reply and, beside it, a partial copy saying it was never
+  recorded: false. Closing or locking a phone mid-turn is enough. Found by using the scratch Tower:
+  three such cards after my own look at it, then reproduced with two curl streams and no resize (turn
+  14: the first stream left at paragraph 10; the second, opened 13 s after the turn ended, got the
+  recorded reply, all 40 paragraphs, and the frozen 10-paragraph card).
+  - **The fix, the architect's preference (deferring, not dropping):** when the 5 s run out with no
+    stream open, Tower has read nothing, so it decides nothing. The card waits, undecided. The next
+    stream that joins settles it once its window has been through the swap. The reply recorded: the
+    window replaced the card, which is never sent. Not recorded, and the window reaches back to the card
+    (nothing earlier in the record, or its oldest entry no newer than the card, or a resume by cursor,
+    whose earlier entries already went through the swap): it ends `not-recorded`, frozen, which is then
+    true. A window that starts after the card, or no record to read: Tower still cannot tell, and the
+    card goes, sent to no one.
+  - **Bounded:** Tower reads the screen only while a stream is open, so no card starts while none is.
+    What waits is at most the cards open when the last page left, held until the next page joins or the
+    session changes. A page that never comes costs that turn's cards, each capped as any card is.
+  - **Wire:** unchanged. The stream passes its window's `hasEarlier` to the tracker
+    (`LiveAttachment.recorded`, an optional third argument).
+  - **Tests:** `tracker.test.ts`, "a card whose 5 s run out with no page open" (seven tests: recorded
+    while away; never recorded, settled by a window that reaches back, then by one with nothing earlier,
+    then by a resume; a window that starts after the card; no record; a page open when the 5 s run out
+    still freezes it then; no card starts with no page open, and a new session forgets the waiting one).
+    Four fail on the old tracker, the headline one included. The existing test "a card never recorded is
+    sent again, frozen, to a stream that joins later" pinned the old behaviour: its returning page now
+    brings a window. Two browser scenarios in `live.scenarios.ts`, both drivers, desktop and phone: a page
+    closed mid-reply and opened after the turn ended shows the recorded reply and no "did not record";
+    the same with the reply never recorded shows the card frozen and marked. Run on the real Tower with
+    the old tracker built, the first fails at both sizes. The drivers gain `leave()` and `comeBack()`.
 
 ### Added in the review phase
 
@@ -637,7 +676,7 @@ as the cloud's architect understands it).
 
 ### Not done from the plan
 
-- SC1.28 is pending, as above. (Tower's CPU while streaming, first reported here as not done, was
+- SC1.28 is pending until the scratch Tower runs the fixed head, as above. (Tower's CPU while streaming, first reported here as not done, was
   measured on 2026-12-10: see Costs measured.)
 
 ## Consultation Feedback
@@ -1159,6 +1198,9 @@ The full answers are in `2136-review-iter2-rebuttals.md`.
 - Wait for a ruling in words before writing that the architect accepted anything (phase 3).
 - Bring the real-Tower driver up earlier, against the first page phase, rather than in the last phase. It
   found tracker bugs from phase 4 five phases later.
+- Use the feature as its person will before the gate: open it, close it mid-reply, come back. Every
+  scenario in nine phases kept a page open through a turn's end, and twenty minutes on the scratch Tower
+  found a false "did not record" that none of them could.
 
 ### Methodology Improvements
 
@@ -1179,8 +1221,10 @@ The full answers are in `2136-review-iter2-rebuttals.md`.
   `EVENT_STREAM_HEADERS` on both of Tower's event streams; WebKit holding a stream's newest bytes; the
   conversation stream's cork and nudge; Node 26's corked `end()`; `/api/events` has the headers but not
   the cork and nudge; Codev Cloud's relay untested.
-- Routed: cold, `codev/resources/arch.md`. **`owner_settings` (migration v27)** among the global.db
-  tables (this review), and why it was renumbered from v26.
+- Routed: cold, `codev/resources/arch.md`. **`owner_settings` (migration v28)** among the global.db
+  tables (this review), and why it was renumbered from v26, then v27.
+- Routed: cold, `codev/resources/arch.md`, the live card's paragraph: a card whose 5 s run out with no page
+  open waits, undecided, for the next stream's first entries (found preparing SC1.28).
 - `codev/resources/testing-guide.md` (phase 9): the scenario harness, its two drivers and the
   conversation Playwright config.
 - Hot tier: no change. `arch-critical.md` holds its 10 facts and nothing here is a cross-cutting fact
@@ -1199,6 +1243,8 @@ All routed to cold `codev/resources/lessons-learned.md`, as `[From 2136]` entrie
 - Process: migration numbers collide across parallel branches; the branch merging second renumbers after
   checking what a live Tower holds.
 - Testing: a rule that reads a blinking screen element must be tested on both frames.
+- Architecture: a verdict of "absent" needs the thing to have been read; defer it to the first read after
+  when the reader is attached only on demand (found preparing SC1.28).
 - Testing: run the same page scenarios through two drivers, a stub on every PR and the real Tower through
   the prefix.
 - Testing: a test agent named `claude` makes Tower run the machine's real Claude Code; point

@@ -347,14 +347,17 @@ describe('the swap', () => {
     await wait(600);
     const earlier = assistantText('An earlier reply.');
     attachment.recorded([earlier], false);
-    // The page goes away; the turn ends and the card freezes while no stream is open.
+    // The page goes away; the turn ends and the card's 5 s run out while no stream is open: undecided.
     attachment.detach();
     report(store, 'turn-ended');
     await wait(LIVE_NOT_RECORDED_MS + 100);
     const last = lives(p).at(-1)!;
-    // The page comes back (or another opens): the card, then its end, before anything else.
+    // The page comes back (or another opens): its window, the whole record, holds no reply, so the card
+    // was never recorded. The card, then its end, before anything else.
     const back = page();
-    open(back);
+    const attachBack = live.attach(claudeAgent(), back.sink);
+    attachBack.recorded([earlier], true, false);
+    attachBack.ready();
     expect(back.events.map(item => item.event)).toEqual([
       last,
       { type: 'live-end', id: 'card-1', reason: 'not-recorded', after: earlier.uuid },
@@ -669,6 +672,113 @@ describe('a stream that opens', () => {
     attachB.ready();
     await wait(1_000);
     expect(b.events.some(item => item.event.id === 'card-1')).toBe(false);
+  });
+});
+
+// Only a stream reads the record for the swap. A card whose 5 s ran out with no page open was read
+// against nothing, so Tower says nothing then: the next stream's first entries settle it (R6.9).
+describe('a card whose 5 s run out with no page open', () => {
+  const SEA = 'The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.';
+
+  /** A page shows the card, then leaves mid-turn; the turn ends; its 5 s run out with no page open. */
+  async function leftMidTurn(recordWhileAway: boolean): Promise<{ earlier: ReturnType<typeof userText>; reply: ReturnType<typeof assistantText> | null }> {
+    start();
+    const earlier = userText('An earlier prompt', Date.now() - 60_000);
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    expect(lives(p).at(-1)).toMatchObject({ id: 'card-1', mode: 'text' });
+    attachment.detach();
+    const reply = recordWhileAway ? assistantText(SEA) : null;
+    report(store, 'turn-ended');
+    await wait(LIVE_NOT_RECORDED_MS + 100);
+    return { earlier, reply };
+  }
+
+  /** A stream joins: `first` its first entries (or none), then ready. */
+  function join(first: { entries: Parameters<LiveAttachment['recorded']>[0]; window: boolean; hasEarlier: boolean } | null): Page {
+    const p = page();
+    const attachment = live.attach(claudeAgent(), p.sink);
+    if (first !== null) attachment.recorded(first.entries, first.window, first.hasEarlier);
+    attachment.ready();
+    return p;
+  }
+
+  const ofCard = (p: Page) => p.events.map(item => item.event).filter(event => event.id === 'card-1');
+
+  it('its reply recorded while away: the next page gets the reply and never the card, nor does any page after it', async () => {
+    const { earlier, reply } = await leftMidTurn(true);
+    const back = join({ entries: [earlier, reply!], window: true, hasEarlier: true });
+    await wait(1_000);
+    expect(ofCard(back)).toEqual([]);
+    const later = join(null);
+    await wait(1_000);
+    expect(ofCard(later)).toEqual([]);
+  });
+
+  it('never recorded: the next page whose window reaches back to the card is sent it frozen, and so is every page after it', async () => {
+    const { earlier } = await leftMidTurn(false);
+    const back = join({ entries: [earlier], window: true, hasEarlier: true });
+    const end = { type: 'live-end', id: 'card-1', reason: 'not-recorded', after: earlier.uuid };
+    expect(ofCard(back).map(event => event.type)).toEqual(['live', 'live-end']);
+    expect(ofCard(back).at(-1)).toEqual(end);
+    const later = join(null);
+    expect(ofCard(later).at(-1)).toEqual(end);
+  });
+
+  it('a window with nothing earlier reaches back to it, as does a resume with nothing new since its cursor', async () => {
+    const { earlier } = await leftMidTurn(false);
+    const whole = join({ entries: [earlier], window: true, hasEarlier: false });
+    expect(ofCard(whole).at(-1)).toMatchObject({ type: 'live-end', reason: 'not-recorded' });
+
+    const { reply: none } = await leftMidTurn(false);
+    expect(none).toBeNull();
+    const resumed = join({ entries: [], window: false, hasEarlier: false });
+    expect(ofCard(resumed).at(-1)).toMatchObject({ type: 'live-end', reason: 'not-recorded' });
+  });
+
+  it('a window that starts after the card cannot settle it: it goes, sent to no page', async () => {
+    await leftMidTurn(false);
+    const back = join({ entries: [assistantText('A much later reply.')], window: true, hasEarlier: true });
+    await wait(1_000);
+    expect(ofCard(back)).toEqual([]);
+    expect(ofCard(join(null))).toEqual([]);
+  });
+
+  it('a stream with no record to read cannot settle it either', async () => {
+    await leftMidTurn(false);
+    expect(ofCard(join(null))).toEqual([]);
+    expect(ofCard(join({ entries: [], window: true, hasEarlier: false }))).toEqual([]);
+  });
+
+  it('a page open when the 5 s run out still freezes the card then', async () => {
+    start();
+    const p = page();
+    open(p);
+    await startTurn();
+    draw(screen, turnScreen(PARAGRAPH));
+    await wait(600);
+    report(store, 'turn-ended');
+    await wait(LIVE_NOT_RECORDED_MS + 100);
+    expect(p.events.at(-1)?.event).toMatchObject({ type: 'live-end', id: 'card-1', reason: 'not-recorded' });
+  });
+
+  it('waits no longer than its session, and no card starts while no page is open', async () => {
+    await leftMidTurn(false);
+    // The next turn runs with no page open: nothing reads the screen, so it makes no card.
+    draw(screen, turnScreen(['✻ Pondering… (1s · ↓ 20 tokens · thinking)'], 'and now the shore'));
+    report(store, 'turn-started');
+    await wait(600);
+    draw(screen, turnScreen(PARAGRAPH, 'and now the shore'));
+    await wait(600);
+    report(store, 'turn-ended');
+    await wait(LIVE_NOT_RECORDED_MS + 100);
+    // A new session forgets the card left undecided.
+    report(store, 'session-started');
+    const next = join({ entries: [], window: true, hasEarlier: false });
+    expect(next.events.filter(item => item.event.type === 'live' || item.event.type === 'live-end')).toEqual([]);
   });
 });
 

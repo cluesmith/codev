@@ -33,6 +33,14 @@
  *   only) showed no reply, so there is nothing to keep: the streams open now are sent its end, and the
  *   page drops it; a stream that joins is not sent it. Such a card ends this way after a turn whose
  *   last work was tools, or one interrupted before any text, where everything was recorded.
+ * - **Undecided** (R6.9): only a stream reads the record for the swap, so a card whose 5 s run out with
+ *   no stream open was read against nothing: the page that left it may come back to its recorded reply.
+ *   Tower says nothing then. The card waits, undecided, for the next stream that joins, whose first
+ *   entries settle it once the window has been through the swap: if they reach back to the card, its
+ *   reply is not in the record, and it ends `not-recorded` as above, then true; if they do not (a window
+ *   that starts after the card, or no record to read), Tower still cannot tell, and the card goes,
+ *   sent to no one. Tower reads the screen only while a stream is open, so no card starts while none is:
+ *   what waits is at most the cards open when the last page left, and a new session forgets them.
  * - **Extraction off** (`CODEV_CONVERSATION_LIVE_EXTRACTION=off`, read at Tower start; SC1.12): no mark,
  *   and every card the fallback; the mirror is still read for the status line's facts.
  *
@@ -107,9 +115,12 @@ export interface LiveAttachment {
   /**
    * Entries the stream has just sent: the swap reads them. `window` is true for a window (the first,
    * or a new one after `reset`): every end waiting for this stream then follows, since an entry it
-   * waited for is either in the window or older than all of it.
+   * waited for is either in the window or older than all of it. `hasEarlier` is the window's own: the
+   * record holds entries older than it. A stream's first entries settle a card its turn left undecided
+   * when they reach back to the card (R6.9): a window with nothing earlier, or one whose oldest entry is
+   * no newer than the card, or a resume (whatever came before its cursor went through the swap).
    */
-  recorded(entries: readonly ConversationEntry[], window: boolean): void;
+  recorded(entries: readonly ConversationEntry[], window: boolean, hasEarlier?: boolean): void;
   /** The stream has sent its first events and window: send it every open card, then every change. */
   ready(): void;
   detach(): void;
@@ -152,6 +163,8 @@ interface Card {
   flush: boolean;
   /** Given up on (`not-recorded`) when this fires: set when its turn ends. */
   giveUp: NodeJS.Timeout | null;
+  /** Its 5 s ran out with no stream reading the record: the next stream that joins settles it (R6.9). */
+  undecided: boolean;
   /** When its turn ended (the turn end's report time, or the interrupt's record time), once it has. */
   endedAt: number | null;
   /** The newest entry read that was recorded by its turn's end: its place once given up on (R6.9). */
@@ -249,8 +262,8 @@ export class LiveCards {
     tracker.attach(sink);
     let detached = false;
     return {
-      recorded: (entries, window) => {
-        if (!detached) tracker.recorded(sink, entries, window);
+      recorded: (entries, window, hasEarlier) => {
+        if (!detached) tracker.recorded(sink, entries, window, hasEarlier ?? false);
       },
       ready: () => {
         if (!detached) tracker.ready(sink);
@@ -296,6 +309,11 @@ class AgentTracker {
   private readonly sinks = new Set<LiveSink>();
   /** Streams still sending their window: sent nothing yet (`ready`). */
   private readonly joining = new Set<LiveSink>();
+  /**
+   * How far back each joining stream's first entries reach, by record time: `-Infinity` for the whole
+   * record (a window with nothing earlier, or a resume), else its oldest entry's. None yet: no entries.
+   */
+  private readonly reach = new Map<LiveSink, number>();
   /** Ends a stream has not been sent yet: it has not sent the entry that replaces the card. */
   private readonly pendingEnds = new Map<LiveSink, Array<{ uuid: string; event: ConversationLiveEndEvent }>>();
   /** Entries already read, by uuid, with their record time; pruned at each turn's start. */
@@ -344,6 +362,10 @@ class AgentTracker {
   /** The stream has sent its window: the cards still open are sent to it, then every change. */
   ready(sink: LiveSink): void {
     if (this.disposed || !this.joining.delete(sink)) return;
+    const reach = this.reach.get(sink);
+    this.reach.delete(sink);
+    // Before it is sent anything: a card it settles as never recorded is sent with the frozen ones.
+    this.guard('settle', () => this.settle(reach));
     this.sinks.add(sink);
     for (const card of this.frozen) {
       this.deliver(sink, card.last);
@@ -356,6 +378,7 @@ class AgentTracker {
 
   detach(sink: LiveSink): void {
     this.joining.delete(sink);
+    this.reach.delete(sink);
     this.sinks.delete(sink);
     this.pendingEnds.delete(sink);
     this.schedule();
@@ -477,14 +500,38 @@ class AgentTracker {
     this.frozen = [];
     this.sinks.clear();
     this.joining.clear();
+    this.reach.clear();
     this.pendingEnds.clear();
     this.stopReading();
   }
 
   /** Entries a stream has sent: replies that replace cards, and an interrupt that ends the turn. */
-  recorded(sink: LiveSink, entries: readonly ConversationEntry[], window: boolean): void {
+  recorded(sink: LiveSink, entries: readonly ConversationEntry[], window: boolean, hasEarlier = false): void {
     if (this.disposed) return;
+    // A joining stream's first entries: how far back what it read reaches, for the cards left undecided.
+    if (this.joining.has(sink) && !this.reach.has(sink)) this.reach.set(sink, reachOf(entries, window, hasEarlier));
     this.guard('swap', () => this.readEntries(sink, entries, window));
+  }
+
+  /**
+   * A stream is about to be sent the cards, its first entries read by the swap (R6.9): each card left
+   * undecided whose reply those entries would hold, had it been recorded, is not recorded, and ends so;
+   * one they do not reach back to, or with no entries read, goes unsaid.
+   */
+  private settle(reach: number | undefined): void {
+    for (const card of this.cards.filter(open => open.undecided)) {
+      if (reach !== undefined && reach <= card.since) this.endCard(card, 'not-recorded', null);
+      else this.dropCard(card);
+    }
+  }
+
+  /** `card` goes with nothing sent: Tower cannot say whether its reply was recorded (R6.9). */
+  private dropCard(card: Card): void {
+    this.cards = this.cards.filter(open => open !== card);
+    if (card.giveUp !== null) clearTimeout(card.giveUp);
+    card.giveUp = null;
+    card.bullet?.dispose();
+    card.bullet = null;
   }
 
   private readEntries(sink: LiveSink, entries: readonly ConversationEntry[], window: boolean): void {
@@ -576,6 +623,12 @@ class AgentTracker {
     card.giveUp = setTimeout(() => this.guard('give-up', () => {
       card.giveUp = null;
       if (!this.cards.includes(card)) return;
+      // No stream reads the record for the swap now, so whether the reply came is not known: the next
+      // stream that joins decides, from what it reads.
+      if (this.sinks.size === 0) {
+        card.undecided = true;
+        return;
+      }
       this.endCard(card, 'not-recorded', null);
       this.forgetIfIdle();
     }), this.deps.notRecordedMs ?? LIVE_NOT_RECORDED_MS);
@@ -814,6 +867,7 @@ class AgentTracker {
       frozen: false,
       flush: false,
       giveUp: null,
+      undecided: false,
       endedAt: null,
       after: null,
       last: null,
@@ -880,6 +934,22 @@ class AgentTracker {
     this.dispose();
     this.onIdle();
   }
+}
+
+/**
+ * How far back a joining stream's first entries reach, by record time (R6.9). A resume reaches its
+ * cursor, and everything before the cursor this stream or an earlier one sent through the swap: the
+ * whole record, for the swap. So does a window with nothing earlier. A window with more before it
+ * reaches its oldest entry's time; one with no time read reaches nothing.
+ */
+function reachOf(entries: readonly ConversationEntry[], window: boolean, hasEarlier: boolean): number {
+  if (!window || !hasEarlier) return Number.NEGATIVE_INFINITY;
+  let oldest = Number.POSITIVE_INFINITY;
+  for (const entry of entries) {
+    const at = Date.parse(entry.timestamp);
+    if (Number.isFinite(at)) oldest = Math.min(oldest, at);
+  }
+  return oldest;
 }
 
 /**
