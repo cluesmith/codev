@@ -18,7 +18,10 @@ const TREES = ['codev', 'codev-skeleton'] as const;
 const MERGING = ['bugfix', 'air', 'pir', 'spir', 'aspir', 'maintain'] as const;
 const VERIFYING = ['spir', 'aspir'] as const;
 
-const read = (rel: string) => fs.readFileSync(path.join(repoRoot, rel), 'utf-8');
+// A Windows checkout may carry CRLF line endings; every assertion here is about the text, so
+// it is read with LF line endings.
+const toLf = (text: string) => text.replace(/\r\n/g, '\n');
+const read = (rel: string) => toLf(fs.readFileSync(path.join(repoRoot, rel), 'utf-8'));
 
 /** Every markdown file under a directory, relative to the repo root. */
 function markdownUnder(rel: string): string[] {
@@ -83,7 +86,7 @@ describe('Spec 1229 S17: each protocol renders the ordering', () => {
       afterAll(() => fs.rmSync(workspace, { recursive: true, force: true }));
 
       const render = (proto: string) =>
-        resolveCodevIncludes(fs.readFileSync(path.join(workspace, 'codev', 'protocols', proto, 'protocol.md'), 'utf-8'), workspace);
+        toLf(resolveCodevIncludes(fs.readFileSync(path.join(workspace, 'codev', 'protocols', proto, 'protocol.md'), 'utf-8'), workspace));
 
       it.each(MERGING)('%s/protocol.md includes the partial once and renders contract 10', (proto) => {
         const source = read(`${tree}/protocols/${proto}/protocol.md`);

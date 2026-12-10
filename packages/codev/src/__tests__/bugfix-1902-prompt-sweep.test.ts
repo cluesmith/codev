@@ -360,7 +360,7 @@ describe('#1902 D — dead machinery and stale text', () => {
   // every protocol's ready-for-cleanup line follows the merge, which is the project's last act.
   it.each(['codev-skeleton', 'codev'])('%s builder.md: "ready for cleanup" follows the merge, for every protocol', (tree) => {
     const builder = read(`${tree}/roles/builder.md`);
-    const lines = builder.split('\n').filter((l) => /Ready for cleanup/.test(l));
+    const lines = builder.split(/\r?\n/).filter((l) => /Ready for cleanup/.test(l));
     expect(lines).toEqual([
       '| PR merged — every protocol (the merge comes last, after porch\'s final record) | `afx send architect "Project <id> complete. PR merged. Ready for cleanup."` |',
     ]);

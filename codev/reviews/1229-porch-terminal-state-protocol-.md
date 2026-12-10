@@ -166,6 +166,8 @@ Porch requested the `pr` gate after round 1, so these two fixes answer round 1 b
 
 Both have regression tests and a mutation check, and the real-git porch suites (72 tests) and the overview, doctor and `afx status` suites pass.
 
+A third commit fixes a Windows failure in this PR's own text tests. The Windows workflow failed 28 cases in `spec-1229-merge-last-text` and in the line this PR changed in `bugfix-1902-prompt-sweep`. A Windows checkout has CRLF line endings, and those cases compared whole lines and paragraphs written with `\n`. Both tests now read with LF line endings. They pass against CRLF copies of every protocol and role file (84 of 84), and on the files as they are.
+
 ## Lessons Learned
 
 ### What Went Well

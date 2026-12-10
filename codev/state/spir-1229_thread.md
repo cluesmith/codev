@@ -877,3 +877,11 @@ hot-tier, governance-sweep, spec-1280 measurement and review-prompt-routing test
   - New base-guard case for that remote; the single-`*` mutant fails it.
 - **Claude, everything else:** rebutted or N/A, in `1229-review-iter1-rebuttals.md`. Two new
   follow-ups in the review: the closed-PR edge (under #2167) and a local-only mode for porch.
+
+### Windows run: this PR's text tests failed on CRLF (fixed)
+
+All of the PR's CI checks passed on `bce802742`. Both Windows runs failed only `Unit tests`: 28
+cases, all in `spec-1229-merge-last-text` and the #1902 sweep line this PR changed. Windows checks
+out CRLF, and those cases compare whole lines and paragraphs written with `\n`. Both now read with
+LF line endings. Checked locally by converting the 136 protocol and role files the tests read to
+CRLF (backed up and restored byte for byte, status clean): 84/84 pass, and 84/84 on LF.
