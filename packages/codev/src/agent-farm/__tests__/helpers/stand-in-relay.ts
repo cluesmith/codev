@@ -910,6 +910,8 @@ export class StandInRelay {
       h2,
     };
     this.sessions.set(tower.towerId, session);
+    // Synchronously, in the socket's own 'close' event, as TunnelClient does (issue #2161):
+    // an h2 session left alive past it writes into a socket Node has auto-ended at EOF.
     ws.on('close', () => {
       if (this.sessions.get(tower.towerId) === session) this.sessions.delete(tower.towerId);
       if (!h2.destroyed) h2.destroy();

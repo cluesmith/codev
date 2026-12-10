@@ -329,6 +329,13 @@ export class MockTunnelServer {
       // Ignore H2 errors in tests
     });
 
+    // Torn down in the WebSocket's own 'close' event, as TunnelClient does (issue #2161): a
+    // session left alive past it writes into a socket Node has already auto-ended at EOF.
+    ws.on('close', () => {
+      if (!h2Session.destroyed) h2Session.destroy();
+      wsStream.destroy();
+    });
+
     this.h2Sessions.push(h2Session);
   }
 }
