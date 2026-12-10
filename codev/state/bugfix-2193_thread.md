@@ -101,3 +101,26 @@ working tree as it was. Commit 1 is the clean stop; commit 2 is try now, plus th
 - Final: codex r4 APPROVE, claude r3 APPROVE on 4a94652; Windows workflow success on 4a94652
   (run 48589655600); earlier Windows runs cancelled as the head moved. Possible follow-up for
   the architect: the VS Code connect could use `retryTunnel()` and show the outcome.
+
+## The architect's integration review (2026-12-10)
+
+- Skeleton docs: the examples block (with `afx tower connect --retry`) mirrored into
+  `codev-skeleton/resources/commands/agent-farm.md`; the four afx skill copies and three
+  cheatsheets list `--retry` too; skill hashes regenerated (`skill-refresh.test.ts` pins them).
+- Asked to bring `apps/web/src/components/CloudStatus.tsx` to the Tower page's behaviour, I found
+  nothing mounts it: 5e21296f1 (Feb 2026, "Move cloud status from project dashboard to Tower UI")
+  took it out of the dashboard's App.tsx and kept the file "for reference". Reported with options
+  instead of building; the architect ruled A: delete it, its test, the three unused tunnel helpers
+  in `apps/web/src/lib/api.ts`, and the CSS only it used (`.cloud-*`, `.confirm-dialog*`; the
+  `cloud-pulse` keyframes stay, the held-mail badge uses them).
+- The ruling's other half: the Overview's machine line keeps short labels, but rate limited and
+  flapping are not states, so they fell through to plain "Codev Cloud disconnected" (a flap while
+  up or signing in, to nothing): the page handed the line only `registered` and `state`. Now the
+  page hands `lastFailure` and `flapping` too, and the line says "Codev Cloud disconnected: rate
+  limited" (disconnected only, as the header) and "Codev Cloud flapping: dropped N times" (any
+  state, as the header's amber dot). `RATE_LIMITED_FAILURE` moved to codev-types so the web line
+  and the tunnel client share one value; it must be listed by name in the types index (the
+  index re-exports `api.js` names explicitly), which a web test caught as `undefined`.
+- VS Code follow-up filed as #2197 (area/vscode).
+- Local only: Node 26 here has its own global `localStorage`, which shadows jsdom's, so ~15 web
+  test files fail locally on HEAD too (`getItem` of undefined); CI's Node runs them.

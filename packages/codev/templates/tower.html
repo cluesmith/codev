@@ -2105,9 +2105,16 @@
     }
 
     // Codev Cloud's status as the machine line reads it; null when the page has none (served
-    // through the cloud, or no tunnel).
+    // through the cloud, or no tunnel). Issue #2193: with why it is down and any flap, so the line
+    // names rate limited and flapping, which are not states of their own.
     function cloudForMachineView(status) {
-      return status ? { registered: !!status.registered, state: status.state } : null;
+      if (!status) return null;
+      return {
+        registered: !!status.registered,
+        state: status.state,
+        lastFailure: status.lastFailure || null,
+        flapping: status.flapping || null,
+      };
     }
 
     function showMachineHatch(reason) {

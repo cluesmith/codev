@@ -29,6 +29,7 @@ import {
   PEER_MAX_PAYLOAD_BYTES,
   PEER_RECEIVER_ANSWER_MS,
   PEER_STATEMENT_ID_MEMORY_MS,
+  RATE_LIMITED_FAILURE,
   type PeerRequestKind,
   type PeerStatement,
   type PeerSwitchState,
@@ -436,8 +437,11 @@ export function displacedRetryDelay(triesMade: number, randomFn: () => number = 
   return step + Math.floor(randomFn() * DISPLACED_RETRY_JITTER_MS);
 }
 
-/** The last failure while the service refuses sign-ins as rate limited: a shared contract with tower-tunnel.ts. */
-export const RATE_LIMITED_FAILURE = 'auth rejected: rate_limited';
+/**
+ * The last failure while the service refuses sign-ins as rate limited: a shared contract with
+ * tower-tunnel.ts and the Overview's machine line, so it lives in codev-types (issue #2193).
+ */
+export { RATE_LIMITED_FAILURE };
 
 /** The close a deliberate disconnect sends (issue #2193): this Tower's connection is going away. */
 export const GOING_AWAY_CLOSE_CODE = 1001;

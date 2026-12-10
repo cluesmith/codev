@@ -12,6 +12,10 @@
  * never reused). The tunnel's status and the retry's answer are route mocks; the page comes from
  * the Tower.
  *
+ * The Overview's machine line names each state in short (its own one-line label, not the notice):
+ * rate limited and flapping, which are not states of their own, fell through to plain
+ * "Codev Cloud disconnected" before.
+ *
  * Run: TOWER_TEST_PORT=14102 npx playwright test --config playwright.peers.config.ts bugfix-2193
  */
 
@@ -142,3 +146,33 @@ test.describe('issue #2193: states with nothing to try again', () => {
     await expect(tryNow(page)).toHaveCount(0);
   });
 });
+
+test.describe("issue #2193: the Overview's machine line names the state in short", () => {
+  const machineLine = (page: Page) => page.getByRole('tabpanel', { name: 'Overview' }).getByRole('list', { name: 'The machine' });
+  const cloudFigure = (page: Page) => machineLine(page).getByRole('listitem').filter({ hasText: /Codev Cloud/ });
+
+  const LINE: Array<[string, Record<string, unknown>, string]> = [
+    ['displaced', STATES.displaced, 'Codev Cloud disconnected: another Tower took this registration'],
+    ['rate limited', STATES['rate limited'], 'Codev Cloud disconnected: rate limited'],
+    ['flapping', STATES.flapping, 'Codev Cloud flapping: dropped 3 times'],
+    ['flapping, up for now,', { ...STATES.flapping, state: 'connected', uptime: 20_000, lastFailure: null, nextAttemptAt: null }, 'Codev Cloud flapping: dropped 3 times'],
+    ['plain disconnected', { ...REGISTERED, state: 'disconnected', lastFailure: 'connection closed (1006)', flapping: null, notice: null }, 'Codev Cloud disconnected'],
+  ];
+  for (const [name, status, words] of LINE) {
+    test(`a ${name} Tower`, async ({ page }) => {
+      await mockTunnel(page, status);
+      await page.goto(TOWER_URL);
+      await expect(cloudFigure(page)).toHaveText(words, { timeout: 15_000 });
+      await expect(cloudFigure(page)).toHaveAttribute('data-tone', 'warning');
+    });
+  }
+
+  test('a Tower that is not registered says nothing of the cloud there', async ({ page }) => {
+    await mockTunnel(page, { registered: false, state: 'disconnected', hostname: 'scratch-host' });
+    await page.goto(TOWER_URL);
+    await expect(connect(page)).toBeVisible({ timeout: 10_000 });
+    await expect(machineLine(page).getByRole('listitem').first()).toBeVisible({ timeout: 15_000 });
+    await expect(cloudFigure(page)).toHaveCount(0);
+  });
+});
+
