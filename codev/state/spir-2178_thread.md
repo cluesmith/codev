@@ -47,3 +47,10 @@ judges a custom harness by its program; R4g applies only when both names identif
 liveness check reads the recorded harness; custom-harness relaunch = fresh conversation, removed block = stop;
 R3 justifies the one-off flag; R13 gets the agy worked example; done-when keeps the third harness (agy, run by
 the owner at verify, stand-in program in the suites). Critical question gone. Load rule is now 30.
+
+## 2026-12-10, at the gate
+
+Spec gate is before the owner as decision main-197 (approve / profiles need his word unless marked / revise).
+Notes for the plan from main: (1) the migration is v29 or later (PR 2172 takes v28); read the number from main
+then. (2) The docs' agy harness block is NOT taken from the workspace that uses it (private); main asks the owner
+for the block at that step. R13's "taken from the form that works today" means: the block the owner supplies.
