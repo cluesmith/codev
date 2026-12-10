@@ -1,7 +1,7 @@
 id: '2202'
 title: one-terminal-opened-in-two-win
 protocol: spir
-phase: implement
+phase: review
 plan_phases:
   - id: tower_holder
     title: 'Tower: one size holder per terminal, told to every window and measured'
@@ -14,8 +14,8 @@ plan_phases:
     status: complete
   - id: attach
     title: 'afx attach: take the size on start, resize and typing; release on detach'
-    status: in_progress
-current_plan_phase: attach
+    status: complete
+current_plan_phase: null
 gates:
   spec-approval:
     status: approved
@@ -32,11 +32,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T20:35:26.665Z'
-updated_at: '2026-12-10T23:35:50.713Z'
+updated_at: '2026-12-10T23:35:59.338Z'
 context_refreshes:
   - boundary: plan-phase:dashboard
     at: '2026-12-10T22:23:33.120Z'
@@ -47,3 +47,5 @@ context_refreshes:
   - boundary: plan-phase:attach
     at: '2026-12-10T23:14:19.105Z'
     acknowledged_at: '2026-12-10T23:15:04.291Z'
+  - boundary: enter:review
+    at: '2026-12-10T23:35:59.232Z'
