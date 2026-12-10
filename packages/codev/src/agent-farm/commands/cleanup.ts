@@ -413,7 +413,7 @@ async function failAfterAction(target: WorktreeTarget, branch: string | null, wh
  * kill covers it. Issue #2176: a session process Tower did not see end is named here, before
  * the re-check meets it.
  */
-async function stopTerminal(row: Builder | null): Promise<void> {
+async function stopRecordedTerminal(row: Builder | null): Promise<void> {
   if (!row?.terminalId) return;
   try {
     const result = await new TowerClient().stopTerminal(row.terminalId);
@@ -625,7 +625,7 @@ async function recheck(target: WorktreeTarget, facts: CleanupFacts, deps: Cleanu
 /** A builder with no worktree (`shell`): stop its terminal and remove its row. */
 async function cleanupNoWorktree(row: Builder, config: Config): Promise<CleanupExitCode> {
   logger.header(`Cleaning up ${row.type === 'shell' ? 'shell' : 'builder'} ${row.id}`);
-  await stopTerminal(row);
+  await stopRecordedTerminal(row);
   const failed = await deregister(null, row, config);
   if (failed !== null) {
     logger.error(`Could not finish cleaning up ${row.id}: ${failed}`);
@@ -643,7 +643,7 @@ async function keepWorktree(target: WorktreeTarget, config: Config, deps: Cleanu
     logger.info(`${label} has no registry row, so --keep-worktree has nothing to deregister; nothing was changed`);
     return 0;
   }
-  await stopTerminal(row);
+  await stopRecordedTerminal(row);
   if (target.present) {
     // The builder's own session and orphan shellpers, as removal would stop them; never another terminal's.
     const users = await readWorktreeUsers(target, deps.verdict);
@@ -712,7 +712,7 @@ async function resume(target: WorktreeTarget, force: boolean, config: Config, de
     }
   }
 
-  await stopTerminal(target.row);
+  await stopRecordedTerminal(target.row);
   if (target.listed) {
     const pruned = await prune(target.mainRoot);
     if (pruned !== null) return failAfterAction(target, branch, `git worktree prune failed: ${pruned}`);
@@ -744,7 +744,7 @@ async function removeFinished(target: WorktreeTarget, force: boolean, config: Co
 
   // 1. The kept folder is settled: the verdict refused one this worktree did not write.
   // 2. Stop the builder's own session.
-  await stopTerminal(target.row);
+  await stopRecordedTerminal(target.row);
   await stopShellpers(target.worktree, facts.stop, deps);
   await deps.afterStop();
 

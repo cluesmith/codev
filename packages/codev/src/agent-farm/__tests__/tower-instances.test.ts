@@ -1560,13 +1560,15 @@ describe('tower-instances', () => {
 
   // A real session process the stand-in session manager's kill never ends.
   let standIn: ChildProcess;
-  let gonePid: number;
-  beforeAll(async () => {
+  beforeAll(() => {
     standIn = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' });
+  });
+  /** The pid of a process that has just exited, taken right before use to keep pid reuse unlikely. */
+  async function exitedPid(): Promise<number> {
     const gone = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
     await new Promise((r) => gone.once('exit', r));
-    gonePid = gone.pid!;
-  });
+    return gone.pid!;
+  }
   afterAll(() => {
     standIn.kill('SIGKILL');
   });
@@ -1641,7 +1643,7 @@ describe('tower-instances', () => {
     });
 
     it('removes an architect whose unheld session process is already gone', async () => {
-      sibling.pid = gonePid;
+      sibling.pid = await exitedPid();
       const shellperManager = { holdsSession: vi.fn().mockReturnValue(false), killSession: vi.fn().mockResolvedValue(false) };
       const { deps } = siblingSetup(shellperManager);
 
@@ -1683,6 +1685,7 @@ describe('tower-instances', () => {
       vi.mocked(deps.log).mock.calls.filter(([level]) => level === 'ERROR').map(([, message]) => message);
 
     it('workspace stop goes on, and names the session process that outlived its kill', async () => {
+      const gonePid = await exitedPid();
       const { workspaceTerminals, manager, deps } = stopSetup(
         {
           'arch-main': { pid: standIn.pid!, shellperSessionId: 'shep-main' },
@@ -1710,7 +1713,7 @@ describe('tower-instances', () => {
 
     it('workspace stop names nothing when an unheld session process is already gone', async () => {
       const { deps } = stopSetup(
-        { 'arch-main': { pid: gonePid, shellperSessionId: 'shep-main' } },
+        { 'arch-main': { pid: await exitedPid(), shellperSessionId: 'shep-main' } },
         { 'shep-main': false },
       );
 

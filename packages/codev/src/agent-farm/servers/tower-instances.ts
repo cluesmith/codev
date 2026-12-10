@@ -1106,6 +1106,8 @@ export async function stopTerminal(
 
 /** Whether `pid` names a running process (one this process may not signal counts). */
 function processAlive(pid: number): boolean {
+  // `kill(0, 0)` and `kill(-1, 0)` address a group or every process, and succeed.
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
