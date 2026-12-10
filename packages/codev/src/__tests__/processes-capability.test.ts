@@ -130,7 +130,7 @@ describe('POSIX: the pre-refactor forms', () => {
     const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
     Object.defineProperty(process, 'platform', { value: 'darwin' });
     try {
-      childProcess.execFile.mockImplementation((_file: string, _args: string[], cb: (err: Error | null, stdout: string) => void) => {
+      childProcess.execFile.mockImplementation((_file: string, _args: string[], _opts: object, cb: (err: Error | null, stdout: string) => void) => {
         cb(null, '   42 Tue Nov 10 09:00:00 2026    \n');
       });
       await expect(posixProcesses.startTime(42)).resolves.toBe(new Date('Tue Nov 10 09:00:00 2026').getTime());
@@ -144,13 +144,15 @@ describe('POSIX: the pre-refactor forms', () => {
     const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
     Object.defineProperty(process, 'platform', { value: 'darwin' });
     try {
-      childProcess.execFile.mockImplementation((_file: string, _args: string[], cb: (err: Error | null, stdout: string) => void) => {
+      childProcess.execFile.mockImplementation((_file: string, _args: string[], _opts: object, cb: (err: Error | null, stdout: string) => void) => {
         // ps exits 1 when a listed pid is gone, and still prints the others.
         cb(Object.assign(new Error('exit 1'), { code: 1 }), '   42 Tue Nov 10 09:00:00 2026    \n 4300 Wed Nov 11 10:30:05 2026    \n');
       });
       const times = await readStartTimes([42, 4300, 4301]);
       expect(childProcess.execFile).toHaveBeenCalledTimes(1);
       expect(childProcess.execFile.mock.calls[0].slice(0, 2)).toEqual(['ps', ['-p', '42,4300,4301', '-o', 'pid=,lstart=']]);
+      // Bounded: Tower's shutdown and porch's signal relay await this read.
+      expect(childProcess.execFile.mock.calls[0][2]).toMatchObject({ timeout: 5000 });
       expect([...times]).toEqual([
         [42, new Date('Tue Nov 10 09:00:00 2026').getTime()],
         [4300, new Date('Wed Nov 11 10:30:05 2026').getTime()],

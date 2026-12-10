@@ -128,6 +128,15 @@ describe('killSessionTree on POSIX', () => {
       expect(kill.mock.calls.filter(([, s]) => s === 'SIGTERM').map(([target]) => target)).toEqual([-100, -101, -102]);
     });
 
+    it('signals the group a descendant set between the reads, not the one it left', async () => {
+      const first = [{ pid: 100, ppid: 1, pgid: 100 }, { pid: 101, ppid: 100, pgid: 100 }];
+      const second = [first[0], { pid: 101, ppid: 100, pgid: 101 }]; // setpgrp or setsid in between
+      const kill = vi.fn();
+      const groupTable = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+      await killSessionTree(100, { kill, groupTable, startTime: async () => NOW - 400 });
+      expect(kill.mock.calls.filter(([, s]) => s === 'SIGTERM').map(([target]) => target)).toEqual([-100, -101]);
+    });
+
     it('signals an own-session descendant reparented between the reads only when its start time proves it', async () => {
       // An intermediate parent (101) exits between the reads: its own-session children are
       // reparented, each leading a group of its own id, as a process that took the pid would.
