@@ -73,3 +73,5 @@ CMAP round 1: codex REQUEST_CHANGES, claude APPROVE.
   (now `PREFIX_BIN_NAMES` and `$PREFIX_BIN_DIR`); the Spec 1647 trap test now clears its marks first,
   since `beforeAll` lets the folder outlive one run of the test. Not taken here: a follow-up issue for
   the 5 s version probes; the brief said report product findings, so that is the architect's call.
+
+CMAP round 2 (codex, on the round-1 fixes): APPROVE. Final: codex APPROVE, claude APPROVE.
