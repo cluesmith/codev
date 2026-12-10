@@ -11,10 +11,10 @@ plan_phases:
     status: complete
   - id: porch_readers
     title: porch pending and porch status read the PR state
-    status: in_progress
+    status: complete
   - id: tower_readers
     title: Overview, afx status, machine read and doctor apply the PR state
-    status: pending
+    status: in_progress
   - id: dashboard_views
     title: Builder card and attention list show merged gates and follow-on PRs
     status: pending
@@ -36,7 +36,7 @@ plan_phases:
   - id: protocol_text
     title: Merge-last text in both trees, roles, prompts and skills
     status: pending
-current_plan_phase: porch_readers
+current_plan_phase: tower_readers
 gates:
   spec-approval:
     status: approved
@@ -53,11 +53,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T08:36:05.435Z'
+updated_at: '2026-12-10T08:36:12.983Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
@@ -71,6 +71,8 @@ context_refreshes:
   - boundary: plan-phase:porch_readers
     at: '2026-12-10T07:57:45.144Z'
     acknowledged_at: '2026-12-10T07:58:32.022Z'
+  - boundary: plan-phase:tower_readers
+    at: '2026-12-10T08:36:12.983Z'
 force_advanced:
   phase: plan
   iteration: 1
