@@ -278,7 +278,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2136/codev/projects/2136-a-conversation-view-for-agent-/2136-prefix_e2e_and_contract-iter1-claude.txt
 started_at: '2026-12-09T01:54:47.182Z'
-updated_at: '2026-12-10T01:18:24.081Z'
+updated_at: '2026-12-10T03:42:04.266Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-09T03:23:48.491Z'
@@ -316,3 +316,8 @@ force_advanced:
   max_iterations: 3
   rebuttal_file: 2136-page_drawing-iter3-rebuttals.md
   at: '2026-12-09T12:16:00.607Z'
+pr_history:
+  - phase: review
+    pr_number: 2172
+    branch: builder/spir-2136
+    created_at: '2026-12-10T03:42:04.265Z'
