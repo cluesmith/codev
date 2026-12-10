@@ -762,8 +762,8 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
           // "it delivers automatically" and stopping there would be misleading for exactly the
           // case that needs a human. Say so, once, only for that case.
           // Issue #2164: for a screen the gate could not verify, name the remedy too. Tower has
-          // already asked the app to redraw once if it had been silent since Tower attached it;
-          // a hold here means that did not bring a prompt into view.
+          // already asked the app to redraw once if the gate had read no composer on it since
+          // Tower adopted it; a hold here means that did not bring a prompt into view.
           const head = `The render gate could not verify that composer (${result.detail ?? result.reason}), ` +
             'so this hold will not clear by itself';
           logger.warn(

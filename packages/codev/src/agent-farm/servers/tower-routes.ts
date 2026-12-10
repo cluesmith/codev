@@ -119,7 +119,7 @@ import { getOutbox } from '../peer/store.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
 import { PeerSendHeldOnFaultError, type PeerSendResult } from '../peer/sender.js';
 import { agentIdReservationError, isRemoteAddress, localAddressOnlyMessage, namesATower } from '../utils/agent-names.js';
-import { formatAddress } from '@cluesmith/codev-sdk/address';
+import { formatAddress, MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
 import {
   formatArchitectMessage,
@@ -707,7 +707,7 @@ export async function handleRequest(
     // Inbox dismiss: POST /api/inbox/:id/dismiss (Spec 1313, Phase 7)
     const inboxDismissMatch = url.pathname.match(/^\/api\/inbox\/([^/]+)\/dismiss$/);
     if (inboxDismissMatch) {
-      return handleInboxDismiss(req, res, ctx, inboxDismissMatch);
+      return await handleInboxDismiss(req, res, ctx, inboxDismissMatch);
     }
 
     // Inbox release: POST /api/inbox/:id/release (Spec 1967) — a human releases remote mail held for release.
@@ -3599,6 +3599,41 @@ function remoteSenderOf(row: DbMailbox): { remoteSender: string | null; remoteOw
   };
 }
 
+/** The dismiss request's body carries at most the caller's identity (Issue #2199). */
+const INBOX_DISMISS_MAX_BODY_BYTES = 4 * 1024;
+
+/**
+ * Who asked for a dismissal, for Tower's log line (Issue #2199): the `from` and `workspace` the
+ * request names, which `afx inbox dismiss` resolves as `afx send` does, read as the send route
+ * reads them (`isSafeSenderId`; a workspace string, keyed by `workspaceKey`). The caller is named
+ * with its workspace, as the log names a workspace (its directory name), since one agent name
+ * (`architect:main`, a builder id) recurs across the workspaces of one Tower. The Machine Manager
+ * belongs to no workspace and is named alone. `unknown` when the request names no caller; a body
+ * that is not JSON, or an identity or workspace that fails its check, is logged with why and never
+ * copied into the log, and the dismissal goes ahead. An oversized body is refused before anything
+ * is dismissed, as every body reader here refuses one: rethrown for `handleRequest` to drain and
+ * answer (#2161).
+ */
+async function dismissCaller(req: http.IncomingMessage): Promise<string> {
+  let body: unknown;
+  try {
+    body = await parseJsonBody(req, INBOX_DISMISS_MAX_BODY_BYTES);
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
+    return 'unknown (the request body could not be read)';
+  }
+  const fields = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+  const { from, workspace } = fields;
+  if (from === undefined) return 'unknown';
+  if (typeof from !== 'string' || !isSafeSenderId(from)) return 'unknown (the request named an invalid identity)';
+  if (workspace === undefined) return from === MACHINE_MANAGER_ADDRESS ? from : `${from} (no workspace given)`;
+  // A control character would let a workspace forge log lines; refused, never copied.
+  if (typeof workspace !== 'string' || workspace === '' || /[\u0000-\u001f\u007f]/.test(workspace)) {
+    return `${from} @ unknown (the request named an invalid workspace)`;
+  }
+  return `${from} @ ${scopeLabel(workspaceKey(workspace))}`;
+}
+
 /**
  * POST /api/inbox/:id/dismiss — mark a held row `dismissed` (operator-cleared via
  * `afx inbox dismiss`). Soft transition: the row is marked, not deleted, and NEVER
@@ -3609,12 +3644,12 @@ function remoteSenderOf(row: DbMailbox): { remoteSender: string | null; remoteOw
  * Authorized at the workspace-human trust level — any local operator may dismiss any held
  * row (Spec 1313 decision 8); no ownership check.
  */
-function handleInboxDismiss(
+async function handleInboxDismiss(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   ctx: RouteContext,
   match: RegExpMatchArray,
-): void {
+): Promise<void> {
   // Dismissal mutates state — only POST may reach it. The path match in the dispatch is
   // method-agnostic, so without this guard a GET (or any method) to this URL would dismiss
   // mail. Matches the method-guard convention used by the cron action routes.
@@ -3623,13 +3658,17 @@ function handleInboxDismiss(
     return;
   }
   const id = decodeURIComponent(match[1]);
+  const caller = await dismissCaller(req);
   const db = getGlobalDb();
   const dismissing = getMailboxById(db, id);
   if (dismissMailbox(db, id)) {
     ctx.broadcastNotification({
       type: 'overview-changed', title: 'Held messages changed', body: 'dismissed', workspace: dismissing?.workspace_path ?? undefined,
     });
-    ctx.log('INFO', `Inbox: dismissed held message ${id.slice(0, 8)}...`);
+    const recipient = dismissing === null
+      ? 'unknown'
+      : `${dismissing.to_agent}${dismissing.workspace_path === null ? '' : ` @ ${path.basename(dismissing.workspace_path)}`}`;
+    ctx.log('INFO', `Inbox: dismissed held message ${id.slice(0, 8)}... to ${recipient}, by ${caller}`);
     sendJson(res, 200, { ok: true, kind: 'mailbox' } satisfies InboxDismissResponse);
     return;
   }

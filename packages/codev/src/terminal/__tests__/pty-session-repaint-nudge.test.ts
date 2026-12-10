@@ -5,8 +5,9 @@
  * at most 10,000 lines; an idle full-screen app whose last full frame is older than that leaves
  * the mirror with no composer, and its mail is held for good. `PtySession.nudgeRepaint` changes
  * the terminal's size by one row and back so the app redraws. These tests pin its contract:
- *   - armed only by an adopt-from-replay attach (a mirror seed), never by a fresh spawn;
- *   - disarmed by any output, and spent by one nudge (once per attach);
+ *   - armed only by an attach that adopts a running session, never by a fresh spawn;
+ *   - kept through output, spent by a composer the gate has read (Issue #2199) or by one nudge
+ *     (once per attach);
  *   - the restore waits for the app's first output after the shrink, and ends at the requested
  *     size, with the mirror following both resizes (#1482's applied-geometry rule);
  *   - a failed restore is retried over seconds, each attempt logged, then a warning naming the
@@ -81,7 +82,7 @@ function makeSession(cols = 80, rows = 24): PtySession {
 /** The adopt-from-replay attach: Tower reattaching a running session after a restart. */
 function adopt(session: PtySession, client: FakeClient, replay = 'transcript only\r\n'): void {
   const seed = Buffer.from(replay);
-  session.attachShellper(client, seed, 4242, 'shellper-id', seed);
+  session.attachShellper(client, seed, 4242, 'shellper-id', { mirrorSeed: seed, adopted: true });
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -100,12 +101,14 @@ describe('PtySession.nudgeRepaint arming (Issue #2164)', () => {
     expect(client.resizeCalls).toEqual([]);
   });
 
-  it('an adopt from the replay arms it; the first output byte disarms it', async () => {
+  it('an adopt from the replay arms it; output alone keeps the arm, a composer the gate has read spends it', async () => {
     const session = makeSession();
     const client = makeFakeClient();
     adopt(session, client);
     expect(session.repaintNudgeArmed).toBe(true);
     client.emit('data', Buffer.from('the app drew something'));
+    expect(session.repaintNudgeArmed).toBe(true);
+    session.noteComposerShown();
     expect(session.repaintNudgeArmed).toBe(false);
     expect(await session.nudgeRepaint(FAST)).toBe('not-armed');
     expect(client.resizeCalls).toEqual([]);
@@ -272,7 +275,8 @@ describe('PtySession.nudgeRepaint wiggle (Issue #2164)', () => {
     const client = makeFakeClient();
     adopt(session, client);
     client.emit('exit', { code: 1, signal: null });
-    // The restart notice is output too, so it already disarmed the nudge.
+    // The process is waiting to be restarted, so nothing is attempted (Issue #2199: the restart
+    // notice is output, which no longer spends the arm).
     expect(await session.nudgeRepaint(FAST)).not.toBe('drew');
     expect(client.resizeCalls).toEqual([]);
   });
