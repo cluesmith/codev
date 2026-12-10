@@ -35,6 +35,7 @@ import {
 import { buildPhasePrompt } from './prompts.js';
 import { parseVerdict, parseLaneSkip, formatReviewerCount, allApprove } from './verdict.js';
 import { gateNoticeCommand } from './notify.js';
+import { requestGate } from './gate-request.js';
 import { loadCheckOverrides, resolveMaxIterations, resolveVerifyLanes } from './config.js';
 import { getResolver, type ArtifactResolver } from './artifacts.js';
 import {
@@ -570,7 +571,8 @@ async function handleBuildVerify(
         return await handleVerifyApproved(workspaceRoot, projectId, state, protocol, statusPath, [], resolver);
       }
       if (!gateStatus?.requested_at) {
-        state.gates[reviewGate] = { status: 'pending', requested_at: new Date().toISOString() };
+        const warning = requestGate(state, reviewGate);
+        if (warning) console.error(warning);
         await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} ${reviewGate} gate-requested`);
       }
       return {
@@ -881,11 +883,9 @@ async function handleVerifyApproved(
       ? formatReviewerCount(reviews) +
         (changesRequested.length > 0 ? `; changes still requested by ${changesRequested.join(', ')}` : '')
       : undefined;
-    state.gates[gateName] = {
-      status: 'pending',
-      requested_at: new Date().toISOString(),
-      ...(reviewers ? { reviewers } : {}),
-    };
+    // stdout carries porch next's JSON, so the no-PR warning goes to stderr.
+    const warning = requestGate(state, gateName, { reviewers });
+    if (warning) console.error(warning);
     state.build_complete = false;
     state.iteration = 1;
     state.history = [];

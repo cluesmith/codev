@@ -15,7 +15,7 @@ import type { ArtifactResolver } from './artifacts.js';
 import { CANONICAL_KEY_SOURCE } from '../../lib/issue-id.js';
 import { detectProjectIdFromCwd } from '../../lib/worktree-project-id.js';
 import { resolveWriteTarget, StateWriteRefusedError } from './git-target.js';
-import { porchRealIoEnabled } from './real-io.js';
+import { porchRealIoEnabled } from '../../lib/real-io.js';
 
 export { detectProjectIdFromCwd };
 

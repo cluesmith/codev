@@ -167,3 +167,46 @@ Tests (`spec-1229-base-guard.test.ts`, 14, real git against bare remotes, driven
 
 Mutation check: disabling the base-branch refusal fails 2 tests; always passing `-u` fails 3
 (the upstream-preservation ones). Porch's 47 test files (764 tests) pass unchanged.
+
+## 2026-12-10: Implement, step 2 (gate_pr_tie)
+
+Context refreshed at the plan-phase boundary; workspace deps rebuilt after the main merge.
+
+Built:
+
+- **`GateStatus.pr`** (`porch/types.ts`), with its doc comment (contract 1).
+- **`porch/gate-request.ts`.** `requestGate(state, gate, { reviewers })` writes a fresh pending,
+  requested gate and stamps `pr` from the last `pr_history` entry. A `pr` gate with no PR on
+  record still goes out; the helper returns a warning naming
+  `porch done <id> --pr <N> --branch <branch>`. All five request sites call it: `next`'s
+  architect review gate and build_verify gate (warning on stderr, stdout stays JSON), `done`'s
+  auto-request, `gate`, and `approve`'s upgrade creation.
+- **`lib/pr-state.ts`** (pure, no imports): `PrState` as a union (merged always carries
+  `mergedAt`, not checked always carries a reason), `normalizePrState` (moved from
+  `check/pr.ts`; `check pr`, `check deploy`, `check worktree` import it), `prStateFromView`,
+  `prStateFromLists` (membership only), `gatePrNumber`, `gateEnded` with the 5-minute margin,
+  `prStateWords`, `isFullCommitId` (40 or 64 hex).
+- **`lib/pr-state-read.ts`.** `readPrState(n, { workspaceRoot, cwd, timeoutMs })`: one bounded
+  `pr-view`, never throws. Timeout, rate limit, disabled concept, any other failure, non-JSON
+  output and an unreadable forge config each become `not checked` with their own reason.
+  `setPrStateReaderForTests` is the seam phases 3 and 4 inject through.
+- **Moved `porch/real-io.ts` to `lib/real-io.ts`** (step 1 put it under `porch/`): the forge
+  reader lives in `lib/` for Tower's use in phase 4, and `lib/` imports nothing from `commands/`.
+  Same function, same switch.
+
+Tests:
+
+- `src/__tests__/spec-1229-pr-state.test.ts` (40): S5's table (after the merge, 4 min before:
+  waiting; exactly 5 and 10 min before: ended; `pr` gate ended at any timing; closed ends any;
+  open and not checked end none; unreadable request time waits), each forge's view (GitHub
+  `MERGED`, GitLab `merged`, Gitea `closed` + merge time, `OPEN`/`opened`, closed unmerged,
+  merged without a time, bad time, missing state, unknown word, malformed), the lists, the
+  gate's PR, and `readPrState` against a local `pr-view` override for each failure.
+- `porch/__tests__/spec-1229-gate-pr-tie.test.ts` (17): each of the five sites with a PR on record
+  writes `pr: 41`; a `pr` gate with none is still requested and warns with the `--pr` command; a
+  non-`pr` gate with none gets no `pr` and no warning; an already requested gate keeps the PR it
+  was asked for when a follow-on PR is recorded later.
+
+Mutation check: dropping the `pr` stamp fails 10 of the 17; dropping the warning fails 4.
+
+`src/commands/check` and `src/commands/porch` (69 files, 1,597 tests) pass with these changes.

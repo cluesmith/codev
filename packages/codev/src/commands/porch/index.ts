@@ -65,6 +65,7 @@ import {
 import { loadCheckOverrides, resolveConsultationModels, resolveVerifyLanes } from './config.js';
 import { parseLaneSkip, formatReviewerCount } from './verdict.js';
 import { notifyTerminal, gateApprovedMessage, gateNoticeCommand } from './notify.js';
+import { requestGate } from './gate-request.js';
 import { loadConfig } from '../../lib/config.js';
 import { version } from '../../version.js';
 
@@ -585,11 +586,9 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
   const gate = getPhaseGate(protocol, state.phase);
   if (gate && state.gates[gate]?.status !== 'approved') {
     // Auto-request the gate if it hasn't been requested yet
-    if (!state.gates[gate]) {
-      state.gates[gate] = { status: 'pending' };
-    }
-    if (!state.gates[gate].requested_at) {
-      state.gates[gate].requested_at = new Date().toISOString();
+    if (!state.gates[gate]?.requested_at) {
+      const warning = requestGate(state, gate, { reviewers: phaseReviewerCount(workspaceRoot, state, protocol) ?? undefined });
+      if (warning) console.error(chalk.yellow(warning));
       // Issue #872: AIR / BUGFIX pr (once-phase, gate=pr) reaches the human-review
       // bottleneck here — done auto-requests the `pr` gate. Set the canonical
       // pr-ready signal in the same write so consumers don't have to wait for
@@ -597,8 +596,6 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
       if (gate === 'pr') {
         state.pr_ready_for_human = true;
       }
-      const reviewers = phaseReviewerCount(workspaceRoot, state, protocol);
-      if (reviewers) state.gates[gate].reviewers = reviewers;
       await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} ${gate} gate-requested`);
     } else {
       // A builder-run review may finish after the first `done` (#2049): keep the count current.
@@ -781,11 +778,9 @@ export async function gate(workspaceRoot: string, projectId: string, resolver?: 
   }
 
   // Mark gate as requested
-  if (!state.gates[gateName]) {
-    state.gates[gateName] = { status: 'pending' };
-  }
-  if (!state.gates[gateName].requested_at) {
-    state.gates[gateName].requested_at = new Date().toISOString();
+  if (!state.gates[gateName]?.requested_at) {
+    const warning = requestGate(state, gateName);
+    if (warning) console.error(chalk.yellow(warning));
     await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} ${gateName} gate-requested`);
   }
 
@@ -858,7 +853,8 @@ export async function approve(
     const phaseGate = getPhaseGate(protocol, state.phase);
     if (phaseGate === gateName) {
       // Gate belongs to the current phase — initialize it
-      state.gates[gateName] = { status: 'pending', requested_at: new Date().toISOString() };
+      const warning = requestGate(state, gateName);
+      if (warning) console.error(chalk.yellow(warning));
       await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} ${gateName} gate-created (upgrade)`);
     } else {
       const knownGates = Object.keys(state.gates).join(', ');
