@@ -1,7 +1,7 @@
 id: bugfix-2174
 title: test-leak-shellper-survive-par
 protocol: bugfix
-phase: investigate
+phase: fix
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T06:27:07.792Z'
-updated_at: '2026-12-10T06:27:07.792Z'
+updated_at: '2026-12-10T06:32:28.415Z'
