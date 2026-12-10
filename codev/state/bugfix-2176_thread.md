@@ -117,3 +117,17 @@ own shellper still holding that architect's stored session (#1224, main and sibl
 Also found: an unheld session whose process is already dead was reported as "not ended", and
 remove-architect refused it. `endTerminal` now checks liveness. `killTerminalWithShellper` had no
 callers left; removed, mocks updated.
+
+## CMAP after the architect-review round (2026-12-10)
+
+Round 2: codex REQUEST_CHANGES, and it was right. The retry that remove-architect's "unconfirmed"
+message points to lands in the stale branch, which deleted the registration before reaping,
+swallowed the reap error and never checked for survivors. So the retry could report a removal
+while the process lived. The branch now reaps first, checks survivors, and keeps the
+registration with a failure naming the pid. Claude APPROVE with hygiene notes: I fixed two
+mocks my earlier grep missed (a `| head` cut them off), added a pid <= 0 guard, made the tests
+take a fresh exited pid, and renamed cleanup's local helper.
+Round 3: codex APPROVE, claude APPROVE. I took its arch.md reference, the restored WARN line
+and the private endTerminal. I kept the 400 for refusals, because the web client already turns
+a 400 into `{ success: false, error }`.
+Full suite at 9335f6463: 597 files / 14164 tests pass; SDK 581 pass.
