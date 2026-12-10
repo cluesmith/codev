@@ -11,10 +11,10 @@ plan_phases:
     status: complete
   - id: architect_relaunch_from_record
     title: Every Tower architect launch and relaunch runs from its record
-    status: in_progress
+    status: complete
   - id: architect_profile_choice
     title: Starting an architect on a profile or one-off
-    status: pending
+    status: in_progress
   - id: builder_profiles
     title: 'Builders on a profile: spawn, record, resume, refresh'
     status: pending
@@ -27,7 +27,7 @@ plan_phases:
   - id: docs_and_role
     title: Docs, skill and architect role line in both trees
     status: pending
-current_plan_phase: architect_relaunch_from_record
+current_plan_phase: architect_profile_choice
 gates:
   spec-approval:
     status: approved
@@ -44,11 +44,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T07:15:31.804Z'
-updated_at: '2026-12-10T20:38:47.169Z'
+updated_at: '2026-12-10T20:40:28.118Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T14:05:33.238Z'
@@ -59,3 +59,5 @@ context_refreshes:
   - boundary: plan-phase:architect_relaunch_from_record
     at: '2026-12-10T20:02:16.318Z'
     acknowledged_at: '2026-12-10T20:02:22.455Z'
+  - boundary: plan-phase:architect_profile_choice
+    at: '2026-12-10T20:40:28.117Z'
