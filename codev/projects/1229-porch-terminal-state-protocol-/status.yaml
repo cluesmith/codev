@@ -1,7 +1,7 @@
 id: '1229'
 title: porch-terminal-state-protocol-
 protocol: spir
-phase: implement
+phase: review
 plan_phases:
   - id: state_write_safety
     title: 'Safe state writes: base guard, push remote, real-git test opt-in'
@@ -35,8 +35,8 @@ plan_phases:
     status: complete
   - id: protocol_text
     title: Merge-last text in both trees, roles, prompts and skills
-    status: in_progress
-current_plan_phase: protocol_text
+    status: complete
+current_plan_phase: null
 gates:
   spec-approval:
     status: approved
@@ -53,11 +53,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T12:25:51.368Z'
+updated_at: '2026-12-10T12:25:58.873Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
@@ -95,6 +95,8 @@ context_refreshes:
   - boundary: plan-phase:protocol_text
     at: '2026-12-10T11:48:24.106Z'
     acknowledged_at: '2026-12-10T11:48:46.668Z'
+  - boundary: enter:review
+    at: '2026-12-10T12:25:58.873Z'
 force_advanced:
   phase: plan
   iteration: 1
