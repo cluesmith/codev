@@ -8,7 +8,7 @@
  * - how each answer resolves the row (section 6's table), a lost answer then a duplicate;
  * - rate-limited mail (C4): held mail waits, a fresh send ends refused;
  * - the answer to a call made again after its connection dropped (#2188): a refusal R did not
- *   give holds the row with the same id; R's own verdict is read as before;
+ *   give holds the row with the same id; R's own verdict is read as before; two rows in the record;
  * - one relay call in flight per peer, in acceptance order; a send behind held mail;
  * - the 30-day lifetime;
  * - the runs of not-verified and cloud-error, and the clock mark (G10, G12, G15);
@@ -590,8 +590,8 @@ describe('rate-limited mail (C4)', () => {
 // ===========================================================================
 
 describe('the answer to a call made again after its connection dropped (#2188)', () => {
-  /** The cloud client made the call twice: the first may have reached R, and this is the repeat's answer. */
-  const repeat = (answer: ClassifiedAnswer): RelayCall => ({ called: true, answer, repeated: true });
+  /** The cloud client made the call twice, the repeat a second after the first: the first may have reached R, and this is the repeat's answer. */
+  const repeat = (answer: ClassifiedAnswer): RelayCall => ({ called: true, answer, repeat: { at: f.clock.now + SECOND } });
 
   it("a fresh send whose repeat C refuses for rate is held, not refused, and sent after retryAfterSec with the same id", async () => {
     f.answers(DEVVM, repeat(A.cloudRateLimited(20)), A.delivered());
@@ -603,6 +603,12 @@ describe('the answer to a call made again after its connection dropped (#2188)',
     expect(f.row(row.messageId).state).toBe('accepted');
     expect(f.calls.map((c) => c.request.requestId)).toEqual([row.messageId, row.messageId]);
     expect(f.told).toEqual([]);
+    // Three relay calls: the dropped one and its repeat, then the retry; the repeat's 429 counted.
+    expect(store.listRecords(f.db).reverse().map((r) => [r.at, r.outcome, r.reason, r.aggregate, r.count])).toEqual([
+      [T0, 'unavailable', 'connection-dropped', false, 1],
+      [T0 + SECOND, 'refused', 'rate-limited', true, 1],
+      [T0 + 20 * SECOND, 'delivered', null, false, 1],
+    ]);
   });
 
   it.each([
@@ -630,6 +636,29 @@ describe('the answer to a call made again after its connection dropped (#2188)',
     expect(await a.first).toMatchObject({ kind: 'resolved', state: 'refused', answer: { reason: 'no-grant' } });
     expect(await b.first).toMatchObject({ kind: 'resolved', state: 'refused', answer: { decidedBy: 'receiver', reason: 'rate-limited' } });
     expect(await c.first).toMatchObject({ kind: 'resolved', state: 'accepted' });
+  });
+
+  it('the dropped call and its repeat are two rows in the record, the first with no answer, each with the message, never a body', async () => {
+    f.answers(DEVVM, repeat(A.delivered()));
+    const { row, first } = f.send();
+    await f.settle();
+    expect(await first).toMatchObject({ kind: 'resolved', state: 'accepted' });
+    const records = store.listRecords(f.db).reverse();
+    expect(records.map((r) => [r.at, r.outcome, r.reason, r.aggregate])).toEqual([
+      [T0, 'unavailable', 'connection-dropped', false],
+      [T0 + SECOND, 'delivered', null, false],
+    ]);
+    for (const record of records) {
+      expect(record).toMatchObject({
+        direction: 'outbound',
+        kind: 'message',
+        peerTowerId: DEVVM,
+        messageId: row.messageId,
+        fromAddress: 'codev:architect:main',
+        payloadSize: row.payload.length,
+      });
+    }
+    expect(JSON.stringify(records)).not.toContain('sentAt');
   });
 
   it('the table: a refusal that is not R’s holds a repeat; R’s refuses it as before', () => {

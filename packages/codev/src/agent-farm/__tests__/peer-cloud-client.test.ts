@@ -173,7 +173,6 @@ describe('the relay call (section 4)', () => {
     expect(offline).toEqual({
       called: true,
       answer: { decidedBy: 'cloud', status: 503, outcome: 'unavailable', reason: 'tower-offline', answer: { v: 1, outcome: 'unavailable', reason: 'tower-offline' } },
-      repeated: false,
     });
     expect(callsTo('relay')).toMatchObject([
       { towerId: mbp.towerId, version: '1', kind: 'message', to: devvm.towerId, requestId: request.requestId, payloadBytes: request.payload.length },
@@ -186,7 +185,6 @@ describe('the relay call (section 4)', () => {
     expect(answer).toEqual({
       called: true,
       answer: { decidedBy: 'receiver', status: 200, outcome: 'delivered', reason: null, answer: { v: 1, outcome: 'delivered' }, size: Buffer.byteLength('{"v":1,"outcome":"delivered"}') },
-      repeated: false,
     });
     expect(sessions[0].received).toEqual(['/__tower/peer']);
   });
@@ -213,7 +211,6 @@ describe('the relay call (section 4)', () => {
     expect(await pending).toEqual({
       called: true,
       answer: { decidedBy: 'none', status: null, outcome: 'unavailable', reason: 'cloud-unreachable', answer: null },
-      repeated: false,
     });
     expect(clock.waiting()).toEqual([]);
   });
@@ -279,7 +276,7 @@ describe('a call its kept-alive connection drops (#2188)', () => {
     expect(await client.relay(message(devvm.towerId))).toEqual({
       called: true,
       answer: { decidedBy: 'receiver', status: 200, outcome: 'delivered', reason: null, answer: { v: 1, outcome: 'delivered' }, size: 29 },
-      repeated: true,
+      repeat: { at: T0 },
     });
     expect(server.requests).toHaveLength(3);
     expect(logged).toEqual([
@@ -292,14 +289,14 @@ describe('a call its kept-alive connection drops (#2188)', () => {
   it('dropped again under the repeat: never a second repeat, and no answer', async () => {
     const { server, client } = await cloud((n, req, res) => (n === 1 || n === 2 ? reset(req) : delivered(res)));
     await keptAlive(client);
-    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable, repeated: true });
+    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable, repeat: { at: T0 } });
     expect(server.requests).toHaveLength(3);
     expect(logged).toEqual([expect.stringMatching(/made again at once on (a new|another kept-alive) connection, which failed too \((ECONNRESET|UND_ERR_SOCKET)\)$/)]);
   });
 
   it('reset on a new connection: not made again, and the log says why', async () => {
     const { server, client } = await cloud((_n, req) => reset(req));
-    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable, repeated: false });
+    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable });
     expect(server.requests).toHaveLength(1);
     expect(logged).toEqual([
       expect.stringMatching(/^INFO Peer: POST \/api\/peer\/relay: the connection was dropped under the call \((ECONNRESET|UND_ERR_SOCKET)\); not made again: it went out on a new connection$/),
@@ -309,7 +306,7 @@ describe('a call its kept-alive connection drops (#2188)', () => {
   it('closed after part of an answer arrived on a reused connection: not made again', async () => {
     const { server, client } = await cloud((n, req, res) => (n === 1 ? req.socket.end('HTTP/1.1 2') : delivered(res)));
     await keptAlive(client);
-    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable, repeated: false });
+    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable });
     expect(server.requests).toHaveLength(2);
     expect(logged).toEqual([expect.stringMatching(/\(UND_ERR_SOCKET\); not made again: 10 bytes of an answer had arrived$/)]);
   });
@@ -320,7 +317,7 @@ describe('a call its kept-alive connection drops (#2188)', () => {
     const pending = client.relay(message(devvm.towerId));
     await vi.waitFor(() => expect(server.requests).toHaveLength(2));
     clock.advance(20_000);
-    expect(await pending).toEqual({ called: true, answer: unreachable, repeated: false });
+    expect(await pending).toEqual({ called: true, answer: unreachable });
     expect(server.requests).toHaveLength(2);
     expect(logged).toEqual([]);
   });
@@ -355,7 +352,7 @@ describe('a call its kept-alive connection drops (#2188)', () => {
       throw resetError();
     });
     const client = clientFor(mbp, { fetch });
-    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable, repeated: false });
+    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(logged).toEqual([expect.stringMatching(line)]);
   });

@@ -47,12 +47,12 @@
  */
 
 import type Database from 'better-sqlite3';
-import { PEER_MESSAGE_LIFETIME_MS } from '@cluesmith/codev-types';
+import { PEER_MESSAGE_LIFETIME_MS, type PeerOutcome } from '@cluesmith/codev-types';
 import { parseAddress } from '@cluesmith/codev-sdk/address';
 import { LISTING_HOLDING_INTERVAL_MS, UNREF_TIMERS, type CloudClient, type CloudTimers } from './cloud-client.js';
 import type { ClassifiedAnswer } from './contract.js';
 import { listingScope, type OwnRegistration, type PeerList } from './peer-list.js';
-import { recordOutbound } from './records.js';
+import { DROPPED_CALL, recordOutbound } from './records.js';
 import {
   getOutbox,
   listHeldOutbox,
@@ -546,7 +546,9 @@ export class Outbox {
 
     const { answer } = call;
     const fresh = queue.waiters.has(row.messageId);
-    this.record(db, row, answer, startedAt);
+    // A call made again after its connection dropped (#2188) is two relay calls, two rows.
+    if (call.repeat !== undefined) this.record(db, row, DROPPED_CALL, startedAt);
+    this.record(db, row, answer, call.repeat?.at ?? startedAt);
 
     const after = this.deps.registration();
     if (before === null || after === null || listingScope(before) !== listingScope(after)) {
@@ -559,7 +561,7 @@ export class Outbox {
     if (run !== 'none') notePeerAnswer(db, row.peerTowerId, run, now);
     if (answer.reason === 'no-relay') this.deps.list.noteNoRelay();
 
-    const decision = decide(answer, fresh, call.repeated);
+    const decision = decide(answer, fresh, call.repeat !== undefined);
     if (decision.act === 'hold') {
       this.hold(queue, row, { outcome: answer.outcome, reason: answer.reason }, answer, now, decision.waitMs);
       return;
@@ -596,8 +598,8 @@ export class Outbox {
     this.deps.onChanged?.();
   }
 
-  /** One relay call in the record. Its failure never changes what the answer does. */
-  private record(db: Database.Database, row: PeerOutboxRow, answer: ClassifiedAnswer, at: number): void {
+  /** One relay call in the record, with its answer's outcome and reason. Its failure never changes what the answer does. */
+  private record(db: Database.Database, row: PeerOutboxRow, answer: { outcome: PeerOutcome; reason: string | null }, at: number): void {
     try {
       recordOutbound(
         db,

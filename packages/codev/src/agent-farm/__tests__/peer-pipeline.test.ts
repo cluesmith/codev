@@ -472,6 +472,15 @@ describe('a kept-alive connection closed under a call (#2188)', () => {
 
   const madeAgain = (t: Pipeline) => t.logs.filter((line) => line.includes('made again at once'));
 
+  /** S's record of the relay calls for one id, oldest first: each call's outcome, reason, and whether it was counted. */
+  function recordedFor(t: Pipeline, id: string): Array<[string, string | null, number]> {
+    return store
+      .listRecords(t.dbS)
+      .reverse()
+      .filter((r) => r.messageId === id || (r.aggregate && r.reason === 'rate-limited'))
+      .map((r) => [r.outcome, r.reason, r.count]);
+  }
+
   it.each(['reset', 'close'] as const)('closed (%s) just as the call arrives: made again at once and delivered, never held', async (how) => {
     const t = await pipeline();
     await keptAlive(t);
@@ -491,6 +500,10 @@ describe('a kept-alive connection closed under a call (#2188)', () => {
       ),
     ]);
     expect(t.logs.filter((line) => line.includes('is held here'))).toEqual([]);
+    expect(recordedFor(t, id)).toEqual([
+      ['unavailable', 'connection-dropped', 1],
+      ['delivered', null, 1],
+    ]);
   });
 
   it('closed again under the repeat: one repeat only, then the normal hold; the back-off sends it with the same id', async () => {
@@ -511,6 +524,11 @@ describe('a kept-alive connection closed under a call (#2188)', () => {
     expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'accepted', lastOutcome: 'delivered' });
     expect(callsFor(t, id).map((c) => c.answer)).toEqual(['dropped', 'dropped', 'receiver']);
     expect(t.rMail().map((m) => m.message)).toEqual(['warm-up', 'dropped twice']);
+    expect(recordedFor(t, id)).toEqual([
+      ['unavailable', 'connection-dropped', 1],
+      ['unavailable', 'cloud-unreachable', 1],
+      ['delivered', null, 1],
+    ]);
   });
 
   it('R took the first call before its connection closed: the repeat is told duplicate: true, and the message is delivered once, not held', async () => {
@@ -529,6 +547,10 @@ describe('a kept-alive connection closed under a call (#2188)', () => {
     expect(JSON.parse(repeat.forward!.answer!.body.toString('utf8'))).toMatchObject({ outcome: 'delivered', duplicate: true });
     expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'accepted', lastOutcome: 'delivered' });
     expect(t.rMail().map((m) => m.message)).toEqual(['warm-up', 'taken before the close']);
+    expect(recordedFor(t, id)).toEqual([
+      ['unavailable', 'connection-dropped', 1],
+      ['delivered', null, 1],
+    ]);
   });
 
   it("the repeat is C's 429, as C counted the first call too: held, not refused, and sent after retryAfterSec with the same id", async () => {
@@ -554,9 +576,15 @@ describe('a kept-alive connection closed under a call (#2188)', () => {
     expect(JSON.parse(calls[2].forward!.answer!.body.toString('utf8'))).toMatchObject({ outcome: 'delivered', duplicate: true });
     expect(t.rMail()).toHaveLength(2);
     expect(madeAgain(t)).toHaveLength(1);
+    // The dropped call its own row; the repeat's 429 counted against the peer, not a row of its own.
+    expect(recordedFor(t, id)).toEqual([
+      ['unavailable', 'connection-dropped', 1],
+      ['refused', 'rate-limited', 1],
+      ['delivered', null, 1],
+    ]);
   });
 
-  it('a query R answered before its connection closed: R answers the repeat too and stores nothing; S acts on one answer', async () => {
+  it('a query R answered before its connection closed: R answers the repeat too and stores nothing; S records two calls and acts on one answer', async () => {
     const t = await pipeline();
     await keptAlive(t);
     t.relay.injectFault({ kind: 'drop-connection', taken: true }, 1);
@@ -565,7 +593,11 @@ describe('a kept-alive connection closed under a call (#2188)', () => {
     expect(queries.map((c) => c.answer)).toEqual(['dropped', 'receiver']);
     expect(queries[1].requestId).toBe(queries[0].requestId);
     expect(queries.map((c) => JSON.parse(c.forward!.answer!.body.toString('utf8')).outcome)).toEqual(['answered', 'answered']);
-    expect(store.listRecords(t.dbS).filter((r) => r.kind === 'query').map((r) => r.outcome)).toEqual(['answered']);
+    const recorded = store.listRecords(t.dbS).reverse().filter((r) => r.kind === 'query');
+    expect(recorded.map((r) => [r.outcome, r.reason, r.messageId, r.queryWhat, r.answerSize])).toEqual([
+      ['unavailable', 'connection-dropped', queries[0].requestId, 'addresses', null],
+      ['answered', null, queries[0].requestId, 'addresses', expect.any(Number)],
+    ]);
     expect(t.rMail().map((m) => m.message)).toEqual(['warm-up']);
   });
 });

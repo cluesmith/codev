@@ -92,11 +92,12 @@ export type RelayRequest = RelayAsked & {
 };
 
 /**
- * `repeated`: the call was made a second time after a kept-alive connection dropped the first
- * (#2188), so `answer` is the repeat's, and the first may have reached the receiving Tower.
- * Absent or `false`: the call was made once.
+ * `repeat`: the call was made a second time, at `repeat.at`, after a kept-alive connection dropped
+ * the first (#2188). `answer` is the repeat's. The first, made when the call started, has no answer
+ * and may have reached the receiving Tower. They are two attempts, and the caller records each
+ * (contract section 8). Absent: the call was made once.
  */
-export type RelayCall = { called: false; reason: NoCallReason } | { called: true; answer: ClassifiedAnswer; repeated?: boolean };
+export type RelayCall = { called: false; reason: NoCallReason } | { called: true; answer: ClassifiedAnswer; repeat?: { at: number } };
 
 /** Why the listing is wanted, which sets how soon it may be called again (section 3). */
 export type ListingPurpose = 'on-demand' | 'holding';
@@ -195,10 +196,10 @@ function connectionName(seen: ConnectionSeen): string {
   return seen.sent.reused ? 'another kept-alive connection' : 'a new connection';
 }
 
-/** One call's result, and whether it is the answer to a second attempt (#2188). */
+/** One call's result, and when it was made again if the result is a second attempt's (#2188). */
 interface CallOutcome {
   result: RelayCallResult;
-  repeated: boolean;
+  repeatedAt: number | null;
 }
 
 /** The URL of one of the cloud's peer routes, or why it may not be called. */
@@ -286,7 +287,7 @@ export class CloudClient {
    * on as given and has no replay check of its own, and the receiving Tower dedupes on (sending
    * Tower, message id) and the payload's hash (contract section 5, step 9), answering a second
    * arrival with the first's state and `duplicate: true`. That dedupe is what makes the repeat
-   * correct. What the repeat's answer means for the message is the outbox's (`repeated`).
+   * correct. What the repeat's answer means for the message is the outbox's (`repeat`).
    */
   private async call(
     method: 'GET' | 'POST' | 'PUT',
@@ -309,7 +310,7 @@ export class CloudClient {
         }),
       );
     const where = `${method} ${target.url.pathname}`;
-    let repeated = false;
+    let repeatedAt: number | null = null;
     try {
       let response: Response;
       const first: ConnectionSeen = { created: false, sent: null };
@@ -326,7 +327,7 @@ export class CloudClient {
         // One turn of the event loop first, so that another idle connection closed with this one
         // has been dropped from the pool too. Then one attempt, never more.
         await new Promise<void>((resolve) => setImmediate(resolve));
-        repeated = true;
+        repeatedAt = this.options.now();
         const again: ConnectionSeen = { created: false, sent: null };
         const logRepeat = (end: string) =>
           this.options.log(
@@ -349,9 +350,9 @@ export class CloudClient {
         outcomeHeader: response.headers.get(PEER_HEADER.outcome) ?? undefined,
         body: bytes,
       };
-      return { result, repeated };
+      return { result, repeatedAt };
     } catch {
-      return { result: { answered: false }, repeated };
+      return { result: { answered: false }, repeatedAt };
     } finally {
       this.timers.clearTimeout(timer);
     }
@@ -373,9 +374,10 @@ export class CloudClient {
     if (typeof target === 'string') return { called: false, reason: target };
     const headers = buildRelayRequestHeaders(request);
     const relayStated = this.options.relayStated();
-    const { result, repeated } = await this.call('POST', target, headers, request.payload, PEER_MAX_ANSWER_BYTES);
+    const { result, repeatedAt } = await this.call('POST', target, headers, request.payload, PEER_MAX_ANSWER_BYTES);
     const asked: RelayAsked = request.kind === 'query' ? { kind: 'query', expect: request.expect } : { kind: 'message' };
-    return { called: true, answer: classifyRelayAnswer(result, { ...asked, relayStated }), repeated };
+    const answer = classifyRelayAnswer(result, { ...asked, relayStated });
+    return repeatedAt === null ? { called: true, answer } : { called: true, answer, repeat: { at: repeatedAt } };
   }
 
   // -------------------------------------------------------------------------
