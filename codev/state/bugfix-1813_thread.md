@@ -102,3 +102,26 @@ once it lands; my snapshot members are what its wait probes.
   snapshot; both callers read it. Reproduced locally with a `ps` that always fails: the two
   sweep tests fail without the fix, pass with it.
 - GitHub Actions API returned 503 on the next dispatch; retrying in the background.
+
+## 2026-12-10 — architect's integration review (c2a2620c7)
+
+- (1) The reused-pid guard was weaker than its comments: start times read up to a second
+  early (macOS lstart whole seconds; Linux boot time whole seconds + ticks, so a second, not
+  just a jiffy), so `started <= readAt` let a same-second reuse through, and the escalation's
+  equality check shared it. Now: signalled by pid only when started + START_TIME_PRECISION_MS
+  (1010 ms) <= readAt AND a second table read after the start times still ties the pid to the
+  tree. The group tie counts only a member of a recorded group it does not lead: a group id is
+  not reused while it has members, but a reused pid may lead a new group of that id. Young
+  descendants are recorded (the caller's wait reports survivors) but reached only through
+  signalled groups. Escalation: proven members only. Did NOT add a wait-and-re-record for
+  young trees; the architect ruled toward leaving a young process.
+- (2) porch's check timeout escalated with a fresh read that cannot find a reparented
+  own-session descendant. Now escalateAfterMs from the SIGTERM teardown's record, cancellable
+  (new cancelEscalation AbortSignal option). Windows keeps its fresh second pass.
+- Small: macOS start times in one `ps -p a,b,c -o pid=,lstart=`; getProcessStartTime reads
+  through it. A pid above pid_max makes ps print nothing at all (not reachable from a real
+  table).
+- Real teardown tests now age trees past the precision first, as real sessions are.
+- Flaky under load: session-manager "applies crashLoopFallback after repeated fast failures"
+  timed out at 30 s once at load ~27; passes alone in 1.4 s. It never stops a session; it
+  needs three FAST crashes, which load slows.
