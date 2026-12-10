@@ -15,6 +15,7 @@ import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as mailbox from '../db/mailbox.js';
 import { handleRequest, handleInboxList } from '../servers/tower-routes.js';
+import { parseJsonBody } from '../utils/server-utils.js';
 import type { RouteContext } from '../servers/tower-routes.js';
 
 // The one db seam tower-routes uses: return a real in-memory DB, reseeded per test.
@@ -322,6 +323,51 @@ describe('POST /api/inbox/:id/dismiss', () => {
     // The row is untouched — still held, never dismissed — and no indicator broadcast fired.
     expect(mailbox.getById(holder.db, row.id)?.status).toBe('held');
     expect(ctx.broadcastNotification).not.toHaveBeenCalled();
+  });
+});
+
+// Issue #2199: nobody could tell which of three agents had dismissed two held messages. The log
+// line names the recipient and the caller's identity as the request gives it (`afx inbox dismiss`
+// sends the one `afx send` uses), `unknown` when it gives none, and never copies an invalid one.
+describe('POST /api/inbox/:id/dismiss — the log line says to whom and by whom (#2199)', () => {
+  async function dismissLog(body: Record<string, unknown> | Error, overrides: Partial<mailbox.EnqueueInput> = {}): Promise<string> {
+    const row = seedHeld(overrides);
+    if (body instanceof Error) vi.mocked(parseJsonBody).mockRejectedValueOnce(body);
+    else vi.mocked(parseJsonBody).mockResolvedValueOnce(body);
+    const ctx = makeCtx();
+    const res = makeRes();
+    await handleRequest(makeReq('POST', `/api/inbox/${row.id}/dismiss`), res, ctx);
+    expect(res._statusCode).toBe(200);
+    expect(mailbox.getById(holder.db, row.id)?.status).toBe('dismissed');
+    const lines = vi.mocked(ctx.log).mock.calls.map((c) => String(c[1])).filter((m) => m.startsWith('Inbox: dismissed'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0].startsWith(`Inbox: dismissed held message ${row.id.slice(0, 8)}... to `)).toBe(true);
+    return lines[0];
+  }
+
+  it('names the caller the request gives, and the recipient with its workspace', async () => {
+    expect(await dismissLog({ from: 'builder-spir-42' })).toMatch(/\.\.\. to spir-1 @ project, by builder-spir-42$/);
+    expect(await dismissLog({ from: 'architect:review' }, { toAgent: 'main' })).toMatch(/\.\.\. to main @ project, by architect:review$/);
+  });
+
+  it('a machine-scope recipient is named without a workspace', async () => {
+    expect(await dismissLog({ from: 'architect:main' }, { workspacePath: null, toAgent: 'manager' }))
+      .toMatch(/\.\.\. to manager, by architect:main$/);
+  });
+
+  it('says unknown when the request names no caller', async () => {
+    expect(await dismissLog({})).toMatch(/, by unknown$/);
+  });
+
+  it('never copies an invalid identity into the log, and still dismisses', async () => {
+    const line = await dismissLog({ from: 'spoofed\nInbox: dismissed held message 00000000... by architect' });
+    expect(line).toMatch(/, by unknown \(the request named an invalid identity\)$/);
+    expect(line).not.toContain('spoofed');
+    expect(await dismissLog({ from: 42 })).toMatch(/, by unknown \(the request named an invalid identity\)$/);
+  });
+
+  it('an unreadable body is logged as unknown, and the dismissal stands', async () => {
+    expect(await dismissLog(new Error('Invalid JSON'))).toMatch(/, by unknown \(the request body could not be read\)$/);
   });
 });
 

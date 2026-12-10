@@ -25,6 +25,7 @@
 
 import type { InboxDismissResponse, InboxReleaseResponse, PeerOutboxMessage, PeerOutboxResponse, PeerQueuePause } from '@cluesmith/codev-types';
 import { getTowerClient } from '../lib/tower-client.js';
+import { detectSender } from './send.js';
 import { logger, fatal } from '../utils/logger.js';
 import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
@@ -520,9 +521,18 @@ export async function inboxRelease(id: string, options: InboxReleaseOptions = {}
 export async function inboxDismiss(id: string, options: InboxDismissOptions = {}): Promise<void> {
   const client = getTowerClient(options.port);
 
+  // Issue #2199: Tower logs who dismissed, so the request names this terminal's identity as
+  // `afx send` resolves it. An identity `afx send` would refuse to send under is not named, and
+  // Tower logs the dismissal as by `unknown`; the dismissal itself does not depend on it.
+  let from: string | undefined;
+  try {
+    from = detectSender().from;
+  } catch {
+    from = undefined;
+  }
   const result = await client.request<InboxDismissResponse>(
     `/api/inbox/${encodeURIComponent(id)}/dismiss`,
-    { method: 'POST' },
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(from === undefined ? {} : { from }) },
   );
   if (!result.ok) {
     fatal(result.error || `Failed to dismiss '${id}'`);

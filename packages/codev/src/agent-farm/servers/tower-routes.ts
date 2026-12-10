@@ -707,7 +707,7 @@ export async function handleRequest(
     // Inbox dismiss: POST /api/inbox/:id/dismiss (Spec 1313, Phase 7)
     const inboxDismissMatch = url.pathname.match(/^\/api\/inbox\/([^/]+)\/dismiss$/);
     if (inboxDismissMatch) {
-      return handleInboxDismiss(req, res, ctx, inboxDismissMatch);
+      return await handleInboxDismiss(req, res, ctx, inboxDismissMatch);
     }
 
     // Inbox release: POST /api/inbox/:id/release (Spec 1967) — a human releases remote mail held for release.
@@ -3599,6 +3599,28 @@ function remoteSenderOf(row: DbMailbox): { remoteSender: string | null; remoteOw
   };
 }
 
+/** The dismiss request's body carries at most the caller's identity (Issue #2199). */
+const INBOX_DISMISS_MAX_BODY_BYTES = 4 * 1024;
+
+/**
+ * Who asked for a dismissal, for Tower's log line (Issue #2199): the `from` the request names,
+ * which `afx inbox dismiss` resolves as `afx send` does, checked with the predicate the send route
+ * checks it with. `unknown` when it names none; an unreadable body or an identity that fails the
+ * check is logged as `unknown` with why, never copied into the log. The dismissal itself does not
+ * depend on any of it.
+ */
+async function dismissCaller(req: http.IncomingMessage): Promise<string> {
+  let body: unknown;
+  try {
+    body = await parseJsonBody(req, INBOX_DISMISS_MAX_BODY_BYTES);
+  } catch {
+    return 'unknown (the request body could not be read)';
+  }
+  const from = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).from : undefined;
+  if (from === undefined) return 'unknown';
+  return typeof from === 'string' && isSafeSenderId(from) ? from : 'unknown (the request named an invalid identity)';
+}
+
 /**
  * POST /api/inbox/:id/dismiss — mark a held row `dismissed` (operator-cleared via
  * `afx inbox dismiss`). Soft transition: the row is marked, not deleted, and NEVER
@@ -3609,12 +3631,12 @@ function remoteSenderOf(row: DbMailbox): { remoteSender: string | null; remoteOw
  * Authorized at the workspace-human trust level — any local operator may dismiss any held
  * row (Spec 1313 decision 8); no ownership check.
  */
-function handleInboxDismiss(
+async function handleInboxDismiss(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   ctx: RouteContext,
   match: RegExpMatchArray,
-): void {
+): Promise<void> {
   // Dismissal mutates state — only POST may reach it. The path match in the dispatch is
   // method-agnostic, so without this guard a GET (or any method) to this URL would dismiss
   // mail. Matches the method-guard convention used by the cron action routes.
@@ -3623,13 +3645,17 @@ function handleInboxDismiss(
     return;
   }
   const id = decodeURIComponent(match[1]);
+  const caller = await dismissCaller(req);
   const db = getGlobalDb();
   const dismissing = getMailboxById(db, id);
   if (dismissMailbox(db, id)) {
     ctx.broadcastNotification({
       type: 'overview-changed', title: 'Held messages changed', body: 'dismissed', workspace: dismissing?.workspace_path ?? undefined,
     });
-    ctx.log('INFO', `Inbox: dismissed held message ${id.slice(0, 8)}...`);
+    const recipient = dismissing === null
+      ? 'unknown'
+      : `${dismissing.to_agent}${dismissing.workspace_path === null ? '' : ` @ ${path.basename(dismissing.workspace_path)}`}`;
+    ctx.log('INFO', `Inbox: dismissed held message ${id.slice(0, 8)}... to ${recipient}, by ${caller}`);
     sendJson(res, 200, { ok: true, kind: 'mailbox' } satisfies InboxDismissResponse);
     return;
   }
