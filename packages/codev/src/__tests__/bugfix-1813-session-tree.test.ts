@@ -84,24 +84,32 @@ describe.skipIf(process.platform === 'win32')('killSessionTree on POSIX reaches 
   // Only macOS's node-pty starts the PTY child through spawn-helper, which opens its terminal
   // itself after it starts; Linux's forkpty sets the terminal up before the exec.
   it.skipIf(process.platform !== 'darwin')('ends a spawn-helper stopped before it opens its terminal', async () => {
-    const { root, pids: [helper] } = await startRoot(
-      [
-        'const pty = require(process.argv[1]);',
-        "const child = pty.spawn('/bin/sleep', ['600'], {});",
-        "process.kill(child.pid, 'SIGSTOP');",
-        "process.stdout.write(child.pid + '\\n');",
-        'setInterval(() => {}, 1000);',
-      ].join('\n'),
-      NODE_PTY,
-    );
+    // The SIGSTOP races the helper's own open() and exec; a run that loses the race tests
+    // nothing, so the setup is tried again (it won 20 of 20 measured runs).
+    const caught = (pid: number) => psField(pid, 'args').includes('spawn-helper') && psField(pid, 'tty') === '??';
+    let tree: { root: ChildProcess; pids: number[] } | null = null;
+    for (let attempt = 0; attempt < 3 && tree === null; attempt++) {
+      const started = await startRoot(
+        [
+          'const pty = require(process.argv[1]);',
+          "const child = pty.spawn('/bin/sleep', ['600'], {});",
+          "process.kill(child.pid, 'SIGSTOP');",
+          "process.stdout.write(child.pid + '\\n');",
+          'setInterval(() => {}, 1000);',
+        ].join('\n'),
+        NODE_PTY,
+      );
+      if (caught(started.pids[0])) tree = started;
+      else for (const pid of [started.root.pid!, ...started.pids]) killProcessAndGroup(pid);
+    }
+    if (tree === null) throw new Error('the SIGSTOP never caught spawn-helper before its open() in 3 tries');
+    const { root, pids: [helper] } = tree;
     // Caught before its open(): still spawn-helper, with no controlling terminal. Left alone it
     // never gets one, and once continued it waits in open() for ever.
-    expect(psField(helper, 'args')).toContain('spawn-helper');
-    expect(psField(helper, 'tty')).toBe('??');
     expect(psField(helper, 'stat')).toMatch(/^T/);
 
     await tearDownAndConfirm(root.pid!, [helper]);
-   }, 15_000);
+  }, 15_000);
 
   it('ends descendants that set a group or a session of their own', async () => {
     const { root, pids } = await startRoot(

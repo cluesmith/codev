@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import net from 'node:net';
+import { spawn } from 'node:child_process';
 import { SessionManager, StderrBuffer, getProcessStartTime, isCrashLooping, CRASH_LOOP_WINDOW_MS,
   FAST_CLEAN_EXIT_MS, MAX_FAST_CLEAN_EXITS, isShellperPidReused, type CreateSessionOptions, type ReconnectAuth } from '../session-manager.js';
 import { ShellperProcess, type IShellperPty, type PtyOptions, type ShellperAuth } from '../shellper-process.js';
@@ -1138,7 +1139,9 @@ describe('SessionManager', () => {
   });
 
   describe('killSession', () => {
-    it('kills session and cleans up', async () => {
+    // A real POSIX process stands in for the shellper, so not on a Windows host (where this
+    // POSIX-forced reconnect cannot read a start time and was always refused).
+    it.skipIf(process.platform === 'win32')('kills session and cleans up', async () => {
       // Create a shellper with MockPty
       const socketPath = testEndpointIn(socketDir, 'shellper-kill.sock');
       let mockPty: MockPty | null = null;
@@ -1162,23 +1165,26 @@ describe('SessionManager', () => {
         nodeExecutable: process.execPath,
       });
 
-      // Manually reconnect to register the session
-      const reconnected = await manager.reconnectSession(
-        'kill-test',
-        socketPath,
-        process.pid,
-        Date.now(),
-      );
-
-      if (reconnected) {
+      // The session's pid is a process of the test's own, never this worker: killSession tears
+      // down the whole tree of the pid it is given (#1813).
+      const standIn = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' });
+      try {
+        const reconnected = await manager.reconnectSession(
+          'kill-test',
+          socketPath,
+          standIn.pid!,
+          (await getProcessStartTime(standIn.pid!))!,
+        );
+        expect(reconnected).toBeTruthy();
         expect(manager.listSessions().size).toBeGreaterThan(0);
-        await manager.killSession('kill-test');
+        expect(await manager.killSession('kill-test')).toBe(true);
         expect(manager.listSessions().has('kill-test')).toBe(false);
+        expect(isRunning(standIn.pid!)).toBe(false);
+      } finally {
+        if (isRunning(standIn.pid!)) killProcessAndGroup(standIn.pid!);
+        client.disconnect();
+        shellper.shutdown();
       }
-
-      // Clean up in case reconnect failed
-      client.disconnect();
-      shellper.shutdown();
     });
   });
 
