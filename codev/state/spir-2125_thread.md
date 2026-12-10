@@ -495,7 +495,11 @@
   will likely merge first. Main is at 26 today. At each merge of main, check
   `GLOBAL_CURRENT_VERSION` there and take the next free number; if 2136's v27 is in, mine becomes
   v28, tested against a database already at 27 as well as one at 26. A step at a number a Tower
-  already holds is skipped silently.
+  already holds is skipped silently. A renumber touches: `migrations.ts` (the step, its comment,
+  `GLOBAL_CURRENT_VERSION`), arch.md section 10 ("Migration v27"), the "is not the newest step"
+  tests (issue-2126-migration-v25, spec-2041-migration-v22, spec-2093-migration-v23,
+  spec-2104-migration), `peer-storage-migration.test.ts`, and the comment in
+  `send-architect-identity.test.ts`; then `git grep -w v27` for anything left.
 - PR evidence, recorded on three scratch Towers (ports 14182-14184, their own HOME, agent-farm and
   socket dirs) and the stand-in relay with mbp designated and a device sign-in that approves at
   once: `codev/reviews/2125-messaging-between-towers-accep/connect-question.txt`, the real `afx`
