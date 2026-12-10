@@ -11,7 +11,9 @@
 // untracked files included (ignored ones, such as every dist/, left out), minus `codev/`: our
 // instance's specs, plans and state are never part of a build, so editing them after a build
 // does not make it stale. It is computed through a scratch copy of the index, so the real index
-// is never touched. Writing never fails a build: without git it records that the tree is unknown,
+// is never touched; staging there does write a loose object into the repository for each file
+// changed since the last commit, as `git add` would, which git's own gc prunes once nothing refers
+// to it. Writing never fails a build: without git it records that the tree is unknown,
 // and `check` then refuses with that reason.
 
 import { execFileSync } from 'node:child_process';

@@ -86,7 +86,7 @@ export async function handleOsc52(data: string, context: Osc52Context): Promise<
     return null;
   }
   if (CONTROL_CHARACTER.test(text)) return 'Not copied: the selection holds control characters';
-  const refused =`Could not copy: hold ${context.selectKey} and drag to select with the browser instead`;
+  const refused = `Could not copy: hold ${context.selectKey} and drag to select with the browser instead`;
   if (!context.writeText) return refused;
   try {
     await context.writeText(text);

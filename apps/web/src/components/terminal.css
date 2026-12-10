@@ -85,10 +85,6 @@
   background: rgba(255, 255, 255, 0.15);
 }
 
-/*
- * Keys typed while the socket was closed were dropped (Issue #2119). Top left, clear of the
- * toolbar (top right) and of the phone's virtual keys (bottom); under the toolbar if they meet.
- */
 /* Issue #2149: the OSC 52 copy's note, and the toolbar's hint while the program tracks the mouse. */
 .terminal-clipboard-note {
   position: absolute;
@@ -118,6 +114,10 @@
   white-space: nowrap;
 }
 
+/*
+ * Keys typed while the socket was closed were dropped (Issue #2119). Top left, clear of the
+ * toolbar (top right) and of the phone's virtual keys (bottom); under the toolbar if they meet.
+ */
 .terminal-dropped-keys {
   position: absolute;
   top: 8px;
