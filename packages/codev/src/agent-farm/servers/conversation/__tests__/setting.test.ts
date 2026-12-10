@@ -50,8 +50,13 @@ async function call(method: string, body?: string, store: ConversationViewSettin
       captured.status = status;
       captured.headers = headers;
     }),
+    // An oversized body is refused by `refuseOversizedBody`, which writes its answer, then ends.
+    write: vi.fn((data: string) => {
+      captured.body = JSON.parse(data);
+      return true;
+    }),
     end: vi.fn((data?: string) => {
-      captured.body = data === undefined ? undefined : JSON.parse(data);
+      if (data !== undefined) captured.body = JSON.parse(data);
     }),
   } as unknown as http.ServerResponse;
   await handleConversationViewSetting(makeReq(method, body), res, { broadcastNotification, log, setting: store });
@@ -184,6 +189,8 @@ describe('handleConversationViewSetting', () => {
   it('PUT with a body over 1 KB is a 413', async () => {
     const res = await call('PUT', JSON.stringify({ conversationView: 'on', pad: 'x'.repeat(2048) }));
     expect(res.status).toBe(413);
+    expect(res.headers).toMatchObject({ Connection: 'close' });
+    expect(res.body).toEqual({ error: 'BODY_TOO_LARGE' });
     expect(rows()).toEqual([]);
   });
 

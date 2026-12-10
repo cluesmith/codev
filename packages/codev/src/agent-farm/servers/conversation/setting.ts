@@ -20,7 +20,7 @@ import type {
   ConversationViewSettingValue,
 } from '@cluesmith/codev-types';
 import { getGlobalDb } from '../../db/index.js';
-import { readBody } from '../../utils/server-utils.js';
+import { readBody, BodyTooLargeError, refuseOversizedBody } from '../../utils/server-utils.js';
 
 /** The setting's key in `owner_settings`. */
 export const CONVERSATION_VIEW_SETTING_KEY = 'conversation-view';
@@ -158,8 +158,9 @@ export async function handleConversationViewSetting(
   try {
     raw = await readBody(req, MAX_SETTING_BODY_BYTES);
   } catch (err) {
-    if (err instanceof Error && err.message === 'Request body too large') {
-      answer(res, 413, { error: 'BODY_TOO_LARGE' });
+    if (err instanceof BodyTooLargeError) {
+      // Refused so that the client receives the 413 while it is still sending (#2161).
+      refuseOversizedBody(req, res, { error: 'BODY_TOO_LARGE' });
     } else {
       answer(res, 400, { error: 'UNREADABLE_BODY' });
     }
