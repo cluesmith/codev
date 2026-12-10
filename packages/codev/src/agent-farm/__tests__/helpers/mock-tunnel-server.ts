@@ -231,6 +231,16 @@ export class MockTunnelServer {
   }
 
   /**
+   * Stop reading every tunnel connection, as a service that hangs does (issue #2193): a close
+   * frame sent to it is never answered.
+   */
+  stopAnswering(): void {
+    for (const ws of this.wsConnections) {
+      (ws as unknown as { _socket: { pause(): void } })._socket.pause();
+    }
+  }
+
+  /**
    * Change how later connections are answered, e.g. `{ acceptKey: 'none' }` to
    * reject every key as a cloud-side delete does, or a new `slug` for a rename.
    */
@@ -244,6 +254,8 @@ export class MockTunnelServer {
   httpRequests: string[] = [];
   /** API keys presented in auth messages, oldest first, successful or not */
   authKeys: string[] = [];
+  /** Every tunnel connection's close as the stand-in saw it (1006: no close frame), oldest first (issue #2193). */
+  closes: Array<{ code: number; reason: string }> = [];
 
   /** Get the number of active H2 sessions */
   getActiveSessionCount(): number {
@@ -263,6 +275,7 @@ export class MockTunnelServer {
 
   private handleConnection(ws: WebSocket): void {
     this.wsConnections.push(ws);
+    ws.on('close', (code: number, reason: Buffer) => this.closes.push({ code, reason: reason.toString() }));
 
     // Wait for auth message
     const onMessage = (data: WebSocket.RawData) => {

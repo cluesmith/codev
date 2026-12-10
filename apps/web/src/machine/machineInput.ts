@@ -57,7 +57,7 @@ export interface MachineViewInput {
   /** Why the latest `/api/machine` read failed; null when it succeeded. */
   readError: string | null;
   /** Codev Cloud's status as the page header reads it; null when the page has none. */
-  cloud: Pick<TunnelStatus, 'registered' | 'state'> | null;
+  cloud: Pick<TunnelStatus, 'registered' | 'state' | 'lastFailure' | 'flapping'> | null;
   /** The Peers panel's warnings; null when it has not read them (or is not shown). */
   peers: MachinePeerWarnings | null;
   /** Whether one of the view's tabs (Overview, Decisions, Workspaces) is selected and can be seen. */

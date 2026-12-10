@@ -302,6 +302,7 @@ export {
   type InboxReleaseResponse,
   type InboxDismissResponse,
   type TunnelStatus,
+  RATE_LIMITED_FAILURE,
   type TowerVersionInfo,
   type SessionProcessNotEnded,
   TOWER_LIVENESS_ROUTE,
