@@ -11,8 +11,9 @@ import { test, expect, type Page } from '@playwright/test';
  *   browser's clipboard with a "Copied" note; a read request is never
  *   answered; a write from a background tab, one over 1 MiB, or one holding a
  *   control character is dropped whole and the clipboard keeps what it had; a
- *   refused write says how to select with the browser; while the program
- *   tracks the mouse, the toolbar says how to select with the browser.
+ *   refused write says how to select with the browser.
+ * - Issue #2203: while the program tracks the mouse, the toolbar shows no
+ *   "<key>-drag to select" hint.
  *
  * The jsdom counterparts are __tests__/Terminal.replay-complete.test.tsx,
  * __tests__/Terminal.osc52.test.tsx and __tests__/osc52.test.ts. Screenshots go
@@ -138,13 +139,13 @@ test.describe('#2149: OSC 52 clipboard writes', () => {
     await shot(page, 'bugfix-2149-refused');
   });
 
-  test('while the program tracks the mouse, the toolbar says how to select with the browser', async ({ page }) => {
+  test('#2203: while the program tracks the mouse, the toolbar shows no select hint', async ({ page }) => {
     await openTerminal(page);
-    await expect(page.locator('.terminal-select-hint')).toHaveCount(0);
     await page.evaluate(() => (window as unknown as Win).__ptyWrite('\x1b[?1002h'));
-    await expect(page.locator('.terminal-select-hint')).toHaveText(/^(Shift|Option)-drag to select$/);
-    await shot(page, 'bugfix-2149-select-hint');
-    await page.evaluate(() => (window as unknown as Win).__ptyWrite('\x1b[?1002l'));
+    // xterm has parsed the write and is tracking the mouse (its own class on the screen).
+    await expect(page.locator('.xterm.enable-mouse-events')).toHaveCount(1);
     await expect(page.locator('.terminal-select-hint')).toHaveCount(0);
+    await expect(page.locator('.terminal-controls')).toHaveText('');
+    await shot(page, 'bugfix-2203-no-select-hint');
   });
 });
