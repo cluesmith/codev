@@ -69,3 +69,14 @@ export function projectHourlyForgeCalls(plan: OverviewPlan): HourlyForgeCalls {
     { idle: 0, churn: 0 },
   );
 }
+
+/**
+ * Spec 1229 (S3): the overview's other forge spend, beyond the lists. A builder's PR in neither
+ * the open list nor the recently-merged list costs one `pr-view`, held for the life of the Tower
+ * process (a closed one until it is open again); a failed read is retried after a list period.
+ * It is bounded by the live builders' PRs, not by time, so it is stated beside the hourly figures
+ * rather than counted in them.
+ */
+export function describePrViewBound(): string {
+  return `plus at most one pr-view per builder PR outside those lists, once per Tower run (a failed read retries after ${LIST_TTL_MS / 60_000} min)`;
+}

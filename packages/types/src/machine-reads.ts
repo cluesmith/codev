@@ -93,7 +93,11 @@ export interface MachineBuilderRow {
   planPhases: PlanPhase[];
   /** Porch's progress, 0–100. */
   progress: number;
-  /** The human gate it waits at (`pr`, `plan-approval`, …); null when none. */
+  /**
+   * The human gate it waits at (`pr`, `plan-approval`, …); null when none. Spec 1229: a gate whose
+   * PR the forge says merged or closed (contract 2) is not waiting, as far as the PR states Tower
+   * already holds tell.
+   */
   blockedGate: string | null;
   /** When that gate was requested (ISO 8601); null when none or unknown. */
   blockedSince: string | null;
@@ -110,7 +114,10 @@ export interface MachineBuilderRow {
 
 export interface MachineBuilderPr {
   number: number;
-  /** Whether porch recorded it merged. */
+  /**
+   * Whether the forge says it merged (Spec 1229, contract 3), as far as the PR states Tower's
+   * overview already holds tell; when they do not, whether an older porch recorded it merged.
+   */
   merged: boolean;
   /** Whether it is a draft, from the PR list Tower already holds; null when that is not known. */
   draft: boolean | null;

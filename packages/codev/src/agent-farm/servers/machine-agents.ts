@@ -10,9 +10,12 @@
  *   (`listWorkspaceBuilders`);
  * - the live facts: last output, served state, live architects (`applyLiveAgentFacts`).
  *
- * It never waits on the forge. Issue titles and PR draft flags come from what the overview cache
- * already holds (`OverviewCache.peekForgeFacts`); otherwise a title falls back to the builder's
- * `status.yaml` title, as the dashboard's does on a cold cache, and a draft flag is null. The build
+ * It never waits on the forge. Issue titles, PR draft flags and PR states come from what the overview
+ * cache already holds (`OverviewCache.peekForgeFacts`); otherwise a title falls back to the builder's
+ * `status.yaml` title, as the dashboard's does on a cold cache, and a draft flag is null. Spec 1229:
+ * a builder's gate and its PR's `merged` are judged by the PR states held (`applyGatePrOverlay`),
+ * and a PR whose state is not held is shown as its file says: nothing is hidden on missing evidence.
+ * The build
  * spawns no process and makes no network call. The report's IDE field is read per request, outside
  * it: through Codev Cloud that is one loopback check of the IDE's port, its answer held for 10 s
  * (`machineIdeAvailability`).
@@ -96,16 +99,17 @@ async function readWorkspaceAgents(sources: MachineAgentsSources, source: Machin
     // Spec 1658 (M6): the spelling the overview keys its reads and its cache by.
     const root = workspaceKey(source.workspacePath);
     const entry = await sources.terminals(root);
+    // Read first: the builders are judged by the PR states it holds (Spec 1229).
+    const forge = sources.forgeFacts(root);
     let builders: OverviewBuilder[] = [];
     try {
-      builders = listWorkspaceBuilders(root, liveBuilderRoleIds(entry), 'throw');
+      builders = listWorkspaceBuilders(root, liveBuilderRoleIds(entry), 'throw', (n) => forge.prStates.get(n));
     } catch (err) {
       // Its builders cannot be read: that is the workspace's error, and its live architects,
       // the way into it, are still listed.
       workspace.error = message(err);
     }
     const live = applyLiveAgentFacts(builders, entry, sources.sessions(), root);
-    const forge = sources.forgeFacts(root);
     workspace.architects = live.architects.map(architectRow);
     workspace.builders = builders.map((builder) => builderRow(builder, live.builderTabIds, forge));
   } catch (err) {
@@ -145,7 +149,7 @@ function builderRow(builder: OverviewBuilder, tabIds: ReadonlyMap<string, string
     blockedSince: builder.blockedSince,
     spawnedByArchitect: builder.spawnedByArchitect,
     worktreePath: builder.worktreePath,
-    pr: builder.pr ? { ...builder.pr, draft: forge.prDrafts?.get(builder.pr.number) ?? null } : null,
+    pr: builder.pr ? { number: builder.pr.number, merged: builder.pr.merged, draft: forge.prDrafts?.get(builder.pr.number) ?? null } : null,
     agentState: builder.agentState ?? null,
     lastDataAt: builder.lastDataAt,
   };

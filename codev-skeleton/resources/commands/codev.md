@@ -153,7 +153,7 @@ Verifies that all required dependencies are installed and properly configured:
 
 **Forge Concepts (in a Codev project):**
 - Every forge concept, with where its command comes from (`default`, `preset` or `override`) and the executable it needs. A missing executable is a warning; a concept set to `null` is listed as disabled.
-- One `overview` line, informational and never a warning: whether Tower's overview fetches with the single `overview-bundle` concept (`bundled`) or with the four per-section concepts (`four calls`), the reason, and the forge calls per hour it projects for one watched workspace, both idle and under constant invalidation. `forge.md` (Tower Overview) explains each reason and how to switch modes.
+- One `overview` line, informational and never a warning: whether Tower's overview fetches with the single `overview-bundle` concept (`bundled`) or with the four per-section concepts (`four calls`), the reason, and the forge calls per hour it projects for one watched workspace, both idle and under constant invalidation, and the bound on the one other read the overview makes: a `pr-view` for a builder's PR that is in neither the open-PR list nor the recently-merged list, at most once per PR per Tower run (Spec 1229). `forge.md` (Tower Overview) explains each reason and how to switch modes.
 
 **Exit Codes:**
 - `0` - All OK or warnings only
@@ -188,7 +188,7 @@ Forge Concepts (provider: github)
   ✓ issue-view           default  gh
   …
   ✓ overview-bundle      default  gh
-  - overview             bundled — 26 forge calls/h idle, 66 under constant invalidation
+  - overview             bundled — 26 forge calls/h idle, 66 under constant invalidation, plus at most one pr-view per builder PR outside those lists, once per Tower run (a failed read retries after 3 min)
 
 ============================================
 ALL OK - Your environment is ready for Codev!

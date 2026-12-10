@@ -282,3 +282,84 @@ porch done's full suite then failed `skill-refresh.test.ts`: the porch skill edi
 shipped-skill hash history regenerated (`pnpm --filter @cluesmith/codev generate-skill-hashes`,
 which adds the new hash for `.claude/skills/porch` and `.codex/skills/porch`). Any later skill edit
 in this project (phase 11) has to do the same.
+
+## Step 4 (plan phase tower_readers): the overview, afx status, the machine read and doctor apply the PR state
+
+Delivered:
+- **The overlay** (`overview.ts`, `applyGatePrOverlay`). The parser reads each gate's `pr:`
+  (`gatePr`). Discovery now returns each row with its parsed file (`discoverBuildersWithStatus`;
+  `discoverBuilders` maps over it, so its output and callers are unchanged). The overlay scans the
+  pending, requested gates in `findBlockedGate`'s order and takes the first one `gateEnded` leaves
+  waiting; it sets `blocked`, `blockedGate`, `blockedSince`, `prReady` (the `pr` gate still
+  waiting), `gatePrNote`, `prGatePr`, and the latest PR's `state`, `reason` and `merged`.
+- **The overview build** discovers, fetches the lists, resolves the PR states of the waiting
+  gates' PRs and the latest PR, then applies the overlay. Order: the open list (`open`; a held
+  `closed` entry is dropped), the recently-merged list (`merged`, held for the process), the
+  PR-state cache, else one `pr-view` (`readPrState`, 10 s). That read is single-flight per
+  workspace and PR, on the backend's budget (`budgetKeyFor(backend, 'pr-view')`). While the budget
+  is suspended no read is made, and the state is `rate-limited until <T>` (not held). A
+  rate-limited answer suspends the budget through the new `onForgeError` hook on `readPrState`.
+  `merged`, `closed` and `open` answers are held for the process (`closed` until the open list
+  holds the PR again); a failure, or `pr-view disabled`, for `LIST_TTL_MS`.
+- **`peekForgeFacts`** gains `prStates`, built from the cache, then the held merged list, then
+  the held open list. It never dispatches.
+- **The machine read** reads the held facts before listing builders and passes them as the
+  overlay's lookup, so `blockedGate`, `blockedSince` and `MachineBuilderPr.merged` come from the
+  same judgement. The PR row is built field by field, so `state` and `reason` do not leak into
+  `MachineBuilderPr`.
+- **`afx status`.** It uses the overview row's gate and note when Tower judged that row (the row
+  carries `prGatePr`). Otherwise (Tower down, an older Tower, a builder Tower does not list) it
+  reads each waiting gate's PR itself with `readPrStates`: 5 s per read, 4 at a time, a 10 s
+  deadline. The Gate column shows `PR #N merged` / `closed`, or `<gate> (<age>) — PR state not
+  checked: <reason>`; `--json` adds `gatePrNote`.
+- **Doctor.** The `overview` line ends with `plus at most one pr-view per builder PR outside those
+  lists, once per Tower run (a failed read retries after 3 min)` (`describePrViewBound` in
+  `overview-budget.ts`). `forge.md`, and `codev.md` and `agent-farm.md` in both trees, say the
+  same.
+- **Types.** `OverviewBuilder.pr` gains `state?` and `reason?`, and its `merged` doc says it is the
+  forge's word. `OverviewBuilder` also gains `gatePrNote?` and `prGatePr?`. The doc of
+  `MachineBuilderPr.merged` and `blockedGate` changes.
+
+Decisions, recorded for the PR review:
+- **An older porch's `--merged` record (contract 12)** counts only when the forge gave no answer
+  (not read, or the read failed), and then it ends only the `pr` gate tied to that entry; no forge
+  merge time is known to judge any other gate by. A forge answer overrides it. `pr.merged` follows
+  the same rule: the forge's word when there is one, otherwise the file's flag.
+- **The latest PR is read even when no gate waits**, so that `pr.state` and `pr.merged` (4b) say
+  what the forge says. This costs at most one `pr-view` per PR per Tower run, which is the bound
+  doctor states.
+- **"Tower judged it" is decided by the presence of `prGatePr`**, not by Tower being up, so an
+  older Tower's file-only rows never hide a merged PR from `afx status`.
+- The reads within one build are not concurrency-limited: their number is bounded by the live
+  builders' distinct PRs, at most once per Tower run each, and the list fetches already allow 30 s.
+
+Tests:
+- `agent-farm/__tests__/spec-1229-gate-pr-overlay.test.ts` (37). The pure overlay: S1 merged and
+  closed; S2 unavailable, `rate-limited until T` and no usable state; 4b; adopter shape 2; S5
+  after, 4 min before and 10 min before the merge, plus a `pr` gate at any timing and a legacy
+  `verify-approval` with no `pr`; the first waiting gate after one that ended; the `--merged`
+  record's three cases; `prGatePr`; and with nothing known, exactly the file-only pass.
+  `OverviewCache` with an injected clock and a counting reader (S3): the open list (0 reads); the
+  merged list (0 reads, still merged after it leaves the list); neither list (1 read, then 0);
+  `open` held, then turned `merged` by the list at no cost; a failure re-read only at
+  `LIST_TTL_MS`; `closed` held until the PR is open again, then read again; one read for two
+  builders and three concurrent builds; adopter shape 2 with #2 in `pendingPRs`; S5 in the
+  overview; the latest PR read with no gate waiting; no PR, no read; `pr-view` disabled; the
+  budget suspended by a list, and by the read itself; `peekForgeFacts`.
+- `agent-farm/__tests__/spec-1229-afx-status-pr.test.ts` (6): Tower up uses the judged row with no
+  read, and `--json` carries the note; an older Tower's rows lead `afx status` to read for itself;
+  with Tower down, a merged PR and an open one, a failed read with the note, one read per distinct
+  PR, and no read for a gate with no PR.
+- `machine-agents.test.ts`: 4b on a warm cache (merged list → `merged: true`, no gate, no fetch,
+  no process); the cold cache shows the gate as the file says. Also updated: the
+  `peekForgeFacts` expectations (`spec-1647-overview-bundle-cache`), the lookup argument
+  (`tower-routes`), the doctor line (`spec-1647-overview-plan`), and the `forgeFacts` stub
+  (`pir-1914`).
+
+Mutation check (13 mutants, all killed): the overlay never ends a gate (21 failures); no
+`--merged` evidence (1); lists not consulted (6); merged expires (1); failure held forever (3);
+closed never dropped (1); no limiter pre-check (2); no single flight (1); status ignores the
+Tower row (2); status makes no read of its own (4); machine read without lookup (1); peek
+ignores the cache (1); `prReady` not re-derived (12).
+
+Run: 23 files touched or adjacent (961 tests) green; `tsc --noEmit` clean.

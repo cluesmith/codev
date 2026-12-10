@@ -217,6 +217,13 @@ workspace, idle and under constant invalidation. The reasons it gives are:
 
 Constituent causes combine, e.g. `four calls: issue-list overridden, recently-merged disabled`.
 
+The line ends with the bound on the overview's one other forge read (Spec 1229). A live
+builder's gate is judged by its PR's state: from the open-PR list or the recently-merged list
+when either holds the PR, otherwise from one `pr-view`. A `merged` answer is kept for the life of
+the Tower process, a `closed` one until the PR shows up open again, and a failed read is retried
+after a list period (3 minutes). So each builder PR outside those lists costs at most one
+`pr-view` per Tower run, counted beside the hourly figures, not in them.
+
 **Overriding it on another forge.** An override pays off when your forge can answer each half in
 fewer requests than the two calls it replaces, typically with one GraphQL query per half. The
 sketch below shows the contract using the commands the gitlab preset's four concepts already
@@ -268,7 +275,8 @@ case "${CODEV_OVERVIEW_SECTIONS-}" in
 esac
 ```
 
-`codev doctor` then reports `bundled — 26 forge calls/h idle, 66 under constant invalidation`.
+`codev doctor` then reports `bundled — 26 forge calls/h idle, 66 under constant invalidation`,
+followed by the `pr-view` bound.
 
 ### System
 

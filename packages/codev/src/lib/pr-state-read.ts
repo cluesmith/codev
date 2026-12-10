@@ -23,9 +23,17 @@ export interface PrStateReadOptions {
   cwd: string;
   /** Bound on the read; past it the state is `not checked: timed out after Ns`. */
   timeoutMs: number;
+  /**
+   * Called with the forge command's error text (stderr and message) when `pr-view` fails, so a
+   * caller that keeps a rate-limit budget (Tower's overview) can record the failure against it.
+   */
+  onForgeError?: (errorText: string) => void;
 }
 
 export type PrStateReader = (n: number, options: PrStateReadOptions) => Promise<PrState>;
+
+/** The reason a read the forge refused for its rate limit carries. */
+export const RATE_LIMITED_REASON = 'rate-limited';
 
 /** Extra time past the command's own timeout before the read is abandoned outright. */
 const DEADLINE_GRACE_MS = 1_000;
@@ -63,8 +71,9 @@ async function readFromForge(n: number, options: PrStateReadOptions): Promise<Pr
     timeoutMs: options.timeoutMs,
   });
   if (result.error) {
+    options.onForgeError?.(`${result.error.stderr}\n${result.error.message}`);
     if (result.error.timedOut) return { state: 'not checked', reason: `timed out after ${seconds(options.timeoutMs)}` };
-    if (isRateLimitError(`${result.error.stderr}\n${result.error.message}`)) return { state: 'not checked', reason: 'rate-limited' };
+    if (isRateLimitError(`${result.error.stderr}\n${result.error.message}`)) return { state: 'not checked', reason: RATE_LIMITED_REASON };
     const detail = firstLine(result.error.stderr) || firstLine(result.error.message);
     return { state: 'not checked', reason: `unavailable: ${detail}` };
   }

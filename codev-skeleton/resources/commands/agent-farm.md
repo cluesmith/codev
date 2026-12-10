@@ -571,7 +571,12 @@ builder. Each builder row shows what the builder is doing now:
 
 - **Phase** - the porch phase, read from the builder's own worktree
   `status.yaml` (`—` when the worktree has no porch project)
-- **Gate** - the human gate it is waiting at, and for how long
+- **Gate** - the human gate it is waiting at, and for how long. A gate is
+  judged by its PR's state (Spec 1229): when the forge says that PR merged or
+  closed, the column reads `PR #N merged` / `PR #N closed` instead; when the PR
+  could not be read, the gate is shown with `— PR state not checked: <reason>`.
+  With Tower running the answer is the overview's; otherwise `afx status`
+  reads each waiting gate's PR itself, a few seconds at most per PR
 - **Last active** - how long since its terminal last printed anything;
   `stopped` when it has no live session, `unknown` when Tower is not running
 - **Held** - held-message count, shown when the workspace has held messages
@@ -625,8 +630,9 @@ stripped): check them before pasting `--activity` output into a public issue.
 
 In `--json`, each builder keeps its existing fields (`status` and `phase` are
 the values recorded at spawn) and adds `porchPhase`, `gate` (`{name, since}`
-or null), `lastActivityAt`, `terminalLive`, and `activity` (null without
-`--activity`). Any field that could not be read is `null`.
+or null), `gatePrNote` (the PR-state words above, or null), `lastActivityAt`,
+`terminalLive`, and `activity` (null without `--activity`). Any field that
+could not be read is `null`.
 The top level also carries `holds` and `holdsError` (see `afx hold`).
 
 ---

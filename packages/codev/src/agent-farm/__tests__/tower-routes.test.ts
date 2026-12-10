@@ -257,7 +257,7 @@ vi.mock('../servers/analytics.js', () => ({
 // Spec 2045: the machine's agents read takes the builder list and the held forge facts from here.
 const { mockListWorkspaceBuilders, mockPeekForgeFacts } = vi.hoisted(() => ({
   mockListWorkspaceBuilders: vi.fn((): unknown[] => []),
-  mockPeekForgeFacts: vi.fn(() => ({ issueTitles: null, prDrafts: null })),
+  mockPeekForgeFacts: vi.fn(() => ({ issueTitles: null, prDrafts: null, prStates: new Map() })),
 }));
 vi.mock('../servers/overview.js', async (importActual) => ({
   OverviewCache: class {
@@ -1028,7 +1028,7 @@ describe('tower-routes', () => {
         ? { lastDataAt: Date.parse('2026-12-02T11:00:00.000Z'), pid: 1, shellperBacked: true }
         : undefined));
       mockListWorkspaceBuilders.mockImplementation(() => [{ ...builderRow }]);
-      mockPeekForgeFacts.mockReturnValue({ issueTitles: new Map([['7', 'Make seven']]), prDrafts: new Map([[70, true]]) } as never);
+      mockPeekForgeFacts.mockReturnValue({ issueTitles: new Map([['7', 'Make seven']]), prDrafts: new Map([[70, true]]), prStates: new Map() } as never);
     });
 
     it("answers MachineAgentsReport: every known workspace, each running one's agents, the IDE's availability", async () => {
@@ -1051,8 +1051,9 @@ describe('tower-routes', () => {
         id: 'spir-7', tabId: 'builder-spir-7', issueTitle: 'Make seven', spawnedByArchitect: 'main',
         pr: { number: 70, merged: false, draft: true }, lastDataAt: '2026-12-02T11:00:00.000Z',
       })]);
-      // Discovery is filtered to the live role ids; the builders directory is read loudly.
-      expect(mockListWorkspaceBuilders).toHaveBeenCalledWith('/ws/a', new Set(['builder-spir-7']), 'throw');
+      // Discovery is filtered to the live role ids; the builders directory is read loudly; the rows
+      // are judged by the PR states the overview cache holds (Spec 1229).
+      expect(mockListWorkspaceBuilders).toHaveBeenCalledWith('/ws/a', new Set(['builder-spir-7']), 'throw', expect.any(Function));
       expect(mockOverviewGetOverview).not.toHaveBeenCalled();
     });
 
