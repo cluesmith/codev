@@ -104,7 +104,7 @@ describe('#2201: shellperConfigOf — a shellper by what it runs', () => {
   });
 
   it('an agent whose prompt ENDS in a shellper launch line is not a shellper', () => {
-    forceHostPlatform('linux');
+    forceHostPlatform('darwin');
     const launch = `/opt/homebrew/bin/node /opt/codev/dist/terminal/shellper-main.js {"cwd":"${WT}","socketPath":"${RUN}/s.sock"}`;
     const nativeAgent = `claude --model opus --settings /home/me/settings.json Launch it as: ${launch}`;
     const absoluteAgent = `/Users/me/.local/bin/claude --model opus ${'x'.repeat(21_000)} ${launch}`;
@@ -118,7 +118,7 @@ describe('#2201: shellperConfigOf — a shellper by what it runs', () => {
   });
 
   it("the review's case: a program that is not node, given no options, whose arguments end in a launch line, is not a shellper", () => {
-    forceHostPlatform('linux');
+    forceHostPlatform('darwin');
     expect(posix(HELPER_LINE, 'helper')).toBeNull();
     expect(isShellperInScope({ cmdline: HELPER_LINE, program: 'helper' }, RUN)).toBe(false);
     expect(shellperSocketPath({ cmdline: HELPER_LINE, program: 'helper' })).toBeNull();
@@ -202,7 +202,7 @@ describe('#2201: shellperConfigOf — a shellper by what it runs', () => {
   });
 
   it('the socket path and Tower scope read the config argument only', () => {
-    forceHostPlatform('linux');
+    forceHostPlatform('darwin');
     expect(shellperSocketPath(posixProcess(AGENT_LINE))).toBeNull();
     expect(isShellperInScope(posixProcess(AGENT_LINE), RUN)).toBe(false);
     const real = shellperLine({ cwd: WT, socketPath: `${RUN}/shellper-7.sock` });
@@ -345,7 +345,9 @@ describe('#2201: afx cleanup — what uses a builder worktree', () => {
 /**
  * `ps` as the census reads it (#2201): the table (`pid ppid rss args`) from `rows`, and the
  * second read, each row's program (`programs` overrides; a pid it maps to null is left out).
- * A read whose output passes execFile's `maxBuffer` fails, as execFile does.
+ * A read whose output passes execFile's `maxBuffer` fails, as execFile does. That second read is
+ * macOS's (`ps -o ucomm`), so these tests force darwin; Linux reads `/proc/<pid>/exe`, tested in
+ * `process-census.test.ts` and on a real shellper in the e2e.
  */
 function simulateCensus(rows: Array<[number, string]>, programs: Record<number, string | null> = {}): void {
   const table = rows.map(([pid, args]) => `${pid}     1     1 ${args.replace(/\n/g, ' ')}\n`).join('');
@@ -367,7 +369,7 @@ describe("#2201: cleanup's search of the census for the worktree's shellpers", (
   let killSpy: ReturnType<typeof vi.spyOn<typeof process, 'kill'>>;
 
   beforeEach(() => {
-    forceHostPlatform('linux');
+    forceHostPlatform('darwin');
     killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
   });
   afterEach(() => {
@@ -404,7 +406,7 @@ describe("#2201: Tower's orphan scan, which kills what it finds", () => {
 
   /** The scan over the census of `rows`; `log` receives what the session manager logs. */
   async function scan(rows: Array<[number, string]>, programs: Record<number, string | null> = {}, log: (line: string) => void = () => {}): Promise<unknown[]> {
-    forceHostPlatform('linux');
+    forceHostPlatform('darwin');
     simulateCensus(rows, programs);
     const manager = new SessionManager({ socketDir: RUN, shellperScript: '/nonexistent/shellper-main.js', nodeExecutable: process.execPath, logger: log });
     return (manager as unknown as { findShellperProcesses(): Promise<unknown[]> }).findShellperProcesses();
@@ -439,13 +441,13 @@ describe("#2201: workspace removal's look for this Tower's shellpers", () => {
   const real: [number, string] = [12345, shellperLine({ cwd: WT, socketPath: `${RUN}/shellper-1.sock` })];
 
   it("lists this Tower's shellper with its cwd, never the review's case", async () => {
-    forceHostPlatform('linux');
+    forceHostPlatform('darwin');
     simulateCensus([real, [12347, HELPER_LINE]]);
     expect(await towerShellpers()).toEqual([{ pid: 12345, cwd: WT }]);
   });
 
   it("a shellper's line whose program was not read cannot be ruled out: the look fails, naming it", async () => {
-    forceHostPlatform('linux');
+    forceHostPlatform('darwin');
     simulateCensus([real, [12349, shellperLine({ cwd: WT, socketPath: `${RUN}/shellper-2.sock` })]], { 12349: null });
     await expect(towerShellpers()).rejects.toThrow(/12349/);
   });
@@ -453,21 +455,21 @@ describe("#2201: workspace removal's look for this Tower's shellpers", () => {
 
 describe('#2201: the session holder reclaims only shellpers', () => {
   it("an agent whose prompt carries an architect's name and cwd is not reclaimed as its shellper", () => {
-    forceHostPlatform('linux');
+    forceHostPlatform('darwin');
     const architect = { workspacePath: WT, architectName: 'main' };
     expect(isOwnArchitectShellper(posixProcess(AGENT_LINE), architect)).toBe(false);
     expect(isOwnArchitectShellper(posixProcess(shellperLine({ cwd: WT, env: { CODEV_ARCHITECT_NAME: 'main' } })), architect)).toBe(true);
   });
 
   it("an agent whose prompt carries the Machine Manager's marker is not reclaimed as its shellper", () => {
-    forceHostPlatform('linux');
+    forceHostPlatform('darwin');
     const manager = { machineManagerHome: WT };
     expect(isOwnMachineManagerShellper(posixProcess(AGENT_LINE), manager)).toBe(false);
     expect(isOwnMachineManagerShellper(posixProcess(shellperLine({ cwd: WT, env: { CODEV_MACHINE_MANAGER: '1' } })), manager)).toBe(true);
   });
 
   it("the review's case, and a shellper whose program was not read, are not reclaimed", () => {
-    forceHostPlatform('linux');
+    forceHostPlatform('darwin');
     const line = shellperLine({ cwd: WT, env: { CODEV_ARCHITECT_NAME: 'main' } });
     const architect = { workspacePath: WT, architectName: 'main' };
     expect(isOwnArchitectShellper({ cmdline: line }, architect)).toBe(false);

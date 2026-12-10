@@ -18,7 +18,7 @@ const { findShellperPids } = await import('../commands/doctor.js');
 
 describe("#2201: codev doctor's shellper search", () => {
   beforeEach(() => {
-    forceHostPlatform('linux');
+    forceHostPlatform('darwin');
   });
   afterEach(() => {
     vi.clearAllMocks();

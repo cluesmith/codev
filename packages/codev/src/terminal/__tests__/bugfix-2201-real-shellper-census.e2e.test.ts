@@ -1,13 +1,16 @@
 /**
  * Issue #2201, on the real thing: a REAL shellper, started as Tower starts one
  * (`process.execPath`, the built `shellper-main.js`, its JSON config), read by
- * the REAL census (both `ps` reads: the argv table, and `ps -o ucomm`, what each
- * process runs). The unit tests feed the reader fixtures; this proves the kernel
- * and `ps` on this platform and this Node release report a shellper as one.
+ * the REAL census: its table, and its program read (macOS `ps -o ucomm`, Linux
+ * `/proc/<pid>/exe`). The unit tests feed the reader fixtures; this proves the
+ * kernel on this platform and this Node release report a shellper as one.
  *
- * On Linux the kernel's task name is not promised to stay `node`: a runtime can
- * rename its main thread, and `process.title` can change it. So this test also
- * prints what `ucomm` read, with the Node version, for the CI log.
+ * It is the guard against the next rename: Linux `ucomm` is the main thread's
+ * name, and Node v26.15.0 renamed it `node-MainThread`, which this test caught.
+ * CI runs it on both Node lines; it prints what the program read gave.
+ *
+ * On Linux it also replaces the runtime under a running shellper (a Node
+ * upgrade under a running Tower), whose exe link then ends ` (deleted)`.
  *
  * And the review's case as a real process: a program that is not node (`sh`),
  * given no options, whose arguments end in that shellper's launch line and
@@ -50,7 +53,7 @@ describe.skipIf(process.platform === 'win32')('#2201: a real shellper, read by t
   });
 
   /** Start a shellper the way Tower does, in `dir`, and resolve its pid once its socket exists. */
-  async function startShellper(dir: string): Promise<{ pid: number; config: string }> {
+  async function startShellper(dir: string, runtime = process.execPath): Promise<{ pid: number; config: string }> {
     const socketPath = path.join(dir, 's.sock');
     const config = JSON.stringify({
       command: '/bin/sh',
@@ -62,7 +65,7 @@ describe.skipIf(process.platform === 'win32')('#2201: a real shellper, read by t
       socketPath,
     });
     const stderrFd = fs.openSync(path.join(dir, 'shellper.log'), 'a');
-    const child = cpSpawn(process.execPath, [SHELLPER_SCRIPT, config], { detached: true, stdio: ['ignore', 'pipe', stderrFd] });
+    const child = cpSpawn(runtime, [SHELLPER_SCRIPT, config], { detached: true, stdio: ['ignore', 'pipe', stderrFd] });
     fs.closeSync(stderrFd);
     if (child.pid !== undefined) shellperPid = child.pid;
     const info = await new Promise<{ pid: number }>((resolve, reject) => {
@@ -93,7 +96,7 @@ describe.skipIf(process.platform === 'win32')('#2201: a real shellper, read by t
 
     const census = await processes().strictCensus(15_000);
     const entry = census.find((e) => e.pid === pid);
-    console.log(`[#2201] ${process.platform} ${os.release()}, Node ${process.version}: shellper pid ${pid} reads ucomm=${JSON.stringify(entry?.program)}`);
+    console.log(`[#2201] ${process.platform} ${os.release()}, Node ${process.version} at ${process.execPath}: shellper pid ${pid} reads program=${JSON.stringify(entry?.program)}`);
     expect(entry, 'the shellper is in the census').toBeDefined();
     // Exactly the runtime's own file name: the kernel's name for it, not renamed by the runtime.
     expect(entry!.program).toBe(path.basename(process.execPath));
@@ -112,6 +115,26 @@ describe.skipIf(process.platform === 'win32')('#2201: a real shellper, read by t
     expect(isRunning(pid)).toBe(false);
   });
 
+  it.skipIf(process.platform !== 'linux')('Linux: a shellper whose runtime was replaced while it runs (exe link ends " (deleted)") is still one', async () => {
+    expect(fs.existsSync(SHELLPER_SCRIPT), `build first: ${SHELLPER_SCRIPT} is missing`).toBe(true);
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2201-'));
+    const runtime = path.join(scratch, 'bin', 'node');
+    fs.mkdirSync(path.dirname(runtime));
+    fs.copyFileSync(process.execPath, runtime);
+    fs.chmodSync(runtime, 0o755);
+    const { pid } = await startShellper(scratch, runtime);
+    fs.unlinkSync(runtime);
+
+    const link = fs.readlinkSync(`/proc/${pid}/exe`);
+    const census = await processes().strictCensus(15_000);
+    const entry = census.find((e) => e.pid === pid);
+    console.log(`[#2201] replaced runtime: exe link ${JSON.stringify(link)}, program=${JSON.stringify(entry?.program)}`);
+    expect(link).toBe(`${runtime} (deleted)`);
+    expect(entry?.program).toBe('node');
+    expect(isShellperProcess(entry!)).toBe(true);
+    expect(shellpersOfTower(census, scratch).ours).toEqual([pid]);
+  });
+
   it("the review's case, a real program that is not node whose arguments end in the launch line, is never one and never stopped", async () => {
     expect(fs.existsSync(SHELLPER_SCRIPT), `build first: ${SHELLPER_SCRIPT} is missing`).toBe(true);
     scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2201-'));
@@ -126,7 +149,7 @@ describe.skipIf(process.platform === 'win32')('#2201: a real shellper, read by t
 
     const census = await processes().strictCensus(15_000);
     const entry = census.find((e) => e.pid === pid);
-    console.log(`[#2201] the wrapper pid ${pid} reads ucomm=${JSON.stringify(entry?.program)}`);
+    console.log(`[#2201] the wrapper pid ${pid} reads program=${JSON.stringify(entry?.program)}`);
     expect(entry, 'the wrapper is in the census').toBeDefined();
     expect(entry!.cmdline.endsWith(`${process.execPath} ${SHELLPER_SCRIPT} ${config}`)).toBe(true);
     expect(entry!.program).toBeDefined();

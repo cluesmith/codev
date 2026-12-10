@@ -100,3 +100,70 @@ written script's first run on macOS takes 1-2 s, past its 1500 ms limit; the arc
 Side observation for whoever reads this: `pgrep -f spawn-helper` matched bugfix-1813's agent
 (its prompt names spawn-helper), the same substring trap in another tool. The stray sweeps here
 used `pgrep -x` and cwd, not `-f`.
+
+## Integration review: REQUEST_CHANGES, then closed (2026-12-10)
+
+**The finding** (architect, 22:03Z): the runtime's path part (`[^"]*?`) takes spaces, so
+`/usr/local/bin/helper launch /usr/bin/node /opt/codev/shellper-main.js {json}`, a program that is
+not node with no options, read as a shellper: the wrapper and its words were absorbed as the
+runtime's directory. Confirmed against eaaec38's reader: config returned, in scope.
+
+**What I measured before choosing:** on macOS `ps -o comm` is argv[0] and can be faked
+(`exec -a '/fake dir/node' sleep` gives `comm=/fake dir/node`); `ucomm` is the kernel's name
+for the executable (`sleep`). Non-last `ps` columns are cut at 16, so `ucomm` goes in its own read.
+
+**The fix (plan accepted with three conditions):**
+- POSIX: the census takes a second read, `ps -A -o pid=,ucomm=`, joined by pid; a shellper's
+  program must be `node`/`nodejs`, on top of the joined-line shape. A pid missing from the second
+  read, or a failed second read, is NOT a shellper: named (cleanup blocker, orphan-scan and
+  husk-sweep logs, `afx tower stop` warning, workspace removal fails its look), never stopped.
+- Windows: exact argv via `splitWindowsCommandLine` (CommandLineToArgvW rules), exactly three
+  arguments.
+- The four readers with their own `ps` (cleanup search, orphan scan, session holder, doctor) moved
+  onto the census so they get the program. Not purely mechanical; every change is listed in the
+  PR's "Behaviour that changed" table. One is a pre-existing bug fixed by the move: the Windows
+  holder handed unquoted lines to a reader that unquotes again, so a reclaim never got the
+  session's job name (raw → `Local\codev-session-s-100`, old → `null`; test added).
+- **Residual, stated exactly** in `shellperConfigOf`'s doc and the PR: on POSIX, a process whose
+  executable IS node, given no options, whose arguments end in `<path>/shellper-main.js <JSON
+  object>` reads as one (e.g. `node /x/launcher.js …/shellper-main.js {json}`). No /proc work, per
+  the architect. A test pins it.
+
+**Proof on the real thing:** `bugfix-2201-real-shellper-census.e2e.test.ts` starts a real shellper
+as Tower does (scratch socket dir, invented architect name) and reads the real census: program is
+the runtime's file name, it is a shellper in scope, the holder finds it, cleanup stops it. And a
+real `/bin/sh <script> <node> <shellper-main.js> <config>` is never one and never stopped.
+macOS, Node v26.15.0: shellper `ucomm="node"`, the wrapper `ucomm="bash"` (macOS sh is bash).
+CI: the Tower integration job (Node 22) runs it with every e2e file; the current-Node job
+(Node 26) now runs it too, verbose so the log shows what `ucomm` read on Linux.
+
+**CI measurement on bf68a429a (condition 1), and a STOP:**
+- Linux 7.0 (Azure), Node v22.23.5 (Tower integration job): shellper `ucomm="node"`, pass.
+- Linux 7.0 (Azure), Node v26.15.0 (current-Node job): shellper `ucomm="node-MainThread"`: FAIL.
+  On Linux `comm` is the main thread's name, and this Node renames its main thread.
+- The `sh` wrapper reads `ucomm="sh"` on Linux (`bash` on macOS), never a shellper, never stopped.
+- macOS, Node v26.15.0: `node` (macOS `ucomm` is the exec'd file's name, not a thread name).
+As it stands, under Node 26 on Linux every real shellper would read as not a shellper and not
+unread either: silently invisible to the orphan scan, the force stop, the husk sweep, cleanup's
+stop list and workspace removal's look. The architect said to stop and ask before any workaround
+if a supported version did not read as node; asked, waiting. bf68a429a must not merge.
+CMAP on bf68a429a: codex COMMENT, claude COMMENT, no correctness defects; minor items queued.
+
+**Architect's decision (22:57Z): option (b).** On Linux the program comes from the kernel's link
+to the executable, `/proc/<pid>/exe`, read only for lines that name the script; macOS keeps
+`ps -o ucomm`. Done:
+- `readProcPrograms` / `programOfExeLink` in the POSIX census: ` (deleted)` dropped (a Node
+  upgrade under a running Tower); EACCES/EPERM/ENOENT/ESRCH leave the pid unread (named, never
+  stopped, never ours); any other error rejects the strict census.
+- The program read now runs after the table on both platforms (review item: a shellper started
+  mid-read is not misnamed unread).
+- `SHELLPER_SCRIPT_NAME` moved to a leaf module (`terminal/shellper-script.ts`) so the census can
+  name the script without an import cycle; `SHELLPER_MARKER` is no longer exported (review item).
+- `readPsPrograms`' doc says what a `ps` without `ucomm` does; doctor's doc says POSIX only.
+- Unit tests that simulate `ps` for the program read force darwin now (they meant "POSIX");
+  Linux's `/proc` read has its own tests with a mocked `readlink`.
+- e2e: a Linux-only real test copies the runtime, starts a shellper from the copy, deletes the
+  copy, and asserts the link ends ` (deleted)` and the shellper still reads as one. Both Node lines.
+- Version managers: fnm and Homebrew resolve to a file named `node` (realpath on this Mac); the
+  CI toolcache is measured by the e2e; nvm, Volta, asdf, mise not measured.
+Local: e2e 2 passed + 1 skipped (Linux-only) on macOS; related suites 29 files, 1114 passed.

@@ -35,10 +35,11 @@ afterEach(() => {
 });
 
 // These tests drive the POSIX branch (ps output from a mocked execFile, group kills), so
-// force the platform seam to linux; on a win32 host the code would otherwise take its
-// Windows branch.
+// force the platform seam to a POSIX host; on a win32 host the code would otherwise take its
+// Windows branch. darwin, because there the census's program read is `ps -o ucomm` (#2201), which
+// the mocked execFile answers; Linux reads `/proc/<pid>/exe` instead, tested on its own.
 beforeEach(() => {
-  forceHostPlatform('linux');
+  forceHostPlatform('darwin');
 });
 
 /**
