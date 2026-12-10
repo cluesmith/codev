@@ -85,3 +85,15 @@ while a process may live) and loud failure for `workspace stop` (out of scope; i
 ended by the lookup fix). Merged origin/main (e2558407d, the coordinator PR) on the architect's
 instruction; no overlap. The first Windows dispatch's targeted job found no files: a vitest filter
 is a substring, not a regex, so `a|b` matches nothing. Re-dispatched with `session-manager`.
+
+## Issue #2100, second form (2026-12-09)
+
+The architect asked whether this fix covers cleanup of a builder whose shellper predates the
+running Tower. It does: `afx cleanup` → `DELETE /api/terminals/:id` → `killTerminalWithShellper`,
+the same lookup. "Older build" really means "before the last Tower restart"; reconciliation
+holds a builder's session under its terminal id too. Builders have no auto-restart, so the leak
+there is a childless shellper rather than a relaunch. Added an e2e case (builder terminal created
+as `afx spawn` does, re-adopted across the restart, stopped by DELETE). It fails on main's
+session-manager.ts (shellper still alive at 10 s) and passes with the fix. Note: the without-fix
+build exits 2 on type errors, but tsc still emits, so dist did carry the old session-manager.
+Status entries list a builder by role id, not terminal id.
