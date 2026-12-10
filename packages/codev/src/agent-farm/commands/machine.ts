@@ -82,6 +82,8 @@ export function renderMachineStatus(machine: MachineStatus): string[] {
   if (machine.workspaces.length === 0) lines.push('  none');
   for (const w of machine.workspaces) {
     lines.push(`  ${w.name} (${w.running ? 'running' : 'stopped'}): ${w.path}`);
+    // Issue #2156: nothing of a stopped workspace is read, so there is nothing more to show.
+    if (!w.running) continue;
     lines.push(`    repository: ${w.repository ?? `none (${w.repositoryReason ?? 'no reason given'})`}`);
     if (w.agents.length > 0) lines.push(`    agents: ${w.agents.map((a) => `${a.kind} ${a.name}`).join(', ')}`);
     const decisions = decisionsLine(w);
@@ -95,6 +97,8 @@ export function renderMachineStatus(machine: MachineStatus): string[] {
   lines.push('');
   const mm = machine.machineManager;
   lines.push(`Machine Manager: ${describeMachineManagerState(mm)}${mm.reason ? ` (${mm.reason})` : ''}`);
+  // Spec 2104 S1: started without a sign-in check, its command naming no harness Codev knows.
+  if (mm.signInNotChecked) lines.push(`  ${mm.signInNotChecked}`);
   return lines;
 }
 

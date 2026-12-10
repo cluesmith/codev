@@ -237,6 +237,7 @@ export {
   type DecisionsRefusalCode,
   type DecisionsReadResponse,
   type DecisionsRuleResponse,
+  DECISIONS_API,
   type SetWorkspaceAddressNameRequest,
   type SetWorkspaceAddressNameResponse,
   type AddressBookAgent,
@@ -296,6 +297,42 @@ export {
   type AgentLaunchIdentity,
   type AgentLifecycleEvent,
 } from './agent-state.js';
+
+export {
+  type SourceTower,
+  type ImportedFrom,
+  type WorkspaceCopyOf,
+  COPY_CRON_HOLD,
+  formatCopyLabel,
+  formatCopyNotice,
+  formatSourceTower,
+} from './workspace-copy.js';
+
+export {
+  IMPORT_RECORDS_ROUTE,
+  CUTOVER_ROUTE,
+  IMPORT_RECORDS_MAX_BODY_BYTES,
+  type WorkspaceRowKnown,
+  type WorkspaceRowArchitect,
+  type WorkspaceRowBuilder,
+  type WorkspaceRowCronTask,
+  type WorkspaceRows,
+  type WorkspaceRowsTable,
+  type RowRule,
+  type RowRefusal,
+  type ImportRecordsRequest,
+  type AnswerTrustRequest,
+  type ImportRefusalCode,
+  type ImportRefusal,
+  type ImportWritten,
+  type ImportRecordsResponse,
+  type CutoverRequest,
+  type CutoverRefusalCode,
+  type CutoverStartup,
+  type CutoverResponse,
+  type HeldStart,
+  type SignInNotChecked,
+} from './workspace-import.js';
 
 export {
   PEER_ENTRY_PATH,

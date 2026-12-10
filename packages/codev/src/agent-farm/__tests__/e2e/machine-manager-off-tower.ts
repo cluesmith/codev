@@ -67,7 +67,7 @@ export function prepareOffTower(tower: OffTower): void {
 }
 
 /** Install its Machine Manager's command: the stub, as claude, drawing `screen` when it starts. */
-export function installOffTowerStub(tower: OffTower, screen: 'trust' | 'ready'): void {
+export function installOffTowerStub(tower: OffTower, screen: 'trust' | 'ready' | 'folder-trust'): void {
   fs.mkdirSync(tower.machineManagerHome, { recursive: true });
   fs.writeFileSync(path.join(tower.machineManagerHome, 'stub-screen'), screen);
   fs.writeFileSync(tower.command, `#!/bin/sh\nexec "${process.execPath}" "${STUB}" "$@"\n`, { mode: 0o755 });

@@ -25,7 +25,7 @@ import type {
 } from '@cluesmith/codev-types';
 import { formatAgeWords } from '@cluesmith/codev-sdk/builder-helpers';
 import type { DocumentGone } from '@cluesmith/codev-workspace-views';
-import { compareText } from './machineOrder.js';
+import { compareText, compareWorkspaces } from './machineOrder.js';
 
 export interface MachineDecisionRow {
   /** Unique in the list, stable across reads: the workspace, the id, and its count in the file. */
@@ -129,7 +129,7 @@ function workspaceNotes(ws: MachineDecisionsWorkspace): MachineDecisionsNote[] {
 }
 
 export function buildDecisionsList(report: MachineDecisionsReport, now: number): MachineDecisionsList {
-  const byName = [...report.workspaces].sort((a, b) => compareText(a.name, b.name) || compareText(a.path, b.path));
+  const byName = [...report.workspaces].sort(compareWorkspaces);
   return {
     rows: byName.flatMap((ws) => workspaceRows(ws, now)).sort(compareRows),
     notes: byName.flatMap(workspaceNotes),
@@ -142,10 +142,10 @@ export function initialDecisionExpansion(list: MachineDecisionsList): Set<string
 }
 
 /**
- * Each workspace's open decisions, for the tree's chips. A running workspace the decisions read
- * answered for counts its unruled items there, as the list does; any other (stopped, or before the
- * first decisions read) counts what `/api/machine` reported for it (R12), which Tower takes from the
- * same parse cache. A workspace with no count in either has none.
+ * Each running workspace's open decisions, for the tree's chips. One the decisions read answered for
+ * counts its unruled items there, as the list does; before the first decisions read, it counts what
+ * `/api/machine` reported for it (R12), which Tower takes from the same parse cache. A workspace with
+ * no count in either has none, and a stopped one never has one: neither read reads it (Issue #2156).
  */
 export function openDecisionCounts(decisions: MachineDecisionsReport | null, machine: MachineStatus | null): Map<string, number> {
   const counts = new Map<string, number>();

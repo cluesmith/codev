@@ -169,8 +169,10 @@ activity), which is a different feature, and anything already saying "workspace"
 - Heading: "Workspaces · N running" (no stopped count; "Workspaces" before the first read).
 - The asking agents, one line each, above the table, as today.
 - Then **one table**, one row per workspace. Rows, in order:
-  1. each running workspace, in the Workspaces tab's order (attention first, as `compareWorkspaces`);
-  2. each stopped workspace with tokens or time in the window, by name, its Agents cell "stopped";
+  1. each running workspace, in the Workspaces tab's order (by name, as `compareWorkspaces`; until
+     Issue #2138 it was attention first);
+  2. each stopped workspace with tokens or time in the window, by name (`compareWorkspaces`), its
+     Agents cell "stopped";
   3. **"Not in a workspace"**, when any tokens or time belong to no known workspace (the Site
      Manager, sessions started elsewhere): shown, never dropped;
   4. a total row, **"All"**: the sum of the tokens and of the minutes above it.

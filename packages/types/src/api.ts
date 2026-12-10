@@ -1,6 +1,7 @@
 import type { ServedAgentState } from './agent-state.js';
 import type { PeerCloudLimits, PeerListedSwitchState, PeerOutcome, PeerRequestKind } from './peer-wire.js';
 import type { MachineManagerState } from './machine-manager.js';
+import type { WorkspaceCopyOf } from './workspace-copy.js';
 
 /**
  * Tower API response shapes.
@@ -120,13 +121,25 @@ export interface DashboardState {
   workspaceName?: string;
   version?: string;
   hostname?: string;
+  /** Issue #2156: always false for a workspace that is not running; its files are not read. */
   teamEnabled?: boolean;
   /**
    * Spec 1819: true when the workspace's decisions file (config
    * `dashboard.decisionsFile`, default `codev/state/pending-decisions.md`)
    * exists inside the workspace. Controls the Decisions tab's visibility.
+   * Issue #2156: always false for a workspace that is not running; its config is not loaded.
    */
   decisionsEnabled?: boolean;
+  /**
+   * #2155: the version of the decisions routes this Tower serves ({@link DECISIONS_API}). Absent
+   * from a Tower that predates it.
+   */
+  decisionsApi?: number;
+  /**
+   * Spec 2104 (C1): the original this workspace is a copy of, until `afx workspace cutover`;
+   * null for a workspace that is not a copy. Absent from a Tower that predates it.
+   */
+  copyOf?: WorkspaceCopyOf | null;
 }
 
 // --- Terminal Entry (returned by tower routes) ---
@@ -373,6 +386,14 @@ export interface OverviewData {
    * escalation never triggers delivery.
    */
   mailboxEscalated: boolean;
+  /**
+   * Spec 2104 (F1): the render gate's detail on each agent's newest counted held row, keyed by
+   * the agent's address name lowercased (a builder's `roleId`, an architect's name). Only agents
+   * whose newest row carries a detail are listed. A detail naming a harness first-run screen
+   * (`first-run:folder-trust`, …, `sign-in`) is worded by the sdk's `firstRunWords`. Metadata
+   * only, never bodies. Absent from a Tower older than Spec 2104: read it as `{}`.
+   */
+  heldDetails?: Record<string, string>;
   /**
    * Spec 1967: mail from another Tower held for release for recipients in this workspace. It
    * waits for a human's `afx inbox release`, not for an agent, so it is not part of `heldCount`.
@@ -675,6 +696,16 @@ export interface TeamApiResponse {
 // --- Decisions (GET/POST /workspace/:path/api/decisions…, Spec 1819) ---
 
 /**
+ * #2155: the version of the decisions routes, for a page that shows the Decisions views against a
+ * Tower: the three routes under a workspace's base (`api/decisions`, `api/decisions/rule`,
+ * `api/decisions/image`) and `GET /api/machine/decisions`. Served as `decisionsApi` on the workspace
+ * state (`DashboardState`) and on `MachineDecisionsReport`. Raised only by a change a host must know
+ * about (a route or field removed, or its meaning changed); a new field, route or refusal code does
+ * not raise it.
+ */
+export const DECISIONS_API = 1;
+
+/**
  * A heading timestamp, resolved to an instant only from the zone written in it or, failing
  * that, the file's `_Zone: …_` line.
  */
@@ -776,7 +807,9 @@ export type DecisionsRefusalCode =
   | 'outside-workspace'
   | 'config-error'
   | 'not-an-image'
-  | 'image-too-large';
+  | 'image-too-large'
+  /** Issue #2156: the workspace is not running, so its decisions are not read (its config is not even loaded). */
+  | 'workspace-stopped';
 
 /** GET …/api/decisions. */
 export type DecisionsReadResponse =
@@ -865,6 +898,11 @@ export interface AddressBookWorkspace {
   unaddressableReason?: string;
   /** Architects, then builders, then shells. Empty for a workspace that is not running. */
   agents: AddressBookAgent[];
+  /**
+   * Spec 2104 (C1): the original this workspace is a copy of, until `afx workspace cutover`;
+   * null for a workspace that is not a copy. Absent from a Tower that predates it.
+   */
+  copyOf?: WorkspaceCopyOf | null;
 }
 
 /**
@@ -1421,7 +1459,10 @@ export interface HeldMessage {
    * elsewhere on the screen, which is safe to write onto. `'no-region-end'` /
    * `'no-composer-marker'` — the classifier could not verify the composer at all (a drifted
    * profile, a torn frame, or Tower's dimensions diverging from the real PTY); this hold does
-   * NOT clear on its own.
+   * NOT clear on its own. Spec 2104 (F1): `'first-run:folder-trust'`, `'first-run:onboarding'`,
+   * `'first-run:bypass-permissions-warning'`, `'sign-in'` — a harness first-run screen the gate
+   * positively identified; it clears once a person answers it (worded by the sdk's
+   * `firstRunWords`).
    * `null` for a non-gate hold (`no-live-pty`, `no-profile`) and once delivered.
    */
   detail: string | null;

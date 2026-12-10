@@ -8,7 +8,7 @@
  * way to reach it beside it.
  */
 
-import type { AddressBookAgent, AddressBookResponse, AddressBookMachineManager, AddressBookWorkspace } from '@cluesmith/codev-types';
+import { formatCopyNotice, type AddressBookAgent, type AddressBookResponse, type AddressBookMachineManager, type AddressBookWorkspace } from '@cluesmith/codev-types';
 import { logger } from '../utils/logger.js';
 import { getTowerClient } from '../lib/tower-client.js';
 import { detectSender } from './send.js';
@@ -75,6 +75,8 @@ export function formatAddressBook(book: AddressBookResponse): string[] {
   const lines: string[] = [];
   for (const workspace of book.workspaces) {
     lines.push(workspaceHeader(workspace, nameWidth));
+    // Spec 2104 (C1): a copy says so, naming its original's Tower and the export time.
+    if (workspace.copyOf) lines.push(`${INDENT}${oneLine(formatCopyNotice(workspace.copyOf))}`);
     if (workspace.addressName === null) {
       lines.push(`${INDENT}no address name: ${oneLine(workspace.unaddressableReason ?? 'Tower gave no reason')}`);
     }

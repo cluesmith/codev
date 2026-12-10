@@ -191,7 +191,7 @@ describe('Issue #1477 — cleanup() dismisses the removed builder\'s held mail',
     expect(starving.filter((s) => s.workspacePath === WS).map((s) => s.toAgent)).toEqual(['spir-1313']);
     expect(starving.some((s) => s.workspacePath === '/somewhere/else' && s.toAgent === 'air-1477')).toBe(true);
 
-    expect(loggerInfo).toHaveBeenCalledWith('Dismissed 2 held mailbox message(s) for air-1477');
+    expect(loggerInfo).toHaveBeenCalledWith('Dismissed 2 held message(s) for air-1477');
     expect(mockRemoveBuilder).toHaveBeenCalledWith('air-1477', workspaceRoot);
   });
 

@@ -272,7 +272,7 @@ export async function peerList(options: PeerPortOption, deps: PeerDeps = default
 
   const notes = [listingNote(answer), relayNote(answer.relay)];
   if (answer.tunnel === 'down' && answer.listing.problem !== 'not-connected' && answer.listing.problem !== 'not-registered') {
-    notes.push("This Tower's own tunnel is down: it can send, but cannot receive; mail for it waits at its senders.");
+    notes.push("This Tower's own tunnel is down: it can send, but cannot receive; messages for it wait at their senders.");
   }
   notes.push(clockNote(answer.clockSkewSince));
   for (const note of notes) if (note !== null) deps.out.info(note);
@@ -329,7 +329,7 @@ export async function peerGrants(options: PeerGrantsOptions, deps: PeerDeps = de
       }),
   );
   if (mixed.size > 0) {
-    deps.out.line('Where grants for one Tower overlap, its mail is held for release if any of them holds it.');
+    deps.out.line('Where grants for one Tower overlap, its messages are held for release if any of them holds them.');
   }
 }
 
@@ -355,8 +355,9 @@ function recipientsText(grants: readonly PeerGrantView[]): string {
   return grants.map((g) => g.recipient).join(', ');
 }
 
-function modeSentence(mode: PeerGrantModeName): string {
-  return mode === 'hold' ? 'Mail is held for release.' : 'Mail is delivered directly.';
+function modeSentence(mode: PeerGrantModeName, now = false): string {
+  const are = now ? 'are now' : 'are';
+  return mode === 'hold' ? `Messages ${are} held for release.` : `Messages ${are} delivered directly.`;
 }
 
 function recipientsOf(options: PeerRecipientOptions): PeerRecipientOptions {
@@ -388,7 +389,7 @@ export async function peerGrant(options: PeerGrantOptions, deps: PeerDeps = defa
     deps.out.success(`${tower} (your Tower) may message ${recipientsText(added)} on this Tower. ${modeSentence(mode)}`);
   }
   if (changed.length > 0) {
-    deps.out.success(`${tower} (your Tower) may still message ${recipientsText(changed)} on this Tower. ${modeSentence(mode).replace('is ', 'is now ')}`);
+    deps.out.success(`${tower} (your Tower) may still message ${recipientsText(changed)} on this Tower. ${modeSentence(mode, true)}`);
   }
   if (unchanged.length > 0) {
     deps.out.success(`${tower} (your Tower) already may message ${recipientsText(unchanged)} on this Tower. ${modeSentence(mode)}`);

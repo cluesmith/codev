@@ -149,9 +149,9 @@ export function shutdownCanvasRelay(): void {
 }
 
 /**
- * Resolve a path the same way the file-tab registry does, so the two agree on what "the same
- * file" means: follow symlinks, fall back to resolving the parent when the file itself does not
- * exist, and finally to a plain absolute path.
+ * Resolve a path so that every spelling of one file agrees on what "the same file" means: follow
+ * symlinks, and when the file itself does not exist, take the deepest existing ancestor's real
+ * path with the rest re-attached (on POSIX, #2160; Windows still resolves the parent only).
  */
 function canonicalPath(raw: string): string {
   // On Windows (Spec 1658, M6) the canonical spelling (on-disk case, upper-case

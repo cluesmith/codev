@@ -120,6 +120,13 @@ export interface FreshLaunch {
  */
 export interface CrashRelaunch {
   next: () => { args: string[]; env?: Record<string, string> } | null;
+  /**
+   * Spec 2104 S1 (#2102): asked on a failing exit that will relaunch, after `next`. A function
+   * returned holds the relaunch back: nothing is scheduled, `session-relaunch-held` is emitted with
+   * the reason, and the function is handed the relaunch, which spawns the harness when it is called
+   * (if the session still exists). Null relaunches as usual.
+   */
+  holdBack?: () => { reason: string; hold: (relaunch: () => void) => void } | null;
 }
 
 export interface CreateSessionOptions {
@@ -1619,31 +1626,63 @@ export class SessionManager extends EventEmitter {
         return;
       }
 
-      session.restartCount++;
-      const delay = session.options.restartDelay ?? 2000;
-      this.log(`Session ${sessionId} auto-restart #${session.restartCount}/${maxRestarts} in ${delay}ms`);
+      // Spec 2104 S1 (#2102): the caller may hold the relaunch back (its harness reports signed
+      // out). Nothing is scheduled; the holder runs the relaunch when it may go ahead.
+      const held = this.crashRelaunchHold(session, sessionId);
+      if (held) {
+        this.log(`Session ${sessionId} relaunch held back: ${held.reason}`);
+        this.emit('session-relaunch-held', sessionId, held.reason);
+        held.hold(() => this.relaunchAfterFailure(session, sessionId, 0));
+        return;
+      }
 
-      this.emit('session-restart', sessionId, {
-        restartCount: session.restartCount,
-        delay,
+      this.relaunchAfterFailure(session, sessionId, session.options.restartDelay ?? 2000);
+    });
+  }
+
+  /** Relaunch the harness after a failing exit, `delay` ms from now, counting it as a restart. */
+  private relaunchAfterFailure(session: ManagedSession, sessionId: string, delay: number): void {
+    if (!this.sessions.has(sessionId)) return;
+    const maxRestarts = session.options.maxRestarts ?? 50;
+    session.restartCount++;
+    this.log(`Session ${sessionId} auto-restart #${session.restartCount}/${maxRestarts} in ${delay}ms`);
+
+    this.emit('session-restart', sessionId, {
+      restartCount: session.restartCount,
+      delay,
+    });
+
+    setTimeout(() => {
+      // Re-check session still exists after delay
+      if (!this.sessions.has(sessionId)) return;
+
+      session.lastSpawnAt = Date.now();
+      session.client.spawn({
+        command: session.options.command,
+        args: session.options.args,
+        cwd: session.options.cwd,
+        env: withPtyTerminalType(session.options.env),
       });
 
-      setTimeout(() => {
-        // Re-check session still exists after delay
-        if (!this.sessions.has(sessionId)) return;
+      // Only restart the reset timer after a successful spawn
+      this.startRestartResetTimer(session);
+    }, delay);
+  }
 
-        session.lastSpawnAt = Date.now();
-        session.client.spawn({
-          command: session.options.command,
-          args: session.options.args,
-          cwd: session.options.cwd,
-          env: withPtyTerminalType(session.options.env),
-        });
-
-        // Only restart the reset timer after a successful spawn
-        this.startRestartResetTimer(session);
-      }, delay);
-    });
+  /**
+   * Spec 2104 S1: the caller's hold on this failing exit's relaunch, or null to relaunch as usual.
+   * A throw is logged and relaunches as usual: it runs inside the exit handler, where an escaped
+   * error would skip the respawn altogether.
+   */
+  private crashRelaunchHold(session: ManagedSession, sessionId: string): ReturnType<NonNullable<CrashRelaunch['holdBack']>> {
+    const holdBack = session.options.crashRelaunch?.holdBack;
+    if (!holdBack) return null;
+    try {
+      return holdBack();
+    } catch (err) {
+      this.log(`Session ${sessionId} relaunch hold check failed: ${(err as Error).message}; relaunching as usual`);
+      return null;
+    }
   }
 
   /**

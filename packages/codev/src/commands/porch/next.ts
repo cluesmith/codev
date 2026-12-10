@@ -25,7 +25,6 @@ import {
   getVerifyConfig,
   getOnCompleteConfig,
   getPhaseChecks,
-  getMaxIterations,
 } from './protocol.js';
 import {
   extractPlanPhases,
@@ -36,7 +35,7 @@ import {
 import { buildPhasePrompt } from './prompts.js';
 import { parseVerdict, parseLaneSkip, formatReviewerCount, allApprove } from './verdict.js';
 import { gateNoticeCommand } from './notify.js';
-import { loadCheckOverrides, resolveConsultationModels } from './config.js';
+import { loadCheckOverrides, resolveMaxIterations, resolveVerifyLanes } from './config.js';
 import { getResolver, type ArtifactResolver } from './artifacts.js';
 import {
   acknowledgeRefreshes,
@@ -533,9 +532,11 @@ async function handleBuildVerify(
 
   // --- NEED VERIFY ---
   if (state.build_complete && verifyConfig) {
-    // Resolve effective models from config (overrides protocol defaults)
-    const { models: effectiveModels, mode: consultMode } = resolveConsultationModels(
-      workspaceRoot, verifyConfig.models, state.protocol, verifyConfig.type
+    // Resolve effective models from config (overrides protocol defaults). A review the protocol
+    // marks opt_in — SPIR/ASPIR's review per plan step — resolves to "none" unless config turns it
+    // on (#2152).
+    const { models: effectiveModels, mode: consultMode, offByDefault } = resolveVerifyLanes(
+      workspaceRoot, state, verifyConfig,
     );
 
     // "none" mode: no reviewers, so verification passes as if every reviewer approved.
@@ -548,9 +549,11 @@ async function handleBuildVerify(
         return await handleVerifyApproved(workspaceRoot, projectId, state, protocol, statusPath, [], resolver);
       }
       const tasks: PorchTask[] = [{
-        subject: 'Consultation skipped (configured: none)',
+        subject: offByDefault ? 'No consultation (off unless configured)' : 'Consultation skipped (configured: none)',
         activeForm: 'Skipping consultation',
-        description: `Consultation for this review is set to "none" in .codev/config.json (porch.consultation). Verification passes without reviewers.\n\nRun: porch done ${state.id}`,
+        description: `${offByDefault
+          ? `The protocol runs this review only when .codev/config.json names "${verifyConfig.type}" in porch.consultation.`
+          : 'Consultation for this review is set to "none" in .codev/config.json (porch.consultation).'} Verification passes without reviewers.\n\nRun: porch done ${state.id}`,
         sequential: true,
       }];
       return { status: 'tasks', ...baseResponse, tasks };
@@ -663,9 +666,9 @@ async function handleBuildVerify(
 
     // At least one reviewer returned REQUEST_CHANGES (allApprove above
     // already advanced when verdicts were all APPROVE-or-COMMENT, per
-    // verdict.ts:57). Policy: re-iter on any REQUEST_CHANGES with no
-    // count limit in normal flow; getMaxIterations is consulted only as
-    // a safety ceiling for runaway prevention. See issue #870.
+    // verdict.ts:57). Policy: re-iter on any REQUEST_CHANGES until the
+    // phase's round limit (resolveMaxIterations: protocol max_iterations or
+    // porch.maxIterations), then request the gate or move on. See #870, #2152.
     const rebuttalFile = findRebuttalFile(workspaceRoot, state, state.iteration);
     if (rebuttalFile) {
       // Record reviews in history for audit trail.
@@ -685,16 +688,18 @@ async function handleBuildVerify(
         });
       }
 
-      const maxIterations = getMaxIterations(protocol, state.phase);
+      const maxIterations = resolveMaxIterations(workspaceRoot, protocol, state.phase);
 
-      // Safety ceiling: force-advance only when REQUEST_CHANGES has
-      // recurred for many rounds. The latest rebuttal file is preserved
-      // on disk as audit trail; the force_advanced record on state
-      // points reviewers at it.
+      // Round limit (`max_iterations`, or `porch.maxIterations` in config): after the builder has
+      // answered the reviewers, request the gate or move on instead of starting another round.
+      // The latest rebuttal file is preserved on disk as audit trail; the force_advanced record
+      // on state points reviewers at it.
       if (state.iteration >= maxIterations) {
+        // Captured before handleVerifyApproved, which resets state.iteration to 1.
+        const round = state.iteration;
         state.force_advanced = {
           phase: state.current_plan_phase || state.phase,
-          iteration: state.iteration,
+          iteration: round,
           max_iterations: maxIterations,
           rebuttal_file: path.basename(rebuttalFile),
           at: new Date().toISOString(),
@@ -702,14 +707,18 @@ async function handleBuildVerify(
         await writeStateAndCommit(
           statusPath,
           state,
-          `chore(porch): ${state.id} ${state.phase} force-advance (safety ceiling reached at iter ${state.iteration})`,
+          `chore(porch): ${state.id} ${state.phase} force-advance (round limit ${maxIterations} reached at round ${round})`,
         );
+        // A gate requested on this path says itself why it was requested (#2085); anything else
+        // — the next plan step, or the next phase in ASPIR — gets the notice prepended.
+        const requestsGate = !!getPhaseGate(protocol, state.phase) &&
+          !(isPhased(protocol, state.phase) && state.plan_phases.length > 0);
         const response = await handleVerifyApproved(workspaceRoot, projectId, state, protocol, statusPath, reviews, resolver);
-        // Prepend the force-advance notice to whatever the approval path emitted.
+        if (requestsGate) return response;
         const ceilingNotice =
-          `⚠️ FORCE-ADVANCE: REQUEST_CHANGES persisted for ${state.iteration} iterations ` +
-          `(safety ceiling = ${maxIterations}). Latest rebuttal preserved as audit trail: ${path.basename(rebuttalFile)}. ` +
-          `Reviewer verdicts on iter ${state.iteration}:\n${formatVerdicts(reviews)}`;
+          `⚠️ Review round limit (${maxIterations}) reached at round ${round} with changes still requested. ` +
+          `Porch moved on without another round; the builder's answers are in ${path.basename(rebuttalFile)}.\n` +
+          `Verdicts in round ${round}:\n${formatVerdicts(reviews)}`;
         if (response.tasks && response.tasks.length > 0) {
           response.tasks[0] = {
             ...response.tasks[0],
@@ -746,6 +755,15 @@ async function handleBuildVerify(
     const phase = state.current_plan_phase || state.phase;
     const rebuttalFileName = `${state.id}-${phase}-iter${state.iteration}-rebuttals.md`;
     const rebuttalPath = path.join(projectDir, rebuttalFileName);
+    // At the round limit there is no next round, so the builder must revise now (#2152): with
+    // SPIR/ASPIR specify and plan at one round, the first round is the last.
+    const maxIterations = resolveMaxIterations(workspaceRoot, protocol, state.phase);
+    const lastRound = state.iteration >= maxIterations;
+    const lastRoundNote = lastRound
+      ? `\n\nThis is the last review round (limit ${maxIterations}: protocol max_iterations or porch.maxIterations). ` +
+        'Make your changes now where you agree with a reviewer: porch will not start another round. ' +
+        'After your answers it requests the gate or moves on, naming the verdicts.'
+      : '';
 
     return {
       status: 'tasks',
@@ -756,13 +774,15 @@ async function handleBuildVerify(
         {
           subject: `Write rebuttal for review feedback (iteration ${state.iteration})`,
           activeForm: `Writing rebuttal for iteration ${state.iteration}`,
-          description: `Reviews requested changes. Read the feedback and write a rebuttal.\n\n${formatReviewerCount(reviews)}.\n\nReview files:\n${reviewInfo}\n\nWrite your rebuttal to:\n  ${rebuttalPath}\n\nIn the rebuttal:\n- Address each REQUEST_CHANGES point\n- Note what you changed (if anything)\n- Explain why you disagree (if applicable)\n\nThen run: porch done ${state.id}`,
+          description: `Reviews requested changes. Read the feedback and write a rebuttal.\n\n${formatReviewerCount(reviews)}.\n\nReview files:\n${reviewInfo}\n\nWrite your rebuttal to:\n  ${rebuttalPath}\n\nIn the rebuttal:\n- Address each REQUEST_CHANGES point\n- Note what you changed (if anything)\n- Explain why you disagree (if applicable)${lastRoundNote}\n\nThen run: porch done ${state.id}`,
           sequential: true,
         },
         {
           subject: `Signal build complete`,
           activeForm: 'Signaling build complete',
-          description: `Run: porch done ${state.id}\n\nThis marks the rebuttal as complete for re-verification.`,
+          description: `Run: porch done ${state.id}\n\n${lastRound
+            ? 'This records your answers; porch then requests the gate or moves on without another round.'
+            : 'This marks the rebuttal as complete for re-verification.'}`,
           sequential: true,
         },
       ],
@@ -856,7 +876,11 @@ async function handleVerifyApproved(
 
   // Request gate (for non-phased phases like specify, plan, review)
   if (gateName) {
-    const reviewers = reviews.length > 0 ? formatReviewerCount(reviews) : undefined;
+    const changesRequested = reviews.filter(r => r.verdict === 'REQUEST_CHANGES').map(r => r.model);
+    const reviewers = reviews.length > 0
+      ? formatReviewerCount(reviews) +
+        (changesRequested.length > 0 ? `; changes still requested by ${changesRequested.join(', ')}` : '')
+      : undefined;
     state.gates[gateName] = {
       status: 'pending',
       requested_at: new Date().toISOString(),
@@ -885,8 +909,7 @@ async function handleVerifyApproved(
         description:
           (reviews.length === 0
             ? 'No consult reviewers ran for this phase (porch.consultation is "none" or "parent").\n\n'
-            : `${reviews.some(r => r.skipped !== undefined) ? 'All reviewers that ran approved.' : 'All reviewers approved!'}` +
-              `${reviewers ? ` ${reviewers}.` : ''}\n\nReviewer verdicts:\n${formatVerdicts(reviews)}\n\n`) +
+            : `${reviewOutcome(state, reviews)} ${formatReviewerCount(reviews)}.\n\nReviewer verdicts:\n${formatVerdicts(reviews)}\n\n`) +
           `Porch does not notify the architect; run:\n\n${gateNoticeCommand(state.id, gateName, reviewers)}\n\n` +
           'STOP and wait for human approval.',
       }],
@@ -995,6 +1018,28 @@ async function handleOncePhase(
       sequential: true,
     }],
   };
+}
+
+/**
+ * The first line of a gate task: what the reviews said (#2085). Derived from the verdicts — the
+ * same code serves the approved path and the round-limit path, so it must not assume approval.
+ */
+function reviewOutcome(state: ProjectState, reviews: ReviewResult[]): string {
+  const requested = reviews.filter(r => r.verdict === 'REQUEST_CHANGES');
+  if (requested.length > 0) {
+    const verdicts = reviews
+      .map(r => `${r.model} ${r.skipped !== undefined ? 'SKIPPED' : r.verdict}`)
+      .join(', ');
+    const limit = state.force_advanced?.phase === (state.current_plan_phase || state.phase)
+      ? state.force_advanced
+      : undefined;
+    const where = limit
+      ? `Review round limit (${limit.max_iterations}) reached at round ${limit.iteration} with changes still requested`
+      : 'Changes still requested';
+    const answers = limit ? ` The builder's answers are in ${limit.rebuttal_file}.` : '';
+    return `${where}. Verdicts: ${verdicts}.${answers} The gate is requested so a human decides.`;
+  }
+  return reviews.some(r => r.skipped !== undefined) ? 'All reviewers that ran approved.' : 'All reviewers approved!';
 }
 
 /**

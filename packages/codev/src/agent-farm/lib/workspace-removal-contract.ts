@@ -38,6 +38,19 @@ export interface WorkspaceRemovalCheck {
   unsent?: UnsentMail;
   /** The workspace {@link RemoveRecordsRequest.name} names, or why none; present when a name was asked. */
   named?: WorkspaceLookup;
+  /**
+   * Spec 2104 C7: the workspace's import record, when it came by `afx workspace import`. Absent
+   * for a workspace that did not, and from a Tower older than workspace import.
+   */
+  importRecord?: ImportRecordForRemoval;
+}
+
+/** What removal needs from a workspace's import record (Spec 2104 C7). */
+export interface ImportRecordForRemoval {
+  /** Still a copy (not cut over): removal deletes the folders below. Cut over: it keeps them. */
+  copy: boolean;
+  /** The conversation folders the import created, absolute, as the record lists them. */
+  conversationFolders: string[];
 }
 
 /**
@@ -63,6 +76,11 @@ export interface PurgeCounts {
   heldMailDismissed: number;
   /** Absent from a Tower older than the cancellation, as {@link WorkspaceRemovalCheck.unsent} is. */
   cancelled?: CancelledMail;
+  /**
+   * The workspace's import record (Spec 2104 `workspace_imports`), 0 or 1. Absent from a Tower
+   * older than workspace import, which has no such records.
+   */
+  importRecords?: number;
 }
 
 /** The unsent mail the purge cancelled. */

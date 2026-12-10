@@ -342,7 +342,7 @@ describe('HeldCountBadge', () => {
 
     expect(screen.getByTestId('held-badge')).toBeTruthy();
     expect(screen.getByTestId('held-popover')).toBeTruthy();
-    expect((await screen.findByTestId('held-empty')).textContent).toContain('Held mail cleared');
+    expect((await screen.findByTestId('held-empty')).textContent).toContain('Held messages cleared');
   });
 
   it('says nothing is held when the held rows drain but a scheduled row remains', async () => {
@@ -687,7 +687,7 @@ describe('HeldCountBadge — Spec 1967 three counts', () => {
         waitingForPeerCount={1}
         escalated={false}
         loadMessages={() => Promise.resolve([row()])}
-        loadWaitingForPeer={() => Promise.reject(new Error('Failed to fetch mail waiting for a peer: 500'))}
+        loadWaitingForPeer={() => Promise.reject(new Error('Failed to fetch messages waiting for a peer: 500'))}
       />,
     );
     await open();
@@ -709,7 +709,7 @@ describe('HeldCountBadge — Spec 1967 three counts', () => {
     );
     await open();
     rerender(<HeldCountBadge count={0} heldForReleaseCount={0} escalated={false} loadMessages={() => Promise.resolve([])} />);
-    expect((await screen.findByTestId('held-empty')).textContent).toContain('Held mail cleared');
+    expect((await screen.findByTestId('held-empty')).textContent).toContain('Held messages cleared');
     expect(screen.getByTestId('held-badge').textContent).toContain('0 held');
   });
 });

@@ -7,14 +7,18 @@
 
 import path from 'node:path';
 import type Database from 'better-sqlite3';
-import type { DashboardState, ArchitectState, Builder, UtilTerminal, Annotation } from './types.js';
+import type { ImportedFrom, WorkspaceCopyOf } from '@cluesmith/codev-types';
+import type { DashboardState, ArchitectState, Builder, UtilTerminal, Annotation, WorkspaceImportRecord } from './types.js';
 import { getDb, closeDb } from './db/index.js';
-import type { DbArchitect, DbBuilder, DbUtil, DbAnnotation } from './db/types.js';
+import type { DbArchitect, DbBuilder, DbUtil, DbAnnotation, DbWorkspaceImport } from './db/types.js';
 import {
   dbArchitectToArchitectState,
   dbBuilderToBuilder,
   dbUtilToUtilTerminal,
   dbAnnotationToAnnotation,
+  dbWorkspaceImportToRecord,
+  parseImportedFrom,
+  sourceTowerJson,
 } from './db/types.js';
 import { isPortConflictError } from './db/errors.js';
 // Issue #1118: shared workspace-path canonicalization (single source of truth).
@@ -132,16 +136,7 @@ export function setArchitect(workspacePath: string, architect: ArchitectState | 
   if (architect === null) {
     db.prepare("DELETE FROM architect WHERE workspace_path = ? AND id = 'main'").run(ws);
   } else {
-    db.prepare(`
-      INSERT OR REPLACE INTO architect (workspace_path, id, pid, port, cmd, started_at, terminal_id, session_id)
-      VALUES (@workspacePath, 'main', 0, 0, @cmd, @startedAt, @terminalId, @sessionId)
-    `).run({
-      workspacePath: ws,
-      cmd: architect.cmd,
-      startedAt: architect.startedAt,
-      terminalId: architect.terminalId ?? null,
-      sessionId: architect.sessionId ?? null,
-    });
+    upsertArchitectRow(db, ws, 'main', architect);
   }
 }
 
@@ -162,9 +157,27 @@ export function setArchitectByName(workspacePath: string, name: string, architec
     return;
   }
 
+  upsertArchitectRow(db, ws, name, architect);
+}
+
+/**
+ * The one architect-row writer behind {@link setArchitect} and {@link setArchitectByName}.
+ * Every column the caller owns is overwritten, as the `INSERT OR REPLACE` it replaced did,
+ * but the row is updated in place rather than deleted and re-inserted, so a column the caller
+ * does not own survives: Spec 2104's `imported_from`, which a REPLACE would have wiped on every
+ * session-id write.
+ */
+function upsertArchitectRow(db: Database.Database, ws: string, name: string, architect: ArchitectState): void {
   db.prepare(`
-    INSERT OR REPLACE INTO architect (workspace_path, id, pid, port, cmd, started_at, terminal_id, session_id)
+    INSERT INTO architect (workspace_path, id, pid, port, cmd, started_at, terminal_id, session_id)
     VALUES (@workspacePath, @name, 0, 0, @cmd, @startedAt, @terminalId, @sessionId)
+    ON CONFLICT(workspace_path, id) DO UPDATE SET
+      pid = excluded.pid,
+      port = excluded.port,
+      cmd = excluded.cmd,
+      started_at = excluded.started_at,
+      terminal_id = excluded.terminal_id,
+      session_id = excluded.session_id
   `).run({
     workspacePath: ws,
     name,
@@ -635,6 +648,124 @@ export function setWorkspaceAddressName(workspacePath: string, name: string | nu
     .prepare('UPDATE known_workspaces SET address_name = ? WHERE workspace_path = ?')
     .run(name, workspaceKey(workspacePath));
   return result.changes > 0;
+}
+
+/**
+ * This Tower's record of importing a workspace (Spec 2104), or null when it never imported it.
+ * Keyed as `known_workspaces` is ({@link workspaceKey}).
+ *
+ * `db` lets a caller supply its own connection, as {@link getRegisteredWorkspaces} does:
+ * `afx workspace export` passes a read-only handle, so it never opens global.db read-write.
+ */
+export function getWorkspaceImport(workspacePath: string, db: Database.Database = getDb()): WorkspaceImportRecord | null {
+  const row = db
+    .prepare('SELECT * FROM workspace_imports WHERE workspace_path = ?')
+    .get(workspaceKey(workspacePath)) as DbWorkspaceImport | undefined;
+  return row ? dbWorkspaceImportToRecord(row) : null;
+}
+
+/**
+ * The one answer to "is this workspace a copy, and of what?" (Spec 2104): the original's Tower
+ * and export time while the workspace is an import not yet cut over, otherwise null (never
+ * imported, or cut over). Every copy label, the cron hold and the send refusal read it.
+ */
+export function workspaceCopyOf(workspacePath: string, db: Database.Database = getDb()): WorkspaceCopyOf | null {
+  const record = getWorkspaceImport(workspacePath, db);
+  if (record === null || record.cutoverAt !== null) return null;
+  return { ...record.source, exportedAt: record.exportedAt };
+}
+
+/**
+ * The one answer to "does this workspace have a trust offer waiting for the person?" (Spec 2104
+ * F2): the paths the source had trusted while the offer is unanswered, otherwise null (never
+ * imported, nothing trusted travelled, or already answered yes or no). Independent of cutover.
+ * Tower carries it on the activation answer; only `afx workspace start` acts on it.
+ */
+export function pendingTrustOffer(workspacePath: string, db: Database.Database = getDb()): string[] | null {
+  const record = getWorkspaceImport(workspacePath, db);
+  if (record === null || record.trustOffer === null || record.trustOffer.length === 0 || record.trustAnsweredAt !== null) return null;
+  return record.trustOffer;
+}
+
+/** A builder that came by import into a workspace that is still a copy: see {@link importedBuilderOfCopy}. */
+export interface ImportedBuilderOfCopy {
+  /** Where the builder's row came from: the original's Tower and the export time. */
+  importedFrom: ImportedFrom;
+  /** The builder's issue, which `afx spawn <issue> --resume` takes; null for a builder with none. */
+  issueNumber: string | null;
+}
+
+/**
+ * The one answer to "is this builder an imported builder of a copy?" (Spec 2104 C4, C5): its
+ * row came by import (`imported_from` is set) and its workspace is not cut over. Null for a
+ * builder that did not come by import, for any builder once its workspace is cut over, and for
+ * no such row. The send refusal (C5) and the resume warning (C4) both read it. A record or
+ * column that cannot be read throws: it is never taken for "not imported".
+ */
+export function importedBuilderOfCopy(
+  workspacePath: string,
+  builderId: string,
+  db: Database.Database = getDb(),
+): ImportedBuilderOfCopy | null {
+  if (workspaceCopyOf(workspacePath, db) === null) return null;
+  const row = db
+    .prepare('SELECT imported_from, issue_number FROM builders WHERE workspace_path = ? AND id = ?')
+    .get(workspaceKey(workspacePath), builderId) as Pick<DbBuilder, 'imported_from' | 'issue_number'> | undefined;
+  if (row === undefined || row.imported_from === null) return null;
+  return {
+    importedFrom: parseImportedFrom(row.imported_from, `builders.imported_from of ${builderId} in ${workspaceKey(workspacePath)}`),
+    issueNumber: row.issue_number,
+  };
+}
+
+/**
+ * Write a workspace's import record (Spec 2104). Takes the handle explicitly so the import
+ * route can write it inside the transaction that writes the workspace's rows. A plain INSERT:
+ * an existing record for the path is a primary-key failure, never an overwrite.
+ */
+export function insertWorkspaceImport(db: Database.Database, record: WorkspaceImportRecord): void {
+  db.prepare(`
+    INSERT INTO workspace_imports (
+      workspace_path, source, exported_at, imported_at, archive_sha256,
+      conversation_folders, trust_offer, trust_answered_at, cutover_at
+    )
+    VALUES (
+      @workspacePath, @source, @exportedAt, @importedAt, @archiveSha256,
+      @conversationFolders, @trustOffer, @trustAnsweredAt, @cutoverAt
+    )
+  `).run({
+    workspacePath: workspaceKey(record.workspacePath),
+    source: sourceTowerJson(record.source),
+    exportedAt: record.exportedAt,
+    importedAt: record.importedAt,
+    archiveSha256: record.archiveSha256,
+    conversationFolders: JSON.stringify(record.conversationFolders),
+    trustOffer: record.trustOffer === null ? null : JSON.stringify(record.trustOffer),
+    trustAnsweredAt: record.trustAnsweredAt,
+    cutoverAt: record.cutoverAt,
+  });
+}
+
+/**
+ * Record a copy's cutover (Spec 2104 C6) at `at` (ISO 8601). Cutover is one-way, so only a
+ * record not yet cut over changes. Returns whether it did: false when the workspace has no
+ * import record or was already cut over.
+ */
+export function setCutover(db: Database.Database, workspacePath: string, at: string): boolean {
+  return db
+    .prepare('UPDATE workspace_imports SET cutover_at = ? WHERE workspace_path = ? AND cutover_at IS NULL')
+    .run(at, workspaceKey(workspacePath)).changes > 0;
+}
+
+/**
+ * Record when the person answered the trust offer (Spec 2104 F2), yes or no, at `at`
+ * (ISO 8601). The offer is made once, so only an unanswered record changes. Returns whether it
+ * did: false when the workspace has no import record or the offer was already answered.
+ */
+export function setTrustAnswered(db: Database.Database, workspacePath: string, at: string): boolean {
+  return db
+    .prepare('UPDATE workspace_imports SET trust_answered_at = ? WHERE workspace_path = ? AND trust_answered_at IS NULL')
+    .run(at, workspaceKey(workspacePath)).changes > 0;
 }
 
 // Re-export closeDb for cleanup

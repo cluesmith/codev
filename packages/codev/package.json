@@ -22,12 +22,13 @@
     "scripts/preinstall.mjs",
     "scripts/native-deps-guard.mjs",
     "scripts/retired-names-notice.mjs",
-    "ide-extension"
+    "ide-extension",
+    "workspace-views"
   ],
   "scripts": {
     "clean": "rm -rf dist",
     "build": "pnpm --filter \"@cluesmith/codev^...\" build && pnpm clean && tsc && pnpm bundle-assets",
-    "bundle-assets": "pnpm copy-dashboard && pnpm copy-skeleton && node ./scripts/copy-three.mjs && node ./scripts/build-ide-extension.mjs",
+    "bundle-assets": "pnpm copy-dashboard && pnpm copy-skeleton && node ./scripts/copy-three.mjs && node ./scripts/build-ide-extension.mjs && node ./scripts/build-workspace-views.mjs",
     "copy-dashboard": "rm -rf dashboard-dist && cp -r ../../apps/web/dist dashboard-dist",
     "dev:dashboard": "cd ../../apps/web && pnpm dev",
     "copy-skeleton": "rm -rf skeleton && cp -r ../../codev-skeleton skeleton",
@@ -60,7 +61,20 @@
     "js-yaml": "^4.1.0",
     "node-pty": "^1.1.0",
     "open": "^10.1.0",
+    "tar-stream": "^3.3.0",
     "ws": "^8.18.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@cluesmith/codev-web": "workspace:*",
@@ -74,6 +88,7 @@
     "jsdom": "^28.1.0",
     "playwright": "^1.58.0",
     "three": "0.160.0",
+    "tsdown": "^0.22.8",
     "tsx": "^4.19.2",
     "typescript": "catalog:",
     "vitest": "^4.0.15"

@@ -48,6 +48,12 @@ export const DEFAULT_REPLAY_TIMEOUT_MS = 500;
 // sub-millisecond) — see waitForReplay() for the full rationale.
 export const LEGACY_REPLAY_TIMEOUT_MS = 50;
 
+// #2131: bound on PTY output held for a client nobody has subscribed to yet.
+// The hold normally spans microseconds (connect → attach); the bound only
+// matters for a connected client that is never consumed, which keeps the most
+// recent output, as every other capped layer of the terminal pipeline does.
+export const HELD_DATA_MAX_BYTES = 1024 * 1024;
+
 /**
  * Credentials and expected identity for a secret-gated (Windows) shellper
  * (Spec 1658). The secret goes in HELLO; the expectations are checked against
@@ -207,6 +213,16 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
   // usable pair (an older shellper, or garbled values).
   private _welcomeCols: number | null = null;
   private _welcomeRows: number | null = null;
+  // #2131: DATA frames held until the first 'data' subscriber, then handed to
+  // it in arrival order; null once handed over, after which frames are emitted
+  // as they arrive. Without the hold, output the program printed right after
+  // WELCOME was lost for good: frames arriving in the same socket read as
+  // WELCOME are dispatched before any `await client.connect()` continuation
+  // runs, so every consumer — which subscribes only after connecting, and
+  // Tower only after awaiting the REPLAY too — missed them. That output is not
+  // in the REPLAY (snapshotted at HELLO) and the shellper never resends it.
+  private heldData: Buffer[] | null = [];
+  private heldBytes = 0;
 
   constructor(
     private readonly socketPath: string,
@@ -214,6 +230,34 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
     private readonly auth: ShellperClientAuth | null = null,
   ) {
     super();
+    // 'newListener' fires before the listener is added, so the hand-over runs
+    // as a microtask: after the subscriber's synchronous code, before any
+    // further socket read. A frame dispatched in between is still held, which
+    // keeps arrival order.
+    this.on('newListener', (event: string | symbol) => {
+      if (event === 'data' && this.heldData !== null) {
+        queueMicrotask(() => this.releaseHeldData());
+      }
+    });
+  }
+
+  private holdData(payload: Buffer): void {
+    const held = this.heldData!;
+    held.push(payload);
+    this.heldBytes += payload.length;
+    while (this.heldBytes > HELD_DATA_MAX_BYTES) {
+      this.heldBytes -= held.shift()!.length;
+    }
+  }
+
+  private releaseHeldData(): void {
+    const held = this.heldData;
+    if (held === null) return;
+    this.heldData = null;
+    this.heldBytes = 0;
+    for (const payload of held) {
+      this.emit('data', payload);
+    }
   }
 
   /**
@@ -517,7 +561,11 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
     switch (frame.type) {
       case FrameType.DATA:
         this._lastDataAt = Date.now();
-        this.emit('data', frame.payload);
+        if (this.heldData !== null) {
+          this.holdData(frame.payload);
+        } else {
+          this.emit('data', frame.payload);
+        }
         break;
       case FrameType.EXIT: {
         try {

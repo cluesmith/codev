@@ -33,10 +33,11 @@ import {
   MACHINE_MANAGER_SCHEMA,
   TERMINAL_SESSIONS_COLUMNS,
   TERMINAL_SESSIONS_INDEXES,
+  WORKSPACE_IMPORTS_SCHEMA,
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 26;
+export const GLOBAL_CURRENT_VERSION = 27;
 
 export interface GlobalMigrationOptions {
   /**
@@ -502,7 +503,7 @@ export function runGlobalMigrations(
       CREATE INDEX IF NOT EXISTS idx_mailbox_supersede ON mailbox(supersede_key);
     `);
     db.prepare('INSERT INTO _migrations (version) VALUES (15)').run();
-    log('[info] Created mailbox table (Spec 1313)');
+    log('[info] Created the inbox table (Spec 1313)');
   }
 
   // Migration v16: Add command column to terminal_sessions (Spec 1313).
@@ -547,7 +548,7 @@ export function runGlobalMigrations(
       db.exec(`ALTER TABLE mailbox ADD COLUMN not_before INTEGER`);
     }
     db.prepare('INSERT INTO _migrations (version) VALUES (17)').run();
-    log('[info] Added not_before column to mailbox (Spec 1313 durable --delay)');
+    log('[info] Added not_before column to the inbox table (Spec 1313 durable --delay)');
   }
 
   // Migration v18: Add detail column to mailbox (Issue #1482 — the gate verdict's detail).
@@ -574,7 +575,7 @@ export function runGlobalMigrations(
       db.exec(`ALTER TABLE mailbox ADD COLUMN detail TEXT`);
     }
     db.prepare('INSERT INTO _migrations (version) VALUES (18)').run();
-    log('[info] Added detail column to mailbox (Issue #1482 gate-verdict detail)');
+    log('[info] Added detail column to the inbox table (Issue #1482 gate-verdict detail)');
   }
 
   // Migration v19: Add shellper_session_id and shellper_secret to terminal_sessions (Spec 1658).
@@ -675,7 +676,7 @@ export function runGlobalMigrations(
       db.exec(MACHINE_MANAGER_SCHEMA);
       db.prepare('INSERT INTO _migrations (version) VALUES (22)').run();
     })();
-    log('[info] Added machine scope to terminal_sessions and mailbox, and the machine_manager table (Spec 2041)');
+    log('[info] Added machine scope to terminal_sessions and the inbox table, and the machine_manager table (Spec 2041)');
   }
 
   // Migration v23: the owner's input counts (Spec 2093). One new table from
@@ -738,14 +739,37 @@ export function runGlobalMigrations(
     log('[info] Renamed the Site Manager to the Machine Manager in terminal_sessions and its identity table (Issue #2126)');
   }
 
-  // Migration v26: the owner's settings (Spec 2136). One new table from OWNER_SETTINGS_SCHEMA, the
-  // same text GLOBAL_SCHEMA embeds; no other table is touched, and no row is written (no row means
-  // each setting's default). One transaction: a failure leaves neither the table nor the marker.
+  // Migration v26: copy state for imported workspaces (Spec 2104). The workspace_imports table
+  // from WORKSPACE_IMPORTS_SCHEMA, the same text GLOBAL_SCHEMA embeds, and a nullable
+  // imported_from column on architect and builders, NULL for every row that exists (none came
+  // by import). Each ADD COLUMN is gated on PRAGMA table_info, as v16 to v20 and v24 are. One
+  // transaction: a failure leaves neither the table, the columns nor the marker.
   const v26 = db.prepare('SELECT version FROM _migrations WHERE version = 26').get();
   if (!v26) {
     db.transaction(() => {
-      db.exec(OWNER_SETTINGS_SCHEMA);
+      db.exec(WORKSPACE_IMPORTS_SCHEMA);
+      for (const table of ['architect', 'builders']) {
+        const columns = (db.prepare('SELECT name FROM pragma_table_info(?)').all(table) as Array<{ name: string }>)
+          .map((c) => c.name);
+        // An empty column list means there is no table to extend (a partial database, such as
+        // the per-migration test harness builds).
+        if (columns.length > 0 && !columns.includes('imported_from')) {
+          db.exec(`ALTER TABLE ${table} ADD COLUMN imported_from TEXT`);
+        }
+      }
       db.prepare('INSERT INTO _migrations (version) VALUES (26)').run();
+    })();
+    log('[info] Added the workspace_imports table and imported_from columns (Spec 2104)');
+  }
+
+  // Migration v27: the owner's settings (Spec 2136). One new table from OWNER_SETTINGS_SCHEMA, the
+  // same text GLOBAL_SCHEMA embeds; no other table is touched, and no row is written (no row means
+  // each setting's default). One transaction: a failure leaves neither the table nor the marker.
+  const v27 = db.prepare('SELECT version FROM _migrations WHERE version = 27').get();
+  if (!v27) {
+    db.transaction(() => {
+      db.exec(OWNER_SETTINGS_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (27)').run();
     })();
     log('[info] Added the owner_settings table (Spec 2136)');
   }

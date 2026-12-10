@@ -29,6 +29,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { towerAuthHeaders } from './tower-key.js';
+import { closeWorkspaceShells, startWorkspace } from './workspace-shells.js';
 
 const TOWER_PORT = process.env.TOWER_TEST_PORT;
 if (!TOWER_PORT || TOWER_PORT === '4100') {
@@ -76,7 +77,9 @@ function makeWorkspace(files: Record<string, string | Uint8Array>): Workspace {
   return { root, url: `${TOWER_URL}/workspace/${Buffer.from(root).toString('base64url')}/` };
 }
 
-test.afterAll(() => {
+test.afterAll(async () => {
+  // Issue #2156: the shells that made a workspace running go first, then the folders.
+  await closeWorkspaceShells();
   for (const root of workspaces) rmSync(root, { recursive: true, force: true });
 });
 
@@ -208,6 +211,8 @@ test.describe('Bugfix #2084: a workspace SVG never runs its script in Tower', ()
         '',
       ].join('\n'),
     });
+    // Issue #2156: Tower serves decisions only for a running workspace.
+    await startWorkspace(ws.url);
     await page.goto(ws.url);
     const decisionsTab = page.getByRole('tab', { name: /Decisions/ });
     await expect(decisionsTab).toBeVisible({ timeout: 15_000 });

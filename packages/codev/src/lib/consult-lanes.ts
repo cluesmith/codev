@@ -510,14 +510,7 @@ export function resolveLaneComposition(
   const fallback = { models: protocolModels, mode: 'normal' as const };
   if (!consultation) return fallback;
 
-  const canonical = canonicalProtocolName(workspaceRoot, protocol);
-  let scoped: { models?: LaneList; modelsByType?: Record<string, LaneList> } | undefined;
-  for (const [name, overrides] of Object.entries(consultation.byProtocol ?? {})) {
-    if (canonicalProtocolName(workspaceRoot, name) === canonical) {
-      scoped = overrides;
-      break;
-    }
-  }
+  const scoped = protocolOverrides(consultation, protocol, workspaceRoot);
 
   const candidates: (LaneList | undefined)[] = [
     reviewType ? scoped?.modelsByType?.[reviewType] : undefined,
@@ -532,4 +525,34 @@ export function resolveLaneComposition(
   }
 
   return fallback;
+}
+
+/** The `byProtocol` entry for a protocol, matched by canonical name so an alias key applies. */
+function protocolOverrides(
+  consultation: ConsultationConfig,
+  protocol: string,
+  workspaceRoot: string,
+): { models?: LaneList; modelsByType?: Record<string, LaneList> } | undefined {
+  const canonical = canonicalProtocolName(workspaceRoot, protocol);
+  for (const [name, overrides] of Object.entries(consultation.byProtocol ?? {})) {
+    if (canonicalProtocolName(workspaceRoot, name) === canonical) return overrides;
+  }
+  return undefined;
+}
+
+/**
+ * Whether config names this review type for the protocol: `byProtocol[P].modelsByType[T]` or
+ * `modelsByType[T]`. That is what turns on a review the protocol marks `opt_in` (#2152). The
+ * protocol-wide `models` keys do not: they choose the lanes of reviews that run, and turning on
+ * a review per plan step is a decision about that review type alone.
+ */
+export function namesReviewType(
+  consultation: ConsultationConfig | undefined,
+  protocol: string,
+  reviewType: string,
+  workspaceRoot: string,
+): boolean {
+  if (!consultation) return false;
+  return protocolOverrides(consultation, protocol, workspaceRoot)?.modelsByType?.[reviewType] !== undefined ||
+    consultation.modelsByType?.[reviewType] !== undefined;
 }

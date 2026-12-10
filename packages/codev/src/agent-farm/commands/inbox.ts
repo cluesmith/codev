@@ -30,7 +30,7 @@ import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
-import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
+import { firstRunWords, formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
@@ -166,6 +166,9 @@ function truncate(text: string, width: number): string {
  * to make diagnosable. A default arm that reads as a bug report is not a safe place to land.
  */
 function describeDetail(detail: string): string {
+  // Spec 2104 (F1): a harness first-run screen the gate positively identified, in its words.
+  const firstRun = firstRunWords(detail);
+  if (firstRun !== null) return `${firstRun}; only a person answers it, in its terminal, and delivery resumes once it is answered`;
   switch (detail) {
     case 'user-text':
       return 'a draft or menu occupies the composer; a human is at the line and delivery resumes when it clears';
@@ -333,11 +336,11 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
   if (peerResult.ok) {
     outbox = peerResult.data!;
   } else if (!isUnknownRoute(peerResult)) {
-    fatal(peerResult.error || 'Failed to fetch the mail waiting for a peer');
+    fatal(peerResult.error || 'Failed to fetch the messages waiting for a peer');
   }
 
   renderInbox(rows, outbox);
-  if (outbox === null) logger.warn(olderTowerError('lists no mail waiting for a peer'));
+  if (outbox === null) logger.warn(olderTowerError('lists no messages waiting for a peer'));
 }
 
 /** The held rows in their groups, and the mail waiting for a peer when there is a list of it. */

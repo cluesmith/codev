@@ -115,6 +115,49 @@ export function readCloudConfig(): CloudConfig | null {
   return result;
 }
 
+/** The two fields of a registration that name a Tower to another machine (Spec 2104). */
+export interface SourceIdentity {
+  towerId: string;
+  towerSlug: string;
+}
+
+/**
+ * The Tower identity `afx workspace export` records as the archive's source (Spec 2104):
+ * `tower_id` and `tower_name` (the slug) from `<stateDir>/cloud-config.json`, and nothing
+ * else. Null when the file is absent, deregistered, or missing a field `readCloudConfig`
+ * requires (Tower then runs local-only, so it is not connected under that registration).
+ *
+ * Narrow on purpose: the key, server URL and every other field are never returned, logged
+ * or put in an error, and `stateDir` is passed in so tests use a scratch directory. A file
+ * that is not a JSON object throws, naming the path, as `readCloudConfig` does.
+ */
+export function readSourceIdentity(stateDir: string): SourceIdentity | null {
+  const configPath = resolve(stateDir, CLOUD_CONFIG_FILENAME);
+  let raw: string;
+  try {
+    raw = readFileSync(configPath, 'utf-8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw new Error(`Cloud config at ${configPath} could not be read (${(err as NodeJS.ErrnoException).code ?? 'unknown error'}).`);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = undefined;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`Cloud config at ${configPath} is not a JSON object. Delete it and re-register with 'afx tower connect'.`);
+  }
+
+  const config = parsed as Record<string, unknown>;
+  const registered = REQUIRED_FIELDS.every((field) => typeof config[field] === 'string' && config[field] !== '');
+  if (!registered) return null;
+  if (typeof config.deregistered_at === 'string' && config.deregistered_at !== '') return null;
+  return { towerId: config.tower_id as string, towerSlug: config.tower_name as string };
+}
+
 /**
  * Write cloud config to disk with 0600 permissions.
  * Creates the parent directory if needed.

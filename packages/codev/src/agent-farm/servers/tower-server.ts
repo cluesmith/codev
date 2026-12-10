@@ -69,7 +69,9 @@ import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from '
 import { startConversationLive, stopConversationView } from './conversation/tower.js';
 import { shutdownDelayedSends } from './delayed-send.js';
 import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
-import { startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
+import { harnessSnapshot, refreshTowerHarness, startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
+import { initSignInGate, restartSignInScreens, shutdownSignInGate } from './sign-in-gate.js';
+import { signInScreenCandidates } from './sign-in-screens.js';
 import { startLoadHistory, stopLoadHistory } from './load-history.js';
 import { startOwnerInputRecorder, stopOwnerInputRecorder } from './owner-time.js';
 import { machineUnsentKeeping, startTimeReporter, stopTimeReporter } from './time-report.js';
@@ -81,6 +83,7 @@ import { coalesceAgentStateChanges } from './agent-state/broadcast.js';
 import { registeredAgents, startAgentLiveness, stopAgentLiveness } from './agent-state/liveness.js';
 import { normalizeWorkspacePath } from '../utils/workspace-path.js';
 import { getGlobalDb } from '../db/index.js';
+import { workspaceCopyOf } from '../state.js';
 import {
   claimGlobalDbOwnership,
   defaultLockFile,
@@ -237,6 +240,8 @@ async function gracefulShutdown(signal: string): Promise<void> {
   clearInterval(sseHeartbeatInterval);
   // Spec 2041: the harness checks' refresh timer.
   stopHarnessRefresher();
+  // Spec 2104 S2: the sign-in gate's re-check timer; held starts are not kept across a restart.
+  shutdownSignInGate();
   // Spec 2093: the load sampler's timer, and the session-token reader's.
   stopLoadHistory();
   stopSessionTokens();
@@ -676,6 +681,17 @@ async function bootSequence(): Promise<void> {
     log('ERROR', `Shellper session ${sessionId}: ${err.message}`);
   });
 
+  // Spec 2104 S1 (#2102): the relaunch of a crashed agent is held back until its harness signs
+  // in. The terminal stays (no restart-wait teardown) and says why.
+  shellperManager.on('session-relaunch-held', (sessionId: string, reason: string) => {
+    const ptySession = getTerminalManager().findByShellperSessionId(sessionId);
+    if (!ptySession) {
+      log('WARN', `Shellper session ${sessionId}'s relaunch is held back but no matching terminal session was found to keep`);
+      return;
+    }
+    ptySession.holdRelaunch(reason);
+  });
+
   // #1264: SessionManager stopped respawning a session for a reason the user
   // needs to see. Put it in the terminal itself, not just the Tower log — the
   // person affected is watching a pane that just went quiet, and has no reason
@@ -949,6 +965,16 @@ async function bootSequence(): Promise<void> {
     getTerminalsForWorkspace,
   });
 
+  // Spec 2104 S1–S2 (#2102): the sign-in gate, which every start of the Machine Manager or an
+  // architect asks first. Before boot completes, so no start can run without it.
+  const signInShellperManager = shellperManager;
+  initSignInGate({
+    snapshot: harnessSnapshot,
+    refreshHarness: refreshTowerHarness,
+    restartSignInScreens: (harness) => restartSignInScreens(harness, signInScreenCandidates(getTerminalManager(), signInShellperManager), log),
+    log,
+  });
+
   // Spec 399: Initialize cron scheduler after instances are ready.
   // Spec 1313 (Phase 6): cron delivers through the mailbox + gate via `deliverCronMessage`
   // (the same single gated path as `handleSend`) instead of a blind PTY write.
@@ -956,6 +982,8 @@ async function bootSequence(): Promise<void> {
     log,
     getKnownWorkspacePaths,
     deliver: (task, message) => deliverCronMessage(task, message, log),
+    // Spec 2104 (C2): a copy's tasks are held until `afx workspace cutover`.
+    isCopy: (workspacePath) => workspaceCopyOf(workspacePath) !== null,
     port,
   });
 

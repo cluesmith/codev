@@ -175,8 +175,9 @@ let localEnqueueObserver: ((event: LocalEnqueueEvent) => void) | null = null;
  * Spec 2093 (R4): the observer told of each local message {@link enqueue} persists, once, after its
  * row is written; null to stop. Every accepted local message passes through `enqueue` exactly once
  * and a refused one never does, so this is where the owner's messages through a UI are counted. An
- * observer that throws is logged and never refuses or loses the message. (The one caller inside a
- * transaction is {@link supersede}, cron's, whose sender is never counted.)
+ * observer that throws is logged and never refuses or loses the message. (The callers inside a
+ * transaction are {@link supersede}, cron's, and workspace import's first messages (Spec 2104);
+ * neither sender is ever counted, so a rollback leaves nothing counted that was not kept.)
  */
 export function setLocalEnqueueObserver(observer: ((event: LocalEnqueueEvent) => void) | null): void {
   localEnqueueObserver = observer;
@@ -187,7 +188,7 @@ function notifyLocalEnqueue(event: LocalEnqueueEvent): void {
   try {
     localEnqueueObserver(event);
   } catch (err) {
-    console.error(`[mailbox] enqueue observer failed: ${(err as Error).message}`);
+    console.error(`[inbox] enqueue observer failed: ${(err as Error).message}`);
   }
 }
 
@@ -240,7 +241,7 @@ function acceptedStateOf(
     case 'dismissed':
       return { state: 'dismissed', reason: null };
     case 'superseded':
-      throw new Error(`mailbox: remote row ${row.id} is superseded, which no remote row can be`);
+      throw new Error(`inbox: remote row ${row.id} is superseded, which no remote row can be`);
   }
 }
 
@@ -275,19 +276,19 @@ function mirrorChanged(db: Database.Database, changed: readonly ChangedRow[], no
 /** A remote sender as stored: validated, and rebuilt from its own fields only. */
 function checkRemoteSender(value: unknown): MailboxRemoteSender {
   const v = value as Partial<Record<keyof MailboxRemoteSender, unknown>> | null;
-  if (typeof v !== 'object' || v === null) throw new Error('mailbox: a remote sender must be an object');
+  if (typeof v !== 'object' || v === null) throw new Error('inbox: a remote sender must be an object');
   if (typeof v.towerId !== 'string' || v.towerId.length === 0) {
-    throw new Error('mailbox: a remote sender needs the sending Tower id');
+    throw new Error('inbox: a remote sender needs the sending Tower id');
   }
   // The slug rule the statement was verified by, and the frame's formatter checks: a stored
   // name that does not fit it is refused here too, rather than printed by `afx inbox`.
   if (typeof v.towerSlug !== 'string' || !SLUG_PATTERN.test(v.towerSlug)) {
-    throw new Error('mailbox: a remote sender needs a sending Tower slug that fits the slug rule');
+    throw new Error('inbox: a remote sender needs a sending Tower slug that fits the slug rule');
   }
   let address: MailboxRemoteSender['address'] = null;
   if (v.address !== null) {
     address = readWireSenderAddress(v.address);
-    if (address === null) throw new Error('mailbox: a remote sender address does not fit the payload rules');
+    if (address === null) throw new Error('inbox: a remote sender address does not fit the payload rules');
   }
   return { towerId: v.towerId, towerSlug: v.towerSlug, address };
 }
@@ -302,7 +303,7 @@ export function readRemoteSender(row: Pick<DbMailbox, 'remote_sender'>): Mailbox
   try {
     parsed = JSON.parse(row.remote_sender);
   } catch {
-    throw new Error('mailbox: a stored remote sender is not valid JSON');
+    throw new Error('inbox: a stored remote sender is not valid JSON');
   }
   return checkRemoteSender(parsed);
 }
@@ -315,7 +316,7 @@ export function readRemoteSender(row: Pick<DbMailbox, 'remote_sender'>): Mailbox
 function checkRemoteOwnerEmail(value: unknown): string | null {
   if (value === null) return null;
   if (!STATEMENT_FIELD_RULES.fromOwnerEmail(value)) {
-    throw new Error("mailbox: a remote owner email must fit the statement's email rule, or be null");
+    throw new Error("inbox: a remote owner email must fit the statement's email rule, or be null");
   }
   return value as string;
 }
@@ -376,10 +377,10 @@ export function enqueueRemote(
 ): RemoteEnqueueResult {
   const sender = checkRemoteSender(input.remote.sender);
   if (input.releaseHold && input.reason !== null) {
-    throw new Error('mailbox: mail held for release has had no gate attempt, so it has no reason');
+    throw new Error('inbox: a message held for release has had no gate attempt, so it has no reason');
   }
   if (typeof input.remote.messageId !== 'string' || input.remote.messageId.length === 0) {
-    throw new Error('mailbox: a remote row needs its message id');
+    throw new Error('inbox: a remote row needs its message id');
   }
   const ownerEmail = checkRemoteOwnerEmail(input.remote.ownerEmail);
   const row: DbMailbox = {
@@ -419,7 +420,7 @@ export function enqueueRemote(
     );
     if (!inserted) {
       const existing = getAccepted(db, sender.towerId, input.remote.messageId);
-      if (!existing) throw new Error('mailbox: an accepted-once insert conflicted with no row to answer from');
+      if (!existing) throw new Error('inbox: an accepted-once insert conflicted with no row to answer from');
       return { accepted: false, existing };
     }
     db.prepare(INSERT_SQL).run(row);
@@ -582,6 +583,11 @@ export interface HeldAgentCount {
   count: number;
   /** True if any of this agent's held rows has crossed the escalation age. */
   escalated: boolean;
+  /**
+   * Spec 2104 (F1): the gate detail of this agent's most recently updated counted row, or null
+   * when it has none. It names a harness first-run screen when the gate last saw one.
+   */
+  latestDetail: MailboxGateDetail | null;
 }
 
 /** Workspace-level held summary: total, whether any row is escalated, and the per-agent split. */
@@ -615,20 +621,37 @@ export function heldSummaryForWorkspace(
   scope: MailScope,
   now: number = Date.now()
 ): WorkspaceHeldSummary {
+  const eligible = `${SCOPE_MATCH} AND status = 'held' AND release_hold = 0 AND (not_before IS NULL OR not_before <= ?)`;
   const rows = db
     .prepare(
-      `SELECT to_agent AS toAgent, COUNT(*) AS count, MAX(escalated) AS esc FROM mailbox WHERE ${SCOPE_MATCH} AND status = 'held' AND release_hold = 0 AND (not_before IS NULL OR not_before <= ?) GROUP BY to_agent`
+      `SELECT to_agent AS toAgent, COUNT(*) AS count, MAX(escalated) AS esc FROM mailbox WHERE ${eligible} GROUP BY to_agent`
     )
     .all(scope, now) as Array<{ toAgent: string; count: number; esc: number }>;
+  // Each agent's newest counted row (Spec 2104 F1): its detail is the gate's latest reading of that screen.
+  const latest = db.prepare(
+    `SELECT detail FROM mailbox WHERE ${eligible} AND to_agent = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1`
+  );
   let total = 0;
   let escalated = false;
   const byAgent: HeldAgentCount[] = rows.map((r) => {
     total += r.count;
     const rowEsc = r.esc === 1;
     if (rowEsc) escalated = true;
-    return { toAgent: r.toAgent, count: r.count, escalated: rowEsc };
+    const newest = latest.get(scope, now, r.toAgent) as { detail: MailboxGateDetail | null } | undefined;
+    return { toAgent: r.toAgent, count: r.count, escalated: rowEsc, latestDetail: newest?.detail ?? null };
   });
   return { total, escalated, byAgent };
+}
+
+/**
+ * Every held row in this scope, held for release included: the mail that stays on this
+ * machine when the workspace is exported (Spec 2104). Counts only, never bodies.
+ */
+export function countHeld(db: Database.Database, scope: MailScope): number {
+  const row = db
+    .prepare(`SELECT COUNT(*) AS n FROM mailbox WHERE ${SCOPE_MATCH} AND status = 'held'`)
+    .get(scope) as { n: number };
+  return row.n;
 }
 
 /**

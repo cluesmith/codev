@@ -8,7 +8,8 @@
  *   Decisions file (`main-1` in both, so the ids collide), and `view-gamma` known and stopped. A
  *   Decisions row expands and rules through the dashboard's own card and route; a refusal keeps the
  *   draft; an item ruled in the dashboard's tab holds the Machine list's draft; Start on a stopped
- *   workspace moves it into the tree; the escape hatch (R19b) lists and starts workspaces; the
+ *   workspace moves it into the tree; a stopped workspace with open decisions and a retired config
+ *   shows nothing of either (Issue #2156); the escape hatch (R19b) lists and starts workspaces; the
  *   Machine Manager's pane offers Start only while it is not running, and nothing offers Restart.
  * - **Add and Stop (#2061).** `view-delta` is added through the Workspaces tab's form (a refused path keeps
  *   the form and says why) and lands open, in view and focused; its Stop asks in the row (Cancel,
@@ -651,6 +652,54 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await expectRunning(page, GAMMA, false);
   });
 
+  // Issue #2156: Tower serves information only on running workspaces. Gamma, stopped, is given an
+  // open decision and a retired config file: the page shows neither, and Tower reads neither.
+  test('a stopped workspace with open decisions and a broken config shows no count and no error (Issue #2156)', async ({ page }) => {
+    const retired = path.join(GAMMA, 'af-config.json');
+    writeDecisions(GAMMA, decisionsFile([{ id: 'main-7', ago: HOUR, question: 'Merge the gamma fix?' }]));
+    fs.writeFileSync(retired, '{}');
+    try {
+      await openTower(page);
+      const report = await keyedJson<{ workspaces: Array<Record<string, unknown>> }>(page, './api/machine');
+      expect(report.json.workspaces.find((w) => w.path === GAMMA)).toMatchObject({
+        name: 'view-gamma', running: false, agents: [],
+        repository: null, repositoryReason: null, decisionsFile: null, openDecisions: null, decisionsReason: null,
+      });
+      const route = await keyedJson<{ ok: boolean; code: string; message: string }>(page, `./workspace/${b64url(GAMMA)}/api/decisions`);
+      expect(route).toEqual({
+        status: 409,
+        json: { ok: false, code: 'workspace-stopped', message: 'view-gamma is not running, so its decisions are not read. Start it to see them.' },
+      });
+
+      // Workspaces: the stopped group's label counts workspaces only, and gamma's row carries no chip and no error.
+      await showMachineViewTab(page, 'Workspaces');
+      const group = realStoppedGroup(page);
+      await expect(group).toBeVisible({ timeout: 15_000 });
+      await expandRow(group);
+      const gamma = stoppedWorkspaceRow(page, 'view-gamma');
+      await expect(gamma).toBeVisible();
+      await expect(gamma.locator('.codev-machine-chip')).toHaveCount(0);
+      await expect(gamma.getByRole('alert')).toHaveCount(0);
+      await expect(gamma.getByRole('button', { name: 'Start view-gamma' })).toBeEnabled();
+      const folder = process.env.CODEV_2045_SCREENSHOTS;
+      if (folder) {
+        const out = path.resolve(folder);
+        if (!path.relative(REPO_ROOT, out).startsWith('..')) throw new Error(`Screenshots show this machine's paths; refusing a folder inside the repository: ${out}`);
+        fs.mkdirSync(out, { recursive: true });
+        await page.screenshot({ path: path.join(out, 'issue-2156-stopped-broken-config.png') });
+      }
+
+      // Decisions: once read (rows, or none open), nothing of gamma's.
+      await showMachineViewTab(page, 'Decisions');
+      await expect(decisionRows(page).first().or(decisionsSection(page).getByText('No decisions are open.'))).toBeVisible({ timeout: 15_000 });
+      await expect(decisionRefs(page).filter({ hasText: 'view-gamma' })).toHaveCount(0);
+      await expect(decisionsSection(page).getByRole('alert')).toHaveCount(0);
+    } finally {
+      fs.rmSync(retired, { force: true });
+      fs.rmSync(path.join(GAMMA, DECISIONS_FILE), { force: true });
+    }
+  });
+
   test("with the pane's script blocked, the hatch on Overview lists the running workspaces: a link opens a dashboard in another tab, and Start starts a stopped one (R19b)", async ({ page, context }) => {
     await page.route(PANE_SCRIPT_URL, (route) => route.fulfill({ status: 404, body: 'not found' }));
     await openTower(page);
@@ -847,15 +896,15 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await showMachineViewTab(page, 'Workspaces');
     await expect(treeRow(page, 'codev')).toBeVisible({ timeout: 15_000 });
 
-    // Workspaces: decisions first, then asking, then activity; open where something needs or does
-    // work. Architects: main, then by name (`ide`, not running, included). Builders: asking, gate,
-    // working, idle, exited.
+    // Workspaces: by name (Issue #2138), so shop-api's open decision and docs-site's asking architect
+    // do not move them ahead; open where something needs or does work. Architects: main, then by name
+    // (`ide`, not running, included). Builders: asking, gate, working, idle, exited.
     expect(await rowNames(page)).toEqual([
       'codev', 'main', 'aspir-2045', 'air-2044', 'bugfix-2039', '2 finished builders',
       'ide', 'pir-1980', 'review', 'aspir-1990', 'aspir-2033',
-      'shop-api', 'no architect', 'bugfix-321',
       'docs-site', 'main',
       'mobile-app',
+      'shop-api', 'no architect', 'bugfix-321',
       'Stopped workspaces · 3',
     ]);
     await expect(treeRow(page, 'codev')).toContainText('2 architects · 8 builders');
@@ -924,8 +973,9 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     expect(await focusedRow(page)).toBe('Stopped workspaces · 3');
     await page.keyboard.press('ArrowRight');
     await expect(treeRow(page, 'Stopped workspaces · 3')).toHaveAttribute('aria-expanded', 'true');
+    // Stopped workspaces by name too, not by when each was last used (Issue #2138).
     await page.keyboard.press('ArrowDown');
-    expect(await focusedRow(page)).toBe('old-api');
+    expect(await focusedRow(page)).toBe('blog');
     await page.keyboard.press('Home');
     expect(await focusedRow(page)).toBe('codev');
 
@@ -1304,9 +1354,9 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
       // architect that is not running); main and air-2044 working. The finished spir-2010 and
       // bugfix-2001, and the exited aspir-2033, are left out.
       /^codev.*2 decisions.*2 architects · 5 builders · 2 working18\.4M1 h 48 min$/,
-      /^shop-api.*1 decision.*1 builder4\.1M36 min$/,
       /^docs-site.*1 asking.*1 architect920K0 min$/,
       /^mobile-app.*1 architect00 min$/,
+      /^shop-api.*1 decision.*1 builder4\.1M36 min$/,
     ], { timeout: 15_000 });
     await expect(table.locator('tfoot tr')).toHaveText(/^All23\.4M2 h 24 min$/);
     await expect(workspaces.locator('.codev-machine-overview__table-note')).toHaveText(

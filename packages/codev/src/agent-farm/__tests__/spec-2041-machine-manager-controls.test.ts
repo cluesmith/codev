@@ -53,11 +53,13 @@ const {
   getMachineManagerStatus,
   getMachineManagerTerminalId,
   MACHINE_MANAGER_READY_GRACE_MS,
+  NOT_READY_SAMPLE_MS,
+  notReadyReason,
 } = await import('../servers/machine-manager.js');
 
 /** `MachineManagerState`'s fields, each named once: the compiler fails this if one is added or dropped. */
 const STATE_FIELDS = Object.keys({
-  state: true, harness: true, reason: true, readinessKnown: true, address: true, since: true, terminalId: true,
+  state: true, harness: true, reason: true, firstRunScreen: true, signInNotChecked: true, readinessKnown: true, address: true, since: true, terminalId: true,
 } satisfies Record<keyof MachineManagerState, true>).sort();
 
 /** A fake terminal: the screen mirror the readiness watch reads, and the exit hook. */
@@ -236,6 +238,51 @@ describe('Spec 2041 — readiness (test 4a, state half)', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(getMachineManagerStatus()).toMatchObject({ state: 'running', readinessKnown: true, reason: null });
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  // Spec 2104 (F1, #2047): a first-run screen the render gate names is not ready AT ONCE, its
+  // reason the screen's words (the text `afx manager status`, `afx machine`, `GET /api/machine` and the
+  // notification carry), and its state names the screen for the page.
+  it('Spec 2104 F1: a named first-run screen is not ready at once, with its words and the screen; each change of screen is said; ready once answered', async () => {
+    bootScreen = 'onboarding';
+    await startMachineManager();
+    await vi.advanceTimersByTimeAsync(0);
+    const onboarding = getMachineManagerStatus();
+    expect(onboarding).toMatchObject({ state: 'not-ready', readinessKnown: true, firstRunScreen: 'onboarding' });
+    expect(onboarding.reason).toBe(
+      "waiting for your answer in its terminal: Claude Code's first-run setup asks you to choose its theme. " +
+      "Run `afx manager attach` to answer it, or answer it in its pane on Tower's page",
+    );
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({ type: 'machine-manager-not-ready', title: 'Machine Manager not ready', body: onboarding.reason });
+
+    // The person picks a theme; Claude Code asks them to sign in next.
+    current().draw('sign-in');
+    await vi.advanceTimersByTimeAsync(NOT_READY_SAMPLE_MS);
+    const signIn = getMachineManagerStatus();
+    expect(signIn).toMatchObject({ state: 'not-ready', firstRunScreen: 'sign-in' });
+    expect(signIn.reason).toMatch(/^waiting for you to sign in\. Run `afx manager attach`/);
+    // One notification per launch.
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    current().draw('folder-trust');
+    await vi.advanceTimersByTimeAsync(NOT_READY_SAMPLE_MS);
+    expect(getMachineManagerStatus()).toMatchObject({ state: 'not-ready', firstRunScreen: 'folder-trust' });
+    expect(getMachineManagerStatus().reason).toMatch(/^waiting for your answer in its terminal: Claude Code asks whether to trust this folder\./);
+
+    current().draw('ready');
+    await vi.advanceTimersByTimeAsync(NOT_READY_SAMPLE_MS);
+    expect(getMachineManagerStatus()).toMatchObject({ state: 'running', readinessKnown: true, reason: null, firstRunScreen: null });
+  });
+
+  it("Spec 2104 F1: a screen the recognizer does not know keeps today's reason, and names no screen", async () => {
+    bootScreen = 'trust';
+    await startMachineManager();
+    await vi.advanceTimersByTimeAsync(MACHINE_MANAGER_READY_GRACE_MS + 1_000);
+    const notReady = getMachineManagerStatus();
+    expect(notReady).toMatchObject({ state: 'not-ready', firstRunScreen: null });
+    expect(notReady.reason).toBe(notReadyReason(MACHINE_MANAGER_READY_GRACE_MS));
+    expect(notReady.reason).toContain('has not reached its ready prompt within 45 s');
   });
 
   it('a slow boot that reaches its prompt inside the grace period raises no notification', async () => {

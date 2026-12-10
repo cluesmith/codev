@@ -16,6 +16,7 @@ import { gatherBuilderActivity, type BuilderActivity } from '../lib/builder-acti
 import type { Builder } from '../types.js';
 import type { OverviewBuilder, OverviewData } from '@cluesmith/codev-types';
 import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
+import { firstRunWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
@@ -23,7 +24,7 @@ import { renderRemoteMessagingLine } from './peer-status.js';
 import { renderMachineManagerUnderTower } from './manager.js';
 import { printable, readHolds, type HoldsRead } from '../lib/worktree-hold.js';
 import { comparablePath } from '../lib/builder-scaffold.js';
-import type { MachineManagerState } from '@cluesmith/codev-types';
+import { formatCopyNotice, type HeldStart, type MachineManagerState, type SignInNotChecked } from '@cluesmith/codev-types';
 import chalk from 'chalk';
 
 /**
@@ -106,6 +107,8 @@ interface BuilderLiveView {
   terminal: { live: boolean | null; lastDataAt: string | null };
   /** Held mail addressed to the builder (Spec 1313); 0 when unknown. */
   heldCount: number;
+  /** Spec 2104 (F1): the words for the first-run screen its held mail waits on, else null. */
+  waiting: string | null;
   /** Session and process activity; null unless `--activity`. */
   activity: BuilderActivity | null;
 }
@@ -156,10 +159,20 @@ function buildLiveViews(
       porch: porch.get(builder.worktree) ?? { phase: null, gate: null },
       terminal: { live: overview ? live !== undefined : null, lastDataAt: live?.lastDataAt ?? null },
       heldCount: live?.heldCount ?? 0,
+      waiting: firstRunWaiting(overview, builder.id),
       activity: activity?.get(builder.id) ?? null,
     });
   }
   return views;
+}
+
+/**
+ * Spec 2104 (F1): the words for the harness first-run screen `agent`'s held mail waits on, read
+ * from the gate detail on its newest held row (`OverviewData.heldDetails`); null when it names
+ * none, or when Tower could not be asked.
+ */
+function firstRunWaiting(overview: OverviewData | null, agent: string): string | null {
+  return firstRunWords(overview?.heldDetails?.[agent.toLowerCase()]);
 }
 
 /** `"6m ago"` / `"just now"` for an ISO time; `"unknown"` when it cannot be read. */
@@ -190,12 +203,12 @@ function gateCell(gate: PorchState['gate']): string {
  */
 function renderMailboxSummary(heldCount: number, escalated: boolean): void {
   if (heldCount === 0) {
-    logger.kv('Held mail', chalk.gray('none'));
+    logger.kv('Held messages', chalk.gray('none'));
     return;
   }
-  logger.kv('Held mail', escalated ? chalk.yellow(`${heldCount} (escalated)`) : String(heldCount));
+  logger.kv('Held messages', escalated ? chalk.yellow(`${heldCount} (escalated)`) : String(heldCount));
   if (escalated) {
-    logger.info('  Mail has been held past its escalation age — a stuck composer may be starving delivery.');
+    logger.info('  Messages have been held past their escalation age — a stuck composer may be starving delivery.');
     logger.info(`  Inspect: ${chalk.cyan('afx inbox')}   ·   clear a stuck composer: ${chalk.cyan('afx interrupt <id>')}`);
   }
 }
@@ -253,6 +266,7 @@ function renderBuilders(
       cells.push(n > 0 ? chalk.yellow(String(n)) : chalk.gray('0'));
     }
     logger.row(cells, widths);
+    if (view.waiting) logger.info(`  ${chalk.yellow(`↳ ${view.waiting}`)}`);
   }
 }
 
@@ -360,6 +374,8 @@ function emitStatusJson(params: {
   // for tooling — `JSON.stringify` would otherwise drop an `undefined` key.
   workspace: { path: string; name: string | null; active: boolean };
   architects: Array<{ name: string }>;
+  // Spec 2104 (F1): each architect's first-run screen words (by name lowercased), from the overview.
+  overview: OverviewData | null;
   ownerFilter: string | undefined;
   // Issue #1227: null (not omitted) when Tower is down or the running Tower
   // predates these fields — same nullable-not-optional contract as `workspace.name`.
@@ -369,6 +385,12 @@ function emitStatusJson(params: {
   mailbox: { heldCount: number; escalated: boolean };
   // Spec 2041: the Machine Manager's state; null when Tower is down or predates it.
   machineManager: MachineManagerState | null;
+  // Spec 2104 (S1): architects held back because their harness reports signed out; null when
+  // Tower is down or predates it.
+  heldForSignIn: HeldStart[] | null;
+  // Spec 2104 (S1): architects started without a sign-in check (their command names no known
+  // harness); null when Tower is down or predates it.
+  signInNotChecked: SignInNotChecked[] | null;
   visible: Builder[];
   views: Map<string, BuilderLiveView>;
   // Spec 1448: every held worktree under .builders/ (owner filters do not apply); null with
@@ -376,7 +398,7 @@ function emitStatusJson(params: {
   holds: HoldJson[] | null;
   holdsError: string | null;
 }): void {
-  const { tower, workspace, architects, visible, views, ownerFilter, fleet, mailbox, machineManager, holds, holdsError } = params;
+  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, machineManager, heldForSignIn, signInNotChecked, holds, holdsError } = params;
 
   const payload = {
     // `running: false` covers both a Tower that is down and one that took the connection but did
@@ -390,8 +412,10 @@ function emitStatusJson(params: {
     fleet,
     mailbox,
     machineManager,
+    heldForSignIn,
+    signInNotChecked,
     ownerFilter: ownerFilter ?? null,
-    architects: architects.map((a) => ({ name: a.name ?? 'main' })),
+    architects: architects.map((a) => ({ name: a.name ?? 'main', waiting: firstRunWaiting(overview, a.name ?? 'main') })),
     builders: visible.map((b) => ({
       id: b.id,
       name: b.name,
@@ -423,6 +447,7 @@ function liveJson(view: BuilderLiveView) {
     gate: view.porch.gate,
     lastActivityAt: view.terminal.lastDataAt,
     terminalLive: view.terminal.live,
+    waiting: view.waiting,
     activity: view.activity,
   };
 }
@@ -481,11 +506,15 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       rssKb: null,
       unregisteredShellperCount: null,
     };
+    let heldForSignIn: HeldStart[] | null = null;
+    let signInNotChecked: SignInNotChecked[] | null = null;
     if (towerRunning) {
       const ws = await client.getWorkspaceStatus(workspacePath);
       if (ws) {
         workspaceName = ws.name;
         workspaceActive = ws.active;
+        heldForSignIn = ws.heldForSignIn ?? null;
+        signInNotChecked = ws.signInNotChecked ?? null;
       }
       const health = await client.getHealth();
       if (health) {
@@ -499,12 +528,15 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       tower,
       workspace: { path: workspacePath, name: workspaceName ?? null, active: workspaceActive },
       architects,
+      overview,
       visible,
       views,
       ownerFilter,
       fleet,
       mailbox: mailboxSummary,
       machineManager,
+      heldForSignIn,
+      signInNotChecked,
       holds: holdsJson(holds, builders),
       holdsError: holds.ok ? null : holds.reason,
     });
@@ -546,6 +578,8 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       const statusText = workspaceStatus.active ? chalk.green('active') : chalk.gray('inactive');
       logger.kv('Workspace', workspaceStatus.name);
       logger.kv('  Status', statusText);
+      // Spec 2104 (C1): a copy says so until `afx workspace cutover`.
+      if (workspaceStatus.copyOf) logger.kv('  Copy', chalk.yellow(printable(formatCopyNotice(workspaceStatus.copyOf))));
       logger.kv('  Terminals', workspaceStatus.terminals.length);
 
       if (workspaceStatus.terminals.length > 0) {
@@ -574,6 +608,9 @@ export async function status(options: StatusOptions = {}): Promise<void> {
             const termIdValue = term.terminalId ?? term.id;
             const termId = ` terminal=${termIdValue}`;
             logger.info(`  ${chalk.cyan(name)} (${pid}${port}${termId})`);
+            // Spec 2104 (F1): the first-run screen its held mail waits on, by name.
+            const waiting = firstRunWaiting(overview, term.architectName || 'main');
+            if (waiting) logger.info(`    ${chalk.yellow(`↳ ${waiting}`)}`);
           }
         }
 
@@ -584,6 +621,27 @@ export async function status(options: StatusOptions = {}): Promise<void> {
             const typeColor = term.type === 'dev' ? chalk.green : chalk.gray;
             logger.info(`  ${typeColor(term.type)} - ${term.label} (${term.active ? 'active' : 'stopped'})`);
           }
+        }
+      }
+
+      // Spec 2104 (S1): architects Tower holds back because their harness reports signed out.
+      const heldArchitects = workspaceStatus.heldForSignIn ?? [];
+      if (heldArchitects.length > 0) {
+        logger.blank();
+        logger.info('Architects not started:');
+        for (const held of heldArchitects) {
+          logger.info(`  ${chalk.cyan(printable(held.agent))}  ${chalk.yellow(held.words)}`);
+        }
+      }
+
+      // Spec 2104 (S1): architects started without a sign-in check, their command naming no
+      // harness Codev knows; the words name the setting that tells Tower its harness.
+      const notChecked = workspaceStatus.signInNotChecked ?? [];
+      if (notChecked.length > 0) {
+        logger.blank();
+        logger.info('Sign-in not checked:');
+        for (const note of notChecked) {
+          logger.info(`  ${chalk.cyan(printable(note.agent))}  ${note.words}`);
         }
       }
 

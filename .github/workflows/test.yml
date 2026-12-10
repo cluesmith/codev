@@ -44,17 +44,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'pnpm'
-
       - name: Install dependencies
-        run: pnpm install
+        uses: ./.github/actions/install-deps
+
+      - name: Check node-pty loads
+        run: node scripts/ci/check-node-pty.mjs
 
       # Spec 1658: /tmp does not exist on native Windows; every /tmp in code that
       # runs there is explained (runtime POSIX notes, test allowlist).
@@ -181,17 +175,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'pnpm'
-
       - name: Install dependencies
-        run: pnpm install
+        uses: ./.github/actions/install-deps
 
       # Root cause of #1502: `--with-deps` runs `apt-get update` to install Chromium's
       # system libraries, and that apt index fetch intermittently stalls indefinitely
@@ -224,17 +209,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'pnpm'
-
       - name: Install dependencies
-        run: pnpm install
+        uses: ./.github/actions/install-deps
 
       # The fixture page runs the dashboard under vite, which resolves these from their dist.
       - name: Build types package
@@ -277,17 +253,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'pnpm'
-
       - name: Install dependencies
-        run: pnpm install
+        uses: ./.github/actions/install-deps
+
+      - name: Check node-pty loads
+        run: node scripts/ci/check-node-pty.mjs
 
       - name: Build sdk package
         working-directory: packages/sdk
@@ -316,17 +286,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'pnpm'
-
       - name: Install dependencies
-        run: pnpm install
+        uses: ./.github/actions/install-deps
+
+      - name: Check node-pty loads
+        run: node scripts/ci/check-node-pty.mjs
 
       - name: Build sdk package
         working-directory: packages/sdk
@@ -355,17 +319,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'pnpm'
-
       - name: Install dependencies
-        run: pnpm install
+        uses: ./.github/actions/install-deps
 
       - name: Build sdk package
         working-directory: packages/sdk
@@ -406,4 +361,11 @@ jobs:
       - name: Verify install from tarball
         working-directory: packages/codev
         run: node scripts/verify-install.mjs cluesmith-codev-*.tgz ../core/cluesmith-codev-core-*.tgz ../sdk/cluesmith-codev-sdk-*.tgz ../types/cluesmith-codev-types-*.tgz
+
+      # #2155: the Work and Decisions views another page imports (workspace-views/), from the same
+      # tarballs: installed into an empty project that has only React, install scripts off; a
+      # consumer type-checked against the folder's declarations, and one card rendered in jsdom.
+      - name: Verify the workspace-views folder from the tarball
+        working-directory: packages/codev
+        run: node scripts/verify-workspace-views.mjs cluesmith-codev-*.tgz ../core/cluesmith-codev-core-*.tgz ../sdk/cluesmith-codev-sdk-*.tgz ../types/cluesmith-codev-types-*.tgz
 

@@ -36,7 +36,11 @@ import {
   setArchitectByName,
   getRegisteredWorkspaces,
   setWorkspaceAddressName,
+  workspaceCopyOf,
+  pendingTrustOffer,
+  importedBuilderOfCopy,
 } from '../state.js';
+import { stoppedImportedBuilderText } from '../lib/workspace-import/builder-notices.js';
 import { isSameWorkspace, validateProposedName, workspaceAddressName } from '../utils/workspace-address.js';
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
@@ -48,6 +52,7 @@ import {
   LEGACY_WEB_KEY_HEADER,
   VSCODE_USER_SENDER,
   DECISIONS_TAB_SENDER,
+  DECISIONS_API,
   TOWER_LIVENESS_ROUTE,
   REMOTE_HELD_ON_FAULT_ERROR,
   REMOTE_REFUSED_ERROR,
@@ -60,6 +65,7 @@ import { isInsideCodevSession } from '../../terminal/shellper-endpoint.js';
 import {
   isRateLimited,
   normalizeWorkspacePath,
+  getWorkspaceName,
   getLanguageForExt,
   workspaceFileHeaders,
   serveStaticFile,
@@ -69,7 +75,7 @@ import {
 } from './tower-utils.js';
 import { PaneAssets, acceptsGzip, PANE_IMMUTABLE_CACHE } from './pane-assets.js';
 import { handleTunnelEndpoint } from './tower-tunnel.js';
-import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
+import { TUNNEL_PROXY_HEADER, isOverTunnel, notOverTunnelMessage } from '../lib/tunnel-client.js';
 import { logSafe } from '../utils/log-safe.js';
 import { handleIdeApi, ensureIdeServerLive, ideAvailability, machineIdeAvailability } from './ide-server.js';
 import { matchIdePrefix, forwardIdeHttp } from './ide-forward.js';
@@ -77,7 +83,7 @@ import { getWorktreeConfig, getActivityHooks, getResolvedCommands } from '../uti
 import { windowsShellRequest } from '../../lib/platform/windows/git-bash-launch.js';
 import { commandLaunch } from '../../lib/platform/command-launch.js';
 import { ensureCodevConfigWatcher } from './codev-config-watcher.js';
-import { handleDecisionsGet, handleDecisionsImage, handleDecisionsRule } from './decisions/routes.js';
+import { handleDecisionsGet, handleDecisionsImage, handleDecisionsRule, handleDecisionsWorkspaceStopped } from './decisions/routes.js';
 import { decisionsFilePresent } from './decisions/file.js';
 import { hasTeam, loadTeamMembers, loadMessages, type TeamMember, type TeamMessage } from '../../lib/team.js';
 import { fetchTeamGitHubData, type TeamMemberGitHubData } from '../../lib/team-github.js';
@@ -165,6 +171,8 @@ import {
   launchInstance,
   killTerminalWithShellper,
   instancesReady,
+  isWorkspaceRunning,
+  holdsTerminals,
   stopInstance,
   addArchitect,
   removeArchitect,
@@ -189,7 +197,7 @@ import {
 } from '../../lib/github.js';
 import type { IssueSearchItem, IssueSearchResponse } from '@cluesmith/codev-types';
 import { computeAnalytics } from './analytics.js';
-import { getAllTasks, executeTask, getTaskId } from './tower-cron.js';
+import { cronHold, getAllTasks, executeTask, getTaskId } from './tower-cron.js';
 import { getGlobalDb, GLOBAL_CURRENT_VERSION } from '../db/index.js';
 import { listProcessCensus } from './process-census.js';
 import { containsBuildersSegment } from '../utils/builder-worktree-identity.js';
@@ -205,6 +213,7 @@ import { readMachineDecisions, towerMachineDecisionsSources } from './machine-de
 import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources } from './machine-agents.js';
 import { readMachineUsage, towerMachineUsageSources } from './machine-usage.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
+import { CUTOVER_ROUTE, IMPORT_RECORDS_ROUTE, handleCutover, handleImportRecords, towerWorkspaceImportDeps } from './workspace-import.js';
 import type { CronTask } from './tower-cron.js';
 import {
   getWorkspaceTerminals,
@@ -220,6 +229,7 @@ import {
   saveFileTab,
   deleteFileTab,
   getRehydratedTerminalsEntry,
+  getRehydratedWorkspace,
   isStartupReconcileSettled,
   whenStartupReconcileSettled,
   getTerminalSessionById,
@@ -227,6 +237,7 @@ import {
   updateTerminalLabel,
 } from './tower-terminals.js';
 import { getMachineManagerStatus, isMachineManagerTerminal, machineManagerAction } from './machine-manager.js';
+import { signInGate } from './sign-in-gate.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -386,6 +397,21 @@ const ROUTES: Record<string, RouteEntry> = {
       () => ctx.getShellperManager()?.socketDir ?? null,
       // The workspace left Recent, and mail it sent to other workspaces may have been cancelled.
       () => ctx.broadcastNotification({ type: 'overview-changed', title: 'Workspace removed', body: 'records purged' }),
+    )),
+  // Spec 2104: the rows of `afx workspace import`, written once its files are in place;
+  // `dryRun` reports every refusal without writing. Also records the answer to a trust offer.
+  [`POST ${IMPORT_RECORDS_ROUTE}`]: (req, res, _url, ctx) =>
+    handleImportRecords(req, res, towerWorkspaceImportDeps(
+      homedir,
+      // A new workspace is listed.
+      () => ctx.broadcastNotification({ type: 'overview-changed', title: 'Workspace imported', body: 'records written' }),
+    )),
+  // Spec 2104 (C6): declare a copy the live workspace. Never sends anything to another Tower.
+  [`POST ${CUTOVER_ROUTE}`]: (req, res, _url, ctx) =>
+    handleCutover(req, res, towerWorkspaceImportDeps(
+      homedir,
+      // Its copy label clears in every window.
+      () => ctx.broadcastNotification({ type: 'overview-changed', title: 'Workspace cut over', body: 'now the live one' }),
     )),
   'POST /api/send':       (req, res, _url, ctx) => handleSend(req, res, ctx),
   'GET /api/inbox':       (_req, res, url) => handleInboxList(res, url),
@@ -1003,7 +1029,7 @@ function handleShutdown(req: http.IncomingMessage, res: http.ServerResponse, ctx
   const remote = logSafe(req.socket.remoteAddress ?? 'unknown', 64);
   const ua = logSafe(req.headers['user-agent']) || 'none';
   const sourceText = `remote=${remote} ua="${ua}"`;
-  if (req.headers[TUNNEL_PROXY_HEADER] !== undefined) {
+  if (isOverTunnel(req)) {
     ctx.log('WARN', `Shutdown request REJECTED — arrived via tunnel proxy (${sourceText} via=tunnel)`);
     res.writeHead(403, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'shutdown is local-only' }));
@@ -1069,6 +1095,8 @@ async function handleListWorkspaces(res: http.ServerResponse): Promise<void> {
     active: i.running,
     proxyUrl: i.proxyUrl,
     terminals: i.terminals.length,
+    // Spec 2104 (C1): null unless the workspace is a copy not yet cut over.
+    copyOf: workspaceCopyOf(i.workspacePath),
   }));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ workspaces }));
@@ -1134,6 +1162,10 @@ async function handleAddArchitect(
       name: result.name,
       terminalId: result.terminalId,
       ...(result.mailNotice ? { mailNotice: result.mailNotice } : {}),
+      // Spec 2104 (S1): not started because its harness reports signed out.
+      ...(result.held ? { held: result.held } : {}),
+      // Spec 2104 (S1): started without a sign-in check, its command naming no known harness.
+      ...(result.signInNotChecked ? { signInNotChecked: result.signInNotChecked } : {}),
     }));
   } else {
     // Distinguish "workspace not active" (404) from validation errors (400).
@@ -1359,6 +1391,12 @@ async function handleWorkspaceAction(
         name: instance.workspaceName,
         active: instance.running,
         terminals: instance.terminals,
+        // Spec 2104 (C1): `afx status` labels a copy until it is cut over.
+        copyOf: workspaceCopyOf(instance.workspacePath),
+        // Spec 2104 (S1): architects held back because their harness reports signed out.
+        heldForSignIn: signInGate()?.heldStarts(instance.workspacePath) ?? [],
+        // Spec 2104 (S1): architects started without a sign-in check (no known harness).
+        signInNotChecked: signInGate()?.notCheckedStarts(instance.workspacePath) ?? [],
       })
     );
     return;
@@ -1377,7 +1415,20 @@ async function handleWorkspaceAction(
     const result = await launchInstance(workspacePath);
     if (result.success) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, adopted: result.adopted, ...(result.mailNotices ? { mailNotices: result.mailNotices } : {}) }));
+      res.end(JSON.stringify({
+        success: true,
+        adopted: result.adopted,
+        ...(result.mailNotices ? { mailNotices: result.mailNotices } : {}),
+        // Spec 2104 (C1): `afx workspace start` labels a copy until it is cut over.
+        copyOf: workspaceCopyOf(workspacePath),
+        // Spec 2104 (F2): a trust offer still waiting for the person. Tower only reports it;
+        // `afx workspace start`, in the person's terminal, is what makes the offer.
+        pendingTrustOffer: pendingTrustOffer(workspacePath),
+        // Spec 2104 (S1): architects held back because their harness reports signed out.
+        held: result.held ?? [],
+        // Spec 2104 (S1): architects started without a sign-in check (no known harness).
+        signInNotChecked: result.signInNotChecked ?? [],
+      }));
     } else {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: false, error: result.error }));
@@ -2544,7 +2595,7 @@ async function notifyHubOfRuling(workspacePath: string, message: string, log: Ro
   }
   const stored = getMailboxById(db, row.id);
   const fate = stored?.status === 'delivered' ? 'delivered' : `held (${stored?.reason ?? 'unknown'})`;
-  log('INFO', `Decisions notice ${fate} → ${toAgent} @ ${path.basename(workspacePath)} (mailbox ${row.id.slice(0, 8)}...)`);
+  log('INFO', `Decisions notice ${fate} → ${toAgent} @ ${path.basename(workspacePath)} (message id ${row.id.slice(0, 8)}...)`);
 }
 
 /**
@@ -2562,10 +2613,10 @@ function holdAndRespond(
   const row = enqueueMailbox(getGlobalDb(), { ...input, reason });
   ctx.log(
     'INFO',
-    `Message held (${reason}) → ${input.toAgent} @ ${scopeLabel(input.workspacePath)} (mailbox ${row.id.slice(0, 8)}...)`,
+    `Message held (${reason}) → ${input.toAgent} @ ${scopeLabel(input.workspacePath)} (message id ${row.id.slice(0, 8)}...)`,
   );
   // A new held row appeared → refresh the held-count indicator (Spec 1313, Phase 7).
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}`, workspace: input.workspacePath ?? undefined });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held messages changed', body: `held ${reason}`, workspace: input.workspacePath ?? undefined });
   sendJson(res, 200, {
     ok: true,
     terminalId: input.terminalId ?? null,
@@ -2732,7 +2783,7 @@ function handleDelayedSend(
     notBefore,
   });
   // A new held (scheduled) row appeared → refresh the held-count indicator (Phase 7).
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'scheduled', workspace: workspacePath ?? undefined });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held messages changed', body: 'scheduled', workspace: workspacePath ?? undefined });
 
   if (interrupt) {
     // Change 2 reshape: an in-memory timer that fires ONLY the Ctrl+C at due time. It writes
@@ -2791,7 +2842,7 @@ function handleDelayedSend(
   // A normal delayed send keeps NO timer: the persisted `not_before` row is delivered by the
   // gated backstop drainer once due — durable across restart by construction.
 
-  ctx.log('INFO', `Message scheduled (+${deliverAfter}s): ${from ?? 'unknown'} → ${toAgent} (mailbox ${row.id.slice(0, 8)}...)`);
+  ctx.log('INFO', `Message scheduled (+${deliverAfter}s): ${from ?? 'unknown'} → ${toAgent} (message id ${row.id.slice(0, 8)}...)`);
   sendJson(res, 200, {
     ok: true,
     terminalId,
@@ -2803,6 +2854,20 @@ function handleDelayedSend(
     notBefore,
     bodyLength: Buffer.byteLength(params.message, 'utf8'),
   });
+}
+
+/**
+ * Spec 2104 C5: a send to a builder with no live terminal, when the builder came by import and
+ * its workspace is still a copy, is refused rather than held: its original may still be running
+ * on the source Tower, and held mail would wait for a builder nobody has resumed here. Answers
+ * `409 STOPPED_IMPORTED` and returns true when it refused; otherwise sends nothing. After
+ * cutover, and for a builder that did not come by import, the send is held as before.
+ */
+function refusedAsStoppedImported(res: http.ServerResponse, workspacePath: string, builderId: string): boolean {
+  const imported = importedBuilderOfCopy(workspacePath, builderId);
+  if (imported === null) return false;
+  sendJson(res, 409, { error: 'STOPPED_IMPORTED', message: stoppedImportedBuilderText(builderId, imported) });
+  return true;
 }
 
 async function handleSend(
@@ -2999,6 +3064,7 @@ async function handleSend(
     if (result.code === 'NOT_FOUND' && !escape && !interrupt) {
       const reg = resolveAgentInRegistry(address, sender);
       if (!isResolveError(reg)) {
+        if (reg.kind === 'builder' && refusedAsStoppedImported(res, reg.workspacePath, reg.agent)) return;
         holdAndRespond(
           res,
           ctx,
@@ -3047,6 +3113,8 @@ async function handleSend(
       });
       return;
     }
+    // The Machine Manager (no workspace) and architects never came by import as builders.
+    if (result.workspacePath !== null && !isArchitectTarget && refusedAsStoppedImported(res, result.workspacePath, toAgent)) return;
     holdAndRespond(
       res,
       ctx,
@@ -3326,12 +3394,12 @@ async function handleSend(
   const detail = stored?.detail ?? null;
   ctx.log(
     'INFO',
-    `Message held (${formatVerdict(reason, detail)}): ${from ?? 'unknown'} → ${toAgent} (mailbox ${row.id.slice(0, 8)}...)`,
+    `Message held (${formatVerdict(reason, detail)}): ${from ?? 'unknown'} → ${toAgent} (message id ${row.id.slice(0, 8)}...)`,
   );
   // The message stayed held → a new held row is in the set; refresh the indicator
   // count (Spec 1313, Phase 7). The delivered branch above needs no fire — the
   // delivery path's onHeldStateChange already broadcast when the row left the set.
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: `held ${reason}`, workspace: result.workspacePath ?? undefined });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held messages changed', body: `held ${reason}`, workspace: result.workspacePath ?? undefined });
   sendJson(res, 200, {
     ok: true,
     terminalId: result.terminalId,
@@ -3472,7 +3540,7 @@ function handleInboxDismiss(
   const dismissing = getMailboxById(db, id);
   if (dismissMailbox(db, id)) {
     ctx.broadcastNotification({
-      type: 'overview-changed', title: 'Held mail changed', body: 'dismissed', workspace: dismissing?.workspace_path ?? undefined,
+      type: 'overview-changed', title: 'Held messages changed', body: 'dismissed', workspace: dismissing?.workspace_path ?? undefined,
     });
     ctx.log('INFO', `Inbox: dismissed held message ${id.slice(0, 8)}...`);
     sendJson(res, 200, { ok: true, kind: 'mailbox' } satisfies InboxDismissResponse);
@@ -3491,7 +3559,7 @@ function handleInboxDismiss(
         });
         return;
       }
-      ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'dismissed' });
+      ctx.broadcastNotification({ type: 'overview-changed', title: 'Held messages changed', body: 'dismissed' });
       ctx.log('INFO', `Inbox: dismissed message ${id.slice(0, 8)}... waiting for a peer; it is not sent`);
       sendJson(res, 200, { ok: true, kind: 'outbox', peer } satisfies InboxDismissResponse);
       return;
@@ -3524,8 +3592,8 @@ async function handleInboxRelease(
     return;
   }
   const id = decodeURIComponent(match[1]);
-  if (req.headers[TUNNEL_PROXY_HEADER] !== undefined) {
-    sendJson(res, 403, { error: 'NOT_OVER_TUNNEL', message: "Releasing a message is done on this Tower's own machine, not through Codev Cloud." });
+  if (isOverTunnel(req)) {
+    sendJson(res, 403, { error: 'NOT_OVER_TUNNEL', message: notOverTunnelMessage('Releasing a message') });
     return;
   }
   let body: unknown;
@@ -3546,7 +3614,7 @@ async function handleInboxRelease(
   // Spec 2041: only remote mail is held for release, and remote mail is never machine scope.
   // Checked before the release is written, so a row that breaks this is never left released.
   if (getMailboxById(db, id)?.workspace_path === null) {
-    throw new Error(`inbox release: message ${id} is machine scope, which remote mail never is`);
+    throw new Error(`inbox release: message ${id} is machine scope, which a message from another Tower never is`);
   }
   if (!releaseMailbox(db, id)) {
     sendJson(res, 404, { error: 'NOT_FOUND', message: `No message held for release with id '${id}'` });
@@ -3554,7 +3622,7 @@ async function handleInboxRelease(
   }
   const row = getMailboxById(db, id)!;
   if (row.workspace_path === null) throw new Error(`inbox release: message ${id} became machine scope`);
-  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held mail changed', body: 'released', workspace: row.workspace_path });
+  ctx.broadcastNotification({ type: 'overview-changed', title: 'Held messages changed', body: 'released', workspace: row.workspace_path });
   ctx.log('INFO', `Inbox: released message ${id.slice(0, 8)}... for ${row.to_agent}; it is delivered through the gate`);
   void getMailboxDrainer().scheduleDrain(row.workspace_path, row.to_agent);
   sendJson(res, 200, { id, workspacePath: row.workspace_path, toAgent: row.to_agent } satisfies InboxReleaseResponse);
@@ -4043,6 +4111,17 @@ async function handleWorkspaceRoutes(
 
     // GET /api/decisions, POST /api/decisions/rule — the Decisions tab (Spec 1819).
     // The file is the configured one; neither route takes a path from the request.
+    // Issue #2156: nothing of a stopped workspace is read, so all three decisions routes refuse
+    // one before its config is loaded.
+    const decisionsRoute = req.method === 'GET' && (apiPath === 'decisions' || apiPath === 'decisions/image') ? 'read'
+      : req.method === 'POST' && apiPath === 'decisions/rule' ? 'rule'
+      : null;
+    if (decisionsRoute !== null) {
+      if (!instancesReady()) return respondStartingUp(res);
+      if (!(await isWorkspaceRunning(workspacePath))) {
+        return handleDecisionsWorkspaceStopped(res, getWorkspaceName(workspacePath), decisionsRoute);
+      }
+    }
     if (req.method === 'GET' && apiPath === 'decisions') {
       return handleDecisionsGet(res, workspacePath);
     }
@@ -4198,7 +4277,9 @@ async function handleWorkspaceState(
   // Rehydrate wsTerminals (SQLite sync + shellper reconnect) before reading.
   // Shared with /api/overview so both endpoints always see a freshly-reconciled
   // entry — see getRehydratedTerminalsEntry doc.
-  const entry = await getRehydratedTerminalsEntry(workspacePath);
+  const { entry, terminals } = await getRehydratedWorkspace(workspacePath);
+  // Issue #2156: nothing of a stopped workspace is read, its config and files included.
+  const running = holdsTerminals(terminals);
   const manager = getTerminalManager();
   // Spec 761: type as DashboardState directly to prevent inline-literal drift.
   // ArchitectState.name (Spec 761) carries the architect's stable identity.
@@ -4213,8 +4294,13 @@ async function handleWorkspaceState(
     // A human-facing title (Spec 443): the display name the owner chose, not the
     // cloud's routing slug, which tower_name holds since #1871.
     hostname: (() => { try { const c = readCloudConfig(); return c ? (c.display_name ?? c.tower_name) : undefined; } catch { return undefined; } })(),
-    teamEnabled: await hasTeam(path.join(workspacePath, 'codev', 'team')),
-    decisionsEnabled: await decisionsFilePresent(workspacePath, ctx.log),
+    teamEnabled: running && await hasTeam(path.join(workspacePath, 'codev', 'team')),
+    decisionsEnabled: running && await decisionsFilePresent(workspacePath, ctx.log),
+    // #2155: what a page showing the Decisions views reads before calling the routes. A constant,
+    // nothing of the workspace, so a stopped workspace answers it too (Issue #2156).
+    decisionsApi: DECISIONS_API,
+    // Spec 2104 (C1): the dashboard header labels a copy until it is cut over.
+    copyOf: workspaceCopyOf(workspacePath),
   };
 
   // Spec 761: build the architects collection from entry.architects (skip dead
@@ -5139,6 +5225,8 @@ function handleCronList(res: http.ServerResponse, url: URL): void {
       last_run: row?.last_run ?? null,
       last_result: row?.last_result ?? null,
       workspacePath: task.workspacePath,
+      // Spec 2104 (C2): why the scheduler does not fire it, or null.
+      held: cronHold(task.workspacePath),
     };
   });
 
@@ -5236,6 +5324,7 @@ function handleCronTaskStatus(res: http.ServerResponse, task: CronTask): void {
     workspacePath: task.workspacePath,
     target: task.target,
     timeout: task.timeout,
+    held: cronHold(task.workspacePath),
   }));
 }
 

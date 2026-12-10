@@ -72,6 +72,23 @@ describe('Server Utilities', () => {
       const result = await parseJsonBody(req, 1000);
       expect(result).toEqual({ ok: true });
     });
+
+    it('keeps a multi-byte character that a chunk boundary splits (Spec 2104)', async () => {
+      const bytes = Buffer.from(JSON.stringify({ text: 'aé漢😀b' }), 'utf8');
+      // One byte per chunk: every multi-byte character arrives split.
+      const req = new Readable({
+        read() {
+          for (const byte of bytes) this.push(Buffer.from([byte]));
+          this.push(null);
+        },
+      }) as unknown as http.IncomingMessage;
+      expect(await parseJsonBody(req)).toEqual({ text: 'aé漢😀b' });
+    });
+
+    it('reads a stream that yields text rather than bytes', async () => {
+      const req = Readable.from(['{"text":', '"é"}']) as unknown as http.IncomingMessage;
+      expect(await parseJsonBody(req)).toEqual({ text: 'é' });
+    });
   });
 
   describe('isPublicRoute — IDE routes require the key (Issue #1668)', () => {

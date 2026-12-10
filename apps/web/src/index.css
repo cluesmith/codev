@@ -116,6 +116,39 @@ body {
   min-width: 0;
 }
 
+/* Spec 2104 (C1): the title and, for a copy not yet cut over, its label. Both shrink and
+   ellipsize before the header controls do, so a long label never widens the page. */
+.app-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.copy-label {
+  font-size: 11px;
+  color: var(--status-waiting);
+  border: 1px solid var(--status-waiting);
+  border-radius: 3px;
+  padding: 1px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* On a phone there is no header: the label is a banner above the tabs, wrapping as needed. */
+.copy-label--banner {
+  display: block;
+  flex-shrink: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  padding: 4px 8px;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
 .header-version {
   font-size: 11px;
   color: var(--text-secondary);

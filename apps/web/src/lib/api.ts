@@ -268,7 +268,7 @@ export async function fetchInbox(): Promise<HeldMessage[]> {
 export async function fetchWaitingForPeer(): Promise<PeerOutboxResponse | null> {
   const res = await fetch(apiUrl('api/peer/outbox'), { headers: getAuthHeaders() });
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Failed to fetch mail waiting for a peer: ${res.status}`);
+  if (!res.ok) throw new Error(`Failed to fetch messages waiting for a peer: ${res.status}`);
   return res.json();
 }
 

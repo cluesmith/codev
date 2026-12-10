@@ -111,9 +111,9 @@ function builderHeader(): string[] | undefined {
     .find((cols) => Array.isArray(cols) && cols[0] === 'ID');
 }
 
-/** The 'Held mail' summary value the workspace summary printed (ANSI-stripped), if any. */
+/** The 'Held messages' summary value the workspace summary printed (ANSI-stripped), if any. */
 function heldMailSummary(): string | undefined {
-  const call = mockLoggerKv.mock.calls.find((c) => stripAnsi(String(c[0])) === 'Held mail');
+  const call = mockLoggerKv.mock.calls.find((c) => stripAnsi(String(c[0])) === 'Held messages');
   return call ? stripAnsi(String(call[1])) : undefined;
 }
 
@@ -199,7 +199,7 @@ describe('afx status — held-mail awareness (Spec 1313 round 3, human path)', (
     function remoteLine(): { value: string | undefined; afterHeld: boolean } {
       const labels = mockLoggerKv.mock.calls.map((c) => stripAnsi(String(c[0])));
       const at = labels.indexOf('Remote messaging');
-      return { value: at === -1 ? undefined : stripAnsi(String(mockLoggerKv.mock.calls[at][1])), afterHeld: at === labels.indexOf('Held mail') + 1 };
+      return { value: at === -1 ? undefined : stripAnsi(String(mockLoggerKv.mock.calls[at][1])), afterHeld: at === labels.indexOf('Held messages') + 1 };
     }
 
     it("shows the switch, peers online, and this workspace's mail held for release and waiting for a peer", async () => {

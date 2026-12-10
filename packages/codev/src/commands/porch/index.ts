@@ -62,7 +62,7 @@ import {
   type CheckEnv,
   type CheckLogTarget,
 } from './checks.js';
-import { loadCheckOverrides, resolveConsultationModels } from './config.js';
+import { loadCheckOverrides, resolveConsultationModels, resolveVerifyLanes } from './config.js';
 import { parseLaneSkip, formatReviewerCount } from './verdict.js';
 import { notifyTerminal, gateApprovedMessage, gateNoticeCommand } from './notify.js';
 import { loadConfig } from '../../lib/config.js';
@@ -216,6 +216,8 @@ export async function status(
       context_refreshes: state.context_refreshes ?? [],
       unacknowledged_refreshes: unacknowledgedRefreshes(state),
       stalled_refreshes: stalledRefreshes(state, Date.now()),
+      // #2152: added, like the fields above. Null for a protocol with no plan-step review.
+      review_per_step: planStepReviewShape(workspaceRoot, state, protocol),
     };
     process.stdout.write(JSON.stringify(out) + '\n');
     return;
@@ -226,6 +228,8 @@ export async function status(
   console.log(header(`PROJECT: ${state.id} - ${state.title}`));
   console.log(`  PROTOCOL: ${state.protocol}`);
   console.log(`  PHASE: ${state.phase} (${phaseConfig?.name || 'unknown'})`);
+  const stepReview = planStepReviewShape(workspaceRoot, state, protocol);
+  if (stepReview) console.log(`  REVIEW PER STEP: ${stepReview}`);
 
   // For phased protocols, show plan phase status. Keep showing it after
   // implement when a phase was skipped, so the drop and its reason stay
@@ -507,9 +511,11 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
   if (isBuildVerify(protocol, state.phase) && !state.build_complete) {
     state.build_complete = true;
     await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} ${state.phase} build-complete`);
+    const buildVerify = getVerifyConfig(protocol, state.phase);
+    const unreviewed = buildVerify && resolveVerifyLanes(workspaceRoot, state, buildVerify).mode === 'none';
     console.log('');
-    console.log(chalk.green('BUILD COMPLETE. Ready for verification.'));
-    console.log(`\n  Run: porch next ${state.id} (to get verification tasks)`);
+    console.log(chalk.green(unreviewed ? 'BUILD COMPLETE. No consultation for this review.' : 'BUILD COMPLETE. Ready for verification.'));
+    console.log(`\n  Run: porch next ${state.id} (${unreviewed ? 'to continue' : 'to get verification tasks'})`);
     return;
   }
 
@@ -526,13 +532,15 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
     // a different set. Config errors now surface here as they already did in `next`. This is a
     // real behavior change: a workspace whose config is malformed today limps along on protocol
     // defaults and will now fail loudly.
-    const { models: effectiveModels, mode: consultMode } = resolveConsultationModels(
-      workspaceRoot, verifyConfig.models, state.protocol, verifyConfig.type
+    const { models: effectiveModels, mode: consultMode, offByDefault } = resolveVerifyLanes(
+      workspaceRoot, state, verifyConfig,
     );
 
     // "none" mode: skip verification
     if (consultMode === 'none') {
-      console.log(chalk.dim('  (consultation skipped — configured: none)'));
+      console.log(chalk.dim(offByDefault
+        ? `  (no consultation — the protocol runs "${verifyConfig.type}" reviews only when porch.consultation names them)`
+        : '  (consultation skipped — configured: none)'));
     } else if (consultMode === 'parent') {
       // "parent" mode: the architect's review gate stands in for review files and is enforced the
       // same way. Passing it unapproved skips the review the mode exists for, and strands the
@@ -620,10 +628,14 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
       // Say how many lanes will actually run. "3-way" was hardcoded, which stopped being true the
       // moment config could select lanes — a workspace running a 2-lane PIR was told to expect a
       // 3-way review and had no way to tell whether the third had failed or was never asked for.
-      const laneCount = verifyConfig
-        ? resolveConsultationModels(workspaceRoot, verifyConfig.models, state.protocol, verifyConfig.type).models.length
-        : 0;
+      const lanes = verifyConfig ? resolveVerifyLanes(workspaceRoot, state, verifyConfig) : null;
       console.log('');
+      if (lanes?.mode === 'none') {
+        console.log(chalk.green('BUILD COMPLETE. No review for this plan phase.'));
+        console.log(`\n  Run: porch next ${state.id} (to advance)`);
+        return;
+      }
+      const laneCount = lanes?.models.length ?? 0;
       console.log(chalk.green(
         laneCount > 0 ? `BUILD COMPLETE. Ready for ${laneCount}-way review.` : 'BUILD COMPLETE. Ready for review.'
       ));
@@ -637,6 +649,25 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
 }
 
 /**
+ * Whether each plan step gets a review, in words, for `porch status` (#2152). Null when the
+ * protocol has no per-plan-phase review. Asks `resolveVerifyLanes`, the function `porch next`
+ * acts on, so what status shows is what the next step does.
+ */
+function planStepReviewShape(workspaceRoot: string, state: ProjectState, protocol: Protocol): string | null {
+  const verify = protocol.phases.find(p => p.type === 'per_plan_phase' && p.verify)?.verify;
+  if (!verify) return null;
+  const { models, mode, offByDefault } = resolveVerifyLanes(workspaceRoot, state, verify);
+  if (offByDefault) {
+    return `off, set at init (porch.consultation.byProtocol.${state.protocol}.modelsByType.${verify.type} turns it on)`;
+  }
+  // A project porch started before the protocol marked this review opt-in keeps it on for life.
+  const legacy = verify.opt_in && !state.opt_in_reviews ? ', set at init (project started before it became opt-in)' : '';
+  if (mode === 'none') return `off (porch.consultation sets "none")`;
+  if (mode === 'parent') return `on${legacy}: the architect reviews each step (porch.consultation "parent")`;
+  return `on${legacy}: ${models.join(', ')}`;
+}
+
+/**
  * How many of a phase's reviewers really ran, for a gate `done` requests directly — a once phase's
  * builder-run review, which no verify loop has collected (#2049). Reads each lane's latest review
  * file; a lane with none on file counts as skipped. Null when the phase runs no consultation.
@@ -645,7 +676,9 @@ function phaseReviewerCount(workspaceRoot: string, state: ProjectState, protocol
   const phaseConfig = getPhaseConfig(protocol, state.phase);
   const consultation = phaseConfig?.verify ?? phaseConfig?.consultation;
   if (!consultation) return null;
-  const { models, mode } = resolveConsultationModels(workspaceRoot, consultation.models, state.protocol, consultation.type);
+  const { models, mode } = phaseConfig?.verify
+    ? resolveVerifyLanes(workspaceRoot, state, phaseConfig.verify)
+    : resolveConsultationModels(workspaceRoot, consultation.models, state.protocol, consultation.type);
   if (mode !== 'normal' || models.length === 0) return null;
   const projectDir = getProjectDir(workspaceRoot, state.id, state.title);
   const phase = state.current_plan_phase || state.phase;

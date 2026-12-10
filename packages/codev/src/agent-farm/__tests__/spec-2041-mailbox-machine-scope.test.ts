@@ -450,11 +450,12 @@ describe('Spec 2041 — the wiring finds the Machine Manager and tells its sende
     const notices = mailbox.listHeld(db).filter((r) => r.supersede_key?.startsWith(machineScopeNoticeKeyPrefix(MANAGER)));
     expect(notices.map((r) => [r.workspace_path, r.to_agent]).sort()).toEqual([[WS_A, 'main'], [WS_B, 'spir-1']]);
     for (const row of notices) {
-      expect(row.body).toContain('Your mail to the Machine Manager (manager) is held');
+      expect(row.body).toContain('you sent to the Machine Manager (manager)');
       expect(row.body).toContain('The Machine Manager is not ready: its terminal is showing a prompt.');
       expect(row.from_agent).toBe('af-mailbox');
     }
-    expect(notices.find((r) => r.to_agent === 'spir-1')!.body).toContain('2 messages');
+    expect(notices.find((r) => r.to_agent === 'spir-1')!.body).toMatch(/^2 messages you sent to the Machine Manager \(manager\) are held ~/);
+    expect(notices.find((r) => r.to_agent === 'main')!.body).toMatch(/^1 message you sent to the Machine Manager \(manager\) is held ~/);
 
     // Raised again: superseded in place, still one notice per sender.
     expect(ports.escalateHeldToOwner!(info)).toBe(true);

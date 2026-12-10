@@ -69,6 +69,8 @@ import xtermHeadless from '@xterm/headless';
 // Type-only: erased at compile time, so it adds no runtime import (the named
 // runtime binding is unavailable — see above); the .d.ts still provides the type.
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
+import { firstRunGateDetail, type FirstRunGateDetail } from '@cluesmith/codev-sdk/hold-verdict';
+import { recognizeFirstRunScreen } from './first-run-screens.js';
 
 const { Terminal } = xtermHeadless;
 
@@ -187,8 +189,13 @@ export interface GateVerdict {
    * line beneath it to bound the composer (a partial/mid-repaint frame) — held
    * rather than scanning into status chrome; `user-text` = a draft or menu occupies
    * the composer; `empty` = clean.
+   *
+   * Spec 2104 (F1, #2047): on a not-clean screen of an app whose first-run screens are
+   * recognized (Claude Code), a screen positively identified as its folder-trust question,
+   * onboarding, bypass-permissions warning or sign-in replaces the detail with that screen's
+   * ({@link FirstRunGateDetail}), so the hold names what the person has to answer.
    */
-  detail: 'no-composer-marker' | 'no-region-end' | 'user-text' | 'empty';
+  detail: 'no-composer-marker' | 'no-region-end' | 'user-text' | 'empty' | FirstRunGateDetail;
 }
 
 /**
@@ -570,7 +577,7 @@ export function classifyBuffer(
     // frame), whose composer has no proven lower bound: hold rather than scan into the status
     // chrome below it, which would either miscount chrome as user text or, if it renders
     // empty/dim, return a false CLEAN. Never clean — the safe direction.
-    return { clean: false, reason: 'busy', detail: located.detail };
+    return { clean: false, reason: 'busy', detail: firstRunDetail(term, rows, profile) ?? located.detail };
   }
   const { top, markerRow, endRow, cursorRow, cursorCol } = located;
   let userCells = 0;
@@ -596,7 +603,17 @@ export function classifyBuffer(
 
   return userCells === 0
     ? { clean: true, detail: 'empty' }
-    : { clean: false, reason: 'busy', detail: 'user-text' };
+    : { clean: false, reason: 'busy', detail: firstRunDetail(term, rows, profile) ?? 'user-text' };
+}
+
+/**
+ * The gate detail of a first-run screen on a not-clean viewport (Spec 2104 F1), or null when the
+ * screen is not one {@link recognizeFirstRunScreen} knows for this app. Only ever consulted for a
+ * verdict that is already not clean, so naming a screen can never turn a hold into a delivery.
+ */
+function firstRunDetail(term: HeadlessTerminal, rows: number, profile: GateProfile): FirstRunGateDetail | null {
+  const screen = recognizeFirstRunScreen(profile.app, screenLines(term, rows).join('\n'));
+  return screen === null ? null : firstRunGateDetail(screen);
 }
 
 /**
