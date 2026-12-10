@@ -1,0 +1,38 @@
+# bugfix-2206 thread
+
+## Investigate (2026-12-10)
+
+Reproduced with the installed `porch` in a scratch repository (never the main checkout's real
+projects): a SPIR file in `verified` and a BUGFIX file in `complete` (read back as `verified`).
+`porch status` on both ends with `You are in the verified phase. When complete, run: porch done <id>`
+and `NEXT ACTION: Complete the phase work, then run: porch done <id>`.
+
+Root cause: `getInstructions` and `getNextAction` in `packages/codev/src/commands/porch/index.ts`
+have no finished branch, so a terminal phase falls through to the generic line. Porch's finished
+test is `isTerminalPhase` (protocol.ts), already used by `readStatusPr` in the same file.
+
+Banner: the boxed CRITICAL RULES block in `status()` keys on `getCurrentPlanPhase` (an unsettled
+plan phase), not on the phase. A finished SPIR file still carrying an unsettled plan phase (older
+records) prints `After completing this phase, run: porch done <id>` — reproduced. The other banner
+(`advanceProtocolPhase`) runs only when entering a phased phase, never for a finished project.
+
+Wording note: `porch next` on a finished project is not always "nothing": while the PR is open it
+hands the merge task (or asks for the PR to be recorded). So the new lines say the protocol is
+complete, no phase work is left, and point at `porch next <id>` for how it ended, naming the merge
+task for an open PR so an agent reading status alone does not skip the merge.
+
+## Fix (2026-12-10)
+
+`getInstructions`/`getNextAction` return the complete wording for `isTerminalPhase`; the CURRENT
+line + banner block in `status()` is skipped for a finished file. Two small in-place additions,
+same output, same finished test: the header said `PHASE: verified (unknown)` (now `(complete)`),
+and `porch next` typed the phase list again (`'verified' || 'complete'`), now `isTerminalPhase`.
+No doc or skill in either tree quotes these status lines, so nothing to mirror.
+
+Regression test `bugfix-2206-finished-status.test.ts`: the three finished cases fail against the
+unfixed index.ts, pass with it; the two unfinished cases pass both ways (output unchanged).
+Verified with the built `bin/porch.js` on a scratch repository.
+
+Worktree setup note: a fresh worktree needs `pnpm install --offline` and a build before the porch
+suite is green; six skeleton-fallback tests fail until `pnpm build` has run (not flaky, build-
+dependent).
