@@ -36,6 +36,10 @@ const ALLOWED: Record<string, ImportRule> = {
     names: ['keepPatterns', 'isNeverKeep'],
     reason: "#1950's keep list as pure definitions, shared with afx cleanup (audited below)",
   },
+  '../../lib/pr-state.js': {
+    names: ['normalizePrState'],
+    reason: "the forge's PR state word, normalized; one rule shared with porch and Tower's gate readers (Spec 1229; audited below)",
+  },
   '../../agent-farm/lib/builder-scaffold.js': {
     names: ['comparablePath', 'isBuilderScaffold', 'isSpawnMade', 'linkAt', 'realPath'],
     reason: "spawn's scaffold files and the entries it links in, one rule shared with afx cleanup; read-only (audited below)",
@@ -50,6 +54,7 @@ const ALLOWED: Record<string, ImportRule> = {
  */
 const PURE_MODULES: Record<string, { imports: readonly string[]; scriptText?: string }> = {
   '../../agent-farm/lib/keep-list.ts': { imports: [] },
+  '../../lib/pr-state.ts': { imports: [] },
   '../../agent-farm/lib/builder-scaffold.ts': { imports: ['node:fs', 'node:path', '../utils/worktree-write-guard.js'] },
   '../../agent-farm/utils/worktree-write-guard.ts': { imports: ['node:path'], scriptText: WORKTREE_WRITE_GUARD_SCRIPT },
 };

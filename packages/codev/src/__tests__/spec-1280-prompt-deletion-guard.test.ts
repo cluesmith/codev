@@ -277,7 +277,8 @@ const GUARDED_PIR: Array<{ name: string; rel: string; mustContain: string[] }> =
   {
     name: 'review',
     rel: 'prompts/review.md',
-    mustContain: ['porch approve {{project_id}} pr --a-human-explicitly-approved-this', '{{pr_create_command}}', '{{pr_merge_command}}'],
+    // R11 (Spec 1229): the merge comes from porch's merge task, not a {{pr_merge_command}} copy.
+    mustContain: ['porch approve {{project_id}} pr --a-human-explicitly-approved-this', '{{pr_create_command}}', 'merge task'],
   },
   { name: 'pr-review', rel: 'consult-types/pr-review.md', mustContain: ['Baked Decisions', 'do not autonomously'] },
 ];

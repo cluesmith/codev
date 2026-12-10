@@ -71,6 +71,14 @@ Set a concept to `null` to disable it:
 }
 ```
 
+## Running a concept by hand
+
+`codev forge <concept> [CODEV_NAME=value ...]` runs one concept as porch runs it: the `forge`
+configuration is read inside, never put on the line, and only the caller's own `CODEV_*` inputs
+are given. Porch's merge task prints `codev forge pr-merge CODEV_PR_NUMBER=<N>
+CODEV_PR_HEAD_SHA=<sha>`. Output and exit code pass through. An unknown concept, a disabled one,
+or a non-`CODEV_*` input is refused with exit 2.
+
 ## Validation
 
 Run `codev doctor` to see forge concept status, provider, and validation results.
@@ -78,6 +86,7 @@ Run `codev doctor` to see forge concept status, provider, and validation results
 ## Code
 
 - **Dispatcher**: `packages/codev/src/lib/forge.ts`
+- **`codev forge`**: `packages/codev/src/commands/forge.ts`
 - **Contracts**: `packages/codev/src/lib/forge-contracts.ts`
 - **Overview plan and spend projection**: `resolveOverviewPlan()` in `forge.ts`; `packages/codev/src/lib/overview-budget.ts`
 - **Spec**: `codev/specs/589-non-github-repository-support.md`

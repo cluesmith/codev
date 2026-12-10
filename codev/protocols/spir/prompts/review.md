@@ -75,6 +75,8 @@ The command above is your forge's `pr-create` concept, substituted by porch (`gh
 Commit the review document, push, make sure the PR exists, then run `porch done {{project_id}}`.
 After `porch done`, `porch next` hands you the consultation commands for this phase — three reviewers by default, or your project's `.codev/config.json` `porch.consultation` lanes. Run exactly those, each as a background task, then `porch next` again. Do not run any other `consult`.
 
-Merge your own PR only after the human approves the `pr` gate — never before. Approval reaches you
-from the architect; then you run `porch approve {{project_id}} pr --a-human-explicitly-approved-this`
-and follow `porch next`.
+Merge your own PR only from porch's merge task — never before. The human's approval of the `pr`
+gate reaches you from the architect; then you run
+`porch approve {{project_id}} pr --a-human-explicitly-approved-this` and follow `porch next`. It
+hands the `verify` phase first, and then the merge task, which names the head to merge (*Merge
+last* in the protocol). Your thread's last entry goes in before the merge too.

@@ -36,7 +36,8 @@ import {
   type GitVersion,
   type Lookup,
 } from './git-facts.js';
-import { normalizeState, parsePrView } from './pr.js';
+import { normalizePrState } from '../../lib/pr-state.js';
+import { parsePrView } from './pr.js';
 import { defaultLabel, renderHuman, short } from './render.js';
 import {
   check,
@@ -219,7 +220,7 @@ async function lookupPr(runner: Runner, branch: string): Promise<PrLookup> {
   const view = outcome.ok ? parsePrView(outcome.data) : { ok: false as const, reason: outcome.reason };
   if (!view.ok) return { kind: 'unavailable', reason: view.reason, number };
   if (view.value.state === null || view.value.state === '') return { kind: 'unavailable', reason: 'pr-view did not return state', number };
-  const state = normalizeState(view.value.state, view.value.mergedAt);
+  const state = normalizePrState(view.value.state, view.value.mergedAt);
   return { kind: 'found', pr: { number, state, baseRef: view.value.baseRef, head: view.value.head } };
 }
 
