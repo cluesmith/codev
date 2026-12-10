@@ -6,9 +6,10 @@ plan_phases: []
 current_plan_phase: null
 gates:
   spec-approval:
-    status: pending
+    status: approved
     requested_at: '2026-12-10T01:35:16.715Z'
     reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-10T01:59:05.658Z'
   plan-approval:
     status: pending
   pr:
@@ -20,4 +21,4 @@ build_complete: true
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T01:35:16.718Z'
+updated_at: '2026-12-10T01:59:05.660Z'
