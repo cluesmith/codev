@@ -155,3 +155,14 @@ once it lands; my snapshot members are what its wait probes.
   root's escalation re-checks its start time (unconditional -root SIGKILL is pre-existing on
   main; this only narrows it). Stale killSession doc.
 - Noted only: 2 table reads per teardown; one bad ps row → group-only teardown (strict by design).
+
+## 2026-12-10 — CMAP round 4 (on 1d6b82c58)
+
+- codex REQUEST_CHANGES (claude found the same): members were validated against the second
+  read but stored with the FIRST read's pgid, so a descendant that setpgrp/setsid'd between the
+  reads looked covered by the root's group and got nothing. Now the second read's pgid is stored.
+- claude COMMENT: darwin start-time ps had no timeout/maxBuffer, now on Tower's awaited
+  shutdown path: bounded like the table read. Noted, not changed: non-darwin/linux POSIX stays
+  group-only (no start times); POSIX reaps pass rootStartTime that only Windows honours (POSIX
+  census has no start time), so a pid reused between census and reap now has its descendants
+  signalled too. Follow-up, needs census start times.
