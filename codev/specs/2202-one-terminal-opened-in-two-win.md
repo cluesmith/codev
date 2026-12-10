@@ -1,3 +1,8 @@
+---
+approved: 2026-12-10
+validated: [codex, claude]
+---
+
 # Specification: One terminal, several windows: the size belongs to the window in use
 
 ## Problem Statement
@@ -306,9 +311,9 @@ Today's rule, plus rules 6–8 (everyone shown at the real size).
 
 **Critical:** none.
 
-**Important:**
-- Should a click to select text count as focus (rule 2)? Proposed: yes, for simplicity; the
-  size change makes the app redraw under the selection. Revisit if it bothers in use.
+**Important:** none open.
+- *Decided (owner, main-215, 2026-12-10):* a click or tap into a terminal counts as focus and
+  takes the size (rule 2), selecting text included; the app may redraw under the selection.
 
 **Nice-to-know:**
 - Should the holder survive a Tower restart? Proposed: no (memory only, as above).
