@@ -52,3 +52,18 @@
   test drew nothing on it), so the suite pins `channel: 'chromium'`.
 - Architect's load rule from 01:32Z: one heavy job at a time, only while the 1-minute load is 18
   or below; waited on it twice.
+
+## Addition at the gate (2026-12-10, architect's brief after the cloud's real-browser trial)
+
+- The cloud ran the first head under production's header: real Chrome desktop rendered, zero
+  policy reports; Playwright's WebKit paints no PDF text with or without the policy (Safari
+  unproven). Android Chrome shows no PDF in a page, and iOS Safari may show only a first page in a
+  frame, so a frame alone may not reach a phone.
+- Added in PDF mode: header links Open in new tab and Download, both the frame's blob (no second
+  fetch, no key in a URL), shown once the fetch succeeds; the refused message points at them. The
+  header's path wraps anywhere (it ran past 390 px).
+- Proven through the stand-in: the new tab renders the PDF with no policy message (listener
+  calibrated on the refused frame's message) and one fetch; the download is byte for byte under the
+  file's name; under a refusing policy the links are there and the new tab still renders (a
+  top-level navigation is no frame). 5 tests fail without the addition.
+- Screenshots from an env-gated test whose workspace is invented, so the wrapped path can show.
