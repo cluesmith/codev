@@ -159,9 +159,10 @@ export async function stopShellperTrees(worktreePath: string, options: KillShell
   const stopped: StoppedTree[] = [];
   try {
     const stdout = await new Promise<string>((resolve, reject) => {
-      // -ww prevents arg truncation on macOS/Linux
+      // -ww prevents arg truncation on macOS/Linux. Every process's whole argv passes a megabyte
+      // on a busy machine, execFile's default limit, which failed the read (#1813): the census's limit.
       // windows-console: posix-only (Windows returned above via killWindowsShellperProcesses)
-      execFile('ps', ['-ww', '-eo', 'pid,args'], (err, out) => {
+      execFile('ps', ['-ww', '-eo', 'pid,args'], { maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
         if (err) { reject(err); return; }
         resolve(out);
       });
@@ -191,8 +192,9 @@ export async function stopShellperTrees(worktreePath: string, options: KillShell
         logger.warn(`Shellper pid ${pid}: ${(err as Error).message}`);
       }
     }
-  } catch {
-    // ps not available or failed — non-fatal: cleanup's re-check reads the processes strictly
+  } catch (err) {
+    // Non-fatal: cleanup's re-check reads the processes strictly. Said, not read as "no shellpers".
+    logger.warn(`Could not check for running shellpers in ${worktreePath}: ${(err as Error).message}`);
   }
   return stopped;
 }
