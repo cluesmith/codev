@@ -40,7 +40,7 @@ import { isWindows } from '../lib/platform.js';
 import { processes } from '../lib/platform/processes.js';
 import { shellperTransport } from '../lib/platform/shellper-transport.js';
 import { PID_REUSE_TOLERANCE_MS } from './pid-reuse.js';
-import { killSessionTree, waitForTreeExit } from '../lib/process-tree.js';
+import { killSessionTree, waitForTreeExit, TreeTableUnreadableError, type TreeSnapshot } from '../lib/process-tree.js';
 import { getTowerJobHelper, sessionJobName, type JobAssignOutcome, type WindowsJobHelper } from '../lib/platform/windows/job-objects.js';
 import { listProcessCensus } from '../agent-farm/servers/process-census.js';
 import { WINDOWS_CENSUS_TIMEOUT_MS } from '../lib/platform/windows/process-census.js';
@@ -854,8 +854,10 @@ export class SessionManager extends EventEmitter {
 
   /**
    * Kill a session for good: remove it from the map first, so its auto-restart
-   * cannot relaunch anything, then SIGTERM, wait 5s, SIGKILL if needed.
-   * Cleans up socket file. `id` is the session's map key or its shellper
+   * cannot relaunch anything, then tear down its process tree. On POSIX that
+   * signals every process the teardown recorded (#1813), SIGKILLs what is left
+   * after 5s, and waits up to 7s for all of it; on Windows it kills the tree
+   * through the session's job. Cleans up socket file. `id` is the session's map key or its shellper
    * session id (see `resolveSessionKey`).
    *
    * Resolves true once the shellper process has exited; false when no session
@@ -883,25 +885,7 @@ export class SessionManager extends EventEmitter {
       // its PTY child; tear the whole tree down instead (Spec 1658).
       ended = await this.killWindowsSessionTree(sessionId, session.pid, session.startTime, session.shellperSessionId);
     } else {
-      // Send SIGTERM
-      try {
-        process.kill(session.pid, 'SIGTERM');
-      } catch {
-        // Process already dead
-      }
-
-      // Wait up to 5s for process to die
-      ended = await this.waitForProcessExit(session.pid, 5000);
-
-      if (!ended) {
-        // Force kill
-        try {
-          process.kill(session.pid, 'SIGKILL');
-        } catch {
-          // Already dead
-        }
-        ended = await this.waitForProcessExit(session.pid, 2000);
-      }
+      ended = await this.killPosixSessionTree(sessionId, session.pid);
     }
 
     // Log exit and stderr tail if available
@@ -968,6 +952,35 @@ export class SessionManager extends EventEmitter {
       this.log(`Session ${sessionId}: ${(err as Error).message}`);
       return !this.isProcessAlive(pid);
     }
+  }
+
+  /**
+   * POSIX teardown of a shellper and everything under it (#1813). The PTY child
+   * runs in a session of its own, outside the shellper's process group, so the
+   * tree teardown signals it and every other descendant too: SIGTERM, then
+   * SIGKILL after 5s to whatever is still the process recorded, waiting up to
+   * 7s for all of it. Resolves whether the shellper exited; processes of its
+   * tree still running are logged.
+   */
+  private async killPosixSessionTree(sessionId: string, pid: number): Promise<boolean> {
+    // Never this process's own tree, as cleanup and the orphan sweep refuse it too.
+    if (pid === process.pid) {
+      this.log(`Session ${sessionId}: pid ${pid} is this process; not signalled`);
+      return false;
+    }
+    let snapshot: TreeSnapshot = { rootPid: pid, members: [] };
+    // The SIGKILL is for a tree still running after 5s: once the wait sees it gone, it is called off.
+    const escalation = new AbortController();
+    try {
+      ({ snapshot } = await killSessionTree(pid, { fallbackToPid: true, escalateAfterMs: 5000, cancelEscalation: escalation.signal }));
+    } catch (err) {
+      this.log(`Session ${sessionId}: ${(err as Error).message}`);
+    }
+    const ended = await waitForTreeExit(pid, snapshot, 7000);
+    escalation.abort();
+    if (ended) return true;
+    this.log(`Session ${sessionId}: processes still alive 7s after tree teardown of pid=${pid}`);
+    return !this.isProcessAlive(pid);
   }
 
   /**
@@ -1170,6 +1183,8 @@ export class SessionManager extends EventEmitter {
         if (signaled) killed++;
       } catch (err) {
         this.log(`Orphan pid=${pid}: ${(err as Error).message}`);
+        // The table could not be read, but the shellper's group was still signalled.
+        if (err instanceof TreeTableUnreadableError && err.signaled) killed++;
       }
     }
 
@@ -1499,24 +1514,6 @@ export class SessionManager extends EventEmitter {
     } catch {
       return false;
     }
-  }
-
-  private waitForProcessExit(pid: number, timeout: number): Promise<boolean> {
-    return new Promise((resolve) => {
-      const start = Date.now();
-      const check = () => {
-        if (!this.isProcessAlive(pid)) {
-          resolve(true);
-          return;
-        }
-        if (Date.now() - start > timeout) {
-          resolve(false);
-          return;
-        }
-        setTimeout(check, 100);
-      };
-      check();
-    });
   }
 
   private setupAutoRestart(session: ManagedSession, sessionId: string): void {

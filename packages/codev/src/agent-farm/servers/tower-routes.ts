@@ -137,7 +137,7 @@ import {
 } from '../utils/message-format.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeMessageToSession, writeEscapeToSession, writeStrategyForApp } from './message-write.js';
-import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf } from './mailbox-wiring.js';
+import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, withHeldFacts } from './mailbox-wiring.js';
 import { keysRefusedMessage, lockedScreen, submitUnlessRecognisedScreen } from './recognised-screen.js';
 import { warnIfMailWillBeHeld } from './agent-profile.js';
 import { deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
@@ -1971,6 +1971,9 @@ async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverr
   // attribution badge): the same code the dashboard-state handler and the machine's
   // agents read run (`live-agents.ts`).
   data.architects = applyLiveAgentFacts(data.builders, entry, getTerminalManager(), workspaceRoot).architects;
+  // Issue #2189: for each no-live-pty hold, what the registry says about its recipient. The owner
+  // notice words the same facts, and `afx status` takes its remedy from them.
+  if (data.heldReasons !== undefined) data.heldReasons = withHeldFacts(data.heldReasons, workspaceRoot);
 
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(data));

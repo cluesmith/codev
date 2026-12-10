@@ -18,6 +18,7 @@ import Database from 'better-sqlite3';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { HeldAgentReason } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 
 let db: Database.Database | null = null;
@@ -35,7 +36,8 @@ vi.mock('../db/index.js', () => {
 
 const { getGlobalDb } = await import('../db/index.js');
 const { setArchitectByName, upsertBuilder } = await import('../state.js');
-const { makeDeliveryPorts, formatOwnerNoticeBody } = await import('../servers/mailbox-wiring.js');
+const { makeDeliveryPorts, formatOwnerNoticeBody, withHeldFacts } = await import('../servers/mailbox-wiring.js');
+const { noProfileHold } = await import('../servers/gate-profiles.js');
 const { MailboxDrainer } = await import('../servers/mailbox-delivery.js');
 const { getWorkspaceTerminalsEntry } = await import('../servers/tower-terminals.js');
 const mailbox = await import('../db/mailbox.js');
@@ -378,6 +380,70 @@ describe('Issue #2182 — formatOwnerNoticeBody for a no-live-pty hold', () => {
   it('refuses a builder with no resume command rather than word it without one', () => {
     expect(() => formatOwnerNoticeBody({ ...base, session: { kind: 'builder', listed: false, resume: null } })).toThrow(
       /carry no resume command/,
+    );
+  });
+});
+
+describe('Issue #2189 — the overview carries the registry facts that word each hold, for afx status', () => {
+  beforeEach(() => {
+    getWorkspaceTerminalsEntry(WS).builders.clear();
+    getWorkspaceTerminalsEntry(WS).shells.clear();
+    getWorkspaceTerminalsEntry(WS).architects.clear();
+  });
+
+  it('gives a stopped builder, a listed one, a shell and a stranger the facts the notice words them from', () => {
+    registerBuilder('bugfix-9101', '9101'); // no terminal listed: stopped
+    registerBuilder('bugfix-9102', '9102');
+    getWorkspaceTerminalsEntry(WS).builders.set('bugfix-9102', 'terminal-that-is-gone'); // listed, not running
+    getWorkspaceTerminalsEntry(WS).shells.set('shell-9103', 'terminal-that-is-gone');
+    const shared: Record<string, HeldAgentReason> = {
+      'bugfix-9101': { agent: 'bugfix-9101', reason: 'no-live-pty', escalated: true },
+      'bugfix-9102': { agent: 'bugfix-9102', reason: 'no-live-pty', escalated: true },
+      'shell-9103': { agent: 'shell-9103', reason: 'no-live-pty', escalated: true },
+      'gone-9104': { agent: 'gone-9104', reason: 'no-live-pty', escalated: false },
+      'bugfix-9105': { agent: 'bugfix-9105', reason: 'busy', escalated: true },
+    };
+    const before = structuredClone(shared);
+
+    const heldReasons = withHeldFacts(shared, WS);
+
+    expect(heldReasons['bugfix-9101'].session).toEqual({ kind: 'builder', listed: false, resume: 'afx spawn 9101 --resume' });
+    expect(heldReasons['bugfix-9102'].session).toEqual({ kind: 'builder', listed: true, resume: 'afx spawn 9102 --resume' });
+    expect(heldReasons['shell-9103'].session).toEqual({ kind: 'shell', listed: true, resume: null });
+    expect(heldReasons['gone-9104'].session).toEqual({ kind: 'other', listed: false, resume: null });
+    // A hold with a live session behind it gets no such facts.
+    expect(heldReasons['bugfix-9105']).toEqual({ agent: 'bugfix-9105', reason: 'busy', escalated: true });
+    // The overview's nested objects are shared between callers: this request's facts stay its own.
+    expect(shared).toEqual(before);
+  });
+
+  it('gives a no-profile hold its agent kind, whose harness setting is one of the fixes', () => {
+    getWorkspaceTerminalsEntry(WS).builders.set('bugfix-9106', 'terminal-9106');
+    getWorkspaceTerminalsEntry(WS).architects.set('main', 'terminal-main');
+    const heldReasons = withHeldFacts({
+      'bugfix-9106': { agent: 'bugfix-9106', reason: 'no-profile', escalated: true },
+      main: { agent: 'main', reason: 'no-profile', escalated: true },
+      'shell-9107': { agent: 'shell-9107', reason: 'no-profile', escalated: true },
+    }, WS);
+
+    expect(heldReasons['bugfix-9106']).toEqual({ agent: 'bugfix-9106', reason: 'no-profile', escalated: true, agentKind: 'builder' });
+    expect(heldReasons.main.agentKind).toBe('architect');
+    expect(heldReasons['shell-9107'].agentKind).toBeNull();
+    expect(heldReasons['bugfix-9106'].session).toBeUndefined();
+  });
+
+  it('the owner notice and afx status word a no-profile hold from the same words', () => {
+    const base2189 = { workspacePath: '/ws/quillon', toAgent: 'bugfix-9108', ageMs: 20 * MINUTE, heldCount: 2, streak: 4 };
+    expect(noProfileHold('builder')).toBe(
+      'Tower has no screen profile for the app in that terminal, so its screen is never read and the held messages ' +
+      'will never deliver on their own: either it is started through a wrapper script, and naming the harness it ' +
+      'starts in shell.builderHarness (.codev/config.json) delivers the held messages on the next pass with no ' +
+      'restart, or it runs a harness Tower has no screen profile for (only claude, codex and agy), which no setting changes',
+    );
+    const body = formatOwnerNoticeBody({ ...base2189, reason: 'no-profile', detail: null });
+    expect(body.endsWith(` ${noProfileHold('builder')}. 'afx inbox' inspects the queue.`)).toBe(true);
+    expect(noProfileHold(null)).toBe(
+      'Tower has no screen profile for the app in that terminal, so its screen is never read and the held messages will never deliver on their own',
     );
   });
 });

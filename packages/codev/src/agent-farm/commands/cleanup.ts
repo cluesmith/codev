@@ -42,7 +42,7 @@ import { dismissHeldForAgent } from '../db/mailbox.js';
 import { normalizeWorkspacePath } from '../utils/workspace-path.js';
 import { taskBuilderId } from '../utils/agent-names.js';
 import { isWindows } from '../../lib/platform.js';
-import { killSessionTree, waitForTreeExit, type KillSessionTreeOptions, type TreeSnapshot } from '../../lib/process-tree.js';
+import { killSessionTree, waitForTreeExit, TreeTableUnreadableError, type KillSessionTreeOptions, type TreeSnapshot } from '../../lib/process-tree.js';
 import { processes, type StartTimeLookup } from '../../lib/platform/processes.js';
 import { commandText } from '../lib/worktree-users.js';
 import { removeWorktreeDirectory } from '../lib/worktree-links.js';
@@ -144,10 +144,9 @@ export interface KillShellperOptions {
  * orphaned. This function searches `ps` output for shellper-main.js processes
  * whose JSON config contains the worktree path as `cwd`, and kills them directly.
  *
- * Signals each shellper's process group; on Windows, a snapshot-backed tree kill found through
- * the census (Spec 1658). The group does not hold the PTY child (the agent, or its launch
- * script): node-pty starts it in a session of its own. It ends on the hangup when the shellper
- * closes the PTY, and cleanup waits for it separately (#2100).
+ * Kills each shellper's session tree (`killSessionTree`): on POSIX its process group and every
+ * descendant outside it, the PTY child included (#1813); on Windows, a snapshot-backed tree kill
+ * found through the census (Spec 1658).
  */
 export async function killShellperProcesses(worktreePath: string, options: KillShellperOptions = {}): Promise<number> {
   return (await stopShellperTrees(worktreePath, options)).length;
@@ -160,9 +159,10 @@ export async function stopShellperTrees(worktreePath: string, options: KillShell
   const stopped: StoppedTree[] = [];
   try {
     const stdout = await new Promise<string>((resolve, reject) => {
-      // -ww prevents arg truncation on macOS/Linux
+      // -ww prevents arg truncation on macOS/Linux. Every process's whole argv passes a megabyte
+      // on a busy machine, execFile's default limit, which failed the read (#1813): the census's limit.
       // windows-console: posix-only (Windows returned above via killWindowsShellperProcesses)
-      execFile('ps', ['-ww', '-eo', 'pid,args'], (err, out) => {
+      execFile('ps', ['-ww', '-eo', 'pid,args'], { maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
         if (err) { reject(err); return; }
         resolve(out);
       });
@@ -180,14 +180,22 @@ export async function stopShellperTrees(worktreePath: string, options: KillShell
       if (isNaN(pid) || pid <= 0 || pid === process.pid) continue;
       if (wanted && !wanted.has(pid)) continue;
 
-      // Signal the shellper's process group: it was spawned with detached:true, so it leads one.
-      // Its PTY child is in a session of its own and ends on the hangup (#2100). If the group
+      // Kill the shellper's tree: its process group (it was spawned detached), its PTY child,
+      // which runs in a session of its own, and every other descendant (#1813). If the group
       // signal fails, the individual PID is tried.
-      const { signaled, snapshot } = await killSessionTree(pid, { fallbackToPid: true });
-      if (signaled) stopped.push({ pid, snapshot });
+      try {
+        const { signaled, snapshot } = await killSessionTree(pid, { fallbackToPid: true });
+        if (signaled) stopped.push({ pid, snapshot });
+      } catch (err) {
+        // The process table could not be read; the message says what was signalled. The other
+        // shellpers are still stopped, and a group that was signalled is still waited on.
+        logger.warn(`Shellper pid ${pid}: ${(err as Error).message}`);
+        if (err instanceof TreeTableUnreadableError && err.signaled) stopped.push({ pid, snapshot: err.snapshot });
+      }
     }
-  } catch {
-    // ps not available or failed — non-fatal: cleanup's re-check reads the processes strictly
+  } catch (err) {
+    // Non-fatal: cleanup's re-check reads the processes strictly. Said, not read as "no shellpers".
+    logger.warn(`Could not check for running shellpers in ${worktreePath}: ${(err as Error).message}`);
   }
   return stopped;
 }

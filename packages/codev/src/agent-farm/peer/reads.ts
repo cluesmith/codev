@@ -35,6 +35,7 @@ import {
   PEER_READ_MAX_CURSOR_CHARS,
   PEER_READ_NAMES,
   PEER_READ_RULES,
+  PEER_READ_SCREEN_PATTERN,
   PEER_READ_STRING_BOUNDS,
   type MachineAgentsReport,
   type MachineDecisionsReport,
@@ -44,6 +45,7 @@ import {
   type PeerDecisionsRead,
   type PeerMachineAgent,
   type PeerMachineRead,
+  type PeerNeedsInput,
   type PeerReadName,
   type PeerReadObjects,
   type PeerReadPage,
@@ -52,6 +54,7 @@ import {
   type PeerReadStringKind,
   type ServedAgentState,
 } from '@cluesmith/codev-types';
+import { isRecognisedScreen } from '@cluesmith/codev-sdk/hold-verdict';
 import { isSameWorkspace } from '../utils/workspace-address.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { holdsExcludedCodePoint, readPageJson, withoutExcludedCodePoints } from './contract.js';
@@ -86,6 +89,7 @@ export function fitsReadString(kind: PeerReadStringKind, text: string): boolean 
   const bound = PEER_READ_STRING_BOUNDS[kind];
   const length = lengthOf(text, bound.unit);
   if (length < bound.min || length > bound.max || holdsExcludedCodePoint(text)) return false;
+  if (kind === 'screen') return PEER_READ_SCREEN_PATTERN.test(text);
   return kind !== 'instant' || (PEER_READ_INSTANT_PATTERN.test(text) && namesARealTime(text));
 }
 
@@ -266,7 +270,20 @@ function within(path: string, workspacePath: string | null): boolean {
 }
 
 function agentStateOf(state: ServedAgentState | null): PeerAgentState | null {
-  return state === null ? null : { state: state.state, since: state.since };
+  if (state === null) return null;
+  const read: PeerAgentState = { state: state.state, since: state.since };
+  if (state.state === 'needs-input' && state.needsInput !== undefined) read.needsInput = needsInputOf(state.needsInput);
+  return read;
+}
+
+/**
+ * What a `needs-input` agent waits on, by identifiers only (Issue #2191). The kind is one of a
+ * fixed set. A dialog's screen id is carried only when it is one of the screens Tower recognises.
+ * The served `summary` and `tool`, which quote a command, a path or a screen's words, are never
+ * read here, so no text of the agent's screen can reach another Tower.
+ */
+function needsInputOf(detail: NonNullable<ServedAgentState['needsInput']>): PeerNeedsInput {
+  return { kind: detail.kind, screen: detail.kind === 'dialog' && isRecognisedScreen(detail.screen) ? detail.screen : null };
 }
 
 /**

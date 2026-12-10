@@ -266,8 +266,10 @@ async function gracefulShutdown(signal: string): Promise<void> {
   // 5. Stop cron scheduler (Spec 399)
   shutdownCron();
 
-  // 6. Disconnect tunnel (Spec 0097 Phase 4 / Spec 0105 Phase 2)
-  shutdownTunnel();
+  // 6. Disconnect tunnel (Spec 0097 Phase 4 / Spec 0105 Phase 2). Awaited (issue #2193): the
+  // close frame and the service's answer, bounded by CLOSE_WAIT_MS, so a quick restart does not
+  // sign in while the service still holds this connection.
+  await shutdownTunnel();
 
   // 6b. Close per-workspace .codev/config(.local).json watchers.
   stopAllCodevConfigWatchers();
@@ -279,8 +281,10 @@ async function gracefulShutdown(signal: string): Promise<void> {
   // agent's does, and the next Tower reconnects it.
   shutdownMachineManager();
 
-  // 8. Tear down terminal module (Spec 0105 Phase 4) — shuts down terminal manager
-  shutdownTerminals();
+  // 8. Tear down terminal module (Spec 0105 Phase 4) — shuts down terminal manager. Awaited: a
+  // local session's teardown reads the process table before it signals (#1813), and the exit
+  // below would otherwise come first.
+  await shutdownTerminals();
 
   // 8b. Spec 1658 Phase 3b: stop the job helper. Session jobs carry no
   // kill-on-close, so this never touches a session.

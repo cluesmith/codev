@@ -1079,6 +1079,19 @@ describe('Spec 1967 phase 10: afx peer show at the sending Tower', () => {
     });
   });
 
+  it('a query made again after its connection dropped (#2188): two rows, each at the time its call was made, and one answer acted on', async () => {
+    const once = s.next;
+    // The dropped call at T0, its repeat a second later, and the repeat's answer six seconds after that.
+    s.next = () => ({ ...(once() as Extract<RelayCall, { called: true }>), repeat: { at: T0 + SECOND } });
+    s.duringCall = () => (s.now = T0 + 7 * SECOND);
+    expect(await s.show()).toMatchObject({ outcome: 'answered' });
+    expect(s.calls).toHaveLength(1);
+    expect(s.records().map((r) => [r.at, r.kind, r.outcome, r.reason, r.messageId, r.answerSize === null])).toEqual([
+      [T0, 'query', 'unavailable', 'connection-dropped', s.calls[0].requestId, true],
+      [T0 + SECOND, 'query', 'answered', null, s.calls[0].requestId, false],
+    ]);
+  });
+
   it('an answer under a registration since replaced is refused', async () => {
     s.duringCall = () => (s.registration = { ...s.registration!, towerId: '01JMBPNEW000000000000000AA' });
     expect(await s.show()).toMatchObject({

@@ -50,6 +50,7 @@
 import http from 'node:http';
 import http2 from 'node:http2';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket, createWebSocketStream } from 'ws';
 import {
@@ -358,11 +359,20 @@ export interface StandInHandshake {
   peer: 'absent' | 'malformed' | PeerHandshake;
 }
 
+/**
+ * A tunnel session's start or end, in the order the stand-in saw them (issue #2193). A close
+ * carries the code its WebSocket ended with: 1006 when no close frame arrived.
+ */
+export type StandInTunnelEvent =
+  | { kind: 'sign-in'; towerId: string; seq: number }
+  | { kind: 'close'; towerId: string; seq: number; code: number; reason: string };
+
 /** `redeem` (Spec 2125): `afx tower connect` redeeming a registration token for a Tower's key. */
 export type StandInRoute = 'relay' | 'listing' | 'state' | 'redeem';
 
 /** Who produced an answer: C in its answer shape, R (a 200 passed through), or nobody's body. */
-export type StandInAnswerSource = 'cloud' | 'receiver' | 'bodyless';
+/** `dropped`: the connection was closed under the call, with no answer (the `drop-connection` fault). */
+export type StandInAnswerSource = 'cloud' | 'receiver' | 'bodyless' | 'dropped';
 
 /** One forward down a recipient's tunnel. */
 export interface StandInForward {
@@ -397,11 +407,14 @@ export interface StandInCall {
   to?: string;
   requestId?: string;
   payloadBytes: number | null;
+  /** The status C answered with; 0 for a call it never answered (a dropped connection). */
   status: number;
   outcome: string | null;
   reason: string | null;
   answer: StandInAnswerSource;
   forward: StandInForward | null;
+  /** The call came on a kept-alive connection that had carried a call before. */
+  reusedConnection: boolean;
 }
 
 // ===========================================================================
@@ -429,6 +442,13 @@ export interface StandInCall {
  *   it and of the payload forwarded: a forged answer, or one a receiver of another version
  *   would give. It is applied only to an answer C has checked [r4], and its outcome header is
  *   the rewritten body's `outcome`.
+ * - `drop-connection` (#2188): a relay call finds its connection closed under it, as when C's
+ *   idle timer (or a proxy's) fires just as a call is written on a kept-alive connection. It
+ *   applies to a call on a connection that has carried a call before (`on: 'reused'`, the
+ *   default) or to any (`on: 'any'`). C closes the connection with a TCP reset (`how: 'reset'`,
+ *   the default) or a plain close (`how: 'close'`), and never answers. Untaken, C closes it as
+ *   the call arrives and never sees it. With `taken: true`, C forwards the call, R answers, and
+ *   C closes the connection before one byte of the answer: R has acted, and S never learns it.
  *
  * The forward faults take an optional recipient (`to`), and apply only at step 10.
  */
@@ -439,7 +459,8 @@ export type StandInFault =
   | { kind: 'wrong-secret'; to?: string }
   | { kind: 'replay-statement'; to?: string }
   | { kind: 'answer-delay'; ms: number; to?: string }
-  | { kind: 'rewrite-answer'; to?: string; rewrite: (answer: Record<string, unknown>, payload: Buffer) => Record<string, unknown> };
+  | { kind: 'rewrite-answer'; to?: string; rewrite: (answer: Record<string, unknown>, payload: Buffer) => Record<string, unknown> }
+  | { kind: 'drop-connection'; on?: 'reused' | 'any'; how?: 'reset' | 'close'; taken?: boolean };
 
 /**
  * The cloud's relay, as a mode: `relay` states one; `null` states `relay: null` (an
@@ -583,6 +604,8 @@ export class StandInRelay {
   private readonly offline = new Set<string>();
   private readonly noVersion = new Set<string>();
   private faults: FaultEntry[] = [];
+  /** Calls seen per HTTP connection, which tells a kept-alive connection's later calls. */
+  private readonly connectionCalls = new WeakMap<object, number>();
   private sessionSeq = 0;
   private callSeq = 0;
   private nextTowerNumber = 1;
@@ -595,6 +618,8 @@ export class StandInRelay {
   readonly forwards: StandInForward[] = [];
   /** Every `auth` that named a key, oldest first. */
   readonly handshakes: StandInHandshake[] = [];
+  /** Every tunnel session's sign-in and close, in order (issue #2193). */
+  readonly tunnelEvents: StandInTunnelEvent[] = [];
   port = 0;
 
   constructor(options: StandInRelayOptions = {}) {
@@ -995,9 +1020,11 @@ export class StandInRelay {
       h2,
     };
     this.sessions.set(tower.towerId, session);
+    this.tunnelEvents.push({ kind: 'sign-in', towerId: tower.towerId, seq: session.seq });
     // Synchronously, in the socket's own 'close' event, as TunnelClient does (issue #2161):
     // an h2 session left alive past it writes into a socket Node has auto-ended at EOF.
-    ws.on('close', () => {
+    ws.on('close', (code: number, reason: Buffer) => {
+      this.tunnelEvents.push({ kind: 'close', towerId: tower.towerId, seq: session.seq, code, reason: reason.toString() });
       if (this.sessions.get(tower.towerId) === session) this.sessions.delete(tower.towerId);
       if (!h2.destroyed) h2.destroy();
     });
@@ -1049,8 +1076,18 @@ export class StandInRelay {
       reason: null,
       answer: 'bodyless',
       forward: null,
+      reusedConnection: this.callsOnConnection(req.socket) > 0,
     };
     this.calls.push(call);
+
+    // A connection closed as the call arrives: C never reads it.
+    const drop = route === 'relay' ? this.takeDrop(call, false) : null;
+    if (drop) {
+      const requestId = req.headers[H.requestId];
+      call.requestId = typeof requestId === 'string' ? requestId : undefined;
+      this.dropConnection(call, req.socket, drop);
+      return;
+    }
 
     try {
       // Every cloud registers Towers, whatever its peer routes.
@@ -1077,6 +1114,28 @@ export class StandInRelay {
     } catch (err) {
       if (!(err instanceof AnswerSent)) throw err;
     }
+  }
+
+  /** How many calls came on this connection before this one; it counts this one. */
+  private callsOnConnection(socket: object): number {
+    const before = this.connectionCalls.get(socket) ?? 0;
+    this.connectionCalls.set(socket, before + 1);
+    return before;
+  }
+
+  /** The `drop-connection` fault for this call, taken only when it applies: as the call arrives, or once it is `taken`. */
+  private takeDrop(call: StandInCall, taken: boolean): Extract<StandInFault, { kind: 'drop-connection' }> | null {
+    return this.takeFault(
+      'drop-connection',
+      (fault) => (fault.taken ?? false) === taken && ((fault.on ?? 'reused') === 'any' || call.reusedConnection),
+    );
+  }
+
+  private dropConnection(call: StandInCall, socket: Socket, fault: Extract<StandInFault, { kind: 'drop-connection' }>): void {
+    call.status = 0;
+    call.answer = 'dropped';
+    if ((fault.how ?? 'reset') === 'reset') socket.resetAndDestroy();
+    else socket.destroy();
   }
 
   private bodyless(res: http.ServerResponse, call: StandInCall, status: number): void {
@@ -1323,6 +1382,12 @@ export class StandInRelay {
       forward.answer = answer;
     }
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay.ms));
+    // R has answered; the connection closes before any of it goes back to S.
+    const drop = this.takeDrop(call, true);
+    if (drop) {
+      this.dropConnection(call, res.socket as Socket, drop);
+      return;
+    }
     const outcome = answer.headers[H.outcome] as string;
     call.status = 200;
     call.outcome = outcome;

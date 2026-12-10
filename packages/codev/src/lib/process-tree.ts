@@ -5,8 +5,20 @@
  * goes through `killSessionTree`, and every place that waited for a group to
  * empty goes through `waitForTreeExit`.
  *
- * - POSIX: exactly today's behavior. The root leads its own process group
- *   (spawned `detached: true`), so one group signal reaches every descendant.
+ * - POSIX (#1813): the root leads its own process group (spawned
+ *   `detached: true`), but its group does not hold every descendant: node-pty
+ *   starts a session's PTY child in a session of its own, and any descendant
+ *   may start its own group. So the process table (pid, ppid, pgid) is read
+ *   BEFORE any signal, and the signal goes to the root's group, to each group
+ *   a descendant leads, and to each descendant in neither. A descendant is
+ *   signalled by its pid only on proof it is of the tree: a second read, just
+ *   before the signal, shows it under the root; or it was reparented and its
+ *   start time is clearly older than the read (by the start time's
+ *   precision), since signalling a process that reused the pid is the worse
+ *   error. The SIGKILL escalation, later, needs the start-time
+ *   proof. A group signal reaches every member of that group, including one
+ *   already reparented out of the tree: the leftover this exists to end. The
+ *   descendants are the snapshot `waitForTreeExit` waits on.
  * - Windows: there are no process groups and every signal is a hard kill. A
  *   census snapshot of the root's descendants (pid, ppid, creation time) is
  *   taken BEFORE killing, then `taskkill /T /F` kills the tree it can still
@@ -23,6 +35,8 @@
 import { processes, type ProcessCensusEntry, type StartTimeLookup } from './platform/processes.js';
 import type { JobResult } from './platform/windows/job-objects.js';
 
+export { TreeTableUnreadableError } from './platform/posix/processes.js';
+
 /** A process recorded by a teardown snapshot. */
 export interface TreeMember {
   pid: number;
@@ -30,12 +44,19 @@ export interface TreeMember {
   creationTime: number | null;
 }
 
+/** A row of the POSIX process table as teardown reads it (#1813). */
+export interface ProcessGroupEntry {
+  pid: number;
+  ppid: number;
+  pgid: number;
+}
+
 /**
  * The processes a teardown targeted. On Windows, the root (when it was alive)
- * and every descendant the census showed before the kill. `killSessionTree`
- * leaves it empty on POSIX, where the process group is the tracking mechanism;
- * a caller may fill it there with processes outside the group that it also
- * waits on (a shellper's PTY child runs in a session of its own: #2100).
+ * and every descendant the census showed before the kill. On POSIX, every
+ * descendant the teardown recorded before the signal (#1813); the root is
+ * tracked by its process group. A caller may add processes it also waits on
+ * (cleanup records a session before stopping it: #2100).
  */
 export interface TreeSnapshot {
   rootPid: number;
@@ -43,10 +64,21 @@ export interface TreeSnapshot {
 }
 
 export interface KillSessionTreeOptions {
-  /** POSIX: the signal sent to the group. Default SIGTERM. Windows kills outright. */
+  /**
+   * POSIX: the signal sent to the group and each descendant, followed by SIGCONT
+   * so a stopped process acts on it. Default SIGTERM. Windows kills outright.
+   */
   signal?: NodeJS.Signals;
-  /** POSIX: when the first signal landed, SIGKILL the group after this delay. */
+  /**
+   * POSIX: when the first signal landed, SIGKILL the group after this delay,
+   * and each descendant still running with its recorded start time, when
+   * that start time was old enough at the read to prove its identity:
+   * the escalation works from this call's record, never a fresh table read,
+   * which no longer finds a descendant reparented when the root exited.
+   */
   escalateAfterMs?: number;
+  /** POSIX: aborting it cancels a pending `escalateAfterMs` (the caller saw the tree end). */
+  cancelEscalation?: AbortSignal;
   /** POSIX: when the group signal fails, signal the root pid alone. */
   fallbackToPid?: boolean;
   /**
@@ -70,6 +102,10 @@ export interface KillSessionTreeOptions {
   terminateJob?: (name: string, rootPid: number) => Promise<JobResult>;
   /** Seam: the process census (must read the table fresh, never a cached copy). */
   census?: () => Promise<ProcessCensusEntry[]>;
+  /** Seam (POSIX): the process table with each process's group, read fresh; rejects when unreadable. */
+  groupTable?: () => Promise<ProcessGroupEntry[]>;
+  /** Seam (POSIX): a process's start time, epoch ms, or null when it cannot be read. */
+  startTime?: StartTimeLookup;
   /** Seam (Windows): `taskkill /T /F /PID <pid>`; must not reject. */
   taskkill?: (pid: number) => Promise<void>;
   /** Seam: signal delivery. */
@@ -100,9 +136,14 @@ export interface KillSessionTreeResult {
 /**
  * Kill `rootPid` and its descendants.
  *
- * POSIX runs synchronously before the returned promise settles, so the signals
- * leave in the same tick as the old inline `process.kill(-pid)` calls, and it
- * trusts the caller's pid exactly as those calls did.
+ * POSIX reads the process table first, so the signals leave only after that
+ * read: a caller that exits right after must await the result. It trusts the
+ * caller's root pid as the old inline `process.kill(-pid)` calls did. A table
+ * that cannot be read leaves only the root's group to signal: it is signalled
+ * (and escalated) as before, and the call rejects with a
+ * `TreeTableUnreadableError` so the caller can report that the descendants
+ * were not reached; it carries `signaled` and the root-only snapshot, for a
+ * caller that counts or waits on what it stopped.
  *
  * Windows checks the root's identity first: `taskkill` runs only on a root the
  * census shows alive (and, given `rootStartTime`, with a matching creation

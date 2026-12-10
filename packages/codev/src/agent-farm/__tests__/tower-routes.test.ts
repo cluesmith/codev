@@ -2520,6 +2520,40 @@ describe('tower-routes', () => {
       expect(parsed.architects.map((a: { name: string }) => a.name)).toEqual(['main', 'vscode']);
     });
 
+    it('serves each no-live-pty and no-profile hold with the registry facts afx status words it from (Issue #2189)', async () => {
+      // The one line joining the overview to the registry: whatever workspace key the route reads
+      // under, a listed shell, a listed builder and a stranger each get their own facts.
+      const entry = {
+        architects: new Map(), fileTabs: new Map(),
+        shells: new Map([['shell-7', 'term-gone-7']]),
+        builders: new Map([['bugfix-9', 'term-gone-9'], ['bugfix-5', 'term-5']]),
+      };
+      vi.mocked(getWorkspaceTerminals).mockImplementation(() => ({ get: () => entry }) as any);
+      mockOverviewGetOverview.mockResolvedValueOnce({
+        builders: [], pendingPRs: [], backlog: [],
+        heldReasons: {
+          'shell-7': { agent: 'shell-7', reason: 'no-live-pty', escalated: true },
+          'bugfix-9': { agent: 'bugfix-9', reason: 'no-live-pty', escalated: true },
+          'gone-8': { agent: 'gone-8', reason: 'no-live-pty', escalated: false },
+          'builder-x': { agent: 'builder-x', reason: 'busy', escalated: true },
+          'bugfix-5': { agent: 'bugfix-5', reason: 'no-profile', escalated: true },
+        },
+      } as any);
+
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(makeReq('GET', '/api/overview?workspace=/test/workspace'), res, makeCtx());
+      vi.mocked(getWorkspaceTerminals).mockImplementation(() => new Map());
+
+      expect(statusCode()).toBe(200);
+      const { heldReasons } = JSON.parse(body());
+      expect(heldReasons['shell-7'].session).toEqual({ kind: 'shell', listed: true, resume: null });
+      expect(heldReasons['bugfix-9'].session).toEqual({ kind: 'builder', listed: true, resume: 'afx spawn bugfix-9 --resume' });
+      expect(heldReasons['gone-8'].session).toEqual({ kind: 'other', listed: false, resume: null });
+      expect(heldReasons['builder-x']).toEqual({ agent: 'builder-x', reason: 'busy', escalated: true });
+      // A no-profile hold carries the agent kind its words name the harness setting for.
+      expect(heldReasons['bugfix-5'].agentKind).toBe('builder');
+    });
+
     it('serves an agent whose mirrored screen really shows the account dialog as needs-input (Issue #2146)', async () => {
       // The production path end to end: real screen mirrors fed the recorded dialog bytes, the real
       // live-agent projection, the overview payload. Nothing here mocks the served state.

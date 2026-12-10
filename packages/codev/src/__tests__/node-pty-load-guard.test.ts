@@ -27,6 +27,8 @@ const LOADER = 'packages/codev/src/terminal/node-pty-loader.ts';
 const ALLOWED: Record<string, string> = {
   [LOADER]: 'the one loader',
   'packages/codev/src/terminal/__tests__/node-pty-loader.test.ts': 'checks the loader returns the instance require holds',
+  'packages/codev/src/__tests__/bugfix-1813-session-tree.test.ts':
+    'resolves the path a separate test process loads node-pty from, as a shellper does; never loads it in-process',
 };
 
 const SOURCE_EXT = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;

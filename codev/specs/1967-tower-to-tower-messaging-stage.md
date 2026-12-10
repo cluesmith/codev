@@ -772,7 +772,9 @@ whether the agent has a live terminal. Refusals as for a message.
 - If it has never stated a relay, a `404` without this body means **no relay**, and S refuses.
   Any other status without this body is held as cloud unreachable.
 - A cloud that states `relay: null` has no relay: S refuses.
-- No answer at all, or a connection error: held, as cloud unreachable.
+- No answer at all, or a connection error: held, as cloud unreachable. The one exception is a call
+  its kept-alive connection dropped before any byte of an answer, which is first made once more, at
+  once ("An immediate repeat", below) [#2188].
 
 **How S resolves its row** (Claude round 2), for a message:
 
@@ -781,7 +783,7 @@ whether the agent has a live terminal. Refusals as for a message.
 | `delivered` (200) | Resolved: accepted, delivered |
 | `held` (200), any reason | Resolved: accepted, held at the recipient with that reason. S never sends it again; what happens next is the recipient's (Decision 5, "later changes are not pushed back") |
 | `duplicate: true` | Resolved as the state it reports: `delivered` or `held` as above; `refused` with `dismissed` ends it refused. It is the answer to a retry whose first answer was lost |
-| `refused` (200, or C's 400, 401, 404, 409, 413) | Ended: refused, with the reason; not sent again. If the send had already been answered `held`, S tells the sending agent by a message in its mailbox (section 10) [#2034]. The exception is `rate-limited` for mail already held at S (below) |
+| `refused` (200, or C's 400, 401, 404, 409, 413) | Ended: refused, with the reason; not sent again. If the send had already been answered `held`, S tells the sending agent by a message in its mailbox (section 10) [#2034]. The exceptions are `rate-limited` for mail already held at S, and any refusal that is not R's own answering an immediate repeat (both below) |
 | `not-verified` (200), C's `unavailable` (500, 502, 503, 504), an answer without the body once a relay has been stated, or no answer | Still held at S; retried |
 
 **Rate-limited mail** (Codex round 2; Departures, C4). A `rate-limited` refusal, from C's `429` or
@@ -794,9 +796,24 @@ the next back-off interval if it does not, then retries the same row first, keep
   is refused, and held mail stays held while that peer's queue waits `retryAfterSec`.
 - **A discovery query is never held**: every answer but `answered` refuses it, with the reason
   (Decision 6).
+- **An immediate repeat** [#2188]. A relay call written on a kept-alive connection that the far side
+  has just closed fails with a reset before any answer. S makes such a call once more, at once, with
+  the same message id and payload bytes, but only when it can tell that the call went out on a
+  connection that had carried a call before and that no byte of an answer had arrived. Any other
+  failure is held as above, and a repeat that fails too is held as cloud unreachable. There is
+  never a second repeat. **The first call's fate is unknown**: it may have reached R before the
+  reset. So a refusal that R did not give itself, answering the repeat, does not end the send, even
+  a fresh one: C's `429` (C counts both calls), any other refusal of C's, and an answer without the
+  body. The row stays held and is sent again, after `retryAfterSec` or the next back-off interval,
+  with the same message id, and no second repeat; if the first call had arrived, R answers that one
+  `duplicate: true`. R's own answer to a repeat is read as any other, as R dedupes (step 9) before
+  it refuses. A repeat that reaches R while the first call is still in its gate attempt is told
+  the first's state so far, `held`, `busy`, so S resolves it as held at R; R still delivers it once,
+  as it does any held message, and S is not told later (Decision 5). A query repeated this way stores nothing at R, and S acts on the repeat's answer
+  alone. S records the dropped call and its repeat as two attempts (section 8).
 - An answer from R of `not-verified`: S holds and retries.
-- **Retrying.** A held message is retried on a back-off that starts at 5 seconds and is capped at 2
-  minutes, **whatever the listing says**: "online" is soft in both directions (e). A listing that
+- **Retrying.** Apart from an immediate repeat, a held message is retried on a back-off that starts
+  at 5 seconds and is capped at 2 minutes, **whatever the listing says**: "online" is soft in both directions (e). A listing that
   shows the peer has come back only brings the next retry forward.
 - **A cloud deploy is ordinary** (f). It drops every tunnel and replaces every secret, so requests in
   flight come back as no answer, cloud unreachable or not verified. Each holds at S, and the retry
@@ -853,7 +870,8 @@ The sizes and times are protocol constants (above), not limits C sets.
 Each party records what it can see, and nothing it cannot vouch for.
 
 - **The sending Tower** records every outbound attempt: every relay call it makes (including each
-  retry) and every send it refuses before calling, with the time, the recipient Tower's id and
+  retry, and both calls of an immediate repeat [#2188]: the dropped one, whose answer is unknown,
+  and the repeat, with the repeat's answer) and every send it refuses before calling, with the time, the recipient Tower's id and
   slug, the full addresses, the message id, the payload size and the outcome.
 - **The receiving Tower** records every request that reaches its entry point. Until the MAC has
   verified (steps 1 and 2 of section 5), it knows nothing about who sent it, so such a request is
@@ -974,7 +992,7 @@ spec at the gate adopts them, except where the owner rules otherwise.
 | C1 | The statement covers "the message id" and a hash of "the payload exactly as forwarded" (Decision 3); each message "carries an id and a send time" (Decision 5) | The message id, recipient Tower id, kind and version travel outside the payload, in headers of the relay call; R takes the message id from the statement. The payload holds the envelope of Decision 5 (send time, recipient, sender, body) and nothing else | (a) The cloud routes, states and records without parsing the bytes it forwards, so no two parsers read one document |
 | C2 | Message size: 48 KB, enforced by the sending Tower, the cloud and the receiving Tower (Decision 3, Limits) | The cloud enforces a cap on forwarded payload bytes, 102 400 (48 KiB of text at worst two bytes a character, plus 4 KiB of envelope). The 48 KiB text limit stays with both Towers. New: a 65 536-byte cap on the answer the cloud passes back | (d) The cloud does not inspect content. A discovery answer is the case the answer cap is for |
 | C3 | Held at the sender: offline, cloud unreachable, or not verified; "if no answer comes back" the row stays held (Decision 5) | A named outcome `no-answer`, distinct from `tower-offline`, from a cloud relay timeout of 15 seconds; both held at the sender. R answers within 5 seconds | (e) "Online" is soft: a vanished peer looks online for about 135 seconds, and a relay to it would otherwise hang |
-| C4 | "A refusal for rate is never retried automatically by the sending Tower; the sender is told, and decides" (Decision 3) | Kept for a fresh send whose sender is still waiting. For mail already held at the sender, a rate-limited answer **from either source** (the cloud's `429`, or `rate-limited` in R's answer) leaves the row held and pauses that peer's queue for `retryAfterSec`, or the next back-off interval when there is none, keeping the order. R sends `retryAfterSec` when its per-peer minute limit tripped | After an outage a backlog of up to 50 held messages is drained in one go. At 30 a minute per pair at the cloud, and 30 a minute per peer at R, messages 31 to 50 would otherwise end refused, against "accepted exactly once when the route returns" |
+| C4 | "A refusal for rate is never retried automatically by the sending Tower; the sender is told, and decides" (Decision 3) | Kept for a fresh send whose sender is still waiting. For mail already held at the sender, a rate-limited answer **from either source** (the cloud's `429`, or `rate-limited` in R's answer) leaves the row held and pauses that peer's queue for `retryAfterSec`, or the next back-off interval when there is none, keeping the order. R sends `retryAfterSec` when its per-peer minute limit tripped. A fresh send whose immediate repeat after a dropped connection [#2188] is refused by anything but R is held too, not refused: the first call's fate is unknown | After an outage a backlog of up to 50 held messages is drained in one go. At 30 a minute per pair at the cloud, and 30 a minute per peer at R, messages 31 to 50 would otherwise end refused, against "accepted exactly once when the route returns" |
 | C5 | "Every relay attempt" is recorded at the cloud; "every inbound decision" and "every outbound attempt" at the Towers (Decision 3) | Rate-limited attempts, not-verified requests and unauthenticated calls are recorded as one counted row per sender, reason and minute. The cloud counts them in memory and writes once a minute, so a deploy or crash can lose up to a minute of flood counts (see also K1) | (h) Otherwise the record is what a flood fills |
 | C6 | Cloud limits "per sending Tower and per pair", with a number only per Tower (Decision 3) | Per pair: 30 messages a minute. The 60 a minute counts message calls only; queries are limited per pair only; a call counts against the per-Tower limit once authenticated and against the per-pair limit only once its recipient is another Tower of the account, so `unknown-tower` never touches a per-pair counter; a call with an invalid kind counts as a message; retries and not-verified included. The listing and switch-state routes: 30 a minute per Tower each. A ceiling of 600 calls a minute per Tower across every `/api/peer/…` route [r3-1]. The limit on calls with a bad key is the cloud's own and not in the contract (K3) | (h) [r10] [r11] [r2-B] The numbers were missing |
 | C7 | `--raw`, `--interrupt`, `--no-enter`, `--delay`: refused by the sending Tower; "the receiving Tower refuses them again" (Decision 5) | The sending Tower refuses them. The payload has no field that can ask for them, and R acts on no field it does not know, so R has nothing to refuse | The intent, that R never honours them, holds by construction; a field R would only ever refuse adds nothing |

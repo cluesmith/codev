@@ -29,6 +29,7 @@ import {
   PEER_MAX_PAYLOAD_BYTES,
   PEER_RECEIVER_ANSWER_MS,
   PEER_STATEMENT_ID_MEMORY_MS,
+  RATE_LIMITED_FAILURE,
   type PeerRequestKind,
   type PeerStatement,
   type PeerSwitchState,
@@ -173,8 +174,9 @@ export interface TunnelPeerOptions {
  * `displaced` (issue #2180): the service closed the current connection because another Tower
  * signed in with this registration. Any retry takes the registration back from the Tower that
  * holds it, so the client retries on a slow curve only (DISPLACED_RETRY_DELAYS_MS), and every
- * failed attempt meanwhile stays `displaced`. A new client (a Tower restart, Connect,
- * `afx tower connect`) tries at once.
+ * failed attempt meanwhile stays `displaced`. A person tries at once with `retryNow()` (issue
+ * #2193: `afx tower connect --retry`, the page's Try now), which keeps the curve's place; a Tower
+ * restart makes a new client, which starts the curve over.
  */
 export type TunnelState = 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'displaced';
 
@@ -435,8 +437,21 @@ export function displacedRetryDelay(triesMade: number, randomFn: () => number = 
   return step + Math.floor(randomFn() * DISPLACED_RETRY_JITTER_MS);
 }
 
-/** The last failure while the service refuses sign-ins as rate limited: a shared contract with tower-tunnel.ts. */
-export const RATE_LIMITED_FAILURE = 'auth rejected: rate_limited';
+/**
+ * The last failure while the service refuses sign-ins as rate limited: a shared contract with
+ * tower-tunnel.ts and the Overview's machine line, so it lives in codev-types (issue #2193).
+ */
+export { RATE_LIMITED_FAILURE };
+
+/** The close a deliberate disconnect sends (issue #2193): this Tower's connection is going away. */
+export const GOING_AWAY_CLOSE_CODE = 1001;
+export const GOING_AWAY_CLOSE_REASON = 'going away';
+
+/**
+ * How long a deliberate disconnect waits for the service to answer its close frame before it drops
+ * the socket (issue #2193). A stopping Tower waits this long at most for a service that does not answer.
+ */
+export const CLOSE_WAIT_MS = 1_500;
 
 /**
  * Calculate reconnection backoff with exponential increase and jitter.
@@ -858,6 +873,8 @@ export class TunnelClient {
   private flapSince: number | null = null;
   /** Set by a displacing close; while set, every attempt waits on the slow curve. See `getDisplaced`. */
   private displacedSince: number | null = null;
+  /** Issue #2193: a deliberate disconnect's close still waiting for the service's answer. */
+  private closing: Promise<void> | null = null;
   /** The place on the slow curve: kept past the displaced state, until a connection holds DISPLACED_CURVE_HOLD_MS. */
   private displacedTries = 0;
   /** Pending while a connection is younger than DISPLACED_CURVE_HOLD_MS and the curve has a place to forget. */
@@ -992,13 +1009,35 @@ export class TunnelClient {
   }
 
   /**
-   * Gracefully disconnect the tunnel.
+   * Issue #2193: try again at once, on a person's word. What the waits are made of is kept: a
+   * displaced Tower's place on the slow curve, the rate-limit count, the back-off. An attempt that
+   * fails is scheduled from them like any other, and a refusal counts toward them, so a try never
+   * shortens the wait the next refusal brings, nor loses the curve's place.
+   *
+   * Returns false, and does nothing, while connected or signing in, once disconnected on purpose
+   * or deregistered, and while the auth breaker holds (`resetCircuitBreaker` is its way out).
    */
-  disconnect(): void {
+  retryNow(): boolean {
+    if (this.destroyed || this.state === 'connecting' || this.state === 'connected' || this.state === 'auth_failed' || this.state === 'deregistered') {
+      return false;
+    }
+    this.clearReconnectTimer();
+    this.doConnect('trying again at once, on request');
+    return true;
+  }
+
+  /**
+   * Disconnect on purpose: the state is `disconnected` at once and no attempt follows. The socket
+   * is closed with a close frame (GOING_AWAY_CLOSE_CODE), so the service sees this connection end
+   * before a later sign-in with this registration (issue #2193). The promise settles once the
+   * service has answered the close, or after CLOSE_WAIT_MS, when the socket is dropped. It never
+   * rejects. Called again while that close is under way, it returns the same wait.
+   */
+  disconnect(): Promise<void> {
     this.destroyed = true;
     this.clearReconnectTimer();
     this.stopHeartbeat();
-    this.cleanup();
+    const closed = this.closeSocket();
     // Disconnected on purpose: not a flap, not displaced, and no record of either for listeners.
     this.flapCloses = 0;
     this.flapSince = null;
@@ -1007,6 +1046,49 @@ export class TunnelClient {
     this.clearCurveHoldTimer();
     this.setState('disconnected', 'disconnect() called');
     this.lastFailure = null;
+    return closed;
+  }
+
+  /**
+   * Issue #2193: tear the connection down as cleanup() does, but end an open socket with a close
+   * frame and wait, bounded, for the service's answer. cleanup() destroys the h2 session while the
+   * socket is still open, so its GOAWAY is written before the close frame. The duplex over the
+   * socket is destroyed only once the socket has closed: `createWebSocketStream` terminates a
+   * socket that is not CLOSED when its duplex is destroyed, and the close frame would go with it.
+   */
+  private closeSocket(): Promise<void> {
+    const ws = this.ws;
+    const wsStream = this.wsStream;
+    if (ws === null || ws.readyState !== WebSocket.OPEN) {
+      this.cleanup();
+      // A close already under way is what a second disconnect() waits for, not nothing.
+      return this.closing ?? Promise.resolve();
+    }
+    // Detached first: cleanup() leaves this socket alone, and its late events are stale.
+    this.ws = null;
+    this.wsStream = null;
+    // A write refused while the socket closes ends the duplex; heard here, it is not thrown.
+    wsStream?.on('error', () => {});
+    this.cleanup();
+    const closing = new Promise<void>((resolve) => {
+      let settled = false;
+      const settle = (): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        wsStream?.destroy();
+        if (this.closing === closing) this.closing = null;
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        ws.terminate();
+        settle();
+      }, CLOSE_WAIT_MS);
+      ws.once('close', settle);
+      ws.close(GOING_AWAY_CLOSE_CODE, GOING_AWAY_CLOSE_REASON);
+    });
+    this.closing = closing;
+    return closing;
   }
 
   /**

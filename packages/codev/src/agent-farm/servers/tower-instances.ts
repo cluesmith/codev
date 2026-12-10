@@ -1084,7 +1084,7 @@ async function endTerminal(
     shellperEnded = killed || !processAlive(session.pid);
   }
 
-  return { found: manager.killSession(terminalId), shellperEnded };
+  return { found: await manager.killSession(terminalId), shellperEnded };
 }
 
 /**

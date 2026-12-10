@@ -1123,23 +1123,31 @@ export class PtySession extends EventEmitter {
     });
   }
 
-  /** Kill the PTY process or send signal to shellper. */
-  kill(): void {
+  /**
+   * Kill the PTY process or send signal to shellper. Resolves once the teardown has signalled:
+   * it reads the process table first (#1813), so a caller about to exit must await it.
+   */
+  kill(): Promise<void> {
     if (this._shellperBacked) {
       if (this.shellperClient && this.status === 'running') {
         this.shellperClient.signal(15); // SIGTERM
       }
       this.cleanupShellper();
-      return;
+      return Promise.resolve();
     }
+    let teardown = Promise.resolve();
     if (this.pty && this.status === 'running') {
       // Kill the whole session tree to prevent orphans (SIGTERM, then SIGKILL
       // after 5s on POSIX; a snapshot-backed tree kill on Windows).
-      killSessionTree(this.pty.pid, { escalateAfterMs: 5000 }).catch(() => {
-        // Teardown incomplete; the orphan sweep is the backstop
-      });
+      teardown = killSessionTree(this.pty.pid, { escalateAfterMs: 5000 }).then(
+        () => {},
+        () => {
+          // Teardown incomplete; the orphan sweep is the backstop
+        },
+      );
     }
     this.cleanup();
+    return teardown;
   }
 
   /**

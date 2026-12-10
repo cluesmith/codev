@@ -3,8 +3,9 @@
  *
  * The two behaviours the architect named are pinned here on each
  * implementation: a census failure resolves `[]` on POSIX but REJECTS on
- * Windows, and the POSIX `killTree` signals synchronously, before its promise
- * settles. child_process is stubbed so both hold on any host.
+ * Windows, and the POSIX `killTree` reads the process table before it signals
+ * (#1813; it signalled synchronously before). child_process is stubbed so both
+ * hold on any host.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -39,7 +40,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 import { processes } from '../lib/platform/processes.js';
-import { posixProcesses, readProcCwds, readProcStartTime } from '../lib/platform/posix/processes.js';
+import { posixProcesses, readProcCwds, readProcStartTime, readStartTimes } from '../lib/platform/posix/processes.js';
 import { windowsProcesses } from '../lib/platform/windows/processes.js';
 import { PID_REUSE_TOLERANCE_MS } from '../terminal/pid-reuse.js';
 import { useHostPlatform } from './helpers/host-platform.js';
@@ -84,21 +85,25 @@ describe('census failure: POSIX resolves [] , Windows rejects', () => {
   });
 });
 
-describe('POSIX killTree signals synchronously', () => {
-  it('the group signal leaves before the returned promise settles', () => {
+describe('POSIX killTree reads the process table before it signals (#1813)', () => {
+  const noDescendants = async () => [{ pid: 1, ppid: 0, pgid: 1 }];
+  const startTime = async () => 1;
+
+  it('sends no signal until the table is read, then the group signal and SIGCONT', async () => {
     const kill = vi.fn();
-    const result = posixProcesses.killTree(4242, { kill, signal: 'SIGTERM' });
-    expect(kill).toHaveBeenCalledWith(-4242, 'SIGTERM');
-    return expect(result).resolves.toEqual({ signaled: true, snapshot: { rootPid: 4242, members: [] } });
+    const result = posixProcesses.killTree(4242, { kill, signal: 'SIGTERM', groupTable: noDescendants, startTime });
+    expect(kill).not.toHaveBeenCalled();
+    await expect(result).resolves.toEqual({ signaled: true, snapshot: { rootPid: 4242, members: [] } });
+    expect(kill.mock.calls).toEqual([[-4242, 'SIGTERM'], [-4242, 'SIGCONT']]);
   });
 
   it('falls back to the pid when the group signal fails, only when asked', async () => {
     const kill = vi.fn((pid: number) => {
       if (pid < 0) throw new Error('ESRCH');
     });
-    const result = posixProcesses.killTree(7, { kill, fallbackToPid: true });
-    expect(kill.mock.calls).toEqual([[-7, 'SIGTERM'], [7, 'SIGTERM']]);
+    const result = posixProcesses.killTree(7, { kill, fallbackToPid: true, groupTable: noDescendants, startTime });
     await expect(result).resolves.toMatchObject({ signaled: true });
+    expect(kill.mock.calls).toEqual([[-7, 'SIGTERM'], [7, 'SIGTERM'], [7, 'SIGCONT']]);
   });
 });
 
@@ -121,15 +126,38 @@ describe('POSIX: the pre-refactor forms', () => {
     await expect(posixProcesses.listeningPidsAsync(4100)).resolves.toEqual([]);
   });
 
-  it('startTime on macOS parses `ps -o lstart=`', async () => {
+  it('startTime on macOS parses `ps -o pid=,lstart=`', async () => {
     const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
     Object.defineProperty(process, 'platform', { value: 'darwin' });
     try {
-      childProcess.execFile.mockImplementation((_file: string, _args: string[], cb: (err: Error | null, stdout: string) => void) => {
-        cb(null, 'Tue Nov 10 09:00:00 2026\n');
+      childProcess.execFile.mockImplementation((_file: string, _args: string[], _opts: object, cb: (err: Error | null, stdout: string) => void) => {
+        cb(null, '   42 Tue Nov 10 09:00:00 2026    \n');
       });
       await expect(posixProcesses.startTime(42)).resolves.toBe(new Date('Tue Nov 10 09:00:00 2026').getTime());
-      expect(childProcess.execFile.mock.calls[0].slice(0, 2)).toEqual(['ps', ['-p', '42', '-o', 'lstart=']]);
+      expect(childProcess.execFile.mock.calls[0].slice(0, 2)).toEqual(['ps', ['-p', '42', '-o', 'pid=,lstart=']]);
+    } finally {
+      Object.defineProperty(process, 'platform', original);
+    }
+  });
+
+  it('readStartTimes on macOS reads every pid in one ps, a gone one as null (#1813)', async () => {
+    const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    try {
+      childProcess.execFile.mockImplementation((_file: string, _args: string[], _opts: object, cb: (err: Error | null, stdout: string) => void) => {
+        // ps exits 1 when a listed pid is gone, and still prints the others.
+        cb(Object.assign(new Error('exit 1'), { code: 1 }), '   42 Tue Nov 10 09:00:00 2026    \n 4300 Wed Nov 11 10:30:05 2026    \n');
+      });
+      const times = await readStartTimes([42, 4300, 4301]);
+      expect(childProcess.execFile).toHaveBeenCalledTimes(1);
+      expect(childProcess.execFile.mock.calls[0].slice(0, 2)).toEqual(['ps', ['-p', '42,4300,4301', '-o', 'pid=,lstart=']]);
+      // Bounded: Tower's shutdown and porch's signal relay await this read.
+      expect(childProcess.execFile.mock.calls[0][2]).toMatchObject({ timeout: 5000 });
+      expect([...times]).toEqual([
+        [42, new Date('Tue Nov 10 09:00:00 2026').getTime()],
+        [4300, new Date('Wed Nov 11 10:30:05 2026').getTime()],
+        [4301, null],
+      ]);
     } finally {
       Object.defineProperty(process, 'platform', original);
     }

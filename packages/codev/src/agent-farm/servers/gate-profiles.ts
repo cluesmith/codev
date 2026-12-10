@@ -345,6 +345,16 @@ export function heldMailNotice(
 }
 
 /**
+ * Issue #2189: the words for a `no-profile` hold, shared by the owner notice and `afx status`:
+ * why the messages never deliver on their own, and for a configured kind, what fixes each cause.
+ */
+export function noProfileHold(kind: ConfiguredAgentKind | null): string {
+  const state = 'Tower has no screen profile for the app in that terminal, so its screen is never read ' +
+    'and the held messages will never deliver on their own';
+  return kind === null ? state : `${state}: ${noProfileCauses(kind)}`;
+}
+
+/**
  * The two causes of a `no-profile` hold, for a notice that cannot tell which applies (Issue #2083):
  * an agent started through a wrapper script, which its kind's harness setting fixes, or a harness
  * the mailbox has no screen profile for, which no setting changes.

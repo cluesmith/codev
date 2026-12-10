@@ -265,11 +265,12 @@ function pidAlive(pid: number): boolean {
 }
 
 /**
- * Kill a shellper's whole session tree (on POSIX the leader is detached, so its
- * process group; falls back to the single pid). Resolves once the teardown has
- * run: on Windows that includes the census snapshot and taskkill, which the
- * reap must not outrun. Rejects when the Windows census failed, so the reap can
- * report it.
+ * Kill a shellper's whole session tree: on POSIX its process group (falling back
+ * to the single pid) and every descendant the process table ties to it, the PTY
+ * child included (#1813); on Windows the census snapshot and taskkill. Resolves
+ * once the teardown has run, which the reap must not outrun. Rejects when the
+ * process table (POSIX) or the census (Windows) could not be read, so the reap
+ * can report it.
  */
 async function killProcessGroup(pid: number, signal: NodeJS.Signals, startTime?: number, jobName?: string): Promise<void> {
   const { jobError } = await killSessionTree(pid, { signal, fallbackToPid: true, rootStartTime: startTime, jobName });
@@ -286,8 +287,8 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * else the collision recurs.
  *
  * Rejects, after every kill and the death polls have run, when any teardown
- * failed (on Windows, a failed census), so a caller never reports a reap that
- * did not happen.
+ * failed (a process table or census that could not be read), so a caller never
+ * reports a reap that did not happen.
  *
  * Seams (`isAlive`, `kill`, `wait`) keep it unit-testable without real signals.
  */

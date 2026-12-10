@@ -1148,7 +1148,7 @@ async function stopOnce(): Promise<boolean> {
     deps.log('WARN', `Could not end the Machine Manager's shellper session ${live.sessionKey}: ${(err as Error).message}`);
   }
   try {
-    getTerminalManager().killSession(live.terminalId);
+    await getTerminalManager().killSession(live.terminalId);
   } catch (err) {
     deps.log('WARN', `Could not remove the Machine Manager's terminal ${live.terminalId}: ${(err as Error).message}`);
   }
@@ -1242,7 +1242,7 @@ async function rollbackSpawn(log: Log, shellperManager: SessionManager, sessionK
   log('WARN', `Machine Manager start failed after its shellper started; ending shellper session ${sessionKey}`);
   if (terminalId) {
     try {
-      getTerminalManager().killSession(terminalId);
+      await getTerminalManager().killSession(terminalId);
     } catch (err) {
       log('WARN', `Could not remove the Machine Manager's terminal ${terminalId}: ${(err as Error).message}`);
     }

@@ -47,17 +47,6 @@ const CONNECTED_STATUS = {
   hostname: 'test-machine',
 };
 
-const DISCONNECTED_REGISTERED = {
-  registered: true,
-  state: 'disconnected',
-  uptime: null,
-  towerId: 'tower-123',
-  towerName: 'my-tower',
-  serverUrl: 'https://codevos.ai',
-  accessUrl: null,
-  hostname: 'test-machine',
-};
-
 test.describe('Tower Cloud Connect UI', () => {
   test('shows Connect button when not registered', async ({ page }) => {
     await mockTunnelStatus(page, NOT_REGISTERED);
@@ -160,33 +149,8 @@ test.describe('Tower Cloud Connect UI', () => {
     expect(request.url()).toContain('codevos.ai/towers/register');
   });
 
-  test.skip('smart connect reconnects without dialog when registered', async ({ page }) => {
-    // CI: smart-connect feature not implemented in tower.html
-    await mockTunnelStatus(page, DISCONNECTED_REGISTERED);
-
-    let connectCalled = false;
-    await page.route('**/api/tunnel/connect', (route) => {
-      connectCalled = true;
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ success: true }),
-      });
-    });
-
-    await page.goto(TOWER_URL);
-    const connectBtn = page.locator('#cloud-status button', { hasText: 'Connect' });
-    await expect(connectBtn).toBeVisible({ timeout: 5_000 });
-    await connectBtn.click();
-
-    // Dialog should NOT open
-    const dialog = page.locator('#connect-dialog');
-    await expect(dialog).not.toBeVisible();
-
-    // API should have been called
-    await page.waitForTimeout(500);
-    expect(connectCalled).toBe(true);
-  });
+  // Issue #2193: a registered Tower's Try now (the body-less connect, no form) is in
+  // bugfix-2193-try-now.test.ts, run by playwright.peers.config.ts.
 
   test('disconnect shows confirmation dialog', async ({ page }) => {
     await mockTunnelStatus(page, CONNECTED_STATUS);

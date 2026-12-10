@@ -30,6 +30,7 @@ import type {
   MachineBuilderPr,
   MachineBuilderRow,
   MachineIdeAvailability,
+  PeerReadResult,
 } from '@cluesmith/codev-types';
 import type { PtySession } from '../../terminal/pty-session.js';
 
@@ -96,6 +97,9 @@ import { agentStateStore } from '../servers/agent-state/store.js';
 import { normalizeWorkspacePath } from '../servers/tower-utils.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import type { WorkspaceTerminals } from '../servers/tower-types.js';
+import { SessionScreen } from '../../terminal/session-screen.js';
+import { projectAgents } from '../peer/reads.js';
+import { renderMachineAgents } from '../commands/machine-render.js';
 
 /** Each type's fields, each named once: the compiler fails these if one is added or dropped. */
 const REPORT_FIELDS = Object.keys({ generatedAt: true, ide: true, workspaces: true } satisfies Record<keyof MachineAgentsReport, true>).sort();
@@ -450,6 +454,73 @@ describe('Spec 2045 — the machine agents read', () => {
     const report = await readMachineAgents(failing);
     expect(report.workspaces.map((w) => w.error)).toEqual([null, 'shellper reconnect failed', null, null]);
     expect(report.workspaces[1]).toMatchObject({ architects: [], builders: [] });
+  });
+});
+
+describe('Issue #2191 — afx machine agents shows an agent that needs a person', () => {
+  beforeEach(() => {
+    sessions.clear();
+  });
+
+  const fixtures = path.join(import.meta.dirname, 'fixtures');
+  const ACCOUNT_WORDS =
+    'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal';
+
+  /** A Claude Code stand-in session whose screen mirror was fed a recorded capture. */
+  async function claudeAt(file: string, cols: number, rows: number): Promise<PtySession> {
+    const gateScreen = new SessionScreen(cols, rows);
+    gateScreen.feed(fs.readFileSync(path.join(fixtures, file), 'utf8'));
+    await gateScreen.read();
+    return { lastDataAt: LAST_DATA, pid: 100, shellperBacked: true, command: 'claude', launchArgs: [], cwd: tmpDir, gateScreen } as unknown as PtySession;
+  }
+
+  it('lists an agent at the recorded account dialog as needing a person, with the words; one at a clean prompt is not', async () => {
+    const ws = standInWorkspace('desk', {
+      architects: ['main', 'review'],
+      builders: [{ dir: 'spir-301', statusYaml: status('301', IMPLEMENTING), owner: 'main', terminal: 'live' }],
+    });
+    sessions.set('term-desk-main', await claudeAt('dialogs/claude-account-dialog-98x46.txt', 98, 46));
+    sessions.set('term-desk-review', await claudeAt('gate/claude-idle.clean.txt', 110, 32));
+    // The dialog's words quoted above a live composer mid-turn: not the dialog.
+    sessions.set('term-desk-builder-spir-301', await claudeAt('dialogs/claude-account-dialog-quoted-168x83.negative.txt', 168, 83));
+
+    const read = projectAgents(await readMachineAgents(sources([ws]))) as Extract<PeerReadResult, { read: 'agents' }>;
+
+    // What the read carries, here and to another Tower: identifiers, none of the dialog's words.
+    const [desk] = read.agents.workspaces;
+    expect(desk.architects.map((a) => [a.name, a.agentState])).toEqual([
+      ['main', { state: 'needs-input', since: new Date(LAST_DATA).toISOString(), needsInput: { kind: 'dialog', screen: 'dialog:account' } }],
+      ['review', null],
+    ]);
+    expect(desk.builders[0].agentState?.needsInput).toBeUndefined();
+    expect(JSON.stringify(read)).not.toContain('which account');
+
+    // What afx machine agents prints: the words, written by the reader from the id.
+    const lines = renderMachineAgents(read.agents);
+    const needs = lines.slice(lines.indexOf('Needs a person') + 1, lines.indexOf('Workspaces') - 1);
+    expect(needs).toHaveLength(1);
+    expect(needs[0].startsWith(`  desk: architect main: ${ACCOUNT_WORDS}, since `), needs[0]).toBe(true);
+  });
+
+  it('prints none under Needs a person when no agent waits on one', async () => {
+    const ws = standInWorkspace('quiet', { architects: ['main'] });
+    sessions.set('term-quiet-main', await claudeAt('gate/claude-idle.clean.txt', 110, 32));
+    const read = projectAgents(await readMachineAgents(sources([ws]))) as Extract<PeerReadResult, { read: 'agents' }>;
+    const lines = renderMachineAgents(read.agents);
+    expect(lines[lines.indexOf('Needs a person') + 1]).toBe('  none');
+  });
+
+  it('lists an agent at needs-input with no detail, as an older Tower reads it, as needing a person (CMAP)', () => {
+    const since = new Date(Date.now() - 5 * 60_000).toISOString();
+    const lines = renderMachineAgents({
+      generatedAt: since,
+      workspaces: [{
+        path: '/srv/older-tower/desk', name: 'desk', running: true, unreadable: false,
+        architects: [{ name: 'main', agentState: { state: 'needs-input', since } }],
+        builders: [],
+      }],
+    });
+    expect(lines[lines.indexOf('Needs a person') + 1]).toMatch(/^ {2}desk: architect main: needs a person, since /);
   });
 });
 
