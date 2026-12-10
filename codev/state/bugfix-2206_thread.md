@@ -36,3 +36,12 @@ Verified with the built `bin/porch.js` on a scratch repository.
 Worktree setup note: a fresh worktree needs `pnpm install --offline` and a build before the porch
 suite is green; six skeleton-fallback tests fail until `pnpm build` has run (not flaky, build-
 dependent).
+
+## Blocked on the tests check timeout (2026-12-10)
+
+`porch done` for fix: build passed both times; `tests` timed out at the workspace's 900s
+`timeout_ms` twice (load rose from ~20 to ~29 during each run). Ran the suite myself with no
+timeout: 631 files passed, 16 skipped, 0 failed, in 917s (load 19 at start, 29 at end). Nothing
+hangs; the suite is just over the limit at this load. Siblings' runs today took 625-690s. Slowest
+tests are pre-existing (spec-1229-repair 31s, bugfix-2161 tunnel 20s, spec-1448 cleanup 19s); the
+new test file takes ~40ms. Asked the architect: retry at lower load, or raise timeout_ms.
