@@ -62,3 +62,41 @@ in `stop`, i.e. cleanup would have killed it as an orphan shellper.
 Related suites (22 files incl. 1448 cleanup/verdict/users, 2117 force-stop, husk sweep, 2041
 holder and machine status, doctor, console-spawn guard): 368 passed, 6 skipped (Windows-only).
 No strays from my folder after the 2117 test's stand-in processes.
+
+## PR #2204 (2026-12-10)
+
+**CMAP round 1** (on 38a06d3), both REQUEST_CHANGES:
+- codex: a command line that only *ended* in `…shellper-main.js {json}` still read as a shellper,
+  so an agent whose prompt ends in a launch line could be stopped. Fixed: the whole shape
+  `<runtime> <script> <config>` is required: runtime `node`/`nodejs`(`.exe`), bare or absolute;
+  the script the runtime's script argument; no option between them; the config to the end of the
+  line. Paths with spaces still match. The #2117 test's `node -e … shellper-main.js` stand-in
+  became a stand-in file, since that line is no longer a shellper (correctly).
+- claude: one new test read POSIX lines through `isShellperInScope` without forcing the platform
+  (would fail the Windows unit job). Fixed, with the other POSIX-spelling cases. Its notes, all
+  taken: Tower's orphan scan read `ps` with execFile's 1 MB default and this machine's table is
+  1.28 MB, so the sweep found nothing (now 16 MB, two regression cases, both fail pre-fix: the
+  small table finds the agent, the large one finds nothing); the reader's limit is documented both
+  ways; the `process.kill` spy is restored; workspace-removal reads `cwd` from the config argument.
+
+**Round 2** (on ab0efad): claude APPROVE; codex's only item was the missing Windows link.
+**Round 3** (codex, on eaaec38 with the Windows run linked): APPROVE, no issues.
+
+Final verdicts: codex APPROVE, claude APPROVE. Gate `pr` requested; stopping there.
+
+**Live proof, read-only, on my own folder:** fixed build `blockers: (none)`, `stop: <own
+shellper>`; installed build at the same moment blocks on my agent and seven children. Census
+probe with the final rule: 74/74 real shellpers match, the 3 misses are two `claude` agents and
+the probe's own shell.
+
+**Windows workflow** on eaaec38 (last code commit): success, run 48652828535. PR CI all green.
+Two older Windows runs on superseded heads were cancelled.
+
+**Flaky, both on #2076:** `claude-cli.test.ts` 'bounds the quoted excerpt' (5 s timeout at load
+21-23, passes alone), and `spec-1647-posix-script-exec.test.ts` 'a timeout signals the script
+itself' (failed the final-head full run and 2 of 3 alone; fails the same on main: a freshly
+written script's first run on macOS takes 1-2 s, past its 1500 ms limit; the architect filed #2207).
+
+Side observation for whoever reads this: `pgrep -f spawn-helper` matched bugfix-1813's agent
+(its prompt names spawn-helper), the same substring trap in another tool. The stray sweeps here
+used `pgrep -x` and cwd, not `-f`.
