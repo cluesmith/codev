@@ -23,6 +23,7 @@ import type { ScreenView } from '../../terminal/session-screen.js';
 import { classifyBuffer, recognisedScreenDetail } from './render-gate.js';
 import { resolveAgentProfile } from './gate-profiles.js';
 import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
+import { submitToSession, type SubmitOptions } from './session-submit.js';
 
 /** The only harness whose screens are recognized (`first-run-screens.ts`). */
 const CLAUDE_APP = 'claude';
@@ -51,6 +52,65 @@ export async function readRecognisedScreen(session: ScreenSession, agent?: Sessi
 }
 
 /**
+ * The screen `session` shows, read synchronously inside a terminal's submission lock, right before
+ * keys are written there: a recognised screen, `clear`, or `unread` while output is still being
+ * parsed, which is never taken for clear (a dialog may be in those bytes). A session with no mirror
+ * has nothing to read and is `clear`.
+ */
+export function lockedScreen(session: ScreenSession, agent?: SessionAgent): RecognisedScreenDetail | 'clear' | 'unread' {
+  const screen = session.gateScreen;
+  if (!screen) return 'clear';
+  const view = screen.peek();
+  if (!view) return 'unread';
+  return detailOn(view, session, agent) ?? 'clear';
+}
+
+/** How many times a key write flushes the screen and takes the lock again while the screen stays unread. */
+const SCREEN_READ_ATTEMPTS = 3;
+
+/**
+ * Write keys into `session` under its terminal's submission lock only when a read of its screen
+ * inside that same lock is clear (Issue #2146): a dialog drawn while the write waited behind
+ * another submission stops it too. Each attempt flushes the mirror first, so an uncontended lock
+ * reads a whole frame (output is fed on the PTY's data callbacks, never between the flush and the
+ * locked write); output that arrived during a contended wait makes it unread, and the write tries
+ * again. Returns what stopped it, or null once written; `bypassed` is whether the write that ran
+ * gave up waiting for the lock (`options.waitCeilingMs`).
+ */
+export async function submitUnlessRecognisedScreen(
+  terminalId: string,
+  session: ScreenSession,
+  agent: SessionAgent | undefined,
+  write: () => number,
+  options: Omit<SubmitOptions, 'wroteBytes'> = {},
+): Promise<{ refused: RecognisedScreenDetail | 'unread' | null; bypassed: boolean }> {
+  for (let attempt = 0; attempt < SCREEN_READ_ATTEMPTS; attempt++) {
+    await session.gateScreen?.read();
+    let found = 'unread' as RecognisedScreenDetail | 'clear' | 'unread';
+    let bypassed = false;
+    await submitToSession(
+      terminalId,
+      () => {
+        found = lockedScreen(session, agent);
+        return found === 'clear' ? write() : 0;
+      },
+      undefined,
+      {
+        ...options,
+        onCeilingExpired: (waitedMs) => {
+          bypassed = true;
+          options.onCeilingExpired?.(waitedMs);
+        },
+        wroteBytes: () => found === 'clear',
+      },
+    );
+    if (found === 'clear') return { refused: null, bypassed };
+    if (found !== 'unread') return { refused: found, bypassed: false };
+  }
+  return { refused: 'unread', bypassed: false };
+}
+
+/**
  * The served state of an agent whose screen shows `detail`: `needs-input`, with the screen's words
  * as a `dialog` detail. Unchanged when it shows none, and for a dead agent, whose last screen
  * outlives it.
@@ -76,9 +136,17 @@ export function withRecognisedScreen(
 /**
  * Why Tower did not write `keys` into `agent`'s terminal, which shows `detail` (Issue #2146): what
  * the screen is, what a key would do there, what to do instead, and, last, how to force it. A
- * refused `afx send --interrupt` also says its message can wait instead (`withMessage`).
+ * refused `afx send --interrupt` also says its message can wait instead (`withMessage`). For a
+ * screen that never stayed still long enough to read (`unread`), it says so.
  */
-export function keysRefusedMessage(agent: string, detail: RecognisedScreenDetail, keys: string, withMessage = false): string {
+export function keysRefusedMessage(agent: string, detail: RecognisedScreenDetail | 'unread', keys: string, withMessage = false): string {
+  if (detail === 'unread') {
+    return (
+      `Not sent: '${agent}''s screen kept changing, so Tower could not read it to check for a dialog only a ` +
+      `person answers (where ${keys} would answer it for them). Try again in a moment. ` +
+      `To send ${keys} without that check, repeat with --force.`
+    );
+  }
   const waits = withMessage ? 'Sent without --interrupt, the message waits and is delivered once they have. ' : '';
   return (
     `Not sent: '${agent}' is ${recognisedScreenWords(detail)}. ${recognisedScreenKeys(detail)} ` +

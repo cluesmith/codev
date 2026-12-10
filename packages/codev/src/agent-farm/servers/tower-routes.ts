@@ -138,7 +138,7 @@ import {
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeMessageToSession, writeEscapeToSession, writeStrategyForApp } from './message-write.js';
 import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf } from './mailbox-wiring.js';
-import { keysRefusedMessage, peekRecognisedScreen, readRecognisedScreen } from './recognised-screen.js';
+import { keysRefusedMessage, lockedScreen, submitUnlessRecognisedScreen } from './recognised-screen.js';
 import { warnIfMailWillBeHeld } from './agent-profile.js';
 import { deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
 import { deliverCronMail, CRON_SENDER, type CronDeliveryResult } from './cron-delivery.js';
@@ -2823,7 +2823,10 @@ function handleDelayedSend(
       if (terminalId) {
         let fired = false;
         let atScreen: string | null = null;
-        void submitToSession(
+        // Issue #2146: the screen is flushed first, so the locked read below sees a whole frame
+        // when the lock is free; output that arrives while it waits leaves it unread, and an
+        // unread screen gets no ^C.
+        void Promise.resolve(getTerminalManager().getSession(terminalId)?.gateScreen?.read()).then(() => submitToSession(
           terminalId,
           () => {
             // Re-check EVERYTHING inside the lock: the queued submission can acquire the lock only
@@ -2834,9 +2837,12 @@ function handleDelayedSend(
             const live = getTerminalManager().getSession(terminalId);
             if (!live || !live.writable) return 0;
             // Issue #2146: unattended, so never into a screen only a person answers, where a ^C
-            // would answer it for them; the body still waits for the gate.
-            atScreen = peekRecognisedScreen(live, { kind: agentKindOf(workspacePath, toAgent), scope: workspacePath });
-            if (atScreen !== null) return 0;
+            // would answer it for them, nor into one it cannot read; the body still waits for the gate.
+            const screen = lockedScreen(live, { kind: agentKindOf(workspacePath, toAgent), scope: workspacePath });
+            if (screen !== 'clear') {
+              atScreen = screen;
+              return 0;
+            }
             live.write('\x03'); // Ctrl+C only — end the turn; body follows via the gate
             fired = true;
             return 0; // no body, no Enter on this path
@@ -2853,12 +2859,14 @@ function handleDelayedSend(
             // that would make a concurrent delivery hold and re-deliver for nothing.
             wroteBytes: () => fired,
           },
-        )
+        ))
           .then(() =>
             ctx.log('INFO', fired
               ? `Delayed interrupt ^C fired → ${toAgent} (terminal ${terminalId.slice(0, 8)}...); body delivers via the gate`
               : atScreen !== null
-                ? `Delayed interrupt for ${toAgent}: no ^C, its screen shows ${atScreen}, which only a person answers — body delivers via the gate once it is answered`
+                ? atScreen === 'unread'
+                  ? `Delayed interrupt for ${toAgent}: no ^C, its screen was still changing when the lock came free — body delivers via the gate`
+                  : `Delayed interrupt for ${toAgent}: no ^C, its screen shows ${atScreen}, which only a person answers — body delivers via the gate once it is answered`
                 : `Delayed interrupt for ${toAgent}: session not live/writable at write time — body delivers via the gate on the next clean pass`),
           )
           .catch((err) => ctx.log('ERROR', `Delayed interrupt ^C failed for ${toAgent}: ${(err as Error).message}`));
@@ -3201,24 +3209,31 @@ async function handleSend(
 
   // Issue #2146: an ESC, or a ^C followed by the message and Enter, written into a screen only a
   // person answers would answer it for them (on the account dialog, Enter and Esc both end the
-  // session). Refused unless the sender forces it, and only for a screen the gate names.
+  // session). Unless the sender forces it, the keys are written under the terminal's lock only
+  // when the screen, read inside that same lock, is clear (`submitUnlessRecognisedScreen`): a
+  // dialog drawn while they waited stops them too, and a screen that never stays still enough to
+  // read is refused rather than taken for clear.
   const screenAgent = { kind: agentKindOf(result.workspacePath, toAgent), scope: result.workspacePath };
-  const refuseKeys = (screen: RecognisedScreenDetail): void => {
+  const submitKeys = async (
+    write: () => number,
+    label: string,
+  ): Promise<{ refused: RecognisedScreenDetail | 'unread' | null; bypassed: boolean }> => {
+    const options = {
+      waitCeilingMs: OPERATOR_SUBMIT_WAIT_CEILING_MS,
+      onCeilingExpired: (waitedMs: number) => logCeilingExpired(ctx, label, toAgent, result.terminalId, waitedMs),
+    };
+    if (!force) return submitUnlessRecognisedScreen(result.terminalId, session, screenAgent, write, options);
+    let bypassed = false;
+    await submitToSession(result.terminalId, write, undefined, {
+      ...options,
+      onCeilingExpired: (waitedMs) => { bypassed = true; options.onCeilingExpired(waitedMs); },
+    });
+    return { refused: null, bypassed };
+  };
+  const refuseKeys = (screen: RecognisedScreenDetail | 'unread'): void => {
     ctx.log('WARN', `${escape ? 'Interrupt (ESC)' : 'Interrupt'} refused: ${from ?? 'unknown'} → ${toAgent} shows ${screen}`);
     sendJson(res, 409, { error: DIALOG_SHOWING_ERROR, message: keysRefusedMessage(toAgent, screen, escape ? 'the ESC' : 'the interrupt', !escape) });
   };
-  if ((escape || interrupt) && !force) {
-    const screen = await readRecognisedScreen(session, screenAgent);
-    if (screen !== null) {
-      refuseKeys(screen);
-      return;
-    }
-  }
-  // The same check again INSIDE the per-terminal lock, right before the keys are written (CMAP,
-  // codex): the dialog can appear while the write waits behind another submission. Synchronous,
-  // so it reads the last parsed frame; bytes still being parsed show no screen, a window of one
-  // parse turn against a wait of up to the operator ceiling.
-  const screenAtWrite = (): RecognisedScreenDetail | null => (force ? null : peekRecognisedScreen(session, screenAgent));
 
   // Spec 1273: `escape` delivers a bare ESC keystroke and returns. Explicit human
   // bypass — no gate, no mailbox row. ESC ends the running turn so already-queued
@@ -3230,28 +3245,12 @@ async function handleSend(
     // Issue #1365: escape is an operator submission — it blocks behind an in-flight write
     // (including a gated mailbox delivery, which now takes this same lock) so its ESC and
     // Enter can no longer truncate a delivery mid-pace, but only up to the wait ceiling.
-    let escapeDegraded = false;
-    let refusedAt = null as RecognisedScreenDetail | null; // set in the locked write
-    await submitToSession(
-      result.terminalId,
-      () => {
-        refusedAt = screenAtWrite();
-        return refusedAt === null ? writeEscapeToSession(session, noEnter) : 0;
-      },
-      undefined,
-      {
-        waitCeilingMs: OPERATOR_SUBMIT_WAIT_CEILING_MS,
-        onCeilingExpired: (waitedMs) => {
-          escapeDegraded = true;
-          logCeilingExpired(ctx, 'ESC', toAgent, result.terminalId, waitedMs);
-        },
-        wroteBytes: () => refusedAt === null,
-      },
-    );
-    if (refusedAt !== null) {
-      refuseKeys(refusedAt);
+    const escapeWrite = await submitKeys(() => writeEscapeToSession(session, noEnter), 'ESC');
+    if (escapeWrite.refused !== null) {
+      refuseKeys(escapeWrite.refused);
       return;
     }
+    const escapeDegraded = escapeWrite.bypassed;
     broadcastMessage({
       type: 'message',
       from: { project: path.basename(senderWorkspace), agent: from ?? 'unknown' },
@@ -3284,7 +3283,6 @@ async function handleSend(
     // Issue #2146: the row is made and claimed INSIDE the lock, after the screen is read again
     // there, so an interrupt refused at a dialog leaves no row claiming a delivery it never made.
     let row = null as DbMailbox | null; // set in the locked write
-    let refusedAt = null as RecognisedScreenDetail | null; // set in the locked write
     const claimRow = (): DbMailbox => {
       const claimed = enqueueMailbox(db, {
         workspacePath: result.workspacePath,
@@ -3333,12 +3331,8 @@ async function handleSend(
     // for a body that may have interleaved with the delivery it skipped. We keep the
     // claim-first tradeoff (un-claiming risks a double delivery — see above) and tell the
     // truth about it instead.
-    let degraded = false;
-    await submitToSession(
-      result.terminalId,
+    const interruptWrite = await submitKeys(
       () => {
-        refusedAt = screenAtWrite();
-        if (refusedAt !== null) return 0;
         row = claimRow();
         session.write('\x03'); // Ctrl+C
         // Issue #1567: the same per-harness write strategy the gated path uses — an
@@ -3357,20 +3351,13 @@ async function handleSend(
           ),
         );
       },
-      undefined,
-      {
-        waitCeilingMs: OPERATOR_SUBMIT_WAIT_CEILING_MS,
-        onCeilingExpired: (waitedMs) => {
-          degraded = true;
-          logCeilingExpired(ctx, 'interrupt', toAgent, result.terminalId, waitedMs);
-        },
-        wroteBytes: () => refusedAt === null,
-      },
+      'interrupt',
     );
-    if (refusedAt !== null) {
-      refuseKeys(refusedAt);
+    if (interruptWrite.refused !== null) {
+      refuseKeys(interruptWrite.refused);
       return;
     }
+    const degraded = interruptWrite.bypassed;
     if (row === null) throw new Error(`interrupt to ${toAgent}: its locked write ran without claiming its row`);
     const delivered: DbMailbox = row;
     broadcastMessage({

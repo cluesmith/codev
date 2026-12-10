@@ -3110,7 +3110,10 @@ describe('tower-routes', () => {
       const fixture = (name: string) =>
         fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'dialogs', name), 'utf8');
 
-      async function dialogDuringLockWait(options: Record<string, unknown>) {
+      async function dialogDuringLockWait(
+        options: Record<string, unknown>,
+        during: { dialog: boolean; parsed: boolean } = { dialog: true, parsed: true },
+      ) {
         const gateScreen = new SessionScreen(168, 83);
         gateScreen.feed(fixture('claude-account-dialog-quoted-168x83.negative.txt'));
         let preChecked!: () => void;
@@ -3140,8 +3143,9 @@ describe('tower-routes', () => {
         const { res, statusCode, body } = makeRes();
         const handled = handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
         await preCheck; // the screen was read before the lock: no dialog yet
-        gateScreen.feed(fixture('claude-account-dialog-168x83.txt'));
-        await read(); // the dialog is drawn and parsed while the keys wait
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        if (during.dialog) gateScreen.feed(fixture('claude-account-dialog-168x83.txt'));
+        if (during.parsed) await read(); // else its bytes are still unparsed when the lock frees
         for (let i = 0; i < 10; i++) await Promise.resolve();
         expect(mockWrite).not.toHaveBeenCalled();
         releaseLock();
@@ -3153,6 +3157,43 @@ describe('tower-routes', () => {
         const { status, parsed, mockWrite } = await dialogDuringLockWait({ escape: true });
         expect(status).toBe(409);
         expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(mockWrite).not.toHaveBeenCalled();
+      });
+
+      it('refuses an ESC when the dialog arrives during the wait and is not yet parsed when the lock frees (CMAP)', async () => {
+        const { status, parsed, mockWrite } = await dialogDuringLockWait({ escape: true }, { dialog: true, parsed: false });
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(parsed.message).toContain('waiting at a Claude Code dialog');
+        expect(mockWrite).not.toHaveBeenCalled();
+      });
+
+      it('writes the ESC when no dialog appears during the wait', async () => {
+        const { status, mockWrite } = await dialogDuringLockWait({ escape: true }, { dialog: false, parsed: false });
+        expect(status).toBe(200);
+        expect(mockWrite.mock.calls[0][0]).toBe('\x1b');
+      });
+
+      it('refuses, saying so, when the screen never stays still enough to read, and never takes it for clear', async () => {
+        const gateScreen = new SessionScreen(168, 83);
+        gateScreen.feed(fixture('claude-account-dialog-quoted-168x83.negative.txt'));
+        gateScreen.peek = () => null; // always mid-parse when the lock comes free
+        const mockWrite = vi.fn();
+        const session = {
+          id: 'term-dialog', write: (data: string) => { mockWrite(data); return true; }, pid: 1234, status: 'running' as const,
+          writable: true, isUserIdle: () => true, composing: false, command: 'claude', launchArgs: [] as string[],
+          cwd: '/tmp/ws', gateScreen, lastDataAt: 0,
+        };
+        mockParseJsonBody.mockResolvedValue({ to: '2146', message: '\x1b', workspace: '/tmp/ws', options: { escape: true } });
+        mockResolveTarget.mockReturnValue({ terminalId: 'term-dialog', workspacePath: '/tmp/ws', agent: 'builder-bugfix-2146' });
+        mockGetTerminalManager.mockReturnValue({ getSession: () => session, listSessions: () => [] });
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        expect(statusCode()).toBe(409);
+        const parsed = JSON.parse(body());
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(parsed.message).toContain("screen kept changing, so Tower could not read it");
+        expect(parsed.message.endsWith('To send the ESC without that check, repeat with --force.')).toBe(true);
         expect(mockWrite).not.toHaveBeenCalled();
       });
 
