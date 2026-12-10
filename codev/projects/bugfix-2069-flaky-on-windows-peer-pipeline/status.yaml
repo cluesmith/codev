@@ -1,7 +1,7 @@
 id: bugfix-2069
 title: flaky-on-windows-peer-pipeline
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T03:55:07.759Z'
-updated_at: '2026-12-10T14:19:17.457Z'
+updated_at: '2026-12-10T14:19:20.025Z'
 pr_history:
   - phase: pr
     pr_number: 2173
