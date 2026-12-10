@@ -285,6 +285,8 @@ export interface CleanupDeps {
   afterStop(): Promise<void>;
   /** Runs after the re-check, the copy and the scaffold deletion, just before removal. */
   beforeRemove(): Promise<void>;
+  /** How often a removal still running says so (REMOVAL_PROGRESS_MS). */
+  removalProgressMs: number;
 }
 
 function defaultDeps(): CleanupDeps {
@@ -296,11 +298,15 @@ function defaultDeps(): CleanupDeps {
     startTime: (pid) => processes().startTime(pid),
     afterStop: async () => {},
     beforeRemove: async () => {},
+    removalProgressMs: REMOVAL_PROGRESS_MS,
   };
 }
 
 /** The longest cleanup waits for the stopped session to exit; a survivor then fails the re-check. */
 export const SESSION_EXIT_LIMIT_MS = 10_000;
+
+/** How often a removal still running says so. */
+export const REMOVAL_PROGRESS_MS = 15_000;
 
 /**
  * The builder `afx cleanup --task <name>` names (`task-bEPd` or `bEPd`): by its
@@ -361,14 +367,14 @@ async function deleteBranchAt(mainRoot: string, branch: string, tip: string): Pr
   if (!now.ok) return now;
   if (now.tip === null) return { ok: true, deleted: false };
   if (now.tip !== tip) return { ok: false, reason: `local branch ${branch} moved to ${short(now.tip)} after it was judged at ${short(tip)}, so it is kept` };
-  const result = await gitArgv(['branch', '-D', '--', branch], mainRoot);
+  const result = await gitArgv(['branch', '-D', '--', branch], mainRoot, { timeoutMs: null });
   if (result.exitCode !== 0) return { ok: false, reason: `could not delete local branch ${branch}: ${gitComplaint(result)}` };
   return { ok: true, deleted: true };
 }
 
 /** `git worktree prune`; its failure is reported by the verification that follows. */
 async function prune(mainRoot: string): Promise<string | null> {
-  const result = await gitArgv(['worktree', 'prune'], mainRoot);
+  const result = await gitArgv(['worktree', 'prune'], mainRoot, { timeoutMs: null });
   return result.exitCode === 0 ? null : gitComplaint(result);
 }
 
@@ -605,13 +611,26 @@ function scaffoldPaths(local: LocalAssessment): string[] {
 
 /**
  * Step 6. POSIX: `git worktree remove` without `--force`, so git itself refuses an untracked or
- * modified file, or a lock, that appeared after the re-check. Windows (Spec 1658): the directory
- * is removed without following its links, then the entry is pruned.
+ * modified file, or a lock, that appeared after the re-check. It runs with no time limit: a large
+ * worktree takes minutes, and a removal killed part-way leaves the folder half deleted (#2137);
+ * a line every `progressMs` says it is still running. Windows (Spec 1658): the directory is
+ * removed without following its links, then the entry is pruned.
  */
-async function removeWorktree(target: WorktreeTarget): Promise<string | null> {
+async function removeWorktree(target: WorktreeTarget, progressMs: number): Promise<string | null> {
   if (!isWindows()) {
-    const result = await gitArgv(['worktree', 'remove', '--', target.worktree], target.mainRoot);
-    return result.exitCode === 0 ? null : `git worktree remove refused: ${gitComplaint(result)}`;
+    const started = Date.now();
+    logger.info(`Removing ${targetLabel(target)}…`);
+    const progress = setInterval(() => {
+      logger.info(`Still removing ${targetLabel(target)} (${Math.round((Date.now() - started) / 1000)} s so far)…`);
+    }, progressMs);
+    let result: Awaited<ReturnType<typeof gitArgv>>;
+    try {
+      result = await gitArgv(['worktree', 'remove', '--', target.worktree], target.mainRoot, { timeoutMs: null });
+    } finally {
+      clearInterval(progress);
+    }
+    if (result.exitCode === 0) return null;
+    return result.exitCode === null ? `git worktree remove did not finish: ${gitComplaint(result)}` : `git worktree remove refused: ${gitComplaint(result)}`;
   }
   try {
     await removeWorktreeDirectory(target.worktree);
@@ -829,7 +848,7 @@ async function removeFinished(target: WorktreeTarget, force: boolean, config: Co
   await deps.beforeRemove();
 
   // 6. Remove the worktree.
-  const removal = await removeWorktree(target);
+  const removal = await removeWorktree(target, deps.removalProgressMs);
   if (removal !== null) return failAfterAction(target, facts.branch, removal, spawnFilesIn);
 
   // 7. Delete the local branch, only at the judged tip.

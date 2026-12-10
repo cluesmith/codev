@@ -28,6 +28,10 @@ const shared = vi.hoisted(() => ({
   killedTerminals: [] as string[],
   refreshed: 0,
   gitCalls: [] as string[][],
+  /** Each cleanup git call's first two words and the time limit it asked for (#2137). */
+  gitLimits: [] as Array<[string, number | null | undefined]>,
+  /** A delay before `git worktree remove` runs, standing in for a large worktree (#2137). */
+  removalDelayMs: 0,
   identity: (() => ({ type: 'architect', workspace: 'w', name: 'main', address: 'w:architect:main' })) as () => unknown,
 }));
 
@@ -78,8 +82,10 @@ vi.mock('../lib/git-argv.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/git-argv.js')>();
   return {
     ...actual,
-    gitArgv: (args: readonly string[], cwd: string, options?: { timeoutMs?: number }) => {
+    gitArgv: async (args: readonly string[], cwd: string, options?: { timeoutMs?: number | null }) => {
       shared.gitCalls.push([...args]);
+      shared.gitLimits.push([args.slice(0, 2).join(' '), options?.timeoutMs]);
+      if (args[0] === 'worktree' && args[1] === 'remove') await new Promise((r) => setTimeout(r, shared.removalDelayMs));
       return actual.gitArgv(args, cwd, options);
     },
   };
@@ -175,6 +181,8 @@ beforeEach(() => {
   shared.killedTerminals = [];
   shared.refreshed = 0;
   shared.gitCalls = [];
+  shared.gitLimits = [];
+  shared.removalDelayMs = 0;
   census = [LAUNCHD];
   cwds = new Map();
   terminals = [];
@@ -689,6 +697,19 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
       expect(fs.existsSync(path.join(b.dir, 'later.md'))).toBe(true);
       expect(localTip(b.branch)).toBe(b.head);
       expect(shared.builders).toContainEqual(row);
+    });
+
+    // #2137: a large worktree's removal outran a fixed 30 s limit and was killed part-way.
+    it.skipIf(isWindows)('a slow removal is not given a time limit, and says it is still running', async () => {
+      const b = finished('air-53');
+      const row = rowFor(b);
+      shared.removalDelayMs = 250;
+      expect(await run({ project: row.id }, { removalProgressMs: 50 })).toBe(0);
+      expect(shared.gitLimits).toContainEqual(['worktree remove', null]);
+      expect(shared.gitLimits).toContainEqual(['branch -D', null]);
+      expect(output()).toContain('Removing .builders/air-53…');
+      expect(output()).toMatch(/Still removing \.builders\/air-53 \(\d+ s so far\)…/);
+      expect(fs.existsSync(b.dir)).toBe(false);
     });
 
     it.skipIf(isWindows)('a hold set after the re-check: git refuses (exit 2); after unhold a re-run reuses its own kept folder and completes', async () => {
