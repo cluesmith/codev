@@ -408,11 +408,21 @@ async function failAfterAction(target: WorktreeTarget, branch: string | null, wh
   return 2;
 }
 
-/** Stop the builder's recorded terminal through Tower. Tower down is not an error: the shellper kill covers it. */
+/**
+ * Stop the builder's recorded terminal through Tower. Tower down is not an error: the shellper
+ * kill covers it. Issue #2176: a session process Tower did not see end is named here, before
+ * the re-check meets it.
+ */
 async function stopTerminal(row: Builder | null): Promise<void> {
   if (!row?.terminalId) return;
   try {
-    if (await new TowerClient().killTerminal(row.terminalId)) logger.info(`Stopped terminal ${row.terminalId}`);
+    const result = await new TowerClient().stopTerminal(row.terminalId);
+    if (!result.stopped) return;
+    logger.info(`Stopped terminal ${row.terminalId}`);
+    const notEnded = result.sessionProcessNotEnded;
+    if (notEnded) {
+      logger.warn(`Tower stopped terminal ${row.terminalId}, but did not see its session process (pid ${notEnded.pid}) end`);
+    }
   } catch {
     // Tower is not running: the session's shellper is stopped directly.
   }

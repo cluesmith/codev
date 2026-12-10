@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse } from '@cluesmith/codev-types';
+import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -949,9 +949,17 @@ export class TowerClient {
 
   async deactivateWorkspace(
     workspacePath: string
-  ): Promise<{ ok: boolean; stopped?: number[]; error?: string; status?: number; connectionRefused?: boolean }> {
+  ): Promise<{
+    ok: boolean;
+    stopped?: number[];
+    error?: string;
+    status?: number;
+    connectionRefused?: boolean;
+    /** Issue #2176: terminals Tower stopped whose session process it did not see end. */
+    sessionProcessesNotEnded?: SessionProcessNotEnded[];
+  }> {
     const encoded = encodeWorkspacePath(workspacePath);
-    const result = await this.request<{ success: boolean; stopped?: number[]; error?: string }>(
+    const result = await this.request<{ success: boolean; stopped?: number[]; error?: string; sessionProcessesNotEnded?: SessionProcessNotEnded[] }>(
       `/api/workspaces/${encoded}/deactivate`,
       { method: 'POST' }
     );
@@ -966,6 +974,7 @@ export class TowerClient {
       ok: result.data?.success ?? true,
       stopped: result.data?.stopped,
       error: result.data?.error,
+      ...(result.data?.sessionProcessesNotEnded ? { sessionProcessesNotEnded: result.data.sessionProcessesNotEnded } : {}),
     };
   }
 
@@ -1396,8 +1405,21 @@ export class TowerClient {
   }
 
   async killTerminal(terminalId: string): Promise<boolean> {
-    const result = await this.request(`/api/terminals/${terminalId}`, { method: 'DELETE' });
-    return result.ok;
+    return (await this.stopTerminal(terminalId)).stopped;
+  }
+
+  /**
+   * Stop a terminal, as `killTerminal` does, and report a session process Tower stopped the
+   * terminal of but did not see end (Issue #2176): Tower answers 200 naming it, 204 otherwise.
+   */
+  async stopTerminal(terminalId: string): Promise<{ stopped: boolean; sessionProcessNotEnded?: SessionProcessNotEnded }> {
+    const result = await this.request<{ sessionProcessNotEnded?: SessionProcessNotEnded }>(
+      `/api/terminals/${terminalId}`,
+      { method: 'DELETE' },
+    );
+    if (!result.ok) return { stopped: false };
+    const notEnded = result.data?.sessionProcessNotEnded;
+    return notEnded ? { stopped: true, sessionProcessNotEnded: notEnded } : { stopped: true };
   }
 
   async resizeTerminal(
