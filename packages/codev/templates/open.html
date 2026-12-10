@@ -33,13 +33,15 @@
       z-index: 100;
       flex-shrink: 0; /* Don't shrink in preview flex layout */
     }
-    .header h1.path { font-size: 14px; font-weight: 500; font-family: monospace; color: #fff; }
+    /* A long path wraps anywhere rather than running past a phone's edge (#2055). */
+    .header h1.path { font-size: 14px; font-weight: 500; font-family: monospace; color: #fff; overflow-wrap: anywhere; }
     .header .subtitle { color: #888; font-size: 12px; margin-top: 4px; }
     .header .actions { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
     .header .btn {
       padding: 6px 12px; border-radius: 4px; border: none; cursor: pointer;
       font-size: 12px;
     }
+    a.btn { text-decoration: none; }
     .btn-primary { background: #3b82f6; color: #fff; }
     .btn-secondary { background: #444; color: #fff; }
     .btn-success { background: #22c55e; color: #fff; }
@@ -466,6 +468,8 @@
     <div id="image-header-info" style="display: none; color: #888; font-size: 12px; margin-top: 4px;"></div>
     <div class="actions">
       <button id="reloadBtn" class="btn btn-secondary" onclick="reloadFile()" title="Reload from disk" aria-label="Reload file from disk">↻</button>
+      <a id="pdfOpenLink" class="btn btn-secondary" target="_blank" style="display: none;">Open in new tab</a>
+      <a id="pdfDownloadLink" class="btn btn-secondary" style="display: none;">Download</a>
       <button id="togglePreviewBtn" class="btn btn-secondary" style="display: none;" title="Toggle Preview (Cmd+Shift+P)">
         <span id="toggle-icon">👁</span> <span id="toggle-text">Preview</span>
       </button>
@@ -637,13 +641,14 @@
     // Each viewer's element and the directive that governs it; the violation gives the blocked
     // URL by its scheme alone for a blob: or data: URL, so it is matched against the element's.
     const REFUSED_TEXT = 'The browser did not show this file.';
+    const PDF_REFUSED_TEXT = REFUSED_TEXT + ' Open it in a new tab or download it with the links above.';
     const VIEWER_BY_DIRECTIVE = {
       'img-src': ['image-display', 'image-error'],
       'media-src': ['video-display', 'video-error'],
       'frame-src': ['pdf-display', 'pdf-error'],
     };
     function showViewerError(el, errorEl, text) {
-      errorEl.textContent = el.__refused ? REFUSED_TEXT : text;
+      errorEl.textContent = el.__refused ? (el.id === 'pdf-display' ? PDF_REFUSED_TEXT : REFUSED_TEXT) : text;
       errorEl.style.display = 'block';
       el.style.display = 'none';
     }
@@ -816,7 +821,19 @@
       frame.onerror = function() {
         showViewerError(frame, document.getElementById('pdf-error'), 'Failed to load PDF.');
       };
-      loadMedia(frame, 'api/pdf?t=' + Date.now(), 'application/pdf');
+      // The same blob out of the frame, for a browser that shows no PDF in one (a phone's) or
+      // refuses the frame: opened top-level, where every browser has its own PDF viewer, or
+      // downloaded under the file's name. No second fetch, and no key in any URL (#2055).
+      const openLink = document.getElementById('pdfOpenLink');
+      const downloadLink = document.getElementById('pdfDownloadLink');
+      downloadLink.download = filePath.split(/[\\/]/).pop();
+      loadMedia(frame, 'api/pdf?t=' + Date.now(), 'application/pdf').then(function() {
+        if (!frame.__objUrl) return;
+        openLink.href = frame.__objUrl;
+        downloadLink.href = frame.__objUrl;
+        openLink.style.display = '';
+        downloadLink.style.display = '';
+      });
     }
 
     // Update image info display (in both header and controls)
