@@ -120,13 +120,15 @@ test("each table row's link lands on its workspace's row of the Workspaces tab",
 
 test('the Harnesses block shows each harness\'s sign-in, plan, account and quota windows (usage Tower)', async ({ page }) => {
   const usage = usageTower(runDirs(), Number(process.env.TOWER_TEST_PORT));
-  await openTower(page, usage.url);
-  // The first usage read starts the readers; the page reads again only once a minute, so wait here
-  // until Tower has the three readings, then load the page afresh.
-  await expect.poll(async () => {
-    const { json } = await keyedJson<MachineUsageReport>(page, `${usage.url}/api/machine/usage`);
-    return ['claude', 'codex', 'gemini'].map((h) => json.usage?.quota.find((q) => q.harness === h)?.state ?? 'none');
-  }, { timeout: 20_000 }).toEqual(['read', 'read', 'read']);
+  // The first usage read starts the readers, so its quota rows say "reading…" (Issue #2098). The
+  // page reads again within seconds while one does, so the rows fill in on their own: no reload,
+  // well inside the minute the page used to wait.
+  const quotaStates: string[][] = [];
+  page.on('response', async (response) => {
+    if (!new URL(response.url()).pathname.endsWith('/api/machine/usage') || !response.ok()) return;
+    const json = await response.json().catch(() => null) as MachineUsageReport | null;
+    quotaStates.push((json?.usage?.quota ?? []).map((q) => q.state));
+  });
   await openTower(page, usage.url);
 
   const block = overview(page).getByRole('region', { name: 'Harnesses' });
@@ -135,6 +137,14 @@ test('the Harnesses block shows each harness\'s sign-in, plan, account and quota
   expect(await rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-harness')))).toEqual(['claude', 'codex', 'gemini']);
 
   const windows = (name: string) => block.getByRole('list', { name }).locator('.codev-machine-quota__used');
+  // Past Tower's 20 s bound on a reader's first attempt, and well inside the minute the page
+  // waited before #2098.
+  await expect(windows('Claude quota')).toHaveText(['31%', '58%', '17%'], { timeout: 25_000 });
+  // The usage Tower is shared by the suite: on a retry its readers are already warm, and the
+  // first read finds nothing reading. Said in the report, not failed on (CMAP review).
+  if (!quotaStates[0]?.includes('reading')) {
+    test.info().annotations.push({ type: 'note', description: 'the quota readers were already warm: this run did not exercise the 5 s re-read (#2098)' });
+  }
   const claude = rows.nth(0);
   await expect(claude.locator('.codev-machine-harness__head')).toContainText('signed in');
   await expect(claude.locator('.codev-machine-harness__head')).toContainText('Max');

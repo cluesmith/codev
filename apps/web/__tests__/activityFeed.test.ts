@@ -5,8 +5,30 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { relativeDate, relativeAge, buildActivityFeed } from '../src/components/TeamView.js';
 import type { TeamApiMember } from '../src/lib/api.js';
 
-function makeMember(github: string, data: TeamApiMember['github_data'] = null): TeamApiMember {
-  return { name: github, github, role: 'developer', filePath: '', github_data: data };
+type GitHubData = NonNullable<TeamApiMember['github_data']>;
+type RecentActivity = GitHubData['recentActivity'];
+
+/**
+ * A member with the given GitHub data. Its counts are the lists' own lengths (Issue #2151: the
+ * type carries the true totals beside the capped lists, and the fixtures used to leave them out).
+ */
+function makeMember(
+  github: string,
+  data: (Omit<GitHubData, 'assignedIssuesCount' | 'openPRsCount' | 'recentActivity'> & {
+    recentActivity: Pick<RecentActivity, 'mergedPRs' | 'closedIssues'>;
+  }) | null = null,
+): TeamApiMember {
+  const githubData: GitHubData | null = data && {
+    ...data,
+    assignedIssuesCount: data.assignedIssues.length,
+    openPRsCount: data.openPRs.length,
+    recentActivity: {
+      ...data.recentActivity,
+      mergedPRsCount: data.recentActivity.mergedPRs.length,
+      closedIssuesCount: data.recentActivity.closedIssues.length,
+    },
+  };
+  return { name: github, github, role: 'developer', filePath: '', github_data: githubData };
 }
 
 describe('relativeDate', () => {

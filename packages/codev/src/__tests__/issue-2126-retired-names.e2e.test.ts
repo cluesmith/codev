@@ -54,7 +54,7 @@ function freePort(): Promise<number> {
  * Start the built Tower, expecting it to refuse: its own home, state directory, socket directory
  * and port, so nothing on the machine is touched; resolves with its exit code and what it printed.
  */
-async function startRefusedTower(): Promise<{ code: number | null; output: string; port: number }> {
+async function startRefusedTower(extraEnv: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; output: string; port: number }> {
   const port = await freePort();
   const socketDir = fs.mkdtempSync(path.join(socketTempRoot(), 'codev-sock-2126-'));
   try {
@@ -70,6 +70,7 @@ async function startRefusedTower(): Promise<{ code: number | null; output: strin
         CODEV_AGENT_FARM_DIR: agentFarm,
         // Spec 2041: a test Tower never starts a real-harness Machine Manager.
         CODEV_TOWER_MACHINE_MANAGER: 'off',
+        ...extraEnv,
       },
     });
     let output = '';
@@ -94,6 +95,17 @@ describe('Issue #2126: Tower and the old setting names', () => {
     expect(output).toContain('~/.codev/config.json: shell.siteManagerHarness → shell.machineManagerHarness');
     expect(output).not.toContain('Tower server listening');
     expect(fs.readFileSync(path.join(agentFarm, 'tower.log'), 'utf-8')).toContain('siteManager.enabled → machineManager.enabled');
+    expect(await isPortListening(port)).toBe(false);
+  }, 30_000);
+
+  // Issue #2147: the test switches under their old names are refused the same way, not ignored.
+  it('refuses to start while an old environment name is set, naming it and its new one', async () => {
+    writeConfig({ machineManager: { enabled: false } });
+    const { code, output, port } = await startRefusedTower({ CODEV_TOWER_SITE_MANAGER: 'off' });
+    expect(code).toBe(1);
+    expect(output).toContain('Tower will not start: the Site Manager is now the Machine Manager (Codev 4.0.1)');
+    expect(output).toContain('CODEV_TOWER_SITE_MANAGER → CODEV_TOWER_MACHINE_MANAGER');
+    expect(output).not.toContain('Tower server listening');
     expect(await isPortListening(port)).toBe(false);
   }, 30_000);
 

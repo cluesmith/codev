@@ -32,7 +32,8 @@ import {
 import { noProfileCauses, resolveAgentProfile, type ConfiguredAgentKind } from './gate-profiles.js';
 import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
 import { getGlobalDb } from '../db/index.js';
-import { getArchitectByName } from '../state.js';
+import { getArchitectByName, getBuilder } from '../state.js';
+import { resumeCommandFor } from '../lib/workspace-import/builder-notices.js';
 import { formatBuilderMessage } from '../utils/message-format.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import {
@@ -50,6 +51,7 @@ import {
   dismissHeldWithKey,
   dismissHeldWithKeyPrefix,
   findHeldSenders,
+  noticedThisEpisode,
   NOTICE_SUPERSEDE_PREFIX,
   type HeldSender,
   type MailScope,
@@ -448,10 +450,11 @@ function noticeSupersedeKey(toAgent: string): string {
  * behaviour, and gets tested like behaviour.
  */
 export function formatOwnerNoticeBody(
-  info: HeldOwnerNoticeInfo & { workspacePath: string; othersAtScreen?: OthersAtScreen },
+  info: HeldOwnerNoticeInfo & { workspacePath: string; session?: NoSessionFacts; othersAtScreen?: OthersAtScreen },
 ): string {
   const mins = Math.max(1, Math.round(info.ageMs / 60_000));
   const plural = info.heldCount === 1 ? 'message' : 'messages';
+  if (info.reason === 'no-live-pty') return noSessionNoticeBody(info, mins, plural);
   const confirmed = info.streak > 1 ? `, re-confirmed across ${info.streak} consecutive gate checks` : '';
   const head =
     `Message delivery is STUCK for builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}. ` +
@@ -560,6 +563,85 @@ export function formatOwnerNoticeBody(
 }
 
 /**
+ * What the owner notice says about a builder whose mail is held `no-live-pty` (Issue #2182), read
+ * from the same registry lookup delivery used ({@link resolveLiveSessionForAgent}).
+ */
+export interface NoSessionFacts {
+  /**
+   * What the recipient is, from Tower's registry: a `builder` has a builder row or a builder
+   * terminal; a `shell` is a shell terminal (a shell exists only as one); `other` is neither, such
+   * as a shell whose terminal is gone. Only a builder has a resume command.
+   */
+  kind: 'builder' | 'shell' | 'other';
+  /**
+   * Tower's workspace registry still lists a terminal for it, though no live session is behind
+   * it: the session ended without being stopped. False when none is listed: a builder is then
+   * stopped (its terminal closed, or not resumed since a Tower restart).
+   */
+  listed: boolean;
+  /** A builder's command to start it again, `afx spawn <issue|id> --resume`; null for any other. */
+  resume: string | null;
+}
+
+/** {@link NoSessionFacts} for a builder, from the workspace registry and its builder row. */
+function noSessionFacts(workspacePath: string, toAgent: string): NoSessionFacts {
+  const listed = workspaceTerminalFor(workspacePath, toAgent) !== undefined;
+  const entry = getWorkspaceTerminals().get(workspacePath);
+  const builder = getBuilder(toAgent, workspacePath);
+  if (builder !== null || entry?.builders.has(toAgent)) {
+    const issue = builder?.issueNumber;
+    return { kind: 'builder', listed, resume: resumeCommandFor(toAgent, issue != null ? String(issue) : null) };
+  }
+  return { kind: entry?.shells.has(toAgent) ? 'shell' : 'other', listed, resume: null };
+}
+
+/**
+ * The owner notice for mail held `no-live-pty` (Issue #2182). The builder has no running session,
+ * so nothing at a terminal delivers it, and `afx interrupt` (there is no session to interrupt) is
+ * never named. A stopped builder's hold is by design: said once, as held until it is resumed, and
+ * not as stuck. A builder whose listed session is not running was never stopped, so that is the
+ * stuck case, with the same remedy. A recipient that is not a builder (a shell) has no resume
+ * command: it is told what holds the mail, that nothing delivers it until it runs again, and where
+ * to read or dismiss it.
+ */
+function noSessionNoticeBody(
+  info: HeldOwnerNoticeInfo & { workspacePath: string; session?: NoSessionFacts },
+  mins: number,
+  plural: string,
+): string {
+  const session = info.session;
+  if (session === undefined) {
+    throw new Error(`owner notice about ${info.toAgent}: a no-live-pty hold needs its session facts`);
+  }
+  const held = `${info.heldCount} ${plural} held ~${mins}m (no-live-pty)`;
+  // Not a builder (a shell is addressable too): no resume command exists, so none is offered.
+  if (session.kind !== 'builder') {
+    const who = session.kind === 'shell' ? `shell '${info.toAgent}'` : `'${info.toAgent}'`;
+    return (
+      `Messages for ${who} @ ${path.basename(info.workspacePath)} are held: it has no running session, ` +
+      `so nothing delivers them until it runs again. ${held}. It is not a builder, so there is no ` +
+      `resume command. 'afx inbox' lists them, to read or dismiss.`
+    );
+  }
+  if (session.resume === null) {
+    throw new Error(`owner notice about builder ${info.toAgent}: its session facts carry no resume command`);
+  }
+  const where = `builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}`;
+  if (!session.listed) {
+    return (
+      `Messages for ${where} are held until it is resumed: it has no running session. ${held}. ` +
+      `Nothing is stuck: a stopped builder's messages are kept and delivered when it runs again, ` +
+      `and this is said once. To deliver them: '${session.resume}'. 'afx inbox' lists what is waiting.`
+    );
+  }
+  return (
+    `Message delivery is STUCK for ${where}. ${held}. Tower lists a session for it, but that ` +
+    `session is not running: it ended without being stopped, and there is no session to interrupt. ` +
+    `Remedy: '${session.resume}' starts it again and the held messages deliver; 'afx inbox' inspects the queue.`
+  );
+}
+
+/**
  * Who else shows the dialog now (Issue #2146), as a sentence for the owner notice: the agents of
  * the same workspace by name, the rest of the machine as a count only. For the account dialog the
  * cause is the machine's login, so it says so whenever others show it. Empty when not counted.
@@ -621,7 +703,8 @@ function othersAtStarvingScreen(workspacePath: string, toAgent: string, detail: 
  * ONE coalesced (supersede-keyed), GATE-delivered mailbox row: visibility only, never a force
  * path. No-op when no architect can be resolved (nowhere to send).
  *
- * RETURNS `true` iff a notice row was enqueued; `false` on every no-op path (recipient is
+ * RETURNS `true` iff this episode has its notice: enqueued now, or already, by an earlier Tower
+ * lifetime (Issue #2182); `false` on every no-op path (recipient is
  * itself an architect / no architect resolvable / would notify the agent about itself). The
  * drainer arms its once-per-episode guard only on `true`, so a no-op retries next tick rather
  * than silently suppressing the alarm for the episode.
@@ -631,6 +714,13 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   if (info.workspacePath === null) return escalateHeldToSenders({ ...info, workspacePath: null }, log);
   // An architect-addressed row gets no notice (it would starve in the same mailbox).
   if (getArchitectByName(info.workspacePath, info.toAgent)) return false;
+  // Issue #2182: once per episode, across Tower restarts. The drainer's guard is in memory and
+  // starts empty on boot; the rows say whether this episode was already told (a notice since
+  // which the agent's mail has stayed held), so a restart (an install, say) does not tell it again.
+  if (noticedThisEpisode(getGlobalDb(), info.workspacePath, info.toAgent, info.workspacePath, noticeSupersedeKey(info.toAgent))) {
+    log('INFO', `[inbox] starvation notice about ${info.toAgent} @ ${path.basename(info.workspacePath)} already sent for this episode; not repeated`);
+    return true;
+  }
   // The owner is the architect `afx send architect` from the starving builder would reach:
   // its spawning architect, else `main`. A builder with neither (a legacy row, or an architect
   // that has gone, in a workspace with no `main`) has no architect of its own, and its own send
@@ -644,9 +734,11 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
     return false;
   }
   if (owner.agent === info.toAgent) return false; // defensive: never notify an agent about itself
+  const session = info.reason === 'no-live-pty' ? noSessionFacts(workspace, info.toAgent) : undefined;
   const body = formatOwnerNoticeBody({
     ...info,
     workspacePath: workspace,
+    session,
     othersAtScreen: othersAtStarvingScreen(workspace, info.toAgent, info.detail),
   });
   supersedeMailbox(getGlobalDb(), info.workspacePath, noticeSupersedeKey(info.toAgent), {
@@ -660,9 +752,17 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   broadcastHeldStateChange(info.workspacePath);
   // Deliver the notice promptly through the SAME gate (it holds if the architect is busy).
   void ensureDrainer().scheduleDrain(owner.workspacePath, owner.agent);
+  // A stopped builder's hold is by design (Issue #2182), and a recipient that is not a builder has
+  // nothing to resume: each is logged as what it is, not as starvation.
+  const kind =
+    session === undefined || (session.kind === 'builder' && session.listed)
+      ? 'STARVATION'
+      : session.kind === 'builder'
+        ? 'held-until-resumed'
+        : 'held-no-session';
   log(
-    'WARN',
-    `[inbox] STARVATION notice → ${owner.agent} about ${info.toAgent} @ ${path.basename(info.workspacePath)} ` +
+    kind === 'STARVATION' ? 'WARN' : 'INFO',
+    `[inbox] ${kind} notice → ${owner.agent} about ${info.toAgent} @ ${path.basename(info.workspacePath)} ` +
       `(${info.heldCount} held ~${Math.round(info.ageMs / 1000)}s, ${formatVerdict(info.reason, info.detail)}` +
       `${info.streak > 1 ? `, streak ${info.streak}` : ''})`,
   );
@@ -742,7 +842,8 @@ function senderNoticeRecipient(sender: HeldSender): { workspacePath: string; age
  * Raise the held-mail notice for a machine-scope agent, the Machine Manager (Spec 2041): it has no
  * owner architect, so each agent that sent it mail now stuck is told, once per episode, in its
  * own workspace, through the gate. A sender in no workspace has no one to tell, and the log
- * says so. Returns true if any notice was enqueued, as {@link escalateHeldToOwner} does.
+ * says so. Returns true if any sender has its notice, enqueued now or already by an earlier
+ * Tower lifetime (Issue #2182), as {@link escalateHeldToOwner} does.
  */
 function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null }, log: LogFn): boolean {
   const db = getGlobalDb();
@@ -750,17 +851,29 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
   const presence = machineManagerPresence();
   const note = presence === null ? null : machineManagerHoldNote(presence.state());
   let told = 0;
+  let enqueued = 0;
   for (const sender of findHeldSenders(db, null, info.toAgent, now)) {
     const to = senderNoticeRecipient(sender);
     if (to === null) {
       log('INFO', `[inbox] held-message notice for ${info.toAgent} skipped for sender ${sender.fromAgent ?? '?'}: it gave no workspace to reach it in`);
       continue;
     }
+    const key = `${machineScopeNoticeKeyPrefix(info.toAgent)}${to.agent}`;
+    // Issue #2182: a sender this episode already told (by an earlier Tower lifetime) is not told again.
+    // The episode is the Machine Manager's, not the sender's: a sender told once is not retold while
+    // the Manager's mail stays held, even if its own resolved and re-starved. Two senders that share
+    // a recipient (both fall back to the workspace architect) share this key, so the first one's
+    // counts stand for the episode.
+    if (noticedThisEpisode(db, null, info.toAgent, to.workspacePath, key)) {
+      told++;
+      log('INFO', `[inbox] held-message notice → ${to.agent} @ ${path.basename(to.workspacePath)} about ${info.toAgent} already sent for this episode; not repeated`);
+      continue;
+    }
     const body = formatMachineManagerNoticeBody(
       { reason: info.reason, detail: info.detail, streak: info.streak, heldCount: sender.count, ageMs: now - sender.stuckSince },
       note,
     );
-    supersedeMailbox(db, to.workspacePath, `${machineScopeNoticeKeyPrefix(info.toAgent)}${to.agent}`, {
+    supersedeMailbox(db, to.workspacePath, key, {
       workspacePath: to.workspacePath,
       toAgent: to.agent,
       body,
@@ -770,13 +883,14 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
     });
     void ensureDrainer().scheduleDrain(to.workspacePath, to.agent);
     told++;
+    enqueued++;
     log(
       'WARN',
       `[inbox] held-message notice → ${to.agent} @ ${path.basename(to.workspacePath)} about its messages to ${info.toAgent} ` +
         `(${sender.count} held, ${formatVerdict(info.reason, info.detail)}${note === null ? '' : `; ${presence?.state().state}`})`,
     );
   }
-  if (told > 0) broadcastHeldStateChange();
+  if (enqueued > 0) broadcastHeldStateChange();
   return told > 0;
 }
 

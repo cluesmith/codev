@@ -105,6 +105,30 @@ export function retiredSettingsMessage(found: readonly RetiredSetting[], lead: s
   return lines.join('\n');
 }
 
+/**
+ * The Machine Manager's test switches under their old names (Issue #2147), with the names read
+ * now. Like the settings, the old names are not read; one still set is refused, not ignored.
+ */
+const RETIRED_ENV: ReadonlyArray<readonly [string, string]> = [
+  ['CODEV_TOWER_SITE_MANAGER', 'CODEV_TOWER_MACHINE_MANAGER'],
+  ['CODEV_TOWER_SITE_MANAGER_COMMAND', 'CODEV_TOWER_MACHINE_MANAGER_COMMAND'],
+  ['CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS', 'CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS'],
+];
+
+/** The old environment names set (to anything) in `env`, as `[oldName, newName]` pairs. */
+export function retiredEnvIn(env: NodeJS.ProcessEnv): Array<[string, string]> {
+  return RETIRED_ENV.filter(([old]) => env[old] !== undefined).map(([old, renamed]) => [old, renamed]);
+}
+
+/** What to tell a person about old environment names: each, its new name, and that it is not read. */
+export function retiredEnvMessage(found: ReadonlyArray<readonly [string, string]>, lead: string): string {
+  return [
+    `${lead}: the Site Manager is now the Machine Manager (Codev 4.0.1), and its environment ` +
+      `${found.length === 1 ? 'variable was' : 'variables were'} renamed. The old names are no longer read. Use:`,
+    ...found.map(([old, renamed]) => `  ${old} → ${renamed}`),
+  ].join('\n');
+}
+
 /** The old-named role override in `home`'s `~/.codev/roles/`, or null. */
 export function findRetiredRoleOverride(home: string = homedir()): string | null {
   const file = join(home, '.codev', 'roles', RETIRED_ROLE_FILE);

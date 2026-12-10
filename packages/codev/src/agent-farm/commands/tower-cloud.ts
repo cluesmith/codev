@@ -418,6 +418,10 @@ export async function towerCloudStatus(port?: number): Promise<void> {
     if (status.lastFailure) {
       logger.kv('Last failure', status.lastFailure);
     }
+    // Issue #2180: displaced, rate limited or flapping, in words with the remedy.
+    if (status.notice) {
+      logger.warn(status.notice);
+    }
     if (status.uptime !== null) {
       logger.kv('Uptime', formatUptime(status.uptime));
     }

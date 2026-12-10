@@ -71,6 +71,9 @@ vi.mock('@xterm/xterm', () => {
     onResize = vi.fn();
     onScroll = vi.fn(() => ({ dispose: vi.fn() }));
     registerLinkProvider = vi.fn(() => ({ dispose: vi.fn() }));
+    parser = { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })) };
+    modes = { mouseTrackingMode: 'none' };
+    onWriteParsed = vi.fn(() => ({ dispose: vi.fn() }));
     attachCustomKeyEventHandler = vi.fn();
     scrollToBottom = vi.fn();
     cols = 80;
@@ -353,7 +356,7 @@ describe('Terminal WebSocket auto-reconnect (Bugfix #442)', () => {
 
 const SESSION_GONE = /no longer exists/;
 const wroteSessionGone = () =>
-  termInstances.some(t => t.write.mock.calls.some(([s]: [string]) => SESSION_GONE.test(s)));
+  termInstances.some(t => t.write.mock.calls.some(([s]) => SESSION_GONE.test(String(s))));
 
 describe('Terminal permanent-close self-heal (#991)', () => {
   beforeEach(() => {

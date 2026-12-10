@@ -386,7 +386,7 @@ export class TerminalManager {
       ws.send(encodeData(replayData));
     }
     // The replay has ended, empty or not (Issue #2119) — as the Tower WS handler sends it.
-    ws.send(encodeControl({ type: 'replay-complete', payload: {} }));
+    ws.send(encodeControl({ type: 'replay-complete', payload: { repaint: replay.repaint } }));
   }
 
   private handleControlMessage(

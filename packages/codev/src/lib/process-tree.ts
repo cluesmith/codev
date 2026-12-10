@@ -47,7 +47,8 @@ export interface ProcessGroupEntry {
  * The processes a teardown targeted. On Windows, the root (when it was alive)
  * and every descendant the census showed before the kill. On POSIX, every
  * descendant the process table showed before the signal (#1813); the root is
- * tracked by its process group.
+ * tracked by its process group. A caller may add processes it also waits on
+ * (cleanup records a session before stopping it: #2100).
  */
 export interface TreeSnapshot {
   rootPid: number;
@@ -147,6 +148,8 @@ export interface WaitForTreeExitOptions {
   pollMs?: number;
   /** Seam: liveness probe (`process.kill(pid, 0)` by default). */
   kill?: (pid: number, signal: 0) => void;
+  /** Seam (POSIX): a member's start time, to tell it from a process that reused its pid. */
+  startTime?: StartTimeLookup;
   /** Seam (Windows): fresh census for the final creation-time check. */
   census?: () => Promise<ProcessCensusEntry[]>;
 }
@@ -154,8 +157,10 @@ export interface WaitForTreeExitOptions {
 /**
  * Resolve true once the tree is gone, false when `timeoutMs` passes first.
  *
- * - POSIX: probes the process group (`process.kill(-rootPid, 0)`); the
- *   snapshot is unused.
+ * - POSIX: probes the process group (`process.kill(-rootPid, 0)`) and each
+ *   snapshot member (#2100). A member that still answers is checked against
+ *   its recorded start time about once a second, and at the deadline, so a pid
+ *   reused by an unrelated process is not waited on.
  * - Windows: probes each snapshot member. At the deadline, members that still
  *   answer are checked against a fresh census, so a pid reused by an unrelated
  *   process does not count as a survivor.
