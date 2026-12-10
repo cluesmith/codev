@@ -21,12 +21,19 @@
  * or a builder worktree whose path names the project.
  *
  * **The repaired file.** (1) The newest record on any remote's copy of the PR's head branch (a
- * remote-tracking ref, or the remote's live tip) whose commit descends from the merged head,
- * restored byte for byte once it parses, names the same id and protocol, and is at no earlier
- * phase than the base's copy. A record that fails a check leaves the project alone. (2) Only when
- * no later record exists: the base's copy with `phase: verified` and `context.repair` naming the
- * PR, its merge time, and that no later record was found. Gates, approvals and
- * `verify_skip_reason` are never touched, so no human decision is invented or skipped.
+ * remote-tracking ref, or the remote's live tip) whose commit descends from the merged head and
+ * whose file differs from the one the PR carried. It must parse, name the same id and protocol,
+ * be at no earlier phase than the base's copy, and the base's copy must be one of the branch's
+ * own (the PR's, or one written on the branch since): a copy changed on the base after the merge
+ * is left for a human, since writing over it would drop that change. A finished record is
+ * restored byte for byte. An unfinished one is restored byte for byte when it holds an open ask
+ * (by `porch pending`'s rule), which then shows as waiting; with no open ask it is finished:
+ * `phase: verified` and `context.repair` naming its commit, plus `verify_skip_reason: not
+ * requested` when it sat in `verify` never asked (ruling main, 2026-12-10: a change from the
+ * spec's "restored byte for byte", listed for the owner at the PR gate). (2) Only when the branch
+ * recorded nothing after the merge: the base's copy with `phase: verified` and `context.repair`
+ * naming the PR, its merge time, and that no later record was found. Gates, approvals and
+ * `verify_skip_reason` are never changed, so no human decision is invented or skipped.
  */
 
 import * as fs from 'node:fs';
@@ -36,14 +43,15 @@ import * as yaml from 'js-yaml';
 import chalk from 'chalk';
 import { stripLeadingZeros } from '@cluesmith/codev-sdk/agent-names';
 import type { ProjectState, Protocol } from './types.js';
-import { isTerminalPhase, loadProtocol, mergeDecidingPhaseIndex, mergePhaseReached, mergePrOnRecord } from './protocol.js';
+import { isStalePendingGate, isTerminalPhase, loadProtocol, mergeDecidingPhaseIndex, mergePhaseReached, mergePrOnRecord } from './protocol.js';
 import { PROJECTS_DIR, STATE_YAML_OPTIONS } from './state.js';
 import { executeForgeCommandDetailed, getForgeCommand, isHybridProvider, loadForgeConfig, type ForgeConfig } from '../../lib/forge.js';
 import { isRateLimitError } from '../../lib/forge-rate-limit.js';
-import { normalizePrState } from '../../lib/pr-state.js';
+import { gateEnded, gatePrNumber, normalizePrState, type PrState } from '../../lib/pr-state.js';
 import { readPrView, type PrView } from '../../lib/pr-state-read.js';
 import { porchRealIoEnabled } from '../../lib/real-io.js';
 import { detectProjectIdFromCwd } from '../../lib/worktree-project-id.js';
+import { VERIFY_NOT_REQUESTED, VERIFY_PHASE, verifyAsked, verifyGate } from './verify-outcome.js';
 
 /** Bound on each `pr-view` read. */
 export const REPAIR_PR_VIEW_TIMEOUT_MS = 10_000;
@@ -70,9 +78,24 @@ export type RepairOutcome =
     committedAt: string;
     /** The restored record's phase. */
     phase: string;
-    /** Gates the restored record still has requested and undecided; they show as waiting. */
+    /** Asks the restored record still holds open, by `porch pending`'s rule; they show as waiting. */
     stillWaiting: string[];
     /** The file's new bytes, exactly as on the branch. */
+    content: Buffer;
+  }
+  | {
+    kind: 'finish';
+    /** Where the newest branch record was found, e.g. `builder/spir-723 on origin`. */
+    source: string;
+    commit: string;
+    committedAt: string;
+    /** The branch record's phase, before it was finished. */
+    fromPhase: string;
+    /** It sat in `verify` with `verify-approval` never asked: the skip is recorded as `not requested`. */
+    verifyNotRequested: boolean;
+    /** The `context.repair` line. */
+    repairLine: string;
+    /** The file's new bytes: the branch record with `phase: verified` and `context.repair`. */
     content: Buffer;
   }
   | {
@@ -346,6 +369,12 @@ class GitReader {
     return result.stdout;
   }
 
+  /** The commits after `from` up to `to` that change `file`, newest first. */
+  async commitsTouching(from: string, to: string, file: string): Promise<string[]> {
+    const out = await gitText(this.checkout, ['rev-list', to, `^${from}`, '--', file]);
+    return out.split('\n').map((line) => line.trim()).filter(Boolean);
+  }
+
   /** The repository's worktrees, a prunable one (its directory gone) left out. */
   worktrees(): Promise<Worktree[]> {
     this.worktreeList ??= gitText(this.checkout, ['worktree', 'list', '--porcelain', '-z']).then((out) => {
@@ -479,23 +508,49 @@ async function eachInPool<T>(items: T[], size: number, fn: (item: T) => Promise<
 }
 
 type BranchRecord =
-  | { kind: 'record'; source: string; commit: string; committedAt: string; content: Buffer; parsed: Extract<ParsedRecord, { ok: true }> }
+  | {
+    kind: 'record';
+    source: string;
+    commit: string;
+    committedAt: string;
+    content: Buffer;
+    parsed: Extract<ParsedRecord, { ok: true }>;
+    /** The base's copy is already this record. */
+    baseHolds: boolean;
+  }
   | { kind: 'none' }
   | { kind: 'left alone'; reason: string };
 
+/** Where a commit was seen: for each remote, as its tracking ref, its live tip, or both. */
+type Sightings = Map<string, { tracking: boolean; live: boolean }>;
+
+/** `builder/x on origin, fork`; a remote that holds the commit only in its tracking ref says so. */
+function sourceLabel(headRefName: string, sightings: Sightings): string {
+  const remotes = [...sightings].map(([remote, seen]) => (seen.live ? remote : `${remote} (tracking ref only)`));
+  return `${headRefName} on ${remotes.join(', ')}`;
+}
+
 /**
  * The newest record for `work` on any remote's copy of `headRefName` whose commit descends from
- * the merged head, checked; `none` when no commit after the merged head holds a record other than
- * the base's own.
+ * the merged head, checked; `none` when the branch recorded nothing after the merge (no copy
+ * descends from the merged head, or the newest one holds the file as the PR carried it).
+ *
+ * The base's copy must be one of the branch's own: the PR's, the newest record, or one written on
+ * the branch between them. Any other copy was changed on the base after the merge (by hand, or by
+ * an earlier repair), and writing the branch's record over it would drop that change.
  */
 async function findBranchRecord(git: GitReader, work: Work, headRefName: string, mergedHead: string): Promise<BranchRecord> {
-  const candidates = new Map<string, string[]>();
-  const add = (sha: string, label: string): void => {
-    candidates.set(sha, [...(candidates.get(sha) ?? []), label]);
+  const candidates = new Map<string, Sightings>();
+  const see = (sha: string, remote: string, how: 'tracking' | 'live'): void => {
+    const sightings: Sightings = candidates.get(sha) ?? new Map();
+    const seen = sightings.get(remote) ?? { tracking: false, live: false };
+    seen[how] = true;
+    sightings.set(remote, seen);
+    candidates.set(sha, sightings);
   };
   for (const remote of await git.remoteNames()) {
     const tracking = await git.trackingRef(`refs/remotes/${remote}/${headRefName}`);
-    if (tracking) add(tracking, `${remote}/${headRefName}`);
+    if (tracking) see(tracking, remote, 'tracking');
     const tips = await git.remoteTips(remote);
     if (tips instanceof Error) {
       // Its copy of the branch could hold the newest record: unread, nothing can be called newest.
@@ -509,7 +564,7 @@ async function findBranchRecord(git: GitReader, work: Work, headRefName: string,
           return { kind: 'left alone', reason: `${headRefName} on ${remote} moved while it was read (${short(live)} not fetched)` };
         }
       }
-      add(live, `${headRefName} on ${remote}`);
+      see(live, remote, 'live');
     }
   }
 
@@ -518,20 +573,40 @@ async function findBranchRecord(git: GitReader, work: Work, headRefName: string,
   if (candidates.size === 0 || !(await git.hasCommit(mergedHead))) return { kind: 'none' };
 
   const descendants: Array<{ sha: string; source: string; epoch: number; iso: string }> = [];
-  for (const [sha, labels] of candidates) {
+  for (const [sha, sightings] of candidates) {
     if (!(await git.isAncestor(mergedHead, sha))) continue;
     const date = await git.committerDate(sha);
-    descendants.push({ sha, source: [...new Set(labels)].join(', '), ...date });
+    descendants.push({ sha, source: sourceLabel(headRefName, sightings), ...date });
   }
   if (descendants.length === 0) return { kind: 'none' };
   descendants.sort((a, b) => b.epoch - a.epoch || a.source.localeCompare(b.source));
   const newest = descendants[0];
   const at = `${newest.source} @ ${short(newest.sha)}`;
+  const file = work.entry.file;
 
-  const content = await git.blob(newest.sha, work.entry.file);
-  if (content === null) return { kind: 'left alone', reason: `the newest branch record (${at}) has no ${work.entry.file}` };
-  // The branch's newest copy is the base's own: nothing was recorded after the merge.
-  if (content.equals(work.raw)) return { kind: 'none' };
+  const content = await git.blob(newest.sha, file);
+  if (content === null) return { kind: 'left alone', reason: `the newest branch record (${at}) has no ${file}` };
+  // The branch's newest copy is the one the PR carried: nothing was recorded after the merge.
+  const atMerge = await git.blob(mergedHead, file);
+  if (atMerge !== null && content.equals(atMerge)) return { kind: 'none' };
+
+  const baseHolds = content.equals(work.raw);
+  if (!baseHolds && !(atMerge !== null && work.raw.equals(atMerge))) {
+    let onBranch = false;
+    for (const sha of await git.commitsTouching(mergedHead, newest.sha, file)) {
+      const copy = await git.blob(sha, file);
+      if (copy !== null && copy.equals(work.raw)) {
+        onBranch = true;
+        break;
+      }
+    }
+    if (!onBranch) {
+      return {
+        kind: 'left alone',
+        reason: `the base's copy was changed after the merge and is none of the branch's records: writing ${at} would drop that change, so which stands is for a human`,
+      };
+    }
+  }
 
   const parsed = parseRecord(content);
   if (!parsed.ok) return { kind: 'left alone', reason: `the branch record ${at} ${parsed.reason}` };
@@ -544,7 +619,111 @@ async function findBranchRecord(git: GitReader, work: Work, headRefName: string,
   if (rank < (phaseRank(work.protocol, work.entry.phase as string) ?? Infinity)) {
     return { kind: 'left alone', reason: `the branch record ${at} is at ${parsed.phase}, earlier than the base's ${work.entry.phase}` };
   }
-  return { kind: 'record', source: newest.source, commit: newest.sha, committedAt: newest.iso, content, parsed };
+  return { kind: 'record', source: newest.source, commit: newest.sha, committedAt: newest.iso, content, parsed, baseHolds };
+}
+
+/**
+ * The asks a record still holds, by `porch pending`'s own rule: a gate pending and requested is
+ * open unless the file ends it (`isStalePendingGate`) or its PR does (`gateEnded`, the project's
+ * merged PR being the one PR read). An ask the architect recorded for verify (`verify --ask`) and
+ * not yet decided is open too. A gate with a status porch never writes, or tied to another PR,
+ * cannot be classified here.
+ */
+function classifyAsks(
+  record: ProjectState,
+  protocol: Protocol,
+  prNumber: number,
+  prState: PrState,
+): { open: string[]; unclassified: string[] } {
+  const open: string[] = [];
+  const unclassified: string[] = [];
+  for (const [name, gate] of Object.entries((record.gates ?? {}) as Record<string, unknown>)) {
+    if (!isMapping(gate) || (gate.status !== 'pending' && gate.status !== 'approved')) {
+      unclassified.push(`gate ${name} (status ${isMapping(gate) ? String(gate.status) : 'missing'})`);
+      continue;
+    }
+    if (gate.status === 'approved' || !gate.requested_at) continue;
+    if (isStalePendingGate(record, name, protocol)) continue;
+    const requestedAt = typeof gate.requested_at === 'string' ? gate.requested_at : undefined;
+    const gatePr = gatePrNumber(name, gate as { pr?: number }, record.pr_history);
+    if (gatePr === null) open.push(name);
+    else if (gatePr !== prNumber) unclassified.push(`gate ${name} (tied to PR #${gatePr}, which was not read)`);
+    else if (!gateEnded(name, requestedAt, prState)) open.push(name);
+  }
+  const verify = verifyGate(protocol);
+  if (verify && record.context?.verify_ask_reason && record.gates?.[verify]?.status !== 'approved' && !open.includes(verify)) {
+    open.push(verify);
+  }
+  return { open, unclassified };
+}
+
+/**
+ * The newest branch record, finished: `phase: verified` and `context.repair` naming its source;
+ * every gate, approval and skip reason as found. A record in `verify` whose `verify-approval` was
+ * never asked gets the outcome `porch done` records for that case (`verify_skip_reason: not
+ * requested`), so a repaired project reads as a new one does.
+ */
+function finish(w: Work, found: Extract<BranchRecord, { kind: 'record' }>, prNumber: number, mergedAt: string): RepairOutcome {
+  const record = yaml.load(found.content.toString('utf-8')) as Record<string, unknown>;
+  const context = { ...((record.context as Record<string, unknown> | null | undefined) ?? {}) };
+  const verifyNotRequested = found.parsed.phase === VERIFY_PHASE
+    && verifyGate(w.protocol) !== null
+    && !verifyAsked(found.parsed.record, w.protocol)
+    && context.verify_skip_reason === undefined;
+  if (verifyNotRequested) context.verify_skip_reason = VERIFY_NOT_REQUESTED;
+  const repairLine = `PR #${prNumber} merged ${mergedAt}; finished from the newest branch record ${short(found.commit)} ` +
+    `(at ${found.parsed.phase}, no open ask)` +
+    (verifyNotRequested ? `; verify-approval never asked, recorded as ${VERIFY_NOT_REQUESTED}` : '') +
+    ' (porch repair)';
+  context.repair = repairLine;
+  record.phase = 'verified';
+  record.context = context;
+  return {
+    kind: 'finish',
+    source: found.source,
+    commit: found.commit,
+    committedAt: found.committedAt,
+    fromPhase: found.parsed.phase,
+    verifyNotRequested,
+    repairLine,
+    content: Buffer.from(yaml.dump(record, STATE_YAML_OPTIONS), 'utf-8'),
+  };
+}
+
+/**
+ * What the newest branch record becomes. A finished record is restored byte for byte. An
+ * unfinished one holding an open ask is restored as it is, and waits (unless the base already
+ * holds it: then there is nothing to write). One holding no open ask is finished. One holding an
+ * ask porch cannot classify is left alone.
+ */
+function branchOutcome(
+  w: Work,
+  found: Extract<BranchRecord, { kind: 'record' }>,
+  prNumber: number,
+  prState: Extract<PrState, { state: 'merged' }>,
+): RepairOutcome {
+  const at = `${found.source} @ ${short(found.commit)}`;
+  const restore = (stillWaiting: string[]): RepairOutcome => ({
+    kind: 'restore',
+    source: found.source,
+    commit: found.commit,
+    committedAt: found.committedAt,
+    phase: found.parsed.phase,
+    stillWaiting,
+    content: found.content,
+  });
+  if (isTerminalPhase(found.parsed.phase)) return restore([]);
+  const asks = classifyAsks(found.parsed.record, w.protocol, prNumber, prState);
+  if (asks.unclassified.length > 0) {
+    return { kind: 'left alone', reason: `the branch record ${at} holds what porch cannot classify as an open ask or not: ${asks.unclassified.join(', ')}` };
+  }
+  if (asks.open.length > 0) {
+    if (found.baseHolds) {
+      return { kind: 'left alone', reason: `the base already holds the newest branch record (${at}), which waits on ${asks.open.join(', ')}` };
+    }
+    return restore(asks.open);
+  }
+  return finish(w, found, prNumber, prState.mergedAt);
 }
 
 /** The base's copy, terminal: `phase: verified` and `context.repair`; nothing else changes. */
@@ -724,16 +903,7 @@ export async function planRepair(workspaceRoot: string): Promise<RepairPlan> {
     if (found.kind === 'left alone') {
       leaveAlone(w, found.reason);
     } else if (found.kind === 'record') {
-      const gates = found.parsed.record.gates ?? {};
-      w.outcome = {
-        kind: 'restore',
-        source: found.source,
-        commit: found.commit,
-        committedAt: found.committedAt,
-        phase: found.parsed.phase,
-        stillWaiting: Object.entries(gates).filter(([, g]) => g?.status === 'pending' && Boolean(g.requested_at)).map(([name]) => name),
-        content: found.content,
-      };
+      w.outcome = branchOutcome(w, found, pr.number, state);
     } else {
       w.outcome = synthesise(w, pr.number, state.mergedAt);
     }
@@ -775,6 +945,7 @@ function describePr(entry: RepairEntry): string {
 /** The dry run's listing, one block per outcome, ending with the calls made. */
 export function formatRepairPlan(plan: RepairPlan): string[] {
   const restore = plan.entries.filter((e) => e.outcome.kind === 'restore');
+  const finished = plan.entries.filter((e) => e.outcome.kind === 'finish');
   const synthesised = plan.entries.filter((e) => e.outcome.kind === 'synthesise');
   const leftAlone = plan.entries.filter((e) => e.outcome.kind === 'left alone');
   const lines: string[] = [];
@@ -783,8 +954,9 @@ export function formatRepairPlan(plan: RepairPlan): string[] {
   for (const { remote, reason } of plan.unreadableRemotes) {
     lines.push('', chalk.yellow(`Remote ${remote} could not be read: ${reason}`));
     lines.push(
-      `  A merged project whose branch it might hold is left alone until it can be read. If the remote no longer exists, ` +
-      `removing it (git remote remove ${remote}) lets the repair go on without it.`,
+      `  A merged project whose branch it might hold is left alone until it can be read. If its URL is wrong, fix it ` +
+      `(git remote set-url ${remote} <url>); if the remote no longer exists, removing it (git remote remove ${remote}) ` +
+      'lets the repair go on without it.',
     );
   }
 
@@ -795,6 +967,14 @@ export function formatRepairPlan(plan: RepairPlan): string[] {
     lines.push(`    ${describePr(e)}`);
     lines.push(`    source: ${o.source} @ ${short(o.commit)}, committed ${o.committedAt}; restored byte for byte`);
     if (o.stillWaiting.length > 0) lines.push(`    still waiting after the restore: ${o.stillWaiting.join(', ')}`);
+  }
+
+  lines.push('', chalk.bold(`Restored and finished: no open ask (${finished.length}):`));
+  for (const e of finished) {
+    const o = e.outcome as Extract<RepairOutcome, { kind: 'finish' }>;
+    lines.push(`  ${describeProject(e)} → verified`);
+    lines.push(`    ${describePr(e)}`);
+    lines.push(`    source: ${o.source} @ ${short(o.commit)}, committed ${o.committedAt}, at ${o.fromPhase}; phase: verified, context.repair: "${o.repairLine}"`);
   }
 
   lines.push('', chalk.bold(`Write a terminal record (${synthesised.length}):`));

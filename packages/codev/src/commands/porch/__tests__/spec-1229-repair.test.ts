@@ -374,7 +374,7 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
 
     const restored201 = outcome(plan, 'bugfix-201-origin-record', 'restore');
     expect(restored201.content.toString('utf-8')).toBe(done201);
-    expect(restored201.source).toContain('origin/builder/bugfix-201');
+    expect(restored201.source).toBe('builder/bugfix-201 on origin');
     expect(restored201.phase).toBe('verified');
     expect(restored201.stillWaiting).toEqual([]);
     expect(entry(plan, 'bugfix-201-origin-record').pr).toEqual({ number: 11, from: 'the file', mergedAt: MERGED_AT });
@@ -447,10 +447,11 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
     const listing = formatRepairPlan(plan).join('\n').replace(/\u001b\[[0-9;]*m/g, '');
     expect(listing).toContain(`${repo.checkout}: 19 records, 1 terminal, 18 not terminal.`);
     expect(listing).toContain('Restore the newest branch record (4):');
+    expect(listing).toContain('Restored and finished: no open ask (0):');
     expect(listing).toContain('Write a terminal record (4):');
     expect(listing).toContain('Left alone (10):');
     expect(listing).toMatch(
-      /\n {2}204-open-verify-ask {2}\(spir 204, review\) → verify\n {4}PR #14 merged 2026-07-22T12:00:00Z \(PR from the file\)\n {4}source: origin\/builder\/spir-204, builder\/spir-204 on origin @ [0-9a-f]{10}, committed 2026-07-22T13:00:00Z; restored byte for byte\n {4}still waiting after the restore: verify-approval\n/,
+      /\n {2}204-open-verify-ask {2}\(spir 204, review\) → verify\n {4}PR #14 merged 2026-07-22T12:00:00Z \(PR from the file\)\n {4}source: builder\/spir-204 on origin @ [0-9a-f]{10}, committed 2026-07-22T13:00:00Z; restored byte for byte\n {4}still waiting after the restore: verify-approval\n/,
     );
     expect(listing).toContain(
       '  bugfix-213-found-by-search  (bugfix bugfix-213, pr) → verified\n' +
@@ -516,20 +517,216 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
     const plan = await planRepair(repo.checkout);
     expect(snapshot(repo)).toEqual(before);
 
-    const at = (n: number) => new RegExp(`^the branch record origin/builder/bugfix-${n}, builder/bugfix-${n} on origin @ [0-9a-f]{10} `);
+    const at = (n: number) => new RegExp(`^the branch record builder/bugfix-${n} on origin @ [0-9a-f]{10} `);
     expect(leftAlone(plan, 'bugfix-501-other-id')).toMatch(at(501));
     expect(leftAlone(plan, 'bugfix-501-other-id')).toMatch(/names id bugfix-999, not bugfix-501$/);
     expect(leftAlone(plan, 'bugfix-502-other-protocol')).toMatch(/names protocol air, not bugfix$/);
     expect(leftAlone(plan, 'bugfix-503-unknown-phase')).toMatch(/is at shipping, not a bugfix phase$/);
     expect(leftAlone(plan, 'bugfix-504-unparseable')).toMatch(/ does not parse: /);
     expect(leftAlone(plan, 'bugfix-505-file-removed')).toMatch(
-      /^the newest branch record \(origin\/builder\/bugfix-505, builder\/bugfix-505 on origin @ [0-9a-f]{10}\) has no codev\/projects\/bugfix-505-file-removed\/status\.yaml$/,
+      /^the newest branch record \(builder\/bugfix-505 on origin @ [0-9a-f]{10}\) has no codev\/projects\/bugfix-505-file-removed\/status\.yaml$/,
     );
     expect(leftAlone(plan, 'bugfix-506-no-head')).toBe('forge read failure (pr-view named no head commit for merged PR #506)');
     expect(leftAlone(plan, '507-unknown-protocol')).toMatch(/^protocol no-such-protocol could not be loaded: /);
     expect(leftAlone(plan, 'bugfix-508-unknown-base-phase')).toBe("phase shipping is not one of bugfix's phases");
     expect(forge.forgeCliCalls()).toEqual([]);
   }, 30_000);
+
+  it('finishes a branch record holding no open ask, restores one that holds one, and never writes over a base edited after the merge', async () => {
+    const repo = getRepo();
+    const forge = setUp(repo);
+    const b = new Builders(repo, forge);
+    const file = (dir: string) => `codev/projects/${dir}/status.yaml`;
+    const spirGates = (pr: number) => ({ 'spec-approval': approved(), 'plan-approval': approved(), pr: approved({ pr }) });
+    const notAsked = { status: 'pending' };
+    const askedAfterMerge = { status: 'pending', requested_at: AFTER_MERGE };
+
+    // 701: verify entered after the merge, verify-approval never asked: finished, skip recorded.
+    const verify701 = record('701', 'spir', 'verify', { ...spirGates(71), 'verify-approval': notAsked });
+    b.strand({
+      dir: '701-verify-never-asked', branch: 'builder/spir-701', pr: 71,
+      base: record('701', 'spir', 'review', { ...spirGates(71), pr: requested({ pr: 71 }), 'verify-approval': notAsked }),
+      after: [{ content: verify701, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // 702: every gate approved, still at review: finished.
+    const pirGates = { 'plan-approval': approved(), 'dev-approval': approved() };
+    const approved702 = record('702', 'pir', 'review', { ...pirGates, pr: approved({ pr: 72 }) });
+    b.strand({
+      dir: '702-all-approved', branch: 'builder/pir-702', pr: 72,
+      base: record('702', 'pir', 'review', { ...pirGates, pr: requested({ pr: 72 }) }),
+      after: [{ content: approved702, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // 703: the pr gate still requested on the branch, its PR merged: no open ask, finished.
+    const later703 = record('703', 'air', 'pr', { pr: requested({ pr: 73 }) }, { updated_at: AFTER_MERGE });
+    b.strand({
+      dir: '703-pr-gate-merged', branch: 'builder/air-703', pr: 73,
+      base: record('703', 'air', 'pr', { pr: requested({ pr: 73 }) }),
+      after: [{ content: later703, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // 704: verify-approval asked after the merge and never decided: restored, NOT finished.
+    const asked704 = record('704', 'spir', 'verify', { ...spirGates(74), 'verify-approval': askedAfterMerge });
+    b.strand({
+      dir: '704-open-verify-ask', branch: 'builder/spir-704', pr: 74,
+      base: record('704', 'spir', 'review', { ...spirGates(74), pr: requested({ pr: 74 }), 'verify-approval': notAsked }),
+      after: [{ content: asked704, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // 705: the branch kept at the merged head; the base's copy marked approved by hand afterwards.
+    // Nothing was recorded after the merge, so the base's own copy is finished, edit kept.
+    b.strand({
+      dir: '705-edited-on-base', branch: 'builder/spir-705', pr: 75,
+      base: record('705', 'spir', 'review', { ...spirGates(75), pr: requested({ pr: 75 }) }),
+    });
+    const edited705 = record('705', 'spir', 'review', spirGates(75));
+    // 706: the base's copy changed after the merge to something the branch never held, and the
+    // branch has a later record: writing it would drop the base's change.
+    b.strand({
+      dir: '706-edited-on-base-and-branch', branch: 'builder/air-706', pr: 76,
+      base: record('706', 'air', 'pr', { pr: requested({ pr: 76 }) }),
+      after: [{ content: record('706', 'air', 'verified', { pr: approved({ pr: 76 }) }), at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // 707: the base holds a branch record restored by hand (#1228); the branch's newer one wins.
+    const mid707 = record('707', 'spir', 'verify', { ...spirGates(77), 'verify-approval': approved() });
+    const done707 = record('707', 'spir', 'verified', { ...spirGates(77), 'verify-approval': approved() });
+    b.strand({
+      dir: '707-hand-restored', branch: 'builder/spir-707', pr: 77,
+      base: record('707', 'spir', 'review', { ...spirGates(77), pr: requested({ pr: 77 }) }),
+      after: [{ content: mid707, at: AFTER_MERGE, remotes: ['origin'] }, { content: done707, at: LATER, remotes: ['origin'] }],
+    });
+    // 708: the base already holds the newest record, which waits: nothing to write.
+    const asked708 = record('708', 'spir', 'verify', { ...spirGates(78), 'verify-approval': askedAfterMerge });
+    b.strand({
+      dir: '708-base-holds-open-ask', branch: 'builder/spir-708', pr: 78,
+      base: record('708', 'spir', 'review', { ...spirGates(78), pr: requested({ pr: 78 }) }),
+      after: [{ content: asked708, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // 709: the base already holds the newest record, with no open ask: finished.
+    const verify709 = record('709', 'spir', 'verify', { ...spirGates(79), 'verify-approval': notAsked });
+    b.strand({
+      dir: '709-base-holds-no-ask', branch: 'builder/spir-709', pr: 79,
+      base: record('709', 'spir', 'review', { ...spirGates(79), pr: requested({ pr: 79 }) }),
+      after: [{ content: verify709, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // 710: the branch's pr gate names a follow-on PR nobody read; 711: a status porch never writes.
+    b.strand({
+      dir: '710-other-pr', branch: 'builder/air-710', pr: 80,
+      base: record('710', 'air', 'pr', { pr: requested({ pr: 80 }) }),
+      after: [{ content: record('710', 'air', 'pr', { pr: requested({ pr: 81 }) }), at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    b.strand({
+      dir: '711-unknown-status', branch: 'builder/air-711', pr: 82,
+      base: record('711', 'air', 'pr', { pr: requested({ pr: 82 }) }),
+      after: [{ content: record('711', 'air', 'pr', { pr: { status: 'rejected', requested_at: REQUESTED, pr: 82 } }), at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // 712: finished on the branch with verify skipped, the gate still requested: restored, and
+    // nothing waits (porch pending hides a finished project's gates).
+    const done712 = record('712', 'spir', 'verified', { ...spirGates(83), 'verify-approval': askedAfterMerge }, {
+      context: { verify_skip_reason: 'docs only' },
+    });
+    b.strand({
+      dir: '712-finished-skip', branch: 'builder/spir-712', pr: 83,
+      base: record('712', 'spir', 'review', { ...spirGates(83), pr: requested({ pr: 83 }) }),
+      after: [{ content: done712, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    b.onBase({
+      [file('705-edited-on-base')]: edited705,
+      [file('706-edited-on-base-and-branch')]: record('706', 'air', 'pr', { pr: requested({ pr: 76 }) }, { title: 'renamed on main' }),
+      [file('707-hand-restored')]: mid707,
+      [file('708-base-holds-open-ask')]: asked708,
+      [file('709-base-holds-no-ask')]: verify709,
+    });
+    repo.git(repo.checkout, 'pull', '-q', '--ff-only', 'origin', 'main');
+    repo.git(repo.checkout, 'fetch', '-q', 'origin');
+
+    const before = snapshot(repo);
+    const plan = await planRepair(repo.checkout);
+    expect(snapshot(repo)).toEqual(before);
+
+    const tip = (branch: string) => (repo.tip(repo.origin, branch) as string).slice(0, 10);
+    const finishedAs = (content: string, context: Record<string, unknown>) => yaml.dump(
+      { ...(yaml.load(content) as Record<string, unknown>), phase: 'verified', context },
+      STATE_YAML_OPTIONS,
+    );
+    const line = (pr: number, branch: string, phase: string) =>
+      `PR #${pr} merged ${MERGED_AT}; finished from the newest branch record ${tip(branch)} (at ${phase}, no open ask)`;
+
+    const f701 = outcome(plan, '701-verify-never-asked', 'finish');
+    const line701 = `${line(71, 'builder/spir-701', 'verify')}; verify-approval never asked, recorded as not requested (porch repair)`;
+    expect(f701.repairLine).toBe(line701);
+    expect(f701.verifyNotRequested).toBe(true);
+    expect(f701.fromPhase).toBe('verify');
+    expect(f701.source).toBe('builder/spir-701 on origin');
+    expect(f701.content.toString('utf-8')).toBe(finishedAs(verify701, { verify_skip_reason: 'not requested', repair: line701 }));
+
+    const f702 = outcome(plan, '702-all-approved', 'finish');
+    expect(f702.verifyNotRequested).toBe(false);
+    expect(f702.content.toString('utf-8')).toBe(finishedAs(approved702, { repair: `${line(72, 'builder/pir-702', 'review')} (porch repair)` }));
+
+    const f703 = outcome(plan, '703-pr-gate-merged', 'finish');
+    expect(f703.content.toString('utf-8')).toBe(finishedAs(later703, { repair: `${line(73, 'builder/air-703', 'pr')} (porch repair)` }));
+
+    const r704 = outcome(plan, '704-open-verify-ask', 'restore');
+    expect(r704.content.toString('utf-8')).toBe(asked704);
+    expect(r704.stillWaiting).toEqual(['verify-approval']);
+
+    const s705 = outcome(plan, '705-edited-on-base', 'synthesise');
+    expect(s705.content.toString('utf-8')).toBe(finishedAs(edited705, { repair: `PR #75 merged ${MERGED_AT}; no later record found (porch repair)` }));
+
+    expect(leftAlone(plan, '706-edited-on-base-and-branch')).toMatch(
+      /^the base's copy was changed after the merge and is none of the branch's records: writing builder\/air-706 on origin @ [0-9a-f]{10} would drop that change, so which stands is for a human$/,
+    );
+
+    const r707 = outcome(plan, '707-hand-restored', 'restore');
+    expect(r707.content.toString('utf-8')).toBe(done707);
+    expect(r707.stillWaiting).toEqual([]);
+
+    expect(leftAlone(plan, '708-base-holds-open-ask')).toBe(
+      `the base already holds the newest branch record (builder/spir-708 on origin @ ${tip('builder/spir-708')}), which waits on verify-approval`,
+    );
+
+    const f709 = outcome(plan, '709-base-holds-no-ask', 'finish');
+    expect(f709.verifyNotRequested).toBe(true);
+    expect(yaml.load(f709.content.toString('utf-8'))).toMatchObject({ phase: 'verified', context: { verify_skip_reason: 'not requested' } });
+
+    expect(leftAlone(plan, '710-other-pr')).toBe(
+      `the branch record builder/air-710 on origin @ ${tip('builder/air-710')} holds what porch cannot classify as an open ask or not: gate pr (tied to PR #81, which was not read)`,
+    );
+    expect(leftAlone(plan, '711-unknown-status')).toBe(
+      `the branch record builder/air-711 on origin @ ${tip('builder/air-711')} holds what porch cannot classify as an open ask or not: gate pr (status rejected)`,
+    );
+
+    const r712 = outcome(plan, '712-finished-skip', 'restore');
+    expect(r712.content.toString('utf-8')).toBe(done712);
+    expect(r712.stillWaiting).toEqual([]);
+
+    // eslint-disable-next-line no-control-regex
+    const listing = formatRepairPlan(plan).join('\n').replace(/\u001b\[[0-9;]*m/g, '');
+    expect(listing).toContain('Restore the newest branch record (3):');
+    expect(listing).toContain('Restored and finished: no open ask (4):');
+    expect(listing).toContain('Write a terminal record (1):');
+    expect(listing).toContain('Left alone (4):');
+    expect(listing).toContain(
+      '  701-verify-never-asked  (spir 701, review) → verified\n' +
+      `    PR #71 merged ${MERGED_AT} (PR from the file)\n` +
+      `    source: builder/spir-701 on origin @ ${tip('builder/spir-701')}, committed 2026-07-22T13:00:00Z, at verify; phase: verified, context.repair: "${line701}"\n`,
+    );
+
+    // Written back, only the open asks wait: 704's, restored, and 708's, which the base held.
+    for (const e of plan.entries) {
+      if (e.outcome.kind !== 'left alone') fs.writeFileSync(path.join(repo.checkout, e.file), e.outcome.content);
+    }
+    const printed: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { printed.push(args.map(String).join(' ')); });
+    try {
+      await pending(repo.checkout);
+    } finally {
+      log.mockRestore();
+    }
+    // eslint-disable-next-line no-control-regex
+    const text = printed.join('\n').replace(/\u001b\[[0-9;]*m/g, '');
+    const waiting = [...text.matchAll(/^\s*(\d+) — repair-fixture$/gm)].map((m) => m[1]);
+    expect(waiting.sort()).toEqual(['704', '708']);
+    expect(forge.forgeCliCalls()).toEqual([]);
+  }, 60_000);
 
   it('without a search by head branch, names the list as the only source, or the list\'s failure', async () => {
     const repo = getRepo();
@@ -597,7 +794,10 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
     // eslint-disable-next-line no-control-regex
     const listing = formatRepairPlan(plan).join('\n').replace(/\u001b\[[0-9;]*m/g, '');
     expect(listing).toContain('Remote gone could not be read: git ls-remote --heads gone exited 128: ');
-    expect(listing).toContain('removing it (git remote remove gone) lets the repair go on without it.');
+    expect(listing).toContain(
+      'If its URL is wrong, fix it (git remote set-url gone <url>); if the remote no longer exists, removing it ' +
+      '(git remote remove gone) lets the repair go on without it.',
+    );
   }, 30_000);
 
   it('refuses a shallow clone, whose missing history would make every record look unrelated', async () => {

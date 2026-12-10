@@ -519,6 +519,40 @@ export function isTerminalPhase(phase: string): boolean {
 }
 
 /**
+ * Decide whether a `pending` gate record is still a live ask (listing filter
+ * for `porch pending`; never changes a record — approval stays a human, named act).
+ *
+ * Stale when:
+ * - the protocol finished (`verified` / `complete`), for every gate;
+ * - the project has moved past the phase that owns the gate;
+ * - for the `pr` gate only: the LAST `pr_history` entry is merged (#966 reads
+ *   the last entry because a merged checkpoint PR followed by a later open PR
+ *   is a normal shape). Scoped to `pr` because SPIR/ASPIR records from before
+ *   Spec 1229 ran verify AFTER the merge, so a merged PR must never hide such a
+ *   `verify-approval`.
+ *
+ * Fails open: an unknown protocol, a gate the protocol does not declare, or a
+ * current phase the protocol does not list (an upgrade, a custom protocol, a
+ * legacy state) all keep the ask visible.
+ */
+export function isStalePendingGate(
+  state: ProjectState,
+  gateName: string,
+  protocol: Protocol | null,
+): boolean {
+  if (state.phase === 'verified' || state.phase === 'complete') return true;
+  if (gateName === 'pr') {
+    const last = state.pr_history?.[state.pr_history.length - 1];
+    if (last?.merged === true) return true;
+  }
+  if (!protocol) return false;
+  const gatePhaseIndex = protocol.phases.findIndex((ph) => ph.gate === gateName);
+  const currentIndex = protocol.phases.findIndex((ph) => ph.id === state.phase);
+  if (gatePhaseIndex === -1 || currentIndex === -1) return false;
+  return currentIndex > gatePhaseIndex;
+}
+
+/**
  * Whether the file has reached the phase whose gate decides the merge: the first phase carrying
  * the `pr` gate, or, for a protocol with none (MAINTAIN), its last phase. A PR that merged while
  * the file is still before that phase is a checkpoint PR, not the one the file stops short of.

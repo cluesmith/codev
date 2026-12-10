@@ -13,7 +13,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
-import { pending, isStalePendingGate } from '../index.js';
+import { pending } from '../index.js';
+import { isStalePendingGate } from '../protocol.js';
 import { writeState } from '../state.js';
 import type { ProjectState, Protocol } from '../types.js';
 
