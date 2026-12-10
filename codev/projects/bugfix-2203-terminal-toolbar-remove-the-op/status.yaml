@@ -1,7 +1,7 @@
 id: bugfix-2203
 title: terminal-toolbar-remove-the-op
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T21:02:34.248Z'
-updated_at: '2026-12-10T22:11:16.125Z'
+updated_at: '2026-12-10T22:11:22.425Z'
 pr_history:
   - phase: pr
     pr_number: 2205
