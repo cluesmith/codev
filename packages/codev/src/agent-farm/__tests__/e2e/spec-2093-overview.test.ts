@@ -137,7 +137,9 @@ test('the Harnesses block shows each harness\'s sign-in, plan, account and quota
   expect(await rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-harness')))).toEqual(['claude', 'codex', 'gemini']);
 
   const windows = (name: string) => block.getByRole('list', { name }).locator('.codev-machine-quota__used');
-  await expect(windows('Claude quota')).toHaveText(['31%', '58%', '17%'], { timeout: 15_000 });
+  // Past Tower's 20 s bound on a reader's first attempt, and well inside the minute the page
+  // waited before #2098.
+  await expect(windows('Claude quota')).toHaveText(['31%', '58%', '17%'], { timeout: 25_000 });
   // The usage Tower is shared by the suite: on a retry its readers are already warm, and the
   // first read finds nothing reading. Said in the report, not failed on (CMAP review).
   if (!quotaStates[0]?.includes('reading')) {
