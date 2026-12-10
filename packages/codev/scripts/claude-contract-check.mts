@@ -45,7 +45,8 @@
  * Tower running that model (SC1.27): the time from the terminal first painting it to the record holding
  * it, and what the stream carried meanwhile.
  *
- * Usage (from packages/codev, after the build):
+ * Usage (from packages/codev, after `pnpm build`: the check runs the build, and without one it stops
+ * with a line saying so):
  *   pnpm claude-contract-check [--port 14339] [--evidence] [--model opus]
  *
  * The run folder (`/tmp/c2136-<port>`) is kept: it holds the report, Tower's log, the live card's trace
@@ -58,24 +59,41 @@ import { crc32, deflateSync } from 'node:zlib';
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodeClaudeProjectDir } from '../dist/agent-farm/utils/claude-session-discovery.js';
-import {
-  COMPOSER_RULE,
-  STATUS_LINE,
-  STATUS_THINKING,
-  STATUS_TOKENS,
-  TOOL_LABEL,
-  isReplyBullet,
-} from '../dist/agent-farm/servers/conversation/live/contract.js';
-import { normalizeForSwap } from '../dist/agent-farm/servers/conversation/live/normalize.js';
-import { stripReminders } from '../dist/agent-farm/servers/conversation/allowlist.js';
+import { requireBuild } from './lib/require-build.mts';
 import {
   checkModelKeyUnchanged,
   readModelKey,
   startScratchClaudeTower,
   type ScratchClaudeTower,
 } from './lib/scratch-claude-tower.mts';
-import {
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+// First, the build the check runs: the reader's rules, the screen's, and the Tower it starts. A fresh
+// checkout has none, which is said plainly here, before anything below loads it (`require-build.mts`).
+// Nothing that reaches `dist/` may be imported statically above this line, `lib/claude-session.mts`
+// included.
+requireBuild('claude-contract-check', resolve(HERE, '../dist'), [
+  'agent-farm/servers/tower-server.js',
+  'agent-farm/utils/claude-session-discovery.js',
+  'agent-farm/servers/conversation/live/contract.js',
+  'agent-farm/servers/conversation/live/normalize.js',
+  'agent-farm/servers/conversation/allowlist.js',
+  'agent-farm/servers/render-gate.js',
+  'agent-farm/servers/gate-profiles.js',
+]);
+const { encodeClaudeProjectDir } = await import('../dist/agent-farm/utils/claude-session-discovery.js');
+const {
+  COMPOSER_RULE,
+  STATUS_LINE,
+  STATUS_THINKING,
+  STATUS_TOKENS,
+  TOOL_LABEL,
+  isReplyBullet,
+} = await import('../dist/agent-farm/servers/conversation/live/contract.js');
+const { normalizeForSwap } = await import('../dist/agent-farm/servers/conversation/live/normalize.js');
+const { stripReminders } = await import('../dist/agent-farm/servers/conversation/allowlist.js');
+const {
   ClaudeSession,
   Stopped,
   composerHolds,
@@ -85,9 +103,9 @@ import {
   sleep,
   startUp,
   waitForArchitect,
-} from './lib/claude-session.mts';
+} = await import('./lib/claude-session.mts');
+type ClaudeSession = InstanceType<typeof ClaudeSession>;
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 const VERSIONS_FILE = resolve(HERE, '../src/agent-farm/servers/conversation/claude-contract-versions.ts');
 
 // ---------------------------------------------------------------- arguments

@@ -1320,3 +1320,35 @@ The scratch Tower stays on 9f678de4a until the fixed head is green, then restart
 To rebuild for the real-Tower suite I ran only `tsc` (not `pnpm build`, whose clean step would delete
 `dist` under the running scratch Tower). The dashboard was not rebuilt; Tower serves it from disk, and no
 dashboard source changed.
+
+## 2026-12-10 09:45 UTC: SC1.28's scratch Tower restarted on a05e8e32f exactly
+
+a05e8e32f's checks:
+- every `gh pr checks 2172` entry passes;
+- Windows run 48512055970 passed at the first attempt (codev's unit tests 13,908, none failed);
+- the PR body names the run.
+
+The scratch Tower runs `dist` built from a05e8e32f (`tsc` at the head). The dashboard, types and sdk were
+built from sources unchanged since a9c7178ec. It restarted clean, with fresh state and HOME:
+- **Port 4871**, loopback only;
+- Tower pid 10010; its shellper 10202; the replay 10121 (npm), 10157 and 10163 (tsx);
+- the workspace is sample-project-VjVuqS, with the same directories as before.
+
+Checked again at 390x844 and 1280x800: same results, R2.6 held. The look closed its pages mid-turn and a
+fresh stream got no frozen card. The leave-and-return experiment, repeated: stream A left turn 5 at
+paragraph 10; stream B, 12 s after the turn ended, got the recorded reply and no card.
+
+## 2026-12-10 09:55 UTC: the architect's integration review on a05e8e32f: the release step's build
+
+REQUEST_CHANGES, on one point outside the product. The release step ran `pnpm claude-contract-check` with
+no build, and the script imports the build, so a fresh checkout died on a missing module. Fixed:
+- the step builds first (`pnpm install` at the root, then `pnpm build` in packages/codev);
+- the script stops at its first statement with one line naming `pnpm build`.
+
+The catch was `lib/claude-session.mts`: it imports the build statically too, and Node resolves every
+static import before the first statement runs. So everything reaching `dist/` now loads after the check,
+by `await import()`. Whether the build is as new as its sources is not checked (mtime is not provenance);
+a note says to use PR #2187's `dist/build-stamp.json` once that is on main. Tested by copying the script
+to a folder with no build: exactly the line, exit 1. The old script died on ERR_MODULE_NOT_FOUND there.
+
+No product change: the scratch Tower stays on a05e8e32f (pids 10010, 10202, 10121), at the architect's word.

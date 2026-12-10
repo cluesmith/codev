@@ -86,7 +86,7 @@ CONVERSATION_SCREENSHOTS=/tmp/cv-shots TOWER_TEST_PORT=14104 npx playwright test
 ```
 
 Neither runs Claude Code. What the view relies on in Claude Code's records and screen is checked
-against the real thing by `pnpm claude-contract-check` (packages/codev), which runs a few `haiku`
+against the real thing by `pnpm claude-contract-check` (packages/codev, after `pnpm build`), which runs a few `haiku`
 turns on a scratch Tower with the person's own sign-in. The RELEASE protocol runs it before each
 release; `--evidence` adds the review's timing measurements.
 

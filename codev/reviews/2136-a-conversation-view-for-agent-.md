@@ -1148,6 +1148,27 @@ The full answers are in `2136-review-iter2-rebuttals.md`.
     unread. So through a stalled tunnel the page finds out when the stall clears, or after 45 s of
     silence. Tower's memory is freed at once either way.
 
+#### The architect's integration review on a05e8e32f — REQUEST_CHANGES (outside the product)
+- **Concern**: the release step ran `pnpm claude-contract-check` with no build. The script loads the
+  build (the reader's rules, the screen's, and the scratch Tower's entry), so from a fresh checkout it
+  died on a missing module instead of running the check → **Addressed** in this PR:
+  - the release step now runs `pnpm install` at the root, then `pnpm build` in packages/codev, before
+    the check; the testing guide and the script's usage say the same;
+  - the script stops at its first statement with one line naming the first missing file and
+    `pnpm build`. Node resolves every static import before the first statement runs, so everything
+    that reaches `dist/` is now loaded after the check with `await import()`, `lib/claude-session.mts`
+    included (`scripts/lib/require-build.mts`);
+  - not checked: whether the build is older than its sources. A file's time says when it was written,
+    not what it was built from, and the Tower the check starts also loads the other packages' builds.
+    A note in `require-build.mts` says to refuse a mismatched `dist/build-stamp.json` once PR #2187 (the
+    batch PR that adds the stamp) is on main;
+  - tests (`scripts/lib/__tests__/require-build.test.ts`): the script and its helpers, copied to a
+    folder with no build, exit 1 with exactly that line, no missing-module error and no other output.
+    The old script, run the same way, died on `ERR_MODULE_NOT_FOUND`. With the build present, the
+    script got past the check and loaded every module; I gave it a flag error so it stopped before
+    starting a Tower.
+  - No product code changed, so SC1.28's scratch Tower stays on a05e8e32f, at the architect's word.
+
 ## Lessons Learned
 
 ### What Went Well
