@@ -654,7 +654,8 @@ function discardRestThenClose(stream: http2.ServerHttp2Stream): void {
   };
   // Past a bound: close once the answer has gone out whole. close() ends the answer where it is,
   // and a proxied answer may still be arriving from the local server; until then, keep discarding
-  // (the window is still credited back). That wait is bounded by the answer, which ends or fails.
+  // (the window is still credited back, so the session is unaffected). That wait lasts as long as
+  // the local answer does: one that ends or fails ends it, and one held open keeps it discarding.
   const stop = (): void => {
     if (stopping) return;
     stopping = true;

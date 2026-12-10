@@ -15,11 +15,9 @@
  * hung half-open for good. The fast cells and the early-404 guard run only where Node carries a
  * large body still arriving after an early answer (helpers/node-limits.ts: CI's current-Node
  * job); the slow paste cells everywhere. Set PASTE_OUT to a
- * file to have each case's numbers appended to it, with the tunnel client's local requests for a
- * stream that hangs.
+ * file to have each case's numbers appended to it.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import http from 'node:http';
 import http2 from 'node:http2';
 import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -39,35 +37,15 @@ let client: TunnelClient;
 let workspace: string;
 let output = '';
 
-// The tunnel client's local requests, as it makes them (it runs in this process): what happened to
-// each, for a stream that hangs.
-const localRequests: string[] = [];
-const realRequest = http.request;
-
 beforeAll(async () => {
   workspace = mkdtempSync(join(tmpdir(), 'codev-2161-paste-'));
   tower = await startTower(undefined, undefined, { onOutput: (chunk) => { output += chunk; } });
   relay = new StandInRelay();
   await relay.start();
   standIn = relay.addTower({ account: relay.addAccount({ ownerId: 'usr_2161paste' }), slug: 'paste' });
-  if (process.env.PASTE_OUT) (http as { request: typeof http.request }).request = ((...args: Parameters<typeof http.request>) => {
-    const req = realRequest(...args);
-    const events: string[] = [];
-    const n = localRequests.push('') - 1;
-    const note = (e: string) => { events.push(e); localRequests[n] = events.join(' '); };
-    let written = 0;
-    const write = req.write.bind(req);
-    req.write = ((chunk: Buffer, ...rest: unknown[]) => { written += chunk?.length ?? 0; return (write as (...a: unknown[]) => boolean)(chunk, ...rest); }) as typeof req.write;
-    req.on('response', (res) => { note(`response ${res.statusCode}`); res.on('end', () => note('response-end')); });
-    req.on('finish', () => note(`finish(${written})`));
-    req.on('error', (e: NodeJS.ErrnoException) => note(`error ${e.code}(${written})`));
-    req.on('close', () => note(`close(${written})`));
-    return req;
-  }) as typeof http.request;
 }, 60_000);
 
 beforeEach(async () => {
-  localRequests.length = 0;
   client = new TunnelClient({
     serverUrl: relay.url,
     apiKey: standIn.apiKey,
@@ -86,7 +64,6 @@ beforeEach(async () => {
 afterEach(() => client?.disconnect());
 
 afterAll(async () => {
-  (http as { request: typeof http.request }).request = realRequest;
   await Promise.race([relay?.stop(), new Promise((resolve) => setTimeout(resolve, 2_000))]);
   await tower?.stop();
   if (workspace) rmSync(workspace, { recursive: true, force: true });
@@ -181,7 +158,7 @@ async function inARowThenOrdinary(label: string, path: string, upload: { bytes: 
     appendFileSync(process.env.PASTE_OUT, `${process.version} ${process.platform} ${label}: ${tally(outcomes)} | ms min ${ms[0]} median ${ms[Math.floor(ms.length / 2)]} max ${ms.at(-1)} | GET ${describeOutcome(get)} | POST ${describeOutcome(post)} | same session ${sameSession} | Tower running ${tower.process.exitCode === null}\n`);
     const firstStuck = outcomes.findIndex((o) => o.rst === 'timeout');
     if (firstStuck >= 0) {
-      appendFileSync(process.env.PASTE_OUT, `  stuck at #${firstStuck + 1}: ${outcomes[firstStuck].stuck}\n  local requests: ${localRequests.map((r, i) => `#${i + 1} [${r}]`).join(' ')}\n`);
+      appendFileSync(process.env.PASTE_OUT, `  stuck at #${firstStuck + 1}: ${outcomes[firstStuck].stuck}\n`);
     }
   }
   return { outcomes, get, post, sameSession };
