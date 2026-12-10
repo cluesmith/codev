@@ -14,7 +14,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
@@ -34,6 +34,9 @@ const BASE = `http://localhost:${PORT}`;
 const TOWER_SERVER_PATH = resolve(import.meta.dirname, '../../../dist/agent-farm/servers/tower-server.js');
 /** Longer than the 2 s delay before an architect's auto-restart relaunches it. */
 const PAST_RESTART_DELAY_MS = 3000;
+// Reconciliation does not re-adopt the sessions of a workspace under a temp directory,
+// and Tower refuses to activate one inside a builder worktree.
+const WORKSPACE_BASE = resolve(homedir(), '.cache', 'codev-e2e-workspaces');
 
 interface ShellperRow { shellper_pid: number; shellper_socket: string }
 
@@ -102,11 +105,8 @@ describe.skipIf(process.platform === 'win32')('Bugfix #2176: removing an archite
     launchLog = join(runDir, 'launches.log');
     socketDir = mkdtempSync(join(socketTempRoot(), 'codev-sock-'));
     agentFarmDir = createIsolatedAgentFarmDir();
-    // Reconciliation does not re-adopt the sessions of a workspace under a temp directory,
-    // and Tower refuses to activate one inside a builder worktree.
-    const workspaceBase = resolve(homedir(), '.cache', 'codev-e2e-workspaces');
-    mkdirSync(workspaceBase, { recursive: true });
-    workspacePath = mkdtempSync(join(workspaceBase, 'bugfix-2176-'));
+    mkdirSync(WORKSPACE_BASE, { recursive: true });
+    workspacePath = mkdtempSync(join(WORKSPACE_BASE, 'bugfix-2176-'));
     encoded = encodeWorkspacePath(workspacePath);
 
     const standIn = join(runDir, 'architect.sh');
@@ -145,6 +145,8 @@ describe.skipIf(process.platform === 'win32')('Bugfix #2176: removing an archite
       if (dir) rmSync(dir, { recursive: true, force: true });
     }
     if (agentFarmDir) removeIsolatedAgentFarmDir(agentFarmDir);
+    // Only once empty: another run may be using it.
+    try { rmdirSync(WORKSPACE_BASE); } catch { /* not empty, or already gone */ }
   });
 
   it('remove-architect ends the re-adopted session, and nothing is relaunched', async () => {

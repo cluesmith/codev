@@ -1724,14 +1724,18 @@ export async function removeArchitect(
   // SessionManager does not hold cannot be ended from here: only its child
   // could be signalled, and the shellper would outlive the removal unregistered.
   // Refuse before anything is torn down, so the architect stays registered.
+  // In practice the session manager has just dropped a session whose connection
+  // died or whose program gave up; Tower drops the terminal moments later, and a
+  // retry then reaches the stale-state branch above, which reaps by identity.
   const ptySession = manager.getSession(terminalId);
   if (
     ptySession?.shellperBacked &&
     !(ptySession.shellperSessionId && _deps.shellperManager?.holdsSession(ptySession.shellperSessionId))
   ) {
     const error =
-      `Architect '${name}' was not removed: Tower does not hold its session process (pid ${ptySession.pid}), ` +
-      `so it cannot end it. The architect stays registered.`;
+      `Architect '${name}' was not removed: Tower no longer holds its session process (pid ${ptySession.pid}), ` +
+      `so it cannot end it yet. The architect stays registered. Tower drops its terminal within about ` +
+      `15 seconds; retry 'afx workspace remove-architect ${name}' then to end the process.`;
     _deps.log('ERROR', error);
     return { success: false, error };
   }

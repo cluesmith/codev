@@ -1589,8 +1589,8 @@ describe('tower-instances', () => {
       const result = await removeArchitect('/project/path', 'ob-refine');
 
       expect(result.success).toBe(false);
-      expect(result.error).toMatch(/not removed: Tower does not hold its session process \(pid 4242\)/);
-      expect(result.error).toMatch(/stays registered/);
+      expect(result.error).toMatch(/not removed: Tower no longer holds its session process \(pid 4242\)/);
+      expect(result.error).toMatch(/stays registered\. .*retry 'afx workspace remove-architect ob-refine'/);
       expect(shellperManager.killSession).not.toHaveBeenCalled();
       expect(manager.killSession).not.toHaveBeenCalled();
       expect(workspaceTerminals.get('/project/path')?.architects.get('ob-refine')).toBe('arch-sibling');

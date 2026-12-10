@@ -1075,6 +1075,29 @@ describe('SessionManager', () => {
     }, 20000);
   });
 
+  // Issue #2176, runnable in CI: the lookup alone, against an in-process
+  // shellper. Nothing is killed: the recorded pid is this test process.
+  describe('holdsSession of a reconnected session (Issue #2176)', () => {
+    it.skipIf(process.platform === 'win32')('finds the session by its terminal id and by its shellper session id', async () => {
+      const socketPath = path.join(socketDir, 'shellper-lookup.sock');
+      const shellper = new ShellperProcess(() => new MockPty(), socketPath, 100);
+      await shellper.start('/bin/bash', [], '/tmp', {}, 80, 24);
+      cleanupFns.push(() => shellper.shutdown());
+      const manager = new SessionManager({ socketDir, shellperScript: '/nonexistent/shellper.js', nodeExecutable: process.execPath });
+      cleanupFns.push(() => manager.shutdown());
+
+      const startTime = (await getProcessStartTime(process.pid))!;
+      const client = await manager.reconnectSession(
+        'terminal-x', socketPath, process.pid, startTime, undefined, { shellperSessionId: 'shellper-x', secret: null },
+      );
+      expect(client).toBeInstanceOf(ShellperClient);
+
+      expect(manager.holdsSession('terminal-x')).toBe(true);
+      expect(manager.holdsSession('shellper-x')).toBe(true);
+      expect(manager.holdsSession('no-such-session')).toBe(false);
+    });
+  });
+
   describe('killSession', () => {
     it('kills session and cleans up', async () => {
       // Create a shellper with MockPty
