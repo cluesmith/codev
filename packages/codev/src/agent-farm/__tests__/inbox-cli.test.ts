@@ -39,6 +39,10 @@ const CURRENT_WS = '/home/user/project';
 const mockGetConfig = vi.hoisted(() => vi.fn());
 vi.mock('../utils/config.js', () => ({ getConfig: mockGetConfig }));
 
+// Issue #2199: dismiss names this terminal's identity as `afx send` resolves it.
+const mockDetectSender = vi.hoisted(() => vi.fn());
+vi.mock('../commands/send.js', () => ({ detectSender: mockDetectSender }));
+
 import { inboxList, inboxShow, inboxDismiss } from '../commands/inbox.js';
 
 /** Spec 1967: `afx inbox` also asks for mail waiting for a peer; none, unless a test says so. */
@@ -49,6 +53,7 @@ beforeEach(() => {
   mockRequest.mockReset();
   mockRequest.mockResolvedValue(NO_PEER_MAIL);
   mockGetConfig.mockReturnValue({ workspaceRoot: CURRENT_WS });
+  mockDetectSender.mockReturnValue({ from: 'architect:main', workspace: CURRENT_WS });
 });
 
 /** One held row as GET /api/inbox returns it (metadata only — never a body). */
@@ -390,7 +395,7 @@ describe('inboxDismiss', () => {
 
     await inboxDismiss('abc123');
 
-    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/abc123/dismiss', { method: 'POST' });
+    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/abc123/dismiss', expect.objectContaining({ method: 'POST' }));
     expect(mockLogger.success).toHaveBeenCalledWith('Dismissed held message abc123');
   });
 
@@ -399,7 +404,39 @@ describe('inboxDismiss', () => {
 
     await inboxDismiss('a b/c');
 
-    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/a%20b%2Fc/dismiss', { method: 'POST' });
+    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/a%20b%2Fc/dismiss', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('names who is dismissing and from which workspace, as afx send would name the sender (#2199)', async () => {
+    mockRequest.mockResolvedValue({ ok: true, status: 200, data: { ok: true } });
+    mockDetectSender.mockReturnValue({ from: 'spir-42', workspace: CURRENT_WS });
+
+    await inboxDismiss('abc123');
+
+    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/abc123/dismiss', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: 'spir-42', workspace: CURRENT_WS }),
+    });
+  });
+
+  it('the Machine Manager names itself with no workspace (#2199)', async () => {
+    mockRequest.mockResolvedValue({ ok: true, status: 200, data: { ok: true } });
+    mockDetectSender.mockReturnValue({ from: 'manager', workspace: undefined });
+
+    await inboxDismiss('abc123');
+
+    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/abc123/dismiss', expect.objectContaining({ body: JSON.stringify({ from: 'manager' }) }));
+  });
+
+  it('an identity afx send would refuse is not named, and the dismissal still goes (#2199)', async () => {
+    mockRequest.mockResolvedValue({ ok: true, status: 200, data: { ok: true } });
+    mockDetectSender.mockImplementation(() => { throw new Error('Refusing to send: both set'); });
+
+    await inboxDismiss('abc123');
+
+    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/abc123/dismiss', expect.objectContaining({ body: '{}' }));
+    expect(mockLogger.success).toHaveBeenCalledWith('Dismissed held message abc123');
   });
 
   it('calls fatal when the id names no held row (404)', async () => {
