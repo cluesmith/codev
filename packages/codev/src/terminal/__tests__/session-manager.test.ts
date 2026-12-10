@@ -10,6 +10,7 @@ import { ShellperProcess, type IShellperPty, type PtyOptions, type ShellperAuth 
 import { ShellperClient } from '../shellper-client.js';
 import { isWindows, resetHostPlatformForTests } from '../../lib/platform.js';
 import { testEndpointIn } from './shellper-test-endpoint.js';
+import { stopShellperTrees } from './shellper-tree-teardown.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 
 // Real-shellper tests are skipped in CI, where the child cannot resolve the
@@ -118,15 +119,14 @@ describe('SessionManager', () => {
     for (const fn of cleanupFns) {
       try { await fn(); } catch { /* noop */ }
     }
-    // Kill any orphaned shellper processes from this test
-    for (const pid of shellperPids) {
-      try { process.kill(-pid, 'SIGTERM'); } catch { /* already dead */ }
-      try { process.kill(-pid, 'SIGKILL'); } catch { /* already dead */ }
+    try {
+      // Stop any shellper this test left, and its PTY child (#2174)
+      await stopShellperTrees(shellperPids, socketDir);
+    } finally {
+      // Small delay for sockets to close
+      await new Promise((r) => setTimeout(r, 100));
+      rmrf(socketDir);
     }
-    shellperPids.clear();
-    // Small delay for sockets to close
-    await new Promise((r) => setTimeout(r, 100));
-    rmrf(socketDir);
   });
 
   describe('with mock shellper (unit tests)', () => {
@@ -2311,13 +2311,12 @@ describe('stderr tail logging (integration)', () => {
     for (const fn of cleanupFns) {
       try { await fn(); } catch { /* noop */ }
     }
-    for (const pid of stderrShellperPids) {
-      try { process.kill(-pid, 'SIGTERM'); } catch { /* already dead */ }
-      try { process.kill(-pid, 'SIGKILL'); } catch { /* already dead */ }
+    try {
+      await stopShellperTrees(stderrShellperPids, socketDir);
+    } finally {
+      await new Promise((r) => setTimeout(r, 100));
+      rmrf(socketDir);
     }
-    stderrShellperPids.clear();
-    await new Promise((r) => setTimeout(r, 100));
-    rmrf(socketDir);
   });
 
   it.skipIf(skipRealShellper)('logs session exit without stderr tail (stderr goes to file)', async () => {
