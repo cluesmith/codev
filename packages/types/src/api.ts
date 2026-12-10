@@ -1605,7 +1605,10 @@ export interface PeerLogResponse {
 export interface TunnelStatus {
   /** False for a deregistered registration, whose credentials stay on disk (Issue #1871). */
   registered: boolean;
-  /** `displaced` (issue #2180): another Tower signed in with this registration; this one stopped. */
+  /**
+   * `displaced` (issue #2180): another Tower signed in with this registration; this one waits and
+   * tries again on a slow curve (15 min, 30 min, then every 60), not the normal back-off.
+   */
   state: 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'displaced' | 'error';
   uptime: number | null;
   /**

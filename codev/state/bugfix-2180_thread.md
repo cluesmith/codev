@@ -162,3 +162,22 @@ The slow curve's place is NOT shown on a connected Tower. The API carries `displ
 connected only for a retry's first minute; the kept place is not served at all; and the CLI says
 nothing then either, so the page agrees with it. In two-Tower turns the Tower that is waiting is
 the one with something to say, and it does.
+
+## 2026-12-10 14:40 UTC: approved, and merged with main
+
+The owner ruled main-205 "approve": merge with the slow retry as built. I approved the pr gate
+through porch. The agreed merge order was PR 2184, then PR 2181, then this one, then PR 2187.
+PR 2181 landed at 14:37 (`80787c514`).
+
+Merging origin/main into this branch was clean. PRs 2184 and 2181 had already settled their own
+`tower-client.ts` overlap. The status fields this PR adds to `packages/sdk/src/tower-client.ts`
+and `packages/types/src/api.ts` still sit next to theirs.
+
+Fixed in passing: the `displaced` state's doc in `api.ts` still said "this one stopped", which
+was true before the slow retry. It now names the slow curve.
+
+Checks after the merge:
+- tsc passes for types, sdk, codev and web. codev and web needed a rebuild of sdk and types for
+  the new exports from PR 2184.
+- Touched test files: codev 8 files, 596 tests; sdk tower-client 8 files, 153 tests; web
+  machineLine, 14 tests. All pass.
