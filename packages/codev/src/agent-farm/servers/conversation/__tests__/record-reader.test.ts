@@ -32,19 +32,44 @@ import { writeLargeRecord, type LargeRecord } from './fixtures/large-record.js';
 
 const SESSION = '3a9e8d7c-2136-4f6e-8b5a-0000000000b2';
 
-/** A pass-through `openSync`, with a hook run just after it opens a file (to swap the file under it). */
-const fsHooks = vi.hoisted(() => ({ afterOpen: null as null | ((path: string) => void) }));
+/**
+ * A pass-through `openSync` and `closeSync`: a hook run just before `openSync` opens a file and one just
+ * after (to swap the file under it), and the descriptors open now with when each was opened (`held`),
+ * with how long each closed one was held, in microseconds (`heldUs`): a count that works on Windows too.
+ */
+const fsHooks = vi.hoisted(() => ({
+  beforeOpen: null as null | ((path: string) => void),
+  afterOpen: null as null | ((path: string) => void),
+  held: new Map<number, { path: string; at: bigint }>(),
+  heldUs: [] as number[],
+}));
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
   const openSync = ((...args: Parameters<typeof actual.openSync>) => {
+    const before = fsHooks.beforeOpen;
+    fsHooks.beforeOpen = null;
+    before?.(String(args[0]));
     const fd = actual.openSync(...args);
+    fsHooks.held.set(fd, { path: String(args[0]), at: process.hrtime.bigint() });
     const hook = fsHooks.afterOpen;
     fsHooks.afterOpen = null;
     hook?.(String(args[0]));
     return fd;
   }) as typeof actual.openSync;
-  return { ...actual, default: { ...actual, openSync }, openSync };
+  const closeSync = ((fd: number) => {
+    actual.closeSync(fd);
+    const opened = fsHooks.held.get(fd);
+    if (opened === undefined) return;
+    fsHooks.held.delete(fd);
+    fsHooks.heldUs.push(Number(process.hrtime.bigint() - opened.at) / 1_000);
+  }) as typeof actual.closeSync;
+  return { ...actual, default: { ...actual, openSync, closeSync }, openSync, closeSync };
 });
+
+/** The record's descriptors open now, by the reader's synchronous reads. */
+function recordHeld(): number {
+  return [...fsHooks.held.values()].filter(opened => opened.path === path).length;
+}
 
 let dir: string;
 /** The Claude home the records live under, and the project folder holding them (R3.1). */
@@ -111,7 +136,9 @@ beforeEach(() => {
 afterEach(() => {
   for (const made of registries) made.stopAll();
   registries = [];
+  fsHooks.beforeOpen = null;
   fsHooks.afterOpen = null;
+  fsHooks.heldUs.length = 0;
   vi.useRealTimers();
   vi.restoreAllMocks();
   rmSync(dir, { recursive: true, force: true });
@@ -577,6 +604,51 @@ describe('a record that shrinks or is replaced (R3.5)', () => {
     expect(open()).toBe(before);
     expect(uuids(windowOf(await reader.before(cursor)).entries)).toEqual(['p-1']);
     expect(open()).toBe(before);
+  });
+
+  // The same on every platform, Windows included (the test above reads /dev/fd), and how long each read
+  // holds the record: the window a writer replacing it by rename could meet on Windows. The times go in
+  // the test's `meta`, which the JSON report keeps (the Windows workflow uploads it).
+  it('opens the record only for a read that finds it grown, and closes it before the poll returns', async ({ task }) => {
+    writeFileSync(path, lines(prompt(0)));
+    const reader = readerFor();
+    const heard = recorder();
+    const { cursor } = await reader.window();
+    joined(reader.follow(cursor, heard.listener));
+    fsHooks.heldUs.length = 0;
+    const entry = (n: number) => line({ ...reply(n), message: { id: `msg_${n}`, role: 'assistant', content: [{ type: 'text', text: `Reply ${n}. ${'word '.repeat(380)}` }] } });
+    for (let n = 1; n <= 200; n += 1) {
+      appendFileSync(path, entry(n));
+      reader.pollNow();
+      expect(recordHeld()).toBe(0);
+    }
+    expect(heard.entries()).toHaveLength(200);
+    const grown = [...fsHooks.heldUs].sort((a, b) => a - b);
+    expect(grown).toHaveLength(200);
+    for (let n = 0; n < 200; n += 1) reader.pollNow();
+    expect(fsHooks.heldUs).toHaveLength(200);
+    const at = (q: number) => Math.round(grown[Math.min(grown.length - 1, Math.floor(q * grown.length))]);
+    (task.meta as Record<string, unknown>).recordHeldUs = { platform: process.platform, reads: grown.length, median: at(0.5), p99: at(0.99), max: at(1) };
+  });
+
+  // The race the other way: Tower's read loses to a replacement made between its look and its read. No
+  // handle is open then, so a rename over the record succeeds on Windows too.
+  it('a poll that loses the race to a replacement made between its look and its read reads neither file, and the next poll resets onto the new one', async () => {
+    writeFileSync(path, lines(prompt(1)));
+    const reader = readerFor();
+    const heard = recorder();
+    const { cursor } = await reader.window();
+    joined(reader.follow(cursor, heard.listener));
+    appendFileSync(path, lines(prompt(2)));
+    const next = join(dir, 'next.jsonl');
+    writeFileSync(next, lines(prompt('x'), prompt('y')));
+    fsHooks.beforeOpen = () => renameSync(next, path);
+    reader.pollNow();
+    expect(heard.events).toEqual([]);
+    expect(recordHeld()).toBe(0);
+    reader.pollNow();
+    expect(heard.events).toEqual([{ type: 'reset', reason: 'replaced' }]);
+    expect(uuids((await reader.window()).entries)).toEqual(['p-x', 'p-y']);
   });
 
   it('learns the version from a window, never from a page back', async () => {

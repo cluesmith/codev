@@ -1198,3 +1198,12 @@ The stub Tower's SC1.3 and SC1.17 then caught a load-order race: a Claude tab mo
 before the setting is read, so it sized the terminal once on arrival. AgentPane now holds the size
 while the setting is first read for a tab remembered as Conversation; an off or unreadable setting
 uncovers it. The real-Tower test fails on the old Terminal (two resizes from the desktop page alone).
+
+## 2026-12-10 03:05 UTC: the reader's Windows residue, measured
+
+The architect asked what the POSIX-only race leaves. This worktree's own eight records (2.1.340, 13
+compactions) were each born at their first entry and kept one inode: Claude Code appends, never
+replaces, so a rename refused on Windows is theoretical. A poll opens the record only when it grew,
+for 6 to 12 µs median here; a new test records that time in its JSON-report meta so the Windows run
+measures it too. Another new test, run everywhere, has Tower's read lose to a rename made just before
+its open: nothing is read and the next poll resets (fails without the identity check).

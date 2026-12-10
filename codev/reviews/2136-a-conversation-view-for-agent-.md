@@ -435,6 +435,23 @@ Each has a mutation-checked tracker test.
     opening and the check". Each stages a rename over the record while the reader has it open, which
     Windows refuses: the race they check cannot happen there. They now run on POSIX only, named so in
     the test file. The peer-pipeline flake (below) failed again in the same run.
+  - **What the skipped race leaves on Windows** (the architect asked, 2026-12-10 02:52 UTC), measured:
+    1. **Claude Code only appends to a record.** On this worktree's own eight session records (Claude
+       Code 2.1.340, 13 compactions, 71 MB), each file was born at its first entry's second and kept one
+       inode; a replacement by rename would show a later birth and a new inode. The contract check does
+       not assert this yet. So a writer refused because Tower has the record open is theoretical: only a
+       program other than Claude Code that replaces the record by rename could meet it.
+    2. **A read holds the record for microseconds.** A poll opens the record only when it has grown, for
+       one read: 6 to 12 µs median, under 0.1 ms p99, 0.7 ms at most here (macOS, a 10 MB record, ~2 KB
+       entries); WINDOWS_HOLD. That is under 0.1% of each 150 ms poll while Claude Code writes, and nothing
+       while it is idle. The window read when a page connects holds it 5 to 9 ms, once.
+    3. **When Tower's read loses the race, it recovers.** A file replaced between the reader's look and
+       its read is not read, and the next poll resets onto the new file. A new test, run on Windows too,
+       stages this with a rename just before the open, and fails without the identity check. A file gone
+       at a read drops its followers as designed (R3.9); the stream finds it again at its next session
+       check, within 1 s (the existing test "removed: … found again", run on Windows). On Windows only,
+       a read refused because another program holds the record without read sharing would end the stream
+       with `record-unreadable` and the banner's Try again. That has not been seen.
 
 - **A page reading the conversation sized the agent's terminal (R2.6, amended at review).** The cloud
   trial (below) found it: the terminal under the view stayed mounted and sent its size to Tower, so a
