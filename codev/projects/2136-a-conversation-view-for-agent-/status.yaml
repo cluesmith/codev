@@ -44,6 +44,8 @@ gates:
     approved_at: '2026-12-09T04:24:41.677Z'
   pr:
     status: pending
+    requested_at: '2026-12-10T03:57:08.309Z'
+    reviewers: 2 of 2 reviewers ran
   verify-approval:
     status: pending
 iteration: 1
@@ -278,7 +280,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2136/codev/projects/2136-a-conversation-view-for-agent-/2136-prefix_e2e_and_contract-iter1-claude.txt
 started_at: '2026-12-09T01:54:47.182Z'
-updated_at: '2026-12-10T03:42:19.097Z'
+updated_at: '2026-12-10T03:57:08.311Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-09T03:23:48.491Z'
@@ -321,3 +323,4 @@ pr_history:
     pr_number: 2172
     branch: builder/spir-2136
     created_at: '2026-12-10T03:42:04.265Z'
+pr_ready_for_human: true
