@@ -1063,6 +1063,26 @@ export function countHeldWithKey(
 }
 
 /**
+ * Whether a row sharing `(scope, supersedeKey)` was created at or after `since`, in ANY status
+ * (Issue #2182). The owner starvation notice reads it to stay once per episode across Tower
+ * restarts: the drainer's guard is in memory and starts empty on boot, and the notice row an
+ * earlier lifetime wrote (held, delivered, superseded or dismissed) is the durable record that
+ * this episode was already told. Terminal rows are pruned after the retention window, so the
+ * record lasts that long.
+ */
+export function hasRowWithKeySince(
+  db: Database.Database,
+  scope: MailScope,
+  supersedeKey: string,
+  since: number
+): boolean {
+  const row = db
+    .prepare(`SELECT 1 AS found FROM mailbox WHERE ${SCOPE_MATCH} AND supersede_key = ? AND created_at >= ? LIMIT 1`)
+    .get(scope, supersedeKey, since);
+  return row !== undefined;
+}
+
+/**
  * Replace the held row sharing `(workspacePath, supersedeKey)` — if any — with a
  * fresh held row carrying the same key, atomically. Only `held` rows are
  * superseded (a delivered/dismissed row is untouched), so a newer cron run
