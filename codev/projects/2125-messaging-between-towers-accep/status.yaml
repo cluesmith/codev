@@ -46,11 +46,12 @@ gates:
     approved_at: '2026-12-10T07:25:03.434Z'
   verify-approval:
     status: pending
+    requested_at: '2026-12-10T14:05:55.828Z'
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T19:04:47.480Z'
-updated_at: '2026-12-10T07:32:09.866Z'
+updated_at: '2026-12-10T14:05:55.829Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-08T19:44:35.329Z'
