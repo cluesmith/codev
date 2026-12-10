@@ -7,6 +7,7 @@ export {
   WS_KEY_PROTOCOL_PREFIX,
   terminalWsProtocols,
   TERMINAL_SIZE_LIMITS,
+  TERMINAL_SIZE_LABEL_MAX,
   isTerminalSize,
   isTerminalSizePayload,
   type ControlMessage,

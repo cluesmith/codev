@@ -101,7 +101,11 @@ export async function attachWithReplay(
     `replay-snapshot-fallback session=${session.id} reason=${reason} bytesWritten=${session.bytesWritten}${detail}`,
   );
 
-  const fallback = reason === 'no-mirror' ? {} : { fallback: true as const };
+  // Spec 2202: a window given raw lines needs Tower to redraw the app, unless nothing was ever
+  // drawn. `no-mirror` alone does not say that: a mirror torn down (a shellper disconnect, or
+  // mid-flush) also reports it, for a session whose ring holds a screen's worth of history.
+  const neverDrew = reason === 'no-mirror' && session.bytesWritten === 0;
+  const fallback = neverDrew ? {} : { fallback: true as const };
   if (sinceSeq !== null) {
     return { kind: 'lines', lines: session.attachResume(client, sinceSeq), repaint: false, ...fallback };
   }

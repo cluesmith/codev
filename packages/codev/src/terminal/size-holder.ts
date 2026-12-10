@@ -100,6 +100,23 @@ export class SizeHolder {
     this.setAt = this.clock();
   }
 
+  /**
+   * Apply a size through the session. A size the process did not take stays requested and is
+   * re-applied later (#1482); it is logged here, since the change line that follows names only
+   * the real size, and a requested size that never landed is what makes a divergence visible.
+   */
+  private apply(cols: number, rows: number): boolean {
+    const applied = this.session.resize(cols, rows);
+    if (!applied) {
+      const real = this.session.settledSize;
+      this.log(
+        `[terminal-size] ${this.session.id} resize to ${cols}x${rows} dropped (no live process or a dropped write): ` +
+          `still ${real.cols}x${real.rows} until it is re-applied`,
+      );
+    }
+    return applied;
+  }
+
   /** Register a window; it is told nothing until {@link sizeFor} or the next change. Returns its id. */
   addViewer(kind: TerminalViewerKind, label: string, send: (payload: TerminalSizePayload) => void): string {
     const id = `v${this.nextViewer++}`;
@@ -128,10 +145,10 @@ export class SizeHolder {
     viewer.wants = { cols: cols as number, rows: rows as number };
     if (this.holderId === null) {
       this.holderId = id;
-      this.session.resize(cols as number, rows as number);
+      this.apply(cols as number, rows as number);
       this.record('unheld', viewer);
     } else if (this.holderId === id && this.differs(cols as number, rows as number)) {
-      this.session.resize(cols as number, rows as number);
+      this.apply(cols as number, rows as number);
       this.record('resized', viewer);
     }
     return true;
@@ -144,7 +161,7 @@ export class SizeHolder {
     viewer.wants = { cols: cols as number, rows: rows as number };
     if (this.holderId === id && !this.differs(cols as number, rows as number)) return true;
     this.holderId = id;
-    this.session.resize(cols as number, rows as number);
+    this.apply(cols as number, rows as number);
     this.record(reason, viewer);
     return true;
   }
@@ -157,7 +174,7 @@ export class SizeHolder {
     const viewer = this.viewers.get(id);
     if (!viewer || this.holderId === id) return;
     this.holderId = id;
-    if (viewer.wants) this.session.resize(viewer.wants.cols, viewer.wants.rows);
+    if (viewer.wants) this.apply(viewer.wants.cols, viewer.wants.rows);
     this.record('typed', viewer);
   }
 
@@ -171,7 +188,7 @@ export class SizeHolder {
       return 'invalid';
     }
     this.holderId = null;
-    const applied = this.session.resize(cols as number, rows as number);
+    const applied = this.apply(cols as number, rows as number);
     this.record('api', null);
     return applied;
   }
@@ -193,7 +210,7 @@ export class SizeHolder {
     this.armLapse(ref);
     if (holds && !this.differs(cols as number, rows as number)) return true;
     this.holderId = id;
-    const applied = this.session.resize(cols as number, rows as number);
+    const applied = this.apply(cols as number, rows as number);
     this.record(holds ? 'resized' : 'asked', ref);
     return applied;
   }

@@ -1084,6 +1084,7 @@ describe('Spec 2202 — VS Code takes the size when used and draws a smaller rea
     sendControl(socket, { type: 'size', payload: { cols: 80.5, rows: 30, holder: 'other' } });
     sendControl(socket, { type: 'size', payload: { cols: 80, rows: 30, holder: 'someone' } });
     sendControl(socket, { type: 'size', payload: { cols: 80, rows: 30, holder: 'other', by: 7 } });
+    sendControl(socket, { type: 'size', payload: { cols: 80, rows: 30, holder: 'other', by: 'x'.repeat(65) } });
 
     expect(overrides).toEqual([]);
     expect(pty.sizeLine()).toBeNull();

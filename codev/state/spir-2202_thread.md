@@ -210,3 +210,17 @@ sizing and scrollController tests 183 pass, 1 skipped.
 Review written (`codev/reviews/2202-one-terminal-opened-in-two-win.md`); arch.md has a new
 "One size, one holder" subsection and the redraw text now says only the holder nudges; three
 lessons routed cold.
+
+## 2026-12-10 — PR 2213, review round 1 (codex APPROVE, claude APPROVE)
+Claude's five non-blocking findings: three fixed here, one rebutted, one already named.
+Fixed: (1) a dropped resize on the WebSocket path is logged again (#1482's diagnostic, lost when
+`SizeHolder` started ignoring `session.resize()`'s result): every size the holder applies goes
+through `SizeHolder.apply()`. (2) A torn-down mirror on a session that has drawn is a fallback
+Tower redraws for; only `bytesWritten === 0` counts as never drew. (3) The shared `size` guard
+rejects a holder label over 64 characters. Each tested and mutation-checked.
+Rebutted: "Refresh at an unchanged size is now a no-op, a regression". On main Refresh sent a
+same-size resize, which raises no SIGWINCH; that is issue 2210, unchanged by this PR.
+After the merge with main, the Playwright size-holder suite passed on a scratch Tower (port 14101,
+fresh state and socket dirs, removed after; no stray process). After the fixes: types/codev/web/
+vscode tsc clean; codev terminal/Tower/attach 1289 pass, 7 skipped; web 183 pass, 1 skipped;
+VS Code 2141 pass, 1 skipped.

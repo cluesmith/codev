@@ -94,9 +94,13 @@ export interface TerminalSizePayload {
   by?: string;
 }
 
+/** The longest holder label a client accepts; Tower's labels come from a short fixed list. */
+export const TERMINAL_SIZE_LABEL_MAX = 64;
+
 /**
  * Whether a `size` frame's payload is one a client can use: whole positive columns and rows, a
- * known holder, and a text label if any. Every client checks Tower's frames with this one function.
+ * known holder, and a short text label if any ({@link TERMINAL_SIZE_LABEL_MAX}). Every client
+ * checks Tower's frames with this one function.
  */
 export function isTerminalSizePayload(payload: unknown): payload is TerminalSizePayload {
   const p = payload as Partial<TerminalSizePayload> | null;
@@ -105,7 +109,7 @@ export function isTerminalSizePayload(payload: unknown): payload is TerminalSize
       Number.isInteger(p.cols) && (p.cols as number) > 0 &&
       Number.isInteger(p.rows) && (p.rows as number) > 0 &&
       (p.holder === 'you' || p.holder === 'other' || p.holder === 'none') &&
-      (p.by === undefined || typeof p.by === 'string'),
+      (p.by === undefined || (typeof p.by === 'string' && p.by.length <= TERMINAL_SIZE_LABEL_MAX)),
   );
 }
 

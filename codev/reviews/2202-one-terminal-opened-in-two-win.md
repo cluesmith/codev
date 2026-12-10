@@ -97,8 +97,8 @@ dashboard, VS Code, `afx attach`), each a commit in this one PR, plus a merge of
 ## Consultation Feedback
 
 Lanes for this project: Codex and Claude (`.codev/config.json` `porch.consultation.models`).
-Gemini was not run. Review trial: one round on the spec, one on the plan, no per-phase review.
-The PR round runs after this document.
+Gemini was not run. Review trial: one round on the spec, one on the plan, no per-phase review,
+and the PR round below.
 
 ### Specify Phase (Round 1)
 
@@ -150,6 +150,31 @@ The PR round runs after this document.
 - **Concern**: why the holder lives in `PtySession` → **Addressed** in the plan's summary.
 - **Concern**: smaller points (stand-in location, default kind from `Origin`, a take during a
   nudge, `stripTerminalReplies` unchanged) → **Addressed**, each.
+
+### Review Phase (PR, Round 1)
+
+#### Codex (APPROVE)
+- No concerns raised. Asked that VS Code and `afx attach` be exercised by hand at verify → **N/A**
+  here: `afx attach` is run at verify; VS Code cannot be started on this machine (named above).
+
+#### Claude (APPROVE, five non-blocking findings)
+- **Concern**: the WebSocket path lost #1482's "resize dropped" warning; `SizeHolder` ignored
+  `session.resize()`'s result → **Addressed**: every size the holder applies goes through
+  `SizeHolder.apply()`, which logs `[terminal-size] <id> resize to CxR dropped …: still WxH until
+  it is re-applied`; tested on the resize, take, typing and attach paths, mutation-checked.
+- **Concern**: `no-mirror` also means a mirror torn down on a session that has drawn, which then
+  got raw lines and no redraw from either side → **Addressed**: `attach-replay.ts` marks the
+  replay `fallback` (Tower redraws) unless nothing was ever written (`bytesWritten === 0`);
+  tested, mutation-checked.
+- **Concern**: Refresh at an unchanged size is now a no-op, "a regression" → **Rebutted**: it was
+  a no-op before this PR too. On main, Refresh sent a `resize` at the same size, and the kernel
+  raises no SIGWINCH for an unchanged size, so the app never redrew; issue 2210's root cause
+  reads it from main's code. The follow-up stays issue 2210.
+- **Concern**: `by` was unbounded in the shared guard, and VS Code shows it in a status-bar item
+  → **Addressed**: `isTerminalSizePayload` rejects a label over 64 characters
+  (`TERMINAL_SIZE_LABEL_MAX`); tested in the VS Code adapter suite, mutation-checked.
+- **Concern**: VS Code's echo suppression misreads a panel resized to exactly the drawn size →
+  **N/A**: already named in this review and the PR body; unverifiable without the IDE.
 
 ### Implement Phases
 

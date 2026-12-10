@@ -281,6 +281,8 @@ describe('SizeHolder (Spec 2202)', () => {
       holder.take(a.id, 120, 40, 'asked');
       expect(holder.viewersReport()).toMatchObject({ cols: 80, rows: 24, holder: { id: a.id } });
       expect(a.last()).toEqual({ cols: 80, rows: 24, holder: 'you' });
+      // The change line names only the real size: the drop is logged on its own (#1482's diagnostic).
+      expect(logs).toContain('[terminal-size] term-1 resize to 120x40 dropped (no live process or a dropped write): still 80x24 until it is re-applied');
       // attachShellper re-asserts the outstanding request (#1482).
       session.drop = false;
       session.resize(120, 40);
@@ -288,6 +290,26 @@ describe('SizeHolder (Spec 2202)', () => {
       expect(holder.viewersReport().setBy).toEqual({ how: 'reapplied' });
       expect(holder.viewersReport().holder?.id).toBe(a.id);
       expect(a.last()).toEqual({ cols: 120, rows: 40, holder: 'you' });
+    });
+
+    it('logs a dropped resize on every path a window or attach takes, and nothing when it lands', () => {
+      const a = window();
+      const b = window();
+      session.drop = true;
+      holder.report(a.id, 100, 30);
+      holder.report(a.id, 101, 30);
+      holder.input(b.id);
+      holder.attachTake('run-1', 90, 20);
+      const dropped = logs.filter((line) => line.includes(' dropped '));
+      expect(dropped.map((line) => line.split(' dropped ')[0])).toEqual([
+        '[terminal-size] term-1 resize to 100x30',
+        '[terminal-size] term-1 resize to 101x30',
+        '[terminal-size] term-1 resize to 90x20',
+      ]);
+      session.drop = false;
+      logs.length = 0;
+      holder.report(a.id, 100, 30);
+      expect(logs.some((line) => line.includes(' dropped '))).toBe(false);
     });
 
     it('adoption is an event with no window, and keeps the holder', () => {
