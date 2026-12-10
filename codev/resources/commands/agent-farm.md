@@ -835,6 +835,9 @@ How this machine stands, in one call (Spec 2041).
 
 ```bash
 afx machine [--json] [-p <port>]
+afx machine --tower <tower> [--workspace <name>] [--json]
+afx machine agents [--tower <tower>] [--workspace <name>] [--json]
+afx machine decisions [--tower <tower>] [--workspace <name>] [--json]
 ```
 
 **Description:**
@@ -870,6 +873,42 @@ Prints Tower's machine status (`GET /api/machine`, which `--json` prints as is):
 
 It reports numbers, not verdicts. A figure that cannot be read is shown with the reason (`null`
 and a `reason` in JSON), never as zero.
+
+**Reads, of this Tower or another of yours (Spec 2125).** Three reads, each a fixed set of fields
+filled one by one from Tower's own records:
+
+| Command | What it reads | Capability on the other Tower |
+|---|---|---|
+| `afx machine --tower <tower>` | The machine report's figures: Codev version, load and CPUs, memory and RSS by workspace, volumes, each workspace with its architects and builders (never shells), harnesses installed and signed in, the Machine Manager's state | `read` |
+| `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, progress, the gate it waits at and since when, its spawner, its PR number). The builders waiting at a gate are listed first, under "Waiting at a gate" | `read` |
+| `afx machine decisions` | Each workspace's open decisions: id, question, the owner's word (empty while waiting) and when it was asked | `read-decisions` |
+
+Never read, by any of them: terminal contents, transcripts, message bodies, file contents other
+than a decision's question and ruling, issue and plan titles, and any reason or error text Tower
+wrote. Every value is bounded (a path to 1 024 bytes, a name to 256, a question to 1 000 code
+points), and a workspace whose path is longer is counted in `unlisted` instead of listed.
+
+- Without `--tower` the reads are this Tower's own, from the same projection it answers a peer
+  from: `afx machine agents` and `afx machine decisions` print what another Tower would receive.
+  `afx machine --json` is unchanged (the full report); `afx machine --workspace <name>` prints the
+  narrowed machine read in the read's shape.
+- `--tower <tower>` names one of your Towers as `afx peer show` takes it; this Tower's own name
+  reads locally. The read travels as a query through Codev Cloud (`GET /api/peer/read`), is checked
+  field by field on arrival, and is printed by the same renderer as the local command, under a line
+  naming the Tower and when it was read. An answer with a field out of its bounds is refused whole,
+  naming the field and never its value; a field the reader does not know is dropped.
+- A read longer than one answer (64 KiB) arrives in pages, which the command follows and joins.
+  Each page is one query and counts against the query limits (10 a minute from one Tower). When
+  pages arrive more than a minute apart, the line naming the Tower gives each page's time. A page
+  refused midway prints what arrived, says the read is incomplete and why, and exits 1;
+  `--json` carries `remote.complete: false`. At most 10 pages are followed.
+- `--json` prints the read's object, pages joined; a remote one adds
+  `remote: { "tower", "readAt", "pages", "complete" }`.
+- A read is never held. Offline, unreachable, rate limited, or busy (the other Tower could not
+  build it within 4 seconds: "ask again in N seconds") all exit 1 with the reason. A missing
+  capability names the command to run there: `On devvm: afx peer grant mbp --read`, or
+  `afx peer coordinator allow` when this Tower is the account's coordinator. A Tower older than
+  reads: "its Codev is probably older than remote reads. Upgrade Codev on devvm."
 
 The landing page's Machine view reads the same report for the Overview's machine line, and three
 machine-scope reads beside it (the Overview draws its blocks from all four): `GET /api/machine/agents`
@@ -1428,11 +1467,12 @@ Dismissal is CLI-only, as release is; the dashboard and VSCode held-count indica
 
 ### afx peer
 
-Messaging between your own Towers through Codev Cloud (Spec 1967). Both Towers are registered
-with `afx tower connect`. Each Tower has one switch, remote messaging, that covers sending and
-receiving; it starts off, on a fresh install and on an upgraded one, and while it is off the Tower
-makes no relay call and accepts none. A Tower accepts a message only from a peer its owner has
-granted, for the recipients the grant names.
+Messaging between your own Towers through Codev Cloud (Spec 1967), and reading them (Spec 2125).
+Both Towers are registered with `afx tower connect`. Each Tower has one switch, remote messaging,
+that covers sending and receiving, and reads; it starts off, on a fresh install and on an upgraded
+one, and while it is off the Tower makes no relay call and accepts none. A Tower accepts a message
+only from a peer its owner has granted, for the recipients the grant names, and answers a read
+only under a grant with that read's capability.
 
 ```bash
 afx peer list
@@ -1440,19 +1480,26 @@ afx peer show <tower>
 afx peer on --a-human-explicitly-approved-this
 afx peer off
 afx peer grants [tower]
-afx peer grant <tower> [addresses...] [--workspace <name> | --all] [--deliver | --hold] --a-human-explicitly-approved-this
-afx peer revoke <tower> [addresses...] [--workspace <name> | --all]
+afx peer grant (<tower> | --coordinator) [addresses... | --workspace <name> | --architects | --all] [--read] [--read-decisions] [--deliver | --hold] --a-human-explicitly-approved-this
+afx peer revoke (<tower> | --coordinator) [addresses... | --workspace <name> | --architects | --all] [--read] [--read-decisions]
+afx peer coordinator
+afx peer coordinator allow [--a-human-explicitly-approved-this]
+afx peer coordinator deny [--a-human-explicitly-approved-this]
 afx peer log [--peer <tower>] [-n <count>]
 afx peer limits
 ```
 
 Every one takes `-p, --port <port>` (default: `CODEV_TOWER_PORT`, else 4100). A refusal is printed and exits 1.
 
-**Human only.** `afx peer on` and `afx peer grant` widen who may write into an agent's prompt, so
-each requires `--a-human-explicitly-approved-this` (the flag `porch approve` takes), and agents do
-not run them on their own initiative; the same holds for `afx inbox release`. Through Codev
-Cloud's browser proxy both are refused: they are done at the Tower's own machine. `afx peer off`
-and `afx peer revoke` only narrow access and need nothing.
+**Human only.** `afx peer on` and `afx peer grant` widen who may write into an agent's prompt or
+read this Tower, so each requires `--a-human-explicitly-approved-this` (the flag `porch approve`
+takes), and agents do not run them on their own initiative; the same holds for `afx inbox
+release`. The account's coordinator question is a person's alone: an agent never answers it at
+`afx tower connect`, never passes `--allow-coordinator` or `--deny-coordinator`, and never runs
+`afx peer coordinator allow` or records a no with `afx peer coordinator deny`. As with `afx peer
+grant`, that is a convention, not a barrier: a process holding the Tower's local key can do what
+the owner can. Through Codev Cloud's browser proxy all of these are refused: they are done at the
+Tower's own machine. `afx peer off` and `afx peer revoke` only narrow access and need nothing.
 
 | Command | What it does |
 |---|---|
@@ -1460,10 +1507,14 @@ and `afx peer revoke` only narrow access and need nothing.
 | `afx peer show <tower>` | Asks that Tower what runs there that this Tower may message, answered from its grants: one address a line, ready to paste into `afx send`, marked `live` or `not live`. Only workspaces running there are listed. An agent of a running workspace with no live terminal is `not live`. A message for an agent that is `not live`, or for one on record in a stopped workspace, is held there until it runs. An offline Tower, or one with its switch off, is refused; a query is never held. |
 | `afx peer on` | Turns remote messaging on, and tells Codev Cloud. |
 | `afx peer off` | Turns it off: this Tower sends nothing to other Towers and accepts nothing. Messages from other Towers held here move to held for release; messages waiting here for a peer stay, and are not sent while the switch is off. |
-| `afx peer grants [tower]` | This Tower's grants, or one Tower's. |
-| `afx peer grant <tower> ...` | Lets that Tower message recipients here: addresses such as `codev:architect:local` (one architect) or `codev:architect` (the workspace's front door, whichever architect that is when a message arrives), `--workspace <name>` (every architect of that workspace), or `--all` (every architect and builder on this Tower). A shell is never a recipient. `--deliver`, the default, delivers through the render gate as a local message is; `--hold` holds each message for `afx inbox release`. Where grants of both modes cover one recipient, hold wins. |
-| `afx peer revoke <tower> ...` | Removes the grants named, or every grant for that Tower when none are. Further messages are refused at once, and messages from it accepted but not yet delivered move to held for release. A message a human has already released stays released. |
-| `afx peer log` | The record of every cross-Tower attempt, in and out, with its outcome; never a body, a statement or a secret. `--peer <tower>` for one Tower; `-n` rows, newest first (default 50). |
+| `afx peer grants [tower]` | This Tower's grants, or one Tower's: each with its subject, its capability, and for messages its recipients and mode. The coordinator's read "the account's coordinator, now mbp"; one made under an earlier registration shows as matching nothing, saying why. |
+| `afx peer grant <tower> ...` | Lets that Tower message recipients here: addresses such as `codev:architect:local` (one architect) or `codev:architect` (the workspace's front door, whichever architect that is when a message arrives), `--workspace <name>` (every architect of that workspace), `--architects` (every architect of every workspace on this Tower, now and later), or `--all` (every architect and builder on this Tower). A shell is never a recipient. `--deliver`, the default, delivers through the render gate as a local message is; `--hold` holds each message for `afx inbox release`. Where grants of both modes cover one recipient, hold wins. `--read` lets it read this Tower's machine and agents, `--read-decisions` its decisions; a grant needs at least one of recipients, `--read` or `--read-decisions`. |
+| `afx peer grant --coordinator ...` | The same, for the account's coordinator: whichever Tower Codev Cloud names as coordinator when a request arrives, not a Tower by name. Refused when the latest listing names no coordinator or names this Tower. Bound to the registration this Tower holds; it counts as a person's answer, so the reminder stops. |
+| `afx peer revoke <tower> ...` | Removes the grants named, or every grant for that Tower (or `--coordinator`) when none are; with `--read` or `--read-decisions`, those capabilities only. Further messages and reads are refused at once, and messages from it accepted but not yet delivered move to held for release. A message a human has already released stays released. Revoking is not an answer to the coordinator question. |
+| `afx peer coordinator` | The account's coordinator as this Tower last learned it (or that the account has none, or that the cloud does not say), what it may do here now, whether a person has answered, and the reminder while none has. |
+| `afx peer coordinator allow` | At a terminal: shows the question `afx tower connect` asks and asks it; off a terminal it needs `--a-human-explicitly-approved-this`. A yes does what connect's yes does, bound to the registration Tower holds. Refused when the latest listing names no coordinator or names this Tower. |
+| `afx peer coordinator deny` | Removes every coordinator grant here. Run by a person (at a terminal it asks to confirm; off a terminal it needs `--a-human-explicitly-approved-this`), it also records the no, which stops the reminder. Without either it records nothing. |
+| `afx peer log` | The record of every cross-Tower attempt and read, in and out, with its outcome; never a body, a statement or a secret. A read's row gives its name (`addresses`, `machine`, `agents`, `decisions`), outcome, the answer's size, and on the receiving side whether a Tower grant or the coordinator role admitted it. A change of coordinator is a line of its own ("the account's coordinator is now devvm, was mbp"). `--peer <tower>` for one Tower; `-n` rows, newest first (default 50). |
 | `afx peer limits` | The limits this Tower enforces (set in `~/.codev/config.json`, see **Remote messaging limits**) and Codev Cloud's, as its peer list last reported them. |
 
 **Two of your Towers, from nothing to a reply.** `mbp` and `devvm` are both connected, and each
@@ -1486,8 +1537,31 @@ afx send afx://devvm/codev:architect:local "CI is green on the tunnel branch"
 On devvm, `local` receives the frame shown under `afx send` and replies with the command on its
 last line.
 
+**The account's coordinator (Spec 2125).** Codev Cloud may name one Tower of the account its
+coordinator: the owner sets it in their signed-in session, and no Tower key or token can set it.
+Its statement for each request says whether the sending Tower holds the role at that moment, and a
+grant on the role applies to that Tower only then: it follows the role when it moves to another
+Tower, or to a replaced machine with a new Tower id. A role grant is bound to the registration it
+was made under (the Codev Cloud server and this Tower's id), so a Tower that registers again, or
+moves to another account, trusts no coordinator until a person answers again; `--reauth` keeps it.
+A role grant is never applied to another owner's Tower.
+
+A machine connected before this feature accepts nothing new after its upgrade. Once its tunnel is
+up it learns of the coordinator from its peer listing, and the reminder appears in `afx tower
+status`, `afx peer list`, `afx peer coordinator`, `codev doctor` (an information line) and the Peers
+panel, until a person answers:
+
+```bash
+afx peer coordinator              # On devvm: who it is, and what it may do here
+afx peer coordinator allow        # On devvm, a person at the machine: the connect question, then the grants
+# On mbp, with no further command on devvm:
+afx send afx://devvm/codev:architect "the nightly run is green"
+afx machine agents --tower devvm
+```
+
 **The dashboard.** Tower's landing page has a read-only Peers section, on its Machine tab: the switch, your other Towers,
-what each may message here, and the marks and notes `afx peer list` prints. It has no control;
+what each may message and read here (the account's coordinator marked, with what it may do as
+coordinator), the coordinator reminder, and the marks and notes `afx peer list` prints. It has no control;
 through Codev Cloud it says that turning remote messaging on and granting a peer are done at the
 Tower's own machine. The section appears once the Tower is connected to Codev Cloud or the switch
 is on. The held-messages indicator shows each count that is not zero: held, held for release (which
@@ -1776,6 +1850,8 @@ afx tower register [options]
 - `--headless` - Sign in with a code entered on any device (Issue #2108). The default when no browser can be opened here: an SSH session (`SSH_CONNECTION` or `SSH_TTY` set), or Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`
 - `--no-headless` - Use the browser flow even when no browser seems available
 - `--name <name>` - Tower name to register (1 to 64 characters), instead of being asked; not with `--reauth`, which keeps the saved name
+- `--allow-coordinator` - Yes to the account's coordinator question without being asked (Spec 2125). Needs `--a-human-explicitly-approved-this`; refused before sign-in without it. Human only
+- `--deny-coordinator` - No to the account's coordinator question without being asked. Human only. Not with `--allow-coordinator`
 - `-p, --port <port>` - Tower port to signal after registration (default: `CODEV_TOWER_PORT`, else 4100)
 
 **Description:**
@@ -1785,6 +1861,30 @@ Opens a browser to codevos.ai for authentication, then exchanges the token for a
 The cloud owns the tower's routing name (its slug, as in `/t/<slug>/`). When the requested name is taken it registers the tower as `<name>-2` and Tower stores and advertises that slug; the success message says so. With `--claim`, a name held by another of your towers that is not connected is taken over instead. A rename made in the cloud UI reaches Tower the next time the tunnel reconnects.
 
 **Headless machines (`--headless`):** the CLI prints a link and a code (`Open <link> on any device and enter the code: BCDF-GHJK`), the person enters the code on Codev Cloud from any device and approves, and the CLI polls until then and registers as usual. If the cloud does not offer device sign-in yet, `--headless` stops and says so; when headless was only chosen because no browser could be opened, the CLI says so and runs the browser flow with its paste prompt shown at once: open the link on any device and paste the token from the address bar of the page it ends on.
+
+**The account's coordinator (Spec 2125).** After the key is written, connect reads the peer
+listing with it. When the listing names another Tower as the account's coordinator, connect asks
+there and then:
+
+```
+Your Codev Cloud account has a coordinator: the Tower 'mbp'.
+Allow the account's coordinator to:
+  - send messages to every architect on this Tower. …
+  - read this Tower's status: …
+  - read the questions waiting for your ruling in each workspace's decisions file, and their rulings
+…
+Allow? [y/N]
+```
+
+Only `y` or `yes` is a yes; Enter, anything else or end of input is a no. A yes turns remote
+messaging on and grants the role, bound to this registration: messages to every architect,
+delivered, and both reads. A no is recorded and grants nothing. Connect asks nothing when the
+listing names no coordinator (or the cloud does not say), names this Tower, or cannot be read; when
+the whole grant exists already; when a person said no under this registration (`--reauth` keeps it);
+or when Tower is not running here (it says how to allow it later). Off a terminal with neither
+option it grants nothing, prints that the Tower is connected, names both options and
+`afx peer coordinator allow`, and exits non-zero. The question and both options are a person's:
+an agent never answers it or passes them.
 
 **Examples:**
 
@@ -1837,7 +1937,7 @@ Displays local tower status plus cloud registration details: the tower's slug an
 
 While `tower.reportTime` is on, a **Time Reporting** block comes first (Issue #2113): that this Tower reports your time to Codev Cloud, when it last sent, how many blocks are still owed, and why it is not sending when it is not. Nothing is shown while it is off. See "Reporting your time to Codev Cloud" under `afx machine`.
 
-A **Remote Messaging** block follows (Spec 1967): this Tower's name, the slug Codev Cloud gave it; whether remote messaging is on; and how many of your other Towers are online, from the last peer list.
+A **Remote Messaging** block follows (Spec 1967): this Tower's name, the slug Codev Cloud gave it; whether remote messaging is on; and how many of your other Towers are online, from the last peer list. While the account names a coordinator and no person here has answered for it under this registration, it ends with the reminder (Spec 2125): "The account's coordinator (mbp) may not message or read this Tower. A person at this machine allows it with: afx peer coordinator allow".
 
 If Codev Cloud rejects the tower's key after it had connected (the tower was deleted in the cloud, or its key was replaced by a newer registration), Tower stops retrying and marks the registration `deregistered` in `cloud-config.json`, keeping the credentials. Status reports it, as does the Tower home page. Run `afx tower connect` to register again.
 
