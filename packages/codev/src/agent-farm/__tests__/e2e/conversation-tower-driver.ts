@@ -251,6 +251,8 @@ class Session {
 
 /** Requests each context made outside the stand-in's `/t/` prefix (none may be). */
 const outside = new WeakMap<BrowserContext, string[]>();
+/** Each context's content-policy violations, from every document its pages loaded. */
+const violations = new WeakMap<BrowserContext, string[]>();
 
 /** Every request `context` made outside the stand-in's prefix: `data:` and `blob:` URLs are the page's own. */
 export function outsideIn(context: BrowserContext): string[] {
@@ -270,12 +272,17 @@ async function newContext(browser: Browser, viewport: Viewport, site: Conversati
     locale: 'en-GB',
     timezoneId: 'UTC',
   });
+  // Kept here, not in the page: a reload or a visit to another Tower path starts a new document,
+  // and its violations add to the ones before it.
+  const seen: string[] = [];
+  violations.set(context, seen);
+  await context.exposeBinding('__cspViolation', (_source, text: string) => {
+    seen.push(text);
+  });
   await context.addInitScript(() => {
-    const seen: string[] = [];
-    const store = window as unknown as { __violations: string[]; __terminalSwitches: number };
-    store.__violations = seen;
+    const store = window as unknown as { __terminalSwitches: number; __cspViolation?: (text: string) => Promise<void> };
     store.__terminalSwitches = 0;
-    document.addEventListener('securitypolicyviolation', event => seen.push(`${event.violatedDirective} ${event.blockedURI}`));
+    document.addEventListener('securitypolicyviolation', event => void store.__cspViolation?.(`${event.violatedDirective} ${event.blockedURI}`));
     new MutationObserver(records => {
       for (const record of records) {
         const target = record.target as Element;
@@ -293,14 +300,11 @@ async function newContext(browser: Browser, viewport: Viewport, site: Conversati
   return context;
 }
 
-/** Every content-policy violation the pages of `context` saw. */
+/** Every content-policy violation the pages of `context` saw, in every document they loaded. */
 export async function violationsIn(context: BrowserContext): Promise<string[]> {
-  const all: string[] = [];
-  for (const page of context.pages()) {
-    if (page.isClosed()) continue;
-    all.push(...await page.evaluate(() => (window as unknown as { __violations?: string[] }).__violations ?? []).catch(() => []));
-  }
-  return all;
+  // A round trip to each open page first, so a report still on its way arrives.
+  for (const page of context.pages()) if (!page.isClosed()) await page.evaluate(() => 0).catch(() => 0);
+  return [...(violations.get(context) ?? [])];
 }
 
 /** On a phone the dashboard shows one tab at a time: show the one labelled `label`. */

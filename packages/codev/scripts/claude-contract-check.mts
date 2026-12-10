@@ -115,6 +115,19 @@ function info(id: string, what: string, detail: string): void {
   log(`INFO ${id}: ${detail}`);
 }
 
+/**
+ * An error as the report may hold it (the report is kept with a release's evidence: never a path or an
+ * account fact). A `Stopped` is the run's own words, path-free by construction: its first line. Any
+ * other error (a system error's message names files under the person's home) by its kind and code
+ * only; its message is in the run's output.
+ */
+function reportable(err: unknown): string {
+  if (err instanceof Stopped) return err.message.split('\n')[0];
+  const { name, code } = (err ?? {}) as { name?: unknown; code?: unknown };
+  const kind = typeof name === 'string' && /^[A-Za-z]+$/.test(name) ? name : 'Error';
+  return `${kind}${typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? ` ${code}` : ''} (its message is in the run's output)`;
+}
+
 interface Evidence { id: string; what: string; detail: string }
 const evidence: Evidence[] = [];
 function measured(id: string, what: string, detail: string): void {
@@ -615,10 +628,11 @@ function checkRecord(session: ClaudeSession, marks: Marks, cleared: Cleared): vo
   ];
   for (const [id, what, call, ok] of resultCases) {
     const pass = call !== null && ok(call.result);
-    item(id, `${what}: its tool_result carries \`content\``, pass, call === null ? 'the tool call was not found' : `${contentShape(call.result)}${call.result?.is_error === true ? ', is_error' : ''}`);
-    if (call !== null && !hasContent(call.result)) {
-      log(`STOP: ${what} has a tool_result without content. Tell the architect before going on: the misfit rule must change (ruling 2026-12-09 07:26 UTC).`);
-    }
+    // In the item's own detail, so the report says it wherever it is pasted.
+    const stop = call !== null && !hasContent(call.result)
+      ? '; STOP: no `content`. Tell the architect before going on: the misfit rule must change (ruling 2026-12-09 07:26 UTC)'
+      : '';
+    item(id, `${what}: its tool_result carries \`content\``, pass, call === null ? 'the tool call was not found' : `${contentShape(call.result)}${call.result?.is_error === true ? ', is_error' : ''}${stop}`);
   }
 
   const subagent = toolCall(record, /^(Task|Agent)$/, () => true);
@@ -764,7 +778,7 @@ function writeReport(runDir: string, version: string, failure: unknown): { passe
     `# Claude Code contract check (Spec 2136, step 1): ${passed ? 'PASS' : 'FAIL'}`,
     '',
     `- Claude Code ${version}; model \`${MODEL}\`; run ${new Date(t0).toISOString()}`,
-    ...(failure === null ? [] : [`- The run stopped before every item was checked: ${(failure as Error).message.split('\n')[0]}`]),
+    ...(failure === null ? [] : [`- The run stopped before every item was checked: ${reportable(failure)}`]),
     '',
     '| Item | Relied on | Result | Detail |',
     '|---|---|---|---|',
@@ -774,7 +788,7 @@ function writeReport(runDir: string, version: string, failure: unknown): { passe
   ];
   const markdown = lines.join('\n');
   writeFileSync(join(runDir, 'contract-report.md'), markdown);
-  writeFileSync(join(runDir, 'contract-report.json'), `${JSON.stringify({ version, model: MODEL, passed, stopped: failure === null ? null : (failure as Error).message.split('\n')[0], items, evidence }, null, 2)}\n`);
+  writeFileSync(join(runDir, 'contract-report.json'), `${JSON.stringify({ version, model: MODEL, passed, stopped: failure === null ? null : reportable(failure), items, evidence }, null, 2)}\n`);
   return { passed, markdown };
 }
 
@@ -847,7 +861,8 @@ async function main(): Promise<void> {
     try {
       await largeModelReply(PORT + 1, LARGE_MODEL);
     } catch (err) {
-      measured('SC1.27', 'A long reply on a large model', `not measured: ${(err as Error).message.split('\n')[0]}`);
+      log(`SC1.27 not measured: ${(err as Error).message}`);
+      measured('SC1.27', 'A long reply on a large model', `not measured: ${reportable(err)}`);
     }
   }
   checkModelKeyUnchanged(modelBefore);

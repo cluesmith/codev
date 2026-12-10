@@ -83,7 +83,7 @@ claude --version
 pnpm claude-contract-check
 ```
 
-Keep the `contract-report.md` it writes with the release's evidence. If every item passes and the version is not yet in `src/agent-farm/servers/conversation/claude-contract-versions.ts`, add it there: the view's "Not yet checked against Claude Code <version>" note then goes away for it.
+Keep the `contract-report.md` it writes with the release's evidence. When every item passes, the script adds the version to `src/agent-farm/servers/conversation/claude-contract-versions.ts` (unless it is there already): commit that change with the release, and the view's "Not yet checked against Claude Code <version>" note goes away for that version.
 
 **Stop if**: Any item failed. The view would misread that Claude Code version: fix the reader (or the check, if Claude Code changed on purpose) before proceeding.
 

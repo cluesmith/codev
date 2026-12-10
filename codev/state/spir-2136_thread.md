@@ -1065,3 +1065,19 @@ headings of this day were estimated the same way and may run ahead too.)
 - **Migration number (architect, in words, 00:27 UTC):** this step is v27, and the plan's "v26" is superseded.
   spir-2125 also numbers a migration v27; whichever merges second takes the next number. Before opening the PR,
   check `GLOBAL_CURRENT_VERSION` on main; if spir-2125 merged first, renumber to 28 on that merge.
+- **Phase 9 review, iteration 1: codex REQUEST_CHANGES, claude APPROVE.**
+  - Codex (fixed): the contract report wrote the first line of any failure's message, and SC1.27's "not
+    measured" line did too. A system error names files under the person's home, and the report is kept with
+    release evidence. `reportable()` now keeps a `Stopped` (the script's own path-free words) and gives any
+    other error by kind and code only ("Error ENOENT"), with the full message in the run's output.
+  - Claude 1 (fixed): CSP violations were kept in each document, so a reload or a visit to another Tower path
+    lost the earlier document's. They are now collected Node-side through `context.exposeBinding`. Checked in
+    Chromium: two documents, both violations kept, even after the page closed.
+  - Claude 2 (fixed): the `tool_result` STOP sentence was a log line only; it is now in the item's detail,
+    so the report carries it.
+  - Claude 3 (fixed): the release step said to add the passing version by hand. The script adds it; the step
+    now says to commit that change with the release.
+  - Claude 4 (left): the e2e drivers are outside every tsc run, as is that directory's convention. I
+    type-check them with a throwaway config extending packages/codev's, and they pass.
+  - Claude 5 (left): the fixture records say 2.1.340, so the real-Tower suite runs `verified: false`. The stub
+    suite covers `verified: true`.
