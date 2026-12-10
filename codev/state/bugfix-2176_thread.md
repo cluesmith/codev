@@ -1,0 +1,75 @@
+# bugfix-2176 thread
+
+Issue #2176: `afx workspace remove-architect` leaves the architect's session process running, and
+its restart loop relaunches a program nobody can reach.
+
+## Investigate (2026-12-09)
+
+**Reproduced** on a scratch Tower (own `CODEV_AGENT_FARM_DIR`, own `SHELLPER_SOCKET_DIR`, own port,
+invented architect names, a stand-in architect that logs each launch and then sleeps):
+
+| Case | Result |
+|---|---|
+| A: add `zeta` → remove (no Tower restart between) | correct: shellper and child exit |
+| B: add `kappa` → Tower restart → remove | **bug**: `success: true`, child SIGTERMed, Tower's restart loop logs `auto-restart #1/50 in 2000ms`, a new child is launched 2 s after the removal; the shellper then survives the next Tower restart unregistered |
+| C: Tower restart → `workspace stop` (deactivate) | **same bug for `main`**: reports `stopped: [pid]`, shellper lives on with a relaunched child |
+
+The relaunch is **immediate** (the restart delay, 2 s), not something a later Tower restart
+causes. Later restarts only make it permanent: no row, so nothing re-adopts it, and the husk
+sweep skips it because it has a live child.
+
+**Root cause: a key mismatch after a Tower restart.**
+
+- A session Tower creates is held by `SessionManager` under its shellper session id, the same id
+  the `PtySession` carries, so the kill finds it (case A).
+- A session re-adopted after a restart (`reconcileTerminalSessions`, and the on-the-fly
+  reconnect) is held under its **terminal id** (`reconnectSession(dbSession.id, …)`), while the
+  `PtySession` is still given the shellper session id (`rowShellperSessionId`).
+- `killTerminalWithShellper` asks `SessionManager.killSession(ptySession.shellperSessionId)`. The
+  lookup misses and the method returns silently: no SIGTERM to the shellper, and the session stays
+  in the map with its auto-restart armed.
+- It then calls `PtySession.kill()`, which for a shellper-backed session only sends SIGNAL 15 to
+  the **child**. The child's exit reaches `setupAutoRestart`, which still finds the session in the
+  map and relaunches it.
+- Tower then drops the terminal and its rows, so the relaunched child lives in a shellper only the
+  running Tower's memory knows about, and after a restart nothing does.
+
+The "different harness" in the real case follows from this: a re-adopted architect's restart
+options are built from the workspace's *current* default command (`shell.architect` /
+`TOWER_ARCHITECT_CMD`), so the relaunch runs whatever the default is now. Not a separate bug.
+
+**Sibling paths** (all go through `killTerminalWithShellper`):
+- `afx workspace stop` → `stopInstance`: affected (case C).
+- Dashboard remove control and mobile tab close → `removeArchitect`: affected.
+- `afx cleanup` → `DELETE /api/terminals/:id`: the Tower kill misses the same way, but cleanup
+  then kills the worktree's shellpers directly, which is why builders did not show this.
+
+**Scope:** fits BUGFIX. The fix is in `SessionManager.killSession` (resolve either id) plus a loud
+failure in `removeArchitect` when the session cannot be ended.
+
+**Retrying an already leaked removal** (checked on the unfixed build): after a Tower restart,
+`remove-architect <name>` for a leaked sibling reaps it through the existing identity-matched
+branch (#1224), and a leaked `main` went away when the workspace was activated again. That is the
+cleanup path for the two processes left behind in the real case.
+
+**Husk-sweep question:** recommend *not* counting an unregistered shellper with a live child. The
+sweep cannot prove it is abandoned, and a live child is the one sign it may be someone's running
+work. Destroy only what is proven dead (the #1629 lesson). After this fix, removal no longer
+creates these processes.
+
+## Fix (2026-12-09)
+
+- `SessionManager.killSession(id)` resolves `id` as the map key **or** a session's shellper
+  session id, and resolves to whether the shellper ended. `holdsSession(id)` is new.
+- `endTerminal()` is `killTerminalWithShellper` plus `{ found, shellperEnded }`. The old function
+  delegates to it with its contract unchanged, so remove, stop, terminal delete and tab close all
+  get the lookup fix.
+- `removeArchitect` refuses before any teardown when the session manager does not hold a
+  shellper-backed architect's session. When the end can't be confirmed, it keeps the persisted
+  rows and says so; a retry then goes to the stale-state branch, which reaps by identity.
+- Adjacent: the retry hints said `remove-architect --name X`, but the command takes a positional
+  name. Corrected.
+
+Verified that each new test fails without the fix: the e2e (real Tower, restarted between add and
+remove) failed both cases on the unfixed build and passes with the fix. The session-manager unit
+tests fail on behavior against HEAD's file (shellper still alive) and pass with the fix.
