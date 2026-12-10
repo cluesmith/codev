@@ -126,3 +126,13 @@ export function prStateWords(n: number, prState: PrState): string {
   if (prState.state === 'not checked') return `PR state not checked: ${prState.reason}`;
   return `PR #${n} ${prState.state}`;
 }
+
+/**
+ * One line naming PR N and its state, for a listing that shows several PRs (`porch pending`,
+ * `porch status`): the merge time when merged, and the PR's number beside a failed read.
+ */
+export function prStateLine(n: number, prState: PrState): string {
+  if (prState.state === 'not checked') return `PR #${n} — ${prStateWords(n, prState)}`;
+  if (prState.state === 'merged') return `${prStateWords(n, prState)} ${prState.mergedAt}`;
+  return prStateWords(n, prState);
+}

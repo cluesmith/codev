@@ -149,7 +149,7 @@ describe('porch pending hides stale records and dedupes worktree copies', () => 
     expect(out).not.toContain('pir-2');
     expect(out).not.toContain('pir-3');
     expect(out).not.toContain('pir-4');
-    expect(out).toContain('3 stale pending records');
+    expect(out).toContain('(3 stale pending records hidden: 3 on finished or advanced projects; porch pending --all shows them)');
   });
 
   it('--all shows the raw view', async () => {

@@ -210,3 +210,70 @@ Tests:
 Mutation check: dropping the `pr` stamp fails 10 of the 17; dropping the warning fails 4.
 
 `src/commands/check` and `src/commands/porch` (69 files, 1,597 tests) pass with these changes.
+
+## Step 3 (plan phase porch_readers): porch pending and porch status read the PR state
+
+Built:
+
+- **`porch pending`.** After the file-only filter (`isStalePendingGate`, unchanged), each
+  surviving gate's PR (`gatePrNumber`) is read once per distinct PR through the new
+  `readPrStates` (4 at a time, 10 s per read, no read starts after 30 s; a PR not reached is
+  `not checked: timed out: the 30s forge pass ended before this read`). A gate the forge says
+  ended (contract 2, `gateEnded`) is hidden and counted under its own reason; the hidden line
+  names both, e.g. `(5 stale pending records hidden: 3 on finished or advanced projects, 2 on
+  merged or closed PRs; …)`. A waiting gate shows `PR #N open`, `PR #N merged <time>` (a legacy
+  post-merge verify) or `PR #N — PR state not checked: <reason>`; a `pr` gate with no PR shows
+  `(no PR on record; porch repair checks it)`. `--all` is the file's raw view: no forge read,
+  `PR #N (state not read: --all lists records as filed)`.
+- **`porch status`.** One bounded read: the gate's PR when the gate is pending, requested and
+  tied to one, else the PR on record when the file is not terminal. A gate the PR ended shows
+  `Gate pr is not waiting: PR #N merged <time>` / `closed`; a failed read shows the note under
+  the waiting gate; a stranded file shows `PR #N merged <time> on the forge — this file stops
+  before the merge; porch repair lists its repair`, and NEXT ACTION says nothing waits on a human.
+  `--json` adds `gate_pr`, `gate_pr_state`, `gate_pr_reason` (only with `not checked`) and
+  `gate_waiting` (null when the phase has no gate); `gate_status` is still the file's word.
+- **`readPrState` applies its bound to an injected test reader too**, and turns a rejected read
+  into `not checked: unavailable: <first line>` (it never throws). `readPrStates` lives in
+  `lib/pr-state-read.ts` so phase 4's `afx status` fallback can reuse it.
+- **`prStateLine`** in `lib/pr-state.ts`: the one-line form both listings print.
+- Docs that describe what `pending` hides: the porch skill (four copies, both trees) and
+  `resources/commands/overview.md` (both trees).
+
+Decision, recorded for the PR review: **"stranded" is narrower than "non-terminal file whose PR
+on record merged".** It also needs the file to have reached the phase whose gate decides the
+merge (the first phase carrying `pr`, or the last phase for a protocol with none, i.e.
+MAINTAIN). Without that, a checkpoint PR merged mid-implement would make `porch status` tell a
+live builder its file "stops before the merge" and that `porch repair` lists a repair, which
+repair (live worktree) would not. Such a file still gets the plain `PR #N merged <time>` line.
+A legacy post-merge `verify-approval` on a stranded file stays waiting (S5) and the stranded
+line is shown beside it.
+
+Tests: `porch/__tests__/spec-1229-pending-forge.test.ts` (27): S4's three gates (open, merged,
+unreadable), `--all` with no read, one read per distinct PR, no read for file-hidden gates, a
+closed PR ending a non-`pr` gate, a thrown read listed as not checked, S5's legacy verify (no
+`pr`: no read; with `pr`: after and 4 min before the merge listed, 10 min before hidden), the
+legacy `pr` gate tied to the last `pr_history` entry, test 7's no-PR note, the per-read bound on
+a hanging reader and the 30 s deadline (fake timers: 16 of 20 read, 4 timed out, done within
+deadline + one bound); `porch status` stranded (approved and pending `pr` gate), closed, failed
+read, open, legacy post-merge verify (waiting, stranded line, NEXT ACTION still "wait"),
+checkpoint PR (not stranded), no read for no-PR or terminal files; `--json` for merged, closed,
+open, unreadable, no gate, and a gate not yet requested. `pending-stale-gates.test.ts` asserts the
+new hidden line.
+
+Mutation check (7): no PR hiding (5 fail), no stranded narrowing (1), next-action order (3), no
+bound on the injected reader (1), no deadline (1), no dedupe (2), `gate_waiting` ignoring the PR
+(4).
+
+`src/commands/porch` + `src/commands/check` + the pr-state test (71 files, 1,664 tests): one
+failure, `check/__tests__/stub-bin.test.ts` › "refuses fetch without the housekeeping overrides…"
+timed out at 5.4 s against its 5 s limit with load ~26; alone it passes (51/51). This branch does
+not touch `commands/check`. Flaky under load, named for the review.
+
+Real path, read-only (built `porch`, this checkout's records = main's at the branch base, the
+real forge): `porch pending` took 4.7 s and printed `21 gates pending approval` with
+`(21 stale pending records hidden: 21 on merged or closed PRs; …)`; every listed gate carries
+`(no PR on record; porch repair checks it)`, none is "not checked". That is the spec's "about
+half of today's 42". `porch status 1001` / `bugfix-1645`: `Gate pr is not waiting: PR #1002
+merged 2026-06-06T06:14:40Z`, the stranded line, NEXT ACTION "Nothing here waits on a human";
+`--json` `gate_pr: 1002, gate_pr_state: merged, gate_waiting: false`. 1220 and 1210 have no PR on
+record on main, so `status` reads nothing for them; `porch repair` (phase 9) finds theirs.

@@ -89,7 +89,7 @@ See [agent-farm.md](agent-farm.md) for full documentation.
 | `porch done [id]` | Signal the current phase complete: run its checks and advance |
 | `porch status [id]` | Show project protocol status |
 | `porch approve <id> <gate> --a-human-explicitly-approved-this` | Record a human's gate decision (run by the builder, after the architect relays it) |
-| `porch pending` | List live pending gates across projects (stale records on finished/advanced projects hidden; `--all` shows them) |
+| `porch pending` | List live pending gates across projects (stale records on finished/advanced projects, and gates whose PR the forge reads merged or closed, hidden; a failed read is listed with `PR state not checked: <reason>`; `--all` shows every record as filed) |
 | `porch verify <id> --skip "reason"` | Skip post-merge verification and mark the project verified |
 | `porch -C <dir> <command>` | Run any command as if porch was started in `<dir>`, like `git -C` — no `cd` into a builder worktree. Grants nothing: `approve` still needs its flag. |
 

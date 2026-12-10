@@ -66,6 +66,8 @@ import { loadCheckOverrides, resolveConsultationModels, resolveVerifyLanes } fro
 import { parseLaneSkip, formatReviewerCount } from './verdict.js';
 import { notifyTerminal, gateApprovedMessage, gateNoticeCommand } from './notify.js';
 import { requestGate } from './gate-request.js';
+import { gateEnded, gatePrNumber, prStateLine, prStateWords, type PrState } from '../../lib/pr-state.js';
+import { readPrState, readPrStates } from '../../lib/pr-state-read.js';
 import { loadConfig } from '../../lib/config.js';
 import { version } from '../../version.js';
 
@@ -150,6 +152,75 @@ export function logCheckOverrides(
 // Commands
 // ============================================================================
 
+/** Bounds on the forge reads `porch pending` and `porch status` make (Spec 1229, contract 3). */
+export const PR_READ_TIMEOUT_MS = 10_000;
+export const PENDING_FORGE_CONCURRENCY = 4;
+export const PENDING_FORGE_DEADLINE_MS = 30_000;
+
+/** A phase a finished protocol ends in; its file needs no forge read. */
+function isTerminalPhase(phase: string): boolean {
+  return phase === 'verified' || phase === 'complete';
+}
+
+/**
+ * Whether the file has reached the phase whose gate decides the merge: the first phase carrying
+ * the `pr` gate, or, for a protocol with none (MAINTAIN), its last phase. A PR that merged while
+ * the file is still before that phase is a checkpoint PR, not the one the file stops short of.
+ * A phase the protocol does not list counts as reached.
+ */
+function mergePhaseReached(protocol: Protocol, phase: string): boolean {
+  const current = protocol.phases.findIndex((ph) => ph.id === phase);
+  if (current === -1) return true;
+  const prPhase = protocol.phases.findIndex((ph) => ph.gate === 'pr');
+  return current >= (prPhase === -1 ? protocol.phases.length - 1 : prPhase);
+}
+
+/** What `porch status` learns from its one forge read (Spec 1229). */
+interface StatusPrRead {
+  /** The current phase's gate, or null. */
+  gate: string | null;
+  /** The PR that gate decides, from the file (`gatePrNumber`). */
+  gatePr: number | null;
+  /** The PR read and the forge's answer, or null when no read was made. */
+  read: { pr: number; state: PrState } | null;
+  /** Contract 2's verdict on the current gate; null when the phase has no gate. */
+  gateWaiting: boolean | null;
+  /** The gate is pending and requested, and its PR's state ended it. */
+  gateEndedByPr: boolean;
+  /** A non-terminal file whose PR on record merged after the file reached its merge phase. */
+  stranded: boolean;
+}
+
+/**
+ * The one forge read `porch status` makes, and what follows from it. A read is made when the
+ * current gate is pending, requested and tied to a PR (that PR), or else when the file is not
+ * terminal and has a PR on record (that PR, to tell a stranded file). A project with neither
+ * costs nothing.
+ */
+async function readStatusPr(workspaceRoot: string, state: ProjectState, protocol: Protocol): Promise<StatusPrRead> {
+  const gate = getPhaseGate(protocol, state.phase);
+  const gateRecord = gate ? state.gates[gate] : undefined;
+  const requested = gateRecord?.status === 'pending' && Boolean(gateRecord.requested_at);
+  const gatePr = gate ? gatePrNumber(gate, gateRecord, state.pr_history) : null;
+  const terminal = isTerminalPhase(state.phase);
+  const prOnRecord = gatePrNumber('pr', state.gates.pr, state.pr_history);
+  const readPr = requested && gatePr !== null ? gatePr : terminal ? null : prOnRecord;
+  const read = readPr === null
+    ? null
+    : { pr: readPr, state: await readPrState(readPr, { workspaceRoot, cwd: workspaceRoot, timeoutMs: PR_READ_TIMEOUT_MS }) };
+  const gateEndedByPr = requested && gate !== null && read !== null && read.pr === gatePr
+    && gateEnded(gate, gateRecord?.requested_at, read.state);
+  return {
+    gate,
+    gatePr,
+    read,
+    gateWaiting: gate ? requested && !gateEndedByPr : null,
+    gateEndedByPr,
+    stranded: !terminal && read !== null && read.pr === prOnRecord && read.state.state === 'merged'
+      && mergePhaseReached(protocol, state.phase),
+  };
+}
+
 /**
  * porch status <id> [--json]
  * Shows current state and prescriptive next steps.
@@ -178,6 +249,13 @@ export function logCheckOverrides(
  * has returned), `unacknowledged_refreshes` (the raw fact, any age), and
  * `stalled_refreshes` (only those past the grace period, each with `ageMs`).
  * Fields are ADDED; nothing pre-existing is removed or retyped.
+ *
+ * Spec 1229 adds the gate's PR, from the same single forge read the human
+ * output makes (`readStatusPr`): `gate_pr` (the PR the gate decides, from the
+ * file, or null), `gate_pr_state` (`open` | `merged` | `closed` |
+ * `not checked`, or null when that PR was not read), `gate_pr_reason` (only
+ * with `not checked`), and `gate_waiting` (contract 2's verdict, or null when
+ * the phase has no gate). `gate_status` is still the file's word.
  */
 export async function status(
   workspaceRoot: string,
@@ -198,9 +276,12 @@ export async function status(
   const protocol = loadProtocol(workspaceRoot, state.protocol);
   const phaseConfig = getPhaseConfig(protocol, state.phase);
 
+  const prRead = await readStatusPr(workspaceRoot, state, protocol);
+
   if (options?.json) {
     const gateName = getPhaseGate(protocol, state.phase);
     const gateStatus = gateName ? state.gates[gateName] : undefined;
+    const gatePrState = prRead.read !== null && prRead.read.pr === prRead.gatePr ? prRead.read.state : null;
     const out = {
       id: state.id,
       title: state.title,
@@ -219,6 +300,11 @@ export async function status(
       stalled_refreshes: stalledRefreshes(state, Date.now()),
       // #2152: added, like the fields above. Null for a protocol with no plan-step review.
       review_per_step: planStepReviewShape(workspaceRoot, state, protocol),
+      // Spec 1229: added, like the fields above.
+      gate_pr: prRead.gatePr,
+      gate_pr_state: gatePrState?.state ?? null,
+      ...(gatePrState?.state === 'not checked' ? { gate_pr_reason: gatePrState.reason } : {}),
+      gate_waiting: prRead.gateWaiting,
     };
     process.stdout.write(JSON.stringify(out) + '\n');
     return;
@@ -345,17 +431,39 @@ export async function status(
   }
 
   // Instructions
-  const gate = getPhaseGate(protocol, state.phase);
-  if (gate && state.gates[gate]?.status === 'pending' && state.gates[gate]?.requested_at) {
+  const { gate, read } = prRead;
+  const gatePrLine = read !== null && read.pr === prRead.gatePr ? prStateLine(read.pr, read.state) : null;
+  const strandedLine = prRead.stranded && read !== null
+    ? `${prStateLine(read.pr, read.state)} on the forge — this file stops before the merge; porch repair lists its repair`
+    : null;
+  let gatePrShown = false;
+  let strandedShown = false;
+  if (gate && prRead.gateWaiting) {
     console.log(section('STATUS', chalk.yellow('WAITING FOR HUMAN APPROVAL')));
     console.log(`\n  Gate: ${gate}`);
+    if (gatePrLine) console.log(`  ${gatePrLine}`);
+    gatePrShown = gatePrLine !== null;
     console.log('  Do not proceed until gate is approved.');
     console.log(`\n  To approve: porch approve ${state.id} ${gate} --a-human-explicitly-approved-this`);
+  } else if (strandedLine || (prRead.gateEndedByPr && gatePrLine)) {
+    // Nothing here waits on a human: the gate's PR ended it, or the file stops before its merge.
+    const lines: string[] = [];
+    if (prRead.gateEndedByPr && gatePrLine) lines.push(`  Gate ${gate} is not waiting: ${gatePrLine}`);
+    if (strandedLine) lines.push(`  ${strandedLine}`);
+    console.log(section('STATUS', lines.join('\n')));
+    gatePrShown = prRead.gateEndedByPr && gatePrLine !== null;
+    strandedShown = strandedLine !== null;
   } else {
     console.log(section('INSTRUCTIONS', getInstructions(state, protocol)));
   }
 
-  console.log(section('NEXT ACTION', getNextAction(state, protocol)));
+  // The PR on record, when the lines above did not already show it.
+  if (read !== null) {
+    if (strandedLine && !strandedShown) console.log(section('PR', `  ${strandedLine}`));
+    else if (!strandedLine && !gatePrShown) console.log(section('PR', `  ${prStateLine(read.pr, read.state)}`));
+  }
+
+  console.log(section('NEXT ACTION', getNextAction(state, protocol, prRead)));
   console.log('');
 }
 
@@ -1235,12 +1343,18 @@ function getInstructions(state: ProjectState, protocol: Protocol): string {
   return `  You are in the ${phaseConfig?.name || phase} phase.\n\n  When complete, run: porch done ${state.id}`;
 }
 
-function getNextAction(state: ProjectState, protocol: Protocol): string {
+function getNextAction(state: ProjectState, protocol: Protocol, prRead: StatusPrRead): string {
   const checks = getPhaseChecks(protocol, state.phase);
-  const gate = getPhaseGate(protocol, state.phase);
 
-  if (gate && state.gates[gate]?.status === 'pending' && state.gates[gate]?.requested_at) {
+  const { read } = prRead;
+  if (prRead.gateWaiting) {
     return chalk.yellow('Wait for human to approve the gate.');
+  }
+  if (prRead.stranded && read) {
+    return `Nothing here waits on a human: PR #${read.pr} merged. porch repair lists this file's repair.`;
+  }
+  if (prRead.gateEndedByPr && read) {
+    return `Gate ${prRead.gate} is not waiting: ${prStateWords(read.pr, read.state)}.`;
   }
 
   if (isPhased(protocol, state.phase)) {
@@ -1295,6 +1409,16 @@ export function isStalePendingGate(
   return currentIndex > gatePhaseIndex;
 }
 
+/** The hidden-record note under `porch pending`, naming each reason a record was hidden for. */
+function pendingHiddenLine(fileHidden: number, prHidden: number): string | null {
+  const total = fileHidden + prHidden;
+  if (total === 0) return null;
+  const reasons: string[] = [];
+  if (fileHidden > 0) reasons.push(`${fileHidden} on finished or advanced projects`);
+  if (prHidden > 0) reasons.push(`${prHidden} on merged or closed PRs`);
+  return `(${total} stale pending record${total === 1 ? '' : 's'} hidden: ${reasons.join(', ')}; porch pending --all shows them)`;
+}
+
 /**
  * porch pending [--all]
  * List all projects with gates awaiting human approval.
@@ -1303,6 +1427,14 @@ export function isStalePendingGate(
  * root copy, one entry per project id (Spec 653 — the root copy of a committed
  * status.yaml goes stale in multi-PR flows, so the worktree copy wins). Stale
  * records (see `isStalePendingGate`) are hidden and counted unless `--all`.
+ *
+ * Spec 1229: a gate that survives that file-only filter and is tied to a PR
+ * (`gatePrNumber`) is judged by the forge's word on the PR (contract 2,
+ * `gateEnded`). Each distinct PR is read once, four at a time, each read
+ * bounded, the whole pass within a deadline. A gate that has ended is hidden
+ * and counted with its own reason; a failed read keeps the gate listed with
+ * the reason it could not be checked. `--all` lists every record as filed,
+ * with no forge read.
  */
 export async function pending(
   workspaceRoot: string,
@@ -1315,11 +1447,15 @@ export async function pending(
     gate: string;
     requested_at?: string;
     statusPath: string;
+    /** The PR the gate decides, from the file; null when the file ties it to none. */
+    pr: number | null;
+    /** The forge's answer for `pr`; absent when it was not read (`--all`). */
+    prState?: PrState;
   };
 
   const protocols = new Map<string, Protocol | null>();
-  const results: PendingGate[] = [];
-  let staleHidden = 0;
+  const candidates: PendingGate[] = [];
+  let fileHidden = 0;
 
   for (const { statusPath, state } of listAllProjects(workspaceRoot)) {
     if (!protocols.has(state.protocol)) {
@@ -1336,27 +1472,51 @@ export async function pending(
     for (const [gateName, gateStatus] of Object.entries(state.gates)) {
       if (gateStatus?.status === 'pending' && gateStatus.requested_at) {
         if (!options.all && isStalePendingGate(state, gateName, protocol)) {
-          staleHidden++;
+          fileHidden++;
           continue;
         }
-        results.push({
+        candidates.push({
           id: state.id,
           title: state.title,
           phase: state.phase,
           gate: gateName,
           requested_at: gateStatus.requested_at,
           statusPath,
+          pr: gatePrNumber(gateName, gateStatus, state.pr_history),
         });
       }
     }
   }
 
+  let results = candidates;
+  let prHidden = 0;
+  if (!options.all) {
+    const prs = candidates.flatMap((c) => (c.pr === null ? [] : [c.pr]));
+    const prStates = prs.length === 0
+      ? new Map<number, PrState>()
+      : await readPrStates(prs, {
+        workspaceRoot,
+        cwd: workspaceRoot,
+        perReadMs: PR_READ_TIMEOUT_MS,
+        concurrency: PENDING_FORGE_CONCURRENCY,
+        deadlineMs: PENDING_FORGE_DEADLINE_MS,
+      });
+    results = [];
+    for (const c of candidates) {
+      const prState = c.pr === null ? undefined : prStates.get(c.pr);
+      if (prState && gateEnded(c.gate, c.requested_at, prState)) {
+        prHidden++;
+        continue;
+      }
+      results.push({ ...c, prState });
+    }
+  }
+  const hiddenLine = pendingHiddenLine(fileHidden, prHidden);
+
   console.log('');
   if (results.length === 0) {
     console.log(chalk.dim('No gates pending approval.'));
-    if (staleHidden > 0) {
-      console.log(chalk.dim(`(${staleHidden} stale pending record${staleHidden === 1 ? '' : 's'} on finished or advanced projects hidden; porch pending --all shows them)`));
-    }
+    if (hiddenLine) console.log(chalk.dim(hiddenLine));
     console.log('');
     return;
   }
@@ -1369,11 +1529,16 @@ export async function pending(
   for (const r of results) {
     console.log(`  ${chalk.cyan(r.id)} ${chalk.dim('—')} ${r.title}`);
     console.log(`    phase: ${r.phase}  gate: ${chalk.yellow(r.gate)}  requested: ${r.requested_at}`);
+    if (r.pr !== null) {
+      console.log(`    ${r.prState ? prStateLine(r.pr, r.prState) : `PR #${r.pr} (state not read: --all lists records as filed)`}`);
+    } else if (r.gate === 'pr') {
+      console.log('    (no PR on record; porch repair checks it)');
+    }
     console.log(chalk.dim(`    approve: porch approve ${r.id} ${r.gate} --a-human-explicitly-approved-this`));
     console.log('');
   }
-  if (staleHidden > 0) {
-    console.log(chalk.dim(`(${staleHidden} stale pending record${staleHidden === 1 ? '' : 's'} on finished or advanced projects hidden; porch pending --all shows them)`));
+  if (hiddenLine) {
+    console.log(chalk.dim(hiddenLine));
     console.log('');
   }
 }
@@ -1407,7 +1572,7 @@ function printHelp(): void {
   console.log('  done [id] --pr N --branch NAME   Record PR creation (no phase advancement)');
   console.log('  done [id] --merged N             Mark PR as merged (no phase advancement)');
   console.log('  gate [id]                Request human approval');
-  console.log('  pending [--all]          List gates awaiting approval across projects (--all includes stale records on finished projects)');
+  console.log('  pending [--all]          List gates awaiting approval across projects; gates on merged or closed PRs are hidden (--all lists every record as filed)');
   console.log('  approve <id> <gate> --a-human-explicitly-approved-this');
   console.log('  verify <id> --skip "reason"      Skip verification and mark as verified');
   console.log('  rollback <id> <phase>    Rewind project to an earlier phase');

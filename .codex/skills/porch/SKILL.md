@@ -79,7 +79,7 @@ The phase is marked `skipped` with the reason (keep it to one short line) and dr
 
 ```bash
 porch pending                  # List all gates waiting for approval
-porch pending --all            # Include stale records on finished/advanced projects (hidden by default)
+porch pending --all            # Every record as filed: also those on finished/advanced projects and merged/closed PRs
 ```
 
 ## Critical rules
