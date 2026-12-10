@@ -82,6 +82,7 @@ export {
   type TowerHealth,
   type TowerHealthProbe,
   type TowerTunnelStatus,
+  type TowerTunnelRetry,
   type TowerStatus,
   type TowerTerminal,
   type TerminalType,

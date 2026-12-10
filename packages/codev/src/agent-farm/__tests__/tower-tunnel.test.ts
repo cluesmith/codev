@@ -57,7 +57,8 @@ const {
   mockGetOrCreateMachineId: vi.fn().mockReturnValue('machine-id-1234'),
   mockMaskApiKey: vi.fn((key: string) => `***${key.slice(-4)}`),
   mockConnect: vi.fn(),
-  mockDisconnect: vi.fn(),
+  // Issue #2193: disconnect() returns the close's (bounded) wait.
+  mockDisconnect: vi.fn(() => Promise.resolve()),
   mockGetState: vi.fn().mockReturnValue('disconnected'),
   mockGetUptime: vi.fn().mockReturnValue(null),
   mockGetLastFailure: vi.fn().mockReturnValue(null),
