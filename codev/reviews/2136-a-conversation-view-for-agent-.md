@@ -389,6 +389,32 @@ Each has a mutation-checked tracker test.
   recorded block replaced the card. The page decides by the card's own last `live` event
   (`mode: 'fallback'`).
 
+### Added in the review phase
+
+- **`packages/codev/scripts/conversation-replay.mts`**, for the trial through the real Codev Cloud relay
+  (the architect asked for it, 2026-12-10 01:42 UTC). The trial may start no real Claude session, and the
+  suite's driver runs only inside Playwright. The script plays a conversation into a scratch Tower that
+  is already running:
+  - it turns the view on and makes a fixture workspace whose architect is the echo stand-in;
+  - it writes an invented record and reports the session;
+  - it streams turns of numbered paragraphs through Claude Code's drawn screen, then records each reply;
+  - it reuses the suite's own screen and record writers (the stand-in's script is now exported from the
+    driver).
+
+  The architect's three conditions are met:
+  - it is not in the published package (`npm pack --dry-run` lists only the four install scripts from
+    `scripts/`);
+  - it refuses port 4100, the default `~/.agent-farm` (at, inside, holding, or through a link), the
+    person's home, and a HOME whose `.claude` is the person's (`scripts/lib/replay-target.mts`, five
+    tests). It also reads the key from the given state folder, so a Tower with another state folder
+    answers 401, as tried;
+  - it writes only under the scratch HOME. On a scratch Tower here, nothing for its workspaces appeared
+    under the real `~/.claude`.
+
+  Tried on a scratch Tower (port 4871). Paragraph 1 reached the stream 0.50 s after it was drawn (bound
+  1.5 s). The formatted reply replaced the card 0.14 s after the record received it (bound 1 s). A
+  40-paragraph reply, longer than the screen, arrived whole and in order.
+
 ### Not done from the plan
 
 - Tower's CPU while streaming was not measured (Costs measured).

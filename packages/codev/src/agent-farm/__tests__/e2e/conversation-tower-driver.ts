@@ -65,7 +65,7 @@ function encodeWorkspace(workspacePath: string): string {
 }
 
 /** The echo stub an agent's terminal runs, named for its harness: what is written to it is drawn. */
-const STUB = [
+export const STUB = [
   '#!/bin/sh',
   '# Spec 2136: an agent stub. What is written to its terminal is drawn, unchanged. It notes the',
   '# arguments it was launched with (Claude Code\'s `--session-id`) and its terminal\'s settings.',

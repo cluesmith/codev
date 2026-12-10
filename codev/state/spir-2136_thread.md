@@ -1130,3 +1130,19 @@ headings of this day were estimated the same way and may run ahead too.)
   change.
 - Not done: Tower's CPU while streaming (the plan's costs list). SC1.28 and the Codev Cloud relay trial
   come after the push, before the `pr` gate.
+
+## 2026-12-10 ~01:50 UTC: replay script for the Codev Cloud trial
+
+The trial through the real cloud relay passes to the cloud architect. Part 1 runs on this Mac: its
+builder starts the cloud's server locally, with a scratch Tower from this branch connected to it. The
+trial may start no real Claude session, and the suite's driver runs only inside Playwright. So, with
+the architect's word, I added `scripts/conversation-replay.mts`. It plays a conversation into a running
+scratch Tower: the view on, a fixture workspace with the echo stand-in, an invented record, and
+streamed turns. The conditions, all met:
+- not packaged;
+- it refuses port 4100, the default state folder and the person's `~/.claude`;
+- it writes only under the scratch HOME.
+
+Tried on a scratch Tower on 4871. First paragraph 0.50 s from drawn to stream; swap 0.14 s; a
+40-paragraph reply whole and in order. The 1-minute load was 62, then 32, so the CPU measurement still
+waits.
