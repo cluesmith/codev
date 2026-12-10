@@ -93,7 +93,8 @@ describe('Bugfix #2055: a refused viewer says the browser did not show the file'
     const frame = document.getElementById('pdf-display') as Viewer;
     frame.setAttribute('src', 'blob:http://localhost:4100/3');
     violation('frame-src', 'blob');
-    expect(document.getElementById('pdf-error')!.textContent).toBe(REFUSED);
+    // The PDF's header links still get it out.
+    expect(document.getElementById('pdf-error')!.textContent).toBe(`${REFUSED} Open it in a new tab or download it with the links above.`);
     expect(frame.style.display).toBe('none');
   });
 

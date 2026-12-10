@@ -12,6 +12,11 @@
  * viewer says the browser did not show the file, never that the file may be corrupted; a PDF that
  * cannot be fetched says it failed to load.
  *
+ * The PDF's header links take the same blob out of the frame, for a browser that shows no PDF in
+ * one (a phone's) or refuses the frame: Open in new tab shows it top-level with no violation, and
+ * Download saves it byte for byte under the file's name, with no second fetch. They are there when
+ * the frame is refused, and the refusal points at them. At phone width the header's path wraps.
+ *
  * The full Chromium runs this suite (`channel: 'chromium'`): the headless shell has no PDF viewer.
  *
  * Isolation, as the workspace SVG suite: a throwaway Tower (TOWER_TEST_PORT, never 4100, with its
@@ -24,8 +29,8 @@
  */
 
 import { test, expect } from './tower-auth.js';
-import type { APIRequestContext, Browser, Page } from '@playwright/test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { CLOUD_CSP, startPrefixStandIn, type PrefixStandIn } from './prefix-stand-in.js';
@@ -42,6 +47,11 @@ const REFUSING_CSP = CLOUD_CSP.replace(/ blob:/g, '');
 
 /** What a viewer says when the browser refused its content. */
 const REFUSED = 'The browser did not show this file.';
+/** What the PDF viewer says: its header's links still get the file out. */
+const PDF_REFUSED = `${REFUSED} Open it in a new tab or download it with the links above.`;
+
+/** A PDF whose path is longer than a phone is wide, wherever the workspace is. */
+const LONG_PDF = 'reports/2026-q4/quarterly-figures-for-the-board-review.pdf';
 
 test.use({ channel: 'chromium' });
 
@@ -173,9 +183,9 @@ async function openFileTab(request: APIRequestContext, ws: Workspace, file: stri
   return `${ws.segment}api/annotate/${(await response.json()).id as string}/`;
 }
 
-/** Record, from the page's first script, every content policy violation and every worker it starts. */
-async function watchPage(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+/** Record, from each document's first script, every content policy violation and every worker it starts. */
+async function watchPage(target: Page | BrowserContext): Promise<void> {
+  await target.addInitScript(() => {
     const seen = { violations: [] as string[], workers: 0, revokedTypes: [] as string[] };
     (window as unknown as { __seen: typeof seen }).__seen = seen;
     document.addEventListener('securitypolicyviolation', (event) => seen.violations.push(`${event.effectiveDirective} ${event.blockedURI}`));
@@ -237,16 +247,30 @@ async function redShare(browser: Browser, png: Buffer): Promise<number> {
   }
 }
 
-/** The PDF frame shows the page's red rectangle (the viewer renders asynchronously). */
-async function expectPdfRendered(page: Page, browser: Browser): Promise<Buffer> {
+/** `shoot` shows the PDF page's red rectangle (the PDF viewer renders asynchronously). */
+async function expectRedIn(browser: Browser, shoot: () => Promise<Buffer>, message: string): Promise<void> {
+  await expect.poll(async () => redShare(browser, await shoot()), { message, timeout: 20_000 }).toBeGreaterThan(0.05);
+}
+
+/** The PDF frame shows the page's red rectangle. */
+async function expectPdfRendered(page: Page, browser: Browser): Promise<void> {
   const frame = page.locator('#pdf-display');
   await expect(frame).toBeVisible();
-  let shot = Buffer.alloc(0);
-  await expect.poll(async () => {
-    shot = await frame.screenshot();
-    return redShare(browser, shot);
-  }, { message: 'the PDF renders in its frame', timeout: 20_000 }).toBeGreaterThan(0.05);
-  return shot;
+  await expectRedIn(browser, () => frame.screenshot(), 'the PDF renders in its frame');
+}
+
+/** Every console message about the content policy, in any page of `context` (a PDF viewer's included). */
+function policyConsole(context: BrowserContext): string[] {
+  const messages: string[] = [];
+  context.on('console', (message) => {
+    if (/Content Security Policy/i.test(message.text())) messages.push(message.text());
+  });
+  return messages;
+}
+
+/** How many times the stand-in served `tab`'s PDF. */
+function pdfFetches(standIn: PrefixStandIn, tab: string): number {
+  return standIn.requests.filter((request) => request.path.startsWith(`/t/viewer-tower/${tab}api/pdf?`)).length;
 }
 
 let STAND_IN: PrefixStandIn;
@@ -260,8 +284,9 @@ test.beforeAll(async ({ browser, request }) => {
     'quarterly-figures.pdf': onePagePdf(),
     'bracket.stl': STL,
     'textured-tile.3mf': await texturedThreeMf(),
+    [LONG_PDF]: onePagePdf(),
   });
-  for (const file of ['site-photo.png', 'walkthrough.webm', 'quarterly-figures.pdf', 'bracket.stl', 'textured-tile.3mf']) {
+  for (const file of ['site-photo.png', 'walkthrough.webm', 'quarterly-figures.pdf', 'bracket.stl', 'textured-tile.3mf', LONG_PDF]) {
     tabs[file] = await openFileTab(request, ws, file);
   }
   STAND_IN = await startPrefixStandIn({ towerPort: Number(TOWER_PORT), tower: 'viewer-tower' });
@@ -339,20 +364,145 @@ test.describe('Bugfix #2055: the file viewers under Codev Cloud\'s path prefix a
     await page.goto(`${STAND_IN.base}${tabs['quarterly-figures.pdf']}`);
     await expect(page.locator('#pdf-error')).toHaveText('Failed to load PDF.');
     await expect(page.locator('#pdf-display')).toBeHidden();
+    // Nothing was fetched, so there is nothing to open or download.
+    await expect(page.locator('#pdfOpenLink')).toBeHidden();
+    await expect(page.locator('#pdfDownloadLink')).toBeHidden();
   });
 
   test('under a policy that refuses blob:, each refused viewer says the browser did not show the file', async ({ page }, testInfo) => {
     await watchPage(page);
-    for (const [file, error, shown] of [
-      ['site-photo.png', '#image-error', '#image-display'],
-      ['walkthrough.webm', '#video-error', '#video-display'],
-      ['quarterly-figures.pdf', '#pdf-error', '#pdf-display'],
+    for (const [file, error, shown, said] of [
+      ['site-photo.png', '#image-error', '#image-display', REFUSED],
+      ['walkthrough.webm', '#video-error', '#video-display', REFUSED],
+      ['quarterly-figures.pdf', '#pdf-error', '#pdf-display', PDF_REFUSED],
     ] as const) {
       await page.goto(`${REFUSING.base}${tabs[file]}`);
-      await expect(page.locator(error), file).toHaveText(REFUSED);
+      await expect(page.locator(error), file).toHaveText(said);
       await expect(page.locator(shown), file).toBeHidden();
       expect((await seen(page)).violations, file).toEqual([expect.stringMatching(/^(img|media|frame)-src blob/)]);
       await testInfo.attach(`refused-${file}`, { body: await page.screenshot({ mask: [page.locator('h1.path')] }), contentType: 'image/png' });
+    }
+  });
+
+  test("the PDF's Open in new tab shows the same blob top-level, with no violation and no second fetch", async ({ page, context, browser }) => {
+    await watchPage(context);
+    const policy = policyConsole(context);
+    const tab = tabs['quarterly-figures.pdf'];
+    const fetchesBefore = pdfFetches(STAND_IN, tab);
+    await page.goto(`${STAND_IN.base}${tab}`);
+    const open = page.getByRole('link', { name: 'Open in new tab' });
+    await expect(open).toBeVisible();
+    const blob = await page.locator('#pdf-display').getAttribute('src');
+    expect(blob).toMatch(/^blob:/);
+    expect(await open.getAttribute('href')).toBe(blob);
+
+    const opening = context.waitForEvent('page');
+    await open.click();
+    const opened = await opening;
+    expect(opened.url()).toBe(blob);
+    await expectRedIn(browser, () => opened.screenshot(), 'the PDF renders in its new tab');
+    expect((await seen(page)).violations).toEqual([]);
+    expect(policy).toEqual([]);
+    expect(pdfFetches(STAND_IN, tab) - fetchesBefore).toBe(1);
+    await opened.close();
+  });
+
+  test("the PDF's Download saves it byte for byte under the file's name, with no violation and no second fetch", async ({ page, context }) => {
+    await watchPage(page);
+    const policy = policyConsole(context);
+    const tab = tabs['quarterly-figures.pdf'];
+    const fetchesBefore = pdfFetches(STAND_IN, tab);
+    await page.goto(`${STAND_IN.base}${tab}`);
+    const link = page.getByRole('link', { name: 'Download' });
+    await expect(link).toBeVisible();
+    expect(await link.getAttribute('href')).toBe(await page.locator('#pdf-display').getAttribute('src'));
+
+    const downloading = page.waitForEvent('download');
+    await link.click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toBe('quarterly-figures.pdf');
+    expect(readFileSync(await download.path()).equals(onePagePdf())).toBe(true);
+    expect((await seen(page)).violations).toEqual([]);
+    expect(policy).toEqual([]);
+    expect(pdfFetches(STAND_IN, tab) - fetchesBefore).toBe(1);
+  });
+
+  test("under a policy that refuses blob: frames, the PDF's links are there, and Open in new tab still shows it", async ({ page, context, browser }) => {
+    await watchPage(page);
+    const policy = policyConsole(context);
+    await page.goto(`${REFUSING.base}${tabs['quarterly-figures.pdf']}`);
+    await expect(page.locator('#pdf-error')).toHaveText(PDF_REFUSED);
+    // The console listener the other tests rely on hears a refusal: this one, the frame's.
+    await expect.poll(() => policy.length, { message: 'the refusal reaches the console' }).toBeGreaterThan(0);
+    const open = page.getByRole('link', { name: 'Open in new tab' });
+    await expect(open).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Download' })).toBeVisible();
+    // A top-level navigation is not a frame: no frame-src governs it.
+    const opening = context.waitForEvent('page');
+    await open.click();
+    const opened = await opening;
+    await expectRedIn(browser, () => opened.screenshot(), 'the refused PDF renders in its new tab');
+    await opened.close();
+  });
+
+  test("at phone width (390 px) the header's path wraps, and the PDF's links are in view", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${STAND_IN.base}${tabs[LONG_PDF]}`);
+    await expect(page.getByRole('link', { name: 'Download' })).toBeVisible();
+    const extents = await page.evaluate(() => {
+      const path = document.createRange();
+      path.selectNodeContents(document.querySelector('h1.path')!);
+      return {
+        page: document.documentElement.scrollWidth,
+        path: path.getBoundingClientRect().right,
+        actions: [...document.querySelectorAll<HTMLElement>('.header .actions > *')]
+          .filter((element) => element.offsetParent !== null)
+          .map((element) => element.getBoundingClientRect().right),
+      };
+    });
+    expect(extents.page, 'no sideways scroll').toBeLessThanOrEqual(390);
+    expect(extents.path, "the path's text").toBeLessThanOrEqual(390);
+    expect(extents.actions.length).toBe(3);
+    for (const right of extents.actions) expect(right).toBeLessThanOrEqual(390);
+  });
+
+  test('screenshots of the PDF tab through the stand-in: desktop, new tab, phone, refused (only with CODEV_2055_SCREENSHOTS)', async ({ page, context, request }) => {
+    const folder = process.env.CODEV_2055_SCREENSHOTS;
+    test.skip(!folder, 'Set CODEV_2055_SCREENSHOTS to a folder outside the repository to take them.');
+    const out = resolve(folder!);
+    if (!relative(REPO_ROOT, out).startsWith('..')) throw new Error(`refusing a screenshot folder inside the repository: ${out}`);
+    // The header shows the file's path, so the screenshots' workspace is an invented one in that folder.
+    const root = join(out, 'acme-site');
+    mkdirSync(join(root, 'reports/2026-q4'), { recursive: true });
+    writeFileSync(join(root, 'reports/2026-q4/quarterly-figures.pdf'), onePagePdf());
+    try {
+      const ws = { root: realpathSync(root), segment: `workspace/${Buffer.from(realpathSync(root)).toString('base64url')}/` };
+      const tab = await openFileTab(request, ws, 'reports/2026-q4/quarterly-figures.pdf');
+      const rendered = async () => expect.poll(async () => redShare(page.context().browser()!, await page.locator('#pdf-display').screenshot()), { timeout: 20_000 }).toBeGreaterThan(0.05);
+
+      await page.setViewportSize({ width: 1100, height: 800 });
+      await page.goto(`${STAND_IN.base}${tab}`);
+      await rendered();
+      await page.screenshot({ path: join(out, 'pdf-through-prefix.png') });
+
+      const opening = context.waitForEvent('page');
+      await page.getByRole('link', { name: 'Open in new tab' }).click();
+      const opened = await opening;
+      await expect.poll(async () => redShare(page.context().browser()!, await opened.screenshot()), { timeout: 20_000 }).toBeGreaterThan(0.05);
+      await opened.screenshot({ path: join(out, 'pdf-new-tab.png') });
+      await opened.close();
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.reload();
+      await rendered();
+      await page.screenshot({ path: join(out, 'pdf-phone-390.png') });
+
+      await page.setViewportSize({ width: 1100, height: 800 });
+      await page.goto(`${REFUSING.base}${tab}`);
+      await expect(page.locator('#pdf-error')).toHaveText(PDF_REFUSED);
+      await page.screenshot({ path: join(out, 'pdf-refused.png') });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });
