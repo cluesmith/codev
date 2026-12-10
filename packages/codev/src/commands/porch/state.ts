@@ -14,6 +14,9 @@ import type { ProjectState, Protocol, PlanPhase } from './types.js';
 import type { ArtifactResolver } from './artifacts.js';
 import { CANONICAL_KEY_SOURCE } from '../../lib/issue-id.js';
 import { detectProjectIdFromCwd } from '../../lib/worktree-project-id.js';
+import { resolveWriteTarget, StateWriteRefusedError } from './git-target.js';
+import { porchRealIoEnabled } from '../../lib/real-io.js';
+import { noticeIfMerged } from './post-merge-notice.js';
 
 export { detectProjectIdFromCwd };
 
@@ -153,6 +156,13 @@ export function readState(statusPath: string): ProjectState {
   }
 }
 
+/** How porch dumps status.yaml; `porch repair` dumps a synthesised record the same way. */
+export const STATE_YAML_OPTIONS: yaml.DumpOptions = {
+  indent: 2,
+  lineWidth: 120,
+  noRefs: true,
+};
+
 /**
  * Write project state atomically (tmp file + rename)
  */
@@ -167,11 +177,7 @@ export function writeState(statusPath: string, state: ProjectState): void {
   state.updated_at = new Date().toISOString();
 
   // Write to temp file then rename (atomic)
-  const content = yaml.dump(state, {
-    indent: 2,
-    lineWidth: 120,
-    noRefs: true,
-  });
+  const content = yaml.dump(state, STATE_YAML_OPTIONS);
 
   fs.writeFileSync(tmpPath, content, 'utf-8');
   fs.renameSync(tmpPath, statusPath);
@@ -180,33 +186,48 @@ export function writeState(statusPath: string, state: ProjectState): void {
 /**
  * Write state and commit+push to git.
  * Uses execFile with args array (no shell injection risk).
- * Uses `git push -u origin HEAD` so new branches get upstream tracking.
  *
  * Spec 653 §B.3: every phase transition, gate request, gate approval,
  * and verify skip must commit and push status.yaml. Zero gaps.
+ *
+ * Spec 1229 (contract 8): before anything is written, `resolveWriteTarget` decides whether the
+ * record may land here. It refuses the base branch, a detached HEAD, a repository with no remote
+ * or no recorded default branch, and a push remote of `.`, by throwing `StateWriteRefusedError`
+ * with the file untouched. The push goes to the branch's push remote by git's own precedence,
+ * with `-u` only when the branch has no upstream yet.
+ *
+ * Once the record is pushed, a write for a project whose PR already merged prints a notice that
+ * the record stays on the branch (`noticeIfMerged`, S11); that read never fails the write.
+ *
+ * Under vitest, without the `CODEV_PORCH_TEST_REAL_IO=1` opt-in, only the file is written: no
+ * target resolution and no git.
  */
 export async function writeStateAndCommit(
   statusPath: string,
   state: ProjectState,
   message: string,
 ): Promise<void> {
-  writeState(statusPath, state);
-
-  // Find the worktree root (status path is <root>/codev/projects/<id>/status.yaml)
-  const worktreeRoot = path.resolve(path.dirname(statusPath), '..', '..', '..');
-
-  // Skip git operations in test environment (vitest sets VITEST=true).
-  // State mutation is still tested; only the git IO is skipped.
-  if (process.env.VITEST) {
+  if (!porchRealIoEnabled()) {
+    writeState(statusPath, state);
     return;
   }
+
+  // The checkout that owns the file (status path is <root>/codev/projects/<id>/status.yaml).
+  const worktreeRoot = getArtifactRoot(statusPath);
+  const resolved = await resolveWriteTarget(worktreeRoot);
+  if (!resolved.ok) {
+    throw new StateWriteRefusedError(resolved.reason, resolved.message);
+  }
+  const { pushRemote, hasUpstream } = resolved.target;
+
+  writeState(statusPath, state);
 
   try {
     await execFileAsync('git', ['add', statusPath], { cwd: worktreeRoot, windowsHide: true });
     await execFileAsync('git', ['commit', '-m', message], { cwd: worktreeRoot, windowsHide: true });
     // Hidden (#1919): a terminal credential prompt could never be answered, so
     // refuse it and fail the push instead of hanging.
-    await execFileAsync('git', ['push', '-u', 'origin', 'HEAD'], {
+    await execFileAsync('git', ['push', ...(hasUpstream ? [] : ['-u']), pushRemote, 'HEAD'], {
       cwd: worktreeRoot,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
       windowsHide: true,
@@ -217,6 +238,9 @@ export async function writeStateAndCommit(
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`writeStateAndCommit failed: ${msg}`);
   }
+
+  // The write is complete. A record written after the PR merged will not reach the base: say so.
+  await noticeIfMerged(worktreeRoot, state, resolved.target.branch);
 }
 
 /**

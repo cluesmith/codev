@@ -1,6 +1,6 @@
 ---
 name: codev
-description: Codev project management CLI — init, adopt, bootstrap-docs, update, doctor, and the read-only check commands (check pr, check deploy, check worktree). Check this skill before running any `codev` command (except `consult`, `porch`, or `afx` which have their own skills). Use when setting up new projects, adding codev to existing repos, updating framework files, diagnosing missing dependencies, checking whether a PR is ready to merge, whether merged PRs reached the deploy branch, or whether a builder worktree can be removed.
+description: Codev project management CLI — init, adopt, bootstrap-docs, update, doctor, the read-only check commands (check pr, check deploy, check worktree), and forge (one forge concept, run as porch runs it). Check this skill before running any `codev` command (except `consult`, `porch`, or `afx` which have their own skills). Use when setting up new projects, adding codev to existing repos, updating framework files, diagnosing missing dependencies, checking whether a PR is ready to merge, whether merged PRs reached the deploy branch, or whether a builder worktree can be removed.
 ---
 
 # codev - Project Management CLI
@@ -16,6 +16,7 @@ codev doctor                   Check system dependencies
 codev check pr <N>             Read-only: is PR N ready to recommend for merge
 codev check deploy <N>...      Read-only: did merged PRs reach the deploy branch
 codev check worktree <id|path> Read-only: would removing a builder worktree lose data
+codev forge <concept> [CODEV_NAME=value ...]  Run one forge concept as porch runs it
 ```
 
 ## codev init
@@ -90,6 +91,22 @@ codev check worktree .builders/spir-42 --json   # a path works too; --json for a
   `notForReading`, `deploy.branch`, `deploy.workflow`, `skip`); the keep list is
   `cleanup.keepIgnored`. A bad value is exit 2 naming the key and the file. `codev check --help`
   and `codev check <sub> --help` list the subcommands and options.
+
+## codev forge
+
+Runs one forge concept the way porch runs it: this workspace's forge configuration is read
+inside the command, never put on the line. The caller gives only its own inputs, each as
+`CODEV_NAME=value`. Porch's merge task prints `codev forge pr-merge CODEV_PR_NUMBER=<N>
+CODEV_PR_HEAD_SHA=<sha>`, and `porch repair --apply` prints a `codev forge pr-create` line: run
+them as printed.
+
+```bash
+codev forge pr-merge CODEV_PR_NUMBER=42 CODEV_PR_HEAD_SHA=<full sha>
+```
+
+- The concept's output and exit code pass through. Exit 2 means refused and nothing run: an
+  unknown concept, one the configuration disables, or an input name that is not `CODEV_*`.
+- It prints no environment and no configured value: a forge key may hold a token.
 
 ## Common mistakes
 

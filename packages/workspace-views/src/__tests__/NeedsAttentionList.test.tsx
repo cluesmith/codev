@@ -418,3 +418,78 @@ describe('NeedsAttentionList buildItems — agent rows (Spec 1595)', () => {
     expect(buildItems([], builders, [], NOW).map(i => [i.key, i.kind])).toEqual([['gate-b-1', 'plan review'], ['agent-b-1', 'At a dialog']]);
   });
 });
+
+describe('NeedsAttentionList buildItems — follow-on PRs (Spec 1229, contract 11)', () => {
+  const GATE_REQUESTED = new Date('2026-01-02T00:00:00Z').toISOString();
+  const FOLLOW_ON_CREATED = new Date('2026-01-05T00:00:00Z').toISOString();
+
+  it('S20: a gate tied to merged #1 and an open #2 on the same issue give one row, #2, with #2\'s age', () => {
+    // The overlay cleared the gate its PR's merge ended: no gate waiting, the note says so.
+    const builders = [makeBuilder({ issueId: '42', prGatePr: 1, gatePrNote: 'PR #1 merged', pr: { number: 1, merged: true, state: 'merged' } })];
+    const prs = [makePR({ id: '2', linkedIssue: '42', reviewStatus: 'REVIEW_REQUIRED', createdAt: FOLLOW_ON_CREATED })];
+
+    const items = buildItems(prs, builders);
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ key: 'pr-2', issueOrPR: '#2', kind: 'PR review', waitingSince: FOLLOW_ON_CREATED });
+    expect(items.some(i => i.key === 'pr-1' || i.key.startsWith('gate-'))).toBe(false);
+  });
+
+  it('lists a follow-on PR on its own terms while the builder\'s gate still waits on its first PR', () => {
+    const builders = [makeBuilder({ issueId: '42', blocked: 'PR review', blockedGate: 'pr', blockedSince: GATE_REQUESTED, prReady: true, prGatePr: 1 })];
+    const prs = [
+      makePR({ id: '1', linkedIssue: '42', createdAt: new Date('2026-01-01T00:00:00Z').toISOString() }),
+      makePR({ id: '2', linkedIssue: '42', reviewStatus: 'REVIEW_REQUIRED', createdAt: FOLLOW_ON_CREATED }),
+    ];
+
+    const items = buildItems(prs, builders);
+
+    expect(items.find(i => i.key === 'pr-1')!.waitingSince).toBe(GATE_REQUESTED);
+    expect(items.find(i => i.key === 'pr-2')!.waitingSince).toBe(FOLLOW_ON_CREATED);
+  });
+
+  it('drops a follow-on PR with no review outstanding, as it would an unaffiliated one', () => {
+    const builders = [makeBuilder({ issueId: '42', prGatePr: 1, gatePrNote: 'PR #1 merged' })];
+    const prs = [makePR({ id: '2', linkedIssue: '42', reviewStatus: 'APPROVED', createdAt: FOLLOW_ON_CREATED })];
+
+    expect(buildItems(prs, builders)).toEqual([]);
+  });
+
+  it('gives no row to a builder\'s PR still in review (gate not requested, last pr_history = the open PR)', () => {
+    // prGatePr is the last pr_history entry: the PR the gate will be asked for.
+    const builders = [makeBuilder({ issueId: '42', prGatePr: 100, prReady: false })];
+    const prs = [makePR({ id: '100', linkedIssue: '42', reviewStatus: 'REVIEW_REQUIRED' })];
+
+    expect(buildItems(prs, builders)).toEqual([]);
+  });
+
+  it('keeps a prReady builder\'s own PR as a gate-aged PR row', () => {
+    const builders = [makeBuilder({ issueId: '42', blocked: 'PR review', blockedGate: 'pr', blockedSince: GATE_REQUESTED, prReady: true, prGatePr: 100 })];
+    const prs = [makePR({ id: '100', linkedIssue: '42' })];
+
+    const items = buildItems(prs, builders);
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ key: 'pr-100', waitingSince: GATE_REQUESTED });
+  });
+
+  it('treats a builder with no gate PR (null, or absent from an older Tower) as deciding its linked PR', () => {
+    for (const prGatePr of [null, undefined]) {
+      const ready = [makeBuilder({ issueId: '42', blocked: 'PR review', blockedGate: 'pr', blockedSince: GATE_REQUESTED, prReady: true, prGatePr })];
+      expect(buildItems([makePR({ id: '100', linkedIssue: '42' })], ready)[0]).toMatchObject({ key: 'pr-100', waitingSince: GATE_REQUESTED });
+      const inReview = [makeBuilder({ issueId: '42', prReady: false, prGatePr })];
+      expect(buildItems([makePR({ id: '100', linkedIssue: '42', reviewStatus: 'REVIEW_REQUIRED' })], inReview)).toEqual([]);
+    }
+  });
+
+  it('lets a linked builder whose gate decides the PR keep it, even beside one whose gate decides another', () => {
+    const builders = [
+      makeBuilder({ id: 'spir-42', issueId: '42', prGatePr: 1, gatePrNote: 'PR #1 merged' }),
+      makeBuilder({ id: 'bugfix-42', issueId: '42', prGatePr: 2, prReady: false }),
+    ];
+    const prs = [makePR({ id: '2', linkedIssue: '42', reviewStatus: 'REVIEW_REQUIRED', createdAt: FOLLOW_ON_CREATED })];
+
+    // #2 is the second builder's PR, still in review: no row until its gate is asked.
+    expect(buildItems(prs, builders)).toEqual([]);
+  });
+});

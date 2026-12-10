@@ -10,7 +10,7 @@ import { dirname, isAbsolute, relative, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import chalk from 'chalk';
 import { executeForgeCommandSync, loadForgeConfig, validateForgeConfig, resolveAllConcepts, resolveOverviewPlan, isHybridProvider, type ConceptResolution } from '../lib/forge.js';
-import { projectHourlyForgeCalls, type OverviewPlan } from '../lib/overview-budget.js';
+import { describePrViewBound, projectHourlyForgeCalls, type OverviewPlan } from '../lib/overview-budget.js';
 import { detectHarnessFromCommand, getRetirement } from '../agent-farm/utils/harness.js';
 import { auditPrGates, formatPrGateWarning } from '../lib/pr-gate-audit.js';
 import { auditStateFileIgnore } from '../lib/gitignore.js';
@@ -887,10 +887,13 @@ export function describeOverviewPlan(plan: OverviewPlan): string {
   }
 }
 
-/** The doctor `overview` line: the mode, its reason, and the projected forge calls per hour. */
+/**
+ * The doctor `overview` line: the mode, its reason, the projected forge calls per hour, and the
+ * bound on the builder-PR reads beside them (Spec 1229, S3).
+ */
 export function formatOverviewLine(plan: OverviewPlan): string {
   const { idle, churn } = projectHourlyForgeCalls(plan);
-  return `${describeOverviewPlan(plan)} — ${idle} forge calls/h idle, ${churn} under constant invalidation`;
+  return `${describeOverviewPlan(plan)} — ${idle} forge calls/h idle, ${churn} under constant invalidation, ${describePrViewBound()}`;
 }
 
 const AGY_INSTALL_HINT = 'install: curl -fsSL https://antigravity.google/cli/install.sh | bash, then run `agy` once to sign in';

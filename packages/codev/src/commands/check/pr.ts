@@ -25,6 +25,7 @@
  */
 
 import { findConfigSource } from '../../lib/config.js';
+import { normalizePrState } from '../../lib/pr-state.js';
 import {
   atLeast,
   changedFiles,
@@ -225,17 +226,10 @@ async function checkHead(runner: Runner, pr: PrView, local: string | null, ancho
   return check('head', 'ok', `local ${name} is ${plural(behind, 'commit')} behind the PR head`, { ...counted, relation: 'behind' });
 }
 
-/** The forge's state word, normalized: upper-cased, `OPENED` → `OPEN`, and `MERGED` once merged. */
-export function normalizeState(state: string, mergedAt: string | null): string {
-  if (mergedAt) return 'MERGED';
-  const upper = state.toUpperCase();
-  return upper === 'OPENED' ? 'OPEN' : upper;
-}
-
 export function checkState(pr: PrView): Check {
   if (pr.state === null || pr.state === '') return notRun('state', 'pr-view did not return state');
   if (pr.draft === null) return notRun('state', 'pr-view did not return isDraft');
-  const state = normalizeState(pr.state, pr.mergedAt);
+  const state = normalizePrState(pr.state, pr.mergedAt);
   const details = { state, draft: pr.draft };
   if (state !== 'OPEN') return check('state', 'attention', `${state}: only an open PR can be recommended`, details);
   if (pr.draft) return check('state', 'attention', 'OPEN but a draft: it must be marked ready for review first', details);
@@ -443,7 +437,7 @@ function flagCheck(checks: Check[], id: string, note: string, extra: Record<stri
 
 /** The PR's state as one phrase, for comparing two reads: `OPEN`, `OPEN (draft)`, `MERGED`. */
 function stateWords(view: PrView): string {
-  const state = view.state ? normalizeState(view.state, view.mergedAt) : 'state not reported';
+  const state = view.state ? normalizePrState(view.state, view.mergedAt) : 'state not reported';
   if (view.draft === null) return `${state} (draft not reported)`;
   return view.draft ? `${state} (draft)` : state;
 }
@@ -511,7 +505,7 @@ async function buildPrReport(number: number, options: CommandOptions): Promise<P
     }
     if (stateWords(now) !== stateWords(pr)) {
       checks = flagCheck(checks, 'state', `state changed during check (${stateWords(pr)} → ${stateWords(now)}); re-run`, {
-        stateNow: now.state === null ? null : normalizeState(now.state, now.mergedAt),
+        stateNow: now.state === null ? null : normalizePrState(now.state, now.mergedAt),
         draftNow: now.draft,
       });
     }
@@ -534,7 +528,7 @@ async function buildPrReport(number: number, options: CommandOptions): Promise<P
       number,
       title: pr.title ?? '',
       ...(pr.url ? { url: pr.url } : {}),
-      state: pr.state ? normalizeState(pr.state, pr.mergedAt) : '',
+      state: pr.state ? normalizePrState(pr.state, pr.mergedAt) : '',
       draft: pr.draft,
       headRef: pr.headRef,
       head: pr.head,

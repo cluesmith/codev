@@ -34,13 +34,15 @@ protocol is safe and needs no porch change.
 
 Every gate is approved the same way: the human decides, the architect relays that decision, and
 the builder records it with `porch approve <id> <gate> --a-human-explicitly-approved-this` —
-never on its own initiative. At the `pr` gate the builder then merges with `gh pr merge --merge`
-(the forge's `pr-merge` command, which porch hands over once the gate is approved).
+never on its own initiative. At the `pr` gate the builder then merges exactly the head porch's
+merge task names, with the forge's `pr-merge` command that task gives (*Merge last*, below).
 
 **Gates do not notify the architect automatically.** Porch broadcasts `overview-changed` over
 SSE; the VSCode Builders tree renders the blocked state with a bell and raises a toast. CLI
 users see it via the builder pane or `porch pending`. So the builder's job at any gate is: write
 the artifact, commit, signal, tell the architect with `afx send architect`, wait.
+
+{{> protocols/merge-last.md}}
 
 ## Rejection is iteration, not a command
 

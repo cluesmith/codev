@@ -381,21 +381,21 @@ describe('porch done — verification enforcement', () => {
     expect(updated.build_complete).toBe(false);
   });
 
-  it('marks PR as merged via --merged flag (record-only)', async () => {
+  it('--merged writes nothing and says the merged state is read from the forge (Spec 1229 S10)', async () => {
     const state = makeState({
       phase: 'implement',
       pr_history: [{ phase: 'specify', pr_number: 42, branch: 'stage-1', created_at: '2026-01-01T00:00:00Z' }],
     });
     setupState(testDir, state);
     setupProtocol(testDir, 'spir', spirProtocol);
+    const statusPath = getStatusPath(testDir, '0001', 'test-feature');
+    const before = fs.readFileSync(statusPath, 'utf-8');
 
     await done(testDir, '0001', undefined, { merged: 42 });
 
-    const updated = readState(getStatusPath(testDir, '0001', 'test-feature'));
-    expect(updated.pr_history![0].merged).toBe(true);
-    expect(updated.pr_history![0].merged_at).toBeDefined();
-    // Record-only: phase should NOT change
-    expect(updated.phase).toBe('implement');
+    expect(fs.readFileSync(statusPath, 'utf-8')).toBe(before);
+    const output = logSpy.mock.calls.map(c => c.join(' ')).join('\n');
+    expect(output).toContain("PR #42's merged state is read from the forge. Nothing was written.");
   });
 
   it('throws when --pr is used without --branch', async () => {
@@ -406,19 +406,47 @@ describe('porch done — verification enforcement', () => {
     await expect(done(testDir, '0001', undefined, { pr: 42 })).rejects.toThrow('--pr requires --branch');
   });
 
-  it('throws when --merged targets nonexistent PR', async () => {
+  it('--merged for a PR not on record also writes nothing, and does not fail (Spec 1229 S10)', async () => {
     const state = makeState({ pr_history: [] });
     setupState(testDir, state);
     setupProtocol(testDir, 'spir', spirProtocol);
+    const statusPath = getStatusPath(testDir, '0001', 'test-feature');
+    const before = fs.readFileSync(statusPath, 'utf-8');
 
-    await expect(done(testDir, '0001', undefined, { merged: 99 })).rejects.toThrow('PR #99 not found');
+    await done(testDir, '0001', undefined, { merged: 99 });
+
+    expect(fs.readFileSync(statusPath, 'utf-8')).toBe(before);
   });
 
   // ==========================================================================
   // Verify Phase (Spec 653 Phase 4)
   // ==========================================================================
 
-  it('porch done in verify phase auto-requests verify-approval gate', async () => {
+  // Spec 1229, contract 6: the human's verify-approval is asked only when the architect asks.
+  it('porch done in verify phase with an ask auto-requests verify-approval gate', async () => {
+    const state = makeState({
+      phase: 'verify',
+      build_complete: false,
+      gates: {
+        'spec-approval': { status: 'approved' as const },
+        'plan-approval': { status: 'approved' as const },
+        'pr': { status: 'approved' as const },
+      },
+      context: { verify_ask_reason: 'touches the installer' },
+    });
+    setupState(testDir, state);
+
+    await done(testDir, '0001');
+
+    const updated = readState(getStatusPath(testDir, '0001', 'test-feature'));
+    // Gate should be auto-requested
+    expect(updated.phase).toBe('verify');
+    expect(updated.gates['verify-approval']).toBeDefined();
+    expect(updated.gates['verify-approval'].status).toBe('pending');
+    expect(updated.gates['verify-approval'].requested_at).toBeDefined();
+  });
+
+  it('porch done in verify phase with no ask records the skip and requests no gate', async () => {
     const state = makeState({
       phase: 'verify',
       build_complete: false,
@@ -433,10 +461,10 @@ describe('porch done — verification enforcement', () => {
     await done(testDir, '0001');
 
     const updated = readState(getStatusPath(testDir, '0001', 'test-feature'));
-    // Gate should be auto-requested
-    expect(updated.gates['verify-approval']).toBeDefined();
-    expect(updated.gates['verify-approval'].status).toBe('pending');
-    expect(updated.gates['verify-approval'].requested_at).toBeDefined();
+    expect(updated.phase).toBe('verified');
+    expect(updated.context?.verify_skip_reason).toBe('not requested');
+    expect(updated.gates['verify-approval']?.requested_at).toBeUndefined();
+    expect(updated.gates['verify-approval']?.status).not.toBe('approved');
   });
 
   // --------------------------------------------------------------------------

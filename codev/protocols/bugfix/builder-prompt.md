@@ -37,8 +37,9 @@ need to fetch it.
 5. Open a PR with `Fixes #{{issue.number}}` in the body
 6. Notify: `afx send architect "PR #N ready for review (fixes #{{issue.number}})"`
 
-When merging, use `gh pr merge --merge` **without** `--delete-branch` — you are checked out on
-that branch in a worktree.
+Merge only from porch's merge task, which comes after the `pr` gate is approved: it names the
+head to merge and the command to merge it with. Never add `--delete-branch` — you are checked
+out on that branch in a worktree.
 
 If the fix outgrows BUGFIX (well past ~300 LOC, architectural impact, or an unclear root cause
 after investigation), stop and say so:

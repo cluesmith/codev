@@ -41,8 +41,8 @@ Quick reference for the 7-stage project workflow. For protocol details, see `cod
 │         Architect assesses PR risk: codev check pr N                                │
 │         Low: Read + merge | Medium: 1-model review | High: 3-way CMAP              │
 │         Architect iterates with builder via PR comments                             │
-│         Architect tells builder to merge                                            │
-│         Builder merges PR (NO --delete-branch flag)                                 │
+│         Architect relays the human's pr approval; builder runs porch next           │
+│         Builder merges the head porch's merge task names (NO --delete-branch)       │
 │         Architect runs codev check worktree <id>, then cleans up                    │
 │                                                                                     │
 │         ⏸️  HUMAN GATE: Validate in production                                      │
@@ -190,9 +190,14 @@ builder/<protocol>-<id>        # e.g. builder/spir-42, created by afx spawn
 ```
 
 ### PR Merge (Builder)
+
+Merge only from porch's merge task: `porch next` hands it once the gate that decides the merge is
+approved and porch's final record is pushed. It names the head and gives the `pr-merge` command
+bound to that head; merge when `codev check pr N` reports `CLEAR` on it.
+
 ```bash
-# CORRECT - preserves branch for worktree
-gh pr merge N --merge
+# CORRECT - the command porch's merge task gives (GitHub preset), bound to its head; keeps the branch
+gh pr merge N --merge --match-head-commit <head>
 
 # WRONG - breaks worktree
 gh pr merge N --merge --delete-branch

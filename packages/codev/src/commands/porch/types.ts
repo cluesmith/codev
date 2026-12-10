@@ -154,6 +154,14 @@ export interface GateStatus {
   approved_at?: string;
   /** How many reviewers really ran for the phase this gate closes, and why any skipped (#2049). */
   reviewers?: string;
+  /**
+   * The PR this gate decides (Spec 1229, contract 1): the last `pr_history` entry when porch
+   * requested the gate. Readers ask the forge for this PR's state to tell a gate still waiting on a
+   * human from one its PR's merge or close has ended. Absent on gates requested with no PR on
+   * record and on gates an older porch wrote; for the `pr` gate only, readers then fall back to the
+   * last `pr_history` entry.
+   */
+  pr?: number;
 }
 
 /**

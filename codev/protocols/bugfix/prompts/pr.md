@@ -72,4 +72,4 @@ porch done {{project_id}}
 porch approve {{project_id}} pr --a-human-explicitly-approved-this
 ```
 
-Then follow the merge task from `porch next`. If you are blocked before the gate, `afx send architect` the specifics and wait instead of running `porch done`.
+Then follow the merge task from `porch next` (*Merge last* in the protocol): your thread's last entry goes in before it, and you merge exactly the head it names once `codev check pr` reports `CLEAR` on that head. If you are blocked before the gate, `afx send architect` the specifics and wait instead of running `porch done`.
