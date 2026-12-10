@@ -1207,3 +1207,11 @@ replaces, so a rename refused on Windows is theoretical. A poll opens the record
 for 6 to 12 µs median here; a new test records that time in its JSON-report meta so the Windows run
 measures it too. Another new test, run everywhere, has Tower's read lose to a rename made just before
 its open: nothing is read and the next poll resets (fails without the identity check).
+
+## 2026-12-10 03:15 UTC: Windows green; the cloud trial's part 2 passes
+
+Windows run 48460702670 on 73640d2b9 passed: 13,484 tests, none failed. The reader holds the record
+58 µs per read at the median there (0.13 ms at most). Part 2 of the cloud trial, through staging's real
+edge, passed every check: first text 542 to 576 ms, swap 121 to 132 ms, HTTP/2 with no encoding, 15 s
+pings, no policy violation, reconnect whole after a 4 s cut, and the phone's card streaming text. Not
+covered: a real model's pace, a real phone, production's Cloudflare edge.

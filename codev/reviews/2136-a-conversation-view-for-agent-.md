@@ -341,8 +341,8 @@ control.
   on Tower's existing `GET /api/events`, which lacked them. The architect ruled this in words (15:08 UTC).
   It is one shared `EVENT_STREAM_HEADERS`, with a test on each stream. The `/api/events` part is a small
   adjacent fix. Codev Cloud's relay to the browser is not in this repository and how it buffers is
-  untested; the architect has asked for a trial through the real relay before the PR (SC1.28). Part 1
-  of that trial has since run; see "The Codev Cloud trial, part 1" below.
+  untested; the architect has asked for a trial through the real relay before the PR (SC1.28). Both
+  parts of that trial have since run, and nothing was held; see "The Codev Cloud trial" below.
 - **Small adjacent fix:** `session-screen-generations.test.ts` (phase 4) used `/tmp` without an entry in
   `scripts/tmp-residue-allowlist.json`; it was added as `opaque`.
 - Cross-browser harness: `isMobile` is passed only to Chromium and WebKit (Firefox cannot emulate a
@@ -434,7 +434,8 @@ Each has a mutation-checked tracker test.
     "a window read from a file replaced meanwhile…" and "never reads a file swapped in between its
     opening and the check". Each stages a rename over the record while the reader has it open, which
     Windows refuses: the race they check cannot happen there. They now run on POSIX only, named so in
-    the test file. The peer-pipeline flake (below) failed again in the same run.
+    the test file. The peer-pipeline flake (below) failed again in the same run. The third run
+    (48460702670, on 73640d2b9) passed: 13,484 tests, none failed, peer-pipeline included.
   - **What the skipped race leaves on Windows** (the architect asked, 2026-12-10 02:52 UTC), measured:
     1. **Claude Code only appends to a record.** On this worktree's own eight session records (Claude
        Code 2.1.340, 13 compactions, 71 MB), each file was born at its first entry's second and kept one
@@ -443,7 +444,8 @@ Each has a mutation-checked tracker test.
        program other than Claude Code that replaces the record by rename could meet it.
     2. **A read holds the record for microseconds.** A poll opens the record only when it has grown, for
        one read: 6 to 12 µs median, under 0.1 ms p99, 0.7 ms at most here (macOS, a 10 MB record, ~2 KB
-       entries); WINDOWS_HOLD. That is under 0.1% of each 150 ms poll while Claude Code writes, and nothing
+       entries); 58 µs median, 0.12 ms p99 and 0.13 ms at most on the Windows runner (run 48460702670,
+       the same test's figure from its report). That is under 0.1% of each 150 ms poll while Claude Code writes, and nothing
        while it is idle. The window read when a page connects holds it 5 to 9 ms, once.
     3. **When Tower's read loses the race, it recovers.** A file replaced between the reader's look and
        its read is not read, and the next poll resets onto the new file. A new test, run on Windows too,
@@ -513,6 +515,8 @@ Each has a mutation-checked tracker test.
 
 ### The Codev Cloud trial, part 1 (2026-12-10)
 
+(Part 2, through staging's real edge, follows this part's results.)
+
 Run by codev-cloud's builder spir-47 on this Mac:
 - the cloud's real server (develop 03ef32a), a production build with production's content policy;
 - a scratch Tower from 365ac24cd, connected under a test account, its tunnel through a relay that could
@@ -559,6 +563,38 @@ The results, in its words, summarised:
   page and made Claude Code redraw. That followed R2.6 as approved ("does not change the terminal's size"
   on switching) and SC1.3. The architect ruled to change both, and it is built: see "Fixed in the review
   phase".
+
+### The Codev Cloud trial, part 2: staging's real edge (2026-12-10)
+
+Run by codev-cloud's builder spir-47 on the owner's word, 03:02 to 03:07 UTC:
+- Tower, page and replay at b0245930b (before the R2.6 change, which the trial does not touch);
+- a scratch Tower connected to staging (`cloud-staging.codevos.ai/t/<slug>/`) under a throwaway account,
+  removed from staging after;
+- Chrome 158, headless.
+
+The results:
+- **The stream is not held by the edge: pass.**
+  - The first paragraph was on the card 542 to 576 ms after it was drawn (bound 1.5 s; direct 502 to
+    504; the phone 536).
+  - The swap came 121 to 132 ms after the record (bound 1 s; direct 82 to 84; the phone 53).
+  - Staging added a median of 40 ms per paragraph. The worst was 841 ms for one paragraph of 40 (the
+    next worst 73); outside the cut, the worst was 92 ms.
+  - Paragraphs arrived one at a time, with a median gap of 515 ms, as direct. The only bunch was the
+    paragraphs held during the cut.
+- **Headers: pass.** The page and the stream came over HTTP/2: `text/event-stream`,
+  `no-cache, no-transform`, `X-Accel-Buffering: no`, no `Content-Encoding`. Idle for 40 s, the stream's
+  pings came 15.05 s apart, each with its flush comment.
+- **Content policy: pass.** 0 violations and 0 requests outside the Tower's prefix, desktop and phone.
+- **Reconnect mid-reply: pass.** The tunnel was cut for 4 s at paragraph 10, with TLS end to end. Tower's
+  tunnel connected again 6.7 s after the cut, and the page's stream 0.6 s after that. The 12 paragraphs
+  drawn in the gap came on reconnect: the reply was whole, nothing came twice and nothing was out of
+  order.
+- **Phone, 390×844: pass.** The live card streamed all 40 paragraphs, in order, in text mode, with no
+  overflow and no console line. The earlier phone finding is fixed.
+
+Neither the cloud nor Codev is at fault, and no change is proposed. Not covered by either part: a real
+model's pace, a real phone, and production's edge (Cloudflare in front of Railway there; staging has none,
+as the cloud's architect understands it).
 
 ### Not done from the plan
 
@@ -1060,7 +1096,8 @@ Hot tier: no change. `lessons-critical.md` holds its 10 lessons, and none of the
 
 - `packages/codev/src/agent-farm/__tests__/peer-pipeline.test.ts` › "a backlog of held mail › drains
   in order against R's own limit with C's raised, none refused" failed on this branch's Windows runs
-  48450077876 and 48454155034: `expected [] to have a length of 30 but got +0`, after 27.6 s. This branch touches
+  48450077876 and 48454155034: `expected [] to have a length of 30 but got +0`, after 27.6 s. It passed
+  on run 48460702670. This branch touches
   no peer code. The same file failed on bugfix-2161's Windows run 48442124202 ("a fresh send refused
   for rate …"), and passed on other branches' runs. Left running, not skipped.
 
