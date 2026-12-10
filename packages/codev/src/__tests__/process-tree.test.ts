@@ -128,6 +128,31 @@ describe('killSessionTree on POSIX', () => {
       expect(kill.mock.calls.filter(([, s]) => s === 'SIGTERM').map(([target]) => target)).toEqual([-100, -101, -102]);
     });
 
+    it('signals a descendant the second read shows under the root even when its start time could not be read', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.setSystemTime(NOW);
+      // A failed ps or /proc read leaves 101's start time unknown; the PTY child is still there.
+      const table = [{ pid: 100, ppid: 1, pgid: 100 }, { pid: 101, ppid: 100, pgid: 101 }, { pid: 102, ppid: 101, pgid: 102 }];
+      const kill = vi.fn();
+      const result = await killSessionTree(100, {
+        kill,
+        escalateAfterMs: 5000,
+        groupTable: async () => table,
+        startTime: async (pid) => (pid === 101 ? null : NOW - 5_000),
+      });
+      expect(kill.mock.calls.filter(([, s]) => s === 'SIGTERM').map(([target]) => target)).toEqual([-100, -101, -102]);
+      // Recorded without a start time, so the caller's wait follows it while it answers.
+      expect(result.snapshot.members).toEqual([{ pid: 101, creationTime: null }, { pid: 102, creationTime: NOW - 5_000 }]);
+
+      kill.mockClear();
+      await vi.advanceTimersByTimeAsync(5000);
+      // No proof of identity: never SIGKILLed by its pid, only through the root's group.
+      const sigkills = kill.mock.calls.filter(([, s]) => s === 'SIGKILL').map(([target]) => target);
+      expect(sigkills).not.toContain(101);
+      expect(sigkills).not.toContain(-101);
+      expect(sigkills).toContain(-102);
+    });
+
     it('signals the group a descendant set between the reads, not the one it left', async () => {
       const first = [{ pid: 100, ppid: 1, pgid: 100 }, { pid: 101, ppid: 100, pgid: 100 }];
       const second = [first[0], { pid: 101, ppid: 100, pgid: 101 }]; // setpgrp or setsid in between
