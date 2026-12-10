@@ -204,7 +204,7 @@ describe('PtySession.attachShellper adopt-path gate seed (Spec 1313 round 2, fai
       const full = Buffer.from(loadGz(file), 'utf8');
       const session = makeSessionAt(139, 65);
       // Exactly what tower-terminals' adopt/reconnect sites now do.
-      session.attachShellper(makeFakeClient(), capRingSeed(full, 'adopt-1'), 1234, undefined, full);
+      session.attachShellper(makeFakeClient(), capRingSeed(full, 'adopt-1'), 1234, undefined, { mirrorSeed: full, adopted: true });
 
       // These captures are TRUE idle empty-composer screens: with the mirror fed the
       // full replay, the adopt-path tear (and its delivery HOLD) is gone.
