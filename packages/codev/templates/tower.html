@@ -221,6 +221,15 @@
       overflow-wrap: anywhere;
     }
 
+    .peer-coordinator {
+      font-size: 12px;
+      color: var(--text-primary);
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 6px;
+    }
+
     .peer-mark {
       margin-top: 6px;
       font-size: 13px;
@@ -1395,6 +1404,12 @@
       return tower.mayMessage.map((g) => `${escapeHtml(String(g.recipient))} (${peerModeText(g.mode)})`).join(', ');
     }
 
+    // What one Tower may read here by its own grants (Spec 2125); null when nothing.
+    function peerMayRead(tower) {
+      if (!Array.isArray(tower.mayRead) || tower.mayRead.length === 0) return null;
+      return tower.mayRead.map((g) => escapeHtml(String(g.recipient))).join(', ');
+    }
+
     // What a mark on a peer says, as `afx peer list` words it (gaps G10, G12, G15).
     function peerMarkText(mark) {
       switch (mark.mark) {
@@ -1419,18 +1434,36 @@
     function renderPeerRow(tower) {
       const marks = tower.marks || [];
       const online = !!tower.online;
+      // Spec 2125: the account's coordinator is marked, with what it may do here as the coordinator.
+      const coordinator = tower.coordinator === true;
+      const mayRead = peerMayRead(tower);
       return `
         <div class="peer-row${marks.length > 0 ? ' peer-row--marked' : ''}" data-testid="peer-row" data-peer="${escapeHtml(String(tower.name))}">
           <div class="peer-head">
             <span class="status-dot ${online ? 'running' : 'stopped'}"></span>
             <span class="peer-name">${escapeHtml(String(tower.name))}</span>
+            ${coordinator ? `<span class="peer-coordinator" data-testid="peer-coordinator">the account's coordinator</span>` : ''}
             <span class="peer-online" data-testid="peer-online">${online ? 'online' : 'offline'}</span>
             <span class="peer-its-switch">· ${peerItsSwitch(tower.remoteMessaging)}</span>
           </div>
           <div class="peer-may" data-testid="peer-may">May message this Tower: ${peerMayMessage(tower)}</div>
+          ${mayRead === null ? '' : `<div class="peer-may" data-testid="peer-may-read">May read here: ${mayRead}</div>`}
+          ${coordinator ? `<div class="peer-may" data-testid="peer-as-coordinator">As the account's coordinator: ${escapeHtml(String(tower.asCoordinator || 'may not message or read this Tower'))}</div>` : ''}
           ${marks.map((m) => `<div class="peer-mark" data-testid="peer-mark" data-mark="${escapeHtml(String(m.mark))}">⚠ ${peerMarkText(m)}</div>`).join('')}
         </div>
       `;
+    }
+
+    // The coordinator reminder (Spec 2125), line by line, as text; '' when it is not shown.
+    function peersCoordinatorReminder(panel) {
+      if (typeof panel.coordinatorReminder !== 'string' || panel.coordinatorReminder === '') return '';
+      // The command the reminder ends with is shown as the panel shows commands; the rest is text.
+      const command = 'afx peer coordinator allow';
+      const lines = panel.coordinatorReminder
+        .split('\n')
+        .map((line) => (line.endsWith(`: ${command}`) ? `${escapeHtml(line.slice(0, -command.length))}<code>${command}</code>` : escapeHtml(line)))
+        .join('<br>');
+      return `<p class="peers-note peers-note--warn" data-testid="peers-coordinator-reminder">${lines}</p>`;
     }
 
     // Why the list shown is not a fresh one, and what to do; null when it is fresh or recent.
@@ -1538,10 +1571,11 @@
         <section class="peers-section" data-testid="peers-panel">
           <h2 class="section-header">Peers</h2>
           <p class="peers-switch" data-testid="peers-switch" data-state="${on ? 'on' : 'off'}">${switchLine}</p>
+          ${peersCoordinatorReminder(panel)}
           ${viaCloudNote}
           ${list}
           ${notes.map((n) => `<p class="peers-note${n.warn ? ' peers-note--warn' : ''}" data-testid="${n.testid || 'peers-note'}">${n.text}</p>`).join('')}
-          <p class="peers-foot">More: <code>afx peer list</code> · <code>afx peer grants</code> · <code>afx peer log</code></p>
+          <p class="peers-foot">More: <code>afx peer list</code> · <code>afx peer grants</code> · <code>afx peer coordinator</code> · <code>afx peer log</code></p>
         </section>
       `;
     }

@@ -36,8 +36,8 @@
 
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import type { PeerHeldReason } from '@cluesmith/codev-types';
-import { readWireSenderAddress, SLUG_PATTERN, STATEMENT_FIELD_RULES } from '../peer/contract.js';
+import { PEER_COORDINATOR_ROLE, type PeerHeldReason } from '@cluesmith/codev-types';
+import { isRoleList, readWireSenderAddress, SLUG_PATTERN, STATEMENT_FIELD_RULES } from '../peer/contract.js';
 import {
   getAccepted,
   insertAccepted,
@@ -290,7 +290,18 @@ function checkRemoteSender(value: unknown): MailboxRemoteSender {
     address = readWireSenderAddress(v.address);
     if (address === null) throw new Error('inbox: a remote sender address does not fit the payload rules');
   }
-  return { towerId: v.towerId, towerSlug: v.towerSlug, address };
+  // Spec 2125: the statement's role rule (C-4). Absent reads as none; none is not stored. Roles
+  // are stored with the registration they were vouched under, and only with it.
+  if (v.roles !== undefined && !isRoleList(v.roles)) throw new Error('mailbox: a remote sender\'s roles do not fit the role rule');
+  const roles = v.roles ?? [];
+  if (roles.length === 0) {
+    if (v.registration !== undefined) throw new Error('mailbox: a remote sender names a registration only with the roles vouched under it');
+    return { towerId: v.towerId, towerSlug: v.towerSlug, address };
+  }
+  if (typeof v.registration !== 'string' || v.registration.length === 0) {
+    throw new Error('mailbox: a remote sender\'s roles need the registration they were vouched under');
+  }
+  return { towerId: v.towerId, towerSlug: v.towerSlug, address, roles: [...roles], registration: v.registration };
 }
 
 /**
@@ -679,6 +690,26 @@ export function countReleasedWaiting(db: Database.Database, peerTowerId?: string
       ? db.prepare(`SELECT COUNT(*) AS n FROM mailbox WHERE ${where}`).get()
       : db.prepare(`SELECT COUNT(*) AS n FROM mailbox WHERE ${where} AND remote_tower_id = ?`).get(peerTowerId)
   ) as { n: number };
+  return row.n;
+}
+
+/**
+ * Of {@link countReleasedWaiting}'s rows, those that arrived from the account's coordinator (Spec
+ * 2125: the roles their statement vouched for, as the row recorded them), whichever Tower held the
+ * role then: what `afx peer revoke --coordinator` says still waits. Only rows vouched under
+ * `registration`, the one Tower holds now, count: a coordinator vouched under an earlier
+ * registration (possibly another account's) is not this account's. With none, nothing counts.
+ */
+export function countReleasedWaitingFromCoordinator(db: Database.Database, registration: string | null): number {
+  if (registration === null) return 0;
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM mailbox
+       WHERE status = 'held' AND release_hold = 0 AND released_at IS NOT NULL AND remote_tower_id IS NOT NULL
+         AND json_extract(remote_sender, '$.registration') = ?
+         AND EXISTS (SELECT 1 FROM json_each(remote_sender, '$.roles') WHERE value = ?)`,
+    )
+    .get(registration, PEER_COORDINATOR_ROLE) as { n: number };
   return row.n;
 }
 

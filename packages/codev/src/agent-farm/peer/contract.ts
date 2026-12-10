@@ -26,15 +26,21 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { isIPv4 } from 'node:net';
 import {
+  PEER_COORDINATOR_ROLE,
   PEER_FRESHNESS_MS,
   PEER_MAX_ANSWER_BYTES,
   PEER_MAX_BODY_BYTES,
   PEER_MAX_DETAIL_CHARS,
   PEER_MAX_PAYLOAD_BYTES,
+  PEER_MAX_ROLES,
   PEER_MAX_STATEMENT_HEADER_BYTES,
   PEER_MESSAGE_LIFETIME_MS,
   PEER_PROTOCOL_VERSION,
   PEER_PROTOCOLS_SPOKEN,
+  PEER_QUERY_WHATS,
+  PEER_READ_MAX_CURSOR_CHARS,
+  PEER_READ_NAMES,
+  PEER_ROLE_NAME_PATTERN,
   type PeerAnswer,
   type PeerAnswerReason,
   type PeerCloudLimits,
@@ -48,8 +54,11 @@ import {
   type PeerMessagePayload,
   type PeerOutcome,
   type PeerQueryPayload,
+  type PeerReadName,
+  type PeerReadPage,
   type PeerReceiverRefusalReason,
   type PeerRequestKind,
+  type PeerRole,
   type PeerStatement,
   type PeerSwitchState,
   type PeerUnavailableReason,
@@ -191,6 +200,21 @@ const LINE_ENDINGS = /\r\n|\r|\u2028|\u2029/g;
  */
 export function normalizeRemoteBody(text: string): string {
   return text.replace(LINE_ENDINGS, '\n').replace(REMOVED_PATTERN, '');
+}
+
+const LONE_SURROGATES = /[\uD800-\uDFFF]/gu;
+
+/**
+ * `text` without the excluded code points and without lone surrogates: what the receiving Tower
+ * does to every string a read carries (Spec 2125 section 6, "Bounds").
+ */
+export function withoutExcludedCodePoints(text: string): string {
+  return text.replace(LONE_SURROGATES, '').replace(EXCLUDED_PATTERN_GLOBAL, '');
+}
+
+/** Does `text` hold an excluded code point or a lone surrogate? The asking Tower refuses a read string that does. */
+export function holdsExcludedCodePoint(text: string): boolean {
+  return EXCLUDED_PATTERN.test(text) || LONE_SURROGATE.test(text);
 }
 
 /** An answer's `detail`, made safe to print: no excluded code point, at most 500 characters. */
@@ -382,8 +406,28 @@ function isStatementEmail(value: unknown): boolean {
   return bytes >= MIN_EMAIL_BYTES && bytes <= MAX_EMAIL_BYTES;
 }
 
-/** Every field of a version 1 statement, and the rule its value must fit. */
-export const STATEMENT_FIELD_RULES: { readonly [Field in keyof PeerStatement]: (value: unknown) => boolean } = {
+/**
+ * A list of roles under Spec 2125's rule (C-4, C-5): an array of at most 8 strings, each a role
+ * name, none repeated. Names this Tower does not know fit the rule and are ignored by readers.
+ */
+export function isRoleList(value: unknown): value is string[] {
+  if (!Array.isArray(value) || value.length > PEER_MAX_ROLES) return false;
+  const seen = new Set<string>();
+  for (const role of value) {
+    if (typeof role !== 'string' || !PEER_ROLE_NAME_PATTERN.test(role) || seen.has(role)) return false;
+    seen.add(role);
+  }
+  return true;
+}
+
+/** The statement's fields that every version 1 statement carries. */
+type RequiredStatementField = Exclude<keyof PeerStatement, 'fromTowerRoles'>;
+
+/**
+ * Every field a version 1 statement must carry, and the rule its value must fit. The one optional
+ * field, `fromTowerRoles`, is read by its own rule (`isRoleList`) when present.
+ */
+export const STATEMENT_FIELD_RULES: { readonly [Field in RequiredStatementField]: (value: unknown) => boolean } = {
   v: (value) => isJsonInteger(value, 1),
   kind: (value) => value === 'message' || value === 'query',
   toTowerId: matches(CLOUD_ID_PATTERN),
@@ -399,16 +443,36 @@ export const STATEMENT_FIELD_RULES: { readonly [Field in keyof PeerStatement]: (
   payloadSha256: matches(SHA256_HEX_PATTERN),
 };
 
-const STATEMENT_FIELDS = Object.keys(STATEMENT_FIELD_RULES) as Array<keyof PeerStatement>;
+const STATEMENT_FIELDS = Object.keys(STATEMENT_FIELD_RULES) as RequiredStatementField[];
 
-/** The statement's fields if every one is present and fits its rule; unknown fields are dropped. */
+/**
+ * The statement's fields if every required one is present and fits its rule, and
+ * `fromTowerRoles`, when present, fits the role rule (a present value outside it fails, as
+ * C-4 says); unknown fields are dropped.
+ */
 function readStatementFields(object: Record<string, unknown>): PeerStatement | null {
   for (const field of STATEMENT_FIELDS) {
     if (!Object.hasOwn(object, field) || !STATEMENT_FIELD_RULES[field](object[field])) return null;
   }
+  const hasRoles = Object.hasOwn(object, 'fromTowerRoles');
+  if (hasRoles && !isRoleList(object.fromTowerRoles)) return null;
   const statement = {} as Record<keyof PeerStatement, unknown>;
   for (const field of STATEMENT_FIELDS) statement[field] = object[field];
+  if (hasRoles) statement.fromTowerRoles = [...(object.fromTowerRoles as string[])];
   return statement as unknown as PeerStatement;
+}
+
+/**
+ * The roles this Tower knows in a list: absent reads as none, and unknown names are ignored. One
+ * role is known today (`PeerRole`); a second one changes this and the one-coordinator count together.
+ */
+function knownRoles(roles: readonly string[] | undefined): PeerRole[] {
+  return roles?.includes(PEER_COORDINATOR_ROLE) ? [PEER_COORDINATOR_ROLE] : [];
+}
+
+/** The known roles a verified statement says its sending Tower holds (C-4). */
+export function statementRoles(statement: PeerStatement): PeerRole[] {
+  return knownRoles(statement.fromTowerRoles);
 }
 
 // ===========================================================================
@@ -626,10 +690,37 @@ export function encodeMessagePayload(message: {
   return finishPayload(JSON.stringify(payload));
 }
 
-/** Serialise the payload of kind `query`. */
-export function encodeQueryPayload(sentAt: number): PayloadEncodeResult {
+/** What a read query names (Spec 2125 section 7): the read, and a workspace and a page cursor when it has them. */
+export interface ReadQuery {
+  what: PeerReadName;
+  workspace?: string;
+  page?: string;
+}
+
+/** A page cursor as the query carries it: 1 to 512 base64url characters. */
+const CURSOR_PATTERN = new RegExp(`^[A-Za-z0-9_-]{1,${PEER_READ_MAX_CURSOR_CHARS}}$`);
+
+function isReadQueryWorkspace(value: unknown): value is string {
+  return typeof value === 'string' && isAddressComponent(value);
+}
+
+/** Serialise the payload of kind `query`: discovery without `read`, else the read it names. */
+export function encodeQueryPayload(sentAt: number, read?: ReadQuery): PayloadEncodeResult {
   if (!isJsonInteger(sentAt, 0)) return { ok: false, reason: 'malformed' };
-  const payload: PeerQueryPayload = { sentAt, what: 'addresses' };
+  if (read === undefined) return finishPayload(JSON.stringify({ sentAt, what: 'addresses' } satisfies PeerQueryPayload));
+  if (
+    !(PEER_READ_NAMES as readonly unknown[]).includes(read.what) ||
+    (read.workspace !== undefined && !isReadQueryWorkspace(read.workspace)) ||
+    (read.page !== undefined && !(typeof read.page === 'string' && CURSOR_PATTERN.test(read.page)))
+  ) {
+    return { ok: false, reason: 'malformed' };
+  }
+  const payload: PeerQueryPayload = {
+    sentAt,
+    what: read.what,
+    ...(read.workspace === undefined ? {} : { workspace: read.workspace }),
+    ...(read.page === undefined ? {} : { page: read.page }),
+  };
   return finishPayload(JSON.stringify(payload));
 }
 
@@ -714,15 +805,36 @@ export function readMessagePayload(bytes: Uint8Array, now: number): PayloadReadR
   return { ok: true, payload: { sentAt, to, from, body } };
 }
 
-/** R's step 12 for kind `query`. */
+/**
+ * R's step 12 for kind `query`: discovery (`addresses`, and nothing else), or a read (Spec 2125
+ * section 7) with an optional `workspace` that is an address component and an optional `page` of
+ * 1 to 512 base64url characters. Anything else is `malformed`, which is also how a Tower older than
+ * reads answers a read.
+ */
 export function readQueryPayload(bytes: Uint8Array, now: number): PayloadReadResult<PeerQueryPayload> {
   const parsed = parseJsonObject(bytes);
   if (!parsed.ok || parsed.duplicateKeys) return { ok: false, reason: 'malformed' };
-  const { sentAt, what } = parsed.value;
-  if (!isJsonInteger(sentAt, 0) || what !== 'addresses') return { ok: false, reason: 'malformed' };
+  const { sentAt, what, workspace, page } = parsed.value;
+  if (!isJsonInteger(sentAt, 0)) return { ok: false, reason: 'malformed' };
+  let payload: PeerQueryPayload;
+  if (what === 'addresses') {
+    if (workspace !== undefined || page !== undefined) return { ok: false, reason: 'malformed' };
+    payload = { sentAt, what };
+  } else if ((PEER_READ_NAMES as readonly unknown[]).includes(what)) {
+    if (workspace !== undefined && !isReadQueryWorkspace(workspace)) return { ok: false, reason: 'malformed' };
+    if (page !== undefined && !(typeof page === 'string' && CURSOR_PATTERN.test(page))) return { ok: false, reason: 'malformed' };
+    payload = {
+      sentAt,
+      what: what as PeerReadName,
+      ...(workspace === undefined ? {} : { workspace }),
+      ...(page === undefined ? {} : { page }),
+    };
+  } else {
+    return { ok: false, reason: 'malformed' };
+  }
   const refusal = sentAtRefusal(sentAt, now);
   if (refusal !== null) return { ok: false, reason: refusal };
-  return { ok: true, payload: { sentAt, what } };
+  return { ok: true, payload };
 }
 
 // ===========================================================================
@@ -802,9 +914,16 @@ export type ReceiverAnswer =
   | { outcome: 'held'; reason: PeerHeldReason; duplicate?: boolean; detail?: string }
   | {
       outcome: 'refused';
-      reason: Exclude<PeerReceiverRefusalReason, 'unsupported-version' | 'rate-limited'>;
+      reason: Exclude<PeerReceiverRefusalReason, 'unsupported-version' | 'rate-limited' | 'busy'>;
       detail?: string;
       duplicate?: boolean;
+    }
+  | {
+      outcome: 'refused';
+      /** Spec 2125: a read not built within its deadline. Given only to a read. */
+      reason: 'busy';
+      retryAfterSec: number;
+      detail?: string;
     }
   | {
       outcome: 'refused';
@@ -836,19 +955,21 @@ export function encodeReceiverAnswer(answer: ReceiverAnswer): EncodedAnswer {
 }
 
 /**
- * Encode R's answer to a discovery query. An address that does not fit section 4's rules
- * cannot be reached from another Tower and is left out (S would refuse the whole answer
- * over it). If the rest do not fit the answer cap, as many as fit are kept, in order, and
- * `truncated` is `true`.
+ * Encode R's answer to a discovery query: the addresses, and the reads the asker may make (Spec
+ * 2125, `reads`; known names, each once, in the wire's order). An address that does not fit
+ * section 4's rules cannot be reached from another Tower and is left out (S would refuse the
+ * whole answer over it). If the rest do not fit the answer cap, as many as fit are kept, in
+ * order, and `truncated` is `true`; `reads` is always kept.
  */
-export function encodeDiscoveryAnswer(addresses: readonly PeerDiscoveredAddress[]): EncodedAnswer {
+export function encodeDiscoveryAnswer(addresses: readonly PeerDiscoveredAddress[], reads: readonly PeerReadName[]): EncodedAnswer {
   const entries: string[] = [];
   for (const entry of addresses) {
     const address = readWireAddress(entry.address, true);
     if (address !== null) entries.push(JSON.stringify({ address, live: entry.live }));
   }
+  const readsJson = JSON.stringify(knownReads(reads));
   const answerWith = (truncated: boolean, kept: string[]) =>
-    `{"v":${PEER_PROTOCOL_VERSION},"outcome":"answered","truncated":${truncated},"addresses":[${kept.join(',')}]}`;
+    `{"v":${PEER_PROTOCOL_VERSION},"outcome":"answered","truncated":${truncated},"addresses":[${kept.join(',')}],"reads":${readsJson}}`;
 
   let json = answerWith(false, entries);
   if (utf8ByteLength(json) > PEER_MAX_ANSWER_BYTES) {
@@ -864,6 +985,28 @@ export function encodeDiscoveryAnswer(addresses: readonly PeerDiscoveredAddress[
     }
     json = answerWith(true, kept);
   }
+  return encodeAnswerJson('answered', json);
+}
+
+/** The read names this Tower knows among `names`, each once, in the wire's order; the rest are dropped. */
+function knownReads(names: readonly unknown[]): PeerReadName[] {
+  return PEER_READ_NAMES.filter((name) => names.includes(name));
+}
+
+/**
+ * The JSON of one page of a read (Spec 2125 section 7), its envelope first:
+ * `{ "v", "outcome", "read", "next", "unlisted", "<read>" }`.
+ */
+export function readPageJson(page: PeerReadPage): string {
+  const object = (page as unknown as Record<string, unknown>)[page.read];
+  return JSON.stringify({ v: page.v, outcome: page.outcome, read: page.read, next: page.next, unlisted: page.unlisted, [page.read]: object });
+}
+
+/**
+ * Encode one page of a read; `json`, when given, is its {@link readPageJson} already made. It must
+ * fit the answer cap: past it this throws, as every encoder here does.
+ */
+export function encodeReadAnswer(page: PeerReadPage, json: string = readPageJson(page)): EncodedAnswer {
   return encodeAnswerJson('answered', json);
 }
 
@@ -885,6 +1028,7 @@ const RECEIVER_REFUSAL_REASONS: readonly PeerReceiverRefusalReason[] = [
   'mismatch',
   'dismissed',
   'malformed',
+  'busy',
 ];
 
 /** The outcomes R may give, by the kind of request. */
@@ -944,8 +1088,31 @@ export interface ClassifiedAnswer {
   status: number | null;
   outcome: PeerOutcome;
   reason: PeerAnswerReason | PeerLocalAnswerReason | null;
-  /** The validated body, when the answer carried the contract's. */
+  /** The validated body, when the answer carried the contract's. `null` for a read's page, which is in {@link page}. */
   answer: PeerAnswer | null;
+  /** A read's page (Spec 2125), set only when a read was answered: its envelope checked, its object not yet. */
+  page?: ReadAnswerPage;
+  /** The size in bytes of the receiving Tower's answer (status 200), whether or not it fit; absent for any other status. */
+  size?: number;
+}
+
+/** What a query expects back (Spec 2125): discovery's addresses, or the page of one read. */
+export type QueryExpectation = 'addresses' | PeerReadName;
+
+/** What S asked, which fixes the answers R may give: a message, or a query and what it expects back. */
+export type RelayAsked = { kind: 'message' } | { kind: 'query'; expect: QueryExpectation };
+
+/**
+ * One page of a read as S takes it from the relay (Spec 2125 section 7): `read` is the read asked,
+ * `next` null or a cursor within the cursor rule, `unlisted` a non-negative integer, and the read's
+ * object a plain object. The object is not checked here: `validateReadPage` (`reads.ts`) reads it
+ * against the read's rules.
+ */
+export interface ReadAnswerPage {
+  read: PeerReadName;
+  next: string | null;
+  unlisted: number;
+  object: Record<string, unknown>;
 }
 
 function isMediaTypeJson(contentType: string | undefined): boolean {
@@ -953,12 +1120,21 @@ function isMediaTypeJson(contentType: string | undefined): boolean {
 }
 
 /** Who an answer's status says decided, which fixes the outcomes and fields its body may have. */
-type AnswerSource = { decidedBy: 'receiver'; kind: PeerRequestKind } | { decidedBy: 'cloud'; status: number };
+type AnswerSource = ({ decidedBy: 'receiver' } & RelayAsked) | { decidedBy: 'cloud'; status: number };
+
+/** An answer's body as S reads it: the contract's answer, or a read's answered page, which carries no discovery fields. */
+type AnswerBody = { answer: PeerAnswer; page: null } | { answer: null; page: ReadAnswerPage };
+
+/**
+ * `busy` refuses only a read (Spec 2125): a message or a discovery query refused `busy` does not
+ * fit, and is `tower-error` (a message's is held as one).
+ */
+const NOT_A_READ_REFUSAL_REASONS = RECEIVER_REFUSAL_REASONS.filter((reason) => reason !== 'busy');
 
 function allowedReasons(source: AnswerSource, outcome: PeerOutcome): readonly string[] {
   if (source.decidedBy === 'cloud') return CLOUD_ANSWERS[source.status]?.reasons ?? [];
   if (outcome === 'held') return HELD_REASONS;
-  if (outcome === 'refused') return RECEIVER_REFUSAL_REASONS;
+  if (outcome === 'refused') return source.kind === 'query' && source.expect !== 'addresses' ? RECEIVER_REFUSAL_REASONS : NOT_A_READ_REFUSAL_REASONS;
   return [];
 }
 
@@ -976,7 +1152,7 @@ function allowedOutcomes(source: AnswerSource): readonly PeerOutcome[] {
  * a reason the outcome does not have, and fields only a 200 carries (`detail`,
  * `duplicate`) when C answered, are dropped.
  */
-function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, source: AnswerSource): PeerAnswer | null {
+function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, source: AnswerSource): AnswerBody | null {
   if (!isMediaTypeJson(call.contentType) || call.body.length > PEER_MAX_ANSWER_BYTES) return null;
   const parsed = parseJsonObject(call.body);
   if (!parsed.ok || parsed.duplicateKeys) return null;
@@ -993,8 +1169,10 @@ function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, sour
     if (!reasons.includes(body.reason as string)) return null;
     out.reason = body.reason;
   }
-  // Fields that go with a reason are read only with the reason the outcome accepted.
-  if (out.reason === 'rate-limited' && body.retryAfterSec !== undefined) {
+  // Fields that go with a reason are read only with the reason the outcome accepted. A refused
+  // `busy` (a read) carries `retryAfterSec`; a held `busy` (a message) never does.
+  const retries = out.reason === 'rate-limited' || (outcome === 'refused' && out.reason === 'busy');
+  if (retries && body.retryAfterSec !== undefined) {
     if (!isJsonInteger(body.retryAfterSec, 0)) return null;
     out.retryAfterSec = body.retryAfterSec;
   }
@@ -1013,6 +1191,10 @@ function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, sour
       out.duplicate = body.duplicate;
     }
   }
+  if (outcome === 'answered' && source.decidedBy === 'receiver' && source.kind === 'query' && source.expect !== 'addresses') {
+    const page = readPageEnvelope(body, source.expect);
+    return page === null ? null : { answer: null, page };
+  }
   if (outcome === 'answered') {
     if (typeof body.truncated !== 'boolean' || !Array.isArray(body.addresses)) return null;
     const addresses: PeerDiscoveredAddress[] = [];
@@ -1023,8 +1205,27 @@ function readAnswerBody(call: Extract<RelayCallResult, { answered: true }>, sour
     }
     out.addresses = addresses;
     out.truncated = body.truncated;
+    // Spec 2125: the reads the asker may make, from a receiving Tower that knows reads. A list of
+    // names; names this Tower does not know are dropped. Absent from an older receiving Tower.
+    if (body.reads !== undefined) {
+      if (!Array.isArray(body.reads) || !body.reads.every((name) => typeof name === 'string')) return null;
+      out.reads = knownReads(body.reads);
+    }
   }
-  return out as unknown as PeerAnswer;
+  return { answer: out as unknown as PeerAnswer, page: null };
+}
+
+/**
+ * A read's answered envelope (Spec 2125 section 7): the read asked, `next` null or a cursor,
+ * `unlisted` a non-negative integer, and the read's object a plain object; `null` when any does not
+ * fit. The other fields of the envelope are dropped.
+ */
+function readPageEnvelope(body: Record<string, unknown>, read: PeerReadName): ReadAnswerPage | null {
+  const { next, unlisted } = body;
+  const object = body[read];
+  if (body.read !== read || !isJsonInteger(unlisted, 0) || !isPlainObject(object)) return null;
+  if (next !== null && !(typeof next === 'string' && CURSOR_PATTERN.test(next))) return null;
+  return { read, next, unlisted, object };
 }
 
 function reasonOf(answer: PeerAnswer): PeerAnswerReason | null {
@@ -1040,24 +1241,30 @@ function cloudUnreachable(status: number | null): ClassifiedAnswer {
  * Section 6 from S's side: who decided, and what. Who decided comes from the status
  * alone. `relayStated` is whether this cloud has ever stated a relay (its last `auth_ok`
  * carried a `relay` object, or its last listing a non-null `relay`); it decides what a
- * `404` without the body means.
+ * `404` without the body means. A query's `expect` chooses how an `answered` body is read
+ * (Spec 2125): discovery's addresses, as before, or a read's page envelope, which lands in
+ * `page` with its object unchecked.
  */
-export function classifyRelayAnswer(
-  call: RelayCallResult,
-  context: { kind: PeerRequestKind; relayStated: boolean },
-): ClassifiedAnswer {
+export function classifyRelayAnswer(call: RelayCallResult, context: RelayAsked & { relayStated: boolean }): ClassifiedAnswer {
+  // A query names what it expects back: the `answered` branch is chosen by it, never guessed.
+  if (context.kind === 'query' && !(PEER_QUERY_WHATS as readonly unknown[]).includes(context.expect)) {
+    throw new Error(`classifyRelayAnswer: a query must name what it expects back, got ${JSON.stringify(context.expect)}`);
+  }
   if (!call.answered) return cloudUnreachable(null);
 
   if (call.status === 200) {
-    const answer = readAnswerBody(call, { decidedBy: 'receiver', kind: context.kind });
-    if (answer === null) {
+    const asked: RelayAsked = context.kind === 'query' ? { kind: 'query', expect: context.expect } : { kind: 'message' };
+    const body = readAnswerBody(call, { decidedBy: 'receiver', ...asked });
+    const size = call.body.length;
+    if (body === null) {
       // R's status with a body that does not fit: treated as `tower-error`, and held.
-      return { decidedBy: 'none', status: 200, outcome: 'unavailable', reason: 'tower-error', answer: null };
+      return { decidedBy: 'none', status: 200, outcome: 'unavailable', reason: 'tower-error', answer: null, size };
     }
-    return { decidedBy: 'receiver', status: 200, outcome: answer.outcome, reason: reasonOf(answer), answer };
+    if (body.page !== null) return { decidedBy: 'receiver', status: 200, outcome: 'answered', reason: null, answer: null, page: body.page, size };
+    return { decidedBy: 'receiver', status: 200, outcome: body.answer.outcome, reason: reasonOf(body.answer), answer: body.answer, size };
   }
 
-  const answer = readAnswerBody(call, { decidedBy: 'cloud', status: call.status });
+  const answer = readAnswerBody(call, { decidedBy: 'cloud', status: call.status })?.answer ?? null;
   if (answer !== null) {
     return { decidedBy: 'cloud', status: call.status, outcome: answer.outcome, reason: reasonOf(answer), answer };
   }
@@ -1128,6 +1335,8 @@ export function readPeerListing(bytes: Uint8Array): ListingReadResult {
   if (!isPlainObject(self) || !matches(CLOUD_ID_PATTERN)(self.towerId) || !isListedTowerName(self.slug)) {
     return bad('self is not an object with a Tower id and a Tower name');
   }
+  if (Object.hasOwn(self, 'roles') && !isRoleList(self.roles)) return bad('self.roles is not a list of roles');
+  let coordinators = knownRoles(self.roles as string[] | undefined).length;
 
   if (!isPlainObject(body.limits)) return bad('limits is not an object');
   const limits = {} as PeerCloudLimits;
@@ -1151,22 +1360,62 @@ export function readPeerListing(bytes: Uint8Array): ListingReadResult {
     if (!LISTED_SWITCH_STATES.includes(entry.remoteMessaging as PeerListedSwitchState)) {
       return bad(`${at}.remoteMessaging is not "on", "off" or "unknown"`);
     }
+    if (Object.hasOwn(entry, 'roles') && !isRoleList(entry.roles)) return bad(`${at}.roles is not a list of roles`);
     if (ids.has(entry.towerId as string)) return bad(`${at}.towerId repeats this Tower's or another entry's`);
     if (names.has(entry.slug as string)) return bad(`${at}.slug repeats this Tower's or another entry's`);
+    coordinators += knownRoles(entry.roles as string[] | undefined).length;
+    if (coordinators > 1) return bad(`${at}.roles names a second coordinator in one listing`);
     ids.add(entry.towerId as string);
     names.add(entry.slug as string);
-    towers.push({
+    const tower: PeerListingTower = {
       towerId: entry.towerId as string,
       slug: entry.slug as string,
       online: entry.online,
       protocols: [...entry.protocols],
       remoteMessaging: entry.remoteMessaging as PeerListedSwitchState,
-    });
+    };
+    if (Object.hasOwn(entry, 'roles')) tower.roles = [...(entry.roles as string[])];
+    towers.push(tower);
   }
-  return {
-    ok: true,
-    listing: { v: PEER_PROTOCOL_VERSION, relay, self: { towerId: self.towerId as string, slug: self.slug as string }, limits, towers },
-  };
+  const listedSelf: PeerListing['self'] = { towerId: self.towerId as string, slug: self.slug as string };
+  if (Object.hasOwn(self, 'roles')) listedSelf.roles = [...(self.roles as string[])];
+  return { ok: true, listing: { v: PEER_PROTOCOL_VERSION, relay, self: listedSelf, limits, towers } };
+}
+
+/** Who a fitting listing names as the account's coordinator (C-5): this Tower, another, or none. */
+export type ListingCoordinator = 'self' | { towerId: string; slug: string } | null;
+
+/** The account's coordinator as a listing read by `readPeerListing` names it. */
+export function listingCoordinator(listing: PeerListing): ListingCoordinator {
+  return coordinatorAmong(listing.self.roles, listing.towers);
+}
+
+/**
+ * Does a listing speak of roles at all (Spec 2125, C-5)? Yes when `self` states roles, or some Tower
+ * states a list that is not empty. A cloud that predates roles states them nowhere: its listing
+ * says nothing of the account's coordinator (`not-said`), where one that speaks of roles and names
+ * nobody says there is none. A Tower listed with `roles: []` while `self` states none is read as
+ * saying nothing, because the cached copy keeps a Tower's roles only when it holds one: a listing
+ * just read and the cached copy of it are both read by this one rule, so they never disagree.
+ */
+export function speaksOfRoles(
+  selfRoles: readonly string[] | undefined,
+  towers: readonly Pick<PeerListingTower, 'roles'>[],
+): boolean {
+  return selfRoles !== undefined || towers.some((entry) => entry.roles !== undefined && entry.roles.length > 0);
+}
+
+/**
+ * The account's coordinator among a listing's `self` roles and its Towers: the one rule a listing
+ * just read and the cached copy of one are both read by.
+ */
+export function coordinatorAmong(
+  selfRoles: readonly string[] | undefined,
+  towers: readonly Pick<PeerListingTower, 'towerId' | 'slug' | 'roles'>[],
+): ListingCoordinator {
+  if (knownRoles(selfRoles).length > 0) return 'self';
+  const tower = towers.find((entry) => knownRoles(entry.roles).length > 0);
+  return tower ? { towerId: tower.towerId, slug: tower.slug } : null;
 }
 
 /** Why a call to the listing or the switch-state report did not succeed. */
@@ -1217,7 +1466,7 @@ function cloudRouteFailure(
   const retryableStatus = call.status >= 500 || call.status === 429;
   const reasons = ROUTE_ANSWERS[route][call.status];
   if (reasons !== undefined) {
-    const answer = readAnswerBody(call, { decidedBy: 'cloud', status: call.status });
+    const answer = readAnswerBody(call, { decidedBy: 'cloud', status: call.status })?.answer ?? null;
     const reason = answer === null ? null : reasonOf(answer);
     if (answer !== null && reasons.includes(reason as CloudRouteFailureReason)) {
       const retryAfterSec = 'retryAfterSec' in answer && answer.retryAfterSec !== undefined ? answer.retryAfterSec : null;

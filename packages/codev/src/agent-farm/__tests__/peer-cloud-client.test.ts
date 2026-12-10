@@ -179,7 +179,7 @@ describe('the relay call (section 4)', () => {
     const answer = await clientFor(mbp).relay(message(devvm.towerId));
     expect(answer).toEqual({
       called: true,
-      answer: { decidedBy: 'receiver', status: 200, outcome: 'delivered', reason: null, answer: { v: 1, outcome: 'delivered' } },
+      answer: { decidedBy: 'receiver', status: 200, outcome: 'delivered', reason: null, answer: { v: 1, outcome: 'delivered' }, size: Buffer.byteLength('{"v":1,"outcome":"delivered"}') },
     });
     expect(sessions[0].received).toEqual(['/__tower/peer']);
   });
