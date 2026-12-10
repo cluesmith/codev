@@ -8,14 +8,14 @@ plan_phases:
     status: complete
   - id: dashboard
     title: 'Dashboard and Tower page: draw at the real size, take it when used'
-    status: in_progress
+    status: complete
   - id: vscode
     title: 'VS Code: take the size when used, show a smaller real size'
-    status: pending
+    status: in_progress
   - id: attach
     title: 'afx attach: take the size on start, resize and typing; release on detach'
     status: pending
-current_plan_phase: dashboard
+current_plan_phase: vscode
 gates:
   spec-approval:
     status: approved
@@ -32,12 +32,14 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T20:35:26.665Z'
-updated_at: '2026-12-10T22:48:47.956Z'
+updated_at: '2026-12-10T22:48:55.601Z'
 context_refreshes:
   - boundary: plan-phase:dashboard
     at: '2026-12-10T22:23:33.120Z'
     acknowledged_at: '2026-12-10T22:23:44.691Z'
+  - boundary: plan-phase:vscode
+    at: '2026-12-10T22:48:55.490Z'
