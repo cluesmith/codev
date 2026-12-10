@@ -54,3 +54,19 @@ nobody holding; any `resize` takes the size when nobody holds it (no "first on a
 special case); size nudges are the holder's only, and Tower nudges the app itself when it can't
 give a snapshot; history re-wraps after a shrinking take (one PTY can't avoid it). Every holder
 event is named, told and logged. Sizes are bounded; labels come from a fixed list.
+
+## 2026-12-10 — at spec-approval (owner decision main-215: approve / no-click / hold)
+
+Architect's notes for the plan: (1) rule 9 leans on the #2164 repaint nudge, whose arming PR 2200
+(issue 2199) is changing now: read it before planning around it. (2) PR 2172 (conversation view,
+unmerged) hides the terminal pane while Conversation shows and promises no resize meanwhile: the
+hidden-window rule must cover that pane too.
+
+## 2026-12-10 — spec approved (owner, main-215), plan drafted
+
+Owner's word relayed by main: approve; a click or tap into a terminal takes the size. Recorded in
+the spec. Plan: four steps, Tower holder + endpoint first, then dashboard (with the Playwright
+suite on a scratch Tower), then VS Code, then afx attach. PR 2200 rewrites the #2164 nudge's arm,
+so rule 9's redraw is a new method beside the nudge sharing only its shrink-and-restore step.
+PR 2172's `covered` pane counts as hidden. pty-manager's own WS server has no production caller,
+so it is left alone.
