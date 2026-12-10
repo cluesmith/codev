@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: launch_profiles
     title: Profiles in config, the launch resolver, and afx profiles
-    status: in_progress
+    status: complete
   - id: architect_record_storage
     title: Architect launch record storage (migration, state, import/export)
-    status: pending
+    status: in_progress
   - id: architect_relaunch_from_record
     title: Every Tower architect launch and relaunch runs from its record
     status: pending
@@ -27,7 +27,7 @@ plan_phases:
   - id: docs_and_role
     title: Docs, skill and architect role line in both trees
     status: pending
-current_plan_phase: launch_profiles
+current_plan_phase: architect_record_storage
 gates:
   spec-approval:
     status: approved
@@ -44,12 +44,14 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T07:15:31.804Z'
-updated_at: '2026-12-10T19:42:53.858Z'
+updated_at: '2026-12-10T19:42:59.529Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T14:05:33.238Z'
     acknowledged_at: '2026-12-10T14:06:21.245Z'
+  - boundary: plan-phase:architect_record_storage
+    at: '2026-12-10T19:42:59.529Z'
