@@ -217,6 +217,8 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
       const blob = item.getAsFile();
       if (!blob) continue;
       event.preventDefault();
+      // The image is this handler's: xterm.js would otherwise paste the clipboard's text too.
+      event.stopPropagation();
       term.write('\r\n\x1b[90m[Uploading image...]\x1b[0m');
       uploadPasteImage(blob).then(({ path }) => {
         term.write('\r\x1b[2K');
@@ -405,7 +407,9 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     // On mobile, users paste via long-press menu which fires a native paste event
     // rather than a keyboard shortcut. This also handles image paste from context menu.
     const onNativePaste = (e: Event) => handleNativePaste(e as ClipboardEvent, term, allowImagePaste);
-    containerRef.current.addEventListener('paste', onNativePaste);
+    // Capture phase: a real paste is aimed at xterm.js's focused textarea, whose own handler stops
+    // the event there, so a bubbling listener here never saw one (#2161).
+    containerRef.current.addEventListener('paste', onNativePaste, true);
 
     // Block ESC[3J (clear scrollback) — Claude CLI sends this as part of TUI refresh,
     // which wipes scroll history and resets ydisp to 0, causing scroll-to-top.
@@ -867,7 +871,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       scrollCtrl.dispose();
       decorationManager?.dispose();
       linkProviderDisposable?.dispose();
-      containerRef.current?.removeEventListener('paste', onNativePaste);
+      containerRef.current?.removeEventListener('paste', onNativePaste, true);
       resizeObserver.disconnect();
       document.removeEventListener('visibilitychange', handleVisibility);
       wsRef.current?.close();
