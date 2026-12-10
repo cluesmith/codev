@@ -172,14 +172,23 @@ type Decision =
  * The table, for a message. `fresh` is whether its sender still waits for this answer,
  * which is what decides a `rate-limited` refusal (C4). A `retryAfterSec` of 0 is waited as
  * one second, so a cloud that keeps answering 0 cannot spin the queue.
+ *
+ * `repeated`: the answer is to a call made again after a kept-alive connection dropped the
+ * first (#2188). That first call may have reached the recipient, so a refusal the recipient did
+ * not give itself (the cloud's, its `429` among them, which counts both calls) says only that the
+ * repeat was not taken, nothing of the message: it never ends the row. The row stays held, is
+ * sent again after `retryAfterSec` or the back-off with the same message id, and the recipient
+ * answers that call with the first's state if the first had arrived. The recipient's own answer
+ * is read as any other: it dedupes before it refuses.
  */
-export function decide(answer: ClassifiedAnswer, fresh: boolean): Decision {
+export function decide(answer: ClassifiedAnswer, fresh: boolean, repeated = false): Decision {
   switch (answer.outcome) {
     case 'delivered':
     case 'held':
       return { act: 'accept' };
     case 'refused': {
-      if (answer.reason !== 'rate-limited' || fresh) return { act: 'refuse' };
+      const firstMayHaveArrived = repeated && answer.decidedBy !== 'receiver';
+      if (!firstMayHaveArrived && (answer.reason !== 'rate-limited' || fresh)) return { act: 'refuse' };
       const after = answer.answer !== null && 'retryAfterSec' in answer.answer ? answer.answer.retryAfterSec : undefined;
       return { act: 'hold', waitMs: after === undefined ? null : Math.max(1, after) * 1000 };
     }
@@ -550,7 +559,7 @@ export class Outbox {
     if (run !== 'none') notePeerAnswer(db, row.peerTowerId, run, now);
     if (answer.reason === 'no-relay') this.deps.list.noteNoRelay();
 
-    const decision = decide(answer, fresh);
+    const decision = decide(answer, fresh, call.repeated);
     if (decision.act === 'hold') {
       this.hold(queue, row, { outcome: answer.outcome, reason: answer.reason }, answer, now, decision.waitMs);
       return;
