@@ -150,8 +150,8 @@ describe('killShellperProcesses (Bugfix #389)', () => {
 
     const killed = await killShellperProcesses(worktree);
 
-    // Only each shellper's group could be signalled; neither counts as a stopped tree.
-    expect(killed).toBe(0);
+    // Only each shellper's group could be signalled; each is still a tree cleanup waits on.
+    expect(killed).toBe(2);
     expect(killSpy).toHaveBeenCalledWith(-12345, 'SIGTERM');
     expect(killSpy).toHaveBeenCalledWith(-12346, 'SIGTERM');
     expect(warn.mock.calls.map(([line]) => line)).toEqual([

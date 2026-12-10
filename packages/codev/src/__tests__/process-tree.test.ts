@@ -12,7 +12,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { collectTree } from '../lib/platform/windows/process-tree.js';
-import { killSessionTree, waitForTreeExit, type TreeSnapshot } from '../lib/process-tree.js';
+import { killSessionTree, waitForTreeExit, TreeTableUnreadableError, type TreeSnapshot } from '../lib/process-tree.js';
 import type { ProcessCensusEntry } from '../agent-farm/servers/process-census.js';
 import { forceHostPlatform } from './helpers/host-platform.js';
 
@@ -117,8 +117,11 @@ describe('killSessionTree on POSIX', () => {
     const groupTable = async () => {
       throw new Error('ps failed: timed out');
     };
-    await expect(killSessionTree(4321, { kill, groupTable, startTime: startedLongAgo }))
-      .rejects.toThrow('could not read the process table, so only the process group of 4321 was signalled: ps failed: timed out');
+    const result = killSessionTree(4321, { kill, groupTable, startTime: startedLongAgo });
+    await expect(result).rejects.toThrow('could not read the process table, so only the process group of 4321 was signalled: ps failed: timed out');
+    // What was signalled travels with the error, for a caller that counts or waits on it.
+    await expect(result).rejects.toBeInstanceOf(TreeTableUnreadableError);
+    await expect(result).rejects.toMatchObject({ signaled: true, snapshot: { rootPid: 4321, members: [] } });
     expect(kill.mock.calls).toEqual([[-4321, 'SIGTERM'], [-4321, 'SIGCONT']]);
   });
 
@@ -129,8 +132,9 @@ describe('killSessionTree on POSIX', () => {
     const groupTable = async () => {
       throw new Error('ps failed: timed out');
     };
-    await expect(killSessionTree(4321, { kill, groupTable, startTime: startedLongAgo }))
-      .rejects.toThrow('could not read the process table, so nothing was signalled (process 4321 is gone): ps failed: timed out');
+    const result = killSessionTree(4321, { kill, groupTable, startTime: startedLongAgo });
+    await expect(result).rejects.toThrow('could not read the process table, so nothing was signalled (process 4321 is gone): ps failed: timed out');
+    await expect(result).rejects.toMatchObject({ signaled: false });
   });
 
   it('falls back to the single pid when the group signal fails, only if asked', async () => {
@@ -482,7 +486,7 @@ describe('killSessionTree on Windows', () => {
     forceHostPlatform('linux');
     const kill = vi.fn();
     const terminateJob = vi.fn();
-    await killSessionTree(4321, { kill, jobName: 'J', terminateJob });
+    await killSessionTree(4321, { kill, jobName: 'J', terminateJob, groupTable: async () => [], startTime: async () => 0 });
     expect(terminateJob).not.toHaveBeenCalled();
   });
 
