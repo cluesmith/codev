@@ -51,9 +51,12 @@ const OPTION = /\s-\S/;
  * the line. The script's name anywhere else on a command line does not make a process a shellper
  * (#2201: an agent whose prompt names it, even a prompt that ends in a shellper's launch line).
  *
- * The limit: `ps` joins argv with spaces, so on POSIX a node process given no options whose
- * arguments happen to end in exactly such a line reads the same as a shellper. Windows argv is
- * unquoted first and has the same limit. Every agent Codev starts carries options.
+ * The limits, both ways. `ps` joins argv with spaces, so on POSIX a node process given no options
+ * whose arguments happen to end in exactly such a line reads the same as a shellper (Windows argv
+ * is unquoted first and has the same limit); every agent Codev starts carries options. And a real
+ * shellper whose runtime is named other than `node`/`nodejs`, or whose runtime or script path holds
+ * ` -` before a character, does not read as one: it is left running and named by whatever asks
+ * (cleanup keeps the folder), never stopped as someone else's.
  */
 export function shellperConfigArgument(argvText: string): string | null {
   const text = argvText.trim();

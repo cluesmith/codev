@@ -35,7 +35,7 @@ import { peerOutbox } from '../peer/cloud-wiring.js';
 import { removeGrantsForWorkspace } from '../peer/store.js';
 import { heldOutboxForWorkspace } from '../peer/surfaces.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
-import { shellperArgvText } from '../../terminal/shellper-cmdline.js';
+import { shellperConfigOf } from '../../terminal/shellper-cmdline.js';
 import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js';
 import { parseJsonBody, BodyTooLargeError, refuseOversizedBody } from '../utils/server-utils.js';
 import { listProcessCensus } from './process-census.js';
@@ -306,7 +306,10 @@ async function towerShellpersIn(socketDir: string | null): Promise<TowerShellper
   const census = await listProcessCensus();
   return census
     .filter((entry) => isTowerShellper(entry.cmdline, socketDir))
-    .map((entry) => ({ pid: entry.pid, cwd: readJsonStringField(shellperArgvText(entry.cmdline), 'cwd') }));
+    .map((entry) => {
+      const config = shellperConfigOf(entry.cmdline);
+      return { pid: entry.pid, cwd: config === null ? null : readJsonStringField(config, 'cwd') };
+    });
 }
 
 function existsNoFollow(p: string): boolean {
