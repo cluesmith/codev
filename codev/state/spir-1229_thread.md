@@ -517,3 +517,55 @@ test is down to 7 cases, all stubbed.
 A `codev doctor` line for "your gh is too old for head-bound merges" is not added: I do not know
 which gh release introduced the flag, so the minimum version would be a guess. It goes in the
 review as a possible follow-up.
+
+### Step 7: verify before the merge (plan phase verify_before_merge)
+
+SPIR and ASPIR now verify on the PR's head before the merge, and the human's `verify-approval`
+is asked only on the architect's request (contract 6, ruling main-190).
+
+- `porch verify <id> --ask "<reason>"` records `context.verify_ask_reason` in one commit
+  (`chore(porch): <id> verify asked: <reason>`), pushed. Accepted in any phase until verify's
+  outcome is written. Refused, writing nothing, for an empty reason, a protocol with no `verify`
+  phase, and a finished project (naming the outcome: `skipped: <reason>` / `approved at T`, and
+  `porch rollback <id> verify`). `--ask` and `--skip` are mutually exclusive; `--skip` no longer
+  says "The PR must be merged first", and on a finished project it names the outcome too.
+- `porch done` in `verify` with no ask writes `phase: verified` and
+  `verify_skip_reason: "not requested"` in one commit and leaves the gate exactly as it was. With
+  an ask, or a gate already requested (a legacy record), it requests or keeps `verify-approval`
+  through `requestGate` (so `pr: N` is stamped), and the project waits.
+- `porch approve <id> verify-approval` on a `verified`/`complete` project is refused before any
+  write, naming the outcome and the rollback. Without this, a late approval after the
+  "not requested" skip would invent an approval.
+- `porch status` prints `verify: …` under PHASE for verify-phase protocols; `--json` gains
+  `verify` (the same text after `verify: `, null otherwise).
+- The verify task (`next.ts`) is the pre-merge task: show the head running, write what was run and
+  seen in the thread, commit and push, then `porch done`; then the verify line and what `done`
+  will do. It no longer contains a merge command; the merge task comes from the terminal branch
+  (step 6).
+- The four `protocol.json` verify descriptions (both trees) now say "Pre-merge verification on
+  the PR's head; the human's verify-approval only when asked (porch verify --ask)".
+
+One shared module, `porch/verify-outcome.ts`, answers every verify question (has a verify phase,
+the gate, asked or not, the outcome, the status line, the refusal), so status, the task, `done`,
+`approve` and `verify` cannot disagree.
+
+Two decisions beyond the plan's text:
+- **`porch rollback` drops `verify_skip_reason`** when it rolls back to `verify` or earlier. The
+  skip is verify's outcome, as an approval is, and rollback already resets the gate. Kept, it
+  would make a re-opened verify that later gets approved show two outcomes. An ask is kept: it
+  adds a human decision, and the re-opened verify still owes it.
+- **A legacy record** with `verify-approval` requested and no ask shows
+  `verify: asked — verify-approval requested at T, no reason recorded`, rather than "not asked
+  (recorded as skipped…)", which would be false: it keeps waiting.
+
+Left for phase 11 (text): the porch skills (both trees, `.claude`/`.codex`) still say
+`verify --skip` "Skip post-merge verification"; `codev-skeleton/resources/commands/overview.md`
+says the same (not named in phase 11's file list, but its "post-merge" grep covers it); the
+SPIR/ASPIR `builder-prompt.md` "Verify Phase" sections.
+
+Tests: `spec-1229-verify-ask` (18 cases, real git, injected forge; the CLI flag checks through
+`cli()` with `process.exit` mocked, error paths only so no Tower call). `done-verification`'s
+"done in verify auto-requests verify-approval" now carries an ask, and a sibling case checks the
+no-ask skip. Mutation check, 3 mutants, all killed: no "not requested" branch in `done` (3
+failures), no approve guard (1), rollback keeping the skip (1). Porch directory: 52 files, 854
+tests; the one failure was the `done-verification` case above, updated.

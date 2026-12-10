@@ -68,6 +68,15 @@ import { loadCheckOverrides, resolveConsultationModels, resolveVerifyLanes } fro
 import { parseLaneSkip, formatReviewerCount } from './verdict.js';
 import { notifyTerminal, gateApprovedMessage, gateNoticeCommand } from './notify.js';
 import { requestGate } from './gate-request.js';
+import {
+  VERIFY_NOT_REQUESTED,
+  VERIFY_PHASE,
+  hasVerifyPhase,
+  verifyAsked,
+  verifyFinishedRefusal,
+  verifyGate,
+  verifyLine,
+} from './verify-outcome.js';
 import { gateEnded, gatePrNumber, prStateLine, prStateWords, type PrState } from '../../lib/pr-state.js';
 import { readPrState, readPrStates } from '../../lib/pr-state-read.js';
 import { loadConfig } from '../../lib/config.js';
@@ -256,7 +265,10 @@ async function readStatusPr(workspaceRoot: string, state: ProjectState, protocol
  * file, or null), `gate_pr_state` (`open` | `merged` | `closed` |
  * `not checked`, or null when that PR was not read), `gate_pr_reason` (only
  * with `not checked`), and `gate_waiting` (contract 2's verdict, or null when
- * the phase has no gate). `gate_status` is still the file's word.
+ * the phase has no gate). `gate_status` is still the file's word. It also adds
+ * `verify`: for a protocol with a `verify` phase, the verify line the human
+ * output prints after `verify: ` (`asked — <reason>`, `not asked (…)`, or the
+ * recorded outcome); null for any other protocol.
  */
 export async function status(
   workspaceRoot: string,
@@ -306,6 +318,8 @@ export async function status(
       gate_pr_state: gatePrState?.state ?? null,
       ...(gatePrState?.state === 'not checked' ? { gate_pr_reason: gatePrState.reason } : {}),
       gate_waiting: prRead.gateWaiting,
+      // Spec 1229, contract 6: the verify line, after `verify: `; null with no verify phase.
+      verify: verifyLine(state, protocol),
     };
     process.stdout.write(JSON.stringify(out) + '\n');
     return;
@@ -316,6 +330,8 @@ export async function status(
   console.log(header(`PROJECT: ${state.id} - ${state.title}`));
   console.log(`  PROTOCOL: ${state.protocol}`);
   console.log(`  PHASE: ${state.phase} (${phaseConfig?.name || 'unknown'})`);
+  const verify = verifyLine(state, protocol);
+  if (verify !== null) console.log(`  verify: ${verify}`);
   const stepReview = planStepReviewShape(workspaceRoot, state, protocol);
   if (stepReview) console.log(`  REVIEW PER STEP: ${stepReview}`);
 
@@ -691,6 +707,20 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
     }
   }
 
+  // SPIR/ASPIR verify with no ask (Spec 1229, contract 6): the human's verify-approval is asked
+  // only when the architect asks. Record the skip and finish in one write; the gate is left as it
+  // was, never requested and never approved, so no reader shows it and no approval is invented.
+  if (state.phase === VERIFY_PHASE && verifyGate(protocol) && !verifyAsked(state, protocol)) {
+    state.phase = 'verified';
+    state.context = { ...state.context, verify_skip_reason: VERIFY_NOT_REQUESTED };
+    await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} verify ${VERIFY_NOT_REQUESTED}; protocol complete`);
+    console.log('');
+    console.log(chalk.green.bold('🎉 PROTOCOL COMPLETE'));
+    console.log(`\n  verify: skipped: ${VERIFY_NOT_REQUESTED} (the architect did not ask for the human's verify-approval).`);
+    console.log(`\n  Run: porch next ${state.id} (for the merge task)`);
+    return;
+  }
+
   // Check for gate — auto-request if not yet requested
   const gate = getPhaseGate(protocol, state.phase);
   if (gate && state.gates[gate]?.status !== 'approved') {
@@ -807,6 +837,8 @@ async function advanceProtocolPhase(workspaceRoot: string, state: ProjectState, 
     console.log('');
     console.log(chalk.green.bold('🎉 PROTOCOL COMPLETE'));
     console.log(`\n  Project ${state.id} has completed the ${state.protocol} protocol.`);
+    // The final record is written and pushed; the merge comes after it (Spec 1229, contract 4).
+    console.log(`\n  Run: porch next ${state.id} (it hands the merge task, or says there is none)`);
     return;
   }
 
@@ -950,6 +982,13 @@ export async function approve(
 
   const state = readState(statusPath);
 
+  // A finished project's verify outcome is final (Spec 1229, contract 6): after a skip, approving
+  // verify-approval would invent an approval no human was asked for. Re-opening is a rollback.
+  if (gateName === 'verify-approval') {
+    const refusal = verifyFinishedRefusal(state, loadProtocol(workspaceRoot, state.protocol), `porch approve ${state.id} verify-approval`);
+    if (refusal) throw new Error(refusal);
+  }
+
   // Convenience: for verify-approval, auto-complete porch done if build_complete is false
   if (gateName === 'verify-approval' && state.phase === 'verify' && !state.build_complete) {
     state.build_complete = true;
@@ -1052,11 +1091,9 @@ export async function approve(
   console.log('');
   console.log(chalk.green(`Gate ${gateName} approved.`));
 
-  // For verify-approval: auto-advance to terminal state (convenience — one command)
-  // NOTE: The 'verified' state is committed to the builder branch, which may not
-  // be merged back to main. The closed GitHub Issue serves as the canonical "done"
-  // signal on main. State alignment (making status.yaml on main authoritative) is
-  // tracked as future work per spec 653.
+  // For verify-approval: auto-advance to terminal state (convenience — one command). Verify runs
+  // before the merge (Spec 1229), so this record rides the PR to the base; `advanceProtocolPhase`
+  // says to run `porch next` for the merge task.
   if (gateName === 'verify-approval') {
     await advanceProtocolPhase(workspaceRoot, state, protocol, statusPath, resolver);
   } else if (gateName.startsWith(PHASE_REVIEW_GATE_PREFIX)) {
@@ -1066,6 +1103,63 @@ export async function approve(
     console.log(`\n  Run: porch done ${state.id} (to advance)`);
   }
   console.log('');
+}
+
+/**
+ * porch verify <id> --ask "<reason>"
+ * Records the architect's ask for the human's verify-approval (Spec 1229, contract 6). Accepted in
+ * any phase until verify's outcome is written; the commit rides the PR to the base. Asking again
+ * replaces the reason.
+ */
+export async function verifyAsk(workspaceRoot: string, projectId: string, reason: string): Promise<void> {
+  const statusPath = findStatusPath(workspaceRoot, projectId);
+  if (!statusPath) throw new Error(`Project ${projectId} not found.`);
+  const state = readState(statusPath);
+  const protocol = loadProtocol(workspaceRoot, state.protocol);
+  const what = `porch verify ${state.id} --ask`;
+
+  if (reason.trim() === '') throw new Error(`${what} refused: the reason is empty. Say why the human is asked.`);
+  if (!hasVerifyPhase(protocol)) {
+    throw new Error(`${what} refused: the ${state.protocol} protocol has no ${VERIFY_PHASE} phase, so there is no verify-approval to ask for.`);
+  }
+  const refusal = verifyFinishedRefusal(state, protocol, what);
+  if (refusal) throw new Error(refusal);
+
+  state.context = { ...state.context, verify_ask_reason: reason };
+  await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} verify asked: ${reason}`);
+  console.log('');
+  console.log(chalk.green(`verify: asked — ${reason}`));
+  console.log(`\n  When verify completes, porch done ${state.id} requests verify-approval and the project waits for the human.`);
+}
+
+/**
+ * porch verify <id> --skip "<reason>"
+ * Finishes the verify phase without the human's verify-approval, on the human's word.
+ */
+export async function verifySkip(workspaceRoot: string, projectId: string, reason: string): Promise<void> {
+  const statusPath = findStatusPath(workspaceRoot, projectId);
+  if (!statusPath) throw new Error(`Project ${projectId} not found.`);
+  const state = readState(statusPath);
+  const protocol = loadProtocol(workspaceRoot, state.protocol);
+  const what = `porch verify ${state.id} --skip`;
+
+  if (reason.trim() === '') throw new Error(`${what} refused: the reason is empty.`);
+  if (!hasVerifyPhase(protocol)) {
+    throw new Error(`${what} refused: the ${state.protocol} protocol has no ${VERIFY_PHASE} phase.`);
+  }
+  const refusal = verifyFinishedRefusal(state, protocol, what);
+  if (refusal) throw new Error(refusal);
+  if (state.phase !== VERIFY_PHASE) {
+    throw new Error(`${what} can only be used in the ${VERIFY_PHASE} phase (current: ${state.phase}).`);
+  }
+
+  state.phase = 'verified';
+  state.context = { ...state.context, verify_skip_reason: reason };
+  await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} verify skipped: ${reason}`);
+  console.log('');
+  console.log(chalk.green(`VERIFIED (skipped): ${state.id}`));
+  console.log(`  Reason: ${reason}`);
+  console.log(`\n  Run: porch next ${state.id} (for the merge task)`);
 }
 
 /**
@@ -1124,6 +1218,16 @@ export async function rollback(
     if (name.startsWith(PHASE_REVIEW_GATE_PREFIX) && !keptReviewGates.has(name)) {
       delete state.gates[name];
     }
+  }
+
+  // A recorded verify skip is verify's outcome, as an approval is: rolling back to verify or
+  // before it re-opens verify, so the skip goes with the gate it stood in for (Spec 1229). An ask
+  // stays: it adds a human decision, and the re-opened verify still owes it.
+  const verifyIndex = protocol.phases.findIndex(p => p.id === VERIFY_PHASE);
+  if (verifyIndex !== -1 && targetIndex <= verifyIndex && state.context?.verify_skip_reason !== undefined) {
+    const context = { ...state.context };
+    delete context.verify_skip_reason;
+    state.context = context;
   }
 
   // Reset state to target phase
@@ -1386,8 +1490,9 @@ function getNextAction(state: ProjectState, protocol: Protocol, prRead: StatusPr
  * - the project has moved past the phase that owns the gate;
  * - for the `pr` gate only: the LAST `pr_history` entry is merged (#966 reads
  *   the last entry because a merged checkpoint PR followed by a later open PR
- *   is a normal shape). Scoped to `pr` because SPIR/ASPIR run verify AFTER the
- *   merge, so a merged PR must never hide `verify-approval`.
+ *   is a normal shape). Scoped to `pr` because SPIR/ASPIR records from before
+ *   Spec 1229 ran verify AFTER the merge, so a merged PR must never hide such a
+ *   `verify-approval`.
  *
  * Fails open: an unknown protocol, a gate the protocol does not declare, or a
  * current phase the protocol does not list (an upgrade, a custom protocol, a
@@ -1575,7 +1680,8 @@ function printHelp(): void {
   console.log('  gate [id]                Request human approval');
   console.log('  pending [--all]          List gates awaiting approval across projects; gates on merged or closed PRs are hidden (--all lists every record as filed)');
   console.log('  approve <id> <gate> --a-human-explicitly-approved-this');
-  console.log('  verify <id> --skip "reason"      Skip verification and mark as verified');
+  console.log('  verify <id> --ask "reason"       Record the architect\'s ask for the human\'s verify-approval (SPIR/ASPIR)');
+  console.log('  verify <id> --skip "reason"      In the verify phase, on the human\'s word: finish verify without verify-approval');
   console.log('  rollback <id> <phase>    Rewind project to an earlier phase');
   console.log('  skip-phase <id> <plan-phase> --reason "..." --a-human-explicitly-approved-this');
   console.log('                           Drop one unbuilt plan phase from an approved plan');
@@ -1741,24 +1847,19 @@ export async function cli(args: string[]): Promise<void> {
       }
 
       case 'verify': {
+        const usage = 'Usage: porch verify <id> --ask "reason"  |  porch verify <id> --skip "reason"';
         const verifyProjectId = rest[0] && !rest[0].startsWith('--') ? rest[0] : undefined;
+        const askIdx = rest.indexOf('--ask');
         const skipIdx = rest.indexOf('--skip');
-        if (skipIdx === -1) throw new Error('Usage: porch verify <id> --skip "reason"');
-        const skipReason = rest[skipIdx + 1];
-        if (!skipReason || skipReason.startsWith('--')) throw new Error('--skip requires a reason');
+        if (askIdx !== -1 && skipIdx !== -1) throw new Error('--ask and --skip are mutually exclusive');
+        if (askIdx === -1 && skipIdx === -1) throw new Error(usage);
+        const flag = askIdx !== -1 ? '--ask' : '--skip';
+        // An empty string is passed through, so the refusal names it; a missing value is a usage error.
+        const reason = rest[(askIdx !== -1 ? askIdx : skipIdx) + 1];
+        if (reason === undefined || reason.startsWith('--')) throw new Error(`${flag} requires a reason`);
         const pid = getProjectId(verifyProjectId);
-        const sp = findStatusPath(workspaceRoot, pid);
-        if (!sp) throw new Error(`Project ${pid} not found.`);
-        const st = readState(sp);
-        if (st.phase !== 'verify') {
-          throw new Error(`porch verify --skip can only be used in the verify phase (current: ${st.phase}). The PR must be merged first.`);
-        }
-        st.phase = 'verified';
-        st.context = { ...st.context, verify_skip_reason: skipReason };
-        await writeStateAndCommit(sp, st, `chore(porch): ${st.id} verify skipped: ${skipReason}`);
-        console.log('');
-        console.log(chalk.green(`VERIFIED (skipped): ${st.id}`));
-        console.log(`  Reason: ${skipReason}`);
+        if (flag === '--ask') await verifyAsk(workspaceRoot, pid, reason);
+        else await verifySkip(workspaceRoot, pid, reason);
         break;
       }
 

@@ -422,7 +422,31 @@ describe('porch done — verification enforcement', () => {
   // Verify Phase (Spec 653 Phase 4)
   // ==========================================================================
 
-  it('porch done in verify phase auto-requests verify-approval gate', async () => {
+  // Spec 1229, contract 6: the human's verify-approval is asked only when the architect asks.
+  it('porch done in verify phase with an ask auto-requests verify-approval gate', async () => {
+    const state = makeState({
+      phase: 'verify',
+      build_complete: false,
+      gates: {
+        'spec-approval': { status: 'approved' as const },
+        'plan-approval': { status: 'approved' as const },
+        'pr': { status: 'approved' as const },
+      },
+      context: { verify_ask_reason: 'touches the installer' },
+    });
+    setupState(testDir, state);
+
+    await done(testDir, '0001');
+
+    const updated = readState(getStatusPath(testDir, '0001', 'test-feature'));
+    // Gate should be auto-requested
+    expect(updated.phase).toBe('verify');
+    expect(updated.gates['verify-approval']).toBeDefined();
+    expect(updated.gates['verify-approval'].status).toBe('pending');
+    expect(updated.gates['verify-approval'].requested_at).toBeDefined();
+  });
+
+  it('porch done in verify phase with no ask records the skip and requests no gate', async () => {
     const state = makeState({
       phase: 'verify',
       build_complete: false,
@@ -437,10 +461,10 @@ describe('porch done — verification enforcement', () => {
     await done(testDir, '0001');
 
     const updated = readState(getStatusPath(testDir, '0001', 'test-feature'));
-    // Gate should be auto-requested
-    expect(updated.gates['verify-approval']).toBeDefined();
-    expect(updated.gates['verify-approval'].status).toBe('pending');
-    expect(updated.gates['verify-approval'].requested_at).toBeDefined();
+    expect(updated.phase).toBe('verified');
+    expect(updated.context?.verify_skip_reason).toBe('not requested');
+    expect(updated.gates['verify-approval']?.requested_at).toBeUndefined();
+    expect(updated.gates['verify-approval']?.status).not.toBe('approved');
   });
 
   // --------------------------------------------------------------------------

@@ -13,7 +13,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readState, writeStateAndCommit, findStatusPath, getProjectDir, resolveArtifactBaseName, getArtifactRoot } from './state.js';
 import { buildMergeTask } from './merge-task.js';
-import { getForgeCommand, loadForgeConfig } from '../../lib/forge.js';
+import { VERIFY_NOT_REQUESTED, VERIFY_PHASE, verifyLine } from './verify-outcome.js';
 import {
   loadProtocol,
   getPhaseConfig,
@@ -933,6 +933,39 @@ async function handleVerifyApproved(
 }
 
 /**
+ * The verify task (Spec 1229, S9c): the same work whether or not the human is asked, then the
+ * verify line and what `porch done` will do with it.
+ */
+function verifyTaskDescription(state: ProjectState, protocol: Protocol): string {
+  const line = verifyLine(state, protocol) ?? 'not asked';
+  const asked = Boolean(state.context?.verify_ask_reason);
+  const after = asked
+    ? `porch done requests verify-approval and the project waits for the human; the architect relays the answer, ` +
+      `and you then run: porch approve ${state.id} verify-approval --a-human-explicitly-approved-this\n` +
+      `If the human says to skip it instead: porch verify ${state.id} --skip "<reason>"`
+    : `porch done records verify as skipped ("${VERIFY_NOT_REQUESTED}") and finishes the protocol; nobody is asked.\n` +
+      `If the architect asks for the human's verify-approval, record the ask first: porch verify ${state.id} --ask "<reason>"`;
+  return [
+    '## Verify before the merge',
+    '',
+    'The PR is approved and not merged. Do not merge it yet: porch hands the merge task once verify is recorded.',
+    '',
+    'Asked or not, every time:',
+    '',
+    "1. Show the PR's head running: `afx dev` on this worktree, or an install of the head, whatever runs this change.",
+    '2. Write what you ran and what you saw in your thread (`codev/state/<builder-id>_thread.md`), then commit and push it.',
+    '   It rides the PR to the base.',
+    `3. Then run: porch done ${state.id}`,
+    '',
+    `verify: ${line}`,
+    '',
+    after,
+    '',
+    `After that, run porch next ${state.id} for the merge task.`,
+  ].join('\n');
+}
+
+/**
  * Handle 'once' phases (BUGFIX, verify).
  * These don't have build/verify config — emit a single task.
  */
@@ -952,24 +985,18 @@ async function handleOncePhase(
     description += `\n\nAfter completing the work, run these checks:\n${phaseConfig.checks.map(c => `- ${c}`).join('\n')}`;
   }
 
-  // Verify phase: merge PR first, then verify. Skip option prominent.
-  if (state.phase === 'verify') {
-    const forgeConfig = loadForgeConfig(workspaceRoot);
-    const mergeCmd = getForgeCommand('pr-merge', forgeConfig);
-    const mergeInstructions = mergeCmd
-      ? `Merge the PR using:\n\n${mergeCmd}\n\nDo NOT squash merge. Use regular merge commits to preserve development history.`
-      : `Merge the PR manually using your forge's merge mechanism. Do NOT squash merge.`;
-
-    description = `## Step 1: Merge the PR\n\n${mergeInstructions}\n\n## Step 2: Verify (optional)\n\nAfter merging, verify the change works in the target environment.\n\nWhen done, run: porch done ${state.id}\nPorch will request the verify-approval gate — the architect approves it.\n\nIf verification is not needed, skip it:\n  porch verify ${state.id} --skip "reason"`;
-
+  // Verify phase (Spec 1229, contract 6): before the merge, on the PR's head. The builder always
+  // shows the head running and writes it in its thread; the human is asked only on request. The
+  // merge task comes from the terminal branch once verify's outcome is written.
+  if (state.phase === VERIFY_PHASE) {
     return {
       status: 'tasks',
       phase: state.phase,
       iteration: state.iteration,
       tasks: [{
-        subject: 'Verify: Merge PR and post-merge verification',
-        activeForm: 'Waiting for merge and verification',
-        description,
+        subject: 'Verify: show the PR head running, before the merge',
+        activeForm: 'Verifying the PR head before the merge',
+        description: verifyTaskDescription(state, protocol),
         sequential: true,
       }],
     };
