@@ -125,3 +125,18 @@ once it lands; my snapshot members are what its wait probes.
 - Flaky under load: session-manager "applies crashLoopFallback after repeated fast failures"
   timed out at 30 s once at load ~27; passes alone in 1.4 s. It never stops a session; it
   needs three FAST crashes, which load slows.
+
+## 2026-12-10 — CMAP round 2 (on 1877e3bf4)
+
+- codex REQUEST_CHANGES: under the architect-literal rule a young descendant is never
+  signalled by pid, so a session stopped within a second of starting keeps its PTY child.
+  Codex's fix, adopted: a pid the SECOND read (just before the signal) shows under the root is
+  a current descendant whatever process holds it, so it is signalled at any age. The start-time
+  proof now decides only (a) a reparented member tied by group membership and (b) the later
+  SIGKILL by pid. This departs from the integration review's literal "not signalled directly";
+  told the architect why. The real teardown tests now stop trees immediately (fail under the
+  literal rule).
+- claude APPROVE + hardening, fixed: killSession refuses its own pid; escalation SIGKILLs the
+  root only through the target the first signal reached; a reparented self-leader is recorded
+  (unsignalled) for the wait; stale test header. Kept: group tie from all first-read leaders
+  (that is what catches leader-exited, members-reparented leftovers; start time guards each).
