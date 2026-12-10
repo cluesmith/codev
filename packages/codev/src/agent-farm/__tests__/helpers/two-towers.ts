@@ -36,7 +36,7 @@
 
 import { vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import net, { type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -203,8 +203,10 @@ export class HarnessTower {
    * Stop and start again on the same port, directories and database, so what Tower keeps
    * in its database (mail, peer state) is there again. Terminals are not: on startup Tower
    * ends the shellpers of every workspace under a temp directory and forgets their sessions
-   * (`isTemporaryWorkspace` in `servers/tower-terminals.ts`), and every workspace here is
-   * under one. A test that needs an agent after a restart activates its workspace again.
+   * (`isTemporaryWorkspace` in `servers/tower-terminals.ts`), and a workspace under `root` is
+   * under one. A test that needs an agent after a restart activates its workspace again. One
+   * made by `listedWorkspaceDir` is not: deactivate it before a restart, or Tower reconnects its
+   * terminals on startup, at a time the test does not control.
    */
   async restart(): Promise<void> {
     await this.stop();
@@ -393,6 +395,21 @@ export async function drawScreen(tower: HarnessTower, terminalId: string, screen
     throw new Error(`terminal ${terminalId} never echoed the screen drawn on it ("${marker}")`);
   }
   await new Promise((resolve) => setTimeout(resolve, 2 * Math.max(SETTLE_BEFORE_WRITE_MS, INPUT_SETTLE_BEFORE_WRITE_MS)));
+}
+
+/**
+ * A directory, of the caller's own prefix, for a workspace a Tower must list. Tower leaves out of
+ * its listings, and so out of the machine reads, every workspace under a temp directory
+ * (`isTempDirectory` in `servers/tower-utils.ts`: its TMPDIR and, on POSIX, anything under /tmp),
+ * and `root` is under the system's temp directory, which on Linux is /tmp. Such a workspace goes
+ * where the other e2e files put one Tower lists: a mkdtemp folder under
+ * ~/.agent-farm/test-workspaces (as in tower-api.e2e). Nothing else there is touched; the caller
+ * removes the folder in its afterAll, whatever the tests did.
+ */
+export function listedWorkspaceDir(prefix: string): string {
+  const base = join(homedir(), '.agent-farm', 'test-workspaces');
+  mkdirSync(base, { recursive: true });
+  return realpathSync(mkdtempSync(join(base, prefix)));
 }
 
 /** A clean claude composer: the marker and a dim placeholder only (send-integration.e2e). */

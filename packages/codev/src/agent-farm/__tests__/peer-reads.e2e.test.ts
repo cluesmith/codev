@@ -54,14 +54,14 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PEER_MAX_ANSWER_BYTES, type PeerReadName } from '@cluesmith/codev-types';
 import { encodeQueryPayload, type ReadQuery } from '../peer/contract.js';
 import { READ_BUSY_RETRY_AFTER_SEC } from '../peer/discovery.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
-import { INERT_SCRIPT, makeWorkspace, runCli, startTwoTowers, writeInertAgent, type HarnessTower, type TwoTowers } from './helpers/two-towers.js';
+import { encodeWorkspacePath } from './helpers/tower-test-utils.js';
+import { INERT_SCRIPT, listedWorkspaceDir, makeWorkspace, runCli, startTwoTowers, writeInertAgent, type HarnessTower, type TwoTowers } from './helpers/two-towers.js';
 import { RLO, SECTION_6_KEYS, SENTINEL, expectKeys, s } from './helpers/peer-read-fixtures.js';
 
 vi.mock('../lib/tower-client.js', async (importOriginal) =>
@@ -118,11 +118,10 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
   let wsB: string;
   let worktree: string;
   /**
-   * devvm's own temp directory. The machine reads leave out workspaces in a temp directory (test
-   * artifacts), and this test's workspaces are in the system's; with its own, devvm lists them as a
-   * real machine lists its workspaces.
+   * Where devvm's workspaces live: not under a temp directory, which the machine reads leave out
+   * (on Linux the system's is /tmp), so devvm lists them as a real machine lists its workspaces.
    */
-  let towerTmp: string;
+  let devvmDir: string;
 
   /** A read query from mbp to devvm, as the stand-in originates one. */
   const ask = async (read: ReadQuery): Promise<{ answer: ReadAnswer; bytes: Buffer; elapsedMs: number }> => {
@@ -140,8 +139,13 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
     expect(res.status, JSON.stringify(res.body)).toBe(200);
   };
 
-  /** Restart devvm, as it is: its query limit starts a fresh minute. */
+  /**
+   * Restart devvm, as it is: its query limit starts a fresh minute. wsB is deactivated first, so
+   * devvm comes back with none of its terminals, which Tower would otherwise reconnect on startup
+   * at a time the test does not control; the builder's row and its porch state stay.
+   */
   const restartB = async () => {
+    if (b.workspaces.includes(wsB)) await b.deactivate(wsB);
     await b.restart();
     await b.waitForTunnel();
   };
@@ -150,14 +154,16 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
     b.readDb((db) => db.prepare("SELECT * FROM peer_records WHERE direction = 'inbound' AND kind = 'query' ORDER BY id").all() as RecordRow[]);
 
   /**
-   * Restart devvm, which starts a fresh minute of its query limit, and bring its agents back: a
-   * restart ends the terminals of a workspace under a temp directory (`HarnessTower.restart`),
-   * while the builder's row and its porch state stay.
+   * Restart devvm, which starts a fresh minute of its query limit, and bring its agents back:
+   * `restartB` ends wsB's terminals. Activation starts main, and `local` too when its row still
+   * counts as live (`launchInstance`'s sibling reconciliation); otherwise it is added here.
    */
   const restoreB = async () => {
     await restartB();
     await b.activate(wsB);
-    await b.addArchitect(wsB, 'local');
+    const state = await b.json<{ architects: Array<{ name: string }> }>('GET', `/workspace/${encodeWorkspacePath(wsB)}/api/state`);
+    expect(state.status, JSON.stringify(state.body)).toBe(200);
+    if (!state.body.architects.some((architect) => architect.name === 'local')) await b.addArchitect(wsB, 'local');
     const builder = await b.json('POST', '/api/terminals', {
       command: '/bin/sh',
       args: ['-c', INERT_SCRIPT],
@@ -180,9 +186,8 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
     a.readDb((db) => db.prepare("SELECT * FROM peer_records WHERE direction = 'outbound' AND query_what IS NOT NULL ORDER BY id").all() as RecordRow[]);
 
   beforeAll(async () => {
-    towerTmp = realpathSync(mkdtempSync(join(tmpdir(), 'codev-peer-reads-tmp-')));
+    devvmDir = listedWorkspaceDir('codev-peer-reads-');
     towers = await startTwoTowers({
-      env: { b: { TMPDIR: towerTmp } },
       relay: {
         limits: {
           messagesPerTowerPerMinute: 10_000,
@@ -197,7 +202,7 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
     ({ a, b } = towers);
     const inert = writeInertAgent(towers.root);
     wsA = makeWorkspace(join(towers.root, 'a', 'codev'), inert);
-    wsB = makeWorkspace(join(towers.root, 'b', 'codev'), inert);
+    wsB = makeWorkspace(join(devvmDir, 'codev'), inert);
     await a.activate(wsA);
     await b.activate(wsB);
     await b.addArchitect(wsB, 'local');
@@ -272,8 +277,11 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
 
   afterAll(async () => {
     towers?.relay.setOffline(a.towerId, false);
-    await towers?.stop();
-    if (towerTmp) rmSync(towerTmp, { recursive: true, force: true });
+    try {
+      await towers?.stop();
+    } finally {
+      if (devvmDir) rmSync(devvmDir, { recursive: true, force: true });
+    }
   }, 120_000);
 
   afterEach(async () => {
@@ -560,8 +568,10 @@ describe('Spec 2125 phase 5: the reads at a real receiving Tower', () => {
 
     beforeAll(async () => {
       // devvm learns of MANY more workspaces: directories on record, as `afx workspace add` leaves them.
-      const paths = Array.from({ length: MANY }, (_, i) => join(towers.root, 'b', 'many', `workspace-${String(i).padStart(4, '0')}-${'p'.repeat(60)}`));
+      const paths = Array.from({ length: MANY }, (_, i) => join(devvmDir, 'many', `workspace-${String(i).padStart(4, '0')}-${'p'.repeat(60)}`));
       for (const path of paths) mkdirSync(path, { recursive: true });
+      // Its terminals end first, as in restartB, so none is reconnected when it starts again.
+      if (b.workspaces.includes(wsB)) await b.deactivate(wsB);
       await b.stop();
       b.writeDb((db) => {
         const insert = db.prepare('INSERT INTO known_workspaces (workspace_path, name) VALUES (?, ?)');

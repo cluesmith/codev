@@ -47,13 +47,12 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
-import { drawCleanClaude, freeLoopbackPorts, makeWorkspace, runCli, startTwoTowers, type CliAgent, type CliRun, type HarnessTower, type TwoTowers } from './helpers/two-towers.js';
+import { drawCleanClaude, freeLoopbackPorts, listedWorkspaceDir, makeWorkspace, runCli, startTwoTowers, type CliAgent, type CliRun, type HarnessTower, type TwoTowers } from './helpers/two-towers.js';
 import { encodeWorkspacePath, waitFor } from './helpers/tower-test-utils.js';
 import { rewriteAsRelease } from './helpers/release-global-db.js';
 import type { ConsentIO } from '../commands/coordinator-consent.js';
@@ -142,8 +141,8 @@ describe("Spec 2125 phase 8: the account's coordinator, end to end", () => {
   let b: HarnessTower;
   let wsA: string;
   let wsB: string;
-  /** devvm's own temp directory: the machine reads leave out workspaces in a temp directory, and wsB is in the system's. */
-  let towerTmp: string;
+  /** Where wsB lives: not under a temp directory, which the machine reads leave out (on Linux the system's is /tmp). */
+  let devvmDir: string;
   /** How many registrations devvm has given up, for the names their stand-in rows take. */
   let retired = 0;
   let sends = 0;
@@ -300,7 +299,7 @@ describe("Spec 2125 phase 8: the account's coordinator, end to end", () => {
   beforeAll(async () => {
     // The question is read only at a terminal: this process must not be one, or a connect below would wait on it.
     expect(process.stdin.isTTY === true && process.stdout.isTTY === true).toBe(false);
-    towerTmp = realpathSync(mkdtempSync(join(tmpdir(), 'codev-peer-coord-tmp-')));
+    devvmDir = listedWorkspaceDir('codev-peer-coord-');
     towers = await startTwoTowers({
       relay: {
         designation: true,
@@ -314,7 +313,6 @@ describe("Spec 2125 phase 8: the account's coordinator, end to end", () => {
         },
       },
       coordinator: 'a',
-      env: { b: { TMPDIR: towerTmp } },
     });
     ({ a, b } = towers);
     expect([a.slug, b.slug]).toEqual(['mbp', 'devvm']);
@@ -326,7 +324,7 @@ describe("Spec 2125 phase 8: the account's coordinator, end to end", () => {
     const claudeEcho = join(echoDir, 'claude');
     writeFileSync(claudeEcho, '#!/bin/sh\nstty raw -echo 2>/dev/null; exec cat\n', { mode: 0o755 });
     wsA = makeWorkspace(join(towers.root, 'a', 'codev'), claudeEcho);
-    wsB = makeWorkspace(join(towers.root, 'b', 'codev'), claudeEcho);
+    wsB = makeWorkspace(join(devvmDir, 'codev'), claudeEcho);
     // devvm's decisions file: one open item.
     mkdirSync(join(wsB, 'codev', 'state'), { recursive: true });
     writeFileSync(
@@ -347,8 +345,12 @@ describe("Spec 2125 phase 8: the account's coordinator, end to end", () => {
   });
 
   afterAll(async () => {
-    const report = await towers?.stop();
-    if (towerTmp) rmSync(towerTmp, { recursive: true, force: true });
+    let report: Awaited<ReturnType<TwoTowers['stop']>> | undefined;
+    try {
+      report = await towers?.stop();
+    } finally {
+      if (devvmDir) rmSync(devvmDir, { recursive: true, force: true });
+    }
     if (report) expect(report).toEqual({ processes: [], shellpers: [], paths: [], relayListening: false });
   }, 120_000);
 
