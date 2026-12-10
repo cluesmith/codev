@@ -17,10 +17,10 @@ plan_phases:
     status: complete
   - id: dashboard_views
     title: Builder card and attention list show merged gates and follow-on PRs
-    status: in_progress
+    status: complete
   - id: head_bound_merge
     title: Head-bound merge task, merge presets, no post-merge records
-    status: pending
+    status: in_progress
   - id: verify_before_merge
     title: 'SPIR/ASPIR verify before the merge: porch verify --ask, done, approve, status'
     status: pending
@@ -36,7 +36,7 @@ plan_phases:
   - id: protocol_text
     title: Merge-last text in both trees, roles, prompts and skills
     status: pending
-current_plan_phase: dashboard_views
+current_plan_phase: head_bound_merge
 gates:
   spec-approval:
     status: approved
@@ -53,11 +53,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T09:23:20.862Z'
+updated_at: '2026-12-10T09:23:41.632Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
@@ -77,6 +77,8 @@ context_refreshes:
   - boundary: plan-phase:dashboard_views
     at: '2026-12-10T09:08:49.574Z'
     acknowledged_at: '2026-12-10T09:08:55.579Z'
+  - boundary: plan-phase:head_bound_merge
+    at: '2026-12-10T09:23:41.632Z'
 force_advanced:
   phase: plan
   iteration: 1
