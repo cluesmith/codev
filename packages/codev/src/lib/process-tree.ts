@@ -12,7 +12,9 @@
  *   BEFORE any signal, and the signal goes to the root's group, to each group
  *   a descendant leads, and to each descendant in neither; each descendant is
  *   first checked by start time, so a pid reused since the read is never
- *   signalled. The descendants are the snapshot `waitForTreeExit` waits on.
+ *   signalled. A group signal reaches every member of that group, including
+ *   one already reparented out of the tree: the leftover this exists to end.
+ *   The descendants are the snapshot `waitForTreeExit` waits on.
  * - Windows: there are no process groups and every signal is a hard kill. A
  *   census snapshot of the root's descendants (pid, ppid, creation time) is
  *   taken BEFORE killing, then `taskkill /T /F` kills the tree it can still

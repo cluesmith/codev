@@ -347,8 +347,10 @@ interface PosixMember extends TreeMember {
  * The root's descendants, read before any signal (#1813): node-pty starts a session's PTY child
  * in a session of its own, so the root's process group does not hold it, nor anything that
  * starts its own group. Each is kept only when its start time, read after the table, is no later
- * than the table read: a pid an unrelated process took since then is never signalled. One whose
- * start time cannot be read (it exited) is not kept.
+ * than the moment the table read began: a pid an unrelated process took since then is never
+ * signalled. The stricter bound also leaves out a descendant started while `ps` ran (tens of
+ * milliseconds); one in a signalled group is still reached through it. One whose start time
+ * cannot be read (it exited) is not kept.
  */
 async function recordDescendants(rootPid: number, opts: KillSessionTreeOptions): Promise<PosixMember[]> {
   const startTime = opts.startTime ?? getProcessStartTime;
