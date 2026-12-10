@@ -83,3 +83,11 @@ pipeline tests and unit tests. Fits BUGFIX.
      departures row. arch.md's sender summary no longer says retries start at 5 seconds.
 - The porch commit `dfc2b29` touched only status.yaml, so 9 checks were skipped on it. The final
   head must be a code commit whose checks ran.
+- Second integration review of `cafdbad`, three fixes:
+  1. The repeated query's answer row now takes the repeat's time, as the outbox does; a test
+     delays the answer.
+  2. The shared timeout firing in the one-turn wait before the repeat: the client now checks it
+     after the wait. If it fired, no repeat is made or reported (so no second row) and the call
+     ends as the timeout; a test fires it in that wait.
+  3. An unfinished phrase in Spec 1967 section 8.
+  Each new test fails without its fix.

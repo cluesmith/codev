@@ -870,8 +870,8 @@ The sizes and times are protocol constants (above), not limits C sets.
 Each party records what it can see, and nothing it cannot vouch for.
 
 - **The sending Tower** records every outbound attempt: every relay call it makes (including each
-  retry, and both calls of an immediate repeat [#2188]: the dropped one, its answer unknown, and the
-  repeat, with its own) and every send it refuses before calling, with the time, the recipient Tower's id and
+  retry, and both calls of an immediate repeat [#2188]: the dropped one, whose answer is unknown,
+  and the repeat, with the repeat's answer) and every send it refuses before calling, with the time, the recipient Tower's id and
   slug, the full addresses, the message id, the payload size and the outcome.
 - **The receiving Tower** records every request that reaches its entry point. Until the MAC has
   verified (steps 1 and 2 of section 5), it knows nothing about who sent it, so such a request is

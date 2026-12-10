@@ -325,8 +325,13 @@ export class CloudClient {
           throw err;
         }
         // One turn of the event loop first, so that another idle connection closed with this one
-        // has been dropped from the pool too. Then one attempt, never more.
+        // has been dropped from the pool too. Then one attempt, never more. The call's time may run
+        // out during that turn: then it ends as the timeout it is, with no repeat made or reported.
         await new Promise<void>((resolve) => setImmediate(resolve));
+        if (controller.signal.aborted) {
+          this.options.log('INFO', `Peer: ${where}: the connection was dropped under the call (${code}); not made again: the call's time ran out`);
+          throw err;
+        }
         repeatedAt = this.options.now();
         const again: ConnectionSeen = { created: false, sent: null };
         const logRepeat = (end: string) =>

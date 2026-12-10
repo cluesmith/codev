@@ -654,10 +654,10 @@ export class Sender {
     }
     const answer = call.answer;
     const recorded = { peerTowerId: peer.towerId, peerSlug: peer.name, queryId, payloadSize: payload.bytes.length, what };
-    // A query made again after its connection dropped (#2188) is two relay calls, two rows; it is
-    // acted on once, on the repeat's answer.
+    // A query made again after its connection dropped (#2188) is two relay calls, two rows, each
+    // at the time it was made; it is acted on once, on the repeat's answer.
     if (call.repeat !== undefined) this.recordQuery(recorded, DROPPED_CALL.outcome, DROPPED_CALL.reason, null, calledAt);
-    this.recordQuery(recorded, answer.outcome, answer.reason, answer.size ?? null);
+    this.recordQuery(recorded, answer.outcome, answer.reason, answer.size ?? null, call.repeat?.at);
 
     // An answer under a registration since replaced came through the cloud this Tower has left.
     const current = this.deps.registration();

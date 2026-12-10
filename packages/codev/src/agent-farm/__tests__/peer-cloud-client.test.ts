@@ -325,6 +325,24 @@ describe('a call its kept-alive connection drops (#2188)', () => {
   /** fetch's own error for a connection reset, from a fetch the channels may or may not have reported. */
   const resetError = () => new TypeError('fetch failed', { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) });
 
+  it("the call's time runs out in the turn before the repeat: not made again, no repeat reported, and it ends as the timeout it is", async () => {
+    const fetch = vi.fn(async () => {
+      // The diagnostics as undici gives them for a call on a reused socket that no answer reached.
+      const request = {};
+      const socket = { bytesRead: 100 };
+      diagnostics.channel('undici:client:sendHeaders').publish({ request: {}, socket });
+      diagnostics.channel('undici:request:create').publish({ request });
+      diagnostics.channel('undici:client:sendHeaders').publish({ request, socket });
+      // The 20-second timeout fires in the turn the client waits before its repeat.
+      setImmediate(() => clock.advance(20_000));
+      throw resetError();
+    });
+    const client = clientFor(mbp, { fetch });
+    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(logged).toEqual([expect.stringMatching(/^INFO .*\(ECONNRESET\); not made again: the call's time ran out$/)]);
+  });
+
   it.each([
     [
       'no diagnostics at all (a fetch undici does not make)',
