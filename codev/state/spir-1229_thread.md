@@ -1,0 +1,36 @@
+# spir-1229 thread — porch's records reach the base through the PR
+
+## 2026-12-10 — Specify
+
+Spawned on issue #1229 (filed 2026-07-22). The architect's brief (01:10Z) and addition (01:11Z):
+options table with costs, recommend one; constraints (no direct push to base, one source of
+truth, status.yaml only by porch, protected base + other forges, builder folder may be cleaned
+right after merge, small); stranded-project repair; ordering rule in both trees via the resolver;
+what the panel / afx status / porch pending show for a merged PR's gate; ordering enforced;
+follow-on PR. Single-review default: one spec round, stop at spec-approval and tell the architect.
+
+What I measured on the branch base (`1d22c8675`):
+- 419 projects; `porch pending` shows 42 gates, 21 of them with no PR number anywhere in the file.
+- `merged` is almost never recorded (`porch done --merged` is post-merge by definition).
+- Since 2026-10-15 the `pr` approval always reaches main here (approve-before-merge habit), but
+  ~a quarter of BUGFIX/AIR still stop at `pr` (final record raced by the merge), and all six
+  SPIR projects that reached `verified` on main did so through hand-made records PRs (~20 such
+  PRs exist: #2046, #2019, #1983, …).
+- Already moved since July: #1759 (file-only stale filter in `porch pending`), Spec 1448
+  (cleanup keeps the remote branch), Spec 1951 / #2073 (porch-only heads cheap in CI).
+- Hazards found: porch run from the main checkout with no worktree commits on `main` and pushes
+  it; the state push is hard-coded to `origin` (forks).
+- The overview already fetches the open-PR list and recently-merged list (cached 3 / 10 min), so
+  the "is this gate's PR merged?" read is free in the common case.
+
+Recommendation in the spec: option (a), nothing written after the merge. Every record rides the
+PR under a head-bound ordering (the merge task names PR and head SHA; pr-merge presets bind it),
+merged/closed/deployed are read from the forge, `porch done --merged` writes nothing, and
+SPIR/ASPIR's verify moves before the merge. The cost the owner must weigh: he verifies on main
+after the merge today (1951, 1963, 1647 threads); under (a) that check runs on the PR head. (b), a
+porch-opened records PR, is specified as the drop-in if he wants verify to stay post-merge.
+Critical open question 1 is exactly that.
+
+Filed #2167 (per-PR gates) as the follow-up for the brief's item 8; the spec carries an interim
+rule. Related open issues found: #1732 (same failure, adopter) and #1733 (porch writes move the PR
+head; the merge-time stale-green half is covered by the head-bound merge).
