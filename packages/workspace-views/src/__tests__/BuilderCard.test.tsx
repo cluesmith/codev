@@ -157,6 +157,17 @@ describe('BuilderCard — Spec 1595 agent state', () => {
     expect(stateCell().textContent).toBe('Needs input');
   });
 
+  // Issue #2146: Tower's needs-input for a builder at a dialog only a person answers.
+  it('shows a builder at a dialog as needing a person, in words, even at a porch gate', () => {
+    const words = 'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal';
+    const dialog = served('needs-input', { source: 'tower', needsInput: { kind: 'dialog', summary: words } });
+    renderBuilder({ builder: makeBuilder(dialog) });
+    expect(stateCell().textContent).toBe(`Needs input: ${words}`);
+    cleanup();
+    renderBuilder({ builder: makeBuilder({ ...dialog, blocked: 'plan review', blockedGate: 'plan-approval' }) });
+    expect(stateCell().textContent).toBe(`Needs input: ${words}`);
+  });
+
   it('shows Idle for a turn end and the phase for a working agent', () => {
     renderBuilder({ builder: makeBuilder(served('idle')) });
     expect(stateCell().textContent).toBe('Idle');

@@ -30,6 +30,11 @@
  * is any request down its tunnel with any headers, which `tunnelRequest` sends. And calls
  * with a bad key are not rate limited: that number is C's, not the contract's [r16].
  *
+ * One habit of a real cloud is left out as well: closing a keep-alive connection that sits
+ * idle. The stand-in never does (#2069): in one test process its idle timer, on the real
+ * clock, raced the sending Tower's reuse of the socket. A call that gets no answer, for any
+ * reason, is `cloud-unreachable` at the sending Tower, which `peer-cloud-client.test.ts` covers.
+ *
  * Within step 2 the stand-in follows section 4's note on that step: the version is judged
  * first, and a missing `x-codev-peer-version` is an unsupported version; a missing or empty
  * `x-codev-peer-to` is malformed (not `404 unknown-tower` at step 5: a call that names no
@@ -604,6 +609,13 @@ export class StandInRelay {
         res.end();
       });
     });
+    // An idle connection stays open until its client closes it (#2069). Node's default closes
+    // one after 5 s on the real clock, and a sending Tower's fetch in the same test process
+    // retires its own idle sockets sooner, on that clock too. When the event loop does not turn
+    // for longer than both (a loaded runner), this server's timer can fire just after the client
+    // has written a call on the socket: the call fails as `cloud-unreachable`, and the test's
+    // injected clock never reaches the retry. Only the client retiring its sockets cannot race.
+    this.httpServer.keepAliveTimeout = 0;
     this.wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
     this.httpServer.on('upgrade', (req, socket, head) => {
       if (req.url === '/tunnel') {

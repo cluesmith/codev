@@ -30,7 +30,7 @@ import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
-import { firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
@@ -169,6 +169,9 @@ function describeDetail(detail: string): string {
   // Spec 2104 (F1): a harness first-run screen the gate positively identified, in its words.
   const firstRun = firstRunWords(detail);
   if (firstRun !== null) return `${firstRun}; only a person answers it, in its terminal, and delivery resumes once it is answered`;
+  // Issue #2146: a Claude Code dialog that waits for a choice, with what its keys would do.
+  const dialog = dialogOfDetail(detail);
+  if (dialog !== null) return `${dialogWords(dialog)}, and delivery resumes once they have. ${recognisedScreenKeys(detail)}`;
   switch (detail) {
     case 'user-text':
       return 'a draft or menu occupies the composer; a human is at the line and delivery resumes when it clears';

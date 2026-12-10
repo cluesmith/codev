@@ -15,9 +15,13 @@
  *
  * The words are the sdk's (`@cluesmith/codev-sdk/hold-verdict`), so the CLI, the server and the
  * page all say the same thing.
+ *
+ * Issue #2146 adds Claude Code's dialogs that wait for a choice outside first run
+ * ({@link recognizeDialog}): its "This session belongs to another account" dialog by its words,
+ * and any dialog of the same shape as a class. Both are anchored to the live bottom of the screen.
  */
 
-import type { FirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
+import type { Dialog, FirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
 
 /** The one harness whose first-run screens are recognized: Claude Code, as the render gate's profile names it. */
 const CLAUDE_APP = 'claude';
@@ -103,4 +107,67 @@ export function recognizeFirstRunScreen(harness: string, screenText: string): Fi
     if (signature.lines.every((pattern) => lines.some((line) => pattern.test(line)))) return signature.screen;
   }
   return null;
+}
+
+/**
+ * The footer under Claude Code's choice dialogs, in either case: 2.1.340 draws the account dialog's
+ * as `enter to confirm · esc to exit`, its first-run dialogs' as `Enter to confirm · Esc to cancel`.
+ */
+const DIALOG_FOOTER = /^enter to confirm · esc to (?:cancel|exit)$/iu;
+/** A dialog's selected choice: Claude Code's selection mark, then the choice. */
+const SELECTED_CHOICE = /^❯ \S/u;
+/** A rule across the screen: the top edge of a dialog, or an edge of the composer. */
+const RULE = /^─{10,}$/u;
+/** How far above its footer (in non-empty lines) a dialog's selected choice may sit: its choices, wrapped. */
+const MAX_CHOICE_LINES = 12;
+
+/** The account dialog's words (Claude Code 2.1.340), each matched whole. */
+const ACCOUNT_HEADING = [/^This session belongs to another account$/u, /^Started as .+$/u, /^Logged in as .+$/u];
+const ACCOUNT_CHOICES = [option('Exit Claude Code'), option('Change login')];
+
+/**
+ * The dialog ending the screen, split into its heading and its choices, or null when the screen
+ * does not end in one. Only the live bottom of the screen counts (Issue #2146): the last line is
+ * the footer, the selected choice is in the list directly above it with no rule between them, and
+ * the heading runs from that choice up to the dialog's top rule (none without one). A reply or scrollback that quotes
+ * a dialog has Claude Code's composer and status lines drawn below it, and a quote above the top
+ * rule is outside the heading.
+ */
+function dialogAtBottom(lines: readonly string[]): { heading: readonly string[]; choices: readonly string[] } | null {
+  const footer = lines.length - 1;
+  if (footer < 1 || !DIALOG_FOOTER.test(lines[footer])) return null;
+  let selected = -1;
+  for (let i = footer - 1; i >= Math.max(0, footer - MAX_CHOICE_LINES); i--) {
+    if (RULE.test(lines[i])) return null;
+    if (SELECTED_CHOICE.test(lines[i])) {
+      selected = i;
+      break;
+    }
+  }
+  if (selected === -1) return null;
+  let top = selected - 1;
+  while (top >= 0 && !RULE.test(lines[top])) top--;
+  // With no top rule on screen the dialog's heading cannot be told from the transcript above it,
+  // so it has none: the shape still names a dialog, but never by words that may only be quoted.
+  // The choices run from the top of the box, so a selection moved down the list still has the
+  // choices above it (CMAP).
+  if (top < 0) return { heading: [], choices: lines.slice(selected, footer) };
+  return { heading: lines.slice(top + 1, selected), choices: lines.slice(top + 1, footer) };
+}
+
+/**
+ * The Claude Code dialog `screenText` ends in, for `harness`, or null (Issue #2146): `account` for
+ * "This session belongs to another account", recognized from its heading and its choices, and
+ * `choice` for any other dialog of its shape. The caller asks only after the first-run screens,
+ * whose dialogs share the shape. `screenText` is the rendered viewport, one line per row.
+ */
+export function recognizeDialog(harness: string, screenText: string): Dialog | null {
+  if (harness !== CLAUDE_APP) return null;
+  const lines = screenText.split(/\r?\n/u).map(normalizeLine).filter((line) => line !== '');
+  const dialog = dialogAtBottom(lines);
+  if (dialog === null) return null;
+  const isAccount =
+    ACCOUNT_HEADING.every((pattern) => dialog.heading.some((line) => pattern.test(line))) &&
+    ACCOUNT_CHOICES.every((pattern) => dialog.choices.some((line) => pattern.test(line)));
+  return isAccount ? 'account' : 'choice';
 }

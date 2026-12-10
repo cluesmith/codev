@@ -25,7 +25,7 @@ import { TowerClient } from '../lib/tower-client.js';
 import { checkTower } from '../lib/tower-check.js';
 import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from '../utils/architect-name.js';
 import { MAX_MESSAGE_BYTES, messageLimitError } from '../utils/message-format.js';
-import { formatVerdict, isUnverifiableVerdict, isUnverifiedScreen, NO_LIVE_PTY_WAIT, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { dialogOfDetail, formatVerdict, isUnverifiableVerdict, isUnverifiedScreen, NO_LIVE_PTY_WAIT, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { parseAddress, MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { MAX_REQUEST_BODY_BYTES, type RemoteSendAnswer } from '@cluesmith/codev-types';
 import { olderTowerError } from '../utils/older-tower.js';
@@ -541,6 +541,7 @@ async function sendToAll(
         raw: options.raw,
         noEnter: options.noEnter,
         interrupt: options.interrupt,
+        force: options.force,
         // Spec 1307: each target's delivery is scheduled independently.
         deliverAfter: options.delay,
       }, retry);
@@ -712,6 +713,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
         raw: options.raw,
         noEnter: options.noEnter,
         interrupt: options.interrupt,
+        force: options.force,
         deliverAfter: options.delay,
       }, retry);
 
@@ -751,6 +753,10 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
         // says it. It names the cause and the remedy, so it stands in for the warning below.
         if (result.recipientNote) {
           logger.warn(result.recipientNote);
+        } else if (dialogOfDetail(result.detail) !== null) {
+          // Issue #2146: it waits for a person's choice at a Claude Code dialog; say what a key
+          // sent there would do, so nobody sends one to "clear" it.
+          logger.warn(`It delivers once a person has chosen, in that terminal. ${recognisedScreenKeys(result.detail)}`);
         } else if (isUnverifiableVerdict(result.reason, result.detail)) {
           // Issue #1482: a hold the gate could not classify will NOT clear on its own, so saying
           // "it delivers automatically" and stopping there would be misleading for exactly the

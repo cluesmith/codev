@@ -35,7 +35,16 @@ import { getGlobalDb } from '../db/index.js';
 import { getArchitectByName, getBuilder } from '../state.js';
 import { resumeCommandFor } from '../lib/workspace-import/builder-notices.js';
 import { formatBuilderMessage } from '../utils/message-format.js';
-import { firstRunWords, formatVerdict, isUnverifiableVerdict } from '@cluesmith/codev-sdk/hold-verdict';
+import { workspaceKey } from '../utils/workspace-path.js';
+import {
+  dialogOfDetail,
+  firstRunWords,
+  formatVerdict,
+  isRecognisedScreen,
+  isUnverifiableVerdict,
+  recognisedScreenKeys,
+} from '@cluesmith/codev-sdk/hold-verdict';
+import { othersAtScreen, type OthersAtScreen, type ScreenPeer } from './recognised-screen.js';
 import {
   enqueue as enqueueMailbox,
   supersede as supersedeMailbox,
@@ -441,7 +450,7 @@ function noticeSupersedeKey(toAgent: string): string {
  * behaviour, and gets tested like behaviour.
  */
 export function formatOwnerNoticeBody(
-  info: HeldOwnerNoticeInfo & { workspacePath: string; session?: NoSessionFacts },
+  info: HeldOwnerNoticeInfo & { workspacePath: string; session?: NoSessionFacts; othersAtScreen?: OthersAtScreen },
 ): string {
   const mins = Math.max(1, Math.round(info.ageMs / 60_000));
   const plural = info.heldCount === 1 ? 'message' : 'messages';
@@ -450,6 +459,19 @@ export function formatOwnerNoticeBody(
   const head =
     `Message delivery is STUCK for builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}. ` +
     `${info.heldCount} ${plural} held ~${mins}m (${formatVerdict(info.reason, info.detail)}${confirmed}).`;
+
+  const dialog = dialogOfDetail(info.detail);
+  if (dialog !== null) {
+    // Issue #2146: the gate positively identified a Claude Code dialog that waits for a choice,
+    // and `head` names it. Enter or Esc there chooses for the person (on the account dialog, both
+    // end the session), so this names no key, no command that writes to the terminal, and no
+    // way to force one: Tower refuses them there, and the person chooses.
+    return (
+      `${head} Only a person can choose, in its terminal; delivery resumes by itself once they have. ` +
+      `${recognisedScreenKeys(info.detail)}${othersAtScreenWords(dialog === 'account', info.othersAtScreen)} ` +
+      `Remedy: open its terminal (the dashboard, or 'afx attach') and let the person choose there.`
+    );
+  }
 
   if (firstRunWords(info.detail) !== null) {
     // Spec 2104 (F1): the gate positively identified a harness first-run screen, and `head`
@@ -620,6 +642,58 @@ function noSessionNoticeBody(
 }
 
 /**
+ * Who else shows the dialog now (Issue #2146), as a sentence for the owner notice: the agents of
+ * the same workspace by name, the rest of the machine as a count only. For the account dialog the
+ * cause is the machine's login, so it says so whenever others show it. Empty when not counted.
+ */
+function othersAtScreenWords(account: boolean, others: OthersAtScreen | undefined): string {
+  if (others === undefined) return '';
+  const { sameWorkspace, elsewhere } = others;
+  if (sameWorkspace.length === 0 && elsewhere === 0) return ' No other session on this machine shows it now.';
+  const parts: string[] = [];
+  if (sameWorkspace.length > 0) parts.push(`in this workspace, ${sameWorkspace.map((a) => `'${a}'`).join(', ')}`);
+  if (elsewhere > 0) parts.push(`${elsewhere} ${elsewhere === 1 ? 'session' : 'sessions'} in other workspaces or terminals`);
+  const cause = account
+    ? ": the cause is machine-wide (this machine's Claude Code login changed), and each needs a person's choice"
+    : '';
+  return ` Others on this machine show it too: ${parts.join('; ')}${cause}.`;
+}
+
+/**
+ * The live terminals of this machine, each with the workspace and agent it belongs to when it is a
+ * workspace's builder or architect (in the registry's key spelling), for {@link othersAtScreen}.
+ */
+function screenPeers(): ScreenPeer[] {
+  const owners = new Map<string, { workspacePath: string; agent: string }>();
+  for (const [workspacePath, entry] of getWorkspaceTerminals()) {
+    for (const [agent, terminalId] of [...entry.builders, ...entry.architects]) owners.set(terminalId, { workspacePath, agent });
+  }
+  const manager = getTerminalManager();
+  const peers: ScreenPeer[] = [];
+  for (const info of manager.listSessions()) {
+    const session = manager.getSession(info.id);
+    if (!session || session.status !== 'running') continue;
+    const owner = owners.get(info.id);
+    peers.push({
+      terminalId: info.id,
+      workspacePath: owner?.workspacePath ?? null,
+      agent: owner?.agent ?? null,
+      session,
+      ...(owner ? { sessionAgent: { kind: agentKindOf(owner.workspacePath, owner.agent), scope: owner.workspacePath } } : {}),
+    });
+  }
+  return peers;
+}
+
+/** Who else shows the dialog a starving builder's held mail waits at (Issue #2146); undefined for any other hold. */
+function othersAtStarvingScreen(workspacePath: string, toAgent: string, detail: string | null): OthersAtScreen | undefined {
+  if (!isRecognisedScreen(detail) || dialogOfDetail(detail) === null) return undefined;
+  const key = workspaceKey(workspacePath);
+  const self = getWorkspaceTerminals().get(key)?.builders.get(toAgent) ?? null;
+  return othersAtScreen(detail, screenPeers(), key, self);
+}
+
+/**
  * Raise a starvation notice to a starving agent's OWNER architect (Spec 1313 round 3, change
  * 3). Skips agents that are themselves architects — the alarm would land in the same starved
  * mailbox, and `afx status` covers that case. The recipient is the starving builder's spawning
@@ -661,7 +735,12 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   }
   if (owner.agent === info.toAgent) return false; // defensive: never notify an agent about itself
   const session = info.reason === 'no-live-pty' ? noSessionFacts(workspace, info.toAgent) : undefined;
-  const body = formatOwnerNoticeBody({ ...info, workspacePath: workspace, session });
+  const body = formatOwnerNoticeBody({
+    ...info,
+    workspacePath: workspace,
+    session,
+    othersAtScreen: othersAtStarvingScreen(workspace, info.toAgent, info.detail),
+  });
   supersedeMailbox(getGlobalDb(), info.workspacePath, noticeSupersedeKey(info.toAgent), {
     workspacePath: info.workspacePath,
     toAgent: owner.agent,
@@ -736,9 +815,10 @@ export function formatMachineManagerNoticeBody(
       'a person can look at its terminal with `afx manager attach`.'
     );
   }
-  if (firstRunWords(info.detail) !== null) {
+  if (isRecognisedScreen(info.detail)) {
     // Spec 2104 (F1): a first-run screen, named in `head`, while its state reads running (a
-    // relaunch Tower has not read yet). A person answers it; the sender only waits.
+    // relaunch Tower has not read yet); or a dialog (Issue #2146). A person answers it; the
+    // sender only waits.
     return `${head} A person answers that in its terminal (\`afx manager attach\`). ${after}`;
   }
   return `${head} Its prompt is in use; delivery resumes by itself when the line clears. ${after}`;
