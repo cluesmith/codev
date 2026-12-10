@@ -159,9 +159,11 @@ interface TerminalProps {
    * Spec 2136 (R2.6 as amended at review, 2026-12-10): true while the conversation view covers this
    * terminal. A covered terminal stays connected, receives output and keeps its screen, but imposes
    * no size: it sends Tower no `resize`, so a page reading the conversation (a phone) never reshapes
-   * the terminal for every other page or makes the agent redraw. When it is uncovered it fits its pane
-   * and sends its size once, flagged `onlyIfChanged`: Tower applies it only if it differs from the
-   * terminal's size. Default false: a terminal shown as today.
+   * the terminal for every other page or makes the agent redraw. Nor is it fitted to its pane as the
+   * pane changes (a resize, the tab shown again), so its screen stays drawn at the size its output was
+   * written for. When it is uncovered it fits its pane and sends its size once, flagged
+   * `onlyIfChanged`: Tower applies it only if it differs from the terminal's size. Default false: a
+   * terminal shown as today.
    */
   covered?: boolean;
 }
@@ -479,6 +481,8 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, convers
       if (fitTimer) clearTimeout(fitTimer);
       fitTimer = setTimeout(() => {
         fitTimer = null;
+        // Covered (Spec 2136): not refitted as the pane changes; uncovering fits it, once.
+        if (coveredRef.current) return;
         scrollCtrl.safeFit();
       }, 150);
     };
