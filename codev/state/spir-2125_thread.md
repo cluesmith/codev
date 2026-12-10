@@ -522,3 +522,18 @@
   - Claude (minor, taken): the walkthrough's docblock says path 5 is four of section 9's six rows
     (the other two are how Towers released before this spec behave); the command reference's
     capability refusal carries `On devvm:`; a v27 renumber must also change arch.md.
+
+## Review phase (2026-12-10)
+
+- Phase 8's last three notes taken (skill `On devvm:` ×4 + hashes; walkthrough order docblock;
+  renumber checklist above). Fixed in place: two type errors from main in
+  issue-2126-retired-names-adoption.test.ts.
+- Review written; cold lessons added (tests not typechecked, `Date.parse` normalising, startup
+  traffic vs e2e, per-phase reviews' yield, Commander 12 options, fixed sleeps).
+- Architect (in words): a flaky NEW test is a finding. peer-walkthrough.e2e is Spec 1967's, but
+  the cause was a test timing assumption shared with this project's walkthrough, peer-send and
+  peer-receive: a fixed 600 ms sleep from the composer write, while the gate's 250 ms output
+  settle runs from the echo. Repro without load (echo slowed to 450 ms a chunk): old 2/3 held
+  busy/composer-redraw, new 3/3 delivered. Fixed with drawScreen/drawCleanClaude in
+  helpers/two-towers.ts (bfce38429); the four files pass alone at load 25-67.
+- The --reauth/recorded-no reading stays on the owner's list in the PR body, citing spec line 747.
