@@ -331,7 +331,7 @@ describe('Spec 1229 S7: the merge task names the PR and the head, and only when 
     const task = only(result.tasks);
     expect(task.description).toContain(`CODEV_PR_NUMBER=${PR} CODEV_PR_HEAD_SHA=${head} sh ${script}`);
     expect(task.description).toContain(
-      'The command\'s script sources "$FORGE_LIB", which porch could not find to read: a forge setting read only there is not on the line above.',
+      'The command hands its environment to "$FORGE_LIB", which porch could not read: a forge setting read only there is not on the line above.',
     );
     expect(JSON.stringify(result)).not.toContain('tok-unfound');
   });

@@ -978,3 +978,30 @@ Regexes kept losing to the next case, so I replaced them with a small shell lexe
 `pr-merge`/`pr-create` scripts are followed with nothing unfound. Mutants (single quotes ignored;
 every token probed; unfound never reported) fail 2, 1 and 2 tests. `tsc` is clean, and 11 suites
 (262 tests) pass.
+
+### Round 4: both reviewers on the lexer (`692ab5fc2..7cc22a91d`)
+
+Both asked for changes. Codex:
+- a quoted heredoc's body counted as reads;
+- a computed path was guessed to be a sibling of the script (a collision both leaks and hides);
+- unresolved executed scripts, oversized scripts and the `-c` depth cutoff were all silent.
+
+Claude, blocking: on Windows the preset command is a native backslash path, so nothing was
+scanned and `CODEV_REPO` dropped in silence. Also from claude: a `case`-arm source and
+`sh -o errexit x.sh`.
+
+Fixed in the next commit:
+- the lexer handles quote contexts inside `$(…)` and backticks, arithmetic, and heredocs (quoted
+  ones don't count, and bodies are blanked from the code);
+- a nesting-aware word splitter;
+- files are located only by a written path or the `dirname "$0"` / `${0%/*}` / `BASH_SOURCE`
+  idioms ($0 = running script, BASH_SOURCE = own file);
+- every unreadable sourced or run word is named in the task;
+- shell options are parsed properly;
+- on Windows a backslash is a path separator.
+
+24 unit cases, including exact reads for all six shipped scripts. Five mutants each fail tests.
+
+Also: the architect found a stray node-pty `spawn-helper` (pid 75817) from one of my test runs:
+cwd this `packages/codev`, parent launchd, 3 h old, holding `sh -c sleep 300`. I sent one SIGTERM
+and it is gone. Main (with PR 2175's leak fix) is merged before the next push.

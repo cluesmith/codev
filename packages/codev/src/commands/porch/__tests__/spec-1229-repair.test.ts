@@ -1090,7 +1090,7 @@ describe.skipIf(process.platform === 'win32')('porch repair --apply (Spec 1229, 
     expect(withNotes).toContain(
       "The command reads CODEV_PR_DRAFT, CODEV_PR_REPO, which this workspace's forge configuration does not set: the line above leaves them unset.",
     );
-    expect(withNotes).toContain('The command\'s script sources "$LIB/x.sh", which porch could not find to read');
+    expect(withNotes).toContain('The command hands its environment to "$LIB/x.sh", which porch could not read');
     // With pr-create disabled, the body is printed for a PR opened by hand.
     const byHand = formatRepairApplied({ ...applied, prCreate: null }).join('\n');
     expect(byHand).toContain(`pr-create is disabled for this forge: open a PR from porch-repair into main by hand, titled "${applied.title}", with this body:\n\n${applied.body.trimEnd()}`);

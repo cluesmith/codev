@@ -244,6 +244,50 @@ Gitea sourcing and the bounded read are fixed, but the scan still was not shell-
   - every plain token probed: 1;
   - unfound never reported: 2.
 
+### PR Review (Round 4: the lexer, `692ab5fc2..7cc22a91d`)
+
+Both reviewers asked for changes. They agreed that the round-3 points were resolved and that the scan cannot hang. Each of their new cases is answered in the next commit, and the lexer now handles all of them:
+
+- **Codex**:
+  - a quoted heredoc's body (`<<'EOF'`) counted as reads;
+  - a computed path (`"$HOME/helpers/_lib.sh"`) was guessed to be a sibling of the script, so a colliding sibling could both leak an unread value and hide a real read;
+  - an executed script porch could not resolve, an oversized entry script, and the `-c` depth cutoff were all dropped with no note.
+- **Claude**:
+  - **blocking:** on Windows a preset command is a native backslash path, so the "is it a path?" test (`/`) never matched, nothing was scanned, and `CODEV_REPO` dropped in silence;
+  - a source inside a `case` arm was missed, and `sh -o errexit x.sh` took `errexit` as the script;
+  - the probe cap was mislabelled "a stat each" (each candidate was read twice);
+  - three guards had no test.
+
+→ **Addressed**:
+- The lexer now:
+  - gives `$(…)` and backticks their own quote context;
+  - skips arithmetic;
+  - reads a heredoc body as expanding only when its delimiter is unquoted;
+  - blanks heredoc bodies from the code, so they are never taken for commands.
+- A nesting-aware word splitter replaces the regular expression: `"$(cd "$(dirname "$0")" && pwd)/x.sh"` is one word, and `(`, `)` and newlines separate commands.
+- A file is located only when:
+  - its path is written out, or
+  - it is named beside a script by a recognised idiom: `dirname "$0"`, `${0%/*}`, `$(cd … && pwd)`, or their `BASH_SOURCE` forms. `$0` resolves to the running script's directory, and `BASH_SOURCE` to the sourced file's own.
+
+  porch never guesses where another expansion points.
+- Every word the command sources or runs that porch cannot read is named in the task: not located, missing, not a regular file, or over 1 MiB. A compiled binary is a stated limit, not reported. The `-c` depth cutoff marks the scan as cut short.
+- Shell options are parsed properly: `-o`/`-O` take an argument, `--` ends options, and a `c` in an option cluster makes the first operand a command string.
+- On Windows a backslash in a path word is a separator.
+- A candidate is classified by stat alone and read once.
+- Tests: 24 unit cases. They include:
+  - every adversarial form above;
+  - `$0` against `BASH_SOURCE`;
+  - the 256-path and depth caps;
+  - exact variable sets for all six shipped `pr-merge`/`pr-create` scripts.
+
+  Windows itself is checked by the Windows workflow on the final head.
+- Mutants, each failing tests:
+  - quoted heredoc read as expanding: 1;
+  - any expansion guessed beside the script: 3;
+  - unlocated run scripts not reported: 1;
+  - depth cut not reported: 1;
+  - an option's argument taken as the script: 1.
+
 ## Lessons Learned
 
 ### What Went Well
