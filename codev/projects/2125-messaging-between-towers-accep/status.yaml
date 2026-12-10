@@ -1,7 +1,7 @@
 id: '2125'
 title: messaging-between-towers-accep
 protocol: spir
-phase: implement
+phase: review
 plan_phases:
   - id: contract_roles
     title: The coordinator role on the wire, and the shared vectors
@@ -26,8 +26,8 @@ plan_phases:
     status: complete
   - id: docs_walkthrough
     title: Docs, skills and role files in both trees, and the end-to-end walkthrough
-    status: in_progress
-current_plan_phase: docs_walkthrough
+    status: complete
+current_plan_phase: null
 gates:
   spec-approval:
     status: approved
@@ -43,8 +43,8 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 2
-build_complete: true
+iteration: 1
+build_complete: false
 history:
   - iteration: 1
     plan_phase: coordinator_receiver
@@ -119,7 +119,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2125/codev/projects/2125-messaging-between-towers-accep/2125-docs_walkthrough-iter1-claude.txt
 started_at: '2026-12-08T19:04:47.480Z'
-updated_at: '2026-12-10T01:08:41.420Z'
+updated_at: '2026-12-10T01:12:10.541Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-08T19:44:35.329Z'
@@ -145,3 +145,5 @@ context_refreshes:
   - boundary: plan-phase:docs_walkthrough
     at: '2026-12-10T00:08:03.851Z'
     acknowledged_at: '2026-12-10T00:09:11.136Z'
+  - boundary: enter:review
+    at: '2026-12-10T01:12:10.541Z'
