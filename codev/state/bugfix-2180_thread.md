@@ -82,3 +82,27 @@ Tests: `bugfix-2180-tunnel-flap-displaced.test.ts` (stand-in only). The flap and
 fail without the fix: every delay 2500 ms, and the displaced Tower reconnects. The required
 hazard test (reconnect, then 4409 on the old socket: nothing changes) passes either way and
 pins the stale guard.
+
+## 2026-12-10, PR #2183: review and CI
+
+CMAP: codex APPROVE; claude APPROVE with non-blocking findings. Fixed in 614fb7951, each with a
+test that fails without it:
+- A deliberate `disconnect()` cleared the flap record only after its state change, so a
+  credential-change reconnect could log one spurious "flapping" WARN.
+- "Flapping" outlived the condition when later attempts failed before sign-in.
+- `TunnelStatus` in `packages/types` lacked `flapping`.
+- The page indicator had a stray `data-testid` on two of its six branches.
+
+Left for the architect: displaced parks with no automatic retry. The issue allowed "or retries
+rarely"; claude suggested a retry every few hours as a safety net against a spurious 4409.
+
+The first CI run failed `peer-send.e2e`. The two-Tower harness drops a tunnel seconds after each
+sign-in and waits 30 s, so under the fix the fifth reconnect was 32.5 s away. Lesson: any harness
+that drops tunnels on purpose is a flap by this definition, which is why the e2e caught it and
+the unit runs did not. The fix is a test-only knob, `AF_TEST_TUNNEL_STABLE_MS` (`NODE_ENV=test`
+only, as `AF_TEST_PEER_BACKOFF_MS` is). The harness sets it to 1 ms. Locally `peer-send.e2e`
+passes (22 tests).
+
+The architect flagged a stray node-pty spawn-helper (`sleep 300`, pid 58931). It was from my
+full test run (issue 2174's leak), and one SIGTERM stopped it. I check for these after
+terminal/session runs.
