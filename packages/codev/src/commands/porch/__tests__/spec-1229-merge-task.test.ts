@@ -267,19 +267,63 @@ describe('Spec 1229 S7: the merge task names the PR and the head, and only when 
     expect(task.description).not.toContain('CODEV_PR_HEAD_SHA');
   });
 
-  it('a pr-merge override is handed as configured, with the forge settings it runs with, quoted', async () => {
+  it('a pr-merge override is handed with only the forge settings it reads; any other key\'s value appears nowhere', async () => {
     const repo = realRepo();
     const head = seedProject(repo);
-    writeForgeConfig(repo, { 'pr-merge': 'my-merge --now', repo: 'acme/widgets', 'merge-note': "it's merged" });
+    // The script reads CODEV_REPO; the command line itself reads CODEV_MERGE_NOTE.
+    const script = path.join(path.dirname(repo.checkout), 'merge.sh');
+    fs.writeFileSync(script, '#!/bin/sh\ngh pr merge "$CODEV_PR_NUMBER" --repo "$CODEV_REPO" --match-head-commit "$CODEV_PR_HEAD_SHA"\n');
+    const SECRET = 'tok-SECRET-1229-never-printed';
+    writeForgeConfig(repo, {
+      'pr-merge': `sh ${script} --note "$CODEV_MERGE_NOTE"`,
+      repo: 'acme/widgets',
+      'merge-note': "it's merged",
+      'api-token': SECRET,
+    });
     forgeAnswers({ state: 'open', headSha: head });
 
     const result = await next(repo.checkout, ID);
 
     const task = only(result.tasks);
     expect(task.description).toContain(
-      `CODEV_REPO=acme/widgets CODEV_MERGE_NOTE='it'\\''s merged' CODEV_PR_NUMBER=${PR} CODEV_PR_HEAD_SHA=${head} my-merge --now`,
+      `CODEV_MERGE_NOTE='it'\\''s merged' CODEV_REPO=acme/widgets CODEV_PR_NUMBER=${PR} CODEV_PR_HEAD_SHA=${head} sh ${script} --note "$CODEV_MERGE_NOTE"`,
     );
+    const everything = JSON.stringify(result);
+    expect(everything).not.toContain(SECRET);
+    expect(everything).not.toContain('CODEV_API_TOKEN');
+    expect(task.description).not.toContain('does not set');
     expect(task.description).toContain('A hand-written pr-merge override binds the head only if it uses CODEV_PR_HEAD_SHA.');
+  });
+
+  it('a variable the merge command reads that the configuration does not set is named, never printed empty', async () => {
+    const repo = realRepo();
+    const head = seedProject(repo);
+    writeForgeConfig(repo, { 'pr-merge': 'my-merge --method "$CODEV_MERGE_METHOD"', 'api-token': 'tok-unread' });
+    forgeAnswers({ state: 'open', headSha: head });
+
+    const result = await next(repo.checkout, ID);
+
+    const task = only(result.tasks);
+    expect(task.description).toContain(`CODEV_PR_NUMBER=${PR} CODEV_PR_HEAD_SHA=${head} my-merge --method "$CODEV_MERGE_METHOD"`);
+    expect(task.description).not.toContain('CODEV_MERGE_METHOD=');
+    expect(task.description).toContain(
+      "The command reads CODEV_MERGE_METHOD, which this workspace's forge configuration does not set: the line above leaves it unset.",
+    );
+    expect(JSON.stringify(result)).not.toContain('tok-unread');
+  });
+
+  it('the preset pr-merge reads no forge setting: a configured repo or token is not printed', async () => {
+    const repo = realRepo();
+    const head = seedProject(repo);
+    writeForgeConfig(repo, { repo: 'acme/widgets', 'api-token': 'tok-preset' });
+    forgeAnswers({ state: 'open', headSha: head });
+
+    const result = await next(repo.checkout, ID);
+
+    const task = only(result.tasks);
+    expect(task.description).toMatch(new RegExp(`   CODEV_PR_NUMBER=${PR} CODEV_PR_HEAD_SHA=${head} \\S*pr-merge\\.sh`));
+    expect(JSON.stringify(result)).not.toContain('tok-preset');
+    expect(JSON.stringify(result)).not.toContain('CODEV_REPO');
   });
 
   it('names the PR the gate decides, not a PR recorded after it', async () => {

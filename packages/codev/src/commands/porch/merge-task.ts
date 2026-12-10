@@ -15,7 +15,7 @@
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { buildForgeEnv, getForgeCommand, loadForgeConfig } from '../../lib/forge.js';
+import { forgeEnvForPrintedCommand, getForgeCommand, loadForgeConfig, type ForgeConfig } from '../../lib/forge.js';
 import { isFullCommitId, type PrState } from '../../lib/pr-state.js';
 import { readPrState } from '../../lib/pr-state-read.js';
 import { shellWord } from '../../lib/shell-quote.js';
@@ -92,11 +92,31 @@ async function readPushedTip(worktreeRoot: string): Promise<Read<PushedTip>> {
   return { ok: true, value: { remote, branch, tip: null } };
 }
 
-/** The `pr-merge` command line for PR `pr` at `head`, with the forge settings the concept runs with. */
-function mergeCommandLine(command: string, forgeEnv: Record<string, string>, pr: number, head: string): string {
-  const assignments = Object.entries({ ...forgeEnv, CODEV_PR_NUMBER: String(pr), CODEV_PR_HEAD_SHA: head })
-    .map(([key, value]) => `${key}=${shellWord(value)}`);
-  return [...assignments, command].join(' ');
+/**
+ * The `pr-merge` command line for PR `pr` at `head`, and the forge variables it reads that nothing
+ * sets. It carries only the forge settings the command reads (`forgeEnvForPrintedCommand`): the
+ * task text reaches the terminal, Tower and logs, and a configuration key may hold a secret.
+ */
+function mergeCommandLine(
+  command: string,
+  forgeConfig: ForgeConfig | null,
+  cwd: string,
+  pr: number,
+  head: string,
+): { line: string; unset: string[] } {
+  const given = { CODEV_PR_NUMBER: String(pr), CODEV_PR_HEAD_SHA: head };
+  const { env, unset } = forgeEnvForPrintedCommand(command, forgeConfig, cwd, Object.keys(given));
+  const assignments = Object.entries({ ...env, ...given }).map(([key, value]) => `${key}=${shellWord(value)}`);
+  return { line: [...assignments, command].join(' '), unset };
+}
+
+/** The task's sentence for forge variables the merge command reads that nothing sets, or ''. */
+function unsetNote(unset: string[]): string {
+  if (unset.length === 0) return '';
+  const names = unset.join(', ');
+  return unset.length === 1
+    ? `   The command reads ${names}, which this workspace's forge configuration does not set: the line above leaves it unset.\n\n`
+    : `   The command reads ${names}, which this workspace's forge configuration does not set: the line above leaves them unset.\n\n`;
 }
 
 /**
@@ -210,6 +230,7 @@ export async function buildMergeTask(
     });
   }
 
+  const merge = mergeCommandLine(command, forgeConfig, worktreeRoot, pr, head);
   return complete(completed, {
     subject: `Merge PR #${pr} at ${head.slice(0, 12)}`,
     activeForm: `Merging PR #${pr}`,
@@ -220,7 +241,8 @@ export async function buildMergeTask(
       `   Merge only when it reports CLEAR for head ${head} (its header shows "head ${head.slice(0, 12)}"). ` +
       `On ATTENTION, or another head, do not merge: resolve what it names, then run porch next ${id} again.\n\n` +
       `2. Merge exactly this head, with a merge commit. Do NOT squash merge:\n\n` +
-      `   ${mergeCommandLine(command, buildForgeEnv(forgeConfig), pr, head)}\n\n` +
+      `   ${merge.line}\n\n` +
+      unsetNote(merge.unset) +
       `   The pr-merge preset passes the head to the forge, which refuses the merge if PR #${pr}'s head is no longer ${head}. ` +
       `A hand-written pr-merge override binds the head only if it uses CODEV_PR_HEAD_SHA.\n\n` +
       `3. After the merge, porch records nothing that reaches the base. Tell the architect:\n\n` +

@@ -38,6 +38,7 @@ import { REAL_GIT } from '../../check/__tests__/helpers/git-fixture.js';
 import { useRealRepo, type RealRepo } from './helpers/real-repo.js';
 import { createScratchForge, type ScratchForge } from './helpers/scratch-forge.js';
 
+const UNREAD_SECRET = 'tok-SECRET-repair-1229';
 const REPO = path.resolve(__dirname, '../../../../../../');
 const PROTOCOLS = ['bugfix', 'air', 'pir', 'spir'] as const;
 
@@ -107,7 +108,8 @@ function setUp(repo: RealRepo, wrappers: ForgeWrappers = {}): ScratchForge {
   for (const name of PROTOCOLS) {
     files[`codev/protocols/${name}/protocol.json`] = fs.readFileSync(path.join(REPO, 'codev-skeleton/protocols', name, 'protocol.json'), 'utf-8');
   }
-  files['.codev/config.json'] = JSON.stringify({ forge: forge.config, porch: { consultation: { models: 'none' } } }, null, 2);
+  // An adopter's own forge key, read by no concept: its value must never be printed (Spec 1229).
+  files['.codev/config.json'] = JSON.stringify({ forge: { ...forge.config, 'api-token': UNREAD_SECRET }, porch: { consultation: { models: 'none' } } }, null, 2);
   repo.commit(repo.checkout, files, 'shipped protocols and the scratch forge');
   repo.git(repo.checkout, 'push', '-q', 'origin', 'main');
   vi.stubEnv('PATH', `${forge.trapBin}${path.delimiter}${process.env.PATH ?? ''}`);
@@ -1077,6 +1079,15 @@ describe.skipIf(process.platform === 'win32')('porch repair --apply (Spec 1229, 
     expect(printed).toContain(`Committed ${(applied.commit as string).slice(0, 10)} on porch-repair: ${applied.title} (4 files).`);
     expect(printed).toContain('Pushed to origin.');
     expect(printed).toContain(applied.prCreate as string);
+    // The printed line carries only what pr-create reads: the configured token is nowhere.
+    expect(printed).not.toContain(UNREAD_SECRET);
+    expect(applied.prCreate).not.toContain('CODEV_API_TOKEN');
+    expect(applied.prCreateUnset).toEqual([]);
+    expect(printed).not.toContain('does not set');
+    const withUnset = formatRepairApplied({ ...applied, prCreateUnset: ['CODEV_PR_DRAFT', 'CODEV_PR_REPO'] }).join('\n');
+    expect(withUnset).toContain(
+      "The command reads CODEV_PR_DRAFT, CODEV_PR_REPO, which this workspace's forge configuration does not set: the line above leaves them unset.",
+    );
     // With pr-create disabled, the body is printed for a PR opened by hand.
     const byHand = formatRepairApplied({ ...applied, prCreate: null }).join('\n');
     expect(byHand).toContain(`pr-create is disabled for this forge: open a PR from porch-repair into main by hand, titled "${applied.title}", with this body:\n\n${applied.body.trimEnd()}`);

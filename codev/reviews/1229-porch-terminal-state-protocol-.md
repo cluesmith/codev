@@ -70,7 +70,7 @@ Smaller calls, each also reported in the thread:
 - **Phase 6 (head_bound_merge):**
   - the real-`gh` test was dropped (change 2);
   - the post-merge notice is kept once per project and PR, not once per process;
-  - the handed `pr-merge` line carries the forge settings, so a pasted command runs as porch would run it.
+  - the handed `pr-merge` line carries the forge settings the command reads (at first every setting; narrowed after the architect's integration review, since a key may hold a secret).
 - **Phase 7 (verify_before_merge):**
   - rollback drops the skip (change 15);
   - a legacy record whose verify was requested with no ask shows `verify: asked — verify-approval requested at T, no reason recorded`, not "not asked".
@@ -157,14 +157,23 @@ No review per plan phase (trial ruling). In its place, each step ran a mutation 
 - **Concern**: the forge settings are echoed in the merge command → **N/A**: they are non-secret keys from a committed file.
 - **Concern**: the tree moved during the review → **Explained**: my own commit of codex's fix.
 
-### Commits after the last review round (not reviewed by a consultation)
+### Commits after the last review round
 
-Porch requested the `pr` gate after round 1, so these two fixes answer round 1 but no reviewer has seen them:
+Porch requested the `pr` gate after round 1, so every commit below came after the reviewers' last look. On the architect's instruction, both reviewers ran again on this delta (round 2, below). The first two fixes answer round 1:
 
 - `f3646a113`: in the overview, a merged list entry beats the open list, and an `open` `pr-view` answer is held for one hour (`OPEN_PR_STATE_TTL_MS`) instead of for the Tower run. This also updates the doctor bound text and its docs. It came from codex.
 - `078485cea`: the base guard lists only `refs/remotes/**/HEAD`, with a test for a remote whose name holds a slash. It came from claude's observation 3.
 
 Both have regression tests and a mutation check, and the real-git porch suites (72 tests) and the overview, doctor and `afx status` suites pass.
+
+A later commit answers the architect's integration review (REQUEST_CHANGES, two points):
+
+- **Forge settings in printed commands.** The merge task printed every non-concept forge key into the task text, so an adopter's key holding a token would reach the terminal, Tower's state and logs. The repair's printed `pr-create` line did the same. Both now print only the `CODEV_*` names the command reads (`forgeEnvForPrintedCommand` in `lib/forge.ts`): the names in the command line, plus those in any regular text file it names, within 1 MiB, never a device. A name the command reads that nothing sets is named in the task, not printed empty. Tests:
+  - an unreferenced key's value appears nowhere in the task JSON, while a referenced one does;
+  - the preset prints no configured key;
+  - the repair's fixture carries an unread token that its printed output never shows;
+  - a new `spec-1229-printed-forge-env` unit file.
+- **The verify task's branch.** It was decided by `context.verify_ask_reason` alone. It now uses `verifyAsked`, the rule `porch done` applies. A legacy `verify-approval` request with no reason now reads "already requested: porch done keeps the request", where it said "nobody is asked". `porch next` itself returns `gate_pending` for that state, so no builder saw the wrong text. The function is now consistent anyway, and a test pins both.
 
 A third commit fixes a Windows failure in this PR's own text tests. The Windows workflow failed 28 cases in `spec-1229-merge-last-text` and in the line this PR changed in `bugfix-1902-prompt-sweep`. A Windows checkout has CRLF line endings, and those cases compared whole lines and paragraphs written with `\n`. Both tests now read with LF line endings. They pass against CRLF copies of every protocol and role file (84 of 84), and on the files as they are.
 

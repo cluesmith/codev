@@ -13,7 +13,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readState, writeStateAndCommit, findStatusPath, getProjectDir, resolveArtifactBaseName, getArtifactRoot } from './state.js';
 import { buildMergeTask } from './merge-task.js';
-import { VERIFY_NOT_REQUESTED, VERIFY_PHASE, verifyLine } from './verify-outcome.js';
+import { VERIFY_NOT_REQUESTED, VERIFY_PHASE, verifyAsked, verifyGate, verifyLine } from './verify-outcome.js';
 import {
   loadProtocol,
   getPhaseConfig,
@@ -934,13 +934,18 @@ async function handleVerifyApproved(
 
 /**
  * The verify task (Spec 1229, S9c): the same work whether or not the human is asked, then the
- * verify line and what `porch done` will do with it.
+ * verify line and what `porch done` will do with it. Exported for its tests.
  */
-function verifyTaskDescription(state: ProjectState, protocol: Protocol): string {
+export function verifyTaskDescription(state: ProjectState, protocol: Protocol): string {
   const line = verifyLine(state, protocol) ?? 'not asked';
-  const asked = Boolean(state.context?.verify_ask_reason);
+  // The same rule porch done applies, so the task never says "nobody is asked" of a project that
+  // done will hold at verify-approval (a legacy request with no reason recorded, for one).
+  const asked = verifyAsked(state, protocol);
+  const gate = verifyGate(protocol);
+  const alreadyRequested = Boolean(gate && state.gates[gate]?.requested_at);
   const after = asked
-    ? `porch done requests verify-approval and the project waits for the human; the architect relays the answer, ` +
+    ? `${alreadyRequested ? `${gate} is already requested: porch done keeps the request` : 'porch done requests verify-approval'} ` +
+      `and the project waits for the human; the architect relays the answer, ` +
       `and you then run: porch approve ${state.id} verify-approval --a-human-explicitly-approved-this\n` +
       `If the human says to skip it instead: porch verify ${state.id} --skip "<reason>"`
     : `porch done records verify as skipped ("${VERIFY_NOT_REQUESTED}") and finishes the protocol; nobody is asked.\n` +

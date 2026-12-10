@@ -13,7 +13,7 @@
  * @see codev/specs/589-non-github-repository-support.md
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IssueIdKind } from '@cluesmith/codev-types';
@@ -593,6 +593,62 @@ export function buildForgeEnv(forgeConfig: ForgeConfig | null): Record<string, s
     result[envKey] = value;
   }
   return result;
+}
+
+/** A script file read for its CODEV_* references is read only up to this size. */
+const REFERENCE_SCAN_MAX_BYTES = 1024 * 1024;
+const CODEV_NAME = /\bCODEV_[A-Z0-9_]+\b/g;
+
+/**
+ * The CODEV_* names a concept command reads: those in the command line itself, and those in any
+ * word of it that names a readable text file (the preset's script, or an override's), resolved
+ * against `cwd`. A word that is not a file, a file too large to scan, or a binary adds nothing.
+ */
+export function referencedForgeNames(command: string, cwd: string): Set<string> {
+  const names = new Set(command.match(CODEV_NAME) ?? []);
+  for (const word of command.match(/'[^']*'|"[^"]*"|\S+/g) ?? []) {
+    const unquoted = /^(['"]).*\1$/s.test(word) ? word.slice(1, -1) : word;
+    const file = resolve(cwd, unquoted);
+    let text: string;
+    try {
+      // Only a regular file within the cap: a device (/dev/stdin, /dev/zero) is never read.
+      const stat = statSync(file);
+      if (!stat.isFile() || stat.size > REFERENCE_SCAN_MAX_BYTES) continue;
+      const bytes = readFileSync(file);
+      if (bytes.includes(0)) continue;
+      text = bytes.toString('utf-8');
+    } catch {
+      continue; // not a readable file: a program name, a flag, a directory
+    }
+    for (const name of text.match(CODEV_NAME) ?? []) names.add(name);
+  }
+  return names;
+}
+
+/**
+ * Spec 1229: the forge settings to print beside a concept command a person will paste, and only
+ * those. Every non-concept key of the forge configuration becomes a CODEV_* variable when porch
+ * runs a concept, and an adopter's key may hold a secret, so a printed command carries only the
+ * variables that command reads (`referencedForgeNames`). `given` are the inputs the caller sets
+ * itself. A name the command reads that neither the configuration nor the caller sets is returned
+ * in `unset`, for the caller to say so rather than print an empty value.
+ */
+export function forgeEnvForPrintedCommand(
+  command: string,
+  forgeConfig: ForgeConfig | null,
+  cwd: string,
+  given: Iterable<string>,
+): { env: Record<string, string>; unset: string[] } {
+  const configured = buildForgeEnv(forgeConfig);
+  const supplied = new Set(given);
+  const env: Record<string, string> = {};
+  const unset: string[] = [];
+  for (const name of [...referencedForgeNames(command, cwd)].sort()) {
+    if (supplied.has(name)) continue;
+    if (Object.hasOwn(configured, name)) env[name] = configured[name];
+    else unset.push(name);
+  }
+  return { env, unset };
 }
 
 /** Parse command stdout: try JSON when raw=false (null on parse failure), raw string otherwise. */

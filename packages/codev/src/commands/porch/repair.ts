@@ -59,7 +59,7 @@ import {
   isStalePendingGate, isTerminalPhase, loadProtocol, mergeDecidingGate, mergeDecidingPhaseIndex, mergePhaseReached, mergePrOnRecord,
 } from './protocol.js';
 import { PROJECTS_DIR, STATE_YAML_OPTIONS } from './state.js';
-import { buildForgeEnv, executeForgeCommandDetailed, getForgeCommand, isHybridProvider, loadForgeConfig, type ForgeConfig } from '../../lib/forge.js';
+import { executeForgeCommandDetailed, forgeEnvForPrintedCommand, getForgeCommand, isHybridProvider, loadForgeConfig, type ForgeConfig } from '../../lib/forge.js';
 import { isRateLimitError } from '../../lib/forge-rate-limit.js';
 import { gateEnded, gatePrNumber, normalizePrState, type PrState } from '../../lib/pr-state.js';
 import { readPrView, type PrView } from '../../lib/pr-state-read.js';
@@ -1158,8 +1158,13 @@ export interface RepairApplied {
   commit: string | null;
   /** The push; null with no commit. A failed push keeps the commit, and names the command that retries it. */
   push: { ok: true; remote: string } | { ok: false; remote: string; error: string; retry: string } | null;
-  /** The command that opens the PR, its variables set; null with no commit, or when `pr-create` is disabled. */
+  /**
+   * The command that opens the PR, its variables set; null with no commit, or when `pr-create` is
+   * disabled. It carries only the forge settings the command reads (Spec 1229).
+   */
   prCreate: string | null;
+  /** Forge variables the `pr-create` command reads that neither the configuration nor porch sets. */
+  prCreateUnset: string[];
 }
 
 const CUT_A_BRANCH = [
@@ -1257,7 +1262,7 @@ export async function applyRepair(workspaceRoot: string): Promise<RepairApplied>
   const title = `chore(porch): repair ${plural(files.length, 'stranded project record')}`;
   const listing = formatRepairPlan(plan, 'apply').map((line) => stripVTControlCharacters(line)).join('\n') + '\n';
   const body = formatRepairBody(plan).join('\n') + '\n';
-  const nothing = { plan, branch: target.branch, base, title, body, listing, files: [], commit: null, push: null, prCreate: null };
+  const nothing = { plan, branch: target.branch, base, title, body, listing, files: [], commit: null, push: null, prCreate: null, prCreateUnset: [] };
   if (files.length === 0) return nothing;
   const bodyChars = [...body].length;
   if (bodyChars > PR_BODY_MAX_CHARS) {
@@ -1311,17 +1316,13 @@ export async function applyRepair(workspaceRoot: string): Promise<RepairApplied>
 
   const forgeConfig = loadForgeConfig(checkout);
   const command = getForgeCommand('pr-create', forgeConfig);
-  const prCreate = command === null ? null : [
-    ...Object.entries({
-      ...buildForgeEnv(forgeConfig),
-      CODEV_PR_TITLE: title,
-      CODEV_PR_BODY: body,
-      CODEV_PR_HEAD: target.branch,
-      CODEV_PR_BASE: base.name,
-    }).map(([key, value]) => `${key}=${shellWord(value)}`),
+  const given = { CODEV_PR_TITLE: title, CODEV_PR_BODY: body, CODEV_PR_HEAD: target.branch, CODEV_PR_BASE: base.name };
+  const printed = command === null ? null : forgeEnvForPrintedCommand(command, forgeConfig, checkout, Object.keys(given));
+  const prCreate = command === null || printed === null ? null : [
+    ...Object.entries({ ...printed.env, ...given }).map(([key, value]) => `${key}=${shellWord(value)}`),
     command,
   ].join(' ');
-  return { plan, branch: target.branch, base, title, body, listing, files, commit, push, prCreate };
+  return { plan, branch: target.branch, base, title, body, listing, files, commit, push, prCreate, prCreateUnset: printed?.unset ?? [] };
 }
 
 /** What `--apply` did, after the listing: the commit, the push, and the command that opens the PR. */
@@ -1352,6 +1353,12 @@ export function formatRepairApplied(applied: RepairApplied): string[] {
     '',
     applied.prCreate,
   );
+  if (applied.prCreateUnset.length > 0) {
+    lines.push(
+      '',
+      `The command reads ${applied.prCreateUnset.join(', ')}, which this workspace's forge configuration does not set: the line above leaves ${applied.prCreateUnset.length === 1 ? 'it' : 'them'} unset.`,
+    );
+  }
   return lines;
 }
 

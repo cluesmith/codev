@@ -11,7 +11,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import { approve, cli, done, rollback, status, verifyAsk, verifySkip } from '../index.js';
-import { next } from '../next.js';
+import { next, verifyTaskDescription } from '../next.js';
+import { loadProtocol } from '../protocol.js';
 import { writeState, readState, getStatusPath } from '../state.js';
 import { setPrStateReaderForTests } from '../../../lib/pr-state-read.js';
 import type { ProjectState } from '../types.js';
@@ -405,6 +406,27 @@ describe('Spec 1229: porch verify CLI flags', () => {
 
 describe('Spec 1229 S9c: the verify task', () => {
   const realRepo = useRealRepo();
+
+  it('a legacy verify-approval request with no reason: the task says porch done keeps it and waits, never "nobody is asked"', async () => {
+    const repo = realRepo();
+    const legacy = projectState({
+      gates: {
+        pr: { status: 'approved', approved_at: '2026-12-10T07:10:00.000Z' },
+        'verify-approval': { status: 'pending', requested_at: '2026-12-10T07:20:00.000Z' },
+      },
+    });
+    seedProject(repo, legacy);
+    // porch next itself holds such a project at the gate; the task text must agree with porch done anyway.
+    expect((await next(repo.checkout, ID)).status).toBe('gate_pending');
+
+    const text = verifyTaskDescription(legacy, loadProtocol(repo.checkout, legacy.protocol));
+
+    expect(text).toContain('verify: asked — verify-approval requested at 2026-12-10T07:20:00.000Z, no reason recorded');
+    expect(text).toContain('verify-approval is already requested: porch done keeps the request and the project waits for the human');
+    expect(text).toContain(`porch approve ${ID} verify-approval --a-human-explicitly-approved-this`);
+    expect(text).not.toContain('nobody is asked');
+    expect(text).not.toContain('records verify as skipped');
+  });
 
   for (const asked of [false, true]) {
     it(`${asked ? 'asked' : 'not asked'}: show the PR head running and write it in the thread before porch done; no merge yet`, async () => {

@@ -885,3 +885,35 @@ cases, all in `spec-1229-merge-last-text` and the #1902 sweep line this PR chang
 out CRLF, and those cases compare whole lines and paragraphs written with `\n`. Both now read with
 LF line endings. Checked locally by converting the 136 protocol and role files the tests read to
 CRLF (backed up and restored byte for byte, status clean): 84/84 pass, and 84/84 on LF.
+
+### The architect's integration review (main, 13:32 UTC): REQUEST_CHANGES, two points, both fixed
+
+The architect's gate-check: CLEAR on `de69ff4e5`, Windows green there, and the demoted hot fact is
+safe.
+
+1. **Forge settings in printed commands.** `merge-task.ts` printed `buildForgeEnv(forgeConfig)`,
+   which is every non-concept forge key, into the task text. `repair.ts`'s printed `pr-create` line
+   did the same. Both now print only what the command reads, through `forgeEnvForPrintedCommand`
+   in `lib/forge.ts`:
+   - the `CODEV_*` names in the command line;
+   - the names in any word of it that names a regular text file (stat first, so no device is
+     read; 1 MiB cap; binaries skipped);
+   - nothing the caller sets itself.
+
+   A name the command reads that nothing sets is named in the task ("does not set … leaves it
+   unset"), never printed empty. Tests:
+   - an unreferenced `api-token` value is absent from the whole task JSON, while referenced keys
+     are present;
+   - the preset prints no configured key;
+   - the unset note;
+   - the repair fixture now carries an unread token that the printed output never shows;
+   - new `spec-1229-printed-forge-env.test.ts`.
+2. **The verify task's branch.** `verifyTaskDescription` now uses `verifyAsked`, the rule
+   `porch done` applies. A legacy request with no reason reads "verify-approval is already
+   requested: porch done keeps the request and the project waits". Found while writing the test:
+   `porch next` returns `gate_pending` for that state, so no builder ever saw the old text. The
+   function is exported for the test, which pins both.
+
+Mutation check: printing every configured key fails 6 tests across the merge task, the unit file
+and the repair; the old ask-only branch fails the legacy test. `tsc` is clean. 9 files, 233 tests
+pass (merge task, verify, repair, the six-protocol e2e, presets, next, done, forge).
