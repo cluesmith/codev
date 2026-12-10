@@ -1,0 +1,88 @@
+# bugfix-1813 thread
+
+## 2026-12-10 — investigate
+
+Brief from main (14:39Z): make the product's POSIX session-tree teardown reach what the
+process group misses; build on PR #2175 (test teardown helper), PR #2181 (killSession reports
+whether it ended) and PR #2187 (waitForTreeExit probes snapshot members, with a start-time
+identity check; still open when I started, merge main when it lands).
+
+Reproduced with real processes, in this worktree (scratch scripts outside the repo):
+
+1. A fake shellper (detached node, holds a node-pty master) whose PTY child starts a
+   grandchild in a session of its own. `kill(-shellperPid, SIGTERM)` (today's
+   `killSessionTree` on POSIX): the grandchild survives, ppid 1, cwd in the worktree.
+2. The same fake shellper, with the node-pty `spawn-helper` SIGSTOPped right after spawn
+   (before it opens its terminal). Group SIGTERM, then the helper continues: it sits in
+   `open()` of the slave for ever, ppid 1, no tty, argv still `spawn-helper …`, cwd the
+   inherited one. Exactly the shape in the issue. A plain SIGTERM ended it.
+
+Root cause:
+
+- `killPosixGroup` (`lib/platform/posix/processes.ts`) signals only `-rootPid`. node-pty
+  starts the PTY child in a session of its own (`POSIX_SPAWN_SETSID` on macOS, `forkpty` on
+  Linux), so it and anything that starts its own group or session are never signalled. They
+  die only if the PTY hangup reaches them.
+- Tower's POSIX `killSession` (`terminal/session-manager.ts`) does not even use the tree
+  kill: it SIGTERMs the shellper pid and relies on the shellper's handler, which SIGTERMs the
+  PTY child pid alone. So cleanup's normal stop (`stopTerminal` → Tower → `killSession`)
+  reaches neither the PTY child's other groups nor a stuck helper, and by the time cleanup's
+  own pass runs the shellper is gone and the descendants are reparented to launchd.
+
+Plan (fits BUGFIX, roughly 150 product lines plus tests):
+
+- POSIX `killTree`: read the table (pid, ppid, pgid) BEFORE any signal; take the root's
+  descendants by ppid; read each one's start time and keep only those that started no later
+  than the table read (a pid reused since is never signalled); signal the root's group, each
+  group a kept descendant leads, and each kept descendant in neither; SIGCONT the same
+  targets after a catchable signal so a stopped process acts on it; return the kept
+  descendants as snapshot members (so #2187's `waitForTreeExit` confirms them); the
+  escalation SIGKILL re-checks each member's start time. A table that cannot be read still
+  signals the group, then rejects.
+- The census makes the POSIX signal asynchronous: porch's signal relay must now wait for the
+  teardown before re-raising (it did on Windows already).
+- Tower's POSIX `killSession`: the tree kill and a confirmed wait, as on Windows.
+
+## 2026-12-10 — fix
+
+Done as planned. Decisions worth knowing:
+
+- Each process gets the signal once: the root's group, each group a kept descendant leads, and
+  each kept descendant whose group is neither. No double SIGTERM to a process already in a
+  signalled group.
+- SIGCONT follows any catchable signal, to the same targets: a stopped process (the brief's
+  "helper stopped before it opens its terminal") otherwise keeps SIGTERM pending for ever.
+- Identity: "started no later than the table read", one start-time read per descendant, from
+  the same source `waitForTreeExit` (#2187) compares against. Start times are whole seconds on
+  macOS, so a reuse inside the same second is the residual; it needs a pid wrap-around.
+- A table that cannot be read: the root's group is still signalled (today's behaviour), then
+  the call rejects, as the Windows census failure does.
+- Callers that relied on the old same-tick signal: porch's signal relay re-raised at once;
+  it now waits for the teardown on POSIX too (it already did on Windows). Every other caller
+  awaits or fires and forgets with Tower still running.
+- `killSession` on POSIX used to SIGTERM the shellper pid alone; it now tree-kills
+  (escalateAfterMs 5000, wait 7s), still resolving whether the shellper ended (#2181's
+  contract), and logs a tree that outlived the wait.
+- Every regression test was run against the old code: tests 1–3 time out with the tree still
+  running; the reused-pid test (run with only the identity check removed) finds the
+  unrelated process killed; the real-shellper killSession test finds the descendant alive.
+- No strays from this folder after each terminal/session test run (checked by comm + cwd).
+
+PR #2187 (waitForTreeExit probes members) was still open when the fix was written: merge main
+once it lands; my snapshot members are what its wait probes.
+
+## 2026-12-10 — merged main (#2187), cleanup's leftover check
+
+- #2187 landed (6c07cc6e5); merged. Two comment-only conflicts (cleanup.ts doc of
+  killShellperProcesses and its loop comment, process-tree.ts TreeSnapshot doc), resolved to
+  this fix's wording, keeping #2187's note that a caller may add snapshot members. My snapshot
+  members are what its `waitForTreeExit` now probes, so the stop is confirmed, not assumed.
+- Architect asked for the user-visible proof: cleanup's re-check (`readWorktreeUsers`) finds
+  nothing after a normal stop. New real-shellper test, both stops (cleanup's own
+  `stopShellperTrees` + wait, and Tower's `killSession`). Against the old teardown both report
+  `process … sleep 600` running from the worktree; with the fix, nothing.
+- Surprise while writing it: cleanup's own shellper search (`ps -ww -eo pid,args` via
+  `execFile`, default 1 MB buffer) fails on this machine (1.3 MB of argv), and the catch read
+  the failure as "no shellpers". So cleanup's own stop never ran here; only Tower's did. Fixed
+  in place: the census's 16 MB limit, and a warning when the read fails. Unit test with a
+  table past 1 MB fails without it.
