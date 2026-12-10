@@ -23,11 +23,23 @@ Words. In user-facing text a "profile" is a launch profile and a "screen profile
 Decisions this plan takes inside the spec's latitude (named here so the gate can see them):
 
 1. **Unrecorded means `profile` is NULL.** A `default` record whose command names no harness (a
-   wrapper, with no `shell.*Harness`) is recorded with `harness: null`. Every relaunch then resolves
-   it exactly as the default path does today (Claude's harness, #1062 left open per R10), and the
+   wrapper, with no `shell.*Harness`) is recorded with `harness: null`. Every relaunch resolves it
+   from its **recorded command alone**, as `resolveHarness(undefined, customHarnesses, command)` does
+   today (detection, else Claude's harness; #1062 left open per R10). It never re-reads
+   `shell.*Harness`, so a later config edit cannot pair the recorded command with a new harness. The
    mailbox and sign-in gate treat it as today (not identified). Recording `claude` there would change
    what mail and sign-in do for today's default users, which R10 and the Unchanged criterion rule
-   out. `afx status` shows such an agent as `default · (none named)`.
+   out. The one representation, everywhere:
+
+   | Agent | `profile` | `harness` | `afx status` | `--json` / overview |
+   |---|---|---|---|---|
+   | Unrecorded (an older row or worktree) | NULL | NULL | `unrecorded` | `profile: null, harness: null` |
+   | Default naming a harness | `default` | its name | `default · claude` | `profile: "default", harness: "claude"` |
+   | Default naming none | `default` | NULL | `default · (none named)` | `profile: "default", harness: null` |
+   | Profile or one-off | its name or `one-off` | its name (never NULL) | `codex · codex` | both strings |
+
+   A reader tells "unrecorded" from "recorded" by `profile` alone. R6's notice and record write apply
+   only when `profile` is NULL.
 2. **A relaunch uses the record it was launched with.** Crash-relaunch and clean-exit factories get
    the record when they are built. The record cannot change while the agent runs: a re-choice
    (R5) needs a stop or a remove first. The Tower-restart re-bake reads the row. A custom harness's
@@ -112,7 +124,10 @@ Nothing launches differently yet.
   and names in only one layer are kept. That is the same pattern as its `forge` special case.
   `validateProfilesLayer(raw, file)` runs on each layer as it is read: in `loadMachineLayers` for the
   cache and global files, and in `loadConfig` for the project and local files. A malformed profile
-  throws, naming the profile and the file, as a malformed `harness` entry does today.
+  throws, naming the profile and the file, as a malformed `harness` entry does today. As with the
+  `harness` block, a malformed profile in `~/.codev/config.json` therefore fails unrelated commands
+  (`afx status`); that is the existing fail-fast contract (the comment in `loadConfig` says so), and
+  validating per layer rather than on the merged config is what lets the message name the file.
 - `agent-farm/utils/launch-profiles.ts` (new):
   - Types `LaunchProfile`, `LaunchRecord` (`{ profile, command, harness }`), `LaunchChoice`
     (`{ kind: 'default' } | { kind: 'profile', name } | { kind: 'one-off', command, harness }`) and
@@ -140,8 +155,10 @@ Nothing launches differently yet.
   settings and their file (from `findConfigSource`) or `built-in default`, and `harness` null when it
   names none. Then each profile, with `definedIn` its file. `startsHere` and `why` are the resolver's
   verdict on this CLI's `PATH` for every role in `for`, with R3's step skipped, because `choose` is
-  reported on its own. For `default`, `why` is the held-mail notice `heldMailNotice` would print
-  today, else null.
+  reported on its own. For `default`, `why` is the held-mail notice `codev doctor` prints today for
+  that role, else null: `configuredMailNotices` in `agent-profile.ts` is split into one helper per
+  role, and both callers use them (an architect's sources pass `scriptHarness: () => null`; a
+  builder's pass `harnessInvokedIn` of its command line, as doctor does).
 - `packages/types/src/api.ts`: `LaunchProfileListing` (the `--json` element), so VS Code (Phase 7)
   reads a typed shape.
 
@@ -150,6 +167,7 @@ Nothing launches differently yet.
 - [ ] Profile layering and per-layer validation naming profile and file
 - [ ] `launch-profiles.ts` resolver with R4 a–h and the R9 description helper
 - [ ] `afx profiles` table and `--json`
+- [ ] At this phase's start, `afx send architect` asking for the owner's `harness.agy` block (for Phase 8)
 - [ ] Tests below
 
 #### Acceptance Criteria
@@ -199,8 +217,11 @@ behaviour is unchanged.
   `AGENT_LAUNCH_SCHEMA_VERSION`, equal to the number, for Phase 4's R11 check.
 - `agent-farm/db/schema.ts`: the `architect` DDL in `GLOBAL_SCHEMA` gains the three columns.
 - `agent-farm/db/types.ts`: `DbArchitect` gains the columns. `dbArchitectToArchitectState` maps them
-  to `launch?: LaunchRecord` (absent when `profile` is NULL) and parses `command` JSON. A row that
-  cannot be parsed maps to "unrecorded" with a logged warning, so it falls to R6, never to a crash.
+  to `launch` and parses `command` JSON. Three outcomes, kept apart: `profile` NULL → no record
+  (R6 applies); a well-formed record → `launch: LaunchRecord`; `profile` set but `command` or
+  `harness` unreadable → `launch: { unreadable: <reason> }`. Phase 3 refuses a start on an
+  unreadable record and configures no auto-restart from one; it never treats it as unrecorded,
+  because that would relaunch an agy architect as the default (finding 4, R5's "never falls back").
 - `agent-farm/types.ts`: `ArchitectState.launch?: LaunchRecord` (server-side only; Phase 6 decides what
   goes on the wire).
 - `agent-farm/state.ts`: `upsertArchitectRow` writes the three columns only when `architect.launch` is
@@ -209,10 +230,22 @@ behaviour is unchanged.
   `setArchitectSessionId` is unchanged.
 - `agent-farm/lib/workspace-export/rows.ts`, `agent-farm/lib/workspace-import/validate.ts`,
   `agent-farm/servers/workspace-import.ts`, `packages/types/src/workspace-import.ts`
-  (`WorkspaceRowArchitect` gains optional `profile`, `harness`, `command`): export carries the
-  record, and import writes it. An archive without the fields imports them as NULL.
+  (`WorkspaceRowArchitect` gains optional `profile`, `harness`, `command`):
+  - Export writes the three columns **only for a profile or one-off record**. A `default` or
+    unrecorded architect exports exactly as today, so such an archive is still importable by an older
+    Tower. On the new machine it starts on that machine's default with R6's notice, which is what a
+    default means there.
+  - Import accepts the three columns as optional (an older archive has none) and writes them.
+  - An archive that carries a profile record is refused by an older Tower's existing `unknown-column`
+    check (`validate.ts`), naming the column. That is the stated limit; R11 does not ask an older
+    Tower to read what it does not know.
+  - Export's and import's C8 decision (which architects resume a conversation and which start fresh)
+    reads the recorded harness first, then `harnessOf(row.cmd)` as today. A custom-harness (agy)
+    architect has no conversation, and detection from `cmd` cannot know that. The `harnessOf` seam
+    keeps its signature, so the existing import tests run unedited.
 - `agent-farm/__tests__/send-architect-identity.test.ts`: its pinned `GLOBAL_CURRENT_VERSION = 27`
-  moves to the new number. That is the only edit to an existing test, and it is mechanical.
+  moves to the new number, and the comment above it gains the new step's sentence. That is the only
+  edit to an existing test, and it is mechanical.
 
 #### Deliverables
 
@@ -227,7 +260,9 @@ behaviour is unchanged.
 - [ ] A row written with a record reads back the same record, including a command array with a word
       containing a space. A later session-id write or a write without `launch` leaves it intact.
 - [ ] `afx workspace stop` (`clearRuntime`) leaves the architect row and its record.
-- [ ] An exported then imported architect keeps its record. An older archive imports it as NULL.
+- [ ] An exported then imported profile architect keeps its record, and its C8 decision follows the
+      recorded harness (an agy record starts fresh). A default architect exports without the columns.
+      An older archive imports them as NULL.
 
 #### Test Plan
 
@@ -235,7 +270,7 @@ behaviour is unchanged.
   per-version harness. It also asserts that no two steps record one number, as
   `peer-storage-migration.test.ts` does.
 - `agent-farm/__tests__/spec-2178-architect-record-state.test.ts`: round trip, partial writes,
-  `clearRuntime`, unparseable JSON mapping to unrecorded.
+  `clearRuntime`, and the three mapping outcomes (NULL, well-formed, unreadable).
 - An addition to `spec-2104-import.test.ts`'s fixtures through a new file,
   `spec-2178-import-record.test.ts`, so existing import tests stay unedited.
 
@@ -257,9 +292,18 @@ own. Choosing a profile comes in Phase 4. Here, records are `default` ones, or o
   - With a record: `argv` is the record's words. For a `default` record it is the `shell.*` text
     split on whitespace, as today. If `TOWER_ARCHITECT_CMD` is set and the record is `default`, that
     stub's words are used instead, and the stub is never recorded.
-  - With none: the default record, plus R6's one-line notice.
-  - `provider` comes from `resolveHarness(record.harness ?? configured, workspaceConfig.harness,
-    commandText)`, so a `default` record whose harness is null resolves as today.
+  - With none (`profile` NULL): the current default record, plus R6's one-line notice.
+  - With an unreadable record: a start refuses, naming the architect and the way to re-choose (remove
+    and add it again; for `main`, `afx workspace start --profile`). A re-bake configures no
+    auto-restart and logs the reason at WARN. Neither falls back to the default.
+  - A row read that **throws** (global.db unreadable) is treated as no record only on a fresh start,
+    as the session-id read beside it already is (`tower-instances.test.ts` mocks `getDb` without
+    `.get` and relies on that). It is logged. On the restart re-bake a throwing read configures no
+    auto-restart, so it never re-arms the default over a recorded agent.
+  - `provider` comes from `resolveHarness(record.harness ?? undefined, workspaceConfig.harness,
+    recordedCommandText)`. A recorded harness name is used as written; a `default` record whose
+    harness is NULL resolves from its recorded command alone, never from the current
+    `shell.*Harness` (Decision 1). Only the custom `harness` block is looked up again.
   - A missing custom block or a retired name throws `RetiredHarnessError` or a new
     `LaunchHarnessGoneError`. Both are handled as #1338's retirement is: refuse the start, stop the
     relaunch.
@@ -290,7 +334,10 @@ own. Choosing a profile comes in Phase 4. Here, records are `default` ones, or o
 - `agent-farm/servers/tower-terminals.ts`: the startup reconcile and the on-the-fly reconnect build
   their restart options from `architectLaunchFor` (the row's record), not current config.
 - `agent-farm/servers/gate-profiles.ts`: `AgentProfileSources` gains `recordedHarness: () => string |
-  null`. It is consulted after the running command and before the script and config tiers.
+  null`. In `resolveAgentProfile` it sits **after** both `resolveProfile(command)` and the
+  `if (detectHarnessFromCommand(command)) return null` guard, and before the script and config tiers.
+  So an identified command with no screen profile (opencode) is never overridden by a record, as PIR
+  #1475 requires.
   `agent-farm/servers/agent-profile.ts`: `SessionAgent` gains `name`, and for an architect
   `recordedHarness` reads its row's record. `agent-farm/servers/mailbox-wiring.ts` passes `toAgent`
   as `name`. The Machine Manager's sources are unchanged.
@@ -320,6 +367,9 @@ own. Choosing a profile comes in Phase 4. Here, records are `default` ones, or o
       sibling, under its own key. With claude signed out, `main` and the sibling are held together.
 - [ ] An architect row with no record starts on the default, returns one notice line, and has a
       `default` record afterwards.
+- [ ] An architect row with an unreadable record refuses a start, naming the way to re-choose, and its
+      re-bake configures no auto-restart. A `default` record naming no harness relaunches on the
+      harness its recorded command resolves to, even after `shell.architectHarness` is set in config.
 - [ ] `tower-utils.test.ts`, `tower-instances.test.ts`, the Machine Manager suites and the `afx architect`
       tests pass with no edits.
 
@@ -334,7 +384,8 @@ own. Choosing a profile comes in Phase 4. Here, records are `default` ones, or o
   harnesses.
 - `agent-farm/__tests__/spec-2178-mail-tier.test.ts`: `resolveAgentProfile` with a wrapper command and
   a recorded harness `agy` gives `AGY_PROFILE`. A running `codex` command still wins over a recorded
-  `claude` (PIR #1475).
+  `claude` (PIR #1475). A running `opencode` command with a recorded `claude` gives null (held), not
+  Claude's screen profile.
 
 ### Phase 4: Starting an architect on a profile or one-off
 
@@ -353,11 +404,16 @@ exists, with R11's protection against an older Tower.
     `--harness <name>` and `--a-human-explicitly-approved-this`.
   - `--profile` and `--cmd` are mutually exclusive, and `--cmd` and `--harness` each require the
     other.
-  - The global `--architect-cmd` given to either command is refused, naming `--cmd`.
-- `agent-farm/commands/workspace-add-architect.ts`, `agent-farm/commands/start.ts`: before sending a
-  non-default choice, `client.getLiveness()`; a `schemaVersion` below `AGENT_LAUNCH_SCHEMA_VERSION`,
-  or `unknownRoute`, refuses with `olderTowerError('cannot start an architect on a profile')` and
-  sends nothing. They print Tower's refusal or notices.
+  - The global `--architect-cmd` given to either command is refused, naming `--cmd`. It is a
+    program-level option that the `preAction` hook turns into `setCliOverrides`, so each action reads
+    it from `program.opts()` (the `afx --architect-cmd x workspace start` form). Written after the
+    subcommand, commander already rejects it as an unknown option; that form is left as it is.
+- `agent-farm/commands/workspace-add-architect.ts`, `agent-farm/commands/start.ts`: before sending
+  **any** `--profile` (including `--profile default`) or `--cmd`, they call `client.getLiveness()`. A
+  `schemaVersion` below `AGENT_LAUNCH_SCHEMA_VERSION`, or `unknownRoute`, refuses with
+  `olderTowerError('cannot start an architect on a profile')` and sends nothing. Only a start with
+  none of these flags skips the check, as an older CLI's would. They print Tower's refusal or
+  notices.
 - `packages/types/src/api.ts`: `LaunchChoiceRequest` (`{ profile?: string; command?: string[];
   harness?: string; approved?: boolean }`).
 - `packages/sdk/src/tower-client.ts`: `addArchitect(workspacePath, name?, launch?)` and
@@ -395,8 +451,9 @@ exists, with R11's protection against an older Tower.
       with it.
 - [ ] Each exclusive or unpaired flag combination refuses before contacting Tower.
       `--architect-cmd` with either command refuses, naming `--cmd`.
-- [ ] Against a liveness `schemaVersion` below the new number, a profile request refuses with the
-      older-Tower message, and no architect request is sent.
+- [ ] Against a liveness `schemaVersion` below the new number, a `--profile p`, a `--profile default`
+      and a `--cmd` request each refuse with the older-Tower message, and no architect request is
+      sent.
 - [ ] `workspace start --profile x` while `main` runs refuses. After a stop it replaces `main`'s
       surviving record. A harness change starts a fresh conversation and says so.
 - [ ] e2e: an architect added on a stand-in `agy` profile (custom harness `agy` with test `roleArgs`)
@@ -423,7 +480,8 @@ exists, with R11's protection against an older Tower.
 
 ### Phase 5: Builders on a profile: spawn, record, resume, refresh
 
-**Dependencies**: Phase 1 (Phase 3's mail-tier interface for the builder tier)
+**Dependencies**: Phases 1 and 3 (Phase 3 adds the `recordedHarness` mail tier this phase fills in for
+builders)
 
 #### Objective
 
@@ -453,10 +511,14 @@ the sign-in check and the mailbox read the record.
     `spawnWorktree` and `spawnIssueDrivenBuilder`.
   - The handlers write the record before the launch script and pass the launch on, instead of
     `getResolvedCommands().builder`. `spawnShell` is unchanged.
-- `agent-farm/commands/spawn-worktree.ts`: `startBuilderSession` and `buildWorktreeLaunchScript`
-  take a `BuilderLaunch { record, provider, scriptCommand }`, not `baseCmd` plus
-  `getBuilderHarness(workspaceRoot)`. The default launch produces a byte-identical script to today,
-  so existing script snapshot tests pass unedited.
+- `agent-farm/commands/spawn-worktree.ts`: `startBuilderSession` and `buildWorktreeLaunchScript` keep
+  their parameters (`baseCmd: string` stays where it is; six test files call them positionally:
+  `spawn-worktree`, `harness-integration`, `pir-1233-session-launch-loop`, `launch-loop-exit-code`,
+  `windows-launch-sites`, `bugfix-2101-resume-without-forge`). Each gains an optional trailing
+  `launch?: BuilderLaunch { record, provider, scriptCommand }`. Given, its provider and script command
+  are used. Absent, `baseCmd` and `getBuilderHarness(workspaceRoot)` are used as today. The handlers
+  always pass `launch`. So existing call sites and their tests run unedited, and the default launch's
+  script is byte-identical to today's.
 - `agent-farm/commands/reset/context.ts`: `afx refresh` takes the harness from the record first, then
   the script.
 - `agent-farm/servers/agent-profile.ts`: for a builder, `recordedHarness` reads the record at
@@ -556,7 +618,9 @@ dashboard's builder cards and architect list. The command's arguments never appe
 - `agent-farm/__tests__/spec-2178-status-labels.test.ts`: the table and `--json` from a fixture
   overview.
 - `agent-farm/__tests__/spec-2178-overview-launch.test.ts`: overview and `liveArchitects` with
-  recorded, default and unrecorded agents.
+  recorded, default (naming a harness and naming none) and unrecorded agents, per Decision 1's
+  table. It counts reads: one record read per builder and one `architect` query per workspace per
+  build.
 - `apps/vscode/src/__tests__/builder-row.test.ts` and `architect-display.test.ts`: new cases in new
   `describe` blocks, so existing cases are untouched.
 - `agent-farm/__tests__/e2e/spec-2178-profile-labels.test.ts` (Playwright, `pnpm test:e2e:playwright`):
@@ -636,10 +700,11 @@ agy example.
 - `codev/roles/architect.md`, `codev-skeleton/roles/architect.md` (identical today): one line: pass
   `--a-human-explicitly-approved-this` only when the person named that choice.
 
-**The agy block is not invented and not read from any workspace.** At the start of this phase I ask
-the architect, with `afx send architect`, for the block the owner supplies, as main's note
-for this step says. If it has not arrived when everything else is done, the phase is committed
-without the example and I say so plainly.
+**The agy block is not invented and not read from any workspace.** R13 requires the example, so this
+phase is not done without it. I ask the architect for the block the owner supplies, with
+`afx send architect`, as soon as implementation begins (the start of Phase 1), not at this phase.
+That leaves the whole implementation for it to arrive. If it still has not arrived when Phase 8's
+other work is done, I commit nothing, tell the architect I am blocked on it, and wait.
 
 #### Deliverables
 
@@ -695,10 +760,11 @@ without the example and I say so plainly.
 ## Costs measured
 
 - **Overview.** One small JSON read per builder per overview build, plus one indexed `architect`
-  query per workspace in `liveArchitects`. Phase 6 measures the overview handler's time with 10
-  builders before and after (`performance.now()` around the handler in a unit benchmark), and records
-  the figures in the review. If the added time is over 5 ms per call, the read is cached by file
-  mtime in the existing `resolved-enrichment-cache.ts`.
+  query per workspace in `liveArchitects`. The cost is measured as a count, not a timing: Phase 6's
+  overview test asserts exactly one record read per builder and one `architect` query per workspace
+  per build, so a regression that reads more shows as a failure rather than as noise. No cache is
+  added; if the overview ever shows this cost, caching by mtime in `resolved-enrichment-cache.ts` is
+  the follow-on.
 - **Spawn.** R4h's `PATH` lookup is one directory scan per `PATH` entry, run once per spawn.
 
 ## What is atomic, and what survives a restart
@@ -726,7 +792,7 @@ without the example and I say so plainly.
 | Migration number collides with #2172 or a later PR | Medium | A step skipped | Number read from `origin/main` at Phase 2 and again before the PR; the two-steps-one-number test |
 | "profile" confused with screen profile in code | Medium | Wrong module edited | `launch` names in code; "screen profile" in user text |
 | Phase 3 is large to review | Medium | Slow review | Its changes are one resolver plus threading it through existing functions; the four duplicated blocks are deleted, not edited |
-| The agy block is not supplied in time | Low | R13 example missing | Asked for at Phase 8's start; the rest ships, and the gap is stated |
+| The agy block is not supplied in time | Low | Phase 8 cannot finish | Asked for at the start of Phase 1; Phase 8 waits for it, reported as blocked, never shipped without it |
 
 ## Documentation Updates
 

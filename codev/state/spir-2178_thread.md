@@ -71,3 +71,12 @@ harness null and resolves as today (keeps #1062/R10 and the Unchanged criterion)
 the record at build; Tower resolves architect choices, spawn resolves builder choices.
 Test safety: stand-ins named agy/codex/claude by absolute path, a guarded PATH in every e2e, never the real
 programs. Existing tower-utils/tower-instances/MM suites stay unedited (new params optional).
+
+Plan review (one round): codex REQUEST_CHANGES, claude COMMENT; claims checked against the code, all held.
+Changed: a default record with no harness resolves from its recorded command alone (never current
+shell.*Harness); one representation table (profile NULL = unrecorded); R11 probe for any --profile incl.
+default and --cmd; agy block asked for at the start of Phase 1, Phase 8 blocks without it; Phase 5 depends on
+3; launch-script functions keep their params with an optional trailing launch (six test files call them);
+unreadable record refuses / no auto-restart, never default; export/import C8 reads the recorded harness, export
+writes the columns only for profile/one-off records; record mail tier sits after the detect guard (opencode
+stays held); overview cost measured as a read count, no timing benchmark, no cache.
