@@ -29,6 +29,7 @@ import { encodeReceiverAnswer } from '../peer/contract.js';
 import { PEER_ENTRY_PATH, PEER_MAX_PAYLOAD_BYTES, PEER_RECEIVER_ANSWER_MS } from '@cluesmith/codev-types';
 import { StandInRelay, type StandInTower } from './helpers/stand-in-relay.js';
 import { waitFor } from './helpers/tower-test-utils.js';
+import { refuseOversizedBody } from '../utils/server-utils.js';
 
 const PASTE_LIMIT = 64 * 1024;
 
@@ -76,6 +77,26 @@ beforeAll(async () => {
         });
         return;
       }
+      case '/refuse-complete': {
+        // Tower's over-limit refusal (the reader fix): the whole 413 with its length and
+        // `Connection: close`, while the upload goes on.
+        let size = 0;
+        req.on('data', (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > PASTE_LIMIT) refuseOversizedBody(req, res, { error: 'Image too large' });
+        });
+        req.on('end', () => { if (!res.headersSent) res.writeHead(200).end('{}'); });
+        return;
+      }
+      case '/early-404':
+        // An ordinary early answer from a route that never reads the body.
+        res.writeHead(404, { 'content-type': 'text/plain' }).end('no such route');
+        return;
+      case '/early-400-close': {
+        const text = 'bad request';
+        res.writeHead(400, { 'Content-Type': 'text/plain', 'Content-Length': Buffer.byteLength(text), Connection: 'close' }).end(text);
+        return;
+      }
       case '/paste-image-before-the-reader-fix': {
         // The paste-image route as it was: 413, then req.destroy() while the upload goes on.
         let size = 0;
@@ -105,6 +126,12 @@ beforeAll(async () => {
       // A non-upgrade answer starts, then the socket dies.
       socket.write('HTTP/1.1 404 Not Found\r\ncontent-type: text/plain\r\ncontent-length: 100\r\n\r\npartial');
       setTimeout(() => socket.destroy(), 20);
+      return;
+    }
+    if (req.url === '/ws-404') {
+      // A refused upgrade, as Tower's WebSocket router answers one.
+      socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+      socket.destroy();
       return;
     }
     // '/ws-never': the upgrade is left pending; the far side gives up first.
@@ -340,4 +367,168 @@ describe('TunnelClient: peer early refusals never starve the tunnel session (#21
     expect(closedAfter).toBeLessThan(PEER_DISCARD_MAX_MS + 1_500);
     await ordinaryTrafficAnswered(session);
   }, 15_000);
+});
+
+describe('TunnelClient: a local request that ends before the upload does never leaves the tunnel stream open (#2161)', () => {
+  const MiB = 1024 * 1024;
+  const NO_ERROR = http2.constants.NGHTTP2_NO_ERROR;
+  const bodies = new Map<number, Buffer>();
+  const bodyOf = (bytes: number): Buffer => {
+    if (!bodies.has(bytes)) bodies.set(bytes, Buffer.alloc(bytes, 0x61));
+    return bodies.get(bytes)!;
+  };
+
+  interface Closed { status: number | null; body: string; answered: boolean; rstCode: number | undefined }
+
+  /**
+   * Send a request down the tunnel and wait for its stream to CLOSE, not only for its answer to
+   * end: a stream whose upload nobody reads gets its whole answer and never closes. Fast is the
+   * whole body at once, paced only by flow control; slow is 64 KiB every 5 ms. Rejects if the
+   * stream is still open after `withinMs`.
+   */
+  function untilClosed(
+    headers: http2.OutgoingHttpHeaders,
+    upload?: { bytes: number; pace: 'fast' | 'slow' },
+    withinMs = 5_000,
+    h2: http2.ClientHttp2Session = relay.session(tower.towerId)!.h2,
+  ): Promise<Closed> {
+    return new Promise((resolve, reject) => {
+      let status: number | null = null;
+      let body = '';
+      let answered = false;
+      const stream = h2.request(headers);
+      const timer = setTimeout(() => {
+        reject(new Error(`still open after ${withinMs} ms on ${String(headers[':path'])}: status ${status}, answered ${answered}`));
+        stream.close(http2.constants.NGHTTP2_CANCEL);
+      }, withinMs);
+      stream.setEncoding('utf8');
+      stream.on('response', (h) => { status = Number(h[':status']); });
+      stream.on('data', (chunk: string) => { body += chunk; });
+      stream.on('end', () => { answered = true; });
+      stream.on('error', () => {});
+      stream.on('close', () => { clearTimeout(timer); resolve({ status, body, answered, rstCode: stream.rstCode }); });
+      if (!upload) { stream.end(); return; }
+      if (upload.pace === 'fast') { stream.end(bodyOf(upload.bytes)); return; }
+      const piece = bodyOf(64 * 1024);
+      let sent = 0;
+      const tick = setInterval(() => {
+        if (stream.closed || stream.destroyed || sent >= upload.bytes) {
+          clearInterval(tick);
+          if (!stream.closed && !stream.destroyed) stream.end();
+          return;
+        }
+        sent += piece.length;
+        stream.write(piece);
+      }, 5);
+    });
+  }
+
+  /** The same session still answers a page and an upload larger than the session window. */
+  async function ordinaryTrafficAnswered(session: unknown): Promise<void> {
+    await sameTunnelAnswers(session);
+    await expect(untilClosed({ ':method': 'POST', ':path': '/upload' }, { bytes: 5 * MiB, pace: 'fast' }))
+      .resolves.toEqual({ status: 200, body: String(5 * MiB), answered: true, rstCode: NO_ERROR });
+  }
+
+  const cases: Array<['fast' | 'slow', number]> = [['fast', 12], ['fast', 40], ['slow', 12], ['slow', 40]];
+
+  it.each(cases)('a whole early refusal with Connection: close (Tower\'s 413), %s, %i MiB, 10 in a row: the 413 arrives whole and the stream closes', async (pace, mib) => {
+    const session = relay.session(tower.towerId);
+    for (let i = 0; i < 10; i++) {
+      const outcome = await untilClosed({ ':method': 'POST', ':path': '/refuse-complete', 'content-type': 'image/png' }, { bytes: mib * MiB, pace });
+      expect(outcome).toEqual({ status: 413, body: '{"error":"Image too large"}', answered: true, rstCode: NO_ERROR });
+    }
+    await ordinaryTrafficAnswered(session);
+  }, 60_000);
+
+  it.each(cases)('an ordinary early 404 kept alive from a route that never reads the body, %s, %i MiB', async (pace, mib) => {
+    const session = relay.session(tower.towerId);
+    for (let i = 0; i < 5; i++) {
+      await expect(untilClosed({ ':method': 'POST', ':path': '/early-404' }, { bytes: mib * MiB, pace }, 20_000))
+        .resolves.toEqual({ status: 404, body: 'no such route', answered: true, rstCode: NO_ERROR });
+    }
+    await ordinaryTrafficAnswered(session);
+  }, 120_000);
+
+  it.each(cases)('an ordinary early 400 with Connection: close from a route that never reads the body, %s, %i MiB', async (pace, mib) => {
+    const session = relay.session(tower.towerId);
+    for (let i = 0; i < 5; i++) {
+      // A server that closes under an upload resets the connection, and the reset can discard its
+      // answer before the tunnel client reads it (why Tower's own refusals drain first): then the
+      // 502 is the true answer. Either way the stream closes.
+      const closeAnswered = await untilClosed({ ':method': 'POST', ':path': '/early-400-close' }, { bytes: mib * MiB, pace });
+      expect([
+        { status: 400, body: 'bad request', answered: true, rstCode: NO_ERROR },
+        { status: 502, body: '{"error":"Bad Gateway: local server unavailable"}', answered: true, rstCode: NO_ERROR },
+      ]).toContainEqual(closeAnswered);
+    }
+    await ordinaryTrafficAnswered(session);
+  }, 120_000);
+
+  it.each([['fast', 40], ['slow', 12]] as Array<['fast' | 'slow', number]>)('a local reset after a whole answer, %s, %i MiB: the answer arrives whole and the stream closes cleanly', async (pace, mib) => {
+    const session = relay.session(tower.towerId);
+    for (let i = 0; i < 5; i++) {
+      await expect(untilClosed({ ':method': 'POST', ':path': '/answer-then-reset-during-upload' }, { bytes: mib * MiB, pace }))
+        .resolves.toEqual({ status: 413, body: '{"error":"too large"}', answered: true, rstCode: NO_ERROR });
+    }
+    await ordinaryTrafficAnswered(session);
+  }, 60_000);
+
+  it('a local timeout (the local server\'s request timeout answers 408 and drops the connection mid-upload): the stream closes', async () => {
+    const slowServer = http.createServer({ headersTimeout: 300, requestTimeout: 400, connectionsCheckingInterval: 50 }, (req, res) => {
+      if (req.method === 'GET') { res.end('page'); return; }
+      req.resume(); // an upload is never answered: the request timeout answers it
+    });
+    await new Promise<void>((resolve) => slowServer.listen(0, '127.0.0.1', resolve));
+    const timeoutClient = new TunnelClient({
+      serverUrl: relay.url,
+      apiKey: tower.apiKey,
+      towerId: tower.towerId,
+      localPort: (slowServer.address() as AddressInfo).port,
+      peer: { remoteMessaging: () => 'on', onVerifiedRequest: async () => encodeReceiverAnswer({ outcome: 'not-verified' }), onEntryEvent: () => {} },
+    });
+    client.disconnect();
+    try {
+      timeoutClient.connect();
+      expect(await waitFor(async () => timeoutClient.getState() === 'connected' && relay.session(tower.towerId) !== null, 5_000, 5)).toBe(true);
+      const session = relay.session(tower.towerId)!;
+      for (let i = 0; i < 3; i++) {
+        const outcome = await untilClosed({ ':method': 'POST', ':path': '/anything' }, { bytes: 12 * MiB, pace: 'slow' }, 8_000, session.h2);
+        expect(outcome.status).toBe(408);
+      }
+      await expect(untilClosed({ ':method': 'GET', ':path': '/page' }, undefined, 3_000, session.h2))
+        .resolves.toEqual({ status: 200, body: 'page', answered: true, rstCode: NO_ERROR });
+      expect(relay.session(tower.towerId)).toBe(session);
+    } finally {
+      timeoutClient.disconnect();
+      slowServer.closeAllConnections();
+      await new Promise<void>((resolve) => slowServer.close(() => resolve()));
+    }
+  }, 60_000);
+
+  // A guard, not a regression test: this path never reads the CONNECT stream, and Node closes a
+  // stream it answered whole and never read, so it passes on the code before the fix too.
+  it('a WebSocket CONNECT answered without an upgrade, then the far side sends 4 MiB and never ends: the stream closes', async () => {
+    const session = relay.session(tower.towerId);
+    for (let i = 0; i < 3; i++) {
+      const outcome = await new Promise<Closed>((resolve, reject) => {
+        let status: number | null = null;
+        let body = '';
+        let answered = false;
+        const stream = session!.h2.request({ ':method': 'CONNECT', ':protocol': 'websocket', ':scheme': 'http', ':authority': 'tower', ':path': '/ws-404' });
+        const timer = setTimeout(() => { reject(new Error(`still open: status ${status}, answered ${answered}`)); stream.close(http2.constants.NGHTTP2_CANCEL); }, 5_000);
+        stream.setEncoding('utf8');
+        stream.on('response', (h) => {
+          status = Number(h[':status']);
+          stream.write(bodyOf(4 * MiB)); // and never ends its side
+        });
+        stream.on('data', (chunk: string) => { body += chunk; });
+        stream.on('end', () => { answered = true; });
+        stream.on('error', () => {});
+        stream.on('close', () => { clearTimeout(timer); resolve({ status, body, answered, rstCode: stream.rstCode }); });
+      });
+      expect(outcome).toEqual({ status: 404, body: '', answered: true, rstCode: NO_ERROR });
+    }
+    await ordinaryTrafficAnswered(session);
+  }, 30_000);
 });

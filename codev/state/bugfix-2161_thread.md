@@ -203,3 +203,29 @@ rule: ship B only if it is cleaner). The remaining cells, a Node limit stated in
 - fast 4 MiB, in a row or at once: after ~4 refusals the session refuses every new stream until the tunnel reconnects.
   Ordinary 4 MiB uploads in a row are clean there.
 The relay refuses over-limit peer payloads before forwarding, so honest traffic never sends these.
+
+## Paste limit before sending, and a hang the paste cell found (2026-12-10)
+
+Architect asked (23:56Z): the page and SDK refuse an over-limit paste before sending, and one CI cell for
+an over-limit paste through the stand-in relay into a scratch Tower.
+- Paste limit: codev-types `PASTE_IMAGE_MAX_BYTES` (literal 10_485_760) and `pasteImageTooLargeMessage`; Tower's
+  route uses them. The SDK's import-boundary test forbids runtime imports from codev-types, so the SDK
+  mirrors the limit with a `typeof` pin (as `MAX_REQUEST_BODY_BYTES`); a test pins its wording to codev-types'.
+  The architect accepted the mirror in words (00:15Z).
+- The cell, run locally first on 26.15, was NOT clean, and the cause was this PR: Tower's complete refusal
+  (Content-Length, Connection: close) arrives while the upload goes on; Node's HTTP client then counts the
+  answer complete, ends its socket, and closes the local request with no error. `stream.pipe(proxyReq)`
+  unpipes, the rest of the upload is never read, and the tunnel stream hangs half-open for good
+  (instrumented: response 413, response-end, close after 11 MiB of 40; no finish, no error). Node only
+  auto-closes (NO_ERROR) a server stream it answered whole and NEVER read; the pipe had read.
+- Fix: on the local request's 'close' with the upload unread, 502 if nothing was answered, then the peer
+  path's bounded discard-then-close. failTunnelStream no longer resets a stream whose answer was relayed
+  whole (discard instead), and the bounded close waits for the answer's 'finish'.
+- The WebSocket path: the upgraded pipe destroys the stream on a local close; the non-upgrade answer
+  never reads the stream, so Node closes it itself. No change there; a guard test pins it.
+- Tests (stub routes through the stand-in relay): 11 fail on the old client (Tower-shaped 413 refusal
+  fast/slow at 12 and 40 MiB; an early 400 with Connection: close at the same four; a local reset after a
+  whole answer, fast 40 MiB and slow 12 MiB; a local request timeout). Guards that pass on both: a
+  keep-alive early 404 (Node's server drains an unread body) and the WebSocket non-upgrade case.
+- e2e through a scratch Tower, 26.15: over-limit paste 12 and 40 MiB x10, fast and slow, each a whole 413
+  closed NO_ERROR, then GET and POST answered on the same session; Tower's early 404 likewise.

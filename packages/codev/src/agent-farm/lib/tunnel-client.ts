@@ -624,21 +624,41 @@ export const PEER_DISCARD_MAX_MS = 1_000;
  * Discard the rest of a request body nobody reads, so the tunnel session's flow-control
  * window is credited back: a body left unread stays held, and a few of them stalled every
  * request on the session, the owner's proxied pages included, or failed it with
- * ENHANCE_YOUR_CALM (#2161). A body that ends within PEER_DISCARD_MAX_BYTES and
+ * ENHANCE_YOUR_CALM (#2161). Used for a peer early refusal, and for a proxied request whose
+ * local request closed before the upload ended. A body that ends within PEER_DISCARD_MAX_BYTES and
  * PEER_DISCARD_MAX_MS ends its stream as usual; one that goes past either has its stream
  * closed with NO_ERROR, so the cloud stops sending it. Nothing is kept, and the timer is
  * cleared when the stream ends or closes and never keeps the process alive.
  */
+const discarding = new WeakSet<http2.ServerHttp2Stream>();
+
 function discardRestThenClose(stream: http2.ServerHttp2Stream): void {
   if (stream.readableEnded || stream.closed || stream.destroyed) return;
+  // A pipe into a local request that is gone may have paused the stream: it reads nothing more.
+  stream.unpipe();
+  if (discarding.has(stream)) {
+    stream.resume();
+    return;
+  }
+  discarding.add(stream);
   let discarded = 0;
+  let stopping = false;
   const done = (): void => {
     clearTimeout(timer);
     stream.removeListener('data', onData);
   };
-  const stop = (): void => {
+  const close = (): void => {
     done();
     stream.close(http2.constants.NGHTTP2_NO_ERROR);
+  };
+  // Past a bound: close once the answer has gone out whole. close() ends the answer where it is,
+  // and a proxied answer may still be arriving from the local server; until then, keep discarding.
+  const stop = (): void => {
+    if (stopping) return;
+    stopping = true;
+    clearTimeout(timer);
+    if (stream.writableFinished) close();
+    else stream.once('finish', close);
   };
   const onData = (chunk: Buffer): void => {
     discarded += chunk.length;
@@ -670,6 +690,12 @@ function canRespond(stream: http2.ServerHttp2Stream): boolean {
  */
 function failTunnelStream(stream: http2.ServerHttp2Stream, status: number, body?: string): void {
   if (stream.destroyed || stream.closed) return;
+  if (stream.writableEnded) {
+    // The answer was relayed whole: what failed is only the rest of the upload, and the far side
+    // keeps its answer (a reset could drop it before it is sent).
+    discardRestThenClose(stream);
+    return;
+  }
   if (stream.headersSent) {
     stream.destroy(new Error('the local answer failed'));
     return;
@@ -1533,7 +1559,9 @@ export class TunnelClient {
       stream.on('close', () => { if (!socket.destroyed) socket.destroy(); });
     });
 
-    // Handle non-upgrade responses (e.g. 404 for missing terminal)
+    // Handle non-upgrade responses (e.g. 404 for missing terminal). This path never reads the
+    // CONNECT stream, and Node closes a stream it answered whole and never read with NO_ERROR,
+    // so what the far side still sends cannot leave it open (unlike the proxy path, #2161).
     wsReq.on('response', (res) => {
       if (!canRespond(stream)) { res.resume(); return; }
       stream.respond({ ':status': res.statusCode || 502 });
@@ -1600,6 +1628,18 @@ export class TunnelClient {
 
     // Pipe request body
     stream.pipe(proxyReq);
+
+    // The local request can close, with no error, before the upload on the tunnel stream has
+    // ended: a local answer that is complete (its Content-Length reached) and says
+    // `Connection: close`, as Tower's over-limit refusals do, makes Node's client end the socket
+    // under the rest of the upload. The pipe then stops reading the stream, and a stream nobody
+    // reads hangs half-open for good, holding its flow-control window (#2161). Answer if nothing
+    // was, and discard the rest, bounded, as for a peer early refusal.
+    proxyReq.on('close', () => {
+      if (stream.readableEnded || stream.closed || stream.destroyed) return;
+      if (!stream.headersSent) failTunnelStream(stream, 502, JSON.stringify({ error: 'Bad Gateway: local server unavailable' }));
+      discardRestThenClose(stream);
+    });
 
     stream.on('error', () => {
       if (!proxyReq.destroyed) proxyReq.destroy();
