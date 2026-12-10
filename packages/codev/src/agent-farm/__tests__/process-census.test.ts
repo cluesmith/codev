@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
 import { listProcessCensus } from '../servers/process-census.js';
+import { processes } from '../../lib/platform/processes.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 
 vi.mock('node:child_process', async () => {
@@ -24,9 +25,19 @@ vi.mock('node:child_process', async () => {
 const mockExecFile = vi.mocked(execFile);
 const mockExecFileSync = vi.mocked(execFileSync);
 
-function simulatePsOutput(stdout: string): void {
-  mockExecFile.mockImplementation((_cmd, _args, _opts, callback) => {
-    (callback as (err: Error | null, stdout: string) => void)(null, stdout);
+/**
+ * `ps` answers the census's table with `stdout`, and its second read (#2201), each process's
+ * program, with `programs` (by default none: no process's program read).
+ */
+function simulatePsOutput(stdout: string, programs: string | Error = ''): void {
+  mockExecFile.mockImplementation((_cmd, args, _opts, callback) => {
+    const done = callback as (err: Error | null, stdout: string) => void;
+    if ((args as readonly string[]).includes('pid=,ucomm=')) {
+      if (programs instanceof Error) done(programs, '');
+      else done(null, programs);
+    } else {
+      done(null, stdout);
+    }
     return {} as ReturnType<typeof execFile>;
   });
 }
@@ -124,6 +135,50 @@ describe('listProcessCensus (Issue #1227)', () => {
     await listProcessCensus();
 
     expect(mockExecFileSync).not.toHaveBeenCalled();
-    expect(mockExecFile).toHaveBeenCalledTimes(1);
+    // The table, and what each process runs (#2201).
+    expect(mockExecFile).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the census reads what each process runs (#2201)', () => {
+  const TABLE =
+    '12345     1  34816 /opt/homebrew/bin/node /opt/codev/dist/terminal/shellper-main.js {"cwd":"/ws"}\n' +
+    '  200     1    512 /usr/local/bin/helper launch /usr/bin/node /opt/codev/shellper-main.js {"cwd":"/ws"}\n' +
+    '  300     1    512 /bin/zsh -l\n';
+
+  it('reads every process\'s executable name with ps -A -o pid=,ucomm=, the name the last column', async () => {
+    simulatePsOutput('');
+    await listProcessCensus();
+    expect(mockExecFile).toHaveBeenCalledWith('ps', ['-A', '-o', 'pid=,ucomm='], expect.objectContaining({ timeout: 5000 }), expect.any(Function));
+  });
+
+  it('joins the two reads by pid; a name with a space reads whole', async () => {
+    simulatePsOutput(TABLE, '12345 node\n  200 helper\n  300 my shell  \n');
+    const entries = await listProcessCensus();
+    expect(entries.map((e) => [e.pid, e.program])).toEqual([[12345, 'node'], [200, 'helper'], [300, 'my shell']]);
+  });
+
+  it('a pid the second read did not list has no program', async () => {
+    simulatePsOutput(TABLE, '12345 node\n');
+    const entries = await listProcessCensus();
+    expect(entries.find((e) => e.pid === 200)).not.toHaveProperty('program');
+  });
+
+  it('a failed second read leaves the table without programs, never empty', async () => {
+    simulatePsOutput(TABLE, new Error('ps failed'));
+    const entries = await listProcessCensus();
+    expect(entries).toHaveLength(3);
+    expect(entries.every((e) => e.program === undefined)).toBe(true);
+  });
+
+  it('the strict read rejects when the second read fails: not a table of no shellpers', async () => {
+    simulatePsOutput(TABLE, new Error('ps failed'));
+    await expect(processes().strictCensus(1000)).rejects.toThrow(/ps failed/);
+  });
+
+  it('the strict read joins both reads', async () => {
+    simulatePsOutput(TABLE, '12345 node\n  200 helper\n');
+    const entries = await processes().strictCensus(1000);
+    expect(entries.map((e) => e.program)).toEqual(['node', 'helper', undefined]);
   });
 });

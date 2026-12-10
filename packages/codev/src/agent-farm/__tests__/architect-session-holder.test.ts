@@ -17,6 +17,11 @@ import {
   reconcileArchitectSessionHolder,
   type ProcessEntry,
 } from '../servers/architect-session-holder.js';
+import { posixProcess } from '../../terminal/__tests__/census-fixtures.js';
+import { useHostPlatform } from '../../__tests__/helpers/host-platform.js';
+
+// POSIX fixtures (`ps` lines and their programs): the shellper identity reads them as POSIX on every host (#2201).
+useHostPlatform('linux');
 
 const SID = '166e1c25-fd66-46ed-a81c-5dfcf2295efd';
 const WS = '/Users/x/workspace';
@@ -67,21 +72,21 @@ describe('sessionIdNeedles / cmdlineHoldsSession (Issue #1224)', () => {
 describe('isOwnArchitectShellper (Issue #1224)', () => {
   it('is true for a shellper matching cwd + CODEV_ARCHITECT_NAME', () => {
     const line = shellperCmdline({ architectName: 'reviewer', cwd: WS });
-    expect(isOwnArchitectShellper(line, { workspacePath: WS, architectName: 'reviewer' })).toBe(true);
+    expect(isOwnArchitectShellper(posixProcess(line), { workspacePath: WS, architectName: 'reviewer' })).toBe(true);
   });
 
   it('is false for a non-shellper process (a bare claude child)', () => {
-    expect(isOwnArchitectShellper(claudeChildCmdline(), { workspacePath: WS, architectName: 'main' })).toBe(false);
+    expect(isOwnArchitectShellper(posixProcess(claudeChildCmdline()), { workspacePath: WS, architectName: 'main' })).toBe(false);
   });
 
   it('is false when the architect name differs', () => {
     const line = shellperCmdline({ architectName: 'reviewer' });
-    expect(isOwnArchitectShellper(line, { workspacePath: WS, architectName: 'main' })).toBe(false);
+    expect(isOwnArchitectShellper(posixProcess(line), { workspacePath: WS, architectName: 'main' })).toBe(false);
   });
 
   it('is false when the cwd differs', () => {
     const line = shellperCmdline({ cwd: '/some/other/ws', architectName: 'main' });
-    expect(isOwnArchitectShellper(line, { workspacePath: WS, architectName: 'main' })).toBe(false);
+    expect(isOwnArchitectShellper(posixProcess(line), { workspacePath: WS, architectName: 'main' })).toBe(false);
   });
 });
 
@@ -89,14 +94,14 @@ describe('classifyArchitectSessionHolder (Issue #1224)', () => {
   const identity = { workspacePath: WS, architectName: 'main' };
 
   it('classifies our own superseded shellper as reclaimable', () => {
-    const list = (): ProcessEntry[] => [{ pid: 18907, cmdline: shellperCmdline({}) }];
+    const list = (): ProcessEntry[] => [{ pid: 18907, ...posixProcess(shellperCmdline({})) }];
     const r = classifyArchitectSessionHolder({ sessionId: SID, identity, list });
     expect(r.reclaimable).toEqual([18907]);
     expect(r.foreign).toBe(false);
   });
 
   it('NEVER-KILL-FOREIGN: a bare claude holding the id is foreign, not reclaimable', () => {
-    const list = (): ProcessEntry[] => [{ pid: 97841, cmdline: claudeChildCmdline() }];
+    const list = (): ProcessEntry[] => [{ pid: 97841, ...posixProcess(claudeChildCmdline()) }];
     const r = classifyArchitectSessionHolder({ sessionId: SID, identity, list });
     expect(r.reclaimable).toEqual([]);
     expect(r.foreign).toBe(true);
@@ -104,7 +109,7 @@ describe('classifyArchitectSessionHolder (Issue #1224)', () => {
 
   it('a shellper for a DIFFERENT identity holding the id is foreign', () => {
     const list = (): ProcessEntry[] => [
-      { pid: 500, cmdline: shellperCmdline({ architectName: 'someone-else' }) },
+      { pid: 500, ...posixProcess(shellperCmdline({ architectName: 'someone-else' })) },
     ];
     const r = classifyArchitectSessionHolder({ sessionId: SID, identity, list });
     expect(r.reclaimable).toEqual([]);
@@ -113,9 +118,9 @@ describe('classifyArchitectSessionHolder (Issue #1224)', () => {
 
   it('ignores processes that do not hold the session and excludes selfPid', () => {
     const list = (): ProcessEntry[] => [
-      { pid: 1, cmdline: 'node server.js' },
-      { pid: 18907, cmdline: shellperCmdline({}) },
-      { pid: 42, cmdline: shellperCmdline({}) }, // would match but is self
+      { pid: 1, ...posixProcess('node server.js') },
+      { pid: 18907, ...posixProcess(shellperCmdline({})) },
+      { pid: 42, ...posixProcess(shellperCmdline({})) }, // would match but is self
     ];
     const r = classifyArchitectSessionHolder({ sessionId: SID, identity, selfPid: 42, list });
     expect(r.reclaimable).toEqual([18907]);
@@ -132,9 +137,9 @@ describe('classifyArchitectSessionHolder (Issue #1224)', () => {
 describe('findOwnArchitectShellpers (Issue #1224)', () => {
   it('finds our shellpers by identity regardless of the session they hold', async () => {
     const list = (): ProcessEntry[] => [
-      { pid: 61274, cmdline: shellperCmdline({ sessionId: 'aaa', architectName: 'C', cwd: WS }) },
-      { pid: 99, cmdline: shellperCmdline({ sessionId: 'bbb', architectName: 'other', cwd: WS }) },
-      { pid: 12, cmdline: claudeChildCmdline() },
+      { pid: 61274, ...posixProcess(shellperCmdline({ sessionId: 'aaa', architectName: 'C', cwd: WS })) },
+      { pid: 99, ...posixProcess(shellperCmdline({ sessionId: 'bbb', architectName: 'other', cwd: WS })) },
+      { pid: 12, ...posixProcess(claudeChildCmdline()) },
     ];
     const pids = await findOwnArchitectShellpers({ identity: { workspacePath: WS, architectName: 'C' }, list });
     expect(pids).toEqual([61274]);
@@ -226,7 +231,7 @@ describe('reapShellpers with an asynchronous teardown (Spec 1658)', () => {
 describe('reconcileArchitectSessionHolder when the reap fails (Spec 1658)', () => {
   it('logs it and mints fresh instead of resuming a session that may still be held', async () => {
     const list = (): ProcessEntry[] => [
-      { pid: 61274, cmdline: shellperCmdline({ sessionId: SID, architectName: 'main', cwd: WS }) },
+      { pid: 61274, ...posixProcess(shellperCmdline({ sessionId: SID, architectName: 'main', cwd: WS })) },
     ];
     const reap = vi.fn(async () => {
       throw new Error('shellper teardown incomplete: pid 61274: process census failed');
@@ -244,7 +249,7 @@ describe('reconcileArchitectSessionHolder (Issue #1224)', () => {
   it('foreign holder → foreignHolder:true and NEVER reaps', async () => {
     const reap = vi.fn(async () => {});
     const log = vi.fn();
-    const list = (): ProcessEntry[] => [{ pid: 97841, cmdline: claudeChildCmdline() }];
+    const list = (): ProcessEntry[] => [{ pid: 97841, ...posixProcess(claudeChildCmdline()) }];
     const r = await reconcileArchitectSessionHolder({ sessionId: SID, identity, list, reap, log });
     expect(r.foreignHolder).toBe(true);
     expect(r.reclaimedPids).toEqual([]);
@@ -254,7 +259,7 @@ describe('reconcileArchitectSessionHolder (Issue #1224)', () => {
 
   it('own superseded shellper → reaps it and allows resume', async () => {
     const reap = vi.fn(async () => {});
-    const list = (): ProcessEntry[] => [{ pid: 18907, cmdline: shellperCmdline({}) }];
+    const list = (): ProcessEntry[] => [{ pid: 18907, ...posixProcess(shellperCmdline({})) }];
     const r = await reconcileArchitectSessionHolder({ sessionId: SID, identity, list, reap });
     expect(r.foreignHolder).toBe(false);
     expect(r.reclaimedPids).toEqual([18907]);
@@ -263,7 +268,7 @@ describe('reconcileArchitectSessionHolder (Issue #1224)', () => {
 
   it('no holder → foreignHolder:false and no reap', async () => {
     const reap = vi.fn(async () => {});
-    const list = (): ProcessEntry[] => [{ pid: 1, cmdline: 'node server.js' }];
+    const list = (): ProcessEntry[] => [{ pid: 1, ...posixProcess('node server.js') }];
     const r = await reconcileArchitectSessionHolder({ sessionId: SID, identity, list, reap });
     expect(r.foreignHolder).toBe(false);
     expect(r.reclaimedPids).toEqual([]);
@@ -273,8 +278,8 @@ describe('reconcileArchitectSessionHolder (Issue #1224)', () => {
   it('a foreign holder alongside an own shellper still refuses to reap (foreign wins)', async () => {
     const reap = vi.fn(async () => {});
     const list = (): ProcessEntry[] => [
-      { pid: 18907, cmdline: shellperCmdline({}) },
-      { pid: 97841, cmdline: claudeChildCmdline() },
+      { pid: 18907, ...posixProcess(shellperCmdline({})) },
+      { pid: 97841, ...posixProcess(claudeChildCmdline()) },
     ];
     const r = await reconcileArchitectSessionHolder({ sessionId: SID, identity, list, reap });
     expect(r.foreignHolder).toBe(true);

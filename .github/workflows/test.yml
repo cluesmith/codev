@@ -206,6 +206,13 @@ jobs:
         working-directory: packages/codev
         run: pnpm exec vitest run --config vitest.e2e.config.ts src/agent-farm/__tests__/bugfix-2161-paste-through-tunnel.e2e.test.ts
 
+      # #2201: a real shellper must read as one through the census (`ps -o ucomm` is `node`) on the
+      # current Node line too; a runtime that renames its main thread would hide every shellper from
+      # cleanup, the orphan scan and the force stop. The Tower integration job covers the pinned line.
+      - name: Run the real-shellper census e2e
+        working-directory: packages/codev
+        run: pnpm exec vitest run --config vitest.e2e.config.ts --reporter=verbose src/terminal/__tests__/bugfix-2201-real-shellper-census.e2e.test.ts
+
   canvas-browser:
     name: Artifact-Canvas Browser Tests
     needs: push-kind

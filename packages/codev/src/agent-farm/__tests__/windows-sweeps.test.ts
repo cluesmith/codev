@@ -27,7 +27,7 @@ vi.mock('../../lib/process-tree.js', async (importOriginal) => {
 });
 
 const { sweepShellperHusks, findHuskShellpers } = await import('../servers/shellper-husk-sweep.js');
-const { listProcessEntries, findOwnArchitectShellpers, reconcileArchitectSessionHolder } = await import(
+const { listProcessEntries, findOwnArchitectShellpers, reconcileArchitectSessionHolder, classifyArchitectSessionHolder } = await import(
   '../servers/architect-session-holder.js'
 );
 const { killShellperProcesses } = await import('../commands/cleanup.js');
@@ -144,11 +144,23 @@ describe('husk sweep on Windows', () => {
 });
 
 describe('architect session-holder on Windows', () => {
-  it('lists the census with argv quoting removed, so JSON needles match', async () => {
+  it('lists the census as it reports it: the raw command line, split exactly by the identity (#2201)', async () => {
     censusMock.list.mockResolvedValue([shellper(100)]);
     const [entry] = await listProcessEntries();
-    expect(entry.cmdline).toContain(`"--session-id","${SID}"`);
-    expect(entry.cmdline).toContain('"cwd":"C:\\\\Users\\\\me\\\\src\\\\repo"');
+    expect(entry.cmdline).toBe(shellper(100).cmdline);
+  });
+
+  it('the session needles still match the JSON config, its quoting undone where they search', async () => {
+    censusMock.list.mockResolvedValue([shellper(100)]);
+    const entries = await listProcessEntries();
+    expect(classifyArchitectSessionHolder({ sessionId: SID, identity: { workspacePath: WS, architectName: 'main' }, list: () => entries }))
+      .toEqual({ reclaimable: [100], foreign: false });
+  });
+
+  it('a reclaim ends the session job too: the job name is read from the raw command line (#2201)', async () => {
+    censusMock.list.mockResolvedValue([shellper(100)]);
+    await reconcileArchitectSessionHolder({ sessionId: SID, identity: { workspacePath: WS, architectName: 'main' } });
+    expect(treeMock.kill).toHaveBeenCalledWith(100, expect.objectContaining({ jobName: 'Local\\codev-session-s-100' }));
   });
 
   it('finds our own shellper by decoded cwd and architect name', async () => {

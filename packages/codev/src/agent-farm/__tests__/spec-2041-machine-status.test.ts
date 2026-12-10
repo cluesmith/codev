@@ -498,7 +498,7 @@ describe('Spec 2041 — fleet memory', () => {
       entry(40, 1, 400, 'shellper theirs'),
       entry(41, 40, 4000, 'claude'),
     ];
-    const fleet = fleetMemory(census, (cmdline) => cmdline.startsWith('shellper ours'), new Map([[10, '/ws/a'], [20, '/ws/b']]));
+    const fleet = fleetMemory(census, (entry) => entry.cmdline.startsWith('shellper ours'), new Map([[10, '/ws/a'], [20, '/ws/b']]));
     expect([...fleet.shellperPids].sort()).toEqual([10, 20, 30]);
     expect(fleet.fleetRssKb).toBe(100 + 1000 + 200 + 2000 + 300 + 3000);
     expect(fleet.byWorkspaceKb).toEqual(new Map([['/ws/a', 1100], ['/ws/b', 2200]]));

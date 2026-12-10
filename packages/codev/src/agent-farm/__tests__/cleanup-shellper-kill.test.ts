@@ -14,6 +14,7 @@ import { killShellperProcesses } from '../commands/cleanup.js';
 import { execFile } from 'node:child_process';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { logger } from '../utils/logger.js';
+import { posixProgram } from '../../terminal/__tests__/census-fixtures.js';
 
 // Mock execFile to simulate ps output
 vi.mock('node:child_process', async () => {
@@ -40,6 +41,21 @@ beforeEach(() => {
   forceHostPlatform('linux');
 });
 
+/**
+ * The tests write `ps` rows as `pid args`; cleanup reads the census (#2201): its table (`pid ppid
+ * rss args`) and its second read, each process's program.
+ */
+function asCensus(stdout: string): { census: string; programs: string } {
+  const rows = stdout.split('\n').flatMap((line) => {
+    const row = /^\s*(\d+)\s+(.*)$/.exec(line);
+    return row ? [{ pid: row[1], args: row[2] }] : [];
+  });
+  return {
+    census: rows.map((r) => `${r.pid}     1     1 ${r.args}\n`).join(''),
+    programs: rows.map((r) => `${r.pid} ${posixProgram(r.args)}\n`).join(''),
+  };
+}
+
 describe('killShellperProcesses (Bugfix #389)', () => {
   const worktree = '/workspace/.builders/bugfix-42-login-fails';
 
@@ -48,13 +64,16 @@ describe('killShellperProcesses (Bugfix #389)', () => {
    * (#1813) with `groupTable`: by default each shellper alone, with no descendants.
    */
   function simulatePsOutput(stdout: string, groupTable: Error | string = '    1     0     1\n'): void {
+    const { census, programs } = asCensus(stdout);
     mockExecFile.mockImplementation(((_cmd: string, args: readonly string[], ...rest: unknown[]) => {
       const callback = rest[rest.length - 1] as (err: Error | null, stdout: string) => void;
       if (args.includes('pid=,ppid=,pgid=')) {
         if (groupTable instanceof Error) callback(groupTable, '');
         else callback(null, groupTable);
+      } else if (args.includes('pid=,ucomm=')) {
+        callback(null, programs);
       } else {
-        callback(null, stdout);
+        callback(null, census);
       }
       return {} as ReturnType<typeof execFile>;
     }) as unknown as typeof execFile);
@@ -179,7 +198,7 @@ describe('killShellperProcesses (Bugfix #389)', () => {
     const killed = await killShellperProcesses(worktree);
 
     expect(killed).toBe(0);
-    expect(warn).toHaveBeenCalledWith(`Could not check for running shellpers in ${worktree}: ps failed`);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^Could not check for running shellpers in ${worktree}: ps failed`)));
   });
 
   it('finds the shellper in a process table larger than execFile\'s default 1 MB buffer (#1813)', async () => {
@@ -191,7 +210,7 @@ describe('killShellperProcesses (Bugfix #389)', () => {
     mockExecFile.mockImplementation(((_cmd: string, args: readonly string[], ...rest: unknown[]) => {
       const callback = rest[rest.length - 1] as (err: Error | null, stdout: string) => void;
       const options = (rest.length > 1 ? rest[0] : {}) as { maxBuffer?: number };
-      const out = args.includes('pid=,ppid=,pgid=') ? '    1     0     1\n' : stdout;
+      const out = args.includes('pid=,ppid=,pgid=') ? '    1     0     1\n' : args.includes('pid=,ucomm=') ? asCensus(stdout).programs : asCensus(stdout).census;
       if (out.length > (options.maxBuffer ?? 1024 * 1024)) callback(new Error('stdout maxBuffer length exceeded'), '');
       else callback(null, out);
       return {} as ReturnType<typeof execFile>;
