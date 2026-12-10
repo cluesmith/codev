@@ -33,7 +33,7 @@ interface FakeClient extends IShellperClient {
   redrawOnResize: string | null;
 }
 
-function makeFakeClient(): FakeClient {
+function makeFakeClient(welcome: { cols: number; rows: number } | null = null): FakeClient {
   const emitter = new EventEmitter() as unknown as FakeClient;
   emitter.landing = [];
   emitter.resizeCalls = [];
@@ -41,8 +41,8 @@ function makeFakeClient(): FakeClient {
   emitter.redrawOnResize = null;
   Object.defineProperty(emitter, 'lastDataAt', { get: () => 0 });
   Object.defineProperty(emitter, 'connected', { get: () => true });
-  Object.defineProperty(emitter, 'welcomeCols', { get: () => null });
-  Object.defineProperty(emitter, 'welcomeRows', { get: () => null });
+  Object.defineProperty(emitter, 'welcomeCols', { get: () => welcome?.cols ?? null });
+  Object.defineProperty(emitter, 'welcomeRows', { get: () => welcome?.rows ?? null });
   emitter.write = (data: string | Buffer) => {
     emitter.writes.push(String(data));
     return true;
@@ -109,6 +109,14 @@ describe('PtySession.nudgeRepaint arming (Issue #2164)', () => {
     expect(session.repaintNudgeArmed).toBe(false);
     expect(await session.nudgeRepaint(FAST)).toBe('not-armed');
     expect(client.resizeCalls).toEqual([]);
+  });
+
+  it('the in-place reconnect (no mirror seed) keeps an unspent arm', async () => {
+    const session = makeSession();
+    const client = makeFakeClient();
+    adopt(session, client);
+    session.attachShellper(makeFakeClient(), Buffer.alloc(0), 4242, 'shellper-id');
+    expect(session.repaintNudgeArmed).toBe(true);
   });
 
   it('runs once per attach, and a later adopt arms it again', async () => {
@@ -204,6 +212,20 @@ describe('PtySession.nudgeRepaint wiggle (Issue #2164)', () => {
     expect(await session.nudgeRepaint(FAST)).toBe('not-armed');
     expect(await first).toBe('silent');
     expect(client.resizeCalls).toHaveLength(2);
+  });
+
+  it('a reconnect during the nudge re-asserts the requested size instead of adopting the shrunken one', async () => {
+    const session = makeSession(80, 24);
+    const client = makeFakeClient();
+    adopt(session, client);
+    // Mid-nudge the socket blips; the session process reports the size it is at: 80x23.
+    const next = makeFakeClient({ cols: 80, rows: 23 });
+    setTimeout(() => session.attachShellper(next, Buffer.alloc(0), 4242, 'shellper-id'), 10);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(await session.nudgeRepaint(FAST)).toBe('silent');
+    expect(next.resizeCalls).toEqual([{ cols: 80, rows: 24 }]);
+    expect([session.info.cols, session.info.rows]).toEqual([80, 24]);
   });
 
   it('an app that writes nothing: the size is restored anyway and the result is silent', async () => {

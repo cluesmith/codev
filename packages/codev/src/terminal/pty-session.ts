@@ -462,9 +462,11 @@ export class PtySession extends EventEmitter {
     // Issue #2164: a mirror seed means Tower adopted a session that was already running (after a
     // restart or a reconnect from the database), so the mirror holds only what the replay could
     // rebuild, which for an idle full-screen app may be no current frame at all. Until the app
-    // draws, the gate may ask it to. A fresh spawn's mirror is fed live from the first byte and
-    // the in-place reconnect keeps its mirror, so neither is armed.
-    this._repaintNudgeArmed = mirrorSeed !== undefined;
+    // draws, the gate may ask it to. A fresh spawn's mirror is fed live from the first byte, so it
+    // is not armed. The in-place reconnect keeps its mirror and leaves the arm as it was: a
+    // session adopted moments before still holds the rebuilt mirror, and only output or the
+    // nudge itself may spend its arm.
+    if (mirrorSeed !== undefined) this._repaintNudgeArmed = true;
 
     // Re-assert an OUTSTANDING resize now that a connection exists (Issue #1482). A viewer's
     // size is the one Tower should be driving toward; adopting the shellper's above only fixed
@@ -943,6 +945,9 @@ export class PtySession extends EventEmitter {
     const bytesBefore = this.bytesWritten;
     if (!this.applyGeometry(cols, rows >= 2 ? rows - 1 : rows + 1)) return 'unavailable';
     this._repaintNudgeArmed = false; // the size changed: this attach's one nudge is spent
+    // Until the restore lands, the requested size is outstanding (#1482): a reconnect in the
+    // meantime then re-asserts it rather than re-basing the request on the shrunken size.
+    this.resizePending = true;
     this._repaintNudgeInFlight = true;
     try {
       // The app's answer to the first resize, then its end, so the restore is a second change the
@@ -971,7 +976,10 @@ export class PtySession extends EventEmitter {
    * already match (nothing to do, or a resize landed meanwhile) or the resize landed.
    */
   private restoreRequestedGeometry(): boolean {
-    if (this.cols === this.requestedCols && this.rows === this.requestedRows) return true;
+    if (this.cols === this.requestedCols && this.rows === this.requestedRows) {
+      this.resizePending = false;
+      return true;
+    }
     const restored = this.applyGeometry(this.requestedCols, this.requestedRows);
     this.resizePending = !restored;
     return restored;
