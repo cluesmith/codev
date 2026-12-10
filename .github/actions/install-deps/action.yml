@@ -1,7 +1,7 @@
 name: Install dependencies
 description: >-
-  pnpm, Node.js 22 and `pnpm install`, with the pnpm store cached under a key that names the
-  runner image (#2160).
+  pnpm, Node.js (22 unless a job asks for another line) and `pnpm install`, with the pnpm store
+  cached under a key that names the runner image (#2160).
 
 # #2160: setup-node's `cache: 'pnpm'` keys the store by OS and arch only, and the first job to
 # finish saves it. pnpm's side-effects cache inside that store keeps native builds (node-pty is
@@ -10,6 +10,17 @@ description: >-
 # build, and the binary needed a newer glibc than the image had. ImageOS (ubuntu24, ubuntu26,
 # macos26, ...) puts the image in the key: a store is only ever restored on the image that built
 # it, including while a floating label such as ubuntu-latest is mid-rollover between two images.
+inputs:
+  node-version:
+    description: >-
+      The Node.js line to install. Jobs pin 22; the tunnel guard job (#2161) runs the current release.
+    required: false
+    default: '22'
+  check-latest:
+    description: Resolve the newest release of that line rather than a cached one.
+    required: false
+    default: 'false'
+
 runs:
   using: composite
   steps:
@@ -19,7 +30,8 @@ runs:
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '22'
+        node-version: ${{ inputs.node-version }}
+        check-latest: ${{ inputs.check-latest == 'true' }}
 
     - name: Locate the pnpm store
       id: store
@@ -32,7 +44,9 @@ runs:
       uses: actions/cache@v4
       with:
         path: ${{ steps.store.outputs.path }}
-        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ steps.store.outputs.image }}-${{ hashFiles('pnpm-lock.yaml') }}
+        # Another Node line keeps its own store (#2161): a job on it must not be the one that saves
+        # the store the Node 22 jobs restore. The key of the Node 22 jobs is unchanged.
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ steps.store.outputs.image }}${{ inputs.node-version != '22' && format('-node-{0}', inputs.node-version) || '' }}-${{ hashFiles('pnpm-lock.yaml') }}
 
     - name: Install dependencies
       shell: bash

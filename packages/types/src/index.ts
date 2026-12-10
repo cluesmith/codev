@@ -295,3 +295,9 @@ export {
   isUnderPeerEntryPath,
   type TowerPathVerdict,
 } from './peer-path.js';
+
+export {
+  PASTE_IMAGE_MAX_BYTES,
+  PASTE_IMAGE_MAX_MB,
+  pasteImageTooLargeMessage,
+} from './paste-image.js';

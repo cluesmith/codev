@@ -21,7 +21,7 @@ import type {
   AgentLifecycleEventName,
   NeedsInputDetail,
 } from '@cluesmith/codev-types';
-import { readBody } from '../../utils/server-utils.js';
+import { readBody, BodyTooLargeError, refuseOversizedBody } from '../../utils/server-utils.js';
 import type { AgentStateStore } from './store.js';
 import type { ResolvedAgent } from './identity.js';
 
@@ -150,8 +150,8 @@ export async function handleAgentLifecycle(
   try {
     raw = await readBody(req, MAX_LIFECYCLE_BODY_BYTES);
   } catch (err) {
-    if (err instanceof Error && err.message === 'Request body too large') {
-      reject(res, 413, 'BODY_TOO_LARGE');
+    if (err instanceof BodyTooLargeError) {
+      refuseOversizedBody(req, res, { error: 'BODY_TOO_LARGE' });
     } else {
       reject(res, 400, 'UNREADABLE_BODY');
     }
