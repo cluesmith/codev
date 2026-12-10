@@ -1597,6 +1597,13 @@ export interface TunnelStatus {
    */
   flapping?: { closes: number; since: string } | null;
   /**
+   * Issue #2180: since when another Tower's sign-in displaced this one (ISO), and the slow
+   * retries it has made since; null once a connection lasts, or never displaced.
+   */
+  displaced?: { since: string; tries: number } | null;
+  /** When the client tries to connect next (ISO), while it waits to; null otherwise. */
+  nextAttemptAt?: string | null;
+  /**
    * Issue #2180: what is wrong with the cloud connection, in words and with the remedy (displaced,
    * rate limited, flapping); null when nothing is. Absent from a Tower that predates it.
    */

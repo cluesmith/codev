@@ -15,6 +15,7 @@ import {
   PING_INTERVAL_MS,
   DISPLACED_CLOSE_CODE,
   DISPLACED_CLOSE_REASON,
+  RATE_LIMITED_FAILURE,
 } from '../lib/tunnel-client.js';
 import { MockTunnelServer } from './helpers/mock-tunnel-server.js';
 
@@ -48,7 +49,7 @@ describe('issue #2180: a tunnel closed right after each sign-in', () => {
     const made = new TunnelClient({ serverUrl: `http://127.0.0.1:${port}`, apiKey: 'ctk_stand_in', towerId: '', localPort: 1, stableAfterMs });
     delays = [];
     made.onStateChange((state) => {
-      if (state !== 'disconnected') return;
+      if (state !== 'disconnected' && state !== 'displaced') return;
       const at = Date.now();
       // The client schedules its next attempt synchronously right after this transition.
       queueMicrotask(() => {
@@ -164,22 +165,96 @@ describe('issue #2180: a tunnel closed right after each sign-in', () => {
     expect(delays).toEqual([1, 2, 3].map((n) => calculateBackoff(n, () => 0.5)));
   });
 
-  it(`stops reconnecting when the current connection is closed with ${DISPLACED_CLOSE_CODE} "${DISPLACED_CLOSE_REASON}"`, async () => {
+  /** The slow curve's delays with the jitter at its middle (Math.random is 0.5 here): 15, 30, then 60 min. */
+  const SLOW = [15, 30, 60, 60].map((min) => min * 60_000 + 30_000);
+
+  /** Be displaced by the stand-in, and wait until the slow retry is scheduled. */
+  async function beDisplaced(): Promise<void> {
+    const before = delays.length;
+    server.closeAll(DISPLACED_CLOSE_CODE, DISPLACED_CLOSE_REASON);
+    await waitFor(() => client.getState() === 'displaced' && delays.length === before + 1);
+  }
+
+  it(`retries a Tower displaced with ${DISPLACED_CLOSE_CODE} "${DISPLACED_CLOSE_REASON}" on the slow curve only, each retry displaced again`, async () => {
     const reasons: string[] = [];
     client.onStateChange((state, _prev, reason) => reasons.push(`${state}: ${reason}`));
     client.connect();
     await waitFor(() => client.getState() === 'connected');
+    const since = Date.now();
 
-    server.closeAll(DISPLACED_CLOSE_CODE, DISPLACED_CLOSE_REASON);
-    await waitFor(() => client.getState() === 'displaced');
+    for (let i = 0; i < SLOW.length; i++) {
+      // The first close displaces the Tower; each later one displaces its retry again.
+      await beDisplaced();
+      expect(client.getLastFailure()).toContain('another Tower signed in with this registration');
+      const signIns = server.authKeys.length;
+      // Not a moment early: nothing before the delay is up.
+      await vi.advanceTimersByTimeAsync(delays[i] - 1_000);
+      expect(server.authKeys).toHaveLength(signIns);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await waitFor(() => client.getState() === 'connected');
+      expect(server.authKeys).toHaveLength(signIns + 1);
+    }
+
+    // 15 min, then 30, then every 60; never the 1 to 60 s curve, and never starting over.
+    expect(delays).toEqual(SLOW);
+    expect(client.getDisplaced()).toEqual({ since: expect.any(Number), tries: SLOW.length });
+    expect(client.getDisplaced()!.since).toBeLessThanOrEqual(since + 1_000);
+    // Each retry is a transition with its own reason, for the log.
+    expect(reasons.filter((r) => r.startsWith('connecting: retry'))).toEqual(
+      [1, 2, 3, 4].map((n) => `connecting: retry ${n} after another Tower took this registration`),
+    );
+  });
+
+  it('keeps a displaced Tower on the slow curve when its retry is refused as rate limited', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    client.connect();
+    await waitFor(() => client.getState() === 'connected');
+    await beDisplaced();
+
+    server.configure({ forceError: 'rate_limited' });
+    for (let i = 0; i < 2; i++) {
+      await vi.advanceTimersByTimeAsync(delays[i]);
+      await waitFor(() => delays.length === i + 2);
+      // Still displaced, and the words say why this try failed.
+      expect(client.getState()).toBe('displaced');
+      expect(client.getLastFailure()).toBe(RATE_LIMITED_FAILURE);
+    }
+    // Not the rate-limit timer's 60 s, and not back to 15 min: the curve goes on.
+    expect(delays).toEqual(SLOW.slice(0, 3));
+    expect(client.getDisplaced()?.tries).toBe(2);
+  });
+
+  it('leaves the slow curve once a connection lasts STABLE_CONNECTION_MS', async () => {
+    client.connect();
+    await waitFor(() => client.getState() === 'connected');
+    await beDisplaced();
+    await vi.advanceTimersByTimeAsync(delays[0]);
+    await waitFor(() => client.getState() === 'connected');
+
+    // The retry's connection lasts: one heartbeat round, answered, then the rest of the minute.
+    await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+    await waitFor(() => (client as unknown as { pongReceived: boolean }).pongReceived);
+    await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS - PING_INTERVAL_MS);
+    expect(client.getDisplaced()).toBeNull();
+
+    // An ordinary close now is on the normal curve again.
+    server.closeAll(4000, 'closed by the stand-in');
+    await waitFor(() => delays.length === 2);
+    expect(client.getState()).toBe('disconnected');
+    expect(delays[1]).toBe(calculateBackoff(1, () => 0.5));
+  });
+
+  it('drops the slow retry on a deliberate disconnect', async () => {
+    client.connect();
+    await waitFor(() => client.getState() === 'connected');
+    await beDisplaced();
+
+    client.disconnect();
+    expect(client.getState()).toBe('disconnected');
+    expect(client.getDisplaced()).toBeNull();
     expect(client.getNextAttemptAt()).toBeNull();
-    expect(client.getLastFailure()).toContain('another Tower signed in with this registration');
-
-    // An hour later it has neither reconnected nor tried to.
-    await vi.advanceTimersByTimeAsync(60 * 60_000);
-    expect(client.getState()).toBe('displaced');
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
     expect(server.authKeys).toHaveLength(1);
-    expect(reasons.at(-1)).toMatch(/^displaced: another Tower/);
   });
 
   it(`treats ${DISPLACED_CLOSE_CODE} with any other reason as an ordinary close`, async () => {

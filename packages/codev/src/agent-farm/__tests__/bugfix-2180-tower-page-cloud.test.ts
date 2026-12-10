@@ -38,13 +38,22 @@ function render(status: Record<string, unknown>): string {
 const base = { registered: true, uptime: null, towerName: 'scratch-2180' };
 
 describe('issue #2180: the Tower page cloud indicator', () => {
-  it('says another Tower took the registration, with the remedy in its title', () => {
-    const notice = "Another Tower signed in with this registration and took its place, so this Tower stopped connecting. Run 'afx tower connect' again on the Tower that should keep the registration.";
-    const out = render({ ...base, state: 'displaced', notice });
-    expect(out).toContain('another Tower took this registration');
+  it('says another Tower took the registration and when this one tries again, with the remedy in its title', () => {
+    const notice = "Another Tower signed in with this registration and took its place. This Tower tries again at 09:15 (in 15 min). Run 'afx tower connect' again on the Tower that should keep the registration.";
+    const nextAttemptAt = '2026-12-10T09:15:30.000Z';
+    const at = new Date(nextAttemptAt);
+    const clock = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+    const out = render({ ...base, state: 'displaced', nextAttemptAt, notice });
+    expect(out).toContain(`another Tower took this registration; tries again at ${clock}`);
     expect(out).toContain('cloud-dot--red');
-    expect(out).toContain('title="Another Tower signed in with this registration and took its place, so this Tower stopped connecting. Run &#39;afx tower connect&#39; again');
+    expect(out).toContain('title="Another Tower signed in with this registration and took its place. This Tower tries again at 09:15 (in 15 min). Run &#39;afx tower connect&#39; again');
     expect(out).toContain('cloudConnect()');
+  });
+
+  it('says only that another Tower took the registration when no retry time is served', () => {
+    const out = render({ ...base, state: 'displaced', notice: 'Another Tower signed in with this registration.' });
+    expect(out).toMatch(/another Tower took this registration\s*<button/);
+    expect(out).not.toContain('tries again');
   });
 
   it('says flapping, with the words in its title, while the link flaps', () => {

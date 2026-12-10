@@ -17,6 +17,7 @@ import {
   AUTH_RETRY_FAILED_MARKER,
   RATE_LIMITED_FAILURE,
   STABLE_CONNECTION_MS,
+  type TunnelDisplaced,
   type TunnelFlapping,
   type TunnelState,
   type TunnelIdentity,
@@ -280,6 +281,7 @@ export interface TunnelFacts {
   state: TunnelState;
   lastFailure: string | null;
   flapping: TunnelFlapping | null;
+  displaced: TunnelDisplaced | null;
   nextAttemptAt: number | null;
 }
 
@@ -288,6 +290,7 @@ function tunnelFacts(client: TunnelClient): TunnelFacts {
     state: client.getState(),
     lastFailure: client.getLastFailure(),
     flapping: client.getFlapping(),
+    displaced: client.getDisplaced(),
     nextAttemptAt: client.getNextAttemptAt(),
   };
 }
@@ -296,6 +299,12 @@ function tunnelFacts(client: TunnelClient): TunnelFacts {
 const SECOND_TOWER_REMEDY =
   'Two Towers usually come to share a registration through a copied state directory ' +
   "(~/.agent-farm, or a CODEV_AGENT_FARM_DIR made from one): run 'afx tower connect' again on the Tower that should keep the registration.";
+
+/** A time of day on this machine's clock, `HH:MM`. */
+function clockTime(at: number): string {
+  const d = new Date(at);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
 
 function inWords(ms: number): string {
   if (ms < 60_000) return `${Math.max(1, Math.ceil(ms / 1000))} s`;
@@ -308,7 +317,11 @@ function inWords(ms: number): string {
  */
 export function tunnelNotice(facts: TunnelFacts, now: number = Date.now()): string | null {
   if (facts.state === 'displaced') {
-    return `Another Tower signed in with this registration and took its place, so this Tower stopped connecting. ${SECOND_TOWER_REMEDY}`;
+    const when = facts.nextAttemptAt === null
+      ? 'shortly'
+      : `at ${clockTime(facts.nextAttemptAt)} (in ${inWords(facts.nextAttemptAt - now)})`;
+    return `Another Tower signed in with this registration and took its place. This Tower tries again ${when}, ` +
+      `then less often, down to once an hour, and each try takes the registration back from the other Tower. ${SECOND_TOWER_REMEDY}`;
   }
   const next =
     facts.state === 'connected' ? 'connected again for now'
@@ -374,8 +387,11 @@ async function connectTunnel(config: CloudConfig): Promise<TunnelClient> {
     // right after this transition, and the words name when it is.
     if (state === 'displaced' || (state === 'disconnected' && prev === 'connected' && client.getFlapping())) {
       queueMicrotask(() => {
-        const notice = tunnelNotice(tunnelFacts(client));
-        if (notice) _deps?.log(state === 'displaced' ? 'ERROR' : 'WARN', `Cloud connection: ${notice}`);
+        const facts = tunnelFacts(client);
+        const notice = tunnelNotice(facts);
+        // The first displacement is an ERROR; a slow retry that ends displaced again, a WARN.
+        const level = state === 'displaced' && !facts.displaced?.tries ? 'ERROR' : 'WARN';
+        if (notice) _deps?.log(level, `Cloud connection: ${notice}`);
       });
     }
   });
@@ -927,6 +943,10 @@ export async function handleTunnelEndpoint(
       lastFailure: deregistered || state === 'connected' ? null : (tunnelClient?.getLastFailure() ?? null),
       // Issue #2180: sign-ins closed in a row within a minute, and what is wrong in words.
       flapping: facts?.flapping ? { closes: facts.flapping.closes, since: new Date(facts.flapping.since).toISOString() } : null,
+      // Issue #2180: since when another Tower's sign-in displaced this one, and its slow retries.
+      displaced: facts?.displaced ? { since: new Date(facts.displaced.since).toISOString(), tries: facts.displaced.tries } : null,
+      // When the client tries next, while it waits to.
+      nextAttemptAt: facts?.nextAttemptAt ? new Date(facts.nextAttemptAt).toISOString() : null,
       notice: facts ? tunnelNotice(facts) : null,
       // Issue #2113: the reporting of the owner's time to Codev Cloud, while it is on.
       timeReporting: timeReportingStatus(),

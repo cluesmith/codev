@@ -177,6 +177,12 @@ export interface TunnelPeerOptions {
  */
 export type TunnelState = 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'displaced';
 
+/** Since when this Tower is displaced, and how many slow retries it has made since (issue #2180). */
+export interface TunnelDisplaced {
+  since: number;
+  tries: number;
+}
+
 /** Sign-ins closed in a row within STABLE_CONNECTION_MS (issue #2180). */
 export interface TunnelFlapping {
   closes: number;
@@ -398,6 +404,25 @@ export const FLAPPING_AFTER_CLOSES = 2;
  */
 export const DISPLACED_CLOSE_CODE = 4409;
 export const DISPLACED_CLOSE_REASON = 'displaced';
+
+/**
+ * The slow curve a displaced Tower retries on (issue #2180): 15 minutes after the displacing
+ * close, then 30, then every 60, never the 1 to 60 s curve. A retry takes the registration back
+ * from the Tower holding it, so each costs at most one swap per interval; it exists because a
+ * Tower may be a machine whose owner's only way in is this link, and a park for ever there is a
+ * lock-out. A retry that is displaced again, refused, or fails stays on this curve; a connection
+ * that lasts STABLE_CONNECTION_MS leaves it.
+ */
+export const DISPLACED_RETRY_DELAYS_MS = [15 * 60_000, 30 * 60_000, 60 * 60_000] as const;
+
+/** Up to a minute of jitter on each slow retry, so Towers displaced together do not all return at once. */
+export const DISPLACED_RETRY_JITTER_MS = 60_000;
+
+/** The delay before a displaced Tower's next try, given the tries already made since it was displaced. */
+export function displacedRetryDelay(triesMade: number, randomFn: () => number = Math.random): number {
+  const step = DISPLACED_RETRY_DELAYS_MS[Math.min(triesMade, DISPLACED_RETRY_DELAYS_MS.length - 1)];
+  return step + Math.floor(randomFn() * DISPLACED_RETRY_JITTER_MS);
+}
 
 /** The last failure while the service refuses sign-ins as rate limited: a shared contract with tower-tunnel.ts. */
 export const RATE_LIMITED_FAILURE = 'auth rejected: rate_limited';
@@ -820,6 +845,9 @@ export class TunnelClient {
   /** Connections in a row that ended before `stableTimer` fired, and when the first signed in. */
   private flapCloses = 0;
   private flapSince: number | null = null;
+  /** Set by a displacing close; while set, every attempt waits on the slow curve. See `getDisplaced`. */
+  private displacedSince: number | null = null;
+  private displacedTries = 0;
   private consecutiveFailures = 0;
   private rateLimitCount = 0;
   private destroyed = false;
@@ -869,6 +897,15 @@ export class TunnelClient {
     return { closes: this.flapCloses, since: this.flapSince };
   }
 
+  /**
+   * Issue #2180: since when another Tower's sign-in displaced this one, and the slow retries made
+   * since; null once a connection has lasted STABLE_CONNECTION_MS, or never displaced.
+   */
+  getDisplaced(): TunnelDisplaced | null {
+    if (this.displacedSince === null) return null;
+    return { since: this.displacedSince, tries: this.displacedTries };
+  }
+
   /** When the next connect attempt is due (epoch ms); null while none is scheduled. */
   getNextAttemptAt(): number | null {
     return this.nextAttemptAt;
@@ -888,6 +925,9 @@ export class TunnelClient {
    * reset, its half-open retry): it leaves the last failure in place.
    */
   private setState(newState: TunnelState, reason?: string, { failure = true }: { failure?: boolean } = {}): void {
+    // Issue #2180: once displaced, a failed attempt leaves the Tower displaced (the reason still
+    // says what failed), until a connection lasts or it is disconnected on purpose.
+    if (newState === 'disconnected' && failure && this.displacedSince !== null) newState = 'displaced';
     // The last failure stays until the tunnel is up again (or disconnected on purpose).
     if (newState === 'connected') this.lastFailure = null;
     else if ((newState === 'disconnected' || newState === 'auth_failed' || newState === 'displaced') && reason && failure) this.lastFailure = reason;
@@ -942,9 +982,11 @@ export class TunnelClient {
     this.clearReconnectTimer();
     this.stopHeartbeat();
     this.cleanup();
-    // Disconnected on purpose: not a flap, and no flap record for listeners to report.
+    // Disconnected on purpose: not a flap, not displaced, and no record of either for listeners.
     this.flapCloses = 0;
     this.flapSince = null;
+    this.displacedSince = null;
+    this.displacedTries = 0;
     this.setState('disconnected', 'disconnect() called');
     this.lastFailure = null;
   }
@@ -1022,6 +1064,8 @@ export class TunnelClient {
       this.rateLimitCount = 0;
       this.flapCloses = 0;
       this.flapSince = null;
+      this.displacedSince = null;
+      this.displacedTries = 0;
     }, this.options.stableAfterMs ?? STABLE_CONNECTION_MS);
   }
 
@@ -1044,7 +1088,12 @@ export class TunnelClient {
    * did); the error path's first retry moves ~1.5s → ~2.5s.
    */
   private scheduleReconnect(): void {
-    if (this.destroyed || this.isParked()) return;
+    if (this.destroyed) return;
+    if (this.displacedSince !== null) {
+      this.scheduleDisplacedRetry();
+      return;
+    }
+    if (this.isParked()) return;
     this.setReconnectTimer(calculateBackoff(this.consecutiveFailures), () => {
       if (!this.destroyed && !this.isParked()) {
         this.doConnect();
@@ -1052,7 +1101,24 @@ export class TunnelClient {
     });
   }
 
-  /** Auth or displacement parked the client: only the breaker's half-open (or nothing) may reconnect. */
+  /**
+   * Issue #2180: the next try of a displaced Tower, on the slow curve only. Every failed attempt
+   * while displaced comes here (through `scheduleReconnect`), so the curve never starts over
+   * until a connection lasts.
+   */
+  private scheduleDisplacedRetry(): void {
+    if (this.destroyed || this.displacedSince === null) return;
+    this.setReconnectTimer(displacedRetryDelay(this.displacedTries), () => {
+      if (this.destroyed || this.state === 'auth_failed' || this.state === 'deregistered') return;
+      this.displacedTries++;
+      this.doConnect(`retry ${this.displacedTries} after another Tower took this registration`);
+    });
+  }
+
+  /**
+   * Auth or displacement parked the client: only the breaker's half-open, a displaced Tower's
+   * slow retry (or nothing) may reconnect.
+   */
   private isParked(): boolean {
     return this.state === 'auth_failed' || this.state === 'deregistered' || this.state === 'displaced';
   }
@@ -1156,8 +1222,8 @@ export class TunnelClient {
     }
   }
 
-  private doConnect(): void {
-    this.setState('connecting', 'connect attempt started');
+  private doConnect(reason = 'connect attempt started'): void {
+    this.setState('connecting', reason);
 
     // A synchronous throw anywhere in here — `new URL()` on a malformed
     // serverUrl, or the WebSocket constructor — would otherwise leave the
@@ -1227,11 +1293,13 @@ export class TunnelClient {
         // it. bugfix-2161-tunnel-teardown.test.ts pins it.
         this.cleanup();
         // Issue #2180: the service replaced this connection with another Tower's sign-in under
-        // the same registration. Reconnecting would displace that Tower in turn, so stop. The
-        // stale guard above keeps a close on a socket already given up out of here.
+        // the same registration. Reconnecting at once would displace that Tower in turn, so
+        // retry on the slow curve only. The stale guard above keeps a close on a socket already
+        // given up out of here.
         if (code === DISPLACED_CLOSE_CODE && reasonBuf?.toString() === DISPLACED_CLOSE_REASON) {
-          this.clearReconnectTimer();
+          this.displacedSince ??= Date.now();
           this.setState('displaced', `another Tower signed in with this registration (code ${code}: ${DISPLACED_CLOSE_REASON})`);
+          this.scheduleDisplacedRetry();
           return;
         }
         this.consecutiveFailures++;
@@ -1380,7 +1448,8 @@ export class TunnelClient {
     // Transient errors: rate_limited, internal_error, etc.
     this.setState('disconnected', reason === 'rate_limited' ? RATE_LIMITED_FAILURE : `auth rejected: ${sanitizeRemoteDetail(reason)}`);
 
-    if (reason === 'rate_limited') {
+    // A displaced Tower's retry refused as rate limited stays on the slow curve (scheduleReconnect).
+    if (reason === 'rate_limited' && this.displacedSince === null) {
       this.rateLimitCount++;
       // First rate limit: 60s. Subsequent: 5 minutes (per spec).
       const delay = this.rateLimitCount <= 1 ? 60_000 : 300_000;

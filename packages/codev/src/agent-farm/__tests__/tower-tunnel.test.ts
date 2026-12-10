@@ -34,6 +34,7 @@ const {
   mockGetUptime,
   mockGetLastFailure,
   mockGetFlapping,
+  mockGetDisplaced,
   mockGetNextAttemptAt,
   mockSendMetadata,
   mockOnStateChange,
@@ -61,6 +62,7 @@ const {
   mockGetUptime: vi.fn().mockReturnValue(null),
   mockGetLastFailure: vi.fn().mockReturnValue(null),
   mockGetFlapping: vi.fn().mockReturnValue(null),
+  mockGetDisplaced: vi.fn().mockReturnValue(null),
   mockGetNextAttemptAt: vi.fn().mockReturnValue(null),
   mockSendMetadata: vi.fn(),
   mockOnStateChange: vi.fn(),
@@ -100,6 +102,7 @@ vi.mock('../lib/tunnel-client.js', () => ({
     getUptime = mockGetUptime;
     getLastFailure = mockGetLastFailure;
     getFlapping = mockGetFlapping;
+    getDisplaced = mockGetDisplaced;
     getNextAttemptAt = mockGetNextAttemptAt;
     sendMetadata = mockSendMetadata;
     onStateChange = mockOnStateChange;
@@ -1037,21 +1040,39 @@ describe('tower-tunnel', () => {
 
   describe('issue #2180: the words for a displaced, rate-limited or flapping tunnel', () => {
     const NOW = Date.parse('2026-12-10T08:00:00Z');
-    const quiet = { lastFailure: null, flapping: null, nextAttemptAt: null };
+    const quiet = { lastFailure: null, flapping: null, displaced: null, nextAttemptAt: null };
+    /** `HH:MM` on this machine's clock, as the words give a time. */
+    const clock = (at: number) => {
+      const d = new Date(at);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
 
     afterEach(() => {
       mockGetState.mockReturnValue('disconnected');
       mockGetLastFailure.mockReturnValue(null);
       mockGetFlapping.mockReturnValue(null);
+      mockGetDisplaced.mockReturnValue(null);
       mockGetNextAttemptAt.mockReturnValue(null);
     });
 
-    it('says another Tower took the registration, and the remedy, when displaced', () => {
-      const notice = tunnelNotice({ ...quiet, state: 'displaced' }, NOW);
-      expect(notice).toContain('Another Tower signed in with this registration');
-      expect(notice).toContain('stopped connecting');
+    it('says another Tower took the registration, when this one tries again, and the remedy, when displaced', () => {
+      const at = NOW + 15 * 60_000 + 30_000;
+      const notice = tunnelNotice({ ...quiet, state: 'displaced', displaced: { since: NOW, tries: 0 }, nextAttemptAt: at }, NOW);
+      expect(notice).toContain('Another Tower signed in with this registration and took its place.');
+      expect(notice).toContain(`This Tower tries again at ${clock(at)} (in 16 min), then less often, down to once an hour`);
       expect(notice).toContain("run 'afx tower connect' again on the Tower that should keep the registration");
       expect(notice).toContain('copied state directory');
+      expect(notice).not.toContain('stopped connecting');
+    });
+
+    it('reads a displaced Tower whose retry was refused as rate limited as displaced, not only rate limited', () => {
+      const notice = tunnelNotice(
+        { ...quiet, state: 'displaced', lastFailure: 'auth rejected: rate_limited', displaced: { since: NOW, tries: 1 }, nextAttemptAt: NOW + 30 * 60_000 },
+        NOW,
+      );
+      expect(notice).toMatch(/^Another Tower signed in with this registration/);
+      expect(notice).toContain('tries again at');
+      expect(notice).toContain('(in 30 min)');
     });
 
     it('reads a rate-limited sign-in as another Tower holding the registration, with the next attempt', () => {
@@ -1086,13 +1107,18 @@ describe('tower-tunnel', () => {
       mockGetState.mockReturnValue('displaced');
       mockGetLastFailure.mockReturnValue('another Tower signed in with this registration (code 4409: displaced)');
       mockGetFlapping.mockReturnValue({ closes: 3, since: NOW });
+      mockGetDisplaced.mockReturnValue({ since: NOW, tries: 2 });
+      mockGetNextAttemptAt.mockReturnValue(NOW + 60 * 60_000);
 
       const { res, body } = makeRes();
       await handleTunnelEndpoint(makeReq('GET'), res, 'status');
       const parsed = JSON.parse(body());
       expect(parsed.state).toBe('displaced');
       expect(parsed.flapping).toEqual({ closes: 3, since: '2026-12-10T08:00:00.000Z' });
+      expect(parsed.displaced).toEqual({ since: '2026-12-10T08:00:00.000Z', tries: 2 });
+      expect(parsed.nextAttemptAt).toBe('2026-12-10T09:00:00.000Z');
       expect(parsed.notice).toContain('Another Tower signed in with this registration');
+      expect(parsed.notice).toContain(`tries again at ${clock(NOW + 60 * 60_000)}`);
     });
 
     it('logs a displaced connection as an ERROR with the remedy', async () => {
@@ -1102,11 +1128,36 @@ describe('tower-tunnel', () => {
       const onState = mockOnStateChange.mock.calls[0][0] as (s: string, p: string, reason?: string) => void;
 
       mockGetState.mockReturnValue('displaced');
+      mockGetDisplaced.mockReturnValue({ since: Date.now(), tries: 0 });
       onState('displaced', 'connected', 'another Tower signed in with this registration (code 4409: displaced)');
+      // The client schedules its slow retry right after the transition.
+      const at = Date.now() + 15 * 60_000;
+      mockGetNextAttemptAt.mockReturnValue(at);
       await Promise.resolve();
 
       expect(deps.log).toHaveBeenCalledWith('ERROR', expect.stringContaining("Cloud connection: Another Tower signed in with this registration"));
+      expect(deps.log).toHaveBeenCalledWith('ERROR', expect.stringContaining(`tries again at ${clock(at)}`));
       expect(deps.log).toHaveBeenCalledWith('ERROR', expect.stringContaining("'afx tower connect' again"));
+    });
+
+    it('logs each slow retry, and a retry displaced again as a WARN with the next time', async () => {
+      mockReadCloudConfig.mockReturnValue(FAKE_CONFIG);
+      const deps = makeDeps();
+      await initTunnel(deps, { getInstances: async () => [] });
+      const onState = mockOnStateChange.mock.calls[0][0] as (s: string, p: string, reason?: string) => void;
+
+      onState('connecting', 'displaced', 'retry 1 after another Tower took this registration');
+      expect(deps.log).toHaveBeenCalledWith('INFO', 'Tunnel: displaced → connecting (retry 1 after another Tower took this registration)');
+
+      mockGetState.mockReturnValue('displaced');
+      mockGetDisplaced.mockReturnValue({ since: Date.now() - 16 * 60_000, tries: 1 });
+      onState('displaced', 'connecting', 'auth rejected: rate_limited');
+      const at = Date.now() + 30 * 60_000;
+      mockGetNextAttemptAt.mockReturnValue(at);
+      await Promise.resolve();
+
+      expect(deps.log).toHaveBeenCalledWith('WARN', expect.stringContaining(`Another Tower signed in with this registration and took its place. This Tower tries again at ${clock(at)}`));
+      expect(deps.log).not.toHaveBeenCalledWith('ERROR', expect.anything());
     });
 
     it('logs each close of a flapping link as a WARN naming how often and the next attempt', async () => {

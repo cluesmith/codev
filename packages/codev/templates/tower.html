@@ -1681,10 +1681,15 @@
       // Issue #2180: another Tower signed in with this registration, and this one stopped. The
       // words and the remedy are the Tower's own (`notice`); Connect registers this Tower again.
       if (status.state === 'displaced') {
+        // Issue #2180: a displaced Tower retries on a slow curve; say when, on the viewer's clock.
+        const next = status.nextAttemptAt ? new Date(status.nextAttemptAt) : null;
+        const retry = next && !isNaN(next.getTime())
+          ? `; tries again at ${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}`
+          : '';
         el.innerHTML = `
           <span class="cloud-status" title="${escapeHtml(status.notice)}">
             <span class="cloud-dot cloud-dot--red"></span>
-            another Tower took this registration
+            another Tower took this registration${retry}
             <button class="cloud-btn" onclick="cloudConnect()" ${cloudLoading ? 'disabled' : ''}>Connect</button>
           </span>`;
         return;
