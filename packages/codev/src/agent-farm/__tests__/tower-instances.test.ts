@@ -57,6 +57,17 @@ const {
   };
 });
 
+// Issue #2176: the stale-state branch's identity match and reap, real by default; a test that
+// needs a leftover session process stubs them once.
+vi.mock('../servers/architect-session-holder.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../servers/architect-session-holder.js')>();
+  return {
+    ...actual,
+    findOwnArchitectShellpers: vi.fn(actual.findOwnArchitectShellpers),
+    reapShellpers: vi.fn(actual.reapShellpers),
+  };
+});
+
 vi.mock('../db/index.js', () => ({
   getGlobalDb: () => ({ prepare: mockDbPrepare }),
   // state.getArchitectByName() (launchInstance's stored-session lookup) calls
@@ -1986,6 +1997,59 @@ describe('tower-instances', () => {
       expect(purged).toHaveLength(1);
       // No terminal existed, so nothing was killed.
       expect(mockManager.killSession).not.toHaveBeenCalled();
+    });
+
+    // Issue #2176: the retry a removal that could not end its session process points to. The
+    // registration goes only once the leftover session process is gone.
+    describe('Issue #2176 — the retry reaps before it removes', () => {
+      async function retrySetup(leftoverPid: number, reap: (pids: number[]) => Promise<void>) {
+        const holder = await import('../servers/architect-session-holder.js');
+        vi.mocked(holder.findOwnArchitectShellpers).mockResolvedValueOnce([leftoverPid]);
+        vi.mocked(holder.reapShellpers).mockImplementationOnce(async (pids) => reap(pids));
+        const workspaceTerminals = new Map();
+        workspaceTerminals.set('/project/path', { architects: new Map([['main', 'arch-main']]), builders: new Map(), shells: new Map() });
+        const deps = makeDeps({
+          workspaceTerminals,
+          getTerminalManager: vi.fn().mockReturnValue({ getSession: vi.fn(), killSession: vi.fn() }) as any,
+        });
+        initInstances(deps);
+        const runCalls: string[] = [];
+        mockDbPrepare.mockImplementation((sql: string) => ({
+          all: () => [],
+          get: () => (sql.startsWith('SELECT * FROM architect') ? ghostRow('/project/path') : undefined),
+          run: () => {
+            runCalls.push(sql);
+            return { changes: 1 };
+          },
+        }));
+        return { holder, runCalls };
+      }
+
+      it('fails and keeps the registration when the session process survives the reap', async () => {
+        const { holder, runCalls } = await retrySetup(standIn.pid!, async () => { /* the stand-in ignores it */ });
+
+        const result = await removeArchitect('/project/path', 'ghost');
+
+        expect(holder.reapShellpers).toHaveBeenCalledWith([standIn.pid], expect.anything());
+        expect(result.success).toBe(false);
+        expect(result.error).toContain(`its session process (pid ${standIn.pid}) was still running after Tower tried to end it`);
+        expect(result.error).toContain("stays registered; retry 'afx workspace remove-architect ghost'");
+        expect(runCalls.filter((sql) => sql.startsWith('DELETE FROM architect'))).toHaveLength(0);
+      });
+
+      it('removes the registration once the reap ended the session process', async () => {
+        const doomed = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' });
+        const exited = new Promise((r) => doomed.once('exit', r));
+        const { runCalls } = await retrySetup(doomed.pid!, async () => {
+          doomed.kill('SIGKILL');
+          await exited;
+        });
+
+        const result = await removeArchitect('/project/path', 'ghost');
+
+        expect(result.success).toBe(true);
+        expect(runCalls.filter((sql) => sql.startsWith('DELETE FROM architect'))).toHaveLength(1);
+      });
     });
 
     it('removeArchitect: retry purges a stale terminal_sessions row when the registration is already gone (codex consult finding)', async () => {

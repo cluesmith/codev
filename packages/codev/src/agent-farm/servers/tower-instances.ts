@@ -1718,6 +1718,27 @@ export async function removeArchitect(
     });
     const zombieIdentities = shellperTeardownIdentities(processSnapshot, zombiePids);
     if (hasStaleRow || staleTerminalIds.length > 0 || zombiePids.length > 0) {
+      // Issue #2176: this branch is the retry a removal that could not end its
+      // session process points to. Reap first and check what survived: the
+      // registration goes only once no session process of this architect runs,
+      // so the retry never reports a removal while one is still alive.
+      if (zombiePids.length > 0) {
+        let reapError = '';
+        try {
+          await reapShellpers(zombiePids, { startTimes: zombieIdentities.startTimes, jobNames: zombieIdentities.jobNames });
+        } catch (err) {
+          reapError = ` (${(err as Error).message})`;
+        }
+        const survivors = zombiePids.filter((pid) => processAlive(pid));
+        if (survivors.length > 0) {
+          const error =
+            `Architect '${name}' was not removed: its session process (pid ${survivors.join(', ')}) was still running ` +
+            `after Tower tried to end it${reapError}. The architect stays registered; retry ` +
+            `'afx workspace remove-architect ${name}' to end it.`;
+          _deps.log('ERROR', error);
+          return { success: false, error };
+        }
+      }
       try {
         if (hasStaleRow) {
           setArchitectByName(resolvedPath, name, null);
@@ -1730,13 +1751,6 @@ export async function removeArchitect(
           success: false,
           error: `Architect '${name}' has no live terminal, and deleting its stale state failed: ${(err as Error).message}. Retry 'afx workspace remove-architect ${name}'.`,
         };
-      }
-      if (zombiePids.length > 0) {
-        try {
-          await reapShellpers(zombiePids, { startTimes: zombieIdentities.startTimes, jobNames: zombieIdentities.jobNames });
-        } catch (err) {
-          _deps.log('WARN', `Zombie shellper reap for architect '${name}' incomplete: ${(err as Error).message}`);
-        }
       }
       _deps.log('INFO', `Purged stale architect state for '${name}' from workspace ${workspacePath} (no live terminal; registration=${hasStaleRow}, terminal rows=${staleTerminalIds.length}, zombie shellpers=${zombiePids.length})`);
       return { success: true };
