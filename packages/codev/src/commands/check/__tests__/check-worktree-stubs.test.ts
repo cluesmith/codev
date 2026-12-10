@@ -125,9 +125,9 @@ const CASES: Case[] = [
 ];
 
 describe.skipIf(isWindows)('Spec 1951 — check worktree (stub git)', { timeout: 30_000 }, () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     fx = createFixture();
-    stub = createStubBin(path.join(fx.root, 'bin'));
+    stub = await createStubBin(path.join(fx.root, 'bin'));
     uninstall = stub.install();
     view = prViewOverride(fx);
     search = prSearchOverride(fx);

@@ -126,9 +126,9 @@ function byId(report: DeployReport, number: number, id: string): Check {
 const s = (sha: string): string => sha.slice(0, 7);
 
 describe.skipIf(isWindows)('Spec 1951 — check deploy (stub git)', { timeout: 30_000 }, () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     fx = createFixture();
-    stub = createStubBin(path.join(fx.root, 'bin'));
+    stub = await createStubBin(path.join(fx.root, 'bin'));
     uninstall = stub.install();
     forge = prViewOverride(fx);
     runs = workflowRunsOverride(fx);
