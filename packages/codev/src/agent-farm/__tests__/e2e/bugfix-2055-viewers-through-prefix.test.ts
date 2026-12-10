@@ -342,12 +342,12 @@ test.describe('Bugfix #2055: the file viewers under Codev Cloud\'s path prefix a
   });
 
   test('under a policy that refuses blob:, each refused viewer says the browser did not show the file', async ({ page }, testInfo) => {
+    await watchPage(page);
     for (const [file, error, shown] of [
       ['site-photo.png', '#image-error', '#image-display'],
       ['walkthrough.webm', '#video-error', '#video-display'],
       ['quarterly-figures.pdf', '#pdf-error', '#pdf-display'],
     ] as const) {
-      await watchPage(page);
       await page.goto(`${REFUSING.base}${tabs[file]}`);
       await expect(page.locator(error), file).toHaveText(REFUSED);
       await expect(page.locator(shown), file).toBeHidden();
