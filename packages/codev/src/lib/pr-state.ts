@@ -75,16 +75,17 @@ export function prStateFromView(data: unknown): PrState {
 /**
  * PR N's state from lists already fetched: the open-PR list and the recently-merged list. Only
  * membership is evidence; a PR in neither list is `null` (unknown), never closed or merged, because
- * the lists are bounded.
+ * the lists are bounded. A PR in both is merged: a merge is final, and the two lists are fetched
+ * and held on their own clocks, so the open one may predate the merge.
  */
 export function prStateFromLists(
   n: number,
   open: ReadonlyArray<{ number: number }> | null,
   merged: ReadonlyArray<{ number: number; mergedAt?: string }> | null,
 ): PrState | null {
-  if (open?.some((pr) => pr.number === n)) return { state: 'open' };
   const hit = merged?.find((pr) => pr.number === n);
   if (hit && typeof hit.mergedAt === 'string' && isTimestamp(hit.mergedAt)) return { state: 'merged', mergedAt: hit.mergedAt };
+  if (open?.some((pr) => pr.number === n)) return { state: 'open' };
   return null;
 }
 

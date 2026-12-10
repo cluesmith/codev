@@ -42,7 +42,7 @@ import { CANONICAL_KEY_SOURCE, ISSUE_KEY_SOURCE, canonicalIssueId, isIssueKey } 
 import { resolveIssueIdKind, loadForgeConfig, resolveForgeBackend } from '../../lib/forge.js';
 import { gateEnded, gatePrNumber, prStateFromLists, prStateWords, type PrState } from '../../lib/pr-state.js';
 import { RATE_LIMITED_REASON, readPrState } from '../../lib/pr-state-read.js';
-import { LIST_TTL_MS, SEARCH_TTL_MS, USER_TTL_MS, INVALIDATE_DEBOUNCE_MS } from '../../lib/overview-budget.js';
+import { LIST_TTL_MS, SEARCH_TTL_MS, USER_TTL_MS, INVALIDATE_DEBOUNCE_MS, OPEN_PR_STATE_TTL_MS } from '../../lib/overview-budget.js';
 import { buildAgentName } from '../utils/agent-names.js';
 import { SharedBuilds } from './shared-builds.js';
 
@@ -1354,7 +1354,8 @@ function overviewBuildKey(workspaceRoot: string, activeBuilderRoleIds: Set<strin
  * Spec 1229 (contract 3): one PR's state held by the overview's PR-state cache, until `expiresAt`
  * (epoch ms; `Infinity` for the life of the process). `merged` is final, `closed` holds until the
  * PR shows up in the open list again, an `open` answer from `pr-view` (a PR outside the open list)
- * holds until the lists say otherwise, and a failed read holds for `LIST_TTL_MS`.
+ * holds for `OPEN_PR_STATE_TTL_MS` unless the recently-merged list shows the merge first, and a
+ * failed read holds for `LIST_TTL_MS`.
  */
 interface PrStateEntry {
   state: PrState;
@@ -1716,11 +1717,12 @@ export class OverviewCache {
   }
 
   /**
-   * Spec 1229 (contract 3, S3): the states of builders' PRs `numbers`. The open list (`open`, as
-   * just fetched; null when it is not held) gives `open`; the recently-merged list gives `merged`;
-   * then the PR-state cache; only a PR none of them holds costs one `pr-view`. A `merged` answer,
-   * from the list or a read, is kept for the life of the process; a `closed` one until the PR is
-   * in the open list again.
+   * Spec 1229 (contract 3, S3): the states of builders' PRs `numbers`. The recently-merged list
+   * gives `merged` (it wins over the open list, which may predate the merge); the open list (`open`,
+   * as just fetched; null when it is not held) gives `open`; then the PR-state cache; only a PR none
+   * of them holds costs one `pr-view`. A `merged` answer, from the list or a read, is kept for the
+   * life of the process; a `closed` one until the PR is in the open list again; an `open` one from
+   * a read for `OPEN_PR_STATE_TTL_MS`.
    */
   private async resolvePrStates(
     workspaceRoot: string,
@@ -1798,7 +1800,9 @@ export class OverviewCache {
         return failed;
       }
       this.limiter.noteSuccess(budget, dispatchedAt);
-      cache.set(n, { state: read, expiresAt: Infinity });
+      // An open answer is the one that can go stale unseen: the PR may merge while Tower builds no
+      // overview for longer than the recently-merged window, so it is read again after its hold.
+      cache.set(n, { state: read, expiresAt: read.state === 'open' ? now + OPEN_PR_STATE_TTL_MS : Infinity });
       return read;
     }).finally(() => {
       // Identity check: a settling flight must never unregister a newer one.

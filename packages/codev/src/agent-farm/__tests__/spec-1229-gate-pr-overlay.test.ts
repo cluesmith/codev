@@ -21,7 +21,7 @@ import path from 'node:path';
 import type { OverviewBuilder } from '@cluesmith/codev-types';
 import type { OverviewFetchResult } from '../../lib/github.js';
 import type { MergedPrItem, OverviewBundleOpen, OverviewBundleRecent } from '../../lib/forge-contracts.js';
-import { LIST_TTL_MS, SEARCH_TTL_MS } from '../../lib/overview-budget.js';
+import { LIST_TTL_MS, OPEN_PR_STATE_TTL_MS, SEARCH_TTL_MS } from '../../lib/overview-budget.js';
 import { SUSPENSION_FALLBACK_MS } from '../../lib/forge-rate-limit.js';
 import { prStateFromView, type PrState } from '../../lib/pr-state.js';
 import { setPrStateReaderForTests, type PrStateReadOptions } from '../../lib/pr-state-read.js';
@@ -393,6 +393,37 @@ describe('OverviewCache judges gates by PR state (S1, S2, S3)', () => {
     clock += SEARCH_TTL_MS;
     expect(await row(cache)).toMatchObject({ blockedGate: null, gatePrNote: 'PR #70 merged' });
     expect(reads).toEqual([70]);
+  });
+
+  it('an open answer is read again after its hold: a merge the merged list never showed still ends the gate', async () => {
+    writeBuilder(ws, '7', atPrGate('7', 70));
+    answers[70] = OPEN;
+    const cache = cacheFor();
+    expect(await row(cache)).toMatchObject({ blockedGate: 'pr', prReady: true });
+    // The PR merges while Tower builds nothing for a day: the merge is out of the list's window.
+    answers[70] = MERGED;
+    clock += OPEN_PR_STATE_TTL_MS - 1;
+    expect(await row(cache)).toMatchObject({ blockedGate: 'pr' });
+    expect(reads).toEqual([70]);
+    clock += 1;
+    expect(await row(cache)).toMatchObject({ blockedGate: null, gatePrNote: 'PR #70 merged', pr: { merged: true, state: 'merged' } });
+    expect(reads).toEqual([70, 70]);
+    clock += OPEN_PR_STATE_TTL_MS * 10;
+    await row(cache);
+    expect(reads).toEqual([70, 70]);
+  });
+
+  it('a PR in both lists (the open list fetched before the merge) is merged, at no cost', async () => {
+    writeBuilder(ws, '7', atPrGate('7', 70));
+    lists.open = [70];
+    const cache = cacheFor();
+    expect(await row(cache)).toMatchObject({ blockedGate: 'pr', prReady: true });
+    // The open list is still held (its period has not passed) when the merged list is refetched.
+    lists.merged = [70];
+    clock += SEARCH_TTL_MS;
+    lists.open = [70];
+    expect(await row(cache)).toMatchObject({ blockedGate: null, gatePrNote: 'PR #70 merged', pr: { merged: true, state: 'merged' } });
+    expect(reads).toEqual([]);
   });
 
   it('S2/S3: a failed read keeps the gate waiting with its reason, and is re-read only after a list period', async () => {

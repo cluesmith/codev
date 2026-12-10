@@ -188,7 +188,7 @@ Forge Concepts (provider: github)
   ✓ issue-view           default  gh
   …
   ✓ overview-bundle      default  gh
-  - overview             bundled — 26 forge calls/h idle, 66 under constant invalidation, plus at most one pr-view per builder PR outside those lists, once per Tower run (a failed read retries after 3 min)
+  - overview             bundled — 26 forge calls/h idle, 66 under constant invalidation, plus at most one pr-view per builder PR outside those lists, once per Tower run, or hourly while it reads open (a failed read retries after 3 min)
 
 ============================================
 ALL OK - Your environment is ready for Codev!

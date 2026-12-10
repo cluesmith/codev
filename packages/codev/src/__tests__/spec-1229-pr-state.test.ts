@@ -110,6 +110,10 @@ describe('prStateFromLists: membership only, never absence', () => {
     expect(prStateFromLists(6, open, recent)).toEqual({ state: 'merged', mergedAt: MERGED_AT });
   });
 
+  it('a PR in both lists is merged: a merge is final, and the open list may predate it', () => {
+    expect(prStateFromLists(6, [{ number: 6 }], recent)).toEqual({ state: 'merged', mergedAt: MERGED_AT });
+  });
+
   it('a PR in neither list, or listed merged with no time, is unknown', () => {
     expect(prStateFromLists(7, open, recent)).toBeNull();
     expect(prStateFromLists(8, open, recent)).toBeNull();
