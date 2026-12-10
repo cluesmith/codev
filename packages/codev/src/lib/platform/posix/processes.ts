@@ -10,7 +10,7 @@
 import { execFile, execSync, type ExecFileException } from 'node:child_process';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ProcessCensusEntry, WorkingDirectories } from '../processes.js';
+import type { ProcessCensusEntry, StartTimeLookup, WorkingDirectories } from '../processes.js';
 import type { KillSessionTreeOptions, KillSessionTreeResult, ProcessGroupEntry, TreeMember, TreeSnapshot } from '../../process-tree.js';
 import type { Processes } from '../processes.js';
 import { timedOutMessage, withTimeLimit } from '../time-limit.js';
@@ -236,34 +236,52 @@ export async function readProcStartTime(pid: number, procRoot = '/proc'): Promis
  * Both read the kernel's own record of the start, and both may be up to a second early: `lstart`
  * is truncated to the second, and Linux's `btime` is whole seconds.
  */
-function getProcessStartTime(pid: number): Promise<number | null> {
-  if (process.platform === 'linux') return readProcStartTime(pid);
+async function getProcessStartTime(pid: number): Promise<number | null> {
+  return (await readStartTimes([pid])).get(pid) ?? null;
+}
+
+/**
+ * The start times of `pids` (as `getProcessStartTime`, which reads through this), in one read:
+ * one `ps -p a,b,c -o pid=,lstart=` on macOS, procfs on Linux. A pid that cannot be read (it
+ * exited) maps to null.
+ */
+export function readStartTimes(pids: readonly number[]): Promise<Map<number, number | null>> {
+  const times = new Map<number, number | null>(pids.map((pid) => [pid, null]));
+  if (times.size === 0) return Promise.resolve(times);
+  if (process.platform === 'linux') {
+    const listed = [...times.keys()];
+    return Promise.all(listed.map((pid) => readProcStartTime(pid))).then((read) => {
+      listed.forEach((pid, i) => times.set(pid, read[i]));
+      return times;
+    });
+  }
+  if (process.platform !== 'darwin') return Promise.resolve(times);
   return new Promise((resolve) => {
     try {
-    if (process.platform === 'darwin') {
-      // macOS: use ps to get launch time
       // windows-console: posix-only (the POSIX processes capability)
-      execFile('ps', ['-p', String(pid), '-o', 'lstart='], (err, stdout) => {
-        if (err || !stdout.trim()) {
-          resolve(null);
-          return;
+      execFile('ps', ['-p', [...times.keys()].join(','), '-o', 'pid=,lstart='], (_err, stdout) => {
+        // ps exits non-zero when a listed pid is gone, and still prints the others.
+        for (const line of (stdout ?? '').split('\n')) {
+          const fields = /^\s*(\d+)\s+(\S.*)$/.exec(line);
+          if (!fields || !times.has(Number(fields[1]))) continue;
+          const started = new Date(fields[2].trim()).getTime();
+          times.set(Number(fields[1]), isNaN(started) ? null : started);
         }
-        const date = new Date(stdout.trim());
-        if (isNaN(date.getTime())) {
-          resolve(null);
-          return;
-        }
-        resolve(date.getTime());
+        resolve(times);
       });
-    } else {
-      resolve(null);
-    }
     } catch {
       // Defensive: if execFile throws synchronously (e.g., EPERM
-      // in restricted environments), return null instead of rejecting.
-      resolve(null);
+      // in restricted environments), every start time is unknown.
+      resolve(times);
     }
   });
+}
+
+/** `readStartTimes`, or the caller's per-pid seam when it gave one. */
+async function startTimesOf(pids: readonly number[], lookup: StartTimeLookup | undefined): Promise<Map<number, number | null>> {
+  if (lookup === undefined) return readStartTimes(pids);
+  const read = await Promise.all(pids.map((pid) => lookup(pid)));
+  return new Map(pids.map((pid, i) => [pid, read[i]]));
 }
 
 function getProcessesOnPort(port: number): number[] {
@@ -337,29 +355,64 @@ function descendantsIn(table: readonly ProcessGroupEntry[], rootPid: number): Pr
   return found;
 }
 
-/** A descendant the teardown signals: its process group, and its start time (its identity). */
+/**
+ * How much earlier than the true start a start time can read (`getProcessStartTime`): macOS's
+ * `lstart` is truncated to the second; Linux's boot time is whole seconds and `starttime` whole
+ * clock ticks. The larger of the two, on both.
+ */
+export const START_TIME_PRECISION_MS = 1000 + 1000 / LINUX_USER_HZ;
+
+/**
+ * A descendant the teardown recorded: its process group, and its start time (its identity).
+ * `proven` when the record proves the pid still names that process (see `recordDescendants`):
+ * only a proven member is signalled by its pid, or by the group it leads.
+ */
 interface PosixMember extends TreeMember {
   pgid: number;
   creationTime: number;
+  proven: boolean;
 }
 
 /**
  * The root's descendants, read before any signal (#1813): node-pty starts a session's PTY child
  * in a session of its own, so the root's process group does not hold it, nor anything that
- * starts its own group. Each is kept only when its start time, read after the table, is no later
- * than the moment the table read began: a pid an unrelated process took since then is never
- * signalled. The stricter bound also leaves out a descendant started while `ps` ran (tens of
- * milliseconds); one in a signalled group is still reached through it. One whose start time
- * cannot be read (it exited) is not kept.
+ * starts its own group.
+ *
+ * A pid is only a number: between the table read and the signal, the process may exit and an
+ * unrelated one take its pid. So a descendant is signalled by its pid, or by the group it leads,
+ * only when two independent checks say the pid still names the process the table showed:
+ * - its start time, read after the table, is older than the moment the read began by at least
+ *   START_TIME_PRECISION_MS. A process that took the pid after the read started after it; a
+ *   start time that can read up to that much early cannot tell such a process from one that
+ *   started in the same second as the read, so a younger start time proves nothing;
+ * - a second table read, after the start times, still shows the pid under the root, or as a
+ *   member of the root's group or of a group a descendant led in the first read, one it does not
+ *   lead itself. A group's id is not reused while the group has members, so membership ties a
+ *   process to the tree; leading a group with that id does not, since a process that took the
+ *   pid may have started a new group.
+ * A descendant that fails the first check (it is under a second old) is not signalled by its
+ * pid: it is reached only through a signalled group it belongs to, and is otherwise left
+ * running. Signalling an unrelated process is the worse error, so the teardown errs toward
+ * leaving a young one. It is still recorded, so the caller's wait reports it if it survives.
+ * A descendant whose start time cannot be read (it exited), or that the second read no longer
+ * ties to the tree, is not recorded.
  */
 async function recordDescendants(rootPid: number, opts: KillSessionTreeOptions): Promise<PosixMember[]> {
-  const startTime = opts.startTime ?? getProcessStartTime;
+  const readTable = opts.groupTable ?? readGroupTable;
   const readAt = Date.now();
-  const found = descendantsIn(await (opts.groupTable ?? readGroupTable)(), rootPid);
-  const starts = await Promise.all(found.map((row) => startTime(row.pid)));
-  return found.flatMap((row, i) => {
-    const started = starts[i];
-    return started !== null && started <= readAt ? [{ pid: row.pid, pgid: row.pgid, creationTime: started }] : [];
+  const found = descendantsIn(await readTable(), rootPid);
+  if (found.length === 0) return [];
+  const starts = await startTimesOf(found.map((row) => row.pid), opts.startTime);
+  const again = await readTable();
+  const stillUnder = new Set(descendantsIn(again, rootPid).map((row) => row.pid));
+  const groups = new Set([rootPid, ...found.filter((row) => row.pgid === row.pid).map((row) => row.pid)]);
+  const groupNow = new Map(again.map((row) => [row.pid, row.pgid]));
+  return found.flatMap((row) => {
+    const started = starts.get(row.pid) ?? null;
+    const pgidNow = groupNow.get(row.pid);
+    const tied = stillUnder.has(row.pid) || (pgidNow !== undefined && pgidNow !== row.pid && groups.has(pgidNow));
+    if (started === null || !tied) return [];
+    return [{ pid: row.pid, pgid: row.pgid, creationTime: started, proven: started + START_TIME_PRECISION_MS <= readAt }];
   });
 }
 
@@ -368,9 +421,9 @@ const NEEDS_NO_CONTINUE = new Set<NodeJS.Signals>(['SIGKILL', 'SIGSTOP', 'SIGCON
 
 /**
  * Send `signal` to the root's process group (or, failing that and when asked, the root alone),
- * to each group a member leads, and to each member in neither, so each process gets it once.
- * Then SIGCONT the same targets, so a stopped process acts on it. Returns whether anything was
- * signalled.
+ * to each group a proven member leads, and to each proven member in neither, so each process
+ * gets it once. A member not proven is reached only through one of those groups. Then SIGCONT
+ * the same targets, so a stopped process acts on it. Returns whether anything was signalled.
  */
 function signalTree(rootPid: number, members: readonly PosixMember[], signal: NodeJS.Signals, opts: KillSessionTreeOptions): boolean {
   const kill = opts.kill ?? defaultKill;
@@ -385,8 +438,9 @@ function signalTree(rootPid: number, members: readonly PosixMember[], signal: No
   const reached: number[] = [];
   if (send(-rootPid, signal)) reached.push(-rootPid);
   else if (opts.fallbackToPid && send(rootPid, signal)) reached.push(rootPid);
-  const groups = new Set([rootPid, ...members.filter((m) => m.pgid === m.pid).map((m) => m.pid)]);
-  for (const member of members) {
+  const proven = members.filter((m) => m.proven);
+  const groups = new Set([rootPid, ...proven.filter((m) => m.pgid === m.pid).map((m) => m.pid)]);
+  for (const member of proven) {
     const target = member.pgid === member.pid ? -member.pid : groups.has(member.pgid) ? null : member.pid;
     if (target !== null && send(target, signal)) reached.push(target);
   }
@@ -395,13 +449,14 @@ function signalTree(rootPid: number, members: readonly PosixMember[], signal: No
 }
 
 /**
- * SIGKILL the root's group and each member still running as the process recorded (same start
- * time), with the group it leads. A member whose pid now belongs to another process is left
- * alone.
+ * SIGKILL the root's group and each proven member still running as the process recorded (same
+ * start time), with the group it leads. For a proven member the comparison is proof: a process
+ * that took its pid since started after the table read, so its start time reads later than the
+ * recorded one. A member whose pid now belongs to another process is left alone, and one not
+ * proven is reached only through the root's group.
  */
 async function escalateTree(rootPid: number, members: readonly PosixMember[], opts: KillSessionTreeOptions): Promise<void> {
   const kill = opts.kill ?? defaultKill;
-  const startTime = opts.startTime ?? getProcessStartTime;
   const send = (target: number): void => {
     try {
       kill(target, 'SIGKILL');
@@ -411,6 +466,7 @@ async function escalateTree(rootPid: number, members: readonly PosixMember[], op
   };
   send(-rootPid);
   const answering = members.filter((m) => {
+    if (!m.proven) return false;
     try {
       kill(m.pid, 0);
       return true;
@@ -418,9 +474,9 @@ async function escalateTree(rootPid: number, members: readonly PosixMember[], op
       return false;
     }
   });
-  const starts = await Promise.all(answering.map((m) => startTime(m.pid)));
-  answering.forEach((member, i) => {
-    if (starts[i] !== member.creationTime) return;
+  const starts = await startTimesOf(answering.map((m) => m.pid), opts.startTime);
+  answering.forEach((member) => {
+    if (starts.get(member.pid) !== member.creationTime) return;
     if (member.pgid === member.pid) send(-member.pid);
     send(member.pid);
   });
@@ -451,12 +507,13 @@ async function killPosixTree(rootPid: number, opts: KillSessionTreeOptions): Pro
     unread = err as Error;
   }
   const signaled = signalTree(rootPid, members, opts.signal ?? 'SIGTERM', opts);
-  if (signaled && opts.escalateAfterMs !== undefined) {
-    setTimeout(() => {
+  if (signaled && opts.escalateAfterMs !== undefined && !opts.cancelEscalation?.aborted) {
+    const escalation = setTimeout(() => {
       escalateTree(rootPid, members, opts).catch(() => {
         // A start time that cannot be read leaves that member alone; the caller's wait reports it
       });
     }, opts.escalateAfterMs);
+    opts.cancelEscalation?.addEventListener('abort', () => clearTimeout(escalation), { once: true });
   }
   if (unread !== null) {
     const what = signaled ? `only the process group of ${rootPid} was signalled` : `nothing was signalled (process ${rootPid} is gone)`;
@@ -498,7 +555,6 @@ export const posixProcesses: Processes = Object.freeze<Processes>({
     // shellper's PTY child runs in a session of its own, outside the group (#2100).
     const pollMs = opts.pollMs ?? 100;
     const kill = opts.kill ?? defaultKill;
-    const startTime = opts.startTime ?? getProcessStartTime;
     const deadline = Date.now() + timeoutMs;
     const answers = (pid: number): boolean => {
       try {
@@ -519,8 +575,8 @@ export const posixProcesses: Processes = Object.freeze<Processes>({
       // A member that still answers may be a pid an unrelated process reused: compare start
       // times now and then, not on every poll (each is a `ps` on macOS).
       if (members.length > 0 && (timedOut || Date.now() >= identityCheckAt)) {
-        const same = await Promise.all(members.map(async (m) => m.creationTime === null || (await startTime(m.pid)) === m.creationTime));
-        members = members.filter((_, i) => same[i]);
+        const starts = await startTimesOf(members.map((m) => m.pid), opts.startTime);
+        members = members.filter((m) => m.creationTime === null || starts.get(m.pid) === m.creationTime);
         identityCheckAt = Date.now() + IDENTITY_CHECK_MS;
       }
       if (!groupAlive && members.length === 0) return true;

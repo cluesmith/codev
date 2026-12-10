@@ -10,11 +10,14 @@
  *   starts a session's PTY child in a session of its own, and any descendant
  *   may start its own group. So the process table (pid, ppid, pgid) is read
  *   BEFORE any signal, and the signal goes to the root's group, to each group
- *   a descendant leads, and to each descendant in neither; each descendant is
- *   first checked by start time, so a pid reused since the read is never
- *   signalled. A group signal reaches every member of that group, including
- *   one already reparented out of the tree: the leftover this exists to end.
- *   The descendants are the snapshot `waitForTreeExit` waits on.
+ *   a descendant leads, and to each descendant in neither. A descendant is
+ *   signalled by its pid only when its start time is clearly older than the
+ *   read (by the start time's precision) and a second read still ties it to
+ *   the tree; a younger one is reached only through a signalled group, since
+ *   signalling a process that reused the pid is the worse error. A group
+ *   signal reaches every member of that group, including one already
+ *   reparented out of the tree: the leftover this exists to end. The
+ *   descendants are the snapshot `waitForTreeExit` waits on.
  * - Windows: there are no process groups and every signal is a hard kill. A
  *   census snapshot of the root's descendants (pid, ppid, creation time) is
  *   taken BEFORE killing, then `taskkill /T /F` kills the tree it can still
@@ -50,7 +53,7 @@ export interface ProcessGroupEntry {
 /**
  * The processes a teardown targeted. On Windows, the root (when it was alive)
  * and every descendant the census showed before the kill. On POSIX, every
- * descendant the process table showed before the signal (#1813); the root is
+ * descendant the teardown recorded before the signal (#1813); the root is
  * tracked by its process group. A caller may add processes it also waits on
  * (cleanup records a session before stopping it: #2100).
  */
@@ -67,9 +70,13 @@ export interface KillSessionTreeOptions {
   signal?: NodeJS.Signals;
   /**
    * POSIX: when the first signal landed, SIGKILL the group after this delay,
-   * and each descendant still running with its recorded start time.
+   * and each proven descendant still running with its recorded start time:
+   * the escalation works from this call's record, never a fresh table read,
+   * which no longer finds a descendant reparented when the root exited.
    */
   escalateAfterMs?: number;
+  /** POSIX: aborting it cancels a pending `escalateAfterMs` (the caller saw the tree end). */
+  cancelEscalation?: AbortSignal;
   /** POSIX: when the group signal fails, signal the root pid alone. */
   fallbackToPid?: boolean;
   /**
