@@ -1060,17 +1060,35 @@ export async function launchInstance(workspacePath: string): Promise<{
  * the shellper from auto-restarting the process.
  */
 export async function killTerminalWithShellper(manager: TerminalManager, terminalId: string): Promise<boolean> {
-  if (!_deps) return false;
+  return (await endTerminal(manager, terminalId)).found;
+}
+
+/**
+ * Issue #2176: `killTerminalWithShellper`, reporting what it ended. `found` is
+ * whether Tower had the terminal. For a shellper-backed terminal,
+ * `shellperEnded` is whether its shellper process exited: false when it
+ * outlived the kill, or when SessionManager held no session for it, so it was
+ * never signalled (only its child was, through the PtySession). Null for a
+ * terminal with no shellper.
+ */
+export async function endTerminal(
+  manager: TerminalManager,
+  terminalId: string,
+): Promise<{ found: boolean; shellperEnded: boolean | null }> {
+  if (!_deps) return { found: false, shellperEnded: null };
 
   const session = manager.getSession(terminalId);
-  if (!session) return false;
+  if (!session) return { found: false, shellperEnded: null };
 
   // If shellper-backed, disable auto-restart via SessionManager before killing the PtySession
-  if (session.shellperBacked && session.shellperSessionId && _deps.shellperManager) {
-    await _deps.shellperManager.killSession(session.shellperSessionId);
+  let shellperEnded: boolean | null = null;
+  if (session.shellperBacked) {
+    shellperEnded = session.shellperSessionId && _deps.shellperManager
+      ? await _deps.shellperManager.killSession(session.shellperSessionId)
+      : false;
   }
 
-  return manager.killSession(terminalId);
+  return { found: manager.killSession(terminalId), shellperEnded };
 }
 
 /**
@@ -1683,7 +1701,7 @@ export async function removeArchitect(
       } catch (err) {
         return {
           success: false,
-          error: `Architect '${name}' has no live terminal, and deleting its stale state failed: ${(err as Error).message}. Retry 'afx workspace remove-architect --name ${name}'.`,
+          error: `Architect '${name}' has no live terminal, and deleting its stale state failed: ${(err as Error).message}. Retry 'afx workspace remove-architect ${name}'.`,
         };
       }
       if (zombiePids.length > 0) {
@@ -1701,6 +1719,22 @@ export async function removeArchitect(
   }
 
   const manager = _deps.getTerminalManager();
+
+  // Issue #2176: removal is a permanent stop. A shellper-backed session that
+  // SessionManager does not hold cannot be ended from here: only its child
+  // could be signalled, and the shellper would outlive the removal unregistered.
+  // Refuse before anything is torn down, so the architect stays registered.
+  const ptySession = manager.getSession(terminalId);
+  if (
+    ptySession?.shellperBacked &&
+    !(ptySession.shellperSessionId && _deps.shellperManager?.holdsSession(ptySession.shellperSessionId))
+  ) {
+    const error =
+      `Architect '${name}' was not removed: Tower does not hold its session process (pid ${ptySession.pid}), ` +
+      `so it cannot end it. The architect stays registered.`;
+    _deps.log('ERROR', error);
+    return { success: false, error };
+  }
 
   // Raise the intentional-stop flag so the cascaded exit handler does NOT also
   // delete the state.db row (we delete it explicitly below). Without this, the
@@ -1720,8 +1754,22 @@ export async function removeArchitect(
     // both paths symmetric so a future contributor doesn't accidentally
     // diverge them.)
     const exitPromise = waitForTerminalExit(manager, terminalId);
-    await killTerminalWithShellper(manager, terminalId);
+    const { shellperEnded } = await endTerminal(manager, terminalId);
     entry.architects.delete(name);
+
+    // Issue #2176: the terminal is gone, but its session process was not seen
+    // to end. Keep the persisted rows, so the architect stays registered and a
+    // retry lands in the stale-state branch above, which reaps the process by
+    // identity.
+    if (shellperEnded === false) {
+      await exitPromise;
+      const errMsg =
+        `Architect '${name}' was not removed: Tower stopped its terminal but could not confirm that its ` +
+        `session process (pid ${ptySession?.pid}) ended. The architect stays registered; retry ` +
+        `'afx workspace remove-architect ${name}' to end it.`;
+      _deps.log('ERROR', errMsg);
+      return { success: false, error: errMsg };
+    }
 
     // Explicitly delete persisted rows (the intentional-stop flag suppressed
     // the exit-handler delete; we want the row gone for this remove path).
@@ -1753,7 +1801,7 @@ export async function removeArchitect(
       const errMsg =
         `Architect '${name}' terminal was stopped, but deleting its persisted state failed ` +
         `(${deleteErrors.join('; ')}). It may resurrect on the next workspace start. ` +
-        `Retry 'afx workspace remove-architect --name ${name}' to purge it.`;
+        `Retry 'afx workspace remove-architect ${name}' to purge it.`;
       _deps.log('ERROR', errMsg);
       return { success: false, error: errMsg };
     }

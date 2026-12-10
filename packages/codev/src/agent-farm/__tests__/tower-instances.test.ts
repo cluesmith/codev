@@ -1543,6 +1543,77 @@ describe('tower-instances', () => {
   });
 
   // =========================================================================
+  // Issue #2176 — removing an architect ends its session, or keeps it registered
+  // =========================================================================
+
+  describe('Issue #2176 — removeArchitect ends the session or keeps the architect', () => {
+    const sibling = { pid: 4242, shellperBacked: true, shellperSessionId: 'shep-sibling' };
+
+    function siblingSetup(shellperManager: { holdsSession: (id: string) => boolean; killSession: (id: string) => Promise<boolean> }) {
+      const workspaceTerminals = new Map();
+      workspaceTerminals.set('/project/path', {
+        architects: new Map([['main', 'arch-main'], ['ob-refine', 'arch-sibling']]),
+        builders: new Map(),
+        shells: new Map(),
+      });
+      const manager = { getSession: vi.fn().mockReturnValue(sibling), killSession: vi.fn().mockReturnValue(true) };
+      const deps = makeDeps({
+        workspaceTerminals,
+        getTerminalManager: vi.fn().mockReturnValue(manager) as any,
+        shellperManager: shellperManager as any,
+      });
+      initInstances(deps);
+      return { workspaceTerminals, manager, deps };
+    }
+    const architectRowDeletes = () =>
+      mockDbPrepare.mock.calls.filter(([sql]) => String(sql).startsWith('DELETE FROM architect'));
+
+    it('ends the sibling through the session manager by its shellper session id, then removes it', async () => {
+      const shellperManager = { holdsSession: vi.fn().mockReturnValue(true), killSession: vi.fn().mockResolvedValue(true) };
+      const { workspaceTerminals, manager, deps } = siblingSetup(shellperManager);
+
+      const result = await removeArchitect('/project/path', 'ob-refine');
+
+      expect(result).toEqual({ success: true });
+      expect(shellperManager.killSession).toHaveBeenCalledWith('shep-sibling');
+      expect(manager.killSession).toHaveBeenCalledWith('arch-sibling');
+      expect(workspaceTerminals.get('/project/path')?.architects.has('ob-refine')).toBe(false);
+      expect(deps.deleteTerminalSession).toHaveBeenCalledWith('arch-sibling');
+      expect(architectRowDeletes()).toHaveLength(1);
+    });
+
+    it('refuses and tears nothing down when the session manager does not hold the session', async () => {
+      const shellperManager = { holdsSession: vi.fn().mockReturnValue(false), killSession: vi.fn() };
+      const { workspaceTerminals, manager, deps } = siblingSetup(shellperManager);
+
+      const result = await removeArchitect('/project/path', 'ob-refine');
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/not removed: Tower does not hold its session process \(pid 4242\)/);
+      expect(result.error).toMatch(/stays registered/);
+      expect(shellperManager.killSession).not.toHaveBeenCalled();
+      expect(manager.killSession).not.toHaveBeenCalled();
+      expect(workspaceTerminals.get('/project/path')?.architects.get('ob-refine')).toBe('arch-sibling');
+      expect(deps.deleteTerminalSession).not.toHaveBeenCalled();
+      expect(architectRowDeletes()).toHaveLength(0);
+    });
+
+    it('keeps the registration when the session process is not seen to end', async () => {
+      const shellperManager = { holdsSession: vi.fn().mockReturnValue(true), killSession: vi.fn().mockResolvedValue(false) };
+      const { manager, deps } = siblingSetup(shellperManager);
+
+      const result = await removeArchitect('/project/path', 'ob-refine');
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/could not confirm that its session process \(pid 4242\) ended/);
+      expect(result.error).toMatch(/stays registered; retry 'afx workspace remove-architect ob-refine'/);
+      expect(manager.killSession).toHaveBeenCalledWith('arch-sibling');
+      expect(deps.deleteTerminalSession).not.toHaveBeenCalled();
+      expect(architectRowDeletes()).toHaveLength(0);
+    });
+  });
+
+  // =========================================================================
   // Issue #1150 — reconcile-loop liveness gate + removeArchitect durability
   // =========================================================================
   //
@@ -1721,7 +1792,7 @@ describe('tower-instances', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/resurrect/i);
-      expect(result.error).toMatch(/remove-architect --name ob-refine/);
+      expect(result.error).toMatch(/remove-architect ob-refine/);
       expect(result.error).toMatch(/SQLITE_BUSY/);
       // The terminal teardown still completed, so a retry hits the purge branch.
       expect(mockManager.killSession).toHaveBeenCalledWith('arch-sibling');
