@@ -110,7 +110,8 @@ export function AgentPane({
       <div className={`agent-pane-terminal${conversation ? ' agent-pane-terminal-covered' : ''}`} inert={conversation}>
         <Terminal
           wsPath={wsPath}
-          covered={sizeless}
+          // Only when set, so an uncovered terminal gets the props a bare Terminal gets (off means today).
+          covered={sizeless || undefined}
           onFileOpen={onFileOpen}
           persistent={persistent}
           toolbarExtra={toolbarExtra}

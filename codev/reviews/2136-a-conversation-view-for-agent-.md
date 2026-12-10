@@ -469,6 +469,8 @@ Each has a mutation-checked tracker test.
     remembered as Conversation. Otherwise a page would size the terminal once on arrival, before the
     setting said to cover it: the stub Tower's SC1.3 and SC1.17 caught that race. A tab remembered as
     Terminal, another harness, and a setting that is off or unreadable all size the terminal as today.
+    `covered` is passed only when set, so an uncovered terminal still gets exactly a bare Terminal's
+    props (phase 7's condition, which `App.agent-pane-off.test.tsx` pins and which caught it).
   - **Tower:** a `resize` flagged `onlyIfChanged` at the terminal's current size is not applied, so it
     neither counts nor makes the agent redraw (`tower-websocket.ts`; the flag is documented on
     `ControlMessage`). An unflagged resize is applied as before, so a page opening in Terminal mode, or
