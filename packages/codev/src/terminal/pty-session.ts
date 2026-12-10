@@ -185,6 +185,43 @@ export type ReplaySnapshotResult =
   | { ok: true; data: string; token: number }
   | { ok: false; reason: 'no-mirror' | 'flush-timeout' | 'serialize-error' | 'empty-snapshot'; error?: unknown };
 
+/**
+ * What {@link PtySession.nudgeRepaint} did (Issue #2164): `drew` — the app wrote output after
+ * the shrink and has gone quiet, so the mirror holds a fresh frame; `silent` — the size was
+ * changed and restored but the app wrote nothing; `not-armed` — the app has drawn since Tower
+ * attached it, or this attach was already nudged; `unavailable` — the process has exited (or
+ * waits to be restarted, or its relaunch is held), no live process took the resize, or the
+ * restore could not be sent (it is then retried in the background).
+ */
+export type RepaintNudgeOutcome = 'drew' | 'silent' | 'not-armed' | 'unavailable';
+
+/** How long {@link PtySession.nudgeRepaint} waits at each step (Issue #2164). */
+export interface RepaintNudgeTiming {
+  /** For the app's first output after the one-row shrink, before restoring the size anyway. */
+  firstOutputMs: number;
+  /** Output silence that counts as the redraw having finished. */
+  quietMs: number;
+  /** Upper bound on the whole nudge, so a streaming app cannot hold a delivery pass open. */
+  maxMs: number;
+  /** Delays between retries of a restore that could not be sent, one entry per retry. */
+  restoreRetryMs: readonly number[];
+}
+
+/** Retries of a failed post-nudge restore: four attempts in all, over about four seconds. */
+export const REPAINT_RESTORE_RETRY_MS: readonly number[] = [250, 1_000, 3_000];
+
+/**
+ * The live timing. `firstOutputMs` is generous because the measured apps answer a resize in
+ * tens of milliseconds, but a loaded machine stretches that; a nudge runs at most once per
+ * attach, so waiting a second costs one held message one second.
+ */
+export const REPAINT_NUDGE_TIMING: RepaintNudgeTiming = {
+  firstOutputMs: 1_000,
+  quietMs: 150,
+  maxMs: 3_000,
+  restoreRetryMs: REPAINT_RESTORE_RETRY_MS,
+};
+
 export class PtySession extends EventEmitter {
   readonly id: string;
   label: string;
@@ -233,6 +270,10 @@ export class PtySession extends EventEmitter {
   // the constructor's own defaults, which would immediately overwrite the geometry just
   // adopted from the shellper — trading a measurement back for the memory it corrected.
   private resizePending = false;
+  // Issue #2164: may {@link nudgeRepaint} still run for this attach? Set by `attachShellper`,
+  // cleared by the first live output byte (the app has drawn since Tower attached it, so the
+  // mirror holds that drawing) and by the nudge itself (once per attach).
+  private _repaintNudgeArmed = false;
   private exitCode: number | undefined;
   private logFd: number | null = null;
   private logBytes: number = 0;
@@ -415,6 +456,12 @@ export class PtySession extends EventEmitter {
     if (screenSeed.length > 0) {
       this.feedGateScreen(screenSeed.toString('utf-8'));
     }
+    // Issue #2164: a mirror seed means Tower adopted a session that was already running (after a
+    // restart or a reconnect from the database), so the mirror holds only what the replay could
+    // rebuild, which for an idle full-screen app may be no current frame at all. Until the app
+    // draws, the gate may ask it to. A fresh spawn's mirror is fed live from the first byte and
+    // the in-place reconnect keeps its mirror, so neither is armed.
+    this._repaintNudgeArmed = mirrorSeed !== undefined;
 
     // Re-assert an OUTSTANDING resize now that a connection exists (Issue #1482). A viewer's
     // size is the one Tower should be driving toward; adopting the shellper's above only fixed
@@ -629,6 +676,9 @@ export class PtySession extends EventEmitter {
   private onPtyData(data: string): void {
     // Track last output activity for idle detection (Spec 467)
     this._lastDataAt = Date.now();
+    // The app has drawn since Tower attached it, so the mirror is no longer only a replay
+    // rebuild and a repaint nudge has nothing to fix (Issue #2164).
+    this._repaintNudgeArmed = false;
 
     // Spec 1313 Phase 5: (re)arm the output-quiescence trigger so held mail drains
     // shortly after a streaming agent settles, rather than at the next backstop tick.
@@ -804,7 +854,18 @@ export class PtySession extends EventEmitter {
     // The request stands whether or not it lands — see the field comments.
     this.requestedCols = cols;
     this.requestedRows = rows;
+    const applied = this.applyGeometry(cols, rows);
+    this.resizePending = !applied;
+    return applied;
+  }
 
+  /**
+   * Send a resize to the process and, only if it lands, move the APPLIED geometry and the gate
+   * mirror with it (Issue #1482's commit-on-success). The REQUESTED geometry is `resize()`'s and
+   * is left alone here, which is what lets {@link nudgeRepaint} change the size and change it
+   * back without the request ever naming its temporary size.
+   */
+  private applyGeometry(cols: number, rows: number): boolean {
     let applied = false;
     if (this._shellperBacked) {
       applied = this.shellperClient !== null && this.status === 'running'
@@ -814,12 +875,8 @@ export class PtySession extends EventEmitter {
       this.pty.resize(cols, rows);
       applied = true;
     }
-    if (!applied) {
-      this.resizePending = true;
-      return false;
-    }
+    if (!applied) return false;
 
-    this.resizePending = false;
     this.cols = cols;
     this.rows = rows;
     // Keep the gate mirror at the live geometry (Spec 1313) so the classified screen wraps
@@ -829,6 +886,138 @@ export class PtySession extends EventEmitter {
     // drawn at the new geometry reaches it.
     this._gateScreen?.resize(cols, rows);
     return true;
+  }
+
+  /** Whether {@link nudgeRepaint} would run now (Issue #2164). */
+  get repaintNudgeArmed(): boolean {
+    return this._repaintNudgeArmed;
+  }
+
+  /**
+   * Ask the app to redraw its whole screen by changing the terminal's size by one row and
+   * changing it back (Issue #2164). Runs at most once per attach, and only while the app has
+   * written nothing since Tower adopted it from the session process's replay; otherwise
+   * `'not-armed'`.
+   *
+   * Why: after a Tower restart the gate mirror is rebuilt from the session process's replay,
+   * which keeps at most 10,000 lines. A full-screen app that repaints in place joins its rows
+   * with CRLF, so 10,000 lines is a few hundred frames, and a row it has not redrawn within
+   * them (its prompt, while a reply streams above it) is not in the replay at all. An idle app
+   * never redraws on its own, so the mirror shows no prompt and its mail is held for good.
+   *
+   * Why a resize and not a signal: the kernel delivers SIGWINCH to the terminal's foreground
+   * process group, so it reaches an agent that runs under a wrapper script, which a signal to
+   * the PTY's own child does not; it reaches apps that redraw only when the size really
+   * changed (Node's tty emits `resize` only then); and on Windows a pseudoconsole resize
+   * needs no signal at all. Every session process ever shipped accepts RESIZE.
+   *
+   * The wiggle shrinks by one row; a terminal already at the one-row minimum grows by one row
+   * instead. No wiggle at all for a process that has exited, including one waiting to be
+   * restarted or whose relaunch is held: `'unavailable'`, and the relaunched app draws afresh.
+   *
+   * The restore waits for the app's first output after the first resize: an app that reads the
+   * size only after both resizes have landed sees no change and draws nothing (measured). If the
+   * app writes nothing within `firstOutputMs` the size is restored anyway and the result is
+   * `'silent'`. The restore goes to the REQUESTED geometry, so a resize somebody else asked for
+   * meanwhile is what the terminal ends at. A restore that cannot be sent is retried a few
+   * times over seconds ({@link REPAINT_RESTORE_RETRY_MS}), each attempt logged, and a final
+   * failure is a warning naming the terminal; it also stays outstanding for `attachShellper`'s
+   * re-assert (Issue #1482). The result is then `'unavailable'`. No byte is written to the
+   * app's input.
+   */
+  async nudgeRepaint(timing: RepaintNudgeTiming = REPAINT_NUDGE_TIMING): Promise<RepaintNudgeOutcome> {
+    if (!this._repaintNudgeArmed) return 'not-armed';
+    this._repaintNudgeArmed = false;
+    if (this.status !== 'running' || this._relaunchHeld || this._restartCancelFn !== null) return 'unavailable';
+    const cols = this.cols;
+    const rows = this.rows;
+    const startedAt = Date.now();
+    const bytesBefore = this.bytesWritten;
+
+    if (!this.applyGeometry(cols, rows >= 2 ? rows - 1 : rows + 1)) return 'unavailable';
+    const drew = await this.waitForOutputAfter(bytesBefore, timing.firstOutputMs);
+    if (!this.restoreRequestedGeometry()) {
+      this.retryRestore(0, timing.restoreRetryMs);
+      return 'unavailable';
+    }
+    if (!drew) return 'silent';
+    await this.waitForQuiet(timing.quietMs, Math.max(0, timing.maxMs - (Date.now() - startedAt)));
+    return 'drew';
+  }
+
+  /**
+   * Bring the applied geometry back to the requested one after a repaint nudge. True when they
+   * already match (nothing to do, or a resize landed meanwhile) or the resize landed.
+   */
+  private restoreRequestedGeometry(): boolean {
+    if (this.cols === this.requestedCols && this.rows === this.requestedRows) return true;
+    const restored = this.applyGeometry(this.requestedCols, this.requestedRows);
+    this.resizePending = !restored;
+    return restored;
+  }
+
+  /** Retry a failed post-nudge restore on the given delays, logging each attempt (Issue #2164). */
+  private retryRestore(attempt: number, delaysMs: readonly number[]): void {
+    const wanted = `${this.requestedCols}x${this.requestedRows}`;
+    if (attempt >= delaysMs.length) {
+      console.warn(
+        `[pty-session ${this.id}] repaint nudge: terminal is running at ${this.cols}x${this.rows}, not ` +
+          `${wanted}; the restore failed ${delaysMs.length + 1} times and is re-applied at the next attach or resize`,
+      );
+      return;
+    }
+    console.log(`[pty-session ${this.id}] repaint nudge: restore to ${wanted} failed; retry ${attempt + 1} of ${delaysMs.length} in ${delaysMs[attempt]}ms`);
+    const timer = setTimeout(() => {
+      if (this.restoreRequestedGeometry()) {
+        console.log(`[pty-session ${this.id}] repaint nudge: restored ${this.cols}x${this.rows} on retry ${attempt + 1}`);
+        return;
+      }
+      this.retryRestore(attempt + 1, delaysMs);
+    }, delaysMs[attempt]);
+    timer.unref?.();
+  }
+
+  /** Resolve true at the first output byte past `bytesBefore`, false on timeout or exit. */
+  private waitForOutputAfter(bytesBefore: number, timeoutMs: number): Promise<boolean> {
+    if (this.bytesWritten > bytesBefore) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const finish = (drew: boolean): void => {
+        clearTimeout(timer);
+        this.off('data', onData);
+        this.off('exit', onExit);
+        resolve(drew);
+      };
+      const onData = (): void => finish(true);
+      const onExit = (): void => finish(false);
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      timer.unref?.();
+      this.on('data', onData);
+      this.on('exit', onExit);
+    });
+  }
+
+  /** Resolve once no output has arrived for `quietMs`, or after `maxMs`, or on exit. */
+  private waitForQuiet(quietMs: number, maxMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      let quiet = setTimeout(() => finish(), quietMs);
+      const deadline = setTimeout(() => finish(), maxMs);
+      quiet.unref?.();
+      deadline.unref?.();
+      const onData = (): void => {
+        clearTimeout(quiet);
+        quiet = setTimeout(() => finish(), quietMs);
+        quiet.unref?.();
+      };
+      const finish = (): void => {
+        clearTimeout(quiet);
+        clearTimeout(deadline);
+        this.off('data', onData);
+        this.off('exit', finish);
+        resolve();
+      };
+      this.on('data', onData);
+      this.on('exit', finish);
+    });
   }
 
   /** Kill the PTY process or send signal to shellper. */

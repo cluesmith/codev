@@ -25,7 +25,7 @@ import { TowerClient } from '../lib/tower-client.js';
 import { checkTower } from '../lib/tower-check.js';
 import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from '../utils/architect-name.js';
 import { MAX_MESSAGE_BYTES, messageLimitError } from '../utils/message-format.js';
-import { formatVerdict, isUnverifiableVerdict } from '@cluesmith/codev-sdk/hold-verdict';
+import { formatVerdict, isUnverifiableVerdict, isUnverifiedScreen, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { parseAddress, MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { MAX_REQUEST_BODY_BYTES, type RemoteSendAnswer } from '@cluesmith/codev-types';
 import { olderTowerError } from '../utils/older-tower.js';
@@ -752,9 +752,15 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
           // Issue #1482: a hold the gate could not classify will NOT clear on its own, so saying
           // "it delivers automatically" and stopping there would be misleading for exactly the
           // case that needs a human. Say so, once, only for that case.
+          // Issue #2164: for a screen the gate could not verify, name the remedy too. Tower has
+          // already asked the app to redraw once if it had been silent since Tower attached it;
+          // a hold here means that did not bring a prompt into view.
+          const head = `The render gate could not verify that composer (${result.detail ?? result.reason}), ` +
+            'so this hold will not clear by itself';
           logger.warn(
-            `The render gate could not verify that composer (${result.detail ?? result.reason}), ` +
-              `so this hold will not clear by itself — inspect with 'afx inbox'.`,
+            isUnverifiedScreen(result.detail)
+              ? `${head}. To clear it, ${REDRAW_REMEDY}; 'afx inbox' lists it.`
+              : `${head} — inspect with 'afx inbox'.`,
           );
         }
       } else {
