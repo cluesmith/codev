@@ -82,6 +82,7 @@ afx send [builder] [message]
 | `--file <path>` | Append a file's content to the message |
 | `--message-file <path>` | Read the message body from a file — no shell quoting. Combines with `--file`; 48 KB limit on the result. |
 | `--interrupt` | Send Ctrl+C first |
+| `--force` | With `--interrupt`: send even into a dialog only a person answers |
 | `--raw` | Skip structured formatting |
 | `--no-enter` | Don't press Enter after message |
 | `--delay <seconds>` | Deliver after N seconds (persisted; survives a Tower restart, except a delayed `--interrupt` ^C) |
@@ -186,9 +187,15 @@ afx interrupt <builder>
 | Flag | Description |
 |------|-------------|
 | `--no-enter` | Send ESC alone, without the trailing Enter |
+| `--force` | Send even when the builder shows a dialog only a person answers |
 
 A builder chaining foreground waits inside one turn queues every `afx send` unread — including your order
 to stop. ESC ends the turn so the queue processes. Distinct from `afx send --interrupt` (Ctrl+C).
+
+At a Claude Code dialog that waits for a person's choice (e.g. "This session belongs to another account",
+where Enter or Esc ends the session) or a first-run screen, Tower refuses the keys and says why; open the
+builder's terminal and let the person choose. The same refusal covers `afx send --interrupt` and
+`afx refresh --interrupt-first`; `--force` sends anyway.
 
 ```bash
 afx interrupt spir-42
@@ -210,6 +217,7 @@ afx refresh <builder>
 | `--note <text>` | Extra context appended to the re-orientation |
 | `--file <path>` | Append file content (48KB max, read from *your* filesystem) |
 | `--interrupt-first` | ESC before the save request, for a builder already wedged |
+| `--force` | Send its ESCs even into a dialog only a person answers |
 | `--mode <strict\|soft>` | Override mode if it cannot be detected |
 | `--timeout <seconds>` | Wait for the save-state receipt (default 300) |
 | `--min-bytes <n>` | Minimum state-file size to accept (default 1000) |

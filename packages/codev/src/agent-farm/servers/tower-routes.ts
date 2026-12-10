@@ -55,6 +55,7 @@ import {
   DECISIONS_API,
   TOWER_LIVENESS_ROUTE,
   REMOTE_HELD_ON_FAULT_ERROR,
+  DIALOG_SHOWING_ERROR,
   REMOTE_REFUSED_ERROR,
   PASTE_IMAGE_MAX_BYTES,
   PASTE_IMAGE_MAX_MB,
@@ -135,6 +136,7 @@ import {
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeMessageToSession, writeEscapeToSession, writeStrategyForApp } from './message-write.js';
 import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf } from './mailbox-wiring.js';
+import { keysRefusedMessage, peekRecognisedScreen, readRecognisedScreen } from './recognised-screen.js';
 import { warnIfMailWillBeHeld } from './agent-profile.js';
 import { deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
 import { deliverCronMail, CRON_SENDER, type CronDeliveryResult } from './cron-delivery.js';
@@ -2803,6 +2805,7 @@ function handleDelayedSend(
       if (!isStillLive()) return; // shutdown before/at due → drop the ^C nudge (body survives)
       if (terminalId) {
         let fired = false;
+        let atScreen: string | null = null;
         void submitToSession(
           terminalId,
           () => {
@@ -2813,6 +2816,10 @@ function handleDelayedSend(
             if (!isStillLive()) return 0;
             const live = getTerminalManager().getSession(terminalId);
             if (!live || !live.writable) return 0;
+            // Issue #2146: unattended, so never into a screen only a person answers, where a ^C
+            // would answer it for them; the body still waits for the gate.
+            atScreen = peekRecognisedScreen(live, { kind: agentKindOf(workspacePath, toAgent), scope: workspacePath });
+            if (atScreen !== null) return 0;
             live.write('\x03'); // Ctrl+C only — end the turn; body follows via the gate
             fired = true;
             return 0; // no body, no Enter on this path
@@ -2833,7 +2840,9 @@ function handleDelayedSend(
           .then(() =>
             ctx.log('INFO', fired
               ? `Delayed interrupt ^C fired → ${toAgent} (terminal ${terminalId.slice(0, 8)}...); body delivers via the gate`
-              : `Delayed interrupt for ${toAgent}: session not live/writable at write time — body delivers via the gate on the next clean pass`),
+              : atScreen !== null
+                ? `Delayed interrupt for ${toAgent}: no ^C, its screen shows ${atScreen}, which only a person answers — body delivers via the gate once it is answered`
+                : `Delayed interrupt for ${toAgent}: session not live/writable at write time — body delivers via the gate on the next clean pass`),
           )
           .catch((err) => ctx.log('ERROR', `Delayed interrupt ^C failed for ${toAgent}: ${(err as Error).message}`));
       } else {
@@ -2954,6 +2963,8 @@ async function handleSend(
   const noEnter = options.noEnter === true;
   const interrupt = options.interrupt === true;
   const escape = options.escape === true;
+  // Issue #2146: write the ESC or interrupt even into a screen only a person answers.
+  const force = options.force === true;
 
   // Spec 1307 `--delay` (re-homed onto the mailbox): optional deferred delivery.
   // Validated here as well as at the CLI boundary — /api/send is a public route, so an
@@ -3170,6 +3181,21 @@ async function handleSend(
   }
 
   // --- Live, writable session ---
+
+  // Issue #2146: an ESC, or a ^C followed by the message and Enter, written into a screen only a
+  // person answers would answer it for them (on the account dialog, Enter and Esc both end the
+  // session). Refused unless the sender forces it, and only for a screen the gate names.
+  if ((escape || interrupt) && !force) {
+    const screen = await readRecognisedScreen(session, {
+      kind: agentKindOf(result.workspacePath, toAgent),
+      scope: result.workspacePath,
+    });
+    if (screen !== null) {
+      ctx.log('WARN', `${escape ? 'Interrupt (ESC)' : 'Interrupt'} refused: ${from ?? 'unknown'} → ${toAgent} shows ${screen}`);
+      sendJson(res, 409, { error: DIALOG_SHOWING_ERROR, message: keysRefusedMessage(toAgent, screen, escape ? 'the ESC' : 'the interrupt', !escape) });
+      return;
+    }
+  }
 
   // Spec 1273: `escape` delivers a bare ESC keystroke and returns. Explicit human
   // bypass — no gate, no mailbox row. ESC ends the running turn so already-queued

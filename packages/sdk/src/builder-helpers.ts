@@ -116,16 +116,28 @@ export function isIdleWaiting(b: OverviewBuilder, now: number = Date.now()): boo
 /**
  * Spec 1595: the phrase every surface shows for what a `needs-input` agent is waiting on, so the
  * extension and the dashboard word it identically: `at a permission prompt: <tool> <summary>`,
- * `asking a question`, or `needs input` when the detail is absent or of another kind. The tool and
- * summary are copied verbatim; callers render the result as plain text, never as markup (SC19).
+ * `asking a question`, a dialog's words (Issue #2146), or `needs input` when the detail is absent
+ * or of another kind. The tool and summary are copied verbatim; callers render the result as plain
+ * text, never as markup (SC19).
  */
 export function describeNeedsInput(detail: NeedsInputDetail | undefined): string {
   if (detail === undefined) { return 'needs input'; }
+  // Issue #2146: Tower read a dialog on the agent's screen; its words are the summary.
+  if (detail.kind === 'dialog') { return detail.summary || 'waiting at a dialog in its terminal'; }
   if (detail.kind === 'question') { return 'asking a question'; }
   if (detail.kind !== 'permission') { return 'needs input'; }
   const subject = [detail.tool, detail.summary].filter((part): part is string => !!part).join(' ');
   if (subject === '') { return 'at a permission prompt'; }
   return `at a permission prompt: ${subject}`;
+}
+
+/**
+ * Issue #2146: whether Tower reads the agent at a dialog only a person answers (a served
+ * `needs-input` whose detail is Tower's `dialog`). Such an agent is stopped whatever its porch gate
+ * says, so surfaces show the dialog even beside a gate.
+ */
+export function isAtDialog(agent: { agentState?: ServedAgentState | null }): boolean {
+  return agent.agentState?.state === 'needs-input' && agent.agentState.needsInput?.kind === 'dialog';
 }
 
 /** The classifier states that mean "the human's move". */
@@ -303,13 +315,14 @@ export function deriveAttention(data: OverviewData | null, now: number = Date.no
 /**
  * The waiting row for one builder, or `null`. Waiting is the canonical "needs me" state alongside
  * `blocked`, listed only when the builder is not already shown as that same ask:
- * - At a porch gate (`blocked`), the gate row covers it: the human's move either way.
+ * - At a porch gate (`blocked`), the gate row covers it: the human's move either way. Except at a
+ *   dialog only a person answers (Issue #2146): the agent cannot act on the gate until it is answered.
  * - With only `prReady`, a served `needs-input` or `dead` is a different ask from the PR review and
  *   is listed; an idle agent whose PR waits on a reviewer is expected and is not (nor is today's
  *   PTY-silence wait).
  */
 function waitingItem(builder: OverviewBuilder, ref: AttentionBuilderRef, atGate: boolean, now: number): WaitingItem | null {
-  if (builder.blocked !== null) { return null; }
+  if (builder.blocked !== null && !isAtDialog(builder)) { return null; }
   const state = agentAttentionState(builder, now);
   if (state === null) {
     if (atGate || !isIdleWaiting(builder, now)) { return null; }

@@ -11,7 +11,9 @@
 
 import type { ArchitectState, OverviewBuilder } from '@cluesmith/codev-types';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
+import type { RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import { serveAgentState } from './agent-state/serve.js';
+import { peekRecognisedScreen, withRecognisedScreen } from './recognised-screen.js';
 import { isSessionPersistent } from './tower-terminals.js';
 import type { WorkspaceTerminals } from './tower-types.js';
 import { normalizeWorkspacePath } from './tower-utils.js';
@@ -45,7 +47,8 @@ export function liveBuilderRoleIds(entry: WorkspaceTerminals): Set<string> {
  *
  * Spec 1595: each architect also carries its served `agentState` (read by
  * `(workspace, name)` from the agent-state store and liveness, projected per
- * request) and its session's `lastDataAt`, for the sdk's staleness rule.
+ * request) and its session's `lastDataAt`, for the sdk's staleness rule. Issue #2146: an agent
+ * whose screen shows a dialog only a person answers is served `needs-input` with its words.
  */
 export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup, workspacePath: string): ArchitectState[] {
   const agentWorkspace = normalizeWorkspacePath(workspacePath);
@@ -61,7 +64,10 @@ export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup
       pid: session.pid || 0,
       terminalId,
       persistent: isSessionPersistent(terminalId, session),
-      agentState: serveAgentState(agentWorkspace, architectName, { blocked: false, blockedSince: null, phase: '' }),
+      agentState: withRecognisedScreen(
+        serveAgentState(agentWorkspace, architectName, { blocked: false, blockedSince: null, phase: '' }),
+        peekRecognisedScreen(session, { kind: 'architect', scope: agentWorkspace }),
+      ),
       lastDataAt,
     });
   }
@@ -100,7 +106,8 @@ export interface LiveAgentFacts {
  *   liveness reports as dead). Every listed builder is registered: the list is
  *   filtered to `entry.builders`, and its `roleId` is the lowercased registry
  *   key, the same key the store and liveness use. `blocked` reuses the gate
- *   discovery already detected (no second parse of status.yaml).
+ *   discovery already detected (no second parse of status.yaml). Issue #2146: a builder whose
+ *   screen shows a dialog only a person answers is served `needs-input` with its words.
  * - `architects` (Issue 1104): the live architects, main first, through
  *   `liveArchitects`, the same set the dashboard-state handler lists.
  */
@@ -110,7 +117,9 @@ export function applyLiveAgentFacts(
   manager: SessionLookup,
   workspaceRoot: string,
 ): LiveAgentFacts {
+  const agentWorkspace = normalizeWorkspacePath(workspaceRoot);
   const builderTabIds = new Map<string, string>();
+  const screens = new Map<string, RecognisedScreenDetail>();
   for (const [builderId, terminalId] of entry.builders) {
     const ptySession = manager.getSession(terminalId);
     if (!ptySession) { continue; }
@@ -118,16 +127,20 @@ export function applyLiveAgentFacts(
     if (!builder) { continue; }
     builder.lastDataAt = new Date(ptySession.lastDataAt).toISOString();
     builderTabIds.set(builder.roleId!, builderId);
+    const screen = peekRecognisedScreen(ptySession, { kind: 'builder', scope: agentWorkspace });
+    if (screen !== null) screens.set(builder.roleId!, screen);
   }
 
-  const agentWorkspace = normalizeWorkspacePath(workspaceRoot);
   for (const builder of builders) {
     if (builder.roleId === null) continue;
-    builder.agentState = serveAgentState(agentWorkspace, builder.roleId, {
-      blocked: builder.blocked !== null,
-      blockedSince: builder.blockedSince,
-      phase: builder.phase,
-    });
+    builder.agentState = withRecognisedScreen(
+      serveAgentState(agentWorkspace, builder.roleId, {
+        blocked: builder.blocked !== null,
+        blockedSince: builder.blockedSince,
+        phase: builder.phase,
+      }),
+      screens.get(builder.roleId) ?? null,
+    );
   }
 
   return { architects: liveArchitects(entry, manager, workspaceRoot), builderTabIds };

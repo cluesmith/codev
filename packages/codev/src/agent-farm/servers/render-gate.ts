@@ -69,8 +69,8 @@ import xtermHeadless from '@xterm/headless';
 // Type-only: erased at compile time, so it adds no runtime import (the named
 // runtime binding is unavailable — see above); the .d.ts still provides the type.
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
-import { firstRunGateDetail, type FirstRunGateDetail } from '@cluesmith/codev-sdk/hold-verdict';
-import { recognizeFirstRunScreen } from './first-run-screens.js';
+import { dialogGateDetail, firstRunGateDetail, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
+import { recognizeDialog, recognizeFirstRunScreen } from './first-run-screens.js';
 
 const { Terminal } = xtermHeadless;
 
@@ -192,10 +192,11 @@ export interface GateVerdict {
    *
    * Spec 2104 (F1, #2047): on a not-clean screen of an app whose first-run screens are
    * recognized (Claude Code), a screen positively identified as its folder-trust question,
-   * onboarding, bypass-permissions warning or sign-in replaces the detail with that screen's
-   * ({@link FirstRunGateDetail}), so the hold names what the person has to answer.
+   * onboarding, bypass-permissions warning or sign-in replaces the detail with that screen's,
+   * so the hold names what the person has to answer. Issue #2146 adds its dialogs that wait for
+   * a choice (`dialog:account`, `dialog`): {@link RecognisedScreenDetail}.
    */
-  detail: 'no-composer-marker' | 'no-region-end' | 'user-text' | 'empty' | FirstRunGateDetail;
+  detail: 'no-composer-marker' | 'no-region-end' | 'user-text' | 'empty' | RecognisedScreenDetail;
 }
 
 /**
@@ -572,7 +573,7 @@ export function classifyBuffer(
     // frame), whose composer has no proven lower bound: hold rather than scan into the status
     // chrome below it, which would either miscount chrome as user text or, if it renders
     // empty/dim, return a false CLEAN. Never clean — the safe direction.
-    return { clean: false, reason: 'busy', detail: firstRunDetail(term, rows, profile) ?? located.detail };
+    return { clean: false, reason: 'busy', detail: recognisedScreenDetail(term, rows, profile.app) ?? located.detail };
   }
   const { top, markerRow, endRow, cursorRow, cursorCol } = located;
   let userCells = 0;
@@ -598,17 +599,22 @@ export function classifyBuffer(
 
   return userCells === 0
     ? { clean: true, detail: 'empty' }
-    : { clean: false, reason: 'busy', detail: firstRunDetail(term, rows, profile) ?? 'user-text' };
+    : { clean: false, reason: 'busy', detail: recognisedScreenDetail(term, rows, profile.app) ?? 'user-text' };
 }
 
 /**
- * The gate detail of a first-run screen on a not-clean viewport (Spec 2104 F1), or null when the
- * screen is not one {@link recognizeFirstRunScreen} knows for this app. Only ever consulted for a
- * verdict that is already not clean, so naming a screen can never turn a hold into a delivery.
+ * The gate detail of a screen only a person answers on the viewport, for `app` (the profile's app
+ * id): a first-run screen (Spec 2104 F1) or, failing that, a Claude Code dialog (Issue #2146); null
+ * when it is neither. {@link classifyBuffer} consults it only for a verdict that is already not
+ * clean, so naming a screen relabels a hold and can never turn a delivery into a hold, or a hold
+ * into a delivery.
  */
-function firstRunDetail(term: HeadlessTerminal, rows: number, profile: GateProfile): FirstRunGateDetail | null {
-  const screen = recognizeFirstRunScreen(profile.app, screenLines(term, rows).join('\n'));
-  return screen === null ? null : firstRunGateDetail(screen);
+export function recognisedScreenDetail(term: HeadlessTerminal, rows: number, app: string): RecognisedScreenDetail | null {
+  const text = screenLines(term, rows).join('\n');
+  const screen = recognizeFirstRunScreen(app, text);
+  if (screen !== null) return firstRunGateDetail(screen);
+  const dialog = recognizeDialog(app, text);
+  return dialog === null ? null : dialogGateDetail(dialog);
 }
 
 /**
