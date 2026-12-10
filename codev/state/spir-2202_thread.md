@@ -79,3 +79,11 @@ URLSearchParams; REST 200/404/409 kept and tested; scrollController's safeFit ga
 onResize echo removed (sizes go out only as an explicit fit report); attach release awaited
 before process.exit with a 1 s bound. Not taken: splitting step 1 (the architect asked for few
 shippable steps; its pure half changes nothing visible alone).
+
+## 2026-12-10 — at plan-approval (owner decision main-217: approve / hold)
+
+Architect agrees step 1 stays whole. Two things to carry whatever the ruling: (1) terminals are
+platform code: dispatch the Windows workflow on the final head and link the run in the PR;
+(2) the VS Code "checked once by hand" step can't be done here (builders don't start the IDE):
+the PR names it NOT checked, with what the adapter's unit tests do cover. The plan text gets
+both once the gate is decided.
