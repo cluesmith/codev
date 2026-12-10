@@ -125,9 +125,10 @@ jobs:
             fi
           fi
 
-      - name: Run web unit tests
+      # Issue #2151: check-types covers the tests as well (tsconfig.test.json).
+      - name: Type-check and test web app
         working-directory: apps/web
-        run: pnpm test
+        run: pnpm check-types && pnpm test
 
       - name: Type-check vscode extension
         working-directory: apps/vscode

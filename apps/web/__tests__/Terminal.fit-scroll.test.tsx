@@ -13,6 +13,7 @@ import { render, cleanup } from '@testing-library/react';
 
 // Capture mock instances
 let mockTermInstance: {
+  write: ReturnType<typeof vi.fn>;
   scrollToBottom: ReturnType<typeof vi.fn>;
   scrollToLine: ReturnType<typeof vi.fn>;
   cols: number;
