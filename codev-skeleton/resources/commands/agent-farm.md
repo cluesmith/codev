@@ -1731,6 +1731,28 @@ option it grants nothing, prints that the Tower is connected, names both options
 `afx peer coordinator allow`, and exits non-zero. The question and both options are a person's:
 an agent never answers it or passes them.
 
+**Examples:**
+
+```bash
+# Register tower
+afx tower register
+
+# Re-authenticate existing registration
+afx tower register --reauth
+
+# Try the connection again now, after stopping a second Tower that shared the registration
+afx tower connect --retry
+
+# Re-register a machine and take its old name back from a stale, disconnected row
+afx tower connect --claim
+
+# Connect a headless machine: enter the printed code on any device
+afx tower connect --headless --name lab-box
+
+# Register and signal tower on custom port
+afx tower register -p 4300
+```
+
 #### afx tower deregister
 
 Remove this tower's registration from codevos.ai.

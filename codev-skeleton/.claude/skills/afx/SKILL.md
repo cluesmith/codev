@@ -506,6 +506,7 @@ afx tower log                   # Tail Tower logs
 afx tower status                # Daemon and cloud connection; time reporting while on; this Tower's name and remote messaging
 afx tower connect               # Connect to Codev Cloud
 afx tower connect --service <url>   # To a cloud other than the default
+afx tower connect --retry       # Try the connection again now with this registration (displaced, rate limited, flapping); never re-registers
 afx tower connect --claim       # Re-register, taking the name back from your disconnected tower
 afx tower connect --headless    # Sign in with a code entered on any device (default over SSH / no display)
 afx tower connect --allow-coordinator --a-human-explicitly-approved-this   # Yes to the coordinator question, unasked (human only)
