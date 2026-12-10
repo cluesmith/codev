@@ -67,7 +67,7 @@ pane) were approved with the plan (main-178).
       line. The page scenario that expects the view to come back runs on the stub only.
 - [x] SC1.18 Accessibility (phases 8, 9): axe-core in the dark theme only (Amendment A).
 - [x] SC1.19 Phone (phases 8, 9).
-- [x] SC1.20 Release contract check (evidence): PASS on Claude Code 2.1.341. The report is below.
+- [x] SC1.20 Release contract check (evidence): PASS on Claude Code 2.1.341, rerun on the final build after round 2 made the `system-reminder` item stricter. The report is below.
 - [x] SC1.21 Suites green. Porch's checks passed in every phase. In phase 9 they had to run with Node
       26.3.1 first on PATH, because under 26.15 `stand-in-relay.test.ts` raises 7
       `ERR_INTERNAL_ASSERTION` from its own fake Tower (issue #2161, not this branch). apps/web: type
@@ -101,43 +101,46 @@ pane) were approved with the plan (main-178).
 
 ### SC1.20: the contract check report
 
-Final build (after b52464d03), plain run, `haiku`, 2026-12-10 01:15 UTC: **PASS**.
+Final build (the stream's bound included, after the architect's second integration review), plain run,
+`haiku`, Claude Code 2.1.341, 2026-12-10 05:57 UTC: **PASS**. It replaces the 01:15 UTC run, which
+predated round 2's stronger `system-reminder` item: that item now needs a sample in the texts Tower
+passes, and this run had one (one text, one reminder checked, none on the stream).
 
 | Item | Relied on | Result | Detail |
 |---|---|---|---|
 | record-location | The record is `<Claude home>/projects/<encoded cwd>/<session id>.jsonl` | PASS | found where resume and the view look |
-| transcript-path | Every hook input's `transcript_path` names that record | PASS | 1 hook input of the session checked |
-| record-json | Every record line is one JSON object | PASS | 252 of 252 lines parsed |
+| transcript-path | Every hook input's `transcript_path` names that record | PASS | 1 hook inputs of the session checked |
+| record-json | Every record line is one JSON object | PASS | 261 of 261 lines parsed |
 | entry-ids | Every user, assistant and system entry has `uuid` and `timestamp` | PASS | 72 of 72 |
 | assistant-shape | Every assistant entry has `message.id`, `message.role` and a list of blocks | PASS | 24 of 24 |
 | message-id-spans | One assistant message is written as several entries sharing `message.id` | PASS | 6 messages span several entries |
-| thinking | Thinking is a `thinking` block, with `thinkingDurationMs` on an entry | PASS | thinking blocks: yes; 6 entries with thinkingDurationMs |
-| origin-typed | A typed prompt is a user entry whose `origin.kind` is `human` (or absent) | PASS | human |
-| origin-delivered | A delivered message is recorded as the person's typing | PASS | user entry, human |
+| thinking | Thinking is recorded as a `thinking` block, with `thinkingDurationMs` on an entry | PASS | thinking blocks: yes; entries with thinkingDurationMs: 6 (assistant) |
+| origin-typed | A typed prompt is a user entry whose `origin.kind` is `human` (or absent) | PASS | origin.kind: human |
+| origin-delivered | A delivered message is recorded as the person's typing (`origin.kind` `human` or absent) | PASS | user entry, origin.kind: human |
 | pasted-content | A long delivered message is inside `<pasted_content>` tags | PASS | inside the tags |
-| local-command | A slash command's echo carries `<command-name>`/`<command-args>`; its output is a `system` `local_command` entry with string `content` | PASS | 2 echoes (/compact, /clear), 1 local_command entry |
-| local-command-caveat | Where `<local-command-caveat>` appears | INFO | 2 entries (user, isMeta) |
-| turn-duration | A turn ends with a `system` `turn_duration` entry | PASS | compact_boundary, stop_hook_summary, turn_duration seen |
-| compaction | A `compact_boundary` entry, then a user entry with `isCompactSummary` | PASS | boundary at line 229, summary at 231 |
-| task-notification | `<task-notification>` with `<summary>`, not the person's origin | PASS | 2 notifications, origin task-notification |
-| interrupt-markers | Esc leaves the two interrupt markers | PASS | both found |
+| local-command | A slash command's echo is a user entry with `<command-name>` and `<command-args>`; its output a `system` `local_command` entry whose string `content` is `<local-command-stdout>` | PASS | 2 echoes (/compact, /clear), 1 local_command entries |
+| local-command-caveat | Where `<local-command-caveat>` appears | INFO | 2 entries hold it (user isMeta) |
+| turn-duration | A turn ends with a `system` `turn_duration` entry | PASS | system subtypes seen: compact_boundary, stop_hook_summary, turn_duration |
+| compaction | Compaction writes a `compact_boundary` entry, then a user entry with `isCompactSummary` | PASS | boundary at line 238, summary at line 240 |
+| task-notification | A background task's notification is `<task-notification>` with `<summary>`, not the person's origin | PASS | 2 notifications, 2 with <summary>; origins: task-notification; as user entries |
+| interrupt-markers | Esc leaves `[Request interrupted by user for tool use]` during a tool and `[Request interrupted by user]` during text | PASS | for tool use: found; during text: found |
 | queue-shape | A `queue-operation` entry has `timestamp` and no `uuid` | PASS | 8 queue entries |
-| queue-enqueue | A line queued mid-turn is an `enqueue` with its text as `content` | PASS | enqueue, popAll, dequeue seen |
+| queue-enqueue | A line queued mid-turn is an `enqueue` with its text as `content` | PASS | operations seen: enqueue, popAll, enqueue, dequeue, enqueue, dequeue, enqueue, dequeue |
 | queue-popall | Up pulls queued lines back: `popAll` | PASS | 1 popAll |
-| queue-taken | A queued line taken leaves by `dequeue`, or by `remove` with a `queued_command` attachment | PASS | taken by dequeue |
-| result-no-output | A command with no output: its `tool_result` carries `content` | PASS | text, 31 characters |
-| result-error | An erroring tool call: its `tool_result` carries `content` | PASS | text, 65 characters, is_error |
-| result-interrupted | A tool call interrupted with Esc: its `tool_result` carries `content` | PASS | text, 225 characters, is_error |
-| result-image | An image-only result: its `tool_result` carries `content` | PASS | parts [image] |
-| subagent | A sub-agent's call and its result are in the record | PASS | Agent; result parts [text] |
+| queue-taken | A queued line Claude Code takes leaves by `dequeue`, or by `remove` with a `queued_command` attachment (its `prompt` and `origin.kind`) | PASS | taken by dequeue |
+| result-no-output | A command with no output: its tool_result carries `content` | PASS | text (31 characters) |
+| result-error | A tool call that errors: its tool_result carries `content` | PASS | text (65 characters), is_error |
+| result-interrupted | A tool call interrupted with Esc: its tool_result carries `content` | PASS | text (436 characters), is_error |
+| result-image | An image-only result (Read of a PNG): its tool_result carries `content` | PASS | parts [image] |
+| subagent | A sub-agent's call (`Task` or `Agent`) and its result are in the record | PASS | Agent; result parts [text] |
 | permission-mode | Which entry types carry `permissionMode` (step 3 relies on it) | INFO | 22 entries: permission-mode, user |
-| system-reminder | Claude Code writes `<system-reminder>`; in texts Tower passes the tags balance, and no reminder reaches the stream | PASS | 42 entries hold the tag; 1 passed text holds one; 0 reminders on the stream |
-| fit | Tower's runtime fit check found nothing it could not read | PASS | no misfit |
-| screen-bullet | A reply is drawn from a bullet, its rows indented two spaces | PASS | 1,388 bullet readings, 420 with an indented row under |
-| screen-tool-label | A tool call is labelled with the bullet, its name and `(` | PASS | 483 readings |
-| screen-status | The status line shows `thinking` and `↓ N tokens` | PASS | 171 readings: 65 with thinking, 90 with tokens |
-| screen-composer | The composer sits between two rules | PASS | 1,136 rule readings |
-| screen-live-card | The reply is drawn on the normal screen below the turn's mark; the live card shows it; the record replaces it | PASS | 21 text readings, 11 matching the reply's start; replaced: yes |
+| system-reminder | Claude Code writes `<system-reminder>`, in texts Tower passes too; there its tags balance, and none of a reminder reaches the stream | PASS | 42 record entries hold the tag; 1 passed texts hold it (0 unbalanced), in 1 entries, 1 of them on the stream; 1 reminders checked, 0 on the stream |
+| fit | Tower's runtime fit check found nothing it could not read (no `misfit` on the stream) | PASS | no misfit |
+| screen-bullet | A reply is drawn from a bullet (`⏺`/`●`), its rows indented two spaces | PASS | 1554 bullet readings, 294 with an indented row under |
+| screen-tool-label | A tool call is labelled with the bullet, its name and `(` | PASS | 536 readings |
+| screen-status | The status line shows `thinking` while Claude Code thinks, and `↓ N tokens` | PASS | 254 status readings: 74 with thinking, 131 with tokens |
+| screen-composer | The composer sits between two rules | PASS | 1240 rule readings |
+| screen-live-card | The reply is drawn on the normal screen below the turn's mark: Tower's live card shows its text, and the recorded reply replaces it | PASS | 20 text readings in all, 12 matching the long reply's start; replaced by the record: yes |
 
 The evidence run (`--evidence --model opus`, on the phase 9 tree before the merge of main) passed every item
 then present and gave the SC1.9, SC1.14, SC1.15 and SC1.27 numbers above. Each of the four `tool_result`
@@ -163,8 +166,9 @@ Every run used scratch Towers (ports 14338–14340) with their own state, socket
 - **The live card on the wire** (a bound, not a measurement; Claude's note in phase 4, round 3): each
   `live` event carries the card's whole text so far. With at most 2 events a second and the text capped
   at 64 KiB (R6.5), one card costs a page at most about 128 KiB a second while a long reply streams.
-- **What Tower holds for a page that stops reading** (the architect's integration review, 2026-12-10):
-  at most 1 MiB beyond the stream's last window (`CONVERSATION_STREAM_QUEUE_BYTES`).
+- **What Tower holds for a page that stops reading** (the architect's integration reviews, 2026-12-10):
+  at most 1 MiB (`CONVERSATION_STREAM_QUEUE_BYTES`), plus a window only while that window is still in the
+  queue.
   - **The rule.** Before each tick's first write, and before each nudge, Tower compares what it still
     has queued for the page (`writableLength`) with the bound. Past it, Tower ends the stream: it
     destroys the response, which frees what it held, and logs one line of numbers and no text. The page
@@ -172,16 +176,24 @@ Every run used scratch Towers (ports 14338–14340) with their own state, socket
     ended; nothing is queued past this.
   - **Why 1 MiB.** The largest card is sent whole twice a second, so 1 MiB is about 8 s of a page not
     reading. That covers a tab switch, a collection pause or a tunnel's brief stall. Worst case, with
-    every stream stalled at once: 64 × (1 MiB + a window + one tick).
-  - **Why a window does not count.** An entry is never split, and prompt and reply text are not cut, so
-    one window can pass any fixed bound. Counting it would end a slow page's stream on every reconnect,
-    forever, downloading the window each time.
-  - **Measured** (`stream.test.ts`, a raw socket that reads the opening and then nothing). On this Mac,
-    Tower ended the stream after 29 of the largest cards (about 1.9 MB sent; the kernel's buffers took
-    the rest). Its queue at the end was 1,050,296 bytes against a bound of 1,049,629: 1 MiB plus the
-    1,053-byte opening. Before each tick it never passed the bound, and after a write never more than
-    one card (65,635 bytes) past it. A page that reads kept its stream through a 2 MiB window and 4 MiB of
-    cards.
+    every stream stalled at once: 64 × (1 MiB + one tick), plus a window for each stream still being
+    sent one.
+  - **Why a window is allowed on top, and only while queued.** An entry is never split, and prompt and
+    reply text are not cut, so one window can pass any fixed bound. Counting it would end a slow page's
+    stream on every reconnect, forever, downloading the window each time. The allowance ends at the first
+    check that finds the queue at or under 1 MiB. Without that, the first version let a page that had
+    read a large window and stalled later queue the window's size again on top of the 1 MiB (the
+    architect's second integration review).
+  - **Measured** (`stream.test.ts`, a raw socket that reads the opening and then nothing). On this Mac:
+    - With a small opening, Tower ended the stream after 29 of the largest cards (about 1.9 MB sent; the
+      kernel's buffers took the rest). Its queue at the end was 1,050,296 bytes against a bound of
+      1,048,576. Before each tick it never passed the bound, and after a write never more than one card
+      (65,635 bytes) past it.
+    - With a 4 MiB window read in full, then a stall: ended at 1,050,304 against 1,048,576, not at the
+      window plus 1 MiB.
+    - Stalled 64 KiB into a 6 MiB window: small writes on top kept the stream, and only 1 MiB more
+      beyond the window ended it.
+    - A page that reads kept its stream through a 2 MiB window and 4 MiB of cards.
 - **Tower's CPU while streaming** (two streams and a live card for a minute, and, at the architect's
   ask, four streams on one record). Measured on 2026-12-10 at 02:10 UTC on the final head, 464df020e:
   Tower was recompiled, so its reader opens the record for each read. The 1-minute load was 15 to 17
@@ -1059,9 +1071,9 @@ The full answers are in `2136-review-iter2-rebuttals.md`.
 - **Concern**: the contract check's `system-reminder` item passes on nothing. `written > 0` counted
   entries Tower never passes, so a tag renamed only in the texts Tower passes would leave no sample
   → **Addressed**: the item also needs at least one passed text holding a reminder, and at least one
-  reminder's words checked. It has not been run against Claude Code since. On 2.1.341 one passed text
-  held a reminder; whether its words were long enough to be checked is not in the report's row. The
-  next release's run shows it, and if there is no sample then, the item fails.
+  reminder's words checked. Rerun on 2.1.341 at the architect's second integration review, on the final
+  build: PASS, with one passed text holding a reminder, one reminder checked and none on the stream
+  (SC1.20's report).
 
 #### Claude — APPROVE
 - **Note**: the reader's header overstated: a window holds its handle across its chunks →

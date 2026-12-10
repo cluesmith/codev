@@ -18,11 +18,9 @@ Codex finds both changes the architect named sound:
      does pass would have left no sample, and the item would still pass.
    - It now also needs at least one text Tower passes to hold a reminder, and at least one reminder's
      words checked against the stream (`scripts/claude-contract-check.mts`).
-   - Not yet run against a real Claude Code. On 2.1.341 one passed text held a reminder, so the first
-     new condition held. Whether that reminder's words were long enough to be checked (20 characters)
-     was not in the report's summary row.
-   - The next release's run will show it. If no passed text holds one then, the item fails until the
-     check's session has a turn that makes one: closed, not open.
+   - Rerun against Claude Code 2.1.341 on the final build, at the architect's second integration
+     review: PASS. One passed text held a reminder, one reminder's words were checked, and none reached
+     the stream. The report in the review's SC1.20 replaces the earlier run's.
 
 ## Claude — APPROVE
 
@@ -92,3 +90,33 @@ All four are changed.
      backpressure, so the same holds there. Tower's memory is freed at once either way. The page learns
      of the end when the stall clears, or after 45 s of silence (three missed pings) if it never does.
    - The bound is in the review's Costs measured.
+
+## The architect's second integration review (on 4e54d179a): REQUEST_CHANGES
+
+1. **The bound was bypassable.** Agreed. `overQueued()` added the last window's size to the bound for
+   the life of the stream. A page that had read a large opening window and stalled later could queue
+   that many bytes again on top of the 1 MiB. The allowance is for the window while it is in the queue,
+   not for ever.
+   - **Changed.** The first check that finds the queue at or under 1 MiB drops the allowance
+     (`windowBytes = 0`). A window still in the queue keeps it. The log line now says how much of the
+     bound was a window's allowance: "past N (1 MiB, plus W for a window still queued)".
+   - **Test: read, then stalled** (`stream.test.ts`). A 4 MiB window read in full, then nothing: ended at
+     1,050,304 queued against 1,048,576, after 62 of the largest cards; the allowance in its log line is 0.
+   - **Test: stalled during the window.** The page reads 64 KiB of a 6 MiB window, then nothing. With
+     more than 1 MiB of the window queued, fifty small writes leave the stream open and log nothing. Only
+     1 MiB more beyond the window ends it, and the line's allowance is the window's size.
+   - Without the drop, the first test and the earlier small-opening test fail (checked by removing the
+     line).
+   - The real-Tower test's log assertion now expects a bound of 1,048,576 with no allowance, since the
+     page had read its opening.
+
+2. **2.1.341 was listed as verified by a check it had not passed.** Agreed. Of the two ways offered, I
+   took the rerun.
+   - Run on the final build (the change above compiled), plain, `haiku` by `--model`, a scratch Tower on
+     port 14339 with its own state, sockets and HOME. It read only its own session's record. The
+     `model` key in `~/.claude/settings.json` was unchanged. Load 2.9 at the start.
+   - **PASS**, every item, on Claude Code 2.1.341 at 05:57 UTC. The stronger reminder item: 42 record
+     entries hold the tag; one text Tower passes holds one, balanced and on the stream; one reminder's
+     words checked, none on the stream.
+   - The report replaces the 01:15 UTC one in the review's SC1.20. `claude-contract-versions.ts` is
+     unchanged: 2.1.341 now stands on a run of the check as it is.

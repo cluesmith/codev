@@ -1239,3 +1239,13 @@ slow page. Surprise while testing on the real Tower: a reader that is not readin
 until it reads what was queued, so through a stalled tunnel the page learns of it when the stall
 clears or after 45 s of silence. What the page missed was more than a window, so it got reset and the
 latest window; the test pages back to check every item once.
+
+## 2026-12-10 06:00 UTC: the architect's second integration review
+
+Two points, both right. (1) The window's allowance on the stream's bound lasted for the stream's life,
+so a page that read a big window and stalled later could queue that much again on top of 1 MiB. It now
+drops at the first check finding the queue at or under 1 MiB; tests for "read, then stalled" (4 MiB
+window: ended at 1 MiB) and "stalled during the window" (6 MiB: not ended for the window alone).
+(2) 2.1.341 stood on the verified list without passing the check as round 2 left it. Reran the check
+on the final build (haiku by --model, scratch Tower 14339, own record only, model key unchanged): PASS
+every item, the reminder item with a real sample. Report replaced in the review.
