@@ -9,6 +9,9 @@
  * - the relay call: the contract's headers, the key, the payload bytes, and the answer read
  *   as section 6 reads it; S's 20-second call timeout, body included; no redirect followed;
  *   the answer cap;
+ * - a call its kept-alive connection drops (#2188): made once more at once only on a reused
+ *   socket with no byte of an answer in, never twice; no repeat on a new connection, after part
+ *   of an answer, on a timeout, or when undici's diagnostics are missing or of another shape;
  * - the listing: read, within its call budget (10 s on demand, 30 s while holding mail),
  *   shared while in flight; an old cloud is no relay, a cloud that stated one is unreachable;
  * - the switch-state report: retried at 5 s, 30 s and 2 min (or `retryAfterSec`), then not
@@ -281,7 +284,7 @@ describe('a call its kept-alive connection drops (#2188)', () => {
     expect(server.requests).toHaveLength(3);
     expect(logged).toEqual([
       expect.stringMatching(
-        /^INFO Peer: POST \/api\/peer\/relay: a kept-alive connection was dropped under the call before any answer \((ECONNRESET|UND_ERR_SOCKET)\); made again at once on a new connection, which answered HTTP 200$/,
+        /^INFO Peer: POST \/api\/peer\/relay: a kept-alive connection was dropped under the call before any answer \((ECONNRESET|UND_ERR_SOCKET)\); made again at once on (a new|another kept-alive) connection, which answered HTTP 200$/,
       ),
     ]);
   });
@@ -291,7 +294,7 @@ describe('a call its kept-alive connection drops (#2188)', () => {
     await keptAlive(client);
     expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable, repeated: true });
     expect(server.requests).toHaveLength(3);
-    expect(logged).toEqual([expect.stringMatching(/made again at once on a new connection, which failed too \((ECONNRESET|UND_ERR_SOCKET)\)$/)]);
+    expect(logged).toEqual([expect.stringMatching(/made again at once on (a new|another kept-alive) connection, which failed too \((ECONNRESET|UND_ERR_SOCKET)\)$/)]);
   });
 
   it('reset on a new connection: not made again, and the log says why', async () => {

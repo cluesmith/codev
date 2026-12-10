@@ -399,6 +399,7 @@ export interface StandInCall {
   to?: string;
   requestId?: string;
   payloadBytes: number | null;
+  /** The status C answered with; 0 for a call it never answered (a dropped connection). */
   status: number;
   outcome: string | null;
   reason: string | null;

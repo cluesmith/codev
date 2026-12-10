@@ -7,6 +7,8 @@
  * - the back-off's shape, and a listing that shows the peer back bringing the retry forward;
  * - how each answer resolves the row (section 6's table), a lost answer then a duplicate;
  * - rate-limited mail (C4): held mail waits, a fresh send ends refused;
+ * - the answer to a call made again after its connection dropped (#2188): a refusal R did not
+ *   give holds the row with the same id; R's own verdict is read as before;
  * - one relay call in flight per peer, in acceptance order; a send behind held mail;
  * - the 30-day lifetime;
  * - the runs of not-verified and cloud-error, and the clock mark (G10, G12, G15);
@@ -159,7 +161,7 @@ class Fixture {
           call.answered = true;
           this.duringCall?.();
           this.inFlight--;
-          resolve('called' in answer ? answer : { called: true, answer, repeated: false });
+          resolve('called' in answer ? answer : { called: true, answer });
         },
       };
       this.calls.push(call);

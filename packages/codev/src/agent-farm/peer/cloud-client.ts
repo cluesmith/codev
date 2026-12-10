@@ -93,9 +93,10 @@ export type RelayRequest = RelayAsked & {
 
 /**
  * `repeated`: the call was made a second time after a kept-alive connection dropped the first
- * (#2188), so `answer` is the repeat's. The first may have reached the receiving Tower.
+ * (#2188), so `answer` is the repeat's, and the first may have reached the receiving Tower.
+ * Absent or `false`: the call was made once.
  */
-export type RelayCall = { called: false; reason: NoCallReason } | { called: true; answer: ClassifiedAnswer; repeated: boolean };
+export type RelayCall = { called: false; reason: NoCallReason } | { called: true; answer: ClassifiedAnswer; repeated?: boolean };
 
 /** Why the listing is wanted, which sets how soon it may be called again (section 3). */
 export type ListingPurpose = 'on-demand' | 'holding';
@@ -146,8 +147,11 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-// A message of another shape (another Node version) is ignored: the call is then not known to
-// have gone out on a reused socket, and is never repeated.
+// Subscribed once, for the whole process: every fetch undici makes is counted on its socket,
+// whoever makes it, since a socket is shared by the pool and only a count of every request on it
+// tells a reused one. The cost is two WeakMap operations a request. A message of another shape
+// (another Node version) is ignored: the call is then not known to have gone out on a reused
+// socket, and is never repeated.
 subscribe('undici:request:create', (message) => {
   const seen = callConnection.getStore();
   if (seen === undefined || !isObject(message) || !isObject(message.request)) return;
@@ -275,7 +279,9 @@ export class CloudClient {
    * too is no answer. Every dropped call is logged, repeated or not, and why.
    *
    * A repeat is safe for each route. The listing and the switch-state report are idempotent. A
-   * query stores nothing at the receiving Tower, and this Tower acts on the one answer it gets.
+   * query stores nothing at the receiving Tower, and this Tower acts on the one answer it gets
+   * (a repeat the cloud refuses for rate refuses the query, as queries are never held, though the
+   * first may have been answered: nothing is lost, the human asks again).
    * A message may have reached the receiving Tower before the reset: the cloud passes the payload
    * on as given and has no replay check of its own, and the receiving Tower dedupes on (sending
    * Tower, message id) and the payload's hash (contract section 5, step 9), answering a second
