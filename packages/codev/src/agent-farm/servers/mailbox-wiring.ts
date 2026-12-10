@@ -232,7 +232,9 @@ export function agentKindOf(scope: MailScope, toAgent: string): ConfiguredAgentK
  * afterwards (with no intervening await) the freshest reading of the composer available to it.
  * Issue #1664 retired the whole-screen `bytesWritten` TOCTOU this note used to name.
  *
- * Issue #2199: this is the one place the live mirror is classified, so it is also where the
+ * Issue #2199: this is where the gate's verdict on the live mirror is produced (delivery, the
+ * sign-in screens and the Machine Manager's readiness all come here; `recognised-screen.ts` also
+ * runs the classifier, only to name a first-run screen for display). So it is also where the
  * session learns that the gate has read a composer (a clean or a typed-text verdict), which
  * spends its repaint nudge, and where an unverified-screen hold episode ends for the log.
  */
@@ -278,7 +280,8 @@ export function composerFingerprintForSession(session: DeliverySession, profile:
 /**
  * Sessions whose current unverified-screen hold episode has already logged why it was not nudged
  * (Issue #2199). An episode ends when the gate reads anything but an unverified screen
- * ({@link classifyAgentScreen}) or a nudge runs; a new attach is a new session object.
+ * ({@link classifyAgentScreen}) or a nudge runs. An adoption is a new session object, so it
+ * starts afresh; the in-place reconnect keeps the session, its mirror and its episode.
  */
 const repaintSkipLogged = new WeakSet<DeliverySession>();
 

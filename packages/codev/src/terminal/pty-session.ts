@@ -943,7 +943,8 @@ export class PtySession extends EventEmitter {
   /**
    * The gate read a composer on this session's screen mirror (a clean or a typed-text verdict),
    * so the mirror is no longer the composer-less replay rebuild a nudge exists to fix: spend the
-   * arm (Issue #2199). Called by the gate's classify binding; a no-op unless armed.
+   * arm (Issue #2199). Called by the gate's classify binding; a no-op unless armed. A screen the
+   * gate names as a dialog or first-run screen is not a composer and does not spend it.
    */
   noteComposerShown(): void {
     if (this._repaintNudge === 'armed') this._repaintNudge = 'composer-shown';
