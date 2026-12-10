@@ -18,26 +18,26 @@ import { spawn as cpSpawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { stopShellperTree } from './shellper-tree-teardown.js';
 
 // POSIX-only assertions: the shellper hosts a /bin/sh child on a Unix-domain
-// socket under /tmp, and cleanup kills its process group by negative pid.
+// socket under /tmp, and the teardown reads the POSIX process table.
 // On Windows, a shellper outliving its parent is covered by scenario 4 of
 // tower-lifecycle.windows.test.ts (the session survives tower stop/start).
 describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives parent exit', () => {
   let tmpDir: string;
   let shellperPid: number | null = null;
 
-  afterEach(() => {
-    if (shellperPid !== null) {
-      // Kill the entire process group (shellper + its PTY child).
-      // detached:true puts shellper in its own process group, so -pid
-      // targets that group — preventing orphaned child processes.
-      try { process.kill(-shellperPid, 'SIGTERM'); } catch { /* already dead */ }
-      try { process.kill(-shellperPid, 'SIGKILL'); } catch { /* already dead */ }
+  afterEach(async () => {
+    try {
+      // The shellper and its PTY child, which node-pty puts outside the
+      // shellper's process group (#2174). Fails if either is left running.
+      if (shellperPid !== null) await stopShellperTree(shellperPid, tmpDir);
+    } finally {
       shellperPid = null;
-    }
-    if (tmpDir && fs.existsSync(tmpDir)) {
-      rmSync(tmpDir, { recursive: true, force: true });
+      if (tmpDir && fs.existsSync(tmpDir)) {
+        rmSync(tmpDir, { recursive: true, force: true });
+      }
     }
   });
 
@@ -251,4 +251,5 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
 
     expect(isAlive).toBe(true);
   }, 20000);
+
 });
