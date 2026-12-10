@@ -860,3 +860,20 @@ Governance routing (update-arch-docs, diff mode):
 - cold `lessons-learned.md`: the ephemeral-branch lesson and the preview-before-apply lesson
   (Protocol Orchestration); real git for git-effect claims (Testing).
 hot-tier, governance-sweep, spec-1280 measurement and review-prompt-routing tests: 54/54 pass.
+
+### PR review, round 1 (codex REQUEST_CHANGES, claude APPROVE)
+
+- **Codex:** the overview held an `open` `pr-view` answer for the whole Tower run. If no build
+  happened for a day after the merge, or the recently-merged list failed, the builder stayed
+  falsely blocked. A PR in both lists also read `open`.
+  - Fixed in `f3646a113`: `open` is held for `OPEN_PR_STATE_TTL_MS` (1 h), then read again, and
+    the merged list wins over the open list.
+  - The doctor bound and docs now say "once per Tower run, or hourly while it reads open".
+  - Two regression tests; both mutants killed.
+- **Claude, observation 3:** `recordedBaseNames` listed every remote ref on each write. It now
+  lists `refs/remotes/**/HEAD`.
+  - Checked first with real git 2.50.1: a single `*` does not cross `/`, so it would have missed
+    a remote named `up/stream`.
+  - New base-guard case for that remote; the single-`*` mutant fails it.
+- **Claude, everything else:** rebutted or N/A, in `1229-review-iter1-rebuttals.md`. Two new
+  follow-ups in the review: the closed-PR edge (under #2167) and a local-only mode for porch.

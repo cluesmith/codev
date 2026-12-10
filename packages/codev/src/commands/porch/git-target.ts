@@ -115,7 +115,9 @@ async function remoteNames(cwd: string): Promise<string[]> {
  * `refs/remotes/<remote>/` prefix removed, mapped to the remotes that record it.
  */
 async function recordedBaseNames(cwd: string): Promise<Map<string, string[]>> {
-  const args = ['for-each-ref', '--format=%(refname) %(symref)', 'refs/remotes/'];
+  // Only each remote's HEAD: `**` crosses the slashes a remote's name may hold (`up/stream`),
+  // which a single `*` does not, and the full ref list is never read on a state write.
+  const args = ['for-each-ref', '--format=%(refname) %(symref)', 'refs/remotes/**/HEAD'];
   const result = await runGit(cwd, args);
   if (result.code !== 0) throw unexpected(cwd, args, result);
   const names = new Map<string, string[]>();

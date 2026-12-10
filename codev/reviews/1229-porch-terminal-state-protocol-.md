@@ -62,6 +62,7 @@ Smaller calls, each also reported in the thread:
   - An older porch's `--merged` record counts only when the forge gave no answer (contract 12, "readers prefer the forge").
   - The latest PR is read even when no gate waits, so that `pr.state` and `pr.merged` say what the forge says. This is inside the stated bound.
   - `afx status` trusts a row only when Tower judged it (`prGatePr` present), so an older Tower's file-only rows cannot hide a merge.
+  - After the PR review (codex): an `open` answer from `pr-view` is held for an hour, not for the Tower run as the plan said, and a PR in both lists counts as merged.
 - **Phase 5 (dashboard_views):**
   - the Idle note (change 1);
   - the Playwright test runs in the throwaway-Tower `PEERS_SUITE`, not the default config, which uses the repository's own workspace;
@@ -142,9 +143,19 @@ This project ran under the owner's review trial (main-106, main-192): one spec r
 
 No review per plan phase (trial ruling). In its place, each step ran a mutation check: every guard was broken by hand and its tests had to fail. Every mutant in every step was killed (e.g. 22 of 22 in the repair's final step).
 
-### PR Review
+### PR Review (Round 1)
 
-To follow: porch hands the PR consultation after this review is committed.
+#### Codex (REQUEST_CHANGES)
+- **Concern**: the overview held an `open` `pr-view` answer for the whole Tower run. A merge the recently-merged list never showed (no build for a day, or the list failing) would leave the builder falsely blocked. Also, a PR in both lists read `open`.
+  → **Addressed** (`f3646a113`): an `open` answer is held for one hour (`OPEN_PR_STATE_TTL_MS`), then read again, and a PR in both lists is merged. Two regression tests were added and both mutants killed. The doctor bound now reads "once per Tower run, or hourly while it reads open".
+
+#### Claude (APPROVE)
+- **Concern**: a closed PR ends any gate with no margin → **Rebutted**: that is contracts 2 and 12 as approved. The replaced-checkpoint case is in Follow-up Items under #2167.
+- **Concern**: the latest PR is read with no gate waiting → **N/A**: disclosed, and stated in the doctor bound.
+- **Concern**: `recordedBaseNames` lists every remote ref on each write → **Addressed**: it now lists `refs/remotes/**/HEAD`. A single `*` would miss a remote whose name holds a slash; a new test pins that case.
+- **Concern**: `porch init` refuses in a repository with no remote → **Rebutted**: this is not a regression, since every transition there already failed at the push. A local-only mode is a follow-up.
+- **Concern**: the forge settings are echoed in the merge command → **N/A**: they are non-secret keys from a committed file.
+- **Concern**: the tree moved during the review → **Explained**: my own commit of codex's fix.
 
 ## Lessons Learned
 
@@ -198,7 +209,8 @@ To follow: porch hands the PR consultation after this review is committed.
 
 - **The repair PR on this repository**: the owner's decision, after this merges. On the main checkout, remote `waleedk` (`git@github.com:waleedk/codev.git`, "Repository not found") must first be removed or pointed at a readable URL, which is also the owner's call. Until then the dry run leaves every merged project alone. The preview listed 60 restores, 10 finished, 131 synthesised and 14 left alone (before the 11:51 rulings moved some to left alone). Look hardest at 2125, 1273 and 700.
 - **`codev doctor` check for a gh too old for `--match-head-commit`**: not built, because the release that introduced the flag is unknown and a minimum version would be a guess.
-- **#2167**: per-PR gates for a project holding several PRs (contract 11 is the interim rule).
+- **#2167**: per-PR gates for a project holding several PRs (contract 11 is the interim rule). Its edge, which claude noted at PR review: a closed PR ends any gate tied to it at any timing (contracts 2 and 12). So a checkpoint PR closed and replaced while a non-`pr` gate waits hides that gate until the new PR is recorded and the gate is requested again.
+- **A local-only mode for porch**: a repository with no remote cannot record state. That was already true at the push; it is now a refusal before the write.
 - **Open Question 4**: a doctor warning when a `pr-merge` override ignores `CODEV_PR_HEAD_SHA`.
 - **GitLab and Gitea head binding** checked against a live forge.
 - **#801 and #802** become rare (only merges that overtake porch) but are not closed. **#1732** is resolved by this spec; **#1733**'s merge-time half is covered by the head-bound merge task (contract 4).

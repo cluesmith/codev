@@ -145,6 +145,17 @@ describe('Spec 1229 S12: porch refuses to commit a state record on the base or a
     expect(refusal.message).toContain('Branch:   main');
   });
 
+  it('refuses on main when the only recorded default belongs to a remote whose name holds a slash', async () => {
+    const repo = realRepo();
+    const statusPath = seedProject(repo, true);
+    const upstream = repo.addRemote('up/stream');
+    repo.git(repo.checkout, 'symbolic-ref', 'refs/remotes/up/stream/HEAD', 'refs/remotes/up/stream/main');
+    repo.dropRemoteHead('origin');
+    const refusal = await expectRefused(repo, statusPath, [repo.origin, upstream], approveGate(repo), 'base-branch');
+    expect(refusal.message).toContain('base branch main');
+    expect(refusal.message).toContain('refs/remotes/up/stream/HEAD');
+  });
+
   it('refuses on a detached HEAD', async () => {
     const repo = realRepo();
     const statusPath = seedProject(repo, false);
