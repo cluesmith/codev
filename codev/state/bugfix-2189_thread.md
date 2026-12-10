@@ -113,3 +113,9 @@ this PR fixes. Budget about 80 lines.
   kind throws.
 - 43 production lines. Four status cases fail on the round-3 status.ts. The route test also checks
   that `agentKind` is served. Folded into the #2189 commit.
+- CMAP on the no-profile head: codex APPROVE, claude APPROVE. Two of claude's nits taken: the
+  `noProfileCauses` docblock was stranded above `noProfileHold`, now moved back; and the
+  `withHeldFacts` entries are typed, since `Object.fromEntries` was hiding them as `any`. The
+  `agentKind` type stays the configured kinds, as `agentKindOf` types them, and its doc says why.
+  Declined: making `screen` optional. Spec 2125's strict asker wants every listed field present,
+  so a peer that omits it breaks the contract.
