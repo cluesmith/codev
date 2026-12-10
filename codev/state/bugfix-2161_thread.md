@@ -240,3 +240,12 @@ an over-limit paste through the stand-in relay into a scratch Tower.
 - The current-Node job had failed at install on every PR head: `node-version: current` with check-latest now
   resolves to v27.0.0-alpha.0.3.0 (top of nodejs.org's index), and better-sqlite3 cannot build for it. Pinned to
   '26' with check-latest (newest 26.x). Missed until now because test.yml only runs on pull requests.
+- CMAP round 2 on 3b672b1db: codex APPROVE, claude APPROVE (its three small items fixed in 8faded88c).
+- Windows (22.23.5) on 3b672b1db and 8faded88c failed only the keep-alive early-404 guard's SLOW cells (rst 11):
+  the local server drains the whole upload, so it keeps arriving for seconds after the answer, which trips the
+  limit on Windows even when slow (Linux 22 carries it). The helper is now NODE_CARRIES_EARLY_ANSWERS and gates
+  that guard at both paces; the slow refusal cells still run everywhere (their stream closes within a second).
+- The local-timeout case got 502 instead of 408 once in 6 locally: Node writes its 408 and destroys the socket under
+  the upload, and the reset can discard the 408 first. It accepts either now (8/8 alone, 28/28 x3 whole file).
+- Flaky, not mine: issue-2126-retired-names.e2e.test.ts failed once in Tower Integration on 3b672b1db (reads
+  Tower's output as soon as the port opens); named in the PR, told the architect.

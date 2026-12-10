@@ -30,7 +30,7 @@ import { PEER_ENTRY_PATH, PEER_MAX_PAYLOAD_BYTES, PEER_RECEIVER_ANSWER_MS } from
 import { StandInRelay, type StandInTower } from './helpers/stand-in-relay.js';
 import { waitFor } from './helpers/tower-test-utils.js';
 import { refuseOversizedBody } from '../utils/server-utils.js';
-import { NODE_CARRIES_FAST_EARLY_ANSWERS } from './helpers/node-limits.js';
+import { NODE_CARRIES_EARLY_ANSWERS } from './helpers/node-limits.js';
 
 const PASTE_LIMIT = 64 * 1024;
 
@@ -432,9 +432,10 @@ describe('TunnelClient: a local request that ends before the upload does never l
   }
 
   const cases: Array<['fast' | 'slow', number]> = [['fast', 12], ['fast', 40], ['slow', 12], ['slow', 40]];
-  // A fast body answered early is a Node limit before 26.15 (helpers/node-limits.ts): the fast
-  // cells run where Node carries them, the slow ones everywhere.
-  const unless = (pace: 'fast' | 'slow') => pace === 'fast' && !NODE_CARRIES_FAST_EARLY_ANSWERS;
+  // A large body still arriving after an early answer is a Node limit before 26.15
+  // (helpers/node-limits.ts): the fast cells run where Node carries them. The slow ones run
+  // everywhere, as the tunnel client closes their stream within a second of the answer.
+  const unless = (pace: 'fast' | 'slow') => pace === 'fast' && !NODE_CARRIES_EARLY_ANSWERS;
 
   for (const [pace, mib] of cases) it.skipIf(unless(pace))(`a whole early refusal with Connection: close (Tower's 413), ${pace}, ${mib} MiB, 10 in a row: the 413 arrives whole and the stream closes`, async () => {
     const session = relay.session(tower.towerId);
@@ -445,7 +446,10 @@ describe('TunnelClient: a local request that ends before the upload does never l
     await ordinaryTrafficAnswered(session);
   }, 60_000);
 
-  for (const [pace, mib] of cases) it.skipIf(unless(pace))(`an ordinary early 404 kept alive from a route that never reads the body, ${pace}, ${mib} MiB`, async () => {
+  // Kept alive, the local server drains the whole upload, so it goes on arriving for seconds after
+  // the answer, slow or fast: past the Node limit on Windows even when slow. A guard on a path the
+  // fix does not change (it passes on the old client too), so it runs where Node carries it.
+  for (const [pace, mib] of cases) it.skipIf(!NODE_CARRIES_EARLY_ANSWERS)(`an ordinary early 404 kept alive from a route that never reads the body, ${pace}, ${mib} MiB`, async () => {
     const session = relay.session(tower.towerId);
     for (let i = 0; i < 5; i++) {
       await expect(untilClosed({ ':method': 'POST', ':path': '/early-404' }, { bytes: mib * MiB, pace }, 20_000))
@@ -498,7 +502,10 @@ describe('TunnelClient: a local request that ends before the upload does never l
       const session = relay.session(tower.towerId)!;
       for (let i = 0; i < 3; i++) {
         const outcome = await untilClosed({ ':method': 'POST', ':path': '/anything' }, { bytes: 12 * MiB, pace: 'slow' }, 8_000, session.h2);
-        expect(outcome.status).toBe(408);
+        // Node writes its 408 and destroys the socket under the upload: the reset can discard the
+        // 408 before the tunnel client reads it, and then the 502 is the true answer. Either way
+        // the stream closes (untilClosed rejects otherwise).
+        expect([408, 502]).toContain(outcome.status);
       }
       await expect(untilClosed({ ':method': 'GET', ':path': '/page' }, undefined, 3_000, session.h2))
         .resolves.toEqual({ status: 200, body: 'page', answered: true, rstCode: NO_ERROR });
