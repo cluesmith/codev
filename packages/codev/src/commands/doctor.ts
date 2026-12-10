@@ -56,6 +56,7 @@ import { getProcessesOnPort } from '../agent-farm/utils/port.js';
 import { hostPlatform, isWindows } from '../lib/platform.js';
 import { isHostPathAtOrUnder } from '../lib/host-paths.js';
 import { commandLaunch } from '../lib/platform/command-launch.js';
+import { isShellperCommandLine } from '../terminal/shellper-cmdline.js';
 import { getWorktreeConfig } from '../agent-farm/utils/config.js';
 import { machineConfigFiles, type CodevConfig } from '../lib/config.js';
 import { retiredNameFindings } from '../lib/retired-names.js';
@@ -340,14 +341,19 @@ export function checkTowerEnv(
 /**
  * PIDs of the running shellper daemons — the processes that outlive Tower and
  * so can still be carrying markers after Tower itself has been restarted clean.
+ * A shellper by the script it runs, never a process whose command line only
+ * mentions it (#2201). The whole table passes spawnSync's default 1 MB buffer
+ * on a busy machine, hence the larger one.
  */
 export function findShellperPids(): number[] {
-  const out = runCommand('pgrep', ['-f', 'shellper-main.js']);
-  if (!out) return [];
-  return out
-    .split('\n')
-    .map((line) => parseInt(line.trim(), 10))
-    .filter((pid) => !isNaN(pid));
+  const result = commandLaunch().spawnSync('ps', ['-ww', '-eo', 'pid=,args='], { encoding: 'utf-8', timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
+  if (result.status !== 0) return [];
+  const pids: number[] = [];
+  for (const line of result.stdout.split('\n')) {
+    const row = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (row && isShellperCommandLine(row[2], false)) pids.push(parseInt(row[1], 10));
+  }
+  return pids;
 }
 
 /**

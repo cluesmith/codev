@@ -26,9 +26,8 @@ import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { ProcessCensusEntry } from '../../lib/platform/processes.js';
-import { unquoteWindowsCommandLine } from '../../lib/platform/windows/command-line.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
-import { SHELLPER_MARKER } from '../../terminal/shellper-cmdline.js';
+import { shellperConfigOf } from '../../terminal/shellper-cmdline.js';
 import { UNPRINTABLE_CHAR } from './unprintable.js';
 import { printable } from './worktree-hold.js';
 
@@ -153,15 +152,15 @@ export function commandLineNames(cmdline: string, input: Pick<UsersInput, 'workt
   return false;
 }
 
-function isShellper(entry: ProcessCensusEntry): boolean {
-  return entry.cmdline.includes(SHELLPER_MARKER);
+/** Whether the process is a shellper: by the script it runs, never by text on its command line (#2201). */
+function isShellper(entry: ProcessCensusEntry, host: HostKind): boolean {
+  return shellperConfigOf(entry.cmdline, host === 'win32') !== null;
 }
 
-/** A shellper's `cwd`, from the JSON config on its command line (Windows argv quoting undone first). */
+/** A shellper's `cwd`, from its JSON config argument and nothing else on its command line. */
 export function shellperCwd(entry: ProcessCensusEntry, host: HostKind): string | null {
-  if (!isShellper(entry)) return null;
-  const text = host === 'win32' ? unquoteWindowsCommandLine(entry.cmdline) : entry.cmdline;
-  return readJsonStringField(text, 'cwd');
+  const config = shellperConfigOf(entry.cmdline, host === 'win32');
+  return config === null ? null : readJsonStringField(config, 'cwd');
 }
 
 /** Parent links are followed at most this far: a cycle in a stale table cannot loop. */
@@ -196,7 +195,7 @@ export function classifyWorktreeUsers(input: UsersInput): WorktreeUsers {
   const sessionRoot = (entry: ProcessCensusEntry): ProcessCensusEntry | null => {
     let current: ProcessCensusEntry | undefined = entry;
     for (let depth = 0; current && depth < MAX_DEPTH; depth++) {
-      if (terminalsByPid.has(current.pid) || own.has(current.pid) || isShellper(current)) return current;
+      if (terminalsByPid.has(current.pid) || own.has(current.pid) || isShellper(current, host)) return current;
       if (current.ppid === current.pid) return null;
       current = byPid.get(current.ppid);
     }
@@ -222,7 +221,7 @@ export function classifyWorktreeUsers(input: UsersInput): WorktreeUsers {
     const root = sessionRoot(entry);
     if (root) {
       if (own.has(root.pid)) {
-        if (isShellper(root)) stop.set(root.pid, root);
+        if (isShellper(root, host)) stop.set(root.pid, root);
         continue;
       }
       // A terminal opened in the worktree (an `afx dev` server, a shell) is named as that
@@ -232,7 +231,7 @@ export function classifyWorktreeUsers(input: UsersInput): WorktreeUsers {
         blockers.set(`terminal:${terminal.id}`, { kind: 'terminal', pid: terminal.pid, terminal });
         continue;
       }
-      if (isShellper(root) && shellperInWorktree(root)) {
+      if (isShellper(root, host) && shellperInWorktree(root)) {
         if (input.terminals.ok) stop.set(root.pid, root);
         else blockers.set(`shellper:${root.pid}`, { kind: 'unowned-shellper', pid: root.pid, towerUnreachable: input.terminals.unreachable });
         continue;

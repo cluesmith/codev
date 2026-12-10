@@ -48,10 +48,9 @@ import { commandText } from '../lib/worktree-users.js';
 import { removeWorktreeDirectory } from '../lib/worktree-links.js';
 import { WindowsJobHelper, sessionJobName } from '../../lib/platform/windows/job-objects.js';
 import { listProcessCensus, type ProcessCensusEntry } from '../servers/process-census.js';
-import { SHELLPER_MARKER } from '../../terminal/shellper-cmdline.js';
+import { shellperConfigArgument, shellperConfigOf } from '../../terminal/shellper-cmdline.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
 import { sameWindowsPath } from '../../lib/platform/windows/host-paths.js';
-import { unquoteWindowsCommandLine } from '../../lib/platform/windows/command-line.js';
 import { CheckCommandError, type CommandOptions } from '../../commands/check/report.js';
 import { NoOriginError } from '../../commands/check/roots.js';
 import { assessBranch, assessWorktreeLocal, type LocalAssessment } from '../../commands/check/worktree.js';
@@ -168,16 +167,16 @@ export async function stopShellperTrees(worktreePath: string, options: KillShell
       });
     });
 
-    // Match shellper-main.js processes whose JSON config cwd is this worktree.
-    // The shellper is spawned with JSON as argv[2]: {"cwd":"/path/to/worktree",...}
-    const cwdPattern = `"cwd":"${worktreePath}"`;
-
+    // Match shellpers whose JSON config's cwd is this worktree, read from the config argument
+    // alone: a process whose command line only mentions the script, or the path, is not one (#2201).
     for (const line of stdout.split('\n')) {
-      if (!line.includes('shellper-main.js')) continue;
-      if (!line.includes(cwdPattern)) continue;
+      const row = /^\s*(\d+)\s+(.*)$/.exec(line);
+      if (!row) continue;
+      const config = shellperConfigArgument(row[2]);
+      if (config === null || readJsonStringField(config, 'cwd') !== worktreePath) continue;
 
-      const pid = parseInt(line.trim(), 10);
-      if (isNaN(pid) || pid <= 0 || pid === process.pid) continue;
+      const pid = parseInt(row[1], 10);
+      if (pid <= 0 || pid === process.pid) continue;
       if (wanted && !wanted.has(pid)) continue;
 
       // Kill the shellper's tree: its process group (it was spawned detached), its PTY child,
@@ -234,14 +233,15 @@ async function killMatchingShellpers(
 ): Promise<StoppedTree[]> {
   const stopped: StoppedTree[] = [];
   for (const entry of census) {
-    if (entry.pid === process.pid || !entry.cmdline.includes(SHELLPER_MARKER)) continue;
+    if (entry.pid === process.pid) continue;
+    const config = shellperConfigOf(entry.cmdline, true);
+    if (config === null) continue;
     if (only) {
       // The same process the verdict named: its pid, and its creation time when both have one.
       const named = only.find((o) => o.pid === entry.pid);
       if (!named) continue;
       if (named.creationTime !== undefined && entry.creationTime !== undefined && named.creationTime !== entry.creationTime) continue;
     }
-    const config = unquoteWindowsCommandLine(entry.cmdline);
     const cwd = readJsonStringField(config, 'cwd');
     if (cwd === null || !sameWindowsPath(cwd, worktreePath)) continue;
     // The session job (Spec 1658 Phase 3b) also ends descendants with no live

@@ -40,7 +40,6 @@ import { getGlobalDb } from '../db/index.js';
 import { readOriginUrl, type OriginRead } from '../utils/git-origin.js';
 import { availableMemoryBasis, machineAvailableMemoryDeps, readAvailableMemory, type AvailableMemory } from './available-memory.js';
 import { listProcessCensus, type ProcessCensusEntry } from './process-census.js';
-import { SHELLPER_MARKER } from './shellper-husk-sweep.js';
 import { getInstances } from './tower-instances.js';
 import { getMachineManagerStatus } from './machine-manager.js';
 import { assertOneReadEach, machineWorkspaceDecisions, towerRunningDecisions } from './machine-decisions.js';
@@ -103,7 +102,7 @@ export function fleetMemory(
 
 /** Whether `cmdline` is a shellper of the Tower whose socket directory is `socketDir`. */
 export function isTowerShellper(cmdline: string, socketDir: string): boolean {
-  return cmdline.includes(SHELLPER_MARKER) && isShellperInScope(cmdline, socketDir);
+  return isShellperInScope(cmdline, socketDir);
 }
 
 // ============================================================================

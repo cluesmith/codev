@@ -28,7 +28,7 @@ import { isWindows } from '../../lib/platform.js';
 import { hostPaths } from '../../lib/platform/host-paths.js';
 import { killSessionTree } from '../../lib/process-tree.js';
 import { listProcessCensus } from './process-census.js';
-import { SHELLPER_MARKER, shellperArgvText, shellperTeardownIdentities } from '../../terminal/shellper-cmdline.js';
+import { shellperArgvText, shellperConfigArgument, shellperTeardownIdentities } from '../../terminal/shellper-cmdline.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
 import { MACHINE_MANAGER_ENV, MACHINE_MANAGER_ENV_VALUE, RETIRED_MACHINE_MANAGER_ENV } from '../utils/machine-manager-identity.js';
 
@@ -94,27 +94,28 @@ function identityDirectory(identity: SessionHolderIdentity): string {
 
 /**
  * True when `cmdline` is one of OUR OWN shellper processes for `identity`:
- * a `shellper-main.js` whose JSON config carries the matching workspace cwd and
- * `CODEV_ARCHITECT_NAME`. The cwd match tolerates symlink variants (macOS
+ * a shellper (by the script it runs, `shellperConfigArgument`) whose JSON config
+ * argument carries the matching workspace cwd and `CODEV_ARCHITECT_NAME`. The cwd match tolerates symlink variants (macOS
  * `/tmp` vs `/private/tmp`), mirroring verifySessionOwnership.
  *
  * This is the airtight-identity gate before any kill: if any field cannot be
  * positively confirmed, this returns false and the caller must not reclaim.
  */
 export function isOwnArchitectShellper(cmdline: string, identity: ArchitectIdentity): boolean {
-  if (!cmdline.includes(SHELLPER_MARKER)) return false;
+  const config = shellperConfigArgument(cmdline);
+  if (config === null) return false;
 
-  const cfgName = readJsonStringField(cmdline, 'CODEV_ARCHITECT_NAME');
+  const cfgName = readJsonStringField(config, 'CODEV_ARCHITECT_NAME');
   if (cfgName !== identity.architectName) return false;
 
-  const cfgCwd = readJsonStringField(cmdline, 'cwd');
+  const cfgCwd = readJsonStringField(config, 'cwd');
   if (!cfgCwd) return false;
   return hostPaths().sameDirectory(cfgCwd, identity.workspacePath);
 }
 
 /**
  * Spec 2041: true when `cmdline` is one of OUR OWN shellpers for the Machine Manager: a
- * `shellper-main.js` whose JSON config carries `CODEV_MACHINE_MANAGER=1` and a cwd equal to its
+ * shellper whose JSON config argument carries `CODEV_MACHINE_MANAGER=1` and a cwd equal to its
  * home. The same airtight gate as for architects: anything not positively confirmed is false.
  *
  * Issue #2126: a shellper a Codev 4.0.0 Tower started carries that version's name for the variable,
@@ -122,14 +123,15 @@ export function isOwnArchitectShellper(cmdline: string, identity: ArchitectIdent
  * it is reclaimed rather than left running beside a second Machine Manager.
  */
 export function isOwnMachineManagerShellper(cmdline: string, identity: MachineManagerHolderIdentity): boolean {
-  if (!cmdline.includes(SHELLPER_MARKER)) return false;
+  const config = shellperConfigArgument(cmdline);
+  if (config === null) return false;
   if (
-    readJsonStringField(cmdline, MACHINE_MANAGER_ENV) !== MACHINE_MANAGER_ENV_VALUE &&
-    readJsonStringField(cmdline, RETIRED_MACHINE_MANAGER_ENV) !== MACHINE_MANAGER_ENV_VALUE
+    readJsonStringField(config, MACHINE_MANAGER_ENV) !== MACHINE_MANAGER_ENV_VALUE &&
+    readJsonStringField(config, RETIRED_MACHINE_MANAGER_ENV) !== MACHINE_MANAGER_ENV_VALUE
   ) {
     return false;
   }
-  const cfgCwd = readJsonStringField(cmdline, 'cwd');
+  const cfgCwd = readJsonStringField(config, 'cwd');
   if (!cfgCwd) return false;
   return hostPaths().sameDirectory(cfgCwd, identity.machineManagerHome);
 }

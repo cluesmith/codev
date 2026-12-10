@@ -23,7 +23,7 @@ import { readJsonStringField } from './shellper-config-field.js';
 import { unquoteWindowsCommandLine } from '../lib/platform/windows/command-line.js';
 import { shellperTransport } from '../lib/platform/shellper-transport.js';
 
-/** Marker identifying a Codev shellper process in a command line. */
+/** The file name of the shellper entry script, the argument a shellper's runtime runs. */
 export const SHELLPER_MARKER = 'shellper-main.js';
 
 /**
@@ -35,22 +35,55 @@ export function shellperArgvText(cmdline: string): string {
 }
 
 /**
- * The `socketPath` of a POSIX shellper's config, read from its command line: the JSON argument
- * after the marker, parsed whole. Parsing it, rather than searching the line, means a path that
- * appears in another field (`cwd`, an argument, an environment variable's name or value) is never
- * taken for the socket (#2117). Null when the argument is missing or does not parse.
+ * The JSON config argument of a shellper, as text, from its argv text (`shellperArgvText`: the
+ * `ps` argv, or a Windows command line already unquoted); null when the process is not a shellper.
+ *
+ * A process is a shellper by what it runs, `<runtime> <…/shellper-main.js> <json-config>`: the
+ * entry script, an argument whose file name is `SHELLPER_MARKER`, followed by its config as the
+ * last argument, a JSON object that runs to the end of the line. The script's name anywhere else
+ * on a command line does not make a process a shellper (#2201: an agent whose prompt names it).
+ */
+export function shellperConfigArgument(argvText: string): string | null {
+  for (let at = argvText.indexOf(SHELLPER_MARKER); at !== -1; at = argvText.indexOf(SHELLPER_MARKER, at + 1)) {
+    if (at > 0 && !/[\s/\\]/.test(argvText[at - 1])) continue;
+    const next = /^\s+/.exec(argvText.slice(at + SHELLPER_MARKER.length));
+    if (!next) continue;
+    const config = argvText.slice(at + SHELLPER_MARKER.length + next[0].length).trimEnd();
+    if (!config.startsWith('{')) return null;
+    try {
+      const value: unknown = JSON.parse(config);
+      return typeof value === 'object' && value !== null && !Array.isArray(value) ? config : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * `shellperConfigArgument` of a command line as the process table reports it: Windows argv
+ * quoting is undone first when `windows` (the host's platform unless given).
+ */
+export function shellperConfigOf(cmdline: string, windows: boolean = isWindows()): string | null {
+  return shellperConfigArgument(windows ? unquoteWindowsCommandLine(cmdline) : cmdline);
+}
+
+/** Whether a process-table command line is a shellper's (`shellperConfigOf`). */
+export function isShellperCommandLine(cmdline: string, windows: boolean = isWindows()): boolean {
+  return shellperConfigOf(cmdline, windows) !== null;
+}
+
+/**
+ * The `socketPath` of a POSIX shellper's config, read from its command line: the config argument,
+ * parsed whole. Parsing it, rather than searching the line, means a path that appears in another
+ * field (`cwd`, an argument, an environment variable's name or value) is never taken for the
+ * socket (#2117). Null when the line is not a shellper's or the config names no socket.
  */
 export function shellperSocketPath(cmdline: string): string | null {
-  const marker = cmdline.indexOf(SHELLPER_MARKER);
-  const brace = marker < 0 ? -1 : cmdline.indexOf('{', marker);
-  if (brace < 0) return null;
-  try {
-    const config: unknown = JSON.parse(cmdline.slice(brace).trim());
-    const socketPath = typeof config === 'object' && config !== null ? (config as { socketPath?: unknown }).socketPath : undefined;
-    return typeof socketPath === 'string' && socketPath !== '' ? socketPath : null;
-  } catch {
-    return null;
-  }
+  const config = shellperConfigArgument(cmdline);
+  if (config === null) return null;
+  const socketPath = (JSON.parse(config) as { socketPath?: unknown }).socketPath;
+  return typeof socketPath === 'string' && socketPath !== '' ? socketPath : null;
 }
 
 /**
@@ -66,11 +99,12 @@ export function shellperSocketPath(cmdline: string): string | null {
  *   carries `socketDir` as its own field (Spec 1658 Phase 2); it is decoded and
  *   compared as a path.
  *
- * Does not check for the shellper marker; callers do that first.
+ * False for a command line that is not a shellper's (`shellperConfigOf`).
  */
 export function isShellperInScope(cmdline: string, socketDir: string): boolean {
   if (isWindows()) {
-    const configured = readJsonStringField(unquoteWindowsCommandLine(cmdline), 'socketDir');
+    const config = shellperConfigOf(cmdline, true);
+    const configured = config === null ? null : readJsonStringField(config, 'socketDir');
     return configured !== null && sameWindowsPath(configured, socketDir);
   }
   const socketPath = shellperSocketPath(cmdline);
@@ -99,7 +133,7 @@ export function shellpersOfTower(
   const ours: number[] = [];
   const others: number[] = [];
   for (const entry of entries) {
-    if (entry.pid === selfPid || !entry.cmdline.includes(SHELLPER_MARKER)) continue;
+    if (entry.pid === selfPid || !isShellperCommandLine(entry.cmdline)) continue;
     (isShellperInScope(entry.cmdline, socketDir) ? ours : others).push(entry.pid);
   }
   return { ours, others };
