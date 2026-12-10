@@ -17,17 +17,17 @@ plan_phases:
     status: complete
   - id: builder_profiles
     title: 'Builders on a profile: spawn, record, resume, refresh'
-    status: in_progress
+    status: complete
   - id: status_and_views
     title: 'Showing each agent''s profile: afx status, overview, VS Code, dashboard'
-    status: pending
+    status: in_progress
   - id: page_profile_pick
     title: VS Code Spawn Builder and Add Architect profile picks
     status: pending
   - id: docs_and_role
     title: Docs, skill and architect role line in both trees
     status: pending
-current_plan_phase: builder_profiles
+current_plan_phase: status_and_views
 gates:
   spec-approval:
     status: approved
@@ -44,11 +44,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T07:15:31.804Z'
-updated_at: '2026-12-10T22:23:40.896Z'
+updated_at: '2026-12-10T22:25:11.460Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T14:05:33.238Z'
@@ -65,3 +65,5 @@ context_refreshes:
   - boundary: plan-phase:builder_profiles
     at: '2026-12-10T21:23:38.698Z'
     acknowledged_at: '2026-12-10T21:24:51.924Z'
+  - boundary: plan-phase:status_and_views
+    at: '2026-12-10T22:25:11.349Z'
