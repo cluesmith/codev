@@ -8,7 +8,7 @@
   suggests Esc/Enter/`afx interrupt`; `afx interrupt` / `afx refresh --interrupt-first` refuse unless
   forced; no auto-answer; count of other sessions at the dialog; fixtures from the real capture,
   scrubbed.
-- Capture: this workspace's own terminal log for builder spir-1229 (read-only, no keys sent). The
+- Capture: this workspace's own terminal log of a sibling builder stopped at the dialog (read-only, no keys sent). The
   dialog first drew in place over the composer at 98x46, then a viewer resize redrew the whole
   screen at 168x83. Fixtures keep the recorded dialog and composer-chrome bytes; the transcript above
   is written; account, branch and builder names are replaced by invented same-length ones so the
