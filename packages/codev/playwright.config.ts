@@ -50,6 +50,12 @@ export const FILE_VIEWER_SUITE = '**/bugfix-2055-viewers-through-prefix.test.ts'
 export const PASTE_LIMIT_SUITE = '**/bugfix-2161-paste-limit.test.ts';
 
 /**
+ * The size-holder suite (Spec 2202) opens one terminal in windows of different sizes in a throwaway
+ * workspace, so it runs through `playwright.decisions.config.ts` with the suites above.
+ */
+export const SIZE_HOLDER_SUITE = '**/spec-2202-size-holder.test.ts';
+
+/**
  * The Peers panel suite and the held-count suite (Spec 1967), the dialog-state suite (Issue
  * #2146), the merged-gate suite (Spec 1229) and the Try now suite (Issue #2193) run only through
  * `playwright.peers.config.ts`, which starts a fresh Tower on a throwaway port with directories of
@@ -75,7 +81,7 @@ export const MACHINE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',

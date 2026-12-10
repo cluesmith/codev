@@ -14,6 +14,7 @@ const UA = {
   edgeWindows: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
   chromeAndroid: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
   ipad: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+  headlessLinux: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36',
 };
 
 describe('viewerLabel', () => {
@@ -26,6 +27,7 @@ describe('viewerLabel', () => {
     [UA.edgeWindows, 'Edge on Windows'],
     [UA.chromeAndroid, 'Chrome on Android'],
     [UA.ipad, 'Safari on iPad'],
+    [UA.headlessLinux, 'Chrome on Linux'],
   ])('names a dashboard window from its User-Agent', (ua, label) => {
     expect(viewerLabel('dashboard', ua)).toBe(label);
   });

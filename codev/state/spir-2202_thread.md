@@ -103,3 +103,23 @@ conflicts there, bring none of it back.
 Flaky (pre-existing, unrelated): `bugfix-1267-launch-loop.test.ts` > "the switch to fresh is
 sticky…" timed out at 5000 ms in the full suite (load ~15–20); 7/7 alone. Left running; named here
 and in the review.
+Porch's step-1 test check timed out at its 900 s limit (full suite ~16 min at load 15–26, with other
+builders' suites running); in that run `bugfix-2118-local-install.test.ts` lost 2 cases to the 5 s
+default (6/6 alone, 9.7 s). Added to issue 2076. Retrying the check once.
+Architect's ruling on the 900 s limit: raise it locally, uncommitted. `.codev/config.json` in a
+builder worktree is a symlink to main's file, so the override went into my own gitignored
+`.codev/config.local.json` (porch.checks.tests.timeout_ms = 1800000). To remove before the PR;
+issue 2207 carries the permanent change.
+Architect then set 1800000 in main's .codev/config.json (read by every builder through the link);
+my config.local.json key removed again, the file back to what it was.
+
+## Step 2 (dashboard), in progress
+Step 1 passed porch's checks on the third run (build 46 s, tests 906 s at the 1800 s limit).
+Step 2's code is committed as a work-in-progress commit at porch's context-refresh boundary:
+Terminal.tsx draws the real size when another window holds it (font down to 8 px, then scrolling;
+smaller sizes at the normal font, top-left), the size line with its button, takes on
+click/tap/focus, reports only while seen, legacy mode for an older Tower. Verified so far: web
+tsc, codev tsc, viewer-label 16/16, Terminal.size-holder + terminal-sizing + Terminal.reconnect
+40/40 (locally with NODE_OPTIONS=--no-experimental-webstorage: Node 26's own localStorage breaks
+every web Terminal test without it). Not yet run: the full web suite, the Playwright suite
+(spec-2202-size-holder.test.ts) on a scratch Tower.

@@ -16,7 +16,19 @@ import { EscapeBuffer } from '../lib/escapeBuffer.js';
 import { attachImeInput, type ImeInputBridge } from '../lib/imeInput.js';
 import { handleOsc52, nativeSelectKey, paneIsSeen } from '../lib/osc52.js';
 import { BackoffController, classifyUpgradeError } from '@cluesmith/codev-sdk/reconnect-policy';
-import { terminalWsProtocols } from '@cluesmith/codev-types';
+import { terminalWsProtocols, type TerminalSizePayload, type TerminalTakeReason } from '@cluesmith/codev-types';
+import {
+  BASE_FONT_SIZE,
+  drawingFor,
+  fitAt,
+  nextSmallerFont,
+  overflowAt,
+  sameSize,
+  type Cell,
+  type Size,
+  type Space,
+} from '../lib/terminal-sizing.js';
+import { SizeLine, type SizeLineState } from './SizeLine.js';
 
 /**
  * Floating controls overlay for terminal windows — refresh (re-fit + resize)
@@ -278,6 +290,11 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     foreignInputRef.current?.();
     noteKeyDelivered();
   }, [noteKeyDelivered]);
+  // Spec 2202: the line naming who set the terminal's size, when this window draws a size it
+  // does not fit; null otherwise. Its button takes the size for this window.
+  const [sizeLine, setSizeLine] = useState<SizeLineState | null>(null);
+  const sizeLineRef = useRef<HTMLDivElement | null>(null);
+  const takeSizeRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -285,7 +302,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     // Create xterm.js instance
     const term = new XTerm({
       cursorBlink: true,
-      fontSize: 13,
+      fontSize: BASE_FONT_SIZE,
       lineHeight: 1,
       fontFamily: 'Menlo, Monaco, "Courier New", monospace',
       customGlyphs: true,
@@ -479,10 +496,160 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     // See: codev/specs/627-terminal-scroll-management-nee.md
     const scrollCtrl = new ScrollController({
       term,
-      fitAddon,
+      // Spec 2202: fits go through the layout below, which fits the grid to this pane only in a
+      // window that holds the terminal's size (or talks to a Tower that predates holders).
+      fitAddon: { fit: () => layout() },
       debug: false,
       getContainer: () => containerRef.current,
     });
+
+    // ── Who sets the size (Spec 2202) ─────────────────────────────────────────────────────────
+    // One window holds a terminal's size, or none does; Tower says which in a `size` frame before
+    // every replay and on every change. A window that holds it fits the grid to its pane, as
+    // before. Any other window draws the real size: shrunk to fit (down to 8 px), scrolling past
+    // that, or at the normal font top-left when smaller. What this window tells Tower is always
+    // what its pane would fit at the normal font, never its grid, and only while it is seen.
+    // A Tower that sends no `size` before `replay-complete` predates this: `legacy`, as before.
+    const sizing = {
+      mode: 'unknown' as 'unknown' | 'new' | 'legacy',
+      size: null as TerminalSizePayload | null,
+      /** One cell at the normal font, measured whenever the font is normal. */
+      baseCell: null as Cell | null,
+      /** The fit last sent on this connection. */
+      lastSent: null as Size | null,
+      /** Whether the pane was seen at the last layout; becoming seen sends the fit again. */
+      seen: false,
+    };
+
+    const renderCell = (): Cell | null => {
+      const cell = (term as unknown as { _core?: { _renderService?: { dimensions?: { css?: { cell?: Cell } } } } })
+        ._core?._renderService?.dimensions?.css?.cell;
+      return cell && cell.width > 0 && cell.height > 0 ? { width: cell.width, height: cell.height } : null;
+    };
+    const baseCell = (): Cell | null => {
+      if (term.options.fontSize === BASE_FONT_SIZE) sizing.baseCell = renderCell() ?? sizing.baseCell;
+      return sizing.baseCell;
+    };
+    /** The grid's space in this pane, measured as the fit addon measures it. */
+    const paneSpace = (): Space | null => {
+      const el = term.element;
+      const parent = el?.parentElement;
+      if (!el || !parent) return null;
+      const parentStyle = window.getComputedStyle(parent);
+      const style = window.getComputedStyle(el);
+      const px = (st: CSSStyleDeclaration, prop: string) => parseInt(st.getPropertyValue(prop)) || 0;
+      const scrollbar = term.options.scrollback === 0
+        ? 0
+        : (term as unknown as { _core?: { viewport?: { scrollBarWidth?: number } } })._core?.viewport?.scrollBarWidth ?? 0;
+      return {
+        width: Math.max(0, px(parentStyle, 'width')) - px(style, 'padding-left') - px(style, 'padding-right') - scrollbar,
+        height: px(parentStyle, 'height') - px(style, 'padding-top') - px(style, 'padding-bottom'),
+      };
+    };
+    /** What this pane fits at the normal font: the size it reports and takes. */
+    const paneFit = (): Size | null => {
+      const space = paneSpace();
+      const cell = baseCell();
+      return space && cell ? fitAt(space, cell) : null;
+    };
+    /** Seen: the page is visible and the pane has a size (not a hidden tab or a collapsed pane). */
+    const isSeen = () => !document.hidden && scrollCtrl.isContainerVisible();
+    const fitsOwnPane = () => sizing.mode !== 'new' || sizing.size === null || sizing.size.holder === 'you';
+
+    const setFont = (fontSize: number) => {
+      if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize;
+    };
+    const setScroll = (x: boolean, y: boolean) => {
+      const el = containerRef.current;
+      if (!el) return;
+      el.style.overflowX = x ? 'auto' : 'hidden';
+      el.style.overflowY = y ? 'auto' : 'hidden';
+    };
+
+    /** Draw the terminal's real size in a pane that does not hold it. */
+    const drawRealSize = (real: Size) => {
+      const space = paneSpace();
+      const cell = baseCell();
+      if (!space || !cell) {
+        if (term.cols !== real.cols || term.rows !== real.rows) term.resize(real.cols, real.rows);
+        return;
+      }
+      // The line overlays the pane's foot; draw above it when it shows.
+      const lineShows = !sameSize(real, fitAt(space, cell));
+      const lineHeight = lineShows ? (sizeLineRef.current?.offsetHeight || 26) : 0;
+      const drawSpace = { width: space.width, height: Math.max(0, space.height - lineHeight) };
+      let drawing = drawingFor(drawSpace, cell, real);
+      setFont(drawing.fontSize);
+      if (term.cols !== real.cols || term.rows !== real.rows) term.resize(real.cols, real.rows);
+      // The renderer may round a cell up: step the font down while the grid still overflows.
+      for (let step = 0; step < 3; step++) {
+        const drawn = renderCell();
+        if (!drawn) break;
+        const next = nextSmallerFont(drawing, { width: real.cols * drawn.width, height: real.rows * drawn.height }, drawSpace);
+        if (next === null) break;
+        drawing = overflowAt(drawSpace, cell, real, next);
+        setFont(next);
+      }
+      setScroll(drawing.scrollX, drawing.scrollY);
+    };
+
+    const sendSize = (type: 'resize' | 'take', fit: Size, reason?: TerminalTakeReason) => {
+      const ws = wsRef.current;
+      if (ws?.readyState !== WebSocket.OPEN) return;
+      sendControl(ws, type, reason ? { cols: fit.cols, rows: fit.rows, reason } : { cols: fit.cols, rows: fit.rows });
+      sizing.lastSent = fit;
+    };
+
+    /** Tell Tower what this pane fits: when it changed, or `force`d; never while unseen. */
+    const reportFit = (force: boolean) => {
+      if (sizing.mode !== 'new' || !isSeen()) return;
+      const fit = paneFit();
+      if (!fit || (!force && sameSize(fit, sizing.lastSent))) return;
+      sendSize('resize', fit);
+    };
+
+    /** The person is using this window: it takes the size (rule 2). */
+    const takeSize = (reason: TerminalTakeReason, always = false) => {
+      if (sizing.mode !== 'new' || !isSeen()) return;
+      const fit = paneFit();
+      if (!fit) return;
+      if (!always && sizing.size?.holder === 'you' && sameSize(fit, sizing.size)) return;
+      sendSize('take', fit, reason);
+    };
+    takeSizeRef.current = () => takeSize('asked', true);
+
+    const updateSizeLine = () => {
+      const size = sizing.size;
+      // The window holding the size fits its own pane; between a re-fit and Tower's answer the
+      // sizes differ for a moment, which is no reason to show the line.
+      const fit = sizing.mode === 'new' && size && size.holder !== 'you' && isSeen() ? paneFit() : null;
+      if (!size || !fit || sameSize(fit, size)) {
+        setSizeLine(null);
+        return;
+      }
+      const by = size.holder === 'other' ? size.by ?? 'another window' : null;
+      setSizeLine((prev) => (prev && prev.cols === size.cols && prev.rows === size.rows && prev.by === by
+        ? prev
+        : { cols: size.cols, rows: size.rows, by }));
+    };
+
+    /** The fit the scroll controller asks for: this pane's fit, or the real size drawn. */
+    function layout(): void {
+      if (fitsOwnPane()) {
+        setFont(BASE_FONT_SIZE);
+        setScroll(false, false);
+        fitAddon.fit();
+      } else {
+        drawRealSize(sizing.size!);
+      }
+      // Reports wait for the replay to be written (rule 8): it goes into a grid of the real size.
+      if (scrollCtrl.phase === 'interactive') {
+        const seen = isSeen();
+        reportFit(seen && !sizing.seen);
+        sizing.seen = seen;
+      }
+      updateSizeLine();
+    }
 
     // Debounced fit: coalesce multiple fit() triggers into one resize event.
     // This prevents resize storms from multiple sources (initial fit, CSS
@@ -492,6 +659,13 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       if (fitTimer) clearTimeout(fitTimer);
       fitTimer = setTimeout(() => {
         fitTimer = null;
+        // Unseen (a hidden tab, a collapsed pane): nothing is fitted or sent; the next time it is
+        // seen counts as being shown again (Spec 2202, rules 3 and 4).
+        if (!isSeen()) {
+          sizing.seen = false;
+          updateSizeLine();
+          return;
+        }
         scrollCtrl.safeFit();
       }, 150);
     };
@@ -541,7 +715,10 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
 
     /** Create a WebSocket connection, optionally resuming from a sequence number. */
     const connect = (resumeSeq?: number) => {
-      const wsUrl = resumeSeq !== undefined ? `${wsBase}?resume=${resumeSeq}` : wsBase;
+      // `kind` names this window to Tower (Spec 2202); `resume` asks for the output since a seq.
+      const params = new URLSearchParams({ kind: 'dashboard' });
+      if (resumeSeq !== undefined) params.set('resume', String(resumeSeq));
+      const wsUrl = `${wsBase}?${params.toString()}`;
       // Request authentication (advisory GHSA-xvjp-7748-v88v): browsers cannot
       // set headers on a WebSocket, so the shared key travels as a subprotocol
       // (validated at the upgrade), alongside the marker protocol Tower echoes.
@@ -560,6 +737,11 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       if (rc.flushTimer) { clearTimeout(rc.flushTimer); rc.flushTimer = null; }
       escBuf.flush();
       scrollCtrl.reset();
+      // Spec 2202: what this connection's Tower says about the size is not known yet.
+      sizing.mode = 'unknown';
+      sizing.size = null;
+      sizing.lastSent = null;
+      sizing.seen = false;
       // A connection without `resume` gets the whole terminal back (a snapshot, or every
       // ring line from an older Tower); Tower's replay-complete may say so for a resume.
       rc.repaint = resumeSeq === undefined;
@@ -570,8 +752,17 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         rc.initialPhase = false;
         rc.flushTimer = null;
 
-        // Helper: send SIGWINCH to make the shell redraw at the correct size.
+        // A Tower that sent no `size` before its replay ended predates size holders (Spec 2202).
+        if (sizing.mode === 'unknown') sizing.mode = 'legacy';
+
+        // Helper: send SIGWINCH to make the shell redraw at the correct size. With a Tower that
+        // tells windows the size, this is this pane's fit instead, sent only while it is seen;
+        // only the window holding the size changes it (Spec 2202).
         const sendResize = () => {
+          if (sizing.mode === 'new') {
+            reportFit(false);
+            return;
+          }
           if (wsRef.current?.readyState === WebSocket.OPEN) {
             sendControl(wsRef.current, 'resize', { cols: term.cols, rows: term.rows });
           }
@@ -596,7 +787,9 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
             if (rc.repaint && screenHeld) term.reset();
             // Measure the container now: replay-complete can arrive before the
             // mount's settling refit has run (Issue #2119), and the replay must
-            // be written at the settled width.
+            // be written at the settled width. With a Tower that says the size, the layout keeps
+            // the grid at the real size, so a screen drawn at that size is not re-wrapped at
+            // this pane's (Spec 2202, rule 8).
             scrollCtrl.safeFit();
             // Begin replay: suppresses fit during the large write (Bugfix #625).
             scrollCtrl.beginReplay();
@@ -623,7 +816,15 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         // Reset reconnection counter on successful connect
         backoff.recordSuccess();
         setConnStatus('connected');
-        sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
+        // What this pane fits, and only while it is seen: a hidden tab reconnecting sends no
+        // size (Spec 2202, rule 4). Before Spec 2202 this was the grid, which equals the fit
+        // in every window that fits its own pane.
+        if (isSeen()) {
+          const fit = paneFit();
+          if (fit) sendSize('resize', fit);
+          else sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
+          sizing.seen = true;
+        }
       };
 
       ws.onmessage = (event) => {
@@ -657,6 +858,19 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
             const msg = JSON.parse(new TextDecoder().decode(payload));
             if (msg.type === 'seq' && typeof msg.payload?.seq === 'number') {
               rc.lastSeq = msg.payload.seq;
+            } else if (msg.type === 'size' && isSizePayload(msg.payload)) {
+              // Spec 2202: the real size and who holds it. Before the replay ends it only says
+              // what to write the replay at; after, the layout follows it.
+              sizing.mode = 'new';
+              sizing.size = msg.payload;
+              // The grid follows at once (the scroll controller holds it during a replay write), so
+              // a replay that follows is written into a grid of the real size (rule 8). Unseen, the
+              // grid is set without fitting anything.
+              if (isSeen()) scrollCtrl.safeFit();
+              else if (!fitsOwnPane() && (term.cols !== msg.payload.cols || term.rows !== msg.payload.rows)) {
+                term.resize(msg.payload.cols, msg.payload.rows);
+              }
+              updateSizeLine();
             } else if (msg.type === 'replay-complete' && rc.initialPhase) {
               // Tower says the replay has ended (Issue #2119): paint it now rather
               // than when the fallback timer fires. It also says whether the replay
@@ -866,13 +1080,28 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       sendData(ws, data);
     });
 
-    // Send resize events (uses wsRef so it works across reconnections)
+    // Send resize events (uses wsRef so it works across reconnections). Only to a Tower that
+    // predates size holders: with one, the grid changes for reasons that are not this pane's fit
+    // (the real size, the replay), and the layout reports the fit itself (Spec 2202).
     term.onResize(({ cols, rows }) => {
+      if (sizing.mode === 'new') return;
       const ws = wsRef.current;
       if (ws?.readyState === WebSocket.OPEN) {
         sendControl(ws, 'resize', { cols, rows });
       }
     });
+
+    // Using this window takes the size (Spec 2202, rule 2): a click or tap in the terminal
+    // (captured, so a click in an already-focused terminal or the start of a selection counts),
+    // the terminal taking focus, or the browser window coming back with it focused.
+    const onPointerDownTake = () => takeSize('focused');
+    containerRef.current.addEventListener('pointerdown', onPointerDownTake, true);
+    const onTextareaFocus = () => takeSize('focused');
+    term.textarea?.addEventListener('focus', onTextareaFocus);
+    const onWindowFocus = () => {
+      if (term.textarea && document.activeElement === term.textarea) takeSize('focused');
+    };
+    window.addEventListener('focus', onWindowFocus);
 
     // Refresh button. Two modes depending on socket state:
     // - Live socket → re-fit to the container and SIGWINCH so the running
@@ -884,6 +1113,11 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     reconnectRef.current = () => {
       const ws = wsRef.current;
       if (ws?.readyState === WebSocket.OPEN) {
+        if (sizing.mode === 'new') {
+          // The button asks for this window's size (Spec 2202); Tower's answer re-lays it out.
+          takeSize('asked', true);
+          return;
+        }
         if (fitRef.current) {
           fitRef.current.fit();
         }
@@ -906,9 +1140,10 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     const resizeObserver = new ResizeObserver(() => debouncedFit());
     resizeObserver.observe(containerRef.current);
 
-    // Re-fit when browser tab becomes visible again
+    // Re-fit when browser tab becomes visible again; a hidden one is unseen (Spec 2202).
     const handleVisibility = () => {
       if (!document.hidden) debouncedFit();
+      else sizing.seen = false;
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
@@ -934,6 +1169,10 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       containerRef.current?.removeEventListener('paste', onNativePaste, true);
       resizeObserver.disconnect();
       document.removeEventListener('visibilitychange', handleVisibility);
+      containerRef.current?.removeEventListener('pointerdown', onPointerDownTake, true);
+      term.textarea?.removeEventListener('focus', onTextareaFocus);
+      window.removeEventListener('focus', onWindowFocus);
+      takeSizeRef.current = null;
       wsRef.current?.close();
       term.dispose();
       xtermRef.current = null;
@@ -955,17 +1194,24 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           Session persistence unavailable — this terminal will not survive a restart
         </div>
       )}
-      <div
-        ref={containerRef}
-        className="terminal-container"
-        style={{
-          width: '100%',
-          flex: 1,
-          minHeight: 0,
-          overflow: 'hidden',
-          backgroundColor: '#1a1a1a',
-        }}
-      />
+      <div style={{ width: '100%', flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
+        <div
+          ref={containerRef}
+          className="terminal-container"
+          style={{
+            width: '100%',
+            flex: 1,
+            minHeight: 0,
+            overflow: 'hidden',
+            backgroundColor: '#1a1a1a',
+          }}
+        />
+        {sizeLine && (
+          <div ref={sizeLineRef} className="terminal-size-line-wrap">
+            <SizeLine state={sizeLine} onTake={() => takeSizeRef.current?.()} />
+          </div>
+        )}
+      </div>
       {droppedKeys > 0 && (
         <div className="terminal-dropped-keys" role="status">
           {droppedKeys} {droppedKeys === 1 ? 'key' : 'keys'} not sent: disconnected
@@ -981,6 +1227,17 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         <VirtualKeyboard wsRef={wsRef} modifierRef={modifierRef} onKeySent={handleVirtualKeySent} onKeyDropped={noteKeyDropped} />
       )}
     </div>
+  );
+}
+
+/** Whether a `size` frame's payload is one this client can use (Spec 2202). */
+function isSizePayload(payload: unknown): payload is TerminalSizePayload {
+  const p = payload as Partial<TerminalSizePayload> | null;
+  return Boolean(
+    p &&
+      Number.isInteger(p.cols) && (p.cols as number) > 0 &&
+      Number.isInteger(p.rows) && (p.rows as number) > 0 &&
+      (p.holder === 'you' || p.holder === 'other' || p.holder === 'none'),
   );
 }
 
