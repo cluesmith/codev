@@ -330,8 +330,8 @@ describe('inboxShow', () => {
     ['user-text', /human is at the line/],
     ['recent-input', /interrupt\/escape write/],
     ['composer-redraw', /rendered region moved/],
-    ['no-region-end', /will not clear on its own/],
-    ['no-composer-marker', /will not clear on its own/],
+    ['no-region-end', /will not clear on its own; open the agent's terminal once/],
+    ['no-composer-marker', /will not clear on its own; open the agent's terminal once/],
   ])('explains the %s gate detail', async (detail, expected) => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     mockRequest.mockResolvedValue({ ok: true, status: 200, data: fullRow({ detail }) });
