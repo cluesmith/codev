@@ -73,3 +73,15 @@ creates these processes.
 Verified that each new test fails without the fix: the e2e (real Tower, restarted between add and
 remove) failed both cases on the unfixed build and passes with the fix. The session-manager unit
 tests fail on behavior against HEAD's file (shellper still alive) and pass with the fix.
+
+## PR (2026-12-09)
+
+PR #2181. CMAP: codex APPROVE (no issues); claude APPROVE with non-blocking comments. I did
+three of them: a lookup test that runs in CI (the real-shellper tests skip under `CI`; the e2e
+does run in the Tower Integration job), a refusal message that says when a retry works (10 s
+restart wait / 15 s connection-loss grace, both checked in code), and removal of the empty e2e
+workspace base. I declined falling through to the identity reap (removal must not report success
+while a process may live) and loud failure for `workspace stop` (out of scope; its session is
+ended by the lookup fix). Merged origin/main (e2558407d, the coordinator PR) on the architect's
+instruction; no overlap. The first Windows dispatch's targeted job found no files: a vitest filter
+is a substring, not a regex, so `a|b` matches nothing. Re-dispatched with `session-manager`.
