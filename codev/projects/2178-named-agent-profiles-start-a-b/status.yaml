@@ -1,9 +1,33 @@
 id: '2178'
 title: named-agent-profiles-start-a-b
 protocol: spir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: launch_profiles
+    title: Profiles in config, the launch resolver, and afx profiles
+    status: in_progress
+  - id: architect_record_storage
+    title: Architect launch record storage (migration, state, import/export)
+    status: pending
+  - id: architect_relaunch_from_record
+    title: Every Tower architect launch and relaunch runs from its record
+    status: pending
+  - id: architect_profile_choice
+    title: Starting an architect on a profile or one-off
+    status: pending
+  - id: builder_profiles
+    title: 'Builders on a profile: spawn, record, resume, refresh'
+    status: pending
+  - id: status_and_views
+    title: 'Showing each agent''s profile: afx status, overview, VS Code, dashboard'
+    status: pending
+  - id: page_profile_pick
+    title: VS Code Spawn Builder and Add Architect profile picks
+    status: pending
+  - id: docs_and_role
+    title: Docs, skill and architect role line in both trees
+    status: pending
+current_plan_phase: launch_profiles
 gates:
   spec-approval:
     status: approved
@@ -20,11 +44,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T07:15:31.804Z'
-updated_at: '2026-12-10T19:20:53.778Z'
+updated_at: '2026-12-10T19:20:58.114Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T14:05:33.238Z'
