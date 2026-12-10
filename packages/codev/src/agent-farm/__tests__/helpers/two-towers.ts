@@ -13,7 +13,10 @@
  * - a socket directory (`SHELLPER_SOCKET_DIR`) and a throwaway `HOME`, so nothing reads
  *   the owner's `~/.codev` or writes under the real home directory;
  * - `AF_TEST_PEER_BACKOFF_MS`, the test-only retry base a Tower honours under
- *   `NODE_ENV=test` (from plan phase 8), so a retry takes milliseconds.
+ *   `NODE_ENV=test` (from plan phase 8), so a retry takes milliseconds;
+ * - `AF_TEST_TUNNEL_STABLE_MS`, so a tunnel counts as stable at once (Issue #2180). Tests here
+ *   drop a tunnel seconds after it signs in, again and again; under the minute a Tower keeps
+ *   everywhere else, each drop would lengthen the next reconnect, past `waitForTunnel`'s 30 s.
  *
  * `startTower` spreads these after its own defaults, so they win; it still sets
  * `NODE_ENV=test` and `AF_TEST_DB` from the port. The directories `startTower` makes for
@@ -61,6 +64,9 @@ import type * as DbModule from '../../db/index.js';
 
 /** The retry base the harness gives its Towers, in milliseconds. */
 export const HARNESS_PEER_BACKOFF_MS = 50;
+
+/** How long the harness's Towers' tunnels must last to count as stable, in milliseconds. */
+export const HARNESS_TUNNEL_STABLE_MS = 1;
 
 /** An inert terminal: it stays alive, reads nothing, and shows no agent composer. */
 export const INERT_SCRIPT = 'trap "" INT; while true; do sleep 3600; done';
@@ -123,6 +129,7 @@ export class HarnessTower {
       SHELLPER_SOCKET_DIR: this.socketDir,
       HOME: this.home,
       AF_TEST_PEER_BACKOFF_MS: String(HARNESS_PEER_BACKOFF_MS),
+      AF_TEST_TUNNEL_STABLE_MS: String(HARNESS_TUNNEL_STABLE_MS),
       // Spec 2041: `startTower` keeps the Machine Manager off; a stub turns it on here.
       ...(this.machineManagerCommand
         ? { CODEV_TOWER_MACHINE_MANAGER: '', CODEV_TOWER_MACHINE_MANAGER_COMMAND: this.machineManagerCommand }

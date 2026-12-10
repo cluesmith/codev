@@ -341,6 +341,41 @@ describe('tower cloud commands (Phase 5)', () => {
       // Call with a port that nothing is listening on
       await towerCloudStatus(19998);
     });
+
+    it('prints the Tower\'s words for a displaced connection (issue #2180)', async () => {
+      writeCloudConfig(TEST_CONFIG);
+      const notice = "Another Tower signed in with this registration and took its place. This Tower tries again at 10:16 (in 16 min). To end it, connect one of them afresh ('afx tower connect' there) so each has its own registration, or stop the other Tower.";
+      const mockServer = http.createServer((req, res) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          registered: true,
+          state: 'displaced',
+          uptime: null,
+          lastFailure: 'another Tower signed in with this registration (code 4409: displaced)',
+          notice,
+          towerId: TEST_CONFIG.tower_id,
+          towerName: TEST_CONFIG.tower_name,
+          serverUrl: TEST_CONFIG.server_url,
+          accessUrl: null,
+        }));
+      });
+      const port = await new Promise<number>((resolve) => {
+        mockServer.listen(0, '127.0.0.1', () => resolve((mockServer.address() as { port: number }).port));
+      });
+      const printed: string[] = [];
+      const logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { printed.push(args.join(' ')); });
+
+      try {
+        await towerCloudStatus(port);
+      } finally {
+        logSpy.mockRestore();
+        mockServer.close();
+      }
+
+      const out = printed.join('\n');
+      expect(out).toContain('displaced');
+      expect(out).toContain(notice);
+    });
   });
 
   describe('registration URL construction', () => {
