@@ -29,7 +29,6 @@ function TerminalControls({
   wsRef,
   xtermRef,
   connStatus,
-  selectHint = null,
   toolbarExtra,
   onReconnect,
 }: {
@@ -37,8 +36,6 @@ function TerminalControls({
   wsRef: React.RefObject<WebSocket | null>;
   xtermRef: React.RefObject<XTerm | null>;
   connStatus: 'connected' | 'reconnecting' | 'disconnected';
-  /** "Shift-drag to select" while the running program tracks the mouse (Issue #2149). */
-  selectHint?: string | null;
   toolbarExtra?: React.ReactNode;
   onReconnect: () => void;
 }) {
@@ -57,7 +54,6 @@ function TerminalControls({
 
   return (
     <div className="terminal-controls">
-      {selectHint && <span className="terminal-select-hint">{selectHint}</span>}
       <button
         className="terminal-control-btn"
         onPointerDown={handleRefresh}
@@ -267,8 +263,6 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     setClipboardNote(note);
     clipboardNoteTimer.current = setTimeout(() => { clipboardNoteTimer.current = null; setClipboardNote(null); }, note === 'Copied' ? 1500 : 6000);
   }, []);
-  // "Shift-drag to select" while the running program tracks the mouse; null otherwise.
-  const [selectHint, setSelectHint] = useState<string | null>(null);
   const noteKeyDelivered = useCallback(() => {
     if (droppedKeysRef.current === 0) return;
     droppedKeysRef.current = 0;
@@ -393,15 +387,6 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         selectKey,
       }).then((note) => { if (note) showClipboardNote(note); });
       return true;
-    });
-    // While it tracks the mouse, the toolbar says how to select with the browser instead.
-    let tracking = false;
-    const trackingDisposable = term.onWriteParsed(() => {
-      const now = term.modes.mouseTrackingMode !== 'none';
-      if (now !== tracking) {
-        tracking = now;
-        setSelectHint(now ? `${selectKey}-drag to select` : null);
-      }
     });
 
     // Copy: Cmd+C (Mac) or Ctrl+Shift+C (Linux/Windows) copies selection.
@@ -929,7 +914,6 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       decorationManager?.dispose();
       linkProviderDisposable?.dispose();
       osc52Disposable.dispose();
-      trackingDisposable.dispose();
       if (clipboardNoteTimer.current) clearTimeout(clipboardNoteTimer.current);
       containerRef.current?.removeEventListener('paste', onNativePaste, true);
       resizeObserver.disconnect();
@@ -976,7 +960,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           {clipboardNote}
         </div>
       )}
-      <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} selectHint={selectHint} toolbarExtra={toolbarExtra} onReconnect={() => reconnectRef.current?.()} />
+      <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} toolbarExtra={toolbarExtra} onReconnect={() => reconnectRef.current?.()} />
       {isMobile && (
         <VirtualKeyboard wsRef={wsRef} modifierRef={modifierRef} onKeySent={handleVirtualKeySent} onKeyDropped={noteKeyDropped} />
       )}

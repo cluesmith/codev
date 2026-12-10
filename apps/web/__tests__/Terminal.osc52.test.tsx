@@ -1,8 +1,8 @@
 /**
  * Issue #2149: the web terminal registers an OSC 52 handler that puts a program's clipboard
- * write on the browser's clipboard and shows a short note, and its toolbar says how to select
- * with the browser while the program tracks the mouse. The handler's rules themselves are in
- * osc52.test.ts.
+ * write on the browser's clipboard and shows a short note. The handler's rules themselves are in
+ * osc52.test.ts. Issue #2203: while the program tracks the mouse the toolbar shows no
+ * "<key>-drag to select" hint; only a refused copy names the key.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act } from '@testing-library/react';
@@ -135,11 +135,10 @@ describe('the web terminal honours OSC 52 clipboard writes (Issue #2149)', () =>
     expect(container.querySelector('.terminal-clipboard-note')).toBeNull();
   });
 
-  it('the toolbar says how to select with the browser while the program tracks the mouse', () => {
+  it('while the program tracks the mouse, the toolbar shows no select hint (Issue #2203)', () => {
+    act(() => { modes.mouseTrackingMode = 'drag'; writeParsed?.(); });
     expect(container.querySelector('.terminal-select-hint')).toBeNull();
-    act(() => { modes.mouseTrackingMode = 'drag'; writeParsed!(); });
-    expect(container.querySelector('.terminal-select-hint')?.textContent).toMatch(/^(Shift|Option)-drag to select$/);
-    act(() => { modes.mouseTrackingMode = 'none'; writeParsed!(); });
-    expect(container.querySelector('.terminal-select-hint')).toBeNull();
+    // No hint under any class name: without toolbarExtra the toolbar holds only its icon buttons.
+    expect(container.querySelector('.terminal-controls')?.textContent).toBe('');
   });
 });
