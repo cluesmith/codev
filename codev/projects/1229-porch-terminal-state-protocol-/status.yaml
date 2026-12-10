@@ -20,10 +20,10 @@ plan_phases:
     status: complete
   - id: head_bound_merge
     title: Head-bound merge task, merge presets, no post-merge records
-    status: in_progress
+    status: complete
   - id: verify_before_merge
     title: 'SPIR/ASPIR verify before the merge: porch verify --ask, done, approve, status'
-    status: pending
+    status: in_progress
   - id: six_protocol_e2e
     title: Fake forge and the six-protocol scratch-repository end-to-end
     status: pending
@@ -36,7 +36,7 @@ plan_phases:
   - id: protocol_text
     title: Merge-last text in both trees, roles, prompts and skills
     status: pending
-current_plan_phase: head_bound_merge
+current_plan_phase: verify_before_merge
 gates:
   spec-approval:
     status: approved
@@ -53,11 +53,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T09:54:54.410Z'
+updated_at: '2026-12-10T09:55:20.805Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
@@ -80,6 +80,8 @@ context_refreshes:
   - boundary: plan-phase:head_bound_merge
     at: '2026-12-10T09:23:41.632Z'
     acknowledged_at: '2026-12-10T09:27:18.933Z'
+  - boundary: plan-phase:verify_before_merge
+    at: '2026-12-10T09:55:20.805Z'
 force_advanced:
   phase: plan
   iteration: 1
