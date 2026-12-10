@@ -2,11 +2,12 @@
  * Write executable scripts for a test, and take macOS's first-run cost for them before the test's
  * clock starts (#2207).
  *
- * On macOS the first exec of a newly written executable file takes from about 0.3 s to over 2 s,
- * spent in the system's execution-policy check of a new, unsigned file; every later exec of the
- * same file takes a few ms. A test that writes a script and runs it under a short limit, its own
- * or vitest's 5 s default, races that check. Measured, the cost follows the file itself (its
- * inode), not its contents or its path:
+ * On macOS the first exec of a newly written executable file takes from about 0.3 s to over 2 s;
+ * every later exec of the same file takes a few ms. The likely cause is the system's
+ * execution-policy check of a new, unsigned file: the system log shows that check around a fresh
+ * exec, but which service spends the time was not established. A test that writes a script and
+ * runs it under a short limit, its own or vitest's 5 s default, races that first exec. Measured,
+ * the cost follows the file itself (its inode), not its contents or its path:
  *
  *   - a rename, a hard link, or a symlink to a file that has run is fast; a copy is slow again;
  *   - a file that has run stays fast when rewritten in place, with other contents and a chmod;
