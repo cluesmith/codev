@@ -1,7 +1,7 @@
 id: bugfix-2164
 title: after-a-tower-restart-an-idle-
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T00:47:30.455Z'
-updated_at: '2026-12-10T06:26:07.778Z'
+updated_at: '2026-12-10T06:26:13.063Z'
 pr_history:
   - phase: pr
     pr_number: 2171
