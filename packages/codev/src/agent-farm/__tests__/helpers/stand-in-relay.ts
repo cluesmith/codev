@@ -30,6 +30,11 @@
  * is any request down its tunnel with any headers, which `tunnelRequest` sends. And calls
  * with a bad key are not rate limited: that number is C's, not the contract's [r16].
  *
+ * One habit of a real cloud is left out as well: closing a keep-alive connection that sits
+ * idle. The stand-in never does (#2069): in one test process its idle timer, on the real
+ * clock, raced the sending Tower's reuse of the socket. A call that gets no answer, for any
+ * reason, is `cloud-unreachable` at the sending Tower, which `peer-cloud-client.test.ts` covers.
+ *
  * Within step 2 the stand-in follows section 4's note on that step: the version is judged
  * first, and a missing `x-codev-peer-version` is an unsupported version; a missing or empty
  * `x-codev-peer-to` is malformed (not `404 unknown-tower` at step 5: a call that names no

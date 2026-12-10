@@ -109,7 +109,9 @@ class Pipeline {
     this.dirs.push(dir);
     const db = new Database(join(dir, 'global.db'));
     // Journaled as production opens global.db (`db/index.ts`): WAL, a sync on every commit.
-    db.pragma('journal_mode = WAL');
+    // Refused loudly, since the rollback journal is the slow path this file timed out on (#2069).
+    const mode = db.pragma('journal_mode = WAL', { simple: true });
+    if (mode !== 'wal') throw new Error(`peer-pipeline: the test database did not take WAL (journal_mode is ${String(mode)})`);
     db.pragma('synchronous = FULL');
     db.exec(GLOBAL_SCHEMA);
     setSwitch(db, 'on', T0 - MINUTE);

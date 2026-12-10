@@ -1217,7 +1217,10 @@ describe('records', () => {
 // ===========================================================================
 
 describe('idle connections', () => {
-  /** Past the idle window Node's HTTP server closes a keep-alive connection after, by default. */
+  /**
+   * Past the idle window Node's HTTP server closes a keep-alive connection after, by default
+   * (5 s): read from Node, so a Node that raises its default lengthens this test with it.
+   */
   const IDLE_MS = http.createServer().keepAliveTimeout + 1_000;
 
   it("keeps a connection that sat idle past Node's default window: only its client closes one (#2069)", async () => {
