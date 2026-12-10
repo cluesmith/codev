@@ -9,8 +9,10 @@ import { test, expect, type Page } from '@playwright/test';
  *   painting it, so the prompt line shows once, not twice.
  * - Issue #2149: an OSC 52 clipboard write from the program reaches the
  *   browser's clipboard with a "Copied" note; a read request is never
- *   answered; a refused write says how to select with the browser; while the
- *   program tracks the mouse, the toolbar says how to select with the browser.
+ *   answered; a write from a background tab, one over 1 MiB, or one holding a
+ *   control character is dropped whole and the clipboard keeps what it had; a
+ *   refused write says how to select with the browser; while the program
+ *   tracks the mouse, the toolbar says how to select with the browser.
  *
  * The jsdom counterparts are __tests__/Terminal.replay-complete.test.tsx,
  * __tests__/Terminal.osc52.test.tsx and __tests__/osc52.test.ts. Screenshots go
@@ -83,6 +85,44 @@ test.describe('#2149: OSC 52 clipboard writes', () => {
     const sent = (await page.evaluate(() => (window as unknown as Win).__pty.frames)).slice(sentBefore);
     expect(sent.join('')).not.toContain('52;');
     expect(await page.locator('.terminal-clipboard-note').count()).toBe(0);
+  });
+
+  const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+  const own = 'the person\'s own clipboard';
+
+  test('a write from a terminal in a background tab is dropped, and not written when the tab is shown again', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openTerminal(page);
+    await page.evaluate((text) => navigator.clipboard.writeText(text), own);
+    // As the dashboard does with a background tab: still mounted, under display: none.
+    await page.evaluate(() => { document.getElementById('root')!.style.display = 'none'; });
+    await osc52(page, Buffer.from('from the background').toString('base64'));
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { document.getElementById('root')!.style.display = ''; });
+    await page.locator('.xterm-helper-textarea').focus();
+    await page.waitForTimeout(500);
+    expect(await clipboard(page)).toBe(own);
+    await expect(page.locator('.terminal-clipboard-note')).toHaveCount(0);
+  });
+
+  test('a write over 1 MiB is dropped whole, with a note; the clipboard keeps what it had', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openTerminal(page);
+    await page.evaluate((text) => navigator.clipboard.writeText(text), own);
+    await osc52(page, Buffer.from('a'.repeat(1024 * 1024 + 1)).toString('base64'));
+    await expect(page.locator('.terminal-clipboard-note')).toHaveText('Not copied: the selection is larger than 1 MiB');
+    expect(await clipboard(page)).toBe(own);
+  });
+
+  test('a write holding a control character is dropped whole, with a note: plain text only', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openTerminal(page);
+    await page.evaluate((text) => navigator.clipboard.writeText(text), own);
+    // The end of a bracketed paste, then a command: pasted into a terminal, it would run.
+    await osc52(page, Buffer.from('ls\x1b[201~echo pwned\r').toString('base64'));
+    await expect(page.locator('.terminal-clipboard-note')).toHaveText('Not copied: the selection holds control characters');
+    await shot(page, 'bugfix-2149-control-characters');
+    expect(await clipboard(page)).toBe(own);
   });
 
   test('a write the browser refuses says how to select with the browser instead', async ({ page }) => {

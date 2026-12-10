@@ -65,6 +65,7 @@ const b64 = (text: string) => btoa(text);
 
 describe('the web terminal honours OSC 52 clipboard writes (Issue #2149)', () => {
   let writeText: ReturnType<typeof vi.fn>;
+  let write: ReturnType<typeof vi.fn>;
   let container: HTMLElement;
 
   beforeEach(() => {
@@ -72,7 +73,8 @@ describe('the web terminal honours OSC 52 clipboard writes (Issue #2149)', () =>
     writeParsed = null;
     modes = { mouseTrackingMode: 'none' };
     writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    write = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText, write }, configurable: true });
     Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
     ({ container } = render(<Terminal wsPath="/ws/terminal/t1" />));
   });
@@ -94,7 +96,29 @@ describe('the web terminal honours OSC 52 clipboard writes (Issue #2149)', () =>
     focusPane();
     await act(async () => { expect(oscHandlers.get(52)!(`c;${b64('from the program')}`)).toBe(true); });
     expect(writeText).toHaveBeenCalledWith('from the program');
+    // Plain text only: never the clipboard's rich write.
+    expect(write).not.toHaveBeenCalled();
     expect(container.querySelector('.terminal-clipboard-note')?.textContent).toBe('Copied');
+  });
+
+  it('drops a write from a terminal in a background tab, and does not keep it for when the tab is shown', async () => {
+    focusPane();
+    // The dashboard keeps a background tab's terminal mounted under display: none.
+    container.style.display = 'none';
+    await act(async () => { expect(oscHandlers.get(52)!(`c;${b64('from the background')}`)).toBe(true); });
+    expect(writeText).not.toHaveBeenCalled();
+    expect(container.querySelector('.terminal-clipboard-note')).toBeNull();
+    container.style.display = '';
+    await act(async () => { await Promise.resolve(); });
+    expect(writeText).not.toHaveBeenCalled();
+    // Once shown, its next write is copied: the earlier one was dropped, not queued.
+    await act(async () => { oscHandlers.get(52)!(`c;${b64('once shown')}`); });
+    expect(writeText.mock.calls).toEqual([['once shown']]);
+  });
+
+  it('drops a write from a pane without focus', async () => {
+    await act(async () => { oscHandlers.get(52)!(`c;${b64('x')}`); });
+    expect(writeText).not.toHaveBeenCalled();
   });
 
   it('a write the browser refuses shows how to select with the browser instead', async () => {

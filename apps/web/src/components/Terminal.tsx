@@ -14,7 +14,7 @@ import { pasteImageFailureNotice } from '../lib/paste-image.js';
 import { ScrollController } from '../lib/scrollController.js';
 import { EscapeBuffer } from '../lib/escapeBuffer.js';
 import { attachImeInput, type ImeInputBridge } from '../lib/imeInput.js';
-import { handleOsc52, nativeSelectKey } from '../lib/osc52.js';
+import { handleOsc52, nativeSelectKey, paneIsSeen } from '../lib/osc52.js';
 import { BackoffController, classifyUpgradeError } from '@cluesmith/codev-sdk/reconnect-policy';
 import { terminalWsProtocols } from '@cluesmith/codev-types';
 
@@ -387,7 +387,8 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     const osc52Disposable = term.parser.registerOscHandler(52, (data) => {
       const clipboard = window.isSecureContext ? navigator.clipboard : undefined;
       void handleOsc52(data, {
-        focused: !!containerRef.current?.contains(document.activeElement),
+        // Decided now, as the sequence is parsed: a write from a pane not seen is dropped.
+        seen: paneIsSeen(containerRef.current),
         writeText: clipboard?.writeText ? (text) => clipboard.writeText(text) : null,
         selectKey,
       }).then((note) => { if (note) showClipboardNote(note); });
