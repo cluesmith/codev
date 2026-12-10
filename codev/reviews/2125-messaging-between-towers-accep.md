@@ -380,6 +380,19 @@ project was **not** in the owner's review-at-PR-only trial. Porch ran a review p
 
 ## Flaky Tests
 
+### Found on the first Linux CI run: devvm's workspace was where Tower does not list one
+
+`peer-reads.e2e` and `peer-coordinator-walkthrough.e2e` first ran on Linux CI in the PR. 9 tests
+failed with every machine read answering `workspaces: []`; they never failed on macOS. They put
+devvm's workspace under `tmpdir()`, which is `/tmp` on Linux. `isTempDirectory` treats anything
+under `/tmp/` as a temp directory on POSIX, and Tower leaves those out of its listings. On macOS
+`tmpdir()` is under `/var/folders`, and giving devvm its own TMPDIR was enough there. This was not
+flakiness and not a product fault: it failed every time on Linux, because of where the tests put
+the workspace. The workspace (and the 401 the paging tests put on record) now goes where the other
+e2e files put one Tower must list, a mkdtemp folder under `~/.agent-farm/test-workspaces`, removed
+in afterAll (c09e6e96f). A workspace there has its terminals reconnected on a restart, so devvm's
+restarts deactivate it first.
+
 ### Found and fixed: a timing assumption in the two-Tower e2e files, this project's new walkthrough included
 
 `peer-walkthrough.e2e.test.ts` (Spec 1967's) "steps 1 to 9" failed once, in phase 2, on the first
