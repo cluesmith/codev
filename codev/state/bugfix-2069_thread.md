@@ -75,3 +75,15 @@ Issue #2069: peer-pipeline.test.ts "a backlog of held mail" fails on Windows ins
 - Architect (main) ruled on porch's local check: run it once, when code is done, load <= 18 read first,
   `pnpm install --frozen-lockfile`, Node 26.3.1 first on PATH while PR 2165 is unmerged (issue 2161's
   uncaught errors under the PATH Node).
+  - Ran it: load 4.9, Node 26.3.1 first on PATH; build 30 s, full codev suite 362 s, both green.
+
+## 2026-12-09 pr
+
+- PR #2173. CMAP: codex APPROVE (no issues); claude APPROVE with minor points, taken in efe93c2b0:
+  the test databases now refuse to run unless WAL took (the slow path must not return silently;
+  note production's db/index.ts only warns there, not throws as the review said); the stand-in's
+  header names its departure from a real cloud (never closes an idle connection); IDLE_MS's comment
+  says it tracks Node's default.
+- Main moved (PR 2165 merged, 9027c79e2): merged into the branch at d13a59971, no conflicts (main's
+  stand-in hunks are elsewhere). x10 runs on superseded heads cancelled (48487235685, 48487444429).
+- Final x10 of windows.yml's unit job on efe93c2b0: probe/2069-h, run 48487673870.
