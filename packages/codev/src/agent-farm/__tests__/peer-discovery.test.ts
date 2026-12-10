@@ -663,7 +663,7 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
         expect(r.stored()).toBe(0);
       });
 
-      it('refuses a cursor this Tower did not make, or one made over 10 minutes ago, as malformed, counted against the limit', async () => {
+      it('refuses a cursor this Tower did not make for the asking Tower, or one made over 10 minutes ago, as malformed, counted against the limit', async () => {
         readGrant('read');
         r.readSources = { ...r.readSources, agents: async () => largeReport() };
         const forged = await r.ask(r.read({ what: 'agents', page: 'AAAA' }));
@@ -679,6 +679,16 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
         expect((await r.ask(r.query({ read: { what: 'machine', page: next }, sentAt: r.clock.now }))).answer.detail).toBe(
           'The page cursor was made for another read or another workspace: ask for the read again',
         );
+        // Made for mbp: studio, granted the same read, cannot follow it.
+        readGrant('read', STUDIO);
+        const fromStudio = r.query({ read: { what: 'agents', page: next }, sentAt: r.clock.now, statement: { fromTowerId: STUDIO, fromTowerSlug: 'studio' } });
+        expect((await r.ask(fromStudio)).answer).toEqual({
+          v: 1,
+          outcome: 'refused',
+          reason: 'malformed',
+          detail: 'The page cursor is not one this Tower made: ask for the read again',
+        });
+        expect((await r.ask(r.query({ read: { what: 'agents', page: next }, sentAt: r.clock.now }))).answer.outcome).toBe('answered');
       });
 
       it('answers nothing when the kept cursor key is damaged, and says so in the log', async () => {

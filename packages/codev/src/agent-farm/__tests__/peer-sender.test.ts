@@ -742,11 +742,11 @@ class Reading {
       const workspace = payload.workspace ?? null;
       let position = null;
       if (payload.page !== undefined) {
-        const opened = openCursor(payload.page, { read, workspace, key, now: this.now });
+        const opened = openCursor(payload.page, { read, workspace, key, now: this.now, asker: SELF });
         if (!opened.ok) return { called: true, answer: readAnswer(200, { outcome: 'refused', reason: 'malformed', detail: opened.detail }, read) };
         position = opened.position;
       }
-      const { json } = pageRead(projection, { workspace, position, key, now: this.now });
+      const { json } = pageRead(projection, { workspace, position, key, now: this.now, asker: SELF });
       return { called: true, answer: readAnswer(200, JSON.parse(json) as Record<string, unknown>, read) };
     };
   }

@@ -22,8 +22,8 @@
  * id; a machine read's agents architects first, then builders; decision items in file order.
  *
  * Pages (section 6, "Pages"): {@link pageRead} cuts a read into answers of whole entries under the
- * 65 536-byte cap, each but the last with a cursor signed by this Tower ({@link openCursor} reads
- * one back), and {@link joinReadPages} joins them again at the asking Tower.
+ * 65 536-byte cap, each but the last with a cursor this Tower signs for the asking Tower ({@link openCursor}
+ * reads one back), and {@link joinReadPages} joins them again at the asking Tower.
  */
 
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
@@ -485,8 +485,16 @@ function filterHash(workspace: string | null): Buffer {
   return hashOf(workspace === null ? '\u0000' : `\u0001${workspace}`, CURSOR_FILTER_HASH_BYTES);
 }
 
-function cursorTag(record: Buffer, key: Buffer): Buffer {
-  return createHmac('sha256', key).update(record).digest().subarray(0, CURSOR_TAG_BYTES);
+/**
+ * A cursor record's tag, for the Tower the cursor was made for. The asking Tower's id is signed
+ * with the record, not stored in it, so a cursor is refused from any Tower but the one that was
+ * answered: it cannot be passed between peers, and its length does not change.
+ */
+function cursorTag(record: Buffer, key: Buffer, asker: string): Buffer {
+  const askerBytes = utf8Bytes(asker);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(askerBytes.length);
+  return createHmac('sha256', key).update(length).update(askerBytes).update(record).digest().subarray(0, CURSOR_TAG_BYTES);
 }
 
 /** A length byte and the first `max` bytes of `text`. */
@@ -495,13 +503,14 @@ function prefixField(text: string, max: number): Buffer {
   return Buffer.concat([Buffer.from([prefix.length]), prefix]);
 }
 
-/** The cursor of the page after one that ended at `last`, made `now`. */
+/** The cursor of the page after one that ended at `last`, made `now` for the Tower `asker`. */
 function encodeCursor(
   read: PeerReadName,
   workspace: string | null,
   last: { path: string; inner: InnerKey | null; fileVersion: string | null },
   key: Buffer,
   now: number,
+  asker: string,
 ): string {
   const issued = Math.floor(now / 1000);
   if (!Number.isSafeInteger(issued) || issued < 0 || issued > 0xffff_ffff) throw new Error(`reads: a cursor cannot carry the time ${now}`);
@@ -526,7 +535,7 @@ function encodeCursor(
     fields.push(Buffer.from([CURSOR_INNER_CODES[inner.kind]]), hashOf(inner.name), prefixField(inner.name, CURSOR_NAME_PREFIX_BYTES));
   }
   const record = Buffer.concat(fields);
-  const text = Buffer.concat([record, cursorTag(record, key)]).toString('base64url');
+  const text = Buffer.concat([record, cursorTag(record, key, asker)]).toString('base64url');
   if (text.length > PEER_READ_MAX_CURSOR_CHARS) throw new Error(`reads: a cursor of ${text.length} characters is over the limit`);
   return text;
 }
@@ -559,16 +568,19 @@ const CURSOR_OTHER_READ = 'The page cursor was made for another read or another 
 const CURSOR_STALE = `The page cursor is more than ${READ_CURSOR_TTL_MS / 60_000} minutes old: ask for the read again`;
 
 /**
- * A page cursor read back (Spec 2125 section 6): its tag verified under this Tower's key, then its
- * record parsed, then held to the query: the same read and `workspace` filter, and made at most
+ * A page cursor read back (Spec 2125 section 6): its tag verified under this Tower's key for the
+ * asking Tower, then its record parsed, then held to the query: the same read and `workspace` filter, and made at most
  * {@link READ_CURSOR_TTL_MS} from `now`. Anything else is refused, with a `detail` for the asker;
  * the query is refused `malformed`.
  */
-export function openCursor(text: string, query: { read: PeerReadName; workspace: string | null; key: Buffer; now: number }): CursorCheck {
+export function openCursor(
+  text: string,
+  query: { read: PeerReadName; workspace: string | null; key: Buffer; now: number; asker: string },
+): CursorCheck {
   const bytes = Buffer.from(text, 'base64url');
   if (bytes.toString('base64url') !== text || bytes.length <= CURSOR_TAG_BYTES) return { ok: false, detail: CURSOR_NOT_MADE_HERE };
   const record = bytes.subarray(0, bytes.length - CURSOR_TAG_BYTES);
-  if (!timingSafeEqual(cursorTag(record, query.key), bytes.subarray(bytes.length - CURSOR_TAG_BYTES))) {
+  if (!timingSafeEqual(cursorTag(record, query.key, query.asker), bytes.subarray(bytes.length - CURSOR_TAG_BYTES))) {
     return { ok: false, detail: CURSOR_NOT_MADE_HERE };
   }
   let parsed: { read: number; filter: Buffer; issued: number; position: CursorPosition };
@@ -743,14 +755,14 @@ export interface ReadPageAnswer {
  * (`decisions`). A workspace whose entries do not all fit is split, the page ending inside it, and
  * the next page continues it marked `continued: true`. The `machine` read's machine-wide fields are
  * on every page, its per-workspace lists hold only that page's workspaces. A page that is not the
- * last carries `next`, a cursor naming its last entry, signed with `key` and made `now`.
+ * last carries `next`, a cursor naming its last entry, signed with `key` for the Tower `asker` and made `now`.
  *
  * Throws when a single entry and the machine-wide fields do not fit one answer, which section 6's
  * bounds do not allow: a page must make progress.
  */
 export function pageRead(
   projection: ReadProjection,
-  options: { workspace: string | null; position: CursorPosition | null; key: Buffer; now: number },
+  options: { workspace: string | null; position: CursorPosition | null; key: Buffer; now: number; asker: string },
 ): ReadPageAnswer {
   const { result } = projection;
   const read = result.read;
@@ -826,7 +838,7 @@ export function pageRead(
     lastWhole = workspace.path;
   }
 
-  const page = envelope(next === null ? null : encodeCursor(read, options.workspace, next, options.key, options.now));
+  const page = envelope(next === null ? null : encodeCursor(read, options.workspace, next, options.key, options.now, options.asker));
   const json = readPageJson(page);
   const bytes = utf8Bytes(json).length;
   if (bytes > PEER_MAX_ANSWER_BYTES) throw new ReadUnpageable(`reads: a page of the ${read} read came to ${bytes} bytes, over the cap`);

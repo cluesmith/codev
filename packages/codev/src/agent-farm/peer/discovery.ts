@@ -40,8 +40,8 @@
  *    naming the capability.
  * 2. The same per-peer limit as discovery, taken before the read is built, so a refusal past
  *    this point (`malformed`, `no-such-agent`, `busy`) counts against it: each page is one query.
- * 3. A `page` cursor this Tower did not make, made for another read or `workspace`, or made more
- *    than 10 minutes ago, is `malformed`, said in `detail` (`openCursor` in `reads.ts`).
+ * 3. A `page` cursor this Tower did not make for the asking Tower, made for another read or
+ *    `workspace`, or made more than 10 minutes ago, is `malformed`, said in `detail` (`openCursor` in `reads.ts`).
  * 4. A `workspace` that no workspace here answers to is `no-such-agent`, said in `detail`.
  * 5. The read is built from this Tower's projection (`reads.ts`) within 4 seconds, or what is left
  *    of the answer deadline if less; past that, `busy` with `retryAfterSec`, and the build runs on.
@@ -327,7 +327,13 @@ async function answerRead({ deps, request, registration, considered, grants }: Q
   }
   let position: CursorPosition | null = null;
   if (payload.page !== undefined) {
-    const opened = openCursor(payload.page, { read: payload.what, workspace: payload.workspace ?? null, key, now: deps.now() });
+    const opened = openCursor(payload.page, {
+      read: payload.what,
+      workspace: payload.workspace ?? null,
+      key,
+      now: deps.now(),
+      asker: statement.fromTowerId,
+    });
     if (!opened.ok) return refused({ outcome: 'refused', reason: 'malformed', detail: opened.detail }, admittedBy);
     position = opened.position;
   }
@@ -368,7 +374,7 @@ async function answerRead({ deps, request, registration, considered, grants }: Q
 
   let answer: ReadPageAnswer;
   try {
-    answer = pageRead(settled.value.result, { workspace: payload.workspace ?? null, position, key, now: deps.now() });
+    answer = pageRead(settled.value.result, { workspace: payload.workspace ?? null, position, key, now: deps.now(), asker: statement.fromTowerId });
   } catch (err) {
     deps.log('ERROR', `Peer: a page of the ${payload.what} read for ${statement.fromTowerSlug} could not be made (${failureOf(err)})`);
     return { failed: err, admittedBy };
