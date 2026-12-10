@@ -71,7 +71,7 @@ export async function pasteImage(
   const up = await client.pasteImage(workspacePath, result.bytes, result.mime);
   if (!up.ok || !up.path) {
     // An image over the limit was refused before sending (#2161): its message stands alone.
-    const what = up.code === 'image-too-large' ? up.error : `Image upload failed${up.error ? `: ${up.error}` : ''}`;
+    const what = up.code === 'image-too-large' && up.error ? up.error : `Image upload failed${up.error ? `: ${up.error}` : ''}`;
     pty.writeNotice(`\r\x1b[2K\x1b[31m[${what}]\x1b[0m\r\n`);
     return;
   }

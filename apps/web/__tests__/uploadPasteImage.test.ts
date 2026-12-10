@@ -41,7 +41,7 @@ describe('uploadPasteImage and the paste limit', () => {
     const upload = uploadPasteImage(new Blob([new Uint8Array(PASTE_IMAGE_MAX_BYTES + 1)], { type: 'image/png' }));
 
     await expect(upload).rejects.toBeInstanceOf(PasteImageTooLargeError);
-    await expect(upload).rejects.toThrow('Image too large: 10.0 MB, and the limit is 10 MB');
+    await expect(upload).rejects.toThrow('Image too large: 10.1 MB, and the limit is 10 MB');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

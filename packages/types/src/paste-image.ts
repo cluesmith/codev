@@ -14,7 +14,11 @@ export const PASTE_IMAGE_MAX_BYTES = 10_485_760; // 10 MiB. A literal, so the SD
 /** The limit in whole megabytes, as messages state it. */
 export const PASTE_IMAGE_MAX_MB = PASTE_IMAGE_MAX_BYTES / (1024 * 1024);
 
-/** What a person is told when an image is over the limit, before anything is sent. */
+/**
+ * What a person is told when an image is over the limit, before anything is sent. The size is
+ * rounded up, so an image just over the limit never reads as equal to it.
+ */
 export function pasteImageTooLargeMessage(bytes: number): string {
-  return `Image too large: ${(bytes / (1024 * 1024)).toFixed(1)} MB, and the limit is ${PASTE_IMAGE_MAX_MB} MB`;
+  const mb = Math.ceil((bytes / (1024 * 1024)) * 10) / 10;
+  return `Image too large: ${mb.toFixed(1)} MB, and the limit is ${PASTE_IMAGE_MAX_MB} MB`;
 }

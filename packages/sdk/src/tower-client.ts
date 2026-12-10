@@ -60,8 +60,8 @@ const TOWER_MAX_REQUEST_BYTES: typeof MAX_REQUEST_BODY_BYTES = 1_048_576;
  */
 const PASTE_IMAGE_LIMIT_BYTES: typeof PASTE_IMAGE_MAX_BYTES = 10_485_760;
 function pasteImageTooLargeMessage(bytes: number): string {
-  const mb = (n: number) => n / (1024 * 1024);
-  return `Image too large: ${mb(bytes).toFixed(1)} MB, and the limit is ${mb(PASTE_IMAGE_LIMIT_BYTES)} MB`;
+  const mb = Math.ceil((bytes / (1024 * 1024)) * 10) / 10;
+  return `Image too large: ${mb.toFixed(1)} MB, and the limit is ${PASTE_IMAGE_LIMIT_BYTES / (1024 * 1024)} MB`;
 }
 
 /** `sendMessage`'s code for a send it did not make: its request is larger than Tower reads. */

@@ -646,13 +646,15 @@ function discardRestThenClose(stream: http2.ServerHttp2Stream): void {
   const done = (): void => {
     clearTimeout(timer);
     stream.removeListener('data', onData);
+    stream.removeListener('finish', close);
   };
   const close = (): void => {
     done();
     stream.close(http2.constants.NGHTTP2_NO_ERROR);
   };
   // Past a bound: close once the answer has gone out whole. close() ends the answer where it is,
-  // and a proxied answer may still be arriving from the local server; until then, keep discarding.
+  // and a proxied answer may still be arriving from the local server; until then, keep discarding
+  // (the window is still credited back). That wait is bounded by the answer, which ends or fails.
   const stop = (): void => {
     if (stopping) return;
     stopping = true;

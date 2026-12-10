@@ -32,7 +32,7 @@ describe('TowerClient.pasteImage and the paste limit', () => {
     expect(fetchFn).not.toHaveBeenCalled();
     expect(result.ok).toBe(false);
     expect(result.code).toBe('image-too-large');
-    expect(result.error).toBe('Image too large: 10.0 MB, and the limit is 10 MB');
+    expect(result.error).toBe('Image too large: 10.1 MB, and the limit is 10 MB');
   });
 
   it('words its refusal as codev-types does, which the page and Tower use', async () => {
