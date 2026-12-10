@@ -38,7 +38,8 @@ import {
   getNextPhase,
   getPhaseChecks,
   getPhaseGate,
-  mergeDecidingPhaseIndex,
+  isTerminalPhase,
+  mergePhaseReached,
   mergePrOnRecord,
   PHASE_REVIEW_GATE_PREFIX,
   phaseReviewGate,
@@ -68,6 +69,7 @@ import { loadCheckOverrides, resolveConsultationModels, resolveVerifyLanes } fro
 import { parseLaneSkip, formatReviewerCount } from './verdict.js';
 import { notifyTerminal, gateApprovedMessage, gateNoticeCommand } from './notify.js';
 import { requestGate } from './gate-request.js';
+import { repair } from './repair.js';
 import {
   VERIFY_NOT_REQUESTED,
   VERIFY_PHASE,
@@ -167,23 +169,6 @@ export function logCheckOverrides(
 export const PR_READ_TIMEOUT_MS = 10_000;
 export const PENDING_FORGE_CONCURRENCY = 4;
 export const PENDING_FORGE_DEADLINE_MS = 30_000;
-
-/** A phase a finished protocol ends in; its file needs no forge read. */
-function isTerminalPhase(phase: string): boolean {
-  return phase === 'verified' || phase === 'complete';
-}
-
-/**
- * Whether the file has reached the phase whose gate decides the merge: the first phase carrying
- * the `pr` gate, or, for a protocol with none (MAINTAIN), its last phase. A PR that merged while
- * the file is still before that phase is a checkpoint PR, not the one the file stops short of.
- * A phase the protocol does not list counts as reached.
- */
-function mergePhaseReached(protocol: Protocol, phase: string): boolean {
-  const current = protocol.phases.findIndex((ph) => ph.id === phase);
-  if (current === -1) return true;
-  return current >= mergeDecidingPhaseIndex(protocol);
-}
 
 /** What `porch status` learns from its one forge read (Spec 1229). */
 interface StatusPrRead {
@@ -1682,6 +1667,7 @@ function printHelp(): void {
   console.log('  approve <id> <gate> --a-human-explicitly-approved-this');
   console.log('  verify <id> --ask "reason"       Record the architect\'s ask for the human\'s verify-approval (SPIR/ASPIR)');
   console.log('  verify <id> --skip "reason"      In the verify phase, on the human\'s word: finish verify without verify-approval');
+  console.log('  repair                   List every stranded record in this checkout, its merged PR and its repair (a dry run: writes nothing)');
   console.log('  rollback <id> <phase>    Rewind project to an earlier phase');
   console.log('  skip-phase <id> <plan-phase> --reason "..." --a-human-explicitly-approved-this');
   console.log('                           Drop one unbuilt plan phase from an approved plan');
@@ -1862,6 +1848,12 @@ export async function cli(args: string[]): Promise<void> {
         else await verifySkip(workspaceRoot, pid, reason);
         break;
       }
+
+      case 'repair':
+        // A dry run: nothing reaches Tower or the base, so it is not a mutating command.
+        if (rest.length > 0) throw new Error('Usage: porch repair   (a dry run: lists every stranded record and its repair)');
+        await repair(workspaceRoot);
+        break;
 
       case 'init':
         if (!rest[0] || !rest[1] || !rest[2]) {

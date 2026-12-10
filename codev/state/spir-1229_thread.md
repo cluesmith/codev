@@ -604,3 +604,71 @@ Mutation check, 2 mutants of next.ts, both killed on exactly the runs they targe
 the old last-gate ordering (merge task handed before `protocol complete` is written) fails BUGFIX,
 AIR, PIR and MAINTAIN with the base at `pr`/`review`; the old "merge first, then verify" fails the
 four SPIR/ASPIR runs with the base at `verify`. 9 cases, ~38s.
+
+## 2026-12-10 — Step 9 (repair_listing): `porch repair`, the dry run
+
+`porch/repair.ts` (new): `planRepair(workspaceRoot)` returns the listing, `formatRepairPlan` prints
+it, and `porch repair` (no arguments; `--apply` is step 10 and is a usage error until then) runs
+both. It is not a mutating command. It reads and fetches only: a remote branch whose tip is not
+local is fetched as objects (`git fetch --refmap= --no-write-fetch-head --no-auto-maintenance
+<remote> refs/heads/<b>`), which moves no ref and writes no `FETCH_HEAD`. Scope, the PR (file →
+one `recently-merged` list → `pr-search` per project), the forge budget (`pr-view` four at a time,
+10s each; `pr-search` one at a time, skipped after the first rate-limit answer), the two sources
+and the left-alone reasons follow the plan. The listing ends with the forge and git calls made.
+
+Decisions beyond the plan's text:
+- **"A worktree holding `codev/projects/<dir>`"**, read literally, is every worktree cut from the
+  base, so everything would be left alone. Read as: a builder worktree whose path names the
+  project (`detectProjectIdFromCwd`, the rule porch already uses), or any worktree with the PR's
+  head branch checked out.
+- **A PR that merged before the file reached the phase that decides the merge** is left alone,
+  "whether it ended the project is for a human (it may be a checkpoint PR)". Same rule as
+  `porch status`'s stranded line: `isTerminalPhase` and `mergePhaseReached` moved from index.ts to
+  protocol.ts so both share one function.
+- **A branch's newest record byte-identical to the base's** (a branch kept at the merged head,
+  nothing recorded after) is no later record: the record is synthesised.
+- **A remote that cannot be listed** leaves alone every merged project whose branch it might hold:
+  its copy could hold the newest record, and with it an approval. The listing names each such
+  remote once, at the top, with git's answer and what removing it would do.
+- **An answer that can't support "exactly one"** is a read failure: a `recently-merged` item
+  without a number and head branch fails the list; a `pr-search` match without a state fails
+  that search.
+- `pr-search` is used only where PRs live on GitHub (github, linear, jira); elsewhere the entry
+  says `no PR found (… pr-search cannot search by head branch on <provider>)`.
+- A shallow clone is refused (missing history would make every record look unrelated).
+- The branch stem is `builder/<protocol>-<n>`: the id less a `<protocol>-` prefix, leading
+  zeros stripped, as `afx spawn` names it.
+- `lib/pr-state-read.ts` gains `readPrView` (state and head branch, the same bounded,
+  never-throwing read); `readPrState` wraps it. `state.ts` exports `STATE_YAML_OPTIONS`, which
+  `writeState` and the synthesised record share.
+
+Tests: `spec-1229-repair.test.ts`, 9 cases, real git with two bare remotes and the step-8 fake
+forge (concepts wrapped in `sh` where a case needs a failing `pr-view`, a list missing a PR, or a
+rate-limited search). The main case strands 18 records in one checkout: restored from origin,
+from a second remote only, the newest of two remotes, and an open legacy verify ask (written back
+afterwards, it shows in `porch pending` as waiting); synthesised with no branch (found by the
+list, and by `pr-search`), a branch kept at the merged head, and a reused branch name not
+descending from the merge; left alone for an earlier-phase branch record, open PR, closed PR, no
+PR, two PRs, a worktree on the branch, a builder worktree, a failed `pr-view`, an early merge and
+an unreadable file. Refs, HEAD, FETCH_HEAD and status are snapshotted before and after and equal.
+Other cases: each branch-record check (other id, other protocol, unknown phase, unparseable, file
+removed), no head commit from `pr-view`, unknown protocol and phase; GitLab with no head search,
+and its failed list; the rate limit; an unreadable remote; a shallow clone; the CLI usage error.
+Mutation check, 10 mutants, all killed: no descent filter, no equal-to-base rule, oldest first,
+no fetch, no rate-limit skip, no worktree-by-id, no early-merge rule, no id check, no phase-order
+check, no worktree-by-branch.
+
+**The dry run on this repository** (from this worktree, branch built, real forge, once, 50s):
+410 records, 194 terminal, 216 not terminal. Forge calls: 1 `recently-merged`, 210 `pr-view`,
+2 `pr-search`. Git: 3 `ls-remote`, 0 fetches. Refs, `git status` and `FETCH_HEAD` were identical
+before and after. **All 216 were left alone:**
+- 199: `remote waleedk could not be read`. `git@github.com:waleedk/codev.git` answers
+  "ERROR: Repository not found", and under the rule above every merged project waits on it. The
+  repair cannot list a restore or a synthesis on this repository until that remote is readable
+  or removed, which is the owner's call.
+- 11: an early merge (PR merged while the file was at `fix`/`investigate`/`implement`/`specify`/
+  `hypothesis`): 0124, 1280, 1782, 494, 495, 694, bugfix-1137, -401, -472, -725, -774.
+- 4: live worktrees (1229, 1967, 2045, 2125).
+- 2: no merged PR found (671 from `builder/spir-671`; `builder-task-nhnj`).
+The run predates the listing change above (git's error was then repeated in each entry rather
+than named once); the outcomes are the same.

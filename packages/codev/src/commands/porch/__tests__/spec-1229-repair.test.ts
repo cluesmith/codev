@@ -1,0 +1,625 @@
+/**
+ * Spec 1229, S14 (test scenario 16): `porch repair`'s dry run on fixtures.
+ *
+ * Each case strands records the way porch did before Spec 1229, in a scratch repository
+ * (`helpers/real-repo.ts`: a bare `origin` and a clone of it, the checkout the repair runs in).
+ * A second clone plays the builders: it cuts each project's branch from `main`, commits the
+ * record the PR carries, merges the branch into `main` with `git merge --no-ff`, and then commits
+ * the records porch used to write after the merge, pushed to `origin` or to a second remote. The
+ * scratch forge (`helpers/scratch-forge.ts`) holds the PRs; its `gh`/`glab`/`tea` traps are first
+ * on PATH and every case asserts none ran.
+ *
+ * What is asserted: each record's outcome and reason; restored bytes equal to the branch's; a
+ * synthesised record differing from the base's only in `phase` and `context.repair`; the forge
+ * and git calls made; and the checkout left as it was (refs, HEAD, FETCH_HEAD, status).
+ *
+ * POSIX only: the forge's concepts are `sh` scripts.
+ */
+
+import { describe, it, expect, vi } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import * as yaml from 'js-yaml';
+import { cli, pending } from '../index.js';
+import { builderBranchStem, formatRepairPlan, isProjectBranch, planRepair, type RepairEntry, type RepairOutcome, type RepairPlan } from '../repair.js';
+import { STATE_YAML_OPTIONS } from '../state.js';
+import { setPrStateReaderForTests } from '../../../lib/pr-state-read.js';
+import { REAL_GIT } from '../../check/__tests__/helpers/git-fixture.js';
+import { useRealRepo, type RealRepo } from './helpers/real-repo.js';
+import { createScratchForge, type ScratchForge } from './helpers/scratch-forge.js';
+
+const REPO = path.resolve(__dirname, '../../../../../../');
+const PROTOCOLS = ['bugfix', 'air', 'pir', 'spir'] as const;
+
+const STARTED = '2026-07-01T09:00:00.000Z';
+const REQUESTED = '2026-07-20T09:00:00.000Z';
+/** The day every PR merges. */
+const MERGED_AT = '2026-07-22T12:00:00Z';
+/** Commits before the merge, and the records written after it. */
+const BEFORE_MERGE = '2026-07-22T11:00:00Z';
+const AFTER_MERGE = '2026-07-22T13:00:00Z';
+const LATER = '2026-07-23T09:00:00Z';
+
+/** A status.yaml as porch writes it. */
+function record(id: string, protocol: string, phase: string, gates: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
+  return yaml.dump({
+    id,
+    title: 'repair-fixture',
+    protocol,
+    phase,
+    plan_phases: [],
+    current_plan_phase: null,
+    gates,
+    iteration: 1,
+    build_complete: false,
+    history: [],
+    started_at: STARTED,
+    updated_at: REQUESTED,
+    ...extra,
+  }, STATE_YAML_OPTIONS);
+}
+
+const requested = (extra: Record<string, unknown> = {}) => ({ status: 'pending', requested_at: REQUESTED, ...extra });
+const approved = (extra: Record<string, unknown> = {}) => ({ status: 'approved', requested_at: REQUESTED, approved_at: BEFORE_MERGE, ...extra });
+
+/** Overrides of the scratch forge's concepts, as `sh` scripts wrapping its own. */
+interface ForgeWrappers {
+  /** PR numbers whose `pr-view` fails with a server error. */
+  failView?: number[];
+  /** PR numbers `recently-merged` leaves out, as a list capped at 1,000 would. */
+  hideFromMergedList?: number[];
+  /** `pr-search` answers every query with GitHub's rate-limit error. */
+  rateLimitSearch?: boolean;
+}
+
+function wrap(forge: ScratchForge, concept: string, body: string): void {
+  const script = path.join(forge.dir, `${concept}-wrapped.sh`);
+  fs.writeFileSync(script, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  forge.config[concept] = script;
+}
+
+/** The shipped protocols and the forge's configuration on `main`, pushed; the forge read through the scratch forge. */
+function setUp(repo: RealRepo, wrappers: ForgeWrappers = {}): ScratchForge {
+  const forge = createScratchForge(repo.root, repo.origin);
+  const own = { ...forge.config };
+  if (wrappers.failView) {
+    const cases = wrappers.failView.map((n) => `"${n}"`).join('|');
+    wrap(forge, 'pr-view', `case "$CODEV_PR_NUMBER" in ${cases}) echo "fake forge: server error" >&2; exit 1;; esac\nexec ${own['pr-view']}`);
+  }
+  if (wrappers.hideFromMergedList) {
+    const filter = `let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{const hide=${JSON.stringify(wrappers.hideFromMergedList)};process.stdout.write(JSON.stringify(JSON.parse(s).filter((p)=>!hide.includes(p.number))))})`;
+    wrap(forge, 'recently-merged', `${own['recently-merged']} | "${process.execPath}" -e '${filter}'`);
+  }
+  if (wrappers.rateLimitSearch) {
+    wrap(forge, 'pr-search', 'echo "GraphQL: API rate limit exceeded for user ID 1." >&2\nexit 1');
+  }
+  const files: Record<string, string> = {};
+  for (const name of PROTOCOLS) {
+    files[`codev/protocols/${name}/protocol.json`] = fs.readFileSync(path.join(REPO, 'codev-skeleton/protocols', name, 'protocol.json'), 'utf-8');
+  }
+  files['.codev/config.json'] = JSON.stringify({ forge: forge.config, porch: { consultation: { models: 'none' } } }, null, 2);
+  repo.commit(repo.checkout, files, 'shipped protocols and the scratch forge');
+  repo.git(repo.checkout, 'push', '-q', 'origin', 'main');
+  vi.stubEnv('PATH', `${forge.trapBin}${path.delimiter}${process.env.PATH ?? ''}`);
+  setPrStateReaderForTests(null);
+  return forge;
+}
+
+/** A record written after the merge, and the remotes its branch is pushed to. */
+interface AfterMerge {
+  content: string;
+  at: string;
+  remotes: string[];
+}
+
+interface Strand {
+  dir: string;
+  branch: string;
+  /** The record the PR carries to `main`. */
+  base: string;
+  pr: number;
+  after?: AfterMerge[];
+  /** The forge deletes the branch on `origin` once everything is pushed. */
+  deleteOnOrigin?: boolean;
+}
+
+/** The builders' clone: cuts branches, merges them into `main`, pushes the records after the merge. */
+class Builders {
+  readonly dir: string;
+
+  constructor(private readonly repo: RealRepo, private readonly forge: ScratchForge, remotes: Record<string, string> = {}) {
+    this.dir = path.join(repo.root, 'builders');
+    repo.git(repo.root, 'clone', '-q', repo.origin, this.dir);
+    for (const [name, url] of Object.entries(remotes)) repo.git(this.dir, 'remote', 'add', name, url);
+  }
+
+  /** Git with the author and committer dates set to `at`. */
+  gitAt(at: string, ...args: string[]): string {
+    return execFileSync(REAL_GIT, args, {
+      cwd: this.dir,
+      env: { ...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at },
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+  }
+
+  commitAt(at: string, files: Record<string, string>, message: string): string {
+    for (const [rel, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(this.dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(this.dir, rel), content);
+      this.repo.git(this.dir, 'add', '--', rel);
+    }
+    this.gitAt(at, 'commit', '-q', '-m', message);
+    return this.gitAt(at, 'rev-parse', 'HEAD');
+  }
+
+  private onMain(): void {
+    this.repo.git(this.dir, 'switch', '-q', 'main');
+    this.repo.git(this.dir, 'pull', '-q', '--ff-only', 'origin', 'main');
+  }
+
+  /** Records committed straight on `main` (projects whose PR never merged, or have none). */
+  onBase(files: Record<string, string>): void {
+    this.onMain();
+    this.commitAt(BEFORE_MERGE, files, 'records on main');
+    this.repo.git(this.dir, 'push', '-q', 'origin', 'main');
+  }
+
+  /**
+   * Force-push `branch` on origin to a commit that does not descend from what was merged: cut
+   * from `main`'s first commit, holding `content` at `file`.
+   */
+  unrelatedTip(branch: string, file: string, content: string): void {
+    const first = this.repo.git(this.dir, 'rev-list', '--max-parents=0', 'main').trim();
+    this.repo.git(this.dir, 'switch', '-q', '-c', `${branch}-reused`, first);
+    this.commitAt(LATER, { [file]: content }, 'an unrelated commit on a reused branch name');
+    this.repo.git(this.dir, 'push', '-q', '--force', 'origin', `HEAD:refs/heads/${branch}`);
+    this.repo.git(this.dir, 'switch', '-q', 'main');
+  }
+
+  /** A project whose PR merged with `base`, then records written after the merge. Returns the merged head. */
+  strand(s: Strand): string {
+    const file = `codev/projects/${s.dir}/status.yaml`;
+    this.onMain();
+    this.repo.git(this.dir, 'switch', '-q', '-c', s.branch);
+    const head = this.commitAt(BEFORE_MERGE, { [file]: s.base }, `${s.dir}: the record the PR carries`);
+    this.repo.git(this.dir, 'push', '-q', 'origin', s.branch);
+    this.repo.git(this.dir, 'switch', '-q', 'main');
+    this.gitAt(MERGED_AT, 'merge', '-q', '--no-ff', '-m', `Merge pull request #${s.pr} from ${s.branch}`, s.branch);
+    this.repo.git(this.dir, 'push', '-q', 'origin', 'main');
+    const mergeCommit = this.gitAt(MERGED_AT, 'rev-parse', 'HEAD');
+    this.repo.git(this.dir, 'switch', '-q', s.branch);
+    for (const a of s.after ?? []) {
+      this.commitAt(a.at, { [file]: a.content }, `${s.dir}: a record written after the merge`);
+      for (const remote of a.remotes) this.repo.git(this.dir, 'push', '-q', remote, s.branch);
+    }
+    this.repo.git(this.dir, 'switch', '-q', 'main');
+    if (s.deleteOnOrigin) this.repo.git(this.dir, 'push', '-q', 'origin', '--delete', s.branch);
+    this.forge.addPr({ number: s.pr, headRefName: s.branch, state: 'MERGED', mergedAt: MERGED_AT, mergedHeadOid: head, mergeCommit });
+    return head;
+  }
+}
+
+/** Everything a dry run must leave as it was. */
+function snapshot(repo: RealRepo, checkout = repo.checkout) {
+  const gitDir = path.resolve(checkout, repo.git(checkout, 'rev-parse', '--git-dir').trim());
+  const fetchHead = path.join(gitDir, 'FETCH_HEAD');
+  return {
+    refs: repo.git(checkout, 'for-each-ref', '--format=%(refname) %(objectname) %(symref)'),
+    head: fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf-8'),
+    fetchHead: fs.existsSync(fetchHead) ? fs.readFileSync(fetchHead, 'utf-8') : null,
+    status: repo.git(checkout, '--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=all'),
+  };
+}
+
+function entry(plan: RepairPlan, dir: string): RepairEntry {
+  const found = plan.entries.find((e) => e.dir === dir);
+  if (!found) throw new Error(`no entry for ${dir}; entries: ${plan.entries.map((e) => e.dir).join(', ')}`);
+  return found;
+}
+
+function outcome<K extends RepairOutcome['kind']>(plan: RepairPlan, dir: string, kind: K): Extract<RepairOutcome, { kind: K }> {
+  const o = entry(plan, dir).outcome;
+  expect(o.kind, `${dir}: ${JSON.stringify(o.kind === 'left alone' ? o.reason : o.kind)}`).toBe(kind);
+  return o as Extract<RepairOutcome, { kind: K }>;
+}
+
+function leftAlone(plan: RepairPlan, dir: string): string {
+  return outcome(plan, dir, 'left alone').reason;
+}
+
+describe('builderBranchStem and isProjectBranch', () => {
+  it('names the branch afx spawn cut, and matches it exactly or with a dash suffix', () => {
+    expect(builderBranchStem('spir', '1229')).toBe('builder/spir-1229');
+    expect(builderBranchStem('bugfix', 'bugfix-1224')).toBe('builder/bugfix-1224');
+    expect(builderBranchStem('spir', '0120')).toBe('builder/spir-120');
+    expect(isProjectBranch('builder/bugfix-12', 'builder/bugfix-12')).toBe(true);
+    expect(isProjectBranch('builder/bugfix-12-fix-the-thing', 'builder/bugfix-12')).toBe(true);
+    expect(isProjectBranch('builder/bugfix-123', 'builder/bugfix-12')).toBe(false);
+  });
+});
+
+describe('planRepair outside the real-IO opt-in', () => {
+  it('refuses: its git and forge reads are off under test', async () => {
+    await expect(planRepair(process.cwd())).rejects.toThrow(/off under test without CODEV_PORCH_TEST_REAL_IO=1/);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, S14, scenario 16)', () => {
+  const getRepo = useRealRepo();
+
+  it('lists every stranded record with the right outcome, and changes nothing', async () => {
+    const repo = getRepo();
+    const forge = setUp(repo, { failView: [22], hideFromMergedList: [23] });
+    const fork = repo.addRemote('fork');
+    const b = new Builders(repo, forge, { fork });
+
+    // 201: the records after the merge on origin; restored byte for byte.
+    const done201 = record('bugfix-201', 'bugfix', 'verified', { pr: approved({ pr: 11 }) });
+    b.strand({
+      dir: 'bugfix-201-origin-record', branch: 'builder/bugfix-201', pr: 11,
+      base: record('bugfix-201', 'bugfix', 'pr', { pr: requested({ pr: 11 }) }),
+      after: [
+        { content: record('bugfix-201', 'bugfix', 'pr', { pr: approved({ pr: 11 }) }), at: AFTER_MERGE, remotes: ['origin'] },
+        { content: done201, at: LATER, remotes: ['origin'] },
+      ],
+    });
+
+    // 202: a legacy record (PR only in pr_history); the record after the merge only on the fork,
+    // and the branch deleted on origin.
+    const history202 = { pr_history: [{ phase: 'pr', pr_number: 12, branch: 'builder/air-202', created_at: REQUESTED }] };
+    const done202 = record('202', 'air', 'verified', { pr: approved() }, history202);
+    b.strand({
+      dir: '202-fork-record', branch: 'builder/air-202', pr: 12,
+      base: record('202', 'air', 'pr', { pr: requested() }, history202),
+      after: [{ content: done202, at: AFTER_MERGE, remotes: ['fork'] }],
+      deleteOnOrigin: true,
+    });
+
+    // 203: the branch's newest record is at an earlier phase than the base's: left alone.
+    b.strand({
+      dir: '203-invalid-record', branch: 'builder/pir-203', pr: 13,
+      base: record('203', 'pir', 'review', { 'plan-approval': approved(), 'dev-approval': approved(), pr: requested({ pr: 13 }) }),
+      after: [{ content: record('203', 'pir', 'implement', { 'plan-approval': approved() }), at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+
+    // 204: a legacy SPIR whose verify-approval was requested after the merge and never decided.
+    const gates204 = { 'spec-approval': approved(), 'plan-approval': approved(), pr: approved({ pr: 14 }) };
+    const asked204 = record('204', 'spir', 'verify', { ...gates204, 'verify-approval': { status: 'pending', requested_at: AFTER_MERGE } });
+    b.strand({
+      dir: '204-open-verify-ask', branch: 'builder/spir-204', pr: 14,
+      base: record('204', 'spir', 'review', { ...gates204, 'verify-approval': { status: 'pending' } }),
+      after: [{ content: asked204, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+
+    // 205: no PR in the file, a slugged branch, deleted after the merge: synthesised.
+    const base205 = record('bugfix-205', 'bugfix', 'pr', { pr: requested() });
+    b.strand({ dir: 'bugfix-205-no-branch', branch: 'builder/bugfix-205-fix-the-thing', pr: 15, base: base205, deleteOnOrigin: true });
+
+    // 213: as 205, but the merged list leaves the PR out, so pr-search finds it.
+    const base213 = record('bugfix-213', 'bugfix', 'pr', { pr: requested() });
+    b.strand({ dir: 'bugfix-213-found-by-search', branch: 'builder/bugfix-213', pr: 23, base: base213, deleteOnOrigin: true });
+
+    // 217: the branch kept on origin, but nothing recorded after the merge: synthesised.
+    const base217 = record('bugfix-217', 'bugfix', 'pr', { pr: requested({ pr: 27 }) });
+    b.strand({ dir: 'bugfix-217-branch-at-merge', branch: 'builder/bugfix-217', pr: 27, base: base217 });
+
+    // 218: the branch name reused after the merge, its tip not descending from the merged head:
+    // that record is no repair of this project, so it is synthesised.
+    const base218 = record('bugfix-218', 'bugfix', 'pr', { pr: requested({ pr: 28 }) });
+    b.strand({ dir: 'bugfix-218-reused-branch', branch: 'builder/bugfix-218', pr: 28, base: base218 });
+    b.unrelatedTip('builder/bugfix-218', 'codev/projects/bugfix-218-reused-branch/status.yaml',
+      record('bugfix-218', 'bugfix', 'verified', { pr: approved({ pr: 28 }) }));
+
+    // 219: an older record on origin (fetched), a newer one on the fork (not fetched): the newest wins.
+    const older219 = record('219', 'air', 'pr', { pr: approved({ pr: 30 }) });
+    const newer219 = record('219', 'air', 'verified', { pr: approved({ pr: 30 }) });
+    b.strand({
+      dir: '219-newest-wins', branch: 'builder/air-219', pr: 30,
+      base: record('219', 'air', 'pr', { pr: requested({ pr: 30 }) }),
+      after: [
+        { content: older219, at: AFTER_MERGE, remotes: ['origin', 'fork'] },
+        { content: newer219, at: LATER, remotes: ['fork'] },
+      ],
+    });
+
+    // 210: merged, but a worktree has the PR's branch checked out.
+    b.strand({
+      dir: 'bugfix-210-branch-checked-out', branch: 'builder/bugfix-210', pr: 20,
+      base: record('bugfix-210', 'bugfix', 'pr', { pr: requested({ pr: 20 }) }),
+    });
+
+    // 212: merged, but pr-view fails for it.
+    b.strand({
+      dir: '212-view-fails', branch: 'builder/pir-212', pr: 22,
+      base: record('212', 'pir', 'review', { 'plan-approval': approved(), 'dev-approval': approved(), pr: requested({ pr: 22 }) }),
+    });
+
+    const someCommit = repo.git(repo.checkout, 'rev-parse', 'HEAD').trim();
+    forge.addPr({ number: 16, headRefName: 'builder/air-206', state: 'OPEN' });
+    forge.addPr({ number: 17, headRefName: 'builder/air-207', state: 'CLOSED' });
+    forge.addPr({ number: 19, headRefName: 'builder/bugfix-209', state: 'MERGED', mergedAt: MERGED_AT, mergedHeadOid: someCommit });
+    forge.addPr({ number: 29, headRefName: 'builder/bugfix-209-again', state: 'MERGED', mergedAt: MERGED_AT, mergedHeadOid: someCommit });
+    forge.addPr({ number: 21, headRefName: 'builder/air-211', state: 'MERGED', mergedAt: MERGED_AT, mergedHeadOid: someCommit });
+    forge.addPr({ number: 24, headRefName: 'builder/spir-214', state: 'MERGED', mergedAt: MERGED_AT, mergedHeadOid: someCommit });
+    b.onBase({
+      'codev/projects/206-open-pr/status.yaml': record('206', 'air', 'pr', { pr: requested({ pr: 16 }) }),
+      'codev/projects/207-closed-pr/status.yaml': record('207', 'air', 'pr', { pr: requested() }, {
+        pr_history: [{ phase: 'pr', pr_number: 17, branch: 'builder/air-207', created_at: REQUESTED }],
+      }),
+      'codev/projects/bugfix-208-no-pr/status.yaml': record('bugfix-208', 'bugfix', 'pr', { pr: requested() }),
+      'codev/projects/bugfix-209-two-prs/status.yaml': record('bugfix-209', 'bugfix', 'pr', { pr: requested() }),
+      'codev/projects/211-builder-worktree/status.yaml': record('211', 'air', 'pr', { pr: requested({ pr: 21 }) }),
+      'codev/projects/214-checkpoint-pr/status.yaml': record('214', 'spir', 'implement', { 'spec-approval': approved(), 'plan-approval': approved() }, {
+        pr_history: [{ phase: 'specify', pr_number: 24, branch: 'builder/spir-214', created_at: REQUESTED }],
+      }),
+      'codev/projects/215-unreadable/status.yaml': 'id: [\n',
+      'codev/projects/216-finished/status.yaml': record('216', 'air', 'verified', { pr: approved() }),
+    });
+
+    // The checkout: main pulled, origin fetched (so origin's branches have tracking refs), the
+    // fork never fetched; one worktree on 210's branch, one builder worktree for 211.
+    repo.git(repo.checkout, 'pull', '-q', '--ff-only', 'origin', 'main');
+    repo.git(repo.checkout, 'fetch', '-q', 'origin');
+    const wt210 = path.join(repo.root, 'wt-210');
+    repo.git(repo.checkout, 'worktree', 'add', '-q', '-b', 'builder/bugfix-210', wt210, 'origin/builder/bugfix-210');
+    const wt211 = path.join(repo.root, 'elsewhere', '.builders', 'air-211');
+    repo.git(repo.checkout, 'worktree', 'add', '-q', '--detach', wt211);
+
+    const before = snapshot(repo);
+    const plan = await planRepair(repo.checkout);
+    expect(snapshot(repo)).toEqual(before);
+    expect(forge.forgeCliCalls()).toEqual([]);
+
+    const restored201 = outcome(plan, 'bugfix-201-origin-record', 'restore');
+    expect(restored201.content.toString('utf-8')).toBe(done201);
+    expect(restored201.source).toContain('origin/builder/bugfix-201');
+    expect(restored201.phase).toBe('verified');
+    expect(restored201.stillWaiting).toEqual([]);
+    expect(entry(plan, 'bugfix-201-origin-record').pr).toEqual({ number: 11, from: 'the file', mergedAt: MERGED_AT });
+
+    const restored202 = outcome(plan, '202-fork-record', 'restore');
+    expect(restored202.content.toString('utf-8')).toBe(done202);
+    expect(restored202.source).toBe('builder/air-202 on fork');
+    expect(entry(plan, '202-fork-record').pr?.number).toBe(12);
+
+    expect(leftAlone(plan, '203-invalid-record')).toMatch(/is at implement, earlier than the base's review/);
+
+    const restored204 = outcome(plan, '204-open-verify-ask', 'restore');
+    expect(restored204.content.toString('utf-8')).toBe(asked204);
+    expect(restored204.phase).toBe('verify');
+    expect(restored204.stillWaiting).toEqual(['verify-approval']);
+
+    for (const [dir, base, pr, from] of [
+      ['bugfix-205-no-branch', base205, 15, 'recently-merged'],
+      ['bugfix-213-found-by-search', base213, 23, 'pr-search'],
+    ] as const) {
+      const synthesised = outcome(plan, dir, 'synthesise');
+      const line = `PR #${pr} merged ${MERGED_AT}; no later record found (porch repair)`;
+      expect(synthesised.repairLine).toBe(line);
+      expect(entry(plan, dir).pr).toEqual({ number: pr, from, mergedAt: MERGED_AT });
+      // Only phase and context.repair differ; gates and everything else as the base has them.
+      expect(yaml.load(synthesised.content.toString('utf-8'))).toEqual({
+        ...(yaml.load(base) as Record<string, unknown>),
+        phase: 'verified',
+        context: { repair: line },
+      });
+    }
+
+    for (const [dir, base, pr] of [['bugfix-217-branch-at-merge', base217, 27], ['bugfix-218-reused-branch', base218, 28]] as const) {
+      const synthesised = outcome(plan, dir, 'synthesise');
+      expect(yaml.load(synthesised.content.toString('utf-8'))).toEqual({
+        ...(yaml.load(base) as Record<string, unknown>),
+        phase: 'verified',
+        context: { repair: `PR #${pr} merged ${MERGED_AT}; no later record found (porch repair)` },
+      });
+    }
+
+    const restored219 = outcome(plan, '219-newest-wins', 'restore');
+    expect(restored219.content.toString('utf-8')).toBe(newer219);
+    expect(restored219.source).toBe('builder/air-219 on fork');
+    expect(restored219.committedAt).toBe('2026-07-23T09:00:00Z');
+
+    expect(leftAlone(plan, '206-open-pr')).toBe('PR #16 is open');
+    expect(leftAlone(plan, '207-closed-pr')).toBe('PR #17 was closed without merging');
+    expect(leftAlone(plan, 'bugfix-208-no-pr')).toBe('no merged PR found from builder/bugfix-208');
+    expect(leftAlone(plan, 'bugfix-209-two-prs')).toBe('several merged PRs from builder/bugfix-209: #19, #29');
+    expect(leftAlone(plan, 'bugfix-210-branch-checked-out')).toBe(`a live worktree: ${wt210} has builder/bugfix-210 checked out`);
+    expect(leftAlone(plan, '211-builder-worktree')).toBe(`a live worktree: ${wt211}`);
+    expect(leftAlone(plan, '212-view-fails')).toBe('forge read failure (PR #22: unavailable: fake forge: server error)');
+    expect(leftAlone(plan, '214-checkpoint-pr')).toBe(
+      'PR #24 merged while the file is at implement, before review, where the merge is decided: whether it ended the project is for a human (it may be a checkpoint PR)',
+    );
+    expect(leftAlone(plan, '215-unreadable')).toMatch(/^status\.yaml does not parse: /);
+
+    expect(plan.entries.map((e) => e.dir)).not.toContain('216-finished');
+    expect(plan.scanned).toBe(19);
+    expect(plan.terminal).toBe(1);
+    expect(plan.entries).toHaveLength(18);
+    // One list; a search for each project neither the file nor the list matched (208, 213); one
+    // view per PR tied to a project past the worktree check (209's two candidates are never viewed).
+    expect(plan.forgeCalls).toEqual({ recentlyMerged: 1, prView: 14, prSearch: 2, prSearchSkipped: 0 });
+    // Each remote listed once; the fork's copies of 202's and 219's branches fetched, objects only.
+    expect(plan.gitCalls).toEqual({ lsRemote: 2, fetch: 2 });
+
+    // eslint-disable-next-line no-control-regex
+    const listing = formatRepairPlan(plan).join('\n').replace(/\u001b\[[0-9;]*m/g, '');
+    expect(listing).toContain(`${repo.checkout}: 19 records, 1 terminal, 18 not terminal.`);
+    expect(listing).toContain('Restore the newest branch record (4):');
+    expect(listing).toContain('Write a terminal record (4):');
+    expect(listing).toContain('Left alone (10):');
+    expect(listing).toMatch(
+      /\n {2}204-open-verify-ask {2}\(spir 204, review\) → verify\n {4}PR #14 merged 2026-07-22T12:00:00Z \(PR from the file\)\n {4}source: origin\/builder\/spir-204, builder\/spir-204 on origin @ [0-9a-f]{10}, committed 2026-07-22T13:00:00Z; restored byte for byte\n {4}still waiting after the restore: verify-approval\n/,
+    );
+    expect(listing).toContain(
+      '  bugfix-213-found-by-search  (bugfix bugfix-213, pr) → verified\n' +
+      '    PR #23 merged 2026-07-22T12:00:00Z (PR from pr-search)\n' +
+      '    source: no later record on any remote; phase: verified, context.repair: "PR #23 merged 2026-07-22T12:00:00Z; no later record found (porch repair)"\n',
+    );
+    expect(listing).toContain('  206-open-pr  (air 206, pr): PR #16 is open\n');
+    expect(listing).toContain('Forge calls made: 1 recently-merged, 14 pr-view, 2 pr-search.');
+    expect(listing).toContain('Git: 2 ls-remote, 2 fetches of branch objects (no ref moved).');
+    expect(plan.unreadableRemotes).toEqual([]);
+
+    // The restored ask shows as waiting once the restored file is in place.
+    fs.writeFileSync(path.join(repo.checkout, entry(plan, '204-open-verify-ask').file), restored204.content);
+    const printed: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { printed.push(args.map(String).join(' ')); });
+    try {
+      await pending(repo.checkout);
+    } finally {
+      log.mockRestore();
+    }
+    // eslint-disable-next-line no-control-regex
+    const text = printed.join('\n').replace(/\u001b\[[0-9;]*m/g, '');
+    expect(text).toMatch(/204 — repair-fixture\n\s+phase: verify {2}gate: verify-approval/);
+    expect(forge.forgeCliCalls()).toEqual([]);
+  }, 60_000);
+
+  it('leaves alone every record whose branch copy, PR answer, protocol or phase fails a check', async () => {
+    const repo = getRepo();
+    const forge = setUp(repo);
+    const b = new Builders(repo, forge);
+    const strandWith = (n: number, dir: string, after: string | null): void => {
+      const id = `bugfix-${n}`;
+      const file = `codev/projects/${dir}/status.yaml`;
+      b.strand({
+        dir, branch: `builder/bugfix-${n}`, pr: n,
+        base: record(id, 'bugfix', 'pr', { pr: requested({ pr: n }) }),
+        after: after === null ? [] : [{ content: after, at: AFTER_MERGE, remotes: ['origin'] }],
+      });
+      if (after === null) {
+        // The record removed on the branch after the merge.
+        b.gitAt(AFTER_MERGE, 'switch', '-q', `builder/bugfix-${n}`);
+        b.gitAt(AFTER_MERGE, 'rm', '-q', '--', file);
+        b.gitAt(AFTER_MERGE, 'commit', '-q', '-m', 'the record removed');
+        b.gitAt(AFTER_MERGE, 'push', '-q', 'origin', `builder/bugfix-${n}`);
+        b.gitAt(AFTER_MERGE, 'switch', '-q', 'main');
+      }
+    };
+    strandWith(501, 'bugfix-501-other-id', record('bugfix-999', 'bugfix', 'verified', { pr: approved() }));
+    strandWith(502, 'bugfix-502-other-protocol', record('bugfix-502', 'air', 'verified', { pr: approved() }));
+    strandWith(503, 'bugfix-503-unknown-phase', record('bugfix-503', 'bugfix', 'shipping', { pr: approved() }));
+    strandWith(504, 'bugfix-504-unparseable', 'phase: [\n');
+    strandWith(505, 'bugfix-505-file-removed', null);
+    forge.addPr({ number: 506, headRefName: 'builder/bugfix-506', state: 'MERGED', mergedAt: MERGED_AT, mergedHeadOid: null });
+    b.onBase({
+      'codev/projects/bugfix-506-no-head/status.yaml': record('bugfix-506', 'bugfix', 'pr', { pr: requested({ pr: 506 }) }),
+      'codev/projects/507-unknown-protocol/status.yaml': record('507', 'no-such-protocol', 'pr', { pr: requested({ pr: 507 }) }),
+      'codev/projects/bugfix-508-unknown-base-phase/status.yaml': record('bugfix-508', 'bugfix', 'shipping', { pr: requested({ pr: 508 }) }),
+    });
+    repo.git(repo.checkout, 'pull', '-q', '--ff-only', 'origin', 'main');
+    repo.git(repo.checkout, 'fetch', '-q', 'origin');
+
+    const before = snapshot(repo);
+    const plan = await planRepair(repo.checkout);
+    expect(snapshot(repo)).toEqual(before);
+
+    const at = (n: number) => new RegExp(`^the branch record origin/builder/bugfix-${n}, builder/bugfix-${n} on origin @ [0-9a-f]{10} `);
+    expect(leftAlone(plan, 'bugfix-501-other-id')).toMatch(at(501));
+    expect(leftAlone(plan, 'bugfix-501-other-id')).toMatch(/names id bugfix-999, not bugfix-501$/);
+    expect(leftAlone(plan, 'bugfix-502-other-protocol')).toMatch(/names protocol air, not bugfix$/);
+    expect(leftAlone(plan, 'bugfix-503-unknown-phase')).toMatch(/is at shipping, not a bugfix phase$/);
+    expect(leftAlone(plan, 'bugfix-504-unparseable')).toMatch(/ does not parse: /);
+    expect(leftAlone(plan, 'bugfix-505-file-removed')).toMatch(
+      /^the newest branch record \(origin\/builder\/bugfix-505, builder\/bugfix-505 on origin @ [0-9a-f]{10}\) has no codev\/projects\/bugfix-505-file-removed\/status\.yaml$/,
+    );
+    expect(leftAlone(plan, 'bugfix-506-no-head')).toBe('forge read failure (pr-view named no head commit for merged PR #506)');
+    expect(leftAlone(plan, '507-unknown-protocol')).toMatch(/^protocol no-such-protocol could not be loaded: /);
+    expect(leftAlone(plan, 'bugfix-508-unknown-base-phase')).toBe("phase shipping is not one of bugfix's phases");
+    expect(forge.forgeCliCalls()).toEqual([]);
+  }, 30_000);
+
+  it('without a search by head branch, names the list as the only source, or the list\'s failure', async () => {
+    const repo = getRepo();
+    const forge = setUp(repo);
+    const b = new Builders(repo, forge);
+    b.onBase({ 'codev/projects/bugfix-601-x/status.yaml': record('bugfix-601', 'bugfix', 'pr', { pr: requested() }) });
+    repo.git(repo.checkout, 'pull', '-q', '--ff-only', 'origin', 'main');
+    // GitLab's preset cannot search by head branch; the scratch scripts still answer every concept.
+    const configFile = path.join(repo.checkout, '.codev/config.json');
+    const config = JSON.parse(fs.readFileSync(configFile, 'utf-8')) as { forge: Record<string, string | null> };
+    fs.writeFileSync(configFile, JSON.stringify({ ...config, forge: { ...config.forge, provider: 'gitlab' } }));
+
+    let plan = await planRepair(repo.checkout);
+    expect(leftAlone(plan, 'bugfix-601-x')).toBe(
+      'no PR found (recently-merged lists no merged PR from builder/bugfix-601; pr-search cannot search by head branch on gitlab)',
+    );
+    expect(plan.forgeCalls).toEqual({ recentlyMerged: 1, prView: 0, prSearch: 0, prSearchSkipped: 0 });
+
+    const failing = path.join(forge.dir, 'recently-merged-failing.sh');
+    fs.writeFileSync(failing, '#!/bin/sh\necho "fake forge: list unavailable" >&2\nexit 1\n', { mode: 0o755 });
+    fs.writeFileSync(configFile, JSON.stringify({ ...config, forge: { ...config.forge, provider: 'gitlab', 'recently-merged': failing } }));
+    plan = await planRepair(repo.checkout);
+    expect(leftAlone(plan, 'bugfix-601-x')).toBe('forge read failure (recently-merged: fake forge: list unavailable)');
+    expect(forge.forgeCliCalls()).toEqual([]);
+  }, 30_000);
+
+  it('after a rate-limit answer from pr-search, skips the remaining searches and lists those projects as left alone', async () => {
+    const repo = getRepo();
+    const forge = setUp(repo, { rateLimitSearch: true });
+    const b = new Builders(repo, forge);
+    b.onBase({
+      'codev/projects/bugfix-301-a/status.yaml': record('bugfix-301', 'bugfix', 'pr', { pr: requested() }),
+      'codev/projects/bugfix-302-b/status.yaml': record('bugfix-302', 'bugfix', 'pr', { pr: requested() }),
+      'codev/projects/bugfix-303-c/status.yaml': record('bugfix-303', 'bugfix', 'pr', { pr: requested() }),
+    });
+    repo.git(repo.checkout, 'pull', '-q', '--ff-only', 'origin', 'main');
+
+    const before = snapshot(repo);
+    const plan = await planRepair(repo.checkout);
+    expect(snapshot(repo)).toEqual(before);
+
+    expect(leftAlone(plan, 'bugfix-301-a')).toBe('forge read failure (pr-search: rate-limited)');
+    expect(leftAlone(plan, 'bugfix-302-b')).toBe('forge read failure (pr-search skipped after a rate-limit answer)');
+    expect(leftAlone(plan, 'bugfix-303-c')).toBe('forge read failure (pr-search skipped after a rate-limit answer)');
+    expect(plan.forgeCalls).toEqual({ recentlyMerged: 1, prView: 0, prSearch: 1, prSearchSkipped: 2 });
+    expect(forge.forgeCliCalls()).toEqual([]);
+  }, 30_000);
+
+  it('leaves a merged project alone when a remote that could hold its branch cannot be read', async () => {
+    const repo = getRepo();
+    const forge = setUp(repo);
+    const b = new Builders(repo, forge);
+    b.strand({
+      dir: 'bugfix-401-x', branch: 'builder/bugfix-401', pr: 41,
+      base: record('bugfix-401', 'bugfix', 'pr', { pr: requested({ pr: 41 }) }),
+    });
+    repo.git(repo.checkout, 'pull', '-q', '--ff-only', 'origin', 'main');
+    repo.git(repo.checkout, 'remote', 'add', 'gone', path.join(repo.root, 'no-such-remote.git'));
+
+    const before = snapshot(repo);
+    const plan = await planRepair(repo.checkout);
+    expect(snapshot(repo)).toEqual(before);
+    expect(leftAlone(plan, 'bugfix-401-x')).toBe('remote gone could not be read; its copy of builder/bugfix-401 may hold a later record');
+    expect(plan.unreadableRemotes).toEqual([{ remote: 'gone', reason: expect.stringMatching(/^git ls-remote --heads gone exited 128: /) }]);
+    // eslint-disable-next-line no-control-regex
+    const listing = formatRepairPlan(plan).join('\n').replace(/\u001b\[[0-9;]*m/g, '');
+    expect(listing).toContain('Remote gone could not be read: git ls-remote --heads gone exited 128: ');
+    expect(listing).toContain('removing it (git remote remove gone) lets the repair go on without it.');
+  }, 30_000);
+
+  it('refuses a shallow clone, whose missing history would make every record look unrelated', async () => {
+    const repo = getRepo();
+    setUp(repo);
+    const shallow = path.join(repo.root, 'shallow');
+    repo.git(repo.root, 'clone', '-q', '--depth', '1', `file://${repo.origin}`, shallow);
+    await expect(planRepair(shallow)).rejects.toThrow(/is a shallow clone/);
+  }, 30_000);
+
+  it('porch repair takes no argument yet', async () => {
+    const errors: string[] = [];
+    const error = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { errors.push(args.map(String).join(' ')); });
+    const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`exited ${code ?? 0}`);
+    }) as never);
+    try {
+      await expect(cli(['repair', '--apply'])).rejects.toThrow('exited 1');
+    } finally {
+      error.mockRestore();
+      exit.mockRestore();
+    }
+    expect(errors.join('\n')).toContain('Usage: porch repair');
+  });
+});

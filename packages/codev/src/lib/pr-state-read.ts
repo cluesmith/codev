@@ -8,7 +8,8 @@
  * the bound applies to an injected reader exactly as to the forge.
  *
  * `readPrStates` reads several PRs for one listing: once per distinct PR, a few at a time, within
- * an overall deadline.
+ * an overall deadline. `readPrView` is the same read, keeping the PR's head branch as well, for
+ * `porch repair`, which looks for the branch's later records.
  */
 
 import { executeForgeCommandDetailed, getForgeCommand, loadForgeConfig, type ForgeConfig } from './forge.js';
@@ -53,16 +54,27 @@ function seconds(ms: number): string {
   return `${Math.round(ms / 100) / 10}s`;
 }
 
-async function readFromForge(n: number, options: PrStateReadOptions): Promise<PrState> {
-  if (!porchRealIoEnabled()) return { state: 'not checked', reason: 'forge reads are off under test' };
+/** A PR's state as `pr-view` reported it, with its head branch when the answer names one. */
+export interface PrView {
+  state: PrState;
+  /** The PR's head branch; null when the answer names none, or the state could not be read. */
+  headRefName: string | null;
+}
+
+function notChecked(reason: string): PrView {
+  return { state: { state: 'not checked', reason }, headRefName: null };
+}
+
+async function viewFromForge(n: number, options: PrStateReadOptions): Promise<PrView> {
+  if (!porchRealIoEnabled()) return notChecked('forge reads are off under test');
 
   let config: ForgeConfig | null;
   try {
     config = loadForgeConfig(options.workspaceRoot);
   } catch (err) {
-    return { state: 'not checked', reason: `unavailable: ${firstLine(err instanceof Error ? err.message : String(err))}` };
+    return notChecked(`unavailable: ${firstLine(err instanceof Error ? err.message : String(err))}`);
   }
-  if (getForgeCommand('pr-view', config) === null) return { state: 'not checked', reason: 'pr-view disabled' };
+  if (getForgeCommand('pr-view', config) === null) return notChecked('pr-view disabled');
 
   const result = await executeForgeCommandDetailed('pr-view', { CODEV_PR_NUMBER: String(n) }, {
     cwd: options.cwd,
@@ -72,30 +84,41 @@ async function readFromForge(n: number, options: PrStateReadOptions): Promise<Pr
   });
   if (result.error) {
     options.onForgeError?.(`${result.error.stderr}\n${result.error.message}`);
-    if (result.error.timedOut) return { state: 'not checked', reason: `timed out after ${seconds(options.timeoutMs)}` };
-    if (isRateLimitError(`${result.error.stderr}\n${result.error.message}`)) return { state: 'not checked', reason: RATE_LIMITED_REASON };
+    if (result.error.timedOut) return notChecked(`timed out after ${seconds(options.timeoutMs)}`);
+    if (isRateLimitError(`${result.error.stderr}\n${result.error.message}`)) return notChecked(RATE_LIMITED_REASON);
     const detail = firstLine(result.error.stderr) || firstLine(result.error.message);
-    return { state: 'not checked', reason: `unavailable: ${detail}` };
+    return notChecked(`unavailable: ${detail}`);
   }
-  if (result.data === null) return { state: 'not checked', reason: 'unavailable: pr-view returned no JSON' };
-  return prStateFromView(result.data);
+  if (result.data === null) return notChecked('unavailable: pr-view returned no JSON');
+  const state = prStateFromView(result.data);
+  if (state.state === 'not checked') return { state, headRefName: null };
+  const head = (result.data as Record<string, unknown>).headRefName;
+  return { state, headRefName: typeof head === 'string' && head !== '' ? head : null };
 }
 
-export async function readPrState(n: number, options: PrStateReadOptions): Promise<PrState> {
-  const timedOut: PrState = { state: 'not checked', reason: `timed out after ${seconds(options.timeoutMs)}` };
+/**
+ * One bounded `pr-view` read that never throws. A reader injected with
+ * `setPrStateReaderForTests` answers the state and names no head branch.
+ */
+export async function readPrView(n: number, options: PrStateReadOptions): Promise<PrView> {
+  const timedOut = notChecked(`timed out after ${seconds(options.timeoutMs)}`);
   let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<PrState>((resolve) => {
+  const deadline = new Promise<PrView>((resolve) => {
     timer = setTimeout(() => resolve(timedOut), options.timeoutMs + DEADLINE_GRACE_MS);
   });
-  const read = (readerForTests ?? readFromForge)(n, options).catch((err: unknown): PrState => ({
-    state: 'not checked',
-    reason: `unavailable: ${firstLine(err instanceof Error ? err.message : String(err))}`,
-  }));
+  const view = readerForTests
+    ? readerForTests(n, options).then((state): PrView => ({ state, headRefName: null }))
+    : viewFromForge(n, options);
+  const read = view.catch((err: unknown): PrView => notChecked(`unavailable: ${firstLine(err instanceof Error ? err.message : String(err))}`));
   try {
     return await Promise.race([read, deadline]);
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+export async function readPrState(n: number, options: PrStateReadOptions): Promise<PrState> {
+  return (await readPrView(n, options)).state;
 }
 
 export interface PrStatesReadOptions {

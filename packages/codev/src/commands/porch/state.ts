@@ -156,6 +156,13 @@ export function readState(statusPath: string): ProjectState {
   }
 }
 
+/** How porch dumps status.yaml; `porch repair` dumps a synthesised record the same way. */
+export const STATE_YAML_OPTIONS: yaml.DumpOptions = {
+  indent: 2,
+  lineWidth: 120,
+  noRefs: true,
+};
+
 /**
  * Write project state atomically (tmp file + rename)
  */
@@ -170,11 +177,7 @@ export function writeState(statusPath: string, state: ProjectState): void {
   state.updated_at = new Date().toISOString();
 
   // Write to temp file then rename (atomic)
-  const content = yaml.dump(state, {
-    indent: 2,
-    lineWidth: 120,
-    noRefs: true,
-  });
+  const content = yaml.dump(state, STATE_YAML_OPTIONS);
 
   fs.writeFileSync(tmpPath, content, 'utf-8');
   fs.renameSync(tmpPath, statusPath);

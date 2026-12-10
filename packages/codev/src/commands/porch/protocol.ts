@@ -513,6 +513,24 @@ export function mergeDecidingPhaseIndex(protocol: Protocol): number {
   return prPhase === -1 ? protocol.phases.length - 1 : prPhase;
 }
 
+/** A phase a finished protocol ends in. */
+export function isTerminalPhase(phase: string): boolean {
+  return phase === 'verified' || phase === 'complete';
+}
+
+/**
+ * Whether the file has reached the phase whose gate decides the merge: the first phase carrying
+ * the `pr` gate, or, for a protocol with none (MAINTAIN), its last phase. A PR that merged while
+ * the file is still before that phase is a checkpoint PR, not the one the file stops short of.
+ * A phase the protocol does not list counts as reached. One rule for `porch status`'s stranded
+ * line and `porch repair`'s scope.
+ */
+export function mergePhaseReached(protocol: Protocol, phase: string): boolean {
+  const current = protocol.phases.findIndex((ph) => ph.id === phase);
+  if (current === -1) return true;
+  return current >= mergeDecidingPhaseIndex(protocol);
+}
+
 /** The gate that decides the merge (`pr`, or MAINTAIN's `maintain-complete`), or null. */
 export function mergeDecidingGate(protocol: Protocol): string | null {
   return protocol.phases[mergeDecidingPhaseIndex(protocol)]?.gate || null;
