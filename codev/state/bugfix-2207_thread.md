@@ -58,3 +58,18 @@ limit does not include hooks. `--testTimeout` was used to judge bodies alone.
 
 Not moved: createStubClaude (13 files, mostly called inside test bodies), the `codev check` fixture
 scripts (pr-, deploy-, worktree-fixture), agy stubs. Reported on #2076.
+
+## 2026-12-10 — pr
+
+PR #2211. Flaky-list update posted on #2076. Windows workflow dispatched on the branch.
+
+CMAP round 1: codex REQUEST_CHANGES, claude APPROVE.
+- codex: the macOS timing assertion (warm run under half a fresh run) can flake by itself. Accepted:
+  replaced with a deterministic test (a stand-in `spawn` records that each file is run as the
+  exit-at-once stub, at mode 0755, and keeps its inode when given its contents). Checked that it
+  fails against a helper that deletes and rewrites the file after the warm-up. The measured speed-up
+  stays as evidence in the PR body, not as a gating test.
+- claude minors taken: `PREFIX_BINS` named both a list and a directory in the local-install test
+  (now `PREFIX_BIN_NAMES` and `$PREFIX_BIN_DIR`); the Spec 1647 trap test now clears its marks first,
+  since `beforeAll` lets the folder outlive one run of the test. Not taken here: a follow-up issue for
+  the 5 s version probes; the brief said report product findings, so that is the architect's call.
