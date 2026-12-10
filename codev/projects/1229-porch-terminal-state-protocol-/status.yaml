@@ -57,7 +57,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T12:27:12.337Z'
+updated_at: '2026-12-10T12:32:47.388Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
@@ -104,3 +104,8 @@ force_advanced:
   max_iterations: 1
   rebuttal_file: 1229-plan-iter1-rebuttals.md
   at: '2026-12-10T02:27:36.146Z'
+pr_history:
+  - phase: review
+    pr_number: 2190
+    branch: builder/spir-1229
+    created_at: '2026-12-10T12:32:47.386Z'
