@@ -263,3 +263,15 @@ an over-limit paste through the stand-in relay into a scratch Tower.
   text pasted twice -> the text case (2 vs 1); no stopPropagation -> the 2 image+text paste-event cases.
 - Load rule (architect, 01:32Z): heavy runs one at a time, only under a 1-minute load of 18; waited for it twice.
 - Windows Unit on cfe74679c: only peer-pipeline (#2069) failed, twice; reran.
+- CMAP round 3 on 24c8118a7: claude APPROVE, codex COMMENT (PR body lacked the template's Root Cause / Fix / Test
+  Plan headings: added). Claude's advisories fixed in 97db79126: the kept paste e2e no longer patches http.request;
+  the discard's comment no longer claims a bound. Not done, the architect agreeing: a debug log for swallowed
+  stream errors (no debug level here; a warning per far-side reset would flood the log).
+- 97db79126: every gh check, the Windows workflow (Unit included) and the dashboard e2e (28 in the decisions step,
+  the 10 paste cases included) green. Flaky, not ours: spec-823 builder attribution, passed on retry.
+- Issue #2069 probe (architect's ask: two Windows passes before the half-open change, four failures after).
+  peer-pipeline alone on windows-latest, 8 jobs per arm: main 8/8, this head 8/8, stop() wait reverted 7/8 (a
+  different case: "twenty sends at once ... never two in flight"), half-open reverted 8/8. Alone, the backlog cases
+  passed 32 of 32: they fail only inside the full suite. In the full suite on this branch since the change, 2 of 6
+  passed. The arms match; numbers posted on #2069. The four throwaway probe branches were deleted.
+- zsh trap: `$c:refs/...` in a push refspec is read as the `:r` modifier; write `${c}:refs/...`.
