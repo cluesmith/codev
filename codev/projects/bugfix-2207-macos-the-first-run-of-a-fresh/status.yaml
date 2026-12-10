@@ -1,7 +1,7 @@
 id: bugfix-2207
 title: macos-the-first-run-of-a-fresh
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T21:58:18.161Z'
-updated_at: '2026-12-10T23:53:46.222Z'
+updated_at: '2026-12-10T23:53:52.653Z'
 pr_history:
   - phase: pr
     pr_number: 2211
