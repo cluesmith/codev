@@ -992,7 +992,7 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
     manager.createSessionRaw({ label: MACHINE_MANAGER_LABEL, cwd: row.cwd ?? home, id: row.id, command: identitySeed ?? undefined });
     const ptySession = manager.getSession(row.id);
     if (ptySession) {
-      ptySession.attachShellper(client, capRingSeed(replay, row.id), row.shellper_pid, rowShellperSessionId(row), replay);
+      ptySession.attachShellper(client, capRingSeed(replay, row.id), row.shellper_pid, rowShellperSessionId(row), { mirrorSeed: replay, adopted: true });
       if (restartOptions) ptySession.restartOnExit = true;
       watchExit(ptySession, row.id);
     }

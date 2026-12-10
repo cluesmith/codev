@@ -42,6 +42,7 @@ import {
   formatVerdict,
   isRecognisedScreen,
   isUnverifiableVerdict,
+  isUnverifiedScreen,
   recognisedScreenKeys,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import { othersAtScreen, type OthersAtScreen, type ScreenPeer } from './recognised-screen.js';
@@ -229,12 +230,26 @@ export function agentKindOf(scope: MailScope, toAgent: string): ConfiguredAgentK
  * called — which is what makes the composer fingerprint the delivery path takes immediately
  * afterwards (with no intervening await) the freshest reading of the composer available to it.
  * Issue #1664 retired the whole-screen `bytesWritten` TOCTOU this note used to name.
+ *
+ * Issue #2199: this is the one place the live mirror is classified, so it is also where the
+ * session learns that the gate has read a composer (a clean or a typed-text verdict), which
+ * spends its repaint nudge, and where an unverified-screen hold episode ends for the log.
  */
 export async function classifyAgentScreen(session: DeliverySession, profile: GateProfile): Promise<GateVerdict> {
   const screen = (session as PtySession).gateScreen;
-  if (!screen) return { clean: false, reason: 'busy', detail: 'no-composer-marker' };
-  const { term, cols, rows } = await screen.read();
-  return classifyBuffer(term, cols, rows, profile);
+  let verdict: GateVerdict;
+  if (screen) {
+    const { term, cols, rows } = await screen.read();
+    verdict = classifyBuffer(term, cols, rows, profile);
+  } else {
+    verdict = { clean: false, reason: 'busy', detail: 'no-composer-marker' };
+  }
+  const pty = session as PtySession;
+  if ((verdict.clean || verdict.detail === 'user-text') && typeof pty.noteComposerShown === 'function') {
+    pty.noteComposerShown();
+  }
+  if (!isUnverifiedScreen(verdict.detail)) repaintSkipLogged.delete(session);
+  return verdict;
 }
 
 /**
@@ -260,17 +275,37 @@ export function composerFingerprintForSession(session: DeliverySession, profile:
 }
 
 /**
+ * Sessions whose current unverified-screen hold episode has already logged why it was not nudged
+ * (Issue #2199). An episode ends when the gate reads anything but an unverified screen
+ * ({@link classifyAgentScreen}) or a nudge runs; a new attach is a new session object.
+ */
+const repaintSkipLogged = new WeakSet<DeliverySession>();
+
+/**
  * The live binding for {@link DeliveryPorts.requestRepaint} (Issue #2164): run the session's
  * one-row resize wiggle and log what came of it. `PtySession.nudgeRepaint` itself decides
- * whether this session qualifies (adopted from a replay, silent since, not yet nudged), so a
- * call for any other session is a no-op that answers `false`.
+ * whether this session qualifies (adopted from a replay, no composer read on it since, not yet
+ * nudged), so a call for any other session changes nothing and answers `false`; that is logged
+ * with its reason once per hold episode (Issue #2199), so a hold that stays can be read from the
+ * log.
  */
 export async function requestRepaintForSession(session: DeliverySession, log: LogFn): Promise<boolean> {
   const pty = session as PtySession;
   if (typeof pty.nudgeRepaint !== 'function') return false;
   const outcome = await pty.nudgeRepaint();
-  // Nothing was changed: no attempt to report, and nothing new on the screen to read.
-  if (outcome === 'not-armed' || outcome === 'unavailable') return false;
+  // Nothing was changed: nothing new on the screen to read.
+  if (outcome === 'not-armed' || outcome === 'unavailable') {
+    if (!repaintSkipLogged.has(session)) {
+      repaintSkipLogged.add(session);
+      log(
+        'INFO',
+        `[inbox] terminal ${pty.id}: no composer on the screen copy the gate reads; did not ask the app ` +
+          `to redraw (${outcome}): ${pty.repaintNudgeSkipReason}`,
+      );
+    }
+    return false;
+  }
+  repaintSkipLogged.delete(session);
   log(
     outcome === 'restore-failed' ? 'WARN' : 'INFO',
     `[inbox] terminal ${pty.id}: no composer on the screen copy Tower rebuilt at attach; asked the app to ` +

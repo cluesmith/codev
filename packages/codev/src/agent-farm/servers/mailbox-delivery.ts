@@ -201,10 +201,11 @@ export interface DeliveryPorts {
   /**
    * Ask the app to redraw its screen once, for a screen the gate could not verify (Issue #2164).
    * The live binding shrinks the terminal by a row and restores it, at most once per Tower
-   * attach and only while the app has drawn nothing since Tower adopted it from the session
-   * process's replay; at any other time it does nothing. Resolves `true` when it changed the
-   * terminal's size (so the screen may now differ and is worth reading again), `false` when it
-   * did nothing. Writes no byte to the app's input. Optional so that test ports need not model
+   * attach and only while the gate has read no composer on the screen since Tower adopted the
+   * session from its process's replay (Issue #2199: output alone does not count); at any other
+   * time it does nothing, and says why in Tower's log once per hold. Resolves `true` when it
+   * changed the terminal's size (so the screen may now differ and is worth reading again),
+   * `false` when it did nothing. Writes no byte to the app's input. Optional so that test ports need not model
    * it; a port without it never nudges.
    */
   requestRepaint?(session: DeliverySession): Promise<boolean>;
