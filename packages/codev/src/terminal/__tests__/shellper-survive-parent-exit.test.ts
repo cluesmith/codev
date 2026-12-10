@@ -19,7 +19,7 @@ import { spawn as cpSpawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { descendantsOf, isRunning, stopShellperTree } from './shellper-tree-teardown.js';
+import { descendantsOf, isRunning, killProcessAndGroup, stopShellperTree } from './shellper-tree-teardown.js';
 
 // POSIX-only assertions: the shellper hosts a /bin/sh child on a Unix-domain
 // socket under /tmp, and the teardown reads the POSIX process table.
@@ -257,6 +257,7 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
     tmpDir = mkdtempSync('/tmp/codev-shellper-teardown-');
     const socketPath = path.join(tmpDir, 'shellper-teardown.sock');
     const readyPath = path.join(tmpDir, 'pty-child-ready');
+    const stderrLogPath = path.join(tmpDir, 'shellper-teardown.log');
 
     const shellperScript = path.resolve(
       import.meta.dirname,
@@ -272,7 +273,8 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
     // opened its terminal (#2174). Only a signal sent to the child itself ends it.
     const config = JSON.stringify({
       command: '/bin/sh',
-      args: ['-c', `trap '' HUP; touch '${readyPath}'; exec sleep 60`],
+      // `: >` is a builtin, so no process but the child itself appears under the shellper.
+      args: ['-c', `trap '' HUP; : > '${readyPath}'; exec sleep 60`],
       cwd: tmpDir,
       env: { PATH: process.env.PATH, HOME: process.env.HOME, TERM: 'xterm-256color' },
       cols: 80,
@@ -280,10 +282,12 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
       socketPath,
     });
 
+    const stderrFd = fs.openSync(stderrLogPath, 'a');
     const child = cpSpawn(process.execPath, [shellperScript, config], {
       detached: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: ['ignore', 'pipe', stderrFd],
     });
+    fs.closeSync(stderrFd);
     if (child.pid) shellperPid = child.pid;
     child.unref();
 
@@ -296,7 +300,11 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
       };
       check();
     });
-    expect(ready).toBe(true);
+    if (!ready) {
+      let logContent = '';
+      try { logContent = fs.readFileSync(stderrLogPath, 'utf-8'); } catch { /* */ }
+      throw new Error(`PTY child never started. stderr log: ${logContent}`);
+    }
 
     const pid = shellperPid!;
     const children = descendantsOf(pid);
@@ -315,7 +323,7 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
       expect(isRunning(ptyChild.pid)).toBe(false);
     } finally {
       // Recorded a moment ago as this test's shellper's child: never leave it behind.
-      if (isRunning(ptyChild.pid)) process.kill(-ptyChild.pid, 'SIGKILL');
+      if (isRunning(ptyChild.pid)) killProcessAndGroup(ptyChild.pid);
     }
   }, 20000);
 });

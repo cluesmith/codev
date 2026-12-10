@@ -3,11 +3,20 @@
  * without a built shellper or node-pty. POSIX only, as are its callers.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { descendantsOf, isRunning, stopShellperTree } from './shellper-tree-teardown.js';
+import { descendantsOf, isRunning, killProcessAndGroup, stopShellperTree } from './shellper-tree-teardown.js';
+
+/** While set, the helper's whole-table `ps -A` read returns a row it cannot parse. */
+const processTable = vi.hoisted(() => ({ corrupt: false }));
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  const execFileSync = (file: string, args: readonly string[], options: object) =>
+    processTable.corrupt && args.includes('-A') ? 'not a process row\n' : actual.execFileSync(file, args, options);
+  return { ...actual, execFileSync };
+});
 
 /** Like a shellper: carries `marker` in its argv and starts a child in a session of its own. */
 const STARTS_SESSION_CHILD = [
@@ -42,8 +51,8 @@ describe.skipIf(process.platform === 'win32')('stopShellperTree (#2174)', () => 
       expect(isRunning(root.pid!)).toBe(false);
       expect(isRunning(childPid)).toBe(false);
     } finally {
-      if (isRunning(childPid)) process.kill(-childPid, 'SIGKILL');
-      if (isRunning(root.pid!)) process.kill(-root.pid!, 'SIGKILL');
+      if (isRunning(childPid)) killProcessAndGroup(childPid);
+      if (isRunning(root.pid!)) killProcessAndGroup(root.pid!);
     }
   });
 
@@ -55,6 +64,24 @@ describe.skipIf(process.platform === 'win32')('stopShellperTree (#2174)', () => 
       expect(isRunning(other.pid!)).toBe(true);
     } finally {
       other.kill('SIGKILL');
+    }
+  });
+
+  it('kills the shellper it stopped when the process table cannot be read', async () => {
+    const marker = `codev-teardown-${randomUUID()}`;
+    const root = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', marker], { stdio: 'ignore' });
+    const exited = once(root, 'exit');
+    try {
+      processTable.corrupt = true;
+      await expect(stopShellperTree(root.pid!, marker)).rejects.toThrow(/unreadable process table row/);
+      processTable.corrupt = false;
+
+      // Killed, not left stopped (a stopped process would never exit).
+      const [, exitSignal] = await exited;
+      expect(exitSignal).toBe('SIGKILL');
+    } finally {
+      processTable.corrupt = false;
+      root.kill('SIGKILL');
     }
   });
 

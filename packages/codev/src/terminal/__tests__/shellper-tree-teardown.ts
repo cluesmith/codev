@@ -55,9 +55,15 @@ function psField(pid: number, field: string): string | null {
 /** `pid` (when it is in `table`) and every process descended from it. */
 function treeOf(pid: number, table: ProcessRow[]): ProcessRow[] {
   const tree = table.filter((row) => row.pid === pid);
+  const seen = new Set(tree.map((row) => row.pid));
   for (let i = 0; i < tree.length; i++) {
     const parent = tree[i].pid;
-    tree.push(...table.filter((row) => row.ppid === parent));
+    for (const row of table) {
+      if (row.ppid === parent && !seen.has(row.pid)) {
+        seen.add(row.pid);
+        tree.push(row);
+      }
+    }
   }
   return tree;
 }
@@ -69,13 +75,17 @@ export function descendantsOf(pid: number): { pid: number; pgid: number }[] {
     .map((row) => ({ pid: row.pid, pgid: row.pgid }));
 }
 
-/** Whether `pid` runs. A zombie answers signal 0 but is dead, waiting to be reaped. */
+/**
+ * Whether `pid` runs. A zombie answers signal 0 but is dead, waiting to be
+ * reaped. EPERM means a process another user owns holds the pid: it runs.
+ */
 export function isRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ESRCH') return false;
-    throw err;
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ESRCH') return false;
+    if (code !== 'EPERM') throw err;
   }
   const stat = psField(pid, 'stat');
   return stat !== null && !stat.startsWith('Z');
@@ -87,6 +97,12 @@ function signal(target: number, sig: NodeJS.Signals): void {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
   }
+}
+
+/** SIGKILL `pid` and the process group it leads, for a test's last-resort cleanup. */
+export function killProcessAndGroup(pid: number): void {
+  signal(-pid, 'SIGKILL');
+  signal(pid, 'SIGKILL');
 }
 
 /**
@@ -109,7 +125,15 @@ export async function stopShellperTree(shellperPid: number, marker: string): Pro
   }
 
   signal(shellperPid, 'SIGSTOP');
-  const tree = treeOf(shellperPid, readProcessTable());
+  let table: ProcessRow[];
+  try {
+    table = readProcessTable();
+  } catch (err) {
+    // Never leave the shellper stopped: a stopped process never exits.
+    signal(shellperPid, 'SIGKILL');
+    throw err;
+  }
+  const tree = treeOf(shellperPid, table);
   for (const row of tree) {
     if (row.pgid === row.pid) signal(-row.pid, 'SIGKILL');
     signal(row.pid, 'SIGKILL');
