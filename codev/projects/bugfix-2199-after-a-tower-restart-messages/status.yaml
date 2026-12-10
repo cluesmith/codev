@@ -1,7 +1,7 @@
 id: bugfix-2199
 title: after-a-tower-restart-messages
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T19:36:47.982Z'
-updated_at: '2026-12-10T22:39:34.824Z'
+updated_at: '2026-12-10T22:39:38.393Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
