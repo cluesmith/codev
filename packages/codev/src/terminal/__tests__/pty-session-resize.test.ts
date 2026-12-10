@@ -189,3 +189,50 @@ describe('PtySession adopts the shellper WELCOME geometry on attach (Issue #1482
     warn.mockRestore();
   });
 });
+
+describe("A session's teardown ends an `afx attach` hold's lapse (Spec 2202)", () => {
+  /** Take the size as an attach run, tear the session down, then let ten minutes pass. */
+  async function lapseAfter(teardown: (session: PtySession, client: FakeClient) => unknown): Promise<string | undefined> {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const session = makeSession();
+      const client = makeFakeClient();
+      attachWithOutput(session, client);
+      session.sizes.attachTake('4242-ab12', 120, 40);
+      await teardown(session, client);
+      vi.advanceTimersByTime(10 * 60 * 1000);
+      return session.sizes.viewersReport().setBy?.how;
+    } finally {
+      log.mockRestore();
+      vi.useRealTimers();
+    }
+  }
+
+  it('a live session lapses the hold ten minutes after the take', async () => {
+    expect(await lapseAfter(() => {})).toBe('lapsed');
+  });
+
+  it('detaching the shellper (Tower shutting down) ends it', async () => {
+    expect(await lapseAfter((session) => session.detachShellper())).toBe('asked');
+  });
+
+  it('the session exiting ends it', async () => {
+    expect(await lapseAfter((_session, client) => client.emit('exit', { code: 0, signal: null }))).toBe('asked');
+  });
+
+  it('killing a session without a shellper ends it', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const session = makeSession();
+      session.sizes.attachTake('4242-ab12', 120, 40);
+      await session.kill();
+      vi.advanceTimersByTime(10 * 60 * 1000);
+      expect(session.sizes.viewersReport().setBy?.how).toBe('asked');
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+});

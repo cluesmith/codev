@@ -2,9 +2,9 @@
  * Spec 2202: one window holds a terminal's size, or none does. The holder logic on a fake session.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { TerminalSizePayload } from '@cluesmith/codev-types';
-import { SizeHolder, takeReason, type SizedSession } from '../size-holder.js';
+import { ATTACH_HOLD_LAPSE_MS, SizeHolder, isAttachViewerId, takeReason, type SizedSession } from '../size-holder.js';
 
 class FakeSession implements SizedSession {
   readonly id = 'term-1';
@@ -318,6 +318,171 @@ describe('SizeHolder (Spec 2202)', () => {
       session.settling = { cols: 120, rows: 40 };
       expect(holder.sizeFor(a.id)).toEqual({ cols: 120, rows: 40, holder: 'you' });
       expect(holder.viewersReport()).toMatchObject({ cols: 120, rows: 40 });
+    });
+  });
+
+  describe('afx attach: a holder with no connection', () => {
+    const ATTACH = { id: 'attach:4242-ab12', kind: 'attach', label: 'afx attach' };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('takes the size as `attach:<id>`, tells every window, and is not listed as a window', () => {
+      const a = window();
+      holder.report(a.id, 177, 60);
+      expect(holder.attachTake('4242-ab12', 120, 40)).toBe(true);
+      expect(session.resizes).toEqual([[177, 60], [120, 40]]);
+      expect(a.last()).toEqual({ cols: 120, rows: 40, holder: 'other', by: 'afx attach' });
+      const report = holder.viewersReport();
+      expect(report.holder).toEqual(ATTACH);
+      expect(report.setBy).toEqual({ ...ATTACH, how: 'asked' });
+      expect(report.viewers.map((v) => [v.id, v.holds])).toEqual([[a.id, false]]);
+      expect(logs[logs.length - 1]).toBe('[terminal-size] term-1 120x40 holder=attach "afx attach" (attach:4242-ab12): asked');
+    });
+
+    it('its own window resizing is `resized`; a take at the size it has is no event', () => {
+      const a = window();
+      holder.attachTake('4242-ab12', 120, 40);
+      holder.attachTake('4242-ab12', 100, 30);
+      expect(holder.viewersReport().setBy?.how).toBe('resized');
+      const framesBefore = a.frames.length;
+      const logsBefore = logs.length;
+      expect(holder.attachTake('4242-ab12', 100, 30)).toBe(true);
+      expect(session.resizes).toEqual([[120, 40], [100, 30]]);
+      expect(a.frames.length).toBe(framesBefore);
+      expect(logs.length).toBe(logsBefore);
+    });
+
+    it('while it holds, a window\'s report is only recorded; using a window takes it back', () => {
+      const a = window();
+      holder.attachTake('4242-ab12', 120, 40);
+      holder.report(a.id, 177, 60);
+      expect(session.resizes).toEqual([[120, 40]]);
+      expect(holder.viewersReport().holder).toEqual(ATTACH);
+      holder.take(a.id, 177, 60, 'focused');
+      expect(holder.viewersReport().holder?.id).toBe(a.id);
+      expect(a.last()).toEqual({ cols: 177, rows: 60, holder: 'you' });
+      // Its hold is over, so nothing lapses later.
+      vi.advanceTimersByTime(ATTACH_HOLD_LAPSE_MS);
+      expect(holder.viewersReport().holder?.id).toBe(a.id);
+      expect(logs.map((line) => line.split(': ').pop())).toEqual(['asked', 'focused']);
+    });
+
+    it('typing in a window takes it from attach too', () => {
+      const a = window();
+      holder.report(a.id, 177, 60);
+      holder.attachTake('4242-ab12', 120, 40);
+      holder.input(a.id);
+      expect(holder.viewersReport().holder?.id).toBe(a.id);
+      expect(session.resizes).toEqual([[177, 60], [120, 40], [177, 60]]);
+    });
+
+    it('releasing lets go: nobody holds, the size stays, every window is told', () => {
+      const a = window();
+      holder.attachTake('4242-ab12', 120, 40);
+      holder.release('4242-ab12');
+      expect(session.resizes).toEqual([[120, 40]]);
+      expect(a.last()).toEqual({ cols: 120, rows: 40, holder: 'none' });
+      expect(holder.viewersReport()).toMatchObject({ holder: null, setBy: { how: 'left' } });
+      expect(logs[logs.length - 1]).toBe('[terminal-size] term-1 120x40 holder=none: left');
+      // The next window to report takes it (rule 3), and no lapse follows.
+      holder.report(a.id, 177, 60);
+      vi.advanceTimersByTime(ATTACH_HOLD_LAPSE_MS);
+      expect(logs.map((line) => line.split(': ').pop())).toEqual(['asked', 'left', 'unheld']);
+    });
+
+    it('a release by a run that does not hold the size, or a second release, changes nothing', () => {
+      const a = window();
+      holder.report(a.id, 177, 60);
+      const logsBefore = logs.length;
+      holder.release('4242-ab12');
+      holder.attachTake('4242-ab12', 120, 40);
+      holder.release('4242-ab12');
+      holder.release('4242-ab12');
+      expect(logs.slice(logsBefore).map((line) => line.split(': ').pop())).toEqual(['asked', 'left']);
+    });
+
+    it('lapses ten minutes after its last take, and every take restarts the ten minutes', () => {
+      const a = window();
+      holder.attachTake('4242-ab12', 120, 40);
+      vi.advanceTimersByTime(ATTACH_HOLD_LAPSE_MS - 60_000);
+      holder.attachTake('4242-ab12', 120, 40); // typing: the same size
+      vi.advanceTimersByTime(ATTACH_HOLD_LAPSE_MS - 1);
+      expect(holder.viewersReport().holder).toEqual(ATTACH);
+      vi.advanceTimersByTime(1);
+      expect(holder.viewersReport()).toMatchObject({ cols: 120, rows: 40, holder: null, setBy: { how: 'lapsed' } });
+      expect(a.last()).toEqual({ cols: 120, rows: 40, holder: 'none' });
+      expect(logs[logs.length - 1]).toBe('[terminal-size] term-1 120x40 holder=none: lapsed');
+      expect(session.resizes).toEqual([[120, 40]]);
+    });
+
+    it('a second attach run taking the size ends the first one\'s hold and lapse', () => {
+      holder.attachTake('run-a', 120, 40);
+      vi.advanceTimersByTime(5 * 60_000);
+      holder.attachTake('run-b', 100, 30);
+      vi.advanceTimersByTime(5 * 60_000); // run-a's ten minutes
+      expect(holder.viewersReport().holder?.id).toBe('attach:run-b');
+      holder.release('run-a');
+      expect(holder.viewersReport().holder?.id).toBe('attach:run-b');
+      vi.advanceTimersByTime(5 * 60_000); // run-b's ten minutes
+      expect(holder.viewersReport()).toMatchObject({ holder: null, setBy: { how: 'lapsed' } });
+    });
+
+    it('an attach id never names a connected window, even one spelled the same', () => {
+      const a = window();
+      expect(a.id).toBe('v1');
+      holder.attachTake('v1', 120, 40);
+      expect(a.last()).toEqual({ cols: 120, rows: 40, holder: 'other', by: 'afx attach' });
+      expect(holder.viewersReport().viewers).toEqual([
+        { id: 'v1', kind: 'dashboard', label: 'Chrome on macOS', wants: null, holds: false },
+      ]);
+      // The window leaving is not the attach run leaving, and the attach run leaving is not the window.
+      holder.release('v1');
+      expect(holder.viewersReport().viewers.map((v) => v.id)).toEqual(['v1']);
+      holder.attachTake('v1', 120, 40);
+      holder.removeViewer('v1');
+      expect(holder.viewersReport().holder?.id).toBe('attach:v1');
+    });
+
+    it('a size out of range is ignored and logged', () => {
+      expect(holder.attachTake('4242-ab12', 0, 40)).toBe('invalid');
+      expect(holder.attachTake('4242-ab12', 120.5, 40)).toBe('invalid');
+      expect(session.resizes).toEqual([]);
+      expect(holder.viewersReport()).toMatchObject({ holder: null, setBy: { how: 'spawned' } });
+      expect(logs).toEqual([
+        '[terminal-size] term-1 ignored take 0x40 from attach (attach:4242-ab12): out of range',
+        '[terminal-size] term-1 ignored take 120.5x40 from attach (attach:4242-ab12): out of range',
+      ]);
+      vi.advanceTimersByTime(ATTACH_HOLD_LAPSE_MS);
+      expect(logs.length).toBe(2);
+    });
+
+    it('a size the process did not take: it holds, says so, and windows are told the real size', () => {
+      const a = window();
+      session.drop = true;
+      expect(holder.attachTake('4242-ab12', 120, 40)).toBe(false);
+      expect(holder.viewersReport()).toMatchObject({ cols: 80, rows: 24, holder: ATTACH });
+      expect(a.last()).toEqual({ cols: 80, rows: 24, holder: 'other', by: 'afx attach' });
+    });
+
+    it('nothing lapses after the session is gone', () => {
+      holder.attachTake('4242-ab12', 120, 40);
+      holder.dispose();
+      vi.advanceTimersByTime(ATTACH_HOLD_LAPSE_MS);
+      expect(logs.map((line) => line.split(': ').pop())).toEqual(['asked']);
+    });
+
+    it.each([
+      ['4242-ab12', true], ['a', true], ['A_z-0', true], ['x'.repeat(64), true],
+      ['', false], ['x'.repeat(65), false], ['attach:1', false], ['a b', false], ['a/b', false], ['é', false],
+      [42, false], [undefined, false], [null, false],
+    ])('isAttachViewerId(%j) is %s', (value, expected) => {
+      expect(isAttachViewerId(value)).toBe(expected);
     });
   });
 

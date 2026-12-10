@@ -16,6 +16,9 @@
  *   recorded as what that window would fit (`wants`).
  * - The holder leaving lets go (`left`); the size stays as it is.
  * - A REST resize that names no window sets the size and leaves nobody holding it (`api`).
+ * - `afx attach` takes the size over REST as `attach:<id>`, an id no connected window can have,
+ *   on start, window resize and typing. Tower cannot see an attach leave, so it says when it
+ *   does (`left`), and a hold it never let go of lapses ten minutes after its last take (`lapsed`).
  *
  * Every window is told the size Tower has and who holds it, and every change is logged once.
  * The size is applied only through {@link SizedSession.resize}, so a resize the process does not
@@ -33,6 +36,7 @@ import {
   type TerminalViewerRef,
   type TerminalViewersReport,
 } from '@cluesmith/codev-types';
+import { viewerLabel } from './viewer-label.js';
 
 /** What the holder needs of a terminal session. */
 export interface SizedSession {
@@ -58,6 +62,21 @@ interface Viewer extends TerminalViewerRef {
 
 const TAKE_REASONS: readonly TerminalTakeReason[] = ['focused', 'asked'];
 
+/** How long an `afx attach` hold lasts after its last take, since Tower cannot see it leave. */
+export const ATTACH_HOLD_LAPSE_MS = 10 * 60 * 1000;
+
+const ATTACH_VIEWER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Whether `value` is an id `afx attach` may name itself by: 1–64 of `A–Z a–z 0–9 _ -`. */
+export function isAttachViewerId(value: unknown): value is string {
+  return typeof value === 'string' && ATTACH_VIEWER_ID.test(value);
+}
+
+/** Tower's id for an `afx attach` run; the colon keeps it apart from every connected window's. */
+function attachHolderId(viewer: string): string {
+  return `attach:${viewer}`;
+}
+
 /** A take's reason as sent; anything else counts as `asked`. */
 export function takeReason(value: unknown): TerminalTakeReason {
   return (TAKE_REASONS as readonly unknown[]).includes(value) ? (value as TerminalTakeReason) : 'asked';
@@ -67,6 +86,8 @@ export class SizeHolder {
   private readonly viewers = new Map<string, Viewer>();
   private nextViewer = 1;
   private holderId: string | null = null;
+  /** The `afx attach` run holding the size, and the timer that lets go of it ({@link ATTACH_HOLD_LAPSE_MS}). */
+  private attachHold: { ref: TerminalViewerRef; timer: ReturnType<typeof setTimeout> } | null = null;
   private setBy: { how: TerminalSizeEvent; by: TerminalViewerRef | null };
   private setAt: number;
   private readonly clock: () => number;
@@ -155,6 +176,40 @@ export class SizeHolder {
     return applied;
   }
 
+  /**
+   * `afx attach` took the size (a REST resize naming `viewer`: on start, window resize, typing).
+   * It holds the size now, at the size it sent, until it releases it, another window takes it, or
+   * {@link ATTACH_HOLD_LAPSE_MS} pass without another take. Returns whether the process took the
+   * size, or `'invalid'` for a size out of bounds (nothing changes).
+   */
+  attachTake(viewer: string, cols: unknown, rows: unknown): boolean | 'invalid' {
+    const id = attachHolderId(viewer);
+    if (!isTerminalSize(cols, rows)) {
+      this.log(`[terminal-size] ${this.session.id} ignored take ${String(cols)}x${String(rows)} from attach (${id}): out of range`);
+      return 'invalid';
+    }
+    const ref: TerminalViewerRef = { id, kind: 'attach', label: viewerLabel('attach', undefined) };
+    const holds = this.holderId === id;
+    this.armLapse(ref);
+    if (holds && !this.differs(cols as number, rows as number)) return true;
+    this.holderId = id;
+    const applied = this.session.resize(cols as number, rows as number);
+    this.record(holds ? 'resized' : 'asked', ref);
+    return applied;
+  }
+
+  /** `afx attach` left cleanly. If it held the size, nobody does now; the size stays. */
+  release(viewer: string): void {
+    if (this.holderId !== attachHolderId(viewer)) return;
+    this.holderId = null;
+    this.record('left', null);
+  }
+
+  /** The session is gone: no hold lapses after this. */
+  dispose(): void {
+    this.endAttachHold();
+  }
+
   /** The session changed its own size (Issue #1482's adoption and re-assert, a failed nudge restore). */
   noteGeometry(change: SessionGeometryChange): void {
     if (change === 'restore-failed') {
@@ -170,18 +225,18 @@ export class SizeHolder {
     const { cols, rows } = this.session.settledSize;
     if (this.holderId === null) return { cols, rows, holder: 'none' };
     if (this.holderId === id) return { cols, rows, holder: 'you' };
-    const holder = this.viewers.get(this.holderId);
+    const holder = this.holderRef();
     return holder ? { cols, rows, holder: 'other', by: holder.label } : { cols, rows, holder: 'other' };
   }
 
   /** `GET /api/terminals/:id/viewers`. */
   viewersReport(): TerminalViewersReport {
     const { cols, rows } = this.session.settledSize;
-    const holder = this.holderId ? this.viewers.get(this.holderId) ?? null : null;
+    const holder = this.holderRef();
     return {
       cols,
       rows,
-      holder: holder ? ref(holder) : null,
+      holder,
       setBy: this.setBy.by ? { ...this.setBy.by, how: this.setBy.how } : { how: this.setBy.how },
       setAt: new Date(this.setAt).toISOString(),
       viewers: [...this.viewers.values()].map((viewer) => ({
@@ -210,11 +265,43 @@ export class SizeHolder {
     return size.cols !== cols || size.rows !== rows;
   }
 
-  private record(how: TerminalSizeEvent, by: Viewer | null): void {
+  /** Who holds the size: a connected window, or an `afx attach` run. */
+  private holderRef(): TerminalViewerRef | null {
+    if (this.holderId === null) return null;
+    const viewer = this.viewers.get(this.holderId);
+    if (viewer) return ref(viewer);
+    return this.attachHold?.ref.id === this.holderId ? { ...this.attachHold.ref } : null;
+  }
+
+  /**
+   * (Re)start the lapse of `ref`'s hold; a hold that was another attach run's ends. Every change
+   * of holder goes through {@link record}, which ends the hold of a run that no longer holds the
+   * size, so when the timer fires `ref` still holds it.
+   */
+  private armLapse(ref: TerminalViewerRef): void {
+    this.endAttachHold();
+    const timer = setTimeout(() => {
+      this.attachHold = null;
+      this.holderId = null;
+      this.record('lapsed', null);
+    }, ATTACH_HOLD_LAPSE_MS);
+    // A hold that lapses is no reason to keep Tower running.
+    timer.unref?.();
+    this.attachHold = { ref, timer };
+  }
+
+  private endAttachHold(): void {
+    if (this.attachHold) clearTimeout(this.attachHold.timer);
+    this.attachHold = null;
+  }
+
+  private record(how: TerminalSizeEvent, by: TerminalViewerRef | null): void {
+    // The attach run no longer holds the size (a window took it, or it left): its lapse is moot.
+    if (this.attachHold && this.attachHold.ref.id !== this.holderId) this.endAttachHold();
     this.setBy = { how, by: by ? ref(by) : null };
     this.setAt = this.clock();
     const { cols, rows } = this.session.settledSize;
-    const holder = this.holderId ? this.viewers.get(this.holderId) : undefined;
+    const holder = this.holderRef();
     this.log(`[terminal-size] ${this.session.id} ${cols}x${rows} holder=${holder ? describe(holder) : 'none'}: ${how}`);
     this.broadcast();
   }

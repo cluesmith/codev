@@ -175,3 +175,25 @@ behaviour was mutation-checked (each test fails with its line of the adapter rem
 by hand: builders do not start the IDE here. Whether VS Code reports the overridden size back
 through `setDimensions` is unverified. The adapter works either way, except in one case: a panel
 resized to exactly the drawn size while drawing it reads as the echo and is not recorded.
+
+## 2026-12-10 — step 4 (afx attach)
+After a context refresh. `afx attach` and `afx manager attach` now name themselves to Tower by an
+id per run (`<pid>-<12 hex>`) and send it on every resize: `{cols, rows, viewer, kind: "attach"}`.
+Tower holds the size for `attach:<id>`, an id no connected window can have (the colon is outside
+the id alphabet). Start and window resize take the size; typing takes it again at most once a
+second, only for what the person typed (the same `isPersonInput` Tower uses for windows, so a
+DA/DSR reply or a mouse report from the local terminal does not count). A typed take never
+resizes the shellper directly, and typing sends nothing while Tower does not hold the session.
+Leaving (Ctrl-\, the session ending, the connection closing, and also a connection error) tells
+Tower with `DELETE /api/terminals/:id/viewers/:viewer`, after every take still queued, waiting
+at most 1 s in all, then exits. Nothing is sent when no take ever reached Tower (the direct
+fallback). A release Tower did not confirm prints one line saying the hold lapses within 10
+minutes. A hold never released lapses 10 minutes after its last take (`lapsed`); any window's use
+takes it before then. A take by the attach that holds, at its current size, only renews the ten
+minutes, with no event, frame or log. Its own window resizing is `resized`; a take from not
+holding is `asked` (the spec puts REST under `asked`, so typing under attach is logged as
+`asked`, not `typed`).
+Deviations from the plan: the error path releases too (the plan named the three clean ones);
+`attachResizer` now returns `{resize, typed, leave}` instead of a bare function, so takes and the
+release share one queue. REST `kind` other than `attach`, or `kind` without `viewer`, is a 400.
+Not handled: closing the terminal window (SIGHUP) is not a clean detach; that hold lapses.

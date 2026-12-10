@@ -697,6 +697,8 @@ export class PtySession extends EventEmitter {
     // free it; a later re-attach lazily builds a fresh one from the replay seed.
     this._gateScreen?.dispose();
     this._gateScreen = null;
+    // Spec 2202: an `afx attach` hold on this session no longer lapses later.
+    this.sizes.dispose();
     // Note: ring buffer is NOT cleared — shellper handles replay
     // Note: shellper client is NOT disconnected — SessionManager owns that lifecycle
   }
@@ -1520,6 +1522,8 @@ export class PtySession extends EventEmitter {
     // Release the gate mirror's headless Terminal (Spec 1313).
     this._gateScreen?.dispose();
     this._gateScreen = null;
+    // Spec 2202: an `afx attach` hold on this session no longer lapses later.
+    this.sizes.dispose();
     // Close disk log handle
     if (this.logFd !== null) {
       try { fs.closeSync(this.logFd); } catch { /* ignore */ }

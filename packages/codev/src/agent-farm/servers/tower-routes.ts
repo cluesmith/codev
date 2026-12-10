@@ -65,6 +65,7 @@ import { isWindows } from '../../lib/platform.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { expandHomePath } from '../../lib/host-paths.js';
 import { isInsideCodevSession } from '../../terminal/shellper-endpoint.js';
+import { isAttachViewerId } from '../../terminal/size-holder.js';
 import {
   isRateLimited,
   normalizeWorkspacePath,
@@ -1741,15 +1742,29 @@ async function handleTerminalRoutes(
         res.end(JSON.stringify({ error: 'INVALID_PARAMS', message: 'cols and rows must be numbers' }));
         return;
       }
+      // Spec 2202: `viewer` is an `afx attach` run taking the size; REST viewers are attach runs only.
+      if (body.viewer !== undefined && !isAttachViewerId(body.viewer)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'INVALID_PARAMS', message: 'viewer must be 1 to 64 of A-Z a-z 0-9 _ -' }));
+        return;
+      }
+      if (body.kind !== undefined && (body.viewer === undefined || body.kind !== 'attach')) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'INVALID_PARAMS', message: 'kind must be "attach", with a viewer' }));
+        return;
+      }
       const session = manager.getSession(terminalId);
       if (!session) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'NOT_FOUND', message: `Session ${terminalId} not found` }));
         return;
       }
-      // Spec 2202: a resize that names no window sets the size and leaves nobody holding it, so
-      // the next window to report a size (or the person's next use of one) takes it.
-      const applied = session.sizes.apiResize(body.cols, body.rows);
+      // Spec 2202: with `viewer`, that `afx attach` run takes the size and holds it. Without, the
+      // size is set and nobody holds it, so the next window to report a size (or the person's next
+      // use of one) takes it.
+      const applied = body.viewer === undefined
+        ? session.sizes.apiResize(body.cols, body.rows)
+        : session.sizes.attachTake(body.viewer, body.cols, body.rows);
       if (applied === 'invalid') {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
@@ -1789,6 +1804,33 @@ async function handleTerminalRoutes(
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(session.sizes.viewersReport()));
+    return;
+  }
+
+  // DELETE /api/terminals/:id/viewers/:viewer - An `afx attach` run left cleanly (Spec 2202)
+  const viewerMatch = subpath?.match(/^\/viewers\/([^/]+)$/);
+  if (req.method === 'DELETE' && viewerMatch) {
+    let viewer: string;
+    try {
+      viewer = decodeURIComponent(viewerMatch[1]);
+    } catch {
+      viewer = '';
+    }
+    if (!isAttachViewerId(viewer)) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'INVALID_PARAMS', message: 'viewer must be 1 to 64 of A-Z a-z 0-9 _ -' }));
+      return;
+    }
+    const session = manager.getSession(terminalId);
+    if (!session) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'NOT_FOUND', message: `Session ${terminalId} not found` }));
+      return;
+    }
+    // If it held the size, nobody does now; the size stays. Leaving twice, or without holding, is fine.
+    session.sizes.release(viewer);
+    res.writeHead(204);
+    res.end();
     return;
   }
 
