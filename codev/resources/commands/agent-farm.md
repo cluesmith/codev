@@ -886,7 +886,7 @@ filled one by one from Tower's own records:
 | Command | What it reads | Capability on the other Tower |
 |---|---|---|
 | `afx machine --tower <tower>` | The machine report's figures: Codev version, load and CPUs, memory and RSS by workspace, volumes, each workspace with its architects and builders (never shells), harnesses installed and signed in, the Machine Manager's state | `read` |
-| `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, progress, the gate it waits at and since when, its spawner, its PR number). The builders waiting at a gate are listed first, under "Waiting at a gate" | `read` |
+| `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, progress, the gate it waits at and since when, its spawner, its PR number). The builders waiting at a gate are listed first, under "Waiting at a gate". Next, under "Needs a person", come the agents at `needs-input`, with what each waits on: a recognised dialog's words, or its kind. These words are written by the reader from identifiers. No screen text crosses, and `--json` adds them as `needsInput.words` | `read` |
 | `afx machine decisions` | Each workspace's open decisions: id, question, the owner's word (empty while waiting) and when it was asked | `read-decisions` |
 
 Never read, by any of them: terminal contents, transcripts, message bodies, file contents other

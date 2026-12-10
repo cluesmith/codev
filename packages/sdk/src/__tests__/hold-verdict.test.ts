@@ -28,6 +28,7 @@ import {
   isUnverifiableVerdict,
   isRecognisedScreen,
   isUnverifiedScreen,
+  noSessionHold,
   recognisedScreenKeys,
   recognisedScreenWords,
   REDRAW_REMEDY,
@@ -208,5 +209,46 @@ describe('Issue #2146 — dialogs: their gate details, words and verdict class',
     for (const detail of ['dialog:account', 'dialog', 'first-run:folder-trust', 'sign-in']) {
       expect(recognisedScreenKeys(detail)).not.toMatch(/afx|--force/);
     }
+  });
+});
+
+describe('noSessionHold (Issue #2189): one wording for a no-live-pty hold, for the notice and afx status', () => {
+  it('a stopped builder is held by design until resumed, with its resume command', () => {
+    expect(noSessionHold({ kind: 'builder', listed: false, resume: 'afx spawn 9 --resume' })).toEqual({
+      stuck: false,
+      state: 'held until it is resumed: it has no running session',
+      remedy: "To deliver them: 'afx spawn 9 --resume'",
+    });
+  });
+
+  it('a builder whose listed session is not running is stuck, with the same command', () => {
+    const hold = noSessionHold({ kind: 'builder', listed: true, resume: 'afx spawn 9 --resume' });
+    expect(hold.stuck).toBe(true);
+    expect(hold.state).toContain('ended without being stopped');
+    expect(hold.remedy).toBe("Remedy: 'afx spawn 9 --resume' starts it again and the held messages deliver");
+  });
+
+  it('a recipient that is not a builder has no resume command, only afx inbox', () => {
+    for (const kind of ['shell', 'other'] as const) {
+      const hold = noSessionHold({ kind, listed: kind === 'shell', resume: null });
+      expect(hold).toEqual({
+        stuck: false,
+        state: 'held: it has no running session, so nothing delivers them until it runs again',
+        remedy: "'afx inbox' lists them, to read or dismiss",
+      });
+    }
+  });
+
+  it('names no interrupt in any case: there is no session to interrupt', () => {
+    const all = [
+      noSessionHold({ kind: 'builder', listed: false, resume: 'afx spawn 9 --resume' }),
+      noSessionHold({ kind: 'builder', listed: true, resume: 'afx spawn 9 --resume' }),
+      noSessionHold({ kind: 'shell', listed: true, resume: null }),
+    ];
+    for (const hold of all) expect(`${hold.state} ${hold.remedy}`).not.toContain('afx interrupt');
+  });
+
+  it('refuses a builder with no resume command rather than word it without one', () => {
+    expect(() => noSessionHold({ kind: 'builder', listed: false, resume: null })).toThrow(/carry no resume command/);
   });
 });

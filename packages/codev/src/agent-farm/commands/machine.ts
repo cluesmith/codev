@@ -22,7 +22,8 @@
  * after printing what it has.
  */
 
-import type { PeerReadName, PeerReadResponse } from '@cluesmith/codev-types';
+import type { PeerAgentState, PeerReadName, PeerReadResponse } from '@cluesmith/codev-types';
+import { describePeerNeedsInput } from '@cluesmith/codev-sdk/builder-helpers';
 import { getTowerClient } from '../lib/tower-client.js';
 import { remoteLine, renderMachineAgents, renderMachineDecisions, renderMachineStatus, unlistedLine } from './machine-render.js';
 
@@ -73,11 +74,25 @@ export function machineDecisions(options: MachineReadOptions = {}): Promise<numb
 
 /**
  * The object `--json` prints for a read: the read's object, and `remote` when another Tower was read
- * (Spec 2125 section 7). The same object locally and remotely, apart from `remote`.
+ * (Spec 2125 section 7). The same object locally and remotely, apart from `remote`. In the agents
+ * read, each `needsInput` also gets `words`, which this reader writes from its identifiers (Issue #2191).
  */
 export function readJson(response: PeerReadResponse): Record<string, unknown> {
-  const object = (response as unknown as Record<PeerReadName, Record<string, unknown>>)[response.read];
+  const object =
+    response.read === 'agents'
+      ? { ...response.agents, workspaces: response.agents.workspaces.map((w) => ({
+          ...w,
+          architects: w.architects.map((a) => ({ ...a, agentState: withWords(a.agentState) })),
+          builders: w.builders.map((b) => ({ ...b, agentState: withWords(b.agentState) })),
+        })) }
+      : (response as unknown as Record<PeerReadName, Record<string, unknown>>)[response.read];
   return response.remote === undefined ? { ...object } : { ...object, remote: response.remote };
+}
+
+/** A served state with its `needsInput` worded by this reader (Issue #2191); unchanged without one. */
+function withWords(agentState: PeerAgentState | null) {
+  if (agentState?.needsInput === undefined) return agentState;
+  return { ...agentState, needsInput: { ...agentState.needsInput, words: describePeerNeedsInput(agentState.needsInput) } };
 }
 
 /** A read's lines for a person: the line naming the Tower read, the read itself, and what it left out. */

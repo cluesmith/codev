@@ -15,7 +15,7 @@
  * reason or error text Tower composed.
  */
 
-import type { AgentState } from './agent-state.js';
+import type { AgentState, NeedsInputDetail } from './agent-state.js';
 import type { MachineManagerStateName } from './machine-manager.js';
 import type { MachineHarnessName } from './machine-status.js';
 import type { PeerReadName } from './peer-wire.js';
@@ -146,10 +146,28 @@ export interface PeerAgentsWorkspace {
   continued?: boolean;
 }
 
-/** An agent's served state: `state` and `since` only (no `needsInput` summary, which quotes a command or a path). */
+/**
+ * An agent's served state: `state` and `since`, and while it needs input, what it waits on by
+ * identifiers only (Issue #2191). No text of the served state is carried: no `needsInput` summary
+ * or tool, which quote a command or a path, and no screen's words. The reader words it.
+ */
 export interface PeerAgentState {
   state: AgentState;
   since: string;
+  /** Present while `state` is `needs-input` and Tower knows what it waits on; absent from a Tower older than #2191. */
+  needsInput?: PeerNeedsInput;
+}
+
+/** What a `needs-input` agent waits on, as identifiers (Issue #2191). */
+export interface PeerNeedsInput {
+  kind: NeedsInputDetail['kind'];
+  /**
+   * For a `dialog`: the id of the screen Tower recognised, from the fixed set it knows
+   * (`dialog:account`, `first-run:folder-trust`, …); null for any other kind, or a screen with no
+   * known id. The sdk's `describePeerNeedsInput` words it; an id the reader does not know reads
+   * as "needs a person".
+   */
+  screen: string | null;
 }
 
 /** `tabId` and `lastDataAt` are not read. */
@@ -251,9 +269,9 @@ export type PeerReadPage = { v: number; outcome: 'answered'; next: string | null
 /**
  * The kinds of string a read carries, each with its bound in {@link PEER_READ_STRING_BOUNDS}:
  * a path; a name or id; a repository URL; the Codev version; a decision's question and ruling;
- * and a time.
+ * a time; and the id of a screen Tower recognised (Issue #2191).
  */
-export type PeerReadStringKind = 'path' | 'name' | 'repository' | 'version' | 'question' | 'ruling' | 'instant';
+export type PeerReadStringKind = 'path' | 'name' | 'repository' | 'version' | 'question' | 'ruling' | 'instant' | 'screen';
 
 /** How a string's length is counted against its bound. */
 export type PeerReadLengthUnit = 'bytes' | 'code-points' | 'characters';
@@ -266,12 +284,18 @@ export const PEER_READ_STRING_BOUNDS: Readonly<Record<PeerReadStringKind, { unit
   question: { unit: 'code-points', min: 1, max: 1000 },
   ruling: { unit: 'code-points', min: 0, max: 1000 },
   instant: { unit: 'characters', min: 1, max: 32 },
+  screen: { unit: 'bytes', min: 1, max: 64 },
 };
 
 /** A question or ruling longer than its bound is cut to one code point less and ends in this. */
 export const PEER_READ_CUT_MARK = '…';
 /** A time a read carries: an ISO 8601 UTC instant. */
 export const PEER_READ_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+/**
+ * A screen id a read carries (Issue #2191): lowercase words joined by `:` or `-`, as in
+ * `dialog:account`. It has no spaces and no capitals, so it cannot hold a sentence of screen text.
+ */
+export const PEER_READ_SCREEN_PATTERN = /^[a-z0-9]+(?:[:-][a-z0-9]+)*$/;
 /** The largest size, count or number a read carries: 2^53 − 1. */
 export const PEER_READ_MAX_INTEGER = Number.MAX_SAFE_INTEGER;
 /** A builder's progress is a percentage. */
@@ -296,11 +320,13 @@ const MACHINE_MANAGER_STATES: Record<MachineManagerStateName, null> = {
   failed: null,
 };
 const AGENT_KINDS: Record<PeerMachineAgent['kind'], null> = { architect: null, builder: null };
+const NEEDS_INPUT_KINDS: Record<NeedsInputDetail['kind'], null> = { permission: null, question: null, other: null, dialog: null };
 
 export const PEER_READ_AGENT_STATES = Object.keys(AGENT_STATES) as AgentState[];
 export const PEER_READ_HARNESS_NAMES = Object.keys(HARNESS_NAMES) as MachineHarnessName[];
 export const PEER_READ_MACHINE_MANAGER_STATES = Object.keys(MACHINE_MANAGER_STATES) as MachineManagerStateName[];
 export const PEER_READ_AGENT_KINDS = Object.keys(AGENT_KINDS) as Array<PeerMachineAgent['kind']>;
+export const PEER_READ_NEEDS_INPUT_KINDS = Object.keys(NEEDS_INPUT_KINDS) as Array<NeedsInputDetail['kind']>;
 
 // ---------------------------------------------------------------------------
 // The rules: every field of every read, its type and its bound
@@ -336,7 +362,19 @@ const pagingMark = { kind: 'boolean', optional: true } as const;
 const agentState = {
   kind: 'object',
   nullable: true,
-  fields: { state: { kind: 'enum', values: PEER_READ_AGENT_STATES }, since: instant },
+  fields: {
+    state: { kind: 'enum', values: PEER_READ_AGENT_STATES },
+    since: instant,
+    // Issue #2191: optional, so a read of a Tower older than #2191 still checks. Identifiers only.
+    needsInput: {
+      kind: 'object',
+      optional: true,
+      fields: {
+        kind: { kind: 'enum', values: PEER_READ_NEEDS_INPUT_KINDS },
+        screen: { kind: 'string', string: 'screen', nullable: true },
+      },
+    },
+  },
 } as const;
 
 /**

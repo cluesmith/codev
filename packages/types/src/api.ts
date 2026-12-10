@@ -436,6 +436,12 @@ export interface OverviewData {
    */
   heldDetails?: Record<string, string>;
   /**
+   * Issue #2189: why each agent's mail is held, keyed as `heldDetails` is. One entry per agent
+   * with counted held mail. Metadata only, never bodies. Absent from a Tower older than #2189:
+   * read it as unknown, not as `{}`.
+   */
+  heldReasons?: Record<string, HeldAgentReason>;
+  /**
    * Spec 1967: mail from another Tower held for release for recipients in this workspace. It
    * waits for a human's `afx inbox release`, not for an agent, so it is not part of `heldCount`.
    * Count only, never bodies. Absent from a Tower older than Spec 1967: read it as 0.
@@ -1738,6 +1744,46 @@ export interface ProtocolStats {
  *   human releases it with `afx inbox release`.
  */
 export type HeldMailReason = 'busy' | 'no-profile' | 'no-live-pty' | 'held-for-release';
+
+/**
+ * What Tower knows about a recipient whose mail is held `no-live-pty` (Issue #2182). It comes
+ * from the registry lookup that delivery used. The sdk's `noSessionHold` turns it into words.
+ */
+export interface NoSessionFacts {
+  /**
+   * What the recipient is, from Tower's registry: a `builder` has a builder row or a builder
+   * terminal; a `shell` is a shell terminal (a shell exists only as one); `other` is neither, such
+   * as a shell whose terminal is gone. Only a builder has a resume command.
+   */
+  kind: 'builder' | 'shell' | 'other';
+  /**
+   * Tower's workspace registry still lists a terminal for it, though no live session is behind
+   * it: the session ended without being stopped. False when none is listed: a builder is then
+   * stopped (its terminal closed, or not resumed since a Tower restart).
+   */
+  listed: boolean;
+  /** A builder's command to start it again, `afx spawn <issue|id> --resume`; null for any other. */
+  resume: string | null;
+}
+
+/** Issue #2189: why one agent's counted held mail is held, as `OverviewData.heldReasons` serves it. */
+export interface HeldAgentReason {
+  /** The agent's address name as its mail is addressed (the map's key is this, lowercased). */
+  agent: string;
+  /** The gate's reason on its newest counted held row; null when that row has none. */
+  reason: HeldMailReason | null;
+  /** True when any of its counted held rows has crossed the escalation age. */
+  escalated: boolean;
+  /** For a `no-live-pty` hold: what Tower's registry says about the recipient. Absent otherwise. */
+  session?: NoSessionFacts;
+  /**
+   * For a `no-profile` hold: the recipient's kind, whose harness setting is one of the two fixes;
+   * null when it is neither an architect nor a builder. Absent otherwise. The configured kinds, as
+   * Tower's own lookup types them; an overview is a workspace's, so it never holds the Machine
+   * Manager's mail, which is machine scope.
+   */
+  agentKind?: 'architect' | 'builder' | 'machine-manager' | null;
+}
 
 /**
  * Issue 1450: one currently-*held* mailbox row as `GET /api/inbox` projects it —

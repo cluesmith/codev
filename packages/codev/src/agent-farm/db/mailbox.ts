@@ -599,6 +599,8 @@ export interface HeldAgentCount {
    * when it has none. It names a harness first-run screen when the gate last saw one.
    */
   latestDetail: MailboxGateDetail | null;
+  /** Issue #2189: the gate's reason on that same newest counted row, or null when it has none. */
+  latestReason: MailboxReason | null;
 }
 
 /** Workspace-level held summary: total, whether any row is escalated, and the per-agent split. */
@@ -640,7 +642,7 @@ export function heldSummaryForWorkspace(
     .all(scope, now) as Array<{ toAgent: string; count: number; esc: number }>;
   // Each agent's newest counted row (Spec 2104 F1): its detail is the gate's latest reading of that screen.
   const latest = db.prepare(
-    `SELECT detail FROM mailbox WHERE ${eligible} AND to_agent = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1`
+    `SELECT reason, detail FROM mailbox WHERE ${eligible} AND to_agent = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1`
   );
   let total = 0;
   let escalated = false;
@@ -648,8 +650,14 @@ export function heldSummaryForWorkspace(
     total += r.count;
     const rowEsc = r.esc === 1;
     if (rowEsc) escalated = true;
-    const newest = latest.get(scope, now, r.toAgent) as { detail: MailboxGateDetail | null } | undefined;
-    return { toAgent: r.toAgent, count: r.count, escalated: rowEsc, latestDetail: newest?.detail ?? null };
+    const newest = latest.get(scope, now, r.toAgent) as { reason: MailboxReason | null; detail: MailboxGateDetail | null } | undefined;
+    return {
+      toAgent: r.toAgent,
+      count: r.count,
+      escalated: rowEsc,
+      latestDetail: newest?.detail ?? null,
+      latestReason: newest?.reason ?? null,
+    };
   });
   return { total, escalated, byAgent };
 }

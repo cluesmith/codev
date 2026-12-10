@@ -328,11 +328,13 @@ field they have today, and the remote reads carry only what is listed here.
 |---|---|
 | `generatedAt` | as is; `ide` (the IDE's availability and its reason) is not read |
 | `workspaces[]`: `path`, `name`, `running`, `unreadable` | `unreadable` is `true` where the local read gives an `error`; the error's text and `lastUsed` are not read |
-| `workspaces[].architects[]`: `name`, `agentState` | `agentState` is `{ state, since }` or null; nothing else of the served state (no `needsInput` summary, which quotes a command or a path). `tabId` and `lastDataAt` are not read |
-| `workspaces[].builders[]`: `id`, `issueId`, `protocol`, `phase`, `protocolPhase`, `progress`, `blockedGate`, `blockedSince`, `spawnedByArchitect`, `pr` (`number`, `merged`), `agentState` | `issueTitle`, `planPhases` (which carry the plan's phase titles), `worktreePath`, `tabId`, `lastDataAt`, `pr.draft` are not read |
+| `workspaces[].architects[]`: `name`, `agentState` | `agentState` is `{ state, since }` or null, plus, while `state` is `needs-input`, `needsInput` (`kind`, `screen`): identifiers only (amended by Issue #2191). `kind` is the served kind; `screen` is, for a `dialog`, the id of the screen Tower recognised from its fixed set (`dialog:account`, `first-run:folder-trust`, …), else null. The reader words it; an id it does not know reads as "needs a person". `needsInput` is optional: a Tower before #2191 does not send it. Nothing else of the served state: no `needsInput` summary or tool, which quote a command or a path, and no screen's words. `tabId` and `lastDataAt` are not read |
+| `workspaces[].builders[]`: `id`, `issueId`, `protocol`, `phase`, `protocolPhase`, `progress`, `blockedGate`, `blockedSince`, `spawnedByArchitect`, `pr` (`number`, `merged`), `agentState` | `agentState` as for an architect; `issueTitle`, `planPhases` (which carry the plan's phase titles), `worktreePath`, `tabId`, `lastDataAt`, `pr.draft` are not read |
 
 The **pending porch gates** are the builders whose `blockedGate` is set: the human output of
 `afx machine agents` lists them first, under "Waiting at a gate", beside each workspace's builders.
+Then, under "Needs a person" (Issue #2191), it lists the architects and builders at `needs-input`,
+with the words the reader writes for each one's `needsInput`.
 
 **`decisions`** (capability `read-decisions`): what waits on the owner.
 
@@ -354,7 +356,8 @@ in any string by the asker.
 | Value | Bound |
 |---|---|
 | A path (`path`, `workspaces` entries of a volume, `byWorkspace[].workspace`) | 1 to 1 024 bytes as UTF-8. A workspace or volume whose path is longer is not listed; the answer counts them in `unlisted` (an integer, 0 when none) |
-| A name or id (workspace `name`, agent `id` and `name`, architect `name`, builder `id`, `spawnedByArchitect`, `issueId`, `protocol`, `phase`, `protocolPhase`, `blockedGate`, harness `name`, decision `id`) | 1 to 256 bytes as UTF-8; enumerated values (`kind`, harness `name`, `state`, Machine Manager `state`) only from their local type's set |
+| A name or id (workspace `name`, agent `id` and `name`, architect `name`, builder `id`, `spawnedByArchitect`, `issueId`, `protocol`, `phase`, `protocolPhase`, `blockedGate`, harness `name`, decision `id`) | 1 to 256 bytes as UTF-8; enumerated values (`kind`, harness `name`, `state`, Machine Manager `state`, `needsInput.kind`) only from their local type's set |
+| A screen id (`needsInput.screen`, Issue #2191) | 1 to 64 bytes: lowercase letters and digits in words joined by `:` or `-` (`dialog:account`), or null. The receiver sends only an id from its own fixed set |
 | `repository` | 1 to 2 048 bytes as UTF-8, or null |
 | `codevVersion` | 1 to 64 bytes |
 | `question` | 1 to 1 000 code points; a longer question is cut to 999 and ends in "…" |
@@ -419,7 +422,9 @@ limit like any answered query.
 | `afx machine decisions [--tower <tower>] [--workspace <name>] [--json]` | New. Locally: this Tower's decisions read in the shape above. With `--tower`: the same, from the other Tower |
 
 - `--json` prints the read's object, with its pages joined; a remote one adds one field, `remote`:
-  `{ "tower", "readAt", "pages", "complete" }`. For `agents` and `decisions`, which are new
+  `{ "tower", "readAt", "pages", "complete" }`. The `agents` read's `--json` also adds `words` to
+  each `needsInput` it carries (Issue #2191): the reader's own words for those identifiers, the
+  same locally and remotely, never a field from the wire. For `agents` and `decisions`, which are new
   commands, the object is the same shape locally and remotely. For `machine`, the local
   `afx machine --json` is unchanged (the full local report) and the remote one is the read of
   section 6: the same field names and meanings, restricted to the fields listed there.
