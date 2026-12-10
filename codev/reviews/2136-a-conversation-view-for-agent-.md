@@ -1157,7 +1157,11 @@ The full answers are in `2136-review-iter2-rebuttals.md`.
   - the script stops at its first statement with one line naming the first missing file and
     `pnpm build`. Node resolves every static import before the first statement runs, so everything
     that reaches `dist/` is now loaded after the check with `await import()`, `lib/claude-session.mts`
-    included (`scripts/lib/require-build.mts`);
+    included (`scripts/lib/require-build.mts`). The Tower's entry is named by the helper that starts
+    it (`TOWER_ENTRY` in `lib/scratch-claude-tower.mts`, which turns the Machine Manager off), because
+    Spec 2041's scan reads any script that names the built Tower as one that starts it. My first push,
+    8caf7ee77, named it in the check and its test and failed that scan; I had run only my own test
+    file. Its Windows run was cancelled.
   - not checked: whether the build is older than its sources. A file's time says when it was written,
     not what it was built from, and the Tower the check starts also loads the other packages' builds.
     A note in `require-build.mts` says to refuse a mismatched `dist/build-stamp.json` once PR #2187 (the

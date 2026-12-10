@@ -61,6 +61,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requireBuild } from './lib/require-build.mts';
 import {
+  TOWER_ENTRY,
   checkModelKeyUnchanged,
   readModelKey,
   startScratchClaudeTower,
@@ -74,7 +75,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 // Nothing that reaches `dist/` may be imported statically above this line, `lib/claude-session.mts`
 // included.
 requireBuild('claude-contract-check', resolve(HERE, '../dist'), [
-  'agent-farm/servers/tower-server.js',
+  TOWER_ENTRY,
   'agent-farm/utils/claude-session-discovery.js',
   'agent-farm/servers/conversation/live/contract.js',
   'agent-farm/servers/conversation/live/normalize.js',

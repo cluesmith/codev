@@ -1352,3 +1352,9 @@ a note says to use PR #2187's `dist/build-stamp.json` once that is on main. Test
 to a folder with no build: exactly the line, exit 1. The old script died on ERR_MODULE_NOT_FOUND there.
 
 No product change: the scratch Tower stays on a05e8e32f (pids 10010, 10202, 10121), at the architect's word.
+
+10:05 UTC. 8caf7ee77 failed Unit Tests on Spec 2041's launcher scan: any script naming the built Tower
+reads as starting one. The check and its test named the entry only to check it exists. Now the helper
+that starts the Tower exports `TOWER_ENTRY` and both use it. Adding them to the scan's exceptions would
+have been false, because the check does start a Tower. My miss: I ran only my own test file before
+pushing. The full unit suite now runs before the next push. Windows run 48519220921 on 8caf7ee77 cancelled.

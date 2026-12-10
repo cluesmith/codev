@@ -11,6 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { missingBuild } from '../require-build.mjs';
+import { TOWER_ENTRY } from '../scratch-claude-tower.mjs';
 
 const SCRIPTS = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const PACKAGE = resolve(SCRIPTS, '..');
@@ -28,16 +29,16 @@ describe('the build a script needs', () => {
 
   it('says nothing when every file is built', () => {
     mkdirSync(join(root, 'agent-farm/servers'), { recursive: true });
-    writeFileSync(join(root, 'agent-farm/servers/tower-server.js'), '');
+    writeFileSync(join(root, 'agent-farm/servers/gate-profiles.js'), '');
     writeFileSync(join(root, 'agent-farm/servers/render-gate.js'), '');
-    expect(missingBuild(root, ['agent-farm/servers/tower-server.js', 'agent-farm/servers/render-gate.js'])).toBeNull();
+    expect(missingBuild(root, ['agent-farm/servers/gate-profiles.js', 'agent-farm/servers/render-gate.js'])).toBeNull();
   });
 
   it('names the first file missing, how many more, and pnpm build', () => {
     mkdirSync(join(root, 'agent-farm/servers'), { recursive: true });
     writeFileSync(join(root, 'agent-farm/servers/render-gate.js'), '');
-    expect(missingBuild(root, ['agent-farm/servers/tower-server.js', 'agent-farm/servers/render-gate.js'])).toBe(
-      'Codev is not built here (no dist/agent-farm/servers/tower-server.js): run `pnpm build` in packages/codev, then run this again.',
+    expect(missingBuild(root, ['agent-farm/servers/gate-profiles.js', 'agent-farm/servers/render-gate.js'])).toBe(
+      'Codev is not built here (no dist/agent-farm/servers/gate-profiles.js): run `pnpm build` in packages/codev, then run this again.',
     );
     expect(missingBuild(join(root, 'none'), ['a.js', 'b.js', 'c.js'])).toBe(
       'Codev is not built here (no dist/a.js and 2 more): run `pnpm build` in packages/codev, then run this again.',
@@ -59,8 +60,9 @@ describe('the build a script needs', () => {
       timeout: 60_000,
     });
     expect(run.stderr).not.toContain('ERR_MODULE_NOT_FOUND');
+    // The Tower's entry first (named by the helper that starts it, with the Machine Manager off).
     expect(run.stderr.trim()).toBe(
-      'claude-contract-check: Codev is not built here (no dist/agent-farm/servers/tower-server.js and 6 more): run `pnpm build` in packages/codev, then run this again.',
+      `claude-contract-check: Codev is not built here (no dist/${TOWER_ENTRY} and 6 more): run \`pnpm build\` in packages/codev, then run this again.`,
     );
     expect(run.stdout).toBe('');
     expect(run.status).toBe(1);

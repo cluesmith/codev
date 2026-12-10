@@ -26,7 +26,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const DEFAULT_TOWER_JS = resolve(HERE, '../../dist/agent-farm/servers/tower-server.js');
+/** The built Tower this helper starts (with the Machine Manager off), under `dist/`. */
+export const TOWER_ENTRY = 'agent-farm/servers/tower-server.js';
+const DEFAULT_TOWER_JS = resolve(HERE, '../../dist', TOWER_ENTRY);
 const LIVE_TOWER_PORT = 4100;
 const OWNER_LINE = 'spec-2136 scratch claude tower';
 
