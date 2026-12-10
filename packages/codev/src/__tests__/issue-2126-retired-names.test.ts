@@ -91,14 +91,15 @@ describe('the old setting names', () => {
 // Issue #2147: the Machine Manager's test switches under their old names.
 describe('the old environment names', () => {
   it('finds each old name set, to anything, with its new one', () => {
-    expect(retiredEnvIn({ CODEV_TOWER_SITE_MANAGER: 'off', CODEV_TOWER_SITE_MANAGER_COMMAND: '' })).toEqual([
+    expect(retiredEnvIn({ CODEV_TOWER_SITE_MANAGER: 'off', CODEV_TOWER_SITE_MANAGER_COMMAND: '', CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS: '1000' })).toEqual([
       ['CODEV_TOWER_SITE_MANAGER', 'CODEV_TOWER_MACHINE_MANAGER'],
       ['CODEV_TOWER_SITE_MANAGER_COMMAND', 'CODEV_TOWER_MACHINE_MANAGER_COMMAND'],
+      ['CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS', 'CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS'],
     ]);
   });
 
   it('finds none when only the new names, or neither, are set', () => {
-    expect(retiredEnvIn({ CODEV_TOWER_MACHINE_MANAGER: 'off', CODEV_TOWER_MACHINE_MANAGER_COMMAND: 'x' })).toEqual([]);
+    expect(retiredEnvIn({ CODEV_TOWER_MACHINE_MANAGER: 'off', CODEV_TOWER_MACHINE_MANAGER_COMMAND: 'x', CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS: '1' })).toEqual([]);
     expect(retiredEnvIn({})).toEqual([]);
   });
 

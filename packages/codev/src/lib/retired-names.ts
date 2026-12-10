@@ -112,6 +112,7 @@ export function retiredSettingsMessage(found: readonly RetiredSetting[], lead: s
 const RETIRED_ENV: ReadonlyArray<readonly [string, string]> = [
   ['CODEV_TOWER_SITE_MANAGER', 'CODEV_TOWER_MACHINE_MANAGER'],
   ['CODEV_TOWER_SITE_MANAGER_COMMAND', 'CODEV_TOWER_MACHINE_MANAGER_COMMAND'],
+  ['CODEV_TOWER_SITE_MANAGER_READY_GRACE_MS', 'CODEV_TOWER_MACHINE_MANAGER_READY_GRACE_MS'],
 ];
 
 /** The old environment names set (to anything) in `env`, as `[oldName, newName]` pairs. */
