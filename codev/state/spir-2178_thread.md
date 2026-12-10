@@ -195,7 +195,12 @@ Decisions inside the plan's latitude:
 
 Fixture change: `bugfix-2101-resume-without-forge.test.ts` faked the conversation a resume finds by
 mocking `getBuilderHarness`, which spawn no longer calls; the fake moved to `resolveHarness` (the seam
-a resume's provider now comes through). Assertions unchanged.
+a resume's provider now comes through). Assertions unchanged. `spec-2104-resume-warning.test.ts` had
+the same fake and got the same move (found by porch's full-suite check).
+
+Flaky (not this branch's): `spec-1647-posix-script-exec.test.ts` "a timeout signals the script
+itself" failed once in the full suite at load ~22; 3/3 alone. Told the architect. The first tests
+check also hit porch's 900 s limit at that load.
 
 Tests: spec-2178-spawn-flags (24), -command-words (3), -builder-resume (24), all mutation-checked
 (12 mutations, each caught); the Tower e2e gained three builder cases.
