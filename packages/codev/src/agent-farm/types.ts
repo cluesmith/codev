@@ -2,7 +2,7 @@
  * Core types for Agent Farm
  */
 
-import type { ImportedFrom, SourceTower } from '@cluesmith/codev-types';
+import type { ImportedFrom, LaunchChoiceRequest, SourceTower } from '@cluesmith/codev-types';
 import type { StoredLaunch } from './utils/launch-profiles.js';
 
 export type BuilderType = 'spec' | 'task' | 'protocol' | 'shell' | 'worktree' | 'bugfix' | 'pir';
@@ -101,6 +101,8 @@ export interface Config {
 
 export interface StartOptions {
   noBrowser?: boolean;  // Skip opening browser after start
+  /** Spec 2178 (R2): what to start `main` on (`--profile`, or `--cmd` with `--harness`). */
+  mainLaunch?: LaunchChoiceRequest;
 }
 
 export interface SpawnOptions {

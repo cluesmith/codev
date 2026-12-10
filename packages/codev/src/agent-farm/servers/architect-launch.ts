@@ -15,16 +15,20 @@
  *   is `default` at every launch, with its harness resolved as today, and is never recorded.
  */
 
-import { loadConfig } from '../../lib/config.js';
+import { configLayerFiles, loadConfig } from '../../lib/config.js';
 import { getArchitectByName } from '../state.js';
 import type { ArchitectState } from '../types.js';
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import type { HarnessProvider } from '../utils/harness.js';
 import {
+  commandText,
   defaultLaunchRecord,
   describeLaunch,
   isLaunchRecord,
   recordedProvider,
+  resolveLaunchChoice,
+  runsOnHarness,
+  type ChosenLaunch,
   type LaunchRecord,
 } from '../utils/launch-profiles.js';
 
@@ -58,6 +62,17 @@ export interface ArchitectLaunch {
   store: LaunchRecord | null;
   /** R6's one line, for an older row that had no record. */
   notice?: string;
+  /**
+   * R5: set when a choice moves the architect onto another harness than its row last ran (or onto
+   * any, when that record could not be read). A conversation cannot move between harnesses, so the
+   * start does not resume the stored one; the line says so.
+   */
+  freshConversation?: string;
+  /**
+   * R5: for `main` started from its row, when the row's record is not the current workspace
+   * default; the line names the command that switches it.
+   */
+  notDefault?: string;
 }
 
 /**
@@ -84,7 +99,13 @@ function argvOf(command: string[] | string): string[] {
 }
 
 /**
- * Resolve architect `name` of `workspacePath` from its row.
+ * Resolve architect `name` of `workspacePath` from its row, or from `choice` when a start names one
+ * (`--profile`, `--cmd`; Spec 2178 R2).
+ *
+ * A choice is checked by R3 and R4 against the workspace's config, its program looked up on this
+ * process's `PATH` (Tower launches it), and a refusal throws `ArchitectLaunchRefusedError` with
+ * R4's message before anything is created. A choice replaces whatever the row records, an
+ * unreadable record included: choosing again is that refusal's remedy.
  *
  * `mode` is what the caller does with a row that cannot be read (global.db unreadable): a `start`
  * treats it as no record, as the session-id read beside it does, and logs it; a `relaunch` (the
@@ -98,7 +119,7 @@ function argvOf(command: string[] | string): string[] {
 export function architectLaunchFor(
   workspacePath: string,
   name: string,
-  opts: { mode: 'start' | 'relaunch'; log?: LogFn; row?: ArchitectState | null },
+  opts: { mode: 'start' | 'relaunch'; log?: LogFn; row?: ArchitectState | null; choice?: ChosenLaunch },
 ): ArchitectLaunch {
   const who = `Architect '${name}'`;
   let row: ArchitectState | null;
@@ -113,21 +134,35 @@ export function architectLaunchFor(
       if (opts.mode === 'relaunch') {
         throw new ArchitectLaunchRefusedError(`${who}'s launch record could not be read (${why}); its relaunch is not taken from config in its place`);
       }
-      opts.log?.('WARN', `${who}'s launch record could not be read (${why}); starting it on the workspace default without recording it`);
+      opts.log?.('WARN', opts.choice
+        ? `${who}'s launch record could not be read (${why}); starting it on the launch chosen for it`
+        : `${who}'s launch record could not be read (${why}); starting it on the workspace default without recording it`);
       row = null;
       readFailed = true;
     }
   }
 
   const stored = row?.launch;
-  if (stored !== undefined && !isLaunchRecord(stored)) {
+  const recorded = stored !== undefined && isLaunchRecord(stored) ? stored : undefined;
+  const unreadable = stored !== undefined && !isLaunchRecord(stored) ? stored.unreadable : null;
+  if (unreadable !== null && !opts.choice) {
     throw new ArchitectLaunchRefusedError(
-      `${who} has a launch record that cannot be read (${stored.unreadable}). It is not started on the default in its place; ${rechooseWords(name)}.`,
+      `${who} has a launch record that cannot be read (${unreadable}). It is not started on the default in its place; ${rechooseWords(name)}.`,
     );
   }
 
   const config = loadConfig(workspacePath);
-  const record = stored ?? defaultLaunchRecord('architect', config);
+  let record: LaunchRecord;
+  if (opts.choice) {
+    const resolution = resolveLaunchChoice('architect', opts.choice.choice, config, {
+      approved: opts.choice.approved,
+      configFiles: configLayerFiles(workspacePath),
+    });
+    if (!resolution.ok) throw new ArchitectLaunchRefusedError(resolution.message);
+    record = resolution.record;
+  } else {
+    record = recorded ?? defaultLaunchRecord('architect', config);
+  }
   const stub = process.env.TOWER_ARCHITECT_CMD;
   // The stub replaces a default's command with its harness resolved as today (`shell.architectHarness`,
   // else detected from the stub); it is never what the row records.
@@ -142,9 +177,46 @@ export function architectLaunchFor(
       currentProvider: () => recordedProvider(running, loadConfig(workspacePath).harness, who, rechoose),
     },
     argv: argvOf(running.command),
-    store: readFailed ? null : record,
-    ...(row !== null && stored === undefined
+    store: readFailed && !opts.choice ? null : record,
+    ...(row !== null && stored === undefined && !opts.choice
       ? { notice: `${who} had no launch record (it was started before profiles): it starts on the workspace default, ${describeLaunch(record)}, and keeps it from now on.` }
       : {}),
+    ...(opts.choice && row !== null ? freshConversationOf(who, recorded, unreadable, record, config) : {}),
+    ...(!opts.choice && opts.mode === 'start' && name === DEFAULT_ARCHITECT_NAME && recorded
+      ? notDefaultOf(who, recorded, defaultLaunchRecord('architect', config))
+      : {}),
+  };
+}
+
+/**
+ * R5: a chosen record on another harness than the row last ran: an unrecorded row ran the default,
+ * an unreadable record's harness is unknown. Empty when the harness is the same, so the stored
+ * conversation is resumed as before.
+ */
+function freshConversationOf(
+  who: string,
+  recorded: LaunchRecord | undefined,
+  unreadable: string | null,
+  chosen: LaunchRecord,
+  config: Parameters<typeof defaultLaunchRecord>[1],
+): { freshConversation?: string } {
+  const next = runsOnHarness(chosen);
+  if (unreadable !== null) {
+    return { freshConversation: `${who}'s earlier launch record could not be read, so it starts a fresh conversation on harness ${next}.` };
+  }
+  const previous = runsOnHarness(recorded ?? defaultLaunchRecord('architect', config));
+  if (previous === next) return {};
+  return { freshConversation: `${who} moves from harness ${previous} to ${next}: a conversation cannot move between harnesses, so it starts a fresh one.` };
+}
+
+/** R5: `main`'s line when its record is not the current workspace default, naming how to switch. */
+function notDefaultOf(who: string, recorded: LaunchRecord, current: LaunchRecord): { notDefault?: string } {
+  const same = recorded.profile === current.profile
+    && commandText(recorded.command) === commandText(current.command)
+    && recorded.harness === current.harness;
+  if (same) return {};
+  return {
+    notDefault: `${who} runs ${describeLaunch(recorded)}, which is not the workspace default (${describeLaunch(current)}). ` +
+      'To switch it: `afx workspace stop`, then `afx workspace start --profile default`.',
   };
 }

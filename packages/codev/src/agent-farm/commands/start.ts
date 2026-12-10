@@ -18,9 +18,10 @@ import { askOnTerminal, isInteractiveTerminal } from '../lib/terminal-question.j
 import { towerStart } from './tower.js';
 import { towerAnswerTrustCall, trustAnswerRecorder, type AnswerTrustCall } from '../lib/workspace-import/trust-answer.js';
 import { printable } from '../lib/unprintable.js';
+import { profileStartRefusal } from '../utils/architect-launch-flags.js';
 
 /** What `start` uses of the Tower client. */
-export type StartTowerClient = Pick<TowerClient, 'towerPort' | 'probeHealth' | 'activateWorkspace' | 'getWorkspaceUrl'>;
+export type StartTowerClient = Pick<TowerClient, 'towerPort' | 'probeHealth' | 'activateWorkspace' | 'getWorkspaceUrl' | 'getLiveness'>;
 
 /** Seams; production passes nothing and gets the real ones. */
 export interface StartDeps {
@@ -91,9 +92,17 @@ export async function start(options: StartOptions = {}, deps: StartDeps = {}): P
     await new Promise((r) => setTimeout(r, 500));
   }
 
+  // Spec 2178 (R11): a Tower from before profiles would ignore the choice and start the default.
+  if (options.mainLaunch) {
+    const refusal = await profileStartRefusal(client);
+    if (refusal) fatal(refusal);
+  }
+
   // Activate workspace via tower API
   logger.info('Activating workspace...');
-  const result = await client.activateWorkspace(workspacePath);
+  const result = options.mainLaunch
+    ? await client.activateWorkspace(workspacePath, { mainLaunch: options.mainLaunch })
+    : await client.activateWorkspace(workspacePath);
 
   if (!result.ok) {
     fatal(`Failed to activate workspace: ${result.error}`);
@@ -102,7 +111,8 @@ export async function start(options: StartOptions = {}, deps: StartDeps = {}): P
   if (result.adopted) {
     logger.info('Workspace auto-adopted (codev/ directory created)');
   }
-  // Spec 2178 (R6): an architect started before profiles is now recorded on the default.
+  // Spec 2178: an architect started before profiles is now recorded on the default (R6); one moved to
+  // another harness starts a fresh conversation, and main not on the current default says so (R5).
   for (const notice of result.launchNotices ?? []) logger.info(notice);
   // Issue #2083: an architect Tower cannot identify will have its mail held.
   for (const notice of result.mailNotices ?? []) logger.warn(notice);

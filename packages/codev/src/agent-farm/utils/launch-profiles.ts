@@ -260,6 +260,15 @@ export function providerForRecord(
 }
 
 /**
+ * The name of the harness a record runs on: its recorded name, or, for a `default` that names none,
+ * the one its command resolves to as `providerForRecord` resolves it (detection, else Claude's).
+ * Two records on the same name share a conversation store; on different names they do not.
+ */
+export function runsOnHarness(record: LaunchRecord): string {
+  return record.harness ?? detectHarnessFromCommand(commandText(record.command)) ?? 'claude';
+}
+
+/**
  * A recorded harness that config no longer defines: its custom `harness` block was removed (or
  * no longer builds a provider). A start on it refuses and a relaunch stops (R5), as for a retired
  * harness (#1338); it never runs on another harness in its place.
@@ -411,6 +420,43 @@ export interface ResolveLaunchOptions {
 
 /** The flag that records a person's decision (R3), as `porch approve` takes it. */
 export const PERSON_APPROVAL_FLAG = '--a-human-explicitly-approved-this';
+
+/** A start's choice as Tower receives it: what to run, and whether a person named it (R3). */
+export interface ChosenLaunch {
+  choice: LaunchChoice;
+  approved: boolean;
+}
+
+/**
+ * A `LaunchChoiceRequest` from a request body, checked for shape only (R2): a `profile` name (or
+ * `default`), or a one-off `command` (R1's rules for a command) with its `harness`; never both;
+ * `approved` a boolean when present. Undefined when the body names no choice. Throws, naming
+ * `field`, for anything else. R3 and R4 are the resolver's.
+ */
+export function chosenLaunchOf(value: unknown, field: string): ChosenLaunch | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error(`"${field}" must be an object`);
+  const req = value as Record<string, unknown>;
+  const unknownKeys = Object.keys(req).filter((k) => !['profile', 'command', 'harness', 'approved'].includes(k));
+  if (unknownKeys.length > 0) throw new Error(`"${field}" has unknown key ${unknownKeys.map((k) => `"${k}"`).join(', ')}`);
+  if (req.approved !== undefined && typeof req.approved !== 'boolean') throw new Error(`"${field}.approved" must be a boolean`);
+  const approved = req.approved === true;
+  if (req.profile !== undefined) {
+    if (req.command !== undefined || req.harness !== undefined) {
+      throw new Error(`"${field}" names a profile and a one-off command: choose one`);
+    }
+    if (typeof req.profile !== 'string' || req.profile === '') throw new Error(`"${field}.profile" must be a non-empty string`);
+    return { choice: req.profile === 'default' ? { kind: 'default' } : { kind: 'profile', name: req.profile }, approved };
+  }
+  if (req.command === undefined && req.harness === undefined) throw new Error(`"${field}" names neither a profile nor a command`);
+  if (req.command === undefined) throw new Error(`"${field}.harness" is given only with "command"`);
+  if (typeof req.harness !== 'string' || req.harness.trim() === '') {
+    throw new Error(`"${field}.command" needs "harness", naming the harness that drives it`);
+  }
+  if (!Array.isArray(req.command)) throw new Error(`"${field}.command" must be an array of words`);
+  const command = parseCommandWords(req.command, `"${field}"`);
+  return { choice: { kind: 'one-off', command, harness: req.harness }, approved };
+}
 
 /**
  * The harness a name identifies by the mailbox's rule (R4g): agy or Antigravity by its basename

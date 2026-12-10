@@ -303,6 +303,7 @@ export {
   type TunnelStatus,
   type TowerVersionInfo,
   type LaunchProfileListing,
+  type LaunchChoiceRequest,
   TOWER_LIVENESS_ROUTE,
   type TowerLiveness,
   type ProtocolStats,

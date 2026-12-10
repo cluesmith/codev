@@ -137,3 +137,32 @@ Decisions inside the plan's latitude:
 One existing fixture edited: tower-terminals.test.ts's db mock gained `getDb` (no rows). Those four tests had
 passed only because the row read threw and the old code degraded to a plain-command restart; the approved
 plan makes a failed read configure no auto-restart. Assertions unchanged.
+
+## 2026-12-10, implement: Phase 4 (architect_profile_choice)
+
+Context refreshed at the boundary; re-oriented from the state file. `afx workspace start` and
+`afx workspace add-architect` take `--profile`, `--cmd` + `--harness` and the person's flag. The CLI turns
+the flags into a `LaunchChoiceRequest` (`utils/architect-launch-flags.ts`; `--profile` with `--cmd`, an unpaired
+`--cmd`/`--harness`, a `$`/backtick word and the global `--architect-cmd` are refused before Tower is asked),
+then confirms by the liveness route's `schemaVersion` that Tower has this spec's migration (R11), then sends
+`launch` / `mainLaunch`. Tower parses the field for shape only (`chosenLaunchOf`) and `architectLaunchFor` runs
+the one resolver (R3, R4 a-h, Tower's PATH for h) before any terminal, row or hold; a refusal is
+`ArchitectLaunchRefusedError` with R4's message.
+
+Decisions inside the plan's latitude:
+- A choice replaces an unreadable record (that refusal's own remedy is "choose again").
+- "Harness differs" is judged by the harness name each record runs on (`runsOnHarness`: recorded name, else
+  what the default's command resolves to); an unrecorded row counts as the default it ran, an unreadable one
+  as unknown (fresh). On a change the stored conversation id is not offered to the new harness, so the row
+  takes the new id (or none) in the same write; the start says so. Tested where it matters: a codex row's id
+  that a Claude store would accept is not resumed by Claude.
+- `main`'s not-the-default line is printed only for a start from the row (not for an explicit choice), and
+  compares profile, command text and harness with the current default record.
+- The routes keep the old call shape (`addArchitect(ws, name)`, `launchInstance(ws)`) when no choice is sent,
+  so the existing tower-routes assertions stand unedited.
+- The held start's closure carries the choice and re-checks it when released.
+
+Docs note for Phase 8: agent-farm.md (both trees), INSTALL.md and arch.md still show
+`afx workspace start --architect-cmd …`, which is now refused, naming `--cmd`.
+
+**Phase 4: an architect reconnected by a Tower restart could not be stopped (on this branch's base).** The new Tower e2e found strays after a passing run, then failed once it asserted one `design` at a time: after a Tower restart, `afx workspace stop` ended `design`'s child and SessionManager relaunched it 2 s later, unregistered. Cause: a reconnected session is held under its terminal id, while every stop asked SessionManager for it by the shellper session id. I wrote a two-line fix and told the architect, wrongly saying main's #2176 fix only reported the leftover. The architect corrected me: main already removed this cause in #2176 (merge 80787c514), where `SessionManager.killSession` resolves a session by its map key or its shellper session id (`resolveSessionKey`). I had read main's `endTerminal`, not `killSession`. Dropped my change; merging origin/main and running the e2e on the merged tree. Its assertions (one `design` at a time, nothing relaunched after a stop) stay in the PR as a test main lacks. Lesson: before calling a bug "still on main", read main's version of every function on the path, not just the caller.

@@ -43,6 +43,7 @@ import {
 import { stoppedImportedBuilderText } from '../lib/workspace-import/builder-notices.js';
 import { isSameWorkspace, validateProposedName, workspaceAddressName } from '../utils/workspace-address.js';
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
+import { chosenLaunchOf, type ChosenLaunch } from '../utils/launch-profiles.js';
 import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
 import type { SSEClient } from './tower-types.js';
 import { isWorkspaceSession } from './tower-types.js';
@@ -1147,17 +1148,27 @@ async function handleAddArchitect(
     return;
   }
 
-  let body: { name?: string };
+  let body: { name?: string; launch?: unknown };
   try {
-    body = (await parseJsonBody(req)) as { name?: string };
+    body = (await parseJsonBody(req)) as { name?: string; launch?: unknown };
   } catch (err) {
     if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
     res.writeHead(400, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Invalid JSON body' }));
     return;
   }
+  // Spec 2178 (R2): what to start it on, checked here for shape only; Tower's resolver applies R3/R4.
+  let choice: ChosenLaunch | undefined;
+  try {
+    choice = chosenLaunchOf(body.launch, 'launch');
+  } catch (err) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: false, error: (err as Error).message }));
+    return;
+  }
 
-  const result = await addArchitect(workspacePath, body.name);
+  // A request with no choice is the call it always was.
+  const result = choice ? await addArchitect(workspacePath, body.name, choice) : await addArchitect(workspacePath, body.name);
   if (result.success) {
     // Spec 823: emit an `architects-updated` SSE event so VSCode's
     // WorkspaceProvider tree refreshes when the add happens via the CLI
@@ -1179,6 +1190,8 @@ async function handleAddArchitect(
       ...(result.held ? { held: result.held } : {}),
       // Spec 2104 (S1): started without a sign-in check, its command naming no known harness.
       ...(result.signInNotChecked ? { signInNotChecked: result.signInNotChecked } : {}),
+      // Spec 2178: started on the default with no record before (R6), or on a fresh conversation (R5).
+      ...(result.launchNotice ? { launchNotice: result.launchNotice } : {}),
     }));
   } else {
     // Distinguish "workspace not active" (404) from validation errors (400).
@@ -1426,14 +1439,26 @@ async function handleWorkspaceAction(
       return;
     }
 
-    const result = await launchInstance(workspacePath);
+    // Spec 2178 (R2): what to start `main` on, checked here for shape only; launchInstance applies R3/R4.
+    let mainLaunch: ChosenLaunch | undefined;
+    try {
+      const body = (await parseJsonBody(req)) as { mainLaunch?: unknown };
+      mainLaunch = chosenLaunchOf(body.mainLaunch, 'mainLaunch');
+    } catch (err) {
+      if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, error: (err as Error).message }));
+      return;
+    }
+
+    const result = mainLaunch ? await launchInstance(workspacePath, { mainLaunch }) : await launchInstance(workspacePath);
     if (result.success) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         success: true,
         adopted: result.adopted,
         ...(result.mailNotices ? { mailNotices: result.mailNotices } : {}),
-        // Spec 2178 (R6): architects started on the default because their row had no record.
+        // Spec 2178: R6's and R5's lines (no record before; a fresh conversation; main not on the default).
         ...(result.launchNotices ? { launchNotices: result.launchNotices } : {}),
         // Spec 2104 (C1): `afx workspace start` labels a copy until it is cut over.
         copyOf: workspaceCopyOf(workspacePath),

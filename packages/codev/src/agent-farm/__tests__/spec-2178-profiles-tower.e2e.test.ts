@@ -1,0 +1,265 @@
+/**
+ * Spec 2178 (R2–R5), on a scratch Tower: an architect started on a profile keeps it.
+ *
+ * The workspace defines a profile on a custom harness, `agy`, whose program is the agy stand-in
+ * (`helpers/agent-stand-in.mjs`, named by absolute path) and whose `harness.agy` block gives it test
+ * `roleArgs`. `main` runs the existing architect stub (`TOWER_ARCHITECT_CMD`). Tower and the CLI get
+ * the guarded `PATH` (stand-ins, Node, `/usr/bin:/bin`), and the file fails at once unless every
+ * lookup of agy, codex and claude through it lands on a stand-in: no real agent program is run, and
+ * no model is ever chosen in one.
+ *
+ * - `afx workspace add-architect --name design --profile agy` launches the stand-in with the block's
+ *   role arguments and no Claude flag, and an `afx send` to it is delivered.
+ * - A program and harness that identify different harnesses (agy on claude) are refused (R4g).
+ * - With the profile gone from config, each of these brings `design` back as the stand-in agy with
+ *   its role arguments: a crash, a clean exit, a Tower restart (then a crash), and a workspace stop
+ *   and start (the session-less sibling is kept and recreated).
+ * - With the `harness.agy` block gone too, a new add on the profile is refused (R4d), and a clean
+ *   exit's rerun stops rather than running another harness.
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { execFile, execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { TowerWorkspaceStatus } from '@cluesmith/codev-sdk/tower-client';
+import { TestTower } from './helpers/machine-manager-test-tower.js';
+import { encodeWorkspacePath } from './helpers/tower-test-utils.js';
+import { assertGuardedPath, installAgentStandIns, type AgentStandIns, type StandInRun } from './helpers/agent-stand-in.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const AFX = path.resolve(HERE, '../../../bin/afx.js');
+const ARCHITECT_STUB = path.join(HERE, 'helpers', 'architect-stub.mjs');
+const AGY_BLOCK = { roleArgs: ['--role-file', '${ROLE_FILE}'], roleScriptFragment: '--role-file "${ROLE_FILE}"' };
+/** Flags Tower hands a Claude architect; none may reach agy. */
+const CLAUDE_FLAGS = ['--session-id', '--resume', '--append-system-prompt', '--dangerously-skip-permissions'];
+/** A clean exit within this long of a launch counts as a failed launch (FAST_CLEAN_EXIT_MS). */
+const PAST_FAST_EXIT_MS = 2_500;
+/** SessionManager's delay before it relaunches an exited session. */
+const RESTART_DELAY_MS = 2_000;
+
+interface CliResult {
+  code: number;
+  output: string;
+}
+
+describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a custom-harness profile, on a scratch Tower', () => {
+  let tower: TestTower;
+  let standIns: AgentStandIns;
+  let workspace: string;
+  let agyProfile: Record<string, unknown>;
+
+  function writeConfig(config: Record<string, unknown>): void {
+    fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify(config));
+  }
+
+  /** The built `afx` in the workspace, against this Tower only, on the guarded PATH. */
+  function afx(...args: string[]): Promise<CliResult> {
+    return new Promise((resolve) => {
+      execFile(process.execPath, [AFX, ...args], {
+        cwd: workspace,
+        env: {
+          PATH: standIns.path,
+          HOME: tower.home,
+          TMPDIR: os.tmpdir(),
+          NODE_ENV: 'test',
+          AF_TEST_DB: `test-${tower.port}.db`,
+          CODEV_AGENT_FARM_DIR: tower.agentFarmDir,
+          CODEV_TOWER_PORT: String(tower.port),
+          FORCE_COLOR: '0',
+        },
+        timeout: 90_000,
+      }, (error, stdout, stderr) => {
+        const code = error ? (typeof error.code === 'number' ? error.code : -1) : 0;
+        resolve({ code, output: `${stdout}${stderr}` });
+      });
+    });
+  }
+
+  const workspaceStatus = () => tower.json<TowerWorkspaceStatus>(`/api/workspaces/${encodeWorkspacePath(workspace)}/status`);
+  const architectNames = async () => (await workspaceStatus()).terminals.filter((t) => t.type === 'architect').map((t) => t.architectName);
+  const architectRow = (name: string) =>
+    tower.query<{ profile: string | null; harness: string | null; command: string | null }>(
+      'SELECT profile, harness, command FROM architect WHERE workspace_path = ? AND id = ?', workspace, name,
+    )[0] ?? null;
+
+  /** `design`'s interactive launches so far (not a version or subcommand check). */
+  const designRuns = (): StandInRun[] => standIns.runs().filter((r) => r.architect === 'design' && r.argv[0] !== '--version');
+
+  /** The launch `design` should have every time: the profile's words, then the block's role arguments. */
+  const expectedArgv = () => ['--model', 'm1', '--role-file', path.join(workspace, '.architect-role.md')];
+
+  /** Wait for `design`'s launch number `n` (1-based), and check it ran the stand-in agy as recorded. */
+  async function expectDesignLaunch(n: number, what: string): Promise<StandInRun> {
+    await tower.waitUntil(() => designRuns().length >= n, 30_000, what);
+    const run = designRuns()[n - 1];
+    expect(run.name).toBe('agy');
+    expect(run.argv).toEqual(expectedArgv());
+    for (const flag of CLAUDE_FLAGS) expect(run.argv).not.toContain(flag);
+    return run;
+  }
+
+  /** `design`'s stand-in processes alive now: one while it runs, none once it is stopped. */
+  const liveDesigns = (): StandInRun[] => designRuns().filter((r) => isAlive(r.pid));
+
+  /** Have the running `design` exit, once it is past the fast-exit window, and wait for it to be gone. */
+  async function exitDesign(word: '/crash' | '/exit-clean'): Promise<void> {
+    const live = liveDesigns();
+    expect(live.map((r) => r.pid), 'exactly one design runs before it is told to exit').toHaveLength(1);
+    const current = live[0];
+    await new Promise((r) => setTimeout(r, PAST_FAST_EXIT_MS));
+    standIns.command('design', word);
+    await tower.waitUntil(() => !isAlive(current.pid), 15_000, `design (pid ${current.pid}) to exit on ${word}`);
+  }
+
+  beforeAll(async () => {
+    standIns = installAgentStandIns();
+    // Before anything runs: no lookup through the guarded PATH may reach a real agent program.
+    assertGuardedPath(standIns);
+    agyProfile = { command: [standIns.bin('agy'), '--model', 'm1'], harness: 'agy', for: ['architect'] };
+
+    // Tower lists no workspace under a temp directory, so it goes where the other e2e workspaces go.
+    const testBase = path.join(os.homedir(), '.agent-farm', 'test-workspaces');
+    fs.mkdirSync(testBase, { recursive: true });
+    workspace = fs.realpathSync(fs.mkdtempSync(path.join(testBase, 'codev-2178-ws-')));
+    fs.mkdirSync(path.join(workspace, 'codev'));
+    fs.writeFileSync(path.join(workspace, 'codev', '.keep'), '');
+    fs.mkdirSync(path.join(workspace, '.codev'));
+    execFileSync('git', ['init', '-q'], { cwd: workspace, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
+    writeConfig({ harness: { agy: AGY_BLOCK }, profiles: { agy: agyProfile } });
+
+    tower = await TestTower.create({
+      PATH: standIns.path,
+      // The sign-in checks look their CLIs up here: they reach only the stand-ins, which refuse.
+      CODEV_TOWER_HARNESS_PATH: standIns.path,
+      TOWER_ARCHITECT_CMD: `${process.execPath} ${ARCHITECT_STUB}`,
+    });
+    await tower.start();
+  }, 120_000);
+
+  afterAll(async () => {
+    if (tower?.handle && workspace) {
+      // An architect's shellper outlives Tower: stop the workspace first.
+      await fetch(`${tower.base}/api/workspaces/${encodeWorkspacePath(workspace)}/deactivate`, { method: 'POST' }).catch(() => undefined);
+    }
+    await tower?.destroy();
+    // A failed run must not leave a stand-in or its shellper behind: one SIGTERM each.
+    if (standIns) for (const pid of processesNaming(standIns.dir)) killOnce(pid);
+    for (const dir of [standIns?.dir, workspace]) if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  }, 60_000);
+
+  it('add-architect --profile agy launches the stand-in agy with its role arguments, records it, and delivers mail to it', async () => {
+    const start = await afx('workspace', 'start', '--no-browser');
+    expect(start.code, start.output).toBe(0);
+
+    const add = await afx('workspace', 'add-architect', '--name', 'design', '--profile', 'agy');
+    expect(add.code, add.output).toBe(0);
+    expect(add.output).toContain("Started architect 'design'");
+    const run = await expectDesignLaunch(1, 'design to launch on the agy profile');
+    // The running process is the stand-in, with those words.
+    const commandLine = execFileSync('ps', ['-o', 'command=', '-p', String(run.pid)], { encoding: 'utf8' }).trim();
+    expect(commandLine).toContain(`agent-stand-in.mjs ${standIns.dir} agy ${expectedArgv().join(' ')}`);
+    expect(architectRow('design')).toEqual({ profile: 'agy', harness: 'agy', command: JSON.stringify(agyProfile.command) });
+    expect(await architectNames()).toEqual(['main', 'design']);
+
+    const token = `profiles-e2e-${crypto.randomUUID()}`;
+    const send = await afx('send', 'architect:design', token);
+    expect(send.code, send.output).toBe(0);
+    await tower.waitUntil(
+      () => standIns.inputs().some((i) => i.architect === 'design' && i.text.includes(token)),
+      30_000,
+      'the message to reach design',
+    );
+  }, 180_000);
+
+  it('a one-off whose program and harness identify different harnesses (agy on claude) is refused, and nothing is added', async () => {
+    const add = await afx('workspace', 'add-architect', '--name', 'mixed', '--cmd', standIns.bin('agy'), '--harness', 'claude', '--a-human-explicitly-approved-this');
+    expect(add.code).toBe(1);
+    expect(add.output).toContain('runs "agy", which is agy, on harness "claude", which is claude');
+    expect(architectRow('mixed')).toBeNull();
+    expect(await architectNames()).toEqual(['main', 'design']);
+  }, 60_000);
+
+  it('with the profile gone from config, a crash and a clean exit each bring design back on agy', async () => {
+    writeConfig({ harness: { agy: AGY_BLOCK } });
+    await exitDesign('/crash');
+    await expectDesignLaunch(2, 'design to be relaunched after a crash');
+    await exitDesign('/exit-clean');
+    await expectDesignLaunch(3, 'design to be rerun after a clean exit');
+    expect(architectRow('design')?.profile).toBe('agy');
+  }, 120_000);
+
+  it('after a Tower restart design keeps running, and its re-baked relaunch is agy', async () => {
+    const before = designRuns().length;
+    const running = designRuns()[before - 1];
+    await tower.restart();
+    expect(isAlive(running.pid)).toBe(true);
+    await tower.waitUntil(async () => (await architectNames()).includes('design'), 30_000, 'Tower to reconnect design');
+    // Reconnected, not started again.
+    expect(designRuns()).toHaveLength(before);
+    await exitDesign('/crash');
+    await expectDesignLaunch(before + 1, 'design to be relaunched by the re-baked restart');
+  }, 180_000);
+
+  it('a workspace stop and start keeps the session-less sibling and recreates it on agy', async () => {
+    const before = designRuns().length;
+    const stop = await afx('workspace', 'stop');
+    expect(stop.code, stop.output).toBe(0);
+    await tower.waitUntil(() => liveDesigns().length === 0, 15_000, 'workspace stop to end design');
+    // This design was reconnected by the Tower restart above. A stop must also disarm its
+    // auto-restart, so nothing comes back once the restart delay has passed.
+    await new Promise((r) => setTimeout(r, RESTART_DELAY_MS + 1_500));
+    expect(designRuns(), 'no design relaunched after workspace stop').toHaveLength(before);
+    expect(architectRow('design')?.profile).toBe('agy');
+    const start = await afx('workspace', 'start', '--no-browser');
+    expect(start.code, start.output).toBe(0);
+    await expectDesignLaunch(before + 1, 'design to be recreated at workspace start');
+    expect(await architectNames()).toEqual(['main', 'design']);
+    expect(liveDesigns()).toHaveLength(1);
+  }, 180_000);
+
+  it('with the harness.agy block gone, a new add is refused and a clean exit stops rather than run another harness', async () => {
+    writeConfig({ profiles: { agy: agyProfile } });
+    const add = await afx('workspace', 'add-architect', '--name', 'other', '--profile', 'agy');
+    expect(add.code).toBe(1);
+    expect(add.output).toContain('names harness "agy": Unknown harness "agy"');
+    expect(architectRow('other')).toBeNull();
+
+    const before = designRuns().length;
+    await exitDesign('/exit-clean');
+    // The rerun would come after the restart delay (2 s); it must not come at all.
+    await new Promise((r) => setTimeout(r, 6_000));
+    expect(designRuns()).toHaveLength(before);
+    expect(standIns.runs().filter((r) => r.architect === 'design' && r.name !== 'agy')).toEqual([]);
+    await tower.waitUntil(async () => !(await architectNames()).includes('design'), 15_000, 'design to be gone');
+  }, 120_000);
+});
+
+/** The processes whose command line names `dir`: the stand-ins run from it, and their shellpers. */
+function processesNaming(dir: string): number[] {
+  const table = execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  return table.split('\n')
+    .filter((line) => line.includes(dir))
+    .map((line) => Number(line.trim().split(/\s+/)[0]))
+    .filter((pid) => Number.isInteger(pid) && pid !== process.pid);
+}
+
+function killOnce(pid: number): void {
+  try {
+    process.kill(pid, 'SIGTERM');
+  } catch {
+    // Already gone.
+  }
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}

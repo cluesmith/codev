@@ -51,7 +51,7 @@ import {
 } from '../utils/architect-name.js';
 import { RetiredHarnessError } from '../utils/harness.js';
 import type { IdentifiedHarness } from '../utils/config.js';
-import { LaunchHarnessGoneError } from '../utils/launch-profiles.js';
+import { LaunchHarnessGoneError, type ChosenLaunch } from '../utils/launch-profiles.js';
 import {
   architectLaunchFor,
   ArchitectLaunchRefusedError,
@@ -562,7 +562,12 @@ type ArchitectsSignIn =
  * not-checked note for `main` (each sibling gets its own as it starts). Null when they may start,
  * which also forgets an earlier hold or note of them.
  */
-async function checkArchitectsSignIn(workspacePath: string, resolvedPath: string, mainLaunch: ArchitectLaunch): Promise<ArchitectsSignIn> {
+async function checkArchitectsSignIn(
+  workspacePath: string,
+  resolvedPath: string,
+  mainLaunch: ArchitectLaunch,
+  choice: ChosenLaunch | undefined,
+): Promise<ArchitectsSignIn> {
   const gate = signInGate();
   if (!gate) return null;
   // Spec 2178 (R5): checked on main's own record; its siblings wait for main, as before.
@@ -596,8 +601,9 @@ async function checkArchitectsSignIn(workspacePath: string, resolvedPath: string
       harness,
       agents,
       workspacePath: resolvedPath,
+      // Spec 2178: a start released after sign-in runs what was chosen for main, checked again.
       start: async () => {
-        const result = await launchInstance(workspacePath);
+        const result = await launchInstance(workspacePath, choice ? { mainLaunch: choice } : {});
         if (!result.success) _deps?.log('ERROR', `Starting the held architects of ${workspacePath} failed: ${result.error}`);
       },
     }),
@@ -610,8 +616,12 @@ async function checkArchitectsSignIn(workspacePath: string, resolvedPath: string
  * Auto-adopts non-codev directories and creates architect terminal.
  * On success `workspacePath` is the workspace's key as Tower lists it (real path, `workspaceKey`),
  * so a caller finds it in Tower's own reports by key, not by the path it typed (Issue #2061).
+ *
+ * `mainLaunch` (Spec 2178 R2, `afx workspace start --profile`/`--cmd`) is what to start `main` on,
+ * replacing a record that survived a stop. It is checked (R3, R4) before any terminal, row or hold,
+ * and refused while `main` runs: a running agent keeps what it was started on.
  */
-export async function launchInstance(workspacePath: string): Promise<{
+export async function launchInstance(workspacePath: string, opts: { mainLaunch?: ChosenLaunch } = {}): Promise<{
   success: boolean;
   error?: string;
   adopted?: boolean;
@@ -622,7 +632,11 @@ export async function launchInstance(workspacePath: string): Promise<{
   held?: HeldStart[];
   /** Spec 2104 S1: one line per architect started without a sign-in check (its command names no known harness). */
   signInNotChecked?: SignInNotChecked[];
-  /** Spec 2178 (R6): one line per architect started on the default because its row had no launch record. */
+  /**
+   * Spec 2178: one line per architect started on the default because its row had no launch record
+   * (R6), started on another harness than it last ran (a fresh conversation), or, for `main`, not
+   * on the current workspace default (R5).
+   */
   launchNotices?: string[];
 }> {
   if (!_deps) return { success: false, error: 'Tower is still starting up. Try again shortly.' };
@@ -695,13 +709,22 @@ export async function launchInstance(workspacePath: string): Promise<{
     const held: HeldStart[] = [];
     const signInNotChecked: SignInNotChecked[] = [];
     const launchNotices: string[] = [];
+    // Spec 2178 (R2, R5): a running main keeps what it was started on; choosing again needs a stop.
+    if (opts.mainLaunch && entry.architects.has(DEFAULT_ARCHITECT_NAME)) {
+      return {
+        success: false,
+        error: `Architect '${DEFAULT_ARCHITECT_NAME}' is running, and a running agent keeps what it was started on. ` +
+          'To start it on another profile: `afx workspace stop`, then `afx workspace start --profile <name>` (or `--cmd` with `--harness`).',
+        adopted,
+      };
+    }
     if (!entry.architects.has('main')) {
       // Spec 2178 (R5, R6): main runs what its row records (`TOWER_ARCHITECT_CMD`, the CI stub, in
       // place of a default's command); a row with no record starts on the default and is recorded.
       // A record that cannot run refuses the start, never falling back to the default.
       let mainLaunch: ArchitectLaunch;
       try {
-        mainLaunch = architectLaunchFor(resolvedPath, DEFAULT_ARCHITECT_NAME, { mode: 'start', log: _deps.log });
+        mainLaunch = architectLaunchFor(resolvedPath, DEFAULT_ARCHITECT_NAME, { mode: 'start', log: _deps.log, choice: opts.mainLaunch });
       } catch (err) {
         const errMsg = isLaunchRefusal(err)
           ? err.message
@@ -711,7 +734,7 @@ export async function launchInstance(workspacePath: string): Promise<{
       }
 
       // Spec 2104 S1 (#2102): not started while their harness reports signed out.
-      const signIn = await checkArchitectsSignIn(workspacePath, resolvedPath, mainLaunch);
+      const signIn = await checkArchitectsSignIn(workspacePath, resolvedPath, mainLaunch, opts.mainLaunch);
       if (signIn && 'held' in signIn) return { success: true, adopted, workspacePath: resolvedPath, held: signIn.held };
       if (signIn) signInNotChecked.push(...signIn.notChecked);
 
@@ -749,6 +772,9 @@ export async function launchInstance(workspacePath: string): Promise<{
         try {
           storedSessionId = getArchitectByName(resolvedPath, DEFAULT_ARCHITECT_NAME)?.sessionId ?? null;
         } catch { /* global.db unreadable — spawn fresh */ }
+        // Spec 2178 (R5): a conversation cannot move between harnesses. Not resuming it here clears
+        // it from the row in the same write as the new record (the row takes the new id, or none).
+        if (mainLaunch.freshConversation) storedSessionId = null;
         // Issue #1224: reconcile the stored session id against the live process
         // table before resuming (default 'main' recovers via `workspace start`,
         // so this launch path is main's mint-or-reclaim site). Reap our own
@@ -988,9 +1014,10 @@ export async function launchInstance(workspacePath: string): Promise<{
           `architect '${DEFAULT_ARCHITECT_NAME}'`,
         );
         if (mainNotice) mailNotices.push(mainNotice);
-        if (mainLaunch.notice) {
-          _deps.log('INFO', mainLaunch.notice);
-          launchNotices.push(mainLaunch.notice);
+        for (const notice of [mainLaunch.notice, mainLaunch.freshConversation, mainLaunch.notDefault]) {
+          if (!notice) continue;
+          _deps.log('INFO', notice);
+          launchNotices.push(notice);
         }
       } catch (err) {
         const errMsg = `Failed to create architect terminal: ${(err as Error).message}`;
@@ -1252,7 +1279,10 @@ export interface AddArchitectResult {
   held?: HeldStart;
   /** Spec 2104 S1: set when it was started without a sign-in check (its command names no known harness). */
   signInNotChecked?: SignInNotChecked;
-  /** Spec 2178 (R6): set when it started on the default because its row had no launch record. */
+  /**
+   * Spec 2178: set when it started on the default because its row had no launch record (R6), or on
+   * another harness than its row last ran, so on a fresh conversation (R5).
+   */
   launchNotice?: string;
 }
 
@@ -1266,10 +1296,15 @@ export interface AddArchitectResult {
  *   - Rejects collisions on already-registered names.
  *
  * On success returns the chosen name and the new terminal session ID.
+ *
+ * `choice` (Spec 2178 R2, `afx workspace add-architect --profile`/`--cmd`) is what to start it on;
+ * without one it runs its row's record, else the workspace default. A choice is checked (R3, R4)
+ * before any terminal, row or hold, and a start held for sign-in keeps it.
  */
 export async function addArchitect(
   workspacePath: string,
   requestedName?: string,
+  choice?: ChosenLaunch,
 ): Promise<AddArchitectResult> {
   if (!_deps) return { success: false, error: 'Tower is still starting up. Try again shortly.' };
 
@@ -1342,7 +1377,7 @@ export async function addArchitect(
   // #1338: a retired harness refuses here too, with its message. Nothing is created before this.
   let launch: ArchitectLaunch;
   try {
-    launch = architectLaunchFor(resolvedPath, name, { mode: 'start', log: _deps.log });
+    launch = architectLaunchFor(resolvedPath, name, { mode: 'start', log: _deps.log, choice });
   } catch (err) {
     if (isLaunchRefusal(err)) return { success: false, error: err.message };
     throw err;
@@ -1371,8 +1406,9 @@ export async function addArchitect(
         harness,
         agents: [chosen],
         workspacePath: resolvedPath,
+        // Spec 2178: a start released after sign-in runs what was chosen for it, checked again.
         start: async () => {
-          const result = await addArchitect(workspacePath, chosen);
+          const result = await addArchitect(workspacePath, chosen, choice);
           if (!result.success) _deps?.log('ERROR', `Starting held architect '${chosen}' of ${workspacePath} failed: ${result.error}`);
         },
       });
@@ -1396,6 +1432,8 @@ export async function addArchitect(
   try {
     storedSessionId = getArchitectByName(resolvedPath, name)?.sessionId ?? null;
   } catch { /* state.db unreadable — spawn fresh */ }
+  // Spec 2178 (R5): a conversation cannot move between harnesses (see launchInstance).
+  if (launch.freshConversation) storedSessionId = null;
   // Issue #1224: before deciding to resume, reconcile the stored session id
   // against the live process table. Reap our OWN superseded shellper(s) holding
   // it (mint-or-reclaim), and treat a foreign holder as "don't resume" so
@@ -1630,14 +1668,15 @@ export async function addArchitect(
     { kind: 'architect', scope: resolvedPath, name },
     `architect '${name}'`,
   );
-  if (launch.notice) _deps.log('INFO', launch.notice);
+  const launchNotice = launch.notice ?? launch.freshConversation;
+  if (launchNotice) _deps.log('INFO', launchNotice);
   return {
     success: true,
     name,
     terminalId: sessionId!,
     ...(mailNotice ? { mailNotice } : {}),
     ...(signInNotChecked ? { signInNotChecked } : {}),
-    ...(launch.notice ? { launchNotice: launch.notice } : {}),
+    ...(launchNotice ? { launchNotice } : {}),
   };
 }
 

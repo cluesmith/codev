@@ -1642,6 +1642,23 @@ export interface LaunchProfileListing {
   why: string | null;
 }
 
+/**
+ * What a start asks Tower to run an architect on (Spec 2178 R2): a profile by name (`default` for
+ * the workspace's `shell.*` command), or a one-off command with the harness that drives it. Sent as
+ * `launch` to `POST /api/workspaces/:path/architects` and as `mainLaunch` to `POST
+ * /api/workspaces/:path/activate`. Tower checks it (R3, R4) before anything is created.
+ */
+export interface LaunchChoiceRequest {
+  /** A profile's name, or `default`. Not with `command`. */
+  profile?: string;
+  /** A one-off's program and its arguments, as argv. Needs `harness`. */
+  command?: string[];
+  /** The harness that drives a one-off. Only with `command`. */
+  harness?: string;
+  /** R3: `--a-human-explicitly-approved-this` was given (a person named this choice). */
+  approved?: boolean;
+}
+
 // --- Tower liveness (GET /health/live) ---
 
 /** The route CLI commands probe to tell a busy Tower from one that is not running (#1977). */

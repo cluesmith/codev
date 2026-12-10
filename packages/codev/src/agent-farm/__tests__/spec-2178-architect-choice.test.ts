@@ -1,0 +1,378 @@
+/**
+ * Spec 2178 Phase 4 (R2–R5): starting an architect on a profile or a one-off, at Tower.
+ *
+ * `addArchitect` (`afx workspace add-architect --profile`/`--cmd`) and `launchInstance`
+ * (`afx workspace start --profile`/`--cmd`) take the choice, check it by R3 and R4 before any
+ * terminal, row or hold, and record it with the row. A start held for sign-in keeps the choice; a
+ * choice on another harness than the row last ran starts a fresh conversation and says so; a choice
+ * for a running `main` is refused; `main` started from a record that is not the current default
+ * says how to switch it.
+ *
+ * global.db is a real SQLite file in a temporary directory. The programs profiles name are stand-in
+ * files (`exit 1`) found by absolute path; the terminal manager is a stub, so none is ever run.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import type { MachineHarnessName } from '@cluesmith/codev-types';
+import type { HarnessCheckResult } from '../servers/quota/gemini-harness.js';
+import { GLOBAL_SCHEMA } from '../db/schema.js';
+
+const holder = vi.hoisted(() => ({ db: null as unknown as import('better-sqlite3').Database }));
+
+vi.mock('../db/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../db/index.js')>();
+  return { ...actual, getGlobalDb: () => holder.db, getDb: () => holder.db, closeDb: () => {} };
+});
+
+const { initSignInGate, shutdownSignInGate, signInGate } = await import('../servers/sign-in-gate.js');
+const { HarnessRefresher } = await import('../servers/machine-status.js');
+const { initInstances, shutdownInstances, launchInstance, addArchitect } = await import('../servers/tower-instances.js');
+const { getArchitectByName, setArchitectByName } = await import('../state.js');
+const { workspaceKey } = await import('../utils/workspace-path.js');
+const { encodeClaudeProjectDir } = await import('../utils/claude-session-discovery.js');
+type LaunchRecord = import('../utils/launch-profiles.js').LaunchRecord;
+type ChosenLaunch = import('../utils/launch-profiles.js').ChosenLaunch;
+
+const AGY_BLOCK = { roleArgs: ['--role-file', '${ROLE_FILE}'], roleScriptFragment: '--role-file "${ROLE_FILE}"' };
+
+let root: string;
+let workspace: string;
+let home: string;
+let bin: string;
+const savedEnv: Record<string, string | undefined> = {};
+const log = vi.fn();
+
+/** A stand-in program: a file that would only exit 1, found by its absolute path. Never run here. */
+function standIn(name: string): string {
+  const file = path.join(bin, name);
+  fs.writeFileSync(file, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  return file;
+}
+
+let CLAUDE: string;
+let CODEX: string;
+let AGY: string;
+
+function writeConfig(config: Record<string, unknown>): void {
+  fs.mkdirSync(path.join(workspace, '.codev'), { recursive: true });
+  fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify(config));
+}
+
+/** The workspace's profiles, one for each of R4's refusals besides the ones that start. */
+function profilesConfig(): Record<string, unknown> {
+  return {
+    harness: { agy: AGY_BLOCK, mytool: AGY_BLOCK },
+    profiles: {
+      opus: { command: [CLAUDE, '--model', 'opus'], harness: 'claude', for: ['architect'] },
+      codex: { command: [CODEX], harness: 'codex' },
+      agy: { command: [AGY, '--model', 'm1'], harness: 'agy', for: ['architect'] },
+      'plan-only': { command: [CLAUDE, '--permission-mode', 'plan'], harness: 'claude', choose: 'person' },
+      'builders-only': { command: [CODEX], harness: 'codex', for: ['builder'] },
+      'no-such-harness': { command: [CODEX], harness: 'nosuch' },
+      retired: { command: [CODEX], harness: 'gemini' },
+      open: { command: [standIn('opencode')], harness: 'opencode' },
+      mine: { command: [standIn('mytool')], harness: 'mytool' },
+      mismatch: { command: [AGY], harness: 'claude' },
+      missing: { command: [path.join(root, 'nowhere', 'codex')], harness: 'codex' },
+    },
+  };
+}
+
+const profile = (name: string, approved = false): ChosenLaunch => ({ choice: { kind: 'profile', name }, approved });
+const oneOff = (command: string[], harness: string, approved: boolean): ChosenLaunch => ({ choice: { kind: 'one-off', command, harness }, approved });
+
+/** The sign-in gate over stub checks reading `signedIn` as they are asked (so a test can sign in). */
+function gateWith(signedIn: Partial<Record<MachineHarnessName, boolean>>): void {
+  const check = vi.fn(async (name: MachineHarnessName): Promise<HarnessCheckResult> => {
+    const value = signedIn[name];
+    if (value === undefined) return { name, installed: false, signedIn: null, plan: null, reason: `${name} is not installed` };
+    return { name, installed: true, signedIn: value, plan: null, reason: null };
+  });
+  const refresher = new HarnessRefresher({ check });
+  initSignInGate({ snapshot: () => refresher.snapshot(), refreshHarness: (n) => refresher.refreshHarness(n), restartSignInScreens: async () => 0, log: vi.fn() });
+}
+
+/** Tower's instance layer over a stub terminal manager; `mainRunning` puts `main` in it first. */
+function startTower(opts: { mainRunning?: boolean } = {}) {
+  const entry = { architects: new Map<string, string>(), builders: new Map(), shells: new Map() };
+  if (opts.mainRunning) entry.architects.set('main', 'term-main');
+  let next = 0;
+  const createSession = vi.fn(async () => ({ id: `term-${++next}`, pid: 1000 + next }));
+  initInstances({
+    log,
+    workspaceTerminals: new Map([[workspace, entry]]) as never,
+    getTerminalManager: () => ({ getSession: vi.fn(), killSession: vi.fn(), createSession, createSessionRaw: vi.fn(), listSessions: () => [] }) as never,
+    shellperManager: null,
+    getWorkspaceTerminalsEntry: () => entry as never,
+    saveTerminalSession: vi.fn(),
+    deleteTerminalSession: vi.fn(),
+    deleteWorkspaceTerminalSessions: vi.fn(),
+    deleteFileTabsForWorkspace: vi.fn(),
+    getTerminalsForWorkspace: vi.fn(async () => ({ terminals: [] })),
+  });
+  const started = () => createSession.mock.calls.map((c) => {
+    const o = (c as unknown as [{ command: string; args: string[]; env: Record<string, string> }])[0];
+    return { name: o.env.CODEV_ARCHITECT_NAME, command: o.command, args: o.args };
+  });
+  return { entry, createSession, started };
+}
+
+function writeClaudeConversation(sessionId: string): void {
+  const dir = path.join(home, '.claude', 'projects', encodeClaudeProjectDir(workspace));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${sessionId}.jsonl`), `{"sessionId":"${sessionId}"}\n`);
+}
+
+function recordArchitect(name: string, launch: LaunchRecord, sessionId?: string): void {
+  setArchitectByName(workspace, name, {
+    name, cmd: 'recorded', startedAt: new Date().toISOString(), launch, ...(sessionId ? { sessionId } : {}),
+  });
+}
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2178-choice-'));
+  home = path.join(root, 'home');
+  bin = path.join(root, 'bin');
+  fs.mkdirSync(home);
+  fs.mkdirSync(bin);
+  const dir = path.join(root, 'ws');
+  fs.mkdirSync(path.join(dir, 'codev'), { recursive: true });
+  workspace = workspaceKey(fs.realpathSync(dir));
+  CLAUDE = standIn('claude');
+  CODEX = standIn('codex');
+  AGY = standIn('agy');
+  for (const key of ['HOME', 'TOWER_ARCHITECT_CMD', 'CODEV_SKIP_RESUME']) savedEnv[key] = process.env[key];
+  process.env.HOME = home;
+  delete process.env.TOWER_ARCHITECT_CMD;
+  delete process.env.CODEV_SKIP_RESUME;
+  holder.db = new Database(path.join(root, 'global.db'));
+  holder.db.exec(GLOBAL_SCHEMA);
+  writeConfig(profilesConfig());
+  log.mockClear();
+});
+
+afterEach(() => {
+  shutdownInstances();
+  shutdownSignInGate();
+  holder.db.close();
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe('a start on a profile or one-off runs it and records it', () => {
+  it('add-architect --profile p starts on p and records it', async () => {
+    const { started } = startTower({ mainRunning: true });
+    const result = await addArchitect(workspace, 'design', profile('agy'));
+    expect(result.success).toBe(true);
+    expect(started()).toEqual([{ name: 'design', command: AGY, args: ['--model', 'm1', '--role-file', path.join(workspace, '.architect-role.md')] }]);
+    expect(getArchitectByName(workspace, 'design')?.launch).toEqual({ profile: 'agy', command: [AGY, '--model', 'm1'], harness: 'agy' });
+  });
+
+  it('--cmd with --harness records a one-off; --profile default records the default', async () => {
+    const { started } = startTower({ mainRunning: true });
+    expect((await addArchitect(workspace, 'design', oneOff([CODEX, '-m', 'x'], 'codex', true))).success).toBe(true);
+    expect(getArchitectByName(workspace, 'design')?.launch).toEqual({ profile: 'one-off', command: [CODEX, '-m', 'x'], harness: 'codex' });
+    expect((await addArchitect(workspace, 'review', { choice: { kind: 'default' }, approved: false })).success).toBe(true);
+    expect(getArchitectByName(workspace, 'review')?.launch).toEqual({ profile: 'default', command: 'claude', harness: 'claude' });
+    expect(started().map((s) => s.command)).toEqual([CODEX, 'claude']);
+  });
+
+  it('workspace start --profile p starts main on p and records it', async () => {
+    const { started } = startTower();
+    const result = await launchInstance(workspace, { mainLaunch: profile('codex') });
+    expect(result.success).toBe(true);
+    expect(started()[0]).toMatchObject({ name: 'main', command: CODEX });
+    expect(getArchitectByName(workspace, 'main')?.launch).toEqual({ profile: 'codex', command: [CODEX], harness: 'codex' });
+  });
+});
+
+describe("R4: each refusal at Tower leaves no architect row, terminal or hold", () => {
+  const CASES: Array<[string, () => ChosenLaunch, RegExp]> = [
+    ['a. not defined', () => profile('nope'), /No profile named "nope"\. Defined profiles: opus, codex, .*Config files read: .*config\.json/],
+    ['b. not for architects', () => profile('builders-only'), /Profile "builders-only" is for builders only, not architects/],
+    ['c. choose: person without the flag', () => profile('plan-only'), /"choose": "person".*--a-human-explicitly-approved-this/],
+    ['c. a one-off without the flag', () => oneOff([CODEX], 'codex', false), /A one-off command \(--cmd\) needs --a-human-explicitly-approved-this/],
+    ['d. an unknown harness', () => profile('no-such-harness'), /names harness "nosuch": Unknown harness "nosuch"/],
+    ['d. a retired harness', () => profile('retired'), /names harness "gemini": .*retired/i],
+    ['e. a harness that cannot serve architects', () => profile('open'), /harness "opencode", which can run builders only, not architects/],
+    ['f. no screen profile', () => profile('mine'), /runs "mytool" on harness "mytool": Codev cannot deliver messages to it/],
+    ['g. program and harness disagree', () => profile('mismatch'), /runs "agy", which is agy, on harness "claude", which is claude/],
+    ['g. a one-off with agy on claude', () => oneOff([AGY], 'claude', true), /runs "agy", which is agy, on harness "claude"/],
+    ['h. the program is not installed', () => profile('missing'), /runs "codex", which is not installed here \(no executable file at that path\)/],
+  ];
+
+  it.each(CASES)('add-architect, %s', async (_step, choice, message) => {
+    // Every harness signed out: had the check come first, the start would have been held.
+    gateWith({ claude: false, codex: false });
+    const { createSession } = startTower({ mainRunning: true });
+    const result = await addArchitect(workspace, 'design', choice());
+    expect(result).toMatchObject({ success: false });
+    expect(result.error).toMatch(message);
+    expect(getArchitectByName(workspace, 'design')).toBeNull();
+    expect(createSession).not.toHaveBeenCalled();
+    expect(signInGate()!.heldStarts(workspace)).toEqual([]);
+  });
+
+  it.each(CASES)('workspace start, %s', async (_step, choice, message) => {
+    gateWith({ claude: false, codex: false });
+    const { createSession } = startTower();
+    const result = await launchInstance(workspace, { mainLaunch: choice() });
+    expect(result).toMatchObject({ success: false });
+    expect(result.error).toMatch(message);
+    expect(getArchitectByName(workspace, 'main')).toBeNull();
+    expect(createSession).not.toHaveBeenCalled();
+    expect(signInGate()!.heldStarts(workspace)).toEqual([]);
+  });
+
+  it('R3: a choose: person profile and a one-off start with the flag', async () => {
+    const { started } = startTower({ mainRunning: true });
+    expect((await addArchitect(workspace, 'planner', profile('plan-only', true))).success).toBe(true);
+    expect((await addArchitect(workspace, 'oneoff', oneOff([CODEX], 'codex', true))).success).toBe(true);
+    expect(started().map((s) => s.name)).toEqual(['planner', 'oneoff']);
+    expect(getArchitectByName(workspace, 'planner')?.launch).toMatchObject({ profile: 'plan-only' });
+  });
+});
+
+describe('a start held for sign-in keeps its choice', () => {
+  it('add-architect on codex while codex is signed out: held, then started on codex once it signs in', async () => {
+    const signedIn: Partial<Record<MachineHarnessName, boolean>> = { claude: true, codex: false };
+    gateWith(signedIn);
+    const { started } = startTower({ mainRunning: true });
+    const result = await addArchitect(workspace, 'review', profile('codex'));
+    expect(result).toMatchObject({ success: true, held: expect.objectContaining({ agent: 'review', harness: 'codex' }) });
+    expect(started()).toEqual([]);
+    expect(getArchitectByName(workspace, 'review')).toBeNull();
+
+    signedIn.codex = true;
+    await signInGate()!.recheck();
+    expect(started()).toEqual([expect.objectContaining({ name: 'review', command: CODEX })]);
+    expect(getArchitectByName(workspace, 'review')?.launch).toEqual({ profile: 'codex', command: [CODEX], harness: 'codex' });
+  });
+
+  it('workspace start --profile codex while codex is signed out: main is held, then started on codex', async () => {
+    const signedIn: Partial<Record<MachineHarnessName, boolean>> = { claude: true, codex: false };
+    gateWith(signedIn);
+    const { started } = startTower();
+    const result = await launchInstance(workspace, { mainLaunch: profile('codex') });
+    expect(result.held).toEqual([expect.objectContaining({ agent: 'main', harness: 'codex' })]);
+    expect(started()).toEqual([]);
+
+    signedIn.codex = true;
+    await signInGate()!.recheck();
+    expect(started()).toEqual([expect.objectContaining({ name: 'main', command: CODEX })]);
+    expect(getArchitectByName(workspace, 'main')?.launch).toEqual({ profile: 'codex', command: [CODEX], harness: 'codex' });
+  });
+});
+
+describe("main's record: a running main is refused, a stopped one is replaced", () => {
+  const OPUS: LaunchRecord = { profile: 'opus', command: ['claude', '--model', 'opus'], harness: 'claude' };
+
+  it('workspace start --profile while main runs refuses, saying so; its record is unchanged', async () => {
+    recordArchitect('main', OPUS);
+    const { createSession } = startTower({ mainRunning: true });
+    const result = await launchInstance(workspace, { mainLaunch: profile('codex') });
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/Architect 'main' is running.*`afx workspace stop`, then `afx workspace start --profile <name>`/s);
+    expect(createSession).not.toHaveBeenCalled();
+    expect(getArchitectByName(workspace, 'main')?.launch).toEqual(OPUS);
+  });
+
+  it('after a stop, workspace start --profile replaces the surviving record; on the same harness it resumes the conversation', async () => {
+    recordArchitect('main', { profile: 'default', command: 'claude', harness: 'claude' }, 'conv-main');
+    writeClaudeConversation('conv-main');
+    const { started } = startTower();
+    const result = await launchInstance(workspace, { mainLaunch: profile('opus') });
+    expect(result.success).toBe(true);
+    expect(result.launchNotices).toBeUndefined();
+    expect(started()[0].command).toBe(CLAUDE);
+    expect(started()[0].args.slice(0, 4)).toEqual(['--model', 'opus', '--resume', 'conv-main']);
+    expect(getArchitectByName(workspace, 'main')).toMatchObject({
+      sessionId: 'conv-main',
+      launch: { profile: 'opus', command: [CLAUDE, '--model', 'opus'], harness: 'claude' },
+    });
+  });
+
+  it('a choice on another harness starts a fresh conversation, clears the stored one, and says so', async () => {
+    recordArchitect('main', { profile: 'default', command: 'claude', harness: 'claude' }, 'conv-main');
+    writeClaudeConversation('conv-main');
+    const { started } = startTower();
+    const result = await launchInstance(workspace, { mainLaunch: profile('codex') });
+    expect(result.success).toBe(true);
+    expect(started()[0].command).toBe(CODEX);
+    expect(started()[0].args).not.toContain('conv-main');
+    const row = getArchitectByName(workspace, 'main');
+    expect(row?.sessionId).not.toBe('conv-main');
+    expect(row?.launch).toEqual({ profile: 'codex', command: [CODEX], harness: 'codex' });
+    expect(result.launchNotices).toEqual([
+      "Architect 'main' moves from harness claude to codex: a conversation cannot move between harnesses, so it starts a fresh one.",
+    ]);
+  });
+
+  it('the stored id is never offered to the new harness, even where that harness would accept it', async () => {
+    // The row last ran codex under this id; a Claude conversation of the same id exists, so only
+    // the harness change keeps Claude from resuming a conversation that was never its own.
+    recordArchitect('main', { profile: 'codex', command: [CODEX], harness: 'codex' }, 'conv-main');
+    writeClaudeConversation('conv-main');
+    const { started } = startTower();
+    const result = await launchInstance(workspace, { mainLaunch: profile('opus') });
+    expect(result.success).toBe(true);
+    expect(started()[0].args).not.toContain('conv-main');
+    expect(started()[0].args).toContain('--session-id');
+    expect(getArchitectByName(workspace, 'main')?.sessionId).not.toBe('conv-main');
+    expect(result.launchNotices).toEqual([expect.stringMatching(/moves from harness codex to claude/)]);
+  });
+
+  it('a sibling added again on another harness says so too, and does not resume', async () => {
+    recordArchitect('review', { profile: 'codex', command: [CODEX], harness: 'codex' }, 'conv-review');
+    writeClaudeConversation('conv-review');
+    const { started } = startTower({ mainRunning: true });
+    const result = await addArchitect(workspace, 'review', profile('opus'));
+    expect(result.success).toBe(true);
+    expect(result.launchNotice).toMatch(/Architect 'review' moves from harness codex to claude/);
+    expect(started()[0].args).not.toContain('conv-review');
+    expect(getArchitectByName(workspace, 'review')?.sessionId).not.toBe('conv-review');
+  });
+
+  it('a choice replaces an unreadable record, which is the remedy its refusal names', async () => {
+    recordArchitect('main', OPUS, 'conv-main');
+    holder.db.prepare("UPDATE architect SET command = 'not json' WHERE id = 'main'").run();
+    const { started } = startTower();
+    const result = await launchInstance(workspace, { mainLaunch: profile('codex') });
+    expect(result.success).toBe(true);
+    expect(started()[0].command).toBe(CODEX);
+    expect(result.launchNotices).toEqual([expect.stringMatching(/earlier launch record could not be read, so it starts a fresh conversation on harness codex/)]);
+    expect(getArchitectByName(workspace, 'main')?.launch).toEqual({ profile: 'codex', command: [CODEX], harness: 'codex' });
+  });
+
+  it("main started from a record that is not the current default says so, with the command that switches it", async () => {
+    recordArchitect('main', OPUS);
+    startTower();
+    const result = await launchInstance(workspace);
+    expect(result.success).toBe(true);
+    expect(result.launchNotices).toEqual([
+      "Architect 'main' runs opus · claude (claude), which is not the workspace default (default · claude (claude)). " +
+      'To switch it: `afx workspace stop`, then `afx workspace start --profile default`.',
+    ]);
+  });
+
+  it('no line when main runs the current default, or when the default it was recorded on is still the default', async () => {
+    recordArchitect('main', { profile: 'default', command: 'claude', harness: 'claude' });
+    startTower();
+    expect((await launchInstance(workspace)).launchNotices).toBeUndefined();
+  });
+
+  it('a default record the config has since moved away from says so too', async () => {
+    recordArchitect('main', { profile: 'default', command: 'claude', harness: 'claude' });
+    writeConfig({ ...profilesConfig(), shell: { architect: 'codex', architectHarness: 'codex' } });
+    startTower();
+    const result = await launchInstance(workspace);
+    expect(result.launchNotices).toEqual([expect.stringMatching(/runs default · claude \(claude\), which is not the workspace default \(default · codex \(codex\)\)/)]);
+  });
+});
