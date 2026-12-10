@@ -1,7 +1,7 @@
 id: '2202'
 title: one-terminal-opened-in-two-win
 protocol: spir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -17,8 +17,8 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T20:35:26.665Z'
-updated_at: '2026-12-10T20:57:52.934Z'
+updated_at: '2026-12-10T20:58:02.891Z'
