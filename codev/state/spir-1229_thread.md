@@ -409,3 +409,27 @@ Tests:
   workspace was removed. The screenshot shows #61 `PR #1601 merged`, #62
   `Blocked: PR review — PR state not checked: forge unavailable`, and attention rows #1602 (3d)
   and #1621 (5h).
+
+### Step 5 follow-up: the not-checked label squeezed card titles (architect main, 09:23 UTC)
+
+The architect saw every card title cut to `T…` in the step-5 screenshot. Measured with realistic
+titles, before any fix (title cell width / State column width):
+
+| viewport | main's states | with the new not-checked label |
+|---|---|---|
+| 1280 | 47 / 240 | 47 / 417, and the table overflows its pane (803 > 625) |
+| 1600 | 188 / 240 | 47 / 417, overflows (803 > 766) |
+| 1920 | 348 / 240 | 171 / 417 |
+
+At 1280px main itself cuts titles to about 47px, so the original screenshot was mostly the
+fixture's width. At normal widths, though, the new label did squeeze the titles, because the
+State cell is `nowrap` with no cap.
+
+Fix, as the architect directed: a blocked label carrying the not-checked note gets
+`builder-state-clipped`, which shares Spec 1595's needs-input rule (an inline-block capped at
+220px, with an ellipsis). The full text stays in the `title`. The State column keeps main's 240px.
+
+New e2e case: at 1600px, adding that row leaves the title cell within 1px of main's width, the
+table fits its pane, and the label is clipped with its full text as the tooltip. It failed on the
+unfixed bundle (title 141px narrower) before the rebuild. The card's unit test also asserts the
+class.

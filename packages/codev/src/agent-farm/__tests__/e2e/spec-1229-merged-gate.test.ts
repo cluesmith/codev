@@ -185,3 +185,57 @@ test.describe('Spec 1229: merged gates and follow-on PRs on the Work view', () =
     await page.screenshot({ path: process.env.SPEC_1229_SCREENSHOT || join(tmpdir(), 'spec-1229-merged-gate.png'), fullPage: true });
   });
 });
+
+test.describe('Spec 1229: the not-checked label leaves the titles their share', () => {
+  // Measured 2026-12-10 before the label was clipped: at 1600px the title cell fell from 188px to
+  // 47px and the table overflowed its pane; at 1920px from 348px to 171px.
+  const TITLES = [
+    'porch: terminal state (protocol complete / verify gates) systemically never reaches main',
+    'Dashboard: show follow-on PRs in Needs Attention when the first PR merged',
+    'afx status: read the forge itself when Tower is down',
+  ];
+  /** The states main shows, its widest a needs-input summary (clipped since Spec 1595). */
+  const MAIN_ROWS = [
+    makeBuilder('71', { issueTitle: TITLES[0], blocked: 'PR review', blockedGate: 'pr', blockedSince: ago(HOUR), prReady: true }),
+    makeBuilder('72', {
+      issueTitle: TITLES[1],
+      agentState: { ...servedIdle(), state: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash', summary: 'pnpm --filter @cluesmith/codev test -- --run src/commands/porch' } },
+    }),
+    makeBuilder('73', { issueTitle: TITLES[2], phase: 'implement', agentState: { ...servedIdle(), state: 'working' }, lastDataAt: new Date().toISOString() }),
+  ];
+  const NOT_CHECKED_ROW = makeBuilder('74', {
+    issueTitle: TITLES[0], blocked: 'PR review', blockedGate: 'pr', blockedSince: ago(HOUR), prReady: true, gatePrNote: NOT_CHECKED,
+  });
+
+  test('at a normal dashboard width, the title keeps the width main gives it', async ({ page }) => {
+    let builders: unknown[] = MAIN_ROWS;
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.route('**/api/state', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: STATE_BODY }),
+    );
+    await page.route('**/api/overview', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ builders, architects: [], pendingPRs: [], backlog: [], recentlyClosed: [], heldCount: 0, mailboxEscalated: false, queuedFeedback: {}, feedbackMode: 'forward' }),
+    }));
+    const titleWidth = async (rows: number) => {
+      await page.goto(dashUrl());
+      await expect(page.locator('.builder-row')).toHaveCount(rows, { timeout: 15_000 });
+      return page.locator('.builder-col-title').first().evaluate((el) => el.getBoundingClientRect().width);
+    };
+
+    const mainWidth = await titleWidth(MAIN_ROWS.length);
+    builders = [...MAIN_ROWS, NOT_CHECKED_ROW];
+    const withLabel = await titleWidth(MAIN_ROWS.length + 1);
+
+    expect(Math.abs(withLabel - mainWidth)).toBeLessThanOrEqual(1);
+    const table = await page.locator('.builder-table').evaluate((el) => el.getBoundingClientRect().width);
+    const pane = await page.locator('.work-view').evaluate((el) => el.getBoundingClientRect().width);
+    expect(table).toBeLessThanOrEqual(pane);
+
+    // Clipped with an ellipsis, the full text in its tooltip.
+    const label = page.locator('.builder-row', { has: page.locator('.builder-col-id', { hasText: /^#74$/ }) }).locator('.builder-col-state span');
+    await expect(label).toHaveAttribute('title', `Blocked: PR review — ${NOT_CHECKED}`);
+    expect(await label.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis')).toBe(true);
+  });
+});

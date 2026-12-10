@@ -247,12 +247,15 @@ describe('BuilderCard — Spec 1229 PR state beside the gate (S1 display, S2)', 
     }) });
     expect(stateCell().textContent).toBe('Blocked: PR review — PR state not checked: forge unavailable');
     expect(stateCell().getAttribute('title')).toBe('Blocked: PR review — PR state not checked: forge unavailable');
+    // Long, so clipped like a needs-input summary: the State column keeps main's width.
+    expect(stateCell().className).toBe('builder-state-blocked builder-state-clipped');
     expect(document.querySelector('.builder-row--blocked')).not.toBeNull();
   });
 
   it('keeps a plain blocked label when the gate carries no note, or from an older Tower', () => {
     renderBuilder({ builder: makeBuilder({ blocked: 'plan review', blockedGate: 'plan-approval', blockedSince: '2026-12-01T00:00:00Z', gatePrNote: null }) });
     expect(stateCell().textContent).toBe('Blocked: plan review');
+    expect(stateCell().className).toBe('builder-state-blocked');
     cleanup();
     renderBuilder({ builder: makeBuilder({ blocked: 'plan review', blockedGate: 'plan-approval', blockedSince: '2026-12-01T00:00:00Z' }) });
     expect(stateCell().textContent).toBe('Blocked: plan review');

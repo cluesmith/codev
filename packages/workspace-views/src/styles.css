@@ -240,8 +240,11 @@
   color: var(--codev-wv-status-waiting, #eab308);
 }
 
-/* Spec 1595: a long permission summary is cut with an ellipsis; the full text is the title. */
-.builder-state-needs-input {
+/* Spec 1595: a long permission summary is cut with an ellipsis; the full text is the title.
+   Spec 1229: so is a gate's label with the reason its PR was not checked. Capped at one width, so
+   neither widens the State column past it and squeezes the titles. */
+.builder-state-needs-input,
+.builder-state-clipped {
   display: inline-block;
   max-width: 220px;
   overflow: hidden;

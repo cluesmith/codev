@@ -81,12 +81,15 @@ function stateLabel(builder: OverviewBuilder, state: CardState): string {
 
 /**
  * The state text's class: a distinct one for a dead agent, the shared "needs me" one for the waits.
- * A gate its PR ended asks nothing of the human, so it reads as a running card does.
+ * A gate its PR ended asks nothing of the human, so it reads as a running card does. A blocked
+ * label carrying its PR's not-checked reason is long, so it is clipped like a needs-input summary
+ * (the full text is the `title`), keeping the State column, and the titles' share, as they were.
  */
-function stateClass(state: CardState): string {
+function stateClass(builder: OverviewBuilder, state: CardState): string {
   if (state === 'dead') return 'builder-state-dead';
   if (state === 'needs-input') return 'builder-state-blocked builder-state-needs-input';
   if (state === 'active' || state === 'pr-ended') return 'builder-state-active';
+  if (state === 'blocked' && builder.gatePrNote) return 'builder-state-blocked builder-state-clipped';
   return 'builder-state-blocked';
 }
 
@@ -153,7 +156,7 @@ export function BuilderCard({ builder, onOpen, architectCount = 0 }: BuilderCard
       <td className="builder-col-title">{displayTitle}</td>
       <td className="builder-col-state">
         {/* A text node and a plain `title`: a needs-input summary renders literally (SC19). */}
-        <span className={stateClass(state)} title={label}>
+        <span className={stateClass(builder, state)} title={label}>
           {label}
         </span>
       </td>
