@@ -1358,3 +1358,10 @@ reads as starting one. The check and its test named the entry only to check it e
 that starts the Tower exports `TOWER_ENTRY` and both use it. Adding them to the scan's exceptions would
 have been false, because the check does start a Tower. My miss: I ran only my own test file before
 pushing. The full unit suite now runs before the next push. Windows run 48519220921 on 8caf7ee77 cancelled.
+
+10:40 UTC. The architect's integration review on 8c95b9d57: APPROVE, no issue. One wording point for the PR
+body: "no view code is fetched while the setting is off" overstated it. Only `ConversationView` and what
+it alone imports are a lazy chunk. The setting client, the per-tab mode store, the misfit banner and the
+switch load eagerly (checked against AgentPane.tsx's and App.tsx's imports). The PR body is corrected.
+arch.md made the same claim: corrected in the worktree, uncommitted, so the head stays 8c95b9d57. The PR
+stays at its gate until the owner's look (main-199).
