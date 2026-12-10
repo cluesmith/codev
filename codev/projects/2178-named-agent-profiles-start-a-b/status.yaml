@@ -14,10 +14,10 @@ plan_phases:
     status: complete
   - id: architect_profile_choice
     title: Starting an architect on a profile or one-off
-    status: in_progress
+    status: complete
   - id: builder_profiles
     title: 'Builders on a profile: spawn, record, resume, refresh'
-    status: pending
+    status: in_progress
   - id: status_and_views
     title: 'Showing each agent''s profile: afx status, overview, VS Code, dashboard'
     status: pending
@@ -27,7 +27,7 @@ plan_phases:
   - id: docs_and_role
     title: Docs, skill and architect role line in both trees
     status: pending
-current_plan_phase: architect_profile_choice
+current_plan_phase: builder_profiles
 gates:
   spec-approval:
     status: approved
@@ -44,11 +44,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T07:15:31.804Z'
-updated_at: '2026-12-10T21:23:05.510Z'
+updated_at: '2026-12-10T21:23:38.884Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T14:05:33.238Z'
@@ -62,3 +62,5 @@ context_refreshes:
   - boundary: plan-phase:architect_profile_choice
     at: '2026-12-10T20:40:28.117Z'
     acknowledged_at: '2026-12-10T20:41:24.542Z'
+  - boundary: plan-phase:builder_profiles
+    at: '2026-12-10T21:23:38.698Z'
