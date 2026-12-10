@@ -1,9 +1,9 @@
 /**
  * Playwright configuration for the Peers panel suite and the held-count suite (Spec 1967, plan
- * phase 12), alone.
+ * phase 12), and the merged-gate suite (Spec 1229), alone.
  *
  * The default `playwright.config.ts` falls back to port 4100 with `reuseExistingServer: true`,
- * so it could reuse the live Tower. These two suites run only through this file, which starts a
+ * so it could reuse the live Tower. These suites run only through this file, which starts a
  * fresh Tower every run and gives it directories of its own:
  *
  *   - **The port.** It refuses unless `TOWER_TEST_PORT` is set and is not 4100, before any Tower

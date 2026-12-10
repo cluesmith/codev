@@ -363,3 +363,49 @@ Tower row (2); status makes no read of its own (4); machine read without lookup 
 ignores the cache (1); `prReady` not re-derived (12).
 
 Run: 23 files touched or adjacent (961 tests) green; `tsc --noEmit` clean.
+
+## Step 5 (plan phase dashboard_views): the builder card and the attention list
+
+The Work view now shows phase 4's verdicts.
+
+- **Card (S1 display, S2).** `BuilderCard` has a new card state, `pr-ended`, for an unblocked row
+  whose `gatePrNote` is set. Tower sets that note only when no gate waits, so it is always
+  `PR #N merged` or `PR #N closed`, and the card shows those words in place of the phase. A blocked
+  card shows `Blocked: <label> — <note>` when the waiting gate's PR could not be read.
+  **Decision:** the note also replaces **Idle** and the PTY-silence wait. An agent left at its
+  gate sits idle, so "Idle" would hide the merge in exactly the case S1 is about. Needs-input and
+  dead keep priority, because they are agent alerts (Spec 1595 SC7). A `pr-ended` card uses the
+  existing running-card classes (no new CSS), since it asks nothing of the human.
+  Checked: Tower's served `blocked` agent state is computed from the row after the overlay
+  (`applyLiveAgentFacts` runs after `getOverview`), so a cleared gate never comes back as a served
+  `blocked`.
+- **Attention list (S20, contract 11 as read at plan review).** The PR loop groups builders by
+  issue. An open PR is "decided" by a linked builder when that builder's `prGatePr` names it, or
+  is null or absent (a legacy row or an older Tower). If any linked builder decides it, the PR gets
+  a gate-aged row only when one of those builders is `prReady`; a PR still in review gets no row.
+  If no linked builder decides it (a follow-on PR, or a PR with no builder), it is listed only when
+  a review is outstanding, aged from its own `createdAt`. For builders without `prGatePr` this is
+  the old rule exactly. The SDK's `deriveAttention` lists no PR rows, so nothing there changes.
+- **Playwright suite home.** The new `e2e/spec-1229-merged-gate.test.ts` joins `PEERS_SUITE`, run
+  by `playwright.peers.config.ts` (fresh Tower on a throwaway port, its own state, socket and home
+  directories, a throwaway workspace). The default config's global setup activates the repository
+  workspace and starts an architect shell, which is not a throwaway Tower. Updated the comments in
+  both configs and the `dashboard-e2e.yml` step name and comment.
+
+Tests:
+- `BuilderCard.test.tsx` +8: merged, closed, merged over Idle and over the silence wait,
+  needs-input and dead ahead of the note, blocked with the not-checked note (both parts), plain
+  blocked with a null or absent note, and the phase with no note.
+- `NeedsAttentionList.test.tsx` +7: S20 (one row, #2 at #2's age, no #1 or gate row); a follow-on
+  PR beside a gate still waiting on #1; a follow-on with no review outstanding gets no row; still
+  in review gets no row; a prReady builder's own PR keeps its gate-aged row; a null or absent
+  `prGatePr` is treated as legacy; two builders on one issue.
+- Mutation check (10 mutants, all killed): note ranked below idle; note never shown; blocked
+  label ignores the note; note ranked above needs-input; `pr-ended` styled as waiting; gate decides
+  every PR (the old rule); null `prGatePr` not legacy; follow-on ignores review status; affiliated
+  row uses `createdAt`; a PR still in review gets a row.
+- Playwright: `TOWER_TEST_PORT=14112 npx playwright test --config playwright.peers.config.ts
+  spec-1229-merged-gate`. 2 passed (1.6s) against the freshly built bundle; the throwaway
+  workspace was removed. The screenshot shows #61 `PR #1601 merged`, #62
+  `Blocked: PR review — PR state not checked: forge unavailable`, and attention rows #1602 (3d)
+  and #1621 (5h).

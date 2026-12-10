@@ -50,13 +50,13 @@ export const FILE_VIEWER_SUITE = '**/bugfix-2055-viewers-through-prefix.test.ts'
 export const PASTE_LIMIT_SUITE = '**/bugfix-2161-paste-limit.test.ts';
 
 /**
- * The Peers panel suite and the held-count suite (Spec 1967) run only through
- * `playwright.peers.config.ts`, which starts a fresh Tower on a throwaway port with directories of
- * its own. Both route-mock what they assert, but the page comes from whatever Tower serves it, and
- * this config may reuse the live one on port 4100. The nightly `dashboard-e2e.yml` runs them in a
- * step of their own.
+ * The Peers panel suite, the held-count suite (Spec 1967) and the merged-gate suite (Spec 1229) run
+ * only through `playwright.peers.config.ts`, which starts a fresh Tower on a throwaway port with
+ * directories of its own. All three route-mock what they assert, but the page comes from whatever
+ * Tower serves it, and this config may reuse the live one on port 4100. The nightly
+ * `dashboard-e2e.yml` runs them in a step of their own.
  */
-export const PEERS_SUITE = ['**/peers-panel.test.ts', '**/spec-1313-held-count-indicator.test.ts'];
+export const PEERS_SUITE = ['**/peers-panel.test.ts', '**/spec-1313-held-count-indicator.test.ts', '**/spec-1229-merged-gate.test.ts'];
 
 /**
  * The Machine Manager page suites (Spec 2041, Spec 2045's Machine view and Spec 2093's Overview) start and stop a Machine Manager,
