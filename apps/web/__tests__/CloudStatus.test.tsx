@@ -118,6 +118,26 @@ describe('CloudStatus', () => {
     expect(screen.getByText('Run --reauth')).toBeTruthy();
   });
 
+  it('says another Tower took the registration, with the remedy, when displaced (issue #2180)', () => {
+    const notice = "Another Tower signed in with this registration and took its place, so this Tower stopped connecting. Run 'afx tower connect' again on the Tower that should keep the registration.";
+    const status: TunnelStatus = {
+      registered: true,
+      state: 'displaced',
+      uptime: null,
+      towerId: 'tower-123',
+      towerName: 'my-tower',
+      serverUrl: 'https://codevos.ai',
+      accessUrl: null,
+      notice,
+    };
+    render(<CloudStatus tunnelStatus={status} onRefresh={onRefresh} />);
+    expect(screen.getByText('Cloud: another Tower took this registration')).toBeTruthy();
+    expect(screen.getByText('Run afx tower connect on the Tower that should keep it')).toBeTruthy();
+    expect(screen.getByTestId('cloud-status').getAttribute('title')).toBe(notice);
+    // No Connect: an automatic-looking retry here would take the registration back from the other Tower.
+    expect(screen.queryByTestId('cloud-connect-btn')).toBeNull();
+  });
+
   it('Connect button calls connectTunnel and onRefresh', async () => {
     const status: TunnelStatus = {
       registered: true,

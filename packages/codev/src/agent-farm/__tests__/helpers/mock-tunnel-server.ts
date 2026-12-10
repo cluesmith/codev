@@ -218,6 +218,13 @@ export class MockTunnelServer {
     this.h2Sessions = [];
   }
 
+  /** Close every open tunnel connection with a close code and reason, as the service does (issue #2180). */
+  closeAll(code: number, reason: string): void {
+    for (const ws of this.wsConnections) {
+      if (ws.readyState === WebSocket.OPEN) ws.close(code, reason);
+    }
+  }
+
   /**
    * Change how later connections are answered, e.g. `{ acceptKey: 'none' }` to
    * reject every key as a cloud-side delete does, or a new `slug` for a rename.

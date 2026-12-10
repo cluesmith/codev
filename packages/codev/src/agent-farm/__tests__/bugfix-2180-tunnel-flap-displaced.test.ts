@@ -1,0 +1,166 @@
+/**
+ * Issue #2180: a Tower whose tunnel the service closes right after each good sign-in reconnected
+ * every 2 to 3 s for ever, and treated no close as "another Tower took your place".
+ *
+ * Every test runs against a stand-in service on 127.0.0.1 (MockTunnelServer), never the real one.
+ * Fake timers stand in for the minutes the back-off waits; the sockets are real.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type WebSocket from 'ws';
+import {
+  TunnelClient,
+  calculateBackoff,
+  STABLE_CONNECTION_MS,
+  PING_INTERVAL_MS,
+  DISPLACED_CLOSE_CODE,
+  DISPLACED_CLOSE_REASON,
+} from '../lib/tunnel-client.js';
+import { MockTunnelServer } from './helpers/mock-tunnel-server.js';
+
+async function waitFor(fn: () => boolean, timeoutMs = 10_000): Promise<void> {
+  const start = Date.now();
+  while (!fn()) {
+    if (Date.now() - start > timeoutMs) throw new Error(`waitFor timed out after ${timeoutMs}ms`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+describe('issue #2180: a tunnel closed right after each sign-in', () => {
+  let server: MockTunnelServer;
+  let client: TunnelClient;
+  /** The delay each reconnect was scheduled with, taken where it was scheduled. */
+  let delays: number[];
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Jitter fixed at its middle, so each delay is exact.
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    server = new MockTunnelServer();
+    const port = await server.start();
+    client = new TunnelClient({ serverUrl: `http://127.0.0.1:${port}`, apiKey: 'ctk_stand_in', towerId: '', localPort: 1 });
+    delays = [];
+    client.onStateChange((state) => {
+      if (state !== 'disconnected') return;
+      const at = Date.now();
+      // The client schedules its next attempt synchronously right after this transition.
+      queueMicrotask(() => {
+        const next = client.getNextAttemptAt();
+        if (next !== null) delays.push(next - at);
+      });
+    });
+  });
+
+  afterEach(async () => {
+    client.disconnect();
+    await server.stop();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** Sign in, live 200 ms, be closed by the stand-in; then wait out the scheduled delay. */
+  async function signInAndBeClosed(): Promise<void> {
+    await waitFor(() => client.getState() === 'connected');
+    await vi.advanceTimersByTimeAsync(200);
+    server.closeAll(4000, 'closed by the stand-in');
+    await waitFor(() => client.getNextAttemptAt() !== null);
+  }
+
+  async function waitOutDelay(): Promise<void> {
+    await vi.advanceTimersByTimeAsync(delays[delays.length - 1]);
+  }
+
+  it('climbs the back-off curve to its cap instead of retrying every 2 to 3 s', async () => {
+    client.connect();
+    const cycles = 12;
+    for (let i = 0; i < cycles; i++) {
+      await signInAndBeClosed();
+      if (i < cycles - 1) await waitOutDelay();
+    }
+
+    const expected = Array.from({ length: cycles }, (_, i) => calculateBackoff(i + 1, () => 0.5));
+    expect(delays).toEqual(expected);
+    // The curve reaches its 60 s cap and then the 5-minute floor.
+    expect(delays.slice(5, 9)).toEqual([60_000, 60_000, 60_000, 60_000]);
+    expect(delays.slice(9)).toEqual([300_000, 300_000, 300_000]);
+    expect(server.authKeys).toHaveLength(cycles);
+
+    const flapping = client.getFlapping();
+    expect(flapping?.closes).toBe(cycles);
+  });
+
+  it('resets the curve once a connection has lasted STABLE_CONNECTION_MS', async () => {
+    client.connect();
+    for (let i = 0; i < 3; i++) {
+      await signInAndBeClosed();
+      await waitOutDelay();
+    }
+    expect(client.getFlapping()?.closes).toBe(3);
+
+    // This connection lasts: one heartbeat round, answered, then the rest of the minute.
+    await waitFor(() => client.getState() === 'connected');
+    await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+    await waitFor(() => (client as unknown as { pongReceived: boolean }).pongReceived);
+    await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS - PING_INTERVAL_MS);
+    expect(client.getState()).toBe('connected');
+    expect(client.getFlapping()).toBeNull();
+
+    server.closeAll(4000, 'closed by the stand-in');
+    await waitFor(() => delays.length === 4);
+    expect(delays).toEqual([1, 2, 3, 1].map((n) => calculateBackoff(n, () => 0.5)));
+    expect(client.getFlapping()).toBeNull();
+  });
+
+  it(`stops reconnecting when the current connection is closed with ${DISPLACED_CLOSE_CODE} "${DISPLACED_CLOSE_REASON}"`, async () => {
+    const reasons: string[] = [];
+    client.onStateChange((state, _prev, reason) => reasons.push(`${state}: ${reason}`));
+    client.connect();
+    await waitFor(() => client.getState() === 'connected');
+
+    server.closeAll(DISPLACED_CLOSE_CODE, DISPLACED_CLOSE_REASON);
+    await waitFor(() => client.getState() === 'displaced');
+    expect(client.getNextAttemptAt()).toBeNull();
+    expect(client.getLastFailure()).toContain('another Tower signed in with this registration');
+
+    // An hour later it has neither reconnected nor tried to.
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(client.getState()).toBe('displaced');
+    expect(server.authKeys).toHaveLength(1);
+    expect(reasons.at(-1)).toMatch(/^displaced: another Tower/);
+  });
+
+  it(`treats ${DISPLACED_CLOSE_CODE} with any other reason as an ordinary close`, async () => {
+    client.connect();
+    await waitFor(() => client.getState() === 'connected');
+
+    server.closeAll(DISPLACED_CLOSE_CODE, 'replaced');
+    await waitFor(() => client.getNextAttemptAt() !== null);
+    expect(client.getState()).toBe('disconnected');
+    await waitOutDelay();
+    await waitFor(() => client.getState() === 'connected');
+    expect(server.authKeys).toHaveLength(2);
+  });
+
+  it(`ignores a ${DISPLACED_CLOSE_CODE} on a socket the client has already given up (its own reconnect displaced it)`, async () => {
+    client.connect();
+    await waitFor(() => client.getState() === 'connected');
+    const oldWs = (client as unknown as { ws: WebSocket }).ws;
+
+    // A blip: the connection drops and the client reconnects by itself.
+    server.disconnectAll();
+    await waitFor(() => client.getNextAttemptAt() !== null);
+    await waitOutDelay();
+    await waitFor(() => client.getState() === 'connected');
+    const currentWs = (client as unknown as { ws: WebSocket }).ws;
+    expect(currentWs).not.toBe(oldWs);
+
+    // The service displaced the older session: its close lands on the old socket.
+    const changes: string[] = [];
+    client.onStateChange((state) => changes.push(state));
+    oldWs.emit('close', DISPLACED_CLOSE_CODE, Buffer.from(DISPLACED_CLOSE_REASON));
+
+    expect(client.getState()).toBe('connected');
+    expect((client as unknown as { ws: WebSocket }).ws).toBe(currentWs);
+    expect(changes).toEqual([]);
+  });
+});
