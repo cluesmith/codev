@@ -476,3 +476,33 @@
   the workspaces after the cursor's were removed (harmless; the join takes it); `cost <= room` in
   `pageRead` is not dead, it ends a page at a workspace with no inner entries whose shell does not
   fit; the `_restarted` binding stays.
+
+## Phase 8: docs and walkthrough
+
+- Docs committed (04ff817e5): the afx skill (four identical copies), both architect and builder
+  roles (the coordinator question is a person's, beside the `afx peer on`/`grant` rule), the
+  command reference in both trees, CLAUDE.md/AGENTS.md and the four template copies, the three
+  cheatsheets, README and docs/tips (one paragraph each), arch.md (section 10), and UNRELEASED.md
+  as its own section. Not changed, judged so: the Machine Manager role (teaches neither grants
+  nor connect). Skill and root-doc hash lists regenerated
+  (additive).
+- `peer-coordinator-walkthrough.e2e.test.ts`: the five paths in 7 tests, all passing alone (about
+  45 s). A fresh machine is made by deactivating devvm's workspace, stopping it, giving its old
+  registration's stand-in row another name, and removing `cloud-config.json` and the database.
+  The CLI-newer-than-Tower path uses a local server that answers as a Tower from before this spec
+  (healthy, and a text/plain 404 for anything else).
+- Migration number (architect, 2026-12-10): spir-2136 also numbers its owner_settings step v27 and
+  will likely merge first. Main is at 26 today. At each merge of main, check
+  `GLOBAL_CURRENT_VERSION` there and take the next free number; if 2136's v27 is in, mine becomes
+  v28, tested against a database already at 27 as well as one at 26. A step at a number a Tower
+  already holds is skipped silently.
+- PR evidence, recorded on three scratch Towers (ports 14182-14184, their own HOME, agent-farm and
+  socket dirs) and the stand-in relay with mbp designated and a device sign-in that approves at
+  once: `codev/reviews/2125-messaging-between-towers-accep/connect-question.txt`, the real `afx`
+  binary under `script(1)` in a pty, answered y on buildbox and n on labbox; and `peers-desktop.png`
+  / `peers-phone.png` (1280 and 390 px, Playwright's Chromium, the panel route unmocked) of devbox,
+  connected off a terminal with neither option, so it shows the coordinator row, "may not message
+  or read this Tower" and the reminder. Checked by eye and by grep: no machine path, account or
+  e-mail. mbp is a stand-in record with no Tower behind it, so the panel shows it offline.
+- `docs/faq.md` teaches `afx tower connect`, so it got the same sentence as README and tips (my
+  first pass had judged it to have no peer content).
