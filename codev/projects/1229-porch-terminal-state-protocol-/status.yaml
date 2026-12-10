@@ -26,17 +26,17 @@ plan_phases:
     status: complete
   - id: six_protocol_e2e
     title: Fake forge and the six-protocol scratch-repository end-to-end
-    status: in_progress
+    status: complete
   - id: repair_listing
     title: 'porch repair dry run: scope, PR matching, sources, listing'
-    status: pending
+    status: in_progress
   - id: repair_apply
     title: 'porch repair --apply: guarded commit, push, printed pr-create'
     status: pending
   - id: protocol_text
     title: Merge-last text in both trees, roles, prompts and skills
     status: pending
-current_plan_phase: six_protocol_e2e
+current_plan_phase: repair_listing
 gates:
   spec-approval:
     status: approved
@@ -53,11 +53,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T10:32:26.749Z'
+updated_at: '2026-12-10T10:32:46.271Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
@@ -86,6 +86,8 @@ context_refreshes:
   - boundary: plan-phase:six_protocol_e2e
     at: '2026-12-10T10:12:30.862Z'
     acknowledged_at: '2026-12-10T10:13:16.730Z'
+  - boundary: plan-phase:repair_listing
+    at: '2026-12-10T10:32:46.271Z'
 force_advanced:
   phase: plan
   iteration: 1
