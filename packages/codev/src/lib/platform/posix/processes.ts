@@ -3,14 +3,15 @@
  *
  * The POSIX branches of `listProcessCensus`, `getProcessStartTime`,
  * `getProcessesOnPort`, `killSessionTree` and `waitForTreeExit`, moved
- * verbatim. See `processes.ts` for the contract.
+ * verbatim; `killSessionTree` has since learned to reach descendants outside
+ * the root's process group (#1813). See `processes.ts` for the contract.
  */
 
 import { execFile, execSync, type ExecFileException } from 'node:child_process';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProcessCensusEntry, WorkingDirectories } from '../processes.js';
-import type { KillSessionTreeOptions, KillSessionTreeResult } from '../../process-tree.js';
+import type { KillSessionTreeOptions, KillSessionTreeResult, ProcessGroupEntry, TreeMember } from '../../process-tree.js';
 import type { Processes } from '../processes.js';
 import { timedOutMessage, withTimeLimit } from '../time-limit.js';
 
@@ -280,33 +281,169 @@ function getProcessesOnPort(port: number): number[] {
 }
 
 
-function killPosixGroup(rootPid: number, opts: KillSessionTreeOptions): KillSessionTreeResult {
-  const kill = opts.kill ?? defaultKill;
-  const signal = opts.signal ?? 'SIGTERM';
-  let signaled = false;
-  try {
-    kill(-rootPid, signal);
-    signaled = true;
-  } catch {
-    if (opts.fallbackToPid) {
-      try {
-        kill(rootPid, signal);
-        signaled = true;
-      } catch {
-        // Already dead
+/** The longest the teardown's process-table read may take. */
+const TREE_TABLE_LIMIT_MS = 5000;
+
+/**
+ * Every process with its parent and process group (`ps -A -o pid=,ppid=,pgid=`), read now. A
+ * failure, a timeout, a row that is not three numbers or an empty table REJECTS: teardown must
+ * not read "could not read" as "no descendants".
+ */
+function readGroupTable(): Promise<ProcessGroupEntry[]> {
+  return new Promise((resolve, reject) => {
+    // windows-console: posix-only (the POSIX processes capability)
+    execFile('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { timeout: TREE_TABLE_LIMIT_MS, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+      if (err) {
+        reject(new Error(execFailure('ps', err, TREE_TABLE_LIMIT_MS)));
+        return;
       }
-    }
+      const rows: ProcessGroupEntry[] = [];
+      for (const line of (stdout ?? '').split('\n')) {
+        if (line.trim() === '') continue;
+        const fields = /^\s*(\d+)\s+(\d+)\s+(\d+)\s*$/.exec(line);
+        if (!fields) {
+          reject(new Error(`unexpected ps output ${JSON.stringify(line.slice(0, 80))}`));
+          return;
+        }
+        rows.push({ pid: Number(fields[1]), ppid: Number(fields[2]), pgid: Number(fields[3]) });
+      }
+      if (rows.length === 0) {
+        reject(new Error('ps listed no processes'));
+        return;
+      }
+      resolve(rows);
+    });
+  });
+}
+
+/** The processes descended from `rootPid` in `table`, by parent links; the root itself is not one. */
+function descendantsIn(table: readonly ProcessGroupEntry[], rootPid: number): ProcessGroupEntry[] {
+  const children = new Map<number, ProcessGroupEntry[]>();
+  for (const row of table) {
+    if (row.pid === row.ppid) continue;
+    const siblings = children.get(row.ppid);
+    if (siblings) siblings.push(row);
+    else children.set(row.ppid, [row]);
   }
+  const found: ProcessGroupEntry[] = [];
+  const seen = new Set([rootPid]);
+  const queue = [...(children.get(rootPid) ?? [])];
+  for (let row = queue.shift(); row; row = queue.shift()) {
+    if (seen.has(row.pid)) continue;
+    seen.add(row.pid);
+    found.push(row);
+    queue.push(...(children.get(row.pid) ?? []));
+  }
+  return found;
+}
+
+/** A descendant the teardown signals: its process group, and its start time (its identity). */
+interface PosixMember extends TreeMember {
+  pgid: number;
+  creationTime: number;
+}
+
+/**
+ * The root's descendants, read before any signal (#1813): node-pty starts a session's PTY child
+ * in a session of its own, so the root's process group does not hold it, nor anything that
+ * starts its own group. Each is kept only when its start time, read after the table, is no later
+ * than the table read: a pid an unrelated process took since then is never signalled. One whose
+ * start time cannot be read (it exited) is not kept.
+ */
+async function recordDescendants(rootPid: number, opts: KillSessionTreeOptions): Promise<PosixMember[]> {
+  const startTime = opts.startTime ?? getProcessStartTime;
+  const readAt = Date.now();
+  const found = descendantsIn(await (opts.groupTable ?? readGroupTable)(), rootPid);
+  const starts = await Promise.all(found.map((row) => startTime(row.pid)));
+  return found.flatMap((row, i) => {
+    const started = starts[i];
+    return started !== null && started <= readAt ? [{ pid: row.pid, pgid: row.pgid, creationTime: started }] : [];
+  });
+}
+
+/** Signals a stopped process acts on only once it is continued (all but these three). */
+const NEEDS_NO_CONTINUE = new Set<NodeJS.Signals>(['SIGKILL', 'SIGSTOP', 'SIGCONT']);
+
+/**
+ * Send `signal` to the root's process group (or, failing that and when asked, the root alone),
+ * to each group a member leads, and to each member in neither, so each process gets it once.
+ * Then SIGCONT the same targets, so a stopped process acts on it. Returns whether anything was
+ * signalled.
+ */
+function signalTree(rootPid: number, members: readonly PosixMember[], signal: NodeJS.Signals, opts: KillSessionTreeOptions): boolean {
+  const kill = opts.kill ?? defaultKill;
+  const send = (target: number, sig: NodeJS.Signals): boolean => {
+    try {
+      kill(target, sig);
+      return true;
+    } catch {
+      return false; // Already dead
+    }
+  };
+  const reached: number[] = [];
+  if (send(-rootPid, signal)) reached.push(-rootPid);
+  else if (opts.fallbackToPid && send(rootPid, signal)) reached.push(rootPid);
+  const groups = new Set([rootPid, ...members.filter((m) => m.pgid === m.pid).map((m) => m.pid)]);
+  for (const member of members) {
+    const target = member.pgid === member.pid ? -member.pid : groups.has(member.pgid) ? null : member.pid;
+    if (target !== null && send(target, signal)) reached.push(target);
+  }
+  if (!NEEDS_NO_CONTINUE.has(signal)) for (const target of reached) send(target, 'SIGCONT');
+  return reached.length > 0;
+}
+
+/**
+ * SIGKILL the root's group and each member still running as the process recorded (same start
+ * time), with the group it leads. A member whose pid now belongs to another process is left
+ * alone.
+ */
+async function escalateTree(rootPid: number, members: readonly PosixMember[], opts: KillSessionTreeOptions): Promise<void> {
+  const kill = opts.kill ?? defaultKill;
+  const startTime = opts.startTime ?? getProcessStartTime;
+  const send = (target: number): void => {
+    try {
+      kill(target, 'SIGKILL');
+    } catch {
+      // Already dead
+    }
+  };
+  send(-rootPid);
+  const answering = members.filter((m) => {
+    try {
+      kill(m.pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  const starts = await Promise.all(answering.map((m) => startTime(m.pid)));
+  answering.forEach((member, i) => {
+    if (starts[i] !== member.creationTime) return;
+    if (member.pgid === member.pid) send(-member.pid);
+    send(member.pid);
+  });
+}
+
+async function killPosixTree(rootPid: number, opts: KillSessionTreeOptions): Promise<KillSessionTreeResult> {
+  let members: PosixMember[] = [];
+  let unread: Error | null = null;
+  try {
+    members = await recordDescendants(rootPid, opts);
+  } catch (err) {
+    unread = err as Error;
+  }
+  const signaled = signalTree(rootPid, members, opts.signal ?? 'SIGTERM', opts);
   if (signaled && opts.escalateAfterMs !== undefined) {
     setTimeout(() => {
-      try {
-        kill(-rootPid, 'SIGKILL');
-      } catch {
-        // Already dead
-      }
+      escalateTree(rootPid, members, opts).catch(() => {
+        // A start time that cannot be read leaves that member alone; the caller's wait reports it
+      });
     }, opts.escalateAfterMs);
   }
-  return { signaled, snapshot: { rootPid, members: [] } };
+  if (unread !== null) {
+    throw new Error(`could not read the process table, so only the process group of ${rootPid} was signalled: ${unread.message}`);
+  }
+  return { signaled, snapshot: { rootPid, members: members.map(({ pid, creationTime }) => ({ pid, creationTime })) } };
 }
 
 
@@ -332,11 +469,7 @@ export const posixProcesses: Processes = Object.freeze<Processes>({
     return Promise.resolve(getProcessesOnPort(port));
   },
 
-  killTree(rootPid, opts) {
-    // Synchronous: the signals leave in the same tick as the old inline
-    // `process.kill(-pid)` calls, before the returned promise settles.
-    return Promise.resolve(killPosixGroup(rootPid, opts));
-  },
+  killTree: killPosixTree,
 
   async waitForTreeExit(rootPid, _snapshot, timeoutMs, opts) {
     // Probes the process group (`process.kill(-rootPid, 0)`); the snapshot is unused.

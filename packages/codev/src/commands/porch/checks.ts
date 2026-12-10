@@ -13,7 +13,6 @@ import * as path from 'node:path';
 import type { CheckResult, CheckDef } from './types.js';
 import type { ArtifactResolver } from './artifacts.js';
 import { executeForgeCommand, getForgeCommand, loadForgeConfig } from '../../lib/forge.js';
-import { isWindows } from '../../lib/platform.js';
 import { commandLaunch } from '../../lib/platform/command-launch.js';
 import { killSessionTree, waitForTreeExit, type KillSessionTreeResult } from '../../lib/process-tree.js';
 
@@ -124,17 +123,12 @@ export async function runCheck(
 
     // Leaving porch's process group also means a Ctrl+C at porch's terminal
     // no longer reaches the check. Relay porch's own interruption to the
-    // group, then re-raise it so porch dies of the signal as before. A Windows
-    // teardown is asynchronous (it snapshots the tree first), so porch waits
-    // for it before dying.
+    // check's tree, then re-raise it so porch dies of the signal as before.
+    // The teardown reads the process table before it signals (Spec 1658 on
+    // Windows, #1813 on POSIX), so porch waits for it before dying.
     const relay = (signal: NodeJS.Signals) => {
       stopRelaying();
-      const teardown = killGroup(signal);
-      if (isWindows()) {
-        teardown.finally(() => process.kill(process.pid, signal));
-        return;
-      }
-      process.kill(process.pid, signal);
+      killGroup(signal).finally(() => process.kill(process.pid, signal));
     };
     const stopRelaying = () => {
       for (const signal of RELAYED_SIGNALS) process.removeListener(signal, relay);
