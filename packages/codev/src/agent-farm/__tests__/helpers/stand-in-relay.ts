@@ -565,6 +565,13 @@ export class StandInRelay {
         res.end();
       });
     });
+    // An idle connection stays open until its client closes it (#2069). Node's default closes
+    // one after 5 s on the real clock, and a sending Tower's fetch in the same test process
+    // retires its own idle sockets sooner, on that clock too. When the event loop does not turn
+    // for longer than both (a loaded runner), this server's timer can fire just after the client
+    // has written a call on the socket: the call fails as `cloud-unreachable`, and the test's
+    // injected clock never reaches the retry. Only the client retiring its sockets cannot race.
+    this.httpServer.keepAliveTimeout = 0;
     this.wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
     this.httpServer.on('upgrade', (req, socket, head) => {
       if (req.url === '/tunnel') {
