@@ -50,7 +50,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-08T19:04:47.480Z'
-updated_at: '2026-12-10T07:25:12.644Z'
+updated_at: '2026-12-10T07:32:09.866Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-08T19:44:35.329Z'
@@ -84,4 +84,6 @@ pr_history:
     pr_number: 2168
     branch: builder/spir-2125
     created_at: '2026-12-10T01:31:26.548Z'
+    merged: true
+    merged_at: '2026-12-10T07:32:09.860Z'
 pr_ready_for_human: false
