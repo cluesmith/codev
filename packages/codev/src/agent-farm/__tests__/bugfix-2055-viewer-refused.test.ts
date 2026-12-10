@@ -8,6 +8,9 @@
  * - A viewer's file the browser refused under the page's content policy says so, never that the
  *   file may be corrupted, whichever of the violation and the element's error comes first. A
  *   violation for anything else on the page leaves the viewers alone.
+ * - The PDF viewer's header links, Open in new tab and Download, point at the blob the frame shows
+ *   once it is fetched, Download under the file's name; a PDF that cannot be fetched says so and
+ *   offers neither.
  *
  * The code under test is the template's own, cut from open.html. The browser end to end, under
  * Codev Cloud's policy, is `e2e/bugfix-2055-viewers-through-prefix.test.ts`.
@@ -31,6 +34,17 @@ function cut<T>(from: string, to: string, args: Record<string, unknown>, names: 
 }
 
 type Viewer = HTMLElement & { src: string; __refused?: boolean };
+type ShowViewerError = (el: Viewer, errorEl: HTMLElement, text: string) => void;
+
+/**
+ * The template's refusal handling: its document-level violation listener and `showViewerError`.
+ * Cut and run once, so the shared document holds one listener, as the page does.
+ */
+let refusalHandling: { showViewerError: ShowViewerError } | undefined;
+function viewerScript(): { showViewerError: ShowViewerError } {
+  refusalHandling ??= cut("    // A viewer's file the browser refused", '    // State', {}, ['showViewerError']);
+  return refusalHandling;
+}
 
 beforeEach(() => {
   // The three viewers' markup, from the image viewer's to the first script after it.
@@ -62,10 +76,6 @@ describe('Bugfix #2055: the PDF frame', () => {
 });
 
 describe('Bugfix #2055: a refused viewer says the browser did not show the file', () => {
-  const viewerScript = () => cut<{ showViewerError: (el: Viewer, errorEl: HTMLElement, text: string) => void }>(
-    "    // A viewer's file the browser refused", '    // State', {}, ['showViewerError'],
-  );
-
   it('the violation before the element\'s error, or after it: the refusal is what it says', () => {
     const { showViewerError } = viewerScript();
     const img = document.getElementById('image-display') as Viewer;
@@ -117,5 +127,60 @@ describe('Bugfix #2055: a refused viewer says the browser did not show the file'
     violation('frame-src', 'blob');
     expect(document.getElementById('pdf-error')!.textContent).toBe('');
     expect(frame.style.display).toBe(shown);
+  });
+});
+
+type Answer = { ok: boolean; status: number; blob: () => Promise<Blob> };
+
+/** The template's `initPdf` and its loader, over the page's header and viewers, fetching with `respond`. */
+function viewerInitPdf(respond: () => Promise<Answer>, filePath: string): (fileSize: number) => void {
+  const start = html.indexOf('<div class="header">');
+  document.body.innerHTML = html.slice(start, html.indexOf('<script', html.indexOf('<!-- Image viewer mode -->')));
+  const { showViewerError } = viewerScript();
+  const { loadMedia } = cut<{ loadMedia: unknown }>(
+    'function setMediaSrc(', 'function revokeAllMediaUrls(', { fetch: respond, authHeaders: () => ({}) }, ['loadMedia'],
+  );
+  const { initPdf } = cut<{ initPdf: (fileSize: number) => void }>(
+    '    function initPdf(', '    // Update image info display',
+    { loadMedia, showViewerError, filePath, formatFileSize: (bytes: number) => `${bytes} B` }, ['initPdf'],
+  );
+  return initPdf;
+}
+
+const PDF_ANSWER = async (): Promise<Answer> => ({ ok: true, status: 200, blob: async () => new Blob(['%PDF-1.4'], { type: 'application/pdf' }) });
+
+describe("Bugfix #2055: the PDF viewer's links out of the frame", () => {
+  it("point at the blob the frame shows once it is fetched, with one fetch, Download under the file's name", async () => {
+    const respond = vi.fn(PDF_ANSWER);
+    viewerInitPdf(respond, '/work/acme/reports/quarterly-figures.pdf')(628);
+    const frame = document.getElementById('pdf-display') as Viewer;
+    const open = document.getElementById('pdfOpenLink') as HTMLAnchorElement;
+    const download = document.getElementById('pdfDownloadLink') as HTMLAnchorElement;
+    expect(open.style.display, 'hidden until the PDF is fetched').toBe('none');
+    await vi.waitFor(() => expect(open.style.display).toBe(''));
+    expect(download.style.display).toBe('');
+    expect(frame.getAttribute('src')).toBe('blob:http://localhost:4100/1');
+    expect(open.getAttribute('href')).toBe(frame.getAttribute('src'));
+    expect(download.getAttribute('href')).toBe(frame.getAttribute('src'));
+    expect(open.target).toBe('_blank');
+    expect(open.rel).toBe('noopener');
+    expect(download.download).toBe('quarterly-figures.pdf');
+    expect(respond).toHaveBeenCalledOnce();
+  });
+
+  it("names a download from a Windows path too", async () => {
+    viewerInitPdf(PDF_ANSWER, 'C:\\work\\acme\\quarterly-figures.pdf')(628);
+    await vi.waitFor(() => expect(document.getElementById('pdfDownloadLink')!.style.display).toBe(''));
+    expect((document.getElementById('pdfDownloadLink') as HTMLAnchorElement).download).toBe('quarterly-figures.pdf');
+  });
+
+  it('a PDF that cannot be fetched says it failed to load, and offers no link', async () => {
+    viewerInitPdf(async () => ({ ok: false, status: 500, blob: async () => new Blob() }), '/work/acme/quarterly-figures.pdf')(628);
+    const error = document.getElementById('pdf-error')!;
+    await vi.waitFor(() => expect(error.textContent).toBe('Failed to load PDF.'));
+    expect(error.style.display).toBe('block');
+    expect(document.getElementById('pdf-display')!.style.display).toBe('none');
+    expect(document.getElementById('pdfOpenLink')!.style.display).toBe('none');
+    expect(document.getElementById('pdfDownloadLink')!.style.display).toBe('none');
   });
 });
