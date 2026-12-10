@@ -1,7 +1,7 @@
 id: bugfix-2176
 title: afx-workspace-remove-architect
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T06:56:12.816Z'
-updated_at: '2026-12-10T14:35:31.267Z'
+updated_at: '2026-12-10T14:35:35.435Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
