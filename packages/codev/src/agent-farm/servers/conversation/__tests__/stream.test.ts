@@ -1083,13 +1083,18 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     page.socket.destroy();
   });
 
-  it('a page that stops in the middle of a large window is not ended for the window alone; what it leaves unread beyond the window is held to 1 MiB', async () => {
+  it('a page that stops in the middle of a large window is not ended for the window alone; what it leaves unread beyond the window is held to 1 MiB', async ({ task }) => {
     const sink = cardSink();
     bigWindow(6);
-    // The page reads the start of its opening, 64 KiB, then nothing: most of the 6 MiB window is queued.
+    // The page reads the start of its opening, 64 KiB, then nothing.
     const page = await stalledPage(streamPath('t-main'), received => received.length >= 64 * 1024);
     const res = responses[0];
-    expect(await waitUntil(() => res.writableLength > CONVERSATION_STREAM_QUEUE_BYTES)).toBe(true);
+    // Where the rest of the window waits is the platform's: on macOS and Linux most of it stays in
+    // Tower's queue, the case the allowance is for. On Windows Tower's queue was seen holding none of
+    // it past 1 MiB (run 48483732072), so there is nothing to allow for; the numbers go to the report.
+    const windowQueued = await waitUntil(() => res.writableLength > CONVERSATION_STREAM_QUEUE_BYTES, 1000);
+    const queuedAfterWindow = res.writableLength;
+    if (process.platform !== 'win32') expect(windowQueued).toBe(true);
     // Small writes on top of the window: the stream stays.
     for (let n = 0; n < 50; n += 1) {
       sink.send({ type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: n * 500, text: `A short line ${n}.` });
@@ -1099,12 +1104,17 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     expect(res.destroyed).toBe(false);
     expect(logs.filter(line => line.includes('ended a stream'))).toEqual([]);
     // 1 MiB more on top of the window ends it.
-    await cardsUntilEnded(sink, res);
+    const cards = await cardsUntilEnded(sink, res);
     expect(res.destroyed).toBe(true);
     const { queued, bound, allowance } = endedNumbers();
-    expect(allowance).toBeGreaterThan(6 * 1024 * 1024);
+    // The window's allowance while the window is in the queue; none once it is not.
+    if (windowQueued) expect(allowance).toBeGreaterThan(6 * 1024 * 1024);
+    else expect(allowance).toBe(0);
     expect(bound).toBe(CONVERSATION_STREAM_QUEUE_BYTES + allowance);
     expect(queued).toBeGreaterThan(bound);
+    (task.meta as Record<string, unknown>).streamStalledInWindow = {
+      platform: process.platform, received: page.opening.length, windowQueued, queuedAfterWindow, cards, queued, bound, allowance,
+    };
     page.socket.destroy();
   });
 
