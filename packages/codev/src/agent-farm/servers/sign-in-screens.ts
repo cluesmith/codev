@@ -22,6 +22,9 @@ export interface SignInTerminals {
   getSession(id: string): PtySession | undefined;
 }
 
+/** A builder's launch script, run by bash (Git Bash on Windows); its one child is the harness. */
+const BUILDER_LAUNCH_SCRIPT = '.builder-start.sh';
+
 /** SIGKILL: never a clean exit, so the shellper session relaunches the harness as a crash. */
 const RESTART_SIGNAL = 9;
 
@@ -31,7 +34,7 @@ const RESTART_SIGNAL = 9;
  */
 export interface BuilderHarnesses {
   isBuilderTerminal(terminalId: string): boolean;
-  census(): Promise<ReadonlyArray<{ pid: number; ppid: number }>>;
+  census(): Promise<ReadonlyArray<{ pid: number; ppid: number; cmdline: string }>>;
   kill(pid: number, signal: NodeJS.Signals): void;
 }
 
@@ -56,13 +59,16 @@ export function towerBuilderHarnesses(workspaces: () => Iterable<WorkspaceTermin
 async function endBuilderHarness(sessionPid: number, shellperBacked: boolean, builders: BuilderHarnesses): Promise<boolean> {
   const table = await builders.census();
   const childrenOf = (pid: number) => table.filter((e) => e.ppid === pid && e.pid !== pid);
-  let script = sessionPid;
+  let script = table.find((e) => e.pid === sessionPid);
   if (shellperBacked) {
     const below = childrenOf(sessionPid);
     if (below.length !== 1) return false;
-    script = below[0].pid;
+    script = below[0];
   }
-  const harness = childrenOf(script);
+  // Only the launch script's child is the harness. Without the script in between, the process
+  // found there would be the harness itself, and its one child a tool call: never signalled.
+  if (!script || !script.cmdline.includes(BUILDER_LAUNCH_SCRIPT)) return false;
+  const harness = childrenOf(script.pid);
   if (harness.length !== 1) return false;
   builders.kill(harness[0].pid, 'SIGKILL');
   return true;

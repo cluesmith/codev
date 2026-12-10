@@ -347,7 +347,7 @@ describe('Spec 2104 S2 — agents on the sign-in screen are restarted once signe
   // starts one, so the builder is started again once, by its script.
   describe('builders (#2153)', () => {
     /** Builders f (shellper 900 → launch script 901 → harness 902) and k (910 → 911 → 912). */
-    function builders(table: Array<{ pid: number; ppid: number }>, ids = ['f', 'k']) {
+    function builders(table: Array<{ pid: number; ppid: number; cmdline: string }>, ids = ['f', 'k']) {
       const killed: Array<[number, string]> = [];
       const harnesses: BuilderHarnesses = {
         isBuilderTerminal: (id) => ids.includes(id),
@@ -356,9 +356,11 @@ describe('Spec 2104 S2 — agents on the sign-in screen are restarted once signe
       };
       return { harnesses, killed };
     }
+    const SHELLPER = 'node /opt/codev/dist/terminal/shellper-main.js {}';
+    const SCRIPT = (id: string) => `/bin/bash /w/.builders/${id}/.builder-start.sh`;
     const TABLE = [
-      { pid: 900, ppid: 1 }, { pid: 901, ppid: 900 }, { pid: 902, ppid: 901 },
-      { pid: 910, ppid: 1 }, { pid: 911, ppid: 910 }, { pid: 912, ppid: 911 },
+      { pid: 900, ppid: 1, cmdline: SHELLPER }, { pid: 901, ppid: 900, cmdline: SCRIPT('f') }, { pid: 902, ppid: 901, cmdline: 'claude' },
+      { pid: 910, ppid: 1, cmdline: SHELLPER }, { pid: 911, ppid: 910, cmdline: SCRIPT('k') }, { pid: 912, ppid: 911, cmdline: 'claude' },
     ];
 
     it("ends the harness of a builder on the sign-in screen (its launch script's one child), with the architect; a builder on its composer is not touched", async () => {
@@ -379,13 +381,23 @@ describe('Spec 2104 S2 — agents on the sign-in screen are restarted once signe
     });
 
     it('a builder whose harness cannot be told apart is not signalled, and says so', async () => {
-      const twoChildren = [...TABLE, { pid: 903, ppid: 901 }];
+      const twoChildren = [...TABLE, { pid: 903, ppid: 901, cmdline: 'claude' }];
       const { harnesses, killed } = builders(twoChildren);
       const { candidates } = candidatesOf([recording('f', 'claude-sign-in.txt', { restartOnExit: false, pid: 900, label: 'Builder f' })], new Set(), harnesses);
       const log = vi.fn();
       expect(await restartSignInScreens('claude', candidates, log)).toBe(0);
       expect(killed).toEqual([]);
       expect(logged(log)).toContain('Could not restart terminal f (Builder f)');
+    });
+
+    // CMAP review: with no launch script between the shellper and the harness, the harness would
+    // be taken for the script, and its one child (a tool call) for the harness.
+    it('a builder whose harness runs with no launch script above it is not signalled', async () => {
+      const noScript = [{ pid: 900, ppid: 1, cmdline: SHELLPER }, { pid: 901, ppid: 900, cmdline: 'claude' }, { pid: 902, ppid: 901, cmdline: 'npm test' }];
+      const { harnesses, killed } = builders(noScript);
+      const { candidates } = candidatesOf([recording('f', 'claude-sign-in.txt', { restartOnExit: false, pid: 900, label: 'Builder f' })], new Set(), harnesses);
+      expect(await restartSignInScreens('claude', candidates, vi.fn())).toBe(0);
+      expect(killed).toEqual([]);
     });
 
     it("a terminal neither Tower nor a builder's launch script relaunches (a shell) is never restarted", async () => {
