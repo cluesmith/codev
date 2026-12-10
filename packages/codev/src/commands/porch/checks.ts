@@ -14,7 +14,8 @@ import type { CheckResult, CheckDef } from './types.js';
 import type { ArtifactResolver } from './artifacts.js';
 import { executeForgeCommand, getForgeCommand, loadForgeConfig } from '../../lib/forge.js';
 import { commandLaunch } from '../../lib/platform/command-launch.js';
-import { killSessionTree, waitForTreeExit, type KillSessionTreeResult } from '../../lib/process-tree.js';
+import { killSessionTree, waitForTreeExit, type KillSessionTreeOptions, type KillSessionTreeResult } from '../../lib/process-tree.js';
+import { isWindows } from '../../lib/platform.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -111,9 +112,12 @@ export async function runCheck(
 
     // The first teardown's snapshot is what the close handler waits on.
     let firstKill: Promise<KillSessionTreeResult | null> | null = null;
-    const killGroup = (signal: NodeJS.Signals): Promise<KillSessionTreeResult | null> => {
+    const killGroup = (
+      signal: NodeJS.Signals,
+      escalate: Pick<KillSessionTreeOptions, 'escalateAfterMs' | 'cancelEscalation'> = {},
+    ): Promise<KillSessionTreeResult | null> => {
       if (proc.pid === undefined) return Promise.resolve(null);
-      const result = killSessionTree(proc.pid, { signal }).catch((err: Error) => {
+      const result = killSessionTree(proc.pid, { signal, ...escalate }).catch((err: Error) => {
         process.stderr.write(`porch: ${err.message}\n`);
         return null;
       });
@@ -135,12 +139,16 @@ export async function runCheck(
     };
     for (const signal of RELAYED_SIGNALS) process.on(signal, relay);
 
-    // Set up timeout
-    let escalation: NodeJS.Timeout | undefined;
+    // Set up timeout. The SIGKILL escalation works from the SIGTERM teardown's own record
+    // (#1813): a fresh table read once the shell has exited no longer finds a descendant in a
+    // session of its own, reparented by then. Windows kills outright and has no escalation, so its
+    // second pass reads the tree again, as before (Spec 1658).
+    const escalation = new AbortController();
+    let windowsPass: NodeJS.Timeout | undefined;
     const timeout = setTimeout(() => {
       killed = true;
-      killGroup('SIGTERM');
-      escalation = setTimeout(() => killGroup('SIGKILL'), KILL_GRACE_MS);
+      killGroup('SIGTERM', { escalateAfterMs: KILL_GRACE_MS, cancelEscalation: escalation.signal });
+      if (isWindows()) windowsPass = setTimeout(() => killGroup('SIGKILL'), KILL_GRACE_MS);
     }, timeoutMs);
 
     proc.stdout.on('data', (data) => {
@@ -165,7 +173,8 @@ export async function runCheck(
           const snapshot = first?.snapshot ?? { rootPid: proc.pid, members: [] };
           await waitForTreeExit(proc.pid, snapshot, KILL_GRACE_MS + 1000);
         }
-        clearTimeout(escalation);
+        escalation.abort();
+        clearTimeout(windowsPass);
         stopRelaying();
         resolve({
           name,
