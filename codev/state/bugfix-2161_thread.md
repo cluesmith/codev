@@ -188,3 +188,18 @@ refuses concurrent bodies of 200 KB and more with ENHANCE_YOUR_CALM even when th
 (35/100 at 200 KB, 86/100 at 1 MB, about 13 concurrent 1 MB is the most it carries). 26.15 carries all of
 it. That limit is Node's own, so the tests use sizes every Node measured carries: serial 1 MB and 200 KB
 over-cap (fails without the fix), 110,000 B x100 at once, and wrong path 102,400 B.
+
+Far past the bound (architect's question, 26.15, real client): over-cap 4 MiB bodies, fast and slow, 50 in a row
+and 20 at once. Each is closed at the byte bound (fast) or the 1 s bound (slow), and after each case a GET and an
+8 MiB POST (twice the session window) are answered on the same session. So bytes that arrive after the close are
+not left charged.
+
+Shape matrix (throwaway workflow run 48433403580, removed): answer-then-drain (shipped) against drain-bounded-then-answer,
+1 MiB and 4 MiB, fast and slow, 50 in a row and 20 at once, plus a GET and an 8 MiB POST. 22.23.5, 22.24.0, 24.21.0,
+24.22.0, 26.3.1: both shapes 5/8 clean, failing in the same cells; 26.15.0: 8/8 both. So no shape change (the architect's
+rule: ship B only if it is cleaner). The remaining cells, a Node limit stated in the PR:
+- fast 1 MiB x20 at once: 7-8 ENHANCE_YOUR_CALM; that Node refuses ordinary concurrent bodies that size too, and the
+  session recovers.
+- fast 4 MiB, in a row or at once: after ~4 refusals the session refuses every new stream until the tunnel reconnects.
+  Ordinary 4 MiB uploads in a row are clean there.
+The relay refuses over-limit peer payloads before forwarding, so honest traffic never sends these.
