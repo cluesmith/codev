@@ -1,0 +1,216 @@
+/**
+ * Issue #2182 — a message held `no-live-pty` for a builder that is stopped on purpose.
+ *
+ * The owner notice repeated: the drainer's once-per-episode guard is in memory, so every Tower
+ * restart (an install, say) found the same old hold un-noticed and told the architect again. And
+ * it was worded as a defect: "delivery is STUCK… 'afx interrupt'", for a builder with no session
+ * to interrupt.
+ *
+ * Drives the REAL drainer through the REAL binding (`makeDeliveryPorts`), against an in-memory
+ * global.db, as `air-1477-owner-escalation-wiring.test.ts` does: the registry lookup that finds no
+ * live session, the notice rows that make the guard durable, and the body the architect reads are
+ * all production code. A restart is `stop()` + `start()` on the drainer, which is what a Tower
+ * restart does to it: a fresh in-memory guard over the same database.
+ */
+
+import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
+import Database from 'better-sqlite3';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { GLOBAL_SCHEMA } from '../db/schema.js';
+
+let db: Database.Database | null = null;
+
+vi.mock('../db/index.js', () => {
+  const ensure = () => {
+    if (!db) {
+      db = new Database(':memory:');
+      db.exec(GLOBAL_SCHEMA);
+    }
+    return db;
+  };
+  return { getDb: ensure, getGlobalDb: ensure, closeDb: () => {}, closeGlobalDb: () => {} };
+});
+
+const { getGlobalDb } = await import('../db/index.js');
+const { setArchitectByName, upsertBuilder } = await import('../state.js');
+const { makeDeliveryPorts, formatOwnerNoticeBody } = await import('../servers/mailbox-wiring.js');
+const { MailboxDrainer } = await import('../servers/mailbox-delivery.js');
+const { getWorkspaceTerminalsEntry } = await import('../servers/tower-terminals.js');
+const mailbox = await import('../db/mailbox.js');
+import { normalizeWorkspacePath } from '../utils/workspace-path.js';
+
+const WS = normalizeWorkspacePath(mkdtempSync(join(tmpdir(), 'bugfix-2182-')));
+
+afterAll(() => {
+  db?.close();
+  db = null;
+  rmSync(WS, { recursive: true, force: true });
+});
+
+const MINUTE = 60_000;
+
+function registerBuilder(id: string, issueNumber?: string): void {
+  const worktree = join(WS, '.builders', id);
+  mkdirSync(worktree, { recursive: true });
+  upsertBuilder({
+    id,
+    name: id,
+    status: 'implementing',
+    phase: 'implement',
+    worktree,
+    branch: `builder/${id}`,
+    type: 'bugfix',
+    spawnedByArchitect: 'main',
+    ...(issueNumber ? { issueNumber } : {}),
+  });
+}
+
+/** One message to `toAgent`, held since `agoMs` ago. */
+function holdOne(toAgent: string, agoMs: number): void {
+  mailbox.enqueue(
+    getGlobalDb(),
+    { workspacePath: WS, toAgent, body: 'please merge', formattedMessage: 'please merge' },
+    Date.now() - agoMs,
+  );
+}
+
+/** Every notice row about `toAgent`, in any status: what the architect has been sent. */
+function noticesAbout(toAgent: string) {
+  return getGlobalDb()
+    .prepare('SELECT * FROM mailbox WHERE supersede_key = ? ORDER BY created_at')
+    .all(`${mailbox.NOTICE_SUPERSEDE_PREFIX}${toAgent}`) as Array<{ id: string; status: string; body: string; to_agent: string }>;
+}
+
+/** A drainer whose notice threshold has long passed for a message held minutes ago. */
+function drainer() {
+  return new MailboxDrainer({ intervalMs: 999_999, escalationMs: 1_000, ownerNoticeMs: 3_000 });
+}
+
+async function ticks(d: InstanceType<typeof MailboxDrainer>, n: number): Promise<void> {
+  for (let i = 0; i < n; i++) await d.tick();
+}
+
+const ports = () => makeDeliveryPorts(() => {});
+
+describe('Issue #2182 — a stopped builder\'s held message is noticed once, as held until resumed', () => {
+  beforeEach(() => {
+    if (db) db.close();
+    db = null;
+    getGlobalDb();
+    getWorkspaceTerminalsEntry(WS).builders.clear();
+    setArchitectByName(WS, 'main', { name: 'main', cmd: 'claude', startedAt: '2026-01-01T00:00:00.000Z' });
+  });
+
+  it('one notice across several ticks AND a Tower restart, with the resume wording, and none after', async () => {
+    registerBuilder('bugfix-9001', '9001'); // no terminal listed: stopped
+    holdOne('bugfix-9001', 10 * MINUTE);
+
+    const d = drainer();
+    d.start(ports(), getGlobalDb());
+    await ticks(d, 3);
+    expect(noticesAbout('bugfix-9001')).toHaveLength(1);
+
+    // The architect reads it: the notice is delivered, as it is on a live Tower.
+    const [first] = noticesAbout('bugfix-9001');
+    mailbox.markDelivered(getGlobalDb(), first.id);
+
+    // A Tower restart: the drainer's in-memory guard starts empty over the same database.
+    d.stop();
+    d.start(ports(), getGlobalDb());
+    await ticks(d, 3);
+    d.stop();
+
+    const sent = noticesAbout('bugfix-9001');
+    expect(sent).toHaveLength(1); // was 2: each restart told the architect again
+    expect(sent[0].to_agent).toBe('main');
+    expect(sent[0].body).toContain('held until it is resumed');
+    expect(sent[0].body).toContain("'afx spawn 9001 --resume'");
+    expect(sent[0].body).not.toContain('STUCK');
+    expect(sent[0].body).not.toContain('interrupt');
+    // The message itself stays held, for the resume.
+    expect(mailbox.listHeld(getGlobalDb(), WS).filter((r) => r.to_agent === 'bugfix-9001')).toHaveLength(1);
+  });
+
+  it('a session Tower still lists but that is not running gets the STUCK notice, naming --resume, never interrupt', async () => {
+    registerBuilder('bugfix-9002', '9002');
+    // Listed in the registry, no live session behind it: it ended without being stopped.
+    getWorkspaceTerminalsEntry(WS).builders.set('bugfix-9002', 'terminal-that-is-gone');
+    holdOne('bugfix-9002', 10 * MINUTE);
+
+    const d = drainer();
+    d.start(ports(), getGlobalDb());
+    await ticks(d, 2);
+    d.stop();
+
+    const sent = noticesAbout('bugfix-9002');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toContain('Message delivery is STUCK');
+    expect(sent[0].body).toContain('ended without being stopped');
+    expect(sent[0].body).toContain("'afx spawn 9002 --resume'");
+    expect(sent[0].body).not.toContain('afx interrupt');
+  });
+
+  it('a builder with no issue is resumed by its id', async () => {
+    registerBuilder('task-AbCd');
+    holdOne('task-AbCd', 10 * MINUTE);
+
+    const d = drainer();
+    d.start(ports(), getGlobalDb());
+    await ticks(d, 1);
+    d.stop();
+
+    expect(noticesAbout('task-AbCd')[0].body).toContain("'afx spawn task-AbCd --resume'");
+  });
+
+  it('a notice from an EARLIER episode does not silence a new one', async () => {
+    registerBuilder('bugfix-9003', '9003');
+    // A notice about an episode that ended long ago (delivered then), before this hold began.
+    const old = mailbox.supersede(
+      getGlobalDb(),
+      WS,
+      `${mailbox.NOTICE_SUPERSEDE_PREFIX}bugfix-9003`,
+      { workspacePath: WS, toAgent: 'main', body: 'old notice', formattedMessage: 'old notice' },
+      Date.now() - 60 * MINUTE,
+    );
+    mailbox.markDelivered(getGlobalDb(), old.id);
+    holdOne('bugfix-9003', 10 * MINUTE);
+
+    const d = drainer();
+    d.start(ports(), getGlobalDb());
+    await ticks(d, 2);
+    d.stop();
+
+    const sent = noticesAbout('bugfix-9003');
+    expect(sent).toHaveLength(2);
+    expect(sent[1].body).toContain('held until it is resumed');
+  });
+});
+
+describe('Issue #2182 — formatOwnerNoticeBody for a no-live-pty hold', () => {
+  const base = {
+    workspacePath: '/ws/quillon',
+    toAgent: 'bugfix-9004',
+    reason: 'no-live-pty' as const,
+    detail: null,
+    ageMs: 20 * MINUTE,
+    stuckSince: 0,
+    heldCount: 2,
+    streak: 0,
+  };
+
+  it('needs the session facts: without them it refuses rather than guess the wording', () => {
+    expect(() => formatOwnerNoticeBody(base)).toThrow(/needs its session facts/);
+  });
+
+  it('words a stopped builder as held until resumed, once, with no terminal command', () => {
+    const body = formatOwnerNoticeBody({ ...base, session: { listed: false, resume: 'afx spawn 9004 --resume' } });
+    expect(body).toBe(
+      "Messages for builder 'bugfix-9004' @ quillon are held until it is resumed: it has no running session. " +
+        '2 messages held ~20m (no-live-pty). Nothing is stuck: a stopped builder\'s messages are kept and ' +
+        "delivered when it runs again, and this is said once. To deliver them: 'afx spawn 9004 --resume'. " +
+        "'afx inbox' lists what is waiting.",
+    );
+  });
+});
