@@ -297,6 +297,10 @@ project was **not** in the owner's review-at-PR-only trial. Porch ran a review p
   entry's exact JSON byte cost had to be counted, the final page measured again, and workspaces
   split across pages. Codex's phase 7 finding showed that entries tied to unlisted workspaces
   could break this.
+- **A flaky e2e that was really a test's timing assumption.** At the architect's prompting, a
+  `busy` hold seen once was traced through the gate's code to a fixed sleep counted from the
+  wrong event. That fixed sleep was in this project's own walkthrough too. A slowed echo program
+  reproduced it without loading the machine. It is fixed in a shared helper (see Flaky Tests).
 - **Tests are not typechecked by the build.** `tsc` excludes `__tests__`, so helpers and fixtures
   drifted from the new types without CI noticing. Each phase checked its touched test files with
   a scratch tsconfig.
@@ -345,6 +349,9 @@ project was **not** in the owner's review-at-PR-only trial. Porch ran a review p
 - Routed: **cold**, Testing: new traffic at startup, such as a listing fetch after `auth_ok`, changes
   what older e2e files assume about the first call. Grep the e2e files for call-order assumptions
   when adding one.
+- Routed: **cold**, Testing: a fixed sleep after a write measures from the wrong event. Wait on the
+  event the system under test measures from (the echo, not the write). Reproduce a flake that only
+  shows under load by slowing the one component the timing depends on, not by loading the machine.
 - Routed: **cold**, 3-Way Reviews: per-phase reviews caught a real defect in six of eight phases on a
   trust-boundary project. Weigh that before dropping per-phase reviews for such work. The entry
   also notes that 2045's lesson (wait for every lane before changing the tree) came up again
@@ -357,11 +364,47 @@ project was **not** in the owner's review-at-PR-only trial. Porch ran a review p
 
 ## Flaky Tests
 
-All of these are pre-existing. Each was left running, not skipped, and each passes when run alone.
+### Found and fixed: a timing assumption in the two-Tower e2e files, this project's new walkthrough included
 
-- `peer-walkthrough.e2e.test.ts`, "steps 1 to 9": step 9 was once held `busy` at devvm's delivery
-  gate right after a full suite run, at load average ~7. It passed twice in a row when run alone.
-  The cause is render-gate timing, which this spec does not touch.
+`peer-walkthrough.e2e.test.ts` (Spec 1967's) "steps 1 to 9" failed once, in phase 2, on the first
+run right after a full unit suite at load average ~7. Its message was held `busy` instead of being
+delivered. It passed in every later run: twice alone straight after, then in phase 4 (all eleven
+two-Tower files) and phase 8 (92/92 at 3 workers).
+
+**The cause is in the test, not the product.** `peer-coordinator-walkthrough.e2e.test.ts` (this
+project's new test), `peer-send.e2e` and `peer-receive.e2e` all share it. Each one:
+1. draws a clean claude composer with a write to the recipient's terminal;
+2. sleeps a fixed 600 ms, counted from the write;
+3. expects the message delivered at the first attempt.
+
+At a first attempt, the gate writes only onto a screen with no output for 250 ms
+(`SETTLE_BEFORE_WRITE_MS`) and no input for 300 ms (`INPUT_SETTLE_BEFORE_WRITE_MS`). The echo of
+the test's own write is output. If it takes more than about 350 ms to land, as under load, the
+screen is still too recent. The gate then holds the message `busy` / `composer-redraw`.
+
+**Why the product is right when this happens.** A `busy` hold is the gate refusing to write onto a
+composer it cannot prove stable. The message is persisted, and its re-drain delivers it about a
+settle later.
+
+**Load-free repro.** Path 1 of the new walkthrough, with the echo program slowed to 450 ms per
+chunk, three sends each:
+
+| Version | Outcome |
+|---|---|
+| Fixed sleep (old) | 2 of 3 held `busy` / `composer-redraw` at the first attempt; delivered by the re-drain 318 ms and 641 ms later |
+| `drawCleanClaude` (new) | 3 of 3 delivered at the first attempt |
+
+**Fix.** `drawScreen` / `drawCleanClaude` in `helpers/two-towers.ts` waits for the echo itself,
+then twice the longer of the gate's two settles. The two walkthroughs use it, and so do the claude
+draws in `peer-send` and `peer-receive` that expect delivery at the first attempt.
+
+The agy draws in those two files stay as they were. Each one feeds either an assertion of a hold
+or a wait for eventual delivery.
+
+### Pre-existing flaky tests
+
+These were left running, not skipped. Each passes when run alone.
+
 - `peer-send.e2e.test.ts`, "the receiving Tower restarts with mail waiting for it": once held
   `busy: no-region-end` at the gate (#2034, Spec 1967 phase 9). It passed on the next run.
 - `session-manager.test.ts`, "applies crashLoopFallback after repeated fast failures": timed out
