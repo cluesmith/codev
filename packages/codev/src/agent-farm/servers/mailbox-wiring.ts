@@ -620,7 +620,7 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   // Issue #2182: once per episode, across Tower restarts. The drainer's guard is in memory and
   // starts empty on boot; the rows say whether this episode was already told (a notice since
   // which the agent's mail has stayed held), so a restart (an install, say) does not tell it again.
-  if (noticedThisEpisode(getGlobalDb(), info.workspacePath, info.toAgent, noticeSupersedeKey(info.toAgent))) {
+  if (noticedThisEpisode(getGlobalDb(), info.workspacePath, info.toAgent, info.workspacePath, noticeSupersedeKey(info.toAgent))) {
     log('INFO', `[inbox] starvation notice about ${info.toAgent} @ ${path.basename(info.workspacePath)} already sent for this episode; not repeated`);
     return true;
   }
@@ -733,7 +733,8 @@ function senderNoticeRecipient(sender: HeldSender): { workspacePath: string; age
  * Raise the held-mail notice for a machine-scope agent, the Machine Manager (Spec 2041): it has no
  * owner architect, so each agent that sent it mail now stuck is told, once per episode, in its
  * own workspace, through the gate. A sender in no workspace has no one to tell, and the log
- * says so. Returns true if any notice was enqueued, as {@link escalateHeldToOwner} does.
+ * says so. Returns true if any sender has its notice, enqueued now or already by an earlier
+ * Tower lifetime (Issue #2182), as {@link escalateHeldToOwner} does.
  */
 function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null }, log: LogFn): boolean {
   const db = getGlobalDb();
@@ -741,17 +742,25 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
   const presence = machineManagerPresence();
   const note = presence === null ? null : machineManagerHoldNote(presence.state());
   let told = 0;
+  let enqueued = 0;
   for (const sender of findHeldSenders(db, null, info.toAgent, now)) {
     const to = senderNoticeRecipient(sender);
     if (to === null) {
       log('INFO', `[inbox] held-message notice for ${info.toAgent} skipped for sender ${sender.fromAgent ?? '?'}: it gave no workspace to reach it in`);
       continue;
     }
+    const key = `${machineScopeNoticeKeyPrefix(info.toAgent)}${to.agent}`;
+    // Issue #2182: a sender this episode already told (by an earlier Tower lifetime) is not told again.
+    if (noticedThisEpisode(db, null, info.toAgent, to.workspacePath, key)) {
+      told++;
+      log('INFO', `[inbox] held-message notice → ${to.agent} @ ${path.basename(to.workspacePath)} about ${info.toAgent} already sent for this episode; not repeated`);
+      continue;
+    }
     const body = formatMachineManagerNoticeBody(
       { reason: info.reason, detail: info.detail, streak: info.streak, heldCount: sender.count, ageMs: now - sender.stuckSince },
       note,
     );
-    supersedeMailbox(db, to.workspacePath, `${machineScopeNoticeKeyPrefix(info.toAgent)}${to.agent}`, {
+    supersedeMailbox(db, to.workspacePath, key, {
       workspacePath: to.workspacePath,
       toAgent: to.agent,
       body,
@@ -761,13 +770,14 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
     });
     void ensureDrainer().scheduleDrain(to.workspacePath, to.agent);
     told++;
+    enqueued++;
     log(
       'WARN',
       `[inbox] held-message notice → ${to.agent} @ ${path.basename(to.workspacePath)} about its messages to ${info.toAgent} ` +
         `(${sender.count} held, ${formatVerdict(info.reason, info.detail)}${note === null ? '' : `; ${presence?.state().state}`})`,
     );
   }
-  if (told > 0) broadcastHeldStateChange();
+  if (enqueued > 0) broadcastHeldStateChange();
   return told > 0;
 }
 

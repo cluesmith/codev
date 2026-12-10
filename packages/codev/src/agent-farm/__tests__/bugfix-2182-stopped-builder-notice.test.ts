@@ -92,13 +92,16 @@ async function ticks(d: InstanceType<typeof MailboxDrainer>, n: number): Promise
   for (let i = 0; i < n; i++) await d.tick();
 }
 
-const ports = () => makeDeliveryPorts(() => {});
+/** Tower's log lines, as `[level, line]`, from every binding {@link ports} made. */
+const logged: Array<[string, string]> = [];
+const ports = () => makeDeliveryPorts((level, m) => logged.push([level, m]));
 
 describe('Issue #2182 — a stopped builder\'s held message is noticed once, as held until resumed', () => {
   beforeEach(() => {
     if (db) db.close();
     db = null;
     getGlobalDb();
+    logged.length = 0;
     getWorkspaceTerminalsEntry(WS).builders.clear();
     setArchitectByName(WS, 'main', { name: 'main', cmd: 'claude', startedAt: '2026-01-01T00:00:00.000Z' });
   });
@@ -131,6 +134,11 @@ describe('Issue #2182 — a stopped builder\'s held message is noticed once, as 
     expect(sent[0].body).not.toContain('interrupt');
     // The message itself stays held, for the resume.
     expect(mailbox.listHeld(getGlobalDb(), WS).filter((r) => r.to_agent === 'bugfix-9001')).toHaveLength(1);
+    // Logged as what it is, not as starvation; the restart says why it told no one.
+    const about = logged.filter(([, m]) => m.includes('bugfix-9001'));
+    expect(about.filter(([, m]) => m.includes('held-until-resumed notice'))).toEqual([['INFO', expect.any(String)]]);
+    expect(about.some(([, m]) => m.includes('STARVATION'))).toBe(false);
+    expect(about.some(([level, m]) => level === 'INFO' && m.includes('already sent for this episode; not repeated'))).toBe(true);
   });
 
   it('a session Tower still lists but that is not running gets the STUCK notice, naming --resume, never interrupt', async () => {
@@ -150,6 +158,8 @@ describe('Issue #2182 — a stopped builder\'s held message is noticed once, as 
     expect(sent[0].body).toContain('ended without being stopped');
     expect(sent[0].body).toContain("'afx spawn 9002 --resume'");
     expect(sent[0].body).not.toContain('afx interrupt');
+    // A session that should be running and is not is still starvation, logged as a warning.
+    expect(logged.some(([level, m]) => level === 'WARN' && m.includes('STARVATION notice') && m.includes('bugfix-9002'))).toBe(true);
   });
 
   it('a builder with no issue is resumed by its id', async () => {
