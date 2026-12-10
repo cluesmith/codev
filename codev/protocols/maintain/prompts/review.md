@@ -75,5 +75,7 @@ The command above is your forge's `pr-create` concept, substituted by porch (`gh
 - **PR created:** run `porch done`, then run the consultation commands `porch next` hands you.
   After they approve, porch stops at the `maintain-complete` gate: stop and wait. When the
   architect relays the human's approval, run
-  `porch approve <id> maintain-complete --a-human-explicitly-approved-this` and follow `porch next`.
+  `porch approve <id> maintain-complete --a-human-explicitly-approved-this` and follow `porch next`:
+  its merge task names the head to merge once `codev check pr` reports `CLEAR` on it (*Merge
+  last* in the protocol). Your thread's last entry goes in before the merge.
 - **Blocked:** do not run `porch done`. `afx send architect` the specifics, then stop and wait.

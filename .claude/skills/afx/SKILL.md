@@ -90,7 +90,7 @@ afx send [builder] [message]
 | `--retry <n>` | Up to N retries in total, only when the request provably never reached Tower (connection refused, Tower down). Never after held, refused or a timeout. |
 
 ```bash
-afx send spir-42 "PR approved, please merge"
+afx send spir-42 "The human approved the PR. Run: porch approve 42 pr --a-human-explicitly-approved-this"
 afx send 585 "check the test output" --file /tmp/test-results.txt
 afx send architect --message-file /tmp/report.md --exit-code --retry 3
 ```

@@ -236,6 +236,10 @@ export interface OverviewBuilder {
    * Canonical gate name (e.g. "plan-approval") for the gate the builder is
    * blocked on. Use this when calling `porch approve` — `blocked` is a
    * display label and won't match porch's gate keys.
+   *
+   * Spec 1229 (contract 2): a pending, requested gate is not blocking when the forge says its PR
+   * closed, or merged and the gate ended with the merge; `blocked`, `blockedGate`,
+   * `blockedSince` and `prReady` all derive from that one read.
    */
   blockedGate: string | null;
   blockedSince: string | null;
@@ -287,11 +291,39 @@ export interface OverviewBuilder {
    */
   prReady: boolean;
   /**
-   * Spec 2045: the builder's latest PR as porch recorded it, from the LAST entry of `status.yaml`'s
-   * `pr_history` (its `pr_number`, and whether it carries `merged: true`). Optional and additive:
-   * absent or `null` when there is no PR history or its last entry has no number.
+   * Spec 2045: the builder's latest PR, the LAST entry of `status.yaml`'s `pr_history`. Optional and
+   * additive: absent or `null` when there is no PR history or its last entry has no number.
+   *
+   * Spec 1229 (contract 3): `merged` is what the forge says (`state === 'merged'`), read rather than
+   * taken from `pr_history`. Only when the forge's state is not known (`state` absent or
+   * `not checked`) does it fall back to an older porch's `--merged` record in that entry.
    */
-  pr?: { number: number; merged: boolean } | null;
+  pr?: {
+    number: number;
+    merged: boolean;
+    /**
+     * Spec 1229: the PR's state as the forge reported it to Tower: from the open-PR or
+     * recently-merged list Tower already holds, else one `pr-view`. `not checked` is a read that
+     * failed or answered nothing usable, with `reason`. Absent when no read was consulted (a
+     * reader that holds none, such as the machine read on a cold cache).
+     */
+    state?: 'open' | 'merged' | 'closed' | 'not checked';
+    /** Spec 1229: why the state is `not checked`; present only then. */
+    reason?: string;
+  } | null;
+  /**
+   * Spec 1229: the PR-state words beside the builder's gate. With a gate still waiting: `PR state
+   * not checked: <reason>` when its PR's read failed, else null. With no gate waiting because a
+   * merge or close ended it: `PR #N merged` / `PR #N closed`. Absent (an older Tower, or a builder
+   * with no porch file) and `null` both mean none.
+   */
+  gatePrNote?: string | null;
+  /**
+   * Spec 1229: the PR the builder's `pr` gate decides: the gate's recorded `pr`, else the last
+   * `pr_history` entry (the PR that gate is, or will be, asked for); null when there is neither.
+   * Absent from an older Tower, which does not judge gates by their PR.
+   */
+  prGatePr?: number | null;
   /**
    * Spec 1313: count of currently-held mailbox rows addressed to THIS builder (its
    * `roleId`). Optional — `undefined` (or absent) means none held, so existing

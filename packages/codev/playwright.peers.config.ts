@@ -1,6 +1,7 @@
 /**
  * Playwright configuration for the Peers panel suite and the held-count suite (Spec 1967, plan
- * phase 12), the dialog-state suite (Issue #2146) and the Try now suite (Issue #2193), alone.
+ * phase 12), the dialog-state suite (Issue #2146), the merged-gate suite (Spec 1229) and the Try
+ * now suite (Issue #2193), alone.
  *
  * The default `playwright.config.ts` falls back to port 4100 with `reuseExistingServer: true`,
  * so it could reuse the live Tower. These suites run only through this file, which starts a

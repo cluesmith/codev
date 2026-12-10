@@ -32,6 +32,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
 import { next } from '../next.js';
+import { setPrStateReaderForTests } from '../../../lib/pr-state-read.js';
 // Imported rather than hardcoded: writing `plan-phase:${id}` here would let the
 // expectation drift from the code that produces it. The first draft of this
 // test did hardcode it, guessed `plan_phase:`, and failed against correct
@@ -74,10 +75,14 @@ const MAX_STEPS = 80;
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(tmpdir(), 'porch-1470-full-'));
   fs.mkdirSync(path.join(root, 'codev'), { recursive: true });
+  // At the end of the run the PR the driver recorded has merged: the forge says so, and
+  // `porch next` then has nothing left to merge (Spec 1229, contract 7).
+  setPrStateReaderForTests(async () => ({ state: 'merged', mergedAt: '2026-01-03T00:00:00.000Z' }));
 });
 
 afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
+  setPrStateReaderForTests(null);
 });
 
 interface RunResult {
@@ -101,7 +106,8 @@ interface RunResult {
  *  - on a refresh task, call `next()` AGAIN (the builder returns and asks for
  *    work) rather than treating the refresh as the phase's work;
  *  - approve gates only when parked at one;
- *  - write approving reviews whenever a consultation is requested.
+ *  - write approving reviews whenever a consultation is requested;
+ *  - record its PR when porch asks for it before the merge (Spec 1229).
  */
 async function drive(): Promise<RunResult> {
   let finalStatus = 'never-ran';
@@ -143,6 +149,14 @@ async function drive(): Promise<RunResult> {
     if (isRefreshTask(response)) {
       refreshTasksSeen++;
       // A returning builder acknowledges by asking for work again.
+      continue;
+    }
+
+    if (response.tasks?.some(t => t.subject === 'Before the merge: record the PR')) {
+      // What `porch done <id> --pr N --branch B` records (Spec 1229: no merge task without a PR).
+      const fresh = readState(root);
+      fresh.pr_history = [{ phase: fresh.phase, pr_number: 1, branch: 'builder/spir-1', created_at: '2026-01-02T00:00:00.000Z' }];
+      writeState(root, fresh);
       continue;
     }
 

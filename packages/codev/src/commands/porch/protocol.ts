@@ -10,6 +10,7 @@ import * as path from 'node:path';
 import type { Protocol, ProtocolPhase, BuildConfig, VerifyConfig, OnCompleteConfig, PhaseConsultationConfig, CheckDef, CheckOverrides, ContextRefreshConfig, ProjectState } from './types.js';
 import { resolveCodevFile, getSkeletonDir } from '../../lib/skeleton.js';
 import { getCurrentPlanPhase } from './plan.js';
+import { prOnRecord } from '../../lib/pr-state.js';
 
 // ============================================================================
 // Protocol Loading
@@ -500,6 +501,83 @@ export function getPhaseChecks(
 export function getPhaseGate(protocol: Protocol, phaseId: string): string | null {
   const phase = getPhaseConfig(protocol, phaseId);
   return phase?.gate || null;
+}
+
+/**
+ * The index of the phase whose gate decides the merge (Spec 1229): the first phase carrying the
+ * `pr` gate, or, for a protocol with none (MAINTAIN), its last phase. -1 for a protocol with no
+ * phases.
+ */
+export function mergeDecidingPhaseIndex(protocol: Protocol): number {
+  const prPhase = protocol.phases.findIndex((phase) => phase.gate === 'pr');
+  return prPhase === -1 ? protocol.phases.length - 1 : prPhase;
+}
+
+/** A phase a finished protocol ends in. */
+export function isTerminalPhase(phase: string): boolean {
+  return phase === 'verified' || phase === 'complete';
+}
+
+/**
+ * Decide whether a `pending` gate record is still a live ask (listing filter
+ * for `porch pending`; never changes a record — approval stays a human, named act).
+ *
+ * Stale when:
+ * - the protocol finished (`verified` / `complete`), for every gate;
+ * - the project has moved past the phase that owns the gate;
+ * - for the `pr` gate only: the LAST `pr_history` entry is merged (#966 reads
+ *   the last entry because a merged checkpoint PR followed by a later open PR
+ *   is a normal shape). Scoped to `pr` because SPIR/ASPIR records from before
+ *   Spec 1229 ran verify AFTER the merge, so a merged PR must never hide such a
+ *   `verify-approval`.
+ *
+ * Fails open: an unknown protocol, a gate the protocol does not declare, or a
+ * current phase the protocol does not list (an upgrade, a custom protocol, a
+ * legacy state) all keep the ask visible.
+ */
+export function isStalePendingGate(
+  state: ProjectState,
+  gateName: string,
+  protocol: Protocol | null,
+): boolean {
+  if (state.phase === 'verified' || state.phase === 'complete') return true;
+  if (gateName === 'pr') {
+    const last = state.pr_history?.[state.pr_history.length - 1];
+    if (last?.merged === true) return true;
+  }
+  if (!protocol) return false;
+  const gatePhaseIndex = protocol.phases.findIndex((ph) => ph.gate === gateName);
+  const currentIndex = protocol.phases.findIndex((ph) => ph.id === state.phase);
+  if (gatePhaseIndex === -1 || currentIndex === -1) return false;
+  return currentIndex > gatePhaseIndex;
+}
+
+/**
+ * Whether the file has reached the phase whose gate decides the merge: the first phase carrying
+ * the `pr` gate, or, for a protocol with none (MAINTAIN), its last phase. A PR that merged while
+ * the file is still before that phase is a checkpoint PR, not the one the file stops short of.
+ * A phase the protocol does not list counts as reached. One rule for `porch status`'s stranded
+ * line and `porch repair`'s scope.
+ */
+export function mergePhaseReached(protocol: Protocol, phase: string): boolean {
+  const current = protocol.phases.findIndex((ph) => ph.id === phase);
+  if (current === -1) return true;
+  return current >= mergeDecidingPhaseIndex(protocol);
+}
+
+/** The gate that decides the merge (`pr`, or MAINTAIN's `maintain-complete`), or null. */
+export function mergeDecidingGate(protocol: Protocol): string | null {
+  return protocol.phases[mergeDecidingPhaseIndex(protocol)]?.gate || null;
+}
+
+/**
+ * The PR the project's merge is about: the merge-deciding gate's recorded `pr`, else the last
+ * `pr_history` entry. Null with neither. One rule for the merge task, the post-merge notice and
+ * `porch status`.
+ */
+export function mergePrOnRecord(protocol: Protocol, state: Pick<ProjectState, 'gates' | 'pr_history'>): number | null {
+  const gate = mergeDecidingGate(protocol);
+  return prOnRecord(gate ? state.gates[gate] : undefined, state.pr_history);
 }
 
 /** Prefix of the gate `porch.consultation: "parent"` opens in place of consult lanes (#614, #836). */
