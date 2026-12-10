@@ -1,7 +1,7 @@
 id: bugfix-2182
 title: stuck-delivery-notice-repeats-
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T08:10:22.094Z'
-updated_at: '2026-12-10T14:44:11.103Z'
+updated_at: '2026-12-10T14:44:18.160Z'
 pr_history:
   - phase: pr
     pr_number: 2186
