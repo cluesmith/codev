@@ -16,6 +16,7 @@ import { CANONICAL_KEY_SOURCE } from '../../lib/issue-id.js';
 import { detectProjectIdFromCwd } from '../../lib/worktree-project-id.js';
 import { resolveWriteTarget, StateWriteRefusedError } from './git-target.js';
 import { porchRealIoEnabled } from '../../lib/real-io.js';
+import { noticeIfMerged } from './post-merge-notice.js';
 
 export { detectProjectIdFromCwd };
 
@@ -192,6 +193,9 @@ export function writeState(statusPath: string, state: ProjectState): void {
  * with the file untouched. The push goes to the branch's push remote by git's own precedence,
  * with `-u` only when the branch has no upstream yet.
  *
+ * Once the record is pushed, a write for a project whose PR already merged prints a notice that
+ * the record stays on the branch (`noticeIfMerged`, S11); that read never fails the write.
+ *
  * Under vitest, without the `CODEV_PORCH_TEST_REAL_IO=1` opt-in, only the file is written: no
  * target resolution and no git.
  */
@@ -231,6 +235,9 @@ export async function writeStateAndCommit(
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`writeStateAndCommit failed: ${msg}`);
   }
+
+  // The write is complete. A record written after the PR merged will not reach the base: say so.
+  await noticeIfMerged(worktreeRoot, state, resolved.target.branch);
 }
 
 /**

@@ -88,6 +88,23 @@ export function prStateFromLists(
   return null;
 }
 
+function isPrNumber(n: unknown): n is number {
+  return typeof n === 'number' && Number.isInteger(n) && n > 0;
+}
+
+/**
+ * The PR a project's merge-deciding gate is tied to: the gate's recorded `pr`, else the last
+ * `pr_history` entry, which is the PR that gate is (or will be) asked for. Null with neither.
+ */
+export function prOnRecord(
+  gate: { pr?: number } | undefined,
+  prHistory: ReadonlyArray<{ pr_number: number }> | undefined,
+): number | null {
+  if (isPrNumber(gate?.pr)) return gate.pr;
+  const last = prHistory?.[prHistory.length - 1];
+  return last && isPrNumber(last.pr_number) ? last.pr_number : null;
+}
+
 /**
  * The PR a gate decides: its recorded `pr`; for a legacy `pr` gate without one, the last
  * `pr_history` entry, which is the PR that gate is asked for. Any other legacy gate is tied to
@@ -98,10 +115,8 @@ export function gatePrNumber(
   gate: { pr?: number } | undefined,
   prHistory: ReadonlyArray<{ pr_number: number }> | undefined,
 ): number | null {
-  if (gate && typeof gate.pr === 'number' && Number.isInteger(gate.pr) && gate.pr > 0) return gate.pr;
-  if (gateName !== 'pr') return null;
-  const last = prHistory?.[prHistory.length - 1];
-  return last && Number.isInteger(last.pr_number) && last.pr_number > 0 ? last.pr_number : null;
+  if (gateName === 'pr') return prOnRecord(gate, prHistory);
+  return isPrNumber(gate?.pr) ? gate.pr : null;
 }
 
 /**

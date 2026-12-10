@@ -584,7 +584,7 @@ const PATH_INPUTS: readonly string[] = ['CODEV_OUTPUT_DIR'];
  * Build environment variables from non-concept forge config keys.
  * E.g., `forge.linear-team: "ENG"` → `CODEV_LINEAR_TEAM=ENG`.
  */
-function buildForgeEnv(forgeConfig: ForgeConfig | null): Record<string, string> {
+export function buildForgeEnv(forgeConfig: ForgeConfig | null): Record<string, string> {
   if (!forgeConfig) return {};
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(forgeConfig)) {

@@ -11,7 +11,8 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { readState, writeStateAndCommit, findStatusPath, getProjectDir, resolveArtifactBaseName } from './state.js';
+import { readState, writeStateAndCommit, findStatusPath, getProjectDir, resolveArtifactBaseName, getArtifactRoot } from './state.js';
+import { buildMergeTask } from './merge-task.js';
 import { getForgeCommand, loadForgeConfig } from '../../lib/forge.js';
 import {
   loadProtocol,
@@ -244,42 +245,11 @@ export async function next(workspaceRoot: string, projectId: string): Promise<Po
   const phaseConfig = getPhaseConfig(protocol, state.phase);
   const resolver = getResolver(workspaceRoot);
 
-  // Protocol complete
-  // Note: status.yaml is already committed automatically by writeStateAndCommit
-  // at every phase transition. No manual "commit status.yaml" task needed.
+  // Protocol complete: the final record is written and pushed (writeStateAndCommit commits it at
+  // every transition). Every protocol that carries a PR gets the head-bound merge task from here
+  // (Spec 1229, contract 4); a PR that already merged or closed ends the project with no task.
   if (state.phase === 'verified' || state.phase === 'complete' || !phaseConfig) {
-    // For protocols with a verify phase (SPIR, ASPIR), merge already happened in verify.
-    // For protocols without verify (AIR, BUGFIX, MAINTAIN), merge is still needed.
-    const hasVerifyPhase = protocol.phases.some(p => p.id === 'verify');
-    if (hasVerifyPhase) {
-      return {
-        status: 'complete',
-        phase: state.phase,
-        iteration: state.iteration,
-        summary: `Project ${state.id} has completed the ${state.protocol} protocol (verified).`,
-      };
-    }
-
-    return {
-      status: 'complete',
-      phase: state.phase,
-      iteration: state.iteration,
-      summary: `Project ${state.id} has completed the ${state.protocol} protocol.`,
-      tasks: [
-        {
-          subject: 'Merge the pull request',
-          activeForm: 'Merging pull request',
-          description: (() => {
-            const mergeCmd = getForgeCommand('pr-merge', loadForgeConfig(workspaceRoot));
-            const mergeInstructions = mergeCmd
-              ? `Merge the PR using:\n\n${mergeCmd}`
-              : `The pr-merge concept is disabled for this forge. Merge the PR manually using your forge's merge mechanism.`;
-            return `The protocol is complete. ${mergeInstructions}\n\nDo NOT squash merge. Use regular merge commits to preserve development history.\n\nAfter merging, notify the architect:\n\nafx send architect "Project ${state.id} complete. PR merged. Ready for cleanup."`;
-          })(),
-          sequential: true,
-        },
-      ],
-    };
+    return buildMergeTask(workspaceRoot, getArtifactRoot(statusPath), state, protocol);
   }
 
   // Check for pre-approved artifacts (skip build+verify)

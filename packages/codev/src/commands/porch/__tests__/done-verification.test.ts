@@ -381,21 +381,21 @@ describe('porch done — verification enforcement', () => {
     expect(updated.build_complete).toBe(false);
   });
 
-  it('marks PR as merged via --merged flag (record-only)', async () => {
+  it('--merged writes nothing and says the merged state is read from the forge (Spec 1229 S10)', async () => {
     const state = makeState({
       phase: 'implement',
       pr_history: [{ phase: 'specify', pr_number: 42, branch: 'stage-1', created_at: '2026-01-01T00:00:00Z' }],
     });
     setupState(testDir, state);
     setupProtocol(testDir, 'spir', spirProtocol);
+    const statusPath = getStatusPath(testDir, '0001', 'test-feature');
+    const before = fs.readFileSync(statusPath, 'utf-8');
 
     await done(testDir, '0001', undefined, { merged: 42 });
 
-    const updated = readState(getStatusPath(testDir, '0001', 'test-feature'));
-    expect(updated.pr_history![0].merged).toBe(true);
-    expect(updated.pr_history![0].merged_at).toBeDefined();
-    // Record-only: phase should NOT change
-    expect(updated.phase).toBe('implement');
+    expect(fs.readFileSync(statusPath, 'utf-8')).toBe(before);
+    const output = logSpy.mock.calls.map(c => c.join(' ')).join('\n');
+    expect(output).toContain("PR #42's merged state is read from the forge. Nothing was written.");
   });
 
   it('throws when --pr is used without --branch', async () => {
@@ -406,12 +406,16 @@ describe('porch done — verification enforcement', () => {
     await expect(done(testDir, '0001', undefined, { pr: 42 })).rejects.toThrow('--pr requires --branch');
   });
 
-  it('throws when --merged targets nonexistent PR', async () => {
+  it('--merged for a PR not on record also writes nothing, and does not fail (Spec 1229 S10)', async () => {
     const state = makeState({ pr_history: [] });
     setupState(testDir, state);
     setupProtocol(testDir, 'spir', spirProtocol);
+    const statusPath = getStatusPath(testDir, '0001', 'test-feature');
+    const before = fs.readFileSync(statusPath, 'utf-8');
 
-    await expect(done(testDir, '0001', undefined, { merged: 99 })).rejects.toThrow('PR #99 not found');
+    await done(testDir, '0001', undefined, { merged: 99 });
+
+    expect(fs.readFileSync(statusPath, 'utf-8')).toBe(before);
   });
 
   // ==========================================================================

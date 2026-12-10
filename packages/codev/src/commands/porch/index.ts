@@ -38,6 +38,8 @@ import {
   getNextPhase,
   getPhaseChecks,
   getPhaseGate,
+  mergeDecidingPhaseIndex,
+  mergePrOnRecord,
   PHASE_REVIEW_GATE_PREFIX,
   phaseReviewGate,
   currentPhaseReviewGate,
@@ -171,8 +173,7 @@ function isTerminalPhase(phase: string): boolean {
 function mergePhaseReached(protocol: Protocol, phase: string): boolean {
   const current = protocol.phases.findIndex((ph) => ph.id === phase);
   if (current === -1) return true;
-  const prPhase = protocol.phases.findIndex((ph) => ph.gate === 'pr');
-  return current >= (prPhase === -1 ? protocol.phases.length - 1 : prPhase);
+  return current >= mergeDecidingPhaseIndex(protocol);
 }
 
 /** What `porch status` learns from its one forge read (Spec 1229). */
@@ -203,8 +204,8 @@ async function readStatusPr(workspaceRoot: string, state: ProjectState, protocol
   const requested = gateRecord?.status === 'pending' && Boolean(gateRecord.requested_at);
   const gatePr = gate ? gatePrNumber(gate, gateRecord, state.pr_history) : null;
   const terminal = isTerminalPhase(state.phase);
-  const prOnRecord = gatePrNumber('pr', state.gates.pr, state.pr_history);
-  const readPr = requested && gatePr !== null ? gatePr : terminal ? null : prOnRecord;
+  const recordedPr = mergePrOnRecord(protocol, state);
+  const readPr = requested && gatePr !== null ? gatePr : terminal ? null : recordedPr;
   const read = readPr === null
     ? null
     : { pr: readPr, state: await readPrState(readPr, { workspaceRoot, cwd: workspaceRoot, timeoutMs: PR_READ_TIMEOUT_MS }) };
@@ -216,7 +217,7 @@ async function readStatusPr(workspaceRoot: string, state: ProjectState, protocol
     read,
     gateWaiting: gate ? requested && !gateEndedByPr : null,
     gateEndedByPr,
-    stranded: !terminal && read !== null && read.pr === prOnRecord && read.state.state === 'merged'
+    stranded: !terminal && read !== null && read.pr === recordedPr && read.state.state === 'merged'
       && mergePhaseReached(protocol, state.phase),
   };
 }
@@ -538,7 +539,17 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
 
   let state = readState(statusPath);
 
-  // Record-only mode: --pr or --merged writes PR metadata and exits immediately.
+  // --merged writes nothing (Spec 1229, S10): a merge is a fact only the forge holds, and a record
+  // of it written after the merge would never reach the base. Readers ask the forge instead.
+  if (options?.merged !== undefined) {
+    console.log(
+      `porch no longer records merges: PR #${options.merged}'s merged state is read from the forge. ` +
+      'Nothing was written.',
+    );
+    return;
+  }
+
+  // Record-only mode: --pr writes PR metadata and exits immediately.
   // Does NOT run checks, does NOT advance the phase, does NOT mark build_complete.
   if (options?.pr !== undefined) {
     if (!options.branch) throw new Error('--pr requires --branch <name>');
@@ -551,16 +562,6 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
     });
     await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} record PR #${options.pr}`);
     console.log(chalk.green(`Recorded PR #${options.pr} (branch: ${options.branch}) in pr_history.`));
-    return;
-  }
-  if (options?.merged !== undefined) {
-    if (!state.pr_history) throw new Error(`No PR history found for project ${projectId}`);
-    const entry = state.pr_history.find(e => e.pr_number === options.merged);
-    if (!entry) throw new Error(`PR #${options.merged} not found in pr_history`);
-    entry.merged = true;
-    entry.merged_at = new Date().toISOString();
-    await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} PR #${options.merged} merged`);
-    console.log(chalk.green(`Marked PR #${options.merged} as merged.`));
     return;
   }
 
@@ -1570,7 +1571,7 @@ function printHelp(): void {
   console.log('  check [id]               Run checks for current phase');
   console.log('  done [id]                Signal build complete (validates checks, advances)');
   console.log('  done [id] --pr N --branch NAME   Record PR creation (no phase advancement)');
-  console.log('  done [id] --merged N             Mark PR as merged (no phase advancement)');
+  console.log('  done [id] --merged N             Writes nothing: a PR\'s merged state is read from the forge');
   console.log('  gate [id]                Request human approval');
   console.log('  pending [--all]          List gates awaiting approval across projects; gates on merged or closed PRs are hidden (--all lists every record as filed)');
   console.log('  approve <id> <gate> --a-human-explicitly-approved-this');

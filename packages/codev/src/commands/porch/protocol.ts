@@ -10,6 +10,7 @@ import * as path from 'node:path';
 import type { Protocol, ProtocolPhase, BuildConfig, VerifyConfig, OnCompleteConfig, PhaseConsultationConfig, CheckDef, CheckOverrides, ContextRefreshConfig, ProjectState } from './types.js';
 import { resolveCodevFile, getSkeletonDir } from '../../lib/skeleton.js';
 import { getCurrentPlanPhase } from './plan.js';
+import { prOnRecord } from '../../lib/pr-state.js';
 
 // ============================================================================
 // Protocol Loading
@@ -500,6 +501,31 @@ export function getPhaseChecks(
 export function getPhaseGate(protocol: Protocol, phaseId: string): string | null {
   const phase = getPhaseConfig(protocol, phaseId);
   return phase?.gate || null;
+}
+
+/**
+ * The index of the phase whose gate decides the merge (Spec 1229): the first phase carrying the
+ * `pr` gate, or, for a protocol with none (MAINTAIN), its last phase. -1 for a protocol with no
+ * phases.
+ */
+export function mergeDecidingPhaseIndex(protocol: Protocol): number {
+  const prPhase = protocol.phases.findIndex((phase) => phase.gate === 'pr');
+  return prPhase === -1 ? protocol.phases.length - 1 : prPhase;
+}
+
+/** The gate that decides the merge (`pr`, or MAINTAIN's `maintain-complete`), or null. */
+export function mergeDecidingGate(protocol: Protocol): string | null {
+  return protocol.phases[mergeDecidingPhaseIndex(protocol)]?.gate || null;
+}
+
+/**
+ * The PR the project's merge is about: the merge-deciding gate's recorded `pr`, else the last
+ * `pr_history` entry. Null with neither. One rule for the merge task, the post-merge notice and
+ * `porch status`.
+ */
+export function mergePrOnRecord(protocol: Protocol, state: Pick<ProjectState, 'gates' | 'pr_history'>): number | null {
+  const gate = mergeDecidingGate(protocol);
+  return prOnRecord(gate ? state.gates[gate] : undefined, state.pr_history);
 }
 
 /** Prefix of the gate `porch.consultation: "parent"` opens in place of consult lanes (#614, #836). */

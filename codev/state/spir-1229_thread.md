@@ -433,3 +433,74 @@ New e2e case: at 1600px, adding that row leaves the title cell within 1px of mai
 table fits its pane, and the label is clipped with its full text as the tooltip. It failed on the
 unfixed bundle (title 141px narrower) before the rebuild. The card's unit test also asserts the
 class.
+
+## Step 6 (plan phase head_bound_merge): the head-bound merge task, the presets, no post-merge records
+
+After a context refresh at the phase boundary. `porch next` handed phase 6 as expected.
+
+What landed:
+
+- `porch/merge-task.ts` (new): `buildMergeTask`, which `porch next`'s terminal branch now hands to
+  every protocol. The `hasVerifyPhase` early return is gone (phase 7 moves SPIR/ASPIR's verify
+  before the merge). Order: the PR on record, then the forge's state (merged → `complete`, no
+  task: contract 7; closed → `complete`, "nothing to merge"), then the local head
+  (`rev-parse --verify HEAD`, must be a full commit id), then the push remote's tip of the branch
+  (`resolveWriteTarget` + `ls-remote`, 15s). Any disagreement or failed read returns
+  `status: tasks` with one "Before the merge: …" task, which names what differs and ends with
+  `porch next`, and gives no merge command. An unreadable forge, or a `pr-view` answer with no
+  head, still hands the task, marked `forge head not checked: <reason>`. The command line is
+  `<forge settings> CODEV_PR_NUMBER=N CODEV_PR_HEAD_SHA=S <pr-merge>`. The forge settings
+  (`buildForgeEnv`, now exported) are included so a pasted command runs like porch would run it,
+  and values are single-quoted where needed. When `pr-merge` is disabled, the maintainer wording
+  replaces the merge step.
+- No PR on record: a protocol with a `pr` gate gets "Before the merge: record the PR"
+  (`porch done <id> --pr N --branch B`). A protocol without one (EXPERIMENT, RESEARCH, a MAINTAIN
+  run that never recorded a PR) returns `complete`, with the one-line note in its summary and no
+  task.
+- Presets: GitHub `--match-head-commit`, GitLab `--sha` (UNVERIFIED: no glab here), Gitea
+  `tea api -X POST -d @- repos/<r>/pulls/N/merge` with `{"Do":"merge","head_commit_id":S}`. The
+  `-X POST -d @-` form is the one `pr-create.sh` verified against tea 0.14.2. An empty answer
+  counts as the merge; anything else is a refusal, printed with exit 1, since `tea api` exits 0
+  on HTTP errors. Unset, all three behave as before.
+- `porch done --merged N` writes nothing and says the merged state is read from the forge. Help
+  text updated. The porch SKILL.md line ("Record a merge", both trees) is left for phase 11, which
+  owns skill text in the plan.
+- `porch/post-merge-notice.ts` (new): after `writeStateAndCommit` pushes, if the merge-deciding
+  gate has been requested with a PR on record, one bounded read (5s) per project and PR per
+  process. If the PR reads merged, stderr says the record stays on the branch and reaches the base
+  only through `porch repair`. No answer means no notice, and the write is already complete
+  before the read.
+- Shared rules, so the readers cannot drift: `protocol.ts` `mergeDecidingPhaseIndex`,
+  `mergeDecidingGate`, `mergePrOnRecord` (used by the merge task, the notice and `porch status`);
+  `pr-state.ts` `prOnRecord` (now under `gatePrNumber`).
+- `helpers/real-repo.ts` now installs a "no forge in this test" reader and resets the notice's
+  memory for each test, so no real-git test can reach `gh`.
+
+Decisions:
+
+- The notice's "at most once per process" is kept per project and PR, not one flag for the
+  process: a process that writes for two projects must not skip the second one's read.
+- Under test with git off, the terminal branch says "git reads are off under test" and hands no
+  merge command, matching `readPrState`'s "forge reads are off under test".
+- `ls-remote`'s 15s timeout path has no test of its own (it would take 15s). It is execFile's
+  `killed` flag, mapped to "timed out after 15s".
+
+Tests: `spec-1229-merge-task` (20 cases, real git, injected forge; three use a stub `git` on PATH,
+POSIX only, for answers real git never gives), `spec-1229-post-merge-notice` (8: S11 and S10,
+S10 through the CLI with `-C`), and `spec-1229-pr-merge-presets` (8: recording `gh`/`glab`/`tea`
+stubs under `sh`, plus `gh pr merge --help` run in an empty config directory). Updated:
+`next.test.ts` and `done-verification.test.ts` for the terminal task and `--merged`, and the two
+Spec 1470 full-protocol drivers (`spec-1470-full-protocol`, `agent-farm/spec-1470-integration`):
+they now do what a compliant builder does at the end (record the PR when asked), and the forge
+reads that PR merged.
+
+Mutation check, 16 mutants, all killed: no "push first" check; no forge-head comparison; a short
+local head accepted; a merged PR still handed a task; a protocol with no `pr` gate told to record
+a PR; forge settings not quoted; disabled `pr-merge` ignored; notice read before the gate is
+requested; notice read on every write; one read remembered for the whole process; the PR on
+record ignoring the merge-deciding gate; notice printed for an open PR; `--merged` writing again;
+GitHub without `--match-head-commit`; GitLab without `--sha`; Gitea accepting any answer.
+Touched suites (porch directory, both Spec 1470 drivers, the presets, forge, doctor, Gitea):
+59 files, 1106 of 1107 passed. The one failure was my own new test's fixture (a dangling symref,
+which git skips, so porch refused for "no default branch" instead of the throw the test meant);
+fixed, and that file then passed 20/20.

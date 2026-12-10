@@ -9,6 +9,10 @@
  *
  * Setup runs git by absolute path. Nothing here reaches a network remote, a Tower, or the
  * developer's home directory.
+ *
+ * No forge either: porch's forge reads (`readPrState`) answer `not checked: no forge in this
+ * test` unless the test injects its own reader with `setPrStateReaderForTests`, so a real-git
+ * test never runs `gh`. The post-merge notice's once-per-process read is reset for each test.
  */
 
 import * as fs from 'node:fs';
@@ -16,6 +20,8 @@ import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { createFixture, REAL_GIT, type Fixture } from '../../../check/__tests__/helpers/git-fixture.js';
+import { setPrStateReaderForTests } from '../../../../lib/pr-state-read.js';
+import { resetPostMergeNoticeForTests } from '../../post-merge-notice.js';
 
 export interface RealRepo {
   /** Temp directory holding everything. */
@@ -55,6 +61,8 @@ export function useRealRepo(): () => RealRepo {
     vi.stubEnv('CODEV_PORCH_TEST_REAL_IO', '1');
     vi.stubEnv('HOME', home);
     vi.stubEnv('USERPROFILE', home);
+    setPrStateReaderForTests(async () => ({ state: 'not checked', reason: 'no forge in this test' }));
+    resetPostMergeNoticeForTests();
 
     const tryGit = (cwd: string, ...args: string[]): string | null => {
       try {
@@ -102,6 +110,7 @@ export function useRealRepo(): () => RealRepo {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    setPrStateReaderForTests(null);
     fixture?.cleanup();
     fixture = null;
     repo = null;
