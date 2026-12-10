@@ -190,10 +190,12 @@ export type ReplaySnapshotResult =
  * What {@link PtySession.nudgeRepaint} did (Issue #2164): `drew` — the app wrote output after
  * a resize and has gone quiet, so the mirror holds a fresh frame; `silent` — the size was
  * changed and restored but the app wrote nothing; `restore-failed` — the size was changed but
- * the restore could not be sent (it is retried in the background); `not-armed` — the app has
- * drawn since Tower attached it, this attach was already nudged, or a nudge is in progress;
- * `unavailable` — nothing was changed and the nudge stays armed: the process has exited (or
- * waits to be restarted, or its relaunch is held), or the first resize could not be sent.
+ * the restore could not be sent (it is retried in the background); `not-armed` — Tower launched
+ * the session itself rather than adopting it, the gate has read a composer on its screen since
+ * the adopt, this attach was already nudged, or a nudge is in progress; `unavailable` — nothing
+ * was changed and the nudge stays armed: the process has exited (or waits to be restarted, or
+ * its relaunch is held), or the first resize could not be sent. For the last two,
+ * {@link PtySession.repaintNudgeSkipReason} says which (Issue #2199).
  */
 export type RepaintNudgeOutcome = 'drew' | 'silent' | 'restore-failed' | 'not-armed' | 'unavailable';
 
@@ -203,6 +205,38 @@ export type RepaintNudgeOutcome = 'drew' | 'silent' | 'restore-failed' | 'not-ar
  * window too), or `unavailable` when nothing could be changed.
  */
 export type ViewerRedrawOutcome = 'drew' | 'silent' | 'restore-failed' | 'in-flight' | 'unavailable';
+
+/**
+ * Where an attach stands with its one repaint nudge (Issues #2164, #2199). `launched`: Tower
+ * started the session process itself, so the gate mirror was fed live from the first byte and
+ * there is nothing to fix; `armed`: Tower adopted a session process that was already running,
+ * so the mirror is only what the replay could rebuild; `composer-shown`: the gate has since read
+ * a composer on that mirror; `nudged`: the one nudge has run.
+ */
+type RepaintNudgeArm = 'launched' | 'armed' | 'composer-shown' | 'nudged';
+
+/** Why a nudge is not armed, worded for Tower's log (Issue #2199). */
+const NUDGE_NOT_ARMED: Record<Exclude<RepaintNudgeArm, 'armed'>, string> = {
+  launched: 'Tower launched this session itself, so its screen copy was fed live rather than rebuilt from a replay',
+  'composer-shown': 'the gate has read a composer on its screen copy since Tower adopted it',
+  nudged: 'it was already nudged once since Tower adopted it',
+};
+
+/** How Tower is attaching a session process (see {@link PtySession.attachShellper}). */
+export interface AttachShellperOptions {
+  /**
+   * PIR #1354: the UNCAPPED replay for the screen mirror, when the caller capped `replayData`
+   * for the ring (`capRingSeed`). Omitted, the mirror is seeded with `replayData`.
+   */
+  mirrorSeed?: Buffer;
+  /**
+   * Issue #2199: Tower is adopting a session process that was already running (after a restart,
+   * or a reconnect from the database), so the mirror holds only what the replay could rebuild.
+   * Arms the repaint nudge whether or not a separate `mirrorSeed` is passed. Omitted (a fresh
+   * spawn, or the in-place reconnect) leaves the arm as it was.
+   */
+  adopted?: boolean;
+}
 
 /** How long {@link PtySession.nudgeRepaint} waits at each step (Issue #2164). */
 export interface RepaintNudgeTiming {
@@ -279,10 +313,13 @@ export class PtySession extends EventEmitter {
   // the constructor's own defaults, which would immediately overwrite the geometry just
   // adopted from the shellper — trading a measurement back for the memory it corrected.
   private resizePending = false;
-  // Issue #2164: may {@link nudgeRepaint} still run for this attach? Set by `attachShellper`,
-  // cleared by the first live output byte (the app has drawn since Tower attached it, so the
-  // mirror holds that drawing) and by the nudge itself (once per attach).
-  private _repaintNudgeArmed = false;
+  // Issue #2164: may {@link nudgeRepaint} still run for this attach? Armed by an adopting
+  // `attachShellper`, spent by the gate reading a composer on the mirror (`noteComposerShown`)
+  // or by the nudge itself (once per attach). Not by output (Issue #2199): an idle app's status
+  // tick is output that leaves the mirror exactly as composer-less as it was.
+  private _repaintNudge: RepaintNudgeArm = 'launched';
+  // Issue #2199: why the last `nudgeRepaint` call changed nothing, for Tower's log.
+  private _repaintNudgeSkip: string | null = null;
   // Issue #2164: a nudge is between its two resizes; a second concurrent call does nothing.
   private _repaintNudgeInFlight = false;
   private exitCode: number | undefined;
@@ -373,7 +410,7 @@ export class PtySession extends EventEmitter {
    * Data flows: shellper → ring buffer → WebSocket clients.
    * User input flows: WebSocket → write() → shellper.
    *
-   * `mirrorSeed` (PIR #1354): the UNCAPPED replay for the screen mirror, when the
+   * `options.mirrorSeed` (PIR #1354): the UNCAPPED replay for the screen mirror, when the
    * caller capped `replayData` for the ring (`capRingSeed`). The two seeds diverge
    * deliberately — ring contents are shipped raw to clients only on the fallback
    * path, so the 1 MiB client-payload cap stays; the mirror folds its seed into a
@@ -381,8 +418,11 @@ export class PtySession extends EventEmitter {
    * bounded parse time and shrinks the #1361 born-torn window from 1 MiB to the
    * shellper's whole retention. Omitted → the mirror gets `replayData`, i.e. the
    * pre-#1354 behavior (fresh spawns, whose replay is never capped).
+   *
+   * `options.adopted` (Issue #2199): this attach adopts a session process that was already
+   * running; it arms the repaint nudge (see {@link AttachShellperOptions.adopted}).
    */
-  attachShellper(client: IShellperClient, replayData: Buffer, shellperPid: number, shellperSessionId?: string, mirrorSeed?: Buffer): void {
+  attachShellper(client: IShellperClient, replayData: Buffer, shellperPid: number, shellperSessionId?: string, options: AttachShellperOptions = {}): void {
     // Idempotent re-attach (Issue #1047 Fix E): if a previous client is still
     // attached, drop our listeners on it before subscribing to the new one so
     // a re-attach can't double the per-byte data fan-out (each leaked 'data'
@@ -460,9 +500,9 @@ export class PtySession extends EventEmitter {
       this._gateScreen?.resize(reportedCols, reportedRows);
     }
     // Spec 2202: the size is the one Tower found, not one a window set: a corrected belief, or a
-    // session Tower adopted from a running process (after a restart; its mirror seed says so).
+    // session Tower adopted from a running process (after a restart; the caller says so).
     // Windows are told; nobody's hold changes.
-    if (diverged || mirrorSeed !== undefined) {
+    if (diverged || options.adopted) {
       this.sizes.noteGeometry('adopted');
     }
 
@@ -476,18 +516,18 @@ export class PtySession extends EventEmitter {
     if (replayData.length > 0) {
       this.ringBuffer.pushData(replayData.toString('utf-8'));
     }
-    const screenSeed = mirrorSeed ?? replayData;
+    const screenSeed = options.mirrorSeed ?? replayData;
     if (screenSeed.length > 0) {
       this.feedGateScreen(screenSeed.toString('utf-8'));
     }
-    // Issue #2164: a mirror seed means Tower adopted a session that was already running (after a
-    // restart or a reconnect from the database), so the mirror holds only what the replay could
-    // rebuild, which for an idle full-screen app may be no current frame at all. Until the app
-    // draws, the gate may ask it to. A fresh spawn's mirror is fed live from the first byte, so it
-    // is not armed. The in-place reconnect keeps its mirror and leaves the arm as it was: a
-    // session adopted moments before still holds the rebuilt mirror, and only output or the
-    // nudge itself may spend its arm.
-    if (mirrorSeed !== undefined) this._repaintNudgeArmed = true;
+    // Issue #2164: an adopted session's mirror holds only what the replay could rebuild, which
+    // for an idle full-screen app may be no current frame at all. Until the gate has read a
+    // composer on it, the gate may ask the app to redraw. Said by the caller, not inferred from
+    // the seed (Issue #2199): whether a separate mirror seed was passed says nothing about where
+    // the mirror came from. A fresh spawn's mirror is fed live from the first byte, so it is not
+    // armed. The in-place reconnect keeps its mirror and leaves the arm as it was: a session
+    // adopted moments before still holds the rebuilt mirror.
+    if (options.adopted) this._repaintNudge = 'armed';
 
     // Re-assert an OUTSTANDING resize now that a connection exists (Issue #1482). A viewer's
     // size is the one Tower should be driving toward; adopting the shellper's above only fixed
@@ -706,9 +746,6 @@ export class PtySession extends EventEmitter {
   private onPtyData(data: string): void {
     // Track last output activity for idle detection (Spec 467)
     this._lastDataAt = Date.now();
-    // The app has drawn since Tower attached it, so the mirror is no longer only a replay
-    // rebuild and a repaint nudge has nothing to fix (Issue #2164).
-    this._repaintNudgeArmed = false;
 
     // Spec 1313 Phase 5: (re)arm the output-quiescence trigger so held mail drains
     // shortly after a streaming agent settles, rather than at the next backstop tick.
@@ -930,14 +967,33 @@ export class PtySession extends EventEmitter {
 
   /** Whether {@link nudgeRepaint} would run now (Issue #2164). */
   get repaintNudgeArmed(): boolean {
-    return this._repaintNudgeArmed;
+    return this._repaintNudge === 'armed';
+  }
+
+  /** Why the last {@link nudgeRepaint} call changed nothing; null after one that did (Issue #2199). */
+  get repaintNudgeSkipReason(): string | null {
+    return this._repaintNudgeSkip;
+  }
+
+  /**
+   * The gate read a composer on this session's screen mirror (a clean or a typed-text verdict),
+   * so the mirror is no longer the composer-less replay rebuild a nudge exists to fix: spend the
+   * arm (Issue #2199). Called by the gate's classify binding; a no-op unless armed. A screen the
+   * gate names as a dialog or first-run screen is not a composer and does not spend it.
+   */
+  noteComposerShown(): void {
+    if (this._repaintNudge === 'armed') this._repaintNudge = 'composer-shown';
   }
 
   /**
    * Ask the app to redraw its whole screen by changing the terminal's size by one row and
-   * changing it back (Issue #2164). Runs at most once per attach, and only while the app has
-   * written nothing since Tower adopted it from the session process's replay; otherwise
-   * `'not-armed'`.
+   * changing it back (Issue #2164). Runs at most once per attach, and only while the gate has
+   * read no composer on the mirror since Tower adopted the session from its process's replay;
+   * otherwise `'not-armed'`. Output does not spend the arm (Issue #2199): an idle app that ticks a
+   * status line, a title or its cursor writes bytes without ever redrawing its prompt row, and
+   * the mirror stays as composer-less as the replay left it. The caller asks only for a hold on a
+   * screen the gate could not verify, so a session that keeps streaming without a composer gets
+   * this one nudge, not one per delivery pass.
    *
    * Why: after a Tower restart the gate mirror is rebuilt from the session process's replay,
    * which keeps at most 10,000 lines. A full-screen app that repaints in place joins its rows
@@ -954,7 +1010,7 @@ export class PtySession extends EventEmitter {
    * The wiggle shrinks by one row; a terminal already at the one-row minimum grows by one row
    * instead. No wiggle at all for a process that has exited, including one waiting to be
    * restarted or whose relaunch is held: `'unavailable'`, and the relaunched app draws afresh
-   * (its output disarms the nudge).
+   * (live, so the gate reads its composer, which spends the arm).
    *
    * The restore waits for the app's redraw after the first resize to start and finish: an app
    * that reads the size only after both resizes have landed sees no change and draws nothing
@@ -965,21 +1021,29 @@ export class PtySession extends EventEmitter {
    * few times over seconds ({@link REPAINT_RESTORE_RETRY_MS}), each attempt logged, and a final
    * failure is a warning naming the terminal; it also stays outstanding for `attachShellper`'s
    * re-assert (Issue #1482). The result is then `'restore-failed'`. The arm is spent only once
-   * the first resize has landed. No byte is written to the app's input.
+   * the first resize has landed. No byte is written to the app's input. When nothing is changed,
+   * {@link repaintNudgeSkipReason} says why (Issue #2199).
    */
   async nudgeRepaint(timing: RepaintNudgeTiming = REPAINT_NUDGE_TIMING): Promise<RepaintNudgeOutcome> {
-    if (!this._repaintNudgeArmed || this._repaintNudgeInFlight) return 'not-armed';
+    if (this._repaintNudgeInFlight) return this.skipNudge('not-armed', 'a nudge is already in progress');
+    if (this._repaintNudge !== 'armed') return this.skipNudge('not-armed', NUDGE_NOT_ARMED[this._repaintNudge]);
     // Nothing is attempted, and the arm is kept for a later pass, while the process is not
     // running or the shrink cannot be sent (a socket blip): spending it here would leave the
     // session in #2164's state with no second chance, since the in-place reconnect never re-arms.
-    if (this.status !== 'running' || this._relaunchHeld || this._restartCancelFn !== null) return 'unavailable';
+    if (this._relaunchHeld) return this.skipNudge('unavailable', 'its relaunch is held back');
+    if (this._restartCancelFn !== null) return this.skipNudge('unavailable', 'its process exited and is waiting to be restarted');
+    if (this.status !== 'running') return this.skipNudge('unavailable', 'its process has exited');
     const cols = this.cols;
     const rows = this.rows;
     const deadline = Date.now() + timing.maxMs;
     const left = (): number => Math.max(0, deadline - Date.now());
     const bytesBefore = this.bytesWritten;
-    if (!this.applyGeometry(cols, rows >= 2 ? rows - 1 : rows + 1)) return 'unavailable';
-    this._repaintNudgeArmed = false; // the size changed: this attach's one nudge is spent
+    const shrunk = rows >= 2 ? rows - 1 : rows + 1;
+    if (!this.applyGeometry(cols, shrunk)) {
+      return this.skipNudge('unavailable', `the resize to ${cols}x${shrunk} could not be sent to its session process`);
+    }
+    this._repaintNudge = 'nudged'; // the size changed: this attach's one nudge is spent
+    this._repaintNudgeSkip = null;
     return this.restoreAfterWiggle(bytesBefore, timing, left);
   }
 
@@ -1037,6 +1101,12 @@ export class PtySession extends EventEmitter {
     } finally {
       this._repaintNudgeInFlight = false;
     }
+  }
+
+  /** A {@link nudgeRepaint} that changed nothing, recording why (Issue #2199). */
+  private skipNudge(outcome: 'not-armed' | 'unavailable', reason: string): RepaintNudgeOutcome {
+    this._repaintNudgeSkip = reason;
+    return outcome;
   }
 
   /**

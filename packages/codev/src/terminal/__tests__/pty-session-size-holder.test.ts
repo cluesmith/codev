@@ -82,7 +82,7 @@ describe('PtySession size events (Spec 2202)', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const session = makeSession(80, 24);
     const seed = Buffer.from('history\r\n');
-    session.attachShellper(makeFakeClient({ cols: 120, rows: 40 }), seed, 1, 'id', seed);
+    session.attachShellper(makeFakeClient({ cols: 120, rows: 40 }), seed, 1, 'id', { mirrorSeed: seed, adopted: true });
     expect(session.sizes.viewersReport()).toMatchObject({ cols: 120, rows: 40, holder: null, setBy: { how: 'adopted' } });
     expect(log).toHaveBeenCalledWith('[terminal-size] sess-size 120x40 holder=none: adopted');
   });
@@ -123,7 +123,7 @@ describe('the repaint nudge and windows (Spec 2202)', () => {
     const session = makeSession(100, 30);
     const client = makeFakeClient({ cols: 100, rows: 30 });
     const seed = Buffer.from('transcript\r\n');
-    session.attachShellper(client, seed, 1, 'id', seed);
+    session.attachShellper(client, seed, 1, 'id', { mirrorSeed: seed, adopted: true });
     return { session, client };
   }
 
@@ -197,7 +197,7 @@ describe('PtySession.redrawForViewer (Spec 2202, rule 9)', () => {
     const session = makeSession(100, 30);
     const client = makeFakeClient({ cols: 100, rows: 30 });
     const seed = Buffer.from('transcript\r\n');
-    session.attachShellper(client, seed, 1, 'id', seed);
+    session.attachShellper(client, seed, 1, 'id', { mirrorSeed: seed, adopted: true });
     expect(session.repaintNudgeArmed).toBe(true);
     expect(await session.redrawForViewer(FAST)).toBe('silent');
     expect(session.repaintNudgeArmed).toBe(true);
