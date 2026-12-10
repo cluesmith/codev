@@ -257,9 +257,10 @@ export async function requestRepaintForSession(session: DeliverySession, log: Lo
   const pty = session as PtySession;
   if (typeof pty.nudgeRepaint !== 'function') return false;
   const outcome = await pty.nudgeRepaint();
-  if (outcome === 'not-armed') return false;
+  // Nothing was changed: no attempt to report, and nothing new on the screen to read.
+  if (outcome === 'not-armed' || outcome === 'unavailable') return false;
   log(
-    outcome === 'unavailable' ? 'WARN' : 'INFO',
+    outcome === 'restore-failed' ? 'WARN' : 'INFO',
     `[inbox] terminal ${pty.id}: no composer on the screen copy Tower rebuilt at attach; asked the app to ` +
       `redraw (one-row resize and back): ${outcome}`,
   );

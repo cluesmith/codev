@@ -52,8 +52,8 @@ const STREAM_FRAMES = 60; // 60 redraws x 19 CRLFs ≈ 1,140 lines: the full fra
  * The stand-in: an alternate-screen app that paints agy's composer look (the agy gate profile's
  * marker colour, rules and gray hint), then streams a reply that redraws only the transcript rows,
  * then idles. It redraws the whole frame on `resize` (only fired on a real change) unless
- * STANDIN_IGNORE_RESIZE is set, and with STANDIN_TICK_MS it draws one more transcript frame that
- * long after the stream, to model an app that draws on its own.
+ * STANDIN_IGNORE_RESIZE is set. On SIGUSR1 it draws one more transcript frame, to model an app
+ * that draws on its own; it writes its pid to STANDIN_PID so a test can send that signal.
  */
 const STANDIN = String.raw`
 const fs = require('node:fs');
@@ -80,6 +80,8 @@ const full = () => {
 const transcriptFrame = () => '\x1b[1;1H' + tail().map((l) => '\x1b[2K' + l).join('\r\n') + park();
 process.stdin.setRawMode(true);
 process.stdin.resume();
+fs.writeFileSync(process.env.STANDIN_PID, String(process.pid));
+process.on('SIGUSR1', () => { transcript.push('(a line drawn on its own)'); out.write(transcriptFrame()); });
 out.on('resize', () => {
   cols = out.columns; rows = out.rows;
   if (!process.env.STANDIN_IGNORE_RESIZE) out.write(full());
@@ -91,8 +93,6 @@ const step = () => {
   if (i >= frames) {
     transcript.push('(reply done)');
     out.write(transcriptFrame(), () => fs.writeFileSync(process.env.STANDIN_DONE, 'done'));
-    const tick = Number(process.env.STANDIN_TICK_MS || 0);
-    if (tick) setTimeout(() => { transcript.push('(a later line)'); out.write(transcriptFrame()); }, tick);
     return;
   }
   i += 1;
@@ -142,6 +142,8 @@ interface Rig {
   client: ShellperClient;
   resizes: Array<{ cols: number; rows: number }>;
   replay: Buffer;
+  /** The stand-in app's own pid (not bash's, when wrapped). */
+  appPid: () => number;
 }
 
 /**
@@ -149,19 +151,20 @@ interface Rig {
  * the replay, then do what Tower does after a restart: connect, take the replay, and adopt the
  * session with the replay as the mirror's seed.
  */
-async function adoptAfterRestart(opts: { wrapped?: boolean; ignoreResize?: boolean; tickMs?: number } = {}): Promise<Rig> {
+async function adoptAfterRestart(opts: { wrapped?: boolean; ignoreResize?: boolean } = {}): Promise<Rig> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'b2164-'));
   cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
   const app = path.join(dir, 'standin.cjs');
   fs.writeFileSync(app, STANDIN);
   const done = path.join(dir, 'done');
+  const pidFile = path.join(dir, 'pid');
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '/usr/bin:/bin',
     TERM: 'xterm-256color',
     STANDIN_FRAMES: String(STREAM_FRAMES),
     STANDIN_DONE: done,
+    STANDIN_PID: pidFile,
     ...(opts.ignoreResize ? { STANDIN_IGNORE_RESIZE: '1' } : {}),
-    ...(opts.tickMs ? { STANDIN_TICK_MS: String(opts.tickMs) } : {}),
   };
   const node = JSON.stringify(process.execPath);
   const [command, args] = opts.wrapped
@@ -193,7 +196,7 @@ async function adoptAfterRestart(opts: { wrapped?: boolean; ignoreResize?: boole
   });
   // Tower's adopt path (tower-terminals.ts reconcile): ring seed and full-replay mirror seed.
   session.attachShellper(client, replay, welcome.pid, 'shellper-kestrel', replay);
-  return { session, client, resizes, replay };
+  return { session, client, resizes, replay, appPid: () => Number(fs.readFileSync(pidFile, 'utf-8')) };
 }
 
 function ports(rig: Rig, writes: string[], withNudge: boolean): DeliveryPorts {
@@ -300,8 +303,9 @@ describe.skipIf(process.platform === 'win32')('#2164 an app adopted from a repla
   it('a session that has drawn since Tower adopted it is never nudged', async () => {
     db = new Database(':memory:');
     db.exec(GLOBAL_SCHEMA);
-    const rig = await adoptAfterRestart({ tickMs: 300 });
+    const rig = await adoptAfterRestart();
     const before = rig.session.bytesWritten;
+    process.kill(rig.appPid(), 'SIGUSR1'); // the app draws a line of its own, after the adopt
     await until(() => rig.session.bytesWritten > before, 5_000, 'the app to draw after the adopt');
     enqueue(db);
 

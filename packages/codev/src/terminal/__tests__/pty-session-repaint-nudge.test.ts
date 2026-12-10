@@ -170,6 +170,42 @@ describe('PtySession.nudgeRepaint wiggle (Issue #2164)', () => {
     expect(order).toEqual(['resize 80x23', 'app output', 'resize 80x24']);
   });
 
+  it('waits for the redraw the restore causes too, before reporting', async () => {
+    const session = makeSession(80, 24);
+    const client = makeFakeClient();
+    adopt(session, client);
+    client.redrawOnResize = '\x1b[H\x1b[2Jredrawn';
+    let frames = 0;
+    session.on('data', () => (frames += 1));
+
+    expect(await session.nudgeRepaint(FAST)).toBe('drew');
+    // One redraw for the shrink and one for the restore, both in before the nudge returns.
+    expect(frames).toBe(2);
+  });
+
+  it('a shrink that cannot be sent changes nothing and keeps the arm for a later pass', async () => {
+    const session = makeSession(80, 24);
+    const client = makeFakeClient();
+    adopt(session, client);
+    client.landing = [false];
+    expect(await session.nudgeRepaint(FAST)).toBe('unavailable');
+    expect([session.info.cols, session.info.rows]).toEqual([80, 24]);
+    expect(session.repaintNudgeArmed).toBe(true);
+
+    expect(await session.nudgeRepaint(FAST)).toBe('silent');
+    expect(client.resizeCalls.map((c) => c.rows)).toEqual([23, 23, 24]);
+  });
+
+  it('a second call while a nudge is in progress does nothing', async () => {
+    const session = makeSession(80, 24);
+    const client = makeFakeClient();
+    adopt(session, client);
+    const first = session.nudgeRepaint(FAST);
+    expect(await session.nudgeRepaint(FAST)).toBe('not-armed');
+    expect(await first).toBe('silent');
+    expect(client.resizeCalls).toHaveLength(2);
+  });
+
   it('an app that writes nothing: the size is restored anyway and the result is silent', async () => {
     const session = makeSession(80, 24);
     const client = makeFakeClient();
@@ -204,6 +240,8 @@ describe('PtySession.nudgeRepaint wiggle (Issue #2164)', () => {
     client.emit('exit', { code: 0, signal: null });
     expect(await session.nudgeRepaint(FAST)).toBe('unavailable');
     expect(client.resizeCalls).toEqual([]);
+    // Nothing was attempted, so nothing was spent.
+    expect(session.repaintNudgeArmed).toBe(true);
   });
 
   it('a process waiting to be restarted gets no wiggle either', async () => {
@@ -235,7 +273,7 @@ describe('PtySession.nudgeRepaint failed restore (Issue #2164)', () => {
     // The shrink lands, the restore and its first retry are dropped, the second retry lands.
     client.landing = [true, false, false, true];
 
-    expect(await session.nudgeRepaint(FAST)).toBe('unavailable');
+    expect(await session.nudgeRepaint(FAST)).toBe('restore-failed');
     expect([session.info.cols, session.info.rows]).toEqual([80, 23]); // the truth, for now
     await wait(80);
     expect([session.info.cols, session.info.rows]).toEqual([80, 24]);
@@ -253,7 +291,7 @@ describe('PtySession.nudgeRepaint failed restore (Issue #2164)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     client.landing = [true, false];
 
-    expect(await session.nudgeRepaint(FAST)).toBe('unavailable');
+    expect(await session.nudgeRepaint(FAST)).toBe('restore-failed');
     client.emit('exit', { code: 0, signal: null });
     await wait(80);
     expect(client.resizeCalls.map((c) => c.rows)).toEqual([23, 24]);
@@ -270,7 +308,7 @@ describe('PtySession.nudgeRepaint failed restore (Issue #2164)', () => {
     vi.spyOn(console, 'warn').mockImplementation((m: unknown) => void warns.push(String(m)));
     client.landing = [true, false, false, false, false];
 
-    expect(await session.nudgeRepaint(FAST)).toBe('unavailable');
+    expect(await session.nudgeRepaint(FAST)).toBe('restore-failed');
     await wait(100);
     expect(client.resizeCalls.map((c) => c.rows)).toEqual([23, 24, 24, 24, 24]);
     expect(warns.some((w) => w.includes('sess-nudge') && w.includes('80x23') && w.includes('80x24'))).toBe(true);

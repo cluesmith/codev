@@ -187,13 +187,14 @@ export type ReplaySnapshotResult =
 
 /**
  * What {@link PtySession.nudgeRepaint} did (Issue #2164): `drew` — the app wrote output after
- * the shrink and has gone quiet, so the mirror holds a fresh frame; `silent` — the size was
- * changed and restored but the app wrote nothing; `not-armed` — the app has drawn since Tower
- * attached it, or this attach was already nudged; `unavailable` — the process has exited (or
- * waits to be restarted, or its relaunch is held), no live process took the resize, or the
- * restore could not be sent (it is then retried in the background).
+ * a resize and has gone quiet, so the mirror holds a fresh frame; `silent` — the size was
+ * changed and restored but the app wrote nothing; `restore-failed` — the size was changed but
+ * the restore could not be sent (it is retried in the background); `not-armed` — the app has
+ * drawn since Tower attached it, this attach was already nudged, or a nudge is in progress;
+ * `unavailable` — nothing was changed and the nudge stays armed: the process has exited (or
+ * waits to be restarted, or its relaunch is held), or the first resize could not be sent.
  */
-export type RepaintNudgeOutcome = 'drew' | 'silent' | 'not-armed' | 'unavailable';
+export type RepaintNudgeOutcome = 'drew' | 'silent' | 'restore-failed' | 'not-armed' | 'unavailable';
 
 /** How long {@link PtySession.nudgeRepaint} waits at each step (Issue #2164). */
 export interface RepaintNudgeTiming {
@@ -274,6 +275,8 @@ export class PtySession extends EventEmitter {
   // cleared by the first live output byte (the app has drawn since Tower attached it, so the
   // mirror holds that drawing) and by the nudge itself (once per attach).
   private _repaintNudgeArmed = false;
+  // Issue #2164: a nudge is between its two resizes; a second concurrent call does nothing.
+  private _repaintNudgeInFlight = false;
   private exitCode: number | undefined;
   private logFd: number | null = null;
   private logBytes: number = 0;
@@ -913,36 +916,54 @@ export class PtySession extends EventEmitter {
    *
    * The wiggle shrinks by one row; a terminal already at the one-row minimum grows by one row
    * instead. No wiggle at all for a process that has exited, including one waiting to be
-   * restarted or whose relaunch is held: `'unavailable'`, and the relaunched app draws afresh.
+   * restarted or whose relaunch is held: `'unavailable'`, and the relaunched app draws afresh
+   * (its output disarms the nudge).
    *
-   * The restore waits for the app's first output after the first resize: an app that reads the
-   * size only after both resizes have landed sees no change and draws nothing (measured). If the
-   * app writes nothing within `firstOutputMs` the size is restored anyway and the result is
-   * `'silent'`. The restore goes to the REQUESTED geometry, so a resize somebody else asked for
-   * meanwhile is what the terminal ends at. A restore that cannot be sent is retried a few
-   * times over seconds ({@link REPAINT_RESTORE_RETRY_MS}), each attempt logged, and a final
+   * The restore waits for the app's redraw after the first resize to start and finish: an app
+   * that reads the size only after both resizes have landed sees no change and draws nothing
+   * (measured). If the app writes nothing within `firstOutputMs` the size is restored anyway.
+   * The restore is a size change too, so its redraw is waited for the same way; the whole nudge
+   * is capped at `maxMs`. The restore goes to the REQUESTED geometry, so a resize somebody else
+   * asked for meanwhile is what the terminal ends at. A restore that cannot be sent is retried a
+   * few times over seconds ({@link REPAINT_RESTORE_RETRY_MS}), each attempt logged, and a final
    * failure is a warning naming the terminal; it also stays outstanding for `attachShellper`'s
-   * re-assert (Issue #1482). The result is then `'unavailable'`. No byte is written to the
-   * app's input.
+   * re-assert (Issue #1482). The result is then `'restore-failed'`. The arm is spent only once
+   * the first resize has landed. No byte is written to the app's input.
    */
   async nudgeRepaint(timing: RepaintNudgeTiming = REPAINT_NUDGE_TIMING): Promise<RepaintNudgeOutcome> {
-    if (!this._repaintNudgeArmed) return 'not-armed';
-    this._repaintNudgeArmed = false;
+    if (!this._repaintNudgeArmed || this._repaintNudgeInFlight) return 'not-armed';
+    // Nothing is attempted, and the arm is kept for a later pass, while the process is not
+    // running or the shrink cannot be sent (a socket blip): spending it here would leave the
+    // session in #2164's state with no second chance, since the in-place reconnect never re-arms.
     if (this.status !== 'running' || this._relaunchHeld || this._restartCancelFn !== null) return 'unavailable';
     const cols = this.cols;
     const rows = this.rows;
-    const startedAt = Date.now();
+    const deadline = Date.now() + timing.maxMs;
+    const left = (): number => Math.max(0, deadline - Date.now());
     const bytesBefore = this.bytesWritten;
-
     if (!this.applyGeometry(cols, rows >= 2 ? rows - 1 : rows + 1)) return 'unavailable';
-    const drew = await this.waitForOutputAfter(bytesBefore, timing.firstOutputMs);
-    if (!this.restoreRequestedGeometry()) {
-      this.retryRestore(0, timing.restoreRetryMs);
-      return 'unavailable';
+    this._repaintNudgeArmed = false; // the size changed: this attach's one nudge is spent
+    this._repaintNudgeInFlight = true;
+    try {
+      // The app's answer to the first resize, then its end, so the restore is a second change the
+      // app sees on its own rather than one folded into a redraw still in progress.
+      let drew = await this.waitForOutputAfter(bytesBefore, Math.min(timing.firstOutputMs, left()));
+      if (drew) await this.waitForQuiet(timing.quietMs, left());
+      const bytesBeforeRestore = this.bytesWritten;
+      if (!this.restoreRequestedGeometry()) {
+        this.retryRestore(0, timing.restoreRetryMs);
+        return 'restore-failed';
+      }
+      // The restore is a real size change too: wait for that redraw and its end, or the screen
+      // read next could be the shrunken frame re-wrapped to the restored size.
+      if (await this.waitForOutputAfter(bytesBeforeRestore, Math.min(timing.firstOutputMs, left()))) {
+        drew = true;
+        await this.waitForQuiet(timing.quietMs, left());
+      }
+      return drew ? 'drew' : 'silent';
+    } finally {
+      this._repaintNudgeInFlight = false;
     }
-    if (!drew) return 'silent';
-    await this.waitForQuiet(timing.quietMs, Math.max(0, timing.maxMs - (Date.now() - startedAt)));
-    return 'drew';
   }
 
   /**
