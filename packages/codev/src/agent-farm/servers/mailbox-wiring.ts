@@ -546,22 +546,31 @@ export function formatOwnerNoticeBody(
  */
 export interface NoSessionFacts {
   /**
-   * Tower's workspace registry still lists a terminal for the builder, though no live session is
-   * behind it: the session ended without being stopped. False when none is listed: the builder
-   * is stopped (its terminal closed, or not resumed since a Tower restart).
+   * What the recipient is, from Tower's registry: a `builder` has a builder row or a builder
+   * terminal; a `shell` is a shell terminal (a shell exists only as one); `other` is neither, such
+   * as a shell whose terminal is gone. Only a builder has a resume command.
+   */
+  kind: 'builder' | 'shell' | 'other';
+  /**
+   * Tower's workspace registry still lists a terminal for it, though no live session is behind
+   * it: the session ended without being stopped. False when none is listed: a builder is then
+   * stopped (its terminal closed, or not resumed since a Tower restart).
    */
   listed: boolean;
-  /** The command that starts it again: `afx spawn <issue|id> --resume`. */
-  resume: string;
+  /** A builder's command to start it again, `afx spawn <issue|id> --resume`; null for any other. */
+  resume: string | null;
 }
 
 /** {@link NoSessionFacts} for a builder, from the workspace registry and its builder row. */
 function noSessionFacts(workspacePath: string, toAgent: string): NoSessionFacts {
-  const issue = getBuilder(toAgent, workspacePath)?.issueNumber;
-  return {
-    listed: workspaceTerminalFor(workspacePath, toAgent) !== undefined,
-    resume: resumeCommandFor(toAgent, issue != null ? String(issue) : null),
-  };
+  const listed = workspaceTerminalFor(workspacePath, toAgent) !== undefined;
+  const entry = getWorkspaceTerminals().get(workspacePath);
+  const builder = getBuilder(toAgent, workspacePath);
+  if (builder !== null || entry?.builders.has(toAgent)) {
+    const issue = builder?.issueNumber;
+    return { kind: 'builder', listed, resume: resumeCommandFor(toAgent, issue != null ? String(issue) : null) };
+  }
+  return { kind: entry?.shells.has(toAgent) ? 'shell' : 'other', listed, resume: null };
 }
 
 /**
@@ -569,7 +578,9 @@ function noSessionFacts(workspacePath: string, toAgent: string): NoSessionFacts 
  * so nothing at a terminal delivers it, and `afx interrupt` (there is no session to interrupt) is
  * never named. A stopped builder's hold is by design: said once, as held until it is resumed, and
  * not as stuck. A builder whose listed session is not running was never stopped, so that is the
- * stuck case, with the same remedy.
+ * stuck case, with the same remedy. A recipient that is not a builder (a shell) has no resume
+ * command: it is told what holds the mail, that nothing delivers it until it runs again, and where
+ * to read or dismiss it.
  */
 function noSessionNoticeBody(
   info: HeldOwnerNoticeInfo & { workspacePath: string; session?: NoSessionFacts },
@@ -580,8 +591,20 @@ function noSessionNoticeBody(
   if (session === undefined) {
     throw new Error(`owner notice about ${info.toAgent}: a no-live-pty hold needs its session facts`);
   }
-  const where = `builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}`;
   const held = `${info.heldCount} ${plural} held ~${mins}m (no-live-pty)`;
+  // Not a builder (a shell is addressable too): no resume command exists, so none is offered.
+  if (session.kind !== 'builder') {
+    const who = session.kind === 'shell' ? `shell '${info.toAgent}'` : `'${info.toAgent}'`;
+    return (
+      `Messages for ${who} @ ${path.basename(info.workspacePath)} are held: it has no running session, ` +
+      `so nothing delivers them until it runs again. ${held}. It is not a builder, so there is no ` +
+      `resume command. 'afx inbox' lists them, to read or dismiss.`
+    );
+  }
+  if (session.resume === null) {
+    throw new Error(`owner notice about builder ${info.toAgent}: its session facts carry no resume command`);
+  }
+  const where = `builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}`;
   if (!session.listed) {
     return (
       `Messages for ${where} are held until it is resumed: it has no running session. ${held}. ` +
@@ -650,11 +673,17 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   broadcastHeldStateChange(info.workspacePath);
   // Deliver the notice promptly through the SAME gate (it holds if the architect is busy).
   void ensureDrainer().scheduleDrain(owner.workspacePath, owner.agent);
-  // A stopped builder's hold is by design (Issue #2182): logged as what it is, not as starvation.
-  const stopped = session !== undefined && !session.listed;
+  // A stopped builder's hold is by design (Issue #2182), and a recipient that is not a builder has
+  // nothing to resume: each is logged as what it is, not as starvation.
+  const kind =
+    session === undefined || (session.kind === 'builder' && session.listed)
+      ? 'STARVATION'
+      : session.kind === 'builder'
+        ? 'held-until-resumed'
+        : 'held-no-session';
   log(
-    stopped ? 'INFO' : 'WARN',
-    `[inbox] ${stopped ? 'held-until-resumed' : 'STARVATION'} notice → ${owner.agent} about ${info.toAgent} @ ${path.basename(info.workspacePath)} ` +
+    kind === 'STARVATION' ? 'WARN' : 'INFO',
+    `[inbox] ${kind} notice → ${owner.agent} about ${info.toAgent} @ ${path.basename(info.workspacePath)} ` +
       `(${info.heldCount} held ~${Math.round(info.ageMs / 1000)}s, ${formatVerdict(info.reason, info.detail)}` +
       `${info.streak > 1 ? `, streak ${info.streak}` : ''})`,
   );

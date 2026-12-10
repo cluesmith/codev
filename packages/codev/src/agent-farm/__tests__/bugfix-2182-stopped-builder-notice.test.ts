@@ -103,6 +103,7 @@ describe('Issue #2182 — a stopped builder\'s held message is noticed once, as 
     getGlobalDb();
     logged.length = 0;
     getWorkspaceTerminalsEntry(WS).builders.clear();
+    getWorkspaceTerminalsEntry(WS).shells.clear();
     setArchitectByName(WS, 'main', { name: 'main', cmd: 'claude', startedAt: '2026-01-01T00:00:00.000Z' });
   });
 
@@ -265,6 +266,61 @@ describe('Issue #2182 — a stopped builder\'s held message is noticed once, as 
     expect(noticesAbout('bugfix-9008')).toHaveLength(2);
   });
 
+  it('a shell Tower still lists but that is not running is told no builder command (it has none)', async () => {
+    // A shell exists only as its terminal: listed, nothing live behind it, and no builder row.
+    getWorkspaceTerminalsEntry(WS).shells.set('shell-7', 'terminal-that-is-gone');
+    holdOne('shell-7', 10 * MINUTE);
+
+    const d = drainer();
+    d.start(ports(), getGlobalDb());
+    await ticks(d, 2);
+    d.stop();
+
+    const sent = noticesAbout('shell-7');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toContain("Messages for shell 'shell-7'");
+    expect(sent[0].body).toContain('nothing delivers them until it runs again');
+    expect(sent[0].body).toContain("'afx inbox' lists them, to read or dismiss");
+    expect(sent[0].body).not.toContain('afx spawn');
+    expect(sent[0].body).not.toContain("builder 'shell-7'"); // never called a builder
+    expect(sent[0].body).not.toContain('resumed');
+    expect(sent[0].body).not.toContain('interrupt');
+    expect(logged.some(([level, m]) => level === 'INFO' && m.includes('held-no-session notice') && m.includes('shell-7'))).toBe(true);
+  });
+
+  it('a recipient that is neither a listed shell nor a builder is given no resume command either', async () => {
+    holdOne('gone-shell-8', 10 * MINUTE); // no builder row, no terminal of any kind listed
+
+    const d = drainer();
+    d.start(ports(), getGlobalDb());
+    await ticks(d, 2);
+    d.stop();
+
+    const sent = noticesAbout('gone-shell-8');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toContain("Messages for 'gone-shell-8'");
+    expect(sent[0].body).toContain('there is no resume command');
+    expect(sent[0].body).not.toContain('afx spawn');
+  });
+
+  it('PINNED, accepted limit (not a bug): a dismissed remote row from the notice tells the same episode once more', () => {
+    // A finished row from another Tower with no release recorded covers nothing, because it may
+    // have been held for release at a moment no column records. So when it is the row that
+    // carried the notice moment, the check finds a gap that was not there: one notice too many,
+    // never one too few. The architect accepted this as it stands, with no schema change
+    // (2026-12-10). If this starts failing with 1, the trade-off has changed: decide it, don't
+    // just update the number.
+    registerBuilder('bugfix-9009', '9009');
+    const remote = heldSince('bugfix-9009', 60 * MINUTE);
+    fromAnotherTower(remote);
+    noticeSent('bugfix-9009', 50 * MINUTE);
+    heldSince('bugfix-9009', 40 * MINUTE); // local mail arrives: the episode goes on
+    expect(mailbox.dismiss(getGlobalDb(), remote, Date.now() - 30 * MINUTE)).toBe(true);
+
+    expect(noticePass('bugfix-9009')).toBe(true); // a Tower restart's first notice pass
+    expect(noticesAbout('bugfix-9009')).toHaveLength(2);
+  });
+
   it('once the episode ended (all its mail resolved), new held mail is a new episode and is told', async () => {
     registerBuilder('bugfix-9003', '9003');
     const first = heldSince('bugfix-9003', 60 * MINUTE);
@@ -301,12 +357,27 @@ describe('Issue #2182 — formatOwnerNoticeBody for a no-live-pty hold', () => {
   });
 
   it('words a stopped builder as held until resumed, once, with no terminal command', () => {
-    const body = formatOwnerNoticeBody({ ...base, session: { listed: false, resume: 'afx spawn 9004 --resume' } });
+    const body = formatOwnerNoticeBody({ ...base, session: { kind: 'builder', listed: false, resume: 'afx spawn 9004 --resume' } });
     expect(body).toBe(
       "Messages for builder 'bugfix-9004' @ quillon are held until it is resumed: it has no running session. " +
         '2 messages held ~20m (no-live-pty). Nothing is stuck: a stopped builder\'s messages are kept and ' +
         "delivered when it runs again, and this is said once. To deliver them: 'afx spawn 9004 --resume'. " +
         "'afx inbox' lists what is waiting.",
+    );
+  });
+
+  it('words a shell truthfully: what holds it, nothing delivers until it runs, no resume command', () => {
+    const body = formatOwnerNoticeBody({ ...base, toAgent: 'shell-3', session: { kind: 'shell', listed: true, resume: null } });
+    expect(body).toBe(
+      "Messages for shell 'shell-3' @ quillon are held: it has no running session, so nothing delivers " +
+        'them until it runs again. 2 messages held ~20m (no-live-pty). It is not a builder, so there is no ' +
+        "resume command. 'afx inbox' lists them, to read or dismiss.",
+    );
+  });
+
+  it('refuses a builder with no resume command rather than word it without one', () => {
+    expect(() => formatOwnerNoticeBody({ ...base, session: { kind: 'builder', listed: false, resume: null } })).toThrow(
+      /carry no resume command/,
     );
   });
 });
