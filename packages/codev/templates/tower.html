@@ -1701,7 +1701,8 @@
       }
 
       // Issue #2180: another Tower signed in with this registration, and this one retries slowly.
-      // The words and the remedy are the Tower's own (`notice`); Connect tries again at once.
+      // The words and the remedy are the Tower's own (`notice`). Issue #2193: Try now tries again at
+      // once with this registration; Re-register… is the new registration, named as such.
       if (status.state === 'displaced') {
         // Issue #2180: a displaced Tower retries on a slow curve; say when, on the viewer's clock.
         const next = cloudClock(status.nextAttemptAt);
@@ -1710,7 +1711,8 @@
           <span class="cloud-status" title="${escapeHtml(status.notice)}">
             <span class="cloud-dot cloud-dot--red"></span>
             another Tower took this registration${retry}
-            <button class="cloud-btn" onclick="cloudConnect()" ${cloudLoading ? 'disabled' : ''}>Connect</button>
+            <button class="cloud-btn" onclick="cloudRetry()" ${cloudLoading ? 'disabled' : ''} title="Try the connection again now with this Tower's registration">Try now</button>
+            <button class="cloud-btn" onclick="cloudConnect()" ${cloudLoading ? 'disabled' : ''} title="Register this Tower with Codev Cloud afresh">Re-register…</button>
           </span>`;
         return;
       }
@@ -1758,18 +1760,44 @@
         return;
       }
 
-      // Disconnected; flapping or rate limited says so, in the Tower's words (#2180)
+      // Disconnected; flapping or rate limited says so, in the Tower's words (#2180). Registered, so
+      // Try now retries this registration at once (#2193); Re-register… is the new registration.
       el.innerHTML = `
         <span class="cloud-status" title="${escapeHtml(status.notice)}">
           <span class="cloud-dot cloud-dot--gray"></span>
           ${flap || 'disconnected'}
-          <button class="cloud-btn" onclick="cloudConnect()" ${cloudLoading ? 'disabled' : ''}>Connect</button>
+          <button class="cloud-btn" onclick="cloudRetry()" ${cloudLoading ? 'disabled' : ''} title="Try the connection again now with this Tower's registration">Try now</button>
+          <button class="cloud-btn" onclick="cloudConnect()" ${cloudLoading ? 'disabled' : ''} title="Register this Tower with Codev Cloud afresh">Re-register…</button>
         </span>`;
     }
 
+    // A new registration: the dialog, so the user can review/change the name and service.
     async function cloudConnect() {
-      // Always show dialog so user can review/change preferences
       showConnectDialog();
+    }
+
+    // Issue #2193: try the connection again now with this Tower's registration (the body-less
+    // connect), keeping its waits, and say how the try ended.
+    async function cloudRetry() {
+      cloudLoading = true;
+      renderCloudStatus(lastCloudStatus);
+      try {
+        const res = await authFetch('./api/tunnel/connect', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showToast('Could not try again: ' + (data.error || ('HTTP ' + res.status)), 'error');
+        } else if (data.state === 'connected') {
+          showToast('Connected to Codev Cloud', 'success');
+        } else if (data.state === 'connecting') {
+          showToast('Still signing in to Codev Cloud');
+        } else {
+          showToast('Not connected: ' + (data.lastFailure || data.state), 'error');
+        }
+      } catch (err) {
+        showToast('Could not try again: ' + err.message, 'error');
+      }
+      cloudLoading = false;
+      refresh();
     }
 
     async function cloudDisconnect() {

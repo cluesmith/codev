@@ -1693,6 +1693,7 @@ afx tower register [options]
 ```
 
 **Options:**
+- `--retry` - Try the cloud connection again now with this Tower's registration, keeping its waits: no new registration and no question. Says plainly when the Tower is not registered, and how the try ended. For a Tower that another Tower displaced, or that the service refused as rate limited or whose link flapped, once the cause is gone (the Tower page's **Try now** does the same)
 - `--reauth` - Re-authenticate without changing tower name
 - `--claim` - Take the name back from a disconnected tower you own, instead of registering as `<name>-2`
 - `--headless` - Sign in with a code entered on any device (Issue #2108). The default when no browser can be opened here: an SSH session (`SSH_CONNECTION` or `SSH_TTY` set), or Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`

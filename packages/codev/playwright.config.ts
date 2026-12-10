@@ -50,8 +50,8 @@ export const FILE_VIEWER_SUITE = '**/bugfix-2055-viewers-through-prefix.test.ts'
 export const PASTE_LIMIT_SUITE = '**/bugfix-2161-paste-limit.test.ts';
 
 /**
- * The Peers panel suite and the held-count suite (Spec 1967), and the dialog-state suite (Issue
- * #2146), run only through `playwright.peers.config.ts`, which starts a fresh Tower on a throwaway
+ * The Peers panel suite and the held-count suite (Spec 1967), the dialog-state suite (Issue
+ * #2146) and the Try now suite (Issue #2193), run only through `playwright.peers.config.ts`, which starts a fresh Tower on a throwaway
  * port with directories of its own. Each route-mocks what it asserts, but the page comes from
  * whatever Tower serves it, and this config may reuse the live one on port 4100. The nightly
  * `dashboard-e2e.yml` runs them in a step of their own.
@@ -60,6 +60,7 @@ export const PEERS_SUITE = [
   '**/peers-panel.test.ts',
   '**/spec-1313-held-count-indicator.test.ts',
   '**/bugfix-2146-dialog-state.test.ts',
+  '**/bugfix-2193-try-now.test.ts',
 ];
 
 /**

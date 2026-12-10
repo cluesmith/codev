@@ -173,8 +173,9 @@ export interface TunnelPeerOptions {
  * `displaced` (issue #2180): the service closed the current connection because another Tower
  * signed in with this registration. Any retry takes the registration back from the Tower that
  * holds it, so the client retries on a slow curve only (DISPLACED_RETRY_DELAYS_MS), and every
- * failed attempt meanwhile stays `displaced`. A new client (a Tower restart, Connect,
- * `afx tower connect`) tries at once.
+ * failed attempt meanwhile stays `displaced`. A person tries at once with `retryNow()` (issue
+ * #2193: `afx tower connect --retry`, the page's Try now), which keeps the curve's place; a Tower
+ * restart makes a new client, which starts the curve over.
  */
 export type TunnelState = 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'displaced';
 
@@ -999,6 +1000,24 @@ export class TunnelClient {
     this.destroyed = false;
     this.clearReconnectTimer();
     this.doConnect();
+  }
+
+  /**
+   * Issue #2193: try again at once, on a person's word. What the waits are made of is kept: a
+   * displaced Tower's place on the slow curve, the rate-limit count, the back-off. An attempt that
+   * fails is scheduled from them like any other, and a refusal counts toward them, so a try never
+   * shortens the wait the next refusal brings, nor loses the curve's place.
+   *
+   * Returns false, and does nothing, while connected or signing in, once disconnected on purpose
+   * or deregistered, and while the auth breaker holds (`resetCircuitBreaker` is its way out).
+   */
+  retryNow(): boolean {
+    if (this.destroyed || this.state === 'connecting' || this.state === 'connected' || this.state === 'auth_failed' || this.state === 'deregistered') {
+      return false;
+    }
+    this.clearReconnectTimer();
+    this.doConnect('trying again at once, on request');
+    return true;
   }
 
   /**

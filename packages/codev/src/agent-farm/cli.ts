@@ -10,7 +10,7 @@ import { start, stop } from './commands/index.js';
 import { towerStart, towerStop, towerLog } from './commands/tower.js';
 import { towerSweepHusks } from './commands/tower-sweep-husks.js';
 import { ideStart, ideStop, ideStatus, ideInstall } from './commands/ide.js';
-import { towerRegister, towerDeregister, towerCloudStatus, renderTimeReporting } from './commands/tower-cloud.js';
+import { towerRegister, towerRetry, towerDeregister, towerCloudStatus, renderTimeReporting } from './commands/tower-cloud.js';
 import { logger } from './utils/logger.js';
 import { setCliOverrides } from './utils/config.js';
 import { getTowerClient } from './lib/tower-client.js';
@@ -1622,11 +1622,12 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   const connectAction = async (options: {
     reauth?: boolean; claim?: boolean; headless?: boolean; name?: string; service?: string; port?: string;
     allowCoordinator?: boolean; denyCoordinator?: boolean; aHumanExplicitlyApprovedThis?: boolean;
+    retry?: boolean;
   }) => {
     // The exit is outside the try: an exit is not an error to report (a stubbed exit throws).
     let exitCode: number;
     try {
-      exitCode = await towerRegister({
+      exitCode = options.retry ? await towerRetry({ port: portOption(options.port) }) : await towerRegister({
         reauth: options.reauth,
         claim: options.claim,
         headless: options.headless,
@@ -1655,6 +1656,9 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   };
 
   const connectOptions = (cmd: Command) => cmd
+    // Issue #2193: a registered Tower's way to try its connection now, never a new registration
+    .addOption(new Option('--retry', 'Try the cloud connection again now with this Tower\'s registration (no new registration; says when it is not registered)')
+      .conflicts(['reauth', 'claim', 'name', 'service']))
     .option('--reauth', 'Update API key without changing tower name')
     .option('--claim', 'Take the name back from a disconnected tower you own, instead of registering as <name>-2')
     // --headless before --no-headless leaves it unset by default: towerRegister then decides

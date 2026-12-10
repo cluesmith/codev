@@ -385,6 +385,23 @@ export interface TowerTunnelStatus {
   timeReporting?: TimeReporting | null;
 }
 
+/** Longer than the 8 s a retry's answer waits for its attempt (issue #2193). */
+const TUNNEL_RETRY_TIMEOUT_MS = 20_000;
+
+/**
+ * Issue #2193: the answer to a retry of the cloud connection, `POST /api/tunnel/connect` with no
+ * body. `tried` is false when nothing was tried (already connected or signing in); it is absent,
+ * with only `state`, when the Tower had no connection of its own to retry and started a new one.
+ */
+export interface TowerTunnelRetry {
+  success: boolean;
+  tried?: boolean;
+  state: string;
+  lastFailure?: string | null;
+  nextAttemptAt?: string | null;
+  notice?: string | null;
+}
+
 export interface TowerStatus {
   instances?: Array<{ workspaceName: string; running: boolean; terminals: unknown[] }>;
   /** The Machine Manager's state (Spec 2041). Absent from a Tower that predates it. */
@@ -1754,6 +1771,15 @@ export class TowerClient {
 
   async signalTunnel(action: 'connect' | 'disconnect'): Promise<void> {
     await this.request(`/api/tunnel/${action}`, { method: 'POST' }).catch(() => {});
+  }
+
+  /**
+   * Issue #2193: a registered Tower tries its cloud connection again at once, keeping its waits, and
+   * answers with the attempt's outcome (it waits up to 8 s for it). A Tower that is not registered,
+   * or was deregistered, refuses with 400 and says so.
+   */
+  async retryTunnel(): Promise<TowerRequestResult<TowerTunnelRetry>> {
+    return this.request<TowerTunnelRetry>('/api/tunnel/connect', { method: 'POST' }, TUNNEL_RETRY_TIMEOUT_MS);
   }
 
   async getTunnelStatus(): Promise<TowerTunnelStatus | null> {
