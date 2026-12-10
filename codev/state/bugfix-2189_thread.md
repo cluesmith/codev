@@ -84,3 +84,18 @@ overrule. Keep that commit separable.
   #2189 commit: each escalated hold is judged by its own agent's newest detail, and both lines print
   when both kinds are held. An older Tower (no `heldReasons`) keeps the old global check. Two
   regression cases fail on the prior status.ts.
+
+## PR #2195, CMAP round 3 (2026-12-10)
+
+- codex APPROVE, claude APPROVE on the round-2 head. I took four of claude's small notes:
+  - Spec 2125 §7 now says the agents read's `--json` adds the reader's `words`. Folded into the
+    #2191 commit.
+  - The status line prints agent names through `printable()`.
+  - A `no-live-pty` hold served without session facts now throws. Before, it fell back to the
+    interrupt line, which is the very bug being fixed.
+  - Added a route-level test that `GET /api/overview` serves each hold's facts. It fails without
+    the `handleOverview` line.
+  The last three are folded into the #2189 commit.
+- Not done, offered to main: an escalated `no-profile` hold still gets the stuck-composer line in
+  `afx status`. The brief did not list it. Its words (`noProfileCauses`) need the agent kind, which
+  the overview does not serve for that reason.
