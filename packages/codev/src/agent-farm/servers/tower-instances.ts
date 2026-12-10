@@ -1065,7 +1065,7 @@ export async function launchInstance(workspacePath: string): Promise<{
  * never signalled, only its child was, through the PtySession) and it is still
  * running. Null for a terminal with no shellper.
  */
-export async function endTerminal(
+async function endTerminal(
   manager: TerminalManager,
   terminalId: string,
 ): Promise<{ found: boolean; shellperEnded: boolean | null }> {
@@ -1730,6 +1730,7 @@ export async function removeArchitect(
           await reapShellpers(zombiePids, { startTimes: zombieIdentities.startTimes, jobNames: zombieIdentities.jobNames });
         } catch (err) {
           reapError = ` (${(err as Error).message})`;
+          _deps.log('WARN', `Zombie shellper reap for architect '${name}' incomplete: ${(err as Error).message}`);
         }
         const survivors = zombiePids.filter((pid) => processAlive(pid));
         if (survivors.length > 0) {
