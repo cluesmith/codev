@@ -22,7 +22,7 @@
  * - not registered: deregistered refuses with no call; a key C rejects refuses the same way.
  */
 
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi, onTestFailed } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -262,9 +262,14 @@ class Pipeline {
 let p: Pipeline | null = null;
 
 async function pipeline(limits: Partial<StandInLimits> = {}): Promise<Pipeline> {
-  p = new Pipeline(limits);
-  await p.start();
-  return p;
+  const made = new Pipeline(limits);
+  p = made;
+  // A failing case prints what S and R logged: a message held mid-drain names its reason there.
+  onTestFailed(() => {
+    console.log(`S and R logged, oldest first:\n${made.logs.join('\n')}`);
+  });
+  await made.start();
+  return made;
 }
 
 afterEach(async () => {

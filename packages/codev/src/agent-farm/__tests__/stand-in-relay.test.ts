@@ -15,6 +15,8 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest';
 import http from 'node:http';
 import http2 from 'node:http2';
+import net from 'node:net';
+import { once } from 'node:events';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -1212,6 +1214,44 @@ describe('records', () => {
     });
     expect(relay.calls[0].forward?.payload.equals(PAYLOAD)).toBe(true);
   });
+});
+
+// ===========================================================================
+// Idle connections
+// ===========================================================================
+
+describe('idle connections', () => {
+  /** Past the idle window Node's HTTP server closes a keep-alive connection after, by default. */
+  const IDLE_MS = http.createServer().keepAliveTimeout + 1_000;
+
+  it("keeps a connection that sat idle past Node's default window: only its client closes one (#2069)", async () => {
+    const socket = net.connect(relay.port, '127.0.0.1');
+    try {
+      await once(socket, 'connect');
+      let closed = false;
+      const markClosed = () => {
+        closed = true;
+      };
+      socket.on('end', markClosed);
+      socket.on('close', markClosed);
+      let received = '';
+      socket.on('data', (chunk: Buffer) => {
+        received += chunk.toString('latin1');
+      });
+      const answers = () => received.split('HTTP/1.1 404 ').length - 1;
+      const ask = 'GET /nowhere HTTP/1.1\r\nHost: stand-in\r\n\r\n';
+
+      socket.write(ask);
+      expect(await waitFor(async () => answers() === 1, 5_000, 10)).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, IDLE_MS));
+      expect(closed).toBe(false);
+      socket.write(ask);
+      expect(await waitFor(async () => answers() === 2, 5_000, 10)).toBe(true);
+      expect(closed).toBe(false);
+    } finally {
+      socket.destroy();
+    }
+  }, IDLE_MS + 15_000);
 });
 
 // ===========================================================================
