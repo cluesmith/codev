@@ -1,0 +1,49 @@
+# THROWAWAY (issue #2161): an over-limit pasted image through the stand-in relay into a scratch Tower,
+# per Node version. Removed before merge.
+name: bugfix-2161 paste through tunnel
+
+on:
+  push:
+    branches: [builder/bugfix-2161]
+    paths:
+      - .github/workflows/bugfix-2161-paste-through-tunnel.yml
+      - packages/codev/src/agent-farm/__tests__/bugfix-2161-paste-through-tunnel.e2e.test.ts
+
+permissions:
+  contents: read
+
+jobs:
+  paste:
+    name: node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22.23.5, 26.15.0]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        uses: ./.github/actions/install-deps
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Check node-pty loads
+        run: node scripts/ci/check-node-pty.mjs
+      - name: Build sdk package
+        working-directory: packages/sdk
+        run: pnpm build
+      - name: Build core package
+        working-directory: packages/core
+        run: pnpm build
+      - name: Build package
+        working-directory: packages/codev
+        run: pnpm build
+      - name: Over-limit paste-image through the tunnel
+        working-directory: packages/codev
+        run: |
+          node --version
+          for run in 1 2 3; do
+            echo "run $run" >> "$RUNNER_TEMP/paste.txt"
+            PASTE_OUT="$RUNNER_TEMP/paste.txt" pnpm exec vitest run --config vitest.e2e.config.ts src/agent-farm/__tests__/bugfix-2161-paste-through-tunnel.e2e.test.ts || echo "vitest exit=$?" >> "$RUNNER_TEMP/paste.txt"
+          done
+          cat "$RUNNER_TEMP/paste.txt" | tee "$GITHUB_STEP_SUMMARY"
