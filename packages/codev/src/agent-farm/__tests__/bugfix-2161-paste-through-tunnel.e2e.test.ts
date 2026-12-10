@@ -12,8 +12,10 @@
  *
  * Before the fix in this file's commit, the tunnel client's local request closed under the rest
  * of the upload (Tower's refusal is complete, with `Connection: close`) and the tunnel stream
- * hung half-open for good. Set PASTE_OUT to a file to have each case's numbers appended to it,
- * with the tunnel client's local requests for a stream that hangs.
+ * hung half-open for good. The fast cells run only where Node carries a fast body answered early
+ * (helpers/node-limits.ts: CI's current-Node job); the slow ones everywhere. Set PASTE_OUT to a
+ * file to have each case's numbers appended to it, with the tunnel client's local requests for a
+ * stream that hangs.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import http from 'node:http';
@@ -25,6 +27,7 @@ import { TunnelClient } from '../lib/tunnel-client.js';
 import { encodeReceiverAnswer } from '../peer/contract.js';
 import { StandInRelay, type StandInTower } from './helpers/stand-in-relay.js';
 import { startTower, encodeWorkspacePath, waitFor, type TowerHandle } from './helpers/tower-test-utils.js';
+import { NODE_CARRIES_FAST_EARLY_ANSWERS } from './helpers/node-limits.js';
 
 const MiB = 1024 * 1024;
 
@@ -185,8 +188,10 @@ async function inARowThenOrdinary(label: string, path: string, upload: { bytes: 
 
 const MiB_CASES: Array<['fast' | 'slow', number]> = [['fast', 12], ['fast', 40], ['slow', 12], ['slow', 40]];
 
-describe.skipIf(!process.env.PASTE_OUT)('an over-limit pasted image through the tunnel (#2161)', () => {
-  it.each(MiB_CASES)('%s, %i MiB, 10 in a row: each refused with a whole 413 and closed, then an ordinary GET and POST on the same session', async (pace, mib) => {
+const unless = (pace: 'fast' | 'slow') => pace === 'fast' && !NODE_CARRIES_FAST_EARLY_ANSWERS;
+
+describe('an over-limit pasted image through the tunnel (#2161)', () => {
+  for (const [pace, mib] of MiB_CASES) it.skipIf(unless(pace))(`${pace}, ${mib} MiB, 10 in a row: each refused with a whole 413 and closed, then an ordinary GET and POST on the same session`, async () => {
     const pastePath = `/workspace/${encodeWorkspacePath(workspace)}/api/paste-image`;
     const { outcomes, get, post, sameSession } = await inARowThenOrdinary(`paste-image ${pace} ${mib} MiB x10`, pastePath, { bytes: mib * MiB, pace }, 10);
     expect(outcomes.map(describeOutcome)).toEqual(Array(10).fill('413/answered/rst 0'));
@@ -197,7 +202,7 @@ describe.skipIf(!process.env.PASTE_OUT)('an over-limit pasted image through the 
     expect(output).not.toMatch(/Uncaught exception|Unhandled rejection/);
   }, 300_000);
 
-  it.each([['fast', 12], ['slow', 12]] as Array<['fast' | 'slow', number]>)('an early 404 from a route that never reads the body, %s, %i MiB, 5 in a row, then an ordinary GET and POST', async (pace, mib) => {
+  for (const [pace, mib] of [['fast', 12], ['slow', 12]] as Array<['fast' | 'slow', number]>) it.skipIf(unless(pace))(`an early 404 from a route that never reads the body, ${pace}, ${mib} MiB, 5 in a row, then an ordinary GET and POST`, async () => {
     const { outcomes, get, post, sameSession } = await inARowThenOrdinary(`early 404 ${pace} ${mib} MiB x5`, `/workspace/${encodeWorkspacePath(workspace)}/api/no-such-route`, { bytes: mib * MiB, pace }, 5);
     expect(outcomes.map(describeOutcome)).toEqual(Array(5).fill('404/answered/rst 0'));
     expect(describeOutcome(get)).toBe('200/answered/rst 0');
