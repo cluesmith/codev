@@ -55,3 +55,11 @@ opened (Problem / Root cause / Fix / Testing) and recorded with porch. CMAP: cod
 never showed for a finished project before this change either; I removed only the CURRENT line and
 the banner. (2) `isTerminalPhase` is id-based, already true across next/readStatusPr/repair, and
 matching them is the point.
+
+## Gate approved, merge (2026-12-10)
+
+CI: all 11 checks green on 4739ca3. The human approved the pr gate (relayed by the architect,
+ruling main-222, 23:53 UTC). Merged origin/main into the branch (37 commits behind, clean, nothing
+in porch/ changed upstream; the regression test still passes), then ran
+`porch approve bugfix-2206 pr --a-human-explicitly-approved-this`. Next: porch's final record and
+its merge task, merging the head it names once checks are green and `codev check pr` is CLEAR.
