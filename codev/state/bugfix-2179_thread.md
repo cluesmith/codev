@@ -149,3 +149,13 @@ for the force-stop help text.
   with reasons in the PR: a cap on the 5 s re-read (Tower bounds each reader's first attempt at
   10 to 20 s, so "reading" ends by itself), a rate limit on OSC 52 writes (each needs the pane the
   person is looking at; a flood does no more than one write).
+
+## CMAP round 2 and CI
+
+- Round 2: codex APPROVE (no issues), claude APPROVE (non-blocking notes; took the #2098 e2e
+  wait, now 25 s, and named the husk sweep and machine view in the PR).
+- Linux CI failed the #2118 stale-build test (passed on macOS): the stamp copied the real index,
+  so git's stat cache hid a same-size edit made in the same second. Fixed by an empty scratch
+  index (about 2 s); the test now makes that edit on purpose and fails without the fix everywhere.
+- Windows CLI run: doctor-drift's first test timed out at 30 s (the file's four tests take 18 s
+  on a passing run of another branch). Nothing in this PR is on doctor's path; watching the rerun.
