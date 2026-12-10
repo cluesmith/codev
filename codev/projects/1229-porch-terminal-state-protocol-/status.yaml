@@ -1,7 +1,7 @@
 id: '1229'
 title: porch-terminal-state-protocol-
 protocol: spir
-phase: verify
+phase: verified
 plan_phases:
   - id: state_write_safety
     title: 'Safe state writes: base guard, push remote, real-git test opt-in'
@@ -63,7 +63,7 @@ build_complete: true
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T21:22:56.692Z'
+updated_at: '2026-12-10T21:22:59.397Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
