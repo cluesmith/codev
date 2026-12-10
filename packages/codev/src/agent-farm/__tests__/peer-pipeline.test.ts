@@ -52,13 +52,14 @@ const T0 = Date.UTC(2026, 10, 21, 3, 34, 0, 0);
 const CODEV = '/work/codev';
 
 /**
- * Windows only: on the Windows runner this file runs about 75 times slower than on macOS
- * (145 s against 1.9 s); a 50-message backlog took about 16 s in one run there and passed its
- * former 30 s limit in another. The time is in SQLite commits: each message's transactions
- * at S and R wait on a sync to disk, and these test databases use SQLite's default rollback
- * journal (production's global.db is WAL). Measured per message on the runner: about 120 ms
- * in R's writes, 70 ms in S's outbox writes, 45 ms in the send, 5 ms in the stand-in's
- * loopback HTTP (phase 13). Each test there gets 120 s; POSIX keeps 30 s.
+ * Windows only: on the Windows runner this file runs far slower than on macOS, and the time is
+ * in SQLite commits: each message's transactions at S and R wait on a sync to disk. Under
+ * SQLite's default rollback journal that was, per message, about 120 ms in R's writes, 70 ms
+ * in S's outbox writes, 45 ms in the send and 5 ms in the stand-in's loopback HTTP (phase 13),
+ * and inside the full unit suite a 50-message backlog once ran past 120 s (#2069). The test
+ * databases are now journaled as production's global.db is (WAL): measured on windows-latest,
+ * the file alone took 13 to 18 s against 39 to 76 s, and inside the full suite a 50-message
+ * backlog case 3 to 27 s. Each test there gets 120 s; POSIX keeps 30 s.
  */
 const TEST_TIMEOUT = process.platform === 'win32' ? 120_000 : 30_000;
 if (process.platform === 'win32') vi.setConfig({ testTimeout: TEST_TIMEOUT });
@@ -107,6 +108,9 @@ class Pipeline {
     const dir = mkdtempSync(join(tmpdir(), `peer-pipeline-${name}-`));
     this.dirs.push(dir);
     const db = new Database(join(dir, 'global.db'));
+    // Journaled as production opens global.db (`db/index.ts`): WAL, a sync on every commit.
+    db.pragma('journal_mode = WAL');
+    db.pragma('synchronous = FULL');
     db.exec(GLOBAL_SCHEMA);
     setSwitch(db, 'on', T0 - MINUTE);
     return db;
