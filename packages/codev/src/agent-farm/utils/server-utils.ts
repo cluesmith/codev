@@ -23,28 +23,85 @@ export function escapeHtml(str: string): string {
 }
 
 /**
- * Read raw request body as a string with size limit.
+ * A request body over its reader's limit (#2161). The reader has stopped taking the body;
+ * the caller answers with `refuseOversizedBody(req, res)`.
+ */
+export class BodyTooLargeError extends Error {
+  constructor(readonly limit: number) {
+    super('Request body too large');
+    this.name = 'BodyTooLargeError';
+  }
+}
+
+/** How long a refused upload may go on before Tower closes the connection under it. */
+export const BODY_REFUSAL_LINGER_MS = 2_000;
+
+/**
+ * Refuse a request whose body is over its limit so that the client RECEIVES the refusal
+ * (#2161): 413 (or a route's own status for it) with `Connection: close`, then close. The
+ * whole answer is written at once, with
+ * its length, so the client has it complete while it is still sending; what it still sends is
+ * read and dropped, and the response is ended (Node then closes the connection) when the upload
+ * ends, or after BODY_REFUSAL_LINGER_MS. Closing while the client is still sending, as
+ * `req.destroy()` does, resets the connection, and a reset discards the 413 before the client
+ * has read it.
+ *
+ * The cost: a refused upload is read and dropped for up to BODY_REFUSAL_LINGER_MS instead of
+ * being cut at once, so a client can hold the connection that long per refused request. Every
+ * route using this is behind the local-key guard.
+ *
+ * It removes every `'data'` listener on `req`: the caller's own reader must stop, and the helper
+ * assumes nothing else taps the body. A route that does must re-attach its tap after this call.
+ */
+export function refuseOversizedBody(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  body: Record<string, unknown> = { error: 'Request body too large' },
+  status = 413,
+): void {
+  req.removeAllListeners('data');
+  req.resume();
+  if (res.headersSent) return;
+  const text = JSON.stringify(body);
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), Connection: 'close' });
+  res.write(text);
+  const close = (): void => {
+    clearTimeout(timer);
+    if (!res.writableEnded) res.end();
+  };
+  const timer = setTimeout(close, BODY_REFUSAL_LINGER_MS);
+  timer.unref();
+  if (req.complete) close();
+  req.once('end', close);
+  req.once('close', close);
+}
+
+/**
+ * Read raw request body as a string with size limit. Over the limit it stops taking the body
+ * and rejects with BodyTooLargeError, for the caller to answer with `refuseOversizedBody()`.
  */
 export function readBody(req: http.IncomingMessage, maxSize = 1024 * 1024): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    req.on('data', (chunk: Buffer) => {
+    const onData = (chunk: Buffer): void => {
       size += chunk.length;
       if (size > maxSize) {
-        reject(new Error('Request body too large'));
-        req.destroy();
+        req.removeListener('data', onData);
+        reject(new BodyTooLargeError(maxSize));
         return;
       }
       chunks.push(chunk);
-    });
+    };
+    req.on('data', onData);
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
     req.on('error', reject);
   });
 }
 
 /**
- * Parse JSON body from request with size limit
+ * Parse JSON body from request with size limit. Over the limit it stops taking the body and
+ * rejects with BodyTooLargeError, for the caller to answer with `refuseOversizedBody()`.
  * @param req - HTTP incoming message
  * @param maxSize - Maximum body size in bytes (default 1MB)
  */
@@ -56,16 +113,17 @@ export function parseJsonBody(req: http.IncomingMessage, maxSize = MAX_REQUEST_B
     const chunks: Buffer[] = [];
     let size = 0;
 
-    req.on('data', (data: Buffer | string) => {
+    const onData = (data: Buffer | string): void => {
       const chunk = typeof data === 'string' ? Buffer.from(data, 'utf-8') : data;
       size += chunk.length;
       if (size > maxSize) {
-        reject(new Error('Request body too large'));
-        req.destroy();
+        req.removeListener('data', onData);
+        reject(new BodyTooLargeError(maxSize));
         return;
       }
       chunks.push(chunk);
-    });
+    };
+    req.on('data', onData);
 
     req.on('end', () => {
       const body = Buffer.concat(chunks).toString('utf-8');

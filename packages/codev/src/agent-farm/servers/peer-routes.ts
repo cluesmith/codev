@@ -68,7 +68,7 @@ import {
   type PeerTowersResponse,
 } from '@cluesmith/codev-types';
 import type { ResolvedPeerSettings } from '../../lib/config.js';
-import { parseJsonBody } from '../utils/server-utils.js';
+import { parseJsonBody, BodyTooLargeError, refuseOversizedBody } from '../utils/server-utils.js';
 import { isOverTunnel, notOverTunnelMessage } from '../lib/tunnel-client.js';
 import {
   describeGrant,
@@ -191,6 +191,7 @@ async function readObject(req: http.IncomingMessage): Promise<Record<string, unk
   try {
     body = await parseJsonBody(req, MAX_BODY_BYTES);
   } catch (err) {
+    if (err instanceof BodyTooLargeError) throw err;
     throw new RequestError(400, 'INVALID_PARAMS', `Request body refused (${(err as Error).message}).`);
   }
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
@@ -991,6 +992,9 @@ export function createPeerRouteHandler(deps: PeerRouteDeps): (
       }
       return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED', message: `${method} is not allowed on ${url.pathname}` });
     } catch (err) {
+      if (err instanceof BodyTooLargeError) {
+        return refuseOversizedBody(req, res, { error: 'BODY_TOO_LARGE', message: `A request body here is at most ${err.limit} bytes.` });
+      }
       if (err instanceof RequestError) return sendJson(res, err.status, { error: err.code, message: printable(err.message) });
       deps.log('ERROR', `Peer route ${method} ${url.pathname} failed: ${(err as Error).message}`);
       return sendJson(res, 500, { error: 'INTERNAL_ERROR', message: 'The peer route failed; see the Tower log.' });

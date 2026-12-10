@@ -18,7 +18,8 @@ import http2 from 'node:http2';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { WebSocket, createWebSocketStream } from 'ws';
+import { WebSocket } from 'ws';
+import { serveHttp2OverWebSocket } from './helpers/h2-over-websocket.js';
 import {
   StandInRelay,
   STATEMENT_FIELDS,
@@ -90,11 +91,7 @@ async function connectFake(relay: StandInRelay, apiKey: string, peer: unknown = 
     ws.once('message', (data) => {
       fake.authOk = JSON.parse(data.toString());
       if (fake.authOk.type === 'auth_ok') {
-        const socketStream = createWebSocketStream(ws);
-        socketStream.on('error', () => {});
-        const server = http2.createServer();
-        server.on('session', (session) => session.on('error', () => {}));
-        server.on('stream', (stream, headers) => {
+        serveHttp2OverWebSocket(ws, (stream, headers) => {
           const chunks: Buffer[] = [];
           stream.on('error', () => {});
           stream.on('close', () => fake.closedStreams++);
@@ -110,7 +107,6 @@ async function connectFake(relay: StandInRelay, apiKey: string, peer: unknown = 
             fake.handler(stream, request);
           });
         });
-        server.emit('connection', socketStream);
       }
       resolve();
     });
