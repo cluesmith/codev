@@ -17,6 +17,22 @@ vi.mock('../lib/platform.js', async (importOriginal) => {
   actual.setHostPlatformForTests('linux');
   return actual;
 });
+/**
+ * Spec 2125: doctor asks the running Tower for the coordinator reminder. Every Tower client here
+ * answers from `towerPeerStatus`: no request reaches a real Tower (port 4100 is the developer's
+ * live one). Not running by default.
+ */
+const towerPeerStatus = vi.hoisted(() => ({
+  outcome: { ok: false, status: 0, error: 'Tower is not running', notRunning: true } as unknown,
+  ports: [] as Array<number | undefined>,
+}));
+vi.mock('../agent-farm/lib/tower-client.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../agent-farm/lib/tower-client.js')>()),
+  getTowerClient: (port?: number) => {
+    towerPeerStatus.ports.push(port);
+    return { getPeerStatus: async () => towerPeerStatus.outcome };
+  },
+}));
 import { CLAUDE_INSTALL_HINT, CLAUDE_MIN_VERSION } from '../lib/claude-cli.js';
 import {
   createStubClaude,
@@ -685,6 +701,64 @@ describe('doctor command', () => {
       process.env.CODEV_TOWER_PORT = '4321';
       const { out } = await doctorOutput();
       expect(out.some((line) => line.replace(/\x1b\[[0-9;]*m/g, '').startsWith('Tower Environment (port 4321, from CODEV_TOWER_PORT)'))).toBe(true);
+    });
+
+    describe("Spec 2125: the account's coordinator, as information", () => {
+      const REMINDER = "The account's coordinator (mbp) may not message or read this Tower.\nA person at this machine allows it with: afx peer coordinator allow";
+      const savedOutcome = towerPeerStatus.outcome;
+      afterEach(() => {
+        towerPeerStatus.outcome = savedOutcome;
+        towerPeerStatus.ports.length = 0;
+      });
+      const status = (coordinatorReminder: string | null) => ({
+        ok: true,
+        status: 200,
+        result: { remoteMessaging: 'on', towerName: 'ana-s-mbp', tunnel: 'up', peers: { listed: 1, online: 1, listedAt: 1 }, coordinatorReminder },
+      });
+
+      it('shows the reminder line by line, as information: never a warning, and doctor still passes', async () => {
+        process.env.CODEV_TOWER_PORT = '4321';
+        towerPeerStatus.outcome = status(REMINDER);
+        const { result, out } = await doctorOutput();
+        expect(towerPeerStatus.ports).toContain(4321);
+        expect(result).toBe(0);
+        const plain = out.map((line) => line.replace(/\x1b\[[0-9;]*m/g, ''));
+        expect(plain).toContain("  i The account's coordinator (mbp) may not message or read this Tower.");
+        expect(plain).toContain('  i A person at this machine allows it with: afx peer coordinator allow');
+        expect(plain.some((line) => line.includes('⚠') && line.includes('coordinator'))).toBe(false);
+      });
+
+      it('says nothing when Tower is not running, is older than the reminder, or shows none', async () => {
+        process.env.CODEV_TOWER_PORT = '4321';
+        for (const outcome of [
+          { ok: false, status: 0, error: 'Tower is not running', notRunning: true },
+          { ok: false, status: 404, error: 'Not found', unknownRoute: true },
+          status(null),
+        ]) {
+          towerPeerStatus.outcome = outcome;
+          const { out } = await doctorOutput();
+          expect(out.some((line) => line.includes('coordinator')), JSON.stringify(outcome)).toBe(false);
+        }
+      });
+
+      it('checkCoordinatorReminder: an answer it could not read is said, not hidden', async () => {
+        const { checkCoordinatorReminder } = await import('../commands/doctor.js');
+        const client = (outcome: unknown) => ({ getPeerStatus: async () => outcome }) as never;
+        expect(await checkCoordinatorReminder(client(status(REMINDER)))).toEqual({ kind: 'reminder', lines: REMINDER.split('\n') });
+        expect(await checkCoordinatorReminder(client({ ok: false, status: 500, error: 'HTTP 500' }))).toEqual({ kind: 'unreadable', why: 'HTTP 500' });
+        // A Tower from before Spec 2125 answers the status without the field.
+        const older = status(null) as { result: Record<string, unknown> };
+        delete older.result.coordinatorReminder;
+        expect(await checkCoordinatorReminder(client(older))).toEqual({ kind: 'none' });
+      });
+
+      it('asks no Tower when CODEV_TOWER_PORT is not a port', async () => {
+        process.env.CODEV_TOWER_PORT = 'junk';
+        towerPeerStatus.outcome = status(REMINDER);
+        const { out } = await doctorOutput();
+        expect(towerPeerStatus.ports).toEqual([]);
+        expect(out.some((line) => line.includes('coordinator'))).toBe(false);
+      });
     });
   });
 

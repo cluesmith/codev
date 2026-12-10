@@ -8,10 +8,10 @@
  */
 
 import http from 'node:http';
-import http2 from 'node:http2';
 import type { AddressInfo, Socket } from 'node:net';
-import { WebSocket, createWebSocketStream } from 'ws';
+import { WebSocket } from 'ws';
 import type { CloudTimers } from '../../peer/cloud-client.js';
+import { serveHttp2OverWebSocket } from './h2-over-websocket.js';
 import type { StandInRelay } from './stand-in-relay.js';
 
 // ===========================================================================
@@ -80,11 +80,7 @@ export function connectBareSession(relay: StandInRelay, apiKey: string, remoteMe
     ws.once('message', (data) => {
       const authOk = JSON.parse(data.toString()) as Record<string, unknown>;
       if (authOk.type === 'auth_ok') {
-        const socketStream = createWebSocketStream(ws);
-        socketStream.on('error', () => {});
-        const server = http2.createServer();
-        server.on('session', (session) => session.on('error', () => {}));
-        server.on('stream', (stream, headers) => {
+        serveHttp2OverWebSocket(ws, (stream, headers) => {
           stream.on('error', () => {});
           received.push(String(headers[':path']));
           stream.resume();
@@ -94,7 +90,6 @@ export function connectBareSession(relay: StandInRelay, apiKey: string, remoteMe
             stream.end('{"v":1,"outcome":"delivered"}');
           });
         });
-        server.emit('connection', socketStream);
       }
       resolve({ authOk, received, close: () => ws.terminate() });
     });

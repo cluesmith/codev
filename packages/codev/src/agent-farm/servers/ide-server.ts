@@ -39,7 +39,7 @@ import {
   type TreeSnapshot,
 } from '../../lib/process-tree.js';
 import { listProcessCensus, type ProcessCensusEntry } from './process-census.js';
-import { parseJsonBody } from '../utils/server-utils.js';
+import { parseJsonBody, BodyTooLargeError } from '../utils/server-utils.js';
 import type { MachineIdeAvailability } from '@cluesmith/codev-types';
 import {
   IDE_DEFAULT_PREFIX,
@@ -818,7 +818,8 @@ export async function handleIdeApi(
     let body: Record<string, unknown>;
     try {
       body = await parseJsonBody(req);
-    } catch {
+    } catch (err) {
+      if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
       return;

@@ -106,6 +106,8 @@ describe('afx send — the unverifiable-hold warning (Issue #1482)', () => {
       expect(warnings()).toContain('could not verify that composer');
       expect(warnings()).toContain(detail);
       expect(warnings()).toContain('will not clear by itself');
+      // Issue #2164: and it names what a person does about it.
+      expect(warnings()).toContain("open the agent's terminal once");
     }
   );
 
@@ -115,6 +117,9 @@ describe('afx send — the unverifiable-hold warning (Issue #1482)', () => {
     await send({ builder: 'pir-1482-target', message: 'hello' });
     expect(output()).toContain('(no-profile)');
     expect(warnings()).toContain('could not verify that composer');
+    // A redraw cannot fix an unrecognized app, so the terminal remedy is not offered (#2164).
+    expect(warnings()).not.toContain("open the agent's terminal");
+    expect(warnings()).toContain("inspect with 'afx inbox'");
   });
 
   it('does NOT warn when there is simply no terminal', async () => {

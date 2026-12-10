@@ -573,6 +573,11 @@ type UnreadBody = 'stream-died' | 'deadline';
  * Read a request body until it ends, or until it passes `cap` by at least a byte, when
  * reading stops (contract section 5, step 1). Gives up after `deadlineMs`: the body read
  * spends the answer's deadline, so a body that has not ended by then is never answered late.
+ *
+ * Where reading stops, the stream is left flowing with no 'data' listener, so the rest is
+ * discarded, never kept, until sendPeerAnswer bounds it (discardRestThenClose). It is
+ * never paused: a paused stream keeps what arrives, and the tunnel session never gets
+ * back what it holds (#2161).
  */
 function readCappedBody(stream: http2.ServerHttp2Stream, cap: number, deadlineMs: number): Promise<ReadBody | UnreadBody> {
   return new Promise((resolve) => {
@@ -585,16 +590,12 @@ function readCappedBody(stream: http2.ServerHttp2Stream, cap: number, deadlineMs
       settled = true;
       clearTimeout(timer);
       stream.removeListener('data', onData);
-      if (body === 'deadline') stream.pause();
       resolve(body);
     };
     const onData = (chunk: Buffer) => {
       chunks.push(chunk);
       length += chunk.length;
-      if (length > cap) {
-        stream.pause();
-        settle({ bytes: Buffer.concat(chunks), overCap: true });
-      }
+      if (length > cap) settle({ bytes: Buffer.concat(chunks), overCap: true });
     };
     stream.on('data', onData);
     stream.once('end', () => settle({ bytes: Buffer.concat(chunks), overCap: false }));
@@ -604,15 +605,106 @@ function readCappedBody(stream: http2.ServerHttp2Stream, cap: number, deadlineMs
 }
 
 /**
- * Write one of R's answers. When the request's body was not read to its end, the stream
- * is then closed with NO_ERROR, which Node sends once the answer has finished, so the
- * cloud stops sending a body nobody reads.
+ * Write one of R's answers. When the request's body was not read to its end, the rest is
+ * discarded until it ends (discardRestThenClose), so the session gets its window back.
  */
 function sendPeerAnswer(stream: http2.ServerHttp2Stream, answer: EncodedAnswer, requestUnread: boolean): void {
-  if (stream.destroyed || stream.closed) return;
+  if (!canRespond(stream)) return;
   stream.respond({ ':status': answer.status, ...answer.headers });
   stream.end(answer.body);
-  if (requestUnread) stream.close(http2.constants.NGHTTP2_NO_ERROR);
+  if (requestUnread) discardRestThenClose(stream);
+}
+
+/** How much of an unread peer request body is discarded, at most, before its stream is closed. */
+const PEER_DISCARD_MAX_BYTES = TUNNEL_H2_STREAM_WINDOW_SIZE;
+/** How long an unread peer request body may go on being discarded before its stream is closed. */
+export const PEER_DISCARD_MAX_MS = 1_000;
+
+/**
+ * Discard the rest of a request body nobody reads, so the tunnel session's flow-control
+ * window is credited back: a body left unread stays held, and a few of them stalled every
+ * request on the session, the owner's proxied pages included, or failed it with
+ * ENHANCE_YOUR_CALM (#2161). Used for a peer early refusal, and for a proxied request whose
+ * local request closed before the upload ended. A body that ends within PEER_DISCARD_MAX_BYTES and
+ * PEER_DISCARD_MAX_MS ends its stream as usual; one that goes past either has its stream
+ * closed with NO_ERROR, so the cloud stops sending it. Nothing is kept, and the timer is
+ * cleared when the stream ends or closes and never keeps the process alive.
+ */
+const discarding = new WeakSet<http2.ServerHttp2Stream>();
+
+function discardRestThenClose(stream: http2.ServerHttp2Stream): void {
+  if (stream.readableEnded || stream.closed || stream.destroyed) return;
+  // A pipe into a local request that is gone may have paused the stream: it reads nothing more.
+  stream.unpipe();
+  if (discarding.has(stream)) {
+    stream.resume();
+    return;
+  }
+  discarding.add(stream);
+  let discarded = 0;
+  let stopping = false;
+  const done = (): void => {
+    clearTimeout(timer);
+    stream.removeListener('data', onData);
+    stream.removeListener('finish', close);
+  };
+  const close = (): void => {
+    done();
+    stream.close(http2.constants.NGHTTP2_NO_ERROR);
+  };
+  // Past a bound: close once the answer has gone out whole. close() ends the answer where it is,
+  // and a proxied answer may still be arriving from the local server; until then, keep discarding
+  // (the window is still credited back, so the session is unaffected). That wait lasts as long as
+  // the local answer does: one that ends or fails ends it, and one held open keeps it discarding.
+  const stop = (): void => {
+    if (stopping) return;
+    stopping = true;
+    clearTimeout(timer);
+    if (stream.writableFinished) close();
+    else stream.once('finish', close);
+  };
+  const onData = (chunk: Buffer): void => {
+    discarded += chunk.length;
+    if (discarded > PEER_DISCARD_MAX_BYTES) stop();
+  };
+  const timer = setTimeout(stop, PEER_DISCARD_MAX_MS);
+  timer.unref();
+  stream.on('data', onData);
+  stream.once('end', done);
+  stream.once('close', done);
+  stream.resume();
+}
+
+/**
+ * Whether a tunnel stream can still take an answer's headers. respond() throws on a stream
+ * that is destroyed, closed (the far side reset it) or already answered, and a throw out of
+ * an event handler exits Tower (#2161).
+ */
+function canRespond(stream: http2.ServerHttp2Stream): boolean {
+  return !stream.destroyed && !stream.closed && !stream.headersSent;
+}
+
+/**
+ * Fail a tunnel stream when the local side of a proxied request fails (#2161). Nothing sent
+ * yet: the given status, as before. An answer already started: the stream is destroyed with
+ * an error, which resets it, so the far side sees a failed answer, not a truncated good one.
+ * (close(code) and destroy() without an error both end the stream cleanly first.) A stream
+ * already gone: nothing to do.
+ */
+function failTunnelStream(stream: http2.ServerHttp2Stream, status: number, body?: string): void {
+  if (stream.destroyed || stream.closed) return;
+  if (stream.writableEnded) {
+    // The answer was relayed whole: what failed is only the rest of the upload, and the far side
+    // keeps its answer (a reset could drop it before it is sent).
+    discardRestThenClose(stream);
+    return;
+  }
+  if (stream.headersSent) {
+    stream.destroy(new Error('the local answer failed'));
+    return;
+  }
+  stream.respond({ ':status': status });
+  stream.end(body);
 }
 
 const NO_FACTS: PeerEntryFacts = { fromTowerId: null, requestId: null, kind: null };
@@ -1017,6 +1109,15 @@ export class TunnelClient {
       if (ws !== this.ws) return;
       if (this.state === 'connected' || this.state === 'connecting') {
         const detail = reasonBuf?.length ? `: ${sanitizeRemoteDetail(reasonBuf.toString())}` : '';
+        // Load-bearing (issue #2161): cleanup() runs here, synchronously, inside this same
+        // 'close' event. The duplex from createWebSocketStream delivers EOF a tick after it;
+        // were the h2 session still alive then, Node would auto-end the socket under it
+        // (allowHalfOpen: false) and the session's next write (a SETTINGS ACK, the GOAWAY of
+        // a later destroy()) would land on that pending shutdown and throw an uncaught
+        // ERR_INTERNAL_ASSERTION (JSStreamSocket.doWrite), which exits Tower. Left open, that
+        // is a race on every Node measured, and recent releases lose it often; tearing down
+        // here closes it. Deferring this teardown (a timer, an await, a later event) reopens
+        // it. bugfix-2161-tunnel-teardown.test.ts pins it.
         this.cleanup();
         this.consecutiveFailures++;
         this.setState('disconnected', `websocket closed (code ${code}${detail})`);
@@ -1263,6 +1364,12 @@ export class TunnelClient {
     const path = headers[':path'] as string;
     const protocol = headers[':protocol'] as string | undefined;
 
+    // A stream the far side resets with an error code emits 'error'; with no listener that is
+    // an uncaught exception, which exits Tower (#2161). Each path below adds its own handling
+    // (the proxy destroys its local request, the WebSocket path its socket); this one is
+    // there from the stream's first moment, whatever the path is still waiting on.
+    stream.on('error', () => {});
+
     // The peer entry point first (Spec 1967): nothing at or under its path is ever proxied.
     if (path && isUnderPeerEntryPath(path)) {
       this.answerPeerRequest(stream, headers, session).catch((err: unknown) => {
@@ -1274,7 +1381,7 @@ export class TunnelClient {
 
     // Check blocklist
     if (path && isBlockedPath(path)) {
-      if (stream.destroyed) return;
+      if (!canRespond(stream)) return;
       stream.respond({
         ':status': 403,
         'content-type': 'application/json',
@@ -1285,7 +1392,7 @@ export class TunnelClient {
 
     // Handle metadata requests from the server
     if (method === 'GET' && path === TOWER_METADATA_PATH) {
-      if (stream.destroyed) return;
+      if (!canRespond(stream)) return;
       stream.respond({
         ':status': 200,
         'content-type': 'application/json',
@@ -1437,7 +1544,7 @@ export class TunnelClient {
 
     wsReq.on('upgrade', (_res, socket, head) => {
       // Respond 200 to the H2 CONNECT
-      if (stream.destroyed) { socket.destroy(); return; }
+      if (!canRespond(stream)) { socket.destroy(); return; }
       stream.respond({ ':status': 200 });
 
       // If there's buffered data from upgrade, push it
@@ -1455,20 +1562,18 @@ export class TunnelClient {
       stream.on('close', () => { if (!socket.destroyed) socket.destroy(); });
     });
 
-    // Handle non-upgrade responses (e.g. 404 for missing terminal)
+    // Handle non-upgrade responses (e.g. 404 for missing terminal). This path never reads the
+    // CONNECT stream, and Node closes a stream it answered whole and never read with NO_ERROR,
+    // so what the far side still sends cannot leave it open (unlike the proxy path, #2161).
     wsReq.on('response', (res) => {
-      if (!stream.destroyed) {
-        stream.respond({ ':status': res.statusCode || 502 });
-        res.pipe(stream);
-      }
+      if (!canRespond(stream)) { res.resume(); return; }
+      stream.respond({ ':status': res.statusCode || 502 });
+      res.pipe(stream);
+      res.on('error', () => failTunnelStream(stream, 502));
     });
 
-    wsReq.on('error', () => {
-      if (!stream.destroyed) {
-        stream.respond({ ':status': 502 });
-        stream.end();
-      }
-    });
+    // Also fires after a relayed 'response' when the local socket then fails.
+    wsReq.on('error', () => failTunnelStream(stream, 502));
 
     wsReq.end();
   }
@@ -1509,25 +1614,35 @@ export class TunnelClient {
           }
         }
 
-        if (stream.destroyed) { proxyRes.resume(); return; }
+        if (!canRespond(stream)) { proxyRes.resume(); return; }
         stream.respond(responseHeaders);
         proxyRes.pipe(stream);
 
-        proxyRes.on('error', () => {
-          if (!stream.destroyed) stream.destroy();
-        });
+        // The local answer broke off: the far side must see a failed answer.
+        proxyRes.on('error', () => failTunnelStream(stream, 502));
       }
     );
 
+    // Also fires after the answer has started, when the local socket then fails (a route
+    // that answers and then resets, #2161): respond() again would throw and exit Tower.
     proxyReq.on('error', () => {
-      if (!stream.destroyed) {
-        stream.respond({ ':status': 502 });
-        stream.end(JSON.stringify({ error: 'Bad Gateway: local server unavailable' }));
-      }
+      failTunnelStream(stream, 502, JSON.stringify({ error: 'Bad Gateway: local server unavailable' }));
     });
 
     // Pipe request body
     stream.pipe(proxyReq);
+
+    // The local request can close, with no error, before the upload on the tunnel stream has
+    // ended: a local answer that is complete (its Content-Length reached) and says
+    // `Connection: close`, as Tower's over-limit refusals do, makes Node's client end the socket
+    // under the rest of the upload. The pipe then stops reading the stream, and a stream nobody
+    // reads hangs half-open for good, holding its flow-control window (#2161). Answer if nothing
+    // was, and discard the rest, bounded, as for a peer early refusal.
+    proxyReq.on('close', () => {
+      if (stream.readableEnded || stream.closed || stream.destroyed) return;
+      if (!stream.headersSent) failTunnelStream(stream, 502, JSON.stringify({ error: 'Bad Gateway: local server unavailable' }));
+      discardRestThenClose(stream);
+    });
 
     stream.on('error', () => {
       if (!proxyReq.destroyed) proxyReq.destroy();

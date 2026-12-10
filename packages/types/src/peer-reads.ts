@@ -1,0 +1,486 @@
+/**
+ * The reads one of a person's Towers may make of another (Spec 2125 section 6): `machine`,
+ * `agents` and `decisions`. The receiving Tower answers each from an allowlist, a fixed and typed
+ * set of fields filled one by one from its own records, and answers its own local command from the
+ * same projection, so the local and remote shapes cannot drift.
+ *
+ * This file holds what both Towers agree on: the shapes, the capability each read needs, the
+ * bounds, and {@link PEER_READ_RULES}, which is at once the allowlist the receiving Tower fills and
+ * the rule book the asking Tower checks every page against. The names and meanings are those of the
+ * local machine reads (`MachineStatus`, `MachineAgentsReport`, `MachineDecisionsReport`); a read
+ * carries only what is listed here.
+ *
+ * Never read, by any read: terminal contents, transcripts, message bodies (mailbox or outbox),
+ * file contents other than a decision's question and ruling, issue and plan titles, and any
+ * reason or error text Tower composed.
+ */
+
+import type { AgentState } from './agent-state.js';
+import type { MachineManagerStateName } from './machine-manager.js';
+import type { MachineHarnessName } from './machine-status.js';
+import type { PeerReadName } from './peer-wire.js';
+
+// ---------------------------------------------------------------------------
+// Capabilities
+// ---------------------------------------------------------------------------
+
+/** The grant capabilities that are reads (Spec 2125 section 3): the one list a Tower's grants build on. */
+export const PEER_READ_CAPABILITIES = ['read', 'read-decisions'] as const;
+export type PeerReadCapabilityName = (typeof PEER_READ_CAPABILITIES)[number];
+
+/** The capability each read needs: `machine` and `agents` need `read`, `decisions` needs `read-decisions`. */
+export const PEER_READ_CAPABILITY: Readonly<Record<PeerReadName, PeerReadCapabilityName>> = {
+  machine: 'read',
+  agents: 'read',
+  decisions: 'read-decisions',
+};
+
+// ---------------------------------------------------------------------------
+// The `machine` read: the machine report
+// ---------------------------------------------------------------------------
+
+export interface PeerMachineRead {
+  /** The installed Codev version (Tower's own). */
+  codevVersion: string;
+  /** Load averages over 1, 5 and 15 minutes; null where the OS keeps none. `loadReason` is not read. */
+  load: PeerMachineLoad | null;
+  /** Logical CPUs. */
+  cpus: number;
+  memory: PeerMachineMemory;
+  /** Each volume that holds a listed workspace or the agent-farm directory. */
+  volumes: PeerMachineVolume[];
+  /** The workspaces Tower knows, by path in byte order. */
+  workspaces: PeerMachineWorkspace[];
+  harnesses: PeerMachineHarness[];
+  machineManager: PeerMachineManager;
+}
+
+export interface PeerMachineLoad {
+  one: number;
+  five: number;
+  fifteen: number;
+}
+
+/** Bytes. `free`, `availableBasis`, `availableReason` and `reason` are not read. */
+export interface PeerMachineMemory {
+  total: number;
+  available: number | null;
+  fleetRss: number | null;
+  byWorkspace: PeerMachineWorkspaceMemory[] | null;
+}
+
+export interface PeerMachineWorkspaceMemory {
+  /** The workspace's path. */
+  workspace: string;
+  rss: number;
+}
+
+/** `device` and `reason` are not read. */
+export interface PeerMachineVolume {
+  path: string;
+  free: number | null;
+  total: number | null;
+  agentFarm: boolean;
+  /** The paths of the listed workspaces on it. */
+  workspaces: string[];
+}
+
+/** `repositoryReason` and `decisionsReason` are not read. */
+export interface PeerMachineWorkspace {
+  path: string;
+  name: string;
+  running: boolean;
+  repository: string | null;
+  decisionsFile: boolean | null;
+  openDecisions: number | null;
+  /** Its architects (`main` first, then by name), then its builders by id. Shells are left out. */
+  agents: PeerMachineAgent[];
+  /** Set on a workspace a page continues from the page before (Spec 2125 section 6, "Pages"). */
+  continued?: boolean;
+}
+
+export interface PeerMachineAgent {
+  kind: 'architect' | 'builder';
+  id: string;
+  name: string;
+  spawnedByArchitect: string | null;
+}
+
+/** `plan`, `reason` and `error` are not read: a harness's own words can carry the account it is signed in as. */
+export interface PeerMachineHarness {
+  name: MachineHarnessName;
+  installed: boolean | null;
+  signedIn: boolean | null;
+  checkedAt: string | null;
+}
+
+/** `harness`, `reason`, `readinessKnown`, `address` and `terminalId` are not read. */
+export interface PeerMachineManager {
+  state: MachineManagerStateName;
+  since: string;
+}
+
+// ---------------------------------------------------------------------------
+// The `agents` read: each workspace's agents, and the gates they wait at
+// ---------------------------------------------------------------------------
+
+/** `ide` is not read. */
+export interface PeerAgentsRead {
+  generatedAt: string;
+  /** By path in byte order. */
+  workspaces: PeerAgentsWorkspace[];
+}
+
+/** `error` (as text) and `lastUsed` are not read. */
+export interface PeerAgentsWorkspace {
+  path: string;
+  name: string;
+  running: boolean;
+  /** `true` where the local read gives an `error`. */
+  unreadable: boolean;
+  /** `main` first, then by name. */
+  architects: PeerAgentsArchitect[];
+  /** By id. */
+  builders: PeerAgentsBuilder[];
+  /** Set on a workspace a page continues from the page before (Spec 2125 section 6, "Pages"). */
+  continued?: boolean;
+}
+
+/** An agent's served state: `state` and `since` only (no `needsInput` summary, which quotes a command or a path). */
+export interface PeerAgentState {
+  state: AgentState;
+  since: string;
+}
+
+/** `tabId` and `lastDataAt` are not read. */
+export interface PeerAgentsArchitect {
+  name: string;
+  agentState: PeerAgentState | null;
+}
+
+/**
+ * `issueTitle`, `planPhases`, `worktreePath`, `tabId`, `lastDataAt` and `pr.draft` are not read.
+ * `protocol`, `phase` and `protocolPhase` are null for a builder porch does not drive: one in soft
+ * mode, or one whose porch state is not written yet (locally, the empty string).
+ */
+export interface PeerAgentsBuilder {
+  id: string;
+  issueId: string | null;
+  protocol: string | null;
+  phase: string | null;
+  protocolPhase: string | null;
+  progress: number;
+  blockedGate: string | null;
+  blockedSince: string | null;
+  spawnedByArchitect: string | null;
+  pr: PeerAgentsBuilderPr | null;
+  agentState: PeerAgentState | null;
+}
+
+export interface PeerAgentsBuilderPr {
+  number: number;
+  merged: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// The `decisions` read: what waits on the owner
+// ---------------------------------------------------------------------------
+
+export interface PeerDecisionsRead {
+  generatedAt: string;
+  /** The workspaces the local read covers, by path in byte order. */
+  workspaces: PeerDecisionsWorkspace[];
+}
+
+export interface PeerDecisionsWorkspace {
+  path: string;
+  name: string;
+  hasFile: boolean | null;
+  /** Every item of the file's `## Open` section, in file order; null where the file is absent or unreadable. */
+  items: PeerDecisionItem[] | null;
+  /** Set on a workspace a page continues from the page before. */
+  continued?: boolean;
+  /** Set when the file changed between pages and its items start again from the first. */
+  restarted?: boolean;
+}
+
+/**
+ * One item. `bodyMarkdown`, `options`, `qa`, `fingerprint`, `problems`, `writable`, the raw stamp,
+ * the file's path and version and its `## Ruled` section are not read.
+ */
+export interface PeerDecisionItem {
+  id: string;
+  /** Its heading, cut to 1 000 code points. */
+  question: string;
+  /** The text after **Your word:**; `""` means waiting. Cut to 1 000 code points. */
+  currentRuling: string;
+  /** The stamp's instant (ISO 8601), or null. */
+  askedAt: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// One read's answer, and a page of it on the wire
+// ---------------------------------------------------------------------------
+
+/** Each read's object, by its name. */
+export interface PeerReadObjects {
+  machine: PeerMachineRead;
+  agents: PeerAgentsRead;
+  decisions: PeerDecisionsRead;
+}
+
+/**
+ * One read as this Tower projects it: the read's object under the read's name, and how many
+ * workspaces and volumes were left out because a value of theirs did not fit its bound.
+ */
+export type PeerReadResult = {
+  [Read in PeerReadName]: { read: Read; unlisted: number } & { [Key in Read]: PeerReadObjects[Read] };
+}[PeerReadName];
+
+/**
+ * A read's answer between Towers (status 200, outcome `answered`): one page. `next` is the cursor
+ * of the page after it, or null on the last. Not a `PeerAnswer` variant, so no discovery reader has
+ * to allow for read fields.
+ */
+export type PeerReadPage = { v: number; outcome: 'answered'; next: string | null } & PeerReadResult;
+
+// ---------------------------------------------------------------------------
+// Bounds (Spec 2125 section 6, "Bounds")
+// ---------------------------------------------------------------------------
+
+/**
+ * The kinds of string a read carries, each with its bound in {@link PEER_READ_STRING_BOUNDS}:
+ * a path; a name or id; a repository URL; the Codev version; a decision's question and ruling;
+ * and a time.
+ */
+export type PeerReadStringKind = 'path' | 'name' | 'repository' | 'version' | 'question' | 'ruling' | 'instant';
+
+/** How a string's length is counted against its bound. */
+export type PeerReadLengthUnit = 'bytes' | 'code-points' | 'characters';
+
+export const PEER_READ_STRING_BOUNDS: Readonly<Record<PeerReadStringKind, { unit: PeerReadLengthUnit; min: number; max: number }>> = {
+  path: { unit: 'bytes', min: 1, max: 1024 },
+  name: { unit: 'bytes', min: 1, max: 256 },
+  repository: { unit: 'bytes', min: 1, max: 2048 },
+  version: { unit: 'bytes', min: 1, max: 64 },
+  question: { unit: 'code-points', min: 1, max: 1000 },
+  ruling: { unit: 'code-points', min: 0, max: 1000 },
+  instant: { unit: 'characters', min: 1, max: 32 },
+};
+
+/** A question or ruling longer than its bound is cut to one code point less and ends in this. */
+export const PEER_READ_CUT_MARK = '…';
+/** A time a read carries: an ISO 8601 UTC instant. */
+export const PEER_READ_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+/** The largest size, count or number a read carries: 2^53 − 1. */
+export const PEER_READ_MAX_INTEGER = Number.MAX_SAFE_INTEGER;
+/** A builder's progress is a percentage. */
+export const PEER_READ_MAX_PROGRESS = 100;
+/** At most this many volumes in one answer. */
+export const PEER_READ_MAX_VOLUMES = 16;
+/** At most this many harnesses in one answer. */
+export const PEER_READ_MAX_HARNESSES = 8;
+/** A page cursor (`next`, and `page` in the query): base64url, at most this many characters. */
+export const PEER_READ_MAX_CURSOR_CHARS = 512;
+
+// The enumerated values, each listed whole: a value added to its type fails the build here.
+const AGENT_STATES: Record<AgentState, null> = { working: null, 'needs-input': null, idle: null, blocked: null, dead: null };
+const HARNESS_NAMES: Record<MachineHarnessName, null> = { claude: null, codex: null, gemini: null, opencode: null };
+const MACHINE_MANAGER_STATES: Record<MachineManagerStateName, null> = {
+  starting: null,
+  running: null,
+  'not-ready': null,
+  'not-signed-in': null,
+  stopped: null,
+  off: null,
+  failed: null,
+};
+const AGENT_KINDS: Record<PeerMachineAgent['kind'], null> = { architect: null, builder: null };
+
+export const PEER_READ_AGENT_STATES = Object.keys(AGENT_STATES) as AgentState[];
+export const PEER_READ_HARNESS_NAMES = Object.keys(HARNESS_NAMES) as MachineHarnessName[];
+export const PEER_READ_MACHINE_MANAGER_STATES = Object.keys(MACHINE_MANAGER_STATES) as MachineManagerStateName[];
+export const PEER_READ_AGENT_KINDS = Object.keys(AGENT_KINDS) as Array<PeerMachineAgent['kind']>;
+
+// ---------------------------------------------------------------------------
+// The rules: every field of every read, its type and its bound
+// ---------------------------------------------------------------------------
+
+/**
+ * One field's rule. `nullable`: null is a value it may have. `optional`: it may be absent (the
+ * paging marks, written only where they apply). A list's `unlisted`: an entry left out of it is
+ * counted in the answer's `unlisted`.
+ */
+export type PeerReadRule = { nullable?: true; optional?: true } & (
+  | { kind: 'string'; string: PeerReadStringKind }
+  | { kind: 'enum'; values: readonly string[] }
+  | { kind: 'integer'; max: number }
+  /** A finite JSON number, 0 or more (the load averages). */
+  | { kind: 'number' }
+  | { kind: 'boolean' }
+  | { kind: 'object'; fields: { readonly [field: string]: PeerReadRule } }
+  | { kind: 'list'; of: PeerReadRule; max?: number; unlisted?: true }
+);
+
+const path = { kind: 'string', string: 'path' } as const;
+const name = { kind: 'string', string: 'name' } as const;
+const nameOrNull = { kind: 'string', string: 'name', nullable: true } as const;
+const instant = { kind: 'string', string: 'instant' } as const;
+const instantOrNull = { kind: 'string', string: 'instant', nullable: true } as const;
+const count = { kind: 'integer', max: PEER_READ_MAX_INTEGER } as const;
+const countOrNull = { kind: 'integer', max: PEER_READ_MAX_INTEGER, nullable: true } as const;
+const average = { kind: 'number' } as const;
+const flag = { kind: 'boolean' } as const;
+const flagOrNull = { kind: 'boolean', nullable: true } as const;
+const pagingMark = { kind: 'boolean', optional: true } as const;
+const agentState = {
+  kind: 'object',
+  nullable: true,
+  fields: { state: { kind: 'enum', values: PEER_READ_AGENT_STATES }, since: instant },
+} as const;
+
+/**
+ * Every read's fields, recursively: the allowlist the receiving Tower fills and the rules the
+ * asking Tower checks. A field not named here is never sent, and is dropped where it arrives.
+ */
+export const PEER_READ_RULES = {
+  machine: {
+    kind: 'object',
+    fields: {
+      codevVersion: { kind: 'string', string: 'version' },
+      load: { kind: 'object', nullable: true, fields: { one: average, five: average, fifteen: average } },
+      cpus: count,
+      memory: {
+        kind: 'object',
+        fields: {
+          total: count,
+          available: countOrNull,
+          fleetRss: countOrNull,
+          byWorkspace: { kind: 'list', nullable: true, of: { kind: 'object', fields: { workspace: path, rss: count } } },
+        },
+      },
+      volumes: {
+        kind: 'list',
+        max: PEER_READ_MAX_VOLUMES,
+        unlisted: true,
+        of: {
+          kind: 'object',
+          fields: { path, free: countOrNull, total: countOrNull, agentFarm: flag, workspaces: { kind: 'list', of: path } },
+        },
+      },
+      workspaces: {
+        kind: 'list',
+        unlisted: true,
+        of: {
+          kind: 'object',
+          fields: {
+            path,
+            name,
+            running: flag,
+            repository: { kind: 'string', string: 'repository', nullable: true },
+            decisionsFile: flagOrNull,
+            openDecisions: countOrNull,
+            agents: {
+              kind: 'list',
+              of: {
+                kind: 'object',
+                fields: { kind: { kind: 'enum', values: PEER_READ_AGENT_KINDS }, id: name, name, spawnedByArchitect: nameOrNull },
+              },
+            },
+            continued: pagingMark,
+          },
+        },
+      },
+      harnesses: {
+        kind: 'list',
+        max: PEER_READ_MAX_HARNESSES,
+        of: {
+          kind: 'object',
+          fields: {
+            name: { kind: 'enum', values: PEER_READ_HARNESS_NAMES },
+            installed: flagOrNull,
+            signedIn: flagOrNull,
+            checkedAt: instantOrNull,
+          },
+        },
+      },
+      machineManager: {
+        kind: 'object',
+        fields: { state: { kind: 'enum', values: PEER_READ_MACHINE_MANAGER_STATES }, since: instant },
+      },
+    },
+  },
+  agents: {
+    kind: 'object',
+    fields: {
+      generatedAt: instant,
+      workspaces: {
+        kind: 'list',
+        unlisted: true,
+        of: {
+          kind: 'object',
+          fields: {
+            path,
+            name,
+            running: flag,
+            unreadable: flag,
+            architects: { kind: 'list', of: { kind: 'object', fields: { name, agentState } } },
+            builders: {
+              kind: 'list',
+              of: {
+                kind: 'object',
+                fields: {
+                  id: name,
+                  issueId: nameOrNull,
+                  protocol: nameOrNull,
+                  phase: nameOrNull,
+                  protocolPhase: nameOrNull,
+                  progress: { kind: 'integer', max: PEER_READ_MAX_PROGRESS },
+                  blockedGate: nameOrNull,
+                  blockedSince: instantOrNull,
+                  spawnedByArchitect: nameOrNull,
+                  pr: { kind: 'object', nullable: true, fields: { number: count, merged: flag } },
+                  agentState,
+                },
+              },
+            },
+            continued: pagingMark,
+          },
+        },
+      },
+    },
+  },
+  decisions: {
+    kind: 'object',
+    fields: {
+      generatedAt: instant,
+      workspaces: {
+        kind: 'list',
+        unlisted: true,
+        of: {
+          kind: 'object',
+          fields: {
+            path,
+            name,
+            hasFile: flagOrNull,
+            items: {
+              kind: 'list',
+              nullable: true,
+              of: {
+                kind: 'object',
+                fields: {
+                  id: name,
+                  question: { kind: 'string', string: 'question' },
+                  currentRuling: { kind: 'string', string: 'ruling' },
+                  askedAt: instantOrNull,
+                },
+              },
+            },
+            continued: pagingMark,
+            restarted: pagingMark,
+          },
+        },
+      },
+    },
+  },
+} as const satisfies Readonly<Record<PeerReadName, PeerReadRule & { kind: 'object' }>>;

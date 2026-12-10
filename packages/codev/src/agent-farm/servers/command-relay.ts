@@ -19,7 +19,7 @@
 
 import type * as http from 'node:http';
 import type { CommandRequest } from '@cluesmith/codev-types';
-import { parseJsonBody } from '../utils/server-utils.js';
+import { parseJsonBody, BodyTooLargeError, refuseOversizedBody } from '../utils/server-utils.js';
 
 // Wire names — the canonical contract lives in @cluesmith/codev-types
 // (COMMAND_ROUTE / COMMAND_EVENT) and must match these. They are re-declared
@@ -94,7 +94,8 @@ export async function handleCommand(
   let body: CommandRequest;
   try {
     body = (await parseJsonBody(req)) as unknown as CommandRequest;
-  } catch {
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) return refuseOversizedBody(req, res, { ok: false, error: err.message });
     return sendJson(res, 400, { ok: false, error: 'Invalid JSON' });
   }
   if (!body.verb || typeof body.verb !== 'string') {

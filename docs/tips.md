@@ -117,6 +117,8 @@ afx tower connect
 
 Register your tower with [codevos.ai](https://codevos.ai) for secure remote access from any browser.
 
+If your account names one of your Towers its coordinator, connect also asks whether that coordinator may message every architect on this Tower and read it. Only the person at the terminal answers; an agent never does.
+
 ## Non-Node.js Projects
 
 Configure porch checks for your language stack in `.codev/config.json`:

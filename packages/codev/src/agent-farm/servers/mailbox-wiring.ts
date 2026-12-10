@@ -20,6 +20,7 @@ import type { SessionScreen } from '../../terminal/session-screen.js';
 import { getWorkspaceTerminals, getTerminalManager } from './tower-terminals.js';
 import { broadcastMessage, resolveAgentInRegistry, isResolveError, liveGrantWorld, senderAgent } from './tower-messages.js';
 import { remoteMailAllowed } from '../peer/receiver.js';
+import { currentRegistration } from '../peer/cloud-wiring.js';
 import { submitMessagePaced } from './message-write.js';
 import {
   bufferLines,
@@ -248,6 +249,26 @@ export function composerFingerprintForSession(session: DeliverySession, profile:
 }
 
 /**
+ * The live binding for {@link DeliveryPorts.requestRepaint} (Issue #2164): run the session's
+ * one-row resize wiggle and log what came of it. `PtySession.nudgeRepaint` itself decides
+ * whether this session qualifies (adopted from a replay, silent since, not yet nudged), so a
+ * call for any other session is a no-op that answers `false`.
+ */
+export async function requestRepaintForSession(session: DeliverySession, log: LogFn): Promise<boolean> {
+  const pty = session as PtySession;
+  if (typeof pty.nudgeRepaint !== 'function') return false;
+  const outcome = await pty.nudgeRepaint();
+  // Nothing was changed: no attempt to report, and nothing new on the screen to read.
+  if (outcome === 'not-armed' || outcome === 'unavailable') return false;
+  log(
+    outcome === 'restore-failed' ? 'WARN' : 'INFO',
+    `[inbox] terminal ${pty.id}: no composer on the screen copy Tower rebuilt at attach; asked the app to ` +
+      `redraw (one-row resize and back): ${outcome}`,
+  );
+  return true;
+}
+
+/**
  * How long {@link watchEchoOnScreen}'s verification waits for a delivered message's header to
  * show up, and how often it re-reads while waiting (Issue #1573).
  *
@@ -362,6 +383,8 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
     // Issue #1664: the composer-stability signal that replaced whole-screen output quiescence.
     // Same mirror as `classify`, read synchronously so the in-lock precheck can use it too.
     composerFingerprint: (session, profile) => composerFingerprintForSession(session, profile),
+    // Issue #2164: one redraw for an app Tower adopted from a replay that holds no current frame.
+    requestRepaint: (session) => requestRepaintForSession(session, log),
     // Issue #1365: the write edge takes the session's per-terminal submission lock as a
     // LEAF inside the per-agent serializer, so a gated delivery and a concurrent
     // `--interrupt`/`--escape` can no longer interleave. The precheck is the delivery
@@ -381,8 +404,9 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
     onUnverifiedDelivery: (info) => surfaceUnverifiedDelivery(info),
     escalateHeldToOwner: (info) => escalateHeldToOwner(info, log),
     clearHeldOwnerNotice: (ws, agent) => clearHeldOwnerNotice(ws, agent),
-    // Spec 1967: the switch and the grants as they are at the instant of the write.
-    remoteDeliveryAllowed: (row) => remoteMailAllowed(getGlobalDb(), liveGrantWorld(), row),
+    // Spec 1967: the switch and the grants as they are at the instant of the write; Spec 2125: and
+    // the registration role grants count under.
+    remoteDeliveryAllowed: (row) => remoteMailAllowed(getGlobalDb(), liveGrantWorld(), currentRegistration(), row),
     log: (m, level) => log(level ?? 'INFO', m),
     now: () => Date.now(),
   };

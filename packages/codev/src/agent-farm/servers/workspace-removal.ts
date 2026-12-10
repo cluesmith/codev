@@ -37,7 +37,7 @@ import { heldOutboxForWorkspace } from '../peer/surfaces.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
 import { shellperArgvText } from '../../terminal/shellper-cmdline.js';
 import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js';
-import { parseJsonBody } from '../utils/server-utils.js';
+import { parseJsonBody, BodyTooLargeError, refuseOversizedBody } from '../utils/server-utils.js';
 import { listProcessCensus } from './process-census.js';
 import { isTowerShellper } from './machine-status.js';
 import { getRecordedWorkspacePaths } from './tower-instances.js';
@@ -348,6 +348,7 @@ export async function handleRemoveRecords(
   try {
     body = await parseJsonBody(req);
   } catch (err) {
+    if (err instanceof BodyTooLargeError) return refuseOversizedBody(req, res, refusal('BAD_REQUEST', err.message));
     res.writeHead(400, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(refusal('BAD_REQUEST', (err as Error).message)));
     return;

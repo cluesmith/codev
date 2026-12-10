@@ -105,12 +105,60 @@ CREATE TRIGGER IF NOT EXISTS builders_updated_at
 `;
 
 /**
- * Tower-to-Tower messaging tables (Spec 1967, migration v21). New tables, so a fresh
- * install (GLOBAL_SCHEMA) and migration v21 create them from this one text and cannot
- * diverge. Only `peer/store.ts` writes them. Timestamps are epoch-ms integers, as in
- * `mailbox`. Enumerated values carry no CHECK, for v18's reason: SQLite cannot alter a
- * CHECK, so a value added later (stage 3) would need a table rebuild. `peer/store.ts`
- * enforces every value set (reasons by their shape) and refuses a row it does not recognise.
+ * Spec 2125: the columns of `peer_grants`, shared by PEER_SCHEMA and migration v27's rebuild, so a
+ * fresh install and an upgraded one cannot diverge. A grant has a subject (a peer Tower, or the
+ * account's coordinator role), a capability (`mail`, `read`, `read-decisions`) and, for mail,
+ * recipients and a mode. The defaults of `subject`, `capability` and `registration` are what v27
+ * copies an existing row with: a Tower's mail grant, the only kind there was before.
+ *
+ * '' stands for "none" in the columns the primary key needs non-null: `peer_tower_id` for the role;
+ * `workspace_path` for `all`, `every-architect` and a read capability; `scope`, `architect` and
+ * `mode` for a read capability. `registration` is not in the key: a person's yes, or
+ * `afx peer grant --coordinator`, rebinds a role grant made under an earlier registration rather
+ * than adding a second row.
+ */
+export const PEER_GRANTS_COLUMNS = `
+  subject TEXT NOT NULL DEFAULT 'tower',         -- 'tower' | 'coordinator' (the account's coordinator role)
+  peer_tower_id TEXT NOT NULL,                   -- the peer Tower's id; '' for the role
+  capability TEXT NOT NULL DEFAULT 'mail',       -- 'mail' | 'read' | 'read-decisions'
+  workspace_path TEXT NOT NULL,                  -- the workspace key; '' for 'all', 'every-architect' and a read capability
+  scope TEXT NOT NULL,                           -- mail: 'front-door' | 'architect' | 'architects' | 'every-architect' | 'all'
+  architect TEXT NOT NULL,                       -- '' unless the scope is 'architect'
+  mode TEXT NOT NULL,                            -- mail: 'deliver' | 'hold' (for release)
+  registration TEXT NOT NULL DEFAULT '',         -- a role grant's '<server URL> <tower id>'; '' for a Tower grant
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (subject, peer_tower_id, capability, workspace_path, scope, architect)
+`;
+
+/**
+ * Spec 2125: each change of the account's coordinator this Tower observes, as `afx peer log`
+ * shows it ("the account's coordinator is now devvm, was mbp"). Shared by PEER_SCHEMA and
+ * migration v27. `from_*` is NULL when no holder was remembered before; `to_*` is NULL when a
+ * listing named no coordinator. `source`: 'statement' or 'listing'.
+ */
+export const PEER_COORDINATOR_CHANGES_SCHEMA = `
+CREATE TABLE IF NOT EXISTS peer_coordinator_changes (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,                           -- when it was observed (a statement's issuedAt, or the listing's arrival)
+  from_tower_id TEXT,
+  from_slug TEXT,
+  to_tower_id TEXT,
+  to_slug TEXT,
+  source TEXT NOT NULL                           -- 'statement' | 'listing'
+);
+CREATE INDEX IF NOT EXISTS idx_peer_coordinator_changes_at ON peer_coordinator_changes(at);
+`;
+
+/**
+ * Tower-to-Tower messaging tables (Spec 1967, migration v21; Spec 2125, migration v27). A fresh
+ * install (GLOBAL_SCHEMA) and migration v21 create them from this one text and cannot diverge;
+ * v27 adds what Spec 2125 stores to a database v21 created earlier. Only `peer/store.ts` writes
+ * them. Timestamps are epoch-ms integers, as in `mailbox`. Enumerated values carry no CHECK, for
+ * v18's reason: SQLite cannot alter a CHECK, so a value added later (stage 3) would need a table
+ * rebuild. `peer/store.ts` enforces every value set (reasons by their shape) and refuses a row it
+ * does not recognise. Columns added after v21 come last in their tables, in the order v27 adds
+ * them.
  */
 export const PEER_SCHEMA = `
 -- The receiving Tower's switch, one row. No row means off: a fresh install and an
@@ -124,23 +172,21 @@ CREATE TABLE IF NOT EXISTS peer_settings (
   listing_refreshed_at INTEGER,                  -- NULL = never listed
   listing_relay_protocols TEXT,                  -- JSON integer array; NULL when the listing stated no relay
   listing_limits TEXT,                           -- JSON PeerCloudLimits
-  listing_scope TEXT                             -- '<server URL> <tower id>' the listing was fetched under
+  listing_scope TEXT,                            -- '<server URL> <tower id>' the listing was fetched under
+  -- Spec 2125 (migration v27):
+  listing_self_roles TEXT,                       -- JSON role array from the listing's self; NULL when it said none (an older cloud) or never listed
+  coordinator_tower_id TEXT,                     -- the Tower last seen named as the account's coordinator (display and record only)
+  coordinator_slug TEXT,
+  coordinator_observed_at INTEGER,
+  coordinator_scope TEXT,                        -- the registration it was observed under
+  coordinator_answer TEXT,                       -- a person's answer: 'allow' | 'deny' | 'grant'
+  coordinator_answered_at INTEGER,
+  coordinator_answer_scope TEXT,                 -- the registration the answer was given under
+  read_cursor_key BLOB                           -- 32 random bytes that sign read cursors, made on first use
 );
 
--- Who may message whom here (default deny: no row, no mail). One row per peer and
--- scope: 'front-door', 'architect' (one, by name), 'architects' (every architect of a
--- workspace) or 'all' (everything on this Tower). workspace_path is '' only for 'all';
--- architect is '' unless the scope is 'architect'. mode: 'deliver' or 'hold' (for release).
-CREATE TABLE IF NOT EXISTS peer_grants (
-  peer_tower_id TEXT NOT NULL,
-  workspace_path TEXT NOT NULL,
-  scope TEXT NOT NULL,
-  architect TEXT NOT NULL,
-  mode TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  PRIMARY KEY (peer_tower_id, workspace_path, scope, architect)
-);
+-- Who may do what here (default deny: no row, nothing). See PEER_GRANTS_COLUMNS.
+CREATE TABLE IF NOT EXISTS peer_grants (${PEER_GRANTS_COLUMNS});
 
 -- The cached peer listing: the account's other Towers as the last listing gave them
 -- (when it was fetched is peer_settings.listing_refreshed_at).
@@ -149,7 +195,8 @@ CREATE TABLE IF NOT EXISTS peer_towers (
   slug TEXT NOT NULL,
   online INTEGER NOT NULL,                       -- a hint, never a promise
   protocols TEXT NOT NULL,                       -- JSON integer array
-  remote_messaging TEXT NOT NULL                 -- 'on' | 'off' | 'unknown'
+  remote_messaging TEXT NOT NULL,                -- 'on' | 'off' | 'unknown'
+  roles TEXT NOT NULL DEFAULT '[]'               -- JSON role array (Spec 2125, migration v27)
 );
 
 -- Every slug each Tower has been listed under, current and former, so a former name
@@ -239,13 +286,17 @@ CREATE TABLE IF NOT EXISTS peer_records (
   to_address TEXT,
   payload_size INTEGER,
   outcome TEXT NOT NULL,
-  reason TEXT
+  reason TEXT,
+  -- Spec 2125 (migration v27):
+  query_what TEXT,                               -- a query's read: 'addresses' | 'machine' | 'agents' | 'decisions'
+  answer_size INTEGER,                           -- an answered query's size in bytes, never its content
+  admitted_by TEXT                               -- inbound: 'tower' | 'coordinator', the grant subject that admitted it
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_peer_records_aggregate
   ON peer_records(aggregate_key) WHERE aggregate_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_peer_records_last_at ON peer_records(last_at);
 CREATE INDEX IF NOT EXISTS idx_peer_records_peer ON peer_records(peer_tower_id, first_at);
-`;
+${PEER_COORDINATOR_CHANGES_SCHEMA}`;
 
 /**
  * Spec 2041: the columns of `terminal_sessions` and `mailbox`, shared by GLOBAL_SCHEMA and

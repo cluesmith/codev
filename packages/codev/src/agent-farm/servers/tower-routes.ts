@@ -46,7 +46,7 @@ import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
 import type { SSEClient } from './tower-types.js';
 import { isWorkspaceSession } from './tower-types.js';
-import { parseJsonBody, isRequestAllowed, isAllowedOrigin, isAllowedHost, getExpectedKey, escapeHtml, decideForwardAuthorization, ideForwardSetCookie, PANE_ROUTE_PREFIX, PANE_FILES } from '../utils/server-utils.js';
+import { parseJsonBody, BodyTooLargeError, refuseOversizedBody, isRequestAllowed, isAllowedOrigin, isAllowedHost, getExpectedKey, escapeHtml, decideForwardAuthorization, ideForwardSetCookie, PANE_ROUTE_PREFIX, PANE_FILES } from '../utils/server-utils.js';
 import {
   TOWER_KEY_HEADER,
   LEGACY_WEB_KEY_HEADER,
@@ -56,6 +56,8 @@ import {
   TOWER_LIVENESS_ROUTE,
   REMOTE_HELD_ON_FAULT_ERROR,
   REMOTE_REFUSED_ERROR,
+  PASTE_IMAGE_MAX_BYTES,
+  PASTE_IMAGE_MAX_MB,
 } from '@cluesmith/codev-types';
 import type { RemoteSendAnswer, RemoteSendRefusal } from '@cluesmith/codev-types';
 import { isWindows } from '../../lib/platform.js';
@@ -97,6 +99,7 @@ import {
   runningWorkspacePaths,
   peerSenderOf,
   isMachineManagerSender,
+  resolveRemoteWorkspace,
   type MessageRecipient,
   type ResolveError,
   type ResolveResult,
@@ -108,6 +111,7 @@ import { addressBook } from './tower-address-book.js';
 import { handleCommandRoute, COMMAND_ROUTE } from './command-relay.js';
 import { handleCanvasRoute, CANVAS_ROUTE_PREFIX } from './canvas-relay.js';
 import { createPeerRouteHandler, PEER_ROUTE_PREFIX, type PeerRouteDeps } from './peer-routes.js';
+import type { PeerReadSources } from '../peer/reads.js';
 import { peerCloudRouteDeps, peerOutbox, peerSender } from '../peer/cloud-wiring.js';
 import { outboxMessageBody, outboxMessageView, peerNamer } from '../peer/surfaces.js';
 import { getOutbox } from '../peer/store.js';
@@ -246,6 +250,20 @@ const overviewCache = new OverviewCache({ probe: probeGhGraphqlRateLimit });
 // Spec 2045: the machine's agents read, built from the overview's functions and its cache's held
 // forge facts, and shared across callers as the overview's builds are.
 const machineAgentsRead = new SharedMachineAgentsRead(towerMachineAgentsSources(overviewCache));
+
+/**
+ * What the reads of this Tower are built from (Spec 2125 section 6), for the peer routes and for a
+ * peer's read alike: the same calls the `/api/machine*` routes make, the agents read's shared build
+ * included (without the IDE's availability, which no read carries).
+ */
+export function towerPeerReadSources(shellperSocketDir: () => string | null): PeerReadSources {
+  return {
+    machine: () => readMachineStatus(towerMachineStatusSources(shellperSocketDir)),
+    agents: () => machineAgentsRead.read(),
+    decisions: () => readMachineDecisions(towerMachineDecisionsSources()),
+    workspaceNamed: (name) => resolveRemoteWorkspace(name),
+  };
+}
 
 /**
  * Forget the builds shared across requests: the overview's (Issue #2036) and the machine's agents
@@ -446,6 +464,7 @@ function peerRouteDeps(ctx: RouteContext): PeerRouteDeps {
     // Tower-global, from the user-global layer, as the mailbox settings are read.
     settings: () => resolvePeerSettings(loadConfig(homedir())),
     cloud: peerCloudRouteDeps,
+    reads: towerPeerReadSources(() => ctx.getShellperManager()?.socketDir ?? null),
     log: ctx.log,
   };
 }
@@ -717,6 +736,10 @@ export async function handleRequest(
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('Not found');
   } catch (err) {
+    // A body over its reader's limit (#2161): every route that does not answer it itself.
+    if (err instanceof BodyTooLargeError) {
+      return refuseOversizedBody(req, res, { error: `Request body too large: at most ${err.limit} bytes here.` });
+    }
     ctx.log('ERROR', `Request error: ${(err as Error).message}`);
     // A handler may fail after it has answered (the Decisions route keeps working past its
     // `res.end()`); a second writeHead would throw ERR_HTTP_HEADERS_SENT out of here.
@@ -1127,7 +1150,8 @@ async function handleAddArchitect(
   let body: { name?: string };
   try {
     body = (await parseJsonBody(req)) as { name?: string };
-  } catch {
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
     res.writeHead(400, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Invalid JSON body' }));
     return;
@@ -1256,7 +1280,8 @@ async function handleSetWorkspaceAddressName(
   let body: unknown;
   try {
     body = await parseJsonBody(req);
-  } catch {
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
     return sendJson(res, 400, { error: 'INVALID_PARAMS', message: 'Invalid JSON body' });
   }
   const proposed = (body as { name?: unknown } | null)?.name;
@@ -1601,6 +1626,7 @@ async function handleTerminalCreate(
     res.writeHead(201, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ...info, wsPath: `/ws/terminal/${info.id}`, persistent, ...(mailNotice ? { mailNotice } : {}) }));
   } catch (err) {
+    if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
     const message = err instanceof Error ? err.message : 'Unknown error';
     ctx.log('ERROR', `Failed to create terminal: ${message}`);
     res.writeHead(500, { 'Content-Type': 'application/json' });
@@ -1686,7 +1712,8 @@ async function handleTerminalRoutes(
       session.write(body.data);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true }));
-    } catch {
+    } catch (err) {
+      if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'INVALID_PARAMS', message: 'Invalid JSON body' }));
     }
@@ -1721,7 +1748,8 @@ async function handleTerminalRoutes(
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(info));
-    } catch {
+    } catch (err) {
+      if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'INVALID_PARAMS', message: 'Invalid JSON body' }));
     }
@@ -1811,7 +1839,8 @@ async function handleTerminalRoutes(
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ id: terminalId, name: finalName }));
-    } catch {
+    } catch (err) {
+      if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Invalid JSON body' }));
     }
@@ -3593,6 +3622,7 @@ async function handleInboxRelease(
   try {
     body = await parseJsonBody(req, INBOX_RELEASE_MAX_BODY_BYTES);
   } catch (err) {
+    if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
     sendJson(res, 400, { error: 'INVALID_PARAMS', message: `Request body refused (${(err as Error).message}).` });
     return;
   }
@@ -4113,7 +4143,8 @@ async function handleWorkspaceRoutes(
 
     // POST /api/paste-image - Upload pasted image to temp file (Issue #252)
     if (req.method === 'POST' && apiPath === 'paste-image') {
-      const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10 MB
+      // One limit for Tower, the SDK and the page, which refuse an over-limit image before sending (#2161).
+      const MAX_IMAGE_SIZE = PASTE_IMAGE_MAX_BYTES;
       let size = 0;
       const chunks: Buffer[] = [];
       let aborted = false;
@@ -4122,9 +4153,7 @@ async function handleWorkspaceRoutes(
         size += chunk.length;
         if (size > MAX_IMAGE_SIZE) {
           aborted = true;
-          res.writeHead(413, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Image too large (max 10 MB)' }));
-          req.destroy();
+          refuseOversizedBody(req, res, { error: `Image too large (max ${PASTE_IMAGE_MAX_MB} MB)` });
           return;
         }
         chunks.push(chunk);
@@ -4590,6 +4619,7 @@ async function handleWorkspaceFileTabCreate(
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ id, existing: false, line, notFound: !fileExists }));
   } catch (err) {
+    if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
     ctx.log('ERROR', `Failed to create file tab: ${(err as Error).message}`);
     res.writeHead(500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: (err as Error).message }));
@@ -4708,6 +4738,7 @@ async function handleWorkspaceFileSave(
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true }));
   } catch (err) {
+    if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
     ctx.log('ERROR', `POST /api/file/:id/save failed: ${(err as Error).message}`);
     res.writeHead(500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: (err as Error).message }));

@@ -44,6 +44,7 @@ import type { GrantWorld } from '../peer/grants.js';
 import { ManualClock } from './helpers/peer-cloud-fixtures.js';
 import { StandInRelay, type StandInLimits, type StandInTower } from './helpers/stand-in-relay.js';
 import { waitFor } from './helpers/tower-test-utils.js';
+import { NO_READS } from './helpers/peer-read-fixtures.js';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -169,11 +170,13 @@ class Pipeline {
       db: () => this.dbR,
       now: () => this.clock.now,
       world: () => world,
+      registration: () => null,
       limits: () => this.rLimits,
       resolveRecipient: (address): RecipientLookup =>
         address.workspace === 'codev' && address.kind === 'architect' && (address.name ?? 'main') === 'main'
           ? { found: true, recipient: { workspacePath: CODEV, kind: 'architect', name: 'main' }, workspaceRunning: true }
           : { found: false, reason: 'no-such-agent' },
+      reads: NO_READS,
       discoverable: () => [{ workspacePath: CODEV, addressName: 'codev', seats: [{ kind: 'architect', name: 'main', live: true }] }],
       deliverWithin: async (workspacePath, toAgent) => {
         if (!this.rDelivers) return { started: false };
