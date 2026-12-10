@@ -36,3 +36,16 @@ toolbar hint; the #2149 commits touched no docs. So the issue's docs item change
   (types, sdk, artifact-canvas): 17 files failed to import until then, with no test failing.
 - The architect's brief arrived mid-fix: hold builds and full suites while the 1-minute load is
   above 30. Load read 40, so I stopped the rebuild and suite run and am waiting for it to drop.
+
+## PR (2026-12-10)
+
+- PR #2205 opened (Problem / Root cause / Fix / Testing, screenshot linked from the commit).
+- CMAP iter 1: codex = COMMENT, claude = APPROVE. Both named a stale `terminal.css` comment that
+  still mentioned the toolbar hint: fixed. Claude's nit: the empty-toolbar assertion couples the
+  tests to a future text-bearing `toolbarExtra`; added a comment saying the intent (no hint under
+  any class name; neither test passes `toolbarExtra`). Codex's other note: the body says
+  `## Testing` where the template says `## Test Plan`; kept, as the architect asked for
+  Problem / Root cause / Fix / Testing. Comment-only changes, so no second CMAP round; the two
+  touched test files rerun and pass (6 jsdom, 8 Chromium).
+- The "repository moved" warnings in both lanes were my own porch commit recording the PR
+  (status.yaml only); the "working tree changed" one was my CSS comment fix.
