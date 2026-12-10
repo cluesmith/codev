@@ -60,7 +60,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T19:23:32.761Z'
+updated_at: '2026-12-10T19:25:11.763Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
@@ -112,4 +112,6 @@ pr_history:
     pr_number: 2190
     branch: builder/spir-1229
     created_at: '2026-12-10T12:32:47.386Z'
+    merged: true
+    merged_at: '2026-12-10T19:25:11.762Z'
 pr_ready_for_human: false
