@@ -86,3 +86,19 @@ once it lands; my snapshot members are what its wait probes.
   the failure as "no shellpers". So cleanup's own stop never ran here; only Tower's did. Fixed
   in place: the census's 16 MB limit, and a warning when the read fails. Unit test with a
   table past 1 MB fails without it.
+
+## 2026-12-10 — PR #2194, CMAP, Windows
+
+- CMAP iter 1: codex COMMENT (no code issues; wanted Windows green), claude APPROVE with
+  non-blocking points. Fixed: stale reap docs, readAt doc, group-signal wording, the old
+  killSession test that registered the worker's own pid (now a stand-in sleep), a retry for
+  the spawn-helper SIGSTOP race. Named in the PR, not changed: shellper's own SIGNAL path
+  (pid only; every production stop pairs it with the tree teardown), per-descendant lstart
+  forks, killSession now waits for the tree.
+- Windows run on cecf0da15 failed 3 unit tests: POSIX-forced tests on a host with no `ps`.
+  Real gap behind two of them: an unreadable table still signals the group, but the plain
+  rejection made the orphan sweep not count it and cleanup not wait on it (my cleanup comment
+  claimed the opposite). Now a typed TreeTableUnreadableError carrying `signaled` + root-only
+  snapshot; both callers read it. Reproduced locally with a `ps` that always fails: the two
+  sweep tests fail without the fix, pass with it.
+- GitHub Actions API returned 503 on the next dispatch; retrying in the background.
