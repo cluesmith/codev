@@ -18,6 +18,12 @@ it draw at the real size. Four steps, each shippable alone and tested in the ste
 
 Every step is a commit in one PR. No per-step review (review trial); one review at the PR.
 
+**Where the holder lives.** One `SizeHolder` per `PtySession`. It has to sit there: it gates
+`PtySession.resize()` and must see the size change for reasons no window caused (adoption,
+re-assert after a dropped resize). Tower-only knowledge stays out of the terminal layer: Tower
+derives a window's kind and label and hands them in as plain strings. A session made outside
+Tower (tests, `pty-manager`'s unused server) gets a holder nobody feeds, which costs nothing.
+
 Two moving neighbours, both open PRs touching the same files: PR 2200 (#2199) rewrites how the
 #2164 repaint nudge is armed in `pty-session.ts`; PR 2172 (Spec 2136) adds a `covered` state to
 `Terminal.tsx`. Step 1 starts from main with PR 2200 in it if it has merged, and touches the nudge
@@ -53,7 +59,9 @@ typing takes it.
 #### Files to Create / Modify
 
 - `packages/types/src/websocket.ts`: `ControlMessage.type` gains `'take'` and `'size'`; new
-  `TerminalSizePayload` (`cols`, `rows`, `holder: 'you' | 'other' | 'none'`, `by?`) and
+  `TerminalSizePayload` (`cols`, `rows`, `holder: 'you' | 'other' | 'none'`, `by?`),
+  `TerminalTakePayload` (`cols`, `rows`, `reason: 'focused' | 'asked'`; a missing or unknown
+  reason counts as `asked`, so the report and log can tell a click from the button) and
   `TerminalViewerKind` (`'dashboard' | 'vscode' | 'attach' | 'other'`).
 - `packages/types/src/api.ts`: `TerminalViewersReport` (the spec's JSON) and `TerminalSizeEvent`
   (`typed | focused | asked | unheld | resized | left | reapplied | api | lapsed | spawned | adopted`).
@@ -67,6 +75,7 @@ typing takes it.
 - `packages/codev/src/terminal/terminal-replies.ts`: `isPersonInput(data)`: true when something
   is left after `stripTerminalReplies` and a new `stripMouseReports` (SGR `ESC[<…M/m`, X10
   `ESC[M`+3 bytes, urxvt `ESC[…M`). Signal only, as the file's existing contract says.
+  `stripTerminalReplies` itself is unchanged, so the gate's input signal (#1473) is untouched.
 - `packages/codev/src/terminal/pty-session.ts`: owns one `SizeHolder`; emits a `geometry` event
   when its applied size changes for a reason no window caused (adoption on attach → `adopted`,
   re-assert of an outstanding request → `reapplied`, a failed nudge restore), never during a
@@ -75,14 +84,17 @@ typing takes it.
   (PR 2200's arm stays the gate's alone).
 - `packages/codev/src/terminal/attach-replay.ts`: the result says when the snapshot failed and
   raw lines were sent instead (`fallback: true`), distinct from the normal-buffer delta resume.
-- `packages/codev/src/agent-farm/servers/tower-websocket.ts`: read `?kind=`; register the
-  connection as a viewer; send `size` before the replay; route `resize` → `report`, `take` →
+- `packages/codev/src/agent-farm/servers/tower-websocket.ts`: read `?kind=`; without it, a
+  browser User-Agent (one with an `Origin` header, as the file already tells browsers apart)
+  counts as `dashboard` and anything else as `other`; register the connection as a viewer; send `size` before the replay; route `resize` → `report`, `take` →
   `take`, data frames → `input` when `isPersonInput`; push `size` to each viewer on every change;
   detach on close/error (`left` if it held); on `fallback`, call `session.redrawForViewer()`;
   one `[terminal-size]` log line per event.
 - `packages/codev/src/agent-farm/servers/tower-routes.ts`: `GET /api/terminals/:id/viewers`;
   `POST /api/terminals/:id/resize` without `viewer` → `api` (size set, nobody holds), with
-  out-of-range or non-integer sizes → 400; `GET /api/terminals/:id` unchanged.
+  out-of-range or non-integer sizes → 400. Its existing answers stay: 200 with the terminal's
+  info when applied, 404 for an unknown terminal, 409 `RESIZE_DROPPED` when the process did not
+  take it (#1482). `GET /api/terminals/:id` unchanged.
 - Not touched: `pty-manager.ts`'s own WebSocket server and REST handler (`attachWebSocket`,
   `handleRequest`) have no production caller (only tests); Tower uses `tower-websocket.ts` and
   `tower-routes.ts`, which call `resizeSession` only for REST, now through the holder.
@@ -102,7 +114,9 @@ typing takes it.
       right `holder` (`you`/`other`/`none`) and is logged once.
 - [ ] Holder closes → `left`, nobody holds, size unchanged; its quick reconnect takes it back.
 - [ ] REST resize without `viewer` → `api`, nobody holds. Bad sizes: ignored on the socket,
-      400 on REST, logged.
+      400 on REST, logged. 404 and 409 `RESIZE_DROPPED` answered exactly as today.
+- [ ] `take` with `reason: 'focused'` is recorded and logged as `focused`; with `'asked'`,
+      missing or unknown, as `asked`.
 - [ ] `GET /api/terminals/:id/viewers` matches the spec's shape (`wants` null before a size).
 - [ ] A clientless legacy socket (no `kind`, no `take`) follows rules 1, 3, 5 and typing.
 - [ ] Snapshot fallback → one shrink-and-restore redraw; the gate's nudge arm unchanged.
@@ -113,7 +127,7 @@ typing takes it.
 - `packages/codev/src/terminal/__tests__/size-holder.test.ts` (new): every rule and event on a
   fake session whose `resize()` can be told to drop: rules 1, 3, 5; take; input before a size;
   failed then re-applied size (`reapplied`); `adopted`; `api`; two takes in one tick (last wins);
-  bounds; `wants` null; event-per-change count.
+  bounds; `wants` null; take reasons; event-per-change count.
 - `packages/codev/src/terminal/__tests__/terminal-replies.test.ts`: `isPersonInput` false for
   each reply shape and mouse-report encoding, true for keys, arrows, paste text, and a key mixed
   with a reply.
@@ -121,12 +135,20 @@ typing takes it.
   over-long UA (label stays from the list), each kind.
 - `packages/codev/src/agent-farm/__tests__/tower-websocket.test.ts` (extended, same mocks):
   `size` precedes the replay; two sockets on one session through each rule; a legacy socket;
-  `kind` parsing; close → `left` pushed to the other socket; fallback → `redrawForViewer` once.
+  `kind` parsing and its default from `Origin`; `take` reasons in the log; close → `left` pushed
+  to the other socket; fallback → `redrawForViewer` once.
 - `packages/codev/src/agent-farm/__tests__/tower-routes.test.ts` (extended): viewers route shape
-  and 404; REST resize `api` and 400.
+  and 404; REST resize `api` and 400; the existing 200/404/409 `RESIZE_DROPPED` cases still pass
+  and a 409 leaves the holder state unchanged.
 - `packages/codev/src/terminal/__tests__/pty-session-resize.test.ts` and
   `pty-session-repaint-nudge.test.ts` (extended): `geometry` events for adoption and re-assert,
-  none during a nudge; `redrawForViewer` restores the size and leaves the arm as it was.
+  none during a nudge; `redrawForViewer` restores the size and leaves the arm as it was; a
+  `take` arriving while a nudge is in flight ends at the taker's size (the nudge restores to the
+  requested size, which the take has just set).
+
+Order of work inside the step: the pure parts first (types, `size-holder.ts`, labels,
+`isPersonInput`, with their tests), then the wiring. One commit; the step is not split because
+the pure half alone changes nothing anyone can see.
 
 ### Phase 2: Dashboard and Tower page: draw at the real size, take it when used
 
@@ -143,16 +165,30 @@ fixed: no stacked frames in any browser window.
 - `apps/web/src/lib/terminal-sizing.ts` (new, pure): from the pane's size, the 13 px cell size
   and the real size → the font size (both axes fit, floor 60% = 8 px), whether each axis
   scrolls, and the size this pane would fit at the normal font (what `resize`/`take` carry).
+- `apps/web/src/lib/scrollController.ts`: `safeFit()` (and `endReplay()`, which calls it) fits
+  only when told it may (holder, or legacy mode); otherwise it leaves the grid alone. Every
+  caller goes through it: the pre-replay measure, `debouncedFit` (ResizeObserver,
+  `visibilitychange`), the refresh button.
 - `apps/web/src/components/Terminal.tsx`:
-  - `?kind=dashboard` on the socket URL.
+  - `kind=dashboard` on the socket URL, composed with `resume=` through `URLSearchParams`, so a
+    reconnect carries both.
   - Holds a `size` state from Tower. No `size` before `replay-complete` → old Tower → today's
     behaviour unchanged (legacy mode).
   - Holder: fits as today and reports its fit. Not holder: the grid is the real size, drawn at
-    the computed font size, scrolling past the floor; never re-fitted to the pane.
+    the computed font size, scrolling past the floor; never re-fitted to the pane. FitAddon is
+    bypassed for a non-holder (at a shrunk font it no longer gives the pane's fit); the sizing
+    helper gives the fit at the normal font.
+  - The `term.onResize` → `resize` send is removed: the grid now changes for reasons that are
+    not this pane's fit (Tower's size, the replay). Sizes go to Tower only from an explicit
+    "report my fit" call, made when the pane's fit changes, when shown, and after the replay.
   - Replay: grid set to the real size before the replay is written; then the pane reports its
     fit (visible only).
-  - Sends `take` on the terminal's textarea `focus` (click, tap, return to the window), on the
-    line's button and on the refresh button; no size nudges unless holder.
+  - Sends `take` with `reason: 'focused'` on a pointer-down in the terminal (click, tap, the
+    start of a selection, in the capture phase so xterm's own handlers cannot hide it), on the
+    textarea's `focus`, and on the window's `focus` when `document.activeElement` is this
+    terminal's textarea (returning to the window does not re-fire the element's own focus in
+    every browser). With `reason: 'asked'` on the line's button and the refresh button. No size
+    nudges unless holder.
   - Hidden (zero-size pane, `document.hidden`, and PR 2172's `covered` if merged): sends no
     `resize`/`take`; reports its fit once when shown again.
   - The fit is measured on the pane including the line, so showing the line sends nothing.
@@ -165,8 +201,8 @@ fixed: no stacked frames in any browser window.
   scratch Tower, own port and directories; it then runs in the nightly `dashboard-e2e.yml` step
   that already runs this config).
 - `packages/codev/src/agent-farm/__tests__/e2e/spec-2202-size-holder.test.ts` (new) and
-  `packages/codev/src/agent-farm/__tests__/e2e/inkish-stand-in.mjs` (new): the spec's repro as a
-  suite. The stand-in is the Ink-shaped full-screen app from the spec's measurement (no real
+  `packages/codev/src/agent-farm/__tests__/helpers/inkish-stand-in.mjs` (new, beside the other
+  stubs, outside Playwright's `testDir`): the spec's repro as a suite. The stand-in is the Ink-shaped full-screen app from the spec's measurement (no real
   agent is launched).
 
 #### Deliverables
@@ -192,8 +228,13 @@ fixed: no stacked frames in any browser window.
   smaller and equal real sizes; the floor; the fit at normal font while drawn smaller.
 - `apps/web/__tests__/Terminal.size-holder.test.tsx` (new, the existing xterm/socket mocks):
   legacy mode; grid follows `size` when not holding; replay written after the grid is set;
-  `take` on focus, button, refresh; nothing sent while hidden; one report when shown; no
-  nudge when not holding; the line's text and visibility.
+  a non-holder's grid change sends nothing (no `onResize` echo) and is never re-fitted
+  (ResizeObserver, visibility, refresh); `take` reasons on pointer-down in an already-focused
+  terminal, textarea focus, window focus with and without the terminal active, button,
+  refresh; nothing sent while hidden; one report when shown; no nudge when not holding; the
+  line's text and visibility; the reconnect URL carries both `kind` and `resume`.
+- `apps/web/__tests__/scrollController.test.ts` (extended): `safeFit()` does
+  nothing when fitting is not allowed.
 - Existing `Terminal.*.test.tsx` files keep passing (replay-complete, reconnect, fit-scroll).
 - `spec-2202-size-holder.test.ts` on a scratch Tower (`playwright.decisions.config.ts`:
   `TOWER_TEST_PORT` not 4100, `CODEV_AGENT_FARM_DIR` and `SHELLPER_SOCKET_DIR` set, a `mkdtemp`
@@ -235,7 +276,8 @@ smaller real size unwrapped; a status-bar item for the line and the button.
 
 #### Acceptance Criteria
 
-- [ ] Becoming active, refocus and the command each send `take` with the panel's size.
+- [ ] Becoming active and refocus send `take` (`focused`), the command sends `take`
+      (`asked`), each with the panel's size.
 - [ ] A smaller real size is overridden in; a bigger one is not (VS Code's limit), and the
       status-bar item shows while not holding and the sizes differ.
 - [ ] Nudges only when holding; against a Tower without `size`, behaviour as today.
@@ -266,8 +308,14 @@ take.
 
 - `packages/codev/src/agent-farm/commands/attach.ts`: an id per attach run
   (`<pid>-<random>`); `resizeThroughTower` sends `{cols, rows, viewer, kind: "attach"}`; a take
-  on typing at most once a second; on clean detach (`Ctrl-\`, session end, connection close)
-  `DELETE /api/terminals/:id/viewers/:viewer` before exit.
+  on typing at most once a second; a new `release?: () => Promise<void>` option beside
+  `resize`, built with it by `attach` and `managerAttach`, sending
+  `DELETE /api/terminals/:id/viewers/:viewer`. Every clean exit path (`Ctrl-\`, the session's
+  `exit`, the connection's `close`) awaits it, bounded to 1 second so a dead Tower cannot delay
+  the detach, before the existing synchronous `process.exit`. Skipped when attach has fallen
+  back to resizing the session directly (no viewer was ever registered).
+- `packages/codev/src/agent-farm/commands/manager.ts`: pass the same `release` for
+  `afx manager attach`.
 - `packages/codev/src/agent-farm/servers/tower-routes.ts`: REST resize with `viewer`/`kind` →
   a take by `attach:<viewer>` (id 1–64 of `A–Z a–z 0–9 _ -`, else 400); the `DELETE` route.
 - `packages/codev/src/terminal/size-holder.ts`: connectionless holders (`attach:` ids, never
@@ -290,7 +338,8 @@ take.
 #### Test Plan
 
 - `packages/codev/src/agent-farm/__tests__/attach.test.ts` and `spec-2041-attach-resize.test.ts`
-  (extended): body fields; throttled typing take; DELETE on each clean exit path.
+  (extended): body fields; throttled typing take; the release awaited before exit on each clean
+  path; a release that hangs is cut off at 1 second; no release after the direct fallback.
 - `packages/codev/src/terminal/__tests__/size-holder.test.ts` (extended): attach take, release,
   lapse with fake timers, colliding ids.
 - `packages/codev/src/agent-farm/__tests__/tower-routes.test.ts` (extended): resize with

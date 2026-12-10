@@ -70,3 +70,12 @@ suite on a scratch Tower), then VS Code, then afx attach. PR 2200 rewrites the #
 so rule 9's redraw is a new method beside the nudge sharing only its shrink-and-restore step.
 PR 2172's `covered` pane counts as hidden. pty-manager's own WS server has no production caller,
 so it is left alone.
+
+## 2026-12-10 — plan review round (codex REQUEST_CHANGES, claude COMMENT)
+
+Taken: click/selection/window-refocus all take (pointer-down capture, window focus + activeElement);
+`take` carries `reason` so focused vs asked is measurable; kind+resume composed with
+URLSearchParams; REST 200/404/409 kept and tested; scrollController's safeFit gated and the
+onResize echo removed (sizes go out only as an explicit fit report); attach release awaited
+before process.exit with a 1 s bound. Not taken: splitting step 1 (the architect asked for few
+shippable steps; its pure half changes nothing visible alone).
