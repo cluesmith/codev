@@ -616,7 +616,7 @@ function sendPeerAnswer(stream: http2.ServerHttp2Stream, answer: EncodedAnswer, 
 }
 
 /** How much of an unread peer request body is discarded, at most, before its stream is closed. */
-export const PEER_DISCARD_MAX_BYTES = TUNNEL_H2_STREAM_WINDOW_SIZE;
+const PEER_DISCARD_MAX_BYTES = TUNNEL_H2_STREAM_WINDOW_SIZE;
 /** How long an unread peer request body may go on being discarded before its stream is closed. */
 export const PEER_DISCARD_MAX_MS = 1_000;
 

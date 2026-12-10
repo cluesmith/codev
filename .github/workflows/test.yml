@@ -186,11 +186,11 @@ jobs:
       - name: Build the codev package's workspace dependencies
         run: pnpm --filter "@cluesmith/codev^..." build
 
-      - name: Run the tunnel and relay test files
+      - name: Run the tunnel, relay and peer test files
         working-directory: packages/codev
         run: |
           node --version
-          pnpm exec vitest run tunnel stand-in-relay
+          pnpm exec vitest run tunnel stand-in-relay peer-
 
   canvas-browser:
     name: Artifact-Canvas Browser Tests

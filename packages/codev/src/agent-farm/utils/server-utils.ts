@@ -45,6 +45,13 @@ export const BODY_REFUSAL_LINGER_MS = 2_000;
  * ends, or after BODY_REFUSAL_LINGER_MS. Closing while the client is still sending, as
  * `req.destroy()` does, resets the connection, and a reset discards the 413 before the client
  * has read it.
+ *
+ * The cost: a refused upload is read and dropped for up to BODY_REFUSAL_LINGER_MS instead of
+ * being cut at once, so a client can hold the connection that long per refused request. Every
+ * route using this is behind the local-key guard.
+ *
+ * It removes every `'data'` listener on `req`: the caller's own reader must stop, and the helper
+ * assumes nothing else taps the body. A route that does must re-attach its tap after this call.
  */
 export function refuseOversizedBody(
   req: http.IncomingMessage,
