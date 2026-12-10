@@ -128,7 +128,7 @@ Architect-Builder orchestration. Used by both **humans and agents**—agents use
 | `afx shell` | Spawn a utility shell |
 | `afx open <file>` | Open file in workspace viewer |
 | `afx tower start` | Start cross-project tower |
-| `afx tower connect` | Connect Tower to Codev Cloud for remote access |
+| `afx tower connect` | Connect Tower to Codev Cloud for remote access; asks the account's coordinator question, which only a person answers |
 
 ### porch
 

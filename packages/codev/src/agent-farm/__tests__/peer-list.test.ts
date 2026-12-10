@@ -17,7 +17,7 @@
  *   through the cloud, and no listing calls beyond the on-demand budget.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -30,12 +30,14 @@ import { TUNNEL_PROXY_HEADER } from '../lib/tunnel-client.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as store from '../peer/store.js';
 import { CloudClient, LISTING_ON_DEMAND_INTERVAL_MS } from '../peer/cloud-client.js';
-import { PeerList, type OwnRegistration } from '../peer/peer-list.js';
+import { coordinatorNow } from '../peer/coordinator.js';
+import { listingScope, parseListingScope, PeerList, type OwnRegistration } from '../peer/peer-list.js';
 import { createPeerRouteHandler } from '../servers/peer-routes.js';
 import { peerGrant, peerLimits, peerList, peerOn, type PeerDeps } from '../commands/peer.js';
 import { resolvePeerSettings } from '../../lib/config.js';
 import { StandInRelay, type StandInAccount, type StandInLimits, type StandInTower } from './helpers/stand-in-relay.js';
 import { ManualClock, connectBareSession, type BareSession } from './helpers/peer-cloud-fixtures.js';
+import { NO_READS } from './helpers/peer-read-fixtures.js';
 
 const T0 = 1_764_100_000_000;
 const ISO = (ms: number) => new Date(ms).toISOString();
@@ -423,6 +425,62 @@ describe("this Tower's own name (G4)", () => {
   });
 });
 
+describe("Spec 2125: each listing is a sighting of the account's coordinator", () => {
+  const scope = () => listingScope(registration!);
+  const changes = () => store.listCoordinatorChanges(db, { limit: 10 }).map((c) => [c.from?.slug ?? null, c.to?.slug ?? null, c.source, c.at]);
+
+  it('records the holder a listing names, timed by its arrival here, and each change after', async () => {
+    relay.setDesignation(true);
+    relay.setCoordinator(ana, devvm.towerId);
+    await list.refresh();
+    expect(coordinatorNow(db, scope())).toEqual({ towerId: devvm.towerId, slug: 'devvm' });
+    expect(logged).toContain("INFO Peer: the account's coordinator is now devvm");
+
+    // The role given to this Tower: the listing names its self.
+    relay.setCoordinator(ana, mbp.towerId);
+    clock.advance(LISTING_ON_DEMAND_INTERVAL_MS);
+    await list.refresh();
+    expect(coordinatorNow(db, scope())).toEqual({ towerId: mbp.towerId, slug: 'ana-s-mbp' });
+
+    relay.setCoordinator(ana, null);
+    clock.advance(LISTING_ON_DEMAND_INTERVAL_MS);
+    await list.refresh();
+    expect(coordinatorNow(db, scope())).toBeNull();
+    expect(changes()).toEqual([
+      ['ana-s-mbp', null, 'listing', T0 + 2 * LISTING_ON_DEMAND_INTERVAL_MS],
+      ['devvm', 'ana-s-mbp', 'listing', T0 + LISTING_ON_DEMAND_INTERVAL_MS],
+      [null, 'devvm', 'listing', T0],
+    ]);
+  });
+
+  it('reads a listing that states roles only on the holder by the rule a grant reads the cached copy by', async () => {
+    relay.setCoordinator(ana, devvm.towerId);
+    vi.spyOn(relay, 'rolesOf').mockImplementation((towerId) => (towerId === devvm.towerId ? ['coordinator'] : undefined));
+    await list.refresh();
+    expect(store.cachedCoordinator(store.readListing(db))).toEqual({ towerId: devvm.towerId, slug: 'devvm' });
+    expect(coordinatorNow(db, scope())).toEqual({ towerId: devvm.towerId, slug: 'devvm' });
+  });
+
+  it('says which it forgets when this Tower registers again: the list, the holder it remembered, or both', async () => {
+    relay.setDesignation(true);
+    relay.setCoordinator(ana, devvm.towerId);
+    await list.refresh();
+    registration = { ...registration!, towerId: '01JMBPAGAIN00000000000000A' };
+    list.scopeToRegistration();
+    expect(logged).toContain(
+      "INFO Peer: this Tower's Codev Cloud registration changed; the peer list cached for the previous one is dropped; the account's coordinator remembered for the previous one is forgotten",
+    );
+    expect(store.readCoordinatorMemory(db)).toBeNull();
+  });
+
+  it('takes nothing from a listing of a cloud that predates roles, nor records anything', async () => {
+    relay.setCoordinator(ana, devvm.towerId);
+    await list.refresh();
+    expect(store.readCoordinatorMemory(db)).toBeNull();
+    expect(changes()).toEqual([]);
+  });
+});
+
 // ===========================================================================
 // Walkthrough step 1, end to end
 // ===========================================================================
@@ -437,10 +495,12 @@ describe("walkthrough step 1: 'afx peer list' on mbp, with the switch off", () =
       db: () => db,
       now: () => clock.now,
       world: () => ({ registered: [{ workspacePath: '/work/codev', explicitName: null }], running: ['/work/codev'], architectsOf: () => ['main'] }),
+      reads: NO_READS,
       ownTower: () => ({ name: registration?.towerName ?? null, towerId: registration?.towerId ?? null }),
       settings: () => resolvePeerSettings({}),
       cloud: () => ({
         scopeToRegistration: () => list.scopeToRegistration(),
+        registration: () => (registration === null || registration.deregistered ? null : listingScope(registration)),
         refreshListing: () => list.refresh('on-demand'),
         relay: () => list.relay(),
         reportSwitch: (state) => {
@@ -451,6 +511,9 @@ describe("walkthrough step 1: 'afx peer list' on mbp, with the switch off", () =
         wakeOutbox: () => {},
         outbox: () => ({ inFlightFor: () => null, pausedBecause: () => null }),
         show: async () => {
+          throw new Error('these routes ask no peer');
+        },
+        read: async () => {
           throw new Error('these routes ask no peer');
         },
       }),
@@ -553,5 +616,16 @@ describe("walkthrough step 1: 'afx peer list' on mbp, with the switch off", () =
       '  Messages to one Tower             25 a minute',
       '  Discovery queries to one Tower    10 a minute',
     ]);
+  });
+});
+
+describe('Spec 2125: a listing scope read back as the registration it names', () => {
+  it('round-trips the server URL (without its trailing slash) and the Tower id, and refuses anything else', () => {
+    const scope = listingScope({ serverUrl: 'https://cloud.example/', towerId: '01JSELF0000000000000000AAA' });
+    expect(scope).toBe('https://cloud.example 01JSELF0000000000000000AAA');
+    expect(parseListingScope(scope)).toEqual({ serverUrl: 'https://cloud.example', towerId: '01JSELF0000000000000000AAA' });
+    for (const bad of ['', 'https://cloud.example', 'a b c', ' b', 'a ']) {
+      expect(() => parseListingScope(bad), JSON.stringify(bad)).toThrow();
+    }
   });
 });

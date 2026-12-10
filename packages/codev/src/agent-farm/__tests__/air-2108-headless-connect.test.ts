@@ -256,6 +256,8 @@ describe('Issue #2108: afx tower connect --headless', () => {
       expect(await connect({ headless: true, name: 'box', serviceUrl: `${SERVER}/` })).toBeUndefined();
       expect(calls.map((c) => c.path)).toEqual([
         '/api/towers/register/device', '/api/towers/register/device/token', '/api/towers/register/redeem', expect.any(String),
+        // Spec 2125: the peer listing, read once with the new key for the coordinator question.
+        '/api/peer/towers',
       ]);
       expect(readCloudConfig()!.server_url).toBe(SERVER);
     });

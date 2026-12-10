@@ -24,8 +24,8 @@ import type Database from 'better-sqlite3';
 import type { PeerOutcome, PeerRequestKind } from '@cluesmith/codev-types';
 import type { PeerEntryEvent } from '../lib/tunnel-client.js';
 import type { ReceiverAnswer } from './contract.js';
-import type { DiscoveryAnswer } from './discovery.js';
-import { countAggregate, insertRecord } from './store.js';
+import type { DiscoveryAnswer, ReadAnswer } from './discovery.js';
+import { countAggregate, insertRecord, type PeerGrantSubject, type PeerQueryWhat } from './store.js';
 
 /** What the receiver knows of a request it was handed, at the point it answered. */
 export interface InboundFacts {
@@ -39,13 +39,21 @@ export interface InboundFacts {
   fromAddress: string | null;
   toAddress: string | null;
   payloadSize: number;
+  /** Once a grant admitted it (step 14): whether the sending Tower's own did, or only the role's (Spec 2125). */
+  admittedBy: PeerGrantSubject | null;
+  /** A query's read once its payload was read (Spec 2125): `addresses`, or the read's name. */
+  queryWhat: PeerQueryWhat | null;
+  /** An answered query's size in bytes, never its content. */
+  answerSize: number | null;
 }
 
 /**
- * Record one answer the receiver gave, to a message or a query. A `rate-limited` refusal is
- * a flood and is counted against the sending Tower; every other answer is its own row.
+ * Record one answer the receiver gave, to a message or a query, with the grant subject that
+ * admitted it, and for a query what it asked and the answer's size. A `rate-limited` refusal is a
+ * flood and is counted against the sending Tower, kept apart by that subject and by what was asked,
+ * so a minute of one read is one row apart from discovery's; every other answer is its own row.
  */
-export function recordInbound(db: Database.Database, facts: InboundFacts, answer: ReceiverAnswer | DiscoveryAnswer): void {
+export function recordInbound(db: Database.Database, facts: InboundFacts, answer: ReceiverAnswer | DiscoveryAnswer | ReadAnswer): void {
   const reason = 'reason' in answer ? answer.reason : null;
   if (answer.outcome === 'refused' && answer.reason === 'rate-limited') {
     countAggregate(db, {
@@ -54,6 +62,8 @@ export function recordInbound(db: Database.Database, facts: InboundFacts, answer
       sender: { peerTowerId: facts.peerTowerId },
       outcome: 'refused',
       reason,
+      queryWhat: facts.queryWhat,
+      admittedBy: facts.admittedBy,
     });
     return;
   }
@@ -70,6 +80,9 @@ export function recordInbound(db: Database.Database, facts: InboundFacts, answer
     payloadSize: facts.payloadSize,
     outcome: answer.outcome,
     reason,
+    queryWhat: facts.queryWhat,
+    answerSize: facts.answerSize,
+    admittedBy: facts.admittedBy,
   });
 }
 
@@ -91,6 +104,8 @@ export function recordUnanswered(db: Database.Database, facts: InboundFacts): vo
     payloadSize: facts.payloadSize,
     outcome: 'unavailable',
     reason: 'no-answer',
+    queryWhat: facts.queryWhat,
+    admittedBy: facts.admittedBy,
   });
 }
 
@@ -143,7 +158,7 @@ export function recordEntryEvent(db: Database.Database, event: PeerEntryEvent): 
 /** What the sending Tower knows of one outbound attempt. */
 export interface OutboundFacts {
   at: number;
-  /** A message, or a discovery query (`afx peer show`). */
+  /** A message, or a query: discovery (`afx peer show`) or a read (`afx machine --tower`). */
   kind: PeerRequestKind;
   /** The recipient Tower, once its name has resolved; `null` for a send refused before that. */
   peerTowerId: string | null;
@@ -157,6 +172,10 @@ export interface OutboundFacts {
   toAddress: string | null;
   /** The payload's size in bytes, once it has been built. */
   payloadSize: number | null;
+  /** A query's read (Spec 2125): `addresses`, or the read's name; absent for a message. */
+  queryWhat?: PeerQueryWhat;
+  /** The size in bytes of the receiving Tower's answer to a query, when one came; never its content. */
+  answerSize?: number | null;
 }
 
 /**
@@ -166,8 +185,10 @@ export interface OutboundFacts {
  * the peer; every other attempt is its own row.
  */
 export function recordOutbound(db: Database.Database, facts: OutboundFacts, outcome: PeerOutcome, reason: string | null): void {
+  const queryWhat = facts.queryWhat ?? null;
   if (reason === 'rate-limited' && facts.peerTowerId !== null) {
-    countAggregate(db, { direction: 'outbound', at: facts.at, sender: { peerTowerId: facts.peerTowerId }, outcome, reason });
+    // Kept apart by what was asked, as at the receiving Tower: a minute of one read is not discovery's.
+    countAggregate(db, { direction: 'outbound', at: facts.at, sender: { peerTowerId: facts.peerTowerId }, outcome, reason, queryWhat });
     return;
   }
   insertRecord(db, {
@@ -183,6 +204,8 @@ export function recordOutbound(db: Database.Database, facts: OutboundFacts, outc
     payloadSize: facts.payloadSize,
     outcome,
     reason,
+    queryWhat,
+    answerSize: facts.answerSize ?? null,
   });
 }
 

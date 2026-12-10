@@ -411,7 +411,104 @@ describe('remote mail whose stored sender or owner does not fit the statement ru
     });
     expect(() => mailbox.enqueueRemote(holder.db, remote({ sender: { towerId: DEVVM, towerSlug: 'Dev VM', address: null } }) as never)).toThrow(/slug rule/);
     expect(() => mailbox.enqueueRemote(holder.db, remote({ ownerEmail: `ana${ESC}@example.com` }) as never)).toThrow(/email rule/);
+    // Spec 2125: the roles the statement vouched for, held to the statement's role rule (C-4).
+    for (const roles of ['coordinator', ['Coordinator'], ['coordinator', 'coordinator'], Array.from({ length: 9 }, (_, i) => `r${i}`)]) {
+      const sender = { towerId: DEVVM, towerSlug: 'devvm', address: null, roles };
+      expect(() => mailbox.enqueueRemote(holder.db, remote({ sender }) as never), JSON.stringify(roles)).toThrow(/role rule/);
+    }
     expect(holder.db.prepare('SELECT COUNT(*) AS n FROM mailbox').get()).toEqual({ n: 0 });
+  });
+});
+
+describe("the roles a remote row's statement vouched for (Spec 2125)", () => {
+  const REGISTRATION = 'https://cloud.example 01JMBP000000000000000000AA';
+  /** `registration` null leaves it out; by default it is there exactly when there are roles. */
+  const enqueue = (roles: string[] | undefined, registration: string | null = roles?.length ? REGISTRATION : null) =>
+    mailbox.enqueueRemote(
+      holder.db,
+      {
+        workspacePath: WS,
+        toAgent: 'main',
+        body: 'b',
+        formattedMessage: 'b',
+        reason: null,
+        releaseHold: true,
+        remote: {
+          sender: {
+            towerId: DEVVM,
+            towerSlug: 'devvm',
+            address: null,
+            ...(roles === undefined ? {} : { roles }),
+            ...(registration === null ? {} : { registration }),
+          },
+          messageId: randomUUID(),
+          ownerEmail: 'ana@example.com',
+          payloadSha256: 'e'.repeat(64),
+          sentAt: Date.now(),
+        },
+      },
+      Date.now(),
+    );
+  const storedSender = (id: string) => {
+    const row = holder.db.prepare('SELECT remote_sender FROM mailbox WHERE id = ?').get(id) as { remote_sender: string };
+    return { raw: JSON.parse(row.remote_sender) as Record<string, unknown>, read: mailbox.readRemoteSender(row) };
+  };
+
+  it('round-trips a role, and stores none when there is none, as every row before this was stored', () => {
+    const fromCoordinator = enqueue(['coordinator']);
+    if (!fromCoordinator.accepted) throw new Error('not accepted');
+    expect(storedSender(fromCoordinator.row.id).read).toEqual({
+      towerId: DEVVM,
+      towerSlug: 'devvm',
+      address: null,
+      roles: ['coordinator'],
+      registration: REGISTRATION,
+    });
+
+    for (const roles of [[], undefined]) {
+      const plain = enqueue(roles);
+      if (!plain.accepted) throw new Error('not accepted');
+      const { raw, read } = storedSender(plain.row.id);
+      expect(raw).not.toHaveProperty('roles');
+      expect(raw).not.toHaveProperty('registration');
+      expect(read).toEqual({ towerId: DEVVM, towerSlug: 'devvm', address: null });
+    }
+  });
+
+  it('stores roles only with the registration they were vouched under, and a registration only with roles', () => {
+    for (const registration of [null, '']) {
+      expect(() => enqueue(['coordinator'], registration), String(registration)).toThrow(/registration they were vouched under/);
+    }
+    expect(() => enqueue([], REGISTRATION)).toThrow(/registration only with the roles/);
+    expect(() => enqueue(undefined, REGISTRATION)).toThrow(/registration only with the roles/);
+    expect(holder.db.prepare('SELECT COUNT(*) AS n FROM mailbox').get()).toEqual({ n: 0 });
+  });
+
+  it('reads a row stored before roles (no field) as none, and refuses a stored list that breaks the rule', () => {
+    const stored = enqueue(undefined);
+    if (!stored.accepted) throw new Error('not accepted');
+    holder.db
+      .prepare('UPDATE mailbox SET remote_sender = ? WHERE id = ?')
+      .run(JSON.stringify({ towerId: DEVVM, towerSlug: 'devvm', address: null, roles: ['coordinator', 7] }), stored.row.id);
+    expect(() => storedSender(stored.row.id)).toThrow(/role rule/);
+    expect(mailbox.countReleasedWaitingFromCoordinator(holder.db, REGISTRATION)).toBe(0);
+  });
+
+  it("counts released coordinator mail only under the registration it was vouched under", () => {
+    const released = (roles: string[] | undefined, registration?: string | null) => {
+      const stored = enqueue(roles, registration);
+      if (!stored.accepted) throw new Error('not accepted');
+      expect(mailbox.release(holder.db, stored.row.id)).toBe(true);
+    };
+    released(['coordinator']);
+    released(['coordinator']);
+    released(['coordinator'], 'https://cloud.example 01JOTHER0000000000000000AA');
+    released(undefined);
+    expect(mailbox.countReleasedWaiting(holder.db)).toBe(4);
+    expect(mailbox.countReleasedWaitingFromCoordinator(holder.db, REGISTRATION)).toBe(2);
+    expect(mailbox.countReleasedWaitingFromCoordinator(holder.db, 'https://cloud.example 01JOTHER0000000000000000AA')).toBe(1);
+    expect(mailbox.countReleasedWaitingFromCoordinator(holder.db, 'https://cloud.example 01JNEW00000000000000000AA')).toBe(0);
+    expect(mailbox.countReleasedWaitingFromCoordinator(holder.db, null)).toBe(0);
   });
 });
 

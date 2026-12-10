@@ -134,8 +134,8 @@ afterEach(() => {
 });
 
 describe('Spec 2041 — migration v22 (machine scope)', () => {
-  it('is not the newest step: v23 (Spec 2093), v24 (Issue #2113), v25 (Issue #2126), v26 (Spec 2104) and v27 (Spec 2136) follow it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(27);
+  it('is not the newest step: v23 (Spec 2093), v24 (Issue #2113), v25 (Issue #2126), v26 (Spec 2104), v27 (Spec 2125) and v28 (Spec 2136) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(28);
   });
 
   it('carries every terminal session and mail row over intact', () => {

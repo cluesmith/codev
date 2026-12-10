@@ -23,6 +23,16 @@ import { noBrowserReason, towerNameProblem, startDeviceSignIn, pollDeviceToken }
 import { getTowerClient, type TowerTunnelStatus } from '../lib/tower-client.js';
 import { prompt, confirm } from '../../lib/cli-prompts.js';
 import type { TimeReporting } from '@cluesmith/codev-types';
+import { isSecureCloudTransport } from '../peer/contract.js';
+import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
+import {
+  ALLOW_COORDINATOR_OPTION,
+  DENY_COORDINATOR_OPTION,
+  coordinatorAtConnect,
+  processConsentIO,
+  readListingAtConnect,
+  type ConnectConsentDeps,
+} from './coordinator-consent.js';
 
 const CODEVOS_URL = process.env.CODEVOS_URL || DEFAULT_CLOUD_URL;
 const CALLBACK_TIMEOUT_MS = 120_000; // 2 minutes
@@ -65,6 +75,33 @@ export interface TowerRegisterOptions {
   headless?: boolean;
   /** The tower name to register; skips the name prompt. */
   name?: string;
+  /**
+   * `--allow-coordinator` (Spec 2125): allow the account's coordinator without asking. A human's
+   * answer, so it needs `humanApproved` too.
+   */
+  allowCoordinator?: boolean;
+  /** `--deny-coordinator` (Spec 2125): say no to the account's coordinator without asking. */
+  denyCoordinator?: boolean;
+  /** `--a-human-explicitly-approved-this`. */
+  humanApproved?: boolean;
+}
+
+/**
+ * The server URL a connect uses: a trailing slash dropped, and `http:` turned into `https:` unless
+ * the host is loopback, by the rule the peer calls use (`isSecureCloudTransport`: `localhost`,
+ * `127.0.0.0/8`, `::1`). HTTP POST requests are downgraded to GET by 301 redirects, so a
+ * plain-HTTP cloud anywhere else would fail; a loopback one is a local server (a test's).
+ */
+export function connectServerUrl(rawUrl: string): string {
+  const trimmed = rawUrl.replace(/\/+$/, '');
+  if (!/^http:\/\//i.test(trimmed)) return trimmed;
+  let loopback = false;
+  try {
+    loopback = isSecureCloudTransport(new URL(trimmed));
+  } catch {
+    loopback = false;
+  }
+  return loopback ? trimmed : trimmed.replace(/^http:\/\//i, 'https://');
 }
 
 /**
@@ -81,8 +118,25 @@ export interface TowerRegisterOptions {
  * 4. Exchange token for API key
  * 5. Write cloud-config.json
  * 6. Signal tower daemon if running
+ * 7. The coordinator question (Spec 2125 section 5), when the account names a coordinator
+ *
+ * Returns the exit status: non-zero only when the coordinator step says so (the connection itself
+ * stands). `consent` replaces the terminal, the running Tower and the listing in tests.
  */
-export async function towerRegister(options: TowerRegisterOptions = {}): Promise<void> {
+export async function towerRegister(
+  options: TowerRegisterOptions = {},
+  consent: Partial<ConnectConsentDeps> = {},
+): Promise<number> {
+  // Spec 2125: both answers at once, or a yes without the human's flag, are refused before sign-in.
+  if (options.allowCoordinator && options.denyCoordinator) {
+    fatal(`Choose one: ${ALLOW_COORDINATOR_OPTION} or ${DENY_COORDINATOR_OPTION}, not both.`);
+  }
+  if (options.allowCoordinator && options.humanApproved !== true) {
+    fatal(
+      `Allowing the account's coordinator is a human's decision. A human runs: afx tower connect ${ALLOW_COORDINATOR_OPTION} ${HUMAN_APPROVAL_FLAG}`,
+    );
+  }
+
   const existing = readCloudConfig();
 
   if (options.name !== undefined) {
@@ -98,17 +152,15 @@ export async function towerRegister(options: TowerRegisterOptions = {}): Promise
     );
     if (!proceed) {
       logger.info('Registration cancelled.');
-      return;
+      return 0;
     }
   }
 
   logger.header('Tower Registration');
 
   // Resolve service URL: CLI --service flag > CODEVOS_URL env var > existing config > default
-  // Normalize to HTTPS — HTTP POST requests get downgraded to GET by 301 redirects —
   const rawUrl = options.serviceUrl || process.env.CODEVOS_URL || existing?.server_url || DEFAULT_CLOUD_URL;
-  // and drop a trailing slash, which would make every path `//api/...`
-  const serverUrl = rawUrl.replace(/^http:\/\/(?!localhost)/, 'https://').replace(/\/+$/, '');
+  const serverUrl = connectServerUrl(rawUrl);
 
   const noBrowser = options.headless === undefined ? noBrowserReason() : null;
   let towerName: string | null = null;
@@ -175,6 +227,29 @@ export async function towerRegister(options: TowerRegisterOptions = {}): Promise
   logger.kv('Tower ID', towerId);
   logger.kv('API Key', maskApiKey(apiKey));
   logger.kv('Access URL', accessUrl);
+
+  logger.blank();
+  return coordinatorAtConnect(
+    {
+      registration: { serverUrl, towerId },
+      towerName: slug,
+      allowCoordinator: options.allowCoordinator,
+      denyCoordinator: options.denyCoordinator,
+    },
+    {
+      io: consent.io ?? processConsentIO(),
+      out: consent.out ?? {
+        success: (m) => logger.success(m),
+        info: (m) => logger.info(m),
+        warn: (m) => logger.warn(m),
+        error: (m) => logger.error(m),
+        line: (t) => console.log(t),
+      },
+      client: consent.client ?? getTowerClient(options.port),
+      readListing: consent.readListing ?? (() => readListingAtConnect({ serverUrl, towerId, apiKey })),
+      ...(consent.clock === undefined ? {} : { clock: consent.clock }),
+    },
+  );
 }
 
 /**

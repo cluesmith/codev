@@ -25,7 +25,7 @@ pane) were approved with the plan (main-178).
       architect's condition (1): with the setting off, and on a non-Claude tab with it on, the terminal
       mounts once with the same props and size and no element of the view is in the page
       (`App.agent-pane-off.test.tsx` and the browser scenario "Off means today for the terminals").
-- [x] SC1.2 One setting, held by Tower (phases 1, 9). It is a row in `owner_settings` (migration v27, see
+- [x] SC1.2 One setting, held by Tower (phases 1, 9). It is a row in `owner_settings` (migration v28, see
       Deviations), applied in a second browser context showing another workspace within 2 s, and no
       config file is written (`spec-2136-setting.e2e.test.ts`, real-Tower suite).
 - [x] SC1.3 Per-tab switch (phases 3, 7, 9; amended with R2.6 at review). A page in Conversation mode
@@ -245,12 +245,13 @@ record them in the PR as your own", 08:07 UTC).
 
 ### Phase 1: setting_and_wire
 
-- **Migration v26 became v27.** The approved plan says v26. Merging main (a4333b516) found Spec 2104's
-  `workspace_imports` also at v26, and the Tower on main already holds marker 26 as 2104's, so this step
-  would have been skipped there and the table never made. Now `owner_settings` is v27 and
-  `GLOBAL_CURRENT_VERSION` is 27. The architect ruled this in words (2026-12-10 00:27 UTC): v27, the
-  plan's v26 superseded. spir-2125 also numbers a migration v27, and whichever merges second takes the
-  next number. Main was still at 26 when this review was written.
+- **Migration v26 became v27, then v28.** The approved plan says v26. Merging main (a4333b516) found
+  Spec 2104's `workspace_imports` also at v26, and the Tower on main already holds marker 26 as 2104's,
+  so this step would have been skipped there and the table never made. The architect ruled in words
+  (2026-12-10 00:27 UTC): v27, the plan's v26 superseded, and whichever of this branch and spir-2125
+  (also v27) merges second takes the next number. Spec 2125 merged first (e2558407d), so `owner_settings`
+  is v28 and `GLOBAL_CURRENT_VERSION` is 28. A database at 27 gets this step alone; one at 26 gets v27,
+  then v28 (`spec-2136-migration-v28.test.ts`).
 - The item count became an exact `ConversationItemCounter` after Codex's review (it had been an upper
   bound per entry). Phase 5's model is property-tested against it.
 - Wire details settled in the types: content always arrives as blocks; text withheld for an unbalanced

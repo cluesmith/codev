@@ -44,7 +44,11 @@ vi.mock('../db/index.js', async (importOriginal) =>
 const { runAgentFarm } = await import('../cli.js');
 // The column layout is pinned in peer-discovery.test.ts; here, which lines are printed.
 const { shownLines } = await import('../commands/peer.js');
-const lines = (...addresses: Array<[string, boolean]>) => shownLines(addresses.map(([address, live]) => ({ address, live })));
+/** What `afx peer show devvm` prints: the addresses, then (Spec 2125) what mbp may read there, which no grant here allows. */
+const lines = (...addresses: Array<[string, boolean]>) => [
+  ...shownLines(addresses.map(([address, live]) => ({ address, live }))),
+  'Nothing on devvm that this Tower may read.',
+];
 
 const BUILDER = 'builder-spir-1940';
 
@@ -165,8 +169,9 @@ describe('Spec 1967 phase 10: afx peer show across Towers, end to end', () => {
       ),
     );
 
-    // Pasted as printed: each is accepted by devvm (held there, as its terminals are inert).
-    for (const line of run.stdout) {
+    // Pasted as printed: each is accepted by devvm (held there, as its terminals are inert). The
+    // last line says what may be read there (Spec 2125), and is no address.
+    for (const line of run.stdout.filter((printed) => printed.startsWith('afx://'))) {
       const to = line.split(/\s+/)[0];
       const sent = await a.json<{ held?: boolean; remote?: { heldWhere?: string }; error?: string }>('POST', '/api/send', {
         to,

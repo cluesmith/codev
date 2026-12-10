@@ -29,6 +29,8 @@ import {
   MAILBOX_INDEXES,
   OWNER_INPUT_BLOCKS_SCHEMA,
   OWNER_SETTINGS_SCHEMA,
+  PEER_COORDINATOR_CHANGES_SCHEMA,
+  PEER_GRANTS_COLUMNS,
   PEER_SCHEMA,
   MACHINE_MANAGER_SCHEMA,
   TERMINAL_SESSIONS_COLUMNS,
@@ -37,7 +39,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 27;
+export const GLOBAL_CURRENT_VERSION = 28;
 
 export interface GlobalMigrationOptions {
   /**
@@ -762,21 +764,57 @@ export function runGlobalMigrations(
     log('[info] Added the workspace_imports table and imported_from columns (Spec 2104)');
   }
 
-  // Migration v27: the owner's settings (Spec 2136). One new table from OWNER_SETTINGS_SCHEMA, the
-  // same text GLOBAL_SCHEMA embeds; no other table is touched, and no row is written (no row means
-  // each setting's default). One transaction: a failure leaves neither the table nor the marker.
+  // Migration v27: the account's coordinator, and reading another Tower (Spec 2125). A grant gains
+  // a subject (a Tower, or the coordinator role), a capability (mail, read, read-decisions) and, for
+  // a role grant, the registration it was made under. The primary key changes, so `peer_grants` is
+  // rebuilt from PEER_GRANTS_COLUMNS, the text PEER_SCHEMA embeds, when it lacks `subject`; every row
+  // is copied with the new columns' DDL defaults, a Tower subject, the mail capability and no
+  // registration, which is exactly what it meant. No role grant exists afterwards. The rest is
+  // additive: each ADD COLUMN is gated on PRAGMA table_info, as v16 to v24 are, and the new table
+  // comes from its shared text. A database still below v21 gets all of it from v21's PEER_SCHEMA,
+  // and this step then finds it present (as v24 finds v23's table). Inside, the gating is by column
+  // presence, so moving this step to a later number is safe. Its number must be its own, though:
+  // the step runs only while marker 27 is absent, so another step recording 27 would skip it whole
+  // (peer-storage-migration.test.ts fails when two steps record one number). One transaction: a
+  // failure leaves neither the rebuilt table, a column, the new table nor the marker.
   const v27 = db.prepare('SELECT version FROM _migrations WHERE version = 27').get();
   if (!v27) {
     db.transaction(() => {
-      db.exec(OWNER_SETTINGS_SCHEMA);
+      const columnsOf = (table: string) =>
+        (db.prepare('SELECT name FROM pragma_table_info(?)').all(table) as Array<{ name: string }>).map((c) => c.name);
+      // An empty column list means there is no table to extend (a partial database, such as the
+      // per-migration test harness builds); rebuildTable leaves such a table alone too.
+      if (!columnsOf('peer_grants').includes('subject')) {
+        rebuildTable(db, 'peer_grants', PEER_GRANTS_COLUMNS, '', { temporary: 'peer_grants_v27' });
+      }
+      for (const [table, added] of V27_PEER_COLUMNS) {
+        const columns = columnsOf(table);
+        if (columns.length === 0) continue;
+        for (const [name, ddl] of added) {
+          if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`);
+        }
+      }
+      db.exec(PEER_COORDINATOR_CHANGES_SCHEMA);
       db.prepare('INSERT INTO _migrations (version) VALUES (27)').run();
+    })();
+    log("[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)");
+  }
+
+  // Migration v28: the owner's settings (Spec 2136). One new table from OWNER_SETTINGS_SCHEMA, the
+  // same text GLOBAL_SCHEMA embeds; no other table is touched, and no row is written (no row means
+  // each setting's default). One transaction: a failure leaves neither the table nor the marker.
+  const v28 = db.prepare('SELECT version FROM _migrations WHERE version = 28').get();
+  if (!v28) {
+    db.transaction(() => {
+      db.exec(OWNER_SETTINGS_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (28)').run();
     })();
     log('[info] Added the owner_settings table (Spec 2136)');
   }
 }
 
 /**
- * Rebuild `table` with `columns` (migrations v22 and v25): create the new shape under a temporary
+ * Rebuild `table` with `columns` (migrations v22, v25 and v27): create the new shape under a temporary
  * name, copy every row by column name, drop the old table, rename, and recreate the indexes.
  * Copying by the columns both shapes share keeps rows intact whatever order the old table's
  * columns arrived in (later columns were added by ALTER TABLE, at the end). `expressions` gives a
@@ -808,6 +846,33 @@ function rebuildTable(
   db.exec(`ALTER TABLE ${temporary} RENAME TO ${table}`);
   db.exec(indexes);
 }
+
+/** The columns migration v27 adds, per table, in order. PEER_SCHEMA declares the same, last in each table. */
+const V27_PEER_COLUMNS: ReadonlyArray<readonly [table: string, columns: ReadonlyArray<readonly [name: string, ddl: string]>]> = [
+  [
+    'peer_settings',
+    [
+      ['listing_self_roles', 'TEXT'],
+      ['coordinator_tower_id', 'TEXT'],
+      ['coordinator_slug', 'TEXT'],
+      ['coordinator_observed_at', 'INTEGER'],
+      ['coordinator_scope', 'TEXT'],
+      ['coordinator_answer', 'TEXT'],
+      ['coordinator_answered_at', 'INTEGER'],
+      ['coordinator_answer_scope', 'TEXT'],
+      ['read_cursor_key', 'BLOB'],
+    ],
+  ],
+  ['peer_towers', [['roles', "TEXT NOT NULL DEFAULT '[]'"]]],
+  [
+    'peer_records',
+    [
+      ['query_what', 'TEXT'],
+      ['answer_size', 'INTEGER'],
+      ['admitted_by', 'TEXT'],
+    ],
+  ],
+];
 
 /** The columns migration v21 adds to `mailbox`, in order. GLOBAL_SCHEMA declares the same. */
 const V21_MAILBOX_COLUMNS: ReadonlyArray<readonly [name: string, ddl: string]> = [

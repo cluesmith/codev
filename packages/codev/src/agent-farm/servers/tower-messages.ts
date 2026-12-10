@@ -826,6 +826,18 @@ export function resolveRemoteRecipient(address: PeerWireAddress): RecipientLooku
   };
 }
 
+/**
+ * The workspace a read from another Tower names (Spec 2125 section 7, `workspace`): the one that
+ * answers to the name as a message's address would find it, a running workspace first and then one
+ * on record, in step 13's order. `null` when none answers to it, or several do.
+ */
+export function resolveRemoteWorkspace(name: string): string | null {
+  const running = findWorkspaceByAddressName(name, getRegisteredWorkspaces(), runningWorkspacePaths());
+  if (running.ok) return running.workspacePath;
+  const registered = findRegisteredWorkspace(name, getRegisteredWorkspaces());
+  return registered.ok ? registered.workspacePath : null;
+}
+
 // ============================================================================
 // Provenance: who a message from another workspace is from, and how to answer it
 // ============================================================================

@@ -64,7 +64,7 @@ import {
 import {
   setupUpgradeHandler,
 } from './tower-websocket.js';
-import { handleRequest, deliverCronMessage, dropSharedBuilds } from './tower-routes.js';
+import { handleRequest, deliverCronMessage, dropSharedBuilds, towerPeerReadSources } from './tower-routes.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
 import { startConversationLive, stopConversationView } from './conversation/tower.js';
 import { shutdownDelayedSends } from './delayed-send.js';
@@ -1069,7 +1069,13 @@ async function bootSequence(): Promise<void> {
   // service, so gating local API readiness on it would make an unreachable
   // cloud endpoint look like a broken Tower.
   await initTunnel(
-    { port, log, workspaceTerminals: getWorkspaceTerminals(), terminalManager: getTerminalManager() },
+    {
+      port,
+      log,
+      workspaceTerminals: getWorkspaceTerminals(),
+      terminalManager: getTerminalManager(),
+      peerReads: towerPeerReadSources(() => shellperManager?.socketDir ?? null),
+    },
     { getInstances },
   );
 }

@@ -36,7 +36,7 @@
 
 import { vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import net, { type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -55,6 +55,7 @@ import {
   type TowerHandle,
 } from './tower-test-utils.js';
 import { socketTempRoot } from './socket-temp-root.js';
+import { INPUT_SETTLE_BEFORE_WRITE_MS, SETTLE_BEFORE_WRITE_MS } from '../../servers/mailbox-delivery.js';
 import type * as TowerClientModule from '../../lib/tower-client.js';
 import type * as DbModule from '../../db/index.js';
 
@@ -202,8 +203,10 @@ export class HarnessTower {
    * Stop and start again on the same port, directories and database, so what Tower keeps
    * in its database (mail, peer state) is there again. Terminals are not: on startup Tower
    * ends the shellpers of every workspace under a temp directory and forgets their sessions
-   * (`isTemporaryWorkspace` in `servers/tower-terminals.ts`), and every workspace here is
-   * under one. A test that needs an agent after a restart activates its workspace again.
+   * (`isTemporaryWorkspace` in `servers/tower-terminals.ts`), and a workspace under `root` is
+   * under one. A test that needs an agent after a restart activates its workspace again. One
+   * made by `listedWorkspaceDir` is not: deactivate it before a restart, or Tower reconnects its
+   * terminals on startup, at a time the test does not control.
    */
   async restart(): Promise<void> {
     await this.stop();
@@ -285,16 +288,17 @@ export class HarnessTower {
   }
 
   /**
-   * A builder as `afx spawn` leaves one: a worktree directory, a live inert terminal, and
-   * its row in this Tower's database naming the architect that spawned it. A test Tower has
-   * no spawn, so the row is written here, into this Tower's own throwaway database.
+   * A builder as `afx spawn` leaves one: a worktree directory, a live inert terminal (running
+   * `script`, by default the inert one), and its row in this Tower's database naming the
+   * architect that spawned it. A test Tower has no spawn, so the row is written here, into
+   * this Tower's own throwaway database.
    */
-  async addBuilder(workspacePath: string, id: string, dirName: string, spawnedBy: string): Promise<string> {
+  async addBuilder(workspacePath: string, id: string, dirName: string, spawnedBy: string, script = INERT_SCRIPT): Promise<string> {
     const worktree = join(workspacePath, '.builders', dirName);
     mkdirSync(worktree, { recursive: true });
     const res = await this.json<unknown>('POST', '/api/terminals', {
       command: '/bin/sh',
-      args: ['-c', INERT_SCRIPT],
+      args: ['-c', script],
       cwd: worktree,
       cols: 80,
       rows: 24,
@@ -361,6 +365,61 @@ export function makeWorkspace(path: string, agentCommand: string): string {
   return path;
 }
 
+/**
+ * Draw `screen` on a terminal through Tower's write route, for a program that echoes its input
+ * (the `claude` echo programs of the two-Tower e2e), and return once the render gate would write
+ * onto it at its first attempt.
+ *
+ * At a first attempt the gate writes only onto a screen that has had no output for
+ * {@link SETTLE_BEFORE_WRITE_MS} and no input for {@link INPUT_SETTLE_BEFORE_WRITE_MS} (#1573,
+ * #1473). The write route is input; the echo of `screen` is output, and arrives later. A fixed
+ * sleep from the write assumes a prompt echo. Under load the echo lands late, the gate
+ * holds the message `busy` (a safe hold, which its re-drain delivers a settle later) and a test
+ * expecting delivery at the first attempt fails. So this waits for the echo itself, `marker` (text
+ * `screen` shows) counted once more in the terminal's output, then twice the longer settle.
+ */
+export async function drawScreen(tower: HarnessTower, terminalId: string, screen: string, marker: string): Promise<void> {
+  const shown = async (): Promise<number> => {
+    const output = await tower.json<{ lines: string[] }>('GET', `/api/terminals/${terminalId}/output?lines=10000`);
+    if (output.status !== 200) throw new Error(`the output of terminal ${terminalId}: ${output.status}`);
+    return stripVTControlCharacters(output.body.lines.join('\n')).split(marker).length - 1;
+  };
+  const before = await shown();
+  const res = await tower.fetch(`/api/terminals/${terminalId}/write`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: screen }),
+  });
+  if (!res.ok) throw new Error(`writing to terminal ${terminalId}: ${res.status}`);
+  if (!(await waitFor(async () => (await shown()) !== before, 15_000, 25))) {
+    throw new Error(`terminal ${terminalId} never echoed the screen drawn on it ("${marker}")`);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 2 * Math.max(SETTLE_BEFORE_WRITE_MS, INPUT_SETTLE_BEFORE_WRITE_MS)));
+}
+
+/**
+ * A directory, of the caller's own prefix, for a workspace a Tower must list. Tower leaves out of
+ * its listings, and so out of the machine reads, every workspace under a temp directory
+ * (`isTempDirectory` in `servers/tower-utils.ts`: its TMPDIR and, on POSIX, anything under /tmp),
+ * and `root` is under the system's temp directory, which on Linux is /tmp. Such a workspace goes
+ * where the other e2e files put one Tower lists: a mkdtemp folder under
+ * ~/.agent-farm/test-workspaces (as in tower-api.e2e). Nothing else there is touched; the caller
+ * removes the folder in its afterAll, whatever the tests did.
+ */
+export function listedWorkspaceDir(prefix: string): string {
+  const base = join(homedir(), '.agent-farm', 'test-workspaces');
+  mkdirSync(base, { recursive: true });
+  return realpathSync(mkdtempSync(join(base, prefix)));
+}
+
+/** A clean claude composer: the marker and a dim placeholder only (send-integration.e2e). */
+export const CLAUDE_CLEAN = `\x1b[2J\x1b[H❯ \x1b[2mTry "fix the flaky test"\x1b[0m\r\n${'─'.repeat(22)}\r\n`;
+
+/** Draw {@link CLAUDE_CLEAN} on a terminal whose `claude` echoes its input; see {@link drawScreen}. */
+export function drawCleanClaude(tower: HarnessTower, terminalId: string): Promise<void> {
+  return drawScreen(tower, terminalId, CLAUDE_CLEAN, 'Try "fix the flaky test"');
+}
+
 // ===========================================================================
 // The pair
 // ===========================================================================
@@ -375,6 +434,13 @@ export interface TwoTowersOptions {
   machineManager?: { a?: string; b?: string };
   /** Spec 2041: more environment for a Tower's process, on every start (a test-only knob). */
   env?: { a?: Record<string, string>; b?: Record<string, string> };
+  /**
+   * Spec 2125: the Tower the account names its coordinator, set at the stand-in before either
+   * Tower starts, so each one's first listing (after its tunnel's `auth_ok`) names it. Naming one
+   * after the start races that listing: the call budget serves the cached one for 10 seconds.
+   * Needs `relay.designation`.
+   */
+  coordinator?: 'a' | 'b';
 }
 
 /** How a process ended, or `null` while it runs. */
@@ -464,6 +530,7 @@ export async function startTwoTowers(options: TwoTowersOptions = {}): Promise<Tw
   const dirs: string[] = [];
   const a = makeTower('a', relay.addTower({ account: owner, slug: slugA }), relay, dirs);
   const b = makeTower('b', relay.addTower({ account: owner, slug: slugB }), relay, dirs);
+  if (options.coordinator !== undefined) relay.setCoordinator(owner, (options.coordinator === 'a' ? a : b).towerId);
   // The temp dir is behind a symlink on macOS (/var → /private/var); Tower keys a
   // workspace by its real path, and the CLI must name the same one.
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'codev-peer-ws-')));

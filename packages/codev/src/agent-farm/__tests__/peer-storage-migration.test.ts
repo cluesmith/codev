@@ -27,6 +27,8 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js';
 import * as mailbox from '../db/mailbox.js';
 import * as store from '../peer/store.js';
+import * as receiverModule from '../peer/receiver.js';
+import { createReleaseDb } from './helpers/release-global-db.js';
 import type { DbMailbox, MailboxGateDetail, MailboxReason } from '../db/types.js';
 import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
 
@@ -313,8 +315,8 @@ describe('migration v21 on a database at today\'s schema', () => {
 
     // The chain runs on past v21: v22 (Spec 2041) rebuilds mailbox, carrying every row; v23
     // (Spec 2093) adds a table and v24 (Issue #2113) a column to it, v25 (Issue #2126) rebuilds
-    // terminal_sessions, v26 (Spec 2104) adds a table and two columns elsewhere, and v27 (Spec 2136)
-    // adds a table, all leaving mailbox alone.
+    // terminal_sessions, v26 (Spec 2104) adds a table and two columns elsewhere, v27 (Spec 2125)
+    // extends the peer tables v21 made, and v28 (Spec 2136) adds a table, all leaving mailbox alone.
     expect(logs).toEqual([
       '[info] Added Tower-to-Tower messaging storage (Spec 1967)',
       '[info] Added machine scope to terminal_sessions and the inbox table, and the machine_manager table (Spec 2041)',
@@ -322,6 +324,7 @@ describe('migration v21 on a database at today\'s schema', () => {
       '[info] Added the sent_at column to owner_input_blocks (Issue #2113)',
       '[info] Renamed the Site Manager to the Machine Manager in terminal_sessions and its identity table (Issue #2126)',
       '[info] Added the workspace_imports table and imported_from columns (Spec 2104)',
+      "[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)",
       '[info] Added the owner_settings table (Spec 2136)',
     ]);
     expect(markers(db)).toContain(21);
@@ -424,6 +427,141 @@ describe('migration v21 on a database at today\'s schema', () => {
     expect(columnNames(db, 'mailbox')).not.toContain('remote_tower_id');
     expect(tableNames(db).filter((t) => t.startsWith('peer_'))).toEqual([]);
     expect(markers(db)).not.toContain(21);
+  });
+});
+
+// ===========================================================================
+// 1b. Migration v27 (Spec 2125): grants gain a subject and a capability
+// ===========================================================================
+
+describe('migration v27 on a database a Codev 4.0.0 install made', () => {
+  /** The grants an owner made under 4.0.0: every scope, both modes, two peers. */
+  const GRANTS_4_0_0 = [
+    { peer_tower_id: PEER, workspace_path: WS, scope: 'front-door', architect: '', mode: 'deliver' },
+    { peer_tower_id: PEER, workspace_path: WS, scope: 'architect', architect: 'local', mode: 'hold' },
+    { peer_tower_id: PEER, workspace_path: '/work/other', scope: 'architects', architect: '', mode: 'deliver' },
+    { peer_tower_id: OTHER_PEER, workspace_path: '', scope: 'all', architect: '', mode: 'hold' },
+    { peer_tower_id: OTHER_PEER, workspace_path: WS, scope: 'front-door', architect: '', mode: 'deliver' },
+  ];
+
+  /** A 4.0.0 database (markers 1..24) holding those grants and held remote mail from both peers. */
+  function populated400(): { db: Database.Database; dir: string } {
+    const dir = mkdtempSync(join(tmpdir(), 'peer-storage-v27-'));
+    const db = createReleaseDb(join(dir, 'global.db'), '4.0.0');
+    opened.push({ db, dir });
+    const insert = db.prepare(
+      `INSERT INTO peer_grants (peer_tower_id, workspace_path, scope, architect, mode, created_at, updated_at)
+       VALUES (@peer_tower_id, @workspace_path, @scope, @architect, @mode, @created_at, @updated_at)`,
+    );
+    GRANTS_4_0_0.forEach((g, i) => insert.run({ ...g, created_at: T0 + i, updated_at: T0 + 10 + i }));
+    addRemote(db, { toAgent: 'main' });
+    addRemote(db, { toAgent: 'local', releaseHold: true });
+    const fromOther = remoteInput({ toAgent: 'main' });
+    addRemote(db, { remote: { ...fromOther.remote, sender: { ...fromOther.remote.sender, towerId: OTHER_PEER, towerSlug: 'devvm' } } });
+    return { db, dir };
+  }
+
+  it('reads every grant back meaning exactly what it meant: a Tower subject, mail, no registration', () => {
+    const { db, dir } = populated400();
+    expect(columnNames(db, 'peer_grants')).not.toContain('subject');
+    migrate(db, dir);
+    expect(markers(db)).toContain(27);
+    const expected = GRANTS_4_0_0.map((g, i) => ({
+      subject: 'tower',
+      peerTowerId: g.peer_tower_id,
+      capability: 'mail',
+      scope: g.scope,
+      workspacePath: g.scope === 'all' ? null : g.workspace_path,
+      architect: g.scope === 'architect' ? g.architect : null,
+      mode: g.mode,
+      registration: null,
+      createdAt: T0 + i,
+      updatedAt: T0 + 10 + i,
+    }));
+    const byKey = (g: { peerTowerId: string | null; scope: string | null; workspacePath: string | null; architect: string | null }) =>
+      `${g.peerTowerId} ${g.workspacePath ?? ''} ${g.scope} ${g.architect ?? ''}`;
+    expect([...store.listGrants(db)].sort((a, b) => byKey(a).localeCompare(byKey(b)))).toEqual(
+      [...expected].sort((a, b) => byKey(a).localeCompare(byKey(b))),
+    );
+    // And each still decides what it decided: the matcher reads the upgraded rows as before.
+    const world = { architectsOf: (ws: string) => (ws === WS ? ['main', 'local'] : ['main']) };
+    const deliverable = (towerId: string, name: string) =>
+      receiverModule.remoteMailAllowed(db, { registered: [], running: [], ...world }, null, {
+        workspace_path: WS,
+        to_agent: name,
+        remote_tower_id: towerId,
+        remote_sender: null,
+        released_at: null,
+      });
+    // The switch is off on a 4.0.0 install with no settings row: turn it on to ask the grants.
+    store.writeRemoteMessaging(db, 'on', T0);
+    expect(deliverable(PEER, 'main')).toBe(true); // front-door, deliver
+    expect(deliverable(PEER, 'local')).toBe(false); // architect, hold
+    expect(deliverable(OTHER_PEER, 'main')).toBe(false); // all (hold) wins over front-door (deliver)
+  });
+
+  it('holds no role grant and no read grant afterwards, and leaves held remote mail as it was', () => {
+    const { db, dir } = populated400();
+    const mail = db.prepare('SELECT * FROM mailbox ORDER BY id').all();
+    const accepted = acceptedTable(db);
+    migrate(db, dir);
+    expect(store.listGrants(db).filter((g) => g.subject !== 'tower' || g.capability !== 'mail')).toEqual([]);
+    expect(store.listGrants(db, { towerId: null, coordinator: true })).toEqual([]);
+    expect(db.prepare('SELECT * FROM mailbox ORDER BY id').all()).toEqual(mail);
+    expect(acceptedTable(db)).toEqual(accepted);
+    expect(store.readCoordinatorAnswer(db)).toBeNull();
+    expect(store.readListing(db)).toEqual({ refreshedAt: null, relayProtocols: null, limits: null, towers: [] });
+  });
+
+  it('leaves the peer tables as a fresh install has them, and a second run changes nothing', () => {
+    const { db, dir } = populated400();
+    migrate(db, dir);
+    expect(normalisedSchema(db)).toEqual(normalisedSchema(freshDb()));
+    const once = fullDump(db);
+    expect(migrate(db, dir)).toEqual([]);
+    expect(fullDump(db)).toEqual(once);
+  });
+
+  it('is one transaction: a failure inside it leaves the grants unrebuilt, no column, no table and no marker', () => {
+    const { db, dir } = populated400();
+    // A view where v27's table belongs: CREATE TABLE IF NOT EXISTS skips it, and indexing it then
+    // fails, after the rebuild and the ALTERs have run.
+    db.exec('CREATE VIEW peer_coordinator_changes AS SELECT 1 AS at');
+    expect(() => migrate(db, dir)).toThrow(/views may not be indexed/);
+    expect(markers(db)).toContain(26);
+    expect(markers(db)).not.toContain(27);
+    expect(columnNames(db, 'peer_grants')).not.toContain('subject');
+    expect(columnNames(db, 'peer_settings')).not.toContain('listing_self_roles');
+    expect(columnNames(db, 'peer_towers')).not.toContain('roles');
+    expect(columnNames(db, 'peer_records')).not.toContain('admitted_by');
+    expect(tableNames(db)).not.toContain('peer_grants_v27');
+    expect(db.prepare('SELECT COUNT(*) AS n FROM peer_grants').get()).toEqual({ n: GRANTS_4_0_0.length });
+  });
+
+  it('skips what a database already has, from v21 on this version, and still records the marker', () => {
+    // v20's database gets v27's shape from v21's PEER_SCHEMA; v27 finds it all present.
+    const { db, dir } = atV20();
+    const logs = migrate(db, dir);
+    // v27 logs its step, and v28 (Spec 2136) then runs after it.
+    expect(logs.slice(-2)).toEqual([
+      "[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)",
+      '[info] Added the owner_settings table (Spec 2136)',
+    ]);
+    expect(markers(db)).toContain(27);
+    expect(columnNames(db, 'peer_grants').filter((c) => c === 'subject')).toHaveLength(1);
+    expect(columnNames(db, 'peer_towers').filter((c) => c === 'roles')).toHaveLength(1);
+  });
+
+  it('every step records its own number, once: two steps sharing one cannot merge unnoticed', () => {
+    // Each step runs only while its marker is absent, so a second step written under a number that
+    // another already records would be skipped whole on every database that ran the first: v27's
+    // rebuild included, which `listGrants` would then fail on. Two projects can both take the next
+    // free number on their branches; this fails the merge that brings them together.
+    const source = readFileSync(join(REPO_ROOT, 'packages/codev/src/agent-farm/db/migrations.ts'), 'utf8');
+    const recorded = [...source.matchAll(/INSERT INTO _migrations \(version\) VALUES \((\d+)\)/g)].map((m) => Number(m[1]));
+    const shared = recorded.filter((n, i) => recorded.indexOf(n) !== i);
+    expect(shared, `steps sharing a number: ${shared.join(', ')}`).toEqual([]);
+    expect([...recorded].sort((x, y) => x - y)).toEqual(Array.from({ length: GLOBAL_CURRENT_VERSION - 1 }, (_, i) => i + 2));
   });
 });
 
@@ -895,7 +1033,7 @@ describe('retention', () => {
     outbox('expired', 31 * DAY, 61 * DAY);
     const recent = outbox('accepted', 29 * DAY, 29 * DAY);
 
-    expect(store.prunePeerStorage(db, 1, now)).toEqual({ retentionDays: 30, records: 2, outbox: 4, accepted: 0 });
+    expect(store.prunePeerStorage(db, 1, now)).toEqual({ retentionDays: 30, records: 2, outbox: 4, accepted: 0, coordinatorChanges: 0 });
     expect(store.getOutbox(db, heldOld)).toMatchObject({ state: 'held' });
     expect(store.getOutbox(db, recent)).toMatchObject({ state: 'accepted' });
     expect(store.listRecords(db).map((r) => r.lastAt).sort()).toEqual([now - 29 * DAY, now - 2 * DAY].sort());
@@ -949,21 +1087,21 @@ describe('peer store: the switch and the cached listing', () => {
     const db = freshDb();
     const devvm = { towerId: OTHER_PEER, slug: 'devvm', online: true, protocols: [1], remoteMessaging: 'on' as const };
     // Nothing cached: nothing to drop, and nothing written.
-    expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toBe(false);
+    expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toEqual({ listing: false, coordinator: false });
     store.writeListing(db, { relay: { protocols: [1] }, limits: limits(), towers: [devvm], fetchedFor: FETCHED_FOR }, T0);
     store.putGrant(db, { peerTowerId: OTHER_PEER, scope: 'all', workspacePath: null, architect: null, mode: 'deliver' }, T0);
     expect(store.readListingRelay(db)).toEqual({ refreshedAt: T0, relayProtocols: [1] });
-    expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toBe(false);
+    expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toEqual({ listing: false, coordinator: false });
     expect(store.readListing(db).towers).toEqual([devvm]);
 
-    expect(store.forgetListingUnlessFor(db, 'https://cloud.codevos.ai 01JANOTHERTOWER00000000AA')).toBe(true);
+    expect(store.forgetListingUnlessFor(db, 'https://cloud.codevos.ai 01JANOTHERTOWER00000000AA')).toEqual({ listing: true, coordinator: false });
     expect(store.readListing(db)).toEqual({ refreshedAt: null, relayProtocols: null, limits: null, towers: [] });
     expect(store.readListingRelay(db)).toEqual({ refreshedAt: null, relayProtocols: null });
     expect(store.listTowerNames(db)).toEqual([]);
     expect(store.listGrants(db)).toHaveLength(1);
     expect(store.readRemoteMessaging(db).state).toBe('off');
     // Dropped once: the empty cache belongs to no registration, so any other finds nothing to drop.
-    expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toBe(false);
+    expect(store.forgetListingUnlessFor(db, FETCHED_FOR)).toEqual({ listing: false, coordinator: false });
   });
 
   it("starts the former names afresh when a listing comes for another registration", () => {
@@ -993,7 +1131,18 @@ describe('peer store: grants', () => {
       ['front-door', null, 'deliver'],
     ]);
     expect(store.listGrants(db, OTHER_PEER)).toEqual([
-      { peerTowerId: OTHER_PEER, scope: 'all', workspacePath: null, architect: null, mode: 'deliver', createdAt: T0, updatedAt: T0 },
+      {
+        subject: 'tower',
+        peerTowerId: OTHER_PEER,
+        capability: 'mail',
+        scope: 'all',
+        workspacePath: null,
+        architect: null,
+        mode: 'deliver',
+        registration: null,
+        createdAt: T0,
+        updatedAt: T0,
+      },
     ]);
     expect(store.removeGrant(db, { peerTowerId: PEER, scope: 'architects', workspacePath: WS, architect: null })).toBe(true);
     expect(store.removeGrant(db, { peerTowerId: PEER, scope: 'architects', workspacePath: WS, architect: null })).toBe(false);
@@ -1009,8 +1158,131 @@ describe('peer store: grants', () => {
     expect(() => put({ scope: 'architect' })).toThrow(/architect/);
     expect(() => put({ architect: 'local' })).toThrow(/architect/);
     expect(() => put({ scope: 'everything' as store.PeerGrantScope })).toThrow(/grant scope/);
-    db.prepare("INSERT INTO peer_grants VALUES (?, ?, 'front-door', '', 'sometimes', ?, ?)").run(PEER, WS, T0, T0);
+    db.prepare(
+      "INSERT INTO peer_grants (peer_tower_id, workspace_path, scope, architect, mode, created_at, updated_at) VALUES (?, ?, 'front-door', '', 'sometimes', ?, ?)",
+    ).run(PEER, WS, T0, T0);
     expect(() => store.listGrants(db)).toThrow(/grant mode/);
+  });
+
+  const REG = 'https://cloud.codevos.ai 01JSELF0000000000000000AAA';
+  const REG_AGAIN = 'https://cloud.codevos.ai 01JSELFAGAIN000000000000AA';
+  const roleKey = (capability: store.PeerGrantCapability) =>
+    capability === 'mail'
+      ? { subject: 'coordinator' as const, peerTowerId: null, capability, scope: 'every-architect' as const, workspacePath: null, architect: null }
+      : { subject: 'coordinator' as const, peerTowerId: null, capability, scope: null, workspacePath: null, architect: null };
+
+  it('stores the role\'s grants and read grants with their shapes, bound to a registration, and rebinds one in place (Spec 2125)', () => {
+    const db = freshDb();
+    store.putGrant(db, { ...roleKey('mail'), mode: 'deliver', registration: REG }, T0);
+    store.putGrant(db, { ...roleKey('read'), mode: null, registration: REG }, T0);
+    store.putGrant(db, { ...roleKey('read-decisions'), mode: null, registration: REG }, T0);
+    store.putGrant(
+      db,
+      { subject: 'tower', peerTowerId: PEER, capability: 'read', scope: null, workspacePath: null, architect: null, mode: null },
+      T0,
+    );
+    store.putGrant(db, { peerTowerId: PEER, scope: 'every-architect', workspacePath: null, architect: null, mode: 'hold' }, T0);
+
+    expect(store.listGrants(db).map((g) => [g.subject, g.peerTowerId, g.capability, g.scope, g.mode, g.registration])).toEqual([
+      ['tower', PEER, 'mail', 'every-architect', 'hold', null],
+      ['tower', PEER, 'read', null, null, null],
+      ['coordinator', null, 'mail', 'every-architect', 'deliver', REG],
+      ['coordinator', null, 'read', null, null, REG],
+      ['coordinator', null, 'read-decisions', null, null, REG],
+    ]);
+    // A Tower's grants, the role's, or both, as the grants considered for one request are.
+    expect(store.listGrants(db, PEER).map((g) => g.capability)).toEqual(['mail', 'read']);
+    expect(store.listGrants(db, { towerId: PEER, coordinator: false })).toHaveLength(2);
+    expect(store.listGrants(db, { towerId: null, coordinator: true }).map((g) => g.subject)).toEqual(['coordinator', 'coordinator', 'coordinator']);
+    expect(store.listGrants(db, { towerId: PEER, coordinator: true })).toHaveLength(5);
+    expect(store.listGrants(db, { towerId: OTHER_PEER, coordinator: true })).toHaveLength(3);
+    expect(store.listGrants(db, OTHER_PEER)).toEqual([]);
+
+    // Written again under another registration of this Tower: the same row, rebound.
+    const rebound = store.putGrant(db, { ...roleKey('read'), mode: null, registration: REG_AGAIN }, T0 + 5);
+    expect(rebound).toMatchObject({ registration: REG_AGAIN, createdAt: T0, updatedAt: T0 + 5 });
+    expect(store.listGrants(db, { towerId: null, coordinator: true }).map((g) => g.registration)).toEqual([REG, REG_AGAIN, REG]);
+
+    expect(store.removeGrant(db, roleKey('read'))).toBe(true);
+    expect(store.removeGrant(db, roleKey('read'))).toBe(false);
+    expect(store.listGrants(db)).toHaveLength(4);
+  });
+
+  it('refuses a grant whose subject, capability, mode or registration do not fit together (Spec 2125)', () => {
+    const db = freshDb();
+    const put = (grant: store.PeerGrantInput) => store.putGrant(db, grant, T0);
+    const towerMail = { peerTowerId: PEER, scope: 'front-door' as const, workspacePath: WS, architect: null, mode: 'deliver' as const };
+    expect(() => put({ ...towerMail, registration: REG })).toThrow(/registration/);
+    expect(() => put({ ...towerMail, subject: 'coordinator', registration: REG })).toThrow(/peer Tower/);
+    expect(() => put({ ...roleKey('mail'), mode: 'deliver' })).toThrow(/registration/);
+    expect(() => put({ ...roleKey('mail'), peerTowerId: PEER, mode: 'deliver', registration: REG })).toThrow(/peer Tower/);
+    expect(() => put({ ...roleKey('read'), mode: 'deliver', registration: REG })).toThrow(/no mode/);
+    expect(() => put({ ...roleKey('read'), scope: 'all', mode: null, registration: REG })).toThrow(/no recipients/);
+    expect(() => put({ ...towerMail, mode: null })).toThrow(/grant mode/);
+    expect(() => put({ ...towerMail, scope: 'every-architect' })).toThrow(/workspace/);
+    expect(() => put({ ...towerMail, capability: 'write' as store.PeerGrantCapability })).toThrow(/grant capability/);
+    expect(() => put({ ...towerMail, subject: 'anyone' as store.PeerGrantSubject })).toThrow(/grant subject/);
+    expect(store.listGrants(db)).toEqual([]);
+    // A stored role grant with no registration is not one this Tower made.
+    db.prepare(
+      "INSERT INTO peer_grants (subject, peer_tower_id, capability, workspace_path, scope, architect, mode, created_at, updated_at) VALUES ('coordinator', '', 'read', '', '', '', '', ?, ?)",
+    ).run(T0, T0);
+    expect(() => store.listGrants(db)).toThrow(/role grant registration/);
+  });
+});
+
+describe('peer store: the listing\'s roles and a person\'s answer (Spec 2125)', () => {
+  const limits = { messagesPerTowerPerMinute: 60, messagesPerPairPerMinute: 30, queriesPerPairPerMinute: 10 };
+  const devvm = { towerId: OTHER_PEER, slug: 'devvm', online: true, protocols: [1], remoteMessaging: 'on' as const };
+  const mbp = { towerId: PEER, slug: 'mbp', online: false, protocols: [1], remoteMessaging: 'off' as const };
+
+  it('keeps the roles a listing gave, absent where it said none, and names the coordinator from them', () => {
+    const db = freshDb();
+    expect(store.cachedCoordinator(store.readListing(db))).toBeNull();
+    store.writeListing(db, { relay: { protocols: [1] }, limits, towers: [devvm, { ...mbp, roles: ['coordinator', 'future-role'] }], selfRoles: [], fetchedFor: FETCHED_FOR }, T0);
+    const listed = store.readListing(db);
+    expect(listed.selfRoles).toEqual([]);
+    expect(listed.towers).toEqual([devvm, { ...mbp, roles: ['coordinator', 'future-role'] }]);
+    expect(store.cachedCoordinator(listed)).toEqual({ towerId: PEER, slug: 'mbp' });
+
+    store.writeListing(db, { relay: { protocols: [1] }, limits, towers: [devvm, mbp], selfRoles: ['coordinator'], fetchedFor: FETCHED_FOR }, T0 + 1);
+    expect(store.cachedCoordinator(store.readListing(db))).toBe('self');
+
+    // An older cloud says nothing of roles: no selfRoles, no roles, no coordinator.
+    store.writeListing(db, { relay: { protocols: [1] }, limits, towers: [devvm, mbp], fetchedFor: FETCHED_FOR }, T0 + 2);
+    const older = store.readListing(db);
+    expect('selfRoles' in older).toBe(false);
+    expect(store.cachedCoordinator(older)).toBeNull();
+
+    // Another registration's cache is dropped with its roles.
+    store.writeListing(db, { relay: { protocols: [1] }, limits, towers: [{ ...devvm, roles: ['coordinator'] }], selfRoles: [], fetchedFor: FETCHED_FOR }, T0 + 3);
+    expect(store.forgetListingUnlessFor(db, 'https://cloud.codevos.ai 01JANOTHERTOWER00000000AA')).toEqual({ listing: true, coordinator: false });
+    expect(store.readListing(db)).toEqual({ refreshedAt: null, relayProtocols: null, limits: null, towers: [] });
+  });
+
+  it('refuses roles that break the role rule, on write and on read', () => {
+    const db = freshDb();
+    const write = (towers: unknown[], selfRoles?: unknown) =>
+      store.writeListing(db, { relay: null, limits, towers: towers as never, ...(selfRoles === undefined ? {} : { selfRoles: selfRoles as never }), fetchedFor: FETCHED_FOR }, T0);
+    expect(() => write([{ ...devvm, roles: ['Coordinator'] }])).toThrow(/tower roles/);
+    expect(() => write([devvm], ['coordinator', 'coordinator'])).toThrow(/listing self roles/);
+    expect(store.readListing(db).refreshedAt).toBeNull();
+    write([devvm]);
+    db.prepare("UPDATE peer_towers SET roles = '[1]'").run();
+    expect(() => store.readListing(db)).toThrow(/peer_towers.roles/);
+  });
+
+  it("records a person's answer with its time and registration, and replaces it with the next", () => {
+    const db = freshDb();
+    expect(store.readCoordinatorAnswer(db)).toBeNull();
+    store.writeCoordinatorAnswer(db, 'grant', FETCHED_FOR, T0);
+    expect(store.readCoordinatorAnswer(db)).toEqual({ answer: 'grant', answeredAt: T0, registration: FETCHED_FOR });
+    store.writeCoordinatorAnswer(db, 'deny', 'https://cloud.codevos.ai 01JSELFAGAIN000000000000AA', T0 + 1);
+    expect(store.readCoordinatorAnswer(db)).toEqual({ answer: 'deny', answeredAt: T0 + 1, registration: 'https://cloud.codevos.ai 01JSELFAGAIN000000000000AA' });
+    // The answer lives beside the switch, and never moves it.
+    expect(store.readRemoteMessaging(db)).toEqual({ state: 'off', changedAt: null });
+    expect(() => store.writeCoordinatorAnswer(db, 'maybe' as store.PeerCoordinatorAnswer, FETCHED_FOR, T0)).toThrow(/coordinator answer/);
+    expect(() => store.writeCoordinatorAnswer(db, 'allow', '', T0)).toThrow(/registration/);
   });
 });
 
@@ -1080,6 +1352,24 @@ describe('peer store: the record', () => {
     });
     expect(store.listRecords(db, { peerTowerId: PEER, limit: 1 })).toEqual([expect.objectContaining({ id, count: 1, aggregate: false })]);
   }, FLOOD_TIMEOUT_MS);
+
+  it("keys a counted row by the query's read too, and keeps it on the row (Spec 2125)", () => {
+    const db = freshDb();
+    const minute = Math.floor(T0 / 60_000) * 60_000;
+    const flood = (at: number, queryWhat: store.PeerQueryWhat | null) =>
+      store.countAggregate(db, { direction: 'inbound', at, sender: { peerTowerId: PEER }, outcome: 'refused', reason: 'rate-limited', queryWhat, admittedBy: 'tower' });
+    for (const what of ['agents', 'agents', 'addresses', 'decisions', 'agents'] as const) flood(minute + 1_000, what);
+    const rows = store.listRecords(db).map((r) => [r.queryWhat, r.count, r.admittedBy]);
+    expect(rows).toHaveLength(3);
+    expect(rows).toEqual(expect.arrayContaining([['agents', 3, 'tower'], ['addresses', 1, 'tower'], ['decisions', 1, 'tower']]));
+    // A read's size goes on its own row, never its content.
+    const id = store.insertRecord(db, {
+      direction: 'inbound', at: minute + 2_000, kind: 'query', peerTowerId: PEER, peerSlug: 'ana-s-mbp', tunnelSession: null,
+      messageId: null, fromAddress: null, toAddress: null, payloadSize: 40, outcome: 'answered', reason: null,
+      queryWhat: 'machine', answerSize: 1_234, admittedBy: 'coordinator',
+    });
+    expect(store.listRecords(db, { limit: 1 })).toEqual([expect.objectContaining({ id, queryWhat: 'machine', answerSize: 1_234, admittedBy: 'coordinator' })]);
+  });
 });
 
 describe('peer store: accepted-once rows', () => {
