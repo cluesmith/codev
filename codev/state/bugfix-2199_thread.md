@@ -82,3 +82,31 @@ pty-session / mailbox-wiring / mailbox-delivery are identical to this branch's b
 
 Torn down: workspace stopped, Tower stopped, no process naming the scratch root, nothing on 14199,
 no spawn-helper from this worktree.
+
+## 2026-12-10 review, Windows, and a second hold the fix does not cover
+
+- CMAP round 1: codex REQUEST_CHANGES (only: the Windows run was not yet linked), claude APPROVE
+  with notes. Took: a test that the Machine Manager adoption passes `adopted: true`; three comment
+  corrections. Left: the rig shared with #2164's test (moving it would edit #2164 tests the
+  architect ruled stay untouched).
+- Windows run on dec91df9d: CLI job, doctor-drift's first case timed out at 30 s (second sighting;
+  added to issue 2076 in general words); unit job lost its hosted runner after 48 min. Re-run.
+- Field (architect, 21:13Z-21:15Z): on the 20:51 build an idle agy agent, with no restart since a
+  delivery at 20:52:50, held two sends `no-composer-marker` from 21:11 and did not clear; its
+  output tail was the end of a reply, blank lines and a `? for shortcuts` footer, no input row.
+  The arm fix would not fire (the gate had read a composer). Focus reporting ruled out (no
+  ESC[?1004h in its log). An earlier note that the first holds cleared when a person opened the
+  terminal was an assumption: reworded in the PR as unconfirmed.
+- Asked to read what changed between the builds: nothing in cf079f7d9..6c07cc6e5 or
+  6c07cc6e5..c4657188a reaches the mirror or the verdict (the second range touches gate-profiles,
+  pty-session and recognised-screen, but only a text helper, an async kill and a display id).
+  agy updates itself; a new agy version is a candidate no diff shows.
+- Architect's ruling: explain, don't guess. Added a masked shape description to the
+  once-per-episode "did not ask the app to redraw" entry (render-gate `describeScreenShape`):
+  size, buffer, cursor, marker-text rows and which anchors each fails, region-end below a located
+  marker, and the bottom 12 rows' length / first-glyph class / column / colour / weight / flags.
+  No cell text: a test checks every word against the describer's own vocabulary.
+- Also asked: the dismissal log line now names the recipient and the caller (`afx inbox dismiss`
+  sends the identity `afx send` uses; `unknown` when none; an invalid one is never copied).
+- The 21:11 hold is NOT explained and NOT claimed fixed by this PR; the diagnostic is how the next
+  occurrence explains itself.
