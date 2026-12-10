@@ -12,15 +12,20 @@ export interface SizeLineState {
   by: string | null;
 }
 
-export function sizeLineText(state: SizeLineState): string {
+/** The line's words in two parts: who set the size, which may be cut short, and the size, which never is. */
+export function sizeLineParts(state: SizeLineState): { who: string; size: string } {
   const size = `${state.cols}×${state.rows}`;
-  return state.by ? `Sized by ${state.by} (${size})` : `This terminal is ${size}`;
+  return state.by ? { who: `Sized by ${state.by}`, size: `(${size})` } : { who: 'This terminal is', size };
 }
 
 export function SizeLine({ state, onTake }: { state: SizeLineState; onTake: () => void }) {
+  const { who, size } = sizeLineParts(state);
   return (
     <div className="terminal-size-line" role="status">
-      <span className="terminal-size-line-text">{sizeLineText(state)}</span>
+      {/* On a narrow screen the label is cut short and the size stays whole. */}
+      <span className="terminal-size-line-text">
+        <span className="terminal-size-line-who">{who}</span> <span className="terminal-size-line-size">{size}</span>
+      </span>
       <span className="terminal-size-line-sep" aria-hidden="true">·</span>
       <button
         type="button"

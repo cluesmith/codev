@@ -195,8 +195,18 @@
 }
 
 .terminal-size-line-text {
+  display: flex;
+  gap: 0.3em;
+  min-width: 0;
+}
+
+.terminal-size-line-who {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.terminal-size-line-size {
+  flex-shrink: 0;
 }
 
 .terminal-size-line-sep {

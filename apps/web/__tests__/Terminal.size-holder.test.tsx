@@ -3,7 +3,7 @@
  * real size (never re-fitted to its pane), tells Tower only what its pane fits and only while it
  * is seen, takes the size when used, and behaves as before with a Tower that sends no `size`.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { render, cleanup, act, screen, fireEvent } from '@testing-library/react';
 
 // ── Geometry the mocks share ──────────────────────────────────────────────────────────────────
@@ -19,7 +19,7 @@ interface MockTerm {
   element: HTMLElement | null;
   textarea: HTMLTextAreaElement | null;
   written: Array<{ data: string; cols: number; rows: number }>;
-  resize: ReturnType<typeof vi.fn>;
+  resize: Mock<(cols: number, rows: number) => void>;
   resizeHandler: ((e: { cols: number; rows: number }) => void) | null;
 }
 
@@ -168,6 +168,11 @@ function sentSizes(ws: MockSocket): Array<{ type: string; payload: Record<string
     .filter((msg) => msg.type === 'resize' || msg.type === 'take');
 }
 
+/** The size line's words as read on screen, or null when no line shows. */
+function lineText(): string | null {
+  return document.querySelector('.terminal-size-line-text')?.textContent ?? null;
+}
+
 function deliver(ws: MockSocket, frame: { data: ArrayBuffer }): void {
   act(() => { ws.onmessage?.(frame); });
 }
@@ -254,7 +259,7 @@ describe('Terminal with size holders (Spec 2202)', () => {
     expect(term.rows).toBe(60);
     expect(term.options.fontSize).toBeLessThan(13);
     expect(term.options.fontSize).toBeGreaterThanOrEqual(8);
-    expect(screen.getByText('Sized by Chrome on macOS (177×60)')).toBeTruthy();
+    expect(lineText()).toBe('Sized by Chrome on macOS (177×60)');
 
     // The pane re-fits (ResizeObserver): the grid stays at the real size; only the fit is reported.
     ws.send.mockClear();
@@ -269,14 +274,14 @@ describe('Terminal with size holders (Spec 2202)', () => {
     connect(sockets[0], { cols: 60, rows: 20, holder: 'other', by: 'Safari on iPhone' });
     expect(term.cols).toBe(60);
     expect(term.options.fontSize).toBe(13);
-    expect(screen.getByText('Sized by Safari on iPhone (60×20)')).toBeTruthy();
+    expect(lineText()).toBe('Sized by Safari on iPhone (60×20)');
   });
 
   it('shows no line when the real size is what this pane fits', () => {
     render(<Terminal wsPath="/ws/terminal/t" />);
     connect(sockets[0], { cols: 87, rows: 30, holder: 'other', by: 'VS Code' });
     expect(screen.queryByRole('status', { name: /Sized by/ })).toBeNull();
-    expect(screen.queryByText(/Sized by/)).toBeNull();
+    expect(lineText()).toBeNull();
   });
 
   it('never echoes a grid change back to Tower', () => {
@@ -332,7 +337,7 @@ describe('Terminal with size holders (Spec 2202)', () => {
     deliver(ws, control('size', { cols: 87, rows: 30, holder: 'you' }));
     expect(term.options.fontSize).toBe(13);
     expect(term.cols).toBe(87);
-    expect(screen.queryByText(/Sized by/)).toBeNull();
+    expect(lineText()).toBeNull();
     // A click in a window that already holds its size sends nothing.
     ws.send.mockClear();
     act(() => { document.querySelector('.terminal-container')!.dispatchEvent(new Event('pointerdown', { bubbles: true })); });

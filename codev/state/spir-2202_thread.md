@@ -123,3 +123,31 @@ tsc, codev tsc, viewer-label 16/16, Terminal.size-holder + terminal-sizing + Ter
 40/40 (locally with NODE_OPTIONS=--no-experimental-webstorage: Node 26's own localStorage breaks
 every web Terminal test without it). Not yet run: the full web suite, the Playwright suite
 (spec-2202-size-holder.test.ts) on a scratch Tower.
+
+## 2026-12-10 — step 2 (dashboard) verified in a browser
+After a context refresh. The full web suite found 10 failures, all in
+`Terminal.fit-scroll.test.tsx`: its xterm mock had no `options`, which the layout now reads (a
+real xterm always has them). Mock fixed; suite green.
+The Playwright suite (`spec-2202-size-holder.test.ts`) ran for the first time on a scratch Tower
+(port 14101, own state and socket dirs) and now passes: 8 of 8 consecutive runs after the last
+change, ~7 s each. What its first runs taught:
+- The holder's own settling re-fit at open is recorded as `resized`: accepted, and the
+  "A's window changes" step now waits for the size to move rather than for `resized`, which a
+  run had already seen (that race failed 1 run in 6).
+- **A narrowing leaves part of the stand-in's previous frame above the new one, in every
+  window, the holder's included.** A 177→174 or 174→81 narrowing re-wraps the old frame into
+  twice the rows, and the stand-in, like Ink, erases only as many lines as it drew. The holder
+  and the window that does not hold the size show the identical screen (the suite compares them
+  row for row), the newest frame whole; this is what one terminal narrowed by hand shows. The
+  spec's rule 8 allows the history re-wrap; its criterion "after it takes the size … no stacked
+  frames" holds only for the current frame. Named here and in the PR. The one-frame check stays
+  where nothing narrows: a window opened while another holds, a dropped and resumed socket.
+- On a phone the size line was cut to "Sized by Chrome on macOS (174×…": the label and the size
+  are now separate parts, and only the label is cut short.
+Mouse: a link click opens in the shrunk window (and takes the size), a selection works, the
+phone draws the wide size at 8 px and scrolls. Screenshots in
+`codev/reviews/2202-one-terminal-opened-in-two-win/` (terminal only, no paths).
+Deviation from the plan: the "may this pane fit?" decision is in Terminal's layout, which
+`safeFit()` calls (ScrollController now takes any `fit()`), not inside `safeFit()`; covered by
+`Terminal.size-holder.test.tsx` (ResizeObserver, visibility, refresh never re-fit a non-holder).
+After the runs: no stray process from this worktree; the scratch dirs removed.
