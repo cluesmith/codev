@@ -55,12 +55,14 @@ gates:
     approved_at: '2026-12-10T19:23:26.748Z'
   verify-approval:
     status: pending
+    requested_at: '2026-12-10T20:59:23.323Z'
+    pr: 2190
 iteration: 1
 build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T20:59:15.726Z'
+updated_at: '2026-12-10T20:59:23.589Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
