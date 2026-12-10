@@ -66,3 +66,20 @@ pipeline tests and unit tests. Fits BUGFIX.
   verdict is read as before. Ten repeat runs of the #2188 cases were green.
 - Node versions: 26 on this Mac and in CI's tunnel job; 22 in CI's unit job and the Windows
   workflow. Nothing runs 24.
+
+## PR review round (2026-12-10)
+
+- CMAP on `5b72a29`: codex APPROVE, claude APPROVE with minor points, fixed in `e6c0ca3`. Porch
+  showed codex as missing because the first codex run went to `--output` in the scratchpad, not the
+  project folder; re-runs fixed that.
+- The architect's integration review asked for two changes:
+  1. The record. Contract section 8 is one row per relay call. My repeat made two calls and wrote
+     one row, and the query pipeline test pinned that mistake. Now `RelayCall` carries
+     `repeat: { at }`, and the outbox and the query path each write two rows: the dropped call as
+     `unavailable (connection-dropped)` (`DROPPED_CALL` in `records.ts`), then the repeat's
+     answer. Without the change, all 8 record assertions fail.
+  2. The contract's words. Spec 1967 now states the C4 exception (the first call's fate is
+     unknown) in section 6, in the resolve table, in the retrying rule, in section 8 and in the C4
+     departures row. arch.md's sender summary no longer says retries start at 5 seconds.
+- The porch commit `dfc2b29` touched only status.yaml, so 9 checks were skipped on it. The final
+  head must be a code commit whose checks ran.
