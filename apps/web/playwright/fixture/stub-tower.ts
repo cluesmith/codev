@@ -22,7 +22,8 @@
  *   holds these; `recordFound: false`, a session whose record is not there yet (R3.9);
  * - `POST __stub/conversation/<id>/events` `{ events }`: `entries` events append to the record and reach
  *   every open stream with their cursor; any other event reaches them as it is. As Tower does, a stream
- *   that opens later is sent the session's frozen cards (`live`, then their `live-end not-recorded`),
+ *   that opens later is sent the session's frozen cards (`live`, then their `live-end not-recorded`;
+ *   never one that only showed the fallback),
  *   every open live card (after its window) and then the state; `live-end recorded` closes a card; `session` with `recordFound: true` makes the record found, and is followed by its
  *   window;
  * - `POST __stub/conversation/<id>/drop` `{ ms }`: end every open stream, and refuse new ones for `ms`;
@@ -213,7 +214,8 @@ function pushEvents(conversation: StubConversation, events: readonly Conversatio
     if (event.type === 'live') conversation.live.set(event.id, event);
     if (event.type === 'live-end') {
       const last = conversation.live.get(event.id);
-      if (last !== undefined && event.reason === 'not-recorded') conversation.frozen.push([last, event]);
+      // As Tower: a card that only ever showed the fallback held no reply, and is not kept (R6.9).
+      if (last !== undefined && event.reason === 'not-recorded' && last.mode !== 'fallback') conversation.frozen.push([last, event]);
       conversation.live.delete(event.id);
     }
     for (const res of conversation.streams) send(res, event);

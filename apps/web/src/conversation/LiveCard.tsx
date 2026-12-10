@@ -11,7 +11,8 @@
  *   began ticking every second from the last event's `elapsedMs`, the token count when Tower sent one,
  *   and Open terminal (R6.6). It must stand alone: it is what a Claude Code update can reduce the view to.
  * - **Frozen** (`live-end not-recorded`): kept as it stands, marked "From the terminal: Claude Code did
- *   not record this reply" (R6.9).
+ *   not record this reply" (R6.9). Only a card holding text freezes: one showing only the fallback held
+ *   no reply, and the feed drops it (`streams.ts`).
  *
  * Its updates are not announced (R14.1): the card is `aria-live="off"` inside the polite log.
  */
@@ -126,7 +127,6 @@ export function LiveCardView({ card }: { card: LiveCardState }) {
         </>
       )}
       {text === '' && !frozen && <Facts card={card} />}
-      {text === '' && frozen && <p className="cv-live-mark">{NOT_RECORDED}</p>}
       {frozen && <div className="cv-live-facts"><OpenTerminalButton /></div>}
     </article>
   );

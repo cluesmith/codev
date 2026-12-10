@@ -574,6 +574,19 @@ describe('the live cards (plan phase 8, R6)', () => {
     expect(ids(feed)).toEqual([]);
   });
 
+  it('`not-recorded` drops a card that only ever showed the fallback: it held no reply; no swap is counted', async () => {
+    const { feed, request } = await opened('t1', 'right', [prompt('one')]);
+    request.push(live('tools-only', { mode: 'fallback', text: undefined }), live('kept'));
+    await settle();
+    request.push(
+      { type: 'live-end', id: 'tools-only', reason: 'not-recorded', after: null },
+      { type: 'live-end', id: 'kept', reason: 'not-recorded', after: null },
+    );
+    await settle();
+    expect(feed.snapshot().live).toMatchObject([{ id: 'kept', frozen: true }]);
+    expect(feed.snapshot().swapped.revision).toBe(0);
+  });
+
   it('after a reconnect, a card Tower sends again stays whole and one it does not is dropped at the first state; a frozen one stays', async () => {
     const { feed, request } = await opened('t1', 'right', [prompt('one')]);
     request.push(live('open-still'), live('ended-away'), live('frozen'));

@@ -29,7 +29,10 @@
  *   or a queued line going in) comes after the card, as it did on the screen. The page keeps such a
  *   card, frozen, until the session changes, so Tower keeps it too: every
  *   stream that joins is sent each of the session's frozen cards again (`live`, then the `live-end`),
- *   and the tracker is not forgotten while it holds one.
+ *   and the tracker is not forgotten while it holds one. A card that never held text (the fallback
+ *   only) showed no reply, so there is nothing to keep: the streams open now are sent its end, and the
+ *   page drops it; a stream that joins is not sent it. Such a card ends this way after a turn whose
+ *   last work was tools, or one interrupted before any text, where everything was recorded.
  * - **Extraction off** (`CODEV_CONVERSATION_LIVE_EXTRACTION=off`, read at Tower start; SC1.12): no mark,
  *   and every card the fallback; the mirror is still read for the status line's facts.
  *
@@ -555,7 +558,8 @@ class AgentTracker {
     const event: ConversationLiveEndEvent = reason === 'recorded'
       ? { type: 'live-end', id: card.id, reason }
       : { type: 'live-end', id: card.id, reason, after: (card.endedAt === null ? this.newest : card.after)?.uuid ?? null };
-    if (reason === 'not-recorded') this.frozen.push({ last: card.last, end: event });
+    // A card that never held text showed no reply: nothing to send a joining stream (R6.9).
+    if (reason === 'not-recorded' && card.held !== null) this.frozen.push({ last: card.last, end: event });
     for (const sink of this.sinks) {
       if (uuid === null) {
         this.deliver(sink, event);

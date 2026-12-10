@@ -19,7 +19,8 @@
  * The feed also holds the **live cards** (R6): the reply in progress, one card per text block, from
  * `live` events. `live-end recorded` removes a card in favour of the formatted reply (Tower sends it
  * after the entry that replaces the card, R6.8); `not-recorded` freezes and marks it, kept in its place
- * until the session changes (R6.9). A stream that (re)connects is sent the session's frozen cards (each
+ * until the session changes (R6.9), unless the card only ever showed the fallback, which held no reply
+ * and goes. A stream that (re)connects is sent the session's frozen cards (each
  * `live`, then its end) and every open card whole, after its window and before its `state` (`stream.ts`'s
  * start), so an open card not sent again by that `state` was recorded while the page was away: its reply
  * is in the entries the reconnect brought, and it goes.
@@ -355,7 +356,11 @@ export class ConversationFeed {
     this.update({ live });
   }
 
-  /** A card ends: replaced by the formatted reply, or frozen in its place when never recorded. */
+  /**
+   * A card ends: replaced by the formatted reply, or frozen in its place when never recorded. A card
+   * showing only the fallback held no reply, so `not-recorded` drops it, with no swap: its turn's last
+   * work was tools, or it was interrupted before any text, and the record holds all of it (R6.9).
+   */
   private liveEnd(event: ConversationLiveEndEvent): void {
     this.unconfirmed?.delete(event.id);
     if (!this.state.live.some(card => card.id === event.id)) return;
@@ -364,6 +369,10 @@ export class ConversationFeed {
       return;
     }
     if (this.state.live.some(card => card.id === event.id && card.frozen)) return;
+    if (this.state.live.some(card => card.id === event.id && card.event.mode === 'fallback')) {
+      this.update({ live: this.state.live.filter(card => card.id !== event.id) });
+      return;
+    }
     const { after } = event;
     this.update({ live: this.state.live.map(card => (card.id === event.id ? { ...card, frozen: true, after } : card)) });
   }

@@ -365,6 +365,23 @@ describe('the swap', () => {
     expect(another.events.map(item => item.event)).toEqual(back.events.map(item => item.event));
   });
 
+  it('a card that only ever showed the fallback ends for the streams open, and is never sent to one that joins', async () => {
+    start();
+    const p = page();
+    const attachment = open(p);
+    await startTurn();
+    await wait(600);
+    expect(lives(p).at(-1)?.mode).toBe('fallback');
+    // The turn's work was tools only: everything is recorded, no text, and the turn ends.
+    report(store, 'turn-ended');
+    await wait(LIVE_NOT_RECORDED_MS + 100);
+    expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'not-recorded', after: null });
+    attachment.detach();
+    const back = page();
+    open(back);
+    expect(back.events.filter(item => item.event.id === 'card-1')).toEqual([]);
+  });
+
   it('a new session forgets the frozen cards', async () => {
     start();
     const p = page();

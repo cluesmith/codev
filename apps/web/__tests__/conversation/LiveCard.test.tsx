@@ -109,10 +109,4 @@ describe('a reply never recorded (R6.9)', () => {
     expect(screen.queryByText(/Claude Code is writing/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Open terminal' })).toBeInTheDocument();
   });
-
-  it('a fallback never recorded says so, without the facts of a turn that ended', () => {
-    draw(cardOf({}, { frozen: true }));
-    expect(screen.getByText(NOT_RECORDED)).toBeInTheDocument();
-    expect(screen.queryByText(/Claude Code is writing/)).toBeNull();
-  });
 });

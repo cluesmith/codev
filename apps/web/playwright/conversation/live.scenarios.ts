@@ -134,6 +134,23 @@ const fallbackAlone: Scenario = {
   },
 };
 
+// A card that only ever showed the fallback held no reply: its turn's last work was tools, or it was
+// interrupted before any text, and the record holds all of it. Ended unrecorded, it goes (R6.9).
+const fallbackNeverRecorded: Scenario = {
+  name: 'R6.9 a card that only ever showed the fallback goes when its turn ends with nothing recorded, unannounced',
+  async run(driver) {
+    const { page } = driver;
+    await driver.open(earlier(3));
+    await driver.startLive(fallbackCard('f1'));
+    await expect(liveCard(page)).toHaveAttribute('data-live-mode', 'fallback');
+    await driver.replyNotRecorded();
+    // Tower ends a card 5 s after its turn.
+    await expect(liveCard(page)).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByText('From the terminal: Claude Code did not record this reply')).toHaveCount(0);
+    await expect(page.locator('.cv-view [role="status"].cv-sr-only')).not.toHaveText('Reply complete');
+  },
+};
+
 // --- The card's text, its closing line, and a reply never recorded ---
 
 const cardText: Scenario = {
@@ -359,4 +376,4 @@ const teamwork: Scenario = {
   },
 };
 
-export const liveScenarios: readonly Scenario[] = [fallbackAlone, cardText, swapAtBottom, swapAbove, swapInside, swapAcrossDrop, frozenAcrossDrop, liveReconnect, teamwork];
+export const liveScenarios: readonly Scenario[] = [fallbackAlone, fallbackNeverRecorded, cardText, swapAtBottom, swapAbove, swapInside, swapAcrossDrop, frozenAcrossDrop, liveReconnect, teamwork];
