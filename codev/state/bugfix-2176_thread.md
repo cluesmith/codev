@@ -97,3 +97,23 @@ as `afx spawn` does, re-adopted across the restart, stopped by DELETE). It fails
 session-manager.ts (shellper still alive at 10 s) and passes with the fix. Note: the without-fix
 build exits 2 on type errors, but tsc still emits, so dist did carry the old session-manager.
 Status entries list a builder by role id, not terminal id.
+
+## Architect review: stop and terminal DELETE (2026-12-10)
+
+The architect wanted `afx workspace stop` (stopInstance) and `DELETE /api/terminals/:id` to stop
+discarding `shellperEnded`. Both now log an ERROR naming terminal and pid and carry it in the
+response; `afx workspace stop` prints it and exits 1, `afx cleanup` names it (SDK `stopTerminal`).
+Tab close and stop-all log too (responses unchanged: dashboard work).
+
+The state rule was the real question. I first leaned toward keeping the terminal row (the
+#1686/#1877 "a live pid's row is kept for a later pass" rule), but:
+(1) all six terminal exit handlers delete the row on exit anyway;
+(2) a kept row with a live shellper is re-adopted by the next status read, and `launchInstance`
+does not read rows, so `workspace start` after a failed stop could run a second main beside it.
+So I dropped the row, as before. What a retry reaps by is the identity that survives the stop:
+the architect registration (kept by an intentional stop), which `workspace start` uses to reap our
+own shellper still holding that architect's stored session (#1224, main and siblings alike).
+
+Also found: an unheld session whose process is already dead was reported as "not ended", and
+remove-architect refused it. `endTerminal` now checks liveness. `killTerminalWithShellper` had no
+callers left; removed, mocks updated.
