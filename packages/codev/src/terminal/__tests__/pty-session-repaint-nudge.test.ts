@@ -17,6 +17,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
+import os from 'node:os';
 import { PtySession, type PtySessionConfig, type RepaintNudgeTiming } from '../pty-session.js';
 import type { IShellperClient } from '../shellper-client.js';
 
@@ -68,10 +69,10 @@ function makeSession(cols = 80, rows = 24): PtySession {
     args: [],
     cols,
     rows,
-    cwd: '/tmp',
+    cwd: os.tmpdir(),
     env: {},
     label: 'test',
-    logDir: '/tmp',
+    logDir: os.tmpdir(), // never written: disk logging is off
     diskLogEnabled: false,
   };
   return new PtySession(config);
