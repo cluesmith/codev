@@ -27,6 +27,10 @@
  *   status line with `thinking` and with tokens, the composer's rules, and the reply drawn on the
  *   normal screen below the turn's mark (Tower's own live card shows its text, and the recorded reply
  *   replaces it).
+ * - `<system-reminder>` (R4.4): Claude Code still writes the tag (a record with none means it was renamed
+ *   or moved, and Tower's stripping, which matches the exact tags, would strip nothing); in every text
+ *   Tower passes (a user entry's, a tool result's) the tags balance as Tower's rule needs; and no
+ *   reminder's words reach the stream.
  * Which entry types carry `permissionMode` is reported, not asserted (step 3 relies on it).
  *
  * It prints pass or fail per item with Claude Code's version, writes `contract-report.md` and
@@ -43,7 +47,8 @@
  * Usage (from packages/codev, after the build):
  *   pnpm claude-contract-check [--port 14339] [--evidence] [--model opus]
  *
- * The run folder (`/tmp/c2136-<port>`) is kept: it holds the report and Tower's log. Remove it afterwards.
+ * The run folder (`/tmp/c2136-<port>`) is kept: it holds the report, Tower's log, the live card's trace
+ * (`live-trace.json`) and the hook inputs (`hook-inputs.jsonl`). Remove it afterwards.
  * Claude Code's own record of the scratch session stays under `~/.claude/projects/`, as from any session.
  */
 
@@ -62,6 +67,7 @@ import {
   isReplyBullet,
 } from '../dist/agent-farm/servers/conversation/live/contract.js';
 import { normalizeForSwap } from '../dist/agent-farm/servers/conversation/live/normalize.js';
+import { stripReminders } from '../dist/agent-farm/servers/conversation/allowlist.js';
 import {
   checkModelKeyUnchanged,
   readModelKey,
@@ -550,6 +556,49 @@ function locateRecord(tower: ScratchClaudeTower, hookFile: string): void {
   currentRecord = expected;
 }
 
+const REMINDER_OPEN = '<system-reminder>';
+const REMINDER_CLOSE = '</system-reminder>';
+
+/** The texts Tower passes from a user entry (R4.4): its prompt text, its text blocks, its tool results' text. */
+function passedTexts(entry: Json): string[] {
+  const content = (entry.message as Json | undefined)?.content;
+  if (typeof content === 'string') return [content];
+  return blocksOf(entry).flatMap(block => {
+    if (block.type === 'text') return [String(block.text ?? '')];
+    if (block.type !== 'tool_result') return [];
+    if (typeof block.content === 'string') return [block.content];
+    return Array.isArray(block.content) ? (block.content as Block[]).filter(part => part.type === 'text').map(part => String(part.text ?? '')) : [];
+  });
+}
+
+/**
+ * R4.4 and R11.1: Tower removes each `<system-reminder>` span from the texts it passes by those exact
+ * tags, and withholds a text whose tags do not balance. A renamed tag would strip nothing and raise no
+ * misfit, so: Claude Code must still write the tag (every session writes some, in entries Tower never
+ * passes as well as in ones it does); every passed text holding it must balance by Tower's own rule; and
+ * no reminder's words may reach the stream. Counts only in the report.
+ */
+function checkReminders(session: ClaudeSession, record: Json[]): void {
+  const written = record.filter(entry => JSON.stringify(entry).includes(REMINDER_OPEN)).length;
+  const holding = record
+    .filter(entry => entry.type === 'user')
+    .map(entry => ({ uuid: String(entry.uuid ?? ''), texts: passedTexts(entry).filter(text => text.includes(REMINDER_OPEN) || text.includes(REMINDER_CLOSE)) }))
+    .filter(entry => entry.texts.length > 0);
+  const texts = holding.flatMap(entry => entry.texts);
+  const unbalanced = texts.filter(text => stripReminders(text) === null).length;
+  const stream = session.events.map(({ event }) => JSON.stringify(event)).join('\n');
+  const words = texts.flatMap(text => [...text.matchAll(/<system-reminder>([\s\S]*?)<\/system-reminder>/g)].map(match => match[1].trim().slice(0, 80)))
+    .filter(snippet => snippet.length >= 20);
+  const leaked = words.filter(snippet => stream.includes(JSON.stringify(snippet).slice(1, -1))).length;
+  const streamed = holding.filter(entry => entry.uuid !== '' && stream.includes(JSON.stringify(entry.uuid))).length;
+  item(
+    'system-reminder',
+    'Claude Code writes `<system-reminder>`; in the texts Tower passes its tags balance, and none of a reminder reaches the stream',
+    written > 0 && unbalanced === 0 && leaked === 0,
+    `${written} record entries hold the tag; ${texts.length} passed texts hold it (${unbalanced} unbalanced), in ${holding.length} entries, ${streamed} of them on the stream; ${words.length} reminders checked, ${leaked} on the stream`,
+  );
+}
+
 function checkRecord(session: ClaudeSession, marks: Marks, cleared: Cleared): void {
   const path = currentRecord!;
   const record = readRecord(path);
@@ -640,6 +689,8 @@ function checkRecord(session: ClaudeSession, marks: Marks, cleared: Cleared): vo
 
   const withMode = record.filter(entry => entry.permissionMode !== undefined);
   info('permission-mode', 'Which entry types carry `permissionMode` (step 3 relies on it)', `${withMode.length} entries: ${[...new Set(withMode.map(entry => String(entry.type)))].join(', ') || 'none'}`);
+
+  checkReminders(session, record);
 
   const misfits = session.events.filter(({ event }) => event.type === 'misfit');
   item('fit', 'Tower\'s runtime fit check found nothing it could not read (no `misfit` on the stream)', misfits.length === 0, misfits.length === 0 ? 'no misfit' : `misfits: ${misfits.map(({ event }) => String(event.reason)).join(', ')}`);

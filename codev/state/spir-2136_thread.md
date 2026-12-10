@@ -1086,3 +1086,15 @@ headings of this day were estimated the same way and may run ahead too.)
   for its two Towers, and `startScratchClaudeTower` for the contract check, its opus Tower and live captures.
   In the helper, a caller's `towerEnv` was spread last and could have overridden them, though no caller passed
   one. The two directories now come after it.
+- **Phase 9 review, iteration 2: codex APPROVE, claude COMMENT.** Claude found one real gap, now fixed: R11.1
+  names `<system-reminder>` and R11.3 has the check assert it, but the check had no item for it. Tower strips
+  reminders by the exact tags, so a renamed tag would strip nothing, raise no misfit, and let reminder text
+  reach the page while the check passed.
+  - The new item `system-reminder` FAILs when no record entry holds the tag (renamed or moved), when a text
+    Tower passes holds tags that do not balance by Tower's own `stripReminders`, or when a reminder's words
+    appear on the stream.
+  - On 2.1.341, reminders sit mostly in `attachment` entries (16 `total_tokens_reminder` in one run), which
+    Tower never passes. The one in a passed text is quoted inside the compact summary.
+  - Run on the final build: PASS. 42 entries hold the tag, and 1 passed text holds a reminder; its entry
+    reached the stream and its words did not.
+  - Also corrected the script header's list of what the run folder holds.
