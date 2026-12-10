@@ -1,7 +1,7 @@
 id: bugfix-2179
 title: a-batch-of-small-fixes-one-bui
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T07:22:24.178Z'
-updated_at: '2026-12-10T15:07:49.774Z'
+updated_at: '2026-12-10T15:07:54.636Z'
 pr_history:
   - phase: pr
     pr_number: 2187
