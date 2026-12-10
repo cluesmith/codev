@@ -29,6 +29,7 @@ import * as yaml from 'js-yaml';
 import { cli, pending } from '../index.js';
 import {
   applyRepair, builderBranchStem, formatRepairApplied, formatRepairPlan, isProjectBranch, planRepair, PR_BODY_MAX_CHARS, RepairRefusedError,
+  VERIFY_UNDER_WAY_DAYS,
   type RepairEntry, type RepairOutcome, type RepairPlan,
 } from '../repair.js';
 import { STATE_YAML_OPTIONS } from '../state.js';
@@ -130,6 +131,8 @@ interface Strand {
   after?: AfterMerge[];
   /** The forge deletes the branch on `origin` once everything is pushed. */
   deleteOnOrigin?: boolean;
+  /** The forge's merge time; MERGED_AT when absent. */
+  mergedAt?: string;
 }
 
 /** The builders' clone: cuts branches, merges them into `main`, pushes the records after the merge. */
@@ -204,7 +207,7 @@ class Builders {
     }
     this.repo.git(this.dir, 'switch', '-q', 'main');
     if (s.deleteOnOrigin) this.repo.git(this.dir, 'push', '-q', 'origin', '--delete', s.branch);
-    this.forge.addPr({ number: s.pr, headRefName: s.branch, state: 'MERGED', mergedAt: MERGED_AT, mergedHeadOid: head, mergeCommit });
+    this.forge.addPr({ number: s.pr, headRefName: s.branch, state: 'MERGED', mergedAt: s.mergedAt ?? MERGED_AT, mergedHeadOid: head, mergeCommit });
     return head;
   }
 }
@@ -347,6 +350,8 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
     const someCommit = repo.git(repo.checkout, 'rev-parse', 'HEAD').trim();
     forge.addPr({ number: 16, headRefName: 'builder/air-206', state: 'OPEN' });
     forge.addPr({ number: 17, headRefName: 'builder/air-207', state: 'CLOSED' });
+    // 209: a pr gate naming no PR, and two merged PRs from the branch. No PR is tied, so the gate
+    // is never taken as decided by either: the project is left alone and both are named.
     forge.addPr({ number: 19, headRefName: 'builder/bugfix-209', state: 'MERGED', mergedAt: MERGED_AT, mergedHeadOid: someCommit });
     forge.addPr({ number: 29, headRefName: 'builder/bugfix-209-again', state: 'MERGED', mergedAt: MERGED_AT, mergedHeadOid: someCommit });
     forge.addPr({ number: 21, headRefName: 'builder/air-211', state: 'MERGED', mergedAt: MERGED_AT, mergedHeadOid: someCommit });
@@ -542,7 +547,7 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
 
   it('finishes a branch record holding no open ask, restores one that holds one, and never writes over a base edited after the merge', async () => {
     const repo = getRepo();
-    const forge = setUp(repo);
+    const forge = setUp(repo, { hideFromMergedList: [87] });
     const b = new Builders(repo, forge);
     const file = (dir: string) => `codev/projects/${dir}/status.yaml`;
     const spirGates = (pr: number) => ({ 'spec-approval': approved(), 'plan-approval': approved(), pr: approved({ pr }) });
@@ -645,6 +650,42 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
       base: record('713', 'spir', 'review', { ...spirGates(84), pr: requested({ pr: 84 }), 'verify-approval': notAsked }),
       after: [{ content: asked713, at: AFTER_MERGE, remotes: ['origin'] }],
     });
+    // 714: the pr gate names no PR, and the repair tied the project to one merged PR from its
+    // branch (the merged list): that PR ends the gate, so the record is finished. 715: the same,
+    // but the PR was found by pr-search alone: the gate stays open, and says why.
+    const later714 = record('714', 'air', 'pr', { pr: requested() }, { updated_at: AFTER_MERGE });
+    b.strand({
+      dir: '714-pr-gate-by-branch', branch: 'builder/air-714', pr: 86,
+      base: record('714', 'air', 'pr', { pr: requested() }),
+      after: [{ content: later714, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    const later715 = record('715', 'air', 'pr', { pr: requested() }, { updated_at: AFTER_MERGE });
+    b.strand({
+      dir: '715-pr-gate-by-search', branch: 'builder/air-715', pr: 87,
+      base: record('715', 'air', 'pr', { pr: requested() }),
+      after: [{ content: later715, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // 716/717: verify entered after the merge and never asked, the PR merged 13 and 15 days ago:
+    // the younger one's verify may be under way, so it is left alone. 718: nothing recorded after
+    // a merge 13 days ago, at review: no terminal record is synthesised for it either.
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z');
+    for (const [n, days] of [[716, VERIFY_UNDER_WAY_DAYS - 1], [717, VERIFY_UNDER_WAY_DAYS + 1]] as const) {
+      b.strand({
+        dir: `${n}-verify-${days}-days`, branch: `builder/spir-${n}`, pr: n, mergedAt: daysAgo(days),
+        base: record(String(n), 'spir', 'review', { ...spirGates(n), pr: requested({ pr: n }), 'verify-approval': notAsked }),
+        after: [{ content: record(String(n), 'spir', 'verify', { ...spirGates(n), 'verify-approval': notAsked }), at: AFTER_MERGE, remotes: ['origin'] }],
+      });
+    }
+    b.strand({
+      dir: '718-no-record-13-days', branch: 'builder/spir-718', pr: 718, mergedAt: daysAgo(VERIFY_UNDER_WAY_DAYS - 1),
+      base: record('718', 'spir', 'review', { ...spirGates(718), pr: requested({ pr: 718 }), 'verify-approval': notAsked }),
+    });
+    // 719: merged 13 days ago too, but its verify was decided (approved, the phase not yet moved
+    // on): nothing can be under way, so its terminal record is written.
+    b.strand({
+      dir: '719-verify-decided-13-days', branch: 'builder/spir-719', pr: 719, mergedAt: daysAgo(VERIFY_UNDER_WAY_DAYS - 1),
+      base: record('719', 'spir', 'verify', { ...spirGates(719), 'verify-approval': approved() }),
+    });
     b.onBase({
       [file('705-edited-on-base')]: edited705,
       [file('706-edited-on-base-and-branch')]: record('706', 'air', 'pr', { pr: requested({ pr: 76 }) }, { title: 'renamed on main' }),
@@ -720,20 +761,37 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
     expect(r713.content.toString('utf-8')).toBe(asked713);
     expect(r713.stillWaiting).toEqual(['verify-approval']);
 
+    expect(entry(plan, '714-pr-gate-by-branch').pr?.from).toBe('recently-merged');
+    const f714 = outcome(plan, '714-pr-gate-by-branch', 'finish');
+    expect(f714.content.toString('utf-8')).toBe(finishedAs(later714, { repair: `${line(86, 'builder/air-714', 'pr')} (porch repair)` }));
+    expect(entry(plan, '715-pr-gate-by-search').pr?.from).toBe('pr-search');
+    const r715 = outcome(plan, '715-pr-gate-by-search', 'restore');
+    expect(r715.content.toString('utf-8')).toBe(later715);
+    expect(r715.stillWaiting).toEqual(['pr (no PR on record; PR #87 is tied to the project by pr-search, not by one merged PR from its branch)']);
+
+    const underWay = (pr: number, days: number) =>
+      `PR #${pr} merged ${days} days ago under the earlier flow; its verify may be under way: finish it with porch, or run the repair again later`;
+    expect(leftAlone(plan, `716-verify-${VERIFY_UNDER_WAY_DAYS - 1}-days`)).toBe(underWay(716, VERIFY_UNDER_WAY_DAYS - 1));
+    const f717 = outcome(plan, `717-verify-${VERIFY_UNDER_WAY_DAYS + 1}-days`, 'finish');
+    expect(f717.verifyNotRequested).toBe(true);
+    expect(leftAlone(plan, '718-no-record-13-days')).toBe(underWay(718, VERIFY_UNDER_WAY_DAYS - 1));
+    outcome(plan, '719-verify-decided-13-days', 'synthesise');
+
     // eslint-disable-next-line no-control-regex
     const listing = formatRepairPlan(plan).join('\n').replace(/\u001b\[[0-9;]*m/g, '');
-    expect(listing).toContain('Restore the newest branch record (4):');
-    expect(listing).toContain('Restored and finished: no open ask (4):');
-    expect(listing).toContain('Write a terminal record (1):');
-    expect(listing).toContain('Left alone (4):');
+    expect(listing).toContain('Restore the newest branch record (5):');
+    expect(listing).toContain('Restored and finished: no open ask (6):');
+    expect(listing).toContain('Write a terminal record (2):');
+    expect(listing).toContain('Left alone (6):');
     expect(listing).toContain(
       '  701-verify-never-asked  (spir 701, review) → verified\n' +
       `    PR #71 merged ${MERGED_AT} (PR from the file)\n` +
       `    source: builder/spir-701 on origin @ ${tip('builder/spir-701')}, committed 2026-07-22T13:00:00Z, at verify; phase: verified, context.repair: "${line701}"\n`,
     );
 
-    // Written back, only the requested asks wait: 704's, restored, and 708's, which the base held.
-    // 713's ask is the architect's, not yet put to the human, so porch pending does not list it.
+    // Written back, only the requested asks wait: 704's, restored; 708's, which the base held; and
+    // 715's pr gate, which names no PR. 713's ask is the architect's, not yet put to the human, so
+    // porch pending does not list it.
     for (const e of plan.entries) {
       if (e.outcome.kind !== 'left alone') fs.writeFileSync(path.join(repo.checkout, e.file), e.outcome.content);
     }
@@ -747,7 +805,7 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
     // eslint-disable-next-line no-control-regex
     const text = printed.join('\n').replace(/\u001b\[[0-9;]*m/g, '');
     const waiting = [...text.matchAll(/^\s*(\d+) — repair-fixture$/gm)].map((m) => m[1]);
-    expect(waiting.sort()).toEqual(['704', '708']);
+    expect(waiting.sort()).toEqual(['704', '708', '715']);
     expect(forge.forgeCliCalls()).toEqual([]);
   }, 60_000);
 
@@ -990,18 +1048,38 @@ describe.skipIf(process.platform === 'win32')('porch repair --apply (Spec 1229, 
     expect(repo.git(repo.checkout, 'rev-parse', '--abbrev-ref', 'porch-repair@{upstream}').trim()).toBe('origin/porch-repair');
     expect(repo.tip(repo.origin, 'main')).toBe(originMain);
 
-    // The body is the listing, headed for the PR, without the checkout's path.
-    expect(applied.body).toContain('porch repair --apply: one commit writes every record listed to restore, finish or write');
-    expect(applied.body).toContain('codev/projects/: 6 records, 0 terminal, 6 not terminal.');
-    expect(applied.body).toContain(`806-live-worktree  (air 806, implement): a live worktree: ${path.join('.builders', 'air-806')}\n`);
-    expect(applied.body).toContain("bugfix-804-it's-$HOME-`id`  (bugfix bugfix-804, pr) → verified");
+    // The body: one line per record under the group headings, without the checkout's path.
+    const head801 = (repo.tip(repo.origin, 'builder/air-801') as string).slice(0, 10);
+    expect(applied.body.split('\n')).toEqual(expect.arrayContaining([
+      'porch repair --apply: this PR writes every record listed to restore, finish or write; those left alone are unchanged. Its commit message holds the full listing.',
+      'codev/projects/: 6 records, 0 terminal, 6 not terminal.',
+      'Restore the newest branch record (2):',
+      `- 801-restored: pr → verified, PR #81 merged ${MERGED_AT}, from builder/air-801 on origin @ ${head801}`,
+      expect.stringMatching(/^- 803-open-ask: review → verify, PR #83 merged .*; still waiting: verify-approval$/),
+      'Restored and finished: no open ask (1):',
+      expect.stringMatching(/^- 802-finished: review → verified \(branch record at verify\), PR #82 merged .*, from builder\/spir-802 on origin @ [0-9a-f]{10}; verify recorded as not requested$/),
+      'Write a terminal record (1):',
+      `- bugfix-804-it's-$HOME-\`id\`: pr → verified, PR #84 merged ${MERGED_AT}, no later record`,
+      'Left alone (2):',
+      '- 805-open-pr (pr): PR #85 is open',
+      `- 806-live-worktree (implement): a live worktree: ${path.join('.builders', 'air-806')}`,
+    ]));
     expect(applied.body).not.toContain(repo.checkout);
+    // The commit message holds the full listing, headed for the PR, also without the checkout's path.
+    expect(repo.git(repo.checkout, 'log', '-1', '--format=%B').trimEnd()).toBe(`${applied.title}\n\n${applied.listing.trimEnd()}`);
+    expect(applied.listing).toContain('porch repair --apply: one commit writes every record listed to restore, finish or write');
+    expect(applied.listing).toContain(`806-live-worktree  (air 806, implement): a live worktree: ${path.join('.builders', 'air-806')}\n`);
+    expect(applied.listing).toContain("bugfix-804-it's-$HOME-`id`  (bugfix bugfix-804, pr) → verified");
+    expect(applied.listing).not.toContain(repo.checkout);
     // eslint-disable-next-line no-control-regex
-    expect(applied.body).not.toMatch(/\u001b\[/);
+    expect(applied.body + applied.listing).not.toMatch(/\u001b\[/);
     const printed = formatRepairApplied(applied).join('\n');
     expect(printed).toContain(`Committed ${(applied.commit as string).slice(0, 10)} on porch-repair: ${applied.title} (4 files).`);
     expect(printed).toContain('Pushed to origin.');
     expect(printed).toContain(applied.prCreate as string);
+    // With pr-create disabled, the body is printed for a PR opened by hand.
+    const byHand = formatRepairApplied({ ...applied, prCreate: null }).join('\n');
+    expect(byHand).toContain(`pr-create is disabled for this forge: open a PR from porch-repair into main by hand, titled "${applied.title}", with this body:\n\n${applied.body.trimEnd()}`);
 
     // The printed command, run by sh, hands pr-create the title, the body and the head byte for byte.
     const ran = spawnSync('sh', ['-c', applied.prCreate as string], { cwd: repo.checkout, env: process.env, encoding: 'utf-8' });
@@ -1089,7 +1167,9 @@ describe.skipIf(process.platform === 'win32')('porch repair --apply (Spec 1229, 
     fs.writeFileSync(path.join(hooks, 'pre-commit'), '#!/bin/sh\necho "hook: no" >&2\nexit 1\n', { mode: 0o755 });
     const before = snapshot(repo);
 
-    await expect(applyRepair(repo.checkout)).rejects.toThrow(/the commit failed, and the files were put back as they were: .*hook: no/);
+    await expect(applyRepair(repo.checkout)).rejects.toThrow(
+      "porch repair --apply: the commit failed, and the files were put back as they were: git commit -q -m 'chore(porch): repair 1 stranded project record' -m <the listing> exited 1: hook: no",
+    );
     expect(snapshot(repo)).toEqual(before);
     expect(repo.tip(repo.origin, 'porch-repair')).toBeNull();
   }, 30_000);
@@ -1124,7 +1204,7 @@ describe.skipIf(process.platform === 'win32')('porch repair --apply (Spec 1229, 
     b.onBase(many);
     strandOne(repo, forge, b);
     repo.cutBranch('porch-repair');
-    await refused(repo, forge, new RegExp(`refuses: the PR body \\(the listing\\) is \\d+ characters, over the ${PR_BODY_MAX_CHARS} GitHub accepts\\. Nothing was written\\.`));
+    await refused(repo, forge, new RegExp(`refuses: the PR body \\(one line per record\\) is \\d+ characters, over the ${PR_BODY_MAX_CHARS} GitHub accepts\\. Nothing was written\\.`));
   }, 60_000);
 
 });

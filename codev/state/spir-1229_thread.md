@@ -760,3 +760,41 @@ no case had a path in the listing, so the success case gained a live worktree un
 no put-back on a failed commit, no body cap.
 
 The actual repair PR for this repository is a human act after this feature merges (not done).
+
+## 2026-12-10 ~12:10 UTC: preview 2, and three rulings on the repair (follow-up to step 10)
+
+Preview dry run 2 (same scratch clone, read-only, once): 409 records, 215 not terminal: restore 60,
+restored and finished 10, synthesise 131, left alone 14. 0120 (bug A) is now synthesised from
+main's own copy, keeping main's hand-recorded approval. 746 restores to verified with no waiting
+line. 1789 finishes (its pr gate is on merged PR #1806). 700 stayed restored and waiting on its
+pr gate: requested 4 minutes after PR #701 merged, naming no PR. The listing is 60,749 characters
+as a PR body, 93% of GitHub's cap. Listing kept in the scratch folder, not in the repository.
+
+The architect's rulings (main, 11:51 UTC), all in `repair.ts`:
+
+1. **A pr gate naming no PR** (the merge-deciding gate) is taken as decided by the project's PR
+   only when that PR was tied as the one merged PR from the project's branch
+   (`recently-merged`). Tied by `pr-search` alone it stays open, with the reason in its waiting
+   line. Two candidates already leave the project alone (`several merged PRs`). Tests: 714
+   finishes, 715 waits; 209 is the two-candidate case.
+2. **`VERIFY_UNDER_WAY_DAYS = 14`.** Under the flow before this spec, SPIR/ASPIR verified after
+   the merge, so a record deciding nothing about verify may be a verify under way (2125 is one:
+   merged this morning, its verify open with the owner). The repair writes a terminal record for
+   such a project only when its PR merged 14 or more days before the run; younger, it is left
+   alone: "merged N days ago under the earlier flow; its verify may be under way: finish it with
+   porch, or run the repair again later". I applied it to the synthesised records as well as the
+   finished ones, since the same ambiguity holds whether or not the branch recorded anything after
+   the merge. A record whose verify is decided (approved, or a skip reason) is written at any
+   age. Tests: 716 (13 days) left alone, 717 (15 days) finished, 718 (13 days, nothing recorded)
+   left alone, 719 (13 days, verify approved) synthesised.
+3. **One body format.** The PR body is one line per record under the group headings (project,
+   phase before → after, PR and merge time, source commit). The full listing goes in the repair
+   commit's message (`--cleanup=whitespace`, as a listing line may begin with `#`). The over-cap
+   refusal stays as the last guard. A failed commit names the listing as `<the listing>` in its
+   error rather than printing it. With `pr-create` disabled, the body is printed for a PR opened
+   by hand.
+
+Mutation check, the 14 earlier mutants plus 8 for these rules: all 22 killed (search tie decides the
+gate; branch tie ignored; no under-way rule; the rule off by one day; a decided verify still held;
+no under-way rule on synthesise; the body is the listing; the listing not in the commit).
+

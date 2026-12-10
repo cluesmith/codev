@@ -34,6 +34,17 @@
  * recorded nothing after the merge: the base's copy with `phase: verified` and `context.repair`
  * naming the PR, its merge time, and that no later record was found. Gates, approvals and
  * `verify_skip_reason` are never changed, so no human decision is invented or skipped.
+ *
+ * **Two guards on a terminal record (ruling main, 2026-12-10).** A pr gate naming no PR is taken
+ * as decided by the project's PR only when that PR was tied as the one merged PR from the
+ * project's branch; tied by a search alone, the gate stays open. And a project with a `verify`
+ * phase whose record decides nothing about verify is written terminal (finished or synthesised)
+ * only when its PR merged `VERIFY_UNDER_WAY_DAYS` or more before the run; a younger one is left
+ * alone, since under the earlier flow its verify ran after the merge and may still be under way.
+ *
+ * **`--apply`** (`applyRepair`) commits the files on the current branch, which a human cut fresh
+ * from the base, pushes it, and prints the `pr-create` command. The PR body carries one line per record; the commit message
+ * carries the full listing.
  */
 
 import * as fs from 'node:fs';
@@ -44,7 +55,9 @@ import * as yaml from 'js-yaml';
 import chalk from 'chalk';
 import { stripLeadingZeros } from '@cluesmith/codev-sdk/agent-names';
 import type { ProjectState, Protocol } from './types.js';
-import { isStalePendingGate, isTerminalPhase, loadProtocol, mergeDecidingPhaseIndex, mergePhaseReached, mergePrOnRecord } from './protocol.js';
+import {
+  isStalePendingGate, isTerminalPhase, loadProtocol, mergeDecidingGate, mergeDecidingPhaseIndex, mergePhaseReached, mergePrOnRecord,
+} from './protocol.js';
 import { PROJECTS_DIR, STATE_YAML_OPTIONS } from './state.js';
 import { buildForgeEnv, executeForgeCommandDetailed, getForgeCommand, isHybridProvider, loadForgeConfig, type ForgeConfig } from '../../lib/forge.js';
 import { isRateLimitError } from '../../lib/forge-rate-limit.js';
@@ -67,6 +80,15 @@ const MERGED_LIST_TIMEOUT_MS = 60_000;
 const MERGED_LIST_MAX_BUFFER = 64 * 1024 * 1024;
 /** Bound on a git command that talks to a remote (`ls-remote`, `fetch`). */
 const GIT_REMOTE_TIMEOUT_MS = 60_000;
+/**
+ * How long ago a project with a `verify` phase must have merged before the repair writes it a
+ * terminal record that decides nothing about its verify (finished or synthesised, its
+ * `verify-approval` neither approved nor skipped). Under the flow before Spec 1229 a SPIR/ASPIR
+ * project verified AFTER its merge, so a recent merge with no verify decision may be a verify
+ * still under way, with the human's answer not yet given (ruling main, 2026-12-10).
+ */
+export const VERIFY_UNDER_WAY_DAYS = 14;
+const DAY_MS = 86_400_000;
 
 /** Where the project's PR came from. */
 export type PrSource = 'the file' | 'recently-merged' | 'pr-search';
@@ -631,13 +653,20 @@ async function findBranchRecord(git: GitReader, work: Work, headRefName: string,
  * merged PR being the one PR read). An ask the architect recorded for verify (`verify --ask`) and
  * not yet decided is open too. A gate with a status porch never writes, or tied to another PR,
  * cannot be classified here.
+ *
+ * The merge-deciding gate with no PR on record (the case `porch pending` lists as "porch repair
+ * checks it") is decided by the project's PR only when the repair tied that PR by exactly one
+ * merged PR from the project's own branch (`recently-merged`); tied any other way (a search
+ * alone), it stays open and says why (ruling main, 2026-12-10).
  */
 function classifyAsks(
   record: ProjectState,
   protocol: Protocol,
-  prNumber: number,
+  pr: { number: number; from: PrSource },
   prState: PrState,
 ): { open: string[]; unclassified: string[] } {
+  const prNumber = pr.number;
+  const mergeGate = mergeDecidingGate(protocol);
   const open: string[] = [];
   const unclassified: string[] = [];
   for (const [name, gate] of Object.entries((record.gates ?? {}) as Record<string, unknown>)) {
@@ -648,7 +677,14 @@ function classifyAsks(
     if (gate.status === 'approved' || !gate.requested_at) continue;
     if (isStalePendingGate(record, name, protocol)) continue;
     const requestedAt = typeof gate.requested_at === 'string' ? gate.requested_at : undefined;
-    const gatePr = gatePrNumber(name, gate as { pr?: number }, record.pr_history);
+    let gatePr = gatePrNumber(name, gate as { pr?: number }, record.pr_history);
+    if (gatePr === null && name === mergeGate) {
+      if (pr.from === 'recently-merged') gatePr = prNumber;
+      else {
+        open.push(`${name} (no PR on record; PR #${prNumber} is tied to the project by ${pr.from}, not by one merged PR from its branch)`);
+        continue;
+      }
+    }
     if (gatePr === null) open.push(name);
     else if (gatePr !== prNumber) unclassified.push(`gate ${name} (tied to PR #${gatePr}, which was not read)`);
     else if (!gateEnded(name, requestedAt, prState)) open.push(name);
@@ -702,9 +738,11 @@ function finish(w: Work, found: Extract<BranchRecord, { kind: 'record' }>, prNum
 function branchOutcome(
   w: Work,
   found: Extract<BranchRecord, { kind: 'record' }>,
-  prNumber: number,
+  pr: { number: number; from: PrSource },
   prState: Extract<PrState, { state: 'merged' }>,
+  now: number,
 ): RepairOutcome {
+  const prNumber = pr.number;
   const at = `${found.source} @ ${short(found.commit)}`;
   const restore = (stillWaiting: string[]): RepairOutcome => ({
     kind: 'restore',
@@ -716,7 +754,7 @@ function branchOutcome(
     content: found.content,
   });
   if (isTerminalPhase(found.parsed.phase)) return restore([]);
-  const asks = classifyAsks(found.parsed.record, w.protocol, prNumber, prState);
+  const asks = classifyAsks(found.parsed.record, w.protocol, pr, prState);
   if (asks.unclassified.length > 0) {
     return { kind: 'left alone', reason: `the branch record ${at} holds what porch cannot classify as an open ask or not: ${asks.unclassified.join(', ')}` };
   }
@@ -726,7 +764,28 @@ function branchOutcome(
     }
     return restore(asks.open);
   }
+  const underWay = verifyMayBeUnderWay(w.protocol, found.parsed.record, prNumber, prState.mergedAt, now);
+  if (underWay) return { kind: 'left alone', reason: underWay };
   return finish(w, found, prNumber, prState.mergedAt);
+}
+
+/**
+ * Why a terminal record may not be written yet: the protocol has a `verify` phase, the record
+ * decides nothing about it (its gate not approved, no skip reason), and the PR merged less than
+ * `VERIFY_UNDER_WAY_DAYS` before the run. Null when it may be written.
+ */
+function verifyMayBeUnderWay(protocol: Protocol, record: ProjectState, prNumber: number, mergedAt: string, now: number): string | null {
+  const gate = verifyGate(protocol);
+  if (!gate) return null;
+  if (record.gates?.[gate]?.status === 'approved' || record.context?.verify_skip_reason !== undefined) return null;
+  const merged = Date.parse(mergedAt);
+  if (!Number.isFinite(merged)) {
+    return `PR #${prNumber}'s merge time (${mergedAt}) could not be read, so whether its verify may be under way cannot be told`;
+  }
+  const days = Math.floor((now - merged) / DAY_MS);
+  if (days >= VERIFY_UNDER_WAY_DAYS) return null;
+  return `PR #${prNumber} merged ${plural(days, 'day')} ago under the earlier flow; its verify may be under way: ` +
+    'finish it with porch, or run the repair again later';
 }
 
 /** The base's copy, terminal: `phase: verified` and `context.repair`; nothing else changes. */
@@ -755,6 +814,7 @@ export async function planRepair(workspaceRoot: string): Promise<RepairPlan> {
   const forgeConfig = loadForgeConfig(checkout);
   const git = new GitReader(checkout);
   const forgeCalls: RepairForgeCalls = { recentlyMerged: 0, prView: 0, prSearch: 0, prSearchSkipped: 0 };
+  const now = Date.now();
 
   const dirs = fs.readdirSync(projectsDir, { withFileTypes: true })
     .filter((d) => d.isDirectory() && fs.existsSync(path.join(projectsDir, d.name, 'status.yaml')))
@@ -906,9 +966,10 @@ export async function planRepair(workspaceRoot: string): Promise<RepairPlan> {
     if (found.kind === 'left alone') {
       leaveAlone(w, found.reason);
     } else if (found.kind === 'record') {
-      w.outcome = branchOutcome(w, found, pr.number, state);
+      w.outcome = branchOutcome(w, found, pr, state, now);
     } else {
-      w.outcome = synthesise(w, pr.number, state.mergedAt);
+      const underWay = verifyMayBeUnderWay(w.protocol, w.record, pr.number, state.mergedAt, now);
+      w.outcome = underWay ? { kind: 'left alone', reason: underWay } : synthesise(w, pr.number, state.mergedAt);
     }
   }
 
@@ -1009,11 +1070,52 @@ export function formatRepairPlan(plan: RepairPlan, mode: 'dry run' | 'apply' = '
     (f.prSearchSkipped > 0 ? ` (${plural(f.prSearchSkipped, 'search', 'searches')} skipped after a rate-limit answer)` : '') + '.',
   ));
   lines.push(chalk.dim(`Git: ${plan.gitCalls.lsRemote} ls-remote, ${plural(plan.gitCalls.fetch, 'fetch', 'fetches')} of branch objects (no ref moved).`));
-  if (mode === 'apply') {
-    const local = `${plan.checkout}${path.sep}`;
-    return lines.map((line) => line.split(local).join(''));
+  return mode === 'apply' ? withoutCheckout(plan, lines) : lines;
+}
+
+/** Lines with the checkout's own path left out (it names the person's machine): paths inside it become relative. */
+function withoutCheckout(plan: RepairPlan, lines: string[]): string[] {
+  const local = `${plan.checkout}${path.sep}`;
+  return lines.map((line) => line.split(local).join(''));
+}
+
+/**
+ * The repair PR's body: one line per record under the listing's group headings (the project, its
+ * phase before and after, its PR and where the record came from). The repair commit's message
+ * holds the full listing.
+ */
+export function formatRepairBody(plan: RepairPlan): string[] {
+  const lines: string[] = [];
+  lines.push('porch repair --apply: this PR writes every record listed to restore, finish or write; those left alone are unchanged. Its commit message holds the full listing.');
+  lines.push('', `${PROJECTS_DIR}/: ${plural(plan.scanned, 'record')}, ${plan.terminal} terminal, ${plan.entries.length} not terminal.`);
+  for (const { remote, reason } of plan.unreadableRemotes) {
+    lines.push(`Remote ${remote} could not be read (${reason}): a merged project whose branch it might hold is left alone.`);
   }
-  return lines;
+  const prOf = (e: RepairEntry): string => {
+    const pr = e.pr as NonNullable<RepairEntry['pr']>;
+    return `PR #${pr.number} merged ${pr.mergedAt}`;
+  };
+  const group = (heading: string, kind: RepairOutcome['kind'], line: (e: RepairEntry) => string): void => {
+    const entries = plan.entries.filter((e) => e.outcome.kind === kind);
+    lines.push('', `${heading} (${entries.length}):`);
+    for (const e of entries) lines.push(`- ${line(e)}`);
+  };
+  group('Restore the newest branch record', 'restore', (e) => {
+    const o = e.outcome as Extract<RepairOutcome, { kind: 'restore' }>;
+    const waiting = o.stillWaiting.length > 0 ? `; still waiting: ${o.stillWaiting.join(', ')}` : '';
+    return `${e.dir}: ${e.phase} → ${o.phase}, ${prOf(e)}, from ${o.source} @ ${short(o.commit)}${waiting}`;
+  });
+  group('Restored and finished: no open ask', 'finish', (e) => {
+    const o = e.outcome as Extract<RepairOutcome, { kind: 'finish' }>;
+    const verify = o.verifyNotRequested ? '; verify recorded as not requested' : '';
+    return `${e.dir}: ${e.phase} → verified (branch record at ${o.fromPhase}), ${prOf(e)}, from ${o.source} @ ${short(o.commit)}${verify}`;
+  });
+  group('Write a terminal record', 'synthesise', (e) => `${e.dir}: ${e.phase} → verified, ${prOf(e)}, no later record`);
+  group('Left alone', 'left alone', (e) => {
+    const reason = (e.outcome as Extract<RepairOutcome, { kind: 'left alone' }>).reason;
+    return `${e.dir}${e.phase ? ` (${e.phase})` : ''}: ${reason}`;
+  });
+  return withoutCheckout(plan, lines);
 }
 
 /** `porch repair`: print the dry run's listing. */
@@ -1046,9 +1148,10 @@ export interface RepairApplied {
   branch: string;
   /** The base the branch was found at: a remote that records it as its default branch, and its tip. */
   base: { remote: string; name: string; tip: string };
-  /** The PR's title and body (the listing). */
+  /** The PR's title and body (one line per record), and the full listing (the commit message's body). */
   title: string;
   body: string;
+  listing: string;
   /** The files written, relative to the checkout; empty when nothing needed a repair. */
   files: string[];
   /** The repair commit; null when nothing needed a repair. */
@@ -1152,13 +1255,14 @@ export async function applyRepair(workspaceRoot: string): Promise<RepairApplied>
   const repaired = plan.entries.filter((e): e is RepairEntry & { outcome: Exclude<RepairOutcome, { kind: 'left alone' }> } => e.outcome.kind !== 'left alone');
   const files = repaired.map((e) => e.file);
   const title = `chore(porch): repair ${plural(files.length, 'stranded project record')}`;
-  const body = formatRepairPlan(plan, 'apply').map((line) => stripVTControlCharacters(line)).join('\n') + '\n';
-  const nothing = { plan, branch: target.branch, base, title, body, files: [], commit: null, push: null, prCreate: null };
+  const listing = formatRepairPlan(plan, 'apply').map((line) => stripVTControlCharacters(line)).join('\n') + '\n';
+  const body = formatRepairBody(plan).join('\n') + '\n';
+  const nothing = { plan, branch: target.branch, base, title, body, listing, files: [], commit: null, push: null, prCreate: null };
   if (files.length === 0) return nothing;
   const bodyChars = [...body].length;
   if (bodyChars > PR_BODY_MAX_CHARS) {
     throw new RepairRefusedError(
-      `porch repair --apply refuses: the PR body (the listing) is ${bodyChars} characters, over the ${PR_BODY_MAX_CHARS} GitHub accepts. Nothing was written.`,
+      `porch repair --apply refuses: the PR body (one line per record) is ${bodyChars} characters, over the ${PR_BODY_MAX_CHARS} GitHub accepts. Nothing was written.`,
     );
   }
   const originals = new Map<string, Buffer>();
@@ -1173,7 +1277,10 @@ export async function applyRepair(workspaceRoot: string): Promise<RepairApplied>
   for (const e of repaired) fs.writeFileSync(path.join(checkout, e.file), e.outcome.content);
   try {
     await gitText(checkout, ['add', '--', ...files]);
-    await gitText(checkout, ['commit', '-q', '-m', title]);
+    // `whitespace`, not the default `strip`: a listing line may begin with `#`. A failure names
+    // the listing by its place, not by its text, which would fill the error.
+    const committed = await runGit(checkout, ['commit', '-q', '--cleanup=whitespace', '-m', title, '-m', listing]);
+    if (committed.code !== 0) throw gitFailure(['commit', '-q', '-m', shellWord(title), '-m', '<the listing>'], committed);
   } catch (err) {
     // The tree was clean: put back each file as it was, and unstage it.
     for (const [file, bytes] of originals) fs.writeFileSync(path.join(checkout, file), bytes);
@@ -1214,7 +1321,7 @@ export async function applyRepair(workspaceRoot: string): Promise<RepairApplied>
     }).map(([key, value]) => `${key}=${shellWord(value)}`),
     command,
   ].join(' ');
-  return { plan, branch: target.branch, base, title, body, files, commit, push, prCreate };
+  return { plan, branch: target.branch, base, title, body, listing, files, commit, push, prCreate };
 }
 
 /** What `--apply` did, after the listing: the commit, the push, and the command that opens the PR. */
@@ -1233,7 +1340,11 @@ export function formatRepairApplied(applied: RepairApplied): string[] {
     lines.push(`The commit stays on ${applied.branch}. Retry the push with:`, '', `  ${push.retry}`, '');
   }
   if (applied.prCreate === null) {
-    lines.push(`pr-create is disabled for this forge: open a PR from ${applied.branch} into ${applied.base.name} by hand, titled "${applied.title}", with the listing above as its body.`);
+    lines.push(
+      `pr-create is disabled for this forge: open a PR from ${applied.branch} into ${applied.base.name} by hand, titled "${applied.title}", with this body:`,
+      '',
+      ...applied.body.trimEnd().split('\n'),
+    );
     return lines;
   }
   lines.push(
@@ -1248,7 +1359,7 @@ export function formatRepairApplied(applied: RepairApplied): string[] {
 export async function repairApply(workspaceRoot: string): Promise<RepairApplied> {
   const applied = await applyRepair(workspaceRoot);
   console.log('');
-  for (const line of applied.body.trimEnd().split('\n')) console.log(line);
+  for (const line of applied.listing.trimEnd().split('\n')) console.log(line);
   console.log('');
   for (const line of formatRepairApplied(applied)) console.log(line);
   console.log('');
