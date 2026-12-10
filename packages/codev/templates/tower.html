@@ -1682,7 +1682,7 @@
       // words and the remedy are the Tower's own (`notice`); Connect registers this Tower again.
       if (status.state === 'displaced') {
         el.innerHTML = `
-          <span class="cloud-status" data-testid="cloud-status" title="${escapeHtml(status.notice)}">
+          <span class="cloud-status" title="${escapeHtml(status.notice)}">
             <span class="cloud-dot cloud-dot--red"></span>
             another Tower took this registration
             <button class="cloud-btn" onclick="cloudConnect()" ${cloudLoading ? 'disabled' : ''}>Connect</button>
@@ -1731,7 +1731,7 @@
 
       // Disconnected; flapping or rate limited says so, in the Tower's words (#2180)
       el.innerHTML = `
-        <span class="cloud-status" data-testid="cloud-status" title="${escapeHtml(status.notice)}">
+        <span class="cloud-status" title="${escapeHtml(status.notice)}">
           <span class="cloud-dot cloud-dot--gray"></span>
           ${status.flapping ? 'flapping' : 'disconnected'}
           <button class="cloud-btn" onclick="cloudConnect()" ${cloudLoading ? 'disabled' : ''}>Connect</button>

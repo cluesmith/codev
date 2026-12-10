@@ -1592,6 +1592,11 @@ export interface TunnelStatus {
   state: 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'displaced' | 'error';
   uptime: number | null;
   /**
+   * Issue #2180: connections in a row the service closed within a minute of sign-in, and when the
+   * first signed in (ISO); null while the link is not flapping. Absent from a Tower that predates it.
+   */
+  flapping?: { closes: number; since: string } | null;
+  /**
    * Issue #2180: what is wrong with the cloud connection, in words and with the remedy (displaced,
    * rate limited, flapping); null when nothing is. Absent from a Tower that predates it.
    */

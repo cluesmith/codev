@@ -111,6 +111,39 @@ describe('issue #2180: a tunnel closed right after each sign-in', () => {
     expect(client.getFlapping()).toBeNull();
   });
 
+  it('does not count a deliberate disconnect as a flap, nor show listeners the old record', async () => {
+    client.connect();
+    for (let i = 0; i < 2; i++) {
+      await signInAndBeClosed();
+      await waitOutDelay();
+    }
+    await waitFor(() => client.getState() === 'connected');
+    expect(client.getFlapping()?.closes).toBe(2);
+
+    const seen: Array<unknown> = [];
+    client.onStateChange((state) => { if (state === 'disconnected') seen.push(client.getFlapping()); });
+    client.disconnect();
+    expect(seen).toEqual([null]);
+    expect(client.getFlapping()).toBeNull();
+  });
+
+  it('clears the flap record when an attempt fails before signing in; the back-off keeps climbing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    client.connect();
+    for (let i = 0; i < 2; i++) {
+      await signInAndBeClosed();
+      if (i === 0) await waitOutDelay();
+    }
+    expect(client.getFlapping()?.closes).toBe(2);
+
+    // The service now refuses the sign-in: another fault, not a flap.
+    server.configure({ forceError: 'internal_error' });
+    await waitOutDelay();
+    await waitFor(() => delays.length === 3);
+    expect(client.getFlapping()).toBeNull();
+    expect(delays).toEqual([1, 2, 3].map((n) => calculateBackoff(n, () => 0.5)));
+  });
+
   it(`stops reconnecting when the current connection is closed with ${DISPLACED_CLOSE_CODE} "${DISPLACED_CLOSE_REASON}"`, async () => {
     const reasons: string[] = [];
     client.onStateChange((state, _prev, reason) => reasons.push(`${state}: ${reason}`));

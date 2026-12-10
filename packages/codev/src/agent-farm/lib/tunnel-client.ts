@@ -898,9 +898,14 @@ export class TunnelClient {
       // The back-off counters reset only once this connection has lasted (issue #2180).
       this.armStableTimer();
     } else if (newState === 'disconnected' || newState === 'auth_failed' || newState === 'deregistered' || newState === 'displaced') {
-      if (prev === 'connected' && this.stableTimer !== null) {
+      if (prev === 'connected' && this.stableTimer !== null && !this.destroyed) {
         this.flapCloses++;
         this.flapSince ??= this.connectedAt;
+      } else if (prev === 'connecting') {
+        // An attempt that failed before signing in is another fault (the service unreachable,
+        // a refused sign-in), not a flap: the record says only what is happening now.
+        this.flapCloses = 0;
+        this.flapSince = null;
       }
       this.clearStableTimer();
       this.connectedAt = null;
@@ -932,11 +937,11 @@ export class TunnelClient {
     this.clearReconnectTimer();
     this.stopHeartbeat();
     this.cleanup();
-    this.setState('disconnected', 'disconnect() called');
-    this.lastFailure = null;
-    // Disconnected on purpose: not a flap.
+    // Disconnected on purpose: not a flap, and no flap record for listeners to report.
     this.flapCloses = 0;
     this.flapSince = null;
+    this.setState('disconnected', 'disconnect() called');
+    this.lastFailure = null;
   }
 
   /**
