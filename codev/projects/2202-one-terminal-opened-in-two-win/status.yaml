@@ -5,17 +5,17 @@ phase: implement
 plan_phases:
   - id: tower_holder
     title: 'Tower: one size holder per terminal, told to every window and measured'
-    status: in_progress
+    status: complete
   - id: dashboard
     title: 'Dashboard and Tower page: draw at the real size, take it when used'
-    status: pending
+    status: in_progress
   - id: vscode
     title: 'VS Code: take the size when used, show a smaller real size'
     status: pending
   - id: attach
     title: 'afx attach: take the size on start, resize and typing; release on detach'
     status: pending
-current_plan_phase: tower_holder
+current_plan_phase: dashboard
 gates:
   spec-approval:
     status: approved
@@ -32,8 +32,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T20:35:26.665Z'
-updated_at: '2026-12-10T22:23:23.806Z'
+updated_at: '2026-12-10T22:23:33.370Z'
+context_refreshes:
+  - boundary: plan-phase:dashboard
+    at: '2026-12-10T22:23:33.120Z'
