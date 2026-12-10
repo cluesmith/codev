@@ -61,10 +61,10 @@ describe('killShellperProcesses (Bugfix #389)', () => {
   }
 
   function simulatePsError(): void {
-    mockExecFile.mockImplementation((_cmd, _args, callback) => {
-      (callback as (err: Error | null, stdout: string) => void)(new Error('ps failed'), '');
+    mockExecFile.mockImplementation(((_cmd: string, _args: readonly string[], ...rest: unknown[]) => {
+      (rest[rest.length - 1] as (err: Error | null, stdout: string) => void)(new Error('ps failed'), '');
       return {} as ReturnType<typeof execFile>;
-    });
+    }) as unknown as typeof execFile);
   }
 
   it('kills shellper processes matching the worktree cwd', async () => {
@@ -172,12 +172,35 @@ describe('killShellperProcesses (Bugfix #389)', () => {
     expect(killSpy).not.toHaveBeenCalled();
   });
 
-  it('returns 0 gracefully when ps fails', async () => {
+  it('returns 0, and says the shellpers could not be checked, when ps fails', async () => {
     simulatePsError();
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
 
     const killed = await killShellperProcesses(worktree);
 
     expect(killed).toBe(0);
+    expect(warn).toHaveBeenCalledWith(`Could not check for running shellpers in ${worktree}: ps failed`);
+  });
+
+  it('finds the shellper in a process table larger than execFile\'s default 1 MB buffer (#1813)', async () => {
+    // Every process's whole argv: Chrome and Electron alone pass a megabyte on a busy machine.
+    const others = Array.from({ length: 1500 }, (_, i) => `${20000 + i} /Applications/App.app/Helper --flag=${'x'.repeat(900)}\n`).join('');
+    const stdout = `  PID ARGS\n${others}12345 node /path/to/shellper-main.js {"command":"/bin/bash","args":[],"cwd":"${worktree}","socketPath":"/tmp/shellper-abc.sock"}\n`;
+    expect(stdout.length).toBeGreaterThan(1024 * 1024);
+    // execFile's own limit: past maxBuffer (1 MB when not given), the read fails.
+    mockExecFile.mockImplementation(((_cmd: string, args: readonly string[], ...rest: unknown[]) => {
+      const callback = rest[rest.length - 1] as (err: Error | null, stdout: string) => void;
+      const options = (rest.length > 1 ? rest[0] : {}) as { maxBuffer?: number };
+      const out = args.includes('pid=,ppid=,pgid=') ? '    1     0     1\n' : stdout;
+      if (out.length > (options.maxBuffer ?? 1024 * 1024)) callback(new Error('stdout maxBuffer length exceeded'), '');
+      else callback(null, out);
+      return {} as ReturnType<typeof execFile>;
+    }) as unknown as typeof execFile);
+
+    const killed = await killShellperProcesses(worktree);
+
+    expect(killed).toBe(1);
+    expect(killSpy).toHaveBeenCalledWith(-12345, 'SIGTERM');
   });
 
   it('skips non-shellper processes even if they mention the worktree', async () => {
