@@ -38,7 +38,7 @@ export interface ScratchClaudeTowerOptions {
   towerJs?: string;
   /** `alwaysThinkingEnabled` in the scratch workspace's own settings. */
   thinking?: boolean;
-  /** More environment for Tower (test switches). */
+  /** More environment for Tower (test switches); never its state or socket directory, which stay the run folder's. */
   towerEnv?: Record<string, string>;
   /** More of the scratch workspace's own `.claude/settings.json` (hooks, permissions), merged over the defaults. */
   projectSettings?: Record<string, unknown>;
@@ -205,14 +205,17 @@ export async function startScratchClaudeTower(options: ScratchClaudeTowerOptions
       LANG: 'en_US.UTF-8',
       PS1: '$ ',
       BASH_SILENCE_DEPRECATION_WARNING: '1',
-      CODEV_AGENT_FARM_DIR: join(runDir, 'agent-farm'),
-      SHELLPER_SOCKET_DIR: join(runDir, 's'),
       CODEV_TOWER_PORT: String(port),
       CODEV_TOWER_KEY: '',
       CODEV_TOWER_USAGE_HOME: join(runDir, 'usage-home'),
       CODEV_TOWER_MACHINE_MANAGER: 'off',
       CLAUDE_CONFIG_DIR: realClaudeHome(),
       ...options.towerEnv,
+      // Last, so no caller's towerEnv can change them: a Tower with its own state directory but the
+      // default socket directory sweeps ~/.codev/run against its empty database and can reap the live
+      // Tower's session processes (#2166). Both are always the run folder's own.
+      CODEV_AGENT_FARM_DIR: join(runDir, 'agent-farm'),
+      SHELLPER_SOCKET_DIR: join(runDir, 's'),
     },
   });
   closeSync(logFd);

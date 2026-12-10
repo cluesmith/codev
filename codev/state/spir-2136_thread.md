@@ -1081,3 +1081,8 @@ headings of this day were estimated the same way and may run ahead too.)
     type-check them with a throwaway config extending packages/codev's, and they pass.
   - Claude 5 (left): the fixture records say 2.1.340, so the real-Tower suite runs `verified: false`. The stub
     suite covers `verified: true`.
+- **Scratch-Tower safety rule (architect, 00:54 UTC, #2166):** every scratch Tower needs its own
+  `CODEV_AGENT_FARM_DIR` and its own `SHELLPER_SOCKET_DIR`. Both of mine had both: the conversation config
+  for its two Towers, and `startScratchClaudeTower` for the contract check, its opus Tower and live captures.
+  In the helper, a caller's `towerEnv` was spread last and could have overridden them, though no caller passed
+  one. The two directories now come after it.
