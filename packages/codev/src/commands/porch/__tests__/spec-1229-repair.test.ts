@@ -1,5 +1,6 @@
 /**
- * Spec 1229, S14 (test scenario 16): `porch repair`'s dry run on fixtures.
+ * Spec 1229, S14-S16 (test scenarios 16 and 18): `porch repair`'s dry run, and `--apply`, on
+ * fixtures.
  *
  * Each case strands records the way porch did before Spec 1229, in a scratch repository
  * (`helpers/real-repo.ts`: a bare `origin` and a clone of it, the checkout the repair runs in).
@@ -10,8 +11,12 @@
  * on PATH and every case asserts none ran.
  *
  * What is asserted: each record's outcome and reason; restored bytes equal to the branch's; a
- * synthesised record differing from the base's only in `phase` and `context.repair`; the forge
- * and git calls made; and the checkout left as it was (refs, HEAD, FETCH_HEAD, status).
+ * synthesised or finished record differing from its source only in `phase` and `context` (plus
+ * `verify_skip_reason: not requested` for a verify never asked); the forge and git calls made;
+ * and the checkout left as it was (refs, HEAD, FETCH_HEAD, status). For `--apply`: each refusal
+ * leaves everything as it was; one commit holds exactly the listed files and is pushed; the
+ * printed `pr-create` command, run by `sh`, gives the fake forge the body byte for byte; and once
+ * merged, a fresh clone's `porch pending` waits only on the open asks.
  *
  * POSIX only: the forge's concepts are `sh` scripts.
  */
@@ -19,10 +24,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import * as yaml from 'js-yaml';
 import { cli, pending } from '../index.js';
-import { builderBranchStem, formatRepairPlan, isProjectBranch, planRepair, type RepairEntry, type RepairOutcome, type RepairPlan } from '../repair.js';
+import {
+  applyRepair, builderBranchStem, formatRepairApplied, formatRepairPlan, isProjectBranch, planRepair, PR_BODY_MAX_CHARS, RepairRefusedError,
+  type RepairEntry, type RepairOutcome, type RepairPlan,
+} from '../repair.js';
 import { STATE_YAML_OPTIONS } from '../state.js';
 import { setPrStateReaderForTests } from '../../../lib/pr-state-read.js';
 import { REAL_GIT } from '../../check/__tests__/helpers/git-fixture.js';
@@ -599,8 +607,9 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
       base: record('708', 'spir', 'review', { ...spirGates(78), pr: requested({ pr: 78 }) }),
       after: [{ content: asked708, at: AFTER_MERGE, remotes: ['origin'] }],
     });
-    // 709: the base already holds the newest record, with no open ask: finished.
-    const verify709 = record('709', 'spir', 'verify', { ...spirGates(79), 'verify-approval': notAsked });
+    // 709: the base already holds the newest record, with no open ask: finished. Its
+    // spec-approval, requested and pending at an earlier phase, is stale by porch pending's rule.
+    const verify709 = record('709', 'spir', 'verify', { ...spirGates(79), 'spec-approval': requested(), 'verify-approval': notAsked });
     b.strand({
       dir: '709-base-holds-no-ask', branch: 'builder/spir-709', pr: 79,
       base: record('709', 'spir', 'review', { ...spirGates(79), pr: requested({ pr: 79 }) }),
@@ -626,6 +635,15 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
       dir: '712-finished-skip', branch: 'builder/spir-712', pr: 83,
       base: record('712', 'spir', 'review', { ...spirGates(83), pr: requested({ pr: 83 }) }),
       after: [{ content: done712, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // 713: the architect asked for verify (verify --ask) and nobody decided: open, restored.
+    const asked713 = record('713', 'spir', 'verify', { ...spirGates(84), 'verify-approval': notAsked }, {
+      context: { verify_ask_reason: 'show the new view running' },
+    });
+    b.strand({
+      dir: '713-verify-ask-reason', branch: 'builder/spir-713', pr: 84,
+      base: record('713', 'spir', 'review', { ...spirGates(84), pr: requested({ pr: 84 }), 'verify-approval': notAsked }),
+      after: [{ content: asked713, at: AFTER_MERGE, remotes: ['origin'] }],
     });
     b.onBase({
       [file('705-edited-on-base')]: edited705,
@@ -698,9 +716,13 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
     expect(r712.content.toString('utf-8')).toBe(done712);
     expect(r712.stillWaiting).toEqual([]);
 
+    const r713 = outcome(plan, '713-verify-ask-reason', 'restore');
+    expect(r713.content.toString('utf-8')).toBe(asked713);
+    expect(r713.stillWaiting).toEqual(['verify-approval']);
+
     // eslint-disable-next-line no-control-regex
     const listing = formatRepairPlan(plan).join('\n').replace(/\u001b\[[0-9;]*m/g, '');
-    expect(listing).toContain('Restore the newest branch record (3):');
+    expect(listing).toContain('Restore the newest branch record (4):');
     expect(listing).toContain('Restored and finished: no open ask (4):');
     expect(listing).toContain('Write a terminal record (1):');
     expect(listing).toContain('Left alone (4):');
@@ -710,7 +732,8 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
       `    source: builder/spir-701 on origin @ ${tip('builder/spir-701')}, committed 2026-07-22T13:00:00Z, at verify; phase: verified, context.repair: "${line701}"\n`,
     );
 
-    // Written back, only the open asks wait: 704's, restored, and 708's, which the base held.
+    // Written back, only the requested asks wait: 704's, restored, and 708's, which the base held.
+    // 713's ask is the architect's, not yet put to the human, so porch pending does not list it.
     for (const e of plan.entries) {
       if (e.outcome.kind !== 'left alone') fs.writeFileSync(path.join(repo.checkout, e.file), e.outcome.content);
     }
@@ -808,18 +831,300 @@ describe.skipIf(process.platform === 'win32')('porch repair dry run (Spec 1229, 
     await expect(planRepair(shallow)).rejects.toThrow(/is a shallow clone/);
   }, 30_000);
 
-  it('porch repair takes no argument yet', async () => {
+  it('porch repair takes no argument but --apply', async () => {
     const errors: string[] = [];
     const error = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { errors.push(args.map(String).join(' ')); });
     const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`exited ${code ?? 0}`);
     }) as never);
     try {
-      await expect(cli(['repair', '--apply'])).rejects.toThrow('exited 1');
+      await expect(cli(['repair', '--force'])).rejects.toThrow('exited 1');
+      await expect(cli(['repair', '--apply', '--force'])).rejects.toThrow('exited 1');
     } finally {
       error.mockRestore();
       exit.mockRestore();
     }
-    expect(errors.join('\n')).toContain('Usage: porch repair');
+    expect(errors.join('\n')).toContain('Usage: porch repair [--apply]');
   });
+});
+
+describe('applyRepair outside the real-IO opt-in', () => {
+  it('refuses: its git and forge calls are off under test', async () => {
+    await expect(applyRepair(process.cwd())).rejects.toThrow(/off under test without CODEV_PORCH_TEST_REAL_IO=1/);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('porch repair --apply (Spec 1229, S15, S16, scenario 18)', () => {
+  const getRepo = useRealRepo();
+
+  /** One stranded record (restorable) on main, the checkout pulled and origin fetched. */
+  function strandOne(repo: RealRepo, forge: ScratchForge, b: Builders): void {
+    b.strand({
+      dir: 'bugfix-901-x', branch: 'builder/bugfix-901', pr: 91,
+      base: record('bugfix-901', 'bugfix', 'pr', { pr: requested({ pr: 91 }) }),
+      after: [{ content: record('bugfix-901', 'bugfix', 'verified', { pr: approved({ pr: 91 }) }), at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    repo.git(repo.checkout, 'pull', '-q', '--ff-only', 'origin', 'main');
+    repo.git(repo.checkout, 'fetch', '-q', 'origin');
+    void forge;
+  }
+
+  async function refused(repo: RealRepo, forge: ScratchForge, pattern: RegExp): Promise<void> {
+    const before = snapshot(repo);
+    const prs = forge.prs();
+    await expect(applyRepair(repo.checkout)).rejects.toThrow(pattern);
+    await expect(applyRepair(repo.checkout)).rejects.toBeInstanceOf(RepairRefusedError);
+    expect(snapshot(repo)).toEqual(before);
+    expect(forge.prs()).toEqual(prs);
+  }
+
+  it('refuses on the base, on a detached HEAD, on a dirty tree, on a branch with its own commit, and on one behind the base', async () => {
+    const repo = getRepo();
+    const forge = setUp(repo);
+    const b = new Builders(repo, forge);
+    strandOne(repo, forge, b);
+    const originMain = repo.tip(repo.origin, 'main');
+
+    await refused(repo, forge, /refuses: main is the base branch, and a repair reaches the base only through a PR/);
+    repo.detach();
+    await refused(repo, forge, /refuses: HEAD is detached/);
+    repo.git(repo.checkout, 'switch', '-q', 'main');
+
+    repo.cutBranch('porch-repair');
+    fs.writeFileSync(path.join(repo.checkout, 'stray.txt'), 'not a record\n');
+    await refused(repo, forge, /refuses: the working tree has 1 change, and the repair commits only the records it lists\.\n {4}\?\? stray\.txt/);
+    fs.rmSync(path.join(repo.checkout, 'stray.txt'));
+
+    repo.commit(repo.checkout, { 'notes.md': 'a feature\n' }, 'a commit of its own');
+    await refused(repo, forge, /refuses: porch-repair is not at the base as it is now\.[\s\S]*origin\/main is at [0-9a-f]{10}: porch-repair has 1 commit of its own and lacks 0 of the base's; cut a branch from it: git fetch origin && git switch -c porch-repair origin\/main/);
+
+    // A branch at main, then main moves on origin (pushed from another clone, not yet fetched).
+    repo.git(repo.checkout, 'switch', '-q', '-c', 'porch-repair-2', 'main');
+    b.onBase({ 'codev/projects/bugfix-902-later/status.yaml': record('bugfix-902', 'bugfix', 'fix', {}) });
+    await refused(repo, forge, /porch-repair-2 has 0 commits of its own and lacks 1 of the base's; bring the branch up to it: git fetch origin && git merge --ff-only origin\/main/);
+    expect(repo.tip(repo.origin, 'main')).not.toBe(originMain);
+    expect(forge.forgeCliCalls()).toEqual([]);
+  }, 60_000);
+
+  it('commits only the listed records, pushes, and prints a pr-create command that carries the body byte for byte; merged, the base waits only on open asks', async () => {
+    const repo = getRepo();
+    const forge = setUp(repo);
+    const b = new Builders(repo, forge);
+    const spirGates = (pr: number) => ({ 'spec-approval': approved(), 'plan-approval': approved(), pr: approved({ pr }) });
+
+    // Restored byte for byte.
+    const done801 = record('801', 'air', 'verified', { pr: approved({ pr: 81 }) });
+    b.strand({
+      dir: '801-restored', branch: 'builder/air-801', pr: 81,
+      base: record('801', 'air', 'pr', { pr: requested({ pr: 81 }) }),
+      after: [{ content: done801, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // Finished: verify entered after the merge and never asked.
+    const verify802 = record('802', 'spir', 'verify', { ...spirGates(82), 'verify-approval': { status: 'pending' } });
+    b.strand({
+      dir: '802-finished', branch: 'builder/spir-802', pr: 82,
+      base: record('802', 'spir', 'review', { ...spirGates(82), pr: requested({ pr: 82 }), 'verify-approval': { status: 'pending' } }),
+      after: [{ content: verify802, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // A legacy verify ask, restored and still open.
+    const asked803 = record('803', 'spir', 'verify', { ...spirGates(83), 'verify-approval': { status: 'pending', requested_at: AFTER_MERGE } });
+    b.strand({
+      dir: '803-open-ask', branch: 'builder/spir-803', pr: 83,
+      base: record('803', 'spir', 'review', { ...spirGates(83), pr: requested({ pr: 83 }), 'verify-approval': { status: 'pending' } }),
+      after: [{ content: asked803, at: AFTER_MERGE, remotes: ['origin'] }],
+    });
+    // Synthesised, under a directory whose name holds a quote, a dollar sign and a backtick.
+    const quoted = "bugfix-804-it's-$HOME-`id`";
+    const base804 = record('bugfix-804', 'bugfix', 'pr', { pr: requested({ pr: 84 }) });
+    b.strand({ dir: quoted, branch: 'builder/bugfix-804', pr: 84, base: base804, deleteOnOrigin: true });
+    // A genuinely open gate on an open PR: left alone.
+    forge.addPr({ number: 85, headRefName: 'builder/air-805', state: 'OPEN' });
+    // A live builder worktree inside the checkout (ignored, as `.builders/` is): left alone, and
+    // named in the PR body by its path inside the checkout.
+    b.onBase({
+      'codev/projects/805-open-pr/status.yaml': record('805', 'air', 'pr', { pr: requested({ pr: 85 }) }),
+      'codev/projects/806-live-worktree/status.yaml': record('806', 'air', 'implement', {}),
+      '.gitignore': '.builders/\n',
+    });
+    repo.git(repo.checkout, 'pull', '-q', '--ff-only', 'origin', 'main');
+    repo.git(repo.checkout, 'fetch', '-q', 'origin');
+    repo.cutBranch('porch-repair');
+    repo.git(repo.checkout, 'worktree', 'add', '-q', '--detach', path.join(repo.checkout, '.builders', 'air-806'));
+    const base = repo.git(repo.checkout, 'rev-parse', 'HEAD').trim();
+    const originMain = repo.tip(repo.origin, 'main');
+
+    const applied = await applyRepair(repo.checkout);
+
+    const files = [
+      'codev/projects/801-restored/status.yaml',
+      'codev/projects/802-finished/status.yaml',
+      'codev/projects/803-open-ask/status.yaml',
+      `codev/projects/${quoted}/status.yaml`,
+    ];
+    expect([...applied.files].sort()).toEqual([...files].sort());
+    expect(applied.title).toBe('chore(porch): repair 4 stranded project records');
+    expect(applied.base).toEqual({ remote: 'origin', name: 'main', tip: base });
+    // One commit on the cut branch, holding exactly the listed files.
+    expect(repo.git(repo.checkout, 'rev-list', '--count', `${base}..HEAD`).trim()).toBe('1');
+    expect(repo.git(repo.checkout, 'rev-parse', 'HEAD').trim()).toBe(applied.commit);
+    expect(repo.git(repo.checkout, 'log', '-1', '--format=%s').trim()).toBe(applied.title);
+    expect(repo.git(repo.checkout, 'diff-tree', '--no-commit-id', '--name-only', '-r', '-z', 'HEAD').split('\0').filter(Boolean).sort()).toEqual([...files].sort());
+    expect(repo.git(repo.checkout, '--no-optional-locks', 'status', '--porcelain')).toBe('');
+    // A restored record is the branch's bytes; a finished one changes phase and context; a synthesised one too.
+    const read = (f: string) => fs.readFileSync(path.join(repo.checkout, f), 'utf-8');
+    expect(read(files[0])).toBe(done801);
+    expect(read(files[2])).toBe(asked803);
+    expect(yaml.load(read(files[1]))).toEqual({
+      ...(yaml.load(verify802) as Record<string, unknown>),
+      phase: 'verified',
+      context: { verify_skip_reason: 'not requested', repair: expect.stringMatching(/^PR #82 merged .*; finished from the newest branch record [0-9a-f]{10} \(at verify, no open ask\)/) },
+    });
+    expect(yaml.load(read(files[3]))).toEqual({
+      ...(yaml.load(base804) as Record<string, unknown>),
+      phase: 'verified',
+      context: { repair: `PR #84 merged ${MERGED_AT}; no later record found (porch repair)` },
+    });
+    // Pushed, with -u (the branch had no upstream); the base untouched.
+    expect(applied.push).toEqual({ ok: true, remote: 'origin' });
+    expect(repo.tip(repo.origin, 'porch-repair')).toBe(applied.commit);
+    expect(repo.git(repo.checkout, 'rev-parse', '--abbrev-ref', 'porch-repair@{upstream}').trim()).toBe('origin/porch-repair');
+    expect(repo.tip(repo.origin, 'main')).toBe(originMain);
+
+    // The body is the listing, headed for the PR, without the checkout's path.
+    expect(applied.body).toContain('porch repair --apply: one commit writes every record listed to restore, finish or write');
+    expect(applied.body).toContain('codev/projects/: 6 records, 0 terminal, 6 not terminal.');
+    expect(applied.body).toContain(`806-live-worktree  (air 806, implement): a live worktree: ${path.join('.builders', 'air-806')}\n`);
+    expect(applied.body).toContain("bugfix-804-it's-$HOME-`id`  (bugfix bugfix-804, pr) → verified");
+    expect(applied.body).not.toContain(repo.checkout);
+    // eslint-disable-next-line no-control-regex
+    expect(applied.body).not.toMatch(/\u001b\[/);
+    const printed = formatRepairApplied(applied).join('\n');
+    expect(printed).toContain(`Committed ${(applied.commit as string).slice(0, 10)} on porch-repair: ${applied.title} (4 files).`);
+    expect(printed).toContain('Pushed to origin.');
+    expect(printed).toContain(applied.prCreate as string);
+
+    // The printed command, run by sh, hands pr-create the title, the body and the head byte for byte.
+    const ran = spawnSync('sh', ['-c', applied.prCreate as string], { cwd: repo.checkout, env: process.env, encoding: 'utf-8' });
+    expect(ran.status, ran.stderr).toBe(0);
+    const created = forge.prs().find((pr) => pr.headRefName === 'porch-repair');
+    expect(created?.createdWith).toMatchObject({
+      CODEV_PR_TITLE: applied.title,
+      CODEV_PR_BODY: applied.body,
+      CODEV_PR_HEAD: 'porch-repair',
+      CODEV_PR_BASE: 'main',
+    });
+    expect(created?.body).toBe(applied.body);
+    expect(created?.title).toBe(applied.title);
+
+    // S16: merged, a fresh clone of the base waits only on the open asks: 803's restored verify
+    // ask and 805's open PR. A second repair there finds nothing to write.
+    const merged = forge.run('pr-merge', { CODEV_PR_NUMBER: String(created?.number) }, repo.checkout);
+    expect(merged.status, merged.stderr).toBe(0);
+    const fresh = path.join(repo.root, 'fresh');
+    repo.git(repo.root, 'clone', '-q', repo.origin, fresh);
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(' ')); });
+    try {
+      await pending(fresh);
+    } finally {
+      log.mockRestore();
+    }
+    // eslint-disable-next-line no-control-regex
+    const text = lines.join('\n').replace(/\u001b\[[0-9;]*m/g, '');
+    expect([...text.matchAll(/^\s*(\d+) — repair-fixture$/gm)].map((m) => m[1]).sort()).toEqual(['803', '805']);
+    const again = await planRepair(fresh);
+    expect(again.entries.map((e) => [e.dir, e.outcome.kind])).toEqual([
+      ['803-open-ask', 'left alone'],
+      ['805-open-pr', 'left alone'],
+      ['806-live-worktree', 'left alone'],
+    ]);
+    expect(forge.forgeCliCalls()).toEqual([]);
+  }, 90_000);
+
+  it('keeps the commit when the push fails, prints the retry, and fails the command', async () => {
+    const repo = getRepo();
+    const forge = setUp(repo);
+    const b = new Builders(repo, forge);
+    strandOne(repo, forge, b);
+    repo.cutBranch('porch-repair');
+    repo.git(repo.checkout, 'remote', 'set-url', '--push', 'origin', path.join(repo.root, 'no-such-remote.git'));
+
+    const printed: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { printed.push(args.map(String).join(' ')); });
+    const errors: string[] = [];
+    const error = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { errors.push(args.map(String).join(' ')); });
+    const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`exited ${code ?? 0}`);
+    }) as never);
+    vi.spyOn(process, 'cwd').mockReturnValue(repo.checkout);
+    try {
+      await expect(cli(['repair', '--apply'])).rejects.toThrow('exited 1');
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+      exit.mockRestore();
+      vi.mocked(process.cwd).mockRestore();
+    }
+    // eslint-disable-next-line no-control-regex
+    const text = printed.join('\n').replace(/\u001b\[[0-9;]*m/g, '');
+    const commit = repo.git(repo.checkout, 'rev-parse', 'HEAD').trim();
+    expect(repo.git(repo.checkout, 'log', '-1', '--format=%s').trim()).toBe('chore(porch): repair 1 stranded project record');
+    expect(repo.tip(repo.origin, 'porch-repair')).toBeNull();
+    expect(text).toContain(`Committed ${commit.slice(0, 10)} on porch-repair`);
+    expect(text).toMatch(/The push to origin failed: .+/);
+    expect(text).toContain('The commit stays on porch-repair. Retry the push with:\n\n  git push -u origin porch-repair\n');
+    expect(text).toContain('Once it is pushed, open the PR from');
+    expect(errors.join('\n')).toContain(`the repair commit ${commit.slice(0, 10)} was not pushed; it stays on porch-repair (retry: git push -u origin porch-repair)`);
+    expect(forge.forgeCliCalls()).toEqual([]);
+  }, 60_000);
+
+  it('puts the files back when the commit fails', async () => {
+    const repo = getRepo();
+    const forge = setUp(repo);
+    const b = new Builders(repo, forge);
+    strandOne(repo, forge, b);
+    repo.cutBranch('porch-repair');
+    const hooks = path.join(repo.checkout, '.git', 'hooks');
+    fs.mkdirSync(hooks, { recursive: true });
+    fs.writeFileSync(path.join(hooks, 'pre-commit'), '#!/bin/sh\necho "hook: no" >&2\nexit 1\n', { mode: 0o755 });
+    const before = snapshot(repo);
+
+    await expect(applyRepair(repo.checkout)).rejects.toThrow(/the commit failed, and the files were put back as they were: .*hook: no/);
+    expect(snapshot(repo)).toEqual(before);
+    expect(repo.tip(repo.origin, 'porch-repair')).toBeNull();
+  }, 30_000);
+
+  it('makes no commit when nothing needs a repair', async () => {
+    const repo = getRepo();
+    const forge = setUp(repo);
+    const b = new Builders(repo, forge);
+    b.onBase({ 'codev/projects/bugfix-910-no-pr/status.yaml': record('bugfix-910', 'bugfix', 'pr', { pr: requested() }) });
+    repo.git(repo.checkout, 'pull', '-q', '--ff-only', 'origin', 'main');
+    repo.cutBranch('porch-repair');
+    const head = repo.git(repo.checkout, 'rev-parse', 'HEAD').trim();
+
+    const applied = await applyRepair(repo.checkout);
+    expect(applied.commit).toBeNull();
+    expect(applied.files).toEqual([]);
+    expect(applied.prCreate).toBeNull();
+    expect(repo.git(repo.checkout, 'rev-parse', 'HEAD').trim()).toBe(head);
+    expect(repo.tip(repo.origin, 'porch-repair')).toBeNull();
+    expect(formatRepairApplied(applied)).toEqual([expect.stringContaining('Nothing to repair: no commit made.')]);
+  }, 30_000);
+
+  it(`refuses, before writing, a listing longer than the ${PR_BODY_MAX_CHARS} characters a PR body takes`, async () => {
+    const repo = getRepo();
+    const forge = setUp(repo);
+    const b = new Builders(repo, forge);
+    // Records at a phase bugfix does not have: each is left alone at the scan, with no forge read.
+    const many: Record<string, string> = {};
+    for (let n = 0; n < 300; n++) {
+      many[`codev/projects/bugfix-${1000 + n}-${'x'.repeat(180)}/status.yaml`] = record(`bugfix-${1000 + n}`, 'bugfix', 'shipping', {});
+    }
+    b.onBase(many);
+    strandOne(repo, forge, b);
+    repo.cutBranch('porch-repair');
+    await refused(repo, forge, new RegExp(`refuses: the PR body \\(the listing\\) is \\d+ characters, over the ${PR_BODY_MAX_CHARS} GitHub accepts\\. Nothing was written\\.`));
+  }, 60_000);
+
 });

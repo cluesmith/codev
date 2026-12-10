@@ -672,3 +672,91 @@ before and after. **All 216 were left alone:**
 - 2: no merged PR found (671 from `builder/spir-671`; `builder-task-nhnj`).
 The run predates the listing change above (git's error was then repeated in each entry rather
 than named once); the outcomes are the same.
+
+## 2026-12-10 — Step 10 (repair_apply): the preview dry run, its two bugs, the finish ruling, `--apply`
+
+**The preview dry run** (architect's word, once, read-only): a `git clone --shared` of this
+repository under my scratchpad. The clone's `origin/*` refs map the source's LOCAL branches, so
+they were replaced with the main checkout's own `refs/remotes/origin/*` and `nharward/*`. The
+URLs point at GitHub, and there is no `waleedk` remote. The main checkout's refs, status,
+FETCH_HEAD and config were byte-identical before and after. 56s; 1 `recently-merged`, 213
+`pr-view`, 2 `pr-search`, 2 `ls-remote`, 0 fetches. 409 records, 194 terminal, 215 not terminal:
+69 restore (57 to verified, 12 not terminal), 132 synthesise, 14 left alone (11 early merges, 2
+no PR, 403's branch record has no status.yaml). The clone has no worktrees, so 1967 and 2125
+(live builders) were listed; in the main checkout they are left alone. All 132 synthesised files
+round-trip through YAML byte for byte: their diff is `phase` and `context.repair` only.
+
+**Two bugs it found, fixed (fc1f2ddee):**
+- **A restore that reverts the base.** 0120's newest branch record was the merged head itself.
+  Main had since marked its `pr-ready` gate approved by hand (a0aaeeb3a), so "differs from the
+  base's copy" was read as a later record, and the repair would have written the older file over
+  a recorded approval. Now a branch record is later only when it differs from the copy the PR
+  carried. A base copy changed after the merge to something none of the branch's records holds
+  is left alone for a human. 1210 still restores: main's copy is #1228's restore of an earlier
+  branch record.
+- **"Still waiting" said too much.** 746 (finished, verify skipped, gate still requested) and pr
+  gates on merged PRs (700, 1789) were listed as waiting, which `porch pending` hides. Now it is
+  `porch pending`'s own rule: `isStalePendingGate` (moved from index.ts to protocol.ts) and
+  `gateEnded` against the merged PR.
+
+**Ruling (architect main, 11:12 UTC), a change from the spec's "restored byte for byte":** an
+unfinished newest branch record holding no open ask is *finished*: `phase: verified` and
+`context.repair` naming its commit. Every gate, approval and skip reason is kept, and a record
+in `verify` never asked gets `verify_skip_reason: not requested`, as `porch done` writes. A
+record with an open ask (by `porch pending`'s rule, plus an undecided `verify --ask`) is
+restored and waits. A gate porch cannot classify (a status it never writes, or tied to another
+PR) leaves the project alone. When the base already holds the newest record: finished if no ask
+is open, else left alone ("which waits on …"). These are listed in a group of their own,
+"Restored and finished: no open ask". In this repository: 723, 778, 786, 823, 987 (verify,
+never asked), 1552 (pir review, all approved), 700 (air pr), 1789 (spir review). The review names
+this for the owner at the PR gate.
+
+Also: the source line names the branch once (`builder/x on origin, nharward`; a remote holding the
+commit only in its tracking ref says so), which shortens the listing. The unreadable-remote
+remedy adds `git remote set-url <r> <url>`. The strict unreadable-remote rule is kept (architect
+agreed): a narrower rule cannot see a branch pushed from another clone, or a pruned tracking ref.
+
+**`porch repair --apply`** (`applyRepair`, `formatRepairApplied`, `repairApply`). It refuses,
+before anything is written:
+- `resolveWriteTarget` failing (base and detached get a repair-specific message with the
+  cut-a-branch remedy);
+- a working tree that is not clean (`git status --porcelain`, untracked files included: the
+  listing reads the working tree);
+- a branch not at the base's live tip, read with `ls-remote` from each remote recording a default
+  branch and fetched with no ref moved. **Beyond the plan's `rev-list --count <tip>..HEAD` == 0**,
+  a branch *behind* the tip is refused too. Its listing would be the base's records as they were,
+  so it could write over a record the base has since changed. The remedy: `git merge --ff-only`.
+- a body over 65,536 characters (GitHub's PR body cap), checked after the plan, before writing.
+
+Then it writes only the listed files and checks each one really changes. It stages them by path
+and makes one commit, `chore(porch): repair <n> stranded project records`, then checks that the
+commit holds exactly those files. It pushes with `writeStateAndCommit`'s `-u` rule. A failed push
+keeps the commit, prints `git push [-u] <remote> <branch>` and fails the command. A failed commit
+(a pre-commit hook, say) puts each file back byte for byte and unstages it, since the tree was clean. It prints
+`CODEV_*=<word> … <pr-create>` with title, body (the listing, headed for a PR, without the
+checkout's path), head and base. Each value goes through `shellWord`, now in `lib/shell-quote.ts`
+on `shellEscapeSingleQuote` and shared with merge-task's `pr-merge` line. Nothing to repair: no
+commit. Not a Tower-mutating command: the records reach the base only when the PR merges.
+
+Tests (`spec-1229-repair.test.ts`): the dry-run case for A/B/C (one project per kind: verify
+never asked, all approved at review, pr gate on a merged PR; the open ask that must not finish;
+base edited after the merge with and without a later branch record; a hand-restored
+intermediate; the base holding the newest record with and without an open ask; both
+unclassifiable kinds; a finished record with a requested gate). Written back, `porch pending`
+lists exactly the two open asks. `--apply`: each refusal (base, detached, dirty, own commit,
+behind, body cap) leaves refs, HEAD, FETCH_HEAD, status and the forge as they were. On success:
+one commit with exactly the listed files, pushed with `-u`, base untouched. The printed command
+run by `sh` gives the fake forge's `pr-create` the title, the body (with `'`, `$` and a backtick,
+from a directory name) and the head byte for byte. Merged by the fake forge, a fresh clone's
+`porch pending` waits only on 803's restored verify ask and 805's open PR, and a second repair
+there writes nothing. The failed push goes through the CLI; a failed commit leaves the checkout as
+it was; nothing to repair makes no commit.
+
+Mutation check, 14 mutants, all killed: no merged-head rule, no base-edited guard, no stale
+filter in the classifier, `gateEnded` ignored, no `verify --ask` rule, no `not requested` skip,
+another PR's gate counted open, a base-held open ask restored, a branch behind the base allowed, a
+dirty tree allowed, `-u` never passed, the checkout's path kept in the body (it survived at first:
+no case had a path in the listing, so the success case gained a live worktree under the checkout),
+no put-back on a failed commit, no body cap.
+
+The actual repair PR for this repository is a human act after this feature merges (not done).

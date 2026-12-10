@@ -39,17 +39,20 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { execFile } from 'node:child_process';
+import { stripVTControlCharacters } from 'node:util';
 import * as yaml from 'js-yaml';
 import chalk from 'chalk';
 import { stripLeadingZeros } from '@cluesmith/codev-sdk/agent-names';
 import type { ProjectState, Protocol } from './types.js';
 import { isStalePendingGate, isTerminalPhase, loadProtocol, mergeDecidingPhaseIndex, mergePhaseReached, mergePrOnRecord } from './protocol.js';
 import { PROJECTS_DIR, STATE_YAML_OPTIONS } from './state.js';
-import { executeForgeCommandDetailed, getForgeCommand, isHybridProvider, loadForgeConfig, type ForgeConfig } from '../../lib/forge.js';
+import { buildForgeEnv, executeForgeCommandDetailed, getForgeCommand, isHybridProvider, loadForgeConfig, type ForgeConfig } from '../../lib/forge.js';
 import { isRateLimitError } from '../../lib/forge-rate-limit.js';
 import { gateEnded, gatePrNumber, normalizePrState, type PrState } from '../../lib/pr-state.js';
 import { readPrView, type PrView } from '../../lib/pr-state-read.js';
 import { porchRealIoEnabled } from '../../lib/real-io.js';
+import { shellWord } from '../../lib/shell-quote.js';
+import { resolveWriteTarget, type WriteTarget, type WriteTargetResult } from './git-target.js';
 import { detectProjectIdFromCwd } from '../../lib/worktree-project-id.js';
 import { VERIFY_NOT_REQUESTED, VERIFY_PHASE, verifyAsked, verifyGate } from './verify-outcome.js';
 
@@ -942,15 +945,24 @@ function describePr(entry: RepairEntry): string {
   return `PR #${pr.number} merged ${pr.mergedAt} (PR from ${pr.from})`;
 }
 
-/** The dry run's listing, one block per outcome, ending with the calls made. */
-export function formatRepairPlan(plan: RepairPlan): string[] {
+/**
+ * The listing, one block per outcome, ending with the calls made. `apply` heads it for the repair
+ * commit's PR, whose body it is, and leaves out the checkout's own path, which names the
+ * person's machine.
+ */
+export function formatRepairPlan(plan: RepairPlan, mode: 'dry run' | 'apply' = 'dry run'): string[] {
   const restore = plan.entries.filter((e) => e.outcome.kind === 'restore');
   const finished = plan.entries.filter((e) => e.outcome.kind === 'finish');
   const synthesised = plan.entries.filter((e) => e.outcome.kind === 'synthesise');
   const leftAlone = plan.entries.filter((e) => e.outcome.kind === 'left alone');
   const lines: string[] = [];
-  lines.push(chalk.bold('porch repair: dry run. Nothing is written and no ref moves.'));
-  lines.push(`${plan.checkout}: ${plural(plan.scanned, 'record')}, ${plan.terminal} terminal, ${plan.entries.length} not terminal.`);
+  if (mode === 'apply') {
+    lines.push(chalk.bold('porch repair --apply: one commit writes every record listed to restore, finish or write; those left alone are unchanged.'));
+  } else {
+    lines.push(chalk.bold('porch repair: dry run. Nothing is written and no ref moves.'));
+  }
+  const where = mode === 'apply' ? `${PROJECTS_DIR}/` : plan.checkout;
+  lines.push(`${where}: ${plural(plan.scanned, 'record')}, ${plan.terminal} terminal, ${plan.entries.length} not terminal.`);
   for (const { remote, reason } of plan.unreadableRemotes) {
     lines.push('', chalk.yellow(`Remote ${remote} could not be read: ${reason}`));
     lines.push(
@@ -997,6 +1009,10 @@ export function formatRepairPlan(plan: RepairPlan): string[] {
     (f.prSearchSkipped > 0 ? ` (${plural(f.prSearchSkipped, 'search', 'searches')} skipped after a rate-limit answer)` : '') + '.',
   ));
   lines.push(chalk.dim(`Git: ${plan.gitCalls.lsRemote} ls-remote, ${plural(plan.gitCalls.fetch, 'fetch', 'fetches')} of branch objects (no ref moved).`));
+  if (mode === 'apply') {
+    const local = `${plan.checkout}${path.sep}`;
+    return lines.map((line) => line.split(local).join(''));
+  }
   return lines;
 }
 
@@ -1007,4 +1023,237 @@ export async function repair(workspaceRoot: string): Promise<RepairPlan> {
   for (const line of formatRepairPlan(plan)) console.log(line);
   console.log('');
   return plan;
+}
+
+// ============================================================================
+// --apply
+// ============================================================================
+
+/** GitHub's cap on a PR body, in characters: a longer listing is refused before anything is written. */
+export const PR_BODY_MAX_CHARS = 65_536;
+
+/** `--apply` refused; nothing has been written. */
+export class RepairRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RepairRefusedError';
+  }
+}
+
+export interface RepairApplied {
+  plan: RepairPlan;
+  /** The branch the repair is committed on. */
+  branch: string;
+  /** The base the branch was found at: a remote that records it as its default branch, and its tip. */
+  base: { remote: string; name: string; tip: string };
+  /** The PR's title and body (the listing). */
+  title: string;
+  body: string;
+  /** The files written, relative to the checkout; empty when nothing needed a repair. */
+  files: string[];
+  /** The repair commit; null when nothing needed a repair. */
+  commit: string | null;
+  /** The push; null with no commit. A failed push keeps the commit, and names the command that retries it. */
+  push: { ok: true; remote: string } | { ok: false; remote: string; error: string; retry: string } | null;
+  /** The command that opens the PR, its variables set; null with no commit, or when `pr-create` is disabled. */
+  prCreate: string | null;
+}
+
+const CUT_A_BRANCH = [
+  '  Cut a branch for the repair from the base as it is now, and run it there:',
+  '    git fetch <remote> && git switch -c porch-repair <remote>/<base>',
+];
+
+function refusal(checkout: string, branch: string | null, result: Extract<WriteTargetResult, { ok: false }>): RepairRefusedError {
+  if (result.reason === 'detached-head') {
+    return new RepairRefusedError(['porch repair --apply refuses: HEAD is detached, and the repair is committed on a branch.', `  Checkout: ${checkout}`, ...CUT_A_BRANCH].join('\n'));
+  }
+  if (result.reason === 'base-branch') {
+    return new RepairRefusedError([
+      `porch repair --apply refuses: ${branch} is the base branch, and a repair reaches the base only through a PR.`,
+      `  Checkout: ${checkout}`,
+      ...CUT_A_BRANCH,
+    ].join('\n'));
+  }
+  return new RepairRefusedError(`porch repair --apply refuses:\n${result.message}`);
+}
+
+/**
+ * The base the branch must be: for each remote recording a default branch, that branch's live tip
+ * (`ls-remote`, its objects fetched with no ref moved when missing). The branch qualifies when it
+ * is at one of them: no commit of its own, and none of the base's missing, so the listing is the
+ * base's as it is now.
+ */
+async function freshBase(checkout: string, target: WriteTarget): Promise<{ remote: string; name: string; tip: string }> {
+  const git = new GitReader(checkout);
+  const head = (await gitText(checkout, ['rev-parse', 'HEAD'])).trim();
+  const found: string[] = [];
+  for (const [name, remotes] of target.baseNames) {
+    for (const remote of remotes) {
+      const tips = await git.remoteTips(remote);
+      if (tips instanceof Error) {
+        found.push(`  ${remote}/${name}: could not be read (${firstLine(tips.message)})`);
+        continue;
+      }
+      const tip = tips.get(`refs/heads/${name}`);
+      if (!tip) {
+        found.push(`  ${remote}/${name}: ${remote} has no branch ${name}`);
+        continue;
+      }
+      if (tip === head) return { remote, name, tip };
+      if (!(await git.hasCommit(tip))) await git.fetchObjects(remote, name);
+      const own = Number((await gitText(checkout, ['rev-list', '--count', `${tip}..HEAD`])).trim());
+      const missing = Number((await gitText(checkout, ['rev-list', '--count', `HEAD..${tip}`])).trim());
+      const remedy = own > 0
+        ? `cut a branch from it: git fetch ${shellWord(remote)} && git switch -c porch-repair ${shellWord(`${remote}/${name}`)}`
+        : `bring the branch up to it: git fetch ${shellWord(remote)} && git merge --ff-only ${shellWord(`${remote}/${name}`)}`;
+      found.push(`  ${remote}/${name} is at ${short(tip)}: ${target.branch} has ${plural(own, 'commit')} of its own and lacks ${missing} of the base's; ${remedy}`);
+    }
+  }
+  throw new RepairRefusedError([
+    `porch repair --apply refuses: ${target.branch} is not at the base as it is now.`,
+    '  The repair lists the base\'s records and commits them on a branch of its own: a branch with other',
+    '  commits would carry them into the repair PR, and one behind the base would list records it has since changed.',
+    ...found,
+  ].join('\n'));
+}
+
+/**
+ * `porch repair --apply`: the listing, committed. Refuses, before anything is written, unless the
+ * branch may carry a state record (`resolveWriteTarget`: not the base, not detached, a remote to
+ * push to), the working tree is clean, and the branch is at the base's live tip. Then it writes
+ * only the files the listing repairs, stages each by path, commits once, pushes with the same
+ * `-u` rule as `writeStateAndCommit`, and returns the `pr-create` command for a person to run. A
+ * failed push keeps the commit.
+ */
+export async function applyRepair(workspaceRoot: string): Promise<RepairApplied> {
+  if (!porchRealIoEnabled()) {
+    throw new Error('porch repair --apply runs git and the forge, which are off under test without CODEV_PORCH_TEST_REAL_IO=1');
+  }
+  const checkout = (await gitText(workspaceRoot, ['rev-parse', '--show-toplevel'])).trim();
+  const resolved = await resolveWriteTarget(checkout);
+  if (!resolved.ok) {
+    const branch = (await runGit(checkout, ['symbolic-ref', '-q', '--short', 'HEAD'])).stdout.toString('utf-8').trim() || null;
+    throw refusal(checkout, branch, resolved);
+  }
+  const target = resolved.target;
+  const dirty = (await gitText(checkout, ['--no-optional-locks', 'status', '--porcelain=v1'])).split('\n').filter(Boolean);
+  if (dirty.length > 0) {
+    throw new RepairRefusedError([
+      `porch repair --apply refuses: the working tree has ${plural(dirty.length, 'change')}, and the repair commits only the records it lists.`,
+      ...dirty.slice(0, 5).map((line) => `    ${line}`),
+      ...(dirty.length > 5 ? [`    … and ${dirty.length - 5} more`] : []),
+      '  Commit them elsewhere or set them aside, or cut the repair branch in a clean worktree.',
+    ].join('\n'));
+  }
+  const base = await freshBase(checkout, target);
+
+  const plan = await planRepair(checkout);
+  const repaired = plan.entries.filter((e): e is RepairEntry & { outcome: Exclude<RepairOutcome, { kind: 'left alone' }> } => e.outcome.kind !== 'left alone');
+  const files = repaired.map((e) => e.file);
+  const title = `chore(porch): repair ${plural(files.length, 'stranded project record')}`;
+  const body = formatRepairPlan(plan, 'apply').map((line) => stripVTControlCharacters(line)).join('\n') + '\n';
+  const nothing = { plan, branch: target.branch, base, title, body, files: [], commit: null, push: null, prCreate: null };
+  if (files.length === 0) return nothing;
+  const bodyChars = [...body].length;
+  if (bodyChars > PR_BODY_MAX_CHARS) {
+    throw new RepairRefusedError(
+      `porch repair --apply refuses: the PR body (the listing) is ${bodyChars} characters, over the ${PR_BODY_MAX_CHARS} GitHub accepts. Nothing was written.`,
+    );
+  }
+  const originals = new Map<string, Buffer>();
+  for (const e of repaired) {
+    const current = fs.readFileSync(path.join(checkout, e.file));
+    if (current.equals(e.outcome.content)) {
+      throw new Error(`porch repair --apply: ${e.file} would not change (${e.outcome.kind}); nothing was written`);
+    }
+    originals.set(e.file, current);
+  }
+
+  for (const e of repaired) fs.writeFileSync(path.join(checkout, e.file), e.outcome.content);
+  try {
+    await gitText(checkout, ['add', '--', ...files]);
+    await gitText(checkout, ['commit', '-q', '-m', title]);
+  } catch (err) {
+    // The tree was clean: put back each file as it was, and unstage it.
+    for (const [file, bytes] of originals) fs.writeFileSync(path.join(checkout, file), bytes);
+    await runGit(checkout, ['reset', '-q', '--', ...files]);
+    throw new Error(`porch repair --apply: the commit failed, and the files were put back as they were: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const commit = (await gitText(checkout, ['rev-parse', 'HEAD'])).trim();
+  const committed = (await gitText(checkout, ['diff-tree', '--no-commit-id', '--name-only', '-r', '-z', commit])).split('\0').filter(Boolean).sort();
+  if (committed.join('\n') !== [...files].sort().join('\n')) {
+    const extra = committed.filter((f) => !files.includes(f));
+    const absent = files.filter((f) => !committed.includes(f));
+    throw new Error(
+      `porch repair --apply: commit ${short(commit)} on ${target.branch} holds other files than the ones listed ` +
+      `(${[...extra.map((f) => `+${f}`), ...absent.map((f) => `-${f}`)].join(', ')}); it was not pushed. Look at it before anything else.`,
+    );
+  }
+
+  const pushArgs = ['push', ...(target.hasUpstream ? [] : ['-u']), target.pushRemote, 'HEAD'];
+  const pushed = await runGit(checkout, pushArgs);
+  const push: RepairApplied['push'] = pushed.code === 0
+    ? { ok: true, remote: target.pushRemote }
+    : {
+      ok: false,
+      remote: target.pushRemote,
+      error: firstLine(pushed.stderr) || `git push exited ${pushed.code}`,
+      retry: ['git', 'push', ...(target.hasUpstream ? [] : ['-u']), shellWord(target.pushRemote), shellWord(target.branch)].join(' '),
+    };
+
+  const forgeConfig = loadForgeConfig(checkout);
+  const command = getForgeCommand('pr-create', forgeConfig);
+  const prCreate = command === null ? null : [
+    ...Object.entries({
+      ...buildForgeEnv(forgeConfig),
+      CODEV_PR_TITLE: title,
+      CODEV_PR_BODY: body,
+      CODEV_PR_HEAD: target.branch,
+      CODEV_PR_BASE: base.name,
+    }).map(([key, value]) => `${key}=${shellWord(value)}`),
+    command,
+  ].join(' ');
+  return { plan, branch: target.branch, base, title, body, files, commit, push, prCreate };
+}
+
+/** What `--apply` did, after the listing: the commit, the push, and the command that opens the PR. */
+export function formatRepairApplied(applied: RepairApplied): string[] {
+  const lines: string[] = [];
+  if (applied.commit === null) {
+    lines.push(chalk.bold('Nothing to repair: no commit made.'));
+    return lines;
+  }
+  lines.push(chalk.bold(`Committed ${short(applied.commit)} on ${applied.branch}: ${applied.title} (${plural(applied.files.length, 'file')}).`));
+  const push = applied.push as NonNullable<RepairApplied['push']>;
+  if (push.ok) {
+    lines.push(`Pushed to ${push.remote}.`);
+  } else {
+    lines.push(chalk.red(`The push to ${push.remote} failed: ${push.error}`));
+    lines.push(`The commit stays on ${applied.branch}. Retry the push with:`, '', `  ${push.retry}`, '');
+  }
+  if (applied.prCreate === null) {
+    lines.push(`pr-create is disabled for this forge: open a PR from ${applied.branch} into ${applied.base.name} by hand, titled "${applied.title}", with the listing above as its body.`);
+    return lines;
+  }
+  lines.push(
+    `${push.ok ? 'Open' : 'Once it is pushed, open'} the PR from ${applied.plan.checkout} (a person reviews and merges it):`,
+    '',
+    applied.prCreate,
+  );
+  return lines;
+}
+
+/** `porch repair --apply`: print the listing and what was done; a failed push fails the command. */
+export async function repairApply(workspaceRoot: string): Promise<RepairApplied> {
+  const applied = await applyRepair(workspaceRoot);
+  console.log('');
+  for (const line of applied.body.trimEnd().split('\n')) console.log(line);
+  console.log('');
+  for (const line of formatRepairApplied(applied)) console.log(line);
+  console.log('');
+  if (applied.push && !applied.push.ok) {
+    throw new Error(`the repair commit ${short(applied.commit as string)} was not pushed; it stays on ${applied.branch} (retry: ${applied.push.retry})`);
+  }
+  return applied;
 }

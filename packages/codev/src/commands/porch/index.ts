@@ -70,7 +70,7 @@ import { loadCheckOverrides, resolveConsultationModels, resolveVerifyLanes } fro
 import { parseLaneSkip, formatReviewerCount } from './verdict.js';
 import { notifyTerminal, gateApprovedMessage, gateNoticeCommand } from './notify.js';
 import { requestGate } from './gate-request.js';
-import { repair } from './repair.js';
+import { repair, repairApply } from './repair.js';
 import {
   VERIFY_NOT_REQUESTED,
   VERIFY_PHASE,
@@ -1635,6 +1635,7 @@ function printHelp(): void {
   console.log('  verify <id> --ask "reason"       Record the architect\'s ask for the human\'s verify-approval (SPIR/ASPIR)');
   console.log('  verify <id> --skip "reason"      In the verify phase, on the human\'s word: finish verify without verify-approval');
   console.log('  repair                   List every stranded record in this checkout, its merged PR and its repair (a dry run: writes nothing)');
+  console.log('  repair --apply           On a branch cut from the base for it: commit the repairs listed, push, print the pr-create command');
   console.log('  rollback <id> <phase>    Rewind project to an earlier phase');
   console.log('  skip-phase <id> <plan-phase> --reason "..." --a-human-explicitly-approved-this');
   console.log('                           Drop one unbuilt plan phase from an approved plan');
@@ -1816,11 +1817,17 @@ export async function cli(args: string[]): Promise<void> {
         break;
       }
 
-      case 'repair':
-        // A dry run: nothing reaches Tower or the base, so it is not a mutating command.
-        if (rest.length > 0) throw new Error('Usage: porch repair   (a dry run: lists every stranded record and its repair)');
-        await repair(workspaceRoot);
+      case 'repair': {
+        // Not a mutating command: the dry run writes nothing, and --apply commits only on a branch
+        // cut for the repair, whose records reach the base (and Tower's readers) when its PR merges.
+        const apply = rest.length === 1 && rest[0] === '--apply';
+        if (rest.length > 0 && !apply) {
+          throw new Error('Usage: porch repair [--apply]   (a dry run by default; --apply commits the repairs on a branch cut for them, pushes it and prints the pr-create command)');
+        }
+        if (apply) await repairApply(workspaceRoot);
+        else await repair(workspaceRoot);
         break;
+      }
 
       case 'init':
         if (!rest[0] || !rest[1] || !rest[2]) {

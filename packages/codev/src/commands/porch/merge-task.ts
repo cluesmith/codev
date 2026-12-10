@@ -18,6 +18,7 @@ import { promisify } from 'node:util';
 import { buildForgeEnv, getForgeCommand, loadForgeConfig } from '../../lib/forge.js';
 import { isFullCommitId, type PrState } from '../../lib/pr-state.js';
 import { readPrState } from '../../lib/pr-state-read.js';
+import { shellWord } from '../../lib/shell-quote.js';
 import { porchRealIoEnabled } from '../../lib/real-io.js';
 import { resolveWriteTarget } from './git-target.js';
 import { mergePrOnRecord } from './protocol.js';
@@ -89,11 +90,6 @@ async function readPushedTip(worktreeRoot: string): Promise<Read<PushedTip>> {
     return { ok: true, value: { remote, branch, tip: sha } };
   }
   return { ok: true, value: { remote, branch, tip: null } };
-}
-
-/** A shell word: plain when it is safe as it is, single-quoted otherwise. */
-function shellWord(value: string): string {
-  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 /** The `pr-merge` command line for PR `pr` at `head`, with the forge settings the concept runs with. */
