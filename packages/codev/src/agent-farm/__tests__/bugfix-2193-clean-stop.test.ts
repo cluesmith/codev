@@ -10,6 +10,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
+import http from 'node:http';
+import { Readable } from 'node:stream';
 import { mkdirSync, rmSync } from 'node:fs';
 import WebSocket from 'ws';
 
@@ -37,8 +39,8 @@ import {
   GOING_AWAY_CLOSE_CODE,
   GOING_AWAY_CLOSE_REASON,
 } from '../lib/tunnel-client.js';
-import { initTunnel, shutdownTunnel, type TunnelDeps } from '../servers/tower-tunnel.js';
-import { writeCloudConfig, deleteCloudConfig } from '../lib/cloud-config.js';
+import { initTunnel, shutdownTunnel, handleTunnelEndpoint, type TunnelDeps } from '../servers/tower-tunnel.js';
+import { writeCloudConfig, readCloudConfig, deleteCloudConfig } from '../lib/cloud-config.js';
 import { MockTunnelServer } from './helpers/mock-tunnel-server.js';
 import { NO_READS } from './helpers/peer-read-fixtures.js';
 import { closeGlobalDb } from '../db/index.js';
@@ -51,6 +53,24 @@ async function waitFor(fn: () => boolean, timeoutMs = 10_000): Promise<void> {
     if (Date.now() - start > timeoutMs) throw new Error(`waitFor timed out after ${timeoutMs}ms`);
     await new Promise((r) => setTimeout(r, 20));
   }
+}
+
+/** A request to the module's tunnel route, as Tower's router hands it over. */
+async function call(sub: 'connect' | 'status', method: string): Promise<{ status: number; body: Record<string, unknown> }> {
+  const req = Object.assign(new Readable({ read() { this.push(null); } }), {
+    method,
+    url: `/api/tunnel/${sub}`,
+    headers: { host: 'localhost:4100' },
+    socket: { remoteAddress: '127.0.0.1' },
+  }) as unknown as http.IncomingMessage;
+  let status = 0;
+  let body = '';
+  const res = {
+    writeHead: (code: number) => { status = code; },
+    end: (data?: string) => { if (data) body += data; },
+  } as unknown as http.ServerResponse;
+  await handleTunnelEndpoint(req, res, sub);
+  return { status, body: JSON.parse(body) };
 }
 
 function socketOf(client: TunnelClient): WebSocket {
@@ -120,6 +140,19 @@ describe('issue #2193: a deliberate disconnect closes the tunnel with a close fr
     server.disconnectAll();
   });
 
+  it('makes a second disconnect wait for the close already under way, not return at once', async () => {
+    client.connect();
+    await waitFor(() => client.getState() === 'connected');
+    server.stopAnswering();
+
+    const started = Date.now();
+    const first = client.disconnect();
+    await client.disconnect();
+    expect(Date.now() - started).toBeGreaterThanOrEqual(CLOSE_WAIT_MS - 50);
+    await first;
+    server.disconnectAll();
+  });
+
   it('settles at once when there is no socket to close', async () => {
     const started = Date.now();
     await client.disconnect();
@@ -175,6 +208,26 @@ describe('issue #2193: a Tower stopping closes its tunnel before it exits', () =
     await shutdownTunnel();
     await waitFor(() => cloud.closes.length === 1);
     expect(cloud.closes[0].code).toBe(GOING_AWAY_CLOSE_CODE);
+  });
+
+  it('waits, when it stops, for the close of a connection a reconnect let go a moment before', async () => {
+    await initTunnel(deps, { getInstances: async () => [] });
+    await waitFor(() => cloud.authKeys.length === 1);
+    // The service is slow to answer the old connection's close.
+    cloud.stopAnswering();
+
+    // New credentials on disk, then the body-less connect: the Tower lets the old client go and
+    // signs in with a new one (what a re-registration or the config watcher does).
+    writeCloudConfig({ ...readCloudConfig()!, api_key: 'ctk_Bugfix2193Key0003' });
+    expect((await call('connect', 'POST')).status).toBe(200);
+    await waitFor(() => cloud.authKeys.length === 2);
+
+    const started = Date.now();
+    await shutdownTunnel();
+    // Not only the new client's close: the old one's, answered or dropped at the bound.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(CLOSE_WAIT_MS - 50);
+    expect(Date.now() - started).toBeLessThan(CLOSE_WAIT_MS + 1_000);
+    cloud.disconnectAll();
   });
 
   it('signs nothing in, and reports no failure, when the Tower stops while its tunnel is still being started', async () => {

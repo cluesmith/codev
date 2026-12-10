@@ -869,6 +869,8 @@ export class TunnelClient {
   private flapSince: number | null = null;
   /** Set by a displacing close; while set, every attempt waits on the slow curve. See `getDisplaced`. */
   private displacedSince: number | null = null;
+  /** Issue #2193: a deliberate disconnect's close still waiting for the service's answer. */
+  private closing: Promise<void> | null = null;
   /** The place on the slow curve: kept past the displaced state, until a connection holds DISPLACED_CURVE_HOLD_MS. */
   private displacedTries = 0;
   /** Pending while a connection is younger than DISPLACED_CURVE_HOLD_MS and the curve has a place to forget. */
@@ -1025,7 +1027,7 @@ export class TunnelClient {
    * is closed with a close frame (GOING_AWAY_CLOSE_CODE), so the service sees this connection end
    * before a later sign-in with this registration (issue #2193). The promise settles once the
    * service has answered the close, or after CLOSE_WAIT_MS, when the socket is dropped. It never
-   * rejects.
+   * rejects. Called again while that close is under way, it returns the same wait.
    */
   disconnect(): Promise<void> {
     this.destroyed = true;
@@ -1055,7 +1057,8 @@ export class TunnelClient {
     const wsStream = this.wsStream;
     if (ws === null || ws.readyState !== WebSocket.OPEN) {
       this.cleanup();
-      return Promise.resolve();
+      // A close already under way is what a second disconnect() waits for, not nothing.
+      return this.closing ?? Promise.resolve();
     }
     // Detached first: cleanup() leaves this socket alone, and its late events are stale.
     this.ws = null;
@@ -1063,13 +1066,14 @@ export class TunnelClient {
     // A write refused while the socket closes ends the duplex; heard here, it is not thrown.
     wsStream?.on('error', () => {});
     this.cleanup();
-    return new Promise((resolve) => {
+    const closing = new Promise<void>((resolve) => {
       let settled = false;
       const settle = (): void => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         wsStream?.destroy();
+        if (this.closing === closing) this.closing = null;
         resolve();
       };
       const timer = setTimeout(() => {
@@ -1079,6 +1083,8 @@ export class TunnelClient {
       ws.once('close', settle);
       ws.close(GOING_AWAY_CLOSE_CODE, GOING_AWAY_CLOSE_REASON);
     });
+    this.closing = closing;
+    return closing;
   }
 
   /**

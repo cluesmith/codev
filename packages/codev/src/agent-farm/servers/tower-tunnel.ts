@@ -79,6 +79,21 @@ export interface TunnelDeps {
 /** The reads a peer's read is built from, set by initTunnel() (a test Tower's delay included). */
 let peerReads: PeerReadSources | null = null;
 
+/**
+ * Issue #2193: the closes of clients this module let go (a reconnect, a config change, a
+ * deregistration) that the service has not answered yet. A Tower stopping waits for them too, each
+ * bounded by CLOSE_WAIT_MS, so a stop that overlaps a reconnect does not exit before the old
+ * connection's close frame is answered.
+ */
+const closesUnderWay = new Set<Promise<void>>();
+
+/** Disconnect a client on purpose without waiting here; `shutdownTunnel` waits for its close. */
+function retireClient(client: TunnelClient): void {
+  const closed = client.disconnect();
+  closesUnderWay.add(closed);
+  void closed.then(() => closesUnderWay.delete(closed));
+}
+
 function initializedPeerReads(): PeerReadSources {
   if (peerReads === null) throw new Error('Tunnel not initialized: no reads to answer a peer with');
   return peerReads;
@@ -397,7 +412,7 @@ async function connectTunnel(config: CloudConfig): Promise<TunnelClient> {
   // let the config watcher, which fires 500 ms after a registration's own connect and skips only a
   // client already connected, start a second connectTunnel meanwhile, and leave two live clients.
   if (tunnelClient) {
-    void tunnelClient.disconnect();
+    retireClient(tunnelClient);
   }
 
   // The switch as this client's last `auth` stated it, for the `auth_ok` that answers it.
@@ -534,7 +549,7 @@ function startConfigWatcher(): void {
           if (config?.deregistered_at) {
             _deps?.log('INFO', 'Cloud config marks this tower deregistered, tunnel stays down');
             if (tunnelClient) {
-              tunnelClient.disconnect();
+              retireClient(tunnelClient);
               tunnelClient = null;
             }
           } else if (config) {
@@ -561,7 +576,7 @@ function startConfigWatcher(): void {
             // Config deleted or invalid
             _deps?.log('INFO', 'Cloud config removed or invalid, disconnecting tunnel');
             if (tunnelClient) {
-              tunnelClient.disconnect();
+              retireClient(tunnelClient);
               tunnelClient = null;
             }
           }
@@ -647,23 +662,24 @@ export function getTunnelPeerSession(): TunnelPeerSession | null {
 
 /**
  * Shut down the tunnel module. Disconnects client, stops watchers. The promise settles once the
- * connection has closed with a close frame, or after the client's bound (issue #2193): Tower awaits
- * it before it exits, so a quick restart does not sign in while the service still holds this one.
+ * connection, and any an earlier reconnect let go, has closed with a close frame, or after the
+ * client's bound (issue #2193). Tower awaits it before it exits, so a quick restart does not sign
+ * in while the service still holds this connection.
  */
 export function shutdownTunnel(): Promise<void> {
   stopMetadataRefresh();
   stopConfigWatcher();
   shutdownPeerCloud();
-  let closed: Promise<void> = Promise.resolve();
   if (tunnelClient) {
     _deps?.log('INFO', 'Disconnecting tunnel...');
-    closed = tunnelClient.disconnect();
+    retireClient(tunnelClient);
     tunnelClient = null;
   }
   _deps = null;
   _getInstances = null;
   peerReads = null;
-  return closed;
+  // This client's close and any a reconnect left under way, together: still CLOSE_WAIT_MS at most.
+  return Promise.all([...closesUnderWay]).then(() => undefined);
 }
 
 
@@ -949,7 +965,7 @@ export async function handleTunnelEndpoint(
 
     // Disconnect tunnel
     if (tunnelClient) {
-      tunnelClient.disconnect();
+      retireClient(tunnelClient);
       tunnelClient = null;
     }
 
