@@ -212,6 +212,45 @@ describe('Issue #2182 — a stopped builder\'s held message is noticed once, as 
     expect(noticesAbout('bugfix-9005')).toHaveLength(1);
   });
 
+  /** Make `id` a message from another Tower (Spec 1967), the only kind that can be held for release. */
+  function fromAnotherTower(id: string): void {
+    getGlobalDb().prepare(`UPDATE mailbox SET remote_tower_id = 'tower-elsewhere' WHERE id = ?`).run(id);
+  }
+
+  /** The notice pass of a restarted Tower, through the real binding, for `toAgent`'s held mail. */
+  function noticePass(toAgent: string): boolean {
+    return ports().escalateHeldToOwner!({
+      workspacePath: WS, toAgent, reason: 'no-live-pty', detail: null, ageMs: 20 * MINUTE, heldCount: 1, streak: 1,
+    });
+  }
+
+  it('a message held for release empties the set: once released it is a new episode and is told', () => {
+    registerBuilder('bugfix-9006', '9006');
+    const parked = heldSince('bugfix-9006', 60 * MINUTE);
+    fromAnotherTower(parked);
+    noticeSent('bugfix-9006', 50 * MINUTE);
+    // Its permission is withdrawn: held for release, out of the set, which is now empty.
+    expect(mailbox.holdForRelease(getGlobalDb(), parked, Date.now() - 40 * MINUTE)).toBe(true);
+    // Its owner releases it: back in the set, a new episode.
+    expect(mailbox.release(getGlobalDb(), parked, Date.now() - 20 * MINUTE)).toBe(true);
+
+    expect(noticePass('bugfix-9006')).toBe(true);
+    expect(noticesAbout('bugfix-9006')).toHaveLength(2);
+  });
+
+  it('a message held for release and released while other mail stayed held does not end the episode', () => {
+    registerBuilder('bugfix-9007', '9007');
+    heldSince('bugfix-9007', 60 * MINUTE); // held throughout
+    noticeSent('bugfix-9007', 50 * MINUTE);
+    const parked = heldSince('bugfix-9007', 45 * MINUTE);
+    fromAnotherTower(parked);
+    expect(mailbox.holdForRelease(getGlobalDb(), parked, Date.now() - 40 * MINUTE)).toBe(true);
+    expect(mailbox.release(getGlobalDb(), parked, Date.now() - 20 * MINUTE)).toBe(true);
+
+    expect(noticePass('bugfix-9007')).toBe(true);
+    expect(noticesAbout('bugfix-9007')).toHaveLength(1);
+  });
+
   it('once the episode ended (all its mail resolved), new held mail is a new episode and is told', async () => {
     registerBuilder('bugfix-9003', '9003');
     const first = heldSince('bugfix-9003', 60 * MINUTE);

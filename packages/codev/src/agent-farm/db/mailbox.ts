@@ -1066,19 +1066,23 @@ export function countHeldWithKey(
  * Whether a notice about `toAgent` was already sent in its CURRENT episode (Issue #2182).
  * Read from the rows, so it holds across a Tower restart, which empties the drainer's in-memory
  * guard. An episode is an unbroken run in which the agent always has eligible held mail; it ends
- * the moment the last of it resolves. So the newest notice (keyed `noticeKey` in `noticeScope`, in
- * ANY status: held, delivered, superseded or dismissed) belongs to the current episode unless one
- * of the agent's rows resolved after it with nothing else of its mail then held: that moment
- * emptied the set and began a new episode. Which row is the OLDEST does not matter, so a later
- * message that keeps the episode going after an earlier one resolves keeps it told.
+ * the moment none is left. So the newest notice (keyed `noticeKey` in `noticeScope`, in ANY
+ * status: held, delivered, superseded or dismissed) belongs to the current episode only if the
+ * agent's eligible mail has covered every moment from that notice until now. Which row is the
+ * OLDEST does not matter, so a later message that keeps the episode going after an earlier one
+ * resolves keeps it told.
  *
- * "Held then" uses the same eligibility as {@link findStarvingAgents}: a row counts from its
- * {@link ESCALATION_START_SQL} until it resolved, never a notice row, never a row still held for
- * release. Terminal rows are pruned after the retention window, so a delivered notice is the
- * record for that long; once it is pruned the episode is told once more.
+ * A row covers from its {@link ESCALATION_START_SQL} until it resolved (still held: until now),
+ * as {@link findStarvingAgents} counts it; never a notice row. A row held for release (Spec 1967)
+ * leaves the set at a moment no column records, so it covers nothing while parked, and a released
+ * one only from its release (its escalation start). That can find a gap that was not there, so
+ * the error is one notice too many, never one too few. Gaps are found where they would begin: at
+ * the notice itself, or where a covering row resolved.
  *
- * `scope` is the agent's mail; `noticeScope` is where the notice lives, which differs for the
- * Machine Manager, whose notices sit in each sender's workspace (Spec 2041).
+ * Terminal rows are pruned after the retention window, so a delivered notice is the record for
+ * that long; once it is pruned the episode is told once more. `scope` is the agent's mail;
+ * `noticeScope` is where the notice lives, which differs for the Machine Manager, whose notices
+ * sit in each sender's workspace (Spec 2041).
  */
 export function noticedThisEpisode(
   db: Database.Database,
@@ -1091,25 +1095,24 @@ export function noticedThisEpisode(
     .prepare(`SELECT MAX(created_at) AS sentAt FROM mailbox WHERE ${SCOPE_MATCH} AND supersede_key = ?`)
     .get(noticeScope, noticeKey) as { sentAt: number | null };
   if (notice.sentAt === null) return false;
-  // A resolution since the notice that left none of the agent's mail held, if there was one.
-  // Unqualified columns in the inner query are its own row's (`o`), as ESCALATION_START_SQL needs.
-  const emptied = db
+  const gap = db
     .prepare(
-      `SELECT 1 AS found FROM mailbox r
-        WHERE r.workspace_path IS ? AND r.to_agent = ?
-          AND (r.supersede_key IS NULL OR r.supersede_key NOT LIKE ?)
-          AND r.resolved_at IS NOT NULL AND r.resolved_at >= ?
-          AND NOT EXISTS (
-            SELECT 1 FROM mailbox o
-             WHERE o.workspace_path IS ? AND o.to_agent = ? AND o.id != r.id
-               AND (o.supersede_key IS NULL OR o.supersede_key NOT LIKE ?)
-               AND NOT (o.status = 'held' AND o.release_hold = 1)
-               AND ${ESCALATION_START_SQL} <= r.resolved_at
-               AND (o.resolved_at IS NULL OR o.resolved_at > r.resolved_at))
+      `WITH covering AS (
+         SELECT ${ESCALATION_START_SQL} AS since, resolved_at AS until FROM mailbox
+          WHERE ${SCOPE_MATCH} AND to_agent = ?
+            AND (supersede_key IS NULL OR supersede_key NOT LIKE ?)
+            AND release_hold = 0
+       ),
+       moments AS (
+         SELECT ? AS at
+         UNION SELECT until FROM covering WHERE until >= ?
+       )
+       SELECT 1 AS found FROM moments m
+        WHERE NOT EXISTS (SELECT 1 FROM covering c WHERE c.since <= m.at AND (c.until IS NULL OR c.until > m.at))
         LIMIT 1`
     )
-    .get(scope, toAgent, `${NOTICE_SUPERSEDE_PREFIX}%`, notice.sentAt, scope, toAgent, `${NOTICE_SUPERSEDE_PREFIX}%`);
-  return emptied === undefined;
+    .get(scope, toAgent, `${NOTICE_SUPERSEDE_PREFIX}%`, notice.sentAt, notice.sentAt);
+  return gap === undefined;
 }
 
 /**
