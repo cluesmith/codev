@@ -1,0 +1,84 @@
+# bugfix-2180 thread
+
+Issue #2180: a Tower whose tunnel the service closes right after each good sign-in reconnects
+every 2 to 3 s for ever.
+
+## Investigate (2026-12-09)
+
+**Reproduced** with a stand-in service (127.0.0.1, ephemeral port; the tests' `MockTunnelServer`)
+that accepts the sign-in, lets the Tower reach `connected`, then closes the socket 200 ms later.
+The gaps before the reconnects were 2173, 2460, 2093 and 2609 ms. They never climb, so the Tower
+makes about 1,200 connections an hour, matching the field report.
+
+**Root cause** (`packages/codev/src/agent-farm/lib/tunnel-client.ts`):
+- `setState('connected')` sets `consecutiveFailures = 0` (and `rateLimitCount = 0`). The close
+  handler then increments the counter to 1, and `scheduleReconnect()` waits
+  `calculateBackoff(1)`, 2 to 3 s. Any connection that reaches `connected`, however briefly,
+  resets the curve, so it never climbs.
+- The close handler treats every close code alike: cleanup, count, reconnect. There is no
+  "another Tower took this registration" outcome.
+- Status: `/api/tunnel/status` carries `state` and `lastFailure` only, so `afx tower status`
+  prints `disconnected` and `auth rejected: rate_limited` as they come.
+
+**Part 3 (two Towers, one registration): where it can arise**
+- A copied `~/.agent-farm` (cloud-config.json), on another machine or as another Tower's
+  `CODEV_AGENT_FARM_DIR`. The Tower cannot see the other machine. Only the service can, which is
+  what the 4409 `displaced` signal is for.
+- A second Tower on the same state directory on another port: already refused by the #1629 owner
+  lock (`db/tower-owner.ts`), claimed at the top of `bootSequence()` before `initTunnel`.
+  `bugfix-1629-tower-owner.test.ts` "REFUSES when a live Tower already owns the DB" pins it.
+- A restart that left the old process alive: the same port is held, so the new start refuses.
+  The old process also holds the owner lock while it is alive and serving. Graceful shutdown runs
+  `server.close()` and `shutdownTunnel()` in one synchronous stretch (no await between them), so
+  there is no window where the port is free but the old tunnel still lives.
+- Test-only residue: the owner lock is per DB file. Under `NODE_ENV=test`, two Towers in one
+  directory with different `AF_TEST_DB` values do not contend it, yet they share one
+  cloud-config.json. Not a production path.
+
+**Scope:** fits BUGFIX. The work stays on one axis: tunnel-client state, then the words for it in
+the status route, CLI, log and dashboard.
+
+## Fix (2026-12-09)
+
+Decisions, for the PR body:
+- **Flap window: 60 s** (`STABLE_CONNECTION_MS`). It outlasts one heartbeat round (30 s ping +
+  10 s pong), so a connection that lives through it has carried traffic both ways. Until then
+  the counters (`consecutiveFailures`, `rateLimitCount`) do not reset, so a sign-in the service
+  closes again climbs 2.5, 4.5, 8.5, 16.5, 32.5 s, then 60 s, then the 5-minute floor after 10
+  closes: about 12 connections an hour instead of about 1,000. "Flapping" means 2 or more short
+  connections in a row (one is a blip).
+- **Displaced: stop, with no automatic retry.** Any retry by the displaced Tower takes the
+  registration back from the Tower that holds it, which is then displaced in turn. With a copied
+  state directory, two machines would trade it at every retry. After a restart that left the old
+  process alive, the old one's retry would park the new one, which is the Tower the owner wants.
+  What resumes it is a human act: a Tower restart, Connect, or `afx tower connect` (each makes a
+  new client). The risk of a false positive is bounded: the signal is an exact code and reason,
+  honoured only on the current socket.
+- **Rate limited:** the status now reads "refusing this Tower's sign-ins for now (rate limited)
+  … when another Tower holds this registration, or after too many sign-ins", with the next
+  attempt.
+- The words live once, in `tunnelNotice()` in `tower-tunnel.ts`. The status route serves them as
+  `notice`; `afx tower status` prints them, the log says them, and the dashboard puts them in
+  the indicator's title.
+- The close handler's synchronous `cleanup()` (#2161) stays first; the displaced branch comes
+  after it.
+
+Surprise: the live cloud indicator is `packages/codev/templates/tower.html`. `apps/web`'s
+`CloudStatus.tsx` has been unmounted since 5e21296f1 (only its tests import it), so my edit
+there was taken back and the words went to the Tower page. `apps/web`'s machine line (the
+Overview's Machine block) also names `displaced`.
+
+End-to-end, against a scratch Tower (own CODEV_AGENT_FARM_DIR and SHELLPER_SOCKET_DIR, port
+14987, invented names, Machine Manager off, no IDE) and a stand-in service:
+- Flap mode (closed 200 ms after each sign-in): the reconnect gaps were 2.9, 4.3, 8.5 and 16.2 s.
+  `afx tower status` and the log said "The link is flapping … 4 times in a row over 17 s …
+  next attempt in 16 s".
+- Displaced mode (4409): it parked, with 5 sign-ins at the park and still 5 five seconds later.
+  The ERROR log line carries the remedy, `afx tower status` shows `Connection: displaced` plus
+  the words, and the Tower page (Playwright) shows a red dot, "another Tower took this
+  registration" and Connect, with the words as the title.
+
+Tests: `bugfix-2180-tunnel-flap-displaced.test.ts` (stand-in only). The flap and displaced tests
+fail without the fix: every delay 2500 ms, and the displaced Tower reconnects. The required
+hazard test (reconnect, then 4409 on the old socket: nothing changes) passes either way and
+pins the stale guard.
