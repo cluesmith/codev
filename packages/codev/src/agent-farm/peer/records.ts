@@ -11,7 +11,9 @@
  * - the receiver ({@link recordInbound}), once for every request it was handed.
  *
  * At the sending Tower, one ({@link recordOutbound}): every relay call it makes, each retry
- * and each discovery query included, and every send or query it refuses before calling.
+ * and each discovery query included, and every send or query it refuses before calling. A call
+ * its kept-alive connection dropped and that was made again at once (#2188) is two calls, two
+ * rows: the first {@link DROPPED_CALL}, its answer unknown, the second with its own answer.
  *
  * One row per attempt, except floods: requests that are not verified (at the receiver) and
  * attempts refused as rate limited (at either end) are counted, one row per sender, outcome,
@@ -177,6 +179,16 @@ export interface OutboundFacts {
   /** The size in bytes of the receiving Tower's answer to a query, when one came; never its content. */
   answerSize?: number | null;
 }
+
+/**
+ * The record of a relay call a kept-alive connection dropped before any answer, made again at once
+ * (#2188): no answer came, so whether it reached the receiving Tower is unknown. The repeat is the
+ * next row, with its own answer.
+ */
+export const DROPPED_CALL = { outcome: 'unavailable', reason: 'connection-dropped' } as const satisfies {
+  outcome: PeerOutcome;
+  reason: string;
+};
 
 /**
  * Record one outbound attempt: a relay call and its answer, or a send or a query this Tower
