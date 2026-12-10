@@ -84,21 +84,25 @@ describe('census failure: POSIX resolves [] , Windows rejects', () => {
   });
 });
 
-describe('POSIX killTree signals synchronously', () => {
-  it('the group signal leaves before the returned promise settles', () => {
+describe('POSIX killTree reads the process table before it signals (#1813)', () => {
+  const noDescendants = async () => [{ pid: 1, ppid: 0, pgid: 1 }];
+  const startTime = async () => 1;
+
+  it('sends no signal until the table is read, then the group signal and SIGCONT', async () => {
     const kill = vi.fn();
-    const result = posixProcesses.killTree(4242, { kill, signal: 'SIGTERM' });
-    expect(kill).toHaveBeenCalledWith(-4242, 'SIGTERM');
-    return expect(result).resolves.toEqual({ signaled: true, snapshot: { rootPid: 4242, members: [] } });
+    const result = posixProcesses.killTree(4242, { kill, signal: 'SIGTERM', groupTable: noDescendants, startTime });
+    expect(kill).not.toHaveBeenCalled();
+    await expect(result).resolves.toEqual({ signaled: true, snapshot: { rootPid: 4242, members: [] } });
+    expect(kill.mock.calls).toEqual([[-4242, 'SIGTERM'], [-4242, 'SIGCONT']]);
   });
 
   it('falls back to the pid when the group signal fails, only when asked', async () => {
     const kill = vi.fn((pid: number) => {
       if (pid < 0) throw new Error('ESRCH');
     });
-    const result = posixProcesses.killTree(7, { kill, fallbackToPid: true });
-    expect(kill.mock.calls).toEqual([[-7, 'SIGTERM'], [7, 'SIGTERM']]);
+    const result = posixProcesses.killTree(7, { kill, fallbackToPid: true, groupTable: noDescendants, startTime });
     await expect(result).resolves.toMatchObject({ signaled: true });
+    expect(kill.mock.calls).toEqual([[-7, 'SIGTERM'], [7, 'SIGTERM'], [7, 'SIGCONT']]);
   });
 });
 
