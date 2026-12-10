@@ -57,3 +57,21 @@ overrule. Keep that commit separable.
   also found pre-existing `ParsedStatus` errors in overview.test.ts (lines 575+, not touched here).
 - The worktree had no node_modules: `pnpm install --frozen-lockfile --offline` (local store, no
   download).
+
+## PR #2195, CMAP round 1 (2026-12-10)
+
+- codex REQUEST_CHANGES, and correct: "Needs a person" skipped an agent at `needs-input` that had no
+  detail. That covers a read of an older Tower, and a lifecycle report of `needs-input` without
+  detail (the permission_prompt notification). Fixed: every `needs-input` agent is listed, and a
+  missing detail reads as "needs a person" (`describePeerNeedsInput(undefined)`). Regression test
+  fails without it. `--json` still adds `words` only beside a carried `needsInput`, so nothing is
+  invented.
+- claude APPROVE, minor notes:
+  - Adopted: the screen-id bound test now iterates the sdk's whole fixed set.
+  - Declined, with reasons in the PR:
+    - newest reason vs any-row escalation: a newest `no-live-pty` means no session, so no composer
+      to interrupt;
+    - `noSessionHold` throw in the CLI path: fail fast, unreachable;
+    - the empty-`held` guard: unreachable, and falling back to the old remedy would be a guess.
+- Both fixes folded into the #2191 commit (autosquash), force-pushed, so the PR keeps two code
+  commits.
