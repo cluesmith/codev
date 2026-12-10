@@ -258,6 +258,22 @@ project was **not** in the owner's review-at-PR-only trial. Porch ran a review p
   - `On devvm:` was added on the skill's `afx peer coordinator allow` alternative, in all four copies, with the skill hashes regenerated;
   - the walkthrough's docblock now says its paths build on each other in order.
 
+### PR review (round 1)
+
+#### Codex: COMMENT
+- **Concern**: the Windows workflow had not completed yet → **N/A** (not a code finding). The run is linked on the PR, and the head goes to the architect only once it is green.
+- No correctness, security, spec or documentation issues.
+
+#### Claude: APPROVE, with five notes
+- **Concern**: migration v27 is gated on its `_migrations` marker. If another step also records 27 (spir-2136 numbers its step v27), this step is skipped whole on any database that ran the other one, and no test built from 4.0.0 would notice. → **Addressed**:
+  - a new test in `peer-storage-migration.test.ts` fails when two steps record one number, or when the numbers have a gap or do not end at `GLOBAL_CURRENT_VERSION`. A merge that brings two v27s together now fails CI.
+  - the migration's comment now says its number must be its own.
+- **Concern**: read cursors are not bound to the asking Tower, so one peer's cursor works for another. No escalation today, because the capability check runs first. → **Addressed**: the asking Tower's id is signed with the cursor record as associated data, inside the HMAC but not stored. The format and length are unchanged. A cursor from any other Tower is refused `malformed`. Tests cover this at the projection and through the receiver: studio, granted the same read, cannot follow mbp's cursor.
+- **Concern**: connect's exit codes are asymmetric (`unreadable` exits 0, `tower-unavailable` exits 1; `--deny-coordinator` with no coordinator prints nothing) → **N/A**: already on the owner's list in the PR body, as spec-literal readings.
+- **Concern**: `GET /api/peer/read?tower=` has no `isOverTunnel` guard → **Rebutted**: deliberate, matching `/api/peer/show`. The tunnel rule refuses calls that change what this Tower allows (`afx peer on`, grants, the coordinator's answer). A read of another Tower changes nothing here or there, and the other Tower still checks the grant on every page. The one cost, spending this Tower's per-minute allowance at the other Tower, is the same one `afx peer show` already allows over that route.
+- **Concern**: `machineExtrasByWorkspace` keys on `workspaceKey` → **N/A**: not reachable in practice, and it throws rather than paging wrongly.
+- On the `denied-before` reading, Claude found the builder's reading the stronger one. It stays on the owner's list.
+
 ## Lessons Learned
 
 ### What Went Well
