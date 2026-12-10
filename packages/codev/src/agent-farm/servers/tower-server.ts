@@ -96,7 +96,7 @@ import { validateHost, getExpectedKey, selectWsSubprotocol } from '../utils/serv
 import { version } from '../../version.js';
 import { isWindows } from '../../lib/platform.js';
 import { machineConfigFiles } from '../../lib/config.js';
-import { findRetiredRoleOverride, findRetiredSettings, retiredRoleMessage, retiredSettingsMessage } from '../../lib/retired-names.js';
+import { findRetiredRoleOverride, findRetiredSettings, retiredEnvIn, retiredEnvMessage, retiredRoleMessage, retiredSettingsMessage } from '../../lib/retired-names.js';
 import { WindowsJobHelper, getTowerJobHelper, setTowerJobHelper } from '../../lib/platform/windows/job-objects.js';
 import { sessionJobNamesToCheck, towerBootSessionWarning, towerSessionJobRefusal } from '../commands/windows/tower-lifecycle.js';
 
@@ -552,6 +552,12 @@ function whenBootComplete(timeoutMs: number): Promise<boolean> {
 const retiredSettings = findRetiredSettings(machineConfigFiles());
 if (retiredSettings.length > 0) {
   log('ERROR', retiredSettingsMessage(retiredSettings, 'Tower will not start'));
+  process.exit(1);
+}
+// The same for the Machine Manager's test switches under their old names (Issue #2147).
+const retiredEnv = retiredEnvIn(process.env);
+if (retiredEnv.length > 0) {
+  log('ERROR', retiredEnvMessage(retiredEnv, 'Tower will not start'));
   process.exit(1);
 }
 const retiredRole = findRetiredRoleOverride();

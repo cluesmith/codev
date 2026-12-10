@@ -12,6 +12,8 @@ import path from 'node:path';
 import {
   findRetiredRoleOverride,
   findRetiredSettings,
+  retiredEnvIn,
+  retiredEnvMessage,
   retiredKeysIn,
   retiredNameFindings,
   retiredRoleMessage,
@@ -83,6 +85,28 @@ describe('the old setting names', () => {
       '  ~/.codev/config.json: siteManager.enabled → machineManager.enabled',
       '  ~/.codev/config.json: shell.siteManagerHarness → shell.machineManagerHarness',
     ].join('\n'));
+  });
+});
+
+// Issue #2147: the Machine Manager's test switches under their old names.
+describe('the old environment names', () => {
+  it('finds each old name set, to anything, with its new one', () => {
+    expect(retiredEnvIn({ CODEV_TOWER_SITE_MANAGER: 'off', CODEV_TOWER_SITE_MANAGER_COMMAND: '' })).toEqual([
+      ['CODEV_TOWER_SITE_MANAGER', 'CODEV_TOWER_MACHINE_MANAGER'],
+      ['CODEV_TOWER_SITE_MANAGER_COMMAND', 'CODEV_TOWER_MACHINE_MANAGER_COMMAND'],
+    ]);
+  });
+
+  it('finds none when only the new names, or neither, are set', () => {
+    expect(retiredEnvIn({ CODEV_TOWER_MACHINE_MANAGER: 'off', CODEV_TOWER_MACHINE_MANAGER_COMMAND: 'x' })).toEqual([]);
+    expect(retiredEnvIn({})).toEqual([]);
+  });
+
+  it('the message names each old name, its new one, and that the old names are not read', () => {
+    expect(retiredEnvMessage([['CODEV_TOWER_SITE_MANAGER', 'CODEV_TOWER_MACHINE_MANAGER']], 'Tower will not start')).toBe(
+      'Tower will not start: the Site Manager is now the Machine Manager (Codev 4.0.1), and its environment variable was renamed. '
+        + 'The old names are no longer read. Use:\n  CODEV_TOWER_SITE_MANAGER → CODEV_TOWER_MACHINE_MANAGER',
+    );
   });
 });
 
