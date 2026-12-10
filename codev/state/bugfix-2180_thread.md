@@ -128,3 +128,19 @@ minute, so each one's slow curve starts over at its next displacement, and the 3
 come when retries fail quickly. Keeping the curve's position until a connection holds for an
 hour, while the displaced state still clears at the minute, would let them settle at one swap
 an hour.
+
+The re-review agreed: codex REQUEST_CHANGES on that cadence, claude COMMENT on a stale doc comment.
+The architect chose to keep the curve's place. As built:
+- The displaced state still ends at the stable minute.
+- The place on the curve (`displacedTries`) is kept until a connection holds
+  `DISPLACED_CURVE_HOLD_MS` = 2 h. Not 1 h: a holder's connection lasts as long as the other
+  Tower's wait, up to 60 min plus jitter. A one-hour hold forgot the place just before every
+  hourly swap, and the mutation check showed the cadence falling back to 15.5 min.
+- A two-client test against a stand-in that displaces the older connection at each sign-in pins
+  the waits: A 15.5, B 15.5, A 30.5, B 30.5, then 60.5 min each.
+- The words now say the two take turns, at most one swap an hour. The remedy is to connect one of
+  them afresh so each has its own registration, or stop the other.
+
+Also from claude: while displaced, an ordinary drop inside the first minute after a retry also
+stays on the slow curve (one blip can turn a 15-min wait into 30, then 60). This is deliberate
+and cautious, and it is recorded here.
