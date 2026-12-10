@@ -96,7 +96,7 @@ describe('Issue #2146 — the fixtures', () => {
   it('carry no real account, machine path or workspace: every address is at a reserved example domain', () => {
     for (const name of fs.readdirSync(FIXTURES)) {
       const text = fixture(name);
-      expect(text, name).not.toMatch(/\/Users\/|\/home\/[a-z]|claude-501|\/private\/tmp/i);
+      expect(text, name).not.toMatch(/\/Users\/|\/home\/[a-z]|\/private\/|claude-501/i);
       for (const address of text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? []) {
         expect(address, name).toMatch(/@example\.(?:com|org)$/);
       }

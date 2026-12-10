@@ -64,7 +64,7 @@ function makeBuilder(issueId: string, overrides: Record<string, unknown> = {}) {
     protocolPhase: 'implement',
     mode: 'strict' as const,
     gates: {},
-    worktreePath: `/tmp/.builders/spir-${issueId}`,
+    worktreePath: `/srv/dialog-fixture/.builders/spir-${issueId}`,
     roleId: `builder-spir-${issueId}`,
     protocol: 'spir',
     planPhases: [],
