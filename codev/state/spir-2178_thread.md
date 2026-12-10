@@ -90,3 +90,23 @@ replacement per name, null removes, each layer validated as read so errors name 
 describeLaunch for R9), `afx profiles [--json]`, `LaunchProfileListing` in codev-types, OpenCode marked
 builder-only through a new `serves` capability on HarnessProvider, configuredMailNotices split per role so
 `afx profiles` and doctor say the same thing. Build and full unit suite green (14,204 passed).
+
+## 2026-12-10, implement: Phase 2 (architect_record_storage)
+
+Migration number: origin/main still at v27, PR #2172 (conversation view) open with v28. The plan said v29, but
+peer-storage-migration.test.ts requires markers 2..GLOBAL_CURRENT_VERSION with no gap, and a gap would also
+stamp 28 on fresh installs and later skip #2172's step. Built as v28 (next free on main), gated on column
+presence so it can move; the architect agreed (main, 19:46 UTC): whichever PR merges second renumbers, and the
+PR body says which number and why. The new tests read `AGENT_LAUNCH_SCHEMA_VERSION`, so a renumber edits only
+migrations.ts, schema comments and the version-pin tests. Plan undercounted the version-pin tests: besides
+send-architect-identity, the v22/v23/v25/v26 migration tests and peer-storage's exact log lists needed the
+same one-line bump (architect accepted that in words).
+
+Delivered: three nullable columns on `architect`; `ArchitectState.launch` (record, or `{ unreadable }`, absent
+when unrecorded) parsed by one shared reader in launch-profiles.ts (`checkedLaunchRecord` / `storedLaunchOf`,
+which Phase 5's .builder-launch.json can reuse); `upsertArchitectRow` writes the record in the row's own
+statement and leaves it alone otherwise (including writing back an unreadable one). Export carries the columns
+only for profile/one-off records, refuses a workspace with an unreadable record (with the other cheap
+refusals), and C8 reads the recorded harness first on both export and import. Import validates the columns
+(all three or none, a record Codev writes, never a default, printable names; new RowRule `launch-record`).
+Adjacent: the import CLI's sign-in list now names a carried record's harness, not only the cmd's.

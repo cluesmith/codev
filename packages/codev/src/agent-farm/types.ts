@@ -3,6 +3,7 @@
  */
 
 import type { ImportedFrom, SourceTower } from '@cluesmith/codev-types';
+import type { StoredLaunch } from './utils/launch-profiles.js';
 
 export type BuilderType = 'spec' | 'task' | 'protocol' | 'shell' | 'worktree' | 'bugfix' | 'pir';
 
@@ -49,6 +50,10 @@ export interface ArchitectState {
   sessionId?: string;
   // Spec 2104: the Tower this row was imported from; absent for a local row.
   importedFrom?: ImportedFrom;
+  // Spec 2178: the launch record every relaunch runs; absent for an unrecorded row (R6), and
+  // `{ unreadable }` for a recorded one that cannot be read. Server-side only. A write without it,
+  // or with an unreadable one, leaves the stored record as it is.
+  launch?: StoredLaunch;
 }
 
 /**

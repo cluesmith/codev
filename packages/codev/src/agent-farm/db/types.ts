@@ -8,6 +8,7 @@
 import type { Builder, ArchitectState, UtilTerminal, Annotation, BuilderType, WorkspaceImportRecord } from '../types.js';
 import type { ImportedFrom, PeerWireSenderAddress, SourceTower } from '@cluesmith/codev-types';
 import type { FirstRunGateDetail } from '@cluesmith/codev-sdk/hold-verdict';
+import { storedLaunchOf } from '../utils/launch-profiles.js';
 
 /**
  * Database row type for architect table.
@@ -26,6 +27,10 @@ export interface DbArchitect {
   terminal_id: string | null;
   session_id: string | null;   // Issue #832: persisted agent conversation session id (agent-neutral)
   imported_from: string | null;   // Spec 2104: JSON ImportedFrom; null for a row that did not come by import
+  // Spec 2178 (v28): the launch record. `profile` NULL means unrecorded; `command` is JSON.
+  profile: string | null;
+  harness: string | null;
+  command: string | null;
 }
 
 /**
@@ -261,7 +266,19 @@ export function dbArchitectToArchitectState(row: DbArchitect): ArchitectState {
     ...(row.imported_from != null
       ? { importedFrom: parseImportedFrom(row.imported_from, `architect.imported_from of ${row.id} in ${row.workspace_path}`) }
       : {}),
+    ...launchOfRow(row),
   };
+}
+
+/**
+ * An architect row's launch record (Spec 2178), kept apart three ways: `profile` NULL is no record
+ * (unrecorded, R6); a record Codev writes is `launch`; and a recorded row whose command or harness
+ * cannot be read is `launch: { unreadable }`, which a start refuses rather than reading as unrecorded.
+ * A row read from a table without the columns (a database before v28) is unrecorded.
+ */
+function launchOfRow(row: DbArchitect): Pick<ArchitectState, 'launch'> {
+  const launch = storedLaunchOf(row, `architect launch record of ${row.id} in ${row.workspace_path}`);
+  return launch === undefined ? {} : { launch };
 }
 
 /**

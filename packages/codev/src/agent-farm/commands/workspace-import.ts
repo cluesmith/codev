@@ -52,7 +52,7 @@ import { describeTowerPort, resolveTowerPort } from '../lib/tower-port.js';
 import { ArchiveRefusal } from '../lib/workspace-archive/entries.js';
 import { ArchiveReader, type ValidatedArchive, type ValidatedEntry } from '../lib/workspace-archive/reader.js';
 import { conversationFolderContentRefusal, conversationsRoot } from '../lib/workspace-export/conversations.js';
-import { harnessFromCommand } from '../lib/workspace-export/rows.js';
+import { architectHarnessOf, carriedLaunchRecord, harnessFromCommand } from '../lib/workspace-export/rows.js';
 import { resumeCommandFor } from '../lib/workspace-import/builder-notices.js';
 import { notSupportedOnWindows } from '../lib/workspace-import/not-on-windows.js';
 import { importPathRefusals } from '../lib/workspace-import/protected-paths.js';
@@ -495,10 +495,15 @@ async function signInLines(harnesses: readonly CheckedHarness[], check: (name: C
   return lines;
 }
 
-/** The harnesses the workspace's agents run on, as far as Codev checks sign-in for them. */
+/**
+ * The harnesses the workspace's agents run on, as far as Codev checks sign-in for them. An
+ * architect's carried launch record names its harness (Spec 2178); otherwise its command does.
+ */
 function agentHarnesses(rows: WorkspaceRows | null, commands: WorkspaceCommands | null): CheckedHarness[] {
-  const cmds = [...(rows?.architect.map((a) => a.cmd) ?? []), ...(commands ? [commands.architect, commands.builder] : [])];
-  const names = new Set(cmds.map((c) => harnessFromCommand(c).name));
+  const names = new Set([
+    ...(rows?.architect.map((a) => architectHarnessOf({ cmd: a.cmd, launch: carriedLaunchRecord(a) }, harnessFromCommand).name) ?? []),
+    ...(commands ? [commands.architect, commands.builder] : []).map((c) => harnessFromCommand(c).name),
+  ]);
   return CHECKED_HARNESSES.filter((h) => names.has(h));
 }
 

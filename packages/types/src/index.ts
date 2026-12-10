@@ -336,6 +336,7 @@ export {
   IMPORT_RECORDS_MAX_BODY_BYTES,
   type WorkspaceRowKnown,
   type WorkspaceRowArchitect,
+  type WorkspaceRowLaunch,
   type WorkspaceRowBuilder,
   type WorkspaceRowCronTask,
   type WorkspaceRows,

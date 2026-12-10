@@ -55,6 +55,18 @@ export interface LaunchRecord {
   harness: string | null;
 }
 
+/**
+ * A stored record that cannot be read: `profile` is set, so the agent was recorded, but its
+ * command or harness is not what Codev writes. A start refuses on it and no relaunch is configured
+ * from it; it is never taken for unrecorded, which would start the agent on the default.
+ */
+export interface UnreadableLaunchRecord {
+  unreadable: string;
+}
+
+/** What is stored for an agent: its record, or the reason it cannot be read. */
+export type StoredLaunch = LaunchRecord | UnreadableLaunchRecord;
+
 /** What a person (or an architect on their word) asked to start on. */
 export type LaunchChoice =
   | { kind: 'default' }
@@ -68,6 +80,11 @@ const PROFILE_NAME = /^[a-z0-9-]{1,32}$/;
 const PROFILE_KEYS: readonly string[] = ['command', 'harness', 'for', 'choose'];
 const ROLES: readonly LaunchRole[] = ['builder', 'architect'];
 const CHOOSERS: readonly LaunchChooser[] = ['anyone', 'person'];
+
+/** Whether `name` is one a profile may have (R1): the name rule, and none of the reserved names. */
+export function isProfileName(name: string): boolean {
+  return PROFILE_NAME.test(name) && !RESERVED_PROFILE_NAMES.includes(name);
+}
 
 /** How each role is named in a sentence. */
 const ROLE_WORDS: Record<LaunchRole, string> = { builder: 'builders', architect: 'architects' };
@@ -239,6 +256,85 @@ export function providerForRecord(
   const custom = customHarnesses as Record<string, CustomHarnessConfig> | undefined;
   if (record.harness !== null) return resolveHarness(record.harness, custom);
   return resolveHarness(undefined, custom, commandText(record.command));
+}
+
+// =============================================================================
+// The record as stored (R5)
+// =============================================================================
+
+/**
+ * A launch record as Codev writes it, read back: `profile` a non-empty name; `command` a non-blank
+ * string for `default` and, for anything else, a non-empty array of strings whose first word is
+ * the program; `harness` a non-empty name, or null for a `default` only. Throws, prefixed with
+ * `where`, for anything else: a record Codev did not write is never guessed at.
+ */
+export function checkedLaunchRecord(
+  value: { profile: unknown; command: unknown; harness: unknown },
+  where: string,
+): LaunchRecord {
+  const { profile, command, harness } = value;
+  if (typeof profile !== 'string' || profile === '') throw new Error(`${where}: "profile" is not a non-empty string`);
+  if (profile === 'default') {
+    if (typeof command !== 'string' || command.trim() === '') {
+      throw new Error(`${where}: "command" of a default record is not a non-blank string`);
+    }
+  } else if (
+    !Array.isArray(command) || command.length === 0
+    || command.some((word) => typeof word !== 'string') || command[0] === ''
+  ) {
+    throw new Error(`${where}: "command" of a ${profile} record is not a non-empty array of words with its program first`);
+  }
+  if (harness === null) {
+    if (profile !== 'default') throw new Error(`${where}: "harness" is null, which only a default record may be`);
+  } else if (typeof harness !== 'string' || harness === '') {
+    throw new Error(`${where}: "harness" is neither a non-empty string nor null`);
+  }
+  return {
+    profile,
+    command: Array.isArray(command) ? [...(command as string[])] : command,
+    harness: harness as string | null,
+  };
+}
+
+/** Whether a stored launch is a record, not an unreadable one. */
+export function isLaunchRecord(stored: StoredLaunch): stored is LaunchRecord {
+  return !('unreadable' in stored);
+}
+
+/** A record as an `architect` row's three columns hold it: `command` is its JSON. */
+export interface LaunchColumns {
+  profile: string;
+  harness: string | null;
+  command: string;
+}
+
+/** The columns that store `record`. */
+export function launchColumnsOf(record: LaunchRecord): LaunchColumns {
+  return { profile: record.profile, harness: record.harness, command: JSON.stringify(record.command) };
+}
+
+/**
+ * What a row's three columns store: nothing when `profile` is NULL (an unrecorded agent, R6), else
+ * the record, or why it cannot be read (its `command` is not JSON, or the record is not one Codev
+ * writes). `where` names the row in the reason.
+ */
+export function storedLaunchOf(
+  columns: { profile?: string | null; harness?: string | null; command?: string | null },
+  where: string,
+): StoredLaunch | undefined {
+  if (columns.profile == null) return undefined;
+  try {
+    if (columns.command == null) throw new Error(`${where}: "command" is NULL`);
+    let command: unknown;
+    try {
+      command = JSON.parse(columns.command);
+    } catch {
+      throw new Error(`${where}: "command" is not JSON`);
+    }
+    return checkedLaunchRecord({ profile: columns.profile, command, harness: columns.harness ?? null }, where);
+  } catch (err) {
+    return { unreadable: (err as Error).message };
+  }
 }
 
 // =============================================================================
