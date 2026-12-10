@@ -1,7 +1,7 @@
 id: bugfix-1813
 title: afx-cleanup-leaves-non-shellpe
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T14:38:42.628Z'
-updated_at: '2026-12-10T20:05:54.957Z'
+updated_at: '2026-12-10T20:06:01.101Z'
 pr_history:
   - phase: pr
     pr_number: 2194
