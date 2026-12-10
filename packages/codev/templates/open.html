@@ -33,13 +33,15 @@
       z-index: 100;
       flex-shrink: 0; /* Don't shrink in preview flex layout */
     }
-    .header h1.path { font-size: 14px; font-weight: 500; font-family: monospace; color: #fff; }
+    /* A long path wraps anywhere rather than running past a phone's edge (#2055). */
+    .header h1.path { font-size: 14px; font-weight: 500; font-family: monospace; color: #fff; overflow-wrap: anywhere; }
     .header .subtitle { color: #888; font-size: 12px; margin-top: 4px; }
     .header .actions { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
     .header .btn {
       padding: 6px 12px; border-radius: 4px; border: none; cursor: pointer;
       font-size: 12px;
     }
+    a.btn { text-decoration: none; }
     .btn-primary { background: #3b82f6; color: #fff; }
     .btn-secondary { background: #444; color: #fff; }
     .btn-success { background: #22c55e; color: #fff; }
@@ -466,6 +468,8 @@
     <div id="image-header-info" style="display: none; color: #888; font-size: 12px; margin-top: 4px;"></div>
     <div class="actions">
       <button id="reloadBtn" class="btn btn-secondary" onclick="reloadFile()" title="Reload from disk" aria-label="Reload file from disk">↻</button>
+      <a id="pdfOpenLink" class="btn btn-secondary" target="_blank" rel="noopener" style="display: none;">Open in new tab</a>
+      <a id="pdfDownloadLink" class="btn btn-secondary" style="display: none;">Download</a>
       <button id="togglePreviewBtn" class="btn btn-secondary" style="display: none;" title="Toggle Preview (Cmd+Shift+P)">
         <span id="toggle-icon">👁</span> <span id="toggle-text">Preview</span>
       </button>
@@ -512,9 +516,10 @@
     </div>
   </div>
 
-  <!-- PDF viewer mode -->
+  <!-- PDF viewer mode: a frame, which a content policy's frame-src governs. An <embed> is plugin
+       content, which Codev Cloud's object-src 'none' refuses whatever its URL (#2055). -->
   <div id="pdf-viewer" style="display: none; height: calc(100vh - 80px);">
-    <embed id="pdf-display" type="application/pdf" style="width: 100%; height: 100%; border: none;">
+    <iframe id="pdf-display" title="PDF document" style="display: block; width: 100%; height: 100%; border: none;"></iframe>
     <div id="pdf-error" style="display: none; color: #ef4444; text-align: center; padding: 40px;"></div>
   </div>
 
@@ -572,8 +577,8 @@
     // Request authentication (advisory GHSA-xvjp-7748-v88v): Tower injects the
     // shared local key into this page same-origin; every data/media fetch sends
     // it via the codev-tower-key header. Media is fetched as an authenticated blob
-    // (img/video/pdf src cannot carry a header) and displayed via an object URL,
-    // revoked when replaced or on unload to avoid blob leaks.
+    // (img/video/pdf-frame src cannot carry a header) and displayed via an object
+    // URL, revoked when replaced or on unload to avoid blob leaks.
     function getWebKey() {
       if (window.__CODEV_TOWER_KEY__) {
         try { localStorage.setItem('codev-tower-key', window.__CODEV_TOWER_KEY__); } catch (e) {}
@@ -590,6 +595,7 @@
     function setMediaSrc(el, url) {
       if (el.__objUrl) URL.revokeObjectURL(el.__objUrl);
       el.__objUrl = url.startsWith('blob:') ? url : null;
+      el.__refused = false;
       el.src = url;
     }
     // An SVG is shown from a data: URL, never an object URL (#2084). An object URL belongs to this
@@ -603,11 +609,15 @@
         reader.readAsDataURL(blob);
       });
     }
-    async function loadMedia(el, path) {
+    // `type`, when given, is the blob's type whatever the answer's: the PDF frame shows only a PDF,
+    // as the <embed type="application/pdf"> it replaced did, never a document of another type in
+    // this page's origin (#2055).
+    async function loadMedia(el, path, type) {
       try {
         const res = await fetch(path, { headers: authHeaders() });
         if (!res.ok) throw new Error('status ' + res.status);
-        const blob = await res.blob();
+        let blob = await res.blob();
+        if (type) blob = new Blob([blob], { type: type });
         const isSvg = blob.type.split(';')[0].trim().toLowerCase() === 'image/svg+xml';
         setMediaSrc(el, isSvg ? await readAsDataUrl(blob) : URL.createObjectURL(blob));
       } catch (e) {
@@ -625,6 +635,32 @@
     // object URLs must survive so restored media still renders on pageshow.
     window.addEventListener('pagehide', function(e) { if (!e.persisted) revokeAllMediaUrls(); });
     window.addEventListener('beforeunload', revokeAllMediaUrls);
+
+    // A viewer's file the browser refused under the page's content policy (Codev Cloud's path
+    // prefix serves this page under one) is said to be refused, never to be corrupted (#2055).
+    // Each viewer's element and the directive that governs it; the violation gives the blocked
+    // URL by its scheme alone for a blob: or data: URL, so it is matched against the element's.
+    const REFUSED_TEXT = 'The browser did not show this file.';
+    const PDF_REFUSED_TEXT = REFUSED_TEXT + ' Open it in a new tab or download it with the links above.';
+    const VIEWER_BY_DIRECTIVE = {
+      'img-src': ['image-display', 'image-error'],
+      'media-src': ['video-display', 'video-error'],
+      'frame-src': ['pdf-display', 'pdf-error'],
+    };
+    function showViewerError(el, errorEl, text) {
+      errorEl.textContent = el.__refused ? (el.id === 'pdf-display' ? PDF_REFUSED_TEXT : REFUSED_TEXT) : text;
+      errorEl.style.display = 'block';
+      el.style.display = 'none';
+    }
+    document.addEventListener('securitypolicyviolation', function(e) {
+      const viewer = VIEWER_BY_DIRECTIVE[e.effectiveDirective];
+      if (!viewer) return;
+      const el = document.getElementById(viewer[0]);
+      const src = el.getAttribute('src') || '';
+      if (!src || !(src === e.blockedURI || src.startsWith(e.blockedURI + ':'))) return;
+      el.__refused = true;
+      showViewerError(el, document.getElementById(viewer[1]), REFUSED_TEXT);
+    });
 
     // State
     let fileLines = [];
@@ -725,9 +761,7 @@
       };
 
       img.onerror = function() {
-        imageError.textContent = 'Failed to load image. The file may be corrupted.';
-        imageError.style.display = 'block';
-        img.style.display = 'none';
+        showViewerError(img, imageError, 'Failed to load image. The file may be corrupted.');
       };
 
       // Fetch as an authenticated blob (img.src cannot carry the key header).
@@ -759,9 +793,7 @@
       };
 
       video.onerror = function() {
-        videoError.textContent = 'Failed to load video. The file may be corrupted or in an unsupported format.';
-        videoError.style.display = 'block';
-        video.style.display = 'none';
+        showViewerError(video, videoError, 'Failed to load video. The file may be corrupted or in an unsupported format.');
       };
 
       // Fetch as an authenticated blob (video.src cannot carry the key header).
@@ -783,10 +815,25 @@
       const pdfViewer = document.getElementById('pdf-viewer');
       pdfViewer.style.display = 'block';
 
-      // Load PDF via raw endpoint as an authenticated blob (embed.src cannot
-      // carry the key header).
-      const embed = document.getElementById('pdf-display');
-      loadMedia(embed, 'api/pdf?t=' + Date.now());
+      // Load PDF via raw endpoint as an authenticated blob (a frame's src cannot
+      // carry the key header), shown in a frame (#2055).
+      const frame = document.getElementById('pdf-display');
+      frame.onerror = function() {
+        showViewerError(frame, document.getElementById('pdf-error'), 'Failed to load PDF.');
+      };
+      // The same blob out of the frame, for a browser that shows no PDF in one (a phone's) or
+      // refuses the frame: opened top-level, where every browser has its own PDF viewer, or
+      // downloaded under the file's name. No second fetch, and no key in any URL (#2055).
+      const openLink = document.getElementById('pdfOpenLink');
+      const downloadLink = document.getElementById('pdfDownloadLink');
+      downloadLink.download = filePath.split(/[\\/]/).pop();
+      loadMedia(frame, 'api/pdf?t=' + Date.now(), 'application/pdf').then(function() {
+        if (!frame.__objUrl) return;
+        openLink.href = frame.__objUrl;
+        downloadLink.href = frame.__objUrl;
+        openLink.style.display = '';
+        downloadLink.style.display = '';
+      });
     }
 
     // Update image info display (in both header and controls)

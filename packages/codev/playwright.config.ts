@@ -38,8 +38,14 @@ export const DECISIONS_SUITE = '**/decisions-tab.test.ts';
 export const WORKSPACE_SVG_SUITE = '**/bugfix-2084-workspace-svg.test.ts';
 
 /**
+ * The file viewer suite (#2055) writes throwaway workspaces too, and drives no activated one, so it
+ * runs through `playwright.decisions.config.ts` with the Decisions tab suite.
+ */
+export const FILE_VIEWER_SUITE = '**/bugfix-2055-viewers-through-prefix.test.ts';
+
+/**
  * The paste-limit suite (#2161) pastes into a shell in a throwaway workspace, so it runs through
- * `playwright.decisions.config.ts` with the two suites above.
+ * `playwright.decisions.config.ts` with the suites above.
  */
 export const PASTE_LIMIT_SUITE = '**/bugfix-2161-paste-limit.test.ts';
 
@@ -62,7 +68,7 @@ export const MACHINE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, PASTE_LIMIT_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',
