@@ -312,6 +312,11 @@
       text-decoration: underline;
     }
 
+    /* Issue #2180: at phone width a flap note wraps beside the name; the name stays whole. */
+    .cloud-name {
+      white-space: nowrap;
+    }
+
     .cloud-uptime {
       color: var(--text-muted);
       font-size: 12px;
@@ -1650,6 +1655,23 @@
       }, CLOUD_SETTLE_MS + 50);
     }
 
+    /** `HH:MM` on the viewer's clock for an ISO time, or '' when there is none. */
+    function cloudClock(iso) {
+      const at = iso ? new Date(iso) : null;
+      if (!at || isNaN(at.getTime())) return '';
+      return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+    }
+
+    /**
+     * Issue #2180: a flap on record, as afx tower status reports it, whatever the state: the link
+     * can be up (each connection's first minute) or signing in while it is. '' when there is none.
+     */
+    function cloudFlapNote(status) {
+      if (!status.flapping) return '';
+      const since = cloudClock(status.flapping.since);
+      return `flapping: dropped ${escapeHtml(String(Number(status.flapping.closes)))} times${since ? ` since ${since}` : ''}`;
+    }
+
     function renderCloudStatus(status) {
       const el = document.getElementById('cloud-status');
       lastCloudStatus = status;
@@ -1682,10 +1704,8 @@
       // The words and the remedy are the Tower's own (`notice`); Connect tries again at once.
       if (status.state === 'displaced') {
         // Issue #2180: a displaced Tower retries on a slow curve; say when, on the viewer's clock.
-        const next = status.nextAttemptAt ? new Date(status.nextAttemptAt) : null;
-        const retry = next && !isNaN(next.getTime())
-          ? `; tries again at ${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}`
-          : '';
+        const next = cloudClock(status.nextAttemptAt);
+        const retry = next ? `; tries again at ${next}` : '';
         el.innerHTML = `
           <span class="cloud-status" title="${escapeHtml(status.notice)}">
             <span class="cloud-dot cloud-dot--red"></span>
@@ -1713,11 +1733,15 @@
         return;
       }
 
+      // Issue #2180: connecting or connected with a flap on record says so, as the CLI does, with
+      // the Tower's words as the title; the dot is amber, not green.
+      const flap = cloudFlapNote(status);
+
       if (status.state === 'connecting') {
         el.innerHTML = `
-          <span class="cloud-status">
+          <span class="cloud-status"${flap ? ` title="${escapeHtml(status.notice)}"` : ''}>
             <span class="cloud-dot cloud-dot--yellow"></span>
-            connecting...
+            connecting...${flap ? ` ${flap}` : ''}
           </span>`;
         return;
       }
@@ -1726,9 +1750,9 @@
         const name = escapeHtml(status.towerName || 'connected');
         const uptimeStr = status.uptime != null ? ' <span class="cloud-uptime">' + formatUptime(status.uptime) + '</span>' : '';
         el.innerHTML = `
-          <span class="cloud-status">
-            <span class="cloud-dot cloud-dot--green"></span>
-            ${name}${uptimeStr}
+          <span class="cloud-status"${flap ? ` title="${escapeHtml(status.notice)}"` : ''}>
+            <span class="cloud-dot cloud-dot--${flap ? 'yellow' : 'green'}"></span>
+            <span class="cloud-name">${name}</span>${uptimeStr}${flap ? ` <span class="cloud-flap">${flap}</span>` : ''}
             <button class="cloud-btn" onclick="cloudDisconnect()" ${cloudLoading || cloudSettling() ? 'disabled' : ''} title="${cloudSettling() ? 'Connection just changed state — wait a moment' : 'Deregister this tower from Codev Cloud'}">Disconnect</button>
           </span>`;
         return;
@@ -1738,7 +1762,7 @@
       el.innerHTML = `
         <span class="cloud-status" title="${escapeHtml(status.notice)}">
           <span class="cloud-dot cloud-dot--gray"></span>
-          ${status.flapping ? 'flapping' : 'disconnected'}
+          ${flap || 'disconnected'}
           <button class="cloud-btn" onclick="cloudConnect()" ${cloudLoading ? 'disabled' : ''}>Connect</button>
         </span>`;
     }

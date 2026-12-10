@@ -144,3 +144,21 @@ The architect chose to keep the curve's place. As built:
 Also from claude: while displaced, an ordinary drop inside the first minute after a retry also
 stays on the slow curve (one blip can turn a 15-min wait into 30, then 60). This is deliberate
 and cautious, and it is recorded here.
+
+## 2026-12-10, the architect's integration review: the page agrees with the CLI
+
+`renderCloudStatus()` took its `connected` branch before it looked at `status.flapping`. So
+during each connection's first minute, while a flap was on record, the page showed plain green
+and `afx tower status` said flapping. Now:
+- Connected with a flap on record shows an amber dot, the name, and "flapping: dropped N times
+  since HH:MM" (viewer's clock), with the Tower's words as the title.
+- Connecting does the same; it had the same gap.
+- Disconnected uses the same note.
+- At phone width the name no longer breaks; the note wraps beside it instead.
+- Checked in Chromium at 1400 and 390 px against a scratch Tower whose stand-in closes each
+  connection 15 s after sign-in.
+
+The slow curve's place is NOT shown on a connected Tower. The API carries `displaced` while
+connected only for a retry's first minute; the kept place is not served at all; and the CLI says
+nothing then either, so the page agrees with it. In two-Tower turns the Tower that is waiting is
+the one with something to say, and it does.
