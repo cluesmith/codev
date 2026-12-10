@@ -129,4 +129,12 @@ describe('afx send — the unverifiable-hold warning (Issue #1482)', () => {
     expect(output()).toContain('(no-live-pty)');
     expect(warnings()).not.toContain('could not verify');
   });
+
+  it('says a no-live-pty hold waits for a resume, not for a clear prompt (Issue #2182)', async () => {
+    sendMessageMock.mockResolvedValue(held('no-live-pty', undefined));
+    await send({ builder: 'pir-1482-target', message: 'hello' });
+    expect(output()).toContain('It is kept until that agent is running again');
+    expect(output()).toContain('afx spawn <issue> --resume');
+    expect(output()).not.toContain('when the prompt is clear');
+  });
 });

@@ -25,7 +25,7 @@ import { TowerClient } from '../lib/tower-client.js';
 import { checkTower } from '../lib/tower-check.js';
 import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from '../utils/architect-name.js';
 import { MAX_MESSAGE_BYTES, messageLimitError } from '../utils/message-format.js';
-import { dialogOfDetail, formatVerdict, isUnverifiableVerdict, isUnverifiedScreen, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { dialogOfDetail, formatVerdict, isUnverifiableVerdict, isUnverifiedScreen, NO_LIVE_PTY_WAIT, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { parseAddress, MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { MAX_REQUEST_BODY_BYTES, type RemoteSendAnswer } from '@cluesmith/codev-types';
 import { olderTowerError } from '../utils/older-tower.js';
@@ -744,7 +744,10 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
         logger.info(
           `Message held for ${result.resolvedTo ?? target} (${formatVerdict(result.reason, result.detail, 'pending')})` +
             `${result.mailboxId ? ` — message id ${result.mailboxId}` : ''}. ` +
-            `It delivers automatically when the prompt is clear.`,
+            // Issue #2182: with no session there is no prompt to clear; it waits for a resume.
+            (result.reason === 'no-live-pty'
+              ? `It is kept ${NO_LIVE_PTY_WAIT}.`
+              : `It delivers automatically when the prompt is clear.`),
         );
         // Spec 2041: why the Machine Manager cannot take it now (not ready, stopped, …), as Tower
         // says it. It names the cause and the remedy, so it stands in for the warning below.

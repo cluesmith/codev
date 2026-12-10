@@ -245,3 +245,10 @@ export function isUnverifiedScreen(detail: string | null | undefined): boolean {
  * screen, and the message delivers if a clean prompt is showing.
  */
 export const REDRAW_REMEDY = "open the agent's terminal once (in the Tower dashboard or VS Code) so it redraws its screen";
+
+/**
+ * What a `no-live-pty` hold waits for (Issue #2182), worded once for `afx send` and `afx inbox`.
+ * The recipient has no running session: the message is kept, not stuck, nothing at a terminal
+ * delivers it, and it goes once the agent runs again.
+ */
+export const NO_LIVE_PTY_WAIT = 'until that agent is running again; a stopped builder resumes with afx spawn <issue> --resume';

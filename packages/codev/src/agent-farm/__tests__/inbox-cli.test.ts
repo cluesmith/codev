@@ -361,6 +361,18 @@ describe('inboxShow', () => {
     logSpy.mockRestore();
   });
 
+  it('says a held no-live-pty row waits for its recipient to run again (Issue #2182)', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockResolvedValue({ ok: true, status: 200, data: fullRow({ reason: 'no-live-pty' }) });
+
+    await inboxShow('abc');
+
+    const line = mockLogger.kv.mock.calls.find((c) => c[0] === 'Waits')?.[1] as string;
+    expect(line).toContain('until that agent is running again');
+    expect(line).toContain('afx spawn <issue> --resume');
+    logSpy.mockRestore();
+  });
+
   it('calls fatal when the id names no row (404)', async () => {
     mockRequest.mockResolvedValue({ ok: false, status: 404, error: "No message with id 'nope'" });
 
