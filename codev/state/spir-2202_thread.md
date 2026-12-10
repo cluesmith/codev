@@ -45,3 +45,12 @@ Not reproduced separately: "one word per line" and "first letter in the last col
 very narrow holder and a line wider than the window, respectively; the repro did not hit them.
 tmux check: `tmux 3.5a` default `window-size` is `latest` (the most recently active client).
 VS Code check: `Pseudoterminal.onDidOverrideDimensions` can pin a smaller size, never a larger one.
+
+## 2026-12-10 — spec review round (codex, claude: both REQUEST_CHANGES)
+
+Every point taken; nothing rebutted. The ones that changed the design: `afx attach` gets a clean
+release and a 10-minute lapse (Tower can't see it leave); a REST resize without `viewer` leaves
+nobody holding; any `resize` takes the size when nobody holds it (no "first on a connection"
+special case); size nudges are the holder's only, and Tower nudges the app itself when it can't
+give a snapshot; history re-wraps after a shrinking take (one PTY can't avoid it). Every holder
+event is named, told and logged. Sizes are bounded; labels come from a fixed list.

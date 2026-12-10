@@ -56,28 +56,40 @@ from the same rule.
 2. **A window takes the size when the person uses it:** types or pastes in it, focuses it
    (clicks or taps into the terminal, or returns to its window with the terminal focused), or
    presses **Use this window's size** (the refresh button does the same).
-3. **Opening.** When nobody holds the size, the first window to open the terminal, or to
-   reconnect to it, takes it. This keeps today's one-window experience unchanged.
+3. **When nobody holds it**, the first window to report its size takes it: on opening the
+   terminal, on reconnecting, or on being shown again. This keeps today's one-window experience
+   unchanged.
 4. **Hidden windows never take it on their own.** An inactive tab, a collapsed pane or a
    background page sends no size. It sends its size when it is shown again (rule 3 applies then).
 5. **The holder leaving.** When the holder closes or disconnects, nobody holds, and the size
    stays as it is until a window takes it under rule 2 or 3. A holder that reconnects quickly
-   takes it back under rule 3, unless another window took it meanwhile.
+   takes it back under rule 3, unless another window took it meanwhile. `afx attach` is the
+   exception: Tower cannot see it leave (below).
 6. **Everyone is told.** Tower tells every window the real size and who holds it: when it
    attaches (before the replay) and whenever either changes.
 7. **Windows that don't hold the size show the real size, never re-wrapped** (in the dashboard;
-   VS Code and `afx attach` have limits, below). The terminal is
-   drawn with the PTY's columns and rows. If that is bigger than the window, the text is made
-   smaller to fit, down to 60% of the normal size, and past that the terminal scrolls. If it is
+   VS Code and `afx attach` have limits, below). The terminal is drawn with the PTY's columns
+   and rows. If that is bigger than the window, the text is made smaller until both the width
+   and the height fit, but not below 60% of the normal size (8 px for the dashboard's 13 px);
+   past that floor the terminal scrolls in whichever direction still does not fit. If it is
    smaller, it is drawn at the normal size in the top-left corner. One line above the terminal
    says who sets the size, with the button: *"Sized by Chrome on iPhone (47×53) · Use this
    window's size"*. The line appears only when the real size differs from what this window
-   would fit.
+   would fit. The line does not count in the window's fit, so showing or hiding it never sends a
+   size by itself.
 8. **The replay is written at the size it was drawn at.** A window sets its grid to the real
    size first, writes the replay, and only then changes size if it holds. This fixes the second
-   cause for every window, the holder included.
-9. **It is measurable.** Per terminal: the attached windows, the size each would like, who holds
-   the size, who set the current size, how and when. One Tower log line per change.
+   cause for every window, the holder included. (When a window then shrinks the terminal, its
+   older history re-wraps to the new width, as in any terminal; the app redraws its current
+   frame at the new size. One PTY cannot keep wide history unwrapped in a narrow grid.)
+9. **Size nudges are the holder's.** Clients today send a size change to make an app redraw:
+   the dashboard after the replay, VS Code on connect (#1047) and on refocus (#1052). Only the
+   holder sends these. A window that does not hold the size needs no redraw, because its replay
+   is Tower's snapshot drawn at the real size. When Tower cannot give a snapshot (the raw-ring
+   fallback, logged as a warning), Tower itself makes the app redraw with its repaint nudge
+   (#2164), which restores the size it changed from.
+10. **It is measurable.** Per terminal: the attached windows, the size each would like, who
+    holds the size, who set the current size, how and when. One Tower log line per change.
 
 ### Per client
 
@@ -92,10 +104,13 @@ from the same rule.
 - **`afx attach`** (a real terminal window, which cannot shrink its text): takes the size on
   start, on window resize, and when the person types (at most once a second, since its keys go
   straight to the session and Tower does not see them). No line, which would corrupt the app's
-  screen. Its direct-to-session fallback (when Tower does not know the session) is unchanged.
+  screen. **Leaving:** Tower cannot see an attach leave, so on a clean detach (`Ctrl-\`, the
+  session ending) attach tells Tower it is gone. After a crash, its hold lapses 10 minutes after
+  its last take (start, resize or typing); until then another window takes the size by rule 2.
+  Its direct-to-session fallback (when Tower does not know the session) is unchanged.
 - **Render gate:** unchanged. Its mirror follows the applied size, as today (#1482); there are
-  now fewer size changes for it to follow. The #2164 repaint nudge restores to the holder's
-  size. Message delivery writes into the PTY but is not a window, so it never takes the size.
+  now fewer size changes for it to follow. The #2164 repaint nudge restores the size it changed
+  from, holder or not. Message delivery writes into the PTY but is not a window, so it never takes the size.
 
 ### What Tower and the windows say to each other
 
@@ -105,13 +120,21 @@ them.
 From a window to Tower (WebSocket control frames):
 
 - `resize {cols, rows}`: same shape as today, new meaning: "the size this window would fit".
-  The **first** one on a connection takes the size if nobody holds it (rule 3). Later ones are
-  applied only if the sender holds the size. Otherwise recorded.
+  Applied if the sender holds the size, or if nobody does (rule 3: the sender then holds it).
+  Otherwise only recorded.
+- `resize` and `take` always carry the size this window's own space would fit, never the grid it
+  is drawing (which, for a window that does not hold the size, is the real size).
 - `take {cols, rows}` (new): the person is using this window; it becomes the holder and its size
   is applied (rule 2: focus, button, command).
 - Typing is seen by Tower itself: a data frame that still has something left after removing
   terminal replies (`terminal-replies.ts`) and mouse reports makes its sender the holder, at the
-  size it last sent. So typing works for clients of any version.
+  size it last sent. So typing works for clients of any version. A window that has sent no size
+  yet becomes the holder and the size stays as it is; its first `resize` then applies.
+- Sizes must be whole numbers, 2–1000 columns and 1–500 rows. Anything else is ignored and
+  logged, and changes nothing.
+
+A window says what it is on the WebSocket URL: `?kind=dashboard` or `?kind=vscode`. Without it,
+Tower takes a browser's User-Agent as `dashboard` and anything else as `other`.
 
 From Tower to a window:
 
@@ -121,8 +144,13 @@ From Tower to a window:
 
 REST (same auth as the other terminal routes):
 
-- `POST /api/terminals/:id/resize {cols, rows, viewer?, kind?}`: same as today, and it now takes
-  the size for the caller. `afx attach` passes `kind: "attach"` and an id of its own.
+- `POST /api/terminals/:id/resize {cols, rows, viewer?, kind?}`: applies the size as today.
+  With `viewer`, it takes the size for that caller: `afx attach` passes `kind: "attach"` and an
+  id of its own (1–64 of `A–Z a–z 0–9 _ -`), which Tower keeps apart from its own ids (prefixed
+  `attach:`), so it can never name a connected window. Without `viewer` (the sdk's
+  `resizeTerminal`, an older `afx attach`), it sets the size and nobody holds it afterwards.
+- `DELETE /api/terminals/:id/viewers/:viewer` (new): `afx attach` leaving cleanly. If it held the
+  size, nobody holds it now; the size is unchanged.
 - `GET /api/terminals/:id/viewers` (new, read-only):
 
 ```json
@@ -133,19 +161,38 @@ REST (same auth as the other terminal routes):
   "setAt": "2026-12-10T20:35:50.655Z",
   "viewers": [
     { "id": "v3", "kind": "dashboard", "label": "Chrome on macOS",
-      "wants": { "cols": 120, "rows": 40 }, "attachedAt": "…", "lastInputAt": "…", "holds": true }
+      "wants": { "cols": 120, "rows": 40 }, "holds": true }
   ]
 }
 ```
 
-`holder` and `setBy` may be `null`. `how` is one of `opened`, `typed`, `focused`, `asked`,
-`resized` (the holder's own window changed), `api`, `spawned`. `viewers` lists windows connected
-through Tower; `afx attach` is not connected through Tower, so it appears only as `holder` or
-`setBy`. Viewer ids are made by Tower per connection. Labels come from the User-Agent (browser
-and OS names only); no addresses are listed.
+`holder` and `setBy` may be `null`; `wants` is `null` for a window that has sent no size yet
+(a hidden one). `setBy` always has `how`; its window fields are absent when no window caused the
+change (`left`, `spawned`, `adopted`, `api`, `reapplied`). `how` names the event behind the latest
+change:
 
-Log line, one per change of size or holder:
-`[terminal-size] <terminalId> 120x40 set by dashboard "Chrome on macOS" (v3): typed`.
+- a window took the size: `typed`, `focused`, `asked` (button, command, refresh, REST), or
+  `unheld` (rule 3);
+- `resized`: the holder's own window changed;
+- `left`: the holder closed or disconnected; nobody holds, size unchanged;
+- `reapplied`: a size that could not be applied earlier was applied (#1482);
+- `api`: a REST resize without `viewer`;
+- `lapsed`: an `afx attach` hold ran out (10 minutes without a take);
+- `spawned`, `adopted`: the size a terminal started with, or the one Tower found on re-attach.
+
+The #2164 repaint nudge is not an event: it changes the size for under a second and restores it,
+and windows are not told. If its restore fails, the real size is reported as any change is.
+
+`viewers` lists windows connected through Tower; `afx attach` is not connected through Tower, so
+it appears only as `holder` or `setBy`. Viewer ids are made by Tower per connection. Labels are
+picked from a fixed list: browser and OS names found in the User-Agent for `dashboard`
+("Chrome on macOS", "Safari on iPhone", else "Browser"), "VS Code", "afx attach", or "Window";
+never the raw text; no addresses are listed. Clients show
+labels as plain text.
+
+Log line, one per event above:
+`[terminal-size] <terminalId> 120x40 holder=dashboard "Chrome on macOS" (v3): typed`
+(`holder=none` after `left`).
 
 ### Mixed versions
 
@@ -154,7 +201,8 @@ Log line, one per change of size or holder:
   tabs still send a size on reconnect (which takes it only when nobody holds it).
 - Old Tower, new dashboard or VS Code: no `size` frame arrives before the replay, so the client
   behaves exactly as today.
-- New Tower, old `afx attach`: its start and resize take the size; its typing does not.
+- New Tower, old `afx attach`: its start and resize set the size (event `api`), but it does
+  not hold it, so another window's report can take it under rule 3.
 - Old Tower, new `afx attach`: its resizes apply as today; the extra fields are ignored.
 
 ### Restarts, failures and races
@@ -180,15 +228,25 @@ Log line, one per change of size or holder:
 - [ ] A window that does not hold the size shows the stand-in app unwrapped at the real size
       (no stacked frames), both when the real size is bigger and when it is smaller than the
       window, with the one line naming the holder; no line when the sizes match.
-- [ ] A window opened while the size is another window's writes the replay unwrapped: its
-      history is not garbled before or after it takes the size.
+- [ ] A window opened while the size is another window's writes the replay unwrapped and shows
+      it unwrapped while the size is unchanged; after it takes the size, its history re-wraps
+      as any terminal's does, with no stacked frames, and the current frame is redrawn whole.
+- [ ] A window that does not hold the size sends no size nudges; a window opened while another
+      holds the size never shows a blank pane (snapshot replay, or Tower's nudge on fallback);
+      the holder's nudges (#1047, #1052) still work.
 - [ ] A single window behaves as today: it opens at its own size and follows its own resizes.
 - [ ] `GET /api/terminals/:id/viewers` reports both windows, each one's wanted size, the holder,
       and who set the size, how and when; the log has one line per change.
 - [ ] VS Code: typing, becoming the active terminal, and the command take the size; a smaller
       real size is shown unwrapped; the status-bar item appears when it does not hold the size.
-- [ ] `afx attach`: start, window resize and typing take the size.
+- [ ] `afx attach`: start, window resize and typing take the size; a clean detach releases it.
 - [ ] Mixed versions behave as listed above (old client with new Tower, new client with old Tower).
+- [ ] Edges behave as specified: a hidden pane shown again while nobody holds the size takes it;
+      typing before a window has sent a size; a size that could not be applied and is
+      re-applied; the holder leaving (event `left`, told to every window, logged); `afx attach`
+      detaching cleanly and crashing (its hold lapses after 10 minutes); a REST resize without
+      `viewer`; out-of-range or non-integer sizes ignored; a REST viewer id that matches a
+      connected window's id does not take that window's place.
 - [ ] The render gate's mirror still matches the PTY size after every change (#1482 tests pass).
 - [ ] Verified in a browser with Playwright on a scratch Tower: two pages of different sizes on
       one terminal running the stand-in; screenshots carry no paths from this machine.
@@ -263,12 +321,15 @@ Today's rule, plus rules 6–8 (everyone shown at the real size).
 2. Typing in B, focusing B, and B's button each move the size to B; A then shows B's size at
    normal text size in its corner, with the line.
 3. A closes while holding: size unchanged, holder none; B's next reconnect or use takes it.
-4. C opens small while A holds: C's replay is unwrapped; after C takes the size, its history is
-   still unwrapped.
+4. C opens small while A holds: C's replay is unwrapped, no blank pane, no stacked frames; after
+   C takes the size, its history re-wraps once and the current frame redraws whole.
 5. One window only: opens at its size, follows its resizes, no line ever.
 6. A phone-size page opened while the desktop holds: desktop unchanged; the phone shows the
    desktop's size at 60% text with scrolling, and the line; tapping in takes the size.
 7. `GET /api/terminals/:id/viewers` after each step matches what happened; one log line per change.
+   Edge cases from the success criteria, each as a Tower unit test: shown-again pane, input
+   before a size, failed then re-applied size, holder leaving, attach detach and lapse, REST
+   resize without `viewer`, bad sizes, colliding REST viewer ids, the snapshot fallback's nudge.
 8. Mixed versions: a client without `take`/`size` against the new Tower; the new client against
    a Tower that never sends `size`.
 9. VS Code adapter: unit tests for take on input/active/command, override when smaller, status
