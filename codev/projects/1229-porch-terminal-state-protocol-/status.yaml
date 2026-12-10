@@ -60,7 +60,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T19:25:11.763Z'
+updated_at: '2026-12-10T20:59:15.726Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
@@ -115,3 +115,7 @@ pr_history:
     merged: true
     merged_at: '2026-12-10T19:25:11.762Z'
 pr_ready_for_human: false
+context:
+  verify_ask_reason: >-
+    first project under the new order; it changes the merge order for every project, so the owner sees what was verified
+    on the installed build before it is called done
