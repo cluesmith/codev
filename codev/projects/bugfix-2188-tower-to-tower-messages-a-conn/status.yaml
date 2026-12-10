@@ -1,0 +1,14 @@
+id: bugfix-2188
+title: tower-to-tower-messages-a-conn
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-10T14:39:03.916Z'
+updated_at: '2026-12-10T14:39:03.917Z'
