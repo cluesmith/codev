@@ -398,6 +398,10 @@ export interface TowerTunnelRetry {
   tried?: boolean;
   state: string;
   lastFailure?: string | null;
+  /** As `TowerTunnelStatus.flapping`. */
+  flapping?: { closes: number; since: string } | null;
+  /** As `TowerTunnelStatus.displaced`. */
+  displaced?: { since: string; tries: number } | null;
   nextAttemptAt?: string | null;
   notice?: string | null;
 }
