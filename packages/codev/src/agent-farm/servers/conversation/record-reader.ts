@@ -18,9 +18,13 @@
  *   the open file), so a record replaced by a link leading elsewhere is never read. Every later read,
  *   the tail's included, opens the path again and goes on only while it is that checked file; windows
  *   read through handles of their own are held to the same identity.
- * - The record is never held open between reads. On Windows a file that is held open cannot be replaced
- *   by a rename, so a handle kept while following would make another program's replacement of the
- *   record fail (as the replacement tests did on the Windows runner).
+ * - The record is held open only while it is read. Following it, each poll that finds it grown opens
+ *   it for that one read and closes it before the poll returns, and an idle poll opens nothing; a
+ *   window or a page back holds a handle of its own across its chunks, for that read only (once per
+ *   stream opening, reset or "Show earlier", not each poll). On Windows a file that is held open cannot
+ *   be replaced by a rename, so a handle kept while following would make another program's replacement
+ *   of the record fail (as the replacement tests did on the Windows runner); the reads' own holds are
+ *   the residue, timed in `record-reader.test.ts`.
  *
  * Every line goes through `allowEntry` (the allowlist). A complete line that is not a JSON object is
  * skipped, counted and logged once per session; a misfit is reported to the caller and logged once

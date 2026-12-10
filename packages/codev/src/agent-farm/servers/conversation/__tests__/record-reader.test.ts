@@ -6,7 +6,7 @@
 
 import {
   appendFileSync, chmodSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync,
-  unlinkSync, writeFileSync,
+  statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,7 @@ import {
   type ConversationEntry,
 } from '@cluesmith/codev-types';
 import { allowEntry } from '../allowlist.js';
+import { conversationCounters } from '../counters.js';
 import {
   decodeCursor,
   encodeCursor,
@@ -616,6 +617,7 @@ describe('a record that shrinks or is replaced (R3.5)', () => {
     const { cursor } = await reader.window();
     joined(reader.follow(cursor, heard.listener));
     fsHooks.heldUs.length = 0;
+    const openedBefore = conversationCounters.recordsOpened;
     const entry = (n: number) => line({ ...reply(n), message: { id: `msg_${n}`, role: 'assistant', content: [{ type: 'text', text: `Reply ${n}. ${'word '.repeat(380)}` }] } });
     for (let n = 1; n <= 200; n += 1) {
       appendFileSync(path, entry(n));
@@ -625,10 +627,26 @@ describe('a record that shrinks or is replaced (R3.5)', () => {
     expect(heard.entries()).toHaveLength(200);
     const grown = [...fsHooks.heldUs].sort((a, b) => a - b);
     expect(grown).toHaveLength(200);
+    // One open per read that found the record grown, counted (SC1.1), and none for an idle poll.
+    expect(conversationCounters.recordsOpened - openedBefore).toBe(200);
     for (let n = 0; n < 200; n += 1) reader.pollNow();
     expect(fsHooks.heldUs).toHaveLength(200);
+    expect(conversationCounters.recordsOpened - openedBefore).toBe(200);
     const at = (q: number) => Math.round(grown[Math.min(grown.length - 1, Math.floor(q * grown.length))]);
     (task.meta as Record<string, unknown>).recordHeldUs = { platform: process.platform, reads: grown.length, median: at(0.5), p99: at(0.99), max: at(1) };
+
+    // A window holds its own handle across its chunks, for the whole read: once per stream opening,
+    // reset or page back, not each poll. Timed here over a record of about 400 KiB: an upper bound on
+    // the hold, which is inside it. (That it is closed after is the descriptor test's, above.)
+    const windowMs: number[] = [];
+    for (let n = 0; n < 20; n += 1) {
+      const started = performance.now();
+      const window = await reader.window();
+      windowMs.push(performance.now() - started);
+      expect(window.entries.length).toBeGreaterThan(0);
+    }
+    windowMs.sort((a, b) => a - b);
+    (task.meta as Record<string, unknown>).windowReadMs = { platform: process.platform, bytes: statSync(path).size, reads: windowMs.length, median: Number(windowMs[10].toFixed(2)), max: Number(windowMs[19].toFixed(2)) };
   });
 
   // The race the other way: Tower's read loses to a replacement made between its look and its read. No
