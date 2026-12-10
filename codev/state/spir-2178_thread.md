@@ -199,8 +199,9 @@ a resume's provider now comes through). Assertions unchanged. `spec-2104-resume-
 the same fake and got the same move (found by porch's full-suite check).
 
 Flaky (not this branch's): `spec-1647-posix-script-exec.test.ts` "a timeout signals the script
-itself" failed once in the full suite at load ~22; 3/3 alone. Told the architect. The first tests
-check also hit porch's 900 s limit at that load.
+itself" failed once in the full suite; 3/3 alone. The architect: known, issue 2207 (on macOS a
+freshly written script's first run takes 1 to 2 s, the test's limit is 1500 ms); name it in the PR.
+The first tests check also hit porch's 900 s limit at load ~22 (other workspaces' builders).
 
 Tests: spec-2178-spawn-flags (24), -command-words (3), -builder-resume (24), all mutation-checked
 (12 mutations, each caught); the Tower e2e gained three builder cases.
