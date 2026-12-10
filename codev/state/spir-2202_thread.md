@@ -197,3 +197,16 @@ Deviations from the plan: the error path releases too (the plan named the three 
 `attachResizer` now returns `{resize, typed, leave}` instead of a bare function, so takes and the
 release share one queue. REST `kind` other than `attach`, or `kind` without `viewer`, is a 400.
 Not handled: closing the terminal window (SIGHUP) is not a clean detach; that hold lapses.
+
+## 2026-12-10 — review phase
+After a context refresh. Merged origin/main: PR 2200 (issue 2199) had landed, so `attachShellper`'s
+fifth argument is now options, and the `adopted` size event reads `options.adopted` instead of
+`mirrorSeed !== undefined`. One conflict in `pty-session.ts`: PR 2200's nudge arm state
+(`_repaintNudge`) and skip reasons kept, with this branch's `restoreAfterWiggle` and
+`redrawForViewer` beside them. PR 2205 removed the toolbar's select hint; none came back. PR 2172 is
+still open, so `covered` is not wired. After the merge: types/codev/web tsc clean; the 13 terminal,
+Tower, attach and nudge test files 681/681 (including bugfix-2199-nudge-arm); web Terminal,
+sizing and scrollController tests 183 pass, 1 skipped.
+Review written (`codev/reviews/2202-one-terminal-opened-in-two-win.md`); arch.md has a new
+"One size, one holder" subsection and the redraw text now says only the holder nudges; three
+lessons routed cold.
