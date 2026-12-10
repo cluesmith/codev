@@ -1,0 +1,14 @@
+id: bugfix-2180
+title: tunnel-a-tower-whose-connectio
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-10T07:37:36.897Z'
+updated_at: '2026-12-10T07:37:36.898Z'
