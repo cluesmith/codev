@@ -1059,3 +1059,9 @@ headings of this day were estimated the same way and may run ahead too.)
   and started it, so this broke only on a machine with Claude Code. Each test Tower now gets
   `CODEV_CLAUDE_BIN` pointing at a stand-in that answers only `--version` and `auth status --json`, as signed
   in. The person's Claude Code no longer runs inside the suite at all.
+- **Porch's phase 9 checks pass** (build 41 s, unit tests 423 s). Per the architect, they ran with Node 26.3.1
+  first on PATH: under 26.15, stand-in-relay.test.ts raises 7 uncaught ERR_INTERNAL_ASSERTION from its own
+  fake Tower (issue #2161, fix not merged). Say so in the PR.
+- **Migration number (architect, in words, 00:27 UTC):** this step is v27, and the plan's "v26" is superseded.
+  spir-2125 also numbers a migration v27; whichever merges second takes the next number. Before opening the PR,
+  check `GLOBAL_CURRENT_VERSION` on main; if spir-2125 merged first, renumber to 28 on that merge.
