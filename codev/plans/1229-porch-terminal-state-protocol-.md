@@ -6,7 +6,7 @@
 
 The spec chose option (a): **nothing a merge needs is written after it.** It was approved with the
 owner's ruling main-190, under which SPIR and ASPIR verify before the merge and the human's
-`verify-approval` is asked only when the architect asks for it. The plan builds this in nine
+`verify-approval` is asked only when the architect asks for it. The plan builds this in eleven
 phases, ordered so that each phase uses only what an earlier one delivered:
 
 1. **Safe state writes.** Porch's one writer, `writeStateAndCommit`, refuses the base branch and a
@@ -24,16 +24,23 @@ phases, ordered so that each phase uses only what an earlier one delivered:
 6. **The head-bound merge.** The merge task names the PR and the head, and the forge presets
    refuse any other head. `--merged` writes nothing, and a post-merge write says it will not
    reach the base (S6 rest, S7, S8, S10, S11).
-7. **Verify before the merge.** SPIR and ASPIR verify before the merge, with `porch verify --ask`,
-   and an end-to-end run in a scratch repository covers all six protocols (S9, S9a, S9b, S9c).
-8. **`porch repair`** (S14, S15, S16).
-9. **The protocol text in both trees.** A single "Merge last" partial is included by all six
-   protocols, the roles, prompts and skills are updated, and a test checks the text (S17, S18).
+7. **Verify before the merge.** SPIR and ASPIR verify before the merge, with `porch verify --ask`
+   (S9a, S9b, S9c).
+8. **The six-protocol end-to-end.** A scratch repository with a fake forge proves that every
+   PR-carrying protocol leaves the base terminal at the merge, with no commit after it (S9).
+9. **`porch repair`, the listing:** the dry run (S14).
+10. **`porch repair --apply`** (S15, S16).
+11. **The protocol text in both trees.** A single "Merge last" partial is included by all six
+    protocols, the roles, prompts and skills are updated, and a test checks the text (S17, S18).
 
 Phases 1 to 5 change what readers show and how state is written, with no change to the
-protocols' order. Phases 6 and 7 change the order. Phase 8 repairs the records already stranded,
-and phase 9 makes the text match the new behaviour. Everything ships in one PR, as one commit per
-phase.
+protocols' order. Phases 6 to 8 change the order and prove it. Phases 9 and 10 repair the records
+already stranded, and phase 11 makes the text match the new behaviour.
+
+By default everything ships in one PR, as one commit per phase. Phases 1 to 5 alone already
+remove the false **Blocked** rows the owner sees. If the architect wants that in front of the
+owner sooner, a checkpoint PR after phase 5 is a natural cut. That choice is the architect's,
+so this plan does not take it on its own.
 
 **Three plan-level choices, stated for review:**
 
@@ -42,10 +49,17 @@ phase.
   set. That keeps today's suites from spawning `git push` or `gh`. Tests that make claims about
   git or forge effects set the variable, and run against temporary bare remotes, with forge
   concepts overridden by local scripts.
-- **Push with `-u` only when the branch has no upstream yet.** Contract 8 says porch pushes "with
-  `-u`". On a fork configured with `pushRemote`, `-u` would rewrite `branch.<b>.remote` from the
-  upstream to the fork, which changes the user's configuration. The original reason for `-u`
-  (new branches get upstream tracking) is kept for exactly the case it serves.
+- **Push with `-u` only when the branch has no upstream yet: this departs from contract 8's
+  wording, and needs the architect's word at `plan-approval`.** Contract 8 says porch pushes
+  "with `-u`". On a fork configured with `pushRemote`, `-u` rewrites the branch's upstream (for
+  example from `origin/main`, which a branch cut from the upstream tracks) to the fork, which
+  changes the user's configuration. Plain `git push` with `pushRemote` set leaves the upstream
+  alone, and porch should behave the same. The original reason for `-u` (new branches get
+  upstream tracking) is kept for exactly the case it serves.
+
+  "Has an upstream" means `git rev-parse --abbrev-ref --symbolic-full-name <b>@{upstream}`
+  succeeds. If the architect declines, porch always passes `-u`: a one-line change, and S13's
+  "`branch.<b>.remote` unchanged" assertion is then dropped.
 - **Contract 11's follow-on rule, read narrowly.** An open PR linked to a builder is listed on
   unaffiliated terms (a review outstanding, the PR's own age) when that PR is **not the PR the
   builder's `pr` gate decides**. That gate is decided by its recorded `pr`. A gate not yet
@@ -65,8 +79,10 @@ phase.
     {"id": "tower_readers", "title": "Overview, afx status, machine read and doctor apply the PR state"},
     {"id": "dashboard_views", "title": "Builder card and attention list show merged gates and follow-on PRs"},
     {"id": "head_bound_merge", "title": "Head-bound merge task, merge presets, no post-merge records"},
-    {"id": "verify_before_merge", "title": "SPIR/ASPIR verify before the merge, and the six-protocol end-to-end"},
-    {"id": "repair", "title": "porch repair: list and repair stranded records through a PR"},
+    {"id": "verify_before_merge", "title": "SPIR/ASPIR verify before the merge: porch verify --ask, done, approve, status"},
+    {"id": "six_protocol_e2e", "title": "Fake forge and the six-protocol scratch-repository end-to-end"},
+    {"id": "repair_listing", "title": "porch repair dry run: scope, PR matching, sources, listing"},
+    {"id": "repair_apply", "title": "porch repair --apply: guarded commit, push, printed pr-create"},
     {"id": "protocol_text", "title": "Merge-last text in both trees, roles, prompts and skills"}
   ]
 }
@@ -88,19 +104,30 @@ this writer, and on the test opt-in that lets its git calls run for real.
 
 - `packages/codev/src/commands/porch/git-target.ts` (new). `resolveWriteTarget(worktreeRoot)`
   returns the current branch, the base branch names and the push remote, or a refusal that carries
-  its message. It is used by `state.ts` here and by `repair.ts` in phase 8.
+  its message. It is used by `state.ts` here and by `repair.ts` in phase 10.
   - **Base names:** the symbolic targets of every `refs/remotes/*/HEAD`
     (`git for-each-ref --format='%(symref)' 'refs/remotes/*/HEAD'`), with the `refs/remotes/<r>/`
     prefix removed.
   - **Current branch:** `git symbolic-ref -q --short HEAD`. A failure means a detached HEAD.
   - **Push remote:** `branch.<b>.pushRemote`, then `remote.pushDefault`, then `branch.<b>.remote`,
     then `origin`, each read with `git config --get`. A value of `.` is refused.
-  - **Has an upstream:** whether `branch.<b>.remote` is set. It decides `-u`.
-- `packages/codev/src/commands/porch/state.ts`. `writeStateAndCommit` resolves the target
-  **before** `writeState`, so a refusal writes nothing. It then commits and runs
-  `git push [-u] <pushRemote> HEAD`, with `GIT_TERMINAL_PROMPT=0` (#1919) kept. The
-  `process.env.VITEST` short-circuit stays, but `CODEV_PORCH_TEST_REAL_IO=1` bypasses it. The
-  doc comment is updated (it no longer says `origin`).
+  - **Has an upstream:** `git rev-parse --abbrev-ref --symbolic-full-name <b>@{upstream}`
+    succeeds. It decides `-u`; see the Executive Summary.
+  - **No remote at all** (`git remote` is empty): refused, with a message that porch needs a
+    remote to carry the record and that one should be added. The `origin/HEAD` fixes are not
+    offered, because they cannot work without a remote.
+- `packages/codev/src/commands/porch/state.ts`. The order inside `writeStateAndCommit` decides
+  whether existing test fixtures (temporary directories, often not git repositories) keep
+  working:
+  1. Is git IO on? It is off when `process.env.VITEST` is set and `CODEV_PORCH_TEST_REAL_IO` is
+     not `1`. In that case porch calls `writeState` and returns, **exactly as today**: no target
+     resolution, no git.
+  2. With git IO on (production, or a test that opted in), `resolveWriteTarget` runs **before**
+     `writeState`, so a refusal writes nothing.
+  3. `writeState`, `git add`, `git commit`, then `git push [-u] <pushRemote> HEAD`, with
+     `GIT_TERMINAL_PROMPT=0` (#1919) kept.
+
+  The doc comment is updated (it no longer says `origin`).
 - `packages/codev/src/commands/porch/__tests__/helpers/real-repo.ts` (new). The scratch-repository
   harness:
   - a bare `origin`, a clone whose `origin/HEAD` is recorded, and helpers to add a second remote,
@@ -118,9 +145,11 @@ this writer, and on the test opt-in that lets its git calls run for real.
 #### Deliverables
 
 - [ ] `git-target.ts`, the restructured `writeStateAndCommit`, the real-repo harness.
-- [ ] Refusal messages that name the branch and the checkout. With no remote HEAD recorded, the
-      message carries the offline fix (`git symbolic-ref refs/remotes/origin/HEAD
-      refs/remotes/origin/<branch>`) and the online one (`git remote set-head origin --auto`).
+- [ ] Refusal messages that name the branch and the checkout.
+  - With remotes but no remote HEAD recorded, the message carries the offline fix (`git
+    symbolic-ref refs/remotes/<remote>/HEAD refs/remotes/<remote>/<branch>`) and the online one
+    (`git remote set-head <remote> --auto`), with `<remote>` filled in as `origin` when it exists.
+  - With no remote at all, the message says a remote is needed.
 - [ ] Tests for this phase.
 
 #### Acceptance Criteria
@@ -131,14 +160,19 @@ this writer, and on the test opt-in that lets its git calls run for real.
     `fork`;
   - on a detached HEAD;
   - with no remote HEAD recorded, which prints both fixes. After the offline fix, the same write
-    succeeds.
+    succeeds;
+  - with no remote at all, which prints the "add a remote" message and no `origin/HEAD` fix.
 - [ ] **S13:**
   - with `branch.<b>.pushRemote=fork`, the commit lands on `fork`, `origin` is unchanged, and
     `branch.<b>.remote` is unchanged;
-  - with nothing configured, porch pushes to `origin` and sets upstream tracking;
+  - with nothing configured and no upstream, porch pushes to `origin` and sets upstream
+    tracking;
+  - for a branch cut from `origin/main` (upstream `origin/main`) with `remote.pushDefault=fork`,
+    the push goes to `fork` and the upstream stays `origin/main`;
   - with a push remote of `.`, the write is refused.
-- [ ] The existing porch suites pass unchanged. They still run without git, because the opt-in is
-      not set.
+- [ ] The existing porch suites pass unchanged. They still run without git and without target
+      resolution, because the opt-in is not set. A test asserts this: a non-git temporary
+      directory, without the opt-in, still gets its `status.yaml` written.
 
 #### Test Plan
 
@@ -249,7 +283,9 @@ without hiding anything they cannot prove.
   - **`pending()`.** After the existing file-only filter (`isStalePendingGate`, unchanged, older
     `--merged` records included), collect the distinct PR numbers that the surviving gates are
     tied to (`gatePrNumber`). Read them with `readPrState`, four at a time, with no cache between
-    runs, at most one read per PR. Then:
+    runs, at most one read per PR. Each read is bounded to 10 seconds. The whole forge pass has a
+    30-second deadline, and any PR not yet answered by then counts as
+    `not checked: timed out`. Then:
     - a gate that has **ended** is hidden and counted under its own reason;
     - a waiting gate whose read failed is listed with `PR state not checked: <reason>`;
     - a `pr` gate with no PR on record is listed with `(no PR on record; porch repair checks it)`.
@@ -257,15 +293,25 @@ without hiding anything they cannot prove.
     The hidden line names both reasons, for example "3 on finished or advanced projects, 2 on
     merged or closed PRs". `--all` lists everything.
   - **`status()`.** When the current phase's gate is pending, requested and tied to a PR, or the
-    phase is not terminal and a PR is on record, porch makes one `readPrState`:
-    - a gate that has ended is not shown as waiting;
+    phase is not terminal and a PR is on record, porch makes one `readPrState`, bounded to 10
+    seconds:
+    - a gate that has ended is not shown as waiting. It is shown as `PR #N merged <time>` or
+      `PR #N closed`;
     - for a non-terminal file whose PR reads merged, porch prints
       `PR #N merged <time> on the forge — this file stops before the merge; porch repair lists
       its repair`;
     - a failed read prints `PR state not checked: <reason>` under the waiting gate.
 
-    `--json` gains `gate_pr` (the gate's PR from the file), additively. It makes no forge read, so
-    the JSON reader stays file-only and fast.
+    `--json` carries the same read's result, additively:
+    - `gate_pr`: the gate's PR, from the file;
+    - `gate_pr_state`: `open`, `merged`, `closed` or `not checked`;
+    - `gate_pr_reason`: present when the state is `not checked`;
+    - `gate_waiting`: the contract 2 verdict. Existing fields keep their meaning; `gate_status`
+      is still the file's word.
+
+    Agents read `--json` (`status-json.test.ts`, `air-1950-porch-dash-c.test.ts`), so it states
+    the PR state the same way the human output does (S4). The read happens only in the cases
+    above, so a project with no PR on record pays nothing.
 - `packages/codev/src/commands/porch/__tests__/spec-1229-pending-forge.test.ts` (new).
 - `packages/codev/src/commands/porch/__tests__/pending-stale-gates.test.ts`: update the
   hidden-line text.
@@ -287,8 +333,16 @@ without hiding anything they cannot prove.
       `pr: N` and requested after `mergedAt`, it is listed.
 - [ ] **Test 7:** a legacy `pr` gate with no PR anywhere is listed with the
       `(no PR on record; porch repair checks it)` note.
-- [ ] **`porch status`:** a stranded project shows the stranded line and no waiting gate; a
-      failed read shows the note; the `--json` shape is unchanged except for `gate_pr`.
+- [ ] **`porch status`:**
+  - a stranded project shows the stranded line and no waiting gate;
+  - a gate on a closed PR shows `PR #N closed` and is not waiting;
+  - a failed read shows the note;
+  - `--json` carries `gate_pr`, `gate_pr_state`, `gate_pr_reason` and `gate_waiting` for the
+    merged, closed, open and unreadable cases;
+  - the existing `--json` tests pass with only those fields added.
+- [ ] **Bounds:** a reader that hangs is cut at the per-read bound. With more PRs than the
+      deadline allows, the remainder is listed `not checked: timed out`, and `porch pending`
+      returns within the deadline plus one bound.
 
 #### Test Plan
 
@@ -298,6 +352,13 @@ Output is captured from `console.log`.
 ### Phase 4: Overview, afx status, machine read and doctor apply the PR state
 
 **Dependencies**: Phase 2
+
+The overlay applies contract 2 literally. Only the `pr` gate ends unconditionally on a merge.
+MAINTAIN's `maintain-complete` decides its merge too, but it is "any other gate" there: it ends
+only when it was requested at least 5 minutes before `mergedAt`. Under the new ordering it is
+approved before the merge, so the margin only matters for a legacy or out-of-band merge within 5
+minutes of the request, and then the gate stays shown as waiting until `porch repair`. That is
+the safe direction, and it is deliberate.
 
 #### Objective
 
@@ -310,8 +371,12 @@ the overview already holds, and at most one `pr-view` per PR per Tower run other
 - `packages/codev/src/agent-farm/servers/overview.ts`:
   - `parseStatusYaml` reads a gate's `pr:` (`^\s{4}pr:\s*'?(\d+)'?\s*$` inside `gates:`) into
     `gatePr[gate]`.
-  - Discovery keeps each builder's parsed status beside its row (an internal pairing, not
-    serialized), so the overlay can re-derive from all the gates, not only the first one found.
+  - A new `discoverBuildersWithStatus(workspaceRoot, stored, ifUnreadable)` returns
+    `Array<{ builder: OverviewBuilder; parsed: ParsedStatus | null }>`.
+    `discoverBuilders` keeps its signature and return value, and becomes a `map` over it. That
+    leaves its roughly 30 `toEqual` assertions in `overview.test.ts`, and `afx status`'s direct
+    call, untouched. The overlay works from `parsed`, so it can re-derive from all the gates, not
+    only the first one found.
   - A pure `applyGatePrOverlay(row, parsed, lookup)` scans gates in `findBlockedGate`'s order and
     picks the first gate still waiting under `gateEnded`. It then sets:
     - `blocked`, `blockedGate`, `blockedSince`, and `prReady` (`pr` gate waiting);
@@ -328,18 +393,30 @@ the overview already holds, and at most one `pr-view` per PR per Tower run other
     of gate PRs and latest PRs; apply the overlay. The states are resolved in this order:
     - the open list (`pr-list`, or the bundle's open half) gives `open`;
     - the recently-merged list gives `merged` with `mergedAt`;
-    - `prStateCache` (new, memory only, per workspace) is consulted next. A `merged` entry is
-      kept for the life of the process. A `closed` entry is kept until the PR appears in the open
-      list. A failure is kept for `LIST_TTL_MS`.
+    - `prStateCache` (new, memory only, per workspace) is consulted next. It holds the
+      following:
+      - **`merged`:** kept for the life of the process.
+      - **`closed`:** kept until the PR appears in the open list.
+      - **`open`** (a PR the open list did not hold, for example one past `pr-list`'s default
+        limit): kept for the life of the process. Because the lists are consulted first, this
+        entry gives way to `merged` as soon as the recently-merged list holds the PR. The one
+        change it can miss is a PR closed without a merge while outside the open list; that gate
+        stays shown as waiting, which is the safe direction.
+      - **A failure:** kept for `LIST_TTL_MS`.
+
+      So every PR costs at most one `pr-view` per Tower run, plus one per list period while
+      reads fail (S3).
     - Otherwise one `pr-view` runs through `readPrState`. It is single-flight per
       `<workspace>:<PR>`, honours the `ForgeRateLimiter` budget (`budgetKeyFor(backend,
       'pr-view')`), and reports rate-limited as `rate-limited until <T>`.
   - `peekForgeFacts` gains `prStates`. It is built from the held lists and the `prStateCache` and
     never dispatches anything.
-- `packages/codev/src/agent-farm/servers/machine-agents.ts`. `builderRow` sets
-  `merged: forge.prStates?.get(n)?.state === 'merged'`. The workspace's builders are listed with
-  the held-facts lookup, so `blockedGate` and `blockedSince` follow the same rule. Unknown means
-  shown as the file says: nothing is hidden on missing evidence.
+- `packages/codev/src/agent-farm/servers/machine-agents.ts`.
+  - The order is swapped: `sources.forgeFacts(root)` (today at ~108) is read **before** the
+    builders are listed (~101). The builders are then listed with the held-facts lookup, so the
+    overlay sets `blockedGate`, `blockedSince` and `pr.merged`, and `builderRow` keeps taking
+    `merged` from `builder.pr`. That is one source; the row does not look it up a second time.
+  - Unknown means shown as the file says: nothing is hidden on missing evidence.
 - `packages/codev/src/agent-farm/commands/status.ts` (`afx status`):
   - with Tower up, the gate is taken from the overview row (`blockedGate`, `blockedSince`,
     `gatePrNote`), matched by `roleId`;
@@ -388,6 +465,8 @@ the overview already holds, and at most one `pr-view` per PR per Tower run other
   - #N in the open list or the recently-merged list costs 0 `pr-view` calls;
   - in neither, it costs one, and 0 on the next build;
   - a `merged` answer is never re-read;
+  - an `open` answer from `pr-view` is not re-read, and becomes `merged` once the PR appears in
+    the recently-merged list, with no extra call;
   - a failure is re-read only after `LIST_TTL_MS`, measured with the cache's injected clock;
   - `codev doctor`'s line states the bound.
 - [ ] **S5:** in the overview, a legacy post-merge `verify-approval` stays blocked (the same
@@ -489,10 +568,17 @@ a write after the merge says that it will not reach the base.
   - **`pr-merge` disabled.** The task says the PR is complete for review, and that the project
     ends when the maintainers merge it. It also gives the message that tells the architect the
     same.
-- `packages/codev/src/commands/porch/next.ts`. The terminal branch (~247-282) hands
-  `buildMergeTask` for **every** protocol. The `hasVerifyPhase` early return is removed; phase 7
-  makes SPIR and ASPIR reach this point before the merge. A disagreement returns `status:
-  'tasks'` with a single "Before the merge" task and "then run `porch next`".
+- `packages/codev/src/commands/porch/next.ts`. The terminal branch (~247-282) is reworked.
+  - It hands `buildMergeTask` to every protocol that carries a PR: one whose phases declare a
+    `pr` gate, or any project with a PR on record. The `hasVerifyPhase` early return is removed;
+    phase 7 makes SPIR and ASPIR reach this point before the merge.
+  - A protocol with no `pr` gate and no PR on record (EXPERIMENT, RESEARCH, or a MAINTAIN run
+    that never recorded its PR) returns `complete` with no task. Its summary says that if the
+    project opened a PR, it should record it with `porch done <id> --pr N --branch B` and run
+    `porch next` for the merge task. That replaces today's wrong "merge the PR" task, with no
+    nag task.
+  - A disagreement returns `status: 'tasks'` with a single "Before the merge" task and "then run
+    `porch next`".
 - `packages/codev/scripts/forge/github/pr-merge.sh`. With `CODEV_PR_HEAD_SHA` set it runs
   `gh pr merge "$CODEV_PR_NUMBER" --merge --match-head-commit "$CODEV_PR_HEAD_SHA"`. Unset, it
   behaves as today.
@@ -528,8 +614,11 @@ a write after the merge says that it will not reach the base.
 
 #### Acceptance Criteria
 
-- [ ] **S6, rest:** with no PR on record, there is no merge command; the `--pr` instruction is
-      given instead.
+- [ ] **S6, rest:**
+  - a protocol with a `pr` gate and no PR on record gets no merge command; the `--pr`
+    instruction is given as a task instead;
+  - EXPERIMENT and RESEARCH at their terminal phase return `complete`, with no task and the
+    one-line summary note.
 - [ ] **S7 (real git):**
   - with the local head equal to the pushed tip equal to the forge head, the task names N and S,
     `CLEAR`, and both variables;
@@ -560,16 +649,15 @@ a write after the merge says that it will not reach the base.
   are POSIX `sh`, skipped on Windows as the `codev check` stub tests are.
 - Spec test scenarios 8, 9, 9a, 10, 12 and 13.
 
-### Phase 7: SPIR/ASPIR verify before the merge, and the six-protocol end-to-end
+### Phase 7: SPIR/ASPIR verify before the merge: porch verify --ask, done, approve, status
 
 **Dependencies**: Phases 1, 2, 6
 
 #### Objective
 
 SPIR and ASPIR verify on the PR's head before the merge. The human's `verify-approval` is asked
-only on the architect's request, recorded with `porch verify --ask`. All six PR-carrying
-protocols are then proven, in a scratch repository, to leave the base terminal at the merge, with
-no commit after it.
+only on the architect's request, recorded with `porch verify --ask`. Nothing can mark it
+approved once the skip has been recorded.
 
 #### Files to Create / Modify
 
@@ -590,12 +678,20 @@ no commit after it.
       `porch next` for the merge task. The gate is not touched.
     - With an ask, or a gate already requested (legacy), it requests or keeps
       `verify-approval` through `requestGate`, which stamps `pr: N`.
-  - **`approve()` for `verify-approval`** still advances to `verified` (`advanceProtocolPhase`).
-    Its output now says to run `porch next` for the merge task, and the "may not be merged back
-    to main" comment (~950-954) is removed.
+  - **`approve()` for `verify-approval`.**
+    - **Refused when the project is already `verified` or `complete`.** The refusal names the
+      recorded outcome (`skipped: not requested`, `skipped: <reason>` or `approved at T`) and
+      `porch rollback <id> verify`, and writes nothing. Today `approve()` has no terminal-phase
+      guard (`index.ts` ~856-872 only auto-creates a missing gate, and ~869 only stops on
+      "already approved"). Without this guard, a late approval would mark the gate approved after
+      a "not requested" skip, which contract 6 rules out.
+    - Otherwise it still advances to `verified` (`advanceProtocolPhase`). Its output now says to
+      run `porch next` for the merge task, and the "may not be merged back to main" comment
+      (~950-954) is removed.
   - **`status()`.** For protocols with a `verify` phase it prints one verify line:
     `verify: asked — <reason>`, or `verify: not asked (recorded as skipped when verify
-    completes)`, or after completion `approved at T` / `skipped: <reason>`.
+    completes)`, or after completion `approved at T` / `skipped: <reason>`. `--json` gains the
+    same line as `verify`, additively.
 - `packages/codev/src/commands/porch/next.ts`. `handleOncePhase`'s verify task becomes the
   pre-merge task (S9c):
   - the PR is approved and not merged;
@@ -611,26 +707,15 @@ no commit after it.
 - `codev/protocols/{spir,aspir}/protocol.json` and the same files under `codev-skeleton/`. The
   `verify` phase description becomes "Pre-merge verification on the PR's head; the human's
   verify-approval only when asked (porch verify --ask)". The machine shape does not change.
-- `packages/codev/src/commands/porch/__tests__/helpers/scratch-forge.ts` (new). A fake forge for
-  the real-repo harness, made of `sh` scripts named in the scratch repository's
-  `.codev/config.json` `forge` section, with PR state in a JSON file:
-  - `pr-view` returns `state`, `mergedAt` and `headRefOid`, read from the bare remote's branch
-    ref;
-  - `pr-merge` merges the named head into the bare base with `git merge --no-ff` in a temporary
-    clone, and refuses when `CODEV_PR_HEAD_SHA` differs from the branch tip;
-  - `pr-list` and `recently-merged` return the JSON file's views.
-
-  The config also sets `porch.consultation` to `none` for every protocol, and `porch.checks`
-  overrides that make each phase check a `true` command (or a real file test where the check is
-  about an artifact the fixture writes).
-- `packages/codev/src/commands/porch/__tests__/spec-1229-scratch-e2e.test.ts` (new) and
-  `spec-1229-verify-ask.test.ts` (new). `next.test.ts` gets updated verify-task assertions.
+- `packages/codev/src/commands/porch/__tests__/spec-1229-verify-ask.test.ts` (new). It uses the
+  real-repo harness for the commit assertions and the injected reader for the forge.
+  `next.test.ts` gets updated verify-task assertions.
 
 #### Deliverables
 
 - [ ] `porch verify --ask`, the `done` and `approve` changes, the status verify line, the new
       verify task.
-- [ ] The fake forge, and the end-to-end and verify-ask tests.
+- [ ] Tests for this phase.
 
 #### Acceptance Criteria
 
@@ -645,10 +730,54 @@ no commit after it.
   - with no ask, `porch done` in `verify` makes one commit that holds `phase: verified` and
     `verify_skip_reason: "not requested"`, and `verify-approval` keeps no `requested_at` and no
     approval;
+  - a later `porch approve <id> verify-approval --a-human-explicitly-approved-this` is refused,
+    naming `skipped: not requested` and the rollback, with the file byte-identical and no
+    commit;
   - with an ask, `verify-approval` is requested with `pr: N`, and `porch next` returns
-    `gate_pending`.
+    `gate_pending`;
+  - a legacy project with `verify-approval` already requested and no ask keeps waiting; it is not
+    auto-skipped.
 - [ ] **S9c:** the verify task text says to show the PR's head running and to write what was run
       and seen in the thread before `porch done`, whether asked or not.
+
+#### Test Plan
+
+Unit tests for the refusals and the text, and real git through the phase 1 harness for the
+commit-count and byte-identity assertions (spec test scenario 11a).
+
+### Phase 8: Fake forge and the six-protocol scratch-repository end-to-end
+
+**Dependencies**: Phases 1, 2, 6, 7
+
+#### Objective
+
+Prove that every PR-carrying protocol leaves the base terminal at the merge, with no commit after
+it, through the real porch commands, real git and a forge reached only through concept commands.
+
+#### Files to Create / Modify
+
+- `packages/codev/src/commands/porch/__tests__/helpers/scratch-forge.ts` (new). A fake forge for
+  the real-repo harness, made of `sh` scripts named in the scratch repository's
+  `.codev/config.json` `forge` section, with PR state in a JSON file:
+  - `pr-view` returns `state`, `mergedAt` and `headRefOid`, read from the bare remote's branch
+    ref;
+  - `pr-merge` merges the named head into the bare base with `git merge --no-ff` in a temporary
+    clone, and refuses when `CODEV_PR_HEAD_SHA` differs from the branch tip;
+  - `pr-list`, `recently-merged` and `pr-search` return the JSON file's views;
+  - `pr-create` records a new PR in the JSON file and echoes its environment, so that phase 10's
+    printed command can be executed.
+
+  The config also sets `porch.consultation` to `none` for every protocol, and `porch.checks`
+  overrides that make each phase check a `true` command (or a real file test where the check is
+  about an artifact the fixture writes). It is reused by phases 9 and 10.
+- `packages/codev/src/commands/porch/__tests__/spec-1229-scratch-e2e.test.ts` (new).
+
+#### Deliverables
+
+- [ ] The fake forge, and the six-protocol end-to-end test.
+
+#### Acceptance Criteria
+
 - [ ] **S9 (real git, fake forge):**
   - BUGFIX, AIR, PIR and MAINTAIN each run from their PR phase to the merge, with their last
     gate approved;
@@ -661,24 +790,25 @@ no commit after it.
 
 #### Test Plan
 
-- Real git and the fake forge in scratch repositories (spec test scenarios 11 and 11a).
+- Real git and the fake forge in scratch repositories (spec test scenario 11).
 - Each protocol starts at its PR-carrying phase. Earlier phases use pre-approved artifacts (front
   matter) or a seeded `status.yaml`, so the run exercises exactly the ordering under test.
 - POSIX only, since the fake forge is `sh`. Per-test timeouts are raised for the real git calls.
 - The suite runs as a single file under the load rule.
 
-### Phase 8: porch repair: list and repair stranded records through a PR
+### Phase 9: porch repair dry run: scope, PR matching, sources, listing
 
-**Dependencies**: Phases 1, 2, 3
+**Dependencies**: Phases 1, 2, 3, 8 (the fake forge)
 
 #### Objective
 
-Repair, once and through a reviewed PR, the records already stranded on the base. Never invent or
-skip a human decision.
+List, without changing anything, every stranded project, its PR, the forge's merged time, the
+source of its repair and the proposed result. Never invent or skip a human decision.
 
 #### Files to Create / Modify
 
-- `packages/codev/src/commands/porch/repair.ts` (new). `repair(workspaceRoot, { apply })`.
+- `packages/codev/src/commands/porch/repair.ts` (new). `planRepair(workspaceRoot)` returns the
+  listing; this phase prints it, and phase 10 applies it.
   - **Scope.** Every `codev/projects/*/status.yaml` in the checkout whose phase is not terminal.
     - **The PR comes from the file** (`gatePrNumber` for the `pr` gate, else the last
       `pr_history` entry).
@@ -689,8 +819,22 @@ skip a human decision.
       known). Results are filtered on the client by the same exact-or-prefix rule and to merged
       state.
     - **Exactly one match counts.**
-    - **Each candidate PR** is confirmed with one `readPrState`-style `pr-view` (state,
-      `mergedAt`, `headRefOid`, `headRefName`), four at a time.
+    - **Each candidate PR** is confirmed with one `pr-view` (state, `mergedAt`, `headRefOid`,
+      `headRefName`).
+  - **Forge budget.**
+    - `pr-view` runs four at a time, each bounded to 10 seconds.
+    - `pr-search` runs one at a time (GitHub's search API allows about 30 requests a minute),
+      each bounded to 10 seconds.
+    - A rate-limited or failed call never fails the run. That project is listed "left alone:
+      forge read failure (<reason>)". After the first rate-limit answer, the remaining searches
+      are skipped and listed the same way, so the dry run does not walk into GitHub's secondary
+      limits.
+    - The calls are at most 1 `recently-merged`, plus one `pr-view` per candidate PR, plus one
+      `pr-search` per project matched by neither the file nor the list. The listing ends with
+      the counts actually made.
+    - On this repository: the spec's audit found about 200 non-terminal projects, so at most
+      about 200 `pr-view` calls and fewer `pr-search` calls (the `recently-merged` list, at
+      `--limit 1000`, covers most of them).
   - **Left alone, and listed with the reason:**
     - an open, or closed and unmerged, PR;
     - no PR found;
@@ -702,7 +846,8 @@ skip a human decision.
     - every local `refs/remotes/*/<headRefName>`;
     - every remote's live tip from `git ls-remote <remote> refs/heads/<headRefName>`, with its
       objects fetched by `git fetch --refmap= --no-write-fetch-head <remote>
-      refs/heads/<headRefName>`. This moves no ref and writes no `FETCH_HEAD`.
+      refs/heads/<headRefName>`. This moves no ref and writes no `FETCH_HEAD`, which reconciles
+      the spec's "after a fetch" (contract 9) with "no ref moved" (S14).
 
     Only commits that descend from the merged head count (`git merge-base --is-ancestor`). The
     newest by committer date is used. Its `status.yaml` must parse, carry the same `id` and
@@ -714,25 +859,15 @@ skip a human decision.
     (porch repair)"`, and dumps it with porch's YAML options. It does **not** go through
     `writeState`, so `updated_at`, the gates, the approvals and `verify_skip_reason` are left
     untouched.
-  - **`--apply`.** It refuses unless all of the following hold:
-    - `resolveWriteTarget` accepts the branch, so it is not the base and not detached;
-    - `git status --porcelain` is empty;
-    - `git rev-list --count <baseTip>..HEAD` is 0, where `<baseTip>` is read by `ls-remote` of
-      the base from the remote whose HEAD records it, and fetched without moving a ref.
-
-    It then writes only the listed files, `git add`s each by path, and commits once
-    (`chore(porch): repair <n> stranded project records`). It pushes to the push remote (`-u`
-    when the branch has no upstream). Finally it prints the `pr-create` command, with
-    `CODEV_PR_TITLE`, `CODEV_PR_BODY` (the listing) and `CODEV_PR_HEAD` set. A failed push
-    leaves the commit and prints the `git push` that retries it.
-- `packages/codev/src/commands/porch/index.ts`: the `repair [--apply]` CLI case and help. It is
-  not added to `MUTATING_COMMANDS`, because nothing reaches Tower before a human merges the PR.
-- `packages/codev/src/commands/porch/__tests__/spec-1229-repair.test.ts` (new).
+- `packages/codev/src/commands/porch/index.ts`: the `repair` CLI case and help. It is not added to
+  `MUTATING_COMMANDS`, because nothing reaches Tower before a human merges the PR.
+- `packages/codev/src/commands/porch/__tests__/spec-1229-repair.test.ts` (new): the dry-run
+  cases.
 
 #### Deliverables
 
-- [ ] `repair.ts`, the CLI, the tests.
-- [ ] A dry run on this repository, recorded in the thread.
+- [ ] `planRepair`, the dry-run listing and its CLI, the tests.
+- [ ] A dry run on this repository, recorded in the thread with its call counts.
 
 #### Acceptance Criteria
 
@@ -747,30 +882,74 @@ skip a human decision.
   - an open PR, and a closed unmerged PR;
   - no PR found, and two candidates;
   - a live worktree;
-  - a forge read failure.
+  - a forge read failure;
+  - a rate-limited `pr-search`, after which the later searches are skipped and listed as left
+    alone.
 - [ ] **S14, on this repository (test 17).** A dry run from this worktree lists the stranded
       projects, with refs snapshotted before and after (`git for-each-ref`) and identical, and a
       clean `git status`.
+
+#### Test Plan
+
+- Real git with two bare remotes and the fake forge of phase 8.
+- The this-repository dry run uses the real forge, read-only, once, under the load rule. It is
+  run from this worktree and reported in the thread with its counts.
+
+### Phase 10: porch repair --apply: guarded commit, push, printed pr-create
+
+**Dependencies**: Phase 9
+
+#### Objective
+
+Turn the listing into one reviewed records PR: a commit on a dedicated branch, pushed, and the
+command a human runs to open the PR.
+
+#### Files to Create / Modify
+
+- `packages/codev/src/commands/porch/repair.ts`: `applyRepair`.
+  - It refuses unless all of the following hold:
+    - `resolveWriteTarget` accepts the branch, so it is not the base and not detached;
+    - `git status --porcelain` is empty;
+    - `git rev-list --count <baseTip>..HEAD` is 0, where `<baseTip>` is read by `ls-remote` of
+      the base from the remote whose HEAD records it, and fetched without moving a ref.
+  - It then writes only the listed files, `git add`s each by path, and commits once
+    (`chore(porch): repair <n> stranded project records`).
+  - It pushes to the push remote, with the same `-u` rule as `writeStateAndCommit`.
+  - It prints the `pr-create` command with `CODEV_PR_TITLE`, `CODEV_PR_BODY` (the listing) and
+    `CODEV_PR_HEAD` set. Each value is single-quoted with `shellEscapeSingleQuote`
+    (`lib/shell-quote.ts`), so the multi-line body and any quote in a title stay literal, with
+    no interpolation.
+  - A failed push leaves the commit and prints the `git push` that retries it.
+- `packages/codev/src/commands/porch/index.ts`: `repair --apply`.
+- `packages/codev/src/commands/porch/__tests__/spec-1229-repair.test.ts`: the apply cases.
+
+#### Deliverables
+
+- [ ] `applyRepair`, its CLI flag, the tests.
+
+#### Acceptance Criteria
+
 - [ ] **S15 (real git):**
   - `--apply` is refused on the base, on a dirty tree, and on a branch with its own commit;
   - on a fresh branch cut from the base, only the listed `status.yaml` files change, in one
     commit, the branch is pushed and the `pr-create` command is printed;
   - a failed push leaves the commit and prints the retry.
-- [ ] **S16 (fixture end to end).** After `--apply`, a fake merge of the repair branch into the
-      bare base, and a fresh clone, `porch pending` lists only the live asks: the restored
-      legacy verify ask, and a genuinely open gate.
+- [ ] **Quoting.** The printed command, run by `sh` against the fake forge's `pr-create`, receives
+      the title, the multi-line body (which includes a `'`, a `$` and a backtick) and the head
+      branch byte for byte.
+- [ ] **S16 (fixture end to end).** After `--apply`, the printed command run, a fake merge of the
+      repair branch into the bare base, and a fresh clone, `porch pending` lists only the live
+      asks: the restored legacy verify ask, and a genuinely open gate.
 
 #### Test Plan
 
-- Real git with two bare remotes and the fake forge of phase 7.
-- The this-repository dry run uses the real forge, read-only, once, under the load rule. It is
-  run from this worktree and reported in the thread with its counts.
+- Real git with two bare remotes and the fake forge of phase 8. POSIX only.
 - The actual repair PR for this repository is a human act after this feature merges. The review
   says so, and does not count it as done.
 
-### Phase 9: Merge-last text in both trees, roles, prompts and skills
+### Phase 11: Merge-last text in both trees, roles, prompts and skills
 
-**Dependencies**: Phases 6, 7, 8 (the text describes their behaviour)
+**Dependencies**: Phases 6, 7, 9, 10 (the text describes their behaviour)
 
 #### Objective
 
@@ -861,14 +1040,16 @@ pass after the regeneration.
 
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
-| The base guard refuses porch writes in checkouts without `origin/HEAD` (`git init` + `remote add`, some CI) | Low | Medium | The refusal prints the offline and online fixes. `git clone` sets it, and the phase 1 test checks the message. |
+| The base guard refuses porch writes in checkouts without `origin/HEAD` (`git init` + `remote add`, some CI) | Low | Medium | The refusal prints the offline and online fixes. `git clone` sets it, and the phase 1 test checks the message. A checkout with no remote at all gets its own message. |
 | The VITEST opt-in hides a real-IO bug in suites that do not set it | Medium | Medium | Every criterion about git or forge effects is tested with the opt-in set (S9, S11, S12, S13, S15). The other suites never claim git effects. |
 | Overview build latency from a first `pr-view` | Low | Low | It happens only for a gate PR outside both lists, once per Tower run. It is single-flight and limiter-bounded, and a failure is cached for a list period. |
 | The attention-list rule regresses #927 (PRs under CMAP appear) | Medium | Medium | The narrow reading of contract 11 (Executive Summary). A unit test asserts that a mid-review PR gets no row. |
 | A legacy SPIR project mid-verify at upgrade gets its verify auto-skipped | Low | Medium | A `verify-approval` already requested is kept waiting. Only a never-requested verify is recorded `not requested`, which is the owner's ruling. |
 | GitLab and Gitea head-binding unverified live | Medium | Low | The same "UNVERIFIED" note as the sibling scripts. Script-text tests under stubs. Without the variable, behaviour is unchanged. |
 | `porch repair` ties a project to the wrong PR | Low | Medium | Exactly one exact or prefix match counts; anything else is listed and left alone. The output is reviewed in a human-opened PR. |
-| `porch pending` slows on a main checkout (about 21 reads) | Medium | Low | Four reads at a time, each bounded. Only gates that survive the file filter and carry a PR are read. |
+| `porch pending` slows on a main checkout (about 21 reads) | Medium | Low | Four reads at a time, each bounded to 10 seconds, and a 30-second deadline for the whole pass. Only gates that survive the file filter and carry a PR are read. |
+| `porch repair` walks into GitHub's search limits on this repository | Medium | Low | `pr-search` runs one at a time, only for projects the file and the merged list both miss. The first rate-limit answer stops the remaining searches, and those projects are listed as left alone. |
+| A late `porch approve … verify-approval` marks a skipped verify approved | Low | Medium | `approve()` refuses `verify-approval` on a `verified` or `complete` project and names the rollback (phase 7). |
 | A post-write forge read delays porch commands | Low | Low | It happens only after the merge gate is requested, at most once per process, bounded to 5 seconds, and never fails the write. |
 
 ## Build, Packaging, CI and Measurement
@@ -886,18 +1067,17 @@ pass after the regeneration.
     workflow is dispatched once on the branch (`gh workflow run windows.yml --ref
     builder/spir-1229 -f purpose='porch state writes: base guard and push remote' -f
     suites=true`), and the run is linked in the PR.
-- **Measurement.**
-  - Forge calls: S3's call-count tests, and `codev doctor`'s stated bound.
-  - Write cost: the review reports the added time per porch write (the guard's git calls), timed
-    over 20 writes in the scratch repository with and without the guard.
+- **Measurement.** Forge calls only: S3's call-count tests, `codev doctor`'s stated bound, and
+  the call counts `porch repair`'s dry run prints. The guard's added git calls per write are not
+  timed; the spec asks for no number there.
 - **Load rule.** Before any full suite, e2e or build, `uptime` is checked. If the 1-minute load is
   above 18, wait and re-check. Only one heavy job runs at a time, and single test files are
   preferred. The full suite is left to porch's check and CI.
 
 ## Atomicity and Restart
 
-- **`writeStateAndCommit`.** The guard runs before any write. A refusal leaves the file and git
-  untouched. A failed push leaves the commit local and throws, as today; the next write pushes
+- **`writeStateAndCommit`.** With git IO on, the guard runs before any write. A refusal leaves
+  the file and git untouched. A failed push leaves the commit local and throws, as today; the next write pushes
   both.
 - **The verify skip** (`phase` plus `verify_skip_reason`) is one write and one commit. The ask is
   one write and one commit.
@@ -907,7 +1087,7 @@ pass after the regeneration.
 
 ## Documentation Updates
 
-- **Phase 9:** the framework text, roles, templates and skills.
+- **Phase 11:** the framework text, roles, templates and skills.
 - **The review phase:**
   - `codev/resources/arch.md` gets porch's state-flow section (records reach the base through the
     PR, readers ask the forge for merged and closed, the base guard and push remote, `porch

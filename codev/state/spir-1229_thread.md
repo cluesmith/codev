@@ -82,3 +82,43 @@ reading would list every PR under CMAP, undoing #927); repair fetches with
 `--refmap= --no-write-fetch-head` so the dry run moves no ref (S14 vs "after a fetch").
 Architect's contract-10 note is in phase 9 (when to ask: "the change's real test is the human's
 own use of it: something they see or operate").
+
+## 2026-12-10: plan review, iteration 1
+
+Codex asked for changes (REQUEST_CHANGES, 7 points). Claude commented (COMMENT, 9 points plus
+scope). Every point is answered in `1229-plan-iter1-rebuttals.md`. The plan now has **eleven
+phases**:
+
+- the old phase 7 is split into verify semantics (7) and the fake forge plus the six-protocol
+  end-to-end (8);
+- `porch repair` is split into the dry run (9) and `--apply` (10);
+- the protocol text is now phase 11.
+
+What changed:
+
+- **The upstream check.** It is now `@{upstream}`, not `branch.<b>.remote`.
+- **The write-target order.** Resolution runs only when git IO is on, so the existing non-git
+  fixtures are untouched.
+- **Remotes.** A checkout with no remote at all gets its own refusal.
+- **The PR-state cache** keeps an `open` answer for the life of the Tower process. Without that,
+  S3 could repeat `pr-view` on every build.
+- **`porch status`.** It shows `PR #N closed`. `--json` carries `gate_pr_state`,
+  `gate_pr_reason` and `gate_waiting` (claude: agents read `--json`).
+- **Read bounds.** `porch pending` has a 10 s bound per read and a 30 s deadline for the pass.
+- **`approve()`** refuses `verify-approval` on a `verified` or `complete` project. Without that,
+  a late approval would contradict the "not requested" skip.
+- **No-PR protocols.** EXPERIMENT and RESEARCH get `complete` with no merge task.
+- **`porch repair`'s forge budget.** `pr-search` runs one at a time, and the first rate-limit
+  answer stops the remaining searches, which are listed as left alone. The dry run prints its
+  call counts.
+- **Quoting.** The printed `pr-create` command is single-quoted, and a test runs it through `sh`.
+- **The MAINTAIN 5-minute asymmetry** is stated as deliberate.
+- **The 20-write timing** is cut.
+
+Kept for the architect's word at `plan-approval`:
+
+- **`-u` only without an upstream.** This departs from contract 8's wording. The named fallback
+  is always `-u`.
+- **The narrow reading of contract 11.** Claude agreed with both choices.
+- **A checkpoint PR after phase 5,** which claude suggested. It is named in the plan as the
+  architect's choice, and not taken.
