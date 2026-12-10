@@ -64,12 +64,15 @@ export interface SignInScreenCandidate {
   label: string;
   /** The render gate's app id for its screen (`GateProfile.app`); null when it has no profile. */
   app: string | null;
-  /** Whether Tower relaunches its harness when it exits (architects and the Machine Manager). */
+  /**
+   * Whether its harness is relaunched when it exits: by Tower (architects and the Machine Manager)
+   * or by its own launch script (a builder, #2153).
+   */
   relaunches: boolean;
   /** The first-run screen the render gate identifies on it now, or null. */
   screen: () => Promise<FirstRunScreen | null>;
-  /** End its harness, so Tower relaunches it; false when it could not be signalled. */
-  restart: () => boolean;
+  /** End its harness, so whatever relaunches it does; false when it could not be signalled. */
+  restart: () => boolean | Promise<boolean>;
 }
 
 export type GateLog = (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
@@ -274,9 +277,10 @@ export class SignInGate {
 }
 
 /**
- * Restart each candidate that runs `harness`, is relaunched by Tower and shows the harness's
- * sign-in screen; resolves to how many were restarted. A builder is not relaunched by Tower (its
- * own launch script is), so it is left as it is: its screen reads `waiting for you to sign in`.
+ * Restart each candidate that runs `harness`, is relaunched when its harness exits and shows the
+ * harness's sign-in screen; resolves to how many were restarted. Only the harness is ended: an
+ * architect's is relaunched by Tower, a builder's by its own launch script (#2153), so each is
+ * started again exactly once, by one of them.
  */
 export async function restartSignInScreens(harness: string, candidates: readonly SignInScreenCandidate[], log: GateLog): Promise<number> {
   let restarted = 0;
@@ -290,7 +294,14 @@ export async function restartSignInScreens(harness: string, candidates: readonly
       continue;
     }
     if (screen !== 'sign-in') continue;
-    if (candidate.restart()) {
+    let ended: boolean;
+    try {
+      ended = await candidate.restart();
+    } catch (err) {
+      log('WARN', `Could not restart ${candidate.label} on ${harness}'s sign-in screen: ${message(err)}`);
+      continue;
+    }
+    if (ended) {
       restarted++;
       log('INFO', `Restarting ${candidate.label}: it was on ${harness}'s sign-in screen, and ${harness} is now signed in`);
     } else {

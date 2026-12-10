@@ -110,6 +110,43 @@ describe('waitForTreeExit on POSIX', () => {
     const kill = vi.fn();
     expect(await waitForTreeExit(600, { rootPid: 600, members: [] }, 20, { kill, pollMs: 5 })).toBe(false);
   });
+
+  // #2100: a shellper's PTY child runs in a session of its own, outside the shellper's group.
+  describe('members outside the group (#2100)', () => {
+    /** A process table: pids alive now; the group is `-600`. */
+    function table(alive: Set<number>) {
+      return (pid: number) => {
+        if (!alive.has(pid)) throw esrch();
+      };
+    }
+
+    it('waits for a member that outlives the group, then resolves true', async () => {
+      const alive = new Set([701]); // the group (-600) is already gone; the agent 701 is not
+      const kill = vi.fn(table(alive));
+      setTimeout(() => alive.delete(701), 60);
+      const started = Date.now();
+      expect(await waitForTreeExit(600, { rootPid: 600, members: [{ pid: 701, creationTime: 5 }] }, 5000, { kill, pollMs: 5, startTime: async () => 5 })).toBe(true);
+      expect(Date.now() - started).toBeGreaterThanOrEqual(50);
+      expect(kill).toHaveBeenCalledWith(701, 0);
+    });
+
+    it('resolves false when a member outlives the timeout', async () => {
+      const kill = vi.fn(table(new Set([701])));
+      expect(await waitForTreeExit(600, { rootPid: 600, members: [{ pid: 701, creationTime: 5 }] }, 30, { kill, pollMs: 5, startTime: async () => 5 })).toBe(false);
+    });
+
+    it('does not wait on a member whose pid an unrelated process reused (start time differs)', async () => {
+      const kill = vi.fn(table(new Set([701])));
+      const startTime = vi.fn(async () => 9); // recorded 5: another process now holds pid 701
+      expect(await waitForTreeExit(600, { rootPid: 600, members: [{ pid: 701, creationTime: 5 }] }, 5000, { kill, pollMs: 5, startTime })).toBe(true);
+      expect(startTime).toHaveBeenCalledWith(701);
+    });
+
+    it('a member that answers with no recorded start time is waited on until the timeout', async () => {
+      const kill = vi.fn(table(new Set([701])));
+      expect(await waitForTreeExit(600, { rootPid: 600, members: [{ pid: 701, creationTime: null }] }, 30, { kill, pollMs: 5, startTime: async () => 9 })).toBe(false);
+    });
+  });
 });
 
 describe('collectTree', () => {

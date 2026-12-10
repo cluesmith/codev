@@ -36,6 +36,9 @@ vi.mock('@xterm/xterm', () => {
     onResize = vi.fn();
     onScroll = vi.fn(() => ({ dispose: vi.fn() }));
     registerLinkProvider = vi.fn(() => ({ dispose: vi.fn() }));
+    parser = { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })) };
+    modes = { mouseTrackingMode: 'none' };
+    onWriteParsed = vi.fn(() => ({ dispose: vi.fn() }));
     attachCustomKeyEventHandler = vi.fn();
     cols = 80;
     rows = 24;

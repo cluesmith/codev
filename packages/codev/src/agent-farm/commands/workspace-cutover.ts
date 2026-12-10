@@ -19,6 +19,7 @@ import {
   type CutoverRequest,
   type CutoverResponse,
   type CutoverStartup,
+  type HeldStart,
   type SourceTower,
 } from '@cluesmith/codev-types';
 import { hostPlatform } from '../../lib/platform.js';
@@ -50,6 +51,8 @@ export interface WorkspaceCutoverDeps {
   /** Tower's address book: every workspace it knows, with its path, name and copy state. */
   addressBook?: () => Promise<AddressBookResponse>;
   cutover?: (request: CutoverRequest) => Promise<CutoverResponse>;
+  /** This side's architects Tower holds at the sign-in gate (Spec 2104 S1); null when it does not say. */
+  heldForSignIn?: (workspacePath: string) => Promise<HeldStart[] | null>;
   print?: (line: string) => void;
 }
 
@@ -87,6 +90,19 @@ export function architectMessagesLine(messagesQueued: number): string {
   return `${who} a message saying so, delivered at its next clear prompt.`;
 }
 
+/**
+ * Who is live until the original is stopped (Issue #2147): both sides' architects, except those
+ * Tower holds here until their harness is signed in. `held` null: Tower did not say (an older
+ * Tower, which has no sign-in gate, or no answer), so the line is as before.
+ */
+export function liveArchitectsLines(held: readonly HeldStart[] | null): string[] {
+  if (held === null || held.length === 0) return ["Until then, both sides' architects are live."];
+  return [
+    "Until then, the original's architects are live. Here, Tower holds these until their harness is signed in:",
+    ...held.map((h) => `  Architect '${printable(h.agent)}': ${h.words}.`),
+  ];
+}
+
 const LIST_COMMAND = 'afx workspace list';
 
 // ============================================================================
@@ -100,6 +116,16 @@ function towerAddressBook(port?: number): () => Promise<AddressBookResponse> {
     if (answer.unknownRoute) throw new Error(olderTowerError('has no address book'));
     if (answer.unanswered) throw new Error(`Tower did not answer (${answer.error}). Start it with \`afx workspace start\`, then cut over again.`);
     throw new Error(`Tower could not list its workspaces: ${answer.error}`);
+  };
+}
+
+function towerHeldForSignIn(port?: number): (workspacePath: string) => Promise<HeldStart[] | null> {
+  return async (workspacePath) => {
+    try {
+      return (await new TowerClient({ port }).getWorkspaceStatus(workspacePath))?.heldForSignIn ?? null;
+    } catch {
+      return null;
+    }
   };
 }
 
@@ -242,7 +268,7 @@ export async function workspaceCutover(
   print(SCHEDULE_TIMING_LINE);
   print(architectMessagesLine(answer.messagesQueued));
   print(`Codev did not stop the original on ${tower}. On that machine, stop it: run \`afx workspace stop\` from ${shown}.`);
-  print("Until then, both sides' architects are live.");
+  for (const line of liveArchitectsLines(await (deps.heldForSignIn ?? towerHeldForSignIn(options.port))(answer.workspacePath))) print(line);
   return {
     outcome: 'cut-over', workspacePath: answer.workspacePath, cutoverAt: answer.cutoverAt, messagesQueued: answer.messagesQueued,
     startup: answer.startup ?? null,

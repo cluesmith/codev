@@ -12,10 +12,18 @@
  *   refuse reconnects for `ms`.
  * - `__pty.delivered` and `__pty.writes`: when each data frame reached the
  *   Terminal, and when the Terminal wrote into xterm.
+ *
+ * Issue #2123 additions:
+ * - Each connection's replay is the screen so far, the prompt and the line typed
+ *   (as Tower's snapshot of a session with no newline yet), not the prompt alone.
+ * - `window.__term`: the xterm instance, so a test can read its rows.
  */
 import { createRoot } from 'react-dom/client';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { Terminal } from '../../src/components/Terminal.js';
+// The dashboard's styles (its variables and terminal.css), so a screenshot shows the pane's
+// notes and toolbar as the dashboard draws them (Issue #2149).
+import '../../src/index.css';
 
 const FRAME_CONTROL = 0x00;
 const FRAME_DATA = 0x01;
@@ -31,6 +39,12 @@ const pty = {
   downUntil: 0,
 };
 (window as unknown as { __pty: typeof pty }).__pty = pty;
+
+const open = XTerm.prototype.open;
+XTerm.prototype.open = function (this: XTerm, parent: HTMLElement) {
+  (window as unknown as { __term: XTerm }).__term = this;
+  return open.call(this, parent);
+};
 
 const write = XTerm.prototype.write;
 XTerm.prototype.write = function (this: XTerm, data: string | Uint8Array, callback?: () => void) {
@@ -71,7 +85,7 @@ class FakePtySocket {
     setTimeout(() => {
       this.readyState = FakePtySocket.OPEN;
       this.onopen?.(new Event('open'));
-      this.echo('$ ');
+      this.echo(`$ ${pty.line}`);
       if (sendsReplayComplete) {
         setTimeout(() => this.onmessage?.({ data: frame(FRAME_CONTROL, JSON.stringify({ type: 'replay-complete', payload: {} })) }), 0);
       }

@@ -102,3 +102,46 @@ describe('afx workspace stop against a busy Tower (#1901)', () => {
     expect(mockClearRuntime).toHaveBeenCalledWith('/work/alpha');
   });
 });
+
+// Issue #2176: Tower stopped the workspace, but a session process outlived its kill. The stop is
+// not undone or refused; the process is named, and the command exits non-zero.
+describe('afx workspace stop when a session process was not seen to end (#2176)', () => {
+  it('finishes the stop, names each session process, and exits 1', async () => {
+    const { logger } = await import('../utils/logger.js');
+    vi.mocked(logger.error).mockClear();
+    mockProbe.mockResolvedValue({ state: 'running' });
+    mockDeactivate.mockResolvedValue({
+      ok: true,
+      stopped: [101, 102],
+      sessionProcessesNotEnded: [{ terminalId: 'term-main', pid: 4242, kind: 'architect', name: 'main' }],
+    });
+    const exitCodeBefore = process.exitCode;
+    try {
+      await stop();
+      expect(mockClearRuntime).toHaveBeenCalledWith('/work/alpha');
+      const errors = vi.mocked(logger.error).mock.calls.map(([m]) => String(m));
+      expect(errors).toContain(
+        "architect 'main' (terminal term-main) was stopped, but its session process (pid 4242) was still running after the stop",
+      );
+      expect(errors.some((m) => m.startsWith('The rest of the workspace is stopped.'))).toBe(true);
+      expect(process.exitCode).toBe(1);
+    } finally {
+      process.exitCode = exitCodeBefore;
+    }
+  });
+
+  it('says nothing more and exits 0 when every session process ended', async () => {
+    const { logger } = await import('../utils/logger.js');
+    vi.mocked(logger.error).mockClear();
+    mockProbe.mockResolvedValue({ state: 'running' });
+    mockDeactivate.mockResolvedValue({ ok: true, stopped: [101] });
+    const exitCodeBefore = process.exitCode;
+    try {
+      await stop();
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(exitCodeBefore);
+    } finally {
+      process.exitCode = exitCodeBefore;
+    }
+  });
+});

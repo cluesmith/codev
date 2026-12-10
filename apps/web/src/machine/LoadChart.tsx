@@ -39,11 +39,6 @@ function runPaths(run: ChartRun, x: (t: number) => number, y: (v: number) => num
   return { line, area };
 }
 
-function tickAnchor(at: number, chart: MachineChart): 'start' | 'middle' | 'end' {
-  if (at === chart.end) return 'end';
-  return at - chart.start < (chart.end - chart.start) / 24 ? 'start' : 'middle';
-}
-
 /** How far apart, in the drawing's units, two labels at the right end must be to be read. */
 const LABEL_GAP = 11;
 
@@ -88,7 +83,7 @@ function ChartPicture({ chart }: { chart: MachineChart }) {
         {chart.ticks.map((tick) => (
           <g key={tick.at}>
             <line className="codev-machine-chart__axis" x1={x(tick.at)} x2={x(tick.at)} y1={PLOT.bottom} y2={PLOT.bottom + 3} />
-            <text className="codev-machine-chart__label codev-machine-chart__tick" x={x(tick.at)} y={PLOT.bottom + 14} textAnchor={tickAnchor(tick.at, chart)}>{tick.label}</text>
+            <text className="codev-machine-chart__label codev-machine-chart__tick" x={x(tick.at)} y={PLOT.bottom + 14} textAnchor={tick.anchor}>{tick.label}</text>
           </g>
         ))}
       </g>

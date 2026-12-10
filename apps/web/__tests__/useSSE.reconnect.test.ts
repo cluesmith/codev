@@ -9,7 +9,7 @@
  * codev-tower-key header (advisory GHSA-xvjp-7748-v88v). This test mocks fetch to
  * return a controllable stream and drives SSE frames into it.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import type { DashboardState, OverviewData } from '../src/lib/api.js';
 
@@ -18,7 +18,7 @@ import type { DashboardState, OverviewData } from '../src/lib/api.js';
 interface MockSSEConnection {
   controller: ReadableStreamDefaultController<Uint8Array> | null;
   aborted: boolean;
-  abort: ReturnType<typeof vi.fn>;
+  abort: Mock<() => void>;
 }
 let connections: MockSSEConnection[] = [];
 const encoder = new TextEncoder();
@@ -58,6 +58,7 @@ vi.mock('../src/lib/api.js', () => ({
 
 const MOCK_STATE: DashboardState = {
   architect: null,
+  architects: [],
   builders: [],
   utils: [],
   annotations: [],
@@ -69,6 +70,10 @@ const MOCK_OVERVIEW: OverviewData = {
   backlog: [],
   recentlyClosed: [],
   architects: [],
+  heldCount: 0,
+  mailboxEscalated: false,
+  queuedFeedback: {},
+  feedbackMode: 'forward',
 };
 
 /** Push an SSE `data:` frame into every open connection's stream. */

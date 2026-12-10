@@ -30,7 +30,7 @@ import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
-import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
@@ -399,6 +399,8 @@ export async function inboxShow(id: string, options: InboxShowOptions = {}): Pro
   if (row.reason === 'held-for-release' && row.status === 'held') {
     logger.kv('Release', `a human's decision: afx inbox release ${row.id} ${HUMAN_APPROVAL_FLAG}`);
   }
+  // Issue #2182: the recipient has no running session; the message waits for a resume.
+  if (row.reason === 'no-live-pty' && row.status === 'held') logger.kv('Waits', NO_LIVE_PTY_WAIT);
   // Issue #1482: spelled out rather than shown as the list's `reason:detail` sub-code, because
   // this is the view an operator opens when the sub-code is the thing they do not understand.
   if (row.detail) logger.kv('Detail', `${row.detail} — ${describeDetail(row.detail)}`);

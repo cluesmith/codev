@@ -32,6 +32,18 @@ export const AGENTS_BACKSTOP_MS = 15_000;
 export { DECISIONS_POLL_MS };
 /** The usage read's cadence while the Overview is shown: Tower samples the machine once a minute. */
 export const USAGE_POLL_MS = 60_000;
+/**
+ * The usage read's next read while a quota is still `reading` (#2098): the quota readers answer at
+ * once with their last result and start an attempt that usually ends in about a second, so the
+ * first answer after Tower starts says "reading…". Their own floors keep this from adding calls:
+ * the re-read returns the finished attempt's result.
+ */
+export const USAGE_REREAD_WHILE_READING_MS = 5_000;
+
+/** When the usage read reads next, from its answer: soon while a quota is still being read. */
+export function usageNextReadMs(report: MachineUsageReport): number {
+  return report.usage?.quota.some((q) => q.state === 'reading') ? USAGE_REREAD_WHILE_READING_MS : USAGE_POLL_MS;
+}
 /** A read with no complete answer by then has failed. */
 export const READ_TIMEOUT_MS = 10_000;
 
@@ -273,6 +285,8 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
     path: string;
     isValid: (body: unknown) => body is NonNullable<MachineReadsState[K]['data']>;
     intervalMs: number;
+    /** The next read's delay after a good answer, when it depends on the answer; else `intervalMs`. */
+    nextReadMs?: (data: NonNullable<MachineReadsState[K]['data']>) => number;
     shown: () => boolean;
     absentOn404?: boolean;
   }) {
@@ -305,11 +319,12 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
       if (started === generation) {
         applyResult(options.which, result);
         if (active() && !wanted) {
+          const delay = result.ok && options.nextReadMs ? options.nextReadMs(result.data) : options.intervalMs;
           timer = timers.setTimeout(() => {
             timer = null;
             wanted = true;
             pump();
-          }, options.intervalMs);
+          }, delay);
         }
       }
       pump();
@@ -357,6 +372,7 @@ export function createMachineReads(deps: MachineReadsDeps): MachineReads {
     path: 'api/machine/usage',
     isValid: isMachineUsageReport,
     intervalMs: USAGE_POLL_MS,
+    nextReadMs: usageNextReadMs,
     shown: () => overviewShown,
     absentOn404: true,
   });

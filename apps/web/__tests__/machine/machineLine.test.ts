@@ -123,6 +123,7 @@ describe('thresholds', () => {
   it('warns when Codev Cloud is registered but disconnected', () => {
     expect(warnings(line({ cloud: { registered: true, state: 'disconnected' } }))).toEqual(['Codev Cloud disconnected']);
     expect(warnings(line({ cloud: { registered: true, state: 'auth_failed' } }))).toEqual(['Codev Cloud disconnected: auth failed']);
+    expect(warnings(line({ cloud: { registered: true, state: 'displaced' } }))).toEqual(['Codev Cloud disconnected: another Tower took this registration']);
     expect(warnings(line({ cloud: { registered: true, state: 'connected' } }))).toEqual([]);
     expect(warnings(line({ cloud: { registered: true, state: 'connecting' } }))).toEqual([]);
     expect(warnings(line({ cloud: { registered: false, state: 'disconnected' } }))).toEqual([]);

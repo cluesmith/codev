@@ -13,17 +13,25 @@ const makeOverview = (backlogTitle = 'Fix login bug'): OverviewData => ({
   pendingPRs: [],
   backlog: [
     {
-      number: 42,
+      id: '42',
       title: backlogTitle,
+      url: 'https://example.com/issues/42',
       type: 'bug',
       priority: 'high',
+      area: 'Uncategorized',
       hasSpec: false,
+      hasPlan: false,
+      hasReview: false,
       hasBuilder: false,
       createdAt: '2026-02-10T12:00:00Z',
     },
   ],
   recentlyClosed: [],
   architects: [],
+  heldCount: 0,
+  mailboxEscalated: false,
+  queuedFeedback: {},
+  feedbackMode: 'forward',
 });
 
 // Mock api module — control what fetchOverview returns per call
