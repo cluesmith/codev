@@ -771,9 +771,11 @@ export function runGlobalMigrations(
   // registration, which is exactly what it meant. No role grant exists afterwards. The rest is
   // additive: each ADD COLUMN is gated on PRAGMA table_info, as v16 to v24 are, and the new table
   // comes from its shared text. A database still below v21 gets all of it from v21's PEER_SCHEMA,
-  // and this step then finds it present (as v24 finds v23's table). The gating is by column
-  // presence, so renumbering this step is safe. One transaction: a failure leaves neither the
-  // rebuilt table, a column, the new table nor the marker.
+  // and this step then finds it present (as v24 finds v23's table). Inside, the gating is by column
+  // presence, so moving this step to a later number is safe. Its number must be its own, though:
+  // the step runs only while marker 27 is absent, so another step recording 27 would skip it whole
+  // (peer-storage-migration.test.ts fails when two steps record one number). One transaction: a
+  // failure leaves neither the rebuilt table, a column, the new table nor the marker.
   const v27 = db.prepare('SELECT version FROM _migrations WHERE version = 27').get();
   if (!v27) {
     db.transaction(() => {

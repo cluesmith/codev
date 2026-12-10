@@ -546,6 +546,18 @@ describe('migration v27 on a database a Codev 4.0.0 install made', () => {
     expect(columnNames(db, 'peer_grants').filter((c) => c === 'subject')).toHaveLength(1);
     expect(columnNames(db, 'peer_towers').filter((c) => c === 'roles')).toHaveLength(1);
   });
+
+  it('every step records its own number, once: two steps sharing one cannot merge unnoticed', () => {
+    // Each step runs only while its marker is absent, so a second step written under a number that
+    // another already records would be skipped whole on every database that ran the first: v27's
+    // rebuild included, which `listGrants` would then fail on. Two projects can both take the next
+    // free number on their branches; this fails the merge that brings them together.
+    const source = readFileSync(join(REPO_ROOT, 'packages/codev/src/agent-farm/db/migrations.ts'), 'utf8');
+    const recorded = [...source.matchAll(/INSERT INTO _migrations \(version\) VALUES \((\d+)\)/g)].map((m) => Number(m[1]));
+    const shared = recorded.filter((n, i) => recorded.indexOf(n) !== i);
+    expect(shared, `steps sharing a number: ${shared.join(', ')}`).toEqual([]);
+    expect([...recorded].sort((x, y) => x - y)).toEqual(Array.from({ length: GLOBAL_CURRENT_VERSION - 1 }, (_, i) => i + 2));
+  });
 });
 
 // ===========================================================================
