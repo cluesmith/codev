@@ -20,9 +20,9 @@ import {
 import { readPrStates } from '../../lib/pr-state-read.js';
 import { gatherBuilderActivity, type BuilderActivity } from '../lib/builder-activity.js';
 import type { Builder } from '../types.js';
-import type { OverviewBuilder, OverviewData } from '@cluesmith/codev-types';
+import type { OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
 import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
-import { firstRunWords } from '@cluesmith/codev-sdk/hold-verdict';
+import { isRecognisedScreen, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
@@ -205,7 +205,7 @@ async function buildLiveViews(
       porch: porch.get(builder.worktree) ?? { phase: null, gate: null, gatePrNote: null },
       terminal: { live: overview ? live !== undefined : null, lastDataAt: live?.lastDataAt ?? null },
       heldCount: live?.heldCount ?? 0,
-      waiting: firstRunWaiting(overview, builder.id),
+      waiting: screenWaiting(live?.agentState) ?? heldScreenWaiting(overview, builder.id),
       activity: activity?.get(builder.id) ?? null,
     });
   }
@@ -213,12 +213,27 @@ async function buildLiveViews(
 }
 
 /**
- * Spec 2104 (F1): the words for the harness first-run screen `agent`'s held mail waits on, read
- * from the gate detail on its newest held row (`OverviewData.heldDetails`); null when it names
- * none, or when Tower could not be asked.
+ * Spec 2104 (F1), Issue #2146: the words for the first-run screen or dialog `agent`'s held mail
+ * waits on, read from the gate detail on its newest held row (`OverviewData.heldDetails`); null
+ * when it names none, or when Tower could not be asked.
  */
-function firstRunWaiting(overview: OverviewData | null, agent: string): string | null {
-  return firstRunWords(overview?.heldDetails?.[agent.toLowerCase()]);
+function heldScreenWaiting(overview: OverviewData | null, agent: string): string | null {
+  return recognisedScreenWords(overview?.heldDetails?.[agent.toLowerCase()]);
+}
+
+/**
+ * Issue #2146: the words for the dialog or first-run screen Tower reads on an agent's screen now,
+ * from its served state, mail or no mail; null when it shows none.
+ */
+function screenWaiting(agentState: ServedAgentState | null | undefined): string | null {
+  const detail = agentState?.needsInput;
+  return detail?.kind === 'dialog' ? (detail.summary ?? null) : null;
+}
+
+/** Issue #2146: the words for what architect `name` waits at, from its served state, else its held mail. */
+function architectWaiting(overview: OverviewData | null, name: string): string | null {
+  const served = overview?.architects?.find((a) => (a.name ?? 'main') === name)?.agentState;
+  return screenWaiting(served) ?? heldScreenWaiting(overview, name);
 }
 
 /** `"6m ago"` / `"just now"` for an ISO time; `"unknown"` when it cannot be read. */
@@ -253,13 +268,18 @@ function gateCell(porch: PorchState): string {
  * the reachable surface that names it and the fix; escalation was previously SSE/log-only.
  * Reuses the overview payload (`heldCount` / `mailboxEscalated`) — no re-derivation.
  */
-function renderMailboxSummary(heldCount: number, escalated: boolean): void {
+function renderMailboxSummary(heldCount: number, escalated: boolean, atScreen: boolean): void {
   if (heldCount === 0) {
     logger.kv('Held messages', chalk.gray('none'));
     return;
   }
   logger.kv('Held messages', escalated ? chalk.yellow(`${heldCount} (escalated)`) : String(heldCount));
-  if (escalated) {
+  if (escalated && atScreen) {
+    // Issue #2146: some wait at a dialog or first-run screen (the ↳ lines name it), where an
+    // interrupt's keys would answer it for the person, so this names no interrupt at all.
+    logger.info('  Messages have been held past their escalation age; some wait at a screen only a person answers (the ↳ lines above).');
+    logger.info(`  A person answers it in that agent's terminal; send it no keys.   ·   Inspect: ${chalk.cyan('afx inbox')}`);
+  } else if (escalated) {
     logger.info('  Messages have been held past their escalation age — a stuck composer may be starving delivery.');
     logger.info(`  Inspect: ${chalk.cyan('afx inbox')}   ·   clear a stuck composer: ${chalk.cyan('afx interrupt <id>')}`);
   }
@@ -467,7 +487,7 @@ function emitStatusJson(params: {
     heldForSignIn,
     signInNotChecked,
     ownerFilter: ownerFilter ?? null,
-    architects: architects.map((a) => ({ name: a.name ?? 'main', waiting: firstRunWaiting(overview, a.name ?? 'main') })),
+    architects: architects.map((a) => ({ name: a.name ?? 'main', waiting: architectWaiting(overview, a.name ?? 'main') })),
     builders: visible.map((b) => ({
       id: b.id,
       name: b.name,
@@ -662,7 +682,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
             const termId = ` terminal=${termIdValue}`;
             logger.info(`  ${chalk.cyan(name)} (${pid}${port}${termId})`);
             // Spec 2104 (F1): the first-run screen its held mail waits on, by name.
-            const waiting = firstRunWaiting(overview, term.architectName || 'main');
+            const waiting = architectWaiting(overview, term.architectName || 'main');
             if (waiting) logger.info(`    ${chalk.yellow(`↳ ${waiting}`)}`);
           }
         }
@@ -712,7 +732,11 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       }
       renderHolds(holds);
       logger.blank();
-      renderMailboxSummary(mailboxSummary.heldCount, mailboxSummary.escalated);
+      renderMailboxSummary(
+        mailboxSummary.heldCount,
+        mailboxSummary.escalated,
+        Object.values(overview?.heldDetails ?? {}).some((detail) => isRecognisedScreen(detail)),
+      );
       // Spec 1967: remote messaging in one line: the switch, peers online, and this
       // workspace's mail held for release and waiting for a peer.
       await renderRemoteMessagingLine(client, overview);

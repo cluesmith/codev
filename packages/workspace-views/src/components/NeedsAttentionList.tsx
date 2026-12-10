@@ -1,5 +1,5 @@
-import { deriveAttention } from '@cluesmith/codev-sdk/builder-helpers';
-import type { OverviewPR, OverviewBuilder, ArchitectState } from '@cluesmith/codev-types';
+import { deriveAttention, describeNeedsInput } from '@cluesmith/codev-sdk/builder-helpers';
+import type { OverviewPR, OverviewBuilder, ArchitectState, NeedsInputDetail } from '@cluesmith/codev-types';
 import { issueRef } from '../lib/issueIds.js';
 import { hostLinkClick } from '../lib/links.js';
 
@@ -18,6 +18,8 @@ interface AttentionItem {
   title: string;
   kind: string;
   kindClass: string;
+  /** The kind in full words, shown on hover (Issue #2146: what a dialog asks, and who answers). */
+  kindDetail?: string;
   waitingSince: string;
   url?: string;
 }
@@ -165,9 +167,18 @@ export function buildItems(
   return items;
 }
 
-/** The row kind and class for an agent's wait. */
-function agentKind(state: 'needs-input' | 'dead'): { kind: string; kindClass: string } {
+/**
+ * The row kind and class for an agent's wait. Issue #2146: an agent Tower reads at a dialog only a
+ * person answers says so, with the dialog's words on hover.
+ */
+function agentKind(
+  state: 'needs-input' | 'dead',
+  needsInput: NeedsInputDetail | undefined,
+): { kind: string; kindClass: string; kindDetail?: string } {
   if (state === 'dead') return { kind: 'Agent exited', kindClass: 'attention-kind--dead' };
+  if (needsInput?.kind === 'dialog') {
+    return { kind: 'At a dialog', kindClass: 'attention-kind--needs-input', kindDetail: describeNeedsInput(needsInput) };
+  }
   return { kind: 'Needs input', kindClass: 'attention-kind--needs-input' };
 }
 
@@ -192,7 +203,7 @@ function agentItems(builders: OverviewBuilder[], architects: ArchitectState[], n
       key: `agent-${wait.builderId}`,
       issueOrPR: wait.issueId ? issueRef(wait.issueId) : wait.builderId,
       title: wait.issueTitle || wait.builderId,
-      ...agentKind(wait.state),
+      ...agentKind(wait.state, builders.find((b) => b.id === wait.builderId)?.agentState?.needsInput),
       waitingSince: wait.since ?? fallbackSince,
     });
   }
@@ -201,7 +212,7 @@ function agentItems(builders: OverviewBuilder[], architects: ArchitectState[], n
       key: `architect-${architect.architect}`,
       issueOrPR: 'architect',
       title: architect.architect,
-      ...agentKind(architect.state),
+      ...agentKind(architect.state, architects.find((a) => a.name === architect.architect)?.agentState?.needsInput),
       waitingSince: architect.since ?? fallbackSince,
     });
   }
@@ -222,7 +233,7 @@ export function NeedsAttentionList({ prs, builders, architects = [], onOpenExter
           <>
             <span className="attention-row-id">{item.issueOrPR}</span>
             <span className="attention-row-title">{item.title}</span>
-            <span className={`attention-row-kind ${item.kindClass}`}>{item.kind}</span>
+            <span className={`attention-row-kind ${item.kindClass}`} title={item.kindDetail}>{item.kind}</span>
             <span className="attention-row-age">{timeAgo(item.waitingSince)}</span>
           </>
         );

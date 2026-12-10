@@ -28,6 +28,7 @@ import * as mailbox from '../db/mailbox.js';
 import { MAX_MESSAGE_BYTES, MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
+import { describeNeedsInput, isAtDialog } from '@cluesmith/codev-sdk/builder-helpers';
 // Issue #1473: a REAL PtySession for the raw-write route test. The claim under test is that the
 // route's bytes reach the gate's input signal, and a session double cannot make that claim —
 // it would only assert what the double was written to do.
@@ -2502,6 +2503,67 @@ describe('tower-routes', () => {
       expect(parsed.architects.map((a: { name: string }) => a.name)).toEqual(['main', 'vscode']);
     });
 
+    it('serves an agent whose mirrored screen really shows the account dialog as needs-input (Issue #2146)', async () => {
+      // The production path end to end: real screen mirrors fed the recorded dialog bytes, the real
+      // live-agent projection, the overview payload. Nothing here mocks the served state.
+      const dialogs = path.join(import.meta.dirname, 'fixtures', 'dialogs');
+      const mirror = async (file: string, cols: number, rows: number) => {
+        const gateScreen = new SessionScreen(cols, rows);
+        gateScreen.feed(fs.readFileSync(path.join(dialogs, file), 'utf8'));
+        await gateScreen.read();
+        return gateScreen;
+      };
+      const drawnAt = Date.parse('2026-12-09T21:40:00Z');
+      const claudeSession = (gateScreen: SessionScreen) => ({
+        pid: 100, lastDataAt: drawnAt, command: 'claude', launchArgs: [] as string[], cwd: '/srv/dialog-fixture/ws', gateScreen,
+      });
+      const sessions = new Map([
+        ['t-main', claudeSession(await mirror('claude-account-dialog-98x46.txt', 98, 46))],
+        ['t-42', claudeSession(await mirror('claude-account-dialog-168x83.txt', 168, 83))],
+        // The same words quoted above a live composer mid-turn: not the dialog.
+        ['t-43', claudeSession(await mirror('claude-account-dialog-quoted-168x83.negative.txt', 168, 83))],
+      ]);
+      mockGetRehydratedTerminalsEntry.mockResolvedValueOnce({
+        architects: new Map([['main', 't-main']]),
+        builders: new Map([['bugfix-42', 't-42'], ['bugfix-43', 't-43']]),
+        shells: new Map(),
+        fileTabs: new Map(),
+      });
+      mockGetTerminalManager.mockReturnValue({ getSession: (id: string) => sessions.get(id) });
+      mockIsSessionPersistent.mockReturnValue(false);
+      mockOverviewGetOverview.mockResolvedValueOnce({
+        builders: [
+          { id: 'bugfix-42', issueNumber: 42, roleId: 'bugfix-42', blocked: null, blockedSince: null, phase: 'fix', lastDataAt: null },
+          { id: 'bugfix-43', issueNumber: 43, roleId: 'bugfix-43', blocked: null, blockedSince: null, phase: 'fix', lastDataAt: null },
+        ],
+        pendingPRs: [],
+        backlog: [],
+      });
+
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(makeReq('GET', '/api/overview?workspace=/test/workspace'), res, makeCtx());
+
+      expect(statusCode()).toBe(200);
+      const parsed = JSON.parse(body());
+      const atDialog = {
+        state: 'needs-input',
+        since: '2026-12-09T21:40:00.000Z',
+        source: 'tower',
+        needsInput: { kind: 'dialog', summary: expect.stringContaining('asks which account') },
+      };
+      const builder = (roleId: string) => parsed.builders.find((b: { roleId: string }) => b.roleId === roleId);
+      expect(builder('bugfix-42').agentState).toMatchObject(atDialog);
+      expect(parsed.architects[0]).toMatchObject({ name: 'main', agentState: atDialog });
+      // What every surface words it by: the sdk reads the served state as an agent at a dialog.
+      expect(isAtDialog(builder('bugfix-42'))).toBe(true);
+      expect(describeNeedsInput(builder('bugfix-42').agentState.needsInput)).toBe(
+        'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal',
+      );
+      // The quoted words are not the dialog: that builder is not served as at one.
+      expect(builder('bugfix-43').agentState?.needsInput?.kind).not.toBe('dialog');
+      expect(isAtDialog(builder('bugfix-43'))).toBe(false);
+    });
+
     it('emits an empty architect roster when the workspace has no architects (Issue 1104)', async () => {
       mockGetRehydratedTerminalsEntry.mockResolvedValueOnce({
         architects: new Map(),
@@ -3042,6 +3104,171 @@ describe('tower-routes', () => {
       expect(statusCode()).toBe(503);
       expect(JSON.parse(body()).error).toBe('TERMINAL_NOT_WRITABLE');
       expect(mockWrite).not.toHaveBeenCalled();
+    });
+
+    // Issue #2146: an ESC (afx interrupt, afx refresh --interrupt-first) or a ^C + message + Enter
+    // (afx send --interrupt) into Claude Code's account dialog answers it for the person: Esc and
+    // the preselected Enter both end the session. Tower refuses unless the sender forces it.
+    describe('a target at a dialog only a person answers (Issue #2146)', () => {
+      const ACCOUNT_DIALOG = fs.readFileSync(
+        path.join(import.meta.dirname, 'fixtures', 'dialogs', 'claude-account-dialog-98x46.txt'),
+        'utf8',
+      );
+
+      async function atDialog(write: (data: string) => void) {
+        const gateScreen = new SessionScreen(98, 46);
+        gateScreen.feed(ACCOUNT_DIALOG);
+        await gateScreen.read();
+        return {
+          id: 'term-dialog', write: (data: string) => { write(data); return true; }, pid: 1234, status: 'running' as const,
+          writable: true, isUserIdle: () => true, composing: false, command: 'claude', launchArgs: [] as string[],
+          cwd: '/tmp/ws', gateScreen, lastDataAt: 0,
+        };
+      }
+
+      async function send(options: Record<string, unknown>, write: (data: string) => void) {
+        mockParseJsonBody.mockResolvedValue({ to: '2146', message: '\x1b', workspace: '/tmp/ws', options });
+        mockResolveTarget.mockReturnValue({ terminalId: 'term-dialog', workspacePath: '/tmp/ws', agent: 'builder-bugfix-2146' });
+        const session = await atDialog(write);
+        mockGetTerminalManager.mockReturnValue({ getSession: () => session, listSessions: () => [] });
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        return { status: statusCode(), parsed: JSON.parse(body()) };
+      }
+
+      it('refuses an ESC, writes nothing, and says what to do instead before naming --force', async () => {
+        const mockWrite = vi.fn();
+        const { status, parsed } = await send({ escape: true }, mockWrite);
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(parsed.message).toContain("Not sent: 'builder-bugfix-2146' is waiting at a Claude Code dialog: it asks which account");
+        expect(parsed.message).toContain('Enter (which takes the preselected Exit) or Esc ends the session');
+        expect(parsed.message).toContain('Instead, open its terminal');
+        expect(parsed.message.endsWith('To send the ESC anyway, repeat with --force.')).toBe(true);
+        expect(mockWrite).not.toHaveBeenCalled();
+      });
+
+      it('refuses an interrupt (^C, the message, Enter) the same way', async () => {
+        const mockWrite = vi.fn();
+        const { status, parsed } = await send({ interrupt: true }, mockWrite);
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(parsed.message).toContain('Sent without --interrupt, the message waits and is delivered once they have.');
+        expect(parsed.message.endsWith('To send the interrupt anyway, repeat with --force.')).toBe(true);
+        expect(mockWrite).not.toHaveBeenCalled();
+      });
+
+      it('writes the ESC when the sender forces it', async () => {
+        const mockWrite = vi.fn();
+        const { status, parsed } = await send({ escape: true, force: true }, mockWrite);
+        expect(status).toBe(200);
+        expect(parsed.ok).toBe(true);
+        expect(mockWrite.mock.calls[0][0]).toBe('\x1b');
+      });
+
+      // CMAP (codex): the screen is read again inside the per-terminal lock, right before the
+      // write, so a dialog that appears while the keys wait behind another submission still stops
+      // them. The agent starts mid-turn (the recorded dialog lines quoted above its live composer,
+      // which the gate reads as a clean prompt), and the recorded dialog draws during the wait.
+      const fixture = (name: string) =>
+        fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'dialogs', name), 'utf8');
+
+      async function dialogDuringLockWait(
+        options: Record<string, unknown>,
+        during: { dialog: boolean; parsed: boolean } = { dialog: true, parsed: true },
+      ) {
+        const gateScreen = new SessionScreen(168, 83);
+        gateScreen.feed(fixture('claude-account-dialog-quoted-168x83.negative.txt'));
+        let preChecked!: () => void;
+        const preCheck = new Promise<void>((r) => { preChecked = r; });
+        const read = gateScreen.read.bind(gateScreen);
+        let reads = 0;
+        gateScreen.read = async () => {
+          const view = await read();
+          if (++reads === 1) preChecked();
+          return view;
+        };
+        const mockWrite = vi.fn();
+        const session = {
+          id: 'term-dialog', write: (data: string) => { mockWrite(data); return true; }, pid: 1234, status: 'running' as const,
+          writable: true, isUserIdle: () => true, composing: false, command: 'claude', launchArgs: [] as string[],
+          cwd: '/tmp/ws', gateScreen, lastDataAt: 0,
+        };
+        mockParseJsonBody.mockResolvedValue({ to: '2146', message: 'stop and report', workspace: '/tmp/ws', options });
+        mockResolveTarget.mockReturnValue({ terminalId: 'term-dialog', workspacePath: '/tmp/ws', agent: 'builder-bugfix-2146' });
+        mockGetTerminalManager.mockReturnValue({ getSession: () => session, listSessions: () => [] });
+
+        // Another submission holds the terminal's lock until released.
+        let releaseLock!: () => void;
+        const lockHeld = new Promise<void>((r) => { releaseLock = r; });
+        void submitToSession('term-dialog', () => 1, { sleep: () => lockHeld });
+
+        const { res, statusCode, body } = makeRes();
+        const handled = handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        await preCheck; // the screen was read before the lock: no dialog yet
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        if (during.dialog) gateScreen.feed(fixture('claude-account-dialog-168x83.txt'));
+        if (during.parsed) await read(); // else its bytes are still unparsed when the lock frees
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        expect(mockWrite).not.toHaveBeenCalled();
+        releaseLock();
+        await handled;
+        return { status: statusCode(), parsed: JSON.parse(body()), mockWrite };
+      }
+
+      it('refuses an ESC when the dialog appears while it waits for the lock, and writes nothing', async () => {
+        const { status, parsed, mockWrite } = await dialogDuringLockWait({ escape: true });
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(mockWrite).not.toHaveBeenCalled();
+      });
+
+      it('refuses an ESC when the dialog arrives during the wait and is not yet parsed when the lock frees (CMAP)', async () => {
+        const { status, parsed, mockWrite } = await dialogDuringLockWait({ escape: true }, { dialog: true, parsed: false });
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(parsed.message).toContain('waiting at a Claude Code dialog');
+        expect(mockWrite).not.toHaveBeenCalled();
+      });
+
+      it('writes the ESC when no dialog appears during the wait', async () => {
+        const { status, mockWrite } = await dialogDuringLockWait({ escape: true }, { dialog: false, parsed: false });
+        expect(status).toBe(200);
+        expect(mockWrite.mock.calls[0][0]).toBe('\x1b');
+      });
+
+      it('refuses, saying so, when the screen never stays still enough to read, and never takes it for clear', async () => {
+        const gateScreen = new SessionScreen(168, 83);
+        gateScreen.feed(fixture('claude-account-dialog-quoted-168x83.negative.txt'));
+        gateScreen.peek = () => null; // always mid-parse when the lock comes free
+        const mockWrite = vi.fn();
+        const session = {
+          id: 'term-dialog', write: (data: string) => { mockWrite(data); return true; }, pid: 1234, status: 'running' as const,
+          writable: true, isUserIdle: () => true, composing: false, command: 'claude', launchArgs: [] as string[],
+          cwd: '/tmp/ws', gateScreen, lastDataAt: 0,
+        };
+        mockParseJsonBody.mockResolvedValue({ to: '2146', message: '\x1b', workspace: '/tmp/ws', options: { escape: true } });
+        mockResolveTarget.mockReturnValue({ terminalId: 'term-dialog', workspacePath: '/tmp/ws', agent: 'builder-bugfix-2146' });
+        mockGetTerminalManager.mockReturnValue({ getSession: () => session, listSessions: () => [] });
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        expect(statusCode()).toBe(409);
+        const parsed = JSON.parse(body());
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(parsed.message).toContain("screen kept changing, so Tower could not read it");
+        expect(parsed.message.endsWith('To send the ESC without that check, repeat with --force.')).toBe(true);
+        expect(mockWrite).not.toHaveBeenCalled();
+      });
+
+      it('refuses an interrupt the same way, and leaves no row claiming a delivery', async () => {
+        const rows = () => sendDbHolder.db.prepare('SELECT * FROM mailbox').all() as DbMailbox[];
+        const before = rows().length;
+        const { status, parsed, mockWrite } = await dialogDuringLockWait({ interrupt: true });
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(mockWrite).not.toHaveBeenCalled();
+        expect(rows().length).toBe(before);
+      });
     });
 
     it('leaves normal sends unaffected when escape is absent (Spec 1273 regression guard)', async () => {

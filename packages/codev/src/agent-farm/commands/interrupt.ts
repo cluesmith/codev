@@ -68,6 +68,9 @@ export async function interrupt(options: InterruptOptions): Promise<void> {
       fromWorkspace: workspace,
       escape: true,
       noEnter: options.noEnter,
+      // Issue #2146: without it Tower refuses an ESC into a dialog only a person answers, and its
+      // refusal (what the screen is, what to do instead) is what this command then prints.
+      force: options.force,
     });
 
     if (!result.ok) {

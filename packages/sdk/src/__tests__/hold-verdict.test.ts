@@ -14,6 +14,9 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
+  DIALOGS,
+  dialogGateDetail,
+  dialogOfDetail,
   FIRST_RUN_SCREENS,
   firstRunGateDetail,
   firstRunScreenOfDetail,
@@ -23,7 +26,10 @@ import {
   HELD_FOR_RELEASE,
   isFirstRunScreen,
   isUnverifiableVerdict,
+  isRecognisedScreen,
   isUnverifiedScreen,
+  recognisedScreenKeys,
+  recognisedScreenWords,
   REDRAW_REMEDY,
   type FirstRunScreen,
 } from '../hold-verdict.js';
@@ -165,5 +171,42 @@ describe('Spec 2104 F1 — first-run screens: their gate details, words and verd
 
   it('isUnverifiableVerdict is false for each: a first-run screen clears once a person answers it', () => {
     for (const screen of FIRST_RUN_SCREENS) expect(isUnverifiableVerdict('busy', DETAILS[screen])).toBe(false);
+  });
+});
+
+describe('Issue #2146 — dialogs: their gate details, words and verdict class', () => {
+  it('each dialog has its own detail, read back to the dialog, and nothing else reads as one', () => {
+    expect(DIALOGS.map((d) => dialogGateDetail(d))).toEqual(['dialog:account', 'dialog']);
+    for (const dialog of DIALOGS) expect(dialogOfDetail(dialogGateDetail(dialog))).toBe(dialog);
+    for (const other of ['user-text', 'no-composer-marker', 'first-run:folder-trust', 'sign-in', 'dialog:unknown', null, undefined]) {
+      expect(dialogOfDetail(other)).toBeNull();
+    }
+  });
+
+  it('a dialog and a first-run screen are both screens only a person answers; a person typing is not', () => {
+    expect(isRecognisedScreen('dialog:account')).toBe(true);
+    expect(isRecognisedScreen('dialog')).toBe(true);
+    expect(isRecognisedScreen('first-run:folder-trust')).toBe(true);
+    expect(isRecognisedScreen('user-text')).toBe(false);
+    expect(isRecognisedScreen(null)).toBe(false);
+  });
+
+  it('words each: what the dialog asks, and that a person chooses in its terminal', () => {
+    for (const dialog of DIALOGS) {
+      const words = recognisedScreenWords(dialogGateDetail(dialog))!;
+      expect(words).toMatch(/^waiting at a Claude Code dialog/);
+      expect(words).toMatch(/a person must choose in its terminal$/);
+      expect(formatVerdict('busy', dialogGateDetail(dialog))).toBe(`busy:dialog (${words})`);
+      expect(isUnverifiableVerdict('busy', dialogGateDetail(dialog))).toBe(false);
+    }
+    expect(recognisedScreenWords('user-text')).toBeNull();
+  });
+
+  it('says what a key would do at each, and suggests none', () => {
+    expect(recognisedScreenKeys('dialog:account')).toContain('Enter (which takes the preselected Exit) or Esc ends the session');
+    expect(recognisedScreenKeys('dialog')).toContain('Enter takes whichever choice is selected and Esc exits or cancels the dialog');
+    for (const detail of ['dialog:account', 'dialog', 'first-run:folder-trust', 'sign-in']) {
+      expect(recognisedScreenKeys(detail)).not.toMatch(/afx|--force/);
+    }
   });
 });

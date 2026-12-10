@@ -395,6 +395,28 @@ describe('NeedsAttentionList buildItems — agent rows (Spec 1595)', () => {
     const builders = [makeBuilder({ id: 'b-1', blocked: 'plan review', blockedGate: 'plan-approval', blockedSince, agentState: served('needs-input') })];
     expect(buildItems([], builders, [], NOW).map(i => i.key)).toEqual(['gate-b-1']);
   });
+
+  // Issue #2146: Tower's own needs-input for an agent at a dialog only a person answers.
+  const DIALOG = 'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal';
+  function atDialog(): ServedAgentState {
+    return { ...served('needs-input'), source: 'tower', needsInput: { kind: 'dialog', summary: DIALOG } };
+  }
+
+  it('names a builder or architect at a dialog as such, with the dialog in words on hover', () => {
+    const builders = [makeBuilder({ id: 'b-1', issueId: '1', issueTitle: 'one', lastDataAt: fresh, agentState: atDialog() })];
+    const architects = [{ ...architect('main', 'needs-input'), agentState: atDialog() }];
+    const items = buildItems([], builders, architects, NOW);
+    expect(items.map(i => [i.key, i.kind, i.kindClass, i.kindDetail])).toEqual([
+      ['agent-b-1', 'At a dialog', 'attention-kind--needs-input', DIALOG],
+      ['architect-main', 'At a dialog', 'attention-kind--needs-input', DIALOG],
+    ]);
+  });
+
+  it('lists a builder at a dialog even beside its porch gate: it cannot act on the gate until a person chooses', () => {
+    const blockedSince = new Date(NOW - 60 * 60_000).toISOString();
+    const builders = [makeBuilder({ id: 'b-1', blocked: 'plan review', blockedGate: 'plan-approval', blockedSince, agentState: atDialog() })];
+    expect(buildItems([], builders, [], NOW).map(i => [i.key, i.kind])).toEqual([['gate-b-1', 'plan review'], ['agent-b-1', 'At a dialog']]);
+  });
 });
 
 describe('NeedsAttentionList buildItems — follow-on PRs (Spec 1229, contract 11)', () => {
