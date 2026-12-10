@@ -12,6 +12,7 @@
 import type Database from 'better-sqlite3';
 import {
   PEER_MESSAGE_LIFETIME_MS,
+  type PeerCoordinatorChangeView,
   type PeerLogEntry,
   type PeerMarkView,
   type PeerOutboxMessage,
@@ -23,6 +24,7 @@ import { outboxHoldReason, readPeerMarks, type Outbox, type PeerMark } from './o
 import {
   countHeldOutboxBySender,
   getOutboxMany,
+  listCoordinatorChanges,
   listHeldOutbox,
   listRecords,
   listTowerNames,
@@ -210,18 +212,40 @@ export function logEntryView(record: PeerRecordRow, nameOf: PeerNamer, sent: Rea
     payloadSize: record.payloadSize,
     outcome: record.outcome,
     reason: record.reason,
+    read: record.queryWhat ?? null,
+    answerSize: record.answerSize ?? null,
+    admittedBy: record.admittedBy ?? null,
     message,
   };
 }
 
-/** The record, newest first, at most `limit` rows, a peer's when `peerTowerId` is given; and whether older rows exist. */
+/**
+ * The record, newest first, at most `limit` rows, a peer's when `peerTowerId` is given; whether
+ * older rows exist; and the changes of the account's coordinator in the window those rows cover
+ * (Spec 2125): since the oldest row shown when older ones exist, else all of them, at most `limit`,
+ * and with `peerTowerId` only those that Tower was part of.
+ */
 export function readLog(
   db: Database.Database,
   options: { peerTowerId?: string; limit: number },
-): { entries: PeerLogEntry[]; truncated: boolean } {
+): { entries: PeerLogEntry[]; truncated: boolean; coordinatorChanges: PeerCoordinatorChangeView[] } {
   const records = listRecords(db, { peerTowerId: options.peerTowerId, limit: options.limit + 1 });
   const nameOf = peerNamer(db);
   const shown = records.slice(0, options.limit);
+  const truncated = records.length > options.limit;
   const sent = getOutboxMany(db, [...new Set(shown.filter(namesSentMessage).map((record) => record.messageId))]);
-  return { entries: shown.map((record) => logEntryView(record, nameOf, sent)), truncated: records.length > options.limit };
+  const since = truncated ? shown[shown.length - 1].at : undefined;
+  const changes = listCoordinatorChanges(db, { since, towerId: options.peerTowerId, limit: options.limit });
+  return {
+    entries: shown.map((record) => logEntryView(record, nameOf, sent)),
+    truncated,
+    coordinatorChanges: changes.map((change) => ({
+      at: change.at,
+      from: change.from === null ? null : printable(nameOf(change.from.towerId) ?? change.from.slug),
+      fromTowerId: change.from?.towerId ?? null,
+      to: change.to === null ? null : printable(nameOf(change.to.towerId) ?? change.to.slug),
+      toTowerId: change.to?.towerId ?? null,
+      source: change.source,
+    })),
+  };
 }

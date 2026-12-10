@@ -191,7 +191,13 @@ what that Tower is worth.
 
 `afx peer on`, `afx peer grant` and `afx inbox release` let another machine write into an agent's
 prompt: each is the human's decision, carried like a gate. Don't run one on your own authority;
-run it, with `--a-human-explicitly-approved-this`, only on the human's explicit word.
+run it, with `--a-human-explicitly-approved-this`, only on the human's explicit word. The account's
+coordinator question is the human's alone, never relayed: don't answer it at `afx tower connect`,
+pass `--allow-coordinator` or `--deny-coordinator`, or run `afx peer coordinator allow`.
+
+`afx machine --tower <tower>`, `afx machine agents --tower <tower>` and `afx machine decisions
+--tower <tower>` read another of the owner's Towers that grants it: its machine, its agents and
+gates, its open decisions. Never terminal contents, transcripts or message bodies.
 
 ## When a builder is blocked
 

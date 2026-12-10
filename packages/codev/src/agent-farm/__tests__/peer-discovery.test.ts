@@ -15,7 +15,8 @@
  * - the limit: the 11th answered query in a minute from one peer is `rate-limited`, with the
  *   seconds left in that minute; the next minute answers again; another peer, and refused
  *   queries, are not counted against it;
- * - an answer over 65 536 bytes is trimmed, in order, and marked `truncated`;
+ * - an answer over 65 536 bytes is trimmed, in order, and marked `truncated`; a read is paged
+ *   instead (Spec 2125), each page under the cap and its cursor checked;
  * - the inbound record of each query, without addresses.
  *
  * At the sending Tower, `Sender.show` with a scripted cloud client and peer list:
@@ -35,16 +36,24 @@
  * And `GET /api/peer/show` with `afx peer show`, through the SDK's own client.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { TowerClient } from '@cluesmith/codev-sdk/tower-client';
-import { PEER_MAX_ANSWER_BYTES, type PeerCloudRelay, type PeerListingTower, type PeerStatement, type PeerWireAddress } from '@cluesmith/codev-types';
+import {
+  PEER_MAX_ANSWER_BYTES,
+  type PeerCloudRelay,
+  type PeerListingTower,
+  type PeerReadResult,
+  type PeerStatement,
+  type PeerWireAddress,
+} from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import { classifyRelayAnswer, encodeMessagePayload, encodeQueryPayload, type ClassifiedAnswer } from '../peer/contract.js';
-import { QUERIES_PER_PEER_PER_MINUTE, type DiscoveryWorkspace } from '../peer/discovery.js';
+import { classifyRelayAnswer, encodeMessagePayload, encodeQueryPayload, type ClassifiedAnswer, type ReadQuery } from '../peer/contract.js';
+import { QUERIES_PER_PEER_PER_MINUTE, READ_BUILD_MS, READ_BUSY_RETRY_AFTER_SEC, type DiscoveryWorkspace } from '../peer/discovery.js';
+import { joinReadPages, projectAgents, type PeerReadSources } from '../peer/reads.js';
 import type { GrantWorld } from '../peer/grants.js';
 import { Outbox } from '../peer/outbox.js';
 import type { OwnRegistration, PeerNameResolution } from '../peer/peer-list.js';
@@ -55,9 +64,10 @@ import { setSwitch } from '../peer/switch.js';
 import type { RelayCall, RelayRequest } from '../peer/cloud-client.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { createPeerRouteHandler, type PeerRouteDeps } from '../servers/peer-routes.js';
-import { peerShow, shownLines, type PeerDeps } from '../commands/peer.js';
+import { peerShow, readsLine, shownLines, type PeerDeps } from '../commands/peer.js';
 import { resolvePeerSettings } from '../../lib/config.js';
 import { ManualClock } from './helpers/peer-cloud-fixtures.js';
+import { NO_READS, agentsReport, decisionsReport, machineStatus } from './helpers/peer-read-fixtures.js';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -70,6 +80,7 @@ const CODEV = '/work/codev';
 const NOTES = '/work/notes';
 const UNNAMED = '/work/unnamed';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const DEVVM_REGISTRATION = `https://cloud.example ${DEVVM}`;
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
@@ -89,6 +100,15 @@ interface Answer {
   retryAfterSec?: number;
   truncated?: boolean;
   addresses?: Listed[];
+  reads?: string[];
+  detail?: string;
+  /** A read's page (Spec 2125). */
+  read?: string;
+  next?: string | null;
+  unlisted?: number;
+  machine?: Record<string, unknown>;
+  agents?: { workspaces: Array<{ path: string }> };
+  decisions?: Record<string, unknown>;
 }
 
 /**
@@ -101,6 +121,8 @@ interface Answer {
 class Receiving {
   readonly db = new Database(':memory:');
   readonly clock = { now: T0 };
+  /** The registration devvm holds, which role grants count under (Spec 2125); `null`: none. */
+  registration: string | null = DEVVM_REGISTRATION;
   readonly architects = new Map<string, string[]>([
     [CODEV, ['main', 'local']],
     [NOTES, ['main']],
@@ -124,14 +146,28 @@ class Receiving {
   /** Extra seats a test adds to `codev`, as the Tower would find them. */
   extraSeats: DiscoveryWorkspace['seats'][number][] = [];
   readonly logs: string[] = [];
+  /** What the reads are built from (Spec 2125): the shared fixtures, whose workspaces are `a` and `b`. A test may replace one. */
+  readSources: PeerReadSources = {
+    machine: async () => machineStatus(),
+    agents: async () => agentsReport(),
+    decisions: async () => decisionsReport(),
+    workspaceNamed: (name) => (name === 'a' ? '/w/a' : name === 'b' ? '/w/b' : null),
+  };
 
   readonly deps: ReceiverDeps = {
     db: () => this.db,
     now: () => this.clock.now,
     world: () => this.world,
+    registration: () => this.registration,
     limits: () => ({ acceptedPerPeerPerMinute: 30, undeliveredPerPeer: 50 }),
     resolveRecipient: (address) => this.lookup(address),
     discoverable: () => this.workspaces(),
+    reads: {
+      machine: () => this.readSources.machine(),
+      agents: () => this.readSources.agents(),
+      decisions: () => this.readSources.decisions(),
+      workspaceNamed: (name) => this.readSources.workspaceNamed(name),
+    },
     deliverWithin: async () => {
       throw new Error('a query makes no delivery attempt');
     },
@@ -187,15 +223,15 @@ class Receiving {
     return { found: false, reason: 'no-such-agent' };
   }
 
-  grant(key: Omit<store.PeerGrantKey, 'peerTowerId'>, mode: store.PeerGrantMode = 'deliver', peer = MBP): void {
+  grant(key: Omit<store.PeerGrantKeyInput, 'peerTowerId'>, mode: store.PeerGrantMode = 'deliver', peer = MBP): void {
     store.putGrant(this.db, { peerTowerId: peer, ...key, mode }, this.clock.now);
   }
 
   /** A verified query as the entry point hands it on. */
-  query(options: { payload?: Uint8Array; statement?: Partial<PeerStatement>; sentAt?: number } = {}): VerifiedPeerRequest {
+  query(options: { payload?: Uint8Array; statement?: Partial<PeerStatement>; sentAt?: number; read?: ReadQuery; answerBy?: number } = {}): VerifiedPeerRequest {
     let payload = options.payload;
     if (payload === undefined) {
-      const encoded = encodeQueryPayload(options.sentAt ?? this.clock.now);
+      const encoded = encodeQueryPayload(options.sentAt ?? this.clock.now, options.read);
       if (!encoded.ok) throw new Error('query payload');
       payload = encoded.bytes;
     }
@@ -215,7 +251,12 @@ class Receiving {
       payloadSha256: createHash('sha256').update(payload).digest('hex'),
       ...options.statement,
     };
-    return { sessionId: 'tunnel-session-1', receivedAt: this.clock.now, answerBy: this.clock.now + 5_000, statement, payload };
+    return { sessionId: 'tunnel-session-1', receivedAt: this.clock.now, answerBy: options.answerBy ?? this.clock.now + 5_000, statement, payload };
+  }
+
+  /** A read query (Spec 2125). */
+  read(read: ReadQuery, statement: Partial<PeerStatement> = {}): VerifiedPeerRequest {
+    return this.query({ read, statement });
   }
 
   async ask(request: VerifiedPeerRequest = this.query()): Promise<{ answer: Answer; bytes: number; outcomeHeader: string }> {
@@ -324,7 +365,7 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
       r.grant({ scope: 'architect', workspacePath: CODEV, architect: 'local' });
       r.architects.set(CODEV, ['main']);
       const { answer } = await r.ask();
-      expect(answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [] });
+      expect(answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: [] });
     });
 
     it('stores nothing, attempts no delivery, and records the query without addresses', async () => {
@@ -429,6 +470,292 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
     });
   });
 
+  describe("Spec 2125: the account's coordinator, and read grants", () => {
+    const COORDINATOR = { fromTowerRoles: ['coordinator'] };
+    const grantRole = (key: Omit<store.PeerGrantKeyInput, 'peerTowerId' | 'subject'>, mode: store.PeerGrantMode | null, registration = DEVVM_REGISTRATION) =>
+      store.putGrant(r.db, { subject: 'coordinator', peerTowerId: null, ...key, mode, registration }, r.clock.now);
+    const readGrant = (capability: store.PeerReadCapability, peer = MBP) =>
+      store.putGrant(r.db, { peerTowerId: peer, capability, scope: null, workspacePath: null, architect: null, mode: null }, r.clock.now);
+
+    it('under the role grant lists every architect of every named workspace, and no builder', async () => {
+      grantRole({ capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null }, 'deliver');
+      expect(await r.listed(r.query({ statement: COORDINATOR }))).toEqual(['codev:architect:main live', 'codev:architect:local live', 'notes:architect:main -']);
+      expect(r.records().at(-1)).toMatchObject({ outcome: 'answered', admittedBy: 'coordinator' });
+    });
+
+    it('answers from the union of the Tower grants and the role grants, recording the Tower grant as admitting it', async () => {
+      r.grant({ scope: 'all', workspacePath: null, architect: null });
+      grantRole({ capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null }, 'deliver');
+      expect(await r.listed(r.query({ statement: COORDINATOR }))).toContain('codev:builder-spir-12 live');
+      expect(r.records().at(-1)).toMatchObject({ admittedBy: 'tower' });
+    });
+
+    it('records as admitting an answer the subject whose grants put something in it', async () => {
+      grantRole({ capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null }, 'deliver');
+      // A Tower grant for an architect this Tower does not have counts, and covers nothing listed.
+      r.grant({ scope: 'architect', workspacePath: CODEV, architect: 'nobody' });
+      expect(await r.listed(r.query({ statement: COORDINATOR }))).toHaveLength(3);
+      expect(r.records().at(-1)).toMatchObject({ outcome: 'answered', admittedBy: 'coordinator' });
+      // A Tower read grant adds what may be read: the Tower's grants are in the answer too.
+      readGrant('read');
+      expect((await r.ask(r.query({ statement: COORDINATOR }))).answer.reads).toEqual(['machine', 'agents']);
+      expect(r.records().at(-1)).toMatchObject({ admittedBy: 'tower' });
+      // An answer with nothing in it was admitted by every grant that counted.
+      store.removeGrant(r.db, { subject: 'coordinator', peerTowerId: null, capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null });
+      store.removeGrant(r.db, { peerTowerId: MBP, capability: 'read', scope: null, workspacePath: null, architect: null });
+      expect((await r.ask()).answer).toMatchObject({ outcome: 'answered', addresses: [], reads: [] });
+      expect(r.records().at(-1)).toMatchObject({ admittedBy: 'tower' });
+    });
+
+    it('does not count the role grant when the statement does not name the role, or under another registration', async () => {
+      grantRole({ capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null }, 'deliver');
+      expect((await r.ask(r.query({ statement: { fromTowerRoles: [] } }))).answer).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+      r.registration = 'https://cloud.example 01JDEVVMNEW000000000000AA';
+      expect((await r.ask(r.query({ statement: COORDINATOR }))).answer).toEqual({ v: 1, outcome: 'refused', reason: 'no-grant' });
+      expect(r.records().map((rec) => rec.admittedBy)).toEqual([null, null]);
+    });
+
+    it('answers a peer that holds only read grants, with no address and what it may read', async () => {
+      readGrant('read');
+      expect((await r.ask()).answer).toEqual({ v: 1, outcome: 'answered', truncated: false, addresses: [], reads: ['machine', 'agents'] });
+      readGrant('read-decisions');
+      expect((await r.ask()).answer).toMatchObject({ addresses: [], reads: ['machine', 'agents', 'decisions'] });
+      expect(r.records().map((rec) => rec.admittedBy)).toEqual(['tower', 'tower']);
+    });
+
+    it("says what the role's read grants allow, beside the role's addresses", async () => {
+      grantRole({ capability: 'mail', scope: 'every-architect', workspacePath: null, architect: null }, 'deliver');
+      grantRole({ capability: 'read-decisions', scope: null, workspacePath: null, architect: null }, null);
+      const { answer } = await r.ask(r.query({ statement: COORDINATOR }));
+      expect(answer.reads).toEqual(['decisions']);
+      expect(answer.addresses).toHaveLength(3);
+      // A peer with mail grants alone is told it may read nothing.
+      r.grant({ scope: 'front-door', workspacePath: CODEV, architect: null }, 'deliver', STUDIO);
+      expect((await r.ask(r.query({ statement: { fromTowerId: STUDIO, fromTowerSlug: 'studio' } }))).answer.reads).toEqual([]);
+    });
+  });
+
+  describe('Spec 2125: reads at the receiving Tower', () => {
+    const COORDINATOR = { fromTowerRoles: ['coordinator'] };
+    const readGrant = (capability: store.PeerReadCapability, peer = MBP) =>
+      store.putGrant(r.db, { peerTowerId: peer, capability, scope: null, workspacePath: null, architect: null, mode: null }, r.clock.now);
+    const grantRole = (capability: store.PeerReadCapability) =>
+      store.putGrant(
+        r.db,
+        { subject: 'coordinator', peerTowerId: null, capability, scope: null, workspacePath: null, architect: null, mode: null, registration: DEVVM_REGISTRATION },
+        r.clock.now,
+      );
+
+    it('read answers machine and agents and refuses decisions, naming the capability; read-decisions the reverse', async () => {
+      readGrant('read');
+      const machine = await r.ask(r.read({ what: 'machine' }));
+      expect(machine.answer).toMatchObject({ v: 1, outcome: 'answered', read: 'machine', next: null, unlisted: 0 });
+      expect(Object.keys(machine.answer)).toEqual(['v', 'outcome', 'read', 'next', 'unlisted', 'machine']);
+      expect((await r.ask(r.read({ what: 'agents' }))).answer).toMatchObject({ outcome: 'answered', read: 'agents' });
+      const decisions = await r.ask(r.read({ what: 'decisions' }));
+      expect(decisions.answer).toMatchObject({ outcome: 'refused', reason: 'no-grant' });
+      expect(decisions.answer.detail).toContain('read-decisions');
+
+      store.removeGrant(r.db, { peerTowerId: MBP, capability: 'read', scope: null, workspacePath: null, architect: null });
+      readGrant('read-decisions');
+      expect((await r.ask(r.read({ what: 'decisions' }))).answer).toMatchObject({ outcome: 'answered', read: 'decisions' });
+      for (const what of ['machine', 'agents'] as const) {
+        const { answer } = await r.ask(r.read({ what }));
+        expect(answer).toMatchObject({ outcome: 'refused', reason: 'no-grant' });
+        expect(answer.detail).toMatch(/the read capability/);
+      }
+      expect(r.stored()).toBe(0);
+    });
+
+    it('answers a Tower grant for that Tower only, and a mail grant answers no read', async () => {
+      readGrant('read');
+      const fromStudio = r.read({ what: 'machine' }, { fromTowerId: STUDIO, fromTowerSlug: 'studio' });
+      expect((await r.ask(fromStudio)).answer).toMatchObject({ outcome: 'refused', reason: 'no-grant' });
+      r.grant({ scope: 'all', workspacePath: null, architect: null }, 'deliver', STUDIO);
+      expect((await r.ask(r.read({ what: 'agents' }, { fromTowerId: STUDIO, fromTowerSlug: 'studio' }))).answer).toMatchObject({
+        outcome: 'refused',
+        reason: 'no-grant',
+      });
+      expect((await r.ask(r.read({ what: 'machine' }))).answer.outcome).toBe('answered');
+    });
+
+    it("answers the account's coordinator under a role grant, recorded as admitted by the role", async () => {
+      grantRole('read-decisions');
+      expect((await r.ask(r.read({ what: 'decisions' }, COORDINATOR))).answer.outcome).toBe('answered');
+      expect(r.records().at(-1)).toMatchObject({ outcome: 'answered', queryWhat: 'decisions', admittedBy: 'coordinator' });
+      // Without the role in its statement, the role's grant does not count.
+      expect((await r.ask(r.read({ what: 'decisions' }))).answer).toMatchObject({ outcome: 'refused', reason: 'no-grant' });
+      // A Tower grant of the same capability admits it as the Tower.
+      readGrant('read-decisions');
+      expect((await r.ask(r.read({ what: 'decisions' }, COORDINATOR))).answer.outcome).toBe('answered');
+      expect(r.records().at(-1)).toMatchObject({ admittedBy: 'tower' });
+    });
+
+    it('records each read with its name, outcome, size and admitting subject, never its content', async () => {
+      readGrant('read');
+      const { bytes } = await r.ask(r.read({ what: 'agents' }));
+      const refusal = await r.ask(r.read({ what: 'decisions' }));
+      const [answered, refused] = r.records();
+      expect(answered).toMatchObject({ direction: 'inbound', kind: 'query', outcome: 'answered', reason: null, queryWhat: 'agents', answerSize: bytes, admittedBy: 'tower' });
+      // A refusal is an answer too: its size is recorded (section 8).
+      expect(refused).toMatchObject({ outcome: 'refused', reason: 'no-grant', queryWhat: 'decisions', answerSize: refusal.bytes, admittedBy: null });
+      const everything = JSON.stringify(r.db.prepare('SELECT * FROM peer_records').all());
+      expect(everything).not.toContain('/w/b');
+      expect(r.logs.join('\n')).not.toContain('/w/b');
+    });
+
+    it(`shares the limit with discovery: the ${QUERIES_PER_PEER_PER_MINUTE + 1}th query of a minute, read or discovery, is rate-limited`, async () => {
+      readGrant('read');
+      r.clock.now = T0 + 15 * SECOND;
+      for (let i = 0; i < QUERIES_PER_PEER_PER_MINUTE / 2; i++) {
+        expect((await r.ask()).answer.outcome).toBe('answered');
+        expect((await r.ask(r.read({ what: 'machine' }))).answer.outcome).toBe('answered');
+      }
+      expect((await r.ask(r.read({ what: 'agents' }))).answer).toEqual({ v: 1, outcome: 'refused', reason: 'rate-limited', retryAfterSec: 45 });
+      expect((await r.ask(r.read({ what: 'agents' }))).answer.reason).toBe('rate-limited');
+      expect((await r.ask()).answer.reason).toBe('rate-limited');
+      // A minute of rate-limited reads is one counted row that keeps its read name, apart from discovery's.
+      const limited = r.records().filter((row) => row.reason === 'rate-limited');
+      expect(limited.map((row) => [row.queryWhat, row.count, row.aggregate, row.admittedBy, row.answerSize])).toEqual([
+        ['agents', 2, true, 'tower', null],
+        ['addresses', 1, true, 'tower', null],
+      ]);
+      r.clock.now = T0 + MINUTE;
+      expect((await r.ask(r.read({ what: 'agents' }))).answer.outcome).toBe('answered');
+    });
+
+    it('narrows a read to the workspace it names, and refuses one no workspace answers to as no-such-agent, counted', async () => {
+      readGrant('read');
+      const { answer } = await r.ask(r.read({ what: 'agents', workspace: 'a' }));
+      expect(answer.agents?.workspaces.map((w) => w.path)).toEqual(['/w/a']);
+      const missing = await r.ask(r.read({ what: 'agents', workspace: 'nowhere' }));
+      expect(missing.answer).toMatchObject({ outcome: 'refused', reason: 'no-such-agent' });
+      expect(missing.answer.detail).toContain('nowhere');
+      expect(r.records().at(-1)).toMatchObject({ reason: 'no-such-agent', queryWhat: 'agents', admittedBy: 'tower' });
+      for (let i = 0; i < QUERIES_PER_PEER_PER_MINUTE - 2; i++) await r.ask(r.read({ what: 'machine' }));
+      expect((await r.ask(r.read({ what: 'machine' }))).answer.reason).toBe('rate-limited');
+    });
+
+    describe('pages', () => {
+      const largeReport = () => {
+        const report = agentsReport();
+        report.workspaces = Array.from({ length: 400 }, (_, i) => ({ ...report.workspaces[1], path: `/w/${String(i).padStart(4, '0')}-${'x'.repeat(200)}` }));
+        return report;
+      };
+      const asPage = (answer: Answer): PeerReadResult => ({ read: 'agents', unlisted: answer.unlisted, agents: answer.agents }) as unknown as PeerReadResult;
+
+      it('answers a read too large for one answer in pages under the cap, each query following the cursor before it', async () => {
+        readGrant('read');
+        r.readSources = { ...r.readSources, agents: async () => largeReport() };
+        const pages: Answer[] = [];
+        let page: string | undefined;
+        do {
+          const { answer, bytes } = await r.ask(r.read({ what: 'agents', ...(page === undefined ? {} : { page }) }));
+          expect(answer).toMatchObject({ v: 1, outcome: 'answered', read: 'agents', unlisted: 0 });
+          expect(bytes).toBeLessThanOrEqual(PEER_MAX_ANSWER_BYTES);
+          expect(r.records().at(-1)).toMatchObject({ outcome: 'answered', queryWhat: 'agents', answerSize: bytes, admittedBy: 'tower' });
+          pages.push(answer);
+          page = answer.next ?? undefined;
+        } while (page !== undefined && pages.length < QUERIES_PER_PEER_PER_MINUTE);
+        expect(pages.length).toBeGreaterThan(1);
+        expect(pages.at(-1)!.next).toBeNull();
+        expect(joinReadPages('agents', pages.map(asPage))).toEqual(projectAgents(largeReport()));
+        expect(r.stored()).toBe(0);
+      });
+
+      it('refuses a cursor this Tower did not make for the asking Tower, or one made over 10 minutes ago, as malformed, counted against the limit', async () => {
+        readGrant('read');
+        r.readSources = { ...r.readSources, agents: async () => largeReport() };
+        const forged = await r.ask(r.read({ what: 'agents', page: 'AAAA' }));
+        expect(forged.answer).toEqual({ v: 1, outcome: 'refused', reason: 'malformed', detail: 'The page cursor is not one this Tower made: ask for the read again' });
+        expect(r.records().at(-1)).toMatchObject({ reason: 'malformed', queryWhat: 'agents', admittedBy: 'tower', answerSize: forged.bytes });
+
+        const next = (await r.ask(r.read({ what: 'agents' }))).answer.next as string;
+        r.clock.now += 10 * MINUTE + SECOND;
+        const stale = await r.ask(r.query({ read: { what: 'agents', page: next }, sentAt: r.clock.now }));
+        expect(stale.answer).toMatchObject({ outcome: 'refused', reason: 'malformed', detail: 'The page cursor is more than 10 minutes old: ask for the read again' });
+        // For another read: the cursor names the read it was made for.
+        r.clock.now -= 10 * MINUTE;
+        expect((await r.ask(r.query({ read: { what: 'machine', page: next }, sentAt: r.clock.now }))).answer.detail).toBe(
+          'The page cursor was made for another read or another workspace: ask for the read again',
+        );
+        // Made for mbp: studio, granted the same read, cannot follow it.
+        readGrant('read', STUDIO);
+        const fromStudio = r.query({ read: { what: 'agents', page: next }, sentAt: r.clock.now, statement: { fromTowerId: STUDIO, fromTowerSlug: 'studio' } });
+        expect((await r.ask(fromStudio)).answer).toEqual({
+          v: 1,
+          outcome: 'refused',
+          reason: 'malformed',
+          detail: 'The page cursor is not one this Tower made: ask for the read again',
+        });
+        expect((await r.ask(r.query({ read: { what: 'agents', page: next }, sentAt: r.clock.now }))).answer.outcome).toBe('answered');
+      });
+
+      it('answers nothing when the kept cursor key is damaged, and says so in the log', async () => {
+        readGrant('read');
+        r.db.prepare('INSERT INTO peer_settings (id, read_cursor_key) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET read_cursor_key = excluded.read_cursor_key').run(Buffer.from([1, 2, 3]));
+        await expect(r.receiver(r.read({ what: 'agents' }))).rejects.toThrow('the read cursor key is not 32 bytes');
+        expect(r.logs).toContainEqual('ERROR Peer: the agents read for mbp has no cursor key (Error)');
+        expect(r.records().at(-1)).toMatchObject({ outcome: 'unavailable', reason: 'no-answer', queryWhat: 'agents' });
+      });
+    });
+
+    describe('the deadline', () => {
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it(`refuses busy with retryAfterSec a read not built in ${READ_BUILD_MS} ms, and logs a failure that comes later`, async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        readGrant('read');
+        let fail: (err: Error) => void = () => {};
+        r.readSources = { ...r.readSources, machine: () => new Promise((_, reject) => (fail = reject)) };
+        let settled = false;
+        const asked = r.ask(r.read({ what: 'machine' })).finally(() => (settled = true));
+        await vi.advanceTimersByTimeAsync(READ_BUILD_MS - 1);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        const { answer, bytes } = await asked;
+        expect(answer).toMatchObject({ v: 1, outcome: 'refused', reason: 'busy', retryAfterSec: READ_BUSY_RETRY_AFTER_SEC });
+        expect(r.records().at(-1)).toMatchObject({ outcome: 'refused', reason: 'busy', queryWhat: 'machine', admittedBy: 'tower', answerSize: bytes });
+        fail(new TypeError('the disk is gone: /w/b'));
+        await vi.advanceTimersByTimeAsync(0);
+        const late = r.logs.filter((line) => line.startsWith('WARN') && line.includes('after its deadline'));
+        expect(late).toEqual([expect.stringContaining('(TypeError)')]);
+        expect(r.logs.join('\n')).not.toContain('/w/b');
+      });
+
+      it('waits no longer than the answer deadline leaves, when that is less', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        readGrant('read');
+        r.readSources = { ...r.readSources, agents: () => new Promise(() => {}) };
+        let settled = false;
+        const asked = r.ask(r.query({ read: { what: 'agents' }, answerBy: r.clock.now + 1_500 })).finally(() => (settled = true));
+        await vi.advanceTimersByTimeAsync(1_499);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect((await asked).answer).toMatchObject({ outcome: 'refused', reason: 'busy' });
+      });
+
+      it('names the field, never its value, of a machine-wide value outside its bound, and answers nothing', async () => {
+        readGrant('read');
+        r.readSources = { ...r.readSources, machine: async () => ({ ...machineStatus(), codevVersion: `4.0.0-${'x'.repeat(80)}` }) };
+        await expect(r.receiver(r.read({ what: 'machine' }))).rejects.toThrow(/at machine\.codevVersion/);
+        expect(r.logs).toContainEqual('ERROR Peer: the machine read for mbp could not be built (a value outside its bound at machine.codevVersion)');
+        expect(r.logs.join('\n')).not.toContain('xxxx');
+        expect(r.records().at(-1)).toMatchObject({ outcome: 'unavailable', reason: 'no-answer', queryWhat: 'machine', admittedBy: 'tower', answerSize: null });
+      });
+
+      it('answers a read that fails in time with no answer at all, as any receiver failure', async () => {
+        readGrant('read');
+        r.readSources = { ...r.readSources, decisions: async () => Promise.reject(new Error('unreadable')) };
+        readGrant('read-decisions');
+        await expect(r.receiver(r.read({ what: 'decisions' }))).rejects.toThrow('unreadable');
+        expect(r.records().at(-1)).toMatchObject({ outcome: 'unavailable', reason: 'no-answer', queryWhat: 'decisions' });
+      });
+    });
+  });
+
   describe('an answer over 65 536 bytes', () => {
     it('is trimmed, keeping the first addresses in order, and marked truncated', async () => {
       const ids = Array.from({ length: 1500 }, (_, i) => `builder-spir-${String(i).padStart(4, '0')}-a-long-enough-builder-name`);
@@ -457,7 +784,7 @@ describe('Spec 1967 phase 10: discovery at the receiving Tower', () => {
 function answerOf(status: number, body: Record<string, unknown>, kind: 'query' | 'message' = 'query'): ClassifiedAnswer {
   return classifyRelayAnswer(
     { answered: true, status, contentType: 'application/json', outcomeHeader: body.outcome as string, body: utf8(JSON.stringify({ v: 1, ...body })) },
-    { kind, relayStated: true },
+    kind === 'query' ? { kind, expect: 'addresses', relayStated: true } : { kind, relayStated: true },
   );
 }
 
@@ -556,6 +883,7 @@ describe('Spec 1967 phase 10: afx peer show at the sending Tower', () => {
         { address: 'afx://devvm/codev:builder-spir-1940', live: false },
       ],
       truncated: false,
+      reads: null,
     });
     expect(s.calls).toHaveLength(1);
     const [call] = s.calls;
@@ -656,7 +984,7 @@ describe('Spec 1967 phase 10: afx peer show at the sending Tower', () => {
       ],
       [
         'an unreachable cloud',
-        () => ({ called: true, answer: classifyRelayAnswer({ answered: false }, { kind: 'query', relayStated: true }) }),
+        () => ({ called: true, answer: classifyRelayAnswer({ answered: false }, { kind: 'query', expect: 'addresses', relayStated: true }) }),
         { by: 'this-tower', reason: 'cloud-unreachable' },
         /^Codev Cloud is unreachable, so devvm was not asked\. A query is never held: ask again later\.$/,
       ],
@@ -710,7 +1038,7 @@ describe('Spec 1967 phase 10: afx peer show at the sending Tower', () => {
       ],
       [
         'a cloud without the relay',
-        () => ({ called: true, answer: classifyRelayAnswer({ answered: true, status: 404, contentType: 'text/html', outcomeHeader: undefined, body: utf8('Not Found') }, { kind: 'query', relayStated: false }) }),
+        () => ({ called: true, answer: classifyRelayAnswer({ answered: true, status: 404, contentType: 'text/html', outcomeHeader: undefined, body: utf8('Not Found') }, { kind: 'query', expect: 'addresses', relayStated: false }) }),
         { by: 'this-tower', reason: 'no-relay' },
         /has no relay/,
       ],
@@ -840,21 +1168,27 @@ describe('Spec 1967 phase 10: GET /api/peer/show and afx peer show', () => {
         { address: 'afx://devvm/codev:builder-spir-1940', live: false },
       ],
       truncated: false,
+      reads: null,
     };
     const routeDeps: PeerRouteDeps = {
       db: () => db,
       now: () => T0,
       world: () => ({ registered: [], running: [], architectsOf: () => [] }),
+      reads: NO_READS,
       ownTower: () => ({ name: 'mbp', towerId: MBP }),
       settings: () => resolvePeerSettings({}),
       cloud: () => ({
         scopeToRegistration: () => {},
+        registration: () => null,
         refreshListing: async () => ({ fresh: false, problem: 'cloud-unreachable', retryAfterSec: null, listing: store.readListing(db) }),
         relay: () => ({ state: 'available', why: null }),
         reportSwitch: () => 'reporting',
         tunnelUp: () => true,
         wakeOutbox: () => {},
         outbox: () => ({ inFlightFor: () => null, pausedBecause: () => null }),
+        read: async () => {
+          throw new Error('no read in this test');
+        },
         show: async (tower) => {
           asked.push(tower);
           return next;
@@ -893,7 +1227,7 @@ describe('Spec 1967 phase 10: GET /api/peer/show and afx peer show', () => {
   it('the route: 200 with the answer, the tower-ref passed as written', async () => {
     expect(await raw('/api/peer/show?tower=devvm')).toEqual({
       status: 200,
-      body: { tower: { towerId: DEVVM, name: 'devvm' }, addresses: next.outcome === 'answered' ? next.addresses : [], truncated: false },
+      body: { tower: { towerId: DEVVM, name: 'devvm' }, addresses: next.outcome === 'answered' ? next.addresses : [], truncated: false, reads: null },
     });
     expect(asked).toEqual(['devvm']);
   });
@@ -929,17 +1263,29 @@ describe('Spec 1967 phase 10: GET /api/peer/show and afx peer show', () => {
 
   it('afx peer show: one address a line, ready to paste, then live or not', async () => {
     await peerShow({ tower: 'devvm' }, deps);
-    expect(printed).toEqual(['afx://devvm/codev:architect:local    live', 'afx://devvm/codev:builder-spir-1940  not live']);
+    expect(printed).toEqual([
+      'afx://devvm/codev:architect:local    live',
+      'afx://devvm/codev:builder-spir-1940  not live',
+      'devvm does not say what this Tower may read there: its Codev is probably older than remote reads.',
+    ]);
     expect(shownLines([{ address: 'afx://devvm/codev:architect:local', live: true }])).toEqual(['afx://devvm/codev:architect:local  live']);
   });
 
   it('afx peer show: nothing to message, and a trimmed answer, say so', async () => {
-    next = { outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, addresses: [], truncated: true };
+    next = { outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, addresses: [], truncated: true, reads: [] };
     await peerShow({ tower: 'devvm' }, deps);
     expect(printed).toEqual([
       'Nothing on devvm that this Tower may message now.',
       '[info] devvm trimmed its answer to fit the 65 536-byte limit: some addresses there are not shown.',
+      'Nothing on devvm that this Tower may read.',
     ]);
+  });
+
+  it('afx peer show: what may be read there (Spec 2125), and a Tower older than the field says it does not know', async () => {
+    next = { outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, addresses: [], truncated: false, reads: ['machine', 'agents'] };
+    await peerShow({ tower: 'devvm' }, deps);
+    expect(printed).toEqual(['Nothing on devvm that this Tower may message now.', 'This Tower may read on devvm: machine, agents.']);
+    expect(readsLine('devvm', undefined)).toBe('devvm does not say what this Tower may read there: its Codev is probably older than remote reads.');
   });
 
   it('afx peer show: a refusal throws its words, which the CLI prints before exiting 1', async () => {

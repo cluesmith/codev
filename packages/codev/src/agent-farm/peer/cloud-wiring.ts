@@ -19,7 +19,7 @@ import type { TunnelPeerSession, TunnelRelayStatus } from '../lib/tunnel-client.
 import type { PeerCloudRouteDeps } from '../servers/peer-routes.js';
 import { CloudClient } from './cloud-client.js';
 import { Outbox } from './outbox.js';
-import { PeerList, type OwnRegistration } from './peer-list.js';
+import { listingScope, PeerList, type OwnRegistration } from './peer-list.js';
 import { lateEndNotice, Sender } from './sender.js';
 import { peerNamer } from './surfaces.js';
 import { readSwitch } from './switch.js';
@@ -49,10 +49,27 @@ export const TEST_PEER_BACKOFF_ENV = 'AF_TEST_PEER_BACKOFF_MS';
 
 /** The back-off base the outbox runs with: the protocol's, unless a test Tower sets its own. */
 export function outboxBackoffBaseMs(env: NodeJS.ProcessEnv = process.env): number | undefined {
-  const value = env[TEST_PEER_BACKOFF_ENV];
+  return testMilliseconds(env, TEST_PEER_BACKOFF_ENV);
+}
+
+/**
+ * The test-only environment variable that delays every read this Tower builds for a peer, in
+ * milliseconds (Spec 2125, the deadline e2e), so a scratch Tower can be too slow to answer one.
+ * Honoured and checked as {@link TEST_PEER_BACKOFF_ENV} is.
+ */
+export const TEST_PEER_READ_DELAY_ENV = 'AF_TEST_PEER_READ_DELAY_MS';
+
+/** How long a test Tower delays each read it builds for a peer; `undefined` on every other Tower. */
+export function peerReadDelayMs(env: NodeJS.ProcessEnv = process.env): number | undefined {
+  return testMilliseconds(env, TEST_PEER_READ_DELAY_ENV);
+}
+
+/** A test-only millisecond setting: read only under `NODE_ENV=test`, and a positive whole number or a loud failure. */
+function testMilliseconds(env: NodeJS.ProcessEnv, name: string): number | undefined {
+  const value = env[name];
   if (env.NODE_ENV !== 'test' || value === undefined) return undefined;
   if (!/^[1-9][0-9]{0,8}$/.test(value)) {
-    throw new Error(`${TEST_PEER_BACKOFF_ENV} must be a positive whole number of milliseconds, got "${value}"`);
+    throw new Error(`${name} must be a positive whole number of milliseconds, got "${value}"`);
   }
   return Number(value);
 }
@@ -72,6 +89,17 @@ function ownRegistration(): OwnRegistration | null {
     towerName: config.tower_name || null,
     deregistered: Boolean(config.deregistered_at),
   };
+}
+
+/**
+ * The registration this Tower holds now, as role grants are bound to it (Spec 2125): the cloud's
+ * server URL and this Tower's id (`listingScope`), read from `cloud-config.json` on every call;
+ * `null` when it has none, or the cloud removed it. One reading for the receiver, the routes and
+ * the mailbox's delivery-instant check, so they cannot disagree.
+ */
+export function currentRegistration(): string | null {
+  const own = ownRegistration();
+  return own === null || own.deregistered ? null : listingScope(own);
 }
 
 /**
@@ -184,6 +212,10 @@ export function wakePeerOutbox(): void {
  * since a connection may follow a new registration or bring a relay. `connectedAs` is the
  * registration the session connected under; an `auth_ok` that arrives after another
  * replaced it does none of this.
+ *
+ * One that states a relay also fetches the peer list once, within its call budget (Spec 2125
+ * section 4), so this Tower learns of its account's coordinator, and of one named later, without
+ * waiting for a person to list its peers. Its failure is logged and changes nothing else.
  */
 export function onTunnelAuthOk(
   relay: TunnelRelayStatus,
@@ -197,9 +229,23 @@ export function onTunnelAuthOk(
   }
   client.cancelSwitchReport();
   wakePeerOutbox();
-  if (relay !== 'available' || statedSwitch === null) return;
+  if (relay !== 'available') return;
+  refreshListingAfterAuthOk(list);
+  if (statedSwitch === null) return;
   const now = readSwitch(getGlobalDb()).state;
   if (now !== statedSwitch) client.reportSwitch(now);
+}
+
+/** The one listing fetch after an `auth_ok` that states a relay; never thrown, only logged. */
+function refreshListingAfterAuthOk(list: Pick<PeerList, 'refresh'>): void {
+  void list.refresh('on-demand').then(
+    (result) => {
+      if (!result.fresh && result.problem !== 'recent') {
+        log('INFO', `Peer: the peer list could not be fetched after connecting (${result.problem ?? 'unknown'}); the cached list stands`);
+      }
+    },
+    (err: unknown) => log('WARN', `Peer: fetching the peer list after connecting failed (${(err as Error).message})`),
+  );
 }
 
 /**
@@ -230,12 +276,14 @@ export function shutdownPeerCloud(): void {
 export function peerCloudRouteDeps(): PeerCloudRouteDeps {
   return {
     scopeToRegistration: () => peerCloud().list.scopeToRegistration(),
+    registration: currentRegistration,
     refreshListing: () => peerCloud().list.refresh('on-demand'),
     relay: () => peerCloud().list.relay(),
     reportSwitch: reportSwitchChange,
     tunnelUp: () => tunnelSession() !== null,
     wakeOutbox: wakePeerOutbox,
     show: (tower) => peerSender().show(tower),
+    read: (tower, read, workspace) => peerSender().read(tower, read, workspace),
     outbox: peerOutbox,
   };
 }

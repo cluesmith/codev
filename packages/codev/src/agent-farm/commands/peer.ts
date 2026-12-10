@@ -13,14 +13,22 @@
  * refuse before asking Tower, and Tower refuses again if asked. `off` and `revoke` only
  * narrow access and take no flag.
  *
+ * A grant's subject is one of my other Towers, or the account's coordinator role
+ * (`--coordinator`, Spec 2125); its capability is mail (recipients, a mode), `--read` or
+ * `--read-decisions`. `afx peer coordinator` shows the role here; `allow` asks the coordinator
+ * question (a human's answer) and `deny` removes the role's grants, recording a person's no.
+ *
  * Each command throws on a refusal, with the message to print; the CLI wrapper prints it
  * and exits non-zero.
  */
 
 import type {
   PeerCloudRelay,
+  PeerCoordinatorChangeView,
+  PeerCoordinatorResponse,
   PeerGrantChange,
   PeerGrantModeName,
+  PeerGrantSubjectView,
   PeerGrantView,
   PeerListedTowerView,
   PeerLogEntry,
@@ -29,6 +37,7 @@ import type {
   PeerShownAddress,
   PeerSwitchReport,
   PeerSwitchResponse,
+  PeerTowerNamed,
   PeerTowersResponse,
 } from '@cluesmith/codev-types';
 import type { PeerRouteResult, TowerClient as SdkTowerClient } from '@cluesmith/codev-sdk/tower-client';
@@ -36,6 +45,20 @@ import { getTowerClient } from '../lib/tower-client.js';
 import { logger } from '../utils/logger.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
+import { COORDINATOR_ALLOW_COMMAND } from '../peer/coordinator-words.js';
+import {
+  DENY_CONFIRMATION,
+  REMOTE_OFF_NOTE,
+  askLine,
+  askQuestion,
+  carryOutAllow,
+  carryOutDeny,
+  isYes,
+  mayNowLine,
+  processConsentIO,
+  questionLines,
+  type ConsentIO,
+} from './coordinator-consent.js';
 
 /** The Tower calls these commands make. */
 export type PeerClient = Pick<
@@ -49,6 +72,8 @@ export type PeerClient = Pick<
   | 'getPeerTowers'
   | 'getPeerShow'
   | 'getPeerLog'
+  | 'getPeerCoordinator'
+  | 'answerPeerCoordinator'
 >;
 
 /** Where the commands print. */
@@ -62,6 +87,8 @@ export interface PeerOutput {
 export interface PeerDeps {
   client: PeerClient;
   out: PeerOutput;
+  /** The terminal `afx peer coordinator allow|deny` asks at; the process's own by default. */
+  io?: ConsentIO;
 }
 
 export interface PeerPortOption {
@@ -95,8 +122,31 @@ function thisTower(towerName: string | null): string {
 
 const GRANT_HINT = 'afx peer grant <tower> <recipients>';
 
-function modeText(mode: PeerGrantModeName): string {
+/** The words that name the account's coordinator role (Spec 2125). */
+const COORDINATOR_WORDS = "the account's coordinator";
+
+function modeText(mode: PeerGrantModeName | null): string {
+  if (mode === null) return '';
   return mode === 'hold' ? 'hold for release' : 'deliver';
+}
+
+/** Who a grant is for, as a listing prints it: the Tower's name, or the role and the Tower holding it now. */
+function subjectLabel(grant: PeerGrantView): string {
+  if (grant.subject === 'coordinator') {
+    return grant.coordinatorNow === null ? COORDINATOR_WORDS : `${COORDINATOR_WORDS}, now ${grant.coordinatorNow}`;
+  }
+  return grant.peerName ?? grant.peerTowerId ?? '?';
+}
+
+/** The role, at the start of a sentence, with the Tower holding it when this Tower knows it. */
+function coordinatorSentence(subject: PeerGrantSubjectView): string {
+  if (subject.kind !== 'coordinator') throw new Error(`peer: expected the coordinator as the subject, got a ${subject.kind}`);
+  return subject.now === null ? "The account's coordinator" : `The account's coordinator (now ${subject.now})`;
+}
+
+/** Is this a read grant (Spec 2125)? Every other grant is mail. */
+function isReadGrant(grant: PeerGrantView): boolean {
+  return grant.capability === 'read' || grant.capability === 'read-decisions';
 }
 
 /** A time as the commands print it. */
@@ -180,7 +230,7 @@ export async function peerOff(options: PeerPortOption, deps: PeerDeps = defaultD
 // afx peer list
 // ===========================================================================
 
-/** What one Tower may message here, as the list prints it: its grants, or nothing. */
+/** What one Tower may message here, as the list prints it: its mail grants, or nothing. */
 function mayMessageText(tower: PeerListedTowerView): string {
   if (tower.mayMessage.length === 0) return 'nothing';
   return tower.mayMessage.map((g) => `${g.recipient} (${modeText(g.mode)})`).join(', ');
@@ -204,11 +254,30 @@ export function clockNote(clockSkewSince: number | null | undefined): string | n
   return `This Tower's clock may be out of range: it refused a request from another Tower as clock-skew at ${at(clockSkewSince)}, and Codev Cloud's clock is the reference. Check this machine's clock.`;
 }
 
-/** One line per Tower, in aligned columns: name, owner, the online hint, what it may message here. */
-export function towerLines(towers: readonly PeerListedTowerView[]): string[] {
-  const rows = towers.map((t) => [t.name, 'you', t.online ? 'online' : 'offline', `may message this Tower: ${mayMessageText(t)}`]);
+/** What one Tower may read here by its own grants (Spec 2125), as the list adds it; empty when nothing. */
+function mayReadText(tower: PeerListedTowerView): string {
+  const reads = tower.mayRead ?? [];
+  return reads.length === 0 ? '' : `; may read: ${reads.map((g) => g.recipient).join(', ')}`;
+}
+
+/**
+ * One line per Tower, in aligned columns: name, owner, the online hint, what it may message and
+ * read here. The account's coordinator gets a second line: what it may do here as the coordinator.
+ */
+export function towerLines(towers: readonly PeerListedTowerView[]): string[][] {
+  const rows = towers.map((t) => [t.name, 'you', t.online ? 'online' : 'offline', `may message this Tower: ${mayMessageText(t)}${mayReadText(t)}`]);
   const widths = [0, 1, 2].map((i) => Math.max(0, ...rows.map((r) => r[i].length)));
-  return rows.map((r) => r.map((c, i) => (i < 3 ? c.padEnd(widths[i]) : c)).join('  '));
+  return rows.map((r, i) => {
+    const line = r.map((c, j) => (j < 3 ? c.padEnd(widths[j]) : c)).join('  ');
+    const tower = towers[i];
+    if (tower.coordinator !== true) return [line];
+    return [line, `  * the account's coordinator: ${tower.asCoordinator ?? 'may not message or read this Tower'}`];
+  });
+}
+
+/** The reminder's lines (Spec 2125 section 4), or none when it is not shown or Tower is older. */
+export function reminderLines(reminder: string | null | undefined): string[] {
+  return reminder === null || reminder === undefined ? [] : reminder.split('\n');
 }
 
 function relayNote(relay: PeerCloudRelay): string | null {
@@ -264,7 +333,7 @@ export async function peerList(options: PeerPortOption, deps: PeerDeps = default
   deps.out.line(answer.remoteMessaging === 'on' ? 'Remote messaging: on' : 'Remote messaging: off — a human turns it on with: afx peer on');
   const lines = towerLines(answer.towers);
   answer.towers.forEach((tower, i) => {
-    deps.out.line(lines[i]);
+    for (const line of lines[i]) deps.out.line(line);
     // A mark shows while it is set: a Tower older than this CLI sends none.
     for (const mark of tower.marks ?? []) deps.out.line(`  ! ${markText(mark)}`);
   });
@@ -276,6 +345,144 @@ export async function peerList(options: PeerPortOption, deps: PeerDeps = default
   }
   notes.push(clockNote(answer.clockSkewSince));
   for (const note of notes) if (note !== null) deps.out.info(note);
+  for (const line of reminderLines(answer.coordinatorReminder)) deps.out.warn(line);
+}
+
+// ===========================================================================
+// afx peer coordinator [allow | deny] (Spec 2125 section 4)
+// ===========================================================================
+
+const LACKS_COORDINATOR = "knows nothing of the account's coordinator";
+
+const NOT_CONNECTED =
+  "This Tower is not connected to Codev Cloud, so no grant to the account's coordinator applies here. Connect it with: afx tower connect";
+
+/** Who the account's coordinator is, as this Tower last learned it. */
+function whoLine(state: PeerCoordinatorResponse): string {
+  const from = state.listedAt === null ? '' : ` (from this Tower's peer list at ${at(state.listedAt)})`;
+  switch (state.coordinator.state) {
+    case 'named':
+      return `The account's coordinator: ${state.coordinator.name}${from}.`;
+    case 'self':
+      return "This Tower is your account's coordinator.";
+    case 'none':
+      return `Your account has no coordinator${from}.`;
+    case 'not-said':
+      return state.listedAt === null
+        ? 'This Tower has not listed its peers under its current registration, so it does not know whether your account has a coordinator. List them with: afx peer list'
+        : `Codev Cloud does not say whether your account has a coordinator${from}: it is older than coordinators.`;
+  }
+}
+
+/** Whether, and how, a person answered under the registration Tower holds now. */
+function answerLine(state: PeerCoordinatorResponse): string {
+  const answer = state.answer;
+  if (answer === null) return 'No person has answered for the account\'s coordinator under this registration.';
+  const when = at(answer.answeredAt);
+  switch (answer.answer) {
+    case 'allow':
+      return `A person allowed it at ${when}.`;
+    case 'deny':
+      return `A person said no at ${when}.`;
+    case 'grant':
+      return `A person chose what it may do (afx peer grant --coordinator) at ${when}.`;
+  }
+}
+
+/** Is any of the role's grants in force here now? */
+function mayAnything(state: PeerCoordinatorResponse): boolean {
+  return state.may.message !== null || state.may.read || state.may.readDecisions;
+}
+
+/**
+ * The lines `afx peer coordinator` prints: who the coordinator is, what it may do here now,
+ * whether a person has answered, and the reminder while it shows.
+ */
+export function coordinatorLines(state: PeerCoordinatorResponse): string[] {
+  if (state.registration === null) return [NOT_CONNECTED];
+  const lines = [whoLine(state)];
+  const named = state.coordinator.state === 'named' ? state.coordinator.name : null;
+  if (named !== null || mayAnything(state)) lines.push(mayNowLine(named, state.maySentence));
+  if (mayAnything(state) && state.remoteMessaging === 'off') lines.push(REMOTE_OFF_NOTE);
+  lines.push(answerLine(state));
+  lines.push(...reminderLines(state.reminder));
+  return lines;
+}
+
+export async function peerCoordinator(options: PeerPortOption, deps: PeerDeps = defaultDeps(options)): Promise<void> {
+  const state = answerOf(await deps.client.getPeerCoordinator(), LACKS_COORDINATOR);
+  for (const line of coordinatorLines(state)) deps.out.line(line);
+}
+
+export interface PeerCoordinatorAnswerOptions extends PeerPortOption {
+  humanApproved?: boolean;
+}
+
+/**
+ * The coordinator here, with the listing fetched again first (within the call budget): the role
+ * may have been given, moved or cleared since the cached listing, and the question names the
+ * Tower holding it now. Refused when this Tower is not connected.
+ */
+async function connectedCoordinator(deps: PeerDeps): Promise<PeerCoordinatorResponse & { registration: NonNullable<PeerCoordinatorResponse['registration']> }> {
+  const state = answerOf(await deps.client.getPeerCoordinator({ refresh: true }), LACKS_COORDINATOR);
+  const registration = state.registration;
+  if (registration === null) throw new Error(NOT_CONNECTED);
+  return { ...state, registration };
+}
+
+/**
+ * `afx peer coordinator allow`: at a terminal, the connect question's text and the question; off
+ * one, a human's flag. A yes does what connect's yes does. A no here changes nothing.
+ */
+export async function peerCoordinatorAllow(options: PeerCoordinatorAnswerOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
+  const io = deps.io ?? processConsentIO();
+  const humanApproved = options.humanApproved === true;
+  if (!humanApproved && !io.isInteractive()) {
+    throw new Error(
+      `Allowing the account's coordinator is a human's decision. At a terminal a person runs: ${COORDINATOR_ALLOW_COMMAND}. ` +
+        `Elsewhere a human runs: ${COORDINATOR_ALLOW_COMMAND} ${HUMAN_APPROVAL_FLAG}`,
+    );
+  }
+  const state = await connectedCoordinator(deps);
+  const named = state.coordinator;
+  if (named.state === 'self') throw new Error("This Tower is your account's coordinator: there is no other coordinator to allow.");
+  if (named.state !== 'named') {
+    throw new Error(`${whoLine(state).replace(/\.$/, '')}: nothing was granted.`);
+  }
+  if (state.bundleWhole && state.remoteMessaging === 'on') {
+    deps.out.success(`${mayNowLine(named.name, state.maySentence)} Nothing to add.`);
+    return;
+  }
+  if (mayAnything(state)) deps.out.info(mayNowLine(named.name, state.maySentence));
+  if (humanApproved) {
+    for (const line of questionLines(named.name)) deps.out.line(line);
+  } else if (!(await askQuestion(io, deps.out, named.name))) {
+    deps.out.info(`Nothing was changed. A person who means no records it with: afx peer coordinator deny`);
+    return;
+  }
+  const outcome = await carryOutAllow({ client: deps.client, out: deps.out, registration: state.registration });
+  if (!outcome.ok) throw new Error(outcome.message);
+}
+
+/**
+ * `afx peer coordinator deny`: removes every grant of the role here. A person's no is recorded:
+ * at a terminal after a confirmation, off one with the human's flag. Without either, access is
+ * removed and no answer is recorded, so the reminder stays.
+ */
+export async function peerCoordinatorDeny(options: PeerCoordinatorAnswerOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
+  const io = deps.io ?? processConsentIO();
+  const state = answerOf(await deps.client.getPeerCoordinator(), LACKS_COORDINATOR);
+  if (state.registration === null) throw new Error(NOT_CONNECTED);
+  let humanApproved = options.humanApproved === true;
+  if (!humanApproved && io.isInteractive()) {
+    if (!isYes(await askLine(io, DENY_CONFIRMATION))) {
+      deps.out.info('Nothing was changed.');
+      return;
+    }
+    humanApproved = true;
+  }
+  const outcome = await carryOutDeny({ client: deps.client, out: deps.out, registration: state.registration }, humanApproved);
+  if (!outcome.ok) throw new Error(outcome.message);
 }
 
 // ===========================================================================
@@ -286,22 +493,36 @@ export interface PeerGrantsOptions extends PeerPortOption {
   tower?: string;
 }
 
-function towerLabel(grant: PeerGrantView): string {
-  return grant.peerName ?? grant.peerTowerId;
-}
-
-/** The lines a set of grants prints as, one grant a line, in a fixed layout. */
-export function grantLines(grants: readonly PeerGrantView[]): string[] {
-  const rows = grants.map((g) => [
-    towerLabel(g),
-    g.reaches === null ? g.recipient : `${g.recipient} (now ${g.reaches})`,
-    modeText(g.mode),
-    g.matchesNothing === null ? '' : `matches nothing: ${g.matchesNothing}`,
-  ]);
-  const header = ['TOWER', 'MAY MESSAGE', 'MODE', ''];
+/** Rows in aligned columns under a header, each line trimmed at its end. */
+function table(header: string[], rows: string[][]): string[] {
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
   const format = (cols: string[]) => cols.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
   return [format(header), ...rows.map(format)];
+}
+
+function matchesNothingText(grant: PeerGrantView): string {
+  return grant.matchesNothing === null ? '' : `matches nothing: ${grant.matchesNothing}`;
+}
+
+/** The lines a set of mail grants prints as, one grant a line, in a fixed layout. */
+export function grantLines(grants: readonly PeerGrantView[]): string[] {
+  const rows = grants.map((g) => [
+    subjectLabel(g),
+    g.reaches === null ? g.recipient : `${g.recipient} (now ${g.reaches})`,
+    modeText(g.mode),
+    matchesNothingText(g),
+  ]);
+  return table(['TOWER', 'MAY MESSAGE', 'MODE', ''], rows);
+}
+
+/** The lines a set of read grants prints as (Spec 2125): who, and what it may read. Reads have no recipients and no mode. */
+export function readGrantLines(grants: readonly PeerGrantView[]): string[] {
+  return table(['TOWER', 'MAY READ', ''], grants.map((g) => [subjectLabel(g), g.recipient, matchesNothingText(g)]));
+}
+
+/** The key a grant's subject is grouped by. */
+function subjectKey(grant: PeerGrantView): string {
+  return grant.subject === 'coordinator' ? 'coordinator' : `tower ${grant.peerTowerId}`;
 }
 
 export async function peerGrants(options: PeerGrantsOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
@@ -319,14 +540,12 @@ export async function peerGrants(options: PeerGrantsOptions, deps: PeerDeps = de
     );
     return;
   }
-  for (const line of grantLines(answer.grants)) deps.out.line(line);
+  const mail = answer.grants.filter((g) => !isReadGrant(g));
+  const reads = answer.grants.filter(isReadGrant);
+  if (mail.length > 0) for (const line of grantLines(mail)) deps.out.line(line);
+  if (reads.length > 0) for (const line of readGrantLines(reads)) deps.out.line(line);
   const mixed = new Set(
-    answer.grants
-      .map((g) => g.peerTowerId)
-      .filter((id) => {
-        const modes = new Set(answer.grants.filter((g) => g.peerTowerId === id).map((g) => g.mode));
-        return modes.size > 1;
-      }),
+    mail.map(subjectKey).filter((key) => new Set(mail.filter((g) => subjectKey(g) === key).map((g) => g.mode)).size > 1),
   );
   if (mixed.size > 0) {
     deps.out.line('Where grants for one Tower overlap, its messages are held for release if any of them holds them.');
@@ -340,11 +559,24 @@ export async function peerGrants(options: PeerGrantsOptions, deps: PeerDeps = de
 export interface PeerRecipientOptions {
   addresses?: string[];
   workspace?: string;
+  /** `--architects`: every architect of every workspace on this Tower. */
+  architects?: boolean;
   all?: boolean;
 }
 
-export interface PeerGrantOptions extends PeerPortOption, PeerRecipientOptions {
-  tower: string;
+/** The subject of a grant or revoke: one of my other Towers, or the account's coordinator role. */
+export interface PeerSubjectOptions {
+  tower?: string;
+  coordinator?: boolean;
+}
+
+/** The read capabilities a grant or revoke names (Spec 2125). */
+export interface PeerReadOptions {
+  read?: boolean;
+  readDecisions?: boolean;
+}
+
+export interface PeerGrantOptions extends PeerPortOption, PeerSubjectOptions, PeerRecipientOptions, PeerReadOptions {
   deliver?: boolean;
   hold?: boolean;
   humanApproved?: boolean;
@@ -364,35 +596,89 @@ function recipientsOf(options: PeerRecipientOptions): PeerRecipientOptions {
   const recipients: PeerRecipientOptions = {};
   if (options.addresses !== undefined && options.addresses.length > 0) recipients.addresses = options.addresses;
   if (options.workspace !== undefined) recipients.workspace = options.workspace;
+  if (options.architects === true) recipients.architects = true;
   if (options.all === true) recipients.all = true;
   return recipients;
 }
 
+function readsOf(options: PeerReadOptions): PeerReadOptions {
+  const reads: PeerReadOptions = {};
+  if (options.read === true) reads.read = true;
+  if (options.readDecisions === true) reads.readDecisions = true;
+  return reads;
+}
+
+/** The subject as a request names it: exactly one of a Tower and `--coordinator`. */
+function subjectOf(options: PeerSubjectOptions, command: 'grant' | 'revoke'): PeerSubjectOptions {
+  const coordinator = options.coordinator === true;
+  if ((options.tower === undefined) === !coordinator) {
+    throw new Error(`Name one subject: one of your Towers (afx peer ${command} <tower> …), or the account's coordinator (afx peer ${command} --coordinator …).`);
+  }
+  return coordinator ? { coordinator: true } : { tower: options.tower };
+}
+
+/**
+ * `<tower>` and the addresses as the command line read them, for a command that also takes
+ * `--coordinator` (Spec 2125). With it the first word is an address when it is one: an address
+ * always names its workspace (`codev:architect`, `codev:architect:local`). A word that is not one
+ * is a Tower named beside `--coordinator`, both subjects, which {@link subjectOf} refuses.
+ */
+export function subjectFromWords(
+  tower: string | undefined,
+  addresses: readonly string[],
+  coordinator: boolean,
+): PeerSubjectOptions & { addresses: string[] } {
+  if (!coordinator) return { tower, addresses: [...addresses] };
+  if (tower === undefined) return { coordinator: true, addresses: [...addresses] };
+  if (tower.includes(':')) return { coordinator: true, addresses: [tower, ...addresses] };
+  return { coordinator: true, tower, addresses: [...addresses] };
+}
+
+/** How a subject is written in a command a person can run. */
+function subjectWord(options: PeerSubjectOptions): string {
+  return options.coordinator === true ? '--coordinator' : (options.tower ?? '<tower>');
+}
+
 export async function peerGrant(options: PeerGrantOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
   if (options.humanApproved !== true) {
-    throw new Error(`Adding a grant is a human's decision. A human runs: afx peer grant ${options.tower} … ${HUMAN_APPROVAL_FLAG}`);
+    throw new Error(`Adding a grant is a human's decision. A human runs: afx peer grant ${subjectWord(options)} … ${HUMAN_APPROVAL_FLAG}`);
   }
   if (options.deliver === true && options.hold === true) {
     throw new Error('Choose one mode: --deliver (the default) or --hold, not both.');
   }
-  const mode: PeerGrantModeName = options.hold === true ? 'hold' : 'deliver';
+  const subject = subjectOf(options, 'grant');
+  const recipients = recipientsOf(options);
+  const mailNamed = Object.keys(recipients).length > 0;
+  // A mode is for mail: sent with recipients (deliver unless --hold), or when one was asked for
+  // without them, for Tower to refuse.
+  const mode: PeerGrantModeName | undefined =
+    options.hold === true ? 'hold' : options.deliver === true || mailNamed ? 'deliver' : undefined;
   const answer = answerOf(
-    await deps.client.addPeerGrants({ tower: options.tower, ...recipientsOf(options), mode, humanApproved: true }),
+    await deps.client.addPeerGrants({
+      ...subject,
+      ...recipients,
+      ...readsOf(options),
+      ...(mode === undefined ? {} : { mode }),
+      humanApproved: true,
+    }),
     'has no grants',
   );
-  const tower = answer.tower.name;
-  const by = (kind: PeerGrantChange['change']) => answer.changes.filter((c) => c.change === kind).map((c) => c.grant);
-  const added = by('added');
-  const changed = by('mode-changed');
-  const unchanged = by('unchanged');
-  if (added.length > 0) {
-    deps.out.success(`${tower} (your Tower) may message ${recipientsText(added)} on this Tower. ${modeSentence(mode)}`);
-  }
-  if (changed.length > 0) {
-    deps.out.success(`${tower} (your Tower) may still message ${recipientsText(changed)} on this Tower. ${modeSentence(mode, true)}`);
-  }
-  if (unchanged.length > 0) {
-    deps.out.success(`${tower} (your Tower) already may message ${recipientsText(unchanged)} on this Tower. ${modeSentence(mode)}`);
+  // A Tower's grants name it in `tower`, as every version of Tower answers; the role, in `subject`.
+  const who = subject.coordinator === true ? coordinatorSentence(answer.subject) : `${towerOf(answer.tower).name} (your Tower)`;
+  const by = (kind: PeerGrantChange['change'], mail: boolean) =>
+    answer.changes.filter((c) => c.change === kind && isReadGrant(c.grant) !== mail).map((c) => c.grant);
+  const mailMode = mode ?? 'deliver';
+  const lines: Array<[PeerGrantChange['change'], (text: string) => string, (text: string) => string]> = [
+    ['added', (r) => `${who} may message ${r} on this Tower. ${modeSentence(mailMode)}`, (r) => `${who} may read ${r} on this Tower.`],
+    ['rebound', (r) => `${who} may message ${r} on this Tower again, under its current registration. ${modeSentence(mailMode)}`, (r) => `${who} may read ${r} on this Tower again, under its current registration.`],
+    ['mode-changed', (r) => `${who} may still message ${r} on this Tower. ${modeSentence(mailMode, true)}`, (r) => `${who} may still read ${r} on this Tower.`],
+    ['unchanged', (r) => `${who} already may message ${r} on this Tower. ${modeSentence(mailMode)}`, (r) => `${who} already may read ${r} on this Tower.`],
+  ];
+  for (const [kind, mailLine, readLine] of lines) {
+    const mail = by(kind, true);
+    if (mail.length > 0) deps.out.success(mailLine(recipientsText(mail)));
+    const read = by(kind, false);
+    if (read.length > 0) deps.out.success(readLine(recipientsText(read)));
   }
   for (const grant of answer.changes.map((c) => c.grant)) {
     if (grant.matchesNothing !== null) deps.out.warn(`${grant.recipient} matches nothing now: ${grant.matchesNothing}.`);
@@ -402,21 +688,41 @@ export async function peerGrant(options: PeerGrantOptions, deps: PeerDeps = defa
   }
 }
 
-export interface PeerRevokeOptions extends PeerPortOption, PeerRecipientOptions {
-  tower: string;
+export interface PeerRevokeOptions extends PeerPortOption, PeerSubjectOptions, PeerRecipientOptions, PeerReadOptions {}
+
+/** The Tower a Tower subject's answer names. */
+function towerOf(tower: PeerTowerNamed | null): PeerTowerNamed {
+  if (tower === null) throw new Error("peer: Tower's answer names no Tower for a Tower's grants");
+  return tower;
+}
+
+/** What the removed grants let their subject do, for the sentence that says it may no longer. */
+function doneWords(removed: readonly PeerGrantView[]): string {
+  const mail = removed.some((g) => !isReadGrant(g));
+  const read = removed.some(isReadGrant);
+  return mail && read ? 'message or read' : read ? 'read' : 'message';
 }
 
 export async function peerRevoke(options: PeerRevokeOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
+  const subject = subjectOf(options, 'revoke');
   const recipients = recipientsOf(options);
-  const answer = answerOf(await deps.client.revokePeerGrants({ tower: options.tower, ...recipients }), 'has no grants');
-  const tower = answer.tower.name;
-  if (Object.keys(recipients).length === 0) {
+  const reads = readsOf(options);
+  const answer = answerOf(await deps.client.revokePeerGrants({ ...subject, ...recipients, ...reads }), 'has no grants');
+  // A Tower's grants name it in `tower`, as every version of Tower answers; the role, in `subject`.
+  const tower = subject.coordinator === true ? null : towerOf(answer.tower).name;
+  const who = tower ?? coordinatorSentence(answer.subject);
+  if (Object.keys(recipients).length === 0 && Object.keys(reads).length === 0) {
     const count = answer.removed.length;
-    deps.out.success(`Removed ${count === 1 ? 'the grant' : `all ${count} grants`} for ${tower}: it may no longer message this Tower.`);
+    deps.out.success(
+      `Removed ${count === 1 ? 'the grant' : `all ${count} grants`} for ${tower ?? COORDINATOR_WORDS}: it may no longer ${doneWords(answer.removed)} this Tower.`,
+    );
   } else {
-    deps.out.success(`${tower} may no longer message ${recipientsText(answer.removed)} on this Tower.`);
+    const mail = answer.removed.filter((g) => !isReadGrant(g));
+    const read = answer.removed.filter(isReadGrant);
+    if (mail.length > 0) deps.out.success(`${who} may no longer message ${recipientsText(mail)} on this Tower.`);
+    if (read.length > 0) deps.out.success(`${who} may no longer read ${recipientsText(read)} on this Tower.`);
   }
-  const released = releasedWaitingNote(answer.releasedWaiting ?? 0, `from ${tower}`);
+  const released = releasedWaitingNote(answer.releasedWaiting ?? 0, `from ${tower ?? COORDINATOR_WORDS}`);
   if (released !== null) deps.out.info(released);
 }
 
@@ -457,9 +763,23 @@ export function shownLines(addresses: readonly PeerShownAddress[]): string[] {
 }
 
 /**
+ * What this Tower may read on the peer (Spec 2125), as it answered. `reads` is `null` when the peer
+ * did not say, which is a Tower whose Codev predates reads, and absent from a Tower older than the
+ * field (one not restarted since its upgrade): both are said as not known.
+ */
+export function readsLine(tower: string, reads: readonly string[] | null | undefined): string {
+  if (reads === null || reads === undefined) {
+    return `${tower} does not say what this Tower may read there: its Codev is probably older than remote reads.`;
+  }
+  if (reads.length === 0) return `Nothing on ${tower} that this Tower may read.`;
+  return `This Tower may read on ${tower}: ${reads.join(', ')}.`;
+}
+
+/**
  * `afx peer show <tower>`: what runs on one of my other Towers that this Tower may message,
- * as that Tower answered from its grants (Decision 6). A refusal, an offline peer or an
- * unreachable cloud included, is thrown with its words: a query is never held.
+ * and what it may read there, as that Tower answered from its grants (Decision 6; Spec 2125).
+ * A refusal, an offline peer or an unreachable cloud included, is thrown with its words: a
+ * query is never held.
  */
 export async function peerShow(options: PeerShowOptions, deps: PeerDeps = defaultDeps(options)): Promise<void> {
   const answer = answerOf(await deps.client.getPeerShow(options.tower), 'cannot ask another Tower what runs there');
@@ -472,6 +792,7 @@ export async function peerShow(options: PeerShowOptions, deps: PeerDeps = defaul
   if (answer.truncated) {
     deps.out.info(`${tower} trimmed its answer to fit the 65 536-byte limit: some addresses there are not shown.`);
   }
+  deps.out.line(readsLine(tower, answer.reads));
 }
 
 // ===========================================================================
@@ -487,14 +808,29 @@ export interface PeerLogOptions extends PeerPortOption {
 /** Who and what an entry is about, as the log prints it. */
 function entrySubject(entry: PeerLogEntry): string {
   const arrow = entry.direction === 'outbound' ? `to ${entry.peer ?? '?'}` : `from ${entry.peer ?? (entry.tunnelSession === null ? '?' : 'an unverified sender')}`;
-  const kind = entry.kind ?? 'request';
+  // Absent from a Tower older than the field (one not restarted since its upgrade).
+  const what = entry.read ?? null;
+  // A counted row has no kind; one that names what it asked was a query. Discovery is named as before.
+  const read = what === null || what === 'addresses' ? '' : ` ${what}`;
+  const kind = `${entry.kind ?? (what === null ? 'request' : 'query')}${read}`;
   const route = entry.from !== null || entry.to !== null ? `  ${entry.from ?? '?'} → ${entry.to ?? '?'}` : '';
   return `${kind} ${arrow}${route}`;
 }
 
-/** The outcome an entry records, with its reason. */
+/**
+ * The outcome an entry records, with its reason, and when only the role admitted it, that (Spec
+ * 2125). A read refused `busy` is worded apart from a message held `busy` at a busy prompt.
+ */
 function entryOutcome(entry: PeerLogEntry): string {
-  return entry.reason === null ? entry.outcome : `${entry.outcome} (${entry.reason})`;
+  const reason = entry.outcome === 'refused' && entry.reason === 'busy' ? 'too busy to answer a read' : entry.reason;
+  const outcome = reason === null ? entry.outcome : `${entry.outcome} (${reason})`;
+  return entry.admittedBy === 'coordinator' ? `${outcome}, as ${COORDINATOR_WORDS}` : outcome;
+}
+
+/** A change of the account's coordinator, as its own line of the log (Spec 2125 section 2). */
+export function coordinatorChangeLine(change: PeerCoordinatorChangeView): string {
+  const now = change.to === null ? 'your account names no coordinator now' : `${COORDINATOR_WORDS} is now ${change.to}`;
+  return [at(change.at), '*  ', change.from === null ? now : `${now}, was ${change.from}`].join('  ');
 }
 
 /**
@@ -509,6 +845,7 @@ export function logLine(entry: PeerLogEntry): string {
   if (entry.aggregate) parts.push(`×${entry.count} until ${at(entry.lastAt)}`);
   if (entry.messageId !== null) parts.push(`id ${entry.messageId}`);
   if (entry.payloadSize !== null) parts.push(`${entry.payloadSize} B`);
+  if ((entry.answerSize ?? null) !== null) parts.push(`answer ${entry.answerSize} B`);
   if (entry.message !== null) parts.push(`message now: ${entry.message.state}${entry.message.state === 'held' ? ` (${entry.message.reason})` : ''}`);
   return parts.join('  ');
 }
@@ -528,10 +865,29 @@ export async function peerLog(options: PeerLogOptions, deps: PeerDeps = defaultD
   for (const mark of answer.marks) deps.out.line(`! ${mark.peer}: ${markText(mark)}`);
   const clock = clockNote(answer.clockSkewSince);
   if (clock !== null) deps.out.line(`! ${clock}`);
-  if (answer.entries.length === 0) {
+  // Absent from a Tower older than the field (one not restarted since its upgrade).
+  const changes = answer.coordinatorChanges ?? [];
+  if (answer.entries.length === 0 && changes.length === 0) {
     deps.out.line(options.tower === undefined ? 'No cross-Tower attempts recorded.' : `No cross-Tower attempts recorded with ${options.tower}.`);
     return;
   }
-  for (const entry of answer.entries) deps.out.line(logLine(entry));
+  for (const line of interleavedLog(answer.entries, changes)) deps.out.line(line);
   if (answer.truncated) deps.out.info(`Older attempts are not shown. Show more with: afx peer log --limit <count>`);
+}
+
+/**
+ * The entries and the coordinator changes, both newest first, as one list of lines newest first.
+ * A change and an entry at the same moment: the entry first. A change seen in a statement is timed
+ * by its `issuedAt`, before the request it came with was received, so it is never the newer of the
+ * two; shown above that request's entry, it would read as following it.
+ */
+export function interleavedLog(entries: readonly PeerLogEntry[], changes: readonly PeerCoordinatorChangeView[]): string[] {
+  const lines: string[] = [];
+  let c = 0;
+  for (const entry of entries) {
+    while (c < changes.length && changes[c].at > entry.at) lines.push(coordinatorChangeLine(changes[c++]));
+    lines.push(logLine(entry));
+  }
+  while (c < changes.length) lines.push(coordinatorChangeLine(changes[c++]));
+  return lines;
 }

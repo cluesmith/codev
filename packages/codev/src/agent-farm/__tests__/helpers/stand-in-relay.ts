@@ -102,6 +102,10 @@ const SLUG_RULE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const HANDLE_RULE = /^[a-z][a-z0-9-]{0,62}$/;
 const STATEMENT_ID_RULE = /^[A-Za-z0-9_-]{22}$/;
 const SHA256_HEX_RULE = /^[0-9a-f]{64}$/;
+/** Spec 2125, C-4: a role name; a list holds at most 8, none repeated. */
+const ROLE_RULE = /^[a-z][a-z0-9-]{0,31}$/;
+const MAX_ROLES = 8;
+const COORDINATOR = 'coordinator';
 const MAX_EMAIL_BYTES = 254;
 const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 
@@ -214,9 +218,24 @@ const FIELD_RULES: Record<(typeof STATEMENT_FIELDS)[number], (value: unknown) =>
   payloadSha256: (value) => typeof value === 'string' && SHA256_HEX_RULE.test(value),
 };
 
-/** The fields of a statement that do not fit their rule, by name; empty when all fit. */
+/** C-4's rule for a list of roles, written here apart from the Tower's reader. */
+function isRoleList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_ROLES &&
+    value.every((role) => typeof role === 'string' && ROLE_RULE.test(role)) &&
+    new Set(value).size === value.length
+  );
+}
+
+/**
+ * The fields of a statement that do not fit their rule, by name; empty when all fit. The
+ * thirteen are required; `fromTowerRoles` (Spec 2125, C-4) is checked when present.
+ */
 export function statementFieldProblems(fields: Record<string, unknown>): string[] {
-  return STATEMENT_FIELDS.filter((name) => !(name in fields) || !FIELD_RULES[name](fields[name]));
+  const problems: string[] = STATEMENT_FIELDS.filter((name) => !(name in fields) || !FIELD_RULES[name](fields[name]));
+  if ('fromTowerRoles' in fields && !isRoleList(fields.fromTowerRoles)) problems.push('fromTowerRoles');
+  return problems;
 }
 
 /** What C knows when it issues a statement: its records, the validated headers and its clock. */
@@ -232,6 +251,8 @@ export interface StatementInputs {
   requestId: string;
   issuedAt: number;
   statementId: string;
+  /** Spec 2125, C-4: the sender's roles, written after the thirteen fields; left out by a cloud without roles. */
+  fromTowerRoles?: string[];
 }
 
 export interface IssuedStatement {
@@ -241,7 +262,7 @@ export interface IssuedStatement {
   header: string;
   /** `x-codev-peer-mac`: base64url of HMAC-SHA-256 over the bytes under the session secret. */
   mac: string;
-  fields: Record<(typeof STATEMENT_FIELDS)[number], unknown>;
+  fields: Record<(typeof STATEMENT_FIELDS)[number], unknown> & { fromTowerRoles?: string[] };
 }
 
 export type IssueResult = ({ ok: true } & IssuedStatement) | { ok: false; problems: string[] };
@@ -268,6 +289,7 @@ export function issueStatement(inputs: StatementInputs, payload: Uint8Array, sec
     issuedAt: inputs.issuedAt,
     statementId: inputs.statementId,
     payloadSha256: createHash('sha256').update(payload).digest('hex'),
+    ...(inputs.fromTowerRoles === undefined ? {} : { fromTowerRoles: [...inputs.fromTowerRoles] }),
   };
   const problems = statementFieldProblems(fields);
   if (problems.length > 0) return { ok: false, problems };
@@ -336,7 +358,8 @@ export interface StandInHandshake {
   peer: 'absent' | 'malformed' | PeerHandshake;
 }
 
-export type StandInRoute = 'relay' | 'listing' | 'state';
+/** `redeem` (Spec 2125): `afx tower connect` redeeming a registration token for a Tower's key. */
+export type StandInRoute = 'relay' | 'listing' | 'state' | 'redeem';
 
 /** Who produced an answer: C in its answer shape, R (a 200 passed through), or nobody's body. */
 export type StandInAnswerSource = 'cloud' | 'receiver' | 'bodyless';
@@ -402,6 +425,10 @@ export interface StandInCall {
  *   calls are seen in flight together. The delay starts after R's answer is in, so it
  *   never counts against the relay timeout: for a forward held past it, use `answer-late`
  *   or a short `relayTimeoutMs`.
+ * - `rewrite-answer` (Spec 2125): C passes on, in place of R's answer, what `rewrite` makes of
+ *   it and of the payload forwarded: a forged answer, or one a receiver of another version
+ *   would give. It is applied only to an answer C has checked [r4], and its outcome header is
+ *   the rewritten body's `outcome`.
  *
  * The forward faults take an optional recipient (`to`), and apply only at step 10.
  */
@@ -411,7 +438,8 @@ export type StandInFault =
   | { kind: 'reset-stream'; to?: string }
   | { kind: 'wrong-secret'; to?: string }
   | { kind: 'replay-statement'; to?: string }
-  | { kind: 'answer-delay'; ms: number; to?: string };
+  | { kind: 'answer-delay'; ms: number; to?: string }
+  | { kind: 'rewrite-answer'; to?: string; rewrite: (answer: Record<string, unknown>, payload: Buffer) => Record<string, unknown> };
 
 /**
  * The cloud's relay, as a mode: `relay` states one; `null` states `relay: null` (an
@@ -427,6 +455,11 @@ export interface StandInRelayOptions {
   relayTimeoutMs?: number;
   mode?: StandInRelayMode;
   limits?: Partial<StandInLimits>;
+  /**
+   * Spec 2125: a cloud that knows the account's coordinator, stating `fromTowerRoles` in every
+   * statement and `roles` in every listing (C-4, C-5). Default off: a cloud that predates it.
+   */
+  designation?: boolean;
 }
 
 /** A request sent down a Tower's tunnel by the test, as anything in the cloud might. */
@@ -534,6 +567,9 @@ export class StandInRelay {
   private readonly relayTimeoutMs: number;
   private readonly limits: StandInLimits;
   private mode: StandInRelayMode;
+  private designation: boolean;
+  /** Spec 2125, C-1: the coordinator's Tower id, at most one per account, keyed by owner id. */
+  private readonly coordinators = new Map<string, string>();
   private readonly towers = new Map<string, StandInTower>();
   private readonly sessions = new Map<string, StandInSession>();
   private readonly sockets = new Set<WebSocket>();
@@ -550,6 +586,8 @@ export class StandInRelay {
   private sessionSeq = 0;
   private callSeq = 0;
   private nextTowerNumber = 1;
+  /** Registration tokens not yet redeemed (Spec 2125): a new Tower on an account, or a reauth of one. */
+  private registrationTokens = new Map<string, { account: StandInAccount; reauthTowerId: string | null }>();
 
   /** Every HTTP call, oldest first. */
   readonly calls: StandInCall[] = [];
@@ -564,6 +602,7 @@ export class StandInRelay {
     this.relayTimeoutMs = options.relayTimeoutMs ?? PEER_RELAY_TIMEOUT_MS;
     this.limits = { ...STAND_IN_LIMITS, ...options.limits };
     this.mode = options.mode ?? 'relay';
+    this.designation = options.designation ?? false;
     this.httpServer = http.createServer((req, res) => {
       this.handleHttp(req, res).catch(() => {
         if (!res.headersSent) res.writeHead(500);
@@ -661,9 +700,50 @@ export class StandInRelay {
     this.checkedSlugs.set(towerId, slug);
   }
 
-  /** Move a Tower to another account; its per-pair counters stay as they were. */
+  /** Move a Tower to another account; its per-pair counters stay as they were, and it loses the role (C-3). */
   moveTower(towerId: string, account: StandInAccount): void {
-    this.tower(towerId).account = account;
+    const tower = this.tower(towerId);
+    if (this.coordinators.get(tower.account.ownerId) === towerId) this.coordinators.delete(tower.account.ownerId);
+    tower.account = account;
+  }
+
+  /**
+   * Spec 2125, C-1 and C-2: give the account's coordinator role to one of its Towers, moving it
+   * from any other, or clear it with `null`. Stated only while `designation` is on.
+   */
+  setCoordinator(account: StandInAccount, towerId: string | null): void {
+    if (towerId === null) {
+      this.coordinators.delete(account.ownerId);
+      return;
+    }
+    if (this.tower(towerId).account.ownerId !== account.ownerId) throw new Error(`stand-in: ${towerId} is not on that account`);
+    this.coordinators.set(account.ownerId, towerId);
+  }
+
+  /** Turn the designation on or off for later statements and listings: a cloud upgraded, or an older one. */
+  setDesignation(on: boolean): void {
+    this.designation = on;
+  }
+
+  /** What C states as a Tower's roles: `undefined` while the designation is off (the field is left out). */
+  rolesOf(towerId: string): string[] | undefined {
+    if (!this.designation) return undefined;
+    const tower = this.tower(towerId);
+    return this.coordinators.get(tower.account.ownerId) === towerId ? [COORDINATOR] : [];
+  }
+
+  /**
+   * A registration token, as the cloud's sign-in gives one (Spec 2125 tests): redeemed once at
+   * `POST /api/towers/register/redeem`. For a new Tower on `account`; with `reauthTowerId`, a
+   * reauth of that Tower, which keeps its id and gets a new key (`afx tower connect --reauth`).
+   */
+  issueRegistrationToken(account: StandInAccount, reauthTowerId: string | null = null): string {
+    if (reauthTowerId !== null && this.tower(reauthTowerId).account.ownerId !== account.ownerId) {
+      throw new Error(`stand-in: ${reauthTowerId} is not on that account`);
+    }
+    const token = `rt_${randomBytes(12).toString('base64url')}`;
+    this.registrationTokens.set(token, { account, reauthTowerId });
+    return token;
   }
 
   /** Replace a Tower's key. C closes its session, and with it the secret [r5]. */
@@ -953,7 +1033,9 @@ export class StandInRelay {
           ? 'listing'
           : method === 'PUT' && path === '/api/peer/state'
             ? 'state'
-            : 'other';
+            : method === 'POST' && path === '/api/towers/register/redeem'
+              ? 'redeem'
+              : 'other';
     const call: StandInCall = {
       seq: ++this.callSeq,
       at: this.now(),
@@ -971,6 +1053,11 @@ export class StandInRelay {
     this.calls.push(call);
 
     try {
+      // Every cloud registers Towers, whatever its peer routes.
+      if (route === 'redeem') {
+        await this.handleRedeem(req, res, call);
+        return;
+      }
       // An old cloud has no peer routes; a cloud with `relay: null` answers its listing only.
       if (route === 'other' || this.mode === 'absent' || (this.mode === 'null' && route !== 'listing')) {
         req.resume();
@@ -1152,6 +1239,7 @@ export class StandInRelay {
               requestId: call.requestId,
               issuedAt: this.now(),
               statementId: newStatementId(),
+              fromTowerRoles: this.rolesOf(sender.towerId),
             },
             payload,
             session.secret,
@@ -1227,7 +1315,13 @@ export class StandInRelay {
     }
 
     // What C checks of R's answer [r4]: done in `sendDownTunnel` as it read it.
-    const answer = result.response;
+    let answer = result.response;
+    const rewrite = this.takeFault('rewrite-answer', forTo);
+    if (rewrite) {
+      const rewritten = rewrite.rewrite(JSON.parse(answer.body.toString('utf8')) as Record<string, unknown>, payload);
+      answer = { ...answer, headers: { ...answer.headers, [H.outcome]: String(rewritten.outcome) }, body: Buffer.from(JSON.stringify(rewritten)) };
+      forward.answer = answer;
+    }
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay.ms));
     const outcome = answer.headers[H.outcome] as string;
     call.status = 200;
@@ -1324,10 +1418,14 @@ export class StandInRelay {
     if (this.count(`peer-routes:${caller.towerId}`) > this.limits.peerRoutesPerTowerPerMinute) this.rateLimited(req, res, call);
     if (this.count(`listing:${caller.towerId}`) > this.limits.listingPerTowerPerMinute) this.rateLimited(req, res, call);
 
+    const rolesField = (towerId: string) => {
+      const roles = this.rolesOf(towerId);
+      return roles === undefined ? {} : { roles };
+    };
     const listing: PeerListing = {
       v: PEER_PROTOCOL_VERSION,
       relay: this.mode === 'relay' ? { protocols: [...RELAYED_VERSIONS] } : null,
-      self: { towerId: caller.towerId, slug: caller.slug },
+      self: { towerId: caller.towerId, slug: caller.slug, ...rolesField(caller.towerId) },
       limits: {
         messagesPerTowerPerMinute: this.limits.messagesPerTowerPerMinute,
         messagesPerPairPerMinute: this.limits.messagesPerPairPerMinute,
@@ -1341,6 +1439,7 @@ export class StandInRelay {
           online: this.isOnline(tower.towerId) !== null,
           protocols: [...this.statedProtocols(tower)],
           remoteMessaging: tower.remoteMessaging,
+          ...rolesField(tower.towerId),
         })),
     };
     const json = JSON.stringify(listing);
@@ -1353,6 +1452,45 @@ export class StandInRelay {
   // -------------------------------------------------------------------------
   // Section 2: the switch-state report
   // -------------------------------------------------------------------------
+
+  /**
+   * `POST /api/towers/register/redeem` (Spec 2125 tests): a token from {@link issueRegistrationToken}
+   * for a Tower id, key, slug and name. A new Tower takes the name asked for, or the first free
+   * `<name>-<n>` from 2 when it is taken; a reauth keeps the Tower's id and slug and gets a new key. An unknown token is `401`.
+   */
+  private async handleRedeem(req: http.IncomingMessage, res: http.ServerResponse, call: StandInCall): Promise<void> {
+    const body = (await this.readBody(req, 64 * 1024)) ?? Buffer.alloc(0);
+    let request: { token?: unknown; name?: unknown };
+    try {
+      request = JSON.parse(body.toString('utf8')) as { token?: unknown; name?: unknown };
+    } catch {
+      request = {};
+    }
+    const issued = typeof request.token === 'string' ? this.registrationTokens.get(request.token) : undefined;
+    if (issued === undefined || typeof request.token !== 'string') {
+      call.status = 401;
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'invalid or used registration token' }));
+      return;
+    }
+    this.registrationTokens.delete(request.token);
+    let tower: StandInTower;
+    if (issued.reauthTowerId !== null) {
+      tower = this.tower(issued.reauthTowerId);
+      this.rotateKey(tower.towerId);
+    } else {
+      const asked = typeof request.name === 'string' && /^[a-z0-9-]{1,40}$/.test(request.name) ? request.name : 'tower';
+      const taken = (slug: string) => [...this.towers.values()].some((t) => t.account.ownerId === issued.account.ownerId && t.slug === slug);
+      let slug = asked;
+      for (let n = 2; taken(slug); n++) slug = `${asked}-${n}`;
+      tower = this.addTower({ account: issued.account, slug });
+    }
+    call.towerId = tower.towerId;
+    call.status = 200;
+    const json = JSON.stringify({ towerId: tower.towerId, apiKey: tower.apiKey, slug: tower.slug, name: tower.name });
+    res.writeHead(200, { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(json)) });
+    res.end(json);
+  }
 
   private async handleState(req: http.IncomingMessage, res: http.ServerResponse, call: StandInCall): Promise<void> {
     const caller = this.authenticate(req, res, call);
@@ -1445,6 +1583,8 @@ export class StandInRelay {
       statementId: newStatementId(),
       payloadSha256: createHash('sha256').update(payload).digest('hex'),
     };
+    const roles = this.rolesOf(sender.towerId);
+    if (roles !== undefined) fields.fromTowerRoles = roles;
     for (const [name, value] of Object.entries(options.statement ?? {})) {
       if (value === undefined) delete fields[name];
       else fields[name] = value;

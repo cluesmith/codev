@@ -36,14 +36,12 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RingBuffer } from '../../terminal/ring-buffer.js';
-import { INERT_SCRIPT, makeWorkspace, startTwoTowers, writeInertAgent, type TwoTowers } from './helpers/two-towers.js';
+import { drawCleanClaude, INERT_SCRIPT, makeWorkspace, startTwoTowers, writeInertAgent, type TwoTowers } from './helpers/two-towers.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
 import { waitFor } from './helpers/tower-test-utils.js';
 
 const ESC = '\x1b';
 const CLEAR_SCREEN = `${ESC}[2J${ESC}[H`;
-/** A clean claude composer: the marker and a dim placeholder only (send-integration.e2e). */
-const CLAUDE_CLEAN = `${CLEAR_SCREEN}❯ ${ESC}[2mTry "fix the flaky test"${ESC}[0m\r\n${'─'.repeat(22)}\r\n`;
 /** A clean agy composer: the captured idle screen the render gate's own tests classify clean. */
 const AGY_CLEAN = (() => {
   const raw = readFileSync(fileURLToPath(new URL('./fixtures/gate/agy-idle.clean.txt', import.meta.url)), 'utf8');
@@ -141,15 +139,19 @@ describe('Spec 1967 phase 6: receiving a message on a real Tower', () => {
     ws = makeWorkspace(join(root, 'b', 'codev'), writeInertAgent(root));
     await b.activate(ws);
 
-    // Tower b's peer list, fetched from the stand-in: Tower a, online, on protocol 1.
-    const listed = await b.json('GET', '/api/peer/towers');
+    // Tower b's peer list, fetched from the stand-in: Tower a, online, on protocol 1. b fetched it
+    // when its tunnel came up (Spec 2125), so within the 10-second call budget it is that fetch.
+    const listed = await b.json<{ listing: { fresh: boolean; problem: string | null } }>('GET', '/api/peer/towers');
     expect(listed.status).toBe(200);
     expect(listed.body).toMatchObject({
       tunnel: 'up',
       relay: { state: 'available', why: null },
-      listing: { fresh: true, problem: null },
       towers: [{ towerId: a.towerId, name: a.slug, online: true, protocols: [1] }],
     });
+    expect([
+      { fresh: true, problem: null },
+      { fresh: false, problem: 'recent' },
+    ]).toContainEqual({ fresh: listed.body.listing.fresh, problem: listed.body.listing.problem });
 
     const on = await b.json('PUT', '/api/peer/switch', { state: 'on', humanApproved: true });
     expect(on.status).toBe(200);
@@ -199,7 +201,7 @@ describe('Spec 1967 phase 6: receiving a message on a real Tower', () => {
   }, 60_000);
 
   it('delivers to a builder by its id through the real gate, in the remote frame', async () => {
-    await render(claudeTerminal, CLAUDE_CLEAN);
+    await drawCleanClaude(towers.b, claudeTerminal);
     const sent = await forward(to({ workspace: 'codev', kind: 'id', name: CLAUDE_BUILDER }));
     expect(sent.answer).toEqual({ v: 1, outcome: 'delivered' });
     const [row] = mailFor(sent.requestId);

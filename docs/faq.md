@@ -107,6 +107,8 @@ Agent Farm adds parallel builder orchestration, a web dashboard, and automated p
 
 Yes. Register your tower with [codevos.ai](https://codevos.ai) using `afx tower connect`, then access your workspace from any browser. No SSH tunnels or port forwarding needed.
 
+If your account names one of your Towers its coordinator, connect also asks whether that coordinator may message every architect on this Tower and read it. Only the person at the terminal answers; an agent never does.
+
 ## More questions?
 
 Join the conversation in [GitHub Discussions](https://github.com/cluesmith/codev/discussions) or our [Discord community](https://discord.gg/mJ92DhDa6n).

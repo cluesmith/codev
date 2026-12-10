@@ -22,11 +22,14 @@ import {
   describeGrant,
   frontDoorOf,
   grantCovers,
+  grantsAllow,
   matchGrant,
+  namesRecipients,
   peerNameOf,
   resolveGrantTargets,
   resolvePeerTower,
   type GrantRecipient,
+  type GrantsConsidered,
   type GrantWorld,
 } from '../peer/grants.js';
 import { isRemoteMessagingOn, readSwitch, setSwitch } from '../peer/switch.js';
@@ -60,17 +63,41 @@ function makeWorld(initial: Record<string, string[]>, extra: { registered?: Regi
   return world;
 }
 
+/** A Tower's mail grant (peer A's, unless overridden), as every grant was before Spec 2125. */
 function grant(overrides: Partial<store.PeerGrant> & Pick<store.PeerGrant, 'scope'>): store.PeerGrant {
   return {
+    subject: 'tower',
     peerTowerId: PEER_A,
-    workspacePath: overrides.scope === 'all' ? null : CODEV,
+    capability: 'mail',
+    workspacePath: overrides.scope === 'all' || overrides.scope === 'every-architect' ? null : CODEV,
     architect: null,
     mode: 'deliver',
+    registration: null,
     createdAt: T0,
     updatedAt: T0,
     ...overrides,
   };
 }
+
+/** The grants considered for a request from `towerId` that carries no coordinator role (check 3). */
+const fromTower = (towerId: string): GrantsConsidered => ({ towerId, coordinatorUnder: null });
+
+/** The registration this Tower holds, and the one it holds after registering again (a new Tower id). */
+const REG = 'https://cloud.example 01JSELF0000000000000000AAA';
+const REG_AGAIN = 'https://cloud.example 01JSELFAGAIN000000000000AA';
+
+/** A grant to the account's coordinator role, made under `REG` unless overridden. */
+function role(overrides: Partial<store.PeerGrant> & Pick<store.PeerGrant, 'scope'>): store.PeerGrant {
+  return grant({ subject: 'coordinator', peerTowerId: null, registration: REG, ...overrides });
+}
+
+/** A read grant: no recipients, no mode. Peer A's, unless overridden. */
+function read(capability: store.PeerReadCapability, overrides: Partial<store.PeerGrant> = {}): store.PeerGrant {
+  return grant({ capability, scope: null, workspacePath: null, mode: null, ...overrides });
+}
+
+/** The grants considered for a request whose verified statement names `towerId` as the coordinator. */
+const asCoordinator = (towerId: string, registration: string): GrantsConsidered => ({ towerId, coordinatorUnder: registration });
 
 const architect = (workspacePath: string, name: string): GrantRecipient => ({ workspacePath, kind: 'architect', name });
 const builder = (workspacePath: string, name: string): GrantRecipient => ({ workspacePath, kind: 'builder', name });
@@ -91,13 +118,13 @@ describe('the matcher', () => {
 
   it('refuses every recipient when there is no grant at all (default deny)', () => {
     for (const recipient of [architect(CODEV, 'main'), architect(OTHER, 'local'), builder(CODEV, 'builder-spir-1'), shell(CODEV, 'shell-1')]) {
-      expect(matchGrant([], PEER_A, recipient, world)).toBeNull();
+      expect(matchGrant([], fromTower(PEER_A), recipient, world)).toBeNull();
     }
   });
 
   it('refuses a peer that holds no grant, whatever other peers hold', () => {
-    expect(matchGrant(grants, PEER_C, architect(CODEV, 'main'), world)).toBeNull();
-    expect(matchGrant(grants, PEER_C, builder(CODEV, 'builder-spir-1'), world)).toBeNull();
+    expect(matchGrant(grants, fromTower(PEER_C), architect(CODEV, 'main'), world)).toBeNull();
+    expect(matchGrant(grants, fromTower(PEER_C), builder(CODEV, 'builder-spir-1'), world)).toBeNull();
   });
 
   // Each row: recipient, and which of the four grants above covers it.
@@ -116,26 +143,26 @@ describe('the matcher', () => {
     it(`covers exactly what Decision 4 says: ${label}`, () => {
       const covering = grants.filter((g) => g.peerTowerId === peer && grantCovers(g, recipient, world)).map((g) => g.scope);
       expect(covering).toEqual(scopes);
-      const match = matchGrant(grants, peer as string, recipient, world);
+      const match = matchGrant(grants, fromTower(peer as string), recipient, world);
       if (scopes.length === 0) expect(match).toBeNull();
       else expect(match?.grants.map((g) => g.scope)).toEqual(scopes);
     });
   }
 
   it('gives a match the mode of its grant', () => {
-    expect(matchGrant(grants, PEER_A, architect(CODEV, 'main'), world)?.mode).toBe('deliver');
-    expect(matchGrant(grants, PEER_A, architect(CODEV, 'review'), world)?.mode).toBe('hold');
+    expect(matchGrant(grants, fromTower(PEER_A), architect(CODEV, 'main'), world)?.mode).toBe('deliver');
+    expect(matchGrant(grants, fromTower(PEER_A), architect(CODEV, 'review'), world)?.mode).toBe('hold');
   });
 
   it('holds mail for release when any of several matching grants holds it, in either order', () => {
     const overlapping = [grant({ scope: 'all', mode: 'deliver' }), grant({ scope: 'architect', architect: 'main', mode: 'hold' })];
     for (const order of [overlapping, [...overlapping].reverse()]) {
-      const match = matchGrant(order, PEER_A, architect(CODEV, 'main'), world);
+      const match = matchGrant(order, fromTower(PEER_A), architect(CODEV, 'main'), world);
       expect(match?.mode).toBe('hold');
       expect(match?.grants).toHaveLength(2);
     }
     // The hold covers only main; review is still delivered under --all.
-    expect(matchGrant(overlapping, PEER_A, architect(CODEV, 'review'), world)?.mode).toBe('deliver');
+    expect(matchGrant(overlapping, fromTower(PEER_A), architect(CODEV, 'review'), world)?.mode).toBe('deliver');
   });
 
   it('matches a workspace by its key, in any spelling that key accepts', () => {
@@ -184,6 +211,77 @@ describe('the matcher', () => {
     live.architects.set(CODEV, ['main', 'late']);
     expect(grantCovers(whole, architect(CODEV, 'late'), live)).toBe(true);
     expect(grantCovers(whole, builder(CODEV, 'builder-spir-1'), live)).toBe(false);
+  });
+});
+
+describe('the matcher: subjects, capabilities and every architect (Spec 2125)', () => {
+  it('covers each architect of every workspace under every-architect, one registered after the grant included, and no builder or shell', () => {
+    const live = makeWorld({ [CODEV]: ['main', 'review'], [OTHER]: ['local'] });
+    const every = grant({ scope: 'every-architect' });
+    for (const recipient of [architect(CODEV, 'main'), architect(CODEV, 'review'), architect(OTHER, 'local')]) {
+      expect(grantCovers(every, recipient, live)).toBe(true);
+    }
+    expect(grantCovers(every, architect(CODEV, 'late'), live)).toBe(false);
+    live.architects.set(CODEV, ['main', 'review', 'late']);
+    expect(grantCovers(every, architect(CODEV, 'late'), live)).toBe(true);
+    // A workspace that gains its first architect after the grant was made.
+    live.architects.set(EMPTY, ['newcomer']);
+    expect(grantCovers(every, architect(EMPTY, 'newcomer'), live)).toBe(true);
+    expect(grantCovers(every, builder(CODEV, 'builder-spir-1'), live)).toBe(false);
+    expect(grantCovers(every, shell(CODEV, 'shell-1'), live)).toBe(false);
+    // An architect since removed is not covered.
+    live.architects.set(OTHER, []);
+    expect(grantCovers(every, architect(OTHER, 'local'), live)).toBe(false);
+    expect(matchGrant([every], fromTower(PEER_A), architect(EMPTY, 'newcomer'), live)?.mode).toBe('deliver');
+    expect(matchGrant([every], fromTower(PEER_A), builder(CODEV, 'builder-spir-1'), live)).toBeNull();
+  });
+
+  it('admits no mail under a read grant, and no read under a mail grant', () => {
+    const world = makeWorld({ [CODEV]: ['main'] });
+    const reads = [read('read'), read('read-decisions')];
+    expect(grantCovers(reads[0], architect(CODEV, 'main'), world)).toBe(false);
+    expect(matchGrant(reads, fromTower(PEER_A), architect(CODEV, 'main'), world)).toBeNull();
+    expect(grantsAllow(reads, fromTower(PEER_A), 'read')).toBe(true);
+    expect(grantsAllow(reads, fromTower(PEER_A), 'read-decisions')).toBe(true);
+    // The decisions read has its own capability: read alone does not carry it.
+    expect(grantsAllow([read('read')], fromTower(PEER_A), 'read-decisions')).toBe(false);
+    expect(grantsAllow([read('read-decisions')], fromTower(PEER_A), 'read')).toBe(false);
+    const mail = [grant({ scope: 'all' }), grant({ scope: 'every-architect' })];
+    expect(grantsAllow(mail, fromTower(PEER_A), 'read')).toBe(false);
+    expect(grantsAllow(mail, fromTower(PEER_A), 'read-decisions')).toBe(false);
+    // Another Tower's read grant is not this one's.
+    expect(grantsAllow(reads, fromTower(PEER_B), 'read')).toBe(false);
+  });
+
+  it('counts a role grant only when the statement names the sender as coordinator, and only under the registration it was made under', () => {
+    const world = makeWorld({ [CODEV]: ['main'] });
+    const grants = [role({ scope: 'every-architect' }), read('read', { subject: 'coordinator', peerTowerId: null, registration: REG })];
+    // Not named as the coordinator: no role grant counts, whoever sends.
+    expect(matchGrant(grants, fromTower(PEER_B), architect(CODEV, 'main'), world)).toBeNull();
+    expect(grantsAllow(grants, fromTower(PEER_B), 'read')).toBe(false);
+    // Named, under the registration the grants were made under: whichever Tower holds the role.
+    for (const holder of [PEER_B, PEER_C]) {
+      expect(matchGrant(grants, asCoordinator(holder, REG), architect(CODEV, 'main'), world)).toMatchObject({ mode: 'deliver' });
+      expect(grantsAllow(grants, asCoordinator(holder, REG), 'read')).toBe(true);
+    }
+    // This Tower registered again: the role grants match nothing until a person rebinds them.
+    expect(matchGrant(grants, asCoordinator(PEER_B, REG_AGAIN), architect(CODEV, 'main'), world)).toBeNull();
+    expect(grantsAllow(grants, asCoordinator(PEER_B, REG_AGAIN), 'read')).toBe(false);
+  });
+
+  it("holds mail when any grant considered holds it, a Tower's or the role's", () => {
+    const world = makeWorld({ [CODEV]: ['main'] });
+    const grants = [grant({ peerTowerId: PEER_B, scope: 'all' }), role({ scope: 'every-architect', mode: 'hold' })];
+    expect(matchGrant(grants, fromTower(PEER_B), architect(CODEV, 'main'), world)?.mode).toBe('deliver');
+    const both = matchGrant(grants, asCoordinator(PEER_B, REG), architect(CODEV, 'main'), world);
+    expect(both?.mode).toBe('hold');
+    expect(both?.grants).toHaveLength(2);
+  });
+
+  it("never counts another Tower's grants for the coordinator", () => {
+    const world = makeWorld({ [CODEV]: ['main'] });
+    expect(matchGrant([grant({ scope: 'all' })], asCoordinator(PEER_B, REG), architect(CODEV, 'main'), world)).toBeNull();
+    expect(grantsAllow([read('read')], asCoordinator(PEER_B, REG), 'read')).toBe(false);
   });
 });
 
@@ -294,6 +392,23 @@ describe('what a grant request names', () => {
     expect(targets({ workspace: 'codev', all: true })).toMatchObject({ ok: false, code: 'INVALID_PARAMS' });
   });
 
+  it('reads --architects as every architect on this Tower, one more way of naming recipients (Spec 2125)', () => {
+    const every = [{ scope: 'every-architect', workspacePath: null, architect: null }];
+    expect(targets({ architects: true })).toEqual({ ok: true, targets: every });
+    expect(targets({ architects: true }, 'revoke')).toEqual({ ok: true, targets: every });
+    expect(targets({ architects: true, all: true })).toMatchObject({ ok: false, code: 'INVALID_PARAMS' });
+    expect(targets({ architects: true, workspace: 'codev' })).toMatchObject({ ok: false, code: 'INVALID_PARAMS' });
+    expect(namesRecipients({ architects: true })).toBe(true);
+    expect(namesRecipients({})).toBe(false);
+    expect(namesRecipients({ addresses: [] })).toBe(false);
+  });
+
+  it('says, when a grant names nothing, that it may name reads instead (Spec 2125)', () => {
+    const nothing = targets({});
+    expect(!nothing.ok && nothing.message).toContain('Name what the Tower may message.');
+    expect(!nothing.ok && nothing.message).toContain('--read (machine and agents), --read-decisions (decisions)');
+  });
+
   it('for a revocation, names every grant when nothing is named, and does not need the architect to exist', () => {
     expect(targets({}, 'revoke')).toEqual({ ok: true, targets: null });
     expect(targets({ addresses: ['codev:architect:ghost'] }, 'revoke')).toEqual({
@@ -332,6 +447,36 @@ describe('how a grant reads back', () => {
       recipient: '/work/removed:architect:main',
       matchesNothing: 'workspace /work/removed is no longer registered on this Tower',
     });
+  });
+
+  it('says what a read lets its subject read, and what every-architect covers (Spec 2125)', () => {
+    const world = makeWorld({ [CODEV]: ['main'] });
+    expect(describeGrant(read('read'), world)).toEqual({ workspaceName: null, recipient: 'machine and agents', reaches: null, matchesNothing: null });
+    expect(describeGrant(read('read-decisions'), world).recipient).toBe('decisions');
+    expect(describeGrant(grant({ scope: 'every-architect' }), world)).toEqual({
+      workspaceName: null,
+      recipient: 'every architect',
+      reaches: null,
+      matchesNothing: null,
+    });
+  });
+
+  it('says a role grant made under an earlier registration of this Tower matches nothing, and why (Spec 2125)', () => {
+    const world = makeWorld({ [CODEV]: ['main'] });
+    for (const g of [
+      role({ scope: 'every-architect' }),
+      role({ scope: 'front-door' }),
+      read('read-decisions', { subject: 'coordinator', peerTowerId: null, registration: REG }),
+    ]) {
+      expect(describeGrant(g, world, REG).matchesNothing).toBeNull();
+      expect(describeGrant(g, world, REG_AGAIN).matchesNothing).toBe('made under an earlier registration of this Tower');
+      expect(describeGrant(g, world, null).matchesNothing).toBe(
+        'made under a registration this Tower no longer holds: it is not connected to Codev Cloud now',
+      );
+    }
+    // A role grant is never read without the registration Tower holds; a Tower's never depends on it.
+    expect(() => describeGrant(role({ scope: 'all' }), world)).toThrow(/registration/);
+    expect(describeGrant(grant({ scope: 'all' }), world, REG_AGAIN).matchesNothing).toBeNull();
   });
 
   it('names a workspace that has no address name by its path', () => {
