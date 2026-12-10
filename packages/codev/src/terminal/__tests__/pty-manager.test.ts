@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import http from 'node:http';
+import { spawn } from 'node:child_process';
 import { TerminalManager } from '../pty-manager.js';
 
 // Mock node-pty
@@ -33,6 +34,28 @@ describe('TerminalManager', () => {
 
   afterEach(() => {
     manager.shutdown();
+  });
+
+  // #1813: the POSIX teardown reads the process table before it signals. Tower exits right
+  // after shutdown(), so shutdown() must not resolve before the signal has left.
+  it.skipIf(process.platform === 'win32')("shutdown resolves only once each local session's tree has been signalled", async () => {
+    const sleeper = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' });
+    const realPid = mockPty.pid;
+    mockPty.pid = sleeper.pid!;
+    const kill = vi.spyOn(process, 'kill');
+    try {
+      await manager.createSession({});
+      await manager.shutdown();
+      expect(kill.mock.calls).toContainEqual([-sleeper.pid!, 'SIGTERM']);
+    } finally {
+      kill.mockRestore();
+      mockPty.pid = realPid;
+      try {
+        process.kill(-sleeper.pid!, 'SIGKILL');
+      } catch {
+        // Gone, as it should be
+      }
+    }
   });
 
   it('resizes a session', async () => {

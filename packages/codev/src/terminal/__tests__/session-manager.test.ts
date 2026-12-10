@@ -1113,6 +1113,31 @@ describe('SessionManager', () => {
         if (isRunning(descendant)) killProcessAndGroup(descendant);
       }
     }, 20000);
+
+    // The SIGKILL five seconds on is for a tree still running then. Once the wait has seen it
+    // gone, it is called off: by then the group's id names nothing of the session.
+    it('sends no SIGKILL after the session ended within the grace period', async () => {
+      const manager = new SessionManager({ socketDir, shellperScript, nodeExecutable: process.execPath });
+      await manager.createSession({
+        sessionId: 'tree-1813-quick',
+        command: '/bin/sh',
+        args: ['-c', 'sleep 600'],
+        cwd: '/tmp',
+        env: { PATH: process.env.PATH || '/usr/bin:/bin' },
+        cols: 80,
+        rows: 24,
+      });
+      const pid = manager.getSessionInfo('tree-1813-quick')!.pid;
+      shellperPids.add(pid);
+      const kill = vi.spyOn(process, 'kill');
+      try {
+        expect(await manager.killSession('tree-1813-quick')).toBe(true);
+        await new Promise((r) => setTimeout(r, 5500));
+        expect(kill.mock.calls.filter(([, signal]) => signal === 'SIGKILL')).toEqual([]);
+      } finally {
+        kill.mockRestore();
+      }
+    }, 20000);
   });
 
   // Issue #2176, runnable in CI: the lookup alone, against an in-process

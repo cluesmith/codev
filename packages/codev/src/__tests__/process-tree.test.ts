@@ -128,6 +128,25 @@ describe('killSessionTree on POSIX', () => {
       expect(kill.mock.calls.filter(([, s]) => s === 'SIGTERM').map(([target]) => target)).toEqual([-100, -101, -102]);
     });
 
+    it('signals an own-session descendant reparented between the reads only when its start time proves it', async () => {
+      // An intermediate parent (101) exits between the reads: its own-session children are
+      // reparented, each leading a group of its own id, as a process that took the pid would.
+      const first = [
+        { pid: 100, ppid: 1, pgid: 100 },
+        { pid: 101, ppid: 100, pgid: 100 },
+        { pid: 102, ppid: 101, pgid: 102 }, // old: proven the descendant
+        { pid: 103, ppid: 101, pgid: 103 }, // same second as the read: proves nothing
+      ];
+      const second = [first[0], { pid: 102, ppid: 1, pgid: 102 }, { pid: 103, ppid: 1, pgid: 103 }];
+      const starts = new Map([[101, NOW - 5_000], [102, NOW - 5_000], [103, NOW - 400]]);
+      const kill = vi.fn();
+      const groupTable = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+      const result = await killSessionTree(100, { kill, groupTable, startTime: async (pid) => starts.get(pid) ?? null });
+
+      expect(kill.mock.calls.filter(([, s]) => s === 'SIGTERM').map(([target]) => target)).toEqual([-100, -102]);
+      expect(result.snapshot.members.map((m) => m.pid)).toEqual([102, 103]);
+    });
+
     it('signals a descendant reparented into a recorded group by its pid only when its start time is clearly older than the read', async () => {
       const first = [
         { pid: 100, ppid: 1, pgid: 100 },
@@ -179,8 +198,8 @@ describe('killSessionTree on POSIX', () => {
         { pid: 100, ppid: 1, pgid: 100 },
         // 101 exited. 102, its child, was reparented and is still a member of 101's group.
         { pid: 102, ppid: 1, pgid: 101 },
-        // 103 is no longer under the root and leads a group of its id: an unrelated process may
-        // have taken the pid and started a new group, so this proves nothing.
+        // 103 is no longer under the root and leads a group of its id: reparented, or an
+        // unrelated process that took the pid. Its start time, old enough, says which.
         { pid: 103, ppid: 1, pgid: 103 },
         // 104 left the root's parent links but is still in the root's group.
         { pid: 104, ppid: 1, pgid: 100 },
@@ -190,8 +209,7 @@ describe('killSessionTree on POSIX', () => {
       const result = await killSessionTree(100, { kill, groupTable, startTime: startedLongAgo });
 
       expect(groupTable).toHaveBeenCalledTimes(2);
-      expect(kill.mock.calls.filter(([, s]) => s === 'SIGTERM').map(([target]) => target)).toEqual([-100, 102]);
-      // 103 is recorded, never signalled, so the caller's wait reports it if it survives.
+      expect(kill.mock.calls.filter(([, s]) => s === 'SIGTERM').map(([target]) => target)).toEqual([-100, -103, 102]);
       expect(result.snapshot.members.map((m) => m.pid)).toEqual([103, 104, 102]);
     });
 
@@ -296,8 +314,9 @@ describe('killSessionTree on POSIX', () => {
     expect(kill.mock.calls).toEqual([[-500, 'SIGTERM'], [-500, 'SIGCONT']]);
     vi.advanceTimersByTime(4999);
     expect(kill).toHaveBeenCalledTimes(2);
-    vi.advanceTimersByTime(1);
-    expect(kill.mock.calls).toEqual([[-500, 'SIGTERM'], [-500, 'SIGCONT'], [-500, 'SIGKILL']]);
+    await vi.advanceTimersByTimeAsync(1);
+    // The root still answers with the start time it had: it is the root, so its group goes.
+    expect(kill.mock.calls).toEqual([[-500, 'SIGTERM'], [-500, 'SIGCONT'], [500, 0], [-500, 'SIGKILL']]);
 
     const dead = vi.fn(() => {
       throw esrch();
@@ -305,6 +324,19 @@ describe('killSessionTree on POSIX', () => {
     await killSessionTree(501, { kill: dead, escalateAfterMs: 5000, groupTable: noDescendants, startTime: startedLongAgo });
     vi.advanceTimersByTime(10_000);
     expect(dead.mock.calls).toEqual([[-501, 'SIGTERM']]);
+  });
+
+  it("does not SIGKILL a root whose pid now names a process that started at another time (#1813)", async () => {
+    vi.useFakeTimers();
+    let rootStart = STARTED;
+    const kill = vi.fn();
+    await killSessionTree(500, { kill, escalateAfterMs: 5000, groupTable: noDescendants, startTime: async () => rootStart });
+    rootStart = STARTED + 4000; // the root exited, its group emptied, and another process took 500
+    kill.mockClear();
+
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(kill.mock.calls.filter(([, s]) => s === 'SIGKILL')).toEqual([]);
   });
 
   it('escalates each descendant still the process recorded, and leaves one whose pid was reused (#1813)', async () => {
