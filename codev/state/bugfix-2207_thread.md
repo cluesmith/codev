@@ -75,3 +75,11 @@ CMAP round 1: codex REQUEST_CHANGES, claude APPROVE.
   the 5 s version probes; the brief said report product findings, so that is the architect's call.
 
 CMAP round 2 (codex, on the round-1 fixes): APPROVE. Final: codex APPROVE, claude APPROVE.
+
+## 2026-12-10 — gate and merge
+
+Architect's integration review: APPROVE; one note taken (the helper comment now names the
+execution-policy check as the likely cause, not as measured). All checks and the Windows run green on
+29fe92bd. The human approved the pr gate (relayed by the architect, decision main-221). Merged
+origin/main into the branch (37 commits, no overlap with this PR's files, no unawaited
+`createStubBin` caller). Merging from porch's merge task once checks are green on its head.
