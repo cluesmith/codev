@@ -1,0 +1,21 @@
+id: '2209'
+title: attention-tab-the-decisions-ta
+protocol: spir
+phase: specify
+plan_phases: []
+current_plan_phase: null
+gates:
+  spec-approval:
+    status: pending
+  plan-approval:
+    status: pending
+  pr:
+    status: pending
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-10T22:40:07.897Z'
+updated_at: '2026-12-10T22:40:08.050Z'
