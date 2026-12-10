@@ -54,3 +54,20 @@ Spec gate is before the owner as decision main-197 (approve / profiles need his 
 Notes for the plan from main: (1) the migration is v29 or later (PR 2172 takes v28); read the number from main
 then. (2) The docs' agy harness block is NOT taken from the workspace that uses it (private); main asks the owner
 for the block at that step. R13's "taken from the form that works today" means: the block the owner supplies.
+
+## 2026-12-10, plan
+
+Spec approved by the owner (main-197, relayed by main); I ran porch approve. Plan written after re-reading
+every launch path named in the spec. Eight phases, in dependency order: (1) profiles config, one resolver
+for R1-R4, `afx profiles`; (2) architect record columns (migration v29 or later, read from origin/main at that
+phase), atomic with the row, carried by export/import; (3) every Tower architect launch and relaunch from the
+record (one resolver replaces four duplicated command blocks; per-architect harness for liveness, sign-in
+and mail); (4) choosing an architect profile (flags, routes, Tower-side R4, R11 by liveness schemaVersion,
+held starts keep the choice); (5) builders (`.builder-launch.json`, words quoted only when needed, resume,
+refresh, sign-in, mail); (6) display (status, overview, VS Code, dashboard, Playwright, the done-when composite
+on stand-ins); (7) VS Code picks; (8) docs, with the agy block asked of the architect at that step.
+Decisions named in the plan for the gate: unrecorded = profile NULL, a default naming no harness records
+harness null and resolves as today (keeps #1062/R10 and the Unchanged criterion); relaunch factories capture
+the record at build; Tower resolves architect choices, spawn resolves builder choices.
+Test safety: stand-ins named agy/codex/claude by absolute path, a guarded PATH in every e2e, never the real
+programs. Existing tower-utils/tower-instances/MM suites stay unedited (new params optional).
