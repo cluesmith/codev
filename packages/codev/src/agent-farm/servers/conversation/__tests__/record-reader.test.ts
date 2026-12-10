@@ -936,7 +936,7 @@ describe('the 50 MB record (SC1.8, Tower half)', () => {
     large.remove();
   });
 
-  it('reads the latest window from the end, within its bounds, quickly', { timeout: 60_000 }, async () => {
+  it('reads the latest window from the end, within its bounds, quickly', { timeout: 60_000 }, async ({ task }) => {
     registryFor();
     const reader = registry.acquire(path, large.sessionId).reader;
     const started = performance.now();
@@ -968,8 +968,12 @@ describe('the 50 MB record (SC1.8, Tower half)', () => {
     expect(counter.count + counter.peek(previous) > CONVERSATION_WINDOW_ITEMS
       || bytes + Buffer.byteLength(JSON.stringify(previous), 'utf8') > CONVERSATION_WINDOW_BYTES).toBe(true);
     expect(window.hasEarlier).toBe(true);
+    // The guard against reading the record forward is `bytesRead`. The time is SC1.8's: the whole page
+    // opens within 2 s, so the window's read gets half of that. 200 ms was tighter than a shared
+    // Windows runner holds (329 ms in run 48487633115); the time is reported either way.
     expect(window.bytesRead).toBeLessThan(large.bytes / 5);
-    expect(elapsed).toBeLessThan(200);
+    (task.meta as Record<string, unknown>).largeRecordWindowMs = { platform: process.platform, bytes: large.bytes, bytesRead: window.bytesRead, ms: Math.round(elapsed) };
+    expect(elapsed).toBeLessThan(1000);
 
     // Paging back by cursor reaches the start, with no entry twice or missing.
     const paged = [...window.entries];
