@@ -1,7 +1,7 @@
 id: bugfix-2201
 title: afx-cleanup-keeps-a-finished-b
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T20:35:19.499Z'
-updated_at: '2026-12-10T23:56:47.872Z'
+updated_at: '2026-12-10T23:56:53.421Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
