@@ -11,8 +11,9 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { readState, writeStateAndCommit, findStatusPath, getProjectDir, resolveArtifactBaseName } from './state.js';
-import { getForgeCommand, loadForgeConfig } from '../../lib/forge.js';
+import { readState, writeStateAndCommit, findStatusPath, getProjectDir, resolveArtifactBaseName, getArtifactRoot } from './state.js';
+import { buildMergeTask } from './merge-task.js';
+import { VERIFY_NOT_REQUESTED, VERIFY_PHASE, verifyAsked, verifyGate, verifyLine } from './verify-outcome.js';
 import {
   loadProtocol,
   getPhaseConfig,
@@ -35,6 +36,7 @@ import {
 import { buildPhasePrompt } from './prompts.js';
 import { parseVerdict, parseLaneSkip, formatReviewerCount, allApprove } from './verdict.js';
 import { gateNoticeCommand } from './notify.js';
+import { requestGate } from './gate-request.js';
 import { loadCheckOverrides, resolveMaxIterations, resolveVerifyLanes } from './config.js';
 import { getResolver, type ArtifactResolver } from './artifacts.js';
 import {
@@ -243,42 +245,11 @@ export async function next(workspaceRoot: string, projectId: string): Promise<Po
   const phaseConfig = getPhaseConfig(protocol, state.phase);
   const resolver = getResolver(workspaceRoot);
 
-  // Protocol complete
-  // Note: status.yaml is already committed automatically by writeStateAndCommit
-  // at every phase transition. No manual "commit status.yaml" task needed.
+  // Protocol complete: the final record is written and pushed (writeStateAndCommit commits it at
+  // every transition). Every protocol that carries a PR gets the head-bound merge task from here
+  // (Spec 1229, contract 4); a PR that already merged or closed ends the project with no task.
   if (state.phase === 'verified' || state.phase === 'complete' || !phaseConfig) {
-    // For protocols with a verify phase (SPIR, ASPIR), merge already happened in verify.
-    // For protocols without verify (AIR, BUGFIX, MAINTAIN), merge is still needed.
-    const hasVerifyPhase = protocol.phases.some(p => p.id === 'verify');
-    if (hasVerifyPhase) {
-      return {
-        status: 'complete',
-        phase: state.phase,
-        iteration: state.iteration,
-        summary: `Project ${state.id} has completed the ${state.protocol} protocol (verified).`,
-      };
-    }
-
-    return {
-      status: 'complete',
-      phase: state.phase,
-      iteration: state.iteration,
-      summary: `Project ${state.id} has completed the ${state.protocol} protocol.`,
-      tasks: [
-        {
-          subject: 'Merge the pull request',
-          activeForm: 'Merging pull request',
-          description: (() => {
-            const mergeCmd = getForgeCommand('pr-merge', loadForgeConfig(workspaceRoot));
-            const mergeInstructions = mergeCmd
-              ? `Merge the PR using:\n\n${mergeCmd}`
-              : `The pr-merge concept is disabled for this forge. Merge the PR manually using your forge's merge mechanism.`;
-            return `The protocol is complete. ${mergeInstructions}\n\nDo NOT squash merge. Use regular merge commits to preserve development history.\n\nAfter merging, notify the architect:\n\nafx send architect "Project ${state.id} complete. PR merged. Ready for cleanup."`;
-          })(),
-          sequential: true,
-        },
-      ],
-    };
+    return buildMergeTask(workspaceRoot, getArtifactRoot(statusPath), state, protocol);
   }
 
   // Check for pre-approved artifacts (skip build+verify)
@@ -570,7 +541,8 @@ async function handleBuildVerify(
         return await handleVerifyApproved(workspaceRoot, projectId, state, protocol, statusPath, [], resolver);
       }
       if (!gateStatus?.requested_at) {
-        state.gates[reviewGate] = { status: 'pending', requested_at: new Date().toISOString() };
+        const warning = requestGate(state, reviewGate);
+        if (warning) console.error(warning);
         await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} ${reviewGate} gate-requested`);
       }
       return {
@@ -881,11 +853,9 @@ async function handleVerifyApproved(
       ? formatReviewerCount(reviews) +
         (changesRequested.length > 0 ? `; changes still requested by ${changesRequested.join(', ')}` : '')
       : undefined;
-    state.gates[gateName] = {
-      status: 'pending',
-      requested_at: new Date().toISOString(),
-      ...(reviewers ? { reviewers } : {}),
-    };
+    // stdout carries porch next's JSON, so the no-PR warning goes to stderr.
+    const warning = requestGate(state, gateName, { reviewers });
+    if (warning) console.error(warning);
     state.build_complete = false;
     state.iteration = 1;
     state.history = [];
@@ -963,6 +933,44 @@ async function handleVerifyApproved(
 }
 
 /**
+ * The verify task (Spec 1229, S9c): the same work whether or not the human is asked, then the
+ * verify line and what `porch done` will do with it. Exported for its tests.
+ */
+export function verifyTaskDescription(state: ProjectState, protocol: Protocol): string {
+  const line = verifyLine(state, protocol) ?? 'not asked';
+  // The same rule porch done applies, so the task never says "nobody is asked" of a project that
+  // done will hold at verify-approval (a legacy request with no reason recorded, for one).
+  const asked = verifyAsked(state, protocol);
+  const gate = verifyGate(protocol);
+  const alreadyRequested = Boolean(gate && state.gates[gate]?.requested_at);
+  const after = asked
+    ? `${alreadyRequested ? `${gate} is already requested: porch done keeps the request` : 'porch done requests verify-approval'} ` +
+      `and the project waits for the human; the architect relays the answer, ` +
+      `and you then run: porch approve ${state.id} verify-approval --a-human-explicitly-approved-this\n` +
+      `If the human says to skip it instead: porch verify ${state.id} --skip "<reason>"`
+    : `porch done records verify as skipped ("${VERIFY_NOT_REQUESTED}") and finishes the protocol; nobody is asked.\n` +
+      `If the architect asks for the human's verify-approval, record the ask first: porch verify ${state.id} --ask "<reason>"`;
+  return [
+    '## Verify before the merge',
+    '',
+    'The PR is approved and not merged. Do not merge it yet: porch hands the merge task once verify is recorded.',
+    '',
+    'Asked or not, every time:',
+    '',
+    "1. Show the PR's head running: `afx dev` on this worktree, or an install of the head, whatever runs this change.",
+    '2. Write what you ran and what you saw in your thread (`codev/state/<builder-id>_thread.md`), then commit and push it.',
+    '   It rides the PR to the base.',
+    `3. Then run: porch done ${state.id}`,
+    '',
+    `verify: ${line}`,
+    '',
+    after,
+    '',
+    `After that, run porch next ${state.id} for the merge task.`,
+  ].join('\n');
+}
+
+/**
  * Handle 'once' phases (BUGFIX, verify).
  * These don't have build/verify config — emit a single task.
  */
@@ -982,24 +990,18 @@ async function handleOncePhase(
     description += `\n\nAfter completing the work, run these checks:\n${phaseConfig.checks.map(c => `- ${c}`).join('\n')}`;
   }
 
-  // Verify phase: merge PR first, then verify. Skip option prominent.
-  if (state.phase === 'verify') {
-    const forgeConfig = loadForgeConfig(workspaceRoot);
-    const mergeCmd = getForgeCommand('pr-merge', forgeConfig);
-    const mergeInstructions = mergeCmd
-      ? `Merge the PR using:\n\n${mergeCmd}\n\nDo NOT squash merge. Use regular merge commits to preserve development history.`
-      : `Merge the PR manually using your forge's merge mechanism. Do NOT squash merge.`;
-
-    description = `## Step 1: Merge the PR\n\n${mergeInstructions}\n\n## Step 2: Verify (optional)\n\nAfter merging, verify the change works in the target environment.\n\nWhen done, run: porch done ${state.id}\nPorch will request the verify-approval gate — the architect approves it.\n\nIf verification is not needed, skip it:\n  porch verify ${state.id} --skip "reason"`;
-
+  // Verify phase (Spec 1229, contract 6): before the merge, on the PR's head. The builder always
+  // shows the head running and writes it in its thread; the human is asked only on request. The
+  // merge task comes from the terminal branch once verify's outcome is written.
+  if (state.phase === VERIFY_PHASE) {
     return {
       status: 'tasks',
       phase: state.phase,
       iteration: state.iteration,
       tasks: [{
-        subject: 'Verify: Merge PR and post-merge verification',
-        activeForm: 'Waiting for merge and verification',
-        description,
+        subject: 'Verify: show the PR head running, before the merge',
+        activeForm: 'Verifying the PR head before the merge',
+        description: verifyTaskDescription(state, protocol),
         sequential: true,
       }],
     };

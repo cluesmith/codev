@@ -1,0 +1,115 @@
+id: '1229'
+title: porch-terminal-state-protocol-
+protocol: spir
+phase: verify
+plan_phases:
+  - id: state_write_safety
+    title: 'Safe state writes: base guard, push remote, real-git test opt-in'
+    status: complete
+  - id: gate_pr_tie
+    title: Gate-to-PR tie and forge PR-state reads
+    status: complete
+  - id: porch_readers
+    title: porch pending and porch status read the PR state
+    status: complete
+  - id: tower_readers
+    title: Overview, afx status, machine read and doctor apply the PR state
+    status: complete
+  - id: dashboard_views
+    title: Builder card and attention list show merged gates and follow-on PRs
+    status: complete
+  - id: head_bound_merge
+    title: Head-bound merge task, merge presets, no post-merge records
+    status: complete
+  - id: verify_before_merge
+    title: 'SPIR/ASPIR verify before the merge: porch verify --ask, done, approve, status'
+    status: complete
+  - id: six_protocol_e2e
+    title: Fake forge and the six-protocol scratch-repository end-to-end
+    status: complete
+  - id: repair_listing
+    title: 'porch repair dry run: scope, PR matching, sources, listing'
+    status: complete
+  - id: repair_apply
+    title: 'porch repair --apply: guarded commit, push, printed pr-create'
+    status: complete
+  - id: protocol_text
+    title: Merge-last text in both trees, roles, prompts and skills
+    status: complete
+current_plan_phase: null
+gates:
+  spec-approval:
+    status: approved
+    requested_at: '2026-12-10T01:35:16.715Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-10T01:59:05.658Z'
+  plan-approval:
+    status: approved
+    requested_at: '2026-12-10T02:27:38.431Z'
+    reviewers: 2 of 2 reviewers ran; changes still requested by codex
+    approved_at: '2026-12-10T02:54:16.795Z'
+  pr:
+    status: approved
+    requested_at: '2026-12-10T12:42:20.716Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-10T19:23:26.748Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-10T01:09:57.710Z'
+updated_at: '2026-12-10T19:23:32.761Z'
+context_refreshes:
+  - boundary: enter:plan
+    at: '2026-12-10T01:59:08.531Z'
+    acknowledged_at: '2026-12-10T01:59:58.530Z'
+  - boundary: enter:implement
+    at: '2026-12-10T02:54:23.263Z'
+    acknowledged_at: '2026-12-10T02:55:23.177Z'
+  - boundary: plan-phase:gate_pr_tie
+    at: '2026-12-10T07:34:42.406Z'
+    acknowledged_at: '2026-12-10T07:34:50.956Z'
+  - boundary: plan-phase:porch_readers
+    at: '2026-12-10T07:57:45.144Z'
+    acknowledged_at: '2026-12-10T07:58:32.022Z'
+  - boundary: plan-phase:tower_readers
+    at: '2026-12-10T08:36:12.983Z'
+    acknowledged_at: '2026-12-10T08:36:18.743Z'
+  - boundary: plan-phase:dashboard_views
+    at: '2026-12-10T09:08:49.574Z'
+    acknowledged_at: '2026-12-10T09:08:55.579Z'
+  - boundary: plan-phase:head_bound_merge
+    at: '2026-12-10T09:23:41.632Z'
+    acknowledged_at: '2026-12-10T09:27:18.933Z'
+  - boundary: plan-phase:verify_before_merge
+    at: '2026-12-10T09:55:20.805Z'
+    acknowledged_at: '2026-12-10T09:56:51.455Z'
+  - boundary: plan-phase:six_protocol_e2e
+    at: '2026-12-10T10:12:30.862Z'
+    acknowledged_at: '2026-12-10T10:13:16.730Z'
+  - boundary: plan-phase:repair_listing
+    at: '2026-12-10T10:32:46.271Z'
+    acknowledged_at: '2026-12-10T10:33:34.007Z'
+  - boundary: plan-phase:repair_apply
+    at: '2026-12-10T11:04:29.394Z'
+    acknowledged_at: '2026-12-10T11:12:00.976Z'
+  - boundary: plan-phase:protocol_text
+    at: '2026-12-10T11:48:24.106Z'
+    acknowledged_at: '2026-12-10T11:48:46.668Z'
+  - boundary: enter:review
+    at: '2026-12-10T12:25:58.873Z'
+    acknowledged_at: '2026-12-10T12:27:12.337Z'
+force_advanced:
+  phase: plan
+  iteration: 1
+  max_iterations: 1
+  rebuttal_file: 1229-plan-iter1-rebuttals.md
+  at: '2026-12-10T02:27:36.146Z'
+pr_history:
+  - phase: review
+    pr_number: 2190
+    branch: builder/spir-1229
+    created_at: '2026-12-10T12:32:47.386Z'
+pr_ready_for_human: false

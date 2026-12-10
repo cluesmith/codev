@@ -38,6 +38,8 @@ only appropriate when the issue has already settled the questions a spec would a
 architect relays the human's approval, the builder runs
 `porch approve <id> pr --a-human-explicitly-approved-this`, then follows `porch next` to merge.
 
+{{> protocols/merge-last.md}}
+
 ## Baked Decisions
 
 An issue may carry a `## Baked Decisions` section pinning architectural choices the architect

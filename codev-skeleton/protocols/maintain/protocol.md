@@ -63,3 +63,5 @@ approve, porch stops at the `maintain-complete` gate — a **human** decision. W
 relays the human's approval, you run
 `porch approve <id> maintain-complete --a-human-explicitly-approved-this` and follow `porch next`
 to merge.
+
+{{> protocols/merge-last.md}}

@@ -6,7 +6,7 @@
 # concept: forge.ts builds presets from an explicit KNOWN_CONCEPTS allowlist, so
 # a leading-underscore file in this directory is never registered as a concept.
 #
-# Sibling-file dependency: the five concept scripts that source this file need
+# Sibling-file dependency: the concept scripts that source this file need
 # it to sit next to them. A hand-copied override in `.codev/scripts/forge/gitea/`
 # must copy `_lib.sh` alongside the script, or the `.` line fails.
 

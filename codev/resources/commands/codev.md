@@ -1,7 +1,8 @@
 # codev - Project Management CLI
 
 The `codev` command manages project setup, maintenance, and framework-level operations, and
-runs the read-only `codev check` commands architects use at merge and cleanup time.
+runs the read-only `codev check` commands architects use at merge and cleanup time, and
+`codev forge`, which runs one forge concept as porch runs it.
 
 ## Synopsis
 
@@ -153,7 +154,7 @@ Verifies that all required dependencies are installed and properly configured:
 
 **Forge Concepts (in a Codev project):**
 - Every forge concept, with where its command comes from (`default`, `preset` or `override`) and the executable it needs. A missing executable is a warning; a concept set to `null` is listed as disabled.
-- One `overview` line, informational and never a warning: whether Tower's overview fetches with the single `overview-bundle` concept (`bundled`) or with the four per-section concepts (`four calls`), the reason, and the forge calls per hour it projects for one watched workspace, both idle and under constant invalidation. `forge.md` (Tower Overview) explains each reason and how to switch modes.
+- One `overview` line, informational and never a warning: whether Tower's overview fetches with the single `overview-bundle` concept (`bundled`) or with the four per-section concepts (`four calls`), the reason, and the forge calls per hour it projects for one watched workspace, both idle and under constant invalidation, and the bound on the one other read the overview makes: a `pr-view` for a builder's PR that is in neither the open-PR list nor the recently-merged list, at most once per PR per Tower run (Spec 1229). `forge.md` (Tower Overview) explains each reason and how to switch modes.
 
 **Exit Codes:**
 - `0` - All OK or warnings only
@@ -188,7 +189,7 @@ Forge Concepts (provider: github)
   ✓ issue-view           default  gh
   …
   ✓ overview-bundle      default  gh
-  - overview             bundled — 26 forge calls/h idle, 66 under constant invalidation
+  - overview             bundled — 26 forge calls/h idle, 66 under constant invalidation, plus at most one pr-view per builder PR outside those lists, once per Tower run, or hourly while it reads open (a failed read retries after 3 min)
 
 ============================================
 ALL OK - Your environment is ready for Codev!
@@ -578,6 +579,33 @@ partial. Paths are repository-relative; SHAs are full.
 | `remote` | `{ remoteSha, relation }`: `relation` is `matches`, `ahead`, `behind`, `diverged` or `absent`; `remoteSha` is `null` when absent |
 | `pr` | `{ number?, state?, mergedHead? }` |
 | `ignored` | `{ keep, regenerable, links: [{ path, target, missing }], scaffold }`: `keep` is the keep-list files that would be lost, `regenerable` the count above, `links` the keep-list links that block removal (`missing` when the target does not exist), `scaffold` spawn's links among the ignored files |
+
+### codev forge
+
+Runs one forge concept the way porch runs it (Spec 1229).
+
+```
+codev forge <concept> [CODEV_NAME=value ...]
+```
+
+This workspace's forge configuration (`.codev/config.json`'s `forge` section and the provider
+preset) is read inside the command, through the same path porch's own forge calls take, and
+never put on the command line. The arguments are the caller's own inputs only. Porch prints
+this command wherever a person runs a concept by hand:
+- the merge task gives `codev forge pr-merge CODEV_PR_NUMBER=<N> CODEV_PR_HEAD_SHA=<sha>`;
+- `porch repair --apply` gives `codev forge pr-create` with the title, body, head and base.
+
+The printed text reaches the terminal, Tower's state and logs, and a forge key may hold a
+token, so no configured value is printed.
+
+- **Output.** The concept's stdout and exit code pass through. When it fails, its stderr passes
+  through too, followed by one line naming the exit code. A concept still running after 10
+  minutes is stopped with exit 124.
+- **Refusals** exit 2 and run nothing:
+  - a name that is not a forge concept (a configuration key such as a token's is never run);
+  - a concept the configuration disables;
+  - an input whose name is not `CODEV_*`, named without its value.
+- **Never printed:** the environment, the resolved command, or a configured value.
 
 ---
 
