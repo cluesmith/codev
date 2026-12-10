@@ -946,3 +946,35 @@ Mutation checks:
 - sourced files not followed: 3 tests fail.
 
 `tsc` is clean. The reviewer outputs are kept locally as `1229-pr-delta-{codex,claude}.txt`, gitignored like round 1's.
+
+### Round 3: both reviewers on the round-2 fix (`b4af884ed..692ab5fc2`)
+
+- **claude**: APPROVE, with non-blocking notes:
+  - a trailing comment on a source line could pull in a sibling script;
+  - path probes were unbounded;
+  - `'$CODEV_X'` still counted;
+  - no 16-file cap test;
+  - the repair's note names `CODEV_PR_DRAFT`/`CODEV_PR_REPO`. That one is accurate, so it stays.
+- **codex**: REQUEST_CHANGES. The regex scan was still not shell-aware:
+  - single-quoted, escaped and inline-commented expansions counted;
+  - there was no identifier boundary;
+  - every plain token on a source line was probed as a sibling;
+  - a computed source path was dropped silently.
+
+Regexes kept losing to the next case, so I replaced them with a small shell lexer in its own module,
+`lib/forge-printed-env.ts`. `forge.ts` is back to its state before the delta.
+- `shellReads` tracks quotes, escapes and word-start comments, and takes the whole identifier.
+- Only what receives the environment is read:
+  - a path program;
+  - a shell's script or `-c` string;
+  - what it sources or runs, also past `exec`/`env`, transitively.
+
+  Data-file arguments and PATH programs are never read.
+- A sourced or run word is the path as written, or its final literal segment in the script's
+  directory. A source porch cannot find, or a scan cut short (16 files, 256 paths), is named in
+  the task.
+
+18 unit cases, plus a merge-task test for the unfound note, and a check that all six shipped
+`pr-merge`/`pr-create` scripts are followed with nothing unfound. Mutants (single quotes ignored;
+every token probed; unfound never reported) fail 2, 1 and 2 tests. `tsc` is clean, and 11 suites
+(262 tests) pass.

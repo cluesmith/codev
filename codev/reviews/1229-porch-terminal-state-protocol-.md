@@ -169,15 +169,17 @@ Porch requested the `pr` gate after round 1, so every commit below came after th
   - The cause: a Windows checkout has CRLF line endings, and those cases compared whole lines and paragraphs written with `\n`.
   - Both tests now read with LF line endings. They pass against CRLF copies of every protocol and role file (84 of 84), and on the files as they are.
 - `b4af884ed`: the architect's integration review (REQUEST_CHANGES, two points).
-  - **Forge settings in printed commands.** The merge task printed every non-concept forge key into the task text, so an adopter's key holding a token would reach the terminal, Tower's state and logs. The repair's printed `pr-create` line did the same. Both now print only the `CODEV_*` names the command reads (`forgeEnvForPrintedCommand` in `lib/forge.ts`). A name the command reads that nothing sets is named in the task, never printed empty.
+  - **Forge settings in printed commands.** The merge task printed every non-concept forge key into the task text, so an adopter's key holding a token would reach the terminal, Tower's state and logs. The repair's printed `pr-create` line did the same. Both now print only the `CODEV_*` names the command reads (`forgeEnvForPrintedCommand`, now in `lib/forge-printed-env.ts`; rounds 2 and 3 below settled what "reads" means). A name the command reads that nothing sets is named in the task, never printed empty.
   - **The verify task's branch.** It was decided by `context.verify_ask_reason` alone. It now uses `verifyAsked`, the rule `porch done` applies, so a legacy `verify-approval` request with no reason reads "already requested: porch done keeps the request" instead of "nobody is asked". `porch next` itself returns `gate_pending` for that state, so no builder saw the wrong text; the function is consistent anyway, and a test pins both.
-- The round-2 commit, below: what "reads" means for that scan.
+- `692ab5fc2` (round 2) and the round-3 commit: what "reads" means for that scan, below.
 
 Each has regression tests and a mutation check.
 
 ### PR Review (Round 2: the delta since round 1)
 
 Both reviewers were given `ca223cf2a..b4af884ed` and asked to review it alone. Their full outputs sit beside round 1's in the project directory, which is not committed (`codev/projects/*/*.txt` is ignored); every point they raised is answered below. Each flagged a working-tree change during its run: those were my own edits answering the other lane.
+
+The fixes in this round (`692ab5fc2`) were regular expressions; round 3 replaced them with a lexer, so where this round says "only a shell read counts", round 3 says how.
 
 #### Codex (REQUEST_CHANGES)
 - **Concern**: the scan counted any `CODEV_*` text as a read. A comment, a literal argument or a data file naming a key would print that key's value.
@@ -200,6 +202,47 @@ Both reviewers were given `ca223cf2a..b4af884ed` and asked to review it alone. T
   - The unquoted preset path breaks the scan for an install path with a space. It breaks execution the same way, and that is pre-existing.
   - The verify text for an approved gate with no `requested_at` is unreachable at this task.
   - A `/proc` pseudo-file is skipped: its stat size is 0, so the read-to-size check rejects it.
+
+### PR Review (Round 3: the round-2 fix alone, `b4af884ed..692ab5fc2`)
+
+#### Claude (APPROVE)
+All five round-2 points are resolved, and no shipped preset reads a secret, so no leak path runs through them. Its non-blocking notes:
+- a trailing comment on a source line could pull in a sibling script;
+- the caps bounded reads, not path probes;
+- `'$CODEV_X'` still counted;
+- no test covered the 16-file cap;
+- the repair's `pr-create` note would routinely name `CODEV_PR_DRAFT` and `CODEV_PR_REPO`.
+
+All but the last are fixed below. That last one is accurate, so it stays: the architect asked for unset variables to be named.
+
+#### Codex (REQUEST_CHANGES)
+Gitea sourcing and the bounded read are fixed, but the scan still was not shell-aware:
+- `'$CODEV_X'`, `\$CODEV_X` and `true # "$CODEV_X"` counted;
+- `$CODEV_API_TOKENsuffix` counted as `CODEV_API_TOKEN`;
+- every plain token on a source line was probed as a sibling, so a file named `dirname` would be read;
+- a computed source path outside the script's directory was dropped in silence.
+
+→ **Addressed**: the regular expressions are replaced by a small shell lexer in its own module, `lib/forge-printed-env.ts`.
+- `shellReads` tracks single and double quotes and backslash escapes, and treats a `#` that starts a word as a comment. It takes the whole identifier after `$`, `${` or `${#`.
+- Only what receives the command's environment is read:
+  - the program word when it is a path;
+  - a shell's script argument, or its `-c` string;
+  - what that script sources or runs (also past `exec`, `env` and similar wrappers), transitively.
+
+  An argument that is a data file, and a program found on PATH, are never read.
+- A sourced or run word is the path as written when it has no expansion. Otherwise it is its final literal segment, in the script's directory. A source porch cannot find is **named in the task**. So is a scan cut short by its caps (16 files, 256 paths).
+- Tests (`spec-1229-printed-forge-env`, 18 cases):
+  - every adversarial form above;
+  - a `-c` string;
+  - a data-file argument and a PATH program, neither read;
+  - `exec`, the 16-file cap, and the unfound report;
+  - all six shipped `pr-merge`/`pr-create` scripts followed to the end with nothing unfound.
+
+  A merge-task test shows the unfound note end to end.
+- Mutants, each failing tests:
+  - single quotes ignored: 2 tests;
+  - every plain token probed: 1;
+  - unfound never reported: 2.
 
 ## Lessons Learned
 

@@ -37,6 +37,7 @@ import { setPrStateReaderForTests } from '../../../lib/pr-state-read.js';
 import { REAL_GIT } from '../../check/__tests__/helpers/git-fixture.js';
 import { useRealRepo, type RealRepo } from './helpers/real-repo.js';
 import { createScratchForge, type ScratchForge } from './helpers/scratch-forge.js';
+import { printedForgeEnvNotes } from '../../../lib/forge-printed-env.js';
 
 const UNREAD_SECRET = 'tok-SECRET-repair-1229';
 const REPO = path.resolve(__dirname, '../../../../../../');
@@ -1082,12 +1083,14 @@ describe.skipIf(process.platform === 'win32')('porch repair --apply (Spec 1229, 
     // The printed line carries only what pr-create reads: the configured token is nowhere.
     expect(printed).not.toContain(UNREAD_SECRET);
     expect(applied.prCreate).not.toContain('CODEV_API_TOKEN');
-    expect(applied.prCreateUnset).toEqual([]);
+    expect(applied.prCreateNotes).toEqual([]);
     expect(printed).not.toContain('does not set');
-    const withUnset = formatRepairApplied({ ...applied, prCreateUnset: ['CODEV_PR_DRAFT', 'CODEV_PR_REPO'] }).join('\n');
-    expect(withUnset).toContain(
+    const notes = printedForgeEnvNotes({ unset: ['CODEV_PR_DRAFT', 'CODEV_PR_REPO'], unfound: ['"$LIB/x.sh"'], truncated: false });
+    const withNotes = formatRepairApplied({ ...applied, prCreateNotes: notes }).join('\n');
+    expect(withNotes).toContain(
       "The command reads CODEV_PR_DRAFT, CODEV_PR_REPO, which this workspace's forge configuration does not set: the line above leaves them unset.",
     );
+    expect(withNotes).toContain('The command\'s script sources "$LIB/x.sh", which porch could not find to read');
     // With pr-create disabled, the body is printed for a PR opened by hand.
     const byHand = formatRepairApplied({ ...applied, prCreate: null }).join('\n');
     expect(byHand).toContain(`pr-create is disabled for this forge: open a PR from porch-repair into main by hand, titled "${applied.title}", with this body:\n\n${applied.body.trimEnd()}`);

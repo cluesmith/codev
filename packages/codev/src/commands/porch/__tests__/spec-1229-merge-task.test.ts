@@ -318,6 +318,24 @@ describe('Spec 1229 S7: the merge task names the PR and the head, and only when 
     expect(JSON.stringify(result)).not.toContain('tok-unread');
   });
 
+  it('a script the merge command sources that porch cannot find is named in the task', async () => {
+    const repo = realRepo();
+    const head = seedProject(repo);
+    const script = path.join(path.dirname(repo.checkout), 'merge.sh');
+    fs.writeFileSync(script, '#!/bin/sh\n. "$FORGE_LIB"\ngh pr merge "$CODEV_PR_NUMBER" --match-head-commit "$CODEV_PR_HEAD_SHA"\n');
+    writeForgeConfig(repo, { 'pr-merge': `sh ${script}`, 'api-token': 'tok-unfound' });
+    forgeAnswers({ state: 'open', headSha: head });
+
+    const result = await next(repo.checkout, ID);
+
+    const task = only(result.tasks);
+    expect(task.description).toContain(`CODEV_PR_NUMBER=${PR} CODEV_PR_HEAD_SHA=${head} sh ${script}`);
+    expect(task.description).toContain(
+      'The command\'s script sources "$FORGE_LIB", which porch could not find to read: a forge setting read only there is not on the line above.',
+    );
+    expect(JSON.stringify(result)).not.toContain('tok-unfound');
+  });
+
   it('the Gitea preset reads CODEV_REPO through the helper it sources: a configured repo is printed, a token is not', async () => {
     const repo = realRepo();
     const head = seedProject(repo);
