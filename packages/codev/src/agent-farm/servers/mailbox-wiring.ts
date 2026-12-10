@@ -29,7 +29,7 @@ import {
   type GateProfile,
   type GateVerdict,
 } from './render-gate.js';
-import { noProfileCauses, resolveAgentProfile, type ConfiguredAgentKind } from './gate-profiles.js';
+import { noProfileCauses, noProfileHold, resolveAgentProfile, type ConfiguredAgentKind } from './gate-profiles.js';
 import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
 import { getGlobalDb } from '../db/index.js';
 import { getArchitectByName, getBuilder } from '../state.js';
@@ -42,6 +42,7 @@ import {
   formatVerdict,
   isRecognisedScreen,
   isUnverifiableVerdict,
+  noSessionHold,
   recognisedScreenKeys,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import { othersAtScreen, type OthersAtScreen, type ScreenPeer } from './recognised-screen.js';
@@ -74,7 +75,7 @@ import {
   deliverAgentMailSerializedWithin,
   scopeLabel,
 } from './mailbox-delivery.js';
-import type { MailboxEscalationPayload } from '@cluesmith/codev-types';
+import type { HeldAgentReason, MailboxEscalationPayload, NoSessionFacts } from '@cluesmith/codev-types';
 
 /**
  * "Recent output" window for the liveness diagnostic (Spec 1313, Phase 7 — spec line
@@ -537,11 +538,7 @@ export function formatOwnerNoticeBody(
     // at the terminal changes that — `afx interrupt` only ends the builder's turn — so this names
     // what does, for each of the two causes. The owner notice reaches builders only (architect
     // rows get none).
-    return (
-      `${head} Tower has no screen profile for the app in that terminal, so its screen is ` +
-      `never read and the held messages will never deliver on their own: ${noProfileCauses('builder')}. ` +
-      `'afx inbox' inspects the queue.`
-    );
+    return `${head} ${noProfileHold('builder')}. 'afx inbox' inspects the queue.`;
   }
   if (isUnverifiableVerdict(info.reason, info.detail)) {
     // The DEFECT class: the gate could not verify the composer at all, so nothing will clear
@@ -563,27 +560,28 @@ export function formatOwnerNoticeBody(
 }
 
 /**
- * What the owner notice says about a builder whose mail is held `no-live-pty` (Issue #2182), read
- * from the same registry lookup delivery used ({@link resolveLiveSessionForAgent}).
+ * Issue #2189: an overview's `heldReasons` with the facts Tower's registry holds that word each
+ * hold: a `no-live-pty` entry's session facts, a `no-profile` entry's agent kind. The owner notice
+ * words the same holds from the same facts. Applied on each request, as the live agent facts are,
+ * because the registry changes without the overview being rebuilt. Returns a new record and leaves
+ * `heldReasons` as it was, because the overview's nested objects are shared between callers and
+ * read-only (`OverviewCache.getOverview`).
  */
-export interface NoSessionFacts {
-  /**
-   * What the recipient is, from Tower's registry: a `builder` has a builder row or a builder
-   * terminal; a `shell` is a shell terminal (a shell exists only as one); `other` is neither, such
-   * as a shell whose terminal is gone. Only a builder has a resume command.
-   */
-  kind: 'builder' | 'shell' | 'other';
-  /**
-   * Tower's workspace registry still lists a terminal for it, though no live session is behind
-   * it: the session ended without being stopped. False when none is listed: a builder is then
-   * stopped (its terminal closed, or not resumed since a Tower restart).
-   */
-  listed: boolean;
-  /** A builder's command to start it again, `afx spawn <issue|id> --resume`; null for any other. */
-  resume: string | null;
+export function withHeldFacts(heldReasons: Record<string, HeldAgentReason>, workspacePath: string): Record<string, HeldAgentReason> {
+  return Object.fromEntries(
+    Object.entries(heldReasons).map(([key, held]): [string, HeldAgentReason] => {
+      if (held.reason === 'no-live-pty') return [key, { ...held, session: noSessionFacts(workspacePath, held.agent) }];
+      if (held.reason === 'no-profile') return [key, { ...held, agentKind: agentKindOf(workspacePath, held.agent) }];
+      return [key, held];
+    }),
+  );
 }
 
-/** {@link NoSessionFacts} for a builder, from the workspace registry and its builder row. */
+/**
+ * {@link NoSessionFacts} for a recipient whose mail is held `no-live-pty` (Issue #2182). They come
+ * from the workspace registry and the builder row, the same lookup delivery used
+ * ({@link resolveLiveSessionForAgent}).
+ */
 function noSessionFacts(workspacePath: string, toAgent: string): NoSessionFacts {
   const listed = workspaceTerminalFor(workspacePath, toAgent) !== undefined;
   const entry = getWorkspaceTerminals().get(workspacePath);
@@ -614,30 +612,29 @@ function noSessionNoticeBody(
     throw new Error(`owner notice about ${info.toAgent}: a no-live-pty hold needs its session facts`);
   }
   const held = `${info.heldCount} ${plural} held ~${mins}m (no-live-pty)`;
-  // Not a builder (a shell is addressable too): no resume command exists, so none is offered.
+  if (session.kind === 'builder' && session.resume === null) {
+    throw new Error(`owner notice about builder ${info.toAgent}: its session facts carry no resume command`);
+  }
+  // Issue #2189: the clauses come from the sdk, which `afx status` words the same hold with.
+  const words = noSessionHold(session);
   if (session.kind !== 'builder') {
     const who = session.kind === 'shell' ? `shell '${info.toAgent}'` : `'${info.toAgent}'`;
     return (
-      `Messages for ${who} @ ${path.basename(info.workspacePath)} are held: it has no running session, ` +
-      `so nothing delivers them until it runs again. ${held}. It is not a builder, so there is no ` +
-      `resume command. 'afx inbox' lists them, to read or dismiss.`
+      `Messages for ${who} @ ${path.basename(info.workspacePath)} are ${words.state}. ${held}. ` +
+      `It is not a builder, so there is no resume command. ${words.remedy}.`
     );
   }
-  if (session.resume === null) {
-    throw new Error(`owner notice about builder ${info.toAgent}: its session facts carry no resume command`);
-  }
   const where = `builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}`;
-  if (!session.listed) {
+  if (!words.stuck) {
     return (
-      `Messages for ${where} are held until it is resumed: it has no running session. ${held}. ` +
+      `Messages for ${where} are ${words.state}. ${held}. ` +
       `Nothing is stuck: a stopped builder's messages are kept and delivered when it runs again, ` +
-      `and this is said once. To deliver them: '${session.resume}'. 'afx inbox' lists what is waiting.`
+      `and this is said once. ${words.remedy}. 'afx inbox' lists what is waiting.`
     );
   }
   return (
-    `Message delivery is STUCK for ${where}. ${held}. Tower lists a session for it, but that ` +
-    `session is not running: it ended without being stopped, and there is no session to interrupt. ` +
-    `Remedy: '${session.resume}' starts it again and the held messages deliver; 'afx inbox' inspects the queue.`
+    `Message delivery is STUCK for ${where}. ${held}. ${words.state}. ` +
+    `${words.remedy}; 'afx inbox' inspects the queue.`
   );
 }
 

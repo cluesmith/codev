@@ -23,6 +23,8 @@
  * constraint the database and `MailboxGateDetail` already carry.
  */
 
+import type { NoSessionFacts } from '@cluesmith/codev-types';
+
 /**
  * The reason a row held for a human's release reports (Spec 1967): remote mail that a
  * hold-for-release grant admitted, or whose grant or switch no longer allowed delivery. Not a
@@ -252,3 +254,47 @@ export const REDRAW_REMEDY = "open the agent's terminal once (in the Tower dashb
  * delivers it, and it goes once the agent runs again.
  */
 export const NO_LIVE_PTY_WAIT = 'until that agent is running again; a stopped builder resumes with afx spawn <issue> --resume';
+
+/**
+ * A `no-live-pty` hold for one recipient, in words (Issues #2182 and #2189). The same words serve
+ * the owner notice and `afx status`, so the two can never disagree about what holds the mail or
+ * what delivers it. Neither names `afx interrupt`, because there is no session to interrupt.
+ */
+export interface NoSessionHold {
+  /**
+   * True for a builder whose listed session is not running. Its session ended without being
+   * stopped, so this is a fault. A stopped builder, or a recipient that is not a builder, is
+   * held by design.
+   */
+  stuck: boolean;
+  /** Why its messages are held, as a clause. */
+  state: string;
+  /** What delivers them, or where to read them, as a sentence without its full stop. */
+  remedy: string;
+}
+
+/**
+ * The words for a `no-live-pty` hold, from what Tower's registry says about the recipient. A
+ * builder must carry its resume command. Without one this throws instead of guessing.
+ */
+export function noSessionHold(session: NoSessionFacts): NoSessionHold {
+  if (session.kind !== 'builder') {
+    // Not a builder (a shell is addressable too): no resume command exists, so none is offered.
+    return {
+      stuck: false,
+      state: 'held: it has no running session, so nothing delivers them until it runs again',
+      remedy: "'afx inbox' lists them, to read or dismiss",
+    };
+  }
+  if (session.resume === null) throw new Error('a builder held no-live-pty: its session facts carry no resume command');
+  if (!session.listed) {
+    return { stuck: false, state: 'held until it is resumed: it has no running session', remedy: `To deliver them: '${session.resume}'` };
+  }
+  return {
+    stuck: true,
+    state:
+      'Tower lists a session for it, but that session is not running: it ended without being stopped, ' +
+      'and there is no session to interrupt',
+    remedy: `Remedy: '${session.resume}' starts it again and the held messages deliver`,
+  };
+}

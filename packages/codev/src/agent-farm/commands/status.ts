@@ -12,11 +12,12 @@ import { checkTower, type TowerCheck } from '../lib/tower-check.js';
 import { getTypeColor } from '../utils/display.js';
 import { currentArchitectName } from '../utils/architect-name.js';
 import { discoverBuilders, type StoredBuilderIdentity } from '../servers/overview.js';
+import { noProfileHold } from '../servers/gate-profiles.js';
 import { gatherBuilderActivity, type BuilderActivity } from '../lib/builder-activity.js';
 import type { Builder } from '../types.js';
 import type { OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
 import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
-import { isRecognisedScreen, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
+import { isRecognisedScreen, noSessionHold, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
@@ -215,19 +216,62 @@ function gateCell(gate: PorchState['gate']): string {
  * its composer classifies busy and holds ALL its mail (cron nudges included). `afx status` is
  * the reachable surface that names it and the fix; escalation was previously SSE/log-only.
  * Reuses the overview payload (`heldCount` / `mailboxEscalated`) — no re-derivation.
+ *
+ * Issue #2189: the remedy follows each escalated agent's hold reason (`heldReasons`). A hold with
+ * no running session (`no-live-pty`) gets one line per agent, in the words the owner notice uses
+ * (the sdk's `noSessionHold`). Those lines never name an interrupt, because there is no session to
+ * interrupt. Nor does a `no-profile` hold's line, in the notice's words (`noProfileHold`): no
+ * screen is ever read, so no interrupt delivers it. A screen only a person answers keeps #2146's lines, and any other hold (a stuck
+ * composer) keeps the interrupt line, each judged by its own agent's newest held row, both when
+ * both are held. A Tower older than #2189 serves no reasons, so every escalated hold is read as
+ * before.
  */
-function renderMailboxSummary(heldCount: number, escalated: boolean, atScreen: boolean): void {
+function renderMailboxSummary(heldCount: number, escalated: boolean, overview: OverviewData | null): void {
   if (heldCount === 0) {
     logger.kv('Held messages', chalk.gray('none'));
     return;
   }
   logger.kv('Held messages', escalated ? chalk.yellow(`${heldCount} (escalated)`) : String(heldCount));
-  if (escalated && atScreen) {
+  if (!escalated) return;
+  const details = overview?.heldDetails ?? {};
+  const reasons = overview?.heldReasons;
+  const held = Object.entries(reasons ?? {}).filter(([, r]) => r.escalated);
+  const noSession = held.filter(([, r]) => r.reason === 'no-live-pty');
+  for (const [, r] of noSession) {
+    // Tower serves the registry's facts with every no-live-pty hold (`withHeldFacts`). One
+    // without them is a contract break, not a stuck composer to offer an interrupt for.
+    if (r.session === undefined) throw new Error(`Tower served a no-live-pty hold for ${printable(r.agent)} without its session facts`);
+    const words = noSessionHold(r.session);
+    const state = words.stuck ? `${chalk.yellow('stuck')}: ${words.state}` : words.state;
+    logger.info(`  ${chalk.cyan(printable(r.agent))}: ${state}. ${words.remedy}.`);
+  }
+  // A no-profile hold: no screen is ever read, so no interrupt can deliver it. Worded as the owner
+  // notice words it, from the agent kind Tower serves with it (`withHeldFacts`).
+  const noProfile = held.filter(([, r]) => r.reason === 'no-profile');
+  for (const [, r] of noProfile) {
+    if (r.agentKind === undefined) throw new Error(`Tower served a no-profile hold for ${printable(r.agent)} without its agent kind`);
+    logger.info(`  ${chalk.cyan(printable(r.agent))}: ${noProfileHold(r.agentKind)}. 'afx inbox' lists them.`);
+  }
+  // The other escalated holds, each by its own agent's newest detail: at a screen, or not (a stuck
+  // composer); both lines when both kinds are held. A Tower older than #2189 serves no reasons, so
+  // every escalated hold is read as before, at a screen if any agent's newest held row is.
+  let atScreen: boolean;
+  let stuck: boolean;
+  if (reasons === undefined) {
+    atScreen = Object.values(details).some((detail) => isRecognisedScreen(detail));
+    stuck = !atScreen;
+  } else {
+    const others = held.filter(([, r]) => r.reason !== 'no-live-pty' && r.reason !== 'no-profile');
+    atScreen = others.some(([key]) => isRecognisedScreen(details[key]));
+    stuck = others.some(([key]) => !isRecognisedScreen(details[key]));
+  }
+  if (atScreen) {
     // Issue #2146: some wait at a dialog or first-run screen (the ↳ lines name it), where an
-    // interrupt's keys would answer it for the person, so this names no interrupt at all.
+    // interrupt's keys would answer it for the person, so this names no interrupt for them.
     logger.info('  Messages have been held past their escalation age; some wait at a screen only a person answers (the ↳ lines above).');
     logger.info(`  A person answers it in that agent's terminal; send it no keys.   ·   Inspect: ${chalk.cyan('afx inbox')}`);
-  } else if (escalated) {
+  }
+  if (stuck) {
     logger.info('  Messages have been held past their escalation age — a stuck composer may be starving delivery.');
     logger.info(`  Inspect: ${chalk.cyan('afx inbox')}   ·   clear a stuck composer: ${chalk.cyan('afx interrupt <id>')}`);
   }
@@ -679,11 +723,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       }
       renderHolds(holds);
       logger.blank();
-      renderMailboxSummary(
-        mailboxSummary.heldCount,
-        mailboxSummary.escalated,
-        Object.values(overview?.heldDetails ?? {}).some((detail) => isRecognisedScreen(detail)),
-      );
+      renderMailboxSummary(mailboxSummary.heldCount, mailboxSummary.escalated, overview);
       // Spec 1967: remote messaging in one line: the switch, peers online, and this
       // workspace's mail held for release and waiting for a peer.
       await renderRemoteMessagingLine(client, overview);

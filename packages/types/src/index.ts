@@ -218,6 +218,8 @@ export {
   type IssueIdKind,
   type HeldMessage,
   type HeldMailReason,
+  type HeldAgentReason,
+  type NoSessionFacts,
   type IssueView,
   type PRView,
   type IssueSearchItem,
