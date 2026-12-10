@@ -135,5 +135,27 @@ export function isUnverifiableVerdict(
   // classifier failed to reach. It does not clear by itself either; its remedy is
   // `afx inbox release`, not a profile fix. A first-run screen (Spec 2104 F1) is false too: the
   // gate positively identified it, and it clears once the person answers it.
-  return reason === 'no-profile' || detail === 'no-region-end' || detail === 'no-composer-marker';
+  return reason === 'no-profile' || isUnverifiedScreen(detail);
 }
+
+/**
+ * Is this gate detail one where the app was recognized but its screen showed no bounded
+ * composer (`no-region-end` / `no-composer-marker`)? The part of {@link isUnverifiableVerdict}
+ * that a redraw of the screen can change, as opposed to `no-profile`, which no redraw changes.
+ *
+ * Issue #2164: after a Tower restart the screen copy the gate reads is rebuilt from the session
+ * process's replay, and an idle full-screen app whose current frame is older than that replay
+ * leaves the copy with no composer. Tower asks such an app to redraw once (a resize wiggle);
+ * when that does not bring the composer back, {@link REDRAW_REMEDY} is what a person does.
+ */
+export function isUnverifiedScreen(detail: string | null | undefined): boolean {
+  return detail === 'no-region-end' || detail === 'no-composer-marker';
+}
+
+/**
+ * The remedy for a hold on a screen the gate could not verify (Issue #2164), worded once for
+ * `afx send` and `afx inbox`. Opening the terminal attaches a viewer, which resizes the
+ * terminal, which makes the app redraw its whole screen; the gate then reads the redrawn
+ * screen, and the message delivers if a clean prompt is showing.
+ */
+export const REDRAW_REMEDY = "open the agent's terminal once (in the Tower dashboard or VS Code) so it redraws its screen";
