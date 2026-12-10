@@ -75,3 +75,12 @@ overrule. Keep that commit separable.
     - the empty-`held` guard: unreachable, and falling back to the old remedy would be a guess.
 - Both fixes folded into the #2191 commit (autosquash), force-pushed, so the PR keeps two code
   commits.
+
+## PR #2195, CMAP round 2 (2026-12-10)
+
+- codex REQUEST_CHANGES again, on a new point, and correct. The status branch from PR #2184 judged
+  "at a screen" across every agent's detail. So with a stuck composer beside a dialog (escalated or
+  not), it printed only the dialog line and dropped `afx interrupt` for the composer. Fixed in the
+  #2189 commit: each escalated hold is judged by its own agent's newest detail, and both lines print
+  when both kinds are held. An older Tower (no `heldReasons`) keeps the old global check. Two
+  regression cases fail on the prior status.ts.
