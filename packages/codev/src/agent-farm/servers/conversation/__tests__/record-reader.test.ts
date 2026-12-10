@@ -56,6 +56,8 @@ let registry: RecordReaderRegistry;
 /** Every registry a test made, stopped after it so no file is left open (Windows cannot remove an open file's folder). */
 let registries: RecordReaderRegistry[] = [];
 
+/** A race staged by renaming over the record while it is open: impossible on Windows, which refuses that rename. */
+const posixOnly = process.platform === 'win32' ? it.skip : it;
 const at = '2026-12-09T00:00:00.000Z';
 const prompt = (n: number | string, extra: Record<string, unknown> = {}) => ({ type: 'user', uuid: `p-${n}`, timestamp: at, cwd: '/work', message: { role: 'user', content: `Prompt ${n}` }, ...extra });
 const reply = (n: number | string) => ({ type: 'assistant', uuid: `r-${n}`, timestamp: at, message: { id: `msg_${n}`, role: 'assistant', content: [{ type: 'text', text: `Reply ${n}` }] } });
@@ -608,7 +610,9 @@ describe('a record that shrinks or is replaced (R3.5)', () => {
     expect(reader.version).toBe('2.1.342');
   });
 
-  it('a window read from a file replaced meanwhile carries that file\'s identity, so its cursor is stale', async () => {
+  // Windows refuses to rename over a file that is open, so a replacement while a window holds the
+  // record open cannot happen there: this race is POSIX's alone (the Windows run, 2026-12-10, EPERM).
+  posixOnly('a window read from a file replaced meanwhile carries that file\'s identity, so its cursor is stale', async () => {
     writeFileSync(path, lines(prompt(1), prompt(2)));
     const reader = readerFor();
     const next = join(dir, 'next.jsonl');
@@ -732,7 +736,8 @@ describe('containment, every time the record is opened (R3.1)', () => {
     expect(() => reader.pollNow()).toThrow('(its path now leads elsewhere)');
   });
 
-  it('never reads a file swapped in between its opening and the check', async () => {
+  // As above: on Windows no file can be swapped in while the reader holds the record open.
+  posixOnly('never reads a file swapped in between its opening and the check', async () => {
     writeFileSync(path, lines(prompt(1)));
     const reader = readerFor();
     await reader.window();
