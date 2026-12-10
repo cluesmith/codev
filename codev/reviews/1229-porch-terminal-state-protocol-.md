@@ -157,6 +157,15 @@ No review per plan phase (trial ruling). In its place, each step ran a mutation 
 - **Concern**: the forge settings are echoed in the merge command → **N/A**: they are non-secret keys from a committed file.
 - **Concern**: the tree moved during the review → **Explained**: my own commit of codex's fix.
 
+### Commits after the last review round (not reviewed by a consultation)
+
+Porch requested the `pr` gate after round 1, so these two fixes answer round 1 but no reviewer has seen them:
+
+- `f3646a113`: in the overview, a merged list entry beats the open list, and an `open` `pr-view` answer is held for one hour (`OPEN_PR_STATE_TTL_MS`) instead of for the Tower run. This also updates the doctor bound text and its docs. It came from codex.
+- `078485cea`: the base guard lists only `refs/remotes/**/HEAD`, with a test for a remote whose name holds a slash. It came from claude's observation 3.
+
+Both have regression tests and a mutation check, and the real-git porch suites (72 tests) and the overview, doctor and `afx status` suites pass.
+
 ## Lessons Learned
 
 ### What Went Well
