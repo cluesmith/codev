@@ -42,7 +42,7 @@ import { dismissHeldForAgent } from '../db/mailbox.js';
 import { normalizeWorkspacePath } from '../utils/workspace-path.js';
 import { taskBuilderId } from '../utils/agent-names.js';
 import { isWindows } from '../../lib/platform.js';
-import { killSessionTree, waitForTreeExit, type KillSessionTreeOptions, type TreeSnapshot } from '../../lib/process-tree.js';
+import { killSessionTree, waitForTreeExit, TreeTableUnreadableError, type KillSessionTreeOptions, type TreeSnapshot } from '../../lib/process-tree.js';
 import { processes, type StartTimeLookup } from '../../lib/platform/processes.js';
 import { commandText } from '../lib/worktree-users.js';
 import { removeWorktreeDirectory } from '../lib/worktree-links.js';
@@ -188,8 +188,9 @@ export async function stopShellperTrees(worktreePath: string, options: KillShell
         if (signaled) stopped.push({ pid, snapshot });
       } catch (err) {
         // The process table could not be read; the message says what was signalled. The other
-        // shellpers are still stopped, and the wait still covers this one's group.
+        // shellpers are still stopped, and a group that was signalled is still waited on.
         logger.warn(`Shellper pid ${pid}: ${(err as Error).message}`);
+        if (err instanceof TreeTableUnreadableError && err.signaled) stopped.push({ pid, snapshot: err.snapshot });
       }
     }
   } catch (err) {

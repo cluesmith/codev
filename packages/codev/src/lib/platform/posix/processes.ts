@@ -11,7 +11,7 @@ import { execFile, execSync, type ExecFileException } from 'node:child_process';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProcessCensusEntry, WorkingDirectories } from '../processes.js';
-import type { KillSessionTreeOptions, KillSessionTreeResult, ProcessGroupEntry, TreeMember } from '../../process-tree.js';
+import type { KillSessionTreeOptions, KillSessionTreeResult, ProcessGroupEntry, TreeMember, TreeSnapshot } from '../../process-tree.js';
 import type { Processes } from '../processes.js';
 import { timedOutMessage, withTimeLimit } from '../time-limit.js';
 
@@ -426,6 +426,22 @@ async function escalateTree(rootPid: number, members: readonly PosixMember[], op
   });
 }
 
+/**
+ * The process table could not be read (#1813), so only the root's group could be signalled. A
+ * caller that counts or waits on what it stopped reads `signaled` and `snapshot` from here.
+ */
+export class TreeTableUnreadableError extends Error {
+  readonly signaled: boolean;
+  readonly snapshot: TreeSnapshot;
+
+  constructor(message: string, signaled: boolean, snapshot: TreeSnapshot) {
+    super(message);
+    this.name = 'TreeTableUnreadableError';
+    this.signaled = signaled;
+    this.snapshot = snapshot;
+  }
+}
+
 async function killPosixTree(rootPid: number, opts: KillSessionTreeOptions): Promise<KillSessionTreeResult> {
   let members: PosixMember[] = [];
   let unread: Error | null = null;
@@ -444,7 +460,7 @@ async function killPosixTree(rootPid: number, opts: KillSessionTreeOptions): Pro
   }
   if (unread !== null) {
     const what = signaled ? `only the process group of ${rootPid} was signalled` : `nothing was signalled (process ${rootPid} is gone)`;
-    throw new Error(`could not read the process table, so ${what}: ${unread.message}`);
+    throw new TreeTableUnreadableError(`could not read the process table, so ${what}: ${unread.message}`, signaled, { rootPid, members: [] });
   }
   return { signaled, snapshot: { rootPid, members: members.map(({ pid, creationTime }) => ({ pid, creationTime })) } };
 }

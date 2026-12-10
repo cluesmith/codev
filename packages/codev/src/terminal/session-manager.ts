@@ -40,7 +40,7 @@ import { isWindows } from '../lib/platform.js';
 import { processes } from '../lib/platform/processes.js';
 import { shellperTransport } from '../lib/platform/shellper-transport.js';
 import { PID_REUSE_TOLERANCE_MS } from './pid-reuse.js';
-import { killSessionTree, waitForTreeExit, type TreeSnapshot } from '../lib/process-tree.js';
+import { killSessionTree, waitForTreeExit, TreeTableUnreadableError, type TreeSnapshot } from '../lib/process-tree.js';
 import { getTowerJobHelper, sessionJobName, type JobAssignOutcome, type WindowsJobHelper } from '../lib/platform/windows/job-objects.js';
 import { listProcessCensus } from '../agent-farm/servers/process-census.js';
 import { WINDOWS_CENSUS_TIMEOUT_MS } from '../lib/platform/windows/process-census.js';
@@ -1172,6 +1172,8 @@ export class SessionManager extends EventEmitter {
         if (signaled) killed++;
       } catch (err) {
         this.log(`Orphan pid=${pid}: ${(err as Error).message}`);
+        // The table could not be read, but the shellper's group was still signalled.
+        if (err instanceof TreeTableUnreadableError && err.signaled) killed++;
       }
     }
 

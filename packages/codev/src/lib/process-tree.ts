@@ -31,6 +31,8 @@
 import { processes, type ProcessCensusEntry, type StartTimeLookup } from './platform/processes.js';
 import type { JobResult } from './platform/windows/job-objects.js';
 
+export { TreeTableUnreadableError } from './platform/posix/processes.js';
+
 /** A process recorded by a teardown snapshot. */
 export interface TreeMember {
   pid: number;
@@ -129,8 +131,10 @@ export interface KillSessionTreeResult {
  * read: a caller that exits right after must await the result. It trusts the
  * caller's root pid as the old inline `process.kill(-pid)` calls did. A table
  * that cannot be read leaves only the root's group to signal: it is signalled
- * (and escalated) as before, and the call rejects so the caller can report
- * that the descendants were not reached.
+ * (and escalated) as before, and the call rejects with a
+ * `TreeTableUnreadableError` so the caller can report that the descendants
+ * were not reached; it carries `signaled` and the root-only snapshot, for a
+ * caller that counts or waits on what it stopped.
  *
  * Windows checks the root's identity first: `taskkill` runs only on a root the
  * census shows alive (and, given `rootStartTime`, with a matching creation
