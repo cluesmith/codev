@@ -251,6 +251,20 @@ describe('Issue #2182 — a stopped builder\'s held message is noticed once, as 
     expect(noticesAbout('bugfix-9007')).toHaveLength(1);
   });
 
+  it('a parked message dismissed later does not bridge the gap it left: the next episode is told', () => {
+    registerBuilder('bugfix-9008', '9008');
+    const parked = heldSince('bugfix-9008', 60 * MINUTE);
+    fromAnotherTower(parked);
+    noticeSent('bugfix-9008', 50 * MINUTE);
+    expect(mailbox.holdForRelease(getGlobalDb(), parked, Date.now() - 40 * MINUTE)).toBe(true); // set empties
+    heldSince('bugfix-9008', 30 * MINUTE); // a new episode begins
+    // Dismissing clears the parked flag and records no release: it must not read as held all along.
+    expect(mailbox.dismiss(getGlobalDb(), parked, Date.now() - 20 * MINUTE)).toBe(true);
+
+    expect(noticePass('bugfix-9008')).toBe(true);
+    expect(noticesAbout('bugfix-9008')).toHaveLength(2);
+  });
+
   it('once the episode ended (all its mail resolved), new held mail is a new episode and is told', async () => {
     registerBuilder('bugfix-9003', '9003');
     const first = heldSince('bugfix-9003', 60 * MINUTE);

@@ -1075,8 +1075,10 @@ export function countHeldWithKey(
  * A row covers from its {@link ESCALATION_START_SQL} until it resolved (still held: until now),
  * as {@link findStarvingAgents} counts it; never a notice row. A row held for release (Spec 1967)
  * leaves the set at a moment no column records, so it covers nothing while parked, and a released
- * one only from its release (its escalation start). That can find a gap that was not there, so
- * the error is one notice too many, never one too few. Gaps are found where they would begin: at
+ * one only from its release (its escalation start). Dismissing or delivering a parked row clears
+ * its flag and records no release, so a FINISHED row from another Tower that was never released
+ * may have been parked for any part of its life: it covers nothing. Each of these can find a gap
+ * that was not there, so the error is one notice too many, never one too few. Gaps are found where they would begin: at
  * the notice itself, or where a covering row resolved.
  *
  * Terminal rows are pruned after the retention window, so a delivered notice is the record for
@@ -1102,6 +1104,7 @@ export function noticedThisEpisode(
           WHERE ${SCOPE_MATCH} AND to_agent = ?
             AND (supersede_key IS NULL OR supersede_key NOT LIKE ?)
             AND release_hold = 0
+            AND NOT (remote_tower_id IS NOT NULL AND resolved_at IS NOT NULL AND released_at IS NULL)
        ),
        moments AS (
          SELECT ? AS at
