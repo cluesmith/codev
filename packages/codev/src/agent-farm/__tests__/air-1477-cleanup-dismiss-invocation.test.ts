@@ -70,8 +70,8 @@ vi.mock('../utils/logger.js', async (importOriginal) => {
 vi.mock('../lib/tower-client.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/tower-client.js')>()),
   TowerClient: class {
-    async killTerminal() {
-      return false;
+    async stopTerminal() {
+      return { stopped: false };
     }
     // cleanupBuilder's last step (invalidate Tower's overview cache). Stubbed rather than omitted:
     // a missing method would throw a TypeError into the surrounding catch, silently exercising the

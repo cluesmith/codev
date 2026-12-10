@@ -831,12 +831,40 @@ export class SessionManager extends EventEmitter {
   }
 
   /**
-   * Kill a session: SIGTERM, wait 5s, SIGKILL if needed.
-   * Cleans up socket file and removes from session map.
+   * The map key of the session held under `id`, which may be the key itself or
+   * the session's shellper session id; null when no session matches either.
+   *
+   * Issue #2176: the two are the same for a session this manager created, but a
+   * session reconnected after a Tower restart is held under the id Tower passed
+   * to `reconnectSession` (its terminal id), while Tower's PtySession carries the
+   * shellper session id. A lookup by that id alone missed the session.
    */
-  async killSession(sessionId: string): Promise<void> {
-    const session = this.sessions.get(sessionId);
-    if (!session) return;
+  private resolveSessionKey(id: string): string | null {
+    if (this.sessions.has(id)) return id;
+    for (const [key, session] of this.sessions) {
+      if (session.shellperSessionId === id) return key;
+    }
+    return null;
+  }
+
+  /** Whether a session is held under `id`: its map key or its shellper session id. */
+  holdsSession(id: string): boolean {
+    return this.resolveSessionKey(id) !== null;
+  }
+
+  /**
+   * Kill a session for good: remove it from the map first, so its auto-restart
+   * cannot relaunch anything, then SIGTERM, wait 5s, SIGKILL if needed.
+   * Cleans up socket file. `id` is the session's map key or its shellper
+   * session id (see `resolveSessionKey`).
+   *
+   * Resolves true once the shellper process has exited; false when no session
+   * is held under `id` (nothing was signalled) or the process outlived the kill.
+   */
+  async killSession(id: string): Promise<boolean> {
+    const sessionId = this.resolveSessionKey(id);
+    if (sessionId === null) return false;
+    const session = this.sessions.get(sessionId)!;
 
     this.log(`Killing session ${sessionId}: pid=${session.pid}`);
 
@@ -849,10 +877,11 @@ export class SessionManager extends EventEmitter {
     // Disable auto-restart by removing the session from the map before killing
     this.sessions.delete(sessionId);
 
+    let ended: boolean;
     if (isWindows()) {
       // A Windows SIGTERM is a hard kill, so the shellper never gets to stop
       // its PTY child; tear the whole tree down instead (Spec 1658).
-      await this.killWindowsSessionTree(sessionId, session.pid, session.startTime, session.shellperSessionId);
+      ended = await this.killWindowsSessionTree(sessionId, session.pid, session.startTime, session.shellperSessionId);
     } else {
       // Send SIGTERM
       try {
@@ -862,20 +891,25 @@ export class SessionManager extends EventEmitter {
       }
 
       // Wait up to 5s for process to die
-      const died = await this.waitForProcessExit(session.pid, 5000);
+      ended = await this.waitForProcessExit(session.pid, 5000);
 
-      if (!died) {
+      if (!ended) {
         // Force kill
         try {
           process.kill(session.pid, 'SIGKILL');
         } catch {
           // Already dead
         }
+        ended = await this.waitForProcessExit(session.pid, 2000);
       }
     }
 
     // Log exit and stderr tail if available
-    this.log(`Session ${sessionId} exited (code=-1)`);
+    if (ended) {
+      this.log(`Session ${sessionId} exited (code=-1)`);
+    } else {
+      this.log(`Session ${sessionId}: shellper pid=${session.pid} is still running after the kill`);
+    }
     this.logStderrTail(sessionId, session, -1);
 
     // Disconnect client
@@ -883,6 +917,7 @@ export class SessionManager extends EventEmitter {
 
     // Clean up socket file
     this.cleanupEndpoint(session.socketPath, session.logPath);
+    return ended;
   }
 
   /**
@@ -915,16 +950,23 @@ export class SessionManager extends EventEmitter {
     }
   }
 
-  /** Windows teardown of a shellper and everything under it, waiting up to 5s. */
-  private async killWindowsSessionTree(sessionId: string, pid: number, startTime: number, shellperSessionId: string): Promise<void> {
+  /**
+   * Windows teardown of a shellper and everything under it, waiting up to 5s.
+   * Resolves whether the tree exited; after a failed teardown, whether the
+   * shellper itself is gone.
+   */
+  private async killWindowsSessionTree(sessionId: string, pid: number, startTime: number, shellperSessionId: string): Promise<boolean> {
     try {
       const { snapshot, jobError } = await killSessionTree(pid, { rootStartTime: startTime, jobName: sessionJobName(shellperSessionId) });
       if (jobError !== undefined) this.log(`Session ${sessionId}: ${jobError}`);
       if (!(await waitForTreeExit(pid, snapshot, 5000))) {
         this.log(`Session ${sessionId}: processes still alive 5s after tree teardown of pid=${pid}`);
+        return false;
       }
+      return true;
     } catch (err) {
       this.log(`Session ${sessionId}: ${(err as Error).message}`);
+      return !this.isProcessAlive(pid);
     }
   }
 

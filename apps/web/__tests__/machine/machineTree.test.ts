@@ -121,6 +121,12 @@ describe('state mapping (R8)', () => {
     expect(statusOf(served('needs-input'), null).ask).toBe('needs input');
   });
 
+  it('words an agent Tower reads at a Claude Code dialog with what it asks, as asking (Issue #2146)', () => {
+    const words = 'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal';
+    const atDialog = statusOf(served('needs-input', { since: ago(4 * MIN), source: 'tower', needsInput: { kind: 'dialog', summary: words } }), ago(4 * MIN));
+    expect(atDialog).toMatchObject({ glyph: 'asking', word: 'Asking', ask: words, text: `Asking · ${words} · 4 min` });
+  });
+
   it('reads a stale working as idle', () => {
     expect(statusOf(served('working', { since: ago(HOUR) }), ago(20 * MIN))).toMatchObject({ word: 'Idle', since: ago(20 * MIN) });
   });

@@ -134,6 +134,23 @@ export interface DashboardState {
   copyOf?: WorkspaceCopyOf | null;
 }
 
+// --- Session process not seen to end (Issue #2176) ---
+
+/**
+ * A terminal Tower stopped whose session process (its shellper) was still running after the
+ * kill: `afx workspace stop` (`sessionProcessesNotEnded` on the deactivate response) and
+ * `DELETE /api/terminals/:id` (the 200 body; 204 when it ended) report it instead of success.
+ */
+export interface SessionProcessNotEnded {
+  terminalId: string;
+  /** The shellper's pid. */
+  pid: number;
+  /** Set by `afx workspace stop`, which knows each terminal's role. */
+  kind?: 'architect' | 'builder' | 'shell';
+  /** The architect's name, or the builder's or shell's id; set with `kind`. */
+  name?: string;
+}
+
 // --- Terminal Entry (returned by tower routes) ---
 
 export interface TerminalEntry {

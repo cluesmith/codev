@@ -7,7 +7,7 @@
 
 import type { Builder, ArchitectState, UtilTerminal, Annotation, BuilderType, WorkspaceImportRecord } from '../types.js';
 import type { ImportedFrom, PeerWireSenderAddress, SourceTower } from '@cluesmith/codev-types';
-import type { FirstRunGateDetail } from '@cluesmith/codev-sdk/hold-verdict';
+import type { RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 
 /**
  * Database row type for architect table.
@@ -167,6 +167,8 @@ export type MailboxReportedReason = MailboxReason | 'held-for-release';
  * not-clean Claude Code screen (`FirstRunGateDetail`: `first-run:folder-trust`,
  * `first-run:onboarding`, `first-run:bypass-permissions-warning`, `sign-in`). Self-clearing too,
  * once the person answers the screen, so they are outside {@link isUnverifiableVerdict}'s set.
+ * Issue #2146 adds Claude Code's dialogs that wait for a choice (`dialog:account`, `dialog`), on
+ * the same terms (`RecognisedScreenDetail` is both sets).
  *
  * The DB column carries NO CHECK constraint (see `GLOBAL_SCHEMA` / migration v18); this type
  * is the enforcement.
@@ -177,7 +179,7 @@ export type MailboxGateDetail =
   | 'no-composer-marker'
   | 'recent-input'
   | 'composer-redraw'
-  | FirstRunGateDetail;
+  | RecognisedScreenDetail;
 
 /**
  * Database row type for the mailbox table (Spec 1313).

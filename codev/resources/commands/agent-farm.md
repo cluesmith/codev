@@ -1200,6 +1200,7 @@ afx send [builder] [message] [options]
 - `--all` - Send to all builders
 - `--file <path>` - Include file content in message
 - `--interrupt` - Send Ctrl+C first
+- `--force` - With `--interrupt`: send even when the recipient shows a dialog only a person answers (see `afx interrupt`)
 - `--raw` - Skip structured message formatting
 - `--no-enter` - Do not send Enter after message
 - `--delay <seconds>` - Deliver after N seconds instead of immediately (Spec 1307)
@@ -1620,6 +1621,7 @@ afx interrupt <builder> [options]
 
 **Options:**
 - `--no-enter` - Send ESC alone, without the trailing Enter
+- `--force` - Send the ESC even when the builder shows a dialog only a person answers
 
 **Description:**
 
@@ -1629,6 +1631,16 @@ ends. ESC interrupts the running tool and ends the turn, after which the queued 
 trailing Enter (default) is what lets them through.
 
 Distinct from `afx send --interrupt`, which sends Ctrl+C.
+
+**At a dialog, Tower refuses the keys** (Issue #2146). When the builder's screen shows a Claude Code
+dialog that waits for a person's choice, such as "This session belongs to another account" (where
+Enter takes the preselected *Exit Claude Code* and Esc exits too, so either key ends the session), or
+a first-run screen, Tower writes no ESC: the command says what the screen is and to open the
+builder's terminal and let the person choose. `afx send --interrupt` and `afx refresh
+--interrupt-first` are refused the same way; `--force` sends anyway. Tower reads the screen again
+inside the terminal's write lock, right before the keys, so a dialog drawn while they waited stops
+them too; a screen that keeps changing too fast to read is refused, saying so. A delayed
+`afx send --interrupt` never sends its ^C into such a screen; its message waits for the person's choice.
 
 **Examples:**
 
@@ -1658,6 +1670,7 @@ afx refresh <builder> [options]
 - `--file <path>` - Append file content to the re-orientation (48KB max, read from *your* filesystem)
 - `--dry-run` - Print the save request and both re-orientation payloads; write nothing to the builder
 - `--interrupt-first` - Send ESC before the save request, for a builder already wedged mid-turn
+- `--force` - Send its ESCs even when the builder shows a dialog only a person answers (see `afx interrupt`)
 - `--mode <strict|soft>` - Override the builder mode if it cannot be detected
 - `--timeout <seconds>` - How long to wait for the save-state receipt (default 300)
 - `--min-bytes <n>` - Minimum state-file size to accept as substantive (default 1000)
