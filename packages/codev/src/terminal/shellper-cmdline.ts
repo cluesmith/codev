@@ -15,6 +15,8 @@
  * values, so every matcher compares decoded values on both platforms.
  */
 
+import { homedir } from 'node:os';
+import path from 'node:path';
 import { isWindows } from '../lib/platform.js';
 import { sameWindowsPath } from '../lib/platform/windows/host-paths.js';
 import { readJsonStringField } from './shellper-config-field.js';
@@ -52,6 +54,34 @@ export function isShellperInScope(cmdline: string, socketDir: string): boolean {
   }
   const scopeMarker = socketDir.endsWith('/') ? socketDir : `${socketDir}/`;
   return cmdline.includes(scopeMarker);
+}
+
+/**
+ * The shellper socket directory of the Tower this process runs for: `SHELLPER_SOCKET_DIR`, else
+ * `~/.codev/run`. Tower starts its session manager with it, and `afx tower stop` reads it the
+ * same way to tell that Tower's shellpers from another's.
+ */
+export function towerSocketDir(env: NodeJS.ProcessEnv = process.env): string {
+  return env.SHELLPER_SOCKET_DIR || path.join(homedir(), '.codev', 'run');
+}
+
+/**
+ * The shellpers in a process table that belong to the Tower whose socket directory is
+ * `socketDir`, and the others (#2117): a force stop of one Tower must not reach another's
+ * sessions on the same machine. `selfPid` (the caller) is in neither list.
+ */
+export function shellpersOfTower(
+  entries: ReadonlyArray<{ pid: number; cmdline: string }>,
+  socketDir: string,
+  selfPid: number = process.pid,
+): { ours: number[]; others: number[] } {
+  const ours: number[] = [];
+  const others: number[] = [];
+  for (const entry of entries) {
+    if (entry.pid === selfPid || !entry.cmdline.includes(SHELLPER_MARKER)) continue;
+    (isShellperInScope(entry.cmdline, socketDir) ? ours : others).push(entry.pid);
+  }
+  return { ours, others };
 }
 
 /**

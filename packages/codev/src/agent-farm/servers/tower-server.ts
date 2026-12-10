@@ -13,7 +13,6 @@ import '../../lib/process-bootstrap.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import { WebSocketServer } from 'ws';
@@ -21,6 +20,7 @@ import { SessionManager, ORPHAN_SWEEP_TIMEOUT_MS } from '../../terminal/session-
 import type { SSEClient } from './tower-types.js';
 import { startRateLimitCleanup, persistableCommand, logSessionIdentity } from './tower-utils.js';
 import { sweepShellperHusks, resolveHuskGraceMs, livenessFromStartTimes } from './shellper-husk-sweep.js';
+import { towerSocketDir } from '../../terminal/shellper-cmdline.js';
 import { listProcessCensus, type ProcessCensusEntry } from './process-census.js';
 import {
   sweepSessionLogs,
@@ -662,7 +662,7 @@ async function bootSequence(): Promise<void> {
   }
 
   // Initialize shellper session manager for persistent terminals
-  const socketDir = process.env.SHELLPER_SOCKET_DIR || path.join(homedir(), '.codev', 'run');
+  const socketDir = towerSocketDir();
   const shellperScript = path.join(__dirname, '..', '..', 'terminal', 'shellper-main.js');
   shellperManager = new SessionManager({
     socketDir,
