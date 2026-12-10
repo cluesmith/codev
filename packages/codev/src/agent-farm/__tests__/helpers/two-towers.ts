@@ -55,6 +55,7 @@ import {
   type TowerHandle,
 } from './tower-test-utils.js';
 import { socketTempRoot } from './socket-temp-root.js';
+import { INPUT_SETTLE_BEFORE_WRITE_MS, SETTLE_BEFORE_WRITE_MS } from '../../servers/mailbox-delivery.js';
 import type * as TowerClientModule from '../../lib/tower-client.js';
 import type * as DbModule from '../../db/index.js';
 
@@ -360,6 +361,46 @@ export function makeWorkspace(path: string, agentCommand: string): string {
     JSON.stringify({ shell: { architect: agentCommand, builder: 'bash', shell: 'bash' } }),
   );
   return path;
+}
+
+/**
+ * Draw `screen` on a terminal through Tower's write route, for a program that echoes its input
+ * (the `claude` echo programs of the two-Tower e2e), and return once the render gate would write
+ * onto it at its first attempt.
+ *
+ * At a first attempt the gate writes only onto a screen that has had no output for
+ * {@link SETTLE_BEFORE_WRITE_MS} and no input for {@link INPUT_SETTLE_BEFORE_WRITE_MS} (#1573,
+ * #1473). The write route is input; the echo of `screen` is output, and arrives later. A fixed
+ * sleep from the write assumes a prompt echo. Under load the echo lands late, the gate
+ * holds the message `busy` (a safe hold, which its re-drain delivers a settle later) and a test
+ * expecting delivery at the first attempt fails. So this waits for the echo itself, `marker` (text
+ * `screen` shows) counted once more in the terminal's output, then twice the longer settle.
+ */
+export async function drawScreen(tower: HarnessTower, terminalId: string, screen: string, marker: string): Promise<void> {
+  const shown = async (): Promise<number> => {
+    const output = await tower.json<{ lines: string[] }>('GET', `/api/terminals/${terminalId}/output?lines=10000`);
+    if (output.status !== 200) throw new Error(`the output of terminal ${terminalId}: ${output.status}`);
+    return stripVTControlCharacters(output.body.lines.join('\n')).split(marker).length - 1;
+  };
+  const before = await shown();
+  const res = await tower.fetch(`/api/terminals/${terminalId}/write`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: screen }),
+  });
+  if (!res.ok) throw new Error(`writing to terminal ${terminalId}: ${res.status}`);
+  if (!(await waitFor(async () => (await shown()) !== before, 15_000, 25))) {
+    throw new Error(`terminal ${terminalId} never echoed the screen drawn on it ("${marker}")`);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 2 * Math.max(SETTLE_BEFORE_WRITE_MS, INPUT_SETTLE_BEFORE_WRITE_MS)));
+}
+
+/** A clean claude composer: the marker and a dim placeholder only (send-integration.e2e). */
+export const CLAUDE_CLEAN = `\x1b[2J\x1b[H❯ \x1b[2mTry "fix the flaky test"\x1b[0m\r\n${'─'.repeat(22)}\r\n`;
+
+/** Draw {@link CLAUDE_CLEAN} on a terminal whose `claude` echoes its input; see {@link drawScreen}. */
+export function drawCleanClaude(tower: HarnessTower, terminalId: string): Promise<void> {
+  return drawScreen(tower, terminalId, CLAUDE_CLEAN, 'Try "fix the flaky test"');
 }
 
 // ===========================================================================

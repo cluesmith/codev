@@ -53,7 +53,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
-import { freeLoopbackPorts, makeWorkspace, runCli, startTwoTowers, type CliAgent, type CliRun, type HarnessTower, type TwoTowers } from './helpers/two-towers.js';
+import { drawCleanClaude, freeLoopbackPorts, makeWorkspace, runCli, startTwoTowers, type CliAgent, type CliRun, type HarnessTower, type TwoTowers } from './helpers/two-towers.js';
 import { encodeWorkspacePath, waitFor } from './helpers/tower-test-utils.js';
 import { rewriteAsRelease } from './helpers/release-global-db.js';
 import type { ConsentIO } from '../commands/coordinator-consent.js';
@@ -106,9 +106,6 @@ const REMINDER = [
 const MAY_ALL = "The account's coordinator (now mbp) may message every architect here and read this Tower.";
 const OFF_THERE = 'Refused by devvm: remote messaging is off there.';
 const NOT_NAMED = "Codev Cloud does not name mbp as the account's coordinator";
-const ESC = '\x1b';
-/** A clean claude composer: the marker and a dim placeholder only (send-integration.e2e). */
-const CLAUDE_CLEAN = `${ESC}[2J${ESC}[H❯ ${ESC}[2mTry "fix the flaky test"${ESC}[0m\r\n${'─'.repeat(22)}\r\n`;
 
 type ReadName = 'machine' | 'agents' | 'decisions';
 const READS: readonly ReadName[] = ['machine', 'agents', 'decisions'];
@@ -213,16 +210,8 @@ describe("Spec 2125 phase 8: the account's coordinator, end to end", () => {
     return terminalId;
   };
 
-  /** Draw a clean claude composer on devvm's `main`, past the input settle (#1473). */
-  const cleanPrompt = async () => {
-    const res = await b.fetch(`/api/terminals/${await mainTerminal()}/write`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: CLAUDE_CLEAN }),
-    });
-    expect(res.ok).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 600));
-  };
+  /** Draw a clean claude composer on devvm's `main`, and wait until the gate would write onto it. */
+  const cleanPrompt = async () => drawCleanClaude(b, await mainTerminal());
 
   /** What devvm's `main` has shown, as lines of text. */
   const mainScreen = async (): Promise<string[]> => {
