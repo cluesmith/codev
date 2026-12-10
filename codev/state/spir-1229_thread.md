@@ -34,3 +34,19 @@ Critical open question 1 is exactly that.
 Filed #2167 (per-PR gates) as the follow-up for the brief's item 8; the spec carries an interim
 rule. Related open issues found: #1732 (same failure, adopter) and #1733 (porch writes move the PR
 head; the merge-time stale-green half is covered by the head-bound merge).
+
+### Spec review round (one round, codex + claude, both REQUEST_CHANGES)
+
+Both lanes found real gaps; I agreed with almost everything and changed the spec (answers in
+`codev/projects/1229-*/1229-specify-iter1-rebuttals.md`). The ones that mattered most:
+- claude: the Work view drops an open PR linked to a builder unless that builder is `prReady`,
+  so clearing the stale gate would have made a genuine follow-on PR vanish (new S20);
+  `OverviewBuilder.pr.merged` / `MachineBuilderPr.merged` would rot once `--merged` stops writing
+  (now read from the forge); git-effect criteria would pass vacuously under the VITEST
+  short-circuit (now real git).
+- codex: the repair must never synthesise over a live post-merge ask (now restores branch
+  records as they are, leaves live worktrees alone, never writes `verify_skip_reason`); head
+  binding must check the forge's PR head too; base/push remote semantics for forks; repair
+  `--apply` only on a fresh branch and it no longer opens the PR itself.
+Not changed: Open Question 1 (a vs b for verify) stays the owner's to decide at spec-approval, as
+the brief asked. The "working tree changed" warning on the claude lane was my own edits.
