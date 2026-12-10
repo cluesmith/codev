@@ -32,6 +32,7 @@ function panel(over: Partial<PeerPanelResponse>): PeerPanelResponse {
     listing: { fresh: false, refreshedAt: null, problem: 'not-connected', retryAfterSec: null },
     towers: [],
     clockSkewSince: null,
+    coordinatorReminder: null,
     viaTunnel: false,
     ...over,
   };
@@ -50,11 +51,13 @@ function render(state: { kind: 'ready'; panel: PeerPanelResponse }, before: stri
     'peerTime(epochMs)',
     'peerModeText(mode)',
     'peerMayMessage(tower)',
+    'peerMayRead(tower)',
     'peerMarkText(mark)',
     'peerItsSwitch(state)',
     'renderPeerRow(tower)',
     'peersListingNote(panel)',
     'peersRelayNote(relay)',
+    'peersCoordinatorReminder(panel)',
     'peersPanelShown(panel)',
     'peerWarnings(state)',
     'renderPeers(state)',
@@ -129,5 +132,81 @@ describe("Spec 2045: the panel's place, and its warnings in the Overview's machi
       expect(peerWarnings(state)?.tunnelDown, problem).toBe(false);
       expect(render(state, '')).not.toContain("This Tower's own tunnel is down");
     }
+  });
+});
+
+describe("Spec 2125: the account's coordinator in the Peers panel", () => {
+  const listed = { fresh: true, refreshedAt: 1, problem: null, retryAfterSec: null };
+  const peer = (over: Record<string, unknown>) => ({
+    towerId: 'T',
+    name: 'devvm',
+    online: true,
+    protocols: [1],
+    remoteMessaging: 'on',
+    mayMessage: [],
+    mayRead: [],
+    coordinator: false,
+    asCoordinator: null,
+    marks: [],
+    ...over,
+  });
+
+  it('marks the coordinator row and says what it may do here as the coordinator; other rows carry neither', () => {
+    const shown = render(
+      {
+        kind: 'ready',
+        panel: panel({
+          towerName: 'ana-s-mbp',
+          listing: listed,
+          towers: [
+            peer({ name: 'mbp', coordinator: true, asCoordinator: 'may read this Tower; may not message it or read decisions' }),
+            peer({ name: 'devvm' }),
+          ] as never,
+        }),
+      },
+      '',
+    );
+    expect(shown.match(/data-testid="peer-coordinator"/g)).toHaveLength(1);
+    expect(shown).toContain("As the account's coordinator: may read this Tower; may not message it or read decisions");
+    expect(shown.indexOf('data-peer="mbp"')).toBeLessThan(shown.indexOf('data-testid="peer-coordinator"'));
+    expect(shown.indexOf('data-testid="peer-coordinator"')).toBeLessThan(shown.indexOf('data-peer="devvm"'));
+    expect(shown).toContain('afx peer coordinator');
+  });
+
+  it("shows a Tower's read grants, and nothing when it has none", () => {
+    const withRead = render(
+      { kind: 'ready', panel: panel({ towerName: 'ana-s-mbp', listing: listed, towers: [peer({ mayRead: [{ recipient: 'machine and agents' }, { recipient: 'decisions' }] })] as never }) },
+      '',
+    );
+    expect(withRead).toContain('May read here: machine and agents, decisions');
+    const without = render({ kind: 'ready', panel: panel({ towerName: 'ana-s-mbp', listing: listed, towers: [peer({})] as never }) }, '');
+    expect(without).not.toContain('data-testid="peer-may-read"');
+  });
+
+  it('shows the reminder, line by line, and nothing when there is none', () => {
+    const reminder = "The account's coordinator (mbp) may not message or read this Tower.\nA person at this machine allows it with: afx peer coordinator allow";
+    const shown = render({ kind: 'ready', panel: panel({ towerName: 'ana-s-mbp', listing: listed, coordinatorReminder: reminder }) }, '');
+    expect(shown).toContain(
+      'data-testid="peers-coordinator-reminder">The account&#39;s coordinator (mbp) may not message or read this Tower.<br>A person at this machine allows it with: <code>afx peer coordinator allow</code></p>',
+    );
+    expect(render({ kind: 'ready', panel: panel({ towerName: 'ana-s-mbp', listing: listed }) }, '')).not.toContain('peers-coordinator-reminder');
+  });
+
+  it('renders names and sentences as text, never markup', () => {
+    const evil = '<img src=x onerror=alert(1)>';
+    const shown = render(
+      {
+        kind: 'ready',
+        panel: panel({
+          towerName: 'ana-s-mbp',
+          listing: listed,
+          coordinatorReminder: `The account's coordinator (${evil}) may not message or read this Tower.`,
+          towers: [peer({ name: evil, coordinator: true, asCoordinator: evil, mayRead: [{ recipient: evil }] })] as never,
+        }),
+      },
+      '',
+    );
+    expect(shown).not.toContain('<img');
+    expect(shown).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
 });

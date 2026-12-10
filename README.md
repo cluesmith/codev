@@ -468,6 +468,8 @@ afx tower connect
 
 Register your tower with [codevos.ai](https://codevos.ai) for secure remote access from any browser — no SSH tunnels or port forwarding needed.
 
+If your account names one of your Towers its coordinator, connect also asks whether that coordinator may message every architect on this Tower and read it. Only the person at the terminal answers; an agent never does.
+
 ### Autonomous Builder Flags
 
 Builders need permission-skipping flags to run autonomously without human approval prompts:

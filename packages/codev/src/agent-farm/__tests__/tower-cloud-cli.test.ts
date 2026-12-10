@@ -80,7 +80,8 @@ vi.mock('../utils/logger.js', () => ({
   }),
 }));
 
-import { towerRegister, towerDeregister, towerCloudStatus, renderTimeReporting } from '../commands/tower-cloud.js';
+import { towerRegister, towerDeregister, towerCloudStatus, renderTimeReporting, connectServerUrl } from '../commands/tower-cloud.js';
+import { PassThrough } from 'node:stream';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -232,6 +233,85 @@ describe('tower cloud CLI flows (Phase 5)', () => {
       expect(openBrowser).toHaveBeenCalledWith(
         expect.stringContaining('reauth=true'),
       );
+    });
+  });
+
+  describe("the account's coordinator at connect (Spec 2125)", () => {
+    const offTerminal = () => ({ input: new PassThrough(), output: new PassThrough(), isInteractive: () => false });
+
+    it('connectServerUrl: a trailing slash dropped, plain http kept only on loopback', () => {
+      expect(connectServerUrl('https://cloud.example/')).toBe('https://cloud.example');
+      expect(connectServerUrl('http://cloud.example//')).toBe('https://cloud.example');
+      for (const loopback of ['http://localhost:8080', 'http://127.0.0.1:4500', 'http://127.9.0.1', 'http://[::1]:4500']) {
+        expect(connectServerUrl(`${loopback}/`), loopback).toBe(loopback);
+      }
+      // A host that only begins with "localhost" is not this machine.
+      expect(connectServerUrl('http://localhost.example')).toBe('https://localhost.example');
+    });
+
+    it('refuses both answers at once, and a yes without the human flag, before signing in', async () => {
+      await expect(towerRegister({ port: UNUSED_TOWER_PORT, allowCoordinator: true, denyCoordinator: true, humanApproved: true })).rejects.toThrow(
+        'FATAL: Choose one: --allow-coordinator or --deny-coordinator, not both.',
+      );
+      await expect(towerRegister({ port: UNUSED_TOWER_PORT, allowCoordinator: true })).rejects.toThrow(
+        "FATAL: Allowing the account's coordinator is a human's decision. A human runs: afx tower connect --allow-coordinator --a-human-explicitly-approved-this",
+      );
+      expect(openBrowser).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(readCloudConfig()).toBeNull();
+    });
+
+    it('asks about the coordinator after the key is written, under the registration just written', async () => {
+      readlineAnswers.push('my-test-tower');
+      const requests: unknown[] = [];
+      let readAfterWrite: unknown = null;
+      const exit = await towerRegister(
+        { port: UNUSED_TOWER_PORT, serviceUrl: 'https://cloud.example/', allowCoordinator: true, humanApproved: true },
+        {
+          io: offTerminal(),
+          readListing: async () => {
+            readAfterWrite = readCloudConfig()?.api_key ?? null;
+            return { kind: 'named', towerId: 'T-MBP', name: 'mbp' };
+          },
+          client: {
+            getPeerCoordinator: async () => ({
+              ok: true,
+              status: 200,
+              result: {
+                coordinator: { state: 'named', towerId: 'T-MBP', name: 'mbp' },
+                listedAt: 1,
+                registration: { serverUrl: 'https://cloud.example', towerId: 'tower-mock-id' },
+                towerName: 'my-test-tower',
+                remoteMessaging: 'off',
+                may: { message: null, read: false, readDecisions: false },
+                maySentence: 'may not message or read this Tower',
+                bundleWhole: false,
+                answer: null,
+                reminder: null,
+              },
+            }),
+            answerPeerCoordinator: async (request) => {
+              requests.push(request);
+              return { ok: false, status: 500, error: 'stop here' };
+            },
+          },
+          clock: { now: () => 0, sleep: async () => {} },
+        },
+      );
+      expect(readAfterWrite).toBe('ctk_MockApiKey123');
+      expect(requests).toEqual([{ answer: 'allow', registration: { serverUrl: 'https://cloud.example', towerId: 'tower-mock-id' }, humanApproved: true }]);
+      // The answer call failed: exit 1, and the connection stands.
+      expect(exit).toBe(1);
+      expect(readCloudConfig()?.tower_id).toBe('tower-mock-id');
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("Nothing was granted to the account's coordinator: stop here."));
+    });
+
+    it('a cancelled re-registration asks nothing and exits 0', async () => {
+      writeCloudConfig({ tower_id: 'old-id', tower_name: 'old-tower', api_key: 'ctk_OldKey', server_url: 'https://codevos.ai' });
+      readlineAnswers.push('n');
+      let listed = false;
+      expect(await towerRegister({ port: UNUSED_TOWER_PORT }, { readListing: async () => ((listed = true), { kind: 'none' }) })).toBe(0);
+      expect(listed).toBe(false);
     });
   });
 

@@ -20,6 +20,7 @@ import type { SessionScreen } from '../../terminal/session-screen.js';
 import { getWorkspaceTerminals, getTerminalManager } from './tower-terminals.js';
 import { broadcastMessage, resolveAgentInRegistry, isResolveError, liveGrantWorld, senderAgent } from './tower-messages.js';
 import { remoteMailAllowed } from '../peer/receiver.js';
+import { currentRegistration } from '../peer/cloud-wiring.js';
 import { submitMessagePaced } from './message-write.js';
 import {
   bufferLines,
@@ -403,8 +404,9 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
     onUnverifiedDelivery: (info) => surfaceUnverifiedDelivery(info),
     escalateHeldToOwner: (info) => escalateHeldToOwner(info, log),
     clearHeldOwnerNotice: (ws, agent) => clearHeldOwnerNotice(ws, agent),
-    // Spec 1967: the switch and the grants as they are at the instant of the write.
-    remoteDeliveryAllowed: (row) => remoteMailAllowed(getGlobalDb(), liveGrantWorld(), row),
+    // Spec 1967: the switch and the grants as they are at the instant of the write; Spec 2125: and
+    // the registration role grants count under.
+    remoteDeliveryAllowed: (row) => remoteMailAllowed(getGlobalDb(), liveGrantWorld(), currentRegistration(), row),
     log: (m, level) => log(level ?? 'INFO', m),
     now: () => Date.now(),
   };
