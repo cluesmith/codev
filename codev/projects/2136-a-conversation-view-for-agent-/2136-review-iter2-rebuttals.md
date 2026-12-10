@@ -109,6 +109,12 @@ All four are changed.
      line).
    - The real-Tower test's log assertion now expects a bound of 1,048,576 with no allowance, since the
      page had read its opening.
+   - **Found on Windows** (run 48483732072 failed the second test; 48486831748 measured it). After the
+     page stopped 64 KiB into the 6 MiB window, Tower's queue held 10 bytes: the kernel took the window
+     whole. The test had required the window to be in Tower's queue. It now requires that only on
+     macOS and Linux, where it is. On every platform it checks that the stream is not ended for the
+     window alone, and that the end line's allowance matches where the window was: the window's size
+     on macOS (6,292,369), 0 on Windows. Both report their numbers.
 
 2. **2.1.341 was listed as verified by a check it had not passed.** Agreed. Of the two ways offered, I
    took the rerun.
@@ -120,3 +126,17 @@ All four are changed.
      words checked, none on the stream.
    - The report replaces the 01:15 UTC one in the review's SC1.20. `claude-contract-versions.ts` is
      unchanged: 2.1.341 now stands on a run of the check as it is.
+
+## Merging main at 9027c79e2 (#2165, the cloud-link fixes for #2161), at the architect's word
+
+- One conflict: `packages/codev/playwright.config.ts`'s `testIgnore`, where main added
+  `PASTE_LIMIT_SUITE` and this branch `CONVERSATION_SUITE`. Both kept.
+- `Terminal.tsx` merged without conflict. Main changed paste handling: a capture-phase paste listener, a
+  failure notice, and an image paste's propagation stopped. This branch's covered terminal (the prop, the
+  fit and replay guards) is on other lines. apps/web's vitest (1,477) and the stub Playwright specs (77,
+  Chromium and terminal-in-agent-pane) pass on the merge.
+- Main now refuses an oversized request body with `refuseOversizedBody`, so the client receives the 413
+  instead of a reset, and its routes rethrow `BodyTooLargeError`. This branch's one body-reading route,
+  the conversation setting's PUT, still answered 413 itself and ended the response under a client still
+  sending. It now uses the helper, and its test checks the 413 with `Connection: close` (52ebf4e8a).
+  This branch's other routes read no body.

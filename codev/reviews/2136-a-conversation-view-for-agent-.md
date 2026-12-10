@@ -192,7 +192,12 @@ Every run used scratch Towers (ports 14338–14340) with their own state, socket
     - With a 4 MiB window read in full, then a stall: ended at 1,050,304 against 1,048,576, not at the
       window plus 1 MiB.
     - Stalled 64 KiB into a 6 MiB window: small writes on top kept the stream, and only 1 MiB more
-      beyond the window ended it.
+      beyond the window ended it (after 17 cards, at 7,348,940 against 7,340,945).
+    - On Windows (run 48486831748) the same stall left 10 bytes in Tower's queue: the kernel took the
+      6 MiB window whole, as one write, while the page had read 64 KiB. So there the allowance never
+      applies, and the stream ended at 1 MiB (1,056,368 against 1,048,576, after 17 cards). Where a
+      window waits for a stalled page is the platform's: in Tower's queue on macOS and Linux, in the
+      kernel on Windows; either way it is one window per stream.
     - A page that reads kept its stream through a 2 MiB window and 4 MiB of cards.
 - **Tower's CPU while streaming** (two streams and a live card for a minute, and, at the architect's
   ask, four streams on one record). Measured on 2026-12-10 at 02:10 UTC on the final head, 464df020e:

@@ -1249,3 +1249,14 @@ window: ended at 1 MiB) and "stalled during the window" (6 MiB: not ended for th
 (2) 2.1.341 stood on the verified list without passing the check as round 2 left it. Reran the check
 on the final build (haiku by --model, scratch Tower 14339, own record only, model key unchanged): PASS
 every item, the reminder item with a real sample. Report replaced in the review.
+
+## 2026-12-10 06:45 UTC: Windows' kernel takes a large window; main merged
+
+Windows failed the "stalled during the window" test: after the page stopped 64 KiB into a 6 MiB
+window, Tower's queue held 10 bytes. The kernel took the window whole as one write, so on Windows the
+allowance never applies and the bound is 1 MiB from the first check. The test now requires the
+window in Tower's queue only on macOS and Linux, and checks the allowance against where it was.
+
+Merged main at 9027c79e2 (#2165): one conflict in playwright.config.ts's testIgnore (both suites
+kept); Terminal.tsx's paste changes merged cleanly beside the covered terminal. The conversation
+setting's PUT now refuses an oversized body with main's refuseOversizedBody.
