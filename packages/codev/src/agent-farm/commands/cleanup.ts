@@ -141,8 +141,9 @@ export interface KillShellperOptions {
  * orphaned. This function searches `ps` output for shellper-main.js processes
  * whose JSON config contains the worktree path as `cwd`, and kills them directly.
  *
- * Uses process group kill (-pid) to also terminate PTY children (Claude, bash);
- * on Windows, a snapshot-backed tree kill found through the census (Spec 1658).
+ * Kills each shellper's session tree (`killSessionTree`): on POSIX its process group and every
+ * descendant outside it, the PTY child included (#1813); on Windows, a snapshot-backed tree kill
+ * found through the census (Spec 1658).
  */
 export async function killShellperProcesses(worktreePath: string, options: KillShellperOptions = {}): Promise<number> {
   return (await stopShellperTrees(worktreePath, options)).length;
@@ -175,12 +176,17 @@ export async function stopShellperTrees(worktreePath: string, options: KillShell
       if (isNaN(pid) || pid <= 0 || pid === process.pid) continue;
       if (wanted && !wanted.has(pid)) continue;
 
-      // Kill process group (shellper + its PTY child) to prevent orphaned
-      // PTY processes. Shellper is spawned with detached:true, so it's a
-      // process group leader. If the group kill fails, the individual PID is
-      // tried.
-      const { signaled, snapshot } = await killSessionTree(pid, { fallbackToPid: true });
-      if (signaled) stopped.push({ pid, snapshot });
+      // Kill the shellper's tree: its process group (it was spawned detached), its PTY child,
+      // which runs in a session of its own, and every other descendant (#1813). If the group
+      // signal fails, the individual PID is tried.
+      try {
+        const { signaled, snapshot } = await killSessionTree(pid, { fallbackToPid: true });
+        if (signaled) stopped.push({ pid, snapshot });
+      } catch (err) {
+        // The process table could not be read; the message says what was signalled. The other
+        // shellpers are still stopped, and the wait still covers this one's group.
+        logger.warn(`Shellper pid ${pid}: ${(err as Error).message}`);
+      }
     }
   } catch {
     // ps not available or failed — non-fatal: cleanup's re-check reads the processes strictly

@@ -441,7 +441,8 @@ async function killPosixTree(rootPid: number, opts: KillSessionTreeOptions): Pro
     }, opts.escalateAfterMs);
   }
   if (unread !== null) {
-    throw new Error(`could not read the process table, so only the process group of ${rootPid} was signalled: ${unread.message}`);
+    const what = signaled ? `only the process group of ${rootPid} was signalled` : `nothing was signalled (process ${rootPid} is gone)`;
+    throw new Error(`could not read the process table, so ${what}: ${unread.message}`);
   }
   return { signaled, snapshot: { rootPid, members: members.map(({ pid, creationTime }) => ({ pid, creationTime })) } };
 }
