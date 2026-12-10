@@ -1164,3 +1164,10 @@ Windows. The fix: the reader opens the record per read only, held to the checked
 counts descriptors, and fails on the old reader. The seventh failure, `peer-pipeline.test.ts`, is flaky
 on Windows on other branches too. It is named under Flaky Tests and left running. I ran the type check
 at load 21, above the rule's 18: my slip, said to the architect.
+
+## 2026-12-10 02:15 UTC: CPU measured again on the final head
+
+The architect asked whether the CPU number predates the reader fix. It did, so I measured again on
+464df020e, with Tower recompiled, adding a four-stream window. The results: 0.32 s quiet, 0.56 s with
+two streams, 0.64 s with four streams on one record (per minute). One shared reader per record means
+one open per poll, however many pages follow.

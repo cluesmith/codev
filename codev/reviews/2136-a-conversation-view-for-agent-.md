@@ -161,25 +161,33 @@ Every run used scratch Towers (ports 14338–14340) with their own state, socket
 - **The live card on the wire** (a bound, not a measurement; Claude's note in phase 4, round 3): each
   `live` event carries the card's whole text so far. With at most 2 events a second and the text capped
   at 64 KiB (R6.5), one card costs a page at most about 128 KiB a second while a long reply streams.
-- **Tower's CPU while streaming** (two streams and a live card for a minute), measured on 2026-12-10 at
-  02:02 UTC, with the 1-minute load at 13.5 to 13.8 on 18 cores:
-  - quiet: Tower used **0.32 s of CPU in 60 s, about 0.5% of one core**, with two conversation streams
-    open and no turn;
-  - streaming: **0.55 s in 60 s, about 0.9% of one core**, with the same two streams and one live card
-    growing a paragraph every 700 ms. Each stream received 100 live events, and the card ended
-    `recorded`.
+- **Tower's CPU while streaming** (two streams and a live card for a minute, and, at the architect's
+  ask, four streams on one record). Measured on 2026-12-10 at 02:10 UTC on the final head, 464df020e:
+  Tower was recompiled, so its reader opens the record for each read. The 1-minute load was 15 to 17
+  on 18 cores.
 
-  So a streaming card added about 0.23 s of CPU a minute, about 0.4% of one core.
+  | Minute | Tower's CPU time | Share of one core |
+  |---|---|---|
+  | Quiet: two conversation streams open, no turn | 0.32 s in 60 s | about 0.5% |
+  | Streaming: two streams, one live card growing a paragraph every 700 ms | 0.56 s in 61 s | about 0.9% |
+  | Streaming: four streams on the same record and card | 0.64 s in 60 s | about 1.1% |
+
+  So a streaming card added about 0.24 s of CPU a minute, and two more pages on it added 0.08 s. The
+  registry shares one reader per record, so the per-read open is one per poll (every 150 ms), however
+  many pages follow. Streams 1 and 2 received 200 live events each; streams 3 and 4, which joined
+  mid-reply, received 112 each. All four ended `recorded`.
 
   The method:
-  - a scratch Tower from this branch, with its own HOME, state and socket folders, and port 4871;
-  - `scripts/conversation-replay.mts` driving a stand-in agent through 100 paragraphs;
-  - two `curl` clients holding the agent's conversation stream;
-  - Tower's own CPU time read with `ps -o cputime` at both ends of each 60 s window. The streaming window
-    starts 2 s after the first paragraph.
+  - a scratch Tower with its own HOME, state and socket folders, and port 4871;
+  - `scripts/conversation-replay.mts` driving a stand-in agent through 200 paragraphs;
+  - `curl` clients holding the agent's conversation stream;
+  - Tower's own CPU time read with `ps -o cputime` at both ends of each window. The first streaming
+    window starts 2 s after the first paragraph; the four-stream window starts 3 s after the two new
+    streams join.
 
   This is one run, at centisecond resolution. Neither client was a page, so the dashboard's own event
-  stream is not in it.
+  stream is not in it. An earlier run, on the build from before the reader fix, gave the same quiet and
+  two-stream numbers (0.32 s and 0.55 s).
 - **The covered terminal's blur on phones** (phase 8): 390×844 at 3× pixels with the CPU slowed 4×, while
   output streams into the covered terminal and the conversation scrolls, two runs each. With and without
   the blur the frame p50 was 8.5–8.7 ms and p95 about 17 ms, with no frame over 50 ms. CPU throttling
