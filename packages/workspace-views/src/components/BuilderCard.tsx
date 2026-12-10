@@ -1,4 +1,4 @@
-import { agentAttentionState, describeNeedsInput, isIdleWaiting } from '@cluesmith/codev-sdk/builder-helpers';
+import { agentAttentionState, describeNeedsInput, isAtDialog, isIdleWaiting } from '@cluesmith/codev-sdk/builder-helpers';
 import type { OverviewBuilder } from '@cluesmith/codev-types';
 import { issueRef } from '../lib/issueIds.js';
 
@@ -22,6 +22,8 @@ interface BuilderCardProps {
 type CardState = 'blocked' | 'needs-input' | 'idle' | 'dead' | 'waiting' | 'active';
 
 function cardState(builder: OverviewBuilder): CardState {
+  // Issue #2146: a dialog only a person answers stops the builder whatever its gate says.
+  if (isAtDialog(builder)) return 'needs-input';
   if (builder.blocked) return 'blocked';
   const served = agentAttentionState(builder);
   if (served === 'needs-input' || served === 'idle' || served === 'dead' || served === 'blocked') return served;

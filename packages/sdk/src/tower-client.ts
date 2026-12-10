@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse } from '@cluesmith/codev-types';
+import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -81,6 +81,8 @@ const REQUEST_TOO_LARGE = 'REQUEST_TOO_LARGE';
 
 /** `POST /api/send`'s code for a message stored and held on the sending Tower but not sent now; mirrored the same way. */
 const REMOTE_HELD_ON_FAULT: typeof REMOTE_HELD_ON_FAULT_ERROR = 'REMOTE_HELD_ON_FAULT';
+/** Issue #2146: an ESC or interrupt Tower refused to write into a dialog only a person answers. */
+const DIALOG_SHOWING: typeof DIALOG_SHOWING_ERROR = 'DIALOG_SHOWING';
 
 /** Is `to` an address that names a Tower? Text that is not an address is not, and Tower refuses it. */
 function namesATower(to: string): boolean {
@@ -1524,6 +1526,12 @@ export class TowerClient {
        */
       escape?: boolean;
       /**
+       * Issue #2146: write the `escape` or `interrupt` keys even when the recipient's screen shows
+       * a dialog or first-run screen only a person answers. Without it Tower refuses such a write
+       * (`DIALOG_SHOWING`), saying what the screen is and what to do instead.
+       */
+      force?: boolean;
+      /**
        * Spec 1307: hold the message in Tower and deliver it after this many
        * seconds. Resolution and authorization still happen at request time —
        * only delivery is deferred.
@@ -1652,6 +1660,7 @@ export class TowerClient {
         noEnter: options?.noEnter,
         interrupt: options?.interrupt,
         escape: options?.escape,
+        force: options?.force,
         deliverAfter: options?.deliverAfter,
       },
     });
@@ -1693,8 +1702,9 @@ export class TowerClient {
       const failure = { ok: false, error: result.error, connectionRefused: result.connectionRefused };
       if (result.errorCode === undefined) return failure;
       const message = result.errorBody?.message;
-      // Words that say the message is stored and not to send it again: those, and nothing appended.
-      if (result.errorCode === REMOTE_HELD_ON_FAULT && typeof message === 'string') {
+      // Words that say the message is stored and not to send it again, or why Tower wrote no key
+      // into a dialog (Issue #2146, whose words end on how to force it): those, and nothing appended.
+      if ((result.errorCode === REMOTE_HELD_ON_FAULT || result.errorCode === DIALOG_SHOWING) && typeof message === 'string') {
         return { ...failure, error: message, errorCode: result.errorCode };
       }
       const refusal = result.errorCode === REMOTE_REFUSED ? readRemoteRefusal(result.errorBody) : undefined;

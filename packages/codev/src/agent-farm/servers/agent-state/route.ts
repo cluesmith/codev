@@ -40,6 +40,7 @@ const EVENT_NAMES: ReadonlySet<string> = new Set<AgentLifecycleEventName>([
   'needs-input',
   'turn-ended',
 ]);
+/** The kinds an agent may report. `dialog` is not one: Tower reads it off the screen (Issue #2146). */
 const NEEDS_INPUT_KINDS: ReadonlySet<string> = new Set<NeedsInputDetail['kind']>(['permission', 'question', 'other']);
 const EVENT_KEYS: ReadonlySet<string> = new Set(['agent', 'sessionId', 'event', 'at', 'needsInput', 'backgroundWork']);
 const BUILDER_KEYS: ReadonlySet<string> = new Set(['kind', 'worktreePath']);

@@ -75,6 +75,7 @@ export {
   type TowerRefParseResult,
   REMOTE_REFUSED_ERROR,
   REMOTE_HELD_ON_FAULT_ERROR,
+  DIALOG_SHOWING_ERROR,
   type RemoteRefuser,
   type RemoteSendRefusal,
   type RemoteHeldWhere,

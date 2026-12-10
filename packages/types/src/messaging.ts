@@ -146,6 +146,14 @@ export const REMOTE_REFUSED_ERROR = 'REMOTE_REFUSED';
  */
 export const REMOTE_HELD_ON_FAULT_ERROR = 'REMOTE_HELD_ON_FAULT';
 
+/**
+ * `POST /api/send`'s `error` for an `escape` or `interrupt` send Tower refused because the
+ * recipient's screen shows a dialog or first-run screen only a person answers (Issue #2146). A
+ * 409 whose `message` says what the screen is, what to do instead and, last, that `force` sends
+ * it anyway.
+ */
+export const DIALOG_SHOWING_ERROR = 'DIALOG_SHOWING';
+
 /** Who refused a send to another Tower. */
 export type RemoteRefuser = 'this-tower' | 'cloud' | 'peer';
 
