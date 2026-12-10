@@ -1,7 +1,7 @@
 /**
- * Spec 2178 (R2, R11): the flags `afx workspace start` and `afx workspace add-architect` take to
- * choose what an architect runs, turned into the request Tower checks (R3, R4), and the check that
- * the running Tower can honour that request at all.
+ * Spec 2178 (R2, R11): the flags `afx spawn`, `afx workspace start` and `afx workspace add-architect`
+ * take to choose what an agent runs, turned into the request the resolver checks (R3, R4), and the
+ * check that the running Tower can honour an architect's request at all.
  */
 
 import type { LaunchChoiceRequest } from '@cluesmith/codev-types';
@@ -10,30 +10,28 @@ import type { TowerClient } from '../lib/tower-client.js';
 import { parseCommandWords, PERSON_APPROVAL_FLAG } from './launch-profiles.js';
 import { olderTowerError } from './older-tower.js';
 
-/** The choosing flags as commander hands them over. */
-export interface ArchitectLaunchFlags {
+/** The choosing flags as commander hands them over, on every command that starts an agent. */
+export interface LaunchFlags {
   profile?: string;
   cmd?: string;
   harness?: string;
   /** `--a-human-explicitly-approved-this`. */
   approved?: boolean;
+}
+
+/** The architect commands' choosing flags. */
+export interface ArchitectLaunchFlags extends LaunchFlags {
   /** The global `--architect-cmd`, which these commands refuse: it names no harness. */
   architectCmd?: string;
 }
 
 /**
- * The request for `flags`, or undefined when they choose nothing (the architect then runs its
- * record, else the default). Throws, naming the flags, for a combination that cannot be sent:
- * `--profile` with `--cmd`, `--cmd` or `--harness` alone, an empty value, a `--cmd` word R1 refuses,
- * and the global `--architect-cmd`. `command` is the command line it is for, as the refusal names it.
+ * The request for `flags`, or undefined when they choose nothing (the agent then runs its record,
+ * else the default). Throws, naming the flags, for a combination that cannot be sent: `--profile`
+ * with `--cmd`, `--cmd` or `--harness` alone, an empty value, and a `--cmd` word R1 refuses. Shared
+ * by `afx spawn` and the architect commands (Spec 2178, R2).
  */
-export function architectLaunchRequest(flags: ArchitectLaunchFlags, command: string): LaunchChoiceRequest | undefined {
-  if (flags.architectCmd !== undefined) {
-    throw new Error(
-      `--architect-cmd does not apply to \`${command}\`: it names no harness. ` +
-      `For a one-off command use --cmd "<command>" --harness <name> (with ${PERSON_APPROVAL_FLAG}), or choose a profile with --profile <name>.`,
-    );
-  }
+export function launchRequestOf(flags: LaunchFlags): LaunchChoiceRequest | undefined {
   if (flags.profile !== undefined && flags.cmd !== undefined) {
     throw new Error('--profile and --cmd cannot be given together: choose a profile, or a one-off command with its harness.');
   }
@@ -54,6 +52,20 @@ export function architectLaunchRequest(flags: ArchitectLaunchFlags, command: str
     return { command: parseCommandWords(flags.cmd, '--cmd'), harness, ...approved };
   }
   return undefined;
+}
+
+/**
+ * The request for an architect command's `flags` ({@link launchRequestOf}), refusing also the
+ * global `--architect-cmd`. `command` is the command line it is for, as the refusal names it.
+ */
+export function architectLaunchRequest(flags: ArchitectLaunchFlags, command: string): LaunchChoiceRequest | undefined {
+  if (flags.architectCmd !== undefined) {
+    throw new Error(
+      `--architect-cmd does not apply to \`${command}\`: it names no harness. ` +
+      `For a one-off command use --cmd "<command>" --harness <name> (with ${PERSON_APPROVAL_FLAG}), or choose a profile with --profile <name>.`,
+    );
+  }
+  return launchRequestOf(flags);
 }
 
 /** What the running Tower is said to lack when it predates profiles. */

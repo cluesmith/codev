@@ -17,10 +17,31 @@
 import { resolve, basename } from 'node:path';
 import { existsSync, writeFileSync, readdirSync } from 'node:fs';
 import type { SpawnOptions, BuilderType, Config } from '../types.js';
-import { getConfig, ensureDirectories, getResolvedCommands, getBuilderHarness, assertBuilderHarnessNotRetired } from '../utils/index.js';
-import { identifiedBuilderHarness } from '../utils/config.js';
+import { getConfig, ensureDirectories, getResolvedCommands, assertBuilderHarnessNotRetired } from '../utils/index.js';
 import { CHECKED_HARNESSES, checkHarness, signInCommand, signInNotCheckedWords, type CheckedHarness, type HarnessCheck } from '../../lib/harness-checks.js';
 import type { HarnessProvider } from '../utils/harness.js';
+import { configLayerFiles, loadConfig } from '../../lib/config.js';
+import { launchRequestOf } from '../utils/architect-launch-flags.js';
+import {
+  chosenLaunchOf,
+  defaultLaunchRecord,
+  describeLaunch,
+  PERSON_APPROVAL_FLAG,
+  programOf,
+  providerForRecord,
+  recordedProvider,
+  resolveLaunchChoice,
+  runsOnHarness,
+  type ChosenLaunch,
+  type LaunchRecord,
+} from '../utils/launch-profiles.js';
+import {
+  BUILDER_LAUNCH_FILE,
+  builderLaunchOf,
+  readBuilderLaunchRecord,
+  writeBuilderLaunchRecord,
+  type BuilderLaunch,
+} from '../utils/builder-launch-record.js';
 import { logger, fatal } from '../utils/logger.js';
 import { run } from '../utils/shell.js';
 import { hasUncommittedTrackedChanges } from '../utils/git.js';
@@ -367,13 +388,139 @@ export function inferProtocolFromDirs(dirs: string[], issueNumber: number | stri
 const WORKTREE_ISSUE_SEGMENT = new RegExp(`^([a-z]+)-(\\d+|${ISSUE_KEY_SOURCE})(?:-|$)`, 'i');
 
 // =============================================================================
+// Launch choice (Spec 2178)
+// =============================================================================
+
+/**
+ * What a spawn's command line names for its builder to run (R2): a profile or one-off, or the
+ * global `--builder-cmd` (the default's place taken by another command, recorded as `default`).
+ */
+type NamedBuilderLaunch = { chosen: ChosenLaunch } | { builderCmd: string };
+
+/**
+ * The launch `options` name, or undefined when they name none. Exits, naming the flags, on a
+ * combination that cannot be honoured: a choosing flag with `--shell` (it has no worktree to record
+ * the choice in), `--builder-cmd` with `--profile` or `--cmd`, and whatever `launchRequestOf` refuses.
+ */
+function namedBuilderLaunch(options: SpawnOptions): NamedBuilderLaunch | undefined {
+  const choosing = options.profile !== undefined || options.cmd !== undefined
+    || options.harness !== undefined || options.approved === true;
+  if (options.shell && choosing) {
+    fatal(`--profile, --cmd, --harness and ${PERSON_APPROVAL_FLAG} choose what a builder's worktree records; --shell has no worktree to record it in.`);
+  }
+  if (options.builderCmd !== undefined && (options.profile !== undefined || options.cmd !== undefined)) {
+    fatal('--builder-cmd cannot be given with --profile or --cmd: choose one.');
+  }
+  let request: ReturnType<typeof launchRequestOf>;
+  try {
+    request = launchRequestOf(options);
+  } catch (err) {
+    fatal((err as Error).message);
+  }
+  if (request) return { chosen: chosenLaunchOf(request, 'launch')! };
+  if (options.builderCmd !== undefined && !options.shell) return { builderCmd: options.builderCmd };
+  return undefined;
+}
+
+/**
+ * Resolve the launch a spawn names, or a fresh spawn's default, before anything is created (R3,
+ * R4): a profile or one-off that cannot start exits with R4's message, naming what is missing; it
+ * never falls back to the default. The program is looked up on this CLI's `PATH` (R4h). A retired
+ * default harness throws, as the default always has (#1338).
+ */
+function resolveBuilderLaunch(workspaceRoot: string, named: NamedBuilderLaunch | undefined): BuilderLaunch {
+  const config = loadConfig(workspaceRoot);
+  if (named && 'builderCmd' in named) {
+    const record = defaultLaunchRecord('builder', config, named.builderCmd);
+    return builderLaunchOf(record, providerForRecord(record, config.harness));
+  }
+  const chosen: ChosenLaunch = named?.chosen ?? { choice: { kind: 'default' }, approved: false };
+  const resolution = resolveLaunchChoice('builder', chosen.choice, config, {
+    approved: chosen.approved,
+    configFiles: configLayerFiles(workspaceRoot),
+  });
+  if (!resolution.ok) fatal(resolution.message);
+  return builderLaunchOf(resolution.record, resolution.provider);
+}
+
+/** How a resumed builder chooses its launch again, for a refusal to name. */
+function rechooseBuilderWords(options: SpawnOptions): string {
+  return `choose again: \`afx spawn ${options.issueNumber ?? '<id>'} --resume --profile <name>\``;
+}
+
+/**
+ * The launch builder `builderId` in `worktreePath` runs at this spawn (R5, R6), and whether its
+ * conversation starts fresh. A fresh spawn runs `named`, resolved before dispatch. A resume runs the
+ * worktree's record, never current config:
+ * - a launch named on the command line replaces the record (R5); on another harness than the
+ *   builder ran, the conversation cannot follow, so the resume starts a fresh one and says so;
+ * - no record (an older worktree, R6): the workspace default, said in one line, then recorded;
+ * - a record that cannot be read refuses, naming the file and how to choose again;
+ * - a record whose harness config no longer defines refuses (a retired one throws, as at spawn).
+ * The record's harness is checked for sign-in here; a named launch was checked before dispatch.
+ */
+async function builderLaunchFor(
+  worktreePath: string,
+  builderId: string,
+  options: SpawnOptions,
+  workspaceRoot: string,
+  named: BuilderLaunch | undefined,
+): Promise<{ launch: BuilderLaunch; freshConversation: boolean }> {
+  if (!options.resume) {
+    logger.kv('Launch', describeLaunch(named!.record));
+    return { launch: named!, freshConversation: false };
+  }
+  const read = readBuilderLaunchRecord(worktreePath);
+  const config = loadConfig(workspaceRoot);
+  const who = `Builder ${builderId}`;
+
+  if (named) {
+    logger.kv('Launch', describeLaunch(named.record));
+    const after = runsOnHarness(named.record);
+    if ('unreadable' in read) {
+      logger.info(`${who}'s earlier launch record could not be read (${read.unreadable}), so it starts a fresh conversation on harness ${after}.`);
+      return { launch: named, freshConversation: true };
+    }
+    // An older worktree ran the default.
+    const before = runsOnHarness('record' in read ? read.record : defaultLaunchRecord('builder', config));
+    if (before === after) return { launch: named, freshConversation: false };
+    logger.info(`${who} moves from harness ${before} to ${after}: a conversation cannot move between harnesses, so it starts a fresh one.`);
+    return { launch: named, freshConversation: true };
+  }
+
+  if ('unreadable' in read) {
+    fatal(`${who}'s launch record cannot be read (${read.unreadable}). It is not resumed on the default in its place; ${rechooseBuilderWords(options)}.`);
+  }
+  let launch: BuilderLaunch;
+  if ('missing' in read) {
+    const record = defaultLaunchRecord('builder', config);
+    launch = builderLaunchOf(record, providerForRecord(record, config.harness));
+    logger.info(
+      `${who} had no launch record (${BUILDER_LAUNCH_FILE}; it was spawned before profiles): ` +
+      `it resumes on the workspace default, ${describeLaunch(record)}, and keeps it from now on.`,
+    );
+  } else {
+    let provider: HarnessProvider;
+    try {
+      provider = recordedProvider(read.record, config.harness, who, rechooseBuilderWords(options));
+    } catch (err) {
+      fatal((err as Error).message);
+    }
+    launch = builderLaunchOf(read.record, provider);
+  }
+  logger.kv('Launch', describeLaunch(launch.record));
+  await refuseIfBuilderSignedOut(workspaceRoot, launch.record);
+  return { launch, freshConversation: false };
+}
+
+// =============================================================================
 // Mode-specific spawn implementations
 // =============================================================================
 
 /**
  * Spawn builder for a spec (SPIR, ASPIR, AIR, and other non-bugfix protocols)
  */
-async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
+async function spawnSpec(options: SpawnOptions, config: Config, named: BuilderLaunch | undefined): Promise<void> {
   const issueNumber = options.issueNumber!;
   const projectId = String(issueNumber);
   const strippedId = stripLeadingZeros(projectId);
@@ -456,7 +603,8 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
     validateResumeWorktree(worktreePath);
     warnIfResumingImportedBuilder(config.workspaceRoot, builderId);
   }
-  const resume = discoverResumeSession(worktreePath, options.resume, getBuilderHarness(config.workspaceRoot));
+  const { launch, freshConversation } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, named);
+  const resume = freshConversation ? undefined : discoverResumeSession(worktreePath, options.resume, launch.provider);
   const writesPrompt = writesBuilderPrompt(options, worktreePath, resume);
 
   // Fetch forge issue context — only for a spawn that writes the prompt: a
@@ -557,11 +705,11 @@ async function spawnSpec(options: SpawnOptions, config: Config): Promise<void> {
   const resumeNotice = options.resume && !resume ? buildResumeNotice(projectId) : undefined;
 
   const role = options.noRole ? null : loadRolePrompt(config, 'builder');
-  const commands = getResolvedCommands();
+  writeBuilderLaunchRecord(worktreePath, launch.record);
   const { terminalId } = await startBuilderSession(
-    config, builderId, worktreePath, commands.builder,
+    config, builderId, worktreePath, launch.scriptCommand,
     builderPrompt, role?.content ?? null, role?.source ?? null,
-    resume, resumeNotice,
+    resume, resumeNotice, launch,
   );
 
   upsertBuilder({
@@ -586,7 +734,7 @@ export const TASK_REPLY_CHANNEL =
 /**
  * Spawn builder for an ad-hoc task
  */
-async function spawnTask(options: SpawnOptions, config: Config): Promise<void> {
+async function spawnTask(options: SpawnOptions, config: Config, named: BuilderLaunch | undefined): Promise<void> {
   const taskText = options.task!;
   const shortId = generateShortId();
   const builderId = buildAgentName('task', shortId);
@@ -611,6 +759,7 @@ async function spawnTask(options: SpawnOptions, config: Config): Promise<void> {
   } else {
     await createWorktree(config, branchName, worktreePath);
   }
+  const { launch } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, named);
 
   let taskDescription = taskText;
   if (options.files && options.files.length > 0) {
@@ -645,10 +794,11 @@ async function spawnTask(options: SpawnOptions, config: Config): Promise<void> {
   }
 
   const role = options.noRole ? null : loadRolePrompt(config, 'builder');
-  const commands = getResolvedCommands();
+  writeBuilderLaunchRecord(worktreePath, launch.record);
   const { terminalId } = await startBuilderSession(
-    config, builderId, worktreePath, commands.builder,
+    config, builderId, worktreePath, launch.scriptCommand,
     builderPrompt, role?.content ?? null, role?.source ?? null,
+    undefined, undefined, launch,
   );
 
   upsertBuilder({
@@ -665,7 +815,7 @@ async function spawnTask(options: SpawnOptions, config: Config): Promise<void> {
 /**
  * Spawn builder to run a protocol (no issue number)
  */
-async function spawnProtocol(options: SpawnOptions, config: Config): Promise<void> {
+async function spawnProtocol(options: SpawnOptions, config: Config, named: BuilderLaunch | undefined): Promise<void> {
   const protocolName = options.protocol!;
   validateProtocol(config, protocolName);
 
@@ -688,6 +838,7 @@ async function spawnProtocol(options: SpawnOptions, config: Config): Promise<voi
   } else {
     await createWorktree(config, branchName, worktreePath);
   }
+  const { launch } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, named);
 
   const protocolDef = loadProtocol(config, protocolName);
   const mode = resolveMode(options, protocolDef);
@@ -704,10 +855,11 @@ async function spawnProtocol(options: SpawnOptions, config: Config): Promise<voi
   const prompt = resumeNotice ? `${resumeNotice}\n${promptContent}` : promptContent;
 
   const role = options.noRole ? null : loadProtocolRole(config, protocolName);
-  const commands = getResolvedCommands();
+  writeBuilderLaunchRecord(worktreePath, launch.record);
   const { terminalId } = await startBuilderSession(
-    config, builderId, worktreePath, commands.builder,
+    config, builderId, worktreePath, launch.scriptCommand,
     prompt, role?.content ?? null, role?.source ?? null,
+    undefined, undefined, launch,
   );
 
   upsertBuilder({
@@ -748,7 +900,7 @@ async function spawnShell(options: SpawnOptions, config: Config): Promise<void> 
 /**
  * Spawn a worktree session (has worktree/branch, but no initial prompt)
  */
-async function spawnWorktree(options: SpawnOptions, config: Config): Promise<void> {
+async function spawnWorktree(options: SpawnOptions, config: Config, named: BuilderLaunch | undefined): Promise<void> {
   const shortId = generateShortId();
   const builderId = `worktree-${shortId}`;
   const branchName = `builder/worktree-${shortId}`;
@@ -766,21 +918,22 @@ async function spawnWorktree(options: SpawnOptions, config: Config): Promise<voi
   } else {
     await createWorktree(config, branchName, worktreePath);
   }
+  const { launch } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, named);
 
   const role = options.noRole ? null : loadRolePrompt(config, 'builder');
-  const commands = getResolvedCommands();
 
   logger.info('Creating terminal session...');
-  const scriptContent = buildWorktreeLaunchScript(worktreePath, commands.builder, role, config.workspaceRoot);
+  writeBuilderLaunchRecord(worktreePath, launch.record);
+  const scriptContent = buildWorktreeLaunchScript(worktreePath, launch.scriptCommand, role, config.workspaceRoot, launch);
   const scriptPath = resolve(worktreePath, '.builder-start.sh');
   writeFileSync(scriptPath, scriptContent, { mode: 0o755 });
 
   logger.info('Creating PTY terminal session for worktree...');
-  const launch = builderScriptLaunch(scriptPath, config.workspaceRoot);
+  const scriptLaunch = builderScriptLaunch(scriptPath, config.workspaceRoot);
   const { terminalId: worktreeTerminalId } = await createPtySession(
     config,
-    launch.command,
-    launch.args,
+    scriptLaunch.command,
+    scriptLaunch.args,
     worktreePath,
     { workspacePath: config.workspaceRoot, type: 'builder', roleId: builderId },
   );
@@ -813,6 +966,7 @@ async function spawnIssueDrivenBuilder(
   options: SpawnOptions,
   config: Config,
   prefix: 'bugfix' | 'pir',
+  named: BuilderLaunch | undefined,
 ): Promise<void> {
   const protocolLabel = prefix === 'pir' ? 'PIR' : 'Bugfix';
   const issueNumber = options.issueNumber!;
@@ -869,7 +1023,8 @@ async function spawnIssueDrivenBuilder(
     validateResumeWorktree(worktreePath);
     warnIfResumingImportedBuilder(config.workspaceRoot, builderId);
   }
-  const resume = discoverResumeSession(worktreePath, options.resume, getBuilderHarness(config.workspaceRoot));
+  const { launch, freshConversation } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, named);
+  const resume = freshConversation ? undefined : discoverResumeSession(worktreePath, options.resume, launch.provider);
   const writesPrompt = writesBuilderPrompt(options, worktreePath, resume);
 
   // Fetch issue from GitHub — only for a spawn that writes the prompt: a resume
@@ -958,11 +1113,11 @@ async function spawnIssueDrivenBuilder(
   const resumeNotice = options.resume && !resume ? buildResumeNotice(builderId) : undefined;
 
   const role = options.noRole ? null : loadRolePrompt(config, 'builder');
-  const commands = getResolvedCommands();
+  writeBuilderLaunchRecord(worktreePath, launch.record);
   const { terminalId } = await startBuilderSession(
-    config, builderId, worktreePath, commands.builder,
+    config, builderId, worktreePath, launch.scriptCommand,
     builderPrompt, role?.content ?? null, role?.source ?? null,
-    resume, resumeNotice,
+    resume, resumeNotice, launch,
   );
 
   upsertBuilder({
@@ -977,13 +1132,13 @@ async function spawnIssueDrivenBuilder(
 }
 
 /** Spawn a BUGFIX builder via the shared issue-driven helper. */
-async function spawnBugfix(options: SpawnOptions, config: Config): Promise<void> {
-  return spawnIssueDrivenBuilder(options, config, 'bugfix');
+async function spawnBugfix(options: SpawnOptions, config: Config, named: BuilderLaunch | undefined): Promise<void> {
+  return spawnIssueDrivenBuilder(options, config, 'bugfix', named);
 }
 
 /** Spawn a PIR builder via the shared issue-driven helper. */
-async function spawnPir(options: SpawnOptions, config: Config): Promise<void> {
-  return spawnIssueDrivenBuilder(options, config, 'pir');
+async function spawnPir(options: SpawnOptions, config: Config, named: BuilderLaunch | undefined): Promise<void> {
+  return spawnIssueDrivenBuilder(options, config, 'pir', named);
 }
 
 // =============================================================================
@@ -1002,15 +1157,19 @@ const BUILDER_HARNESS_SETTING = "`shell.builderHarness` in the workspace's .code
  * screen), naming the sign-in command. `note` when the builder command names no harness Codev
  * knows: Tower cannot tell which sign-in it needs, so it spawns as before and says the sign-in was
  * not checked, naming the setting that tells Tower its harness. Null when it may spawn: signed
- * in, or a harness whose sign-in its check cannot read (OpenCode, a check that failed).
+ * in, or a harness whose sign-in its check cannot read (OpenCode, a custom one such as agy, a
+ * check that failed).
+ *
+ * Spec 2178 (R5): checked on the harness of `record`, what this builder runs: its profile's, its
+ * worktree's record's, or by default the workspace's.
  */
 export async function builderSignIn(
   workspaceRoot: string,
   check: BuilderHarnessCheck = checkHarness,
+  record: LaunchRecord = defaultLaunchRecord('builder', loadConfig(workspaceRoot)),
 ): Promise<{ refuse: string } | { note: string } | null> {
-  const identified = identifiedBuilderHarness(workspaceRoot);
-  const name = identified.harness;
-  if (name === null) return { note: `Builder ${signInNotCheckedWords(identified.command, BUILDER_HARNESS_SETTING)}.` };
+  const name = record.harness;
+  if (name === null) return { note: `Builder ${signInNotCheckedWords(programOf(record.command), BUILDER_HARNESS_SETTING)}.` };
   if (!(CHECKED_HARNESSES as readonly string[]).includes(name)) return null;
   let result: HarnessCheck;
   try {
@@ -1027,11 +1186,19 @@ export async function builderSignIn(
   };
 }
 
+/** Spec 2104 S3 on the harness of `record` (Spec 2178 R5): exit while it is signed out, else say what was not checked. */
+async function refuseIfBuilderSignedOut(workspaceRoot: string, record: LaunchRecord): Promise<void> {
+  const signIn = await builderSignIn(workspaceRoot, checkHarness, record);
+  if (signIn && 'refuse' in signIn) fatal(signIn.refuse);
+  if (signIn) logger.info(signIn.note);
+}
+
 /**
  * Spawn a new builder
  */
 export async function spawn(options: SpawnOptions): Promise<void> {
   validateSpawnOptions(options);
+  const named = namedBuilderLaunch(options);
 
   const config = getConfig();
 
@@ -1073,33 +1240,36 @@ export async function spawn(options: SpawnOptions): Promise<void> {
 
   const mode = getSpawnMode(options);
 
-  // Fail closed on a retired builder harness (Issue #1338) BEFORE dispatching to
-  // any handler, for EVERY mode. Worktree modes create worktree/porch/db state,
-  // and `createWorktree` itself resolves the builder harness (spawn-worktree.ts),
-  // so a guard placed below dispatch would orphan a half-built worktree. `shell`
-  // mode has no worktree, but `spawnShell` still runs `commands.builder` via
-  // `startShellSession` and persists a shell row — so a retired `gemini`
-  // shell.builder would otherwise launch the retired CLI AND leave a shell row.
-  // The retirement decision (including the custom-harness escape hatch) is
-  // delegated to `getBuilderHarness`; only the retirement aborts here — an
-  // unknown-harness name still surfaces at its existing resolution call site, so
-  // behavior is unchanged for every supported harness and every mode.
-  assertBuilderHarnessNotRetired(config.workspaceRoot);
-
-  // Spec 2104 S3 (#2102): refuse, before any worktree or row exists, when the builder harness
-  // reports signed out.
-  const signIn = await builderSignIn(config.workspaceRoot);
-  if (signIn && 'refuse' in signIn) fatal(signIn.refuse);
-  if (signIn) logger.info(signIn.note);
+  // Everything below runs BEFORE dispatch, for every mode: worktree modes create worktree, porch
+  // and db state, so a refusal placed below dispatch would orphan a half-built worktree.
+  let launch: BuilderLaunch | undefined;
+  if (mode === 'shell') {
+    // `--shell` has no worktree, so nothing is chosen or recorded: it runs the default command via
+    // `startShellSession` and persists a shell row, so a retired `gemini` shell.builder would launch
+    // the retired CLI AND leave a shell row (Issue #1338). Only the retirement aborts here; the
+    // retirement decision (including the custom-harness escape hatch) is `getBuilderHarness`'s.
+    assertBuilderHarnessNotRetired(config.workspaceRoot);
+    // Spec 2104 S3 (#2102): refuse when the builder harness reports signed out.
+    await refuseIfBuilderSignedOut(
+      config.workspaceRoot,
+      defaultLaunchRecord('builder', loadConfig(config.workspaceRoot), options.builderCmd),
+    );
+  } else if (named || !options.resume) {
+    // Spec 2178 (R3, R4): what this builder runs, resolved and refused before anything exists; a
+    // retired default harness throws here (#1338). Then Spec 2104 S3 on that launch's own harness.
+    // A resume that names no launch runs its worktree's record, read and checked by its handler.
+    launch = resolveBuilderLaunch(config.workspaceRoot, named);
+    await refuseIfBuilderSignedOut(config.workspaceRoot, launch.record);
+  }
 
   const handlers: Record<BuilderType, () => Promise<void>> = {
-    spec: () => spawnSpec(options, config),
-    bugfix: () => spawnBugfix(options, config),
-    pir: () => spawnPir(options, config),
-    task: () => spawnTask(options, config),
-    protocol: () => spawnProtocol(options, config),
+    spec: () => spawnSpec(options, config, launch),
+    bugfix: () => spawnBugfix(options, config, launch),
+    pir: () => spawnPir(options, config, launch),
+    task: () => spawnTask(options, config, launch),
+    protocol: () => spawnProtocol(options, config, launch),
     shell: () => spawnShell(options, config),
-    worktree: () => spawnWorktree(options, config),
+    worktree: () => spawnWorktree(options, config, launch),
   };
   await handlers[mode]();
 }

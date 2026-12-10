@@ -138,6 +138,13 @@ export interface SpawnOptions {
   branch?: string;        // --branch <name>: checkout existing remote branch instead of creating new one
   remote?: string;        // --remote <name>: specify which remote to fetch the branch from (for fork PRs)
 
+  // Launch choice (Spec 2178): what this builder runs, recorded in its worktree
+  profile?: string;       // --profile <name>: a profile's name, or `default`
+  cmd?: string;           // --cmd <command>: a one-off command (with --harness)
+  harness?: string;       // --harness <name>: the harness that drives --cmd
+  approved?: boolean;     // --a-human-explicitly-approved-this: a person named this choice (R3)
+  builderCmd?: string;    // the global --builder-cmd, a default run on another command
+
   // General options
   noRole?: boolean;
   instruction?: string;

@@ -17,6 +17,7 @@ import { basename } from 'node:path';
 import type { CodevConfig } from '../../lib/config.js';
 import { findOnHostPath } from '../../lib/host-executable.js';
 import { resolveProfile } from '../servers/gate-profiles.js';
+import { expandEnvVars } from './config.js';
 import {
   detectHarnessFromCommand,
   resolveHarness,
@@ -225,10 +226,14 @@ export function defaultCommandText(role: LaunchRole, config: Pick<CodevConfig, '
   return text && text.trim() !== '' ? text : 'claude';
 }
 
-/** The harness a role's default names: `shell.*Harness`, else the one its command identifies, else null. */
+/**
+ * The harness a role's default names: `shell.*Harness`, else the one its command identifies, else
+ * null. A builder's command is identified after its environment variables are expanded, as
+ * `afx spawn` has always resolved a builder's harness; an architect's as Tower runs it, unexpanded.
+ */
 export function defaultHarnessName(role: LaunchRole, config: Pick<CodevConfig, 'shell'>, command: string): string | null {
   const configured = role === 'architect' ? config.shell?.architectHarness : config.shell?.builderHarness;
-  return configured ?? detectHarnessFromCommand(command) ?? null;
+  return configured ?? detectHarnessFromCommand(role === 'builder' ? expandEnvVars(command) : command) ?? null;
 }
 
 /**

@@ -17,8 +17,9 @@ import {
 } from '../commands/reset/context.js';
 import type { MailScope } from '../db/mailbox.js';
 import { getArchitectByName } from '../state.js';
+import { readBuilderLaunchRecord } from '../utils/builder-launch-record.js';
 import { expandEnvVars } from '../utils/config.js';
-import { isLaunchRecord } from '../utils/launch-profiles.js';
+import { isLaunchRecord, mailboxHarnessOf, programOf } from '../utils/launch-profiles.js';
 import {
   configuredHarnessIn,
   heldMailNotice,
@@ -73,11 +74,22 @@ function configuredHarnessFor(agent: SessionAgent | undefined): string | null {
 }
 
 /**
- * The harness an architect's launch record names (Spec 2178, R5), read at each resolution. Null
- * for any other agent, for an architect with no record or one whose command names no harness, and
- * when the record cannot be read: the config tier then applies, as it did before records.
+ * The harness an agent's launch record names (Spec 2178, R5), read at each resolution: an
+ * architect's from its row, a builder's from `.builder-launch.json` in its worktree (the session's
+ * directory). A builder's terminal runs its launch script, never the program, so its record's
+ * program stands in for the running command: the harness that program identifies, else the
+ * recorded harness, as R4f judges it at the start. Null for any other agent, for one with no record
+ * or whose record names no harness, and when the record cannot be read: the script and config tiers
+ * then apply, as they did before records.
  */
-function recordedHarnessFor(agent: SessionAgent | undefined): string | null {
+function recordedHarnessFor(agent: SessionAgent | undefined, session: SessionIdentity): string | null {
+  if (agent?.kind === 'builder') {
+    if (!session.cwd) return null;
+    const read = readBuilderLaunchRecord(session.cwd);
+    if (!('record' in read)) return null;
+    const { record } = read;
+    return mailboxHarnessOf(programOf(record.command)) ?? record.harness;
+  }
   if (agent?.kind !== 'architect' || agent.scope === null || !agent.name) return null;
   try {
     const launch = getArchitectByName(agent.scope, agent.name)?.launch;
@@ -95,7 +107,7 @@ export function sessionProfileSources(session: SessionIdentity, agent: SessionAg
   return {
     command: session.command,
     args: session.launchArgs,
-    recordedHarness: () => recordedHarnessFor(agent),
+    recordedHarness: () => recordedHarnessFor(agent, session),
     scriptHarness: () => harnessFromLaunchScript(NODE_FS_PORT, session.cwd),
     configuredHarness: () => configuredHarnessFor(agent),
   };

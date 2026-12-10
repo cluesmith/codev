@@ -607,7 +607,11 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--remote <name>', 'Specify which remote to fetch the branch from (for fork PRs)')
     .option('--no-role', 'Skip loading role prompt')
     .option('--max-load <n>', 'Refuse (exit 75) while the one-minute load average is at or above N; creates nothing')
-    .option('--wait <seconds>', 'With --max-load: re-check every 15s for up to this long before refusing');
+    .option('--wait <seconds>', 'With --max-load: re-check every 15s for up to this long before refusing')
+    .option('--profile <name>', "Run the builder on this profile (recorded in its worktree; with --resume, choose again); 'default' for the workspace's shell.builder")
+    .option('--cmd <command>', 'Run the builder on a one-off command (with --harness and --a-human-explicitly-approved-this)')
+    .option('--harness <name>', 'The harness that drives --cmd')
+    .option('--a-human-explicitly-approved-this', "A person named this choice (needed for a one-off, or a profile marked \"choose\": \"person\")");
 
   // Catch removed flags with helpful migration messages
   spawnCmd.hook('preAction', (_thisCmd, actionCmd) => {
@@ -665,6 +669,12 @@ export async function runAgentFarm(args: string[]): Promise<void> {
           branch: options.branch as string | undefined,
           remote: options.remote as string | undefined,
           noRole: !(options.role as boolean),
+          profile: options.profile as string | undefined,
+          cmd: options.cmd as string | undefined,
+          harness: options.harness as string | undefined,
+          approved: options.aHumanExplicitlyApprovedThis as boolean | undefined,
+          // Spec 2178 (R2): the global --builder-cmd is a program option, read from program.opts().
+          builderCmd: program.opts().builderCmd as string | undefined,
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));

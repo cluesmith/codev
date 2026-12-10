@@ -1,5 +1,5 @@
 /**
- * Spec 2178 (R2–R5), on a scratch Tower: an architect started on a profile keeps it.
+ * Spec 2178 (R2–R5), on a scratch Tower: an architect or a builder started on a profile keeps it.
  *
  * The workspace defines a profile on a custom harness, `agy`, whose program is the agy stand-in
  * (`helpers/agent-stand-in.mjs`, named by absolute path) and whose `harness.agy` block gives it test
@@ -16,6 +16,14 @@
  *   and start (the session-less sibling is kept and recreated).
  * - With the `harness.agy` block gone too, a new add on the profile is refused (R4d), and a clean
  *   exit's rerun stops rather than running another harness.
+ *
+ * Builders (Phase 5), in a workspace with one commit, a spec for issue 7 and a forge whose
+ * `issue-view` is a local script:
+ * - `afx spawn 7 --protocol spir --profile codex` runs the stand-in codex (by absolute path) in the
+ *   builder's worktree with the profile's words and codex's role flag, and records it.
+ * - After a Tower restart its process is still that stand-in.
+ * - With the profile gone and the default pointing at the stand-in claude, a workspace stop and
+ *   start and `afx spawn 7 --resume` run the recorded codex again, never claude.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -34,6 +42,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const AFX = path.resolve(HERE, '../../../bin/afx.js');
 const ARCHITECT_STUB = path.join(HERE, 'helpers', 'architect-stub.mjs');
 const AGY_BLOCK = { roleArgs: ['--role-file', '${ROLE_FILE}'], roleScriptFragment: '--role-file "${ROLE_FILE}"' };
+/** The builder of issue 7, as `afx spawn 7 --protocol spir` names its worktree. */
+const BUILDER_DIR = 'spir-7';
 /** Flags Tower hands a Claude architect; none may reach agy. */
 const CLAUDE_FLAGS = ['--session-id', '--resume', '--append-system-prompt', '--dangerously-skip-permissions'];
 /** A clean exit within this long of a launch counts as a failed launch (FAST_CLEAN_EXIT_MS). */
@@ -51,9 +61,11 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
   let standIns: AgentStandIns;
   let workspace: string;
   let agyProfile: Record<string, unknown>;
+  /** The forge setting every config in this file carries: `issue-view` answers from a local script. */
+  let forge: Record<string, string>;
 
   function writeConfig(config: Record<string, unknown>): void {
-    fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify(config));
+    fs.writeFileSync(path.join(workspace, '.codev', 'config.json'), JSON.stringify({ forge, ...config }));
   }
 
   /** The built `afx` in the workspace, against this Tower only, on the guarded PATH. */
@@ -128,7 +140,17 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
     fs.mkdirSync(path.join(workspace, 'codev'));
     fs.writeFileSync(path.join(workspace, 'codev', '.keep'), '');
     fs.mkdirSync(path.join(workspace, '.codev'));
-    execFileSync('git', ['init', '-q'], { cwd: workspace, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
+    // One commit (a builder's worktree branches from it), with the spec issue 7's builder works on.
+    fs.mkdirSync(path.join(workspace, 'codev', 'specs'));
+    fs.writeFileSync(path.join(workspace, 'codev', 'specs', '7-builder-on-a-profile.md'), '# Spec 7\n');
+    fs.writeFileSync(path.join(workspace, '.gitignore'), '.builders/\n.codev/\n');
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: workspace, stdio: 'pipe', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
+    git('init', '-q');
+    git('-c', 'user.email=test@test.local', '-c', 'user.name=Test', '-c', 'commit.gpgsign=false', 'add', '.gitignore', 'codev');
+    git('-c', 'user.email=test@test.local', '-c', 'user.name=Test', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'init');
+    const forgeScript = path.join(workspace, '.codev', 'fake-forge.cjs');
+    fs.writeFileSync(forgeScript, `process.stdout.write(${JSON.stringify(JSON.stringify({ title: 'Builder on a profile', body: 'Issue 7.' }))});\n`);
+    forge = { 'issue-view': `"${process.execPath}" "${forgeScript}"` };
     writeConfig({ harness: { agy: AGY_BLOCK }, profiles: { agy: agyProfile } });
 
     tower = await TestTower.create({
@@ -236,6 +258,65 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
     expect(standIns.runs().filter((r) => r.architect === 'design' && r.name !== 'agy')).toEqual([]);
     await tower.waitUntil(async () => !(await architectNames()).includes('design'), 15_000, 'design to be gone');
   }, 120_000);
+
+  // --- Builders (Phase 5) ---------------------------------------------------------------------
+
+  const builderWorktree = () => path.join(workspace, '.builders', BUILDER_DIR);
+  const codexProfile = () => ({ command: [standIns.bin('codex'), '-m', 'm2'], harness: 'codex', for: ['builder'] });
+  /** The builder's agent launches so far: the stand-in run in its worktree (the sign-in check runs elsewhere). */
+  const builderRuns = (): StandInRun[] => standIns.runs().filter((r) => r.cwd === builderWorktree());
+  /** What the builder is handed every time: the profile's words, then codex's role flag (then its prompt). */
+  const expectedBuilderArgv = () => ['-m', 'm2', '-c', `model_instructions_file=${path.join(builderWorktree(), '.builder-role.md')}`];
+
+  async function expectBuilderLaunch(n: number, what: string): Promise<StandInRun> {
+    await tower.waitUntil(() => builderRuns().length >= n, 30_000, what);
+    const run = builderRuns()[n - 1];
+    expect(run.name).toBe('codex');
+    expect(run.argv.slice(0, 4)).toEqual(expectedBuilderArgv());
+    expect(run.argv, 'the profile\'s words, the role flag, the prompt').toHaveLength(5);
+    for (const flag of CLAUDE_FLAGS) expect(run.argv).not.toContain(flag);
+    return run;
+  }
+
+  it('afx spawn --profile codex runs the stand-in codex in the builder\'s worktree, and records it', async () => {
+    writeConfig({ profiles: { codex: codexProfile() } });
+    const spawned = await afx('spawn', '7', '--protocol', 'spir', '--profile', 'codex');
+    expect(spawned.code, spawned.output).toBe(0);
+    expect(spawned.output).toContain('codex · codex (codex)');
+
+    const run = await expectBuilderLaunch(1, 'the builder to launch on the codex profile');
+    const commandLine = execFileSync('ps', ['-o', 'command=', '-p', String(run.pid)], { encoding: 'utf8' }).trim();
+    expect(commandLine).toContain(`agent-stand-in.mjs ${standIns.dir} codex ${expectedBuilderArgv().join(' ')}`);
+    expect(JSON.parse(fs.readFileSync(path.join(builderWorktree(), '.builder-launch.json'), 'utf8')))
+      .toEqual({ version: 1, profile: 'codex', command: codexProfile().command, harness: 'codex' });
+  }, 120_000);
+
+  it('after a Tower restart the builder is still the stand-in codex', async () => {
+    const running = builderRuns()[0];
+    await tower.restart();
+    await tower.waitUntil(
+      async () => (await workspaceStatus()).terminals.some((t) => t.type === 'builder'),
+      30_000,
+      'Tower to reconnect the builder',
+    );
+    expect(isAlive(running.pid)).toBe(true);
+    expect(builderRuns(), 'reconnected, not started again').toHaveLength(1);
+  }, 180_000);
+
+  it('with the profile gone and another default, a stop, a start and afx spawn --resume run the recorded codex', async () => {
+    const running = builderRuns()[0];
+    writeConfig({ shell: { builder: standIns.bin('claude') } });
+    const stop = await afx('workspace', 'stop');
+    expect(stop.code, stop.output).toBe(0);
+    await tower.waitUntil(() => !isAlive(running.pid), 15_000, 'workspace stop to end the builder');
+    const start = await afx('workspace', 'start', '--no-browser');
+    expect(start.code, start.output).toBe(0);
+
+    const resumed = await afx('spawn', '7', '--resume');
+    expect(resumed.code, resumed.output).toBe(0);
+    await expectBuilderLaunch(2, 'the resumed builder to launch on its recorded codex');
+    expect(builderRuns().filter((r) => r.name !== 'codex'), 'never the new default').toEqual([]);
+  }, 180_000);
 });
 
 /** The processes whose command line names `dir`: the stand-ins run from it, and their shellpers. */

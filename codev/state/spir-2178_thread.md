@@ -166,3 +166,36 @@ Docs note for Phase 8: agent-farm.md (both trees), INSTALL.md and arch.md still 
 `afx workspace start --architect-cmd …`, which is now refused, naming `--cmd`.
 
 **Phase 4: an architect reconnected by a Tower restart could not be stopped (on this branch's base).** The new Tower e2e found strays after a passing run, then failed once it asserted one `design` at a time: after a Tower restart, `afx workspace stop` ended `design`'s child and SessionManager relaunched it 2 s later, unregistered. Cause: a reconnected session is held under its terminal id, while every stop asked SessionManager for it by the shellper session id. I wrote a two-line fix and told the architect, wrongly saying main's #2176 fix only reported the leftover. The architect corrected me: main already removed this cause in #2176 (merge 80787c514), where `SessionManager.killSession` resolves a session by its map key or its shellper session id (`resolveSessionKey`). I had read main's `endTerminal`, not `killSession`. Dropped my change; merging origin/main and running the e2e on the merged tree. Its assertions (one `design` at a time, nothing relaunched after a stop) stay in the PR as a test main lacks. Lesson: before calling a bug "still on main", read main's version of every function on the path, not just the caller.
+
+## 2026-12-10, implement: Phase 5 (builder_profiles)
+
+Context refreshed at the boundary; re-oriented from the state file. `afx spawn` takes `--profile`,
+`--cmd` + `--harness` and the person's flag in every mode that makes a worktree (issue, `--task`,
+`--protocol`, `--worktree`). The flags go through the same parser as the architect commands
+(`launchRequestOf`, split out of `architectLaunchRequest`), and the launch is resolved by the one
+resolver before dispatch, on this CLI's `PATH`, so an R4 refusal leaves no worktree, porch project,
+row or terminal. Every builder start writes `.builder-launch.json` (temp file + rename) before its
+launch script; `--resume` (so `workspace recover`) reads it, never current config.
+
+Decisions inside the plan's latitude:
+- The global `--builder-cmd` is a choice too: the default on another command, recorded as `default`
+  with that command. On `--resume` it replaces the record like `--profile`.
+- A fresh default spawn now resolves its harness before dispatch, so an unknown `shell.builderHarness`
+  fails before the worktree exists (it used to fail after). A retired one still throws as before.
+- `--shell` with any choosing flag (incl. the person's flag alone) is refused: no worktree to record in.
+- A resume onto another harness skips the conversation lookup and starts fresh with the resume notice;
+  "another harness" is `runsOnHarness`, as for architects; an unrecorded worktree counts as the default.
+- A builder's default harness is detected from its command after env expansion (as `afx spawn` always
+  did); an architect's stays unexpanded (as Tower runs it). Changed in `defaultHarnessName`.
+- The default's script command is `expandEnvVars(recorded text)`. For a `--builder-cmd` holding `$` in
+  single quotes, Node now expands it where bash would not have; elsewhere identical.
+- Mail tier for builders: the record's program first (it stands in for the running command, which is
+  bash), then its harness, as R4f judges at the start.
+- `afx refresh`: record first, then script; a record that exists but cannot be read aborts naming it.
+
+Fixture change: `bugfix-2101-resume-without-forge.test.ts` faked the conversation a resume finds by
+mocking `getBuilderHarness`, which spawn no longer calls; the fake moved to `resolveHarness` (the seam
+a resume's provider now comes through). Assertions unchanged.
+
+Tests: spec-2178-spawn-flags (24), -command-words (3), -builder-resume (24), all mutation-checked
+(12 mutations, each caught); the Tower e2e gained three builder cases.
