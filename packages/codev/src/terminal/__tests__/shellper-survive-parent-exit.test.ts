@@ -11,6 +11,7 @@
  * This test verifies:
  * 1. Shellper spawned with file-based stderr (not a pipe) survives parent exit
  * 2. The stderr log file receives diagnostic output
+ * 3. The teardown ends the shellper's PTY child too (#2174)
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
@@ -18,26 +19,26 @@ import { spawn as cpSpawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { descendantsOf, isRunning, killProcessAndGroup, stopShellperTree } from './shellper-tree-teardown.js';
 
 // POSIX-only assertions: the shellper hosts a /bin/sh child on a Unix-domain
-// socket under /tmp, and cleanup kills its process group by negative pid.
+// socket under /tmp, and the teardown reads the POSIX process table.
 // On Windows, a shellper outliving its parent is covered by scenario 4 of
 // tower-lifecycle.windows.test.ts (the session survives tower stop/start).
 describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives parent exit', () => {
   let tmpDir: string;
   let shellperPid: number | null = null;
 
-  afterEach(() => {
-    if (shellperPid !== null) {
-      // Kill the entire process group (shellper + its PTY child).
-      // detached:true puts shellper in its own process group, so -pid
-      // targets that group — preventing orphaned child processes.
-      try { process.kill(-shellperPid, 'SIGTERM'); } catch { /* already dead */ }
-      try { process.kill(-shellperPid, 'SIGKILL'); } catch { /* already dead */ }
+  afterEach(async () => {
+    try {
+      // The shellper and its PTY child, which node-pty puts outside the
+      // shellper's process group (#2174). Fails if either is left running.
+      if (shellperPid !== null) await stopShellperTree(shellperPid, tmpDir);
+    } finally {
       shellperPid = null;
-    }
-    if (tmpDir && fs.existsSync(tmpDir)) {
-      rmSync(tmpDir, { recursive: true, force: true });
+      if (tmpDir && fs.existsSync(tmpDir)) {
+        rmSync(tmpDir, { recursive: true, force: true });
+      }
     }
   });
 
@@ -250,5 +251,79 @@ describe.skipIf(process.platform === 'win32')('Bugfix #324: shellper survives pa
     }
 
     expect(isAlive).toBe(true);
+  }, 20000);
+
+  it('teardown ends the PTY child, which is outside the shellper process group (#2174)', async () => {
+    tmpDir = mkdtempSync('/tmp/codev-shellper-teardown-');
+    const socketPath = path.join(tmpDir, 'shellper-teardown.sock');
+    const readyPath = path.join(tmpDir, 'pty-child-ready');
+    const stderrLogPath = path.join(tmpDir, 'shellper-teardown.log');
+
+    const shellperScript = path.resolve(
+      import.meta.dirname,
+      '../../../dist/terminal/shellper-main.js',
+    );
+    if (!fs.existsSync(shellperScript)) {
+      console.log('Skipping: shellper-main.js not found in dist');
+      return;
+    }
+
+    // The PTY child ignores SIGHUP: it stands in for a child the closing PTY
+    // master cannot hang up, as with a node-pty spawn-helper killed before it
+    // opened its terminal (#2174). Only a signal sent to the child itself ends it.
+    const config = JSON.stringify({
+      command: '/bin/sh',
+      // `: >` is a builtin, so no process but the child itself appears under the shellper.
+      args: ['-c', `trap '' HUP; : > '${readyPath}'; exec sleep 60`],
+      cwd: tmpDir,
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, TERM: 'xterm-256color' },
+      cols: 80,
+      rows: 24,
+      socketPath,
+    });
+
+    const stderrFd = fs.openSync(stderrLogPath, 'a');
+    const child = cpSpawn(process.execPath, [shellperScript, config], {
+      detached: true,
+      stdio: ['ignore', 'pipe', stderrFd],
+    });
+    fs.closeSync(stderrFd);
+    if (child.pid) shellperPid = child.pid;
+    child.unref();
+
+    const ready = await new Promise<boolean>((resolve) => {
+      const start = Date.now();
+      const check = () => {
+        if (fs.existsSync(readyPath)) resolve(true);
+        else if (Date.now() - start > 10000) resolve(false);
+        else setTimeout(check, 50);
+      };
+      check();
+    });
+    if (!ready) {
+      let logContent = '';
+      try { logContent = fs.readFileSync(stderrLogPath, 'utf-8'); } catch { /* */ }
+      throw new Error(`PTY child never started. stderr log: ${logContent}`);
+    }
+
+    const pid = shellperPid!;
+    const children = descendantsOf(pid);
+    expect(children).toHaveLength(1);
+    const [ptyChild] = children;
+    try {
+      // node-pty starts the PTY child in a session of its own, so a signal to
+      // the shellper's process group does not reach it.
+      expect(ptyChild.pgid).toBe(ptyChild.pid);
+      expect(ptyChild.pgid).not.toBe(pid);
+
+      await stopShellperTree(pid, tmpDir);
+      shellperPid = null;
+
+      expect(isRunning(pid)).toBe(false);
+      expect(isRunning(ptyChild.pid)).toBe(false);
+    } finally {
+      // Recorded a moment ago as this test's shellper's child: never leave it behind.
+      if (isRunning(ptyChild.pid)) killProcessAndGroup(ptyChild.pid);
+    }
   }, 20000);
 });
