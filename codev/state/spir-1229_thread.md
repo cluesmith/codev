@@ -50,3 +50,15 @@ Both lanes found real gaps; I agreed with almost everything and changed the spec
   `--apply` only on a fresh branch and it no longer opens the PR itself.
 Not changed: Open Question 1 (a vs b for verify) stays the owner's to decide at spec-approval, as
 the brief asked. The "working tree changed" warning on the claude lane was my own edits.
+
+### Owner's ruling at spec-approval (main-190, 2026-12-10 01:56:24 UTC): "default-skip"
+
+Option (a) with (a-iii), not my (a-i). Revised the spec for it before approval, on the
+architect's instruction (no new review round unless the architect finds the revision goes beyond
+the ruling). Contract 6 now: the builder always shows the PR's head running and writes it in its
+thread before `porch done`; the human's `verify-approval` is asked only when the architect asks,
+recorded by the builder with `porch verify <id> --ask "<reason>"` (`context.verify_ask_reason`,
+committed and pushed on the PR branch, shown by `porch status`); with no ask, `porch done` in
+verify writes `phase: verified` + `verify_skip_reason: "not requested"` and never touches the
+gate. Changed: Desired State 3, the options table's (a) cells, Approach 1, the contracts preamble,
+contracts 6 and 10, S9 (+ new S9a-c), S17, OQ1 (resolved), tests 11/11a, one Risks row.

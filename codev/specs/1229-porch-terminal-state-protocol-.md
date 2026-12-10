@@ -140,11 +140,12 @@ What the owner and every reader see:
    recorded with `porch approve` → `porch next` writes the final record and pushes it → the
    checks run on that head → the merge takes **exactly that head**. Porch's merge task names the
    PR and the head SHA, and the forge presets refuse to merge any other head.
-3. **SPIR and ASPIR verify before the merge** (recommended; see Solution Approaches). The
-   `verify` phase checks the PR's head running, its `verify-approval` is decided while the PR is
-   open, and the merge comes last — the same terminal shape as every other protocol. After the
-   merge, whether the change reached its environment is read from the forge by
-   `codev check deploy`, never recorded.
+3. **SPIR and ASPIR verify before the merge, and ask the human only on request** (the owner's
+   ruling main-190, "default-skip", 2026-12-10 01:56:24 UTC). The `verify` phase is the builder
+   showing the PR's head running, every time; the human's `verify-approval` is asked only when the
+   architect asks for it, and otherwise porch records the skip as `not requested`. The merge comes
+   last — the same terminal shape as every other protocol. After the merge, whether the change
+   reached its environment is read from the forge by `codev check deploy`, never recorded.
 4. **A merge that overtakes porch is survivable, not silent.** Records porch writes after its
    project's PR merged still land on the builder's branch (the builder's own loop needs them), and
    every such command says the record will not reach the base. Readers never depend on them.
@@ -208,10 +209,21 @@ The ordering and the records:
 - [ ] **S8.** The GitHub, GitLab and Gitea `pr-merge` presets merge only the named head when it
   is given (`--match-head-commit`, `--sha`, `head_commit_id` through `tea api`); without it they
   behave as today. Porch never hands a head that is not a full hexadecimal commit id.
-- [ ] **S9.** A SPIR project and an ASPIR project run end to end in a scratch repository: after
-  the merge, the **base's** `status.yaml` reads `phase: verified` with `verify-approval`
-  approved (or `verify_skip_reason` set) — with no commit after the merge. The same for BUGFIX,
-  AIR, PIR and MAINTAIN with their last gate.
+- [ ] **S9.** A SPIR project and an ASPIR project each run end to end in a scratch repository
+  twice — once with no verify ask, once with `porch verify --ask` — and after each merge the
+  **base's** `status.yaml` reads `phase: verified`: without the ask, with
+  `verify_skip_reason: "not requested"` and `verify-approval` never requested or approved; with
+  the ask, with `verify_ask_reason` set and `verify-approval` approved — and with no commit after
+  the merge in any run. The same for BUGFIX, AIR, PIR and MAINTAIN with their last gate.
+- [ ] **S9a.** `porch verify <id> --ask "<reason>"` writes `context.verify_ask_reason`, commits
+  and pushes it on the PR branch, and `porch status` shows `verify: asked — <reason>`; with no
+  ask it shows `verify: not asked …`. It is refused with an empty reason, for a protocol with no
+  `verify` phase, and once the project is `verified` (naming the recorded outcome).
+- [ ] **S9b.** With no ask, `porch done` in `verify` requests no gate and writes `phase: verified`
+  and `verify_skip_reason: "not requested"` in one commit; nothing marks `verify-approval`
+  approved. With the ask, it requests `verify-approval` and the project waits at it.
+- [ ] **S9c.** The `verify` task and the SPIR/ASPIR text tell the builder, asked or not, to show
+  the PR's head running and write what was run and seen in its thread before `porch done`.
 - [ ] **S10.** `porch done <id> --merged N` writes nothing, exits 0, and says the merged state
   is read from the forge.
 - [ ] **S11.** Any porch command that writes for a project whose PR on record is merged (per a
@@ -245,7 +257,9 @@ The text:
   SPIR, ASPIR and MAINTAIN, in `codev/` and `codev-skeleton/` alike; phase prompts and both
   roles agree with it; none of them tells an agent to read a framework path to get it; no text
   in either tree tells a builder to merge before `porch next` hands the merge task, or to run
-  `porch done --merged`.
+  `porch done --merged`. SPIR's and ASPIR's text in both trees states contract 6 (head shown
+  running every time; the human's verify asked only on the architect's ask, recorded with
+  `porch verify --ask`), and none of it says verify happens after the merge.
 - [ ] **S18.** The follow-up for per-PR gates (a project holding several PRs, each with its own
   gate) is #2167, and the interim follow-on rule (contract 11) is in the builder and architect
   roles of both trees.
@@ -321,14 +335,14 @@ ASPIR's `verify-approval` today.
 | | (a) Nothing written after the merge **(recommended)** | (b) Porch opens a records-only PR | (c1) Post-merge records on the forge issue | (c2) Post-merge records in Tower's database |
 |---|---|---|---|---|
 | **How records reach the base** | In the PR, before its merge; merged/closed/deployed read from the forge | Pre-merge ones in the PR; post-merge ones in a second PR porch opens (from a branch it cuts from the base) | Pre-merge ones in the PR; post-merge ones as a structured comment (or the close) on the issue | Pre-merge ones in the PR; post-merge ones in a new global.db table |
-| **SPIR/ASPIR `verify-approval` (the hard case)** | Decided **before** the merge, on the PR's head running; after the merge, deployment is read (`codev check deploy`), and a failure is a new issue | Stays after the merge; the approval and `protocol complete` go in the records PR | Stays after the merge; the approval is a comment porch posts (or the issue's close) | Stays after the merge; the approval is a row on one machine |
+| **SPIR/ASPIR `verify-approval` (the hard case)** | Decided **before** the merge, on the PR's head running — asked of the human only on the architect's request (owner ruling main-190); after the merge, deployment is read (`codev check deploy`), and a failure is a new issue | Stays after the merge; the approval and `protocol complete` go in the records PR | Stays after the merge; the approval is a comment porch posts (or the issue's close) | Stays after the merge; the approval is a row on one machine |
 | **Who must act after the merge** | Nobody | Someone runs porch after the merge, and someone merges the records PR (a second review on a protected base; a maintainer for every fork contributor's project) | Someone runs porch after the merge (posts the comment) | Someone runs porch after the merge, on that machine |
 | **Builder folder cleaned right after merge** | Fine | Porch must cut and push a branch with no worktree (git plumbing) | Fine (no git) | Fine |
 | **One source of truth** | Yes: decisions in the file, PR facts on the forge | Yes, once the records PR merges; until then the file lies | Split: a decision lives on the forge, its siblings in the file; every reader must merge both | Split, and local: other clones, CI and adopters' other machines never see it |
 | **Readers** | File + one forge read of the PR | File + forge read (until the records PR merges, the base is still behind) | File + forge read + issue comments per verify-phase project, with an authorship check (anyone can comment on a public issue) | File + Tower; without Tower, unknown |
 | **Protected base / other forges / forks** | All fine: the only path is the PR | Needs `pr-create` + a merge by someone with rights each time; forks double maintainers' merges | Needs `issue-comment` (exists for all five providers); trusting comments is per-forge | Forge-neutral, but not durable or shared |
 | **New machinery** | Head-bound merge input, forge-read overlay, verify phase reordered, repair command | All of (a)'s, plus branch-without-worktree, records-PR lifecycle, merge ownership | All of (a)'s, plus comment format, authorship rule, comment reads | All of (a)'s, plus a table, migrations, an API for readers |
-| **Owner workflow change** | Verify happens on the PR head before the merge (in this repo: install or `afx dev` the head, not `main`) | None for verify; a records PR per SPIR/ASPIR project to merge | None for verify | None |
+| **Owner workflow change** | The builder shows the PR head running before the merge (in this repo: install or `afx dev` the head, not `main`); the human is asked to verify only when the architect asks | None for verify; a records PR per SPIR/ASPIR project to merge | None for verify | None |
 | **Risk** | Low — removes the post-merge writer instead of routing it | Medium — the records PR is itself a merge that can be skipped, which is today's failure moved one step | Medium — spoofable record; two stores to reconcile | High — records not durable or reachable by anyone else |
 
 The overlay that stops false "blocked" rows (S1–S5), the head-bound merge (S7–S8), the base guard
@@ -341,9 +355,10 @@ Every record the merge needs is committed and pushed before it, porch hands the 
 then, and the merge is bound to that head. Post-merge facts are read, not stored:
 `porch done --merged` stops writing; readers ask the forge whether the gate's PR is open, merged
 or closed; `codev check deploy` answers "deployed". SPIR and ASPIR move `verify` ahead of the
-merge: `pr` approved → `verify` (check the PR's head running: `afx dev`, or install the head) →
-`verify-approval` (or `porch verify --skip`) → `protocol complete` → the same head-bound merge
-task every protocol gets.
+merge: `pr` approved → `verify` (the builder shows the PR's head running: `afx dev`, or install
+the head) → `verify-approval` only if the architect asked for it, else a skip recorded as
+`not requested` → `protocol complete` → the same head-bound merge task every protocol gets
+(contract 6; the owner's ruling main-190).
 
 - **Pros:** removes the writer that strands records rather than adding a second path for it;
   meets every constraint in the brief without new machinery for post-merge state; one terminal
@@ -352,8 +367,9 @@ task every protocol gets.
   finished first, and readers derive the rest from the forge when it did not.
 - **Cons:** SPIR/ASPIR's verify is no longer "after the merge": in this repository the owner
   today installs `main` after the merge and approves verify there (spir-1951, -1963, -1647
-  threads); under (a) the same check runs on the PR's head before the merge. A problem found
-  only after the merge (in the deployed environment) is a new issue, not a reopened gate.
+  threads); under (a) the check runs on the PR's head before the merge, and the owner ruled
+  (main-190) that his own verify answer is asked only when the architect asks for it. A problem
+  found only after the merge (in the deployed environment) is a new issue, not a reopened gate.
 - **Risk / complexity:** low to medium; most of the work is the read overlay and the protocol
   text, both needed under any option.
 
@@ -409,8 +425,8 @@ A table in `~/.agent-farm/global.db` holds post-merge decisions.
 
 ### What the recommendation specifies (contracts)
 
-These hold under (a). If the owner picks (b) for verify, item 6 is replaced by Approach 2's
-records PR, items 7 and 10 gain it for SPIR/ASPIR, and the rest hold unchanged.
+These hold under (a), with SPIR/ASPIR's verify asked of the human only on request — the owner's
+ruling main-190 ("default-skip", 2026-12-10 01:56:24 UTC).
 
 1. **The gate's PR.** The gate record (`GateStatus` in porch's types) gains `pr: <number>`: the PR
    the gate decides, written by porch when it requests any gate while the project has a PR on
@@ -464,11 +480,38 @@ records PR, items 7 and 10 gain it for SPIR/ASPIR, and the rest hold unchanged.
    `--sha`, and Gitea through the API passthrough (`tea api`, as its `pr-view` already does) with
    `head_commit_id`, since `tea pulls merge` has no such flag. Unset: unchanged. A hand-written override receives the
    variable and binds the head only if it uses it.
-6. **SPIR/ASPIR `verify` before the merge.** Its task: check the PR's head running (`afx dev`,
-   or an install of the head), then `porch done` (requests `verify-approval`), or
-   `porch verify <id> --skip "reason"` (now allowed while the PR is open). After approval, porch
-   writes `protocol complete` and hands the merge task of item 4. The `pr` gate's approval no
-   longer means "merge now" for SPIR/ASPIR.
+6. **SPIR/ASPIR `verify` before the merge; the human asked only on request** (ruling main-190).
+   SPIR and ASPIR alike. After the `pr` gate is approved, `porch next` moves the project to
+   `verify` and hands its task. The `pr` gate's approval no longer means "merge now" for
+   SPIR/ASPIR.
+   - **The builder's work, every time, asked or not.** Show the PR's head running — `afx dev` on
+     the worktree, or an install of the head, whatever runs this change — and write what was run
+     and what was seen in the builder's thread, committed on the PR branch, before `porch done`.
+     Porch cannot check that this happened; the protocol text requires it, and the thread entry
+     rides the PR to the base. Only the human's second answer is dropped by default, not this.
+   - **How the architect asks (the one mechanism).** The architect sends the builder the ask with
+     a reason; the builder records it with `porch verify <id> --ask "<reason>"`. Porch writes
+     `context.verify_ask_reason: "<reason>"` to `status.yaml`, commits and pushes it on the PR
+     branch (commit `chore(porch): <id> verify asked: <reason>`), so the ask rides the PR to the
+     base. It is accepted from any phase until verify's outcome is written; for a protocol
+     without a `verify` phase, or once the project is `verified`, it is refused and names the
+     recorded outcome (re-opening it is the existing `porch rollback <id> verify`, on the
+     architect's word). An empty reason is refused. No human flag is needed: an ask adds a human
+     decision, it never removes one.
+   - **Visible in `porch status`.** For SPIR/ASPIR, `porch status` shows one verify line:
+     `verify: asked — <reason>`, or `verify: not asked (recorded as skipped when verify
+     completes)`, or after completion the outcome (`approved at T` / `skipped: <reason>`). The
+     `verify` task `porch next` hands says the same.
+   - **When asked.** `porch done` in `verify` requests `verify-approval` (with `pr: N`, contract
+     1); the architect relays the human's answer; the builder runs `porch approve <id>
+     verify-approval --a-human-explicitly-approved-this`, which writes `protocol complete`; or,
+     on the human's word, `porch verify <id> --skip "<reason>"`.
+   - **When not asked.** `porch done` in `verify` requests no gate. It writes `phase: verified`
+     and `context.verify_skip_reason: "not requested"` in one commit (`chore(porch): <id> verify
+     not requested; protocol complete`) and pushes it. The `verify-approval` gate is left as it
+     was — never marked approved, never given a `requested_at` — so no reader shows it and no
+     approval is invented.
+   - Either way, `porch next` then hands the merge task of item 4.
 7. **After the merge.** `porch done --merged` writes nothing (S10). A porch write for a project
    whose PR on record reads merged still writes to the builder's branch and says it will not
    reach the base except through `porch repair` (S11). That read is attempted only once the
@@ -521,7 +564,11 @@ records PR, items 7 and 10 gain it for SPIR/ASPIR, and the rest hold unchanged.
    for PIR/SPIR/ASPIR/MAINTAIN, SPIR/ASPIR's verify text, the builder prompts) and both roles
    agree with it: the architect relays the human's approval and the builder merges the head porch
    names; no role sends "please merge"; no text names `porch done --merged`; SPIR/ASPIR builders
-   report "complete, merged, ready for cleanup" like everyone else.
+   report "complete, merged, ready for cleanup" like everyone else. SPIR/ASPIR's verify text, the
+   SPIR/ASPIR builder prompts and both roles say contract 6 in their own place: the builder
+   always shows the head running and writes it in its thread before `porch done`; the human's
+   `verify-approval` is asked only when the architect asks; the architect asks by sending the
+   builder the ask and a reason, and the builder records it with `porch verify <id> --ask`.
 11. **Follow-on PR (interim rule; full form is #2167).** A gate decides the PR it
    was requested for. A PR opened later in the same project has no porch gate: it is never shown
    under an earlier gate or with that gate's age. Its wait shows as the open PR it is: the Work
@@ -549,22 +596,14 @@ records PR, items 7 and 10 gain it for SPIR/ASPIR, and the rest hold unchanged.
 
 **Critical (the owner decides at `spec-approval`)**
 
-1. **(a) or (b) for SPIR/ASPIR's verify?** Under (a) the human verifies the PR's head before the
-   merge and nothing is written after it; under (b) verify stays after the merge and porch opens a
-   records PR for it. Everything else in this spec is the same either way. If the owner picks (b),
-   contract 6 is replaced by the records PR of Approach 2 and S9 is restated for it before the
-   plan.
-
-   What (a) does to the number of asks: SPIR/ASPIR ask the human twice today — `pr` before the
-   merge, `verify-approval` after it — and still twice under (a), but **both before the merge**,
-   so the merge waits for the second. Within (a) the owner may prefer:
-   - **(a-i) two gates, `pr` then `verify-approval`** — as specified; recommended, because "the
-     code is right" and "it works running" are different decisions, and `porch verify --skip`
-     already removes the second when it is not needed;
-   - **(a-ii) one gate** — the builder shows the head running before requesting `pr`, and the
-     `pr` approval covers both; SPIR/ASPIR drop `verify-approval` (a larger protocol change);
-   - **(a-iii) verify skipped by default** — `verify-approval` asked only when the architect
-     asks for it.
+1. ~~(a) or (b) for SPIR/ASPIR's verify, and how many asks?~~ **Resolved by the owner:**
+   "RULED main-190: default-skip" (Decisions tab, 2026-12-10 01:56:24 UTC, relayed by the
+   architect). That is option (a) with (a-iii): nothing is written after the merge; SPIR/ASPIR's
+   verify is the builder showing the PR's head running before the merge; the human's
+   `verify-approval` is asked only when the architect asks for it, and is otherwise recorded as
+   skipped, `not requested` (contract 6). The alternatives weighed were (a-i) two gates by
+   default, (a-ii) one combined gate, and (b) a porch-opened records PR with verify after the
+   merge.
 
 **Important (shape the design; recommendation given)**
 
@@ -617,9 +656,15 @@ records PR, items 7 and 10 gain it for SPIR/ASPIR, and the rest hold unchanged.
    (GitHub can be checked against `gh`'s argument parsing; GitLab/Gitea by script text).
 11. End to end in a scratch repository with a local bare remote and forge concepts overridden by
    local scripts (merge = `git merge --no-ff` of the named head into the bare base, refusing any
-   other head): BUGFIX, AIR, PIR, MAINTAIN, SPIR, ASPIR each run to the merge; the base's
-   `status.yaml` is terminal with the last gate approved, and no commit follows the merge.
-   A push after porch's head → the fake forge refuses the merge.
+   other head): BUGFIX, AIR, PIR, MAINTAIN each run to the merge with their last gate approved;
+   SPIR and ASPIR each run twice — no verify ask (base reads `verified`,
+   `verify_skip_reason: "not requested"`, `verify-approval` untouched) and with
+   `porch verify --ask` (base reads `verified`, the ask reason, `verify-approval` approved). No
+   commit follows the merge in any run. A push after porch's head → the fake forge refuses the
+   merge.
+11a. `porch verify --ask`: in `implement` and in `verify` → recorded, pushed, shown by
+   `porch status`; empty reason → refused; on a BUGFIX project → refused; on a `verified`
+   project → refused naming `not requested`; after `porch rollback <id> verify` → accepted.
 12. `porch done --merged N` → exit 0, nothing written, the notice.
 13. A porch write after the PR reads merged → written to the branch, with the notice.
 14. Base guard (real git): a checkout on the default branch with the only copy of a project →
@@ -652,7 +697,7 @@ records PR, items 7 and 10 gain it for SPIR/ASPIR, and the rest hold unchanged.
 
 | Risk | Probability | Impact | Mitigation |
 |---|---|---|---|
-| The owner wants verify after the merge | Medium | High (changes contract 6) | Open Question 1 at the gate; (b) is specified as the drop-in for that one case |
+| A change needed the human's verify and nobody asked (default-skip, ruling main-190) | Medium | Medium | The builder's head-running check is required every time and written in its thread, so the evidence is in the PR; the ask can be recorded at any phase until verify completes, and `porch rollback <id> verify` reopens it before the merge; after the merge it is a new issue |
 | A human merges in the forge's web UI before porch's final record | Medium | Low | Readers derive from the forge (no false row); porch warns on later writes; `porch repair` carries records when wanted |
 | Forge unreachable makes true asks look uncertain | Medium | Low | Never hidden on missing evidence; the reason is shown |
 | Extra forge calls strain the overview budget | Low | Medium | Reuse of lists already fetched; at most one cached `pr-view` per uncovered gate; counted in the Spec 1647 budget |
