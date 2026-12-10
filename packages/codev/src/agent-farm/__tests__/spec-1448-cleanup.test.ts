@@ -254,6 +254,7 @@ function deps(over: Partial<CleanupDeps> = {}): Partial<CleanupDeps> {
       waitCalls.push(pid);
       return !survive;
     },
+    startTime: async (pid) => 1_000 + pid,
     ...over,
   };
 }
@@ -595,6 +596,64 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
       expect(output()).toContain('shellper 420 still running from it after its session was stopped');
       expect(fs.existsSync(b.dir)).toBe(true);
       expect(shared.builders).toContainEqual(row);
+    });
+
+    // #2100: node-pty starts the agent in a session of its own, so it is outside the shellper's
+    // process group and outlives it for a moment after the stop.
+    describe("the agent outside the shellper's process group (#2100)", () => {
+      /** The builder's own shellper and its agent; the agent works in the worktree. */
+      function session(b: Builder, shellperPid: number): ProcessCensusEntry {
+        rowFor(b, 'protocol', { terminalId: `term-${shellperPid}` });
+        const shellper = { pid: shellperPid, ppid: 1, rssKb: 1, cmdline: shellperCmdline(b.dir) };
+        const agent = { pid: shellperPid + 1, ppid: shellperPid, rssKb: 1, cmdline: 'claude --model haiku' };
+        census.push(shellper, agent);
+        cwds.set(agent.pid, b.dir);
+        terminals.push({ id: `term-${shellperPid}`, pid: shellperPid, label: 'builder' });
+        return agent;
+      }
+
+      /** The stop ends the shellper only; the agent exits once it is waited on, as a hangup would end it. */
+      function stopEndsShellperOnly(waited: Array<{ pid: number; members: number[] }>, agentExits: boolean): Partial<CleanupDeps> {
+        return {
+          stopShellpers: async (_worktree, only) => {
+            stopCalls.push([...only]);
+            census = census.filter((e) => !only.some((o) => o.pid === e.pid));
+            return only.map((e) => ({ pid: e.pid, snapshot: { rootPid: e.pid, members: [] } }));
+          },
+          waitForTreeExit: async (pid, snapshot) => {
+            waited.push({ pid, members: snapshot.members.map((m) => m.pid) });
+            if (!agentExits) return snapshot.members.length === 0;
+            census = census.filter((e) => !snapshot.members.some((m) => m.pid === e.pid));
+            return true;
+          },
+        };
+      }
+
+      it('the wait covers the agent, with its recorded start time, and one run removes the worktree', async () => {
+        const b = finished('air-43');
+        const agent = session(b, 430);
+        const waited: Array<{ pid: number; members: number[] }> = [];
+        let recorded: unknown;
+        const over = stopEndsShellperOnly(waited, true);
+        const wait = over.waitForTreeExit!;
+        over.waitForTreeExit = async (pid, snapshot, ms) => {
+          recorded = snapshot.members;
+          return wait(pid, snapshot, ms);
+        };
+        expect(await run({ project: 'builder-air-43' }, over)).toBe(0);
+        expect(waited).toEqual([{ pid: 430, members: [agent.pid] }]);
+        expect(recorded).toEqual([{ pid: agent.pid, creationTime: 1_000 + agent.pid }]);
+        expect(fs.existsSync(b.dir)).toBe(false);
+      });
+
+      it('an agent still running at the limit keeps the worktree, named as the stopped session\'s process', async () => {
+        const b = finished('air-44');
+        const agent = session(b, 440);
+        expect(await run({ project: 'builder-air-44' }, stopEndsShellperOnly([], false))).toBe(1);
+        expect(output()).toContain('The re-check before removal kept it');
+        expect(output()).toContain(`process ${agent.pid} of the stopped session still running from it 10 s after the stop: claude --model haiku`);
+        expect(fs.existsSync(b.dir)).toBe(true);
+      });
     });
   });
 

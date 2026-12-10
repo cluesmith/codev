@@ -43,6 +43,8 @@ import { normalizeWorkspacePath } from '../utils/workspace-path.js';
 import { taskBuilderId } from '../utils/agent-names.js';
 import { isWindows } from '../../lib/platform.js';
 import { killSessionTree, waitForTreeExit, type KillSessionTreeOptions, type TreeSnapshot } from '../../lib/process-tree.js';
+import { processes, type StartTimeLookup } from '../../lib/platform/processes.js';
+import { commandText } from '../lib/worktree-users.js';
 import { removeWorktreeDirectory } from '../lib/worktree-links.js';
 import { WindowsJobHelper, sessionJobName } from '../../lib/platform/windows/job-objects.js';
 import { listProcessCensus, type ProcessCensusEntry } from '../servers/process-census.js';
@@ -64,6 +66,7 @@ import {
   ignoredReasons,
   NO_ORIGIN_REASON,
   prReason,
+  readCensus,
   readWorktreeUsers,
   uncommittedReasons,
   type CleanupFacts,
@@ -141,8 +144,10 @@ export interface KillShellperOptions {
  * orphaned. This function searches `ps` output for shellper-main.js processes
  * whose JSON config contains the worktree path as `cwd`, and kills them directly.
  *
- * Uses process group kill (-pid) to also terminate PTY children (Claude, bash);
- * on Windows, a snapshot-backed tree kill found through the census (Spec 1658).
+ * Signals each shellper's process group; on Windows, a snapshot-backed tree kill found through
+ * the census (Spec 1658). The group does not hold the PTY child (the agent, or its launch
+ * script): node-pty starts it in a session of its own. It ends on the hangup when the shellper
+ * closes the PTY, and cleanup waits for it separately (#2100).
  */
 export async function killShellperProcesses(worktreePath: string, options: KillShellperOptions = {}): Promise<number> {
   return (await stopShellperTrees(worktreePath, options)).length;
@@ -175,10 +180,9 @@ export async function stopShellperTrees(worktreePath: string, options: KillShell
       if (isNaN(pid) || pid <= 0 || pid === process.pid) continue;
       if (wanted && !wanted.has(pid)) continue;
 
-      // Kill process group (shellper + its PTY child) to prevent orphaned
-      // PTY processes. Shellper is spawned with detached:true, so it's a
-      // process group leader. If the group kill fails, the individual PID is
-      // tried.
+      // Signal the shellper's process group: it was spawned with detached:true, so it leads one.
+      // Its PTY child is in a session of its own and ends on the hangup (#2100). If the group
+      // signal fails, the individual PID is tried.
       const { signaled, snapshot } = await killSessionTree(pid, { fallbackToPid: true });
       if (signaled) stopped.push({ pid, snapshot });
     }
@@ -275,6 +279,8 @@ export interface CleanupDeps {
   /** Stop the shellpers the verdict named, resolving the trees signalled. */
   stopShellpers(worktree: string, only: readonly ProcessCensusEntry[]): Promise<StoppedTree[]>;
   waitForTreeExit(rootPid: number, snapshot: TreeSnapshot, timeoutMs: number): Promise<boolean>;
+  /** A process's start time, recorded before the stop so the wait can tell it from a reused pid. */
+  startTime: StartTimeLookup;
   /** Runs after the session is stopped, before the re-check (tests change the worktree here). */
   afterStop(): Promise<void>;
   /** Runs after the re-check, the copy and the scaffold deletion, just before removal. */
@@ -287,6 +293,7 @@ function defaultDeps(): CleanupDeps {
     check: {},
     stopShellpers: (worktree, only) => stopShellperTrees(worktree, { only }),
     waitForTreeExit: (pid, snapshot, ms) => waitForTreeExit(pid, snapshot, ms),
+    startTime: (pid) => processes().startTime(pid),
     afterStop: async () => {},
     beforeRemove: async () => {},
   };
@@ -418,17 +425,68 @@ async function stopTerminal(row: Builder | null): Promise<void> {
   }
 }
 
-/** Stop the shellpers named, then wait (up to the limit) for every one of them to exit. */
-async function stopShellpers(worktree: string, stop: readonly ProcessCensusEntry[], deps: CleanupDeps): Promise<void> {
-  if (stop.length === 0) return;
+/** A process of a session cleanup stops, recorded before the stop (#2100). */
+interface SessionProcess {
+  pid: number;
+  creationTime: number | null;
+  command: string;
+}
+
+/**
+ * Every descendant of each shellper about to be stopped, with its start time, by shellper pid.
+ * The PTY child (the agent) runs in a session of its own, outside the shellper's process group:
+ * waiting on the group alone ended with the shellper, before the agent had exited on the hangup,
+ * and the re-check then kept a finished builder for its own agent (#2100). A table that cannot be
+ * read records nothing; the re-check reads it strictly anyway.
+ */
+async function recordSessions(stop: readonly ProcessCensusEntry[], deps: CleanupDeps): Promise<Map<number, SessionProcess[]>> {
+  const sessions = new Map<number, SessionProcess[]>();
+  let census: ProcessCensusEntry[];
+  try {
+    census = await readCensus(deps.verdict);
+  } catch {
+    return sessions;
+  }
+  const children = new Map<number, ProcessCensusEntry[]>();
+  for (const e of census) if (e.ppid !== e.pid) children.set(e.ppid, [...(children.get(e.ppid) ?? []), e]);
+  for (const root of stop) {
+    const found: ProcessCensusEntry[] = [];
+    const seen = new Set([root.pid]);
+    const queue = [...(children.get(root.pid) ?? [])];
+    for (let e = queue.shift(); e; e = queue.shift()) {
+      if (seen.has(e.pid)) continue;
+      seen.add(e.pid);
+      found.push(e);
+      queue.push(...(children.get(e.pid) ?? []));
+    }
+    sessions.set(root.pid, await Promise.all(found.map(async (e) => ({ pid: e.pid, creationTime: e.creationTime ?? (await deps.startTime(e.pid)), command: e.cmdline }))));
+  }
+  return sessions;
+}
+
+/**
+ * Stop the shellpers named, then wait (up to the limit) for every one of them, and every process
+ * recorded in their sessions, to exit. Returns the recorded processes of a session that was still
+ * running at the limit, by pid, so the re-check can name them as the stopped session's.
+ */
+async function stopShellpers(worktree: string, stop: readonly ProcessCensusEntry[], deps: CleanupDeps): Promise<Map<number, SessionProcess>> {
+  const survivors = new Map<number, SessionProcess>();
+  if (stop.length === 0) return survivors;
+  const sessions = await recordSessions(stop, deps);
   const trees = await deps.stopShellpers(worktree, stop);
   if (trees.length > 0) logger.info(`Stopped ${plural(trees.length, 'shellper')} in the worktree`);
   const deadline = Date.now() + SESSION_EXIT_LIMIT_MS;
   for (const entry of stop) {
     // A shellper Tower already ended has no snapshot here; its process group is still waited on.
     const tree = trees.find((t) => t.pid === entry.pid) ?? { pid: entry.pid, snapshot: { rootPid: entry.pid, members: [] } };
-    await deps.waitForTreeExit(tree.pid, tree.snapshot, Math.max(0, deadline - Date.now()));
+    const recorded = sessions.get(entry.pid) ?? [];
+    const known = new Set(tree.snapshot.members.map((m) => m.pid));
+    const members = [...tree.snapshot.members, ...recorded.filter((p) => !known.has(p.pid)).map(({ pid, creationTime }) => ({ pid, creationTime }))];
+    if (!(await deps.waitForTreeExit(tree.pid, { ...tree.snapshot, members }, Math.max(0, deadline - Date.now())))) {
+      for (const p of recorded) survivors.set(p.pid, p);
+    }
   }
+  return survivors;
 }
 
 /**
@@ -575,7 +633,7 @@ interface Recheck {
   local: LocalAssessment | null;
 }
 
-async function recheck(target: WorktreeTarget, facts: CleanupFacts, deps: CleanupDeps): Promise<Recheck> {
+async function recheck(target: WorktreeTarget, facts: CleanupFacts, deps: CleanupDeps, survivors: ReadonlyMap<number, SessionProcess>): Promise<Recheck> {
   const changes: string[] = [];
 
   const list = await readWorktreeList(target.mainRoot);
@@ -594,7 +652,14 @@ async function recheck(target: WorktreeTarget, facts: CleanupFacts, deps: Cleanu
   const users = await readWorktreeUsers(target, deps.verdict);
   if (!users.part.ok) changes.push(`process check could not run: ${users.part.reason}`);
   else {
-    changes.push(...users.part.blockers.map(blockerReason));
+    const limit = `${SESSION_EXIT_LIMIT_MS / 1000} s`;
+    changes.push(
+      ...users.part.blockers.map((b) =>
+        b.kind === 'process' && survivors.has(b.pid)
+          ? `process ${b.pid} of the stopped session still running from it ${limit} after the stop: ${commandText(b.command)}`
+          : blockerReason(b),
+      ),
+    );
     changes.push(...users.stop.map((e) => `shellper ${e.pid} still running from it after its session was stopped`));
   }
 
@@ -735,11 +800,11 @@ async function removeFinished(target: WorktreeTarget, force: boolean, config: Co
   // 1. The kept folder is settled: the verdict refused one this worktree did not write.
   // 2. Stop the builder's own session.
   await stopTerminal(target.row);
-  await stopShellpers(target.worktree, facts.stop, deps);
+  const survivors = await stopShellpers(target.worktree, facts.stop, deps);
   await deps.afterStop();
 
   // 3. Re-check, as close to removal as possible.
-  const again = await recheck(target, facts, deps);
+  const again = await recheck(target, facts, deps, survivors);
   if (again.changes.length > 0 || again.local === null) {
     printKept(target, 'The re-check before removal kept it: its session was stopped; nothing else was changed.', again.changes);
     return 1;
