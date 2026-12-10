@@ -3,8 +3,9 @@
  * (its PTY runs `cat`, so what is written to it is drawn) for a real Tower's live card to read.
  *
  * Drawn as Claude Code 2.1.340 draws it (`servers/conversation/live/contract.ts`): the turn's prompt
- * echoed after `❯`, each reply from a `⏺` bullet with its rows indented two spaces and wrapped at the
- * width, then the bottom region: the status line (`✻ …… (Ns · ↓ N tokens · thinking)`), the composer
+ * echoed after `❯` and each reply from a `⏺` bullet, both wrapped at the width with their later rows
+ * indented two spaces (as the 40-column capture `long-40` shows for a prompt; a prompt left to the
+ * terminal's own wrap starts its second row with text, and Tower then finds no prompt to mark), then the bottom region: the status line (`✻ …… (Ns · ↓ N tokens · thinking)`), the composer
  * between two rules, and the mode line. Rows the reply has finished are written once and scroll into
  * the scrollback as the screen fills; only the bottom region is redrawn, inside one frame
  * (`CSI ?25l` … `CSI ?25h`), as Claude Code does.
@@ -55,8 +56,8 @@ function region(status: StatusFacts | null, cols: number): string[] {
   return [statusLine(status), '', rule, '❯ ', rule, MODE_LINE];
 }
 
-/** A reply's rows as Claude Code draws them at `cols` columns: greedy word wrap at `cols - 2`. */
-export function replyRows(text: string, cols: number): string[] {
+/** `text`'s rows at `cols` columns, unmarked: greedy word wrap at `cols - 2`, paragraphs apart. */
+function wrappedRows(text: string, cols: number): string[] {
   const width = cols - 2;
   const rows: string[] = [];
   text.split('\n\n').forEach((paragraph, index) => {
@@ -74,7 +75,22 @@ export function replyRows(text: string, cols: number): string[] {
       rows.push(current);
     }
   });
-  return rows.map((row, index) => (index === 0 ? `⏺ ${row}` : row === '' ? '' : `  ${row}`));
+  return rows;
+}
+
+/** `text`'s rows behind `marker`: the first row after it, every later row indented two spaces. */
+function markedRows(marker: string, text: string, cols: number): string[] {
+  return wrappedRows(text, cols).map((row, index) => (index === 0 ? `${marker} ${row}` : row === '' ? '' : `  ${row}`));
+}
+
+/** A reply's rows as Claude Code draws them at `cols` columns: greedy word wrap at `cols - 2`. */
+export function replyRows(text: string, cols: number): string[] {
+  return markedRows('⏺', text, cols);
+}
+
+/** The turn's prompt as Claude Code echoes it at `cols` columns: after `❯`, wrapped as a reply is. */
+export function promptRows(text: string, cols: number): string[] {
+  return markedRows('❯', text, cols);
 }
 
 /** One agent terminal's screen, drawn through `write` (Tower's terminal write route). */
@@ -103,7 +119,7 @@ export class ClaudeScreen {
   /** The turn's prompt echoed, and the bottom region with the status line. */
   async beginTurn(prompt: string, status: StatusFacts): Promise<void> {
     this.written = new Map();
-    await this.frame([`❯ ${prompt}`, ''], status);
+    await this.frame([...promptRows(prompt, await this.cols()), ''], status);
   }
 
   /**
