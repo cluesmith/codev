@@ -74,3 +74,8 @@
   account label; a dialog's age reused the previous state's `since`), claude APPROVE (doc nits).
   Fixed all: the account dialog's choices are read from the whole box under its top rule, and a
   dialog's `since` is the session's last output (its draw).
+- Architect gate-check: APPROVE, before the owner as decision main-202. Asked for one more test,
+  added: `GET /api/overview` with real screen mirrors fed the recorded dialog bytes (an architect at
+  the 98x46 draw, a builder at the 168x83 one, a builder at the quoted negative), through the real
+  live-agent projection; the first two are served needs-input with the dialog's words and since its
+  draw, the third is not. Fails with the projection disabled.

@@ -28,6 +28,7 @@ import * as mailbox from '../db/mailbox.js';
 import { MAX_MESSAGE_BYTES, MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
+import { describeNeedsInput, isAtDialog } from '@cluesmith/codev-sdk/builder-helpers';
 // Issue #1473: a REAL PtySession for the raw-write route test. The claim under test is that the
 // route's bytes reach the gate's input signal, and a session double cannot make that claim —
 // it would only assert what the double was written to do.
@@ -2499,6 +2500,67 @@ describe('tower-routes', () => {
       expect(statusCode()).toBe(200);
       const parsed = JSON.parse(body());
       expect(parsed.architects.map((a: { name: string }) => a.name)).toEqual(['main', 'vscode']);
+    });
+
+    it('serves an agent whose mirrored screen really shows the account dialog as needs-input (Issue #2146)', async () => {
+      // The production path end to end: real screen mirrors fed the recorded dialog bytes, the real
+      // live-agent projection, the overview payload. Nothing here mocks the served state.
+      const dialogs = path.join(import.meta.dirname, 'fixtures', 'dialogs');
+      const mirror = async (file: string, cols: number, rows: number) => {
+        const gateScreen = new SessionScreen(cols, rows);
+        gateScreen.feed(fs.readFileSync(path.join(dialogs, file), 'utf8'));
+        await gateScreen.read();
+        return gateScreen;
+      };
+      const drawnAt = Date.parse('2026-12-09T21:40:00Z');
+      const claudeSession = (gateScreen: SessionScreen) => ({
+        pid: 100, lastDataAt: drawnAt, command: 'claude', launchArgs: [] as string[], cwd: '/srv/dialog-fixture/ws', gateScreen,
+      });
+      const sessions = new Map([
+        ['t-main', claudeSession(await mirror('claude-account-dialog-98x46.txt', 98, 46))],
+        ['t-42', claudeSession(await mirror('claude-account-dialog-168x83.txt', 168, 83))],
+        // The same words quoted above a live composer mid-turn: not the dialog.
+        ['t-43', claudeSession(await mirror('claude-account-dialog-quoted-168x83.negative.txt', 168, 83))],
+      ]);
+      mockGetRehydratedTerminalsEntry.mockResolvedValueOnce({
+        architects: new Map([['main', 't-main']]),
+        builders: new Map([['bugfix-42', 't-42'], ['bugfix-43', 't-43']]),
+        shells: new Map(),
+        fileTabs: new Map(),
+      });
+      mockGetTerminalManager.mockReturnValue({ getSession: (id: string) => sessions.get(id) });
+      mockIsSessionPersistent.mockReturnValue(false);
+      mockOverviewGetOverview.mockResolvedValueOnce({
+        builders: [
+          { id: 'bugfix-42', issueNumber: 42, roleId: 'bugfix-42', blocked: null, blockedSince: null, phase: 'fix', lastDataAt: null },
+          { id: 'bugfix-43', issueNumber: 43, roleId: 'bugfix-43', blocked: null, blockedSince: null, phase: 'fix', lastDataAt: null },
+        ],
+        pendingPRs: [],
+        backlog: [],
+      });
+
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(makeReq('GET', '/api/overview?workspace=/test/workspace'), res, makeCtx());
+
+      expect(statusCode()).toBe(200);
+      const parsed = JSON.parse(body());
+      const atDialog = {
+        state: 'needs-input',
+        since: '2026-12-09T21:40:00.000Z',
+        source: 'tower',
+        needsInput: { kind: 'dialog', summary: expect.stringContaining('asks which account') },
+      };
+      const builder = (roleId: string) => parsed.builders.find((b: { roleId: string }) => b.roleId === roleId);
+      expect(builder('bugfix-42').agentState).toMatchObject(atDialog);
+      expect(parsed.architects[0]).toMatchObject({ name: 'main', agentState: atDialog });
+      // What every surface words it by: the sdk reads the served state as an agent at a dialog.
+      expect(isAtDialog(builder('bugfix-42'))).toBe(true);
+      expect(describeNeedsInput(builder('bugfix-42').agentState.needsInput)).toBe(
+        'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal',
+      );
+      // The quoted words are not the dialog: that builder is not served as at one.
+      expect(builder('bugfix-43').agentState?.needsInput?.kind).not.toBe('dialog');
+      expect(isAtDialog(builder('bugfix-43'))).toBe(false);
     });
 
     it('emits an empty architect roster when the workspace has no architects (Issue 1104)', async () => {
