@@ -87,3 +87,14 @@ Issue #2069: peer-pipeline.test.ts "a backlog of held mail" fails on Windows ins
 - Main moved (PR 2165 merged, 9027c79e2): merged into the branch at d13a59971, no conflicts (main's
   stand-in hunks are elsewhere). x10 runs on superseded heads cancelled (48487235685, 48487444429).
 - Final x10 of windows.yml's unit job on efe93c2b0: probe/2069-h, run 48487673870.
+- Main moved twice more (PR 2171 at 5d7b30c8d, PR 2168 at e2558407d); both merged in without conflicts.
+  x10 of windows.yml's unit job: 10/10 on 909b9ea91 (run 48491174604) and 10/10 on 777a2642d
+  (run 48496726652). In the first, a 50-message case took 2.4-49 s against 120 s.
+- A local run of the two touched files after merging 2168 failed only because this worktree's
+  codev-types dist predated 2168's new runtime constants (PEER_ROLE_NAME_PATTERN); rebuilt, 74/74.
+- Second flaky test, folded in on the architect's ruling: spec-2041-machine-manager-session's test 1
+  failed the PR's Tower Integration Tests on 777a2642d (expected the log to contain 'Machine Manager
+  running'). That line is logged by machine-manager.ts's readiness watch, asynchronously after the
+  session starts; the test read tower.log() at once. Now it waits with the harness's own
+  tower.waitUntil (20 s bound; the error carries Tower's output). Nothing else in that file changed.
+  Architect: no further x10 for it; ordinary checks green once plus one normal Windows run.
