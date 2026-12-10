@@ -244,6 +244,23 @@ describe('PtySession.nudgeRepaint failed restore (Issue #2164)', () => {
     expect(logs.some((l) => l.includes('restored 80x24 on retry 2'))).toBe(true);
   });
 
+  it('stops retrying quietly once the session has ended for good', async () => {
+    const session = makeSession(80, 24);
+    const client = makeFakeClient();
+    adopt(session, client);
+    const logs: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((m: unknown) => void logs.push(String(m)));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    client.landing = [true, false];
+
+    expect(await session.nudgeRepaint(FAST)).toBe('unavailable');
+    client.emit('exit', { code: 0, signal: null });
+    await wait(80);
+    expect(client.resizeCalls.map((c) => c.rows)).toEqual([23, 24]);
+    expect(logs.some((l) => l.includes('session ended'))).toBe(true);
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('repaint nudge'))).toBe(false);
+  });
+
   it('when every retry fails it warns with the terminal id, and the next attach re-asserts the size', async () => {
     const session = makeSession(80, 24);
     const client = makeFakeClient();

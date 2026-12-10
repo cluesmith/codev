@@ -968,6 +968,11 @@ export class PtySession extends EventEmitter {
     }
     console.log(`[pty-session ${this.id}] repaint nudge: restore to ${wanted} failed; retry ${attempt + 1} of ${delaysMs.length} in ${delaysMs[attempt]}ms`);
     const timer = setTimeout(() => {
+      // A session that has ended for good (not waiting to be restarted) has no size to restore.
+      if (this.status !== 'running' && this._restartCancelFn === null && !this._relaunchHeld) {
+        console.log(`[pty-session ${this.id}] repaint nudge: session ended; restore to ${wanted} dropped`);
+        return;
+      }
       if (this.restoreRequestedGeometry()) {
         console.log(`[pty-session ${this.id}] repaint nudge: restored ${this.cols}x${this.rows} on retry ${attempt + 1}`);
         return;
