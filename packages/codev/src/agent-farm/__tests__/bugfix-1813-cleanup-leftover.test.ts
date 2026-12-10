@@ -21,7 +21,6 @@ import { stopShellperTrees, SESSION_EXIT_LIMIT_MS } from '../commands/cleanup.js
 import { readWorktreeUsers, type VerdictDeps } from '../lib/cleanup-verdict.js';
 import type { WorktreeTarget } from '../lib/cleanup-target.js';
 import { waitForTreeExit } from '../../lib/process-tree.js';
-import { START_TIME_PRECISION_MS } from '../../lib/platform/posix/processes.js';
 
 const SHELLPER_SCRIPT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../dist/terminal/shellper-main.js');
 const skip = !!process.env.CI || process.platform === 'win32';
@@ -89,9 +88,6 @@ describe.skipIf(skip)("cleanup's re-check finds nothing after a normal stop (#18
     const before = await readWorktreeUsers(target(), deps);
     expect(before.part.ok).toBe(true);
     expect(before.stop.map((e) => e.pid)).toContain(shellper);
-    // A real session is older than a start time's precision; a younger descendant is signalled
-    // only through its group.
-    await new Promise((r) => setTimeout(r, START_TIME_PRECISION_MS + 100));
     return { shellper, descendant };
   }
 

@@ -198,7 +198,8 @@ describe('bugfix #1814: a timed-out check dies with its whole process tree', () 
       `perl -MPOSIX -e 'POSIX::setsid(); $SIG{TERM} = "IGNORE"; open(my $f, ">", $ARGV[0]); print $f "$$\\n"; close $f; sleep 600' ${pidFile} >/dev/null 2>&1 & wait`;
 
     // The timeout lands once the tree is older than a start time's precision, as a real check's
-    // is: a younger descendant is signalled only through its group.
+    // is: the SIGKILL, five seconds on, names the descendant by pid only when its start time
+    // proves it is still the process recorded.
     const result = await runCheck('own-session', command, root, env, START_TIME_PRECISION_MS + 500);
 
     expect(result.error).toContain('Timed out');

@@ -3,8 +3,9 @@
  *
  * The two behaviours the architect named are pinned here on each
  * implementation: a census failure resolves `[]` on POSIX but REJECTS on
- * Windows, and the POSIX `killTree` signals synchronously, before its promise
- * settles. child_process is stubbed so both hold on any host.
+ * Windows, and the POSIX `killTree` reads the process table before it signals
+ * (#1813; it signalled synchronously before). child_process is stubbed so both
+ * hold on any host.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';

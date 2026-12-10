@@ -12,7 +12,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { killSessionTree, waitForTreeExit } from '../lib/process-tree.js';
-import { START_TIME_PRECISION_MS, readStartTimes } from '../lib/platform/posix/processes.js';
+import { readStartTimes } from '../lib/platform/posix/processes.js';
 import { descendantsOf, isRunning, killProcessAndGroup } from '../terminal/__tests__/shellper-tree-teardown.js';
 
 const NODE_PTY = createRequire(import.meta.url).resolve('node-pty');
@@ -55,17 +55,20 @@ async function until(condition: () => boolean, what: string, timeoutMs = 5_000):
   }
 }
 
-/** Until every process started so far is older than a start time's precision, as a real session's are. */
-function olderThanPrecision(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, START_TIME_PRECISION_MS + 100));
+/** The process table as the teardown reads it. */
+function realGroupTable(): Array<{ pid: number; ppid: number; pgid: number }> {
+  return execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
+    .trim()
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .map(([pid, ppid, pgid]) => ({ pid, ppid, pgid }));
 }
 
 /**
- * Tear the tree down as a stop does, and confirm every pid is gone. The tree is first let age
- * past the start time's precision: a younger descendant is signalled only through its group.
+ * Tear the tree down as a stop does, right away (every process in it under a second old), and
+ * confirm every pid is gone.
  */
 async function tearDownAndConfirm(rootPid: number, pids: number[]): Promise<void> {
-  await olderThanPrecision();
   const { signaled, snapshot } = await killSessionTree(rootPid);
   expect(signaled).toBe(true);
   expect(await waitForTreeExit(rootPid, snapshot, 5_000)).toBe(true);
@@ -144,16 +147,15 @@ describe.skipIf(process.platform === 'win32')('killSessionTree on POSIX reaches 
     const root = spawn('sleep', ['600'], { detached: true, stdio: 'ignore' });
     started.add(root.pid!);
     let other: ChildProcess | undefined;
-    // The table read shows a descendant; by the time its start time is read, an unrelated process
-    // holds its pid, started in the same second as the read: on macOS its whole-second start time
-    // reads as no later than the read. Both table reads show it under the root, so the start
-    // time's precision is all that tells it apart.
+    // The first table read shows a descendant whose pid an unrelated process holds by the time
+    // its start time is read, started in the same second as the read: on macOS its whole-second
+    // start time reads as no later than the read. The second read is the real table, which shows
+    // the pid outside the tree, leading a group of its own id.
     const table = async () => {
-      if (other === undefined) {
-        other = spawn('sleep', ['600'], { detached: true, stdio: 'ignore' });
-        started.add(other.pid!);
-        await until(() => isRunning(other!.pid!), 'the unrelated process to start');
-      }
+      if (other !== undefined) return realGroupTable();
+      other = spawn('sleep', ['600'], { detached: true, stdio: 'ignore' });
+      started.add(other.pid!);
+      await until(() => isRunning(other!.pid!), 'the unrelated process to start');
       return [
         { pid: root.pid!, ppid: process.pid, pgid: root.pid! },
         { pid: other.pid!, ppid: root.pid!, pgid: other.pid! },

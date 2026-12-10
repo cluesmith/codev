@@ -13,7 +13,6 @@ import { isWindows, resetHostPlatformForTests } from '../../lib/platform.js';
 import { testEndpointIn } from './shellper-test-endpoint.js';
 import { isRunning, killProcessAndGroup, stopShellperTrees } from './shellper-tree-teardown.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
-import { START_TIME_PRECISION_MS } from '../../lib/platform/posix/processes.js';
 
 // Real-shellper tests are skipped in CI, where the child cannot resolve the
 // node-pty binding, and on win32: they run /bin/echo, /bin/sh, /bin/cat and
@@ -1106,9 +1105,6 @@ describe('SessionManager', () => {
         await new Promise((r) => setTimeout(r, 25));
       }
       const descendant = Number(fs.readFileSync(pidFile, 'utf8').trim());
-      // A real session is older than a start time's precision; a younger descendant is
-      // signalled only through its group.
-      await new Promise((r) => setTimeout(r, START_TIME_PRECISION_MS + 100));
       try {
         expect(await manager.killSession('tree-1813')).toBe(true);
 
@@ -1273,6 +1269,25 @@ describe('SessionManager', () => {
       const socket = (client as unknown as { socket: net.Socket }).socket;
       socket.destroy(new Error('transient socket error'));
     }
+
+    // #1813: the teardown signals a session's whole tree, so a session that names this process
+    // would take the test runner's own group with it. Refused, as cleanup and the orphan sweep do.
+    it.skipIf(process.platform === 'win32')("killSession never signals this process's own tree", async () => {
+      const socketPath = path.join(socketDir, 'shellper-self.sock');
+      const shellper = await startMockShellper(socketPath);
+      cleanupFns.push(() => shellper.shutdown());
+      const manager = makeManager();
+      cleanupFns.push(() => manager.shutdown());
+      const client = await manager.reconnectSession('self-test', socketPath, process.pid, (await getProcessStartTime(process.pid))!);
+      expect(client).not.toBeNull();
+      const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+      try {
+        expect(await manager.killSession('self-test')).toBe(false);
+        expect(kill.mock.calls.filter(([, signal]) => signal !== 0 && signal !== undefined)).toEqual([]);
+      } finally {
+        kill.mockRestore();
+      }
+    });
 
     // POSIX-only assertion: admission by the test process's ps / /proc start
     // time and recovery that leaves the socket FILE in place. The Windows

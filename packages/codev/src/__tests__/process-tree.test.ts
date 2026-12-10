@@ -86,15 +86,19 @@ describe('killSessionTree on POSIX', () => {
   });
 
   it('never signals a descendant whose pid another process took after the table read, or one that exited (#1813)', async () => {
-    const table = [
+    const first = [
       { pid: 100, ppid: 1, pgid: 100 },
-      { pid: 101, ppid: 100, pgid: 101 }, // started after the read: its pid was reused
+      { pid: 101, ppid: 100, pgid: 101 }, // its pid is taken by an unrelated process before the second read
       { pid: 102, ppid: 100, pgid: 102 }, // exited: no start time
       { pid: 103, ppid: 100, pgid: 103 }, // still the process the table showed
     ];
+    // The second read shows the truth: 101 now belongs to a process outside the tree, leading a
+    // group of its own id.
+    const second = [first[0], { pid: 101, ppid: 1, pgid: 101 }, first[3]];
     const startTime = vi.fn(async (pid: number) => (pid === 101 ? Date.now() + 60_000 : pid === 102 ? null : STARTED));
     const kill = vi.fn();
-    const result = await killSessionTree(100, { kill, groupTable: async () => table, startTime });
+    const groupTable = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    const result = await killSessionTree(100, { kill, groupTable, startTime });
 
     expect(startTime.mock.calls.map(([pid]) => pid).sort()).toEqual([101, 102, 103]);
     const targets = kill.mock.calls.map(([target]) => target);
@@ -103,11 +107,11 @@ describe('killSessionTree on POSIX', () => {
     expect(targets).not.toContain(-102);
     expect(targets).not.toContain(102);
     expect(targets).toContain(-103);
-    // 101 is still recorded, unsignalled, so the caller's wait reports it if it survives.
+    // 101 is recorded, never signalled: the caller's wait reports it if it is still there.
     expect(result.snapshot.members).toEqual([{ pid: 101, creationTime: expect.any(Number) }, { pid: 103, creationTime: STARTED }]);
   });
 
-  describe('a start time is proof of identity only when clearly older than the read (#1813)', () => {
+  describe('proof that a pid is of the tree (#1813)', () => {
     // macOS reads a start time to the whole second and Linux to whole-second boot time plus
     // ticks, so either can read up to START_TIME_PRECISION_MS early: a process that took a pid
     // after the read, in the same second, can read as started before it.
@@ -117,28 +121,36 @@ describe('killSessionTree on POSIX', () => {
       vi.setSystemTime(NOW);
     });
 
-    it('signals by pid only a descendant older than the read by the precision; a younger one only through a signalled group', async () => {
-      const table = [
+    it('signals a descendant the second read shows under the root, however young: it is of the tree now', async () => {
+      const table = [{ pid: 100, ppid: 1, pgid: 100 }, { pid: 101, ppid: 100, pgid: 101 }, { pid: 102, ppid: 101, pgid: 102 }];
+      const kill = vi.fn();
+      await killSessionTree(100, { kill, groupTable: async () => table, startTime: async () => NOW - 400 });
+      expect(kill.mock.calls.filter(([, s]) => s === 'SIGTERM').map(([target]) => target)).toEqual([-100, -101, -102]);
+    });
+
+    it('signals a descendant reparented into a recorded group by its pid only when its start time is clearly older than the read', async () => {
+      const first = [
         { pid: 100, ppid: 1, pgid: 100 },
-        { pid: 101, ppid: 100, pgid: 101 }, // same second as the read: could be a process that reused 101
-        { pid: 102, ppid: 101, pgid: 101 }, // old, in 101's group, which is not signalled
-        { pid: 103, ppid: 100, pgid: 103 }, // exactly the precision older: proven
-        { pid: 104, ppid: 100, pgid: 104 }, // a millisecond short of it: not proven
-        { pid: 105, ppid: 100, pgid: 100 }, // same second, but in the root's group: reached through it
+        { pid: 101, ppid: 100, pgid: 101 },
+        { pid: 102, ppid: 101, pgid: 101 }, // same second as the read: could be a process that reused 102
+        { pid: 103, ppid: 101, pgid: 101 }, // exactly the precision older: identified
+        { pid: 104, ppid: 101, pgid: 101 }, // a millisecond short of it
       ];
+      // 101 exited; its children were reparented and are still members of its group.
+      const second = [first[0], ...first.slice(2).map((row) => ({ ...row, ppid: 1 }))];
       const starts = new Map([
-        [101, NOW - 400],
-        [102, NOW - 5_000],
+        [101, NOW - 5_000],
+        [102, NOW - 400],
         [103, NOW - START_TIME_PRECISION_MS],
         [104, NOW - START_TIME_PRECISION_MS + 1],
-        [105, NOW - 400],
       ]);
       const kill = vi.fn();
-      const result = await killSessionTree(100, { kill, groupTable: async () => table, startTime: async (pid) => starts.get(pid) ?? null });
+      const groupTable = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+      const result = await killSessionTree(100, { kill, groupTable, startTime: async (pid) => starts.get(pid) ?? null });
 
-      expect(kill.mock.calls.filter(([, s]) => s === 'SIGTERM').map(([target]) => target)).toEqual([-100, -103, 102]);
-      // The young ones are recorded all the same, for the caller's wait.
-      expect(result.snapshot.members.map((m) => m.pid)).toEqual([101, 103, 104, 105, 102]);
+      expect(kill.mock.calls.filter(([, s]) => s === 'SIGTERM').map(([target]) => target)).toEqual([-100, 103]);
+      // The others are recorded all the same, for the caller's wait.
+      expect(result.snapshot.members.map((m) => m.pid)).toEqual([102, 103, 104]);
     });
 
     it('never SIGKILLs at escalation a member whose start time fell in the same second as the read', async () => {
@@ -179,7 +191,8 @@ describe('killSessionTree on POSIX', () => {
 
       expect(groupTable).toHaveBeenCalledTimes(2);
       expect(kill.mock.calls.filter(([, s]) => s === 'SIGTERM').map(([target]) => target)).toEqual([-100, 102]);
-      expect(result.snapshot.members.map((m) => m.pid)).toEqual([104, 102]);
+      // 103 is recorded, never signalled, so the caller's wait reports it if it survives.
+      expect(result.snapshot.members.map((m) => m.pid)).toEqual([103, 104, 102]);
     });
 
     it('reads the second table after the start times', async () => {
@@ -201,6 +214,21 @@ describe('killSessionTree on POSIX', () => {
       await expect(result).rejects.toBeInstanceOf(TreeTableUnreadableError);
       expect(kill.mock.calls).toEqual([[-100, 'SIGTERM'], [-100, 'SIGCONT']]);
     });
+  });
+
+  it('escalates only through the root target its first signal reached (#1813)', async () => {
+    vi.useFakeTimers();
+    const table = [{ pid: 600, ppid: 1, pgid: 600 }, { pid: 601, ppid: 600, pgid: 601 }];
+    // The root and its group are gone; a descendant in a group of its own is still there.
+    const kill = vi.fn((target: number, signal: NodeJS.Signals | 0) => {
+      if ((target === -600 || target === 600) && signal !== 0) throw esrch();
+    });
+    await killSessionTree(600, { kill, escalateAfterMs: 5000, fallbackToPid: true, groupTable: async () => table, startTime: startedLongAgo });
+    kill.mockClear();
+
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(kill.mock.calls.filter(([, s]) => s === 'SIGKILL').map(([target]) => target)).toEqual([-601, 601]);
   });
 
   it('cancels a pending escalation when the caller aborts it', async () => {
