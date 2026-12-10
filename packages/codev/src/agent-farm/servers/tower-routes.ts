@@ -3605,15 +3605,17 @@ const INBOX_DISMISS_MAX_BODY_BYTES = 4 * 1024;
 /**
  * Who asked for a dismissal, for Tower's log line (Issue #2199): the `from` the request names,
  * which `afx inbox dismiss` resolves as `afx send` does, checked with the predicate the send route
- * checks it with. `unknown` when it names none; an unreadable body or an identity that fails the
- * check is logged as `unknown` with why, never copied into the log. The dismissal itself does not
- * depend on any of it.
+ * checks it with. `unknown` when it names none; a body that is not JSON or an identity that fails
+ * the check is logged as `unknown` with why, never copied into the log, and the dismissal goes
+ * ahead. An oversized body is refused before anything is dismissed, as every body reader here
+ * refuses one: rethrown for `handleRequest` to drain and answer (#2161).
  */
 async function dismissCaller(req: http.IncomingMessage): Promise<string> {
   let body: unknown;
   try {
     body = await parseJsonBody(req, INBOX_DISMISS_MAX_BODY_BYTES);
-  } catch {
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
     return 'unknown (the request body could not be read)';
   }
   const from = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).from : undefined;

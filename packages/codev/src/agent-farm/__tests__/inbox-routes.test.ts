@@ -15,7 +15,7 @@ import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as mailbox from '../db/mailbox.js';
 import { handleRequest, handleInboxList } from '../servers/tower-routes.js';
-import { parseJsonBody } from '../utils/server-utils.js';
+import { BodyTooLargeError, parseJsonBody } from '../utils/server-utils.js';
 import type { RouteContext } from '../servers/tower-routes.js';
 
 // The one db seam tower-routes uses: return a real in-memory DB, reseeded per test.
@@ -364,6 +364,20 @@ describe('POST /api/inbox/:id/dismiss — the log line says to whom and by whom 
     expect(line).toMatch(/, by unknown \(the request named an invalid identity\)$/);
     expect(line).not.toContain('spoofed');
     expect(await dismissLog({ from: 42 })).toMatch(/, by unknown \(the request named an invalid identity\)$/);
+  });
+
+  it('an oversized body is refused (413) before anything is dismissed, as every body reader refuses one', async () => {
+    const row = seedHeld();
+    vi.mocked(parseJsonBody).mockRejectedValueOnce(new BodyTooLargeError(4096));
+    const ctx = makeCtx();
+    const res = makeRes();
+    res.write = vi.fn(() => true) as unknown as http.ServerResponse['write'];
+    const req = makeReq('POST', `/api/inbox/${row.id}/dismiss`);
+    (req as unknown as { resume: () => void }).resume = vi.fn();
+    await handleRequest(req, res, ctx);
+    expect(res._statusCode).toBe(413);
+    expect(mailbox.getById(holder.db, row.id)?.status).toBe('held');
+    expect(vi.mocked(ctx.log).mock.calls.map((c) => String(c[1])).filter((m) => m.startsWith('Inbox: dismissed'))).toEqual([]);
   });
 
   it('an unreadable body is logged as unknown, and the dismissal stands', async () => {
