@@ -1005,3 +1005,24 @@ Fixed in the next commit:
 Also: the architect found a stray node-pty `spawn-helper` (pid 75817) from one of my test runs:
 cwd this `packages/codev`, parent launchd, 3 h old, holding `sh -c sleep 300`. I sent one SIGTERM
 and it is gone. Main (with PR 2175's leak fix) is merged before the next push.
+
+### The architect's ruling: by name, not by shell meaning (14:11 UTC)
+
+"STOP growing the lexer." Four rounds on shell cases meant the rule was wrong, not the parser.
+- A key's variable is printed if and only if `CODEV_<KEY>` occurs as a whole word in the
+  command's text, whatever the quoting.
+- Indirect builds get a one-line note and no value.
+
+The lexer and its 24 cases are deleted. `lib/forge-printed-env.ts` now has one whole-word regex,
+the same bounded, device-safe file read, and two notes: unset names, and settings the task cannot
+see.
+
+My readings, sent to the architect to confirm:
+- **The command's text** is the line, the scripts it names, and the `*.sh` helpers those name
+  outside comment lines. Without the helpers, Gitea's `CODEV_REPO` in `_lib.sh` would drop.
+- **Indirect** means `eval`, `${!x}`, or a `.`/`source` line naming no file porch found.
+- **Unset names** are counted outside comment lines, so Gitea's documented `CODEV_SINCE_DATE` is no
+  false note.
+
+Mutants (every key printed; no word boundary; hidden never reported) fail 11, 2 and 2 tests.
+Rebuttals and review updated.

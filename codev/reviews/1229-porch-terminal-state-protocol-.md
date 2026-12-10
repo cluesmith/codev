@@ -171,7 +171,7 @@ Porch requested the `pr` gate after round 1, so every commit below came after th
 - `b4af884ed`: the architect's integration review (REQUEST_CHANGES, two points).
   - **Forge settings in printed commands.** The merge task printed every non-concept forge key into the task text, so an adopter's key holding a token would reach the terminal, Tower's state and logs. The repair's printed `pr-create` line did the same. Both now print only the `CODEV_*` names the command reads (`forgeEnvForPrintedCommand`, now in `lib/forge-printed-env.ts`; rounds 2 and 3 below settled what "reads" means). A name the command reads that nothing sets is named in the task, never printed empty.
   - **The verify task's branch.** It was decided by `context.verify_ask_reason` alone. It now uses `verifyAsked`, the rule `porch done` applies, so a legacy `verify-approval` request with no reason reads "already requested: porch done keeps the request" instead of "nobody is asked". `porch next` itself returns `gate_pending` for that state, so no builder saw the wrong text; the function is consistent anyway, and a test pins both.
-- `692ab5fc2` (round 2) and the round-3 commit: what "reads" means for that scan, below.
+- `692ab5fc2` (round 2), `7cc22a91d` (round 3) and `86c8a6f63` (round 4) refined what "reads" means for that scan. The architect's ruling then replaced the scan with a rule by name (below), and the commit after `86c8a6f63` implements it.
 
 Each has regression tests and a mutation check.
 
@@ -287,6 +287,37 @@ Both reviewers asked for changes. They agreed that the round-3 points were resol
   - unlocated run scripts not reported: 1;
   - depth cut not reported: 1;
   - an option's argument taken as the script: 1.
+
+### The architect's ruling after round 4: by name, not by shell meaning
+
+The architect ruled (2026-12-10, 14:11 UTC): stop growing the lexer. Four rounds on shell cases showed the rule was wrong, not the parser. The leak was printing keys the command never *names*, so:
+- a key's variable is printed **if and only if** `CODEV_<KEY>` occurs as a whole word in the command's text, whatever the quoting or escaping;
+- everything else is never printed;
+- a command that builds a name indirectly gets no value, and the task says so in one line: "This pr-merge command reads forge settings the task cannot see: export them yourself."
+
+Over-inclusion is harmless: a name inside single quotes prints a value the command's own author named. Under-inclusion cannot happen for any spelling that names the variable.
+
+The next commit deletes the lexer (`lexShell`, the word splitter, the path idioms, `unfound` and `truncated`) and its 24 cases. In their place:
+- one whole-word regular expression;
+- the same bounded, device-safe file read;
+- notes for unset names and for hidden reads.
+
+Two readings of the ruling are mine, and the architect has them to confirm:
+- **"The command's text".** It is the command line, each script a word of it names, and each `*.sh` helper such a script names outside a comment line, beside it or in the checkout. A preset's command line is a bare path, and the Gitea preset names `CODEV_REPO` only in its sourced `_lib.sh` (claude's blocking point in round 2), so the command line alone would drop it.
+- **What counts as "indirect".** `eval`, `${!x}`, and a `.`/`source` line naming no file porch found.
+
+The "unset" note counts names outside comment lines only. Gitea's helper documents `CODEV_SINCE_DATE` in a comment, so counting comments would make every Gitea merge task claim an unset variable.
+
+Tests:
+- an unnamed key's value appears nowhere in the task JSON;
+- a key named by `$NAME`, `${NAME}`, inside double quotes, inside single quotes, or bare, is printed;
+- a whole word only (`CODEV_REPOSITORY` does not name `CODEV_REPO`);
+- the indirect cases: the note, and no value;
+- the Gitea preset's `CODEV_REPO`;
+- a script mentioned only in a comment is not read;
+- a device, binary, directory or FIFO is not read.
+
+The three mutants fail 11, 2 and 2 tests: every key printed; no word boundary; hidden never reported.
 
 ## Lessons Learned
 

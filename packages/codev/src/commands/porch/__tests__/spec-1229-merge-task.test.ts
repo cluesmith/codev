@@ -272,12 +272,7 @@ describe('Spec 1229 S7: the merge task names the PR and the head, and only when 
     const head = seedProject(repo);
     // The script reads CODEV_REPO; the command line itself reads CODEV_MERGE_NOTE.
     const script = path.join(path.dirname(repo.checkout), 'merge.sh');
-    // Its comment names the token, and once read it: neither is a read, so the token stays unprinted.
-    fs.writeFileSync(
-      script,
-      '#!/bin/sh\n# CODEV_API_TOKEN is not needed here (it was: --token "$CODEV_API_TOKEN")\n' +
-        'gh pr merge "$CODEV_PR_NUMBER" --repo "$CODEV_REPO" --match-head-commit "$CODEV_PR_HEAD_SHA"\n',
-    );
+    fs.writeFileSync(script, '#!/bin/sh\ngh pr merge "$CODEV_PR_NUMBER" --repo "$CODEV_REPO" --match-head-commit "$CODEV_PR_HEAD_SHA"\n');
     const SECRET = 'tok-SECRET-1229-never-printed';
     writeForgeConfig(repo, {
       'pr-merge': `sh ${script} --note "$CODEV_MERGE_NOTE"`,
@@ -298,7 +293,7 @@ describe('Spec 1229 S7: the merge task names the PR and the head, and only when 
     expect(everything).not.toContain('CODEV_API_TOKEN');
     expect(task.description).not.toContain('does not set');
     expect(task.description).toContain('A hand-written pr-merge override binds the head only if it uses CODEV_PR_HEAD_SHA.');
-    expect(task.description).toContain('The line carries only the forge settings the command reads as shell variables');
+    expect(task.description).toContain('The line carries only the forge settings whose variable the command, or a script it names, names.');
   });
 
   it('a variable the merge command reads that the configuration does not set is named, never printed empty', async () => {
@@ -313,12 +308,12 @@ describe('Spec 1229 S7: the merge task names the PR and the head, and only when 
     expect(task.description).toContain(`CODEV_PR_NUMBER=${PR} CODEV_PR_HEAD_SHA=${head} my-merge --method "$CODEV_MERGE_METHOD"`);
     expect(task.description).not.toContain('CODEV_MERGE_METHOD=');
     expect(task.description).toContain(
-      "The command reads CODEV_MERGE_METHOD, which this workspace's forge configuration does not set: the line above leaves it unset.",
+      "The command names CODEV_MERGE_METHOD, which this workspace's forge configuration does not set: the line above leaves it unset.",
     );
     expect(JSON.stringify(result)).not.toContain('tok-unread');
   });
 
-  it('a script the merge command sources that porch cannot find is named in the task', async () => {
+  it('a merge command that reads forge settings out of porch\'s sight gets the one-line note, and no unnamed value', async () => {
     const repo = realRepo();
     const head = seedProject(repo);
     const script = path.join(path.dirname(repo.checkout), 'merge.sh');
@@ -331,7 +326,7 @@ describe('Spec 1229 S7: the merge task names the PR and the head, and only when 
     const task = only(result.tasks);
     expect(task.description).toContain(`CODEV_PR_NUMBER=${PR} CODEV_PR_HEAD_SHA=${head} sh ${script}`);
     expect(task.description).toContain(
-      'The command hands its environment to "$FORGE_LIB", which porch could not read: a forge setting read only there is not on the line above.',
+      'This pr-merge command reads forge settings the task cannot see: export them yourself.',
     );
     expect(JSON.stringify(result)).not.toContain('tok-unfound');
   });

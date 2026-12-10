@@ -108,7 +108,7 @@ function mergeCommandLine(
   const given = { CODEV_PR_NUMBER: String(pr), CODEV_PR_HEAD_SHA: head };
   const printed = forgeEnvForPrintedCommand(command, forgeConfig, cwd, Object.keys(given));
   const assignments = Object.entries({ ...printed.env, ...given }).map(([key, value]) => `${key}=${shellWord(value)}`);
-  const notes = printedForgeEnvNotes(printed).map((note) => `   ${note}\n\n`).join('');
+  const notes = printedForgeEnvNotes(printed, 'pr-merge').map((note) => `   ${note}\n\n`).join('');
   return { line: [...assignments, command].join(' '), notes };
 }
 
@@ -238,8 +238,7 @@ export async function buildMergeTask(
       merge.notes +
       `   The pr-merge preset passes the head to the forge, which refuses the merge if PR #${pr}'s head is no longer ${head}. ` +
       `A hand-written pr-merge override binds the head only if it uses CODEV_PR_HEAD_SHA. ` +
-      `The line carries only the forge settings the command reads as shell variables ($CODEV_…), in itself or in a script it runs or sources; ` +
-      `a setting read any other way is not printed.\n\n` +
+      `The line carries only the forge settings whose variable the command, or a script it names, names.\n\n` +
       `3. After the merge, porch records nothing that reaches the base. Tell the architect:\n\n` +
       `   afx send architect "Project ${id} complete. PR merged. Ready for cleanup."`,
   });

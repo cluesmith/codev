@@ -30,3 +30,29 @@ Two commits answer this round:
 4. **No-remote and base-branch refusal is absolute, including `porch init`.** **Not changed, and not a regression.** Before this PR, a repository with no remote committed and then failed on `git push -u origin HEAD` at every transition, `init` included (claude said the same at plan review). It now refuses before writing and says porch needs a remote to carry the record. A local-only mode would be a new feature; it is noted as a possible follow-up.
 5. **The forge settings are echoed in the merge command.** My first answer here was N/A: I said the keys are non-secret settings from the committed `.codev/config.json`. **The architect's integration review overruled it, and it is fixed in `b4af884ed`.** An adopter's custom key may hold a token, and the task text reaches the terminal, Tower's state and logs. The merge task and the repair's printed `pr-create` line now carry only the `CODEV_*` names the command reads (`forgeEnvForPrintedCommand`). A name the command reads that nothing sets is named in the task, not printed empty.
 6. **The tree moved during the review.** **Explained:** that was me. I committed codex's fix (`f3646a113`) while the claude lane was still reading. Claude read the fixed `readBuilderPr` and found it consistent with `overview-budget.ts`. The PR head now carries both fixes.
+
+## After the gate: review rounds 2 to 4 on the printed forge settings, and the architect's ruling
+
+After the architect's integration review (the fix to point 5 above), both reviewers ran on each delta. Over rounds 2 to 4, they asked the scan that picks which forge settings a printed command carries to follow shell meaning more closely. They raised:
+- comments and literal names;
+- the stat-then-read window;
+- the Gitea preset's sourced `_lib.sh`;
+- single quotes, escapes and heredocs;
+- computed source paths;
+- Windows paths;
+- `case` arms and shell options.
+
+Each round fixed what it found, and the next found more.
+
+**Rebutted on the architect's ruling (14:11 UTC):** "STOP growing the lexer. Four rounds on shell cases says the rule is wrong, not the parser." The leak was printing keys the command never names. The rule is now by name: a key's variable is printed if and only if `CODEV_<KEY>` occurs as a whole word in the command's text, whatever the quoting. The reviewers' shell-meaning points therefore no longer apply:
+- a single-quoted or heredoc name is printed: harmless, since the author named it;
+- an escaped or commented name is printed: likewise;
+- path resolution, `case` arms and shell options no longer decide anything.
+
+The lexer and its cases are deleted.
+
+Still addressed under the new rule:
+- the Gitea preset's `CODEV_REPO`, through its sourced helper (claude, round 2);
+- the bounded, device-safe read (codex, round 2);
+- no silent loss: `eval`, `${!x}` or an unfound sourced file gets the one-line note "This pr-merge command reads forge settings the task cannot see: export them yourself."
+

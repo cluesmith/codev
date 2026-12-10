@@ -1164,7 +1164,7 @@ export interface RepairApplied {
    * disabled. It carries only the forge settings the command reads (Spec 1229).
    */
   prCreate: string | null;
-  /** What the `pr-create` line leaves out: variables it reads that nothing sets, sources porch could not read. */
+  /** What the `pr-create` line leaves out: variables it names that nothing sets, settings it reads out of porch's sight. */
   prCreateNotes: string[];
 }
 
@@ -1323,7 +1323,7 @@ export async function applyRepair(workspaceRoot: string): Promise<RepairApplied>
     ...Object.entries({ ...printed.env, ...given }).map(([key, value]) => `${key}=${shellWord(value)}`),
     command,
   ].join(' ');
-  return { plan, branch: target.branch, base, title, body, listing, files, commit, push, prCreate, prCreateNotes: printed === null ? [] : printedForgeEnvNotes(printed) };
+  return { plan, branch: target.branch, base, title, body, listing, files, commit, push, prCreate, prCreateNotes: printed === null ? [] : printedForgeEnvNotes(printed, 'pr-create') };
 }
 
 /** What `--apply` did, after the listing: the commit, the push, and the command that opens the PR. */

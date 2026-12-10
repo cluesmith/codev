@@ -1085,12 +1085,12 @@ describe.skipIf(process.platform === 'win32')('porch repair --apply (Spec 1229, 
     expect(applied.prCreate).not.toContain('CODEV_API_TOKEN');
     expect(applied.prCreateNotes).toEqual([]);
     expect(printed).not.toContain('does not set');
-    const notes = printedForgeEnvNotes({ unset: ['CODEV_PR_DRAFT', 'CODEV_PR_REPO'], unfound: ['"$LIB/x.sh"'], truncated: false });
+    const notes = printedForgeEnvNotes({ unset: ['CODEV_PR_DRAFT', 'CODEV_PR_REPO'], hidden: true }, 'pr-create');
     const withNotes = formatRepairApplied({ ...applied, prCreateNotes: notes }).join('\n');
     expect(withNotes).toContain(
-      "The command reads CODEV_PR_DRAFT, CODEV_PR_REPO, which this workspace's forge configuration does not set: the line above leaves them unset.",
+      "The command names CODEV_PR_DRAFT, CODEV_PR_REPO, which this workspace's forge configuration does not set: the line above leaves them unset.",
     );
-    expect(withNotes).toContain('The command hands its environment to "$LIB/x.sh", which porch could not read');
+    expect(withNotes).toContain('This pr-create command reads forge settings the task cannot see: export them yourself.');
     // With pr-create disabled, the body is printed for a PR opened by hand.
     const byHand = formatRepairApplied({ ...applied, prCreate: null }).join('\n');
     expect(byHand).toContain(`pr-create is disabled for this forge: open a PR from porch-repair into main by hand, titled "${applied.title}", with this body:\n\n${applied.body.trimEnd()}`);
