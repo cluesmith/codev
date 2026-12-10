@@ -23,6 +23,8 @@ import {
   HELD_FOR_RELEASE,
   isFirstRunScreen,
   isUnverifiableVerdict,
+  isUnverifiedScreen,
+  REDRAW_REMEDY,
   type FirstRunScreen,
 } from '../hold-verdict.js';
 
@@ -88,6 +90,23 @@ describe('isUnverifiableVerdict (Issue #1482)', () => {
     // The reason is `busy` for every gate hold, so the detail is the whole signal.
     expect(isUnverifiableVerdict('busy', 'no-region-end')).toBe(true);
     expect(isUnverifiableVerdict('busy', 'user-text')).toBe(false);
+  });
+});
+
+describe('isUnverifiedScreen and its remedy (Issue #2164)', () => {
+  it('is the part of the unverifiable class a redraw of the screen can change', () => {
+    expect(isUnverifiedScreen('no-region-end')).toBe(true);
+    expect(isUnverifiedScreen('no-composer-marker')).toBe(true);
+    // An unrecognized app is unverifiable too, but no redraw changes which app it is.
+    expect(isUnverifiableVerdict('no-profile', null)).toBe(true);
+    expect(isUnverifiedScreen(null)).toBe(false);
+    for (const detail of ['user-text', 'recent-input', 'composer-redraw', 'sign-in', undefined]) {
+      expect(isUnverifiedScreen(detail)).toBe(false);
+    }
+  });
+
+  it('names the remedy a person can take: open the terminal once', () => {
+    expect(REDRAW_REMEDY).toMatch(/^open the agent's terminal once/);
   });
 });
 
