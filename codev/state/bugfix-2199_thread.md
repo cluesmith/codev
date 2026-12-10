@@ -110,3 +110,36 @@ no spawn-helper from this worktree.
   sends the identity `afx send` uses; `unknown` when none; an invalid one is never copied).
 - The 21:11 hold is NOT explained and NOT claimed fixed by this PR; the diagnostic is how the next
   occurrence explains itself.
+
+## 2026-12-10 for whoever takes the unexplained hold next
+
+Data (architect, 22:26Z):
+- The five messages held for the idle agy agent were delivered at 22:24:45Z to 22:24:52Z, after 67 minutes, on the same process throughout.
+- Tower logged a browser opening that terminal (replay-snapshot) at 19:29:52Z, 19:36:27Z, 20:12:56Z and 20:24:08Z.
+- Episode 1's pair was delivered 6 s after the 20:12:56Z opening. The 19:36:27Z opening released nothing. Tonight's release had no opening logged before it, but a click into an already-open window leaves no line.
+- The owner connects from devices of different sizes, so an opening resizes the PTY and the app redraws.
+
+Lead, unproven: the app's idle screen, as the mirror holds it, lacks the input row until a full redraw.
+
+Agreed order (architect, 22:27Z): the masked diagnostic in this PR runs first, and nothing more is built on a guess. On the next occurrence the log shows which case it is:
+- **Row absent from the mirror** while the person's screen shows it: find why the mirror and the viewer differ. Both are xterm.js and fed the same bytes. A nudge would only hide this.
+- **Row present but failing an anchor** (cursor parked elsewhere, an unmeasured colour or weight): the fix belongs in agy's gate profile, from a capture.
+
+What a once-per-hold-episode nudge on an idle session would cost (considered, not built):
+1. It would blind the diagnostic. The shape is logged only when no nudge runs, so any version must log the shape first, every episode.
+2. "Idle" needs a definition the gate lacks: no output for longer than a status tick, and no recent input. Otherwise it wiggles an app mid-turn, which was ruled out.
+3. A screen that has no composer when idle, by design (a pager, an unrecognised dialog, agy's trust screen), is wiggled once per episode for as long as it stays like that. That is bounded, but visible.
+4. A wiggle is a visible full redraw. Apps that render inline on the main screen (claude) may reprint their transcript into scrollback on a resize.
+5. It would replace the per-attach arm with one rule (the after-restart case becomes the first episode after adoption). That is simpler, but it drops the "the gate has read a composer since attach" guard.
+
+More facts (architect relaying the other workspace, 22:27Z):
+- **The 22:24:45Z release followed a click by the owner** into that terminal, a window that was already open (so no opening was logged). A click is input to the app: if it tracks the mouse, the click reaches the PTY as a mouse report, and a window of another size also resizes it. Either can make the app redraw or move its cursor.
+- ~~A quota notice as the cause~~: dropped (architect's correction, 22:27:57Z). The notice sits above the input row (notice lines, rule, input row, rule), and it did not exist during the 21:11Z hold. At 21:13Z, held and idle, the tail of the app's output held only reply text, blank lines and a shortcuts footer: no rule lines and no input row.
+
+What stands: an idle screen whose last frames carry no input row, released by a click.
+
+## 2026-12-10 gate approved, merge
+
+- Integration review (architect): one item, that the dismissal log named the caller without its workspace. Fixed in c9ae0b934. Windows run 48660031163 on c9ae0b934 was green, and all 11 GitHub checks passed.
+- The human approved the pr gate at 22:38:09Z (main-219: approve and merge). Merged origin/main (PR #2205, web terminal only, no overlap), ran `porch approve`, and porch wrote its final record. This entry and the follow-up notes above go in on top, then the merge with a merge commit, never squash.
+- What this PR leaves open: the idle agy hold that has no restart behind it. Cause unknown. The masked diagnostic is how its next occurrence names which anchor failed. See "for whoever takes the unexplained hold next" above.
