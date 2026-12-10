@@ -49,3 +49,11 @@ toolbar hint; the #2149 commits touched no docs. So the issue's docs item change
   touched test files rerun and pass (6 jsdom, 8 Chromium).
 - The "repository moved" warnings in both lanes were my own porch commit recording the PR
   (status.yaml only); the "working tree changed" one was my CSS comment fix.
+
+## Gate and merge (2026-12-10)
+
+- All 11 CI checks green on 43b50a5; architect notified; `pr` gate requested.
+- The architect relayed the owner's approval of the `pr` gate for PR #2205 (ruling main-218,
+  22:10:47 UTC: approve and merge). Branch was not behind origin/main. Recorded with
+  `porch approve`, then merged the head porch's merge task named, with a merge commit, once its
+  checks were green and `codev check pr` said CLEAR.
