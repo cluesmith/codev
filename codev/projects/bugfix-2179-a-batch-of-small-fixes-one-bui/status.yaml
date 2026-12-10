@@ -1,0 +1,14 @@
+id: bugfix-2179
+title: a-batch-of-small-fixes-one-bui
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-10T07:22:24.178Z'
+updated_at: '2026-12-10T07:22:24.182Z'
