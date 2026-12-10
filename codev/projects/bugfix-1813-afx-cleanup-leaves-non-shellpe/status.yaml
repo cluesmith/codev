@@ -1,0 +1,23 @@
+id: bugfix-1813
+title: afx-cleanup-leaves-non-shellpe
+protocol: bugfix
+phase: pr
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-10T16:04:44.972Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-10T19:25:39.293Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-10T14:38:42.628Z'
+updated_at: '2026-12-10T19:25:39.294Z'
+pr_history:
+  - phase: pr
+    pr_number: 2194
+    branch: builder/bugfix-1813
+    created_at: '2026-12-10T15:24:59.448Z'
+pr_ready_for_human: false

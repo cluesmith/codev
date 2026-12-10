@@ -13,8 +13,8 @@
  * the census types below.
  *
  * Behaviours each implementation keeps: the POSIX census resolves `[]` when `ps`
- * fails while the Windows census rejects; the POSIX `killTree` signals
- * synchronously, before its promise settles.
+ * fails while the Windows census rejects. Both `killTree`s read the process
+ * table before signalling (POSIX since #1813), so neither signals synchronously.
  */
 
 import type { KillSessionTreeOptions, KillSessionTreeResult, TreeSnapshot, WaitForTreeExitOptions } from '../process-tree.js';

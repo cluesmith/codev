@@ -4,13 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import net from 'node:net';
+import { spawn } from 'node:child_process';
 import { SessionManager, StderrBuffer, getProcessStartTime, isCrashLooping, CRASH_LOOP_WINDOW_MS,
   FAST_CLEAN_EXIT_MS, MAX_FAST_CLEAN_EXITS, isShellperPidReused, type CreateSessionOptions, type ReconnectAuth } from '../session-manager.js';
 import { ShellperProcess, type IShellperPty, type PtyOptions, type ShellperAuth } from '../shellper-process.js';
 import { ShellperClient } from '../shellper-client.js';
 import { isWindows, resetHostPlatformForTests } from '../../lib/platform.js';
 import { testEndpointIn } from './shellper-test-endpoint.js';
-import { stopShellperTrees } from './shellper-tree-teardown.js';
+import { isRunning, killProcessAndGroup, stopShellperTrees } from './shellper-tree-teardown.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 
 // Real-shellper tests are skipped in CI, where the child cannot resolve the
@@ -1075,6 +1076,70 @@ describe('SessionManager', () => {
     }, 20000);
   });
 
+  // Issue #1813: Tower's stop of a session (killSession) must end every process of it. The PTY
+  // child runs in a session of its own, outside the shellper's group, and here it leaves a
+  // descendant that ignores the hangup. Signalling the shellper alone ended the shell, not that
+  // descendant, which kept running with its cwd in the folder. Real shellper.
+  describe.skipIf(skipRealShellper)('killSession ends every process of the session (Issue #1813)', () => {
+    const shellperScript = path.resolve(
+      path.dirname(new URL(import.meta.url).pathname),
+      '../../../dist/terminal/shellper-main.js',
+    );
+
+    it('ends a descendant of the PTY child that the hangup does not end', async () => {
+      const pidFile = path.join(socketDir, 'descendant.pid');
+      const manager = new SessionManager({ socketDir, shellperScript, nodeExecutable: process.execPath });
+      await manager.createSession({
+        sessionId: 'tree-1813',
+        command: '/bin/sh',
+        args: ['-c', `trap '' HUP; sleep 600 & echo $! > ${pidFile}; wait`],
+        cwd: '/tmp',
+        env: { PATH: process.env.PATH || '/usr/bin:/bin' },
+        cols: 80,
+        rows: 24,
+      });
+      shellperPids.add(manager.getSessionInfo('tree-1813')!.pid);
+      const deadline = Date.now() + 5000;
+      while (!fs.existsSync(pidFile) || fs.readFileSync(pidFile, 'utf8').trim() === '') {
+        if (Date.now() > deadline) throw new Error('the PTY child never started its descendant');
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      const descendant = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      try {
+        expect(await manager.killSession('tree-1813')).toBe(true);
+
+        expect(isRunning(descendant)).toBe(false);
+      } finally {
+        if (isRunning(descendant)) killProcessAndGroup(descendant);
+      }
+    }, 20000);
+
+    // The SIGKILL five seconds on is for a tree still running then. Once the wait has seen it
+    // gone, it is called off: by then the group's id names nothing of the session.
+    it('sends no SIGKILL after the session ended within the grace period', async () => {
+      const manager = new SessionManager({ socketDir, shellperScript, nodeExecutable: process.execPath });
+      await manager.createSession({
+        sessionId: 'tree-1813-quick',
+        command: '/bin/sh',
+        args: ['-c', 'sleep 600'],
+        cwd: '/tmp',
+        env: { PATH: process.env.PATH || '/usr/bin:/bin' },
+        cols: 80,
+        rows: 24,
+      });
+      const pid = manager.getSessionInfo('tree-1813-quick')!.pid;
+      shellperPids.add(pid);
+      const kill = vi.spyOn(process, 'kill');
+      try {
+        expect(await manager.killSession('tree-1813-quick')).toBe(true);
+        await new Promise((r) => setTimeout(r, 5500));
+        expect(kill.mock.calls.filter(([, signal]) => signal === 'SIGKILL')).toEqual([]);
+      } finally {
+        kill.mockRestore();
+      }
+    }, 20000);
+  });
+
   // Issue #2176, runnable in CI: the lookup alone, against an in-process
   // shellper. Nothing is killed: the recorded pid is this test process.
   describe('holdsSession of a reconnected session (Issue #2176)', () => {
@@ -1099,7 +1164,9 @@ describe('SessionManager', () => {
   });
 
   describe('killSession', () => {
-    it('kills session and cleans up', async () => {
+    // A real POSIX process stands in for the shellper, so not on a Windows host (where this
+    // POSIX-forced reconnect cannot read a start time and was always refused).
+    it.skipIf(process.platform === 'win32')('kills session and cleans up', async () => {
       // Create a shellper with MockPty
       const socketPath = testEndpointIn(socketDir, 'shellper-kill.sock');
       let mockPty: MockPty | null = null;
@@ -1123,23 +1190,26 @@ describe('SessionManager', () => {
         nodeExecutable: process.execPath,
       });
 
-      // Manually reconnect to register the session
-      const reconnected = await manager.reconnectSession(
-        'kill-test',
-        socketPath,
-        process.pid,
-        Date.now(),
-      );
-
-      if (reconnected) {
+      // The session's pid is a process of the test's own, never this worker: killSession tears
+      // down the whole tree of the pid it is given (#1813).
+      const standIn = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' });
+      try {
+        const reconnected = await manager.reconnectSession(
+          'kill-test',
+          socketPath,
+          standIn.pid!,
+          (await getProcessStartTime(standIn.pid!))!,
+        );
+        expect(reconnected).toBeTruthy();
         expect(manager.listSessions().size).toBeGreaterThan(0);
-        await manager.killSession('kill-test');
+        expect(await manager.killSession('kill-test')).toBe(true);
         expect(manager.listSessions().has('kill-test')).toBe(false);
+        expect(isRunning(standIn.pid!)).toBe(false);
+      } finally {
+        if (isRunning(standIn.pid!)) killProcessAndGroup(standIn.pid!);
+        client.disconnect();
+        shellper.shutdown();
       }
-
-      // Clean up in case reconnect failed
-      client.disconnect();
-      shellper.shutdown();
     });
   });
 
@@ -1224,6 +1294,25 @@ describe('SessionManager', () => {
       const socket = (client as unknown as { socket: net.Socket }).socket;
       socket.destroy(new Error('transient socket error'));
     }
+
+    // #1813: the teardown signals a session's whole tree, so a session that names this process
+    // would take the test runner's own group with it. Refused, as cleanup and the orphan sweep do.
+    it.skipIf(process.platform === 'win32')("killSession never signals this process's own tree", async () => {
+      const socketPath = path.join(socketDir, 'shellper-self.sock');
+      const shellper = await startMockShellper(socketPath);
+      cleanupFns.push(() => shellper.shutdown());
+      const manager = makeManager();
+      cleanupFns.push(() => manager.shutdown());
+      const client = await manager.reconnectSession('self-test', socketPath, process.pid, (await getProcessStartTime(process.pid))!);
+      expect(client).not.toBeNull();
+      const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+      try {
+        expect(await manager.killSession('self-test')).toBe(false);
+        expect(kill.mock.calls.filter(([, signal]) => signal !== 0 && signal !== undefined)).toEqual([]);
+      } finally {
+        kill.mockRestore();
+      }
+    });
 
     // POSIX-only assertion: admission by the test process's ps / /proc start
     // time and recovery that leaves the socket FILE in place. The Windows
@@ -2651,7 +2740,7 @@ describe('crash-loop give-up (Issue #1224)', () => {
     };
   }
 
-  it('SIGTERMs the shellper process group on give-up', () => {
+  it('SIGTERMs the shellper process group on give-up', async () => {
     // Spec 1658: the POSIX branch's group signal; pin the seam on every host.
     // The Windows give-up reaps the session tree instead (process-tree tests).
     forceHostPlatform('linux');
@@ -2679,8 +2768,9 @@ describe('crash-loop give-up (Issue #1224)', () => {
       (manager as any).setupAutoRestart(session, 'giveup-1');
       session.client.emit('exit', { code: 1, signal: null });
 
-      // The whole process group is signalled (negative pid).
-      expect(killed).toContainEqual([-HUSK_PID, 'SIGTERM']);
+      // The whole process group is signalled (negative pid), once the teardown has read the
+      // process table (#1813).
+      await vi.waitFor(() => expect(killed).toContainEqual([-HUSK_PID, 'SIGTERM']));
       // Give-up surfaced as a session-error, and the session was dropped.
       expect(errors.some((m) => m.includes('Max restarts'))).toBe(true);
       expect((manager as any).sessions.has('giveup-1')).toBe(false);

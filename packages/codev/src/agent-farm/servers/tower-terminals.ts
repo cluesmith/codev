@@ -252,13 +252,12 @@ export function __resetStartupReconcileSettledForTest(): void {
   _startupReadyPromise = new Promise<void>((resolve) => { _resolveStartupReady = resolve; });
 }
 
-/** Tear down the terminal module */
-export function shutdownTerminals(): void {
-  if (terminalManager) {
-    terminalManager.shutdown();
-    terminalManager = null;
-  }
+/** Tear down the terminal module. Resolves once its local sessions' teardowns have signalled. */
+export function shutdownTerminals(): Promise<void> {
+  const done = terminalManager ? terminalManager.shutdown() : Promise.resolve();
+  terminalManager = null;
   _deps = null;
+  return done;
 }
 
 // ============================================================================
