@@ -1968,7 +1968,7 @@ State lives in `codev/projects/<id>-<name>/status.yaml` (atomic writes via tmp +
 Key fields:
 - `phase` — Current protocol phase (specify, plan, implement, review)
 - `plan_phases` / `current_plan_phase` — For phased protocols, tracks per-plan-phase progress
-- `gates` — `Record<gate_name, {status: pending|approved, requested_at?, approved_at?}>`
+- `gates` — `Record<gate_name, {status: pending|approved, requested_at?, approved_at?, pr?}>`; `pr` is the PR the gate decides, stamped from the last `pr_history` entry by `requestGate` (`porch/gate-request.ts`), the one function every request site calls
 - `iteration` — Current build-verify iteration (1-based)
 - `build_complete` — Has the build finished this iteration?
 - `history` — Audit trail of all iterations with review results
@@ -1986,6 +1986,24 @@ Gates are human approval checkpoints between phases:
 5. Next `porch next` call detects approved gate → advances to next phase
 
 **Pre-approved artifacts**: Specs/plans with YAML frontmatter (`approved: <date>`, `validated: [models]`) auto-approve the corresponding gate, skipping build-verify for that phase.
+
+#### Records reach the base through the PR (Spec 1229)
+
+`status.yaml` is committed and pushed on the builder's branch at every state change, so it reaches the base branch only inside the PR's merge. The rule that follows: **nothing a merge needs is written after it.**
+
+- **Merge last.** After the merge-deciding gate is approved, `porch next` writes the final record (`protocol complete`, or SPIR/ASPIR's `verified`) and pushes it. Only then does it hand the merge task (`porch/merge-task.ts`). The task names the PR and the head SHA, and it is refused while the local head, the push remote's tip and the forge's `headRefOid` disagree. The `pr-merge` presets bind the head through `CODEV_PR_HEAD_SHA` (GitHub `--match-head-commit`, GitLab `--sha`, Gitea `head_commit_id` through `tea api`). A project whose PR already reads merged gets `complete` and no task.
+- **SPIR/ASPIR verify before the merge.** `verify` is the builder showing the PR's head running. The human's `verify-approval` is requested only when `context.verify_ask_reason` is set (`porch verify <id> --ask`). Otherwise `porch done` writes `phase: verified` and `verify_skip_reason: not requested` in one commit and never touches the gate. `porch/verify-outcome.ts` answers every verify question for status, next, done, approve and verify.
+- **Post-merge facts are read, never stored.** `porch done --merged` writes nothing. A write made after the PR reads merged still lands on the branch, and `porch/post-merge-notice.ts` says on stderr that the write will not reach the base. Merged, closed and deployed are read from the forge.
+- **Readers judge a gate by its PR.** `lib/pr-state.ts` (pure) holds the display rule. A pending, requested gate is waiting unless a successful forge read says its PR is closed, or merged with the gate ending at the merge. A `pr` gate always ends at the merge. Any other gate ends only if it was requested at least 5 min before `mergedAt`. A failed read is shown as `PR state not checked: <reason>`, never hidden. `lib/pr-state-read.ts` is the one bounded, never-throwing `pr-view` read. `porch pending`, `porch status`, the overview, `afx status`, the machine read, the builder card and the attention list all apply the same rule.
+- **Where a write may land** (`porch/git-target.ts`, `resolveWriteTarget`). Before any write, porch refuses the following, and writes nothing:
+  - a detached HEAD;
+  - a checkout with no remote;
+  - a checkout where no remote records a default branch (the refusal prints the offline `git symbolic-ref` fix and the online `set-head` fix);
+  - a branch that is a default branch recorded by any remote;
+  - a push remote of `.`.
+  It pushes to the branch's push remote by git's precedence (`pushRemote`, `pushDefault`, `branch.<b>.remote`, `origin`). It passes `-u` only when `<b>@{upstream}` does not resolve, so a fork's upstream is never rewritten.
+- **Tests and real IO.** Under vitest, porch's git calls and forge reads are off unless `CODEV_PORCH_TEST_REAL_IO=1` (`lib/real-io.ts`). Every git-effect test sets it and runs against temporary bare remotes. The fake forge for those tests is `__tests__/helpers/scratch-forge.ts`.
+- **`porch repair [--apply]`** (`porch/repair.ts`) is the one path for records stranded before this rule existed. The dry run reads and fetches only. It either restores the newest branch record byte for byte, finishes one that holds no open ask, or writes a `verified` record with `context.repair`. Anything it cannot tie to exactly one merged PR, or whose verify may still be under way, is left alone and listed with the reason. `--apply` runs only on a clean branch at the base's live tip. It makes one commit, pushes, and prints the `pr-create` command for a human to run.
 
 #### Build-Verify Cycle
 
@@ -2020,6 +2038,11 @@ Three layers exist because each addresses a concrete failure mode:
 | `porch/plan.ts` | Plan phase extraction and advancement |
 | `porch/index.ts` | CLI commands (status, init, approve) |
 | `porch/types.ts` | Type definitions (ProjectState, PorchTask, etc.) |
+| `porch/git-target.ts` | Where a state write may land: base guard, push remote |
+| `porch/merge-task.ts` | The head-bound merge task |
+| `porch/verify-outcome.ts` | SPIR/ASPIR verify: asked, outcome, status line, refusals |
+| `porch/repair.ts` | `porch repair`: listing and `--apply` |
+| `lib/pr-state.ts`, `lib/pr-state-read.ts` | Gate display rule; the bounded forge PR-state read |
 
 ### 6. Tower Startup Sequence
 
@@ -2412,6 +2435,15 @@ All interactions with the repository hosting platform (GitHub by default) are ro
 **21 concepts** (`KNOWN_CONCEPTS`): `issue-view`, `pr-list`, `issue-list`, `issue-search`, `issue-comment`, `pr-exists`, `recently-closed`, `recently-merged`, `user-identity`, `team-activity`, `on-it-timestamps`, `pr-create`, `pr-merge`, `pr-search`, `pr-view`, `pr-diff`, `auth-status`, `repo-archive`, `commit-checks`, `workflow-runs`, `overview-bundle`.
 
 **How the overview fetches (Spec 1647).** `OverviewCache` (`src/agent-farm/servers/overview.ts`) fills the overview's four forge-backed sections either **bundled**, with `overview-bundle` called once per half per workspace (input `CODEV_OVERVIEW_SECTIONS`: `open` returns `{prs, issues}`, `recent` returns `{recentlyClosed, recentlyMerged}` and also takes `CODEV_SINCE_DATE`; each section an array under its constituent's contract or `null` when that section alone failed), or with the **four calls** `pr-list`, `issue-list`, `recently-closed` and `recently-merged`, each cached on its own. `resolveOverviewPlan()` in `src/lib/forge.ts` decides from configuration alone, never as a runtime fallback: bundled when `overview-bundle` resolves to a command and either the project overrides it or no constituent is overridden or disabled. gitlab, gitea, linear and jira disable `overview-bundle`, the hybrids for correctness, since their issues come from the tracker. The bundle is two plain cache entries on the same `cachedFetch` path as the four calls: the `open` half at the list TTL, invalidatable, and the `recent` half at the search TTL, which `invalidate()` never touches; the half is part of the single-flight key. A failed half blanks its two sections until the failure window passes, or after a rate limit until the suspension lifts; it is never retried as separate calls. `src/lib/overview-budget.ts` is the dependency-free owner of the TTLs, the invalidation debounce and `projectHourlyForgeCalls()`; the cache and `codev doctor`'s `overview` line read the same numbers, so the projected calls per hour cannot drift from what the cache does. **Shared builds (#2036).** Building is synchronous filesystem work on Tower's event loop (config re-reads, builder discovery, artifact scans; about 20 ms for a large workspace), and an `overview-changed` broadcast makes every connected window ask for the same workspace at once. `getOverview` therefore shares a build per workspace and active set while it is in flight and for `SHARED_BUILD_REUSE_MS` (1 s) after it settles. Sharing only the in-flight build does nothing, because with the forge sections in memory the build has no real asynchronous gap. `invalidate()` and every `overview-changed` broadcast (`tower-server.ts` `broadcastNotification` → `dropSharedBuilds()`, which also drops the site agents read's build, Spec 2045) drop all shared builds, so the refetch a broadcast triggers always builds from state after the change. Each caller gets its own copy of the top level and the builder rows, which `handleOverview` enriches per request.
+
+**Gate PR state (Spec 1229).** The overview judges each live builder's waiting gate with the same rule as porch (`lib/pr-state.ts`), in `applyGatePrOverlay`. The PR's state comes from four sources, tried in this order:
+
+1. the open-PR list already fetched;
+2. the recently-merged list already fetched;
+3. a per-Tower PR-state cache;
+4. only then one `pr-view` (`readPrState`), single-flight per workspace and PR, on the backend's `pr-view` budget.
+
+The cache keeps `merged` and `open` answers for the Tower process, and keeps `closed` until the PR is back in the open list. A failed read is kept for one list period. While the budget is suspended, no read is made and the state is `rate-limited until <T>`. So each builder PR costs at most one `pr-view` per Tower run, the bound `codev doctor`'s `overview` line states (`describePrViewBound`). The overlay also sets `blocked`, `blockedGate`, `prReady`, `pr.state` and `pr.merged` (the forge's word), plus `gatePrNote` and `prGatePr`. The builder card, the attention list, `afx status` and the machine read take those fields rather than reading the file again. `peekForgeFacts` exposes the cache without dispatching a read.
 
 **Environment variables**: Each concept receives `CODEV_*` env vars (e.g., `CODEV_ISSUE_NUMBER`, `CODEV_PR_NUMBER`) that the command uses to parameterize its output.
 

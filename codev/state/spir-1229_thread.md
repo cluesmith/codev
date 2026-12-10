@@ -835,3 +835,28 @@ scans both trees' protocols and roles.
 Repo-wide grep after the edits: the hits left are intentional (`codev check deploy`'s "after
 merging", the porch skill's `--merged` no-op row, historical analyses, release notes, specs, and
 porch's own `--merged` handling and its tests).
+
+## 2026-12-10 ~12:35 UTC: Review phase
+
+Context refreshed at enter:review. The architect's 12:26 word arrived as the refresh ran: the
+14-day extension to synthesised records stands, the shared verify-before-merge file is approved,
+and the review must carry a "Changes from the spec's wording" section listing every call made
+along the way, each with one line of why.
+
+Wrote `codev/reviews/1229-porch-terminal-state-protocol-.md`. Its "Changes from the spec's
+wording" lists the architect's eight items first (Idle note, dropped real-gh test, ruling C, the
+14-day rule and its extension, the one-merged-PR tie, the one-line PR body, refusing a branch
+behind the tip, the shared verify file), then seven smaller calls from the thread (`-u`, contract
+11's reading, the stranded narrowing, the base-edited guard, the strict unreadable remote, PIR's
+unbound merge block, rollback dropping the skip). S16 is left unticked: on this repository it
+needs the repair PR, the owner's call after the merge.
+
+Governance routing (update-arch-docs, diff mode):
+- hot `arch-critical.md`: "Nothing a merge needs is written after it". To stay at 10 facts I
+  demoted "CLAUDE.md and AGENTS.md MUST stay byte-identical", which arch.md Invariant 4 and
+  CLAUDE.md's own body already state.
+- cold `arch.md`: porch's "Records reach the base through the PR" subsection, `gates.pr`, new key
+  files; the overview's gate PR-state overlay beside the Spec 1647 fetch paragraph.
+- cold `lessons-learned.md`: the ephemeral-branch lesson and the preview-before-apply lesson
+  (Protocol Orchestration); real git for git-effect claims (Testing).
+hot-tier, governance-sweep, spec-1280 measurement and review-prompt-routing tests: 54/54 pass.
