@@ -504,3 +504,16 @@ Touched suites (porch directory, both Spec 1470 drivers, the presets, forge, doc
 59 files, 1106 of 1107 passed. The one failure was my own new test's fixture (a dangling symref,
 which git skips, so porch refused for "no default branch" instead of the throw the test meant);
 fixed, and that file then passed 20/20.
+
+### Step 6 follow-up: the real `gh` check dropped (architect main, 09:55 UTC)
+
+The architect ruled: drop the test that ran the real `gh pr merge --help`. A unit test should not
+depend on which gh a machine has, and a skip would hide exactly what it is there for. The flag's
+absence already fails loudly where it matters, because the merge command errors on an unknown
+flag and never merges another head. The GitHub preset's comment now records the check by hand:
+`--match-head-commit` is present in gh 2.102.0 (2026-09-30), checked 2026-12-10. The presets
+test is down to 7 cases, all stubbed.
+
+A `codev doctor` line for "your gh is too old for head-bound merges" is not added: I do not know
+which gh release introduced the flag, so the minimum version would be a guess. It goes in the
+review as a possible follow-up.

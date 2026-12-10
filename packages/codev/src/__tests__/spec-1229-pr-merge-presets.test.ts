@@ -4,12 +4,13 @@
  *
  * Each preset runs for real under `sh`, with recording stubs of `gh`, `glab` and `tea` first on
  * PATH: the argument lists (and Gitea's request body) are what the stubs received. POSIX only,
- * as the `codev check` stub tests are. The one real-`gh` check reads `gh pr merge --help` in an
- * empty config directory, with no network and no account.
+ * as the `codev check` stub tests are. No real forge CLI runs: which `gh` a machine has is not
+ * this code's behaviour. The gh version `--match-head-commit` was verified against is recorded
+ * in the GitHub preset.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -133,17 +134,5 @@ posix('Spec 1229 S8: pr-merge presets bind the head when CODEV_PR_HEAD_SHA is se
   withJq('Gitea fails when tea api itself fails', () => {
     const failed = runPreset('gitea', { head: HEAD, exit: 2 });
     expect(failed.status).toBe(1);
-  });
-
-  const withGh = onPath('gh') ? it : it.skip;
-
-  withGh('the real gh pr merge --help lists --match-head-commit', () => {
-    const home = path.join(root, 'gh-home');
-    fs.mkdirSync(home, { recursive: true });
-    const help = execFileSync('gh', ['pr', 'merge', '--help'], {
-      encoding: 'utf-8',
-      env: { PATH: process.env.PATH ?? '', HOME: home, GH_CONFIG_DIR: home, GH_NO_UPDATE_NOTIFIER: '1', GH_PROMPT_DISABLED: '1' },
-    });
-    expect(help).toContain('--match-head-commit');
   });
 });
