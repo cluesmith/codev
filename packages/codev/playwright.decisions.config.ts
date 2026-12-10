@@ -1,8 +1,8 @@
 /**
- * Playwright configuration for the Decisions tab suite (Spec 1819) and the workspace SVG suite
- * (#2084), and nothing else.
+ * Playwright configuration for the Decisions tab suite (Spec 1819), the workspace SVG suite (#2084)
+ * and the file viewer suite (#2055), and nothing else.
  *
- * Both suites write files, so they never touch the repository workspace: they run without the
+ * These suites write files, so they never touch the repository workspace: they run without the
  * default config's global setup (which activates the repository workspace on the test Tower and
  * starts an architect shell there) and drive only throwaway `mkdtemp` workspaces, which need
  * no activation. The default config ignores both, so they run only through this file.
@@ -14,7 +14,7 @@
 
 import path from 'node:path';
 import { defineConfig } from '@playwright/test';
-import base, { DECISIONS_SUITE, WORKSPACE_SVG_SUITE } from './playwright.config.js';
+import base, { DECISIONS_SUITE, FILE_VIEWER_SUITE, WORKSPACE_SVG_SUITE } from './playwright.config.js';
 import { emptyUsageHome } from './src/agent-farm/__tests__/e2e/usage-home-env.js';
 
 // The Tower this config starts must share nothing with a live one, so refuse before it starts:
@@ -35,7 +35,7 @@ for (const name of ['CODEV_AGENT_FARM_DIR', 'SHELLPER_SOCKET_DIR']) {
 
 export default defineConfig({
   ...base,
-  testMatch: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE],
+  testMatch: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE],
   testIgnore: [],
   globalSetup: undefined,
   // Always start a fresh Tower with the environment checked above. A server already listening on

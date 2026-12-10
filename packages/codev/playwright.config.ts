@@ -38,6 +38,12 @@ export const DECISIONS_SUITE = '**/decisions-tab.test.ts';
 export const WORKSPACE_SVG_SUITE = '**/bugfix-2084-workspace-svg.test.ts';
 
 /**
+ * The file viewer suite (#2055) writes throwaway workspaces too, and drives no activated one, so it
+ * runs through `playwright.decisions.config.ts` with the Decisions tab suite.
+ */
+export const FILE_VIEWER_SUITE = '**/bugfix-2055-viewers-through-prefix.test.ts';
+
+/**
  * The Peers panel suite and the held-count suite (Spec 1967) run only through
  * `playwright.peers.config.ts`, which starts a fresh Tower on a throwaway port with directories of
  * its own. Both route-mock what they assert, but the page comes from whatever Tower serves it, and
@@ -63,7 +69,7 @@ export const CONVERSATION_SUITE = '**/spec-2136-conversation.test.ts';
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, CONVERSATION_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, CONVERSATION_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',
