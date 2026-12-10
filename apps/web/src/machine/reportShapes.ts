@@ -30,7 +30,7 @@ function shape(fields: Record<string, Check>): Check {
 }
 
 const isNeedsInput = shape({
-  kind: oneOf('permission', 'question', 'other'),
+  kind: oneOf('permission', 'question', 'other', 'dialog'),
   tool: optional(isString),
   summary: optional(isString),
 });

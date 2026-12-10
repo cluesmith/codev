@@ -134,6 +134,23 @@ export interface DashboardState {
   copyOf?: WorkspaceCopyOf | null;
 }
 
+// --- Session process not seen to end (Issue #2176) ---
+
+/**
+ * A terminal Tower stopped whose session process (its shellper) was still running after the
+ * kill: `afx workspace stop` (`sessionProcessesNotEnded` on the deactivate response) and
+ * `DELETE /api/terminals/:id` (the 200 body; 204 when it ended) report it instead of success.
+ */
+export interface SessionProcessNotEnded {
+  terminalId: string;
+  /** The shellper's pid. */
+  pid: number;
+  /** Set by `afx workspace stop`, which knows each terminal's role. */
+  kind?: 'architect' | 'builder' | 'shell';
+  /** The architect's name, or the builder's or shell's id; set with `kind`. */
+  name?: string;
+}
+
 // --- Terminal Entry (returned by tower routes) ---
 
 export interface TerminalEntry {
@@ -1588,8 +1605,29 @@ export interface PeerLogResponse {
 export interface TunnelStatus {
   /** False for a deregistered registration, whose credentials stay on disk (Issue #1871). */
   registered: boolean;
-  state: 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'error';
+  /**
+   * `displaced` (issue #2180): another Tower signed in with this registration; this one waits and
+   * tries again on a slow curve (15 min, 30 min, then every 60), not the normal back-off.
+   */
+  state: 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'displaced' | 'error';
   uptime: number | null;
+  /**
+   * Issue #2180: connections in a row the service closed within a minute of sign-in, and when the
+   * first signed in (ISO); null while the link is not flapping. Absent from a Tower that predates it.
+   */
+  flapping?: { closes: number; since: string } | null;
+  /**
+   * Issue #2180: since when another Tower's sign-in displaced this one (ISO), and the slow
+   * retries it has made since; null once a connection lasts, or never displaced.
+   */
+  displaced?: { since: string; tries: number } | null;
+  /** When the client tries to connect next (ISO), while it waits to; null otherwise. */
+  nextAttemptAt?: string | null;
+  /**
+   * Issue #2180: what is wrong with the cloud connection, in words and with the remedy (displaced,
+   * rate limited, flapping); null when nothing is. Absent from a Tower that predates it.
+   */
+  notice?: string | null;
   towerId: string | null;
   /** The cloud's slug: the routing identity in `/t/<slug>/` (Issue #1871). */
   towerName: string | null;

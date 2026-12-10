@@ -2,11 +2,12 @@
  * Unit tests for tower-instances.ts (Spec 0105 Phase 3)
  *
  * Tests: registerKnownWorkspace, getKnownWorkspacePaths, getInstances,
- * getDirectorySuggestions, launchInstance, killTerminalWithShellper, stopInstance,
+ * getDirectorySuggestions, launchInstance, stopTerminal, stopInstance,
  * initInstances / shutdownInstances lifecycle.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
+import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,8 +21,8 @@ import {
   getDirectorySuggestions,
   launchInstance,
   addArchitect,
-  killTerminalWithShellper,
   stopInstance,
+  stopTerminal,
   removeArchitect,
   waitForTerminalExit,
   type InstanceDeps,
@@ -53,6 +54,17 @@ const {
     // are unaffected; the liveness-gate tests flip it per-case. The real
     // implementation is covered in tower-utils.test.ts.
     mockSiblingRegistrationIsLive: vi.fn().mockReturnValue(true),
+  };
+});
+
+// Issue #2176: the stale-state branch's identity match and reap, real by default; a test that
+// needs a leftover session process stubs them once.
+vi.mock('../servers/architect-session-holder.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../servers/architect-session-holder.js')>();
+  return {
+    ...actual,
+    findOwnArchitectShellpers: vi.fn(actual.findOwnArchitectShellpers),
+    reapShellpers: vi.fn(actual.reapShellpers),
   };
 });
 
@@ -1020,13 +1032,13 @@ describe('tower-instances', () => {
   });
 
   // =========================================================================
-  // killTerminalWithShellper
+  // stopTerminal
   // =========================================================================
 
-  describe('killTerminalWithShellper', () => {
+  describe('stopTerminal', () => {
     it('returns false when module is not initialized', async () => {
       const manager = { getSession: vi.fn(), killSession: vi.fn() } as any;
-      const result = await killTerminalWithShellper(manager, 'term-1');
+      const result = (await stopTerminal(manager, 'term-1', 'test')).found;
       expect(result).toBe(false);
     });
 
@@ -1035,7 +1047,7 @@ describe('tower-instances', () => {
       initInstances(deps);
 
       const manager = { getSession: vi.fn().mockReturnValue(null), killSession: vi.fn() } as any;
-      const result = await killTerminalWithShellper(manager, 'term-1');
+      const result = (await stopTerminal(manager, 'term-1', 'test')).found;
       expect(result).toBe(false);
     });
 
@@ -1048,7 +1060,7 @@ describe('tower-instances', () => {
         killSession: vi.fn().mockReturnValue(true),
       } as any;
 
-      const result = await killTerminalWithShellper(manager, 'term-1');
+      const result = (await stopTerminal(manager, 'term-1', 'test')).found;
       expect(result).toBe(true);
       expect(manager.killSession).toHaveBeenCalledWith('term-1');
     });
@@ -1068,7 +1080,7 @@ describe('tower-instances', () => {
         killSession: vi.fn().mockReturnValue(true),
       } as any;
 
-      const result = await killTerminalWithShellper(manager, 'term-1');
+      const result = (await stopTerminal(manager, 'term-1', 'test')).found;
       expect(result).toBe(true);
       expect(mockShellperKill).toHaveBeenCalledWith('shep-1');
       expect(manager.killSession).toHaveBeenCalledWith('term-1');
@@ -1389,7 +1401,7 @@ describe('tower-instances', () => {
       // The explicit-delete loop MUST come BEFORE the kill loops (otherwise
       // the architect name lookup race re-emerges via a different path).
       const deleteIdx = fnBody.indexOf('setArchitectByName(name, null)');
-      const killArchIdx = fnBody.indexOf('killTerminalWithShellper(manager, terminalId)');
+      const killArchIdx = fnBody.indexOf('stopTerminal(manager, terminalId, what)');
       expect(deleteIdx).toBeGreaterThan(-1);
       expect(killArchIdx).toBeGreaterThan(-1);
       expect(deleteIdx).toBeLessThan(killArchIdx);
@@ -1519,7 +1531,7 @@ describe('tower-instances', () => {
         shells: new Map(),
       });
 
-      // killSession throws → propagates up through killTerminalWithShellper →
+      // killSession throws → propagates up through stopTerminal →
       // out of stopInstance → BUT the `finally` should still run.
       const mockManager = {
         getSession: vi.fn().mockReturnValue({ pid: 42, shellperBacked: false }),
@@ -1539,6 +1551,201 @@ describe('tower-instances', () => {
 
       // The flag must NOT be left in the set after the throw.
       expect(isIntentionallyStopping('/project/path')).toBe(false);
+    });
+  });
+
+  // =========================================================================
+  // Issue #2176 — removing an architect ends its session, or keeps it registered
+  // =========================================================================
+
+  // A real session process the stand-in session manager's kill never ends.
+  let standIn: ChildProcess;
+  beforeAll(() => {
+    standIn = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' });
+  });
+  /** The pid of a process that has just exited, taken right before use to keep pid reuse unlikely. */
+  async function exitedPid(): Promise<number> {
+    const gone = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
+    await new Promise((r) => gone.once('exit', r));
+    return gone.pid!;
+  }
+  afterAll(() => {
+    standIn.kill('SIGKILL');
+  });
+
+  describe('Issue #2176 — removeArchitect ends the session or keeps the architect', () => {
+    const sibling = { pid: 0, shellperBacked: true, shellperSessionId: 'shep-sibling' };
+    beforeEach(() => {
+      sibling.pid = standIn.pid!;
+    });
+
+    function siblingSetup(shellperManager: { holdsSession: (id: string) => boolean; killSession: (id: string) => Promise<boolean> }) {
+      const workspaceTerminals = new Map();
+      workspaceTerminals.set('/project/path', {
+        architects: new Map([['main', 'arch-main'], ['ob-refine', 'arch-sibling']]),
+        builders: new Map(),
+        shells: new Map(),
+      });
+      const manager = { getSession: vi.fn().mockReturnValue(sibling), killSession: vi.fn().mockReturnValue(true) };
+      const deps = makeDeps({
+        workspaceTerminals,
+        getTerminalManager: vi.fn().mockReturnValue(manager) as any,
+        shellperManager: shellperManager as any,
+      });
+      initInstances(deps);
+      return { workspaceTerminals, manager, deps };
+    }
+    const architectRowDeletes = () =>
+      mockDbPrepare.mock.calls.filter(([sql]) => String(sql).startsWith('DELETE FROM architect'));
+
+    it('ends the sibling through the session manager by its shellper session id, then removes it', async () => {
+      const shellperManager = { holdsSession: vi.fn().mockReturnValue(true), killSession: vi.fn().mockResolvedValue(true) };
+      const { workspaceTerminals, manager, deps } = siblingSetup(shellperManager);
+
+      const result = await removeArchitect('/project/path', 'ob-refine');
+
+      expect(result).toEqual({ success: true });
+      expect(shellperManager.killSession).toHaveBeenCalledWith('shep-sibling');
+      expect(manager.killSession).toHaveBeenCalledWith('arch-sibling');
+      expect(workspaceTerminals.get('/project/path')?.architects.has('ob-refine')).toBe(false);
+      expect(deps.deleteTerminalSession).toHaveBeenCalledWith('arch-sibling');
+      expect(architectRowDeletes()).toHaveLength(1);
+    });
+
+    it('refuses and tears nothing down when the session manager does not hold the session', async () => {
+      const shellperManager = { holdsSession: vi.fn().mockReturnValue(false), killSession: vi.fn() };
+      const { workspaceTerminals, manager, deps } = siblingSetup(shellperManager);
+
+      const result = await removeArchitect('/project/path', 'ob-refine');
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain(`not removed: Tower no longer holds its session process (pid ${standIn.pid})`);
+      expect(result.error).toMatch(/stays registered\. .*retry 'afx workspace remove-architect ob-refine'/);
+      expect(shellperManager.killSession).not.toHaveBeenCalled();
+      expect(manager.killSession).not.toHaveBeenCalled();
+      expect(workspaceTerminals.get('/project/path')?.architects.get('ob-refine')).toBe('arch-sibling');
+      expect(deps.deleteTerminalSession).not.toHaveBeenCalled();
+      expect(architectRowDeletes()).toHaveLength(0);
+    });
+
+    it('keeps the registration when the session process is not seen to end', async () => {
+      const shellperManager = { holdsSession: vi.fn().mockReturnValue(true), killSession: vi.fn().mockResolvedValue(false) };
+      const { manager, deps } = siblingSetup(shellperManager);
+
+      const result = await removeArchitect('/project/path', 'ob-refine');
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain(`could not confirm that its session process (pid ${standIn.pid}) ended`);
+      expect(result.error).toMatch(/stays registered; retry 'afx workspace remove-architect ob-refine'/);
+      expect(manager.killSession).toHaveBeenCalledWith('arch-sibling');
+      expect(deps.deleteTerminalSession).not.toHaveBeenCalled();
+      expect(architectRowDeletes()).toHaveLength(0);
+    });
+
+    it('removes an architect whose unheld session process is already gone', async () => {
+      sibling.pid = await exitedPid();
+      const shellperManager = { holdsSession: vi.fn().mockReturnValue(false), killSession: vi.fn().mockResolvedValue(false) };
+      const { deps } = siblingSetup(shellperManager);
+
+      const result = await removeArchitect('/project/path', 'ob-refine');
+
+      expect(result).toEqual({ success: true });
+      expect(deps.deleteTerminalSession).toHaveBeenCalledWith('arch-sibling');
+      expect(architectRowDeletes()).toHaveLength(1);
+    });
+  });
+
+  // =========================================================================
+  // Issue #2176 — workspace stop and a terminal's stop name a session process they did not end
+  // =========================================================================
+
+  describe('Issue #2176 — stops that do not see the session process end say so', () => {
+    /** Terminals by id, each shellper-backed; `kills` maps a shellper session id to what its kill returns. */
+    function stopSetup(sessions: Record<string, { pid: number; shellperSessionId: string }>, kills: Record<string, boolean>) {
+      const workspaceTerminals = new Map();
+      workspaceTerminals.set('/project/path', {
+        architects: new Map([['main', 'arch-main']]),
+        builders: new Map(),
+        shells: new Map([['shell-1', 'term-shell']]),
+      });
+      const manager = {
+        getSession: vi.fn((id: string) => (sessions[id] ? { ...sessions[id], shellperBacked: true } : undefined)),
+        killSession: vi.fn().mockReturnValue(true),
+      };
+      const shellperManager = { killSession: vi.fn(async (id: string) => kills[id]) };
+      const deps = makeDeps({
+        workspaceTerminals,
+        getTerminalManager: vi.fn().mockReturnValue(manager) as any,
+        shellperManager: shellperManager as any,
+      });
+      initInstances(deps);
+      return { workspaceTerminals, manager, shellperManager, deps };
+    }
+    const errorLines = (deps: InstanceDeps) =>
+      vi.mocked(deps.log).mock.calls.filter(([level]) => level === 'ERROR').map(([, message]) => message);
+
+    it('workspace stop goes on, and names the session process that outlived its kill', async () => {
+      const gonePid = await exitedPid();
+      const { workspaceTerminals, manager, deps } = stopSetup(
+        {
+          'arch-main': { pid: standIn.pid!, shellperSessionId: 'shep-main' },
+          'term-shell': { pid: gonePid, shellperSessionId: 'shep-shell' },
+        },
+        { 'shep-main': false, 'shep-shell': true },
+      );
+
+      const result = await stopInstance('/project/path');
+
+      expect(result.success).toBe(true);
+      expect(result.stopped).toEqual([standIn.pid, gonePid]);
+      expect(result.sessionProcessesNotEnded).toEqual([
+        { terminalId: 'arch-main', pid: standIn.pid, kind: 'architect', name: 'main' },
+      ]);
+      expect(errorLines(deps)).toEqual([
+        `Stopping /project/path, architect 'main': terminal arch-main was stopped, but its session process (pid ${standIn.pid}) was not seen to end`,
+      ]);
+      // The rest of the stop is unchanged.
+      expect(manager.killSession).toHaveBeenCalledWith('arch-main');
+      expect(manager.killSession).toHaveBeenCalledWith('term-shell');
+      expect(workspaceTerminals.has('/project/path')).toBe(false);
+      expect(deps.deleteWorkspaceTerminalSessions).toHaveBeenCalled();
+    });
+
+    it('workspace stop names nothing when an unheld session process is already gone', async () => {
+      const { deps } = stopSetup(
+        { 'arch-main': { pid: await exitedPid(), shellperSessionId: 'shep-main' } },
+        { 'shep-main': false },
+      );
+
+      const result = await stopInstance('/project/path');
+
+      expect(result.sessionProcessesNotEnded).toBeUndefined();
+      expect(errorLines(deps)).toEqual([]);
+    });
+
+    it("a terminal's stop (DELETE /api/terminals/:id) returns and logs the pid it did not see end", async () => {
+      const { manager, deps } = stopSetup(
+        { 'term-shell': { pid: standIn.pid!, shellperSessionId: 'shep-shell' } },
+        { 'shep-shell': false },
+      );
+
+      const result = await stopTerminal(manager as any, 'term-shell', 'Terminal stop');
+
+      expect(result).toEqual({ found: true, notEndedPid: standIn.pid });
+      expect(manager.killSession).toHaveBeenCalledWith('term-shell');
+      expect(errorLines(deps)).toEqual([
+        `Terminal stop: terminal term-shell was stopped, but its session process (pid ${standIn.pid}) was not seen to end`,
+      ]);
+    });
+
+    it("a terminal's stop reports nothing when its session process ended", async () => {
+      const { manager, deps } = stopSetup(
+        { 'term-shell': { pid: standIn.pid!, shellperSessionId: 'shep-shell' } },
+        { 'shep-shell': true },
+      );
+
+      expect(await stopTerminal(manager as any, 'term-shell', 'Terminal stop')).toEqual({ found: true, notEndedPid: null });
+      expect(errorLines(deps)).toEqual([]);
     });
   });
 
@@ -1721,7 +1928,7 @@ describe('tower-instances', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/resurrect/i);
-      expect(result.error).toMatch(/remove-architect --name ob-refine/);
+      expect(result.error).toMatch(/remove-architect ob-refine/);
       expect(result.error).toMatch(/SQLITE_BUSY/);
       // The terminal teardown still completed, so a retry hits the purge branch.
       expect(mockManager.killSession).toHaveBeenCalledWith('arch-sibling');
@@ -1793,6 +2000,59 @@ describe('tower-instances', () => {
       expect(purged).toHaveLength(1);
       // No terminal existed, so nothing was killed.
       expect(mockManager.killSession).not.toHaveBeenCalled();
+    });
+
+    // Issue #2176: the retry a removal that could not end its session process points to. The
+    // registration goes only once the leftover session process is gone.
+    describe('Issue #2176 — the retry reaps before it removes', () => {
+      async function retrySetup(leftoverPid: number, reap: (pids: number[]) => Promise<void>) {
+        const holder = await import('../servers/architect-session-holder.js');
+        vi.mocked(holder.findOwnArchitectShellpers).mockResolvedValueOnce([leftoverPid]);
+        vi.mocked(holder.reapShellpers).mockImplementationOnce(async (pids) => reap(pids));
+        const workspaceTerminals = new Map();
+        workspaceTerminals.set('/project/path', { architects: new Map([['main', 'arch-main']]), builders: new Map(), shells: new Map() });
+        const deps = makeDeps({
+          workspaceTerminals,
+          getTerminalManager: vi.fn().mockReturnValue({ getSession: vi.fn(), killSession: vi.fn() }) as any,
+        });
+        initInstances(deps);
+        const runCalls: string[] = [];
+        mockDbPrepare.mockImplementation((sql: string) => ({
+          all: () => [],
+          get: () => (sql.startsWith('SELECT * FROM architect') ? ghostRow('/project/path') : undefined),
+          run: () => {
+            runCalls.push(sql);
+            return { changes: 1 };
+          },
+        }));
+        return { holder, runCalls };
+      }
+
+      it('fails and keeps the registration when the session process survives the reap', async () => {
+        const { holder, runCalls } = await retrySetup(standIn.pid!, async () => { /* the stand-in ignores it */ });
+
+        const result = await removeArchitect('/project/path', 'ghost');
+
+        expect(holder.reapShellpers).toHaveBeenCalledWith([standIn.pid], expect.anything());
+        expect(result.success).toBe(false);
+        expect(result.error).toContain(`its session process (pid ${standIn.pid}) was still running after Tower tried to end it`);
+        expect(result.error).toContain("stays registered; retry 'afx workspace remove-architect ghost'");
+        expect(runCalls.filter((sql) => sql.startsWith('DELETE FROM architect'))).toHaveLength(0);
+      });
+
+      it('removes the registration once the reap ended the session process', async () => {
+        const doomed = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' });
+        const exited = new Promise((r) => doomed.once('exit', r));
+        const { runCalls } = await retrySetup(doomed.pid!, async () => {
+          doomed.kill('SIGKILL');
+          await exited;
+        });
+
+        const result = await removeArchitect('/project/path', 'ghost');
+
+        expect(result.success).toBe(true);
+        expect(runCalls.filter((sql) => sql.startsWith('DELETE FROM architect'))).toHaveLength(1);
+      });
     });
 
     it('removeArchitect: retry purges a stale terminal_sessions row when the registration is already gone (codex consult finding)', async () => {

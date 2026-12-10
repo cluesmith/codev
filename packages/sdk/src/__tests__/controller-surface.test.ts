@@ -56,7 +56,7 @@ const CAPABILITY_METHODS = ['getOverview', 'listWorkspaces', 'subscribeEvents', 
 const FORBIDDEN_EXPORTS = ['TowerClient', 'COMMAND_ROUTE', 'CANVAS_COMMAND_ROUTE'];
 
 /** Host/admin methods that must NEVER be reachable on a constructed controller client. */
-const FORBIDDEN_METHODS = ['killTerminal', 'addArchitect', 'sweepHusks', 'registerCanvasView', 'unregisterCanvasView', 'writeTerminal'];
+const FORBIDDEN_METHODS = ['killTerminal', 'stopTerminal', 'addArchitect', 'sweepHusks', 'registerCanvasView', 'unregisterCanvasView', 'writeTerminal'];
 
 /** Strip block and whole-line `//` comments so doc prose naming an export can't be miscounted. */
 function stripComments(text: string): string {

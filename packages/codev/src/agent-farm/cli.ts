@@ -759,6 +759,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--all', 'Send to all builders')
     .option('--file <path>', 'Include file content in message')
     .option('--interrupt', 'Send Ctrl+C first')
+    .option('--force', 'With --interrupt: send even when the target shows a dialog only a person answers')
     .option('--raw', 'Skip structured message formatting')
     .option('--no-enter', 'Do not send Enter after message')
     .option('--delay <seconds>', 'Deliver after N seconds (persisted; survives a Tower restart, except a delayed --interrupt ^C nudge)')
@@ -804,6 +805,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
           file: options.file,
           messageFile: options.messageFile,
           interrupt: options.interrupt,
+          force: options.force,
           raw: options.raw,
           noEnter: !options.enter,
           delay,
@@ -823,10 +825,11 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('interrupt [builder]')
     .description('Interrupt a builder mid-turn (sends ESC to end the running turn)')
     .option('--no-enter', 'Send ESC alone, without the trailing Enter')
+    .option('--force', 'Send even when the builder shows a dialog only a person answers, where ESC answers it for them')
     .action(async (builder, options) => {
       const { interrupt } = await import('./commands/interrupt.js');
       try {
-        await interrupt({ builder, noEnter: !options.enter });
+        await interrupt({ builder, noEnter: !options.enter, force: options.force });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);
@@ -848,6 +851,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       .option('--file <path>', 'Append file content to the re-orientation (48KB max)')
       .option('--dry-run', 'Print what would be sent; write nothing to the builder')
       .option('--interrupt-first', 'Send ESC before the save request (for a builder wedged mid-turn)')
+      .option('--force', 'Send its ESCs even when the builder shows a dialog only a person answers')
       .option('--mode <mode>', 'Override the builder mode (strict|soft) if it cannot be detected')
       .option('--timeout <seconds>', 'How long to wait for the save-state receipt')
       .option('--min-bytes <n>', 'Minimum state-file size to accept as substantive')
@@ -882,6 +886,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
             file: options.file,
             dryRun: options.dryRun,
             interruptFirst: options.interruptFirst,
+            force: options.force,
             mode: options.mode,
             timeout: positiveInt(options.timeout, '--timeout'),
             minBytes: positiveInt(options.minBytes, '--min-bytes'),

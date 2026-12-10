@@ -502,7 +502,7 @@ agentStateStore.on(AGENT_STATE_CHANGED, announceAgentStateChange);
 // up the request handlers' dependencies ran *after* the bind. Requests landing
 // in that window were answered with whatever a half-wired Tower could produce:
 // `DELETE /api/terminals/:id` returned 404 for a terminal that plainly existed,
-// because `killTerminalWithShellper()` bails when `_deps` is null.
+// because the terminal kill (then `killTerminalWithShellper()`, now `stopTerminal()`) bails when `_deps` is null.
 //
 // So: bind immediately, but hold requests until `bootSequence()` finishes.
 // Readiness becomes deterministic instead of a function of how long the boot's

@@ -89,6 +89,89 @@ export function firstRunWords(detail: string | null | undefined): string | null 
 }
 
 /**
+ * The Claude Code dialogs the render gate names outside first run (Issue #2146): `account`, its
+ * "This session belongs to another account" dialog, recognized by its words, and `choice`, any
+ * other dialog of the same shape (a selected choice above its `enter to confirm` footer, ending
+ * the screen). Recognized in `servers/first-run-screens.ts`; worded here for every surface.
+ */
+export const DIALOGS = ['account', 'choice'] as const;
+export type Dialog = (typeof DIALOGS)[number];
+
+/** The gate detail a hold at each dialog records: `busy:dialog`, and the account dialog by name. */
+const DIALOG_GATE_DETAILS = {
+  account: 'dialog:account',
+  choice: 'dialog',
+} as const satisfies Record<Dialog, string>;
+export type DialogGateDetail = (typeof DIALOG_GATE_DETAILS)[Dialog];
+
+/** A gate detail that names a screen only a person answers: a first-run screen or a dialog. */
+export type RecognisedScreenDetail = FirstRunGateDetail | DialogGateDetail;
+
+/** What the agent is waiting at, as the words after the hold's name. */
+const DIALOG_WORDS: Record<Dialog, string> = {
+  account:
+    'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal',
+  choice: 'waiting at a Claude Code dialog that asks for a choice; a person must choose in its terminal',
+};
+
+/** What each choice does, and what a key sent to the dialog would do. */
+const DIALOG_KEYS: Record<Dialog, string> = {
+  account:
+    'Its choices: Exit Claude Code (preselected) ends the session; Change login signs this machine in again; ' +
+    "Copy to the new account and continue, and Continue and don't ask again, keep the session going under the " +
+    'account now logged in. Enter (which takes the preselected Exit) or Esc ends the session, so no key may be ' +
+    "sent to it: which account the session runs under is the person's choice.",
+  choice:
+    'Enter takes whichever choice is selected and Esc exits or cancels the dialog, so no key may be sent to it: ' +
+    "the choice is the person's.",
+};
+
+/** What a key sent to a first-run screen would do. */
+const FIRST_RUN_KEYS =
+  'Enter would answer it with whatever is selected and Esc would cancel or exit it, so no key may be sent to it: ' +
+  'only a person answers it.';
+
+/** The gate detail a hold at `dialog` records. */
+export function dialogGateDetail(dialog: Dialog): DialogGateDetail {
+  return DIALOG_GATE_DETAILS[dialog];
+}
+
+/** The dialog a gate detail names, or null for every other detail (and none). */
+export function dialogOfDetail(detail: string | null | undefined): Dialog | null {
+  for (const dialog of DIALOGS) {
+    if (DIALOG_GATE_DETAILS[dialog] === detail) return dialog;
+  }
+  return null;
+}
+
+/** The words for an agent at `dialog`: `waiting at a Claude Code dialog …; a person must choose in its terminal`. */
+export function dialogWords(dialog: Dialog): string {
+  return DIALOG_WORDS[dialog];
+}
+
+/** Whether a gate detail names a screen only a person answers (a first-run screen or a dialog). */
+export function isRecognisedScreen(detail: string | null | undefined): detail is RecognisedScreenDetail {
+  return firstRunScreenOfDetail(detail) !== null || dialogOfDetail(detail) !== null;
+}
+
+/** The words for a gate detail that names a first-run screen or a dialog, else null. */
+export function recognisedScreenWords(detail: string | null | undefined): string | null {
+  const dialog = dialogOfDetail(detail);
+  return dialog === null ? firstRunWords(detail) : DIALOG_WORDS[dialog];
+}
+
+/**
+ * What a key sent to the screen a gate detail names would do, and so why none may be sent
+ * (Issue #2146); null for a detail that names no such screen. For the account dialog: what each
+ * choice means, and that Enter or Esc ends the session.
+ */
+export function recognisedScreenKeys(detail: string | null | undefined): string | null {
+  const dialog = dialogOfDetail(detail);
+  if (dialog !== null) return DIALOG_KEYS[dialog];
+  return firstRunScreenOfDetail(detail) === null ? null : FIRST_RUN_KEYS;
+}
+
+/**
  * `reason:detail` when a gate detail is present, else the bare reason.
  *
  * `busy:user-text`, `busy:recent-input`, `busy:composer-redraw`, `busy:no-region-end`,
@@ -98,7 +181,8 @@ export function firstRunWords(detail: string | null | undefined): string | null 
  * its reason, so it never falls back to a bare `held`.
  *
  * A detail that names a harness first-run screen (Spec 2104 F1) renders as its words instead:
- * `waiting for your answer in its terminal: …` or `waiting for you to sign in`.
+ * `waiting for your answer in its terminal: …` or `waiting for you to sign in`. A detail that
+ * names a Claude Code dialog (Issue #2146) renders as `busy:dialog (<its words>)`.
  */
 export function formatVerdict(
   reason: string | null | undefined,
@@ -108,6 +192,8 @@ export function formatVerdict(
   const words = firstRunWords(detail);
   if (words !== null) return words;
   const base = reason ?? fallback;
+  const dialog = dialogOfDetail(detail);
+  if (dialog !== null) return `${base}:dialog (${DIALOG_WORDS[dialog]})`;
   return detail ? `${base}:${detail}` : base;
 }
 
@@ -159,3 +245,10 @@ export function isUnverifiedScreen(detail: string | null | undefined): boolean {
  * screen, and the message delivers if a clean prompt is showing.
  */
 export const REDRAW_REMEDY = "open the agent's terminal once (in the Tower dashboard or VS Code) so it redraws its screen";
+
+/**
+ * What a `no-live-pty` hold waits for (Issue #2182), worded once for `afx send` and `afx inbox`.
+ * The recipient has no running session: the message is kept, not stuck, nothing at a terminal
+ * delivers it, and it goes once the agent runs again.
+ */
+export const NO_LIVE_PTY_WAIT = 'until that agent is running again; a stopped builder resumes with afx spawn <issue> --resume';

@@ -26,6 +26,8 @@ const shared = vi.hoisted(() => ({
   removed: [] as Array<[string, string | undefined]>,
   logged: [] as string[],
   killedTerminals: [] as string[],
+  /** Issue #2176: the pid Tower answers it did not see end, for the next stopped terminal. */
+  notEndedPid: null as number | null,
   refreshed: 0,
   gitCalls: [] as string[][],
   /** Each cleanup git call's first two words and the time limit it asked for (#2137). */
@@ -68,9 +70,10 @@ vi.mock('../utils/config.js', async (importOriginal) => ({
 vi.mock('../lib/tower-client.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/tower-client.js')>()),
   TowerClient: class {
-    async killTerminal(id: string) {
+    async stopTerminal(id: string) {
       shared.killedTerminals.push(id);
-      return true;
+      const pid = shared.notEndedPid;
+      return pid === null ? { stopped: true } : { stopped: true, sessionProcessNotEnded: { terminalId: id, pid } };
     }
     async refreshOverview() {
       shared.refreshed++;
@@ -179,6 +182,7 @@ beforeEach(() => {
   shared.removed = [];
   shared.logged = [];
   shared.killedTerminals = [];
+  shared.notEndedPid = null;
   shared.refreshed = 0;
   shared.gitCalls = [];
   shared.gitLimits = [];
@@ -398,6 +402,14 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
       expect(shared.killedTerminals).toEqual(['term-sh']);
       expect(shared.removed).toEqual([['shell-1', fx.main]]);
       expect(output()).toContain('success: Removed shell-1: terminal stopped, registry row removed');
+    });
+
+    // Issue #2176: Tower answers that the session process outlived the stop; cleanup names it.
+    it('names a session process Tower stopped the terminal of but did not see end', async () => {
+      shared.builders.push({ id: 'shell-2', name: 'shell', status: 'implementing', phase: '', worktree: '', branch: '', type: 'shell', terminalId: 'term-sh2' });
+      shared.notEndedPid = 4242;
+      expect(await run({ project: 'shell-2' })).toBe(0);
+      expect(output()).toContain('warn: Tower stopped terminal term-sh2, but did not see its session process (pid 4242) end');
     });
   });
 

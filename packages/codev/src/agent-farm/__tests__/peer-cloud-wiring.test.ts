@@ -384,4 +384,19 @@ describe('the outbox and the sender, as Tower runs them (phase 9)', () => {
       );
     });
   });
+
+  describe('the tunnel\'s stable window (Issue #2180)', () => {
+    it('is the client\'s own unless a test Tower sets AF_TEST_TUNNEL_STABLE_MS', () => {
+      expect(wiring.tunnelStableMs({ NODE_ENV: 'test' })).toBeUndefined();
+      expect(wiring.tunnelStableMs({ NODE_ENV: 'production', AF_TEST_TUNNEL_STABLE_MS: '1' })).toBeUndefined();
+      expect(wiring.tunnelStableMs({ AF_TEST_TUNNEL_STABLE_MS: '1' })).toBeUndefined();
+      expect(wiring.tunnelStableMs({ NODE_ENV: 'test', AF_TEST_TUNNEL_STABLE_MS: '1' })).toBe(1);
+    });
+
+    it('fails loudly on a value that is not a positive whole number', () => {
+      expect(() => wiring.tunnelStableMs({ NODE_ENV: 'test', AF_TEST_TUNNEL_STABLE_MS: '0' })).toThrow(
+        /AF_TEST_TUNNEL_STABLE_MS must be a positive whole number of milliseconds/,
+      );
+    });
+  });
 });

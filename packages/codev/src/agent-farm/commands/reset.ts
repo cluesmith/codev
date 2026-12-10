@@ -139,7 +139,7 @@ export async function refresh(options: ResetOptions): Promise<void> {
     customHarnesses: userConfig?.harness as Record<string, CustomHarnessConfig> | undefined,
   });
 
-  const terminal: TerminalPort = buildTerminalPort(client, builder.terminalId, target, from, workspace);
+  const terminal: TerminalPort = buildTerminalPort(client, builder.terminalId, target, from, workspace, options.force === true);
 
   try {
     const result = await runReset({
@@ -227,6 +227,7 @@ function buildTerminalPort(
   target: string,
   from: string,
   workspace: string | undefined,
+  force = false,
 ): TerminalPort {
   return {
     async observe() {
@@ -279,6 +280,8 @@ function buildTerminalPort(
         workspace,
         fromWorkspace: workspace,
         escape: true,
+        // Issue #2146: Tower refuses an ESC into a dialog only a person answers unless forced.
+        force,
       });
       if (!result.ok) throw new Error(result.error || 'Interrupt (ESC) failed');
     },
