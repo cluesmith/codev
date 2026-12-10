@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked } from '@cluesmith/codev-types';
+import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -52,6 +52,17 @@ const REMOTE_REFUSED: typeof REMOTE_REFUSED_ERROR = 'REMOTE_REFUSED';
 
 /** The largest request body Tower reads; mirrored the same way. Past it, Tower drops the request unanswered. */
 const TOWER_MAX_REQUEST_BYTES: typeof MAX_REQUEST_BODY_BYTES = 1_048_576;
+
+/**
+ * Tower's paste-image limit (#2161). A mirror, as this package loads nothing from codev-types at
+ * runtime: the type pins it to codev-types' PASTE_IMAGE_MAX_BYTES, so the build fails if they
+ * drift. The message matches codev-types' pasteImageTooLargeMessage (pinned by a test).
+ */
+const PASTE_IMAGE_LIMIT_BYTES: typeof PASTE_IMAGE_MAX_BYTES = 10_485_760;
+function pasteImageTooLargeMessage(bytes: number): string {
+  const mb = Math.ceil((bytes / (1024 * 1024)) * 10) / 10;
+  return `Image too large: ${mb.toFixed(1)} MB, and the limit is ${PASTE_IMAGE_LIMIT_BYTES / (1024 * 1024)} MB`;
+}
 
 /** `sendMessage`'s code for a send it did not make: its request is larger than Tower reads. */
 const REQUEST_TOO_LARGE = 'REQUEST_TOO_LARGE';
@@ -304,6 +315,17 @@ export interface HuskPreview {
 export interface HuskSweepResult {
   swept: number;
   pids: number[];
+}
+
+/**
+ * `pasteImage`'s result. `code: 'image-too-large'`: the image is over PASTE_IMAGE_MAX_BYTES and was
+ * refused before any request was made (#2161); `error` says so in words a person can read.
+ */
+export interface PasteImageResult {
+  ok: boolean;
+  path?: string;
+  error?: string;
+  code?: 'image-too-large';
 }
 
 export interface TowerTunnelStatus {
@@ -1341,7 +1363,12 @@ export class TowerClient {
     workspacePath: string,
     bytes: Uint8Array,
     mime: string,
-  ): Promise<{ ok: boolean; path?: string; error?: string }> {
+  ): Promise<PasteImageResult> {
+    // Over the limit Tower would refuse it with 413 anyway: refuse it here, with no request, so an
+    // over-limit upload never travels (#2161).
+    if (bytes.byteLength > PASTE_IMAGE_LIMIT_BYTES) {
+      return { ok: false, code: 'image-too-large', error: pasteImageTooLargeMessage(bytes.byteLength) };
+    }
     try {
       const authKey = this.getAuthKey();
       const headers: Record<string, string> = { 'Content-Type': mime };

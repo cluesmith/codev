@@ -62,6 +62,7 @@ function makeRes() {
   let body = '';
   const res = {
     writeHead: (code: number) => { status = code; },
+    write: (data: string) => { body += data; },
     end: (data?: string) => { body += data ?? ''; },
   } as unknown as http.ServerResponse;
   return { res, status: () => status, json: () => JSON.parse(body) };

@@ -83,6 +83,7 @@ vi.stubGlobal('ResizeObserver', class {
 
 // Import after mocks are set up
 import { Terminal } from '../src/components/Terminal.js';
+import { PasteImageTooLargeError } from '../src/lib/paste-image.js';
 
 describe('Terminal clipboard handling (Issue #203, #252)', () => {
   let clipboardReadText: ReturnType<typeof vi.fn>;
@@ -258,6 +259,25 @@ describe('Terminal clipboard handling (Issue #203, #252)', () => {
         expect(mockWrite).toHaveBeenCalledWith(expect.stringContaining('[Image upload failed]'));
       });
       // Should NOT fall back to text paste when image was detected
+      expect(clipboardReadText).not.toHaveBeenCalled();
+    });
+
+    it('says the image is too large, with its size and the limit, when it is over the paste limit (#2161)', async () => {
+      const mockBlob = new Blob(['fake-image'], { type: 'image/png' });
+      clipboardRead.mockResolvedValue([
+        {
+          types: ['image/png'],
+          getType: vi.fn().mockResolvedValue(mockBlob),
+        },
+      ]);
+      mockUploadPasteImage.mockRejectedValue(new PasteImageTooLargeError(12 * 1024 * 1024));
+
+      const handler = renderTerminal();
+      handler(makeKeyEvent('v', { metaKey: true }));
+
+      await vi.waitFor(() => {
+        expect(mockWrite).toHaveBeenCalledWith(expect.stringContaining('[Image too large: 12.0 MB, and the limit is 10 MB]'));
+      });
       expect(clipboardReadText).not.toHaveBeenCalled();
     });
   });

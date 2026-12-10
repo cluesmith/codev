@@ -59,7 +59,7 @@ describe('Bugfix #2084: the annotation viewer never shows an SVG from an object 
   });
 
   it('shows any other image, a video or a PDF from an object URL, as before', async () => {
-    for (const [tag, type] of [['img', 'image/png'], ['video', 'video/mp4'], ['embed', 'application/pdf']]) {
+    for (const [tag, type] of [['img', 'image/png'], ['video', 'video/mp4'], ['iframe', 'application/pdf']]) {
       const loadMedia = viewerLoadMedia(() => new Blob([PNG], { type }));
       const el = document.createElement(tag) as HTMLElement & { src: string };
       await loadMedia(el, 'api/media');

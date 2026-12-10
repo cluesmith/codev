@@ -17,12 +17,16 @@ async function client(): Promise<APIRequestContext> {
   return api;
 }
 
-/** Start the workspace served at `workspaceUrl` (which ends in `/`) by opening a shell in it. */
-export async function startWorkspace(workspaceUrl: string): Promise<void> {
+/**
+ * Start the workspace served at `workspaceUrl` (which ends in `/`) by opening a shell in it, and
+ * return the shell's tab id.
+ */
+export async function startWorkspace(workspaceUrl: string): Promise<string> {
   const response = await (await client()).post(`${workspaceUrl}api/tabs/shell`, { data: {} });
   expect(response.ok(), `opening a shell in ${workspaceUrl}: ${response.status()} ${await response.text()}`).toBe(true);
   const { id } = await response.json() as { id: string };
   opened.push({ workspaceUrl, id });
+  return id;
 }
 
 /** Close every shell {@link startWorkspace} opened. */

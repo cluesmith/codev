@@ -159,6 +159,52 @@ jobs:
         working-directory: apps/streamdeck
         run: pnpm build && pnpm validate
 
+  # #2161: HTTP/2 over a WebSocket stream races its own teardown, and recent Node releases
+  # lose that race often, as an uncaught ERR_INTERNAL_ASSERTION. The unit job pins Node 22;
+  # this runs only the tunnel, relay and peer test files, and the paste-through-tunnel e2e, on
+  # the current Node release line, so a Node release that changes the race fails here first.
+  # Its exit code is taken as is: an unhandled error fails it.
+  tunnel-current-node:
+    name: Tunnel Tests (current Node)
+    needs: push-kind
+    if: ${{ !cancelled() && needs.push-kind.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # The current release line, newest release on it. Not the `current` alias: with
+      # check-latest it resolves to whatever tops nodejs.org's index, a 27.0.0 alpha in Dec 2026,
+      # which better-sqlite3 cannot build for. Move this when the next line becomes current.
+      - name: Install dependencies (current Node release line)
+        uses: ./.github/actions/install-deps
+        with:
+          node-version: '26'
+          check-latest: 'true'
+
+      - name: Check node-pty loads
+        run: node scripts/ci/check-node-pty.mjs
+
+      - name: Build the codev package's workspace dependencies
+        run: pnpm --filter "@cluesmith/codev^..." build
+
+      - name: Run the tunnel, relay and peer test files
+        working-directory: packages/codev
+        run: |
+          node --version
+          pnpm exec vitest run tunnel stand-in-relay peer-
+
+      # The over-limit paste through the tunnel into a real Tower, fast and slow: its fast cells
+      # run only on a Node line that carries a fast body answered early (helpers/node-limits.ts).
+      - name: Build package
+        working-directory: packages/codev
+        run: pnpm build
+
+      - name: Run the paste-through-tunnel e2e
+        working-directory: packages/codev
+        run: pnpm exec vitest run --config vitest.e2e.config.ts src/agent-farm/__tests__/bugfix-2161-paste-through-tunnel.e2e.test.ts
+
   canvas-browser:
     name: Artifact-Canvas Browser Tests
     needs: push-kind
