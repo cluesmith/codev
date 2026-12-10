@@ -116,6 +116,7 @@ vi.mock('../peer/cloud-wiring.js', () => ({
   startPeerOutbox: vi.fn(),
   currentRegistration: () => null,
   peerReadDelayMs: () => undefined,
+  tunnelStableMs: () => undefined,
 }));
 
 vi.mock('../lib/nonce-store.js', () => ({

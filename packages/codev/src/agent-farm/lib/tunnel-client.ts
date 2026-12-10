@@ -60,6 +60,11 @@ export interface TunnelClientOptions {
    * takes no relay, and answers every request at the entry point `not-verified`.
    */
   peer?: TunnelPeerOptions;
+  /**
+   * Issue #2180: how long a connection must last before the back-off and the flap record reset.
+   * Absent: {@link STABLE_CONNECTION_MS}. Only a test Tower sets its own (`AF_TEST_TUNNEL_STABLE_MS`).
+   */
+  stableAfterMs?: number;
   /** @deprecated Use serverUrl protocol (ws:// vs wss://) instead */
   tunnelPort?: number;
   /** @deprecated No longer needed — WebSocket handles TLS via wss:// */
@@ -1017,7 +1022,7 @@ export class TunnelClient {
       this.rateLimitCount = 0;
       this.flapCloses = 0;
       this.flapSince = null;
-    }, STABLE_CONNECTION_MS);
+    }, this.options.stableAfterMs ?? STABLE_CONNECTION_MS);
   }
 
   private clearStableTimer(): void {

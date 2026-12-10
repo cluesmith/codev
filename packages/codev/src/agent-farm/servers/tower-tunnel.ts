@@ -36,6 +36,7 @@ import {
   setTunnelSessionSource,
   shutdownPeerCloud,
   startPeerOutbox,
+  tunnelStableMs,
 } from '../peer/cloud-wiring.js';
 import type { PeerReadSources } from '../peer/reads.js';
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
@@ -342,6 +343,7 @@ async function connectTunnel(config: CloudConfig): Promise<TunnelClient> {
     apiKey: config.api_key,
     towerId: config.tower_id,
     localPort: _deps.port,
+    stableAfterMs: tunnelStableMs(),
     peer: {
       ...PEER_OPTIONS,
       remoteMessaging: () => {

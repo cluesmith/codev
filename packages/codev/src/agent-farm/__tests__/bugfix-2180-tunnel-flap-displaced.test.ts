@@ -37,19 +37,27 @@ describe('issue #2180: a tunnel closed right after each sign-in', () => {
     // Jitter fixed at its middle, so each delay is exact.
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     server = new MockTunnelServer();
-    const port = await server.start();
-    client = new TunnelClient({ serverUrl: `http://127.0.0.1:${port}`, apiKey: 'ctk_stand_in', towerId: '', localPort: 1 });
+    port = await server.start();
+    client = newClient();
+  });
+
+  let port: number;
+
+  /** A client of the stand-in whose every scheduled reconnect delay lands in `delays`. */
+  function newClient(stableAfterMs?: number): TunnelClient {
+    const made = new TunnelClient({ serverUrl: `http://127.0.0.1:${port}`, apiKey: 'ctk_stand_in', towerId: '', localPort: 1, stableAfterMs });
     delays = [];
-    client.onStateChange((state) => {
+    made.onStateChange((state) => {
       if (state !== 'disconnected') return;
       const at = Date.now();
       // The client schedules its next attempt synchronously right after this transition.
       queueMicrotask(() => {
-        const next = client.getNextAttemptAt();
+        const next = made.getNextAttemptAt();
         if (next !== null) delays.push(next - at);
       });
     });
-  });
+    return made;
+  }
 
   afterEach(async () => {
     client.disconnect();
@@ -108,6 +116,18 @@ describe('issue #2180: a tunnel closed right after each sign-in', () => {
     server.closeAll(4000, 'closed by the stand-in');
     await waitFor(() => delays.length === 4);
     expect(delays).toEqual([1, 2, 3, 1].map((n) => calculateBackoff(n, () => 0.5)));
+    expect(client.getFlapping()).toBeNull();
+  });
+
+  it('takes a stable window from its options: a test Tower\'s, shorter than each connection, never climbs', async () => {
+    client.disconnect();
+    client = newClient(100);
+    client.connect();
+    for (let i = 0; i < 4; i++) {
+      await signInAndBeClosed();
+      if (i < 3) await waitOutDelay();
+    }
+    expect(delays).toEqual(Array(4).fill(calculateBackoff(1, () => 0.5)));
     expect(client.getFlapping()).toBeNull();
   });
 
