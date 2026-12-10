@@ -26,7 +26,8 @@ import {
 } from '../utils/machine-manager-identity.js';
 import { sanitizeAgentEnv } from '../../lib/agent-env.js';
 import { isOwnMachineManagerShellper } from '../servers/architect-session-holder.js';
-import { readMessagePayload, RETIRED_MACHINE_MANAGER_KIND_DETAIL, type PeerStatement } from '../peer/contract.js';
+import type { PeerStatement } from '@cluesmith/codev-types';
+import { readMessagePayload, RETIRED_MACHINE_MANAGER_KIND_DETAIL } from '../peer/contract.js';
 import { createReceiver, type ReceiverDeps } from '../peer/receiver.js';
 import { setSwitch } from '../peer/switch.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
@@ -88,7 +89,7 @@ describe("the 4.0.0 identity variable in a reconnected Machine Manager's termina
     vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const { inboxList } = await import('../commands/inbox.js');
-    await expect(inboxList({ port: '1' })).rejects.toThrow('exit 1');
+    await expect(inboxList({ port: 1 })).rejects.toThrow('exit 1');
     expect(errors.join('\n')).toContain(`Refusing to list the inbox: ${RETIRED_MACHINE_MANAGER_ENV_MESSAGE}`);
     expect(fetchSpy).not.toHaveBeenCalled();
   });

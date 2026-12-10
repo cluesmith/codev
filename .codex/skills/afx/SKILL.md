@@ -465,8 +465,8 @@ contents, transcripts, message bodies or other file contents. With `--tower`, `-
 `remote: { tower, readAt, pages, complete }`; a long read arrives in pages, joined. Without
 `--tower`, `afx machine --json` is unchanged, and `afx machine --workspace <name>` gives the read's
 shape. A refusal exits 1 and says why: a missing grant names the command to run on the other Tower
-(`On devvm: afx peer grant mbp --read`, or `afx peer coordinator allow`); a read that stopped
-midway prints what arrived and says it is incomplete.
+(`On devvm: afx peer grant mbp --read`, or `On devvm: afx peer coordinator allow`); a read that
+stopped midway prints what arrived and says it is incomplete.
 
 ## afx manager
 

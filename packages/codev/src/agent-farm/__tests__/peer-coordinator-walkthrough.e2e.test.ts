@@ -32,6 +32,10 @@
  *    Tower older than role grants ignores `fromTowerRoles` (today's `no-grant`), and an asking Tower
  *    older than reads never asks one and ignores `reads` in a discovery answer.
  *
+ * The paths run in this order and build on each other, so none runs alone: 3 upgrades devvm under
+ * the registration 2 left it, 4 revokes the grants 3's yes added, and 5 starts from devvm as 4
+ * left it (running, remote messaging on, nothing granted to the role).
+ *
  * A fresh machine is made by stopping devvm (its workspace deactivated first, which ends its
  * shellpers), removing its `cloud-config.json` and database, and starting it again. Its earlier
  * registration keeps its row at the stand-in under another name, so the new one is `devvm`.
