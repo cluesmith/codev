@@ -119,13 +119,23 @@ let _getInstances: (() => Promise<InstanceStatus[]>) | null = null;
 // Internal functions
 // ============================================================================
 
+/** Issue #2193: a connect the module's shutdown overtook; it made no client and signed nothing in. */
+class TunnelShutDownError extends Error {
+  constructor() {
+    super('The tunnel was shut down before it connected');
+  }
+}
+
 /**
  * Gather current tower metadata (workspaces + terminals) for codevos.ai.
  */
 async function gatherMetadata(): Promise<TowerMetadata> {
   if (!_deps || !_getInstances) throw new Error('Tunnel not initialized');
+  const deps = _deps;
 
   const instances = await _getInstances();
+  // Issue #2193: the module was shut down (a Tower stopping) while the instances were read.
+  if (_deps !== deps) throw new TunnelShutDownError();
   const workspaces = instances.map((i) => ({
     path: i.workspacePath,
     name: i.workspaceName,
@@ -578,6 +588,8 @@ export async function initTunnel(
       deps.log('INFO', 'No cloud config found, operating in local-only mode');
     }
   } catch (err) {
+    // Issue #2193: shut down while connecting: nothing more to start.
+    if (err instanceof TunnelShutDownError) return;
     deps.log('WARN', `Failed to read cloud config: ${(err as Error).message}. Operating in local-only mode.`);
   }
 
@@ -595,20 +607,24 @@ export function getTunnelPeerSession(): TunnelPeerSession | null {
 }
 
 /**
- * Shut down the tunnel module. Disconnects client, stops watchers.
+ * Shut down the tunnel module. Disconnects client, stops watchers. The promise settles once the
+ * connection has closed with a close frame, or after the client's bound (issue #2193): Tower awaits
+ * it before it exits, so a quick restart does not sign in while the service still holds this one.
  */
-export function shutdownTunnel(): void {
+export function shutdownTunnel(): Promise<void> {
   stopMetadataRefresh();
   stopConfigWatcher();
   shutdownPeerCloud();
+  let closed: Promise<void> = Promise.resolve();
   if (tunnelClient) {
     _deps?.log('INFO', 'Disconnecting tunnel...');
-    tunnelClient.disconnect();
+    closed = tunnelClient.disconnect();
     tunnelClient = null;
   }
   _deps = null;
   _getInstances = null;
   peerReads = null;
+  return closed;
 }
 
 

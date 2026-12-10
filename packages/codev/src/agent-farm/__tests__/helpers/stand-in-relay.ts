@@ -358,6 +358,14 @@ export interface StandInHandshake {
   peer: 'absent' | 'malformed' | PeerHandshake;
 }
 
+/**
+ * A tunnel session's start or end, in the order the stand-in saw them (issue #2193). A close
+ * carries the code its WebSocket ended with: 1006 when no close frame arrived.
+ */
+export type StandInTunnelEvent =
+  | { kind: 'sign-in'; towerId: string; seq: number }
+  | { kind: 'close'; towerId: string; seq: number; code: number; reason: string };
+
 /** `redeem` (Spec 2125): `afx tower connect` redeeming a registration token for a Tower's key. */
 export type StandInRoute = 'relay' | 'listing' | 'state' | 'redeem';
 
@@ -595,6 +603,8 @@ export class StandInRelay {
   readonly forwards: StandInForward[] = [];
   /** Every `auth` that named a key, oldest first. */
   readonly handshakes: StandInHandshake[] = [];
+  /** Every tunnel session's sign-in and close, in order (issue #2193). */
+  readonly tunnelEvents: StandInTunnelEvent[] = [];
   port = 0;
 
   constructor(options: StandInRelayOptions = {}) {
@@ -995,9 +1005,11 @@ export class StandInRelay {
       h2,
     };
     this.sessions.set(tower.towerId, session);
+    this.tunnelEvents.push({ kind: 'sign-in', towerId: tower.towerId, seq: session.seq });
     // Synchronously, in the socket's own 'close' event, as TunnelClient does (issue #2161):
     // an h2 session left alive past it writes into a socket Node has auto-ended at EOF.
-    ws.on('close', () => {
+    ws.on('close', (code: number, reason: Buffer) => {
+      this.tunnelEvents.push({ kind: 'close', towerId: tower.towerId, seq: session.seq, code, reason: reason.toString() });
       if (this.sessions.get(tower.towerId) === session) this.sessions.delete(tower.towerId);
       if (!h2.destroyed) h2.destroy();
     });

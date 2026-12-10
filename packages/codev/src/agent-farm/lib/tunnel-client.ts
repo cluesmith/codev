@@ -438,6 +438,16 @@ export function displacedRetryDelay(triesMade: number, randomFn: () => number = 
 /** The last failure while the service refuses sign-ins as rate limited: a shared contract with tower-tunnel.ts. */
 export const RATE_LIMITED_FAILURE = 'auth rejected: rate_limited';
 
+/** The close a deliberate disconnect sends (issue #2193): this Tower's connection is going away. */
+export const GOING_AWAY_CLOSE_CODE = 1001;
+export const GOING_AWAY_CLOSE_REASON = 'going away';
+
+/**
+ * How long a deliberate disconnect waits for the service to answer its close frame before it drops
+ * the socket (issue #2193). A stopping Tower waits this long at most for a service that does not answer.
+ */
+export const CLOSE_WAIT_MS = 1_500;
+
 /**
  * Calculate reconnection backoff with exponential increase and jitter.
  * Exported for unit testing.
@@ -992,13 +1002,17 @@ export class TunnelClient {
   }
 
   /**
-   * Gracefully disconnect the tunnel.
+   * Disconnect on purpose: the state is `disconnected` at once and no attempt follows. The socket
+   * is closed with a close frame (GOING_AWAY_CLOSE_CODE), so the service sees this connection end
+   * before a later sign-in with this registration (issue #2193). The promise settles once the
+   * service has answered the close, or after CLOSE_WAIT_MS, when the socket is dropped. It never
+   * rejects.
    */
-  disconnect(): void {
+  disconnect(): Promise<void> {
     this.destroyed = true;
     this.clearReconnectTimer();
     this.stopHeartbeat();
-    this.cleanup();
+    const closed = this.closeSocket();
     // Disconnected on purpose: not a flap, not displaced, and no record of either for listeners.
     this.flapCloses = 0;
     this.flapSince = null;
@@ -1007,6 +1021,45 @@ export class TunnelClient {
     this.clearCurveHoldTimer();
     this.setState('disconnected', 'disconnect() called');
     this.lastFailure = null;
+    return closed;
+  }
+
+  /**
+   * Issue #2193: tear the connection down as cleanup() does, but end an open socket with a close
+   * frame and wait, bounded, for the service's answer. cleanup() destroys the h2 session while the
+   * socket is still open, so its GOAWAY is written before the close frame. The duplex over the
+   * socket is destroyed only once the socket has closed: `createWebSocketStream` terminates a
+   * socket that is not CLOSED when its duplex is destroyed, and the close frame would go with it.
+   */
+  private closeSocket(): Promise<void> {
+    const ws = this.ws;
+    const wsStream = this.wsStream;
+    if (ws === null || ws.readyState !== WebSocket.OPEN) {
+      this.cleanup();
+      return Promise.resolve();
+    }
+    // Detached first: cleanup() leaves this socket alone, and its late events are stale.
+    this.ws = null;
+    this.wsStream = null;
+    // A write refused while the socket closes ends the duplex; heard here, it is not thrown.
+    wsStream?.on('error', () => {});
+    this.cleanup();
+    return new Promise((resolve) => {
+      let settled = false;
+      const settle = (): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        wsStream?.destroy();
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        ws.terminate();
+        settle();
+      }, CLOSE_WAIT_MS);
+      ws.once('close', settle);
+      ws.close(GOING_AWAY_CLOSE_CODE, GOING_AWAY_CLOSE_REASON);
+    });
   }
 
   /**
