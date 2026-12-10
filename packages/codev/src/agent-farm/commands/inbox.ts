@@ -30,7 +30,7 @@ import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
-import { firstRunWords, formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
+import { firstRunWords, formatVerdict, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
@@ -177,9 +177,9 @@ function describeDetail(detail: string): string {
     case 'composer-redraw':
       return 'the composer is empty but its rendered region moved a moment ago — a turn-end redraw, a rotating placeholder, a resize, or an interrupt clearing the line; delivery resumes about a quarter second after it stops moving (the recipient simply producing output is not a hold)';
     case 'no-region-end':
-      return 'the composer marker was found but nothing bounds the region below it (a partial frame, or dimensions that do not match the real terminal) — this will not clear on its own';
+      return `the composer marker was found but nothing bounds the region below it (a partial frame, or dimensions that do not match the real terminal) — this will not clear on its own; ${REDRAW_REMEDY}`;
     case 'no-composer-marker':
-      return 'no composer marker on screen at all (a boot/wrapper screen, a drifted app profile, or an unrenderable frame) — this will not clear on its own';
+      return `no composer marker on screen at all (a boot/wrapper screen, a drifted app profile, an unrenderable frame, or a screen copy rebuilt after a Tower restart that holds no current frame) — this will not clear on its own; ${REDRAW_REMEDY}`;
     default:
       return 'unrecognized gate detail';
   }

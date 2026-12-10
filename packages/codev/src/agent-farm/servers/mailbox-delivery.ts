@@ -54,7 +54,7 @@ import type { DbMailbox, MailboxGateDetail, MailboxReason } from '../db/types.js
 import type { GateProfile, GateVerdict } from './render-gate.js';
 import { writeStrategyForApp, type PacedSubmitResult, type WriteStrategy } from './message-write.js';
 import { KeyedSerializer, type WithinResult } from './write-queue.js';
-import { formatVerdict, isUnverifiableVerdict } from '@cluesmith/codev-sdk/hold-verdict';
+import { formatVerdict, isUnverifiableVerdict, isUnverifiedScreen } from '@cluesmith/codev-sdk/hold-verdict';
 
 /**
  * The structural view of a live PTY session the delivery path needs. `PtySession`
@@ -198,6 +198,16 @@ export interface DeliveryPorts {
    * moves" while presenting as a working gate.
    */
   composerFingerprint(session: DeliverySession, profile: GateProfile): string | null;
+  /**
+   * Ask the app to redraw its screen once, for a screen the gate could not verify (Issue #2164).
+   * The live binding shrinks the terminal by a row and restores it, at most once per Tower
+   * attach and only while the app has drawn nothing since Tower adopted it from the session
+   * process's replay; at any other time it does nothing. Resolves `true` when it changed the
+   * terminal's size (so the screen may now differ and is worth reading again), `false` when it
+   * did nothing. Writes no byte to the app's input. Optional so that test ports need not model
+   * it; a port without it never nudges.
+   */
+  requestRepaint?(session: DeliverySession): Promise<boolean>;
   /**
    * Write a formatted message (text + Enter, unless `noEnter`) to the session as ONE
    * submission on the session's per-terminal lock, and report what actually happened.
@@ -938,11 +948,11 @@ export async function deliverAgentMail(
   // Sample the ring's change-token BEFORE the (possibly memoized) classify — the memo's reuse
   // key (Issue #1664 retired its second job, the post-classify screen re-validation; the
   // composer fingerprint below does that now, scoped to the rows that matter).
-  const tokenBefore = ringToken(session, profile);
+  let tokenBefore = ringToken(session, profile);
   // …and the input counter on its own: it is what catches a human keystroke landing in the
   // gate→write window, and it is the only signal that can, since PTY input advances nothing on
   // the screen the classifier read (Issue #1473).
-  const inputSeqBefore = session.inputSeq;
+  let inputSeqBefore = session.inputSeq;
 
   // Verdict memo (Spec 1313 render-gate follow-up). The 1.5 s backstop re-checks every held
   // agent's screen each tick; for a STATIC screen that classify is pure waste. Reuse the
@@ -963,6 +973,21 @@ export async function deliverAgentMail(
   } else {
     verdict = await ports.classify(session, profile);
     memo?.set(cacheKey, { session, token: tokenBefore, verdict });
+  }
+
+  // Issue #2164: a screen with no bounded composer never changes while the app is idle, so
+  // this hold would never clear by itself. After a Tower restart that is usually not the app's
+  // screen at all but the mirror's rebuild from a replay too short to hold the app's last full
+  // frame. Ask the app to redraw once (the port decides whether this session qualifies), then
+  // read the screen again and carry on as usual: deliver if it is clean, hold if not. The
+  // TOCTOU samples are re-taken for the new read; nothing between them has been written.
+  if (!verdict.clean && isUnverifiedScreen(verdict.detail) && ports.requestRepaint) {
+    if (await ports.requestRepaint(session)) {
+      tokenBefore = ringToken(session, profile);
+      inputSeqBefore = session.inputSeq;
+      verdict = await ports.classify(session, profile);
+      memo?.set(cacheKey, { session, token: tokenBefore, verdict });
+    }
   }
 
   if (!verdict.clean) {
