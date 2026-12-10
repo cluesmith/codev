@@ -170,6 +170,11 @@ describe('Issue #2146 — anchored to the live bottom of the screen', () => {
       recognizeDialog('claude', [...quoted, '─'.repeat(40), ' Pick how to continue', ' ❯ Exit Claude Code', '   Change login', ' enter to confirm · esc to exit'].join('\n')),
     ).toBe('choice');
   });
+
+  it('with no top rule on screen the dialog has no heading, so words above it never name it (CMAP)', () => {
+    const quoted = ['This session belongs to another account', 'Started as dana@example.org', 'Logged in as robin@example.com'];
+    expect(recognizeDialog('claude', [...quoted, ' ❯ Exit Claude Code', '   Change login', ' enter to confirm · esc to exit'].join('\n'))).toBe('choice');
+  });
 });
 
 describe('Issue #2146 — the recognizer only relabels a hold', () => {

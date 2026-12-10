@@ -592,7 +592,13 @@ function screenPeers(): ScreenPeer[] {
     const session = manager.getSession(info.id);
     if (!session || session.status !== 'running') continue;
     const owner = owners.get(info.id);
-    peers.push({ terminalId: info.id, workspacePath: owner?.workspacePath ?? null, agent: owner?.agent ?? null, session });
+    peers.push({
+      terminalId: info.id,
+      workspacePath: owner?.workspacePath ?? null,
+      agent: owner?.agent ?? null,
+      session,
+      ...(owner ? { sessionAgent: { kind: agentKindOf(owner.workspacePath, owner.agent), scope: owner.workspacePath } } : {}),
+    });
   }
   return peers;
 }

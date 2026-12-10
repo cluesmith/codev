@@ -129,7 +129,7 @@ const ACCOUNT_CHOICES = [option('Exit Claude Code'), option('Change login')];
  * The dialog ending the screen, split into its heading and its choices, or null when the screen
  * does not end in one. Only the live bottom of the screen counts (Issue #2146): the last line is
  * the footer, the selected choice is in the list directly above it with no rule between them, and
- * the heading runs from that choice up to the dialog's top rule. A reply or scrollback that quotes
+ * the heading runs from that choice up to the dialog's top rule (none without one). A reply or scrollback that quotes
  * a dialog has Claude Code's composer and status lines drawn below it, and a quote above the top
  * rule is outside the heading.
  */
@@ -147,7 +147,9 @@ function dialogAtBottom(lines: readonly string[]): { heading: readonly string[];
   if (selected === -1) return null;
   let top = selected - 1;
   while (top >= 0 && !RULE.test(lines[top])) top--;
-  return { heading: lines.slice(top + 1, selected), choices: lines.slice(selected, footer) };
+  // With no top rule on screen the dialog's heading cannot be told from the transcript above it,
+  // so it has none: the shape still names a dialog, but never by words that may only be quoted.
+  return { heading: top >= 0 ? lines.slice(top + 1, selected) : [], choices: lines.slice(selected, footer) };
 }
 
 /**

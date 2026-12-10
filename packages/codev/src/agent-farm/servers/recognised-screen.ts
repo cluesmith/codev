@@ -93,6 +93,8 @@ export interface ScreenPeer {
   workspacePath: string | null;
   agent: string | null;
   session: ScreenSession;
+  /** Who the session is, when known, so its app is identified as its own reads identify it. */
+  sessionAgent?: SessionAgent;
 }
 
 /** Who else shows a screen: agents of the same workspace by name, and how many terminals elsewhere on the machine. */
@@ -117,7 +119,7 @@ export function othersAtScreen(
   let elsewhere = 0;
   for (const peer of peers) {
     if (peer.terminalId === self) continue;
-    if (peekRecognisedScreen(peer.session) !== detail) continue;
+    if (peekRecognisedScreen(peer.session, peer.sessionAgent) !== detail) continue;
     if (peer.workspacePath === workspacePath && peer.agent !== null) {
       names.push(peer.agent);
     } else {
