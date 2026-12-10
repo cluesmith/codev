@@ -961,6 +961,11 @@ export class SessionManager extends EventEmitter {
    * tree still running are logged.
    */
   private async killPosixSessionTree(sessionId: string, pid: number): Promise<boolean> {
+    // Never this process's own tree, as cleanup and the orphan sweep refuse it too.
+    if (pid === process.pid) {
+      this.log(`Session ${sessionId}: pid ${pid} is this process; not signalled`);
+      return false;
+    }
     let snapshot: TreeSnapshot = { rootPid: pid, members: [] };
     try {
       ({ snapshot } = await killSessionTree(pid, { fallbackToPid: true, escalateAfterMs: 5000 }));

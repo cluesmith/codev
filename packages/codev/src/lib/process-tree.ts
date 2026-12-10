@@ -11,12 +11,13 @@
  *   may start its own group. So the process table (pid, ppid, pgid) is read
  *   BEFORE any signal, and the signal goes to the root's group, to each group
  *   a descendant leads, and to each descendant in neither. A descendant is
- *   signalled by its pid only when its start time is clearly older than the
- *   read (by the start time's precision) and a second read still ties it to
- *   the tree; a younger one is reached only through a signalled group, since
- *   signalling a process that reused the pid is the worse error. A group
- *   signal reaches every member of that group, including one already
- *   reparented out of the tree: the leftover this exists to end. The
+ *   signalled by its pid only on proof it is of the tree: a second read, just
+ *   before the signal, shows it under the root; or it was reparented into a
+ *   recorded group and its start time is clearly older than the read (by the
+ *   start time's precision), since signalling a process that reused the pid
+ *   is the worse error. The SIGKILL escalation, later, needs the start-time
+ *   proof. A group signal reaches every member of that group, including one
+ *   already reparented out of the tree: the leftover this exists to end. The
  *   descendants are the snapshot `waitForTreeExit` waits on.
  * - Windows: there are no process groups and every signal is a hard kill. A
  *   census snapshot of the root's descendants (pid, ppid, creation time) is
@@ -70,7 +71,8 @@ export interface KillSessionTreeOptions {
   signal?: NodeJS.Signals;
   /**
    * POSIX: when the first signal landed, SIGKILL the group after this delay,
-   * and each proven descendant still running with its recorded start time:
+   * and each descendant still running with its recorded start time, when
+   * that start time was old enough at the read to prove its identity:
    * the escalation works from this call's record, never a fresh table read,
    * which no longer finds a descendant reparented when the root exited.
    */
