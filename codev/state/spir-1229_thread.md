@@ -1057,3 +1057,53 @@ What changed:
 - **Tests:** the dispatcher, on Windows too; the built binary; the merge task and the repair,
   each running the printed line as pasted through a shell-parse helper; the six-protocol e2e
   merging through it. All six mutants are killed.
+
+## Verify on the installed build (2026-12-10, 20:52 to 21:05 UTC)
+
+PR #2190 merged at 19:24:59Z as 19e4bee1a (old order: the old porch's approve, verify transition
+and `--merged` records came after it). The owner installed main c4657188a at 20:51 (main-214):
+codev 4.0.0, with `dist/commands/forge.js`, and `lib/forge-printed-env.js` gone. What I ran, from
+the user's side, and what I saw:
+
+- **porch pending** (`porch -C <main checkout> pending`): 24 gates pending, then "(21 stale
+  pending records hidden: 21 on merged or closed PRs; porch pending --all shows them)". With `--all`:
+  45. Finished projects such as 1789 (PR #1806 merged) appear only under --all. PR #2172 (2136)
+  is still listed as "PR #2172 open".
+- **porch status on a stranded file** (1789): "Gate pr is not waiting: PR #1806 merged
+  2026-10-22T23:33:35Z"; "this file stops before the merge; porch repair lists its repair";
+  "Nothing here waits on a human: PR #1806 merged."
+- **afx status and the dashboard card.** From my worktree afx status says "Workspace: not active
+  in tower" (it resolves the worktree), and a builder does not run afx from the main root.
+  Instead I read the overview the same way afx status does, through afx's own Tower client, for
+  the main workspace. I also rendered the workspace dashboard in headless Chromium.
+  - Overview rows: bugfix-1813 (PR #2194 merged) and 1229 (PR #2190 merged) have no blocked gate.
+    2136 (PR #2172 open) is blocked at pr.
+  - Dashboard Work view: #1813 "verified", #1229 "verify", #2136 "Blocked: PR review",
+    #2120/#2202 "Blocked: spec review".
+  - No live builder has a gate pending over a merged PR, so the overlay's "waiting → not waiting"
+    case was not on screen. It is the case porch pending shows above.
+- **A builder at its pr gate** gets the new tasks: a scratch repo (bare origin, fake forge, a
+  gh/glab/tea trap) and the installed porch.
+  - BUGFIX at an approved pr gate: `porch next` wrote and pushed the final record (protocol
+    complete) and handed "Merge PR #9001 at <head>" with
+    `codev forge pr-merge CODEV_PR_NUMBER=9001 CODEV_PR_HEAD_SHA=<head>`. The task JSON holds
+    neither the configured token nor the script path.
+  - SPIR at an approved pr gate: "Verify: show the PR head running, before the merge", saying
+    "Do not merge it yet".
+  - The trap caught one call: `gh issue view 9002`. That is the SPIR phase prompt's issue read,
+    which my fake forge did not serve; porch went on without it.
+- **codev forge runs**: the printed line, run as handed in the scratch repo, exit 0. The fake
+  pr-merge received the configured token, the PR and the head, and its output passed through.
+  `codev forge api-token` and `codev forge pr-merge REPO=acme` both exit 2.
+- **porch repair, dry run only**, on the main checkout: "421 records, 196 terminal, 225 not
+  terminal". Restore 0, finish 0, write 0, left alone 225:
+  - 208 because remote waleedk cannot be read; the listing names it and both fixes;
+  - 4 live worktrees;
+  - PRs merged before the merge-deciding phase, left for a human;
+  - one project with no merged PR found.
+  Forge: 1 recently-merged, 219 pr-view, 2 pr-search. Git: 3 ls-remote, 0 fetches. No ref moved;
+  the one ref that changed meanwhile was spir-2202's own push (reflog: "update by push").
+
+Not checked: VS Code; afx status run from the main root; the overlay on a live builder card
+with a gate pending over a merged PR (none exists); `codev check pr` in the scratch repo;
+`porch repair --apply` (the owner's).
