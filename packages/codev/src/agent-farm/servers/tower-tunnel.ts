@@ -293,8 +293,8 @@ function tunnelFacts(client: TunnelClient): TunnelFacts {
 
 /** Where a second Tower on one registration comes from, and what to do (issue #2180). */
 const SECOND_TOWER_REMEDY =
-  'A copied state directory (~/.agent-farm, or a CODEV_AGENT_FARM_DIR made from one) is the usual cause: ' +
-  "run 'afx tower connect' again on the Tower that should keep the registration.";
+  'Two Towers usually come to share a registration through a copied state directory ' +
+  "(~/.agent-farm, or a CODEV_AGENT_FARM_DIR made from one): run 'afx tower connect' again on the Tower that should keep the registration.";
 
 function inWords(ms: number): string {
   if (ms < 60_000) return `${Math.max(1, Math.ceil(ms / 1000))} s`;
