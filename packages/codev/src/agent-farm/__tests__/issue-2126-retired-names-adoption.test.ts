@@ -26,11 +26,13 @@ import {
 } from '../utils/machine-manager-identity.js';
 import { sanitizeAgentEnv } from '../../lib/agent-env.js';
 import { isOwnMachineManagerShellper } from '../servers/architect-session-holder.js';
-import { readMessagePayload, RETIRED_MACHINE_MANAGER_KIND_DETAIL, type PeerStatement } from '../peer/contract.js';
+import type { PeerStatement } from '@cluesmith/codev-types';
+import { readMessagePayload, RETIRED_MACHINE_MANAGER_KIND_DETAIL } from '../peer/contract.js';
 import { createReceiver, type ReceiverDeps } from '../peer/receiver.js';
 import { setSwitch } from '../peer/switch.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
+import { NO_READS } from './helpers/peer-read-fixtures.js';
 
 const T0 = Date.UTC(2026, 11, 8, 6, 0, 0, 0);
 const OLD = { [RETIRED_MACHINE_MANAGER_ENV]: '1' };
@@ -87,7 +89,7 @@ describe("the 4.0.0 identity variable in a reconnected Machine Manager's termina
     vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const { inboxList } = await import('../commands/inbox.js');
-    await expect(inboxList({ port: '1' })).rejects.toThrow('exit 1');
+    await expect(inboxList({ port: 1 })).rejects.toThrow('exit 1');
     expect(errors.join('\n')).toContain(`Refusing to list the inbox: ${RETIRED_MACHINE_MANAGER_ENV_MESSAGE}`);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -134,11 +136,13 @@ describe("a message from another Tower addressed by 4.0.0's kind", () => {
       db: () => db,
       now: () => T0,
       world: () => ({ registered: [], running: [], architectsOf: () => [] }),
+      registration: () => null,
       limits: () => ({ acceptedPerPeerPerMinute: 30, undeliveredPerPeer: 50 }),
       resolveRecipient: (address) => {
         lookups.push(address);
         return { found: false, reason: 'no-such-agent' };
       },
+      reads: NO_READS,
       discoverable: () => [],
       deliverWithin: async () => ({ started: false }),
       onHeldChanged: () => {},

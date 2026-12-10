@@ -462,21 +462,61 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((options) => runManager((manager) => manager.managerAttach({ port: managerPort(options) })));
 
-  // Machine status (Spec 2041) — how the machine stands, for the Machine Manager and the person
-  program
-    .command('machine')
-    .description('Show how this machine stands: load, memory, disk, workspaces, harnesses and the Machine Manager')
-    .option('--json', 'Output the machine status as JSON')
-    .option('-p, --port <port>', TOWER_PORT_HELP)
-    .action(async (options: { json?: boolean; port?: string }) => {
-      const { machineStatus } = await import('./commands/machine.js');
-      try {
-        await machineStatus({ json: options.json, port: portOption(options.port) });
-      } catch (error) {
-        logger.error(error instanceof Error ? error.message : String(error));
-        process.exit(1);
-      }
-    });
+  // Machine status (Spec 2041) — how the machine stands, for the Machine Manager and the person —
+  // and the reads of this Tower or another of mine (Spec 2125 section 7).
+  type MachineCliOptions = { tower?: string; workspace?: string; json?: boolean; port?: string };
+  const withMachineOptions = (command: Command, json: string): Command =>
+    command
+      .option('--tower <tower>', 'Read another of your Towers, by its name, through Codev Cloud (it needs a grant there to read)')
+      .option('--workspace <name>', 'Only the workspace with this name, on the Tower read')
+      .option('--json', json)
+      .option('-p, --port <port>', TOWER_PORT_HELP);
+  /** Run one `afx machine` command: its exit code is the command's, and a failure is printed and exits non-zero. */
+  const runMachine = async (run: (machine: typeof import('./commands/machine.js')) => Promise<number>): Promise<void> => {
+    const machine = await import('./commands/machine.js');
+    let code: number;
+    try {
+      code = await run(machine);
+    } catch (error) {
+      logger.error(error instanceof Error ? error.message : String(error));
+      process.exit(1);
+    }
+    // exitCode, not exit(): what was printed is flushed first.
+    if (code !== 0) process.exitCode = code;
+  };
+  /**
+   * The options as given: the parent `machine` parses the options it declares wherever they stand,
+   * so a subcommand reads them merged with its own.
+   */
+  const machineReadOptions = (options: MachineCliOptions) => ({
+    ...(options.tower === undefined ? {} : { tower: options.tower }),
+    ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+    json: options.json,
+    port: portOption(options.port),
+  });
+  const machineCmd = withMachineOptions(
+    program
+      .command('machine')
+      .description(
+        'Show how this machine stands: load, memory, disk, workspaces, harnesses and the Machine Manager; ' +
+          'with --tower, another of your Towers (the fields a read carries)',
+      )
+      // `afx machine agent` (a typo) is refused rather than read as `afx machine`.
+      .allowExcessArguments(false),
+    'Output the machine status as JSON (with --tower or --workspace, the machine read)',
+  ).action((options: MachineCliOptions) => runMachine((machine) => machine.machineStatus(machineReadOptions(options))));
+  withMachineOptions(
+    machineCmd.command('agents').description("Each workspace's architects and builders, and the builders waiting at a gate first"),
+    'Output the agents read as JSON',
+  ).action((_options: MachineCliOptions, command: Command) =>
+    runMachine((machine) => machine.machineAgents(machineReadOptions(command.optsWithGlobals<MachineCliOptions>()))),
+  );
+  withMachineOptions(
+    machineCmd.command('decisions').description("What waits on you: each workspace's open decisions, their questions and your word"),
+    'Output the decisions read as JSON',
+  ).action((_options: MachineCliOptions, command: Command) =>
+    runMachine((machine) => machine.machineDecisions(machineReadOptions(command.optsWithGlobals<MachineCliOptions>()))),
+  );
 
   // Dev command — start/stop a builder's dev server (#689)
   program
@@ -1168,13 +1208,18 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .action((tower, options) => runPeer((peer) => peer.peerGrants({ tower, port: portOf(options) })));
 
   peerCmd
-    .command('grant <tower> [addresses...]')
+    .command('grant [tower] [addresses...]')
     .description(
-      'Let another of your Towers message recipients here (human only): addresses such as ' +
-        'codev:architect:local or codev:architect (the front door), --workspace <name>, or --all',
+      "Let another of your Towers, or the account's coordinator (--coordinator), message recipients here or read " +
+        'this Tower (human only): addresses such as codev:architect:local or codev:architect (the front door), ' +
+        '--workspace <name>, --architects or --all; --read, --read-decisions',
     )
+    .option('--coordinator', "The account's coordinator: whichever of your Towers holds the role when a request arrives")
     .option('--workspace <name>', 'Every architect in this workspace')
+    .option('--architects', 'Every architect in every workspace on this Tower')
     .option('--all', 'Everything on this Tower: every architect and builder')
+    .option('--read', "Read this Tower's machine and agents (afx machine --tower, afx machine agents --tower)")
+    .option('--read-decisions', 'Read the decisions on this Tower (afx machine decisions --tower)')
     .option('--deliver', 'Deliver its messages directly (the default)')
     .option('--hold', 'Hold its messages for release by a human (afx inbox release)')
     .option('--a-human-explicitly-approved-this', 'A human is adding this grant')
@@ -1182,10 +1227,12 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .action((tower, addresses, options) =>
       runPeer((peer) =>
         peer.peerGrant({
-          tower,
-          addresses,
+          ...peer.subjectFromWords(tower, addresses, options.coordinator === true),
           workspace: options.workspace,
+          architects: options.architects === true,
           all: options.all === true,
+          read: options.read === true,
+          readDecisions: options.readDecisions === true,
           deliver: options.deliver === true,
           hold: options.hold === true,
           humanApproved: options.aHumanExplicitlyApprovedThis === true,
@@ -1195,14 +1242,26 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     );
 
   peerCmd
-    .command('revoke <tower> [addresses...]')
-    .description('Remove grants for a Tower: those named, or all of them when none are')
+    .command('revoke [tower] [addresses...]')
+    .description("Remove grants for a Tower or the account's coordinator (--coordinator): those named, or all of them when none are")
+    .option('--coordinator', "The account's coordinator's grants")
     .option('--workspace <name>', 'The grant of every architect in this workspace')
+    .option('--architects', 'The grant of every architect on this Tower')
     .option('--all', 'The grant of everything on this Tower')
+    .option('--read', 'The grant to read machine and agents')
+    .option('--read-decisions', 'The grant to read decisions')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, addresses, options) =>
       runPeer((peer) =>
-        peer.peerRevoke({ tower, addresses, workspace: options.workspace, all: options.all === true, port: portOf(options) }),
+        peer.peerRevoke({
+          ...peer.subjectFromWords(tower, addresses, options.coordinator === true),
+          workspace: options.workspace,
+          architects: options.architects === true,
+          all: options.all === true,
+          read: options.read === true,
+          readDecisions: options.readDecisions === true,
+          port: portOf(options),
+        }),
       ),
     );
 
@@ -1227,6 +1286,35 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .action((options) =>
       runPeer((peer) =>
         peer.peerLog({ tower: options.peer, limit: options.limit === undefined ? undefined : Number(options.limit), port: portOf(options) }),
+      ),
+    );
+
+  // Spec 2125: the account's coordinator on this Tower
+  const coordinatorCmd = peerCmd
+    .command('coordinator')
+    .description("The account's coordinator: who it is, what it may do here, and whether a person has answered")
+    .option('-p, --port <port>', TOWER_PORT_HELP)
+    .action((options) => runPeer((peer) => peer.peerCoordinator({ port: portOf(options) })));
+
+  coordinatorCmd
+    .command('allow')
+    .description("Allow your account's coordinator to message every architect here and read this Tower (human only)")
+    .option('--a-human-explicitly-approved-this', "A human is allowing the account's coordinator (needed off a terminal)")
+    .option('-p, --port <port>', TOWER_PORT_HELP)
+    .action((options) =>
+      runPeer((peer) =>
+        peer.peerCoordinatorAllow({ humanApproved: options.aHumanExplicitlyApprovedThis === true, port: portOf(options) }),
+      ),
+    );
+
+  coordinatorCmd
+    .command('deny')
+    .description("Remove every permission of your account's coordinator here; a person's no is also recorded")
+    .option('--a-human-explicitly-approved-this', 'A human is saying no (needed off a terminal to record it)')
+    .option('-p, --port <port>', TOWER_PORT_HELP)
+    .action((options) =>
+      runPeer((peer) =>
+        peer.peerCoordinatorDeny({ humanApproved: options.aHumanExplicitlyApprovedThis === true, port: portOf(options) }),
       ),
     );
 
@@ -1528,21 +1616,27 @@ export async function runAgentFarm(args: string[]): Promise<void> {
   // Connect/disconnect handlers (shared with hidden backward-compat aliases)
   const connectAction = async (options: {
     reauth?: boolean; claim?: boolean; headless?: boolean; name?: string; service?: string; port?: string;
+    allowCoordinator?: boolean; denyCoordinator?: boolean; aHumanExplicitlyApprovedThis?: boolean;
   }) => {
+    // The exit is outside the try: an exit is not an error to report (a stubbed exit throws).
+    let exitCode: number;
     try {
-      await towerRegister({
+      exitCode = await towerRegister({
         reauth: options.reauth,
         claim: options.claim,
         headless: options.headless,
         name: options.name,
         serviceUrl: options.service,
         port: portOption(options.port),
+        allowCoordinator: options.allowCoordinator,
+        denyCoordinator: options.denyCoordinator,
+        humanApproved: options.aHumanExplicitlyApprovedThis === true,
       });
-      process.exit(0);
     } catch (error) {
       logger.error(error instanceof Error ? error.message : String(error));
-      process.exit(1);
+      exitCode = 1;
     }
+    process.exit(exitCode);
   };
 
   const disconnectAction = async (options: { port?: string }) => {
@@ -1563,7 +1657,11 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--no-headless', 'Sign in through a browser on this machine, even when none seems available')
     .addOption(new Option('--name <name>', 'Tower name to register, instead of being asked').conflicts('reauth'))
     .option('--service <url>', 'CodevOS service URL (default: https://cloud.codevos.ai)')
-    .option('-p, --port <port>', 'Tower port to signal after connection (default: CODEV_TOWER_PORT, else 4100)');
+    .option('-p, --port <port>', 'Tower port to signal after connection (default: CODEV_TOWER_PORT, else 4100)')
+    // Spec 2125: a human's answers to the coordinator question, for a connect not run at a terminal
+    .option('--allow-coordinator', "Allow your account's coordinator to message every architect here and read this Tower (human only; with --a-human-explicitly-approved-this)")
+    .option('--deny-coordinator', "Say no to your account's coordinator without being asked (human only)")
+    .option('--a-human-explicitly-approved-this', "A human is allowing the account's coordinator");
 
   const disconnectOptions = (cmd: Command) => cmd
     .option('-p, --port <port>', 'Tower port to signal after disconnection (default: CODEV_TOWER_PORT, else 4100)');
