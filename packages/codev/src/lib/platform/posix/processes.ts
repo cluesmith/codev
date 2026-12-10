@@ -21,6 +21,52 @@ function defaultKill(pid: number, signal: NodeJS.Signals | 0): void {
 
 /** `ps` arguments for the census: every process, untruncated argv. */
 const CENSUS_ARGS = ['-A', '-ww', '-eo', 'pid=,ppid=,rss=,args='];
+/**
+ * `ps` arguments for the census's second read (#2201): every process's executable name as the
+ * kernel records it, the last column so a name with a space reads whole. `ucomm`, not `comm`: on
+ * macOS `comm` is argv[0], which the process's parent chose.
+ */
+export const PROGRAM_ARGS = ['-A', '-o', 'pid=,ucomm='];
+
+/** Parse the `PROGRAM_ARGS` table: pid to executable name. */
+export function parsePrograms(out: string): Map<number, string> {
+  const programs = new Map<number, string>();
+  for (const line of out.split('\n')) {
+    const fields = /^\s*(\d+) +(.*?)\s*$/.exec(line);
+    if (!fields || fields[2] === '') continue;
+    programs.set(parseInt(fields[1], 10), fields[2]);
+  }
+  return programs;
+}
+
+/** Join the two reads by pid: an entry the second read did not list gets no `program`. */
+function withPrograms(entries: ProcessCensusEntry[], programs: Map<number, string> | null): ProcessCensusEntry[] {
+  if (programs === null) return entries;
+  for (const entry of entries) {
+    const program = programs.get(entry.pid);
+    if (program !== undefined) entry.program = program;
+  }
+  return entries;
+}
+
+/** The second read; resolves its table, or rejects with why it failed. */
+function readPrograms(timeoutMs: number): Promise<Map<number, string>> {
+  return new Promise((resolve, reject) => {
+    // windows-console: posix-only (the POSIX processes capability)
+    execFile('ps', PROGRAM_ARGS, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+      if (err) {
+        reject(new Error(execFailure('ps', err, timeoutMs)));
+        return;
+      }
+      const programs = parsePrograms(stdout ?? '');
+      if (programs.size === 0) {
+        reject(new Error('ps listed no programs'));
+        return;
+      }
+      resolve(programs);
+    });
+  });
+}
 
 function parseCensus(out: string): ProcessCensusEntry[] {
   const entries: ProcessCensusEntry[] = [];
@@ -57,7 +103,7 @@ function parseCensus(out: string): ProcessCensusEntry[] {
  * reproduce exactly to avoid silently promisifying to the wrong shape.
  */
 function listPosixCensus(): Promise<ProcessCensusEntry[]> {
-  return new Promise((resolve) => {
+  const table = new Promise<ProcessCensusEntry[]>((resolve) => {
     // windows-console: posix-only (the POSIX processes capability)
     execFile('ps', CENSUS_ARGS, { timeout: 5000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
       if (err || !stdout) {
@@ -67,6 +113,9 @@ function listPosixCensus(): Promise<ProcessCensusEntry[]> {
       resolve(parseCensus(stdout));
     });
   });
+  // A failed second read leaves every entry without a program: no process reads as a shellper.
+  const programs = readPrograms(5000).catch(() => null);
+  return Promise.all([table, programs]).then(([entries, names]) => withPrograms(entries, names));
 }
 
 /** Why a child run with `execFile`'s `timeout` failed: its limit, a missing program, or its own complaint. */
@@ -83,6 +132,12 @@ function execFailure(program: string, err: ExecFileException, timeoutMs: number)
  * running".
  */
 function strictPosixCensus(timeoutMs: number): Promise<ProcessCensusEntry[]> {
+  // Both reads, or a rejection: an unread program table is a failed read, not a table of no shellpers.
+  return Promise.all([strictPosixTable(timeoutMs), readPrograms(timeoutMs)])
+    .then(([entries, programs]) => withPrograms(entries, programs));
+}
+
+function strictPosixTable(timeoutMs: number): Promise<ProcessCensusEntry[]> {
   return new Promise((resolve, reject) => {
     // windows-console: posix-only (the POSIX processes capability)
     execFile('ps', CENSUS_ARGS, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {

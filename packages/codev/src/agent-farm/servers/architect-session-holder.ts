@@ -23,19 +23,21 @@
  * session id + cwd equal to its home + its identity variable `CODEV_MACHINE_MANAGER`.
  */
 
-import { execFileSync } from 'node:child_process';
 import { isWindows } from '../../lib/platform.js';
 import { hostPaths } from '../../lib/platform/host-paths.js';
+import { processes } from '../../lib/platform/processes.js';
 import { killSessionTree } from '../../lib/process-tree.js';
 import { listProcessCensus } from './process-census.js';
-import { shellperArgvText, shellperConfigArgument, shellperTeardownIdentities } from '../../terminal/shellper-cmdline.js';
+import { shellperArgvText, shellperConfigOf, shellperTeardownIdentities, type ProcessLine } from '../../terminal/shellper-cmdline.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
 import { MACHINE_MANAGER_ENV, MACHINE_MANAGER_ENV_VALUE, RETIRED_MACHINE_MANAGER_ENV } from '../utils/machine-manager-identity.js';
 
-export interface ProcessEntry {
+export interface ProcessEntry extends ProcessLine {
   pid: number;
-  /** The full joined argv (as `ps ... -o args=` reports it). */
+  /** As the census reports it: the joined argv on POSIX, the raw command line on Windows. */
   cmdline: string;
+  /** POSIX: what the process runs (`ProcessCensusEntry.program`); a shellper is a node program (#2201). */
+  program?: string;
   /** Windows: creation time from the census (epoch ms), so a reap can check the pid is still this process. */
   creationTime?: number;
 }
@@ -93,16 +95,16 @@ function identityDirectory(identity: SessionHolderIdentity): string {
 }
 
 /**
- * True when `cmdline` is one of OUR OWN shellper processes for `identity`:
- * a shellper (by the script it runs, `shellperConfigArgument`) whose JSON config
+ * True when `proc` is one of OUR OWN shellper processes for `identity`:
+ * a shellper (by what it runs, `shellperConfigOf`) whose JSON config
  * argument carries the matching workspace cwd and `CODEV_ARCHITECT_NAME`. The cwd match tolerates symlink variants (macOS
  * `/tmp` vs `/private/tmp`), mirroring verifySessionOwnership.
  *
  * This is the airtight-identity gate before any kill: if any field cannot be
  * positively confirmed, this returns false and the caller must not reclaim.
  */
-export function isOwnArchitectShellper(cmdline: string, identity: ArchitectIdentity): boolean {
-  const config = shellperConfigArgument(cmdline);
+export function isOwnArchitectShellper(proc: ProcessLine, identity: ArchitectIdentity): boolean {
+  const config = shellperConfigOf(proc);
   if (config === null) return false;
 
   const cfgName = readJsonStringField(config, 'CODEV_ARCHITECT_NAME');
@@ -114,7 +116,7 @@ export function isOwnArchitectShellper(cmdline: string, identity: ArchitectIdent
 }
 
 /**
- * Spec 2041: true when `cmdline` is one of OUR OWN shellpers for the Machine Manager: a
+ * Spec 2041: true when `proc` is one of OUR OWN shellpers for the Machine Manager: a
  * shellper whose JSON config argument carries `CODEV_MACHINE_MANAGER=1` and a cwd equal to its
  * home. The same airtight gate as for architects: anything not positively confirmed is false.
  *
@@ -122,8 +124,8 @@ export function isOwnArchitectShellper(cmdline: string, identity: ArchitectIdent
  * `CODEV_SITE_MANAGER=1`, in the same home (kept, so its conversation resumes). It is ours too, so
  * it is reclaimed rather than left running beside a second Machine Manager.
  */
-export function isOwnMachineManagerShellper(cmdline: string, identity: MachineManagerHolderIdentity): boolean {
-  const config = shellperConfigArgument(cmdline);
+export function isOwnMachineManagerShellper(proc: ProcessLine, identity: MachineManagerHolderIdentity): boolean {
+  const config = shellperConfigOf(proc);
   if (config === null) return false;
   if (
     readJsonStringField(config, MACHINE_MANAGER_ENV) !== MACHINE_MANAGER_ENV_VALUE &&
@@ -136,49 +138,25 @@ export function isOwnMachineManagerShellper(cmdline: string, identity: MachineMa
   return hostPaths().sameDirectory(cfgCwd, identity.machineManagerHome);
 }
 
-/** Whether `cmdline` is our own shellper for `identity`, an architect or the Machine Manager. */
-export function isOwnShellper(cmdline: string, identity: SessionHolderIdentity): boolean {
+/** Whether `proc` is our own shellper for `identity`, an architect or the Machine Manager. */
+export function isOwnShellper(proc: ProcessLine, identity: SessionHolderIdentity): boolean {
   return isMachineManagerIdentity(identity)
-    ? isOwnMachineManagerShellper(cmdline, identity)
-    : isOwnArchitectShellper(cmdline, identity);
+    ? isOwnMachineManagerShellper(proc, identity)
+    : isOwnArchitectShellper(proc, identity);
 }
 
 /**
- * Snapshot every running process as {pid, cmdline}. `ps -ww` prevents argv
- * truncation (the shellper config blob is large) on both BSD and coreutils.
- * Throws on `ps` failure; callers decide how to degrade.
- */
-function listPosixProcessEntries(): ProcessEntry[] {
-  // windows-console: posix-only (Windows reads the census)
-  const out = execFileSync('ps', ['-ww', '-eo', 'pid=,args='], {
-    encoding: 'utf-8',
-    timeout: 5000,
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  const entries: ProcessEntry[] = [];
-  for (const line of out.split('\n')) {
-    const trimmed = line.trimStart();
-    const sp = trimmed.indexOf(' ');
-    if (sp <= 0) continue;
-    const pid = parseInt(trimmed.slice(0, sp), 10);
-    if (Number.isNaN(pid) || pid <= 0) continue;
-    entries.push({ pid, cmdline: trimmed.slice(sp + 1) });
-  }
-  return entries;
-}
-
-/**
- * Snapshot every running process as {pid, cmdline} for the matchers here.
- * POSIX reads `ps`; Windows reads the census (Spec 1658), with each command
- * line argv-unquoted so the shellper's JSON config reads as plain JSON. Rejects
- * on failure; callers decide how to degrade.
+ * Snapshot every running process for the matchers here, from the census: on POSIX its strict
+ * read (both `ps` reads, what each process runs and its argv, #2201), on Windows the census (Spec
+ * 1658). Command lines are as the census reports them (raw on Windows: `shellperConfigOf` splits
+ * them exactly). Rejects on failure; callers decide how to degrade.
  */
 export async function listProcessEntries(): Promise<ProcessEntry[]> {
-  if (!isWindows()) return listPosixProcessEntries();
-  const census = await listProcessCensus();
+  const census = isWindows() ? await listProcessCensus() : await processes().strictCensus(5000);
   return census.map((entry) => ({
     pid: entry.pid,
-    cmdline: shellperArgvText(entry.cmdline),
+    cmdline: entry.cmdline,
+    program: entry.program,
     creationTime: entry.creationTime,
   }));
 }
@@ -217,10 +195,12 @@ export function classifyArchitectSessionHolder(opts: {
 
   const reclaimable: number[] = [];
   let foreign = false;
-  for (const { pid, cmdline } of entries) {
+  for (const entry of entries) {
+    const { pid } = entry;
     if (opts.selfPid !== undefined && pid === opts.selfPid) continue;
-    if (!cmdlineHoldsSession(cmdline, opts.sessionId)) continue;
-    if (isOwnShellper(cmdline, opts.identity)) {
+    // The session needles are argv text: Windows argv quoting undone first (a no-op on POSIX).
+    if (!cmdlineHoldsSession(shellperArgvText(entry.cmdline), opts.sessionId)) continue;
+    if (isOwnShellper(entry, opts.identity)) {
       reclaimable.push(pid);
     } else {
       foreign = true;
@@ -248,9 +228,9 @@ export async function findOwnArchitectShellpers(opts: {
     return [];
   }
   const pids: number[] = [];
-  for (const { pid, cmdline } of entries) {
-    if (opts.selfPid !== undefined && pid === opts.selfPid) continue;
-    if (isOwnArchitectShellper(cmdline, opts.identity)) pids.push(pid);
+  for (const entry of entries) {
+    if (opts.selfPid !== undefined && entry.pid === opts.selfPid) continue;
+    if (isOwnArchitectShellper(entry, opts.identity)) pids.push(entry.pid);
   }
   return pids;
 }

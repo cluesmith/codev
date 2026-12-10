@@ -34,6 +34,13 @@ export interface ProcessCensusEntry {
    */
   cmdline: string;
   /**
+   * POSIX: the name the kernel records for the executable the process runs (`ps -o ucomm`, at most
+   * 15 or 16 characters), read in a second `ps` and joined by pid (#2201). Its arguments cannot
+   * change it, where `cmdline` and `ps -o comm` (argv[0] on macOS) are whatever the process was
+   * given. Absent for a pid the second read did not list, when that read failed, and on Windows.
+   */
+  program?: string;
+  /**
    * Process creation time, epoch ms. Set by the Windows provider (Spec 1658),
    * where it is what tells a live PID from a reused one; the POSIX provider
    * leaves it unset and callers use `getProcessStartTime` there.

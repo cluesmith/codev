@@ -27,7 +27,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import type { ProcessCensusEntry } from '../../lib/platform/processes.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
-import { shellperConfigOf } from '../../terminal/shellper-cmdline.js';
+import { isUnreadShellper, shellperConfigOf } from '../../terminal/shellper-cmdline.js';
 import { UNPRINTABLE_CHAR } from './unprintable.js';
 import { printable } from './worktree-hold.js';
 
@@ -152,14 +152,18 @@ export function commandLineNames(cmdline: string, input: Pick<UsersInput, 'workt
   return false;
 }
 
-/** Whether the process is a shellper: by the script it runs, never by text on its command line (#2201). */
+/**
+ * Whether the process is a shellper: by what it runs (its program, then the script and config its
+ * runtime is given), never by text on its command line (#2201). A process whose program the census
+ * could not read is not one: it is a process in the folder, named, never stopped.
+ */
 function isShellper(entry: ProcessCensusEntry, host: HostKind): boolean {
-  return shellperConfigOf(entry.cmdline, host === 'win32') !== null;
+  return shellperConfigOf(entry, host === 'win32') !== null;
 }
 
 /** A shellper's `cwd`, from its JSON config argument and nothing else on its command line. */
 export function shellperCwd(entry: ProcessCensusEntry, host: HostKind): string | null {
-  const config = shellperConfigOf(entry.cmdline, host === 'win32');
+  const config = shellperConfigOf(entry, host === 'win32');
   return config === null ? null : readJsonStringField(config, 'cwd');
 }
 
@@ -222,6 +226,8 @@ export function classifyWorktreeUsers(input: UsersInput): WorktreeUsers {
     if (root) {
       if (own.has(root.pid)) {
         if (isShellper(root, host)) stop.set(root.pid, root);
+        // A shellper's line whose program the census could not read is not stopped: named (#2201).
+        else if (isUnreadShellper(root, host === 'win32')) blockers.set(`process:${root.pid}`, { kind: 'process', pid: root.pid, command: root.cmdline });
         continue;
       }
       // A terminal opened in the worktree (an `afx dev` server, a shell) is named as that

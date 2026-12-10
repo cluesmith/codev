@@ -56,7 +56,8 @@ import { getProcessesOnPort } from '../agent-farm/utils/port.js';
 import { hostPlatform, isWindows } from '../lib/platform.js';
 import { isHostPathAtOrUnder } from '../lib/host-paths.js';
 import { commandLaunch } from '../lib/platform/command-launch.js';
-import { isShellperCommandLine } from '../terminal/shellper-cmdline.js';
+import { isShellperProcess } from '../terminal/shellper-cmdline.js';
+import { processes } from '../lib/platform/processes.js';
 import { getWorktreeConfig } from '../agent-farm/utils/config.js';
 import { machineConfigFiles, type CodevConfig } from '../lib/config.js';
 import { retiredNameFindings } from '../lib/retired-names.js';
@@ -342,18 +343,17 @@ export function checkTowerEnv(
  * PIDs of the running shellper daemons — the processes that outlive Tower and
  * so can still be carrying markers after Tower itself has been restarted clean.
  * A shellper by the script it runs, never a process whose command line only
- * mentions it (#2201). The whole table passes spawnSync's default 1 MB buffer
- * on a busy machine, hence the larger one.
+ * mentions it, or a program that does not run node (#2201). Read from the
+ * census (both of its `ps` reads); a failed read lists none.
  */
-export function findShellperPids(): number[] {
-  const result = commandLaunch().spawnSync('ps', ['-ww', '-eo', 'pid=,args='], { encoding: 'utf-8', timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
-  if (result.status !== 0) return [];
-  const pids: number[] = [];
-  for (const line of result.stdout.split('\n')) {
-    const row = /^\s*(\d+)\s+(.*)$/.exec(line);
-    if (row && isShellperCommandLine(row[2], false)) pids.push(parseInt(row[1], 10));
+export async function findShellperPids(): Promise<number[]> {
+  let census;
+  try {
+    census = await processes().strictCensus(5000);
+  } catch {
+    return [];
   }
-  return pids;
+  return census.filter((entry) => isShellperProcess(entry, false)).map((entry) => entry.pid);
 }
 
 /**
@@ -1780,9 +1780,10 @@ export async function doctor(): Promise<number> {
     }
   } else {
     const towerPids = getProcessesOnPort(towerPort.tower.port);
+    const shellperPids = await findShellperPids();
     const towerEnv = checkTowerEnv(
       () => (towerPids.length > 0 ? readProcessEnv(towerPids[0]) : null),
-      () => findShellperPids()
+      () => shellperPids
         .map(readProcessEnv)
         .filter((e): e is Record<string, string> => e !== null),
     );

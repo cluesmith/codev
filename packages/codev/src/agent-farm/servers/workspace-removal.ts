@@ -35,7 +35,7 @@ import { peerOutbox } from '../peer/cloud-wiring.js';
 import { removeGrantsForWorkspace } from '../peer/store.js';
 import { heldOutboxForWorkspace } from '../peer/surfaces.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
-import { shellperConfigOf } from '../../terminal/shellper-cmdline.js';
+import { isUnreadShellper, shellperConfigOf } from '../../terminal/shellper-cmdline.js';
 import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js';
 import { parseJsonBody, BodyTooLargeError, refuseOversizedBody } from '../utils/server-utils.js';
 import { listProcessCensus } from './process-census.js';
@@ -300,14 +300,20 @@ function towerLiveTerminals(): LiveTerminal[] {
   return live;
 }
 
-/** This Tower's shellpers, read from the process census. */
+/**
+ * This Tower's shellpers, read from the process census. A process with a shellper's command line
+ * whose program the census could not read cannot be ruled out (#2201): the read is reported as
+ * failed, naming it, which counts as running.
+ */
 async function towerShellpersIn(socketDir: string | null): Promise<TowerShellper[]> {
   if (socketDir === null) throw new Error("Tower's shellper manager is not running");
   const census = await listProcessCensus();
+  const unread = census.filter((entry) => isUnreadShellper(entry)).map((entry) => entry.pid);
+  if (unread.length > 0) throw new Error(`what process(es) ${unread.join(', ')} run, each with a shellper's command line, could not be read`);
   return census
-    .filter((entry) => isTowerShellper(entry.cmdline, socketDir))
+    .filter((entry) => isTowerShellper(entry, socketDir))
     .map((entry) => {
-      const config = shellperConfigOf(entry.cmdline);
+      const config = shellperConfigOf(entry);
       return { pid: entry.pid, cwd: config === null ? null : readJsonStringField(config, 'cwd') };
     });
 }

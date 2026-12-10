@@ -33,7 +33,7 @@ import type {
 import { CHECKED_HARNESSES, checkHarness } from '../../lib/harness-checks.js';
 import { isUnderTest } from '../../lib/test-env.js';
 import { isWindows } from '../../lib/platform.js';
-import { isShellperInScope } from '../../terminal/shellper-cmdline.js';
+import { isShellperInScope, type ProcessLine } from '../../terminal/shellper-cmdline.js';
 import { version as codevVersion } from '../../version.js';
 import { AGENT_FARM_DIR } from '../lib/tower-client.js';
 import { getGlobalDb } from '../db/index.js';
@@ -77,7 +77,7 @@ export interface FleetMemory {
  */
 export function fleetMemory(
   census: readonly ProcessCensusEntry[],
-  isTowerShellper: (cmdline: string) => boolean,
+  isTowerShellper: (entry: ProcessLine) => boolean,
   workspaceOfShellper: ReadonlyMap<number, string>,
 ): FleetMemory {
   const shellperPids = new Set<number>();
@@ -89,7 +89,7 @@ export function fleetMemory(
     if (workspace !== undefined) byWorkspaceKb.set(workspace, (byWorkspaceKb.get(workspace) ?? 0) + rssKb);
   };
   for (const entry of census) {
-    if (isTowerShellper(entry.cmdline)) {
+    if (isTowerShellper(entry)) {
       shellperPids.add(entry.pid);
       add(entry.pid, entry.rssKb);
     }
@@ -100,9 +100,9 @@ export function fleetMemory(
   return { shellperPids, fleetRssKb, byWorkspaceKb };
 }
 
-/** Whether `cmdline` is a shellper of the Tower whose socket directory is `socketDir`. */
-export function isTowerShellper(cmdline: string, socketDir: string): boolean {
-  return isShellperInScope(cmdline, socketDir);
+/** Whether a process is a shellper of the Tower whose socket directory is `socketDir`. */
+export function isTowerShellper(entry: ProcessLine, socketDir: string): boolean {
+  return isShellperInScope(entry, socketDir);
 }
 
 // ============================================================================
@@ -339,7 +339,7 @@ export function towerMachineStatusSources(shellperSocketDir: () => string | null
       const socketDir = shellperSocketDir();
       if (socketDir === null) throw new Error("Tower's shellper manager is not running");
       const census = await listProcessCensus();
-      return fleetMemory(census, (cmdline) => isTowerShellper(cmdline, socketDir), workspaceShellpers());
+      return fleetMemory(census, (entry) => isTowerShellper(entry, socketDir), workspaceShellpers());
     },
     workspaces: () => getInstances(),
     agentFarmDir: AGENT_FARM_DIR,
