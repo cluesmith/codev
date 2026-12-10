@@ -60,7 +60,7 @@ import {
   PASTE_IMAGE_MAX_BYTES,
   PASTE_IMAGE_MAX_MB,
 } from '@cluesmith/codev-types';
-import type { RemoteSendAnswer, RemoteSendRefusal } from '@cluesmith/codev-types';
+import type { RemoteSendAnswer, RemoteSendRefusal, SessionProcessNotEnded } from '@cluesmith/codev-types';
 import { isWindows } from '../../lib/platform.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { expandHomePath } from '../../lib/host-paths.js';
@@ -175,7 +175,7 @@ import {
   getInstances,
   getDirectorySuggestions,
   launchInstance,
-  killTerminalWithShellper,
+  stopTerminal,
   instancesReady,
   isWorkspaceRunning,
   holdsTerminals,
@@ -1675,18 +1675,28 @@ async function handleTerminalRoutes(
       respondStartingUp(res);
       return;
     }
-    if (!(await killTerminalWithShellper(manager, terminalId))) {
+    const { found, notEndedPid } = await stopTerminal(manager, terminalId, 'Terminal stop');
+    if (!found) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'NOT_FOUND', message: `Session ${terminalId} not found` }));
       return;
     }
 
-    // TICK-001: Delete from SQLite
+    // TICK-001: Delete from SQLite. Issue #2176: also when the session process
+    // outlived the kill; the PtySession is gone, and whoever stops the terminal
+    // reaps it by identity (`afx cleanup` stops the worktree's shellpers itself).
     deleteTerminalSession(terminalId);
 
     // Bugfix #290: Also remove from in-memory registry so dashboard
     // stops showing tabs for cleaned-up builders
     removeTerminalFromRegistry(terminalId);
+
+    // Issue #2176: a stop that left the session process running says so.
+    if (notEndedPid !== null) {
+      const sessionProcessNotEnded: SessionProcessNotEnded = { terminalId, pid: notEndedPid };
+      sendJson(res, 200, { sessionProcessNotEnded });
+      return;
+    }
 
     res.writeHead(204);
     res.end();
@@ -4879,7 +4889,7 @@ async function handleWorkspaceTabDelete(
       return;
     }
     // Disable shellper auto-restart if applicable, then kill the PtySession
-    await killTerminalWithShellper(manager, terminalId);
+    await stopTerminal(manager, terminalId, 'Tab close');
 
     // TICK-001: Delete from SQLite
     deleteTerminalSession(terminalId);
@@ -4924,14 +4934,15 @@ async function handleWorkspaceStopAll(
 
   // Kill all terminals (disable shellper auto-restart if applicable).
   // Spec 755: iterate all named architects, not just the singleton.
+  const what = `Stop all in ${workspacePath}`;
   for (const terminalId of entry.architects.values()) {
-    await killTerminalWithShellper(manager, terminalId);
+    await stopTerminal(manager, terminalId, what);
   }
   for (const terminalId of entry.shells.values()) {
-    await killTerminalWithShellper(manager, terminalId);
+    await stopTerminal(manager, terminalId, what);
   }
   for (const terminalId of entry.builders.values()) {
-    await killTerminalWithShellper(manager, terminalId);
+    await stopTerminal(manager, terminalId, what);
   }
 
   // Clear registry
