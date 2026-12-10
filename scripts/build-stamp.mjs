@@ -10,14 +10,17 @@
 // The fingerprint is the git tree id of the working tree as it is now, committed or not,
 // untracked files included (ignored ones, such as every dist/, left out), minus `codev/`: our
 // instance's specs, plans and state are never part of a build, so editing them after a build
-// does not make it stale. It is computed through a scratch copy of the index, so the real index
-// is never touched; staging there does write a loose object into the repository for each file
-// changed since the last commit, as `git add` would, which git's own gc prunes once nothing refers
-// to it. Writing never fails a build: without git it records that the tree is unknown,
+// does not make it stale. It is computed through a scratch index that starts empty, so the real
+// index is never touched and every file's content is read (about a second for this repository).
+// Starting from a copy of the real index would reuse git's file-stat cache, which misses an edit
+// that keeps a file's size within the same second where git compares whole seconds: the build
+// would then pass for current when it is not. Staging does write a loose object into the
+// repository for each file not already in it, as `git add` would, which git's own gc prunes once
+// nothing refers to it. Writing never fails a build: without git it records that the tree is unknown,
 // and `check` then refuses with that reason.
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,11 +35,8 @@ function git(args, env = process.env) {
 function fingerprint() {
   const scratch = mkdtempSync(join(tmpdir(), 'codev-build-stamp-'));
   try {
-    const index = join(scratch, 'index');
-    const realIndex = resolve(repoRoot, git(['rev-parse', '--git-path', 'index']));
-    // Starting from the real index keeps git's file-stat cache, so unchanged files are not re-read.
-    if (existsSync(realIndex)) copyFileSync(realIndex, index);
-    const env = { ...process.env, GIT_INDEX_FILE: index };
+    // An empty index: every file is read, none trusted from a stat cache (see the header).
+    const env = { ...process.env, GIT_INDEX_FILE: join(scratch, 'index') };
     git(['add', '-A', '--', '.'], env);
     git(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', 'codev'], env);
     return git(['write-tree'], env);

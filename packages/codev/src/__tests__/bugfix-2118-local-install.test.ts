@@ -99,7 +99,14 @@ describe.skipIf(isWindows)('bugfix #2118: local-install', () => {
 
   it('refuses a build made before a source change (the pull-without-build case), and installs it with --allow-stale-build', () => {
     stamp();
-    fs.writeFileSync(path.join(repo, 'packages/codev/src/a.ts'), 'export const a = 2;\n');
+    // An edit git's stat cache cannot see: same size, same mtime, ctime not consulted. Linux CI
+    // met this by chance (an edit within the same second as the commit); the fingerprint must
+    // read the file's content, not trust a stat cache.
+    const file = path.join(repo, 'packages/codev/src/a.ts');
+    const before = fs.statSync(file);
+    git('config', 'core.trustctime', 'false');
+    fs.writeFileSync(file, 'export const a = 2;\n');
+    fs.utimesSync(file, before.atime, before.mtime);
     const refused = install();
     expect(refused.status).toBe(1);
     expect(refused.out).toContain('does not match the checkout');
