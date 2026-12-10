@@ -66,18 +66,21 @@ import {
 export const CONVERSATION_STREAM_CAP = 64;
 
 /**
- * The most bytes a stream may hold queued for a page that is not reading them, beyond its last window
- * (the opening send, or a reset's). Checked before each tick's first write (and each nudge): past it,
- * Tower ends the stream, destroying the response so what it held is freed (ending it would wait for
- * the page to read it), and logs why. The page reconnects by cursor (R3.7) and is sent its open cards
- * whole. A stream that keeps stalling keeps being ended; nothing is queued past this.
+ * The most bytes a stream may hold queued for a page that is not reading them. Checked before each
+ * tick's first write (and each nudge): past it, Tower ends the stream, destroying the response so what
+ * it held is freed (ending it would wait for the page to read it), and logs why. The page reconnects by
+ * cursor (R3.7) and is sent its open cards whole. A stream that keeps stalling keeps being ended.
+ *
+ * A window (the opening send, or a reset's) is allowed on top while it is still in the queue, and only
+ * then: an entry is never split and prompt and reply text are not cut, so a window can pass any fixed
+ * bound, and counting it would end a slow page's stream on every reconnect. The first check that finds
+ * the queue at or under the bound drops the allowance, so a page that read its window and stalls later
+ * is held to the bound alone.
  *
  * Why 1 MiB: the largest live card (64 KiB of text) is sent whole twice a second, so a page may stop
  * reading for about 8 s before it is ended, long enough for a tab switch, a collection pause or a
- * tunnel's brief stall. Worst case, every stream stalled at once: 64 × (1 MiB + a window + one tick).
- * A window is not counted against it: an entry is never split and prompt and reply text are not cut,
- * so a window can pass any fixed bound, and counting it would end a slow page's stream on every
- * reconnect.
+ * tunnel's brief stall. Worst case, every stream stalled at once: 64 × (1 MiB + one tick), and a
+ * window on top for a stream still being sent one.
  */
 export const CONVERSATION_STREAM_QUEUE_BYTES = 1024 * 1024;
 
@@ -253,7 +256,7 @@ class ConversationStream {
   private checkTimer: NodeJS.Timeout | null = null;
   private nudgeTimer: NodeJS.Timeout | null = null;
   private live: LiveAttachment | null = null;
-  /** Bytes of the stream's last window (`CONVERSATION_STREAM_QUEUE_BYTES`). */
+  /** Bytes of the stream's last window, while it may still be in the queue (`CONVERSATION_STREAM_QUEUE_BYTES`). */
   private windowBytes = 0;
   /** While a window is written: its bytes so far. */
   private windowing: number | null = null;
@@ -620,15 +623,17 @@ class ConversationStream {
   }
 
   /**
-   * Whether the page has left more than `CONVERSATION_STREAM_QUEUE_BYTES` beyond the last window
-   * unread; if so the stream is ended, its response destroyed (freeing what it held) and the reason
-   * logged, without text.
+   * Whether the page has left more than `CONVERSATION_STREAM_QUEUE_BYTES` unread (plus a window still
+   * in the queue); if so the stream is ended, its response destroyed (freeing what it held) and the
+   * reason logged, without text.
    */
   private overQueued(): boolean {
     const queued = this.res.writableLength;
+    // The window has drained (what is left of it, if anything, is within the bound): no allowance now.
+    if (queued <= CONVERSATION_STREAM_QUEUE_BYTES) this.windowBytes = 0;
     const bound = CONVERSATION_STREAM_QUEUE_BYTES + this.windowBytes;
     if (queued <= bound) return false;
-    this.deps.log('WARN', `conversation: ended a stream of ${this.agent.kind} ${this.agent.id}: its page left ${queued} bytes unread, past ${bound} (1 MiB beyond its last window of ${this.windowBytes}); the page reconnects by cursor`);
+    this.deps.log('WARN', `conversation: ended a stream of ${this.agent.kind} ${this.agent.id}: its page left ${queued} bytes unread, past ${bound} (1 MiB, plus ${this.windowBytes} for a window still queued); the page reconnects by cursor`);
     this.deps.counters.streamsEndedUnread += 1;
     this.close();
     this.res.destroy();

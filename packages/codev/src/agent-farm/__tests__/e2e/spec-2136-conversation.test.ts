@@ -379,7 +379,8 @@ test.describe('the real-Tower criteria', () => {
           await page.waitForTimeout(400);
         }
         await expect.poll(() => ended().length, { timeout: 10_000 }).toBe(endedBefore + 1);
-        expect(ended().at(-1)).toMatch(/its page left \d+ bytes unread, past \d+ \(1 MiB beyond its last window of \d+\)/);
+        // The page had read its opening, so no window's allowance is left: the bound is 1 MiB.
+        expect(ended().at(-1)).toMatch(/its page left \d+ bytes unread, past 1048576 \(1 MiB, plus 0 for a window still queued\)/);
 
         // The stall clears: what Tower sent before its end reaches the page, then the end. The page
         // reconnects by cursor. What it missed is more than a window, so Tower answers `reset` and the

@@ -928,15 +928,18 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
    * A page that sends its request, reads the opening (up to its `state`), then reads nothing more: a
    * raw socket, paused, as a frozen tab or a half-open tunnel leaves Tower's side.
    */
-  async function stalledPage(path: string): Promise<{ socket: net.Socket; opening: string }> {
+  async function stalledPage(
+    path: string,
+    readUntil: (received: string) => boolean = received => received.includes('"type":"state"'),
+  ): Promise<{ socket: net.Socket; opening: string }> {
     const socket = net.connect((server.address() as AddressInfo).port, '127.0.0.1');
     socket.on('error', () => {});
     let opening = '';
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`no opening: ${opening}`)), 3000);
+      const timer = setTimeout(() => reject(new Error(`no opening: ${opening.slice(0, 300)}`)), 10_000);
       socket.on('data', (chunk: Buffer) => {
         opening += chunk.toString('utf8');
-        if (opening.includes('"type":"state"')) {
+        if (readUntil(opening)) {
           clearTimeout(timer);
           resolve();
         }
@@ -953,7 +956,7 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     text: `${String(n).padStart(6, '0')} ${'w'.repeat(LIVE_TEXT_CAP_BYTES - 8)}`,
   });
 
-  it('is ended once its page leaves 1 MiB beyond its last window unread: never queued past that, logged once, its place under the cap released, and back by cursor with the card whole and nothing twice', async ({ task }) => {
+  it('is ended once its page leaves 1 MiB unread: never queued past that, logged once, its place under the cap released, and back by cursor with the card whole and nothing twice', async ({ task }) => {
     let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
     let latest: ConversationLiveEvent | null = null;
     serve(buildDeps({
@@ -997,14 +1000,13 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     }
     expect(res.destroyed).toBe(true);
 
-    // Ended once, with its numbers and no text: the bound is 1 MiB beyond the opening's few bytes.
+    // Ended once, with its numbers and no text: the page read its opening, so the bound is 1 MiB.
     const ended = logs.filter(line => line.includes('ended a stream'));
     expect(ended).toHaveLength(1);
-    const [, queued, bound, opening] = /left (\d+) bytes unread, past (\d+) \(1 MiB beyond its last window of (\d+)\)/.exec(ended[0])!.map(Number);
+    const [, queued, bound, allowance] = /left (\d+) bytes unread, past (\d+) \(1 MiB, plus (\d+) for a window still queued\)/.exec(ended[0])!.map(Number);
     expect(ended[0]).not.toMatch(/www|Prompt|Reply/);
-    expect(opening).toBeGreaterThan(0);
-    expect(opening).toBeLessThan(4096);
-    expect(bound).toBe(CONVERSATION_STREAM_QUEUE_BYTES + opening);
+    expect(allowance).toBe(0);
+    expect(bound).toBe(CONVERSATION_STREAM_QUEUE_BYTES);
     expect(queued).toBeGreaterThan(bound);
     // Never queued past the bound before a tick's writes, and never more than one card past it after.
     const cardFrame = Buffer.byteLength(`data: ${JSON.stringify(largestCard(sent))}\n\n`);
@@ -1028,6 +1030,82 @@ describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
     expect((await back.next()).type).toBe('state');
     expect(back.events.filter(isEntries).flatMap(uuids)).toEqual(['r-2']);
     back.close();
+  });
+
+  /** A record whose window is one reply of `mib` MiB (reply text is not cut, and an entry is never split). */
+  function bigWindow(mib: number): void {
+    const big = { ...reply(1), message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'r'.repeat(mib * 1024 * 1024) }] } };
+    writeRecord(SESSION, lines(prompt(1), big));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+  }
+
+  /** The live cards' sink of the stream the test opens. */
+  function cardSink(): { send: (event: ConversationLiveEvent) => void } {
+    const holder = { send: (_event: ConversationLiveEvent) => { throw new Error('no stream attached'); } };
+    serve(buildDeps({ live: { attach: (_agent, send) => { holder.send = send; return { recorded: () => {}, ready: () => {}, detach: () => {} }; } } }));
+    return holder;
+  }
+
+  /** Send the largest card tick after tick until Tower ends the stream; how many were sent. */
+  async function cardsUntilEnded(sink: { send: (event: ConversationLiveEvent) => void }, res: http.ServerResponse): Promise<number> {
+    let sent = 0;
+    while (!res.destroyed && sent < 2000) {
+      sink.send(largestCard(sent));
+      sent += 1;
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    return sent;
+  }
+
+  /** The numbers in Tower's one line for the stream it ended. */
+  function endedNumbers(): { queued: number; bound: number; allowance: number } {
+    const ended = logs.filter(line => line.includes('ended a stream'));
+    expect(ended).toHaveLength(1);
+    const [, queued, bound, allowance] = /left (\d+) bytes unread, past (\d+) \(1 MiB, plus (\d+) for a window still queued\)/.exec(ended[0])!.map(Number);
+    return { queued, bound, allowance };
+  }
+
+  // The architect's second integration review: the window's allowance must not outlive the window.
+  it('a page that read a large window and stops later is ended at 1 MiB, not at the window plus 1 MiB', async ({ task }) => {
+    const sink = cardSink();
+    bigWindow(4);
+    // The page reads its whole opening, the 4 MiB window included, then nothing.
+    const page = await stalledPage(streamPath('t-main'));
+    const res = responses[0];
+    const cards = await cardsUntilEnded(sink, res);
+    expect(res.destroyed).toBe(true);
+    const { queued, bound, allowance } = endedNumbers();
+    expect(allowance).toBe(0);
+    expect(bound).toBe(CONVERSATION_STREAM_QUEUE_BYTES);
+    expect(queued).toBeGreaterThan(bound);
+    expect(queued).toBeLessThanOrEqual(bound + Buffer.byteLength(`data: ${JSON.stringify(largestCard(cards))}\n\n`));
+    (task.meta as Record<string, unknown>).streamEndedAfterWindow = { platform: process.platform, queued, bound, cards };
+    page.socket.destroy();
+  });
+
+  it('a page that stops in the middle of a large window is not ended for the window alone; what it leaves unread beyond the window is held to 1 MiB', async () => {
+    const sink = cardSink();
+    bigWindow(6);
+    // The page reads the start of its opening, 64 KiB, then nothing: most of the 6 MiB window is queued.
+    const page = await stalledPage(streamPath('t-main'), received => received.length >= 64 * 1024);
+    const res = responses[0];
+    expect(await waitUntil(() => res.writableLength > CONVERSATION_STREAM_QUEUE_BYTES)).toBe(true);
+    // Small writes on top of the window: the stream stays.
+    for (let n = 0; n < 50; n += 1) {
+      sink.send({ type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: n * 500, text: `A short line ${n}.` });
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(res.destroyed).toBe(false);
+    expect(logs.filter(line => line.includes('ended a stream'))).toEqual([]);
+    // 1 MiB more on top of the window ends it.
+    await cardsUntilEnded(sink, res);
+    expect(res.destroyed).toBe(true);
+    const { queued, bound, allowance } = endedNumbers();
+    expect(allowance).toBeGreaterThan(6 * 1024 * 1024);
+    expect(bound).toBe(CONVERSATION_STREAM_QUEUE_BYTES + allowance);
+    expect(queued).toBeGreaterThan(bound);
+    page.socket.destroy();
   });
 
   it('a page that reads keeps its stream however much is sent, and a window passing the bound is sent whole', async () => {
