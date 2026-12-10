@@ -277,3 +277,8 @@ half of today's 42". `porch status 1001` / `bugfix-1645`: `Gate pr is not waitin
 merged 2026-06-06T06:14:40Z`, the stranded line, NEXT ACTION "Nothing here waits on a human";
 `--json` `gate_pr: 1002, gate_pr_state: merged, gate_waiting: false`. 1220 and 1210 have no PR on
 record on main, so `status` reads nothing for them; `porch repair` (phase 9) finds theirs.
+
+porch done's full suite then failed `skill-refresh.test.ts`: the porch skill edit needs the
+shipped-skill hash history regenerated (`pnpm --filter @cluesmith/codev generate-skill-hashes`,
+which adds the new hash for `.claude/skills/porch` and `.codex/skills/porch`). Any later skill edit
+in this project (phase 11) has to do the same.
