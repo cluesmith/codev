@@ -184,8 +184,13 @@ end, so each step as its own issue gets its own plan, review and gate.
    Tower restart. No key means `conversation`. Storage that is unavailable or throws leaves the
    default in force for the visit.
 6. **Switching loses nothing.** The terminal stays connected under the view, so switching either way
-   is immediate, keeps the conversation's scroll position, the box's draft and the terminal's screen,
-   and does not change the terminal's size.
+   is immediate, keeps the conversation's scroll position, the box's draft and the terminal's screen.
+   A terminal under the view imposes no size on the agent's terminal; switching to the terminal fits it
+   to its pane and sends that size once, applied only if it differs.
+   *Amended 2026-12-10 at review, by the architect, after the Codev Cloud trial (the owner's approved
+   text read "…and does not change the terminal's size"). The trial found a phone open on the agent
+   narrowed its terminal for every page, and Claude Code's redraw cost every page its live card; a page
+   reading the conversation now sizes nothing.*
 7. **With the setting off**, the dashboard behaves as today, apart from reading the setting once per
    page load and listening for its change: no switch, no conversation stream, and Tower does no view
    work (no record reading, no mirror reading for the live card, every ask answered at once with no
@@ -920,8 +925,9 @@ never run in CI.
       in `owner_settings`; no `.codev/config.json` or `~/.codev/config.json` is written (asserted
       unchanged).
 - [ ] SC1.3 [S1] (auto) **Per-tab switch** remembered per device and per Tower path; switching both ways
-      keeps the terminal's screen, the conversation's scroll position, and the PTY's size (asserted by
-      Tower's resize count).
+      keeps the terminal's screen and the conversation's scroll position; a page in Conversation mode
+      resizes the PTY never, and switching to Terminal at most once (asserted by Tower's resize count;
+      amended with R2.6, 2026-12-10).
 - [ ] SC1.4 [S1] (auto) **Only Claude Code agents.** A Claude Code architect, a second architect and a
       builder get the view; a shell and an agent on another harness get no switch.
 - [ ] SC1.5 [S1] (auto) **Nothing beyond the allowlist leaves Tower.** A fixture record holding every entry

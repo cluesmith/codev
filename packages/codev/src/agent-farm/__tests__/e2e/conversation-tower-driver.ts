@@ -333,6 +333,8 @@ export class TowerDriver implements ConversationDriver {
   private readonly timeline: string[] = [];
   /** The state the scenario last set. */
   private lastState: AgentState | null = null;
+  /** Other devices' contexts opened on this agent (`anotherDeviceAt`). */
+  private readonly devices: BrowserContext[] = [];
 
   private constructor(
     private readonly calls: TowerCalls,
@@ -460,6 +462,29 @@ export class TowerDriver implements ConversationDriver {
     return this.page.evaluate(() => (window as unknown as { __terminalSwitches?: number }).__terminalSwitches ?? 0);
   }
 
+  /** Every device's context: this page's, then each `anotherDeviceAt`'s. */
+  get contexts(): BrowserContext[] {
+    return [this.context, ...this.devices];
+  }
+
+  /** The agent's view on another device of `viewport`, its own context; resolves once it holds what this page holds. */
+  async anotherDeviceAt(viewport: Viewport): Promise<Page> {
+    const browser = this.context.browser();
+    if (browser === null) throw new Error('no browser for another device');
+    const context = await newContext(browser, viewport, this.calls.site);
+    this.devices.push(context);
+    const page = await context.newPage();
+    await page.goto(this.page.url());
+    await this.showAgent(page, viewport);
+    await this.waitForNewest(page);
+    return page;
+  }
+
+  /** Tower's view of the agent's terminal: its size, and how many times it was resized. */
+  async terminalInfo(): Promise<{ resizeCount: number; cols: number; rows: number }> {
+    return this.calls.terminal(this.terminalId);
+  }
+
   /** For a failure's report: the agent's terminal as Tower holds it, and its served state. */
   async diagnostics(): Promise<string> {
     if (this.session === null) return 'no agent';
@@ -491,7 +516,7 @@ export class TowerDriver implements ConversationDriver {
   }
 
   async close(): Promise<void> {
-    await this.context.close().catch(() => undefined);
+    for (const context of this.contexts) await context.close().catch(() => undefined);
     await this.session?.workspace.deactivate();
   }
 
@@ -564,8 +589,8 @@ export class TowerDriver implements ConversationDriver {
   }
 
   /** On a phone, the architect's tab is shown; on a desktop it is the left pane. */
-  private async showAgent(page: Page): Promise<void> {
-    if (this.viewport.touch) await showLabelledTab(page, 'Architect');
+  private async showAgent(page: Page, viewport: Viewport = this.viewport): Promise<void> {
+    if (viewport.touch) await showLabelledTab(page, 'Architect');
     await page.locator('.cv-view').first().waitFor({ state: 'visible' });
   }
 

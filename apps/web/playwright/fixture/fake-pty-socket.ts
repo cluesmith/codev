@@ -9,8 +9,10 @@
  * `delivered` and `writes` say when each data frame reached the Terminal, and when the Terminal wrote
  * into xterm.
  *
- * Spec 2136 (R2.6, SC1.3): `resizes` counts the resize control frames the Terminal sends, the count
- * Tower keeps of a PTY's size changes, and `connections` the sockets opened to a terminal;
+ * Spec 2136 (R2.6, SC1.3): `resizes` counts the resizes applied, as Tower counts a PTY's size changes:
+ * every resize the Terminal sends, but one flagged `onlyIfChanged` at the size the terminal already has
+ * (R2.6 as amended: a terminal the view covered sends its size so once it is shown). The terminal
+ * starts with no size. `connections` counts the sockets opened to a terminal;
  * `window.__xtermScreen(selector)` reads the screen of the xterm inside an element.
  */
 import { Terminal as XTerm } from '@xterm/xterm';
@@ -122,8 +124,14 @@ export class FakePtySocket {
     if (this.readyState !== FakePtySocket.OPEN) return;
     const text = new TextDecoder().decode(bytes.subarray(1));
     if (bytes[0] === FRAME_CONTROL) {
-      const control = JSON.parse(text) as { type: string; payload: { cols: number; rows: number } };
-      if (control.type === 'resize') this.record.resizes.push({ cols: control.payload.cols, rows: control.payload.rows });
+      const control = JSON.parse(text) as { type: string; payload: { cols: number; rows: number; onlyIfChanged?: boolean } };
+      if (control.type === 'resize') {
+        const { cols, rows, onlyIfChanged } = control.payload;
+        const size = this.record.resizes.at(-1);
+        // As Tower does (Spec 2136): a resize flagged onlyIfChanged at the terminal's size is not applied.
+        if (onlyIfChanged === true && size !== undefined && size.cols === cols && size.rows === rows) return;
+        this.record.resizes.push({ cols, rows });
+      }
       return;
     }
     if (bytes[0] !== FRAME_DATA) return;

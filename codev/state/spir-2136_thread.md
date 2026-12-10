@@ -1181,3 +1181,20 @@ terminal wrapped it, and Tower's mark found no prompt. Claude Code wraps and ind
 the real 40-column capture shows that, and the reader passes on it. The writer now wraps the same way
 (a test against the capture). At 48x51 the card streams all paragraphs. The open question for the
 architect: a Conversation-mode page still sizes the terminal (R2.6 as written).
+
+## 2026-12-10 02:45 UTC: R2.6 amended at review; a covered terminal sizes nothing
+
+The architect ruled: a page in Conversation mode imposes no size, and switching to Terminal fits and
+sends its size once, only if it differs. Built: `Terminal` takes `covered` (AgentPane passes the
+view's state) and gates all four of its size sends. Uncovered, it fits while still counted as covered,
+then sends one resize flagged `onlyIfChanged`, which Tower skips at the current size. Unflagged
+resizes are applied as before, so a page opening in Terminal and an older page behave as today. R2.6
+and SC1.3 are amended in the spec with a dated note. The real-Tower suite has the trial's case: a
+desktop page and a phone page on one agent, both reading, while a reply streams.
+
+Windows run 2 (48454155034) failed two more reader tests, both staging a rename over the open record,
+a race Windows refuses by design; they run on POSIX only now. peer-pipeline flaked again.
+The stub Tower's SC1.3 and SC1.17 then caught a load-order race: a Claude tab mounts its terminal
+before the setting is read, so it sized the terminal once on arrival. AgentPane now holds the size
+while the setting is first read for a tab remembered as Conversation; an off or unreadable setting
+uncovers it. The real-Tower test fails on the old Terminal (two resizes from the desktop page alone).

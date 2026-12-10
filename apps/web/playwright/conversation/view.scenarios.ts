@@ -216,7 +216,7 @@ const oneSetting: PaneScenario = {
 };
 
 const perTabSwitch: PaneScenario = {
-  name: 'SC1.3: the per-tab switch keeps the terminal\'s screen and size and the conversation\'s place, and is remembered per device and per Tower path',
+  name: 'SC1.3: the per-tab switch keeps the terminal\'s screen and the conversation\'s place; a covered terminal sizes nothing and is sized at most once when shown; remembered per device and per Tower path',
   async run(driver) {
     resetFixtures();
     await driver.setSetting('on');
@@ -247,10 +247,16 @@ const perTabSwitch: PaneScenario = {
     const resizes = await settledResizes(driver, 'architect');
     const { connections } = await driver.terminalTraffic('architect');
 
-    // To the terminal, from the view's header: the same screen, the same size and connection, and it takes keys.
+    // R2.6 as amended (2026-12-10): covered by the view since the page opened, the terminal has sent no size.
+    expect(resizes).toBe(0);
+
+    // To the terminal, from the view's header: the same screen and connection, it takes keys, and now
+    // shown it is sized at most once, to its pane, and only if that differs from the size it has.
     await architect.locator('.cv-header').getByRole('button', { name: 'Terminal', exact: true }).click();
     await expectTerminal(architect);
     expect(await driver.terminalScreen('architect')).toBe(screenBefore);
+    const shown = await settledResizes(driver, 'architect');
+    expect(shown).toBeLessThanOrEqual(1);
     await architect.locator('.xterm').click();
     await page.keyboard.type('ok');
     await expect.poll(async () => (await driver.terminalTraffic('architect')).frames.join('')).toContain('ok');
@@ -263,12 +269,14 @@ const perTabSwitch: PaneScenario = {
     await expectConversation(architect);
     expect(await scroller.evaluate(element => element.scrollTop)).toBe(place);
     expect(await driver.terminalScreen('architect')).toBe(screenTyped);
-    expect(await driver.terminalTraffic('architect')).toMatchObject({ resizes, connections });
+    expect(await driver.terminalTraffic('architect')).toMatchObject({ resizes: shown, connections });
 
     // Remembered on this device: the architect's tab in Terminal, the builder's still in Conversation.
+    // Shown again at the size it has: no resize.
     await architect.locator('.cv-header').getByRole('button', { name: 'Terminal', exact: true }).click();
     await expectTerminal(architect);
-    expect(await driver.terminalTraffic('architect')).toMatchObject({ resizes, connections });
+    expect(await settledResizes(driver, 'architect')).toBe(shown);
+    expect(await driver.terminalTraffic('architect')).toMatchObject({ resizes: shown, connections });
     await driver.reload();
     await expectTerminal(driver.tab('architect'));
     await expectConversation(driver.tab('builder'));

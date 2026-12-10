@@ -80,7 +80,7 @@ async function expectClean(site: ConversationSite, from: Mark, contexts: readonl
  * still run on every PR against the stub Tower.
  */
 const FIXTURE_ONLY: Record<string, string> = {
-  'SC1.17 a misfit switches the tab to the terminal with the banner, which keeps the terminal\'s size; Try again brings the view back':
+  'SC1.17 a misfit switches the tab to the terminal with the banner, which sizes it at most once; Try again brings the view back':
     'Try again reconnects to the same record, which still holds the entry that does not fit, so a real Tower hands back the '
     + 'terminal again (checked below, "SC1.17: a session the view cannot read…"); the stub serves no misfit after a reconnect.',
 };
@@ -109,7 +109,7 @@ async function runSingle(browser: Browser, site: ConversationSite, scenario: Sce
   const driver = await TowerDriver.create(browser, viewport, site);
   try {
     await scenario.run(driver);
-    await expectClean(site, from, [driver.context]);
+    await expectClean(site, from, driver.contexts);
   } catch (err) {
     writeFileSync(test.info().outputPath('agent.txt'), await driver.diagnostics());
     throw err;
@@ -273,6 +273,73 @@ test.describe('the real-Tower criteria', () => {
         await driver.recordReply([assistant('m1', [text('The sea covers most of the planet and holds most of its water.')])]);
         await expect(card).toHaveCount(0);
         await expect(page.locator('.cv-list > article[data-kind="text"]')).toContainText('The sea covers most of the planet');
+      },
+    }, DESKTOP);
+  });
+
+  // R2.6 as amended at review (2026-12-10), after the Codev Cloud trial: there a phone open on the agent
+  // narrowed its terminal for every page, and Claude Code's redraw cost every page its live card.
+  test('R2.6: a phone reading the conversation beside a desktop sizes nothing and both cards stream to the end; switched to Terminal it sizes it once; a page opening in Terminal sizes it as today', async ({ browser }) => {
+    await runSingle(browser, MAIN, {
+      name: 'a covered terminal sizes nothing',
+      async run(driver) {
+        resetFixtures();
+        const desktop = driver.page;
+        const paragraphs = Array.from({ length: 6 }, (_, index) =>
+          `Paragraph ${index + 1} of the reply, in invented words that wrap at a phone's width as they do at a desktop's.`);
+        const drawn = (count: number) => driver.startLive({
+          name: `reply-${count}`,
+          events: [{ id: 'reply-1', mode: 'text', activity: 'writing', elapsedMs: 4_000, text: paragraphs.slice(0, count).join('\n\n') }],
+        });
+        const lines = (page: typeof desktop) => page.locator('.cv-list > article[data-kind="live"] .cv-live-line');
+        /** The terminal's size and Tower's resize count, once no page has resized it for a while. */
+        const settled = async () => {
+          let last = -1;
+          for (;;) {
+            const { resizeCount, cols, rows } = await driver.terminalInfo();
+            if (resizeCount === last) return { resizeCount, cols, rows };
+            last = resizeCount;
+            await desktop.waitForTimeout(600);
+          }
+        };
+
+        await driver.open([prompt('Earlier prompt')]);
+        await drawn(1);
+        await expect(lines(desktop)).toHaveText(paragraphs.slice(0, 1));
+        // The desktop page has only ever shown the conversation: it has sized nothing.
+        const before = await settled();
+        expect(before.resizeCount).toBe(0);
+
+        const phone = await driver.anotherDeviceAt(PHONE);
+        await expect(phone.locator('.cv-view')).toBeVisible();
+        await expect(phone.locator('.agent-pane-terminal-covered')).toHaveCount(1);
+        for (let count = 2; count <= paragraphs.length; count += 1) {
+          await drawn(count);
+          for (const page of [desktop, phone]) await expect(lines(page)).toHaveText(paragraphs.slice(0, count));
+        }
+        await driver.recordReply([assistant('reply-1', [text(paragraphs.join('\n\n'))])]);
+        for (const page of [desktop, phone]) {
+          await expect(page.locator('.cv-list > article[data-kind="live"]')).toHaveCount(0);
+          await expect(page.locator('.cv-list > article[data-kind="text"]')).toContainText(paragraphs[paragraphs.length - 1]);
+        }
+        // From the phone's arrival to the reply's end, the terminal kept its size.
+        expect(await settled()).toEqual(before);
+
+        // The phone shows the terminal: sized once, to the phone.
+        await phone.locator('.cv-header').getByRole('button', { name: 'Terminal', exact: true }).click();
+        await expect(phone.locator('.cv-view')).toBeHidden();
+        await expect(phone.locator('.agent-pane-terminal-covered')).toHaveCount(0);
+        const shown = await settled();
+        expect(shown.resizeCount - before.resizeCount).toBeLessThanOrEqual(1);
+        expect(shown.cols).toBeLessThan(before.cols);
+
+        // A page of the phone's opening on the tab it remembers as Terminal sends its size as it always has.
+        const again = await phone.context().newPage();
+        await again.goto(phone.url());
+        await again.getByRole('tab').filter({ has: again.locator('.tab-label').getByText('Architect', { exact: true }) }).click();
+        await expect(again.locator('.xterm')).toBeVisible();
+        await expect(again.locator('.cv-view')).toHaveCount(0);
+        expect((await settled()).resizeCount).toBeGreaterThan(shown.resizeCount);
       },
     }, DESKTOP);
   });

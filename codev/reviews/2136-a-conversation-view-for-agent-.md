@@ -28,8 +28,10 @@ pane) were approved with the plan (main-178).
 - [x] SC1.2 One setting, held by Tower (phases 1, 9). It is a row in `owner_settings` (migration v27, see
       Deviations), applied in a second browser context showing another workspace within 2 s, and no
       config file is written (`spec-2136-setting.e2e.test.ts`, real-Tower suite).
-- [x] SC1.3 Per-tab switch (phases 3, 7, 9). Tower's resize count is unchanged across switches
-      (`pty-session-resize.test.ts`, view scenarios, real-Tower suite).
+- [x] SC1.3 Per-tab switch (phases 3, 7, 9; amended with R2.6 at review). A page in Conversation mode
+      never resizes the PTY, and switching to Terminal resizes it at most once, by Tower's resize count
+      (`pty-session-resize.test.ts`, `tower-websocket.test.ts`, `Terminal.covered.test.tsx`, view
+      scenarios, real-Tower suite).
 - [x] SC1.4 Only Claude Code agents (phases 3, 9). Two architects and a builder get the switch; a shell
       and a `codex` agent do not.
 - [x] SC1.5 Nothing beyond the allowlist leaves Tower (phases 2, 3). Marker strings in every field the
@@ -428,7 +430,43 @@ Each has a mutation-checked tracker test.
   - **The test:** "holds the record open only while it reads, never between reads" counts the
     process's descriptors (`/dev/fd` here, `/proc/self/fd` on Linux CI). It fails on the old reader
     (15 against 14) and passes on the new one. The conversation server tests pass, 411 of 411.
-  - The Windows run is dispatched again on the new head.
+  - The second Windows run (48454155034, on 464df020e) passed four of the six and failed two others:
+    "a window read from a file replaced meanwhile…" and "never reads a file swapped in between its
+    opening and the check". Each stages a rename over the record while the reader has it open, which
+    Windows refuses: the race they check cannot happen there. They now run on POSIX only, named so in
+    the test file. The peer-pipeline flake (below) failed again in the same run.
+
+- **A page reading the conversation sized the agent's terminal (R2.6, amended at review).** The cloud
+  trial (below) found it: the terminal under the view stayed mounted and sent its size to Tower, so a
+  phone open on the agent narrowed the terminal for every page, and Claude Code's redraw cost every page
+  its live card. The architect ruled (2026-12-10 02:28 UTC): a covered terminal imposes no size, and
+  switching to Terminal fits it and sends its size once, applied only if it differs. R2.6 and SC1.3 are
+  amended in the spec with a dated note, and the PR puts it first for the owner to overrule.
+  - **The page:** `Terminal` takes `covered`; while it is set, none of the four places that send a size
+    sends one (the socket's opening, the first fit, xterm's resize, Refresh). The terminal stays
+    connected, receives output and keeps its screen, so switching is still immediate. Uncovered, it fits
+    while still counted as covered, then sends one `resize` flagged `onlyIfChanged`. `AgentPane` sets it
+    while the view covers the terminal, and also while the setting is first read for a Claude Code tab
+    remembered as Conversation. Otherwise a page would size the terminal once on arrival, before the
+    setting said to cover it: the stub Tower's SC1.3 and SC1.17 caught that race. A tab remembered as
+    Terminal, another harness, and a setting that is off or unreadable all size the terminal as today.
+  - **Tower:** a `resize` flagged `onlyIfChanged` at the terminal's current size is not applied, so it
+    neither counts nor makes the agent redraw (`tower-websocket.ts`; the flag is documented on
+    `ControlMessage`). An unflagged resize is applied as before, so a page opening in Terminal mode, or
+    an older page, behaves as today.
+  - **The tests:** `Terminal.covered.test.tsx` (never covered, as today; covered, no size on opening or
+    on resize; uncovered, one flagged size; covered again, nothing): its two covered tests fail on the
+    old `Terminal`. `tower-websocket.test.ts`: a flagged resize at the same size is skipped, an
+    unflagged one applied, a flagged different one applied. The stub Tower's socket applies the same
+    rule. SC1.3 and SC1.17's scenarios now assert no resize while covered and at most one when shown.
+    `AgentPane.test.tsx` pins when the terminal counts as covered, including while the setting is read;
+    that test fails without the loading half. The real-Tower suite has the trial's case: a desktop
+    page and a phone page (390×844) on one agent, both in Conversation mode, while a reply streams six
+    paragraphs. From the phone's arrival to the reply's end, Tower's resize count stays 0 and the
+    terminal 80×24, and both cards stream every paragraph and are then replaced by the recorded reply.
+    The phone then switches to Terminal: one resize, to the phone's width. A second phone page opening
+    on the tab it remembers as Terminal sizes the terminal as today. It passes; with the old `Terminal`
+    built into the dashboard it fails, the desktop page alone having resized the terminal twice.
 
 ### Added in the review phase
 
@@ -497,16 +535,13 @@ The results, in its words, summarised:
   - The suite's own prompts are short and never wrapped, which is why its phone scenarios passed.
 - **Found for the architect, outside this spec:** `afx tower connect --service http://127.0.0.1:<port>`
   is silently made `https` (`tower-cloud.ts`; only `http://localhost` stays `http`), and then fails
-  with a bare "fetch failed".
-- **Raised for the architect's ruling:** a page in Conversation mode still sizes the terminal. Its
-  terminal stays mounted under the view (R2.6), fits the pane, and sends its size to Tower:
-  - when its socket opens;
-  - on every fit;
-  - whenever the pane's size changes.
-
-  So a phone that only reads the conversation narrows the terminal for every page, and makes Claude Code
-  redraw. That follows R2.6 ("does not change the terminal's size" on switching) and SC1.3. A covered
-  terminal that imposes no size would change both, so it waits for the ruling.
+  with a bare "fetch failed". The architect filed it as issue 2170.
+- **A page in Conversation mode still sized the terminal.** Its terminal stayed mounted under the view
+  (R2.6), fitted the pane, and sent its size to Tower when its socket opened, on every fit, and whenever
+  the pane's size changed. So a phone that only read the conversation narrowed the terminal for every
+  page and made Claude Code redraw. That followed R2.6 as approved ("does not change the terminal's size"
+  on switching) and SC1.3. The architect ruled to change both, and it is built: see "Fixed in the review
+  phase".
 
 ### Not done from the plan
 
@@ -1007,8 +1042,8 @@ Hot tier: no change. `lessons-critical.md` holds its 10 lessons, and none of the
 ## Flaky Tests
 
 - `packages/codev/src/agent-farm/__tests__/peer-pipeline.test.ts` › "a backlog of held mail › drains
-  in order against R's own limit with C's raised, none refused" failed once, on this branch's Windows
-  run 48450077876: `expected [] to have a length of 30 but got +0`, after 27.6 s. This branch touches
+  in order against R's own limit with C's raised, none refused" failed on this branch's Windows runs
+  48450077876 and 48454155034: `expected [] to have a length of 30 but got +0`, after 27.6 s. This branch touches
   no peer code. The same file failed on bugfix-2161's Windows run 48442124202 ("a fresh send refused
   for rate …"), and passed on other branches' runs. Left running, not skipped.
 

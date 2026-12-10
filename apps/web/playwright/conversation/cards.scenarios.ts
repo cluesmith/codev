@@ -319,7 +319,7 @@ export const cardScenarios: readonly Scenario[] = [startup, waiting, queued, acc
 // --- SC1.17, page half: a session the view cannot read ---
 
 const misfit: PaneScenario = {
-  name: 'SC1.17 a misfit switches the tab to the terminal with the banner, which keeps the terminal\'s size; Try again brings the view back',
+  name: 'SC1.17 a misfit switches the tab to the terminal with the banner, which sizes it at most once; Try again brings the view back',
   viewports: [DESKTOP, PHONE],
   async run(driver) {
     resetFixtures();
@@ -334,8 +334,10 @@ const misfit: PaneScenario = {
     const banner = tab.locator('.agent-pane-banner');
     await expect(banner).toHaveAttribute('role', 'alert');
     await expect(banner).toHaveText(/The conversation view can't read this session: Claude Code 2\.1\.340 writes something it doesn't recognise\. Showing the terminal\./);
-    // Laid over the terminal: its size, and Tower's resize count, unchanged.
-    expect(await settledResizes(driver, 'builder')).toBe(resizes);
+    // Laid over the terminal, which is shown now: sized at most once (R2.6 as amended; covered, it sent none).
+    expect(resizes).toBe(0);
+    const shown = await settledResizes(driver, 'builder');
+    expect(shown).toBeLessThanOrEqual(1);
 
     await banner.getByRole('button', { name: 'Try the conversation view again' }).click();
     await expectConversation(tab);

@@ -1,9 +1,10 @@
 /**
  * An architect's or builder's tab (Spec 2136, R2.1, R2.4–R2.7): its terminal, and for a Claude Code
  * agent while the setting is on, the conversation view as an overlay over the whole terminal area (the
- * terminal and, on a phone, its virtual keys). The terminal stays mounted and connected under the view
- * and keeps its size, so switching either way is immediate and sends no resize (R2.6). In Conversation
- * mode the terminal is blurred and takes no keys.
+ * terminal and, on a phone, its virtual keys). The terminal stays mounted and connected under the view,
+ * so switching either way is immediate (R2.6). Under the view it imposes no size on the agent's
+ * terminal; shown, it sends its size once, applied only if it differs (R2.6 as amended at review,
+ * 2026-12-10). In Conversation mode the terminal is blurred and takes no keys.
  *
  * The per-tab choice is remembered per device under
  * `codev.conversationView.v1.tab:<tower path>|<workspace>|<tab id>` (R2.5). The view is loaded with
@@ -87,6 +88,10 @@ export function AgentPane({
   const claude = harness === 'claude';
   const offered = claude && setting.value === 'on' && handedBack === null;
   const conversation = offered && mode === 'conversation';
+  // R2.6 as amended at review (2026-12-10): a terminal the view covers imposes no size, and nor does
+  // one the view is about to cover, while the setting is first read; otherwise a page reading the
+  // conversation would size it once on arrival. Shown, the terminal sends its size once (`Terminal`).
+  const sizeless = conversation || (claude && setting.status === 'loading' && mode === 'conversation' && handedBack === null);
   // Loaded the first time it is shown; unmounted when the view is no longer offered.
   const [wanted, setWanted] = useState(false);
   useEffect(() => {
@@ -105,6 +110,7 @@ export function AgentPane({
       <div className={`agent-pane-terminal${conversation ? ' agent-pane-terminal-covered' : ''}`} inert={conversation}>
         <Terminal
           wsPath={wsPath}
+          covered={sizeless}
           onFileOpen={onFileOpen}
           persistent={persistent}
           toolbarExtra={toolbarExtra}

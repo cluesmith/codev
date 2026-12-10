@@ -155,6 +155,15 @@ interface TerminalProps {
    * connects, as the other handlers are: a change takes effect with the next `wsPath`.
    */
   allowImagePaste?: boolean;
+  /**
+   * Spec 2136 (R2.6 as amended at review, 2026-12-10): true while the conversation view covers this
+   * terminal. A covered terminal stays connected, receives output and keeps its screen, but imposes
+   * no size: it sends Tower no `resize`, so a page reading the conversation (a phone) never reshapes
+   * the terminal for every other page or makes the agent redraw. When it is uncovered it fits its pane
+   * and sends its size once, flagged `onlyIfChanged`: Tower applies it only if it differs from the
+   * terminal's size. Default false: a terminal shown as today.
+   */
+  covered?: boolean;
 }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'];
@@ -238,7 +247,7 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
  * Terminal component — renders an xterm.js instance connected to the
  * node-pty backend via WebSocket using the hybrid binary protocol.
  */
-export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, conversationControl, onPermanentClose, allowImagePaste = true }: TerminalProps) {
+export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, conversationControl, onPermanentClose, allowImagePaste = true, covered = false }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -265,6 +274,25 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, convers
     foreignInputRef.current?.();
     noteKeyDelivered();
   }, [noteKeyDelivered]);
+  // Read by the socket's handlers, so a change does not reconnect (see `covered`).
+  const coveredRef = useRef(covered);
+
+  // Uncovered: fit to the pane and send the size once, applied by Tower only if it differs (Spec 2136).
+  useEffect(() => {
+    const was = coveredRef.current;
+    if (!was || covered) {
+      coveredRef.current = covered;
+      return;
+    }
+    // Fitted while still covered, so a size change here sends nothing: the one message below carries it.
+    fitRef.current?.fit();
+    coveredRef.current = false;
+    const term = xtermRef.current;
+    const ws = wsRef.current;
+    if (term && ws?.readyState === WebSocket.OPEN) {
+      sendControl(ws, 'resize', { cols: term.cols, rows: term.rows, onlyIfChanged: true });
+    }
+  }, [covered]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -521,6 +549,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, convers
 
         // Helper: send SIGWINCH to make the shell redraw at the correct size.
         const sendResize = () => {
+          if (coveredRef.current) return;
           if (wsRef.current?.readyState === WebSocket.OPEN) {
             sendControl(wsRef.current, 'resize', { cols: term.cols, rows: term.rows });
           }
@@ -568,7 +597,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, convers
         // Reset reconnection counter on successful connect
         backoff.recordSuccess();
         setConnStatus('connected');
-        sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
+        if (!coveredRef.current) sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
       };
 
       ws.onmessage = (event) => {
@@ -812,7 +841,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, convers
     // Send resize events (uses wsRef so it works across reconnections)
     term.onResize(({ cols, rows }) => {
       const ws = wsRef.current;
-      if (ws?.readyState === WebSocket.OPEN) {
+      if (!coveredRef.current && ws?.readyState === WebSocket.OPEN) {
         sendControl(ws, 'resize', { cols, rows });
       }
     });
@@ -830,7 +859,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, convers
         if (fitRef.current) {
           fitRef.current.fit();
         }
-        sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
+        if (!coveredRef.current) sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
         return;
       }
       if (rc.disposed) return;

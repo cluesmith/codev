@@ -13,12 +13,12 @@ const terminalMounts = vi.fn();
 vi.mock('../src/components/Terminal.js', async () => {
   const { useEffect } = await import('react');
   return {
-    Terminal: ({ wsPath, conversationControl }: { wsPath: string; conversationControl?: React.ReactNode }) => {
+    Terminal: ({ wsPath, conversationControl, covered }: { wsPath: string; conversationControl?: React.ReactNode; covered?: boolean }) => {
       useEffect(() => {
         terminalMounts(wsPath);
       }, [wsPath]);
       return (
-        <div data-testid="terminal">
+        <div data-testid="terminal" data-covered={String(covered === true)}>
           Terminal {wsPath}
           <div data-testid="terminal-controls">{conversationControl}</div>
         </div>
@@ -116,6 +116,27 @@ describe('the setting off (R2.1, SC1.1)', () => {
     expect(screen.queryByRole('button', { name: 'Conversation view' })).toBeNull();
   });
 
+  // R2.6 as amended at review (2026-12-10): a terminal under the view, or about to be, sizes nothing.
+  it('a Claude Code terminal imposes no size while the setting is first read, unless its tab is remembered as Terminal', () => {
+    const { rerender } = render(pane({ setting: setting({ value: null, status: 'loading' }) }));
+    expect(screen.getByTestId('terminal').dataset.covered).toBe('true');
+    rerender(pane({ setting: setting({ value: 'off', status: 'ready' }) }));
+    expect(screen.getByTestId('terminal').dataset.covered).toBe('false');
+    cleanup();
+
+    render(pane({ setting: setting({ value: null, status: 'unreadable', error: 'Tower answered 500' }) }));
+    expect(screen.getByTestId('terminal').dataset.covered).toBe('false');
+    cleanup();
+
+    window.localStorage.setItem(KEY, 'terminal');
+    render(pane({ setting: setting({ value: null, status: 'loading' }) }));
+    expect(screen.getByTestId('terminal').dataset.covered).toBe('false');
+    cleanup();
+
+    render(pane({ harness: 'codex', setting: setting({ value: null, status: 'loading' }) }));
+    expect(screen.getByTestId('terminal').dataset.covered).toBe('false');
+  });
+
   it('a setting that could not be read says so, with Try again, and is never taken as off', () => {
     const unreadable = setting({ value: null, status: 'unreadable', error: 'Tower answered 500' });
     render(pane({ setting: unreadable }));
@@ -135,6 +156,7 @@ describe('the setting on (R2.4–R2.6)', () => {
     const terminalWrapper = screen.getByTestId('terminal').parentElement!;
     expect(terminalWrapper.className).toContain('agent-pane-terminal-covered');
     expect(terminalWrapper.hasAttribute('inert')).toBe(true);
+    expect(screen.getByTestId('terminal').dataset.covered).toBe('true');
     expect(terminalMounts).toHaveBeenCalledTimes(1);
   });
 
@@ -148,6 +170,7 @@ describe('the setting on (R2.4–R2.6)', () => {
     expect(view.parentElement!.className).toContain('agent-pane-view-hidden');
     expect(view.parentElement!.hasAttribute('inert')).toBe(true);
     expect(screen.getByTestId('terminal').parentElement!.hasAttribute('inert')).toBe(false);
+    expect(screen.getByTestId('terminal').dataset.covered).toBe('false');
     expect(terminalMounts).toHaveBeenCalledTimes(1);
 
     // And back, from the control in the terminal's controls.
