@@ -140,3 +140,26 @@ All four are changed.
   the conversation setting's PUT, still answered 413 itself and ended the response under a client still
   sending. It now uses the helper, and its test checks the 413 with `Connection: close` (52ebf4e8a).
   This branch's other routes read no body.
+
+## Merging main at 5d7b30c8d (#2171, messages held after a Tower restart), at the architect's word
+
+- One conflict, `packages/codev/src/terminal/pty-session.ts`.
+  - Fields: this branch's `committedResizes` and main's repaint-nudge arm and in-flight flag, all kept.
+  - `resize()`: main split it into `resize()`, which records the request, and `applyGeometry()`,
+    which commits a resize that landed; #2164's repaint nudge calls `applyGeometry` to shrink a row and
+    restore. Taken as main has it, with `resizeCount` counted in `applyGeometry`: the nudge's two
+    resizes reach the process, and `resizeCount` is documented as the resizes that do. A test in main's
+    nudge file now says so (two for a nudge that drew, none for a shrink that did not land).
+  - The live card already drops a turn mark when the mirror is resized (`live/mark.ts`), so a nudge
+    is treated as any viewer's resize.
+- The SDK's build had to be refreshed for codev to see main's new `hold-verdict` exports; nothing in
+  this branch uses them.
+
+## A timing bound on Windows
+
+Windows run 48487633115 (on 52ebf4e8a) failed one test, this branch's own: the 50 MB record's window
+read took 329 ms against a 200 ms bound. The earlier Windows runs passed it; this Mac takes 8 ms. The
+200 ms was mine, ten times tighter than SC1.8's 2 s for the whole page to open. The guard against
+reading the record forward is structural (the window reads under a fifth of the record, `bytesRead`),
+and it stays. The time is now held to half of SC1.8's budget, 1,000 ms, and reported in the test's
+meta.

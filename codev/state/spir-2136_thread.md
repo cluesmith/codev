@@ -1260,3 +1260,11 @@ window in Tower's queue only on macOS and Linux, and checks the allowance agains
 Merged main at 9027c79e2 (#2165): one conflict in playwright.config.ts's testIgnore (both suites
 kept); Terminal.tsx's paste changes merged cleanly beside the covered terminal. The conversation
 setting's PUT now refuses an oversized body with main's refuseOversizedBody.
+
+## 2026-12-10 07:00 UTC: main merged again (5d7b30c8d), a Windows timing bound
+
+Merged main at 5d7b30c8d (#2171). Conflict in pty-session.ts: main split resize() into resize() and
+applyGeometry(), which the repaint nudge also calls; resizeCount now counts in applyGeometry, so a
+nudge's two resizes count (tested in main's nudge file). Windows failed my 50 MB window read at 329 ms
+against my own 200 ms bound; now half of SC1.8's 2 s, with bytesRead as the structural guard and the
+time reported.
