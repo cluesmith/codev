@@ -1,7 +1,7 @@
 id: '2136'
 title: a-conversation-view-for-agent-
 protocol: spir
-phase: implement
+phase: review
 plan_phases:
   - id: setting_and_wire
     title: The setting, the wire types and the reporter's record field
@@ -29,8 +29,8 @@ plan_phases:
     status: complete
   - id: prefix_e2e_and_contract
     title: End to end through the prefix, and the release contract check
-    status: in_progress
-current_plan_phase: prefix_e2e_and_contract
+    status: complete
+current_plan_phase: null
 gates:
   spec-approval:
     status: approved
@@ -46,8 +46,8 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 2
-build_complete: true
+iteration: 1
+build_complete: false
 history:
   - iteration: 1
     plan_phase: setting_and_wire
@@ -278,7 +278,7 @@ history:
         file: >-
           /Users/mwk/Development/cluesmith/codev/.builders/spir-2136/codev/projects/2136-a-conversation-view-for-agent-/2136-prefix_e2e_and_contract-iter1-claude.txt
 started_at: '2026-12-09T01:54:47.182Z'
-updated_at: '2026-12-10T01:10:24.459Z'
+updated_at: '2026-12-10T01:17:14.266Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-09T03:23:48.491Z'
@@ -307,6 +307,8 @@ context_refreshes:
   - boundary: plan-phase:prefix_e2e_and_contract
     at: '2026-12-09T15:52:49.190Z'
     acknowledged_at: '2026-12-09T15:54:24.298Z'
+  - boundary: enter:review
+    at: '2026-12-10T01:17:14.266Z'
 force_advanced:
   phase: page_drawing
   iteration: 3
