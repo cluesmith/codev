@@ -56,6 +56,8 @@ import {
   TOWER_LIVENESS_ROUTE,
   REMOTE_HELD_ON_FAULT_ERROR,
   REMOTE_REFUSED_ERROR,
+  PASTE_IMAGE_MAX_BYTES,
+  PASTE_IMAGE_MAX_MB,
 } from '@cluesmith/codev-types';
 import type { RemoteSendAnswer, RemoteSendRefusal } from '@cluesmith/codev-types';
 import { isWindows } from '../../lib/platform.js';
@@ -4124,7 +4126,8 @@ async function handleWorkspaceRoutes(
 
     // POST /api/paste-image - Upload pasted image to temp file (Issue #252)
     if (req.method === 'POST' && apiPath === 'paste-image') {
-      const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10 MB
+      // One limit for Tower, the SDK and the page, which refuse an over-limit image before sending (#2161).
+      const MAX_IMAGE_SIZE = PASTE_IMAGE_MAX_BYTES;
       let size = 0;
       const chunks: Buffer[] = [];
       let aborted = false;
@@ -4133,7 +4136,7 @@ async function handleWorkspaceRoutes(
         size += chunk.length;
         if (size > MAX_IMAGE_SIZE) {
           aborted = true;
-          refuseOversizedBody(req, res, { error: 'Image too large (max 10 MB)' });
+          refuseOversizedBody(req, res, { error: `Image too large (max ${PASTE_IMAGE_MAX_MB} MB)` });
           return;
         }
         chunks.push(chunk);

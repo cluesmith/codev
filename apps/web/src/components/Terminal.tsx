@@ -10,6 +10,7 @@ import { VirtualKeyboard, type ModifierState } from './VirtualKeyboard.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import { MOBILE_BREAKPOINT } from '../lib/constants.js';
 import { uploadPasteImage, getWebKey } from '../lib/api.js';
+import { pasteImageFailureNotice } from '../lib/paste-image.js';
 import { ScrollController } from '../lib/scrollController.js';
 import { EscapeBuffer } from '../lib/escapeBuffer.js';
 import { attachImeInput, type ImeInputBridge } from '../lib/imeInput.js';
@@ -175,10 +176,10 @@ async function tryPasteImage(term: XTerm): Promise<boolean> {
         return true;
       }
     }
-  } catch {
+  } catch (err) {
     if (imageFound) {
       // Upload failed after image was detected — show error and clear status
-      term.write('\r\x1b[2K\x1b[31m[Image upload failed]\x1b[0m\r\n');
+      term.write(pasteImageFailureNotice(err));
       return true; // Don't fall back to text — the user intended to paste an image
     }
     // clipboard.read() denied or unavailable — fall back to text
@@ -220,8 +221,8 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
       uploadPasteImage(blob).then(({ path }) => {
         term.write('\r\x1b[2K');
         term.paste(path);
-      }).catch(() => {
-        term.write('\r\x1b[2K\x1b[31m[Image upload failed]\x1b[0m\r\n');
+      }).catch((err: unknown) => {
+        term.write(pasteImageFailureNotice(err));
       });
       return;
     }
