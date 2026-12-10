@@ -65,6 +65,22 @@ import {
 /** The most conversation streams Tower holds open at once. */
 export const CONVERSATION_STREAM_CAP = 64;
 
+/**
+ * The most bytes a stream may hold queued for a page that is not reading them, beyond its last window
+ * (the opening send, or a reset's). Checked before each tick's first write (and each nudge): past it,
+ * Tower ends the stream, destroying the response so what it held is freed (ending it would wait for
+ * the page to read it), and logs why. The page reconnects by cursor (R3.7) and is sent its open cards
+ * whole. A stream that keeps stalling keeps being ended; nothing is queued past this.
+ *
+ * Why 1 MiB: the largest live card (64 KiB of text) is sent whole twice a second, so a page may stop
+ * reading for about 8 s before it is ended, long enough for a tab switch, a collection pause or a
+ * tunnel's brief stall. Worst case, every stream stalled at once: 64 × (1 MiB + a window + one tick).
+ * A window is not counted against it: an entry is never split and prompt and reply text are not cut,
+ * so a window can pass any fixed bound, and counting it would end a slow page's stream on every
+ * reconnect.
+ */
+export const CONVERSATION_STREAM_QUEUE_BYTES = 1024 * 1024;
+
 /** How often a stream sends `ping`. */
 export const CONVERSATION_PING_MS = 15_000;
 
@@ -237,6 +253,10 @@ class ConversationStream {
   private checkTimer: NodeJS.Timeout | null = null;
   private nudgeTimer: NodeJS.Timeout | null = null;
   private live: LiveAttachment | null = null;
+  /** Bytes of the stream's last window (`CONVERSATION_STREAM_QUEUE_BYTES`). */
+  private windowBytes = 0;
+  /** While a window is written: its bytes so far. */
+  private windowing: number | null = null;
 
   /** Set once the first events are sent: from then on the store's notices are heard. */
   private listening = false;
@@ -289,10 +309,12 @@ class ConversationStream {
       // Attached before the window is written, so the window's entries reach the cards' swap; sent the
       // open cards only once the window is out, so a card the window replaced is never sent.
       this.live = this.deps.live?.attach(this.agent, event => this.emit(event)) ?? null;
-      this.sendHello();
-      this.announce(sessionId, attached);
-      this.live?.ready();
-      this.sendState();
+      this.asWindow(() => {
+        this.sendHello();
+        this.announce(sessionId, attached);
+        this.live?.ready();
+        this.sendState();
+      });
       this.listening = true;
       this.pingTimer = setInterval(() => this.write({ type: 'ping' }), this.deps.pingMs ?? CONVERSATION_PING_MS);
       this.pingTimer.unref();
@@ -327,7 +349,8 @@ class ConversationStream {
     this.close();
     // Corked, Node would send the response's last chunk before the frames still held (Node 26).
     this.uncork();
-    if (!this.res.writableEnded) this.res.end();
+    // Destroyed, it was ended for what its page left unread (`overQueued`).
+    if (!this.res.writableEnded && !this.res.destroyed) this.res.end();
   }
 
   private uncork(): void {
@@ -402,7 +425,7 @@ class ConversationStream {
       this.release();
       return;
     }
-    this.announce(sessionId, attached);
+    this.asWindow(() => this.announce(sessionId, attached));
   }
 
   /** Send `session` and what joining its record gave, then the tail's held events. */
@@ -503,9 +526,11 @@ class ConversationStream {
       this.dropRecord();
       return;
     }
-    this.write({ type: 'reset', sessionId, reason });
-    for (const event of events) this.write(event);
-    this.release();
+    this.asWindow(() => {
+      this.write({ type: 'reset', sessionId, reason });
+      for (const event of events) this.write(event);
+      this.release();
+    });
   }
 
   /**
@@ -564,19 +589,50 @@ class ConversationStream {
   private write(event: ConversationStreamEvent): void {
     if (this.closed || this.res.writableEnded || this.res.destroyed) return;
     if (this.res.writableCorked === 0) {
+      // A tick's first write: what earlier ticks queued is checked; this tick's frames go together.
+      if (this.overQueued()) return;
       this.res.cork();
       process.nextTick(() => this.uncork());
     }
-    this.res.write(eventFrame(event));
+    const frame = eventFrame(event);
+    if (this.windowing !== null) this.windowing += Buffer.byteLength(frame);
+    this.res.write(frame);
     if (this.nudgeTimer === null) {
       this.nudgeTimer = setTimeout(() => {
         this.nudgeTimer = null;
-        if (!this.closed && !this.res.writableEnded && !this.res.destroyed) this.res.write(':\n\n');
+        if (!this.closed && !this.res.writableEnded && !this.res.destroyed && !this.overQueued()) this.res.write(':\n\n');
       }, this.deps.nudgeMs ?? CONVERSATION_NUDGE_MS);
       this.nudgeTimer.unref();
     }
     // Once the page has an entry, a card it replaces may end (R6.8).
     if (event.type === 'entries') this.live?.recorded(event.entries, event.initial);
+  }
+
+  /** Write a window (`send`), and keep its size: the queue's bound does not count it. */
+  private asWindow(send: () => void): void {
+    this.windowing = 0;
+    try {
+      send();
+    } finally {
+      this.windowBytes = this.windowing;
+      this.windowing = null;
+    }
+  }
+
+  /**
+   * Whether the page has left more than `CONVERSATION_STREAM_QUEUE_BYTES` beyond the last window
+   * unread; if so the stream is ended, its response destroyed (freeing what it held) and the reason
+   * logged, without text.
+   */
+  private overQueued(): boolean {
+    const queued = this.res.writableLength;
+    const bound = CONVERSATION_STREAM_QUEUE_BYTES + this.windowBytes;
+    if (queued <= bound) return false;
+    this.deps.log('WARN', `conversation: ended a stream of ${this.agent.kind} ${this.agent.id}: its page left ${queued} bytes unread, past ${bound} (1 MiB beyond its last window of ${this.windowBytes}); the page reconnects by cursor`);
+    this.deps.counters.streamsEndedUnread += 1;
+    this.close();
+    this.res.destroy();
+    return true;
   }
 
   /** Leave the record's tail and give up the lease on its reader. */

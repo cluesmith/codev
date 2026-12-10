@@ -15,12 +15,14 @@ export interface ConversationCounters {
   mirrorReads: number;
   /** Conversation streams opened (those that passed `hello` as supported). */
   streamsOpened: number;
+  /** Streams Tower ended because their page left too much unread (`CONVERSATION_STREAM_QUEUE_BYTES`). */
+  streamsEndedUnread: number;
   /** Record paths refused by R3.1's check, reported or found, by reason. */
   recordsRejected: Map<RecordRejection, number>;
 }
 
 export function createConversationCounters(): ConversationCounters {
-  return { recordsOpened: 0, recordReads: 0, mirrorReads: 0, streamsOpened: 0, recordsRejected: new Map() };
+  return { recordsOpened: 0, recordReads: 0, mirrorReads: 0, streamsOpened: 0, streamsEndedUnread: 0, recordsRejected: new Map() };
 }
 
 /** Tower's counters. */
@@ -32,6 +34,7 @@ export function resetConversationCounters(counters: ConversationCounters = conve
   counters.recordReads = 0;
   counters.mirrorReads = 0;
   counters.streamsOpened = 0;
+  counters.streamsEndedUnread = 0;
   counters.recordsRejected.clear();
 }
 

@@ -7,12 +7,13 @@
  * deps). Covers each `hello`, the order of the first events, the tail, state, session following,
  * reconnecting by cursor (also while the record grows), reset on truncation and replacement, misfit
  * (and its one warning, without text), an unreadable record, the setting turned off mid-stream,
- * ping, the stream cap, SC1.1's counters with the setting off, and SC1.5 over the wire.
+ * ping, the stream cap, a page that stops reading (the queue's bound), SC1.1's counters with the
+ * setting off, and SC1.5 over the wire.
  */
 
 import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -36,7 +37,8 @@ import { createConversationCounters, type ConversationCounters } from '../counte
 import { handleConversationEntries } from '../entries-route.js';
 import { encodeCursor, RecordReaderRegistry } from '../record-reader.js';
 import { ConversationViewSettingStore } from '../setting.js';
-import { ConversationStreams, RECORD_UNREADABLE, type ConversationDeps } from '../stream.js';
+import { CONVERSATION_STREAM_QUEUE_BYTES, ConversationStreams, RECORD_UNREADABLE, type ConversationDeps } from '../stream.js';
+import { LIVE_TEXT_CAP_BYTES } from '../live/hold.js';
 
 const WS = '/work/project';
 const OTHER_WS = '/work/other';
@@ -918,6 +920,135 @@ describe('the stream cap', () => {
     expect(streams.size).toBe(2);
     // Both streams share one reader.
     expect(registry.size).toBe(1);
+  });
+});
+
+describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
+  /**
+   * A page that sends its request, reads the opening (up to its `state`), then reads nothing more: a
+   * raw socket, paused, as a frozen tab or a half-open tunnel leaves Tower's side.
+   */
+  async function stalledPage(path: string): Promise<{ socket: net.Socket; opening: string }> {
+    const socket = net.connect((server.address() as AddressInfo).port, '127.0.0.1');
+    socket.on('error', () => {});
+    let opening = '';
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`no opening: ${opening}`)), 3000);
+      socket.on('data', (chunk: Buffer) => {
+        opening += chunk.toString('utf8');
+        if (opening.includes('"type":"state"')) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: localhost\r\n\r\n`);
+    });
+    socket.pause();
+    return { socket, opening };
+  }
+
+  /** The largest live card, its text at the cap, numbered so each differs. */
+  const largestCard = (n: number): ConversationLiveEvent => ({
+    type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: n * 500,
+    text: `${String(n).padStart(6, '0')} ${'w'.repeat(LIVE_TEXT_CAP_BYTES - 8)}`,
+  });
+
+  it('is ended once its page leaves 1 MiB beyond its last window unread: never queued past that, logged once, its place under the cap released, and back by cursor with the card whole and nothing twice', async ({ task }) => {
+    let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
+    let latest: ConversationLiveEvent | null = null;
+    serve(buildDeps({
+      streamCap: 1,
+      live: {
+        attach: (_agent, send) => {
+          sink = event => {
+            if (event.type === 'live') latest = event;
+            send(event);
+          };
+          // As the live cards do: a stream that joins is sent the open card whole.
+          return { recorded: () => {}, ready: () => { if (latest !== null) send(latest); }, detach: () => {} };
+        },
+      },
+    }));
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const page = await stalledPage(streamPath('t-main'));
+    const cursor = /"cursor":"([^"]+)"/.exec(page.opening)![1];
+    const res = responses[0];
+
+    // What Tower holds queued for the page: before each tick's first write, and its most after any write.
+    const beforeTick: number[] = [];
+    let most = 0;
+    const write = res.write.bind(res) as (...args: unknown[]) => boolean;
+    (res as unknown as { write: (...args: unknown[]) => boolean }).write = (...args: unknown[]) => {
+      if (res.writableCorked === 0) beforeTick.push(res.writableLength);
+      const written = write(...args);
+      most = Math.max(most, res.writableLength);
+      return written;
+    };
+
+    // While the page reads nothing, a reply is recorded and the largest card is sent, tick after tick.
+    appendFileSync(recordPath(SESSION), lines(reply(2)));
+    expect(await waitUntil(() => beforeTick.length > 0)).toBe(true);
+    let sent = 0;
+    while (!res.destroyed && sent < 2000) {
+      sink!(largestCard(sent));
+      sent += 1;
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    expect(res.destroyed).toBe(true);
+
+    // Ended once, with its numbers and no text: the bound is 1 MiB beyond the opening's few bytes.
+    const ended = logs.filter(line => line.includes('ended a stream'));
+    expect(ended).toHaveLength(1);
+    const [, queued, bound, opening] = /left (\d+) bytes unread, past (\d+) \(1 MiB beyond its last window of (\d+)\)/.exec(ended[0])!.map(Number);
+    expect(ended[0]).not.toMatch(/www|Prompt|Reply/);
+    expect(opening).toBeGreaterThan(0);
+    expect(opening).toBeLessThan(4096);
+    expect(bound).toBe(CONVERSATION_STREAM_QUEUE_BYTES + opening);
+    expect(queued).toBeGreaterThan(bound);
+    // Never queued past the bound before a tick's writes, and never more than one card past it after.
+    const cardFrame = Buffer.byteLength(`data: ${JSON.stringify(largestCard(sent))}\n\n`);
+    expect(Math.max(...beforeTick)).toBeLessThanOrEqual(bound);
+    expect(most).toBeLessThanOrEqual(bound + cardFrame);
+    expect(counters.streamsEndedUnread).toBe(1);
+    // For the review's costs, in the JSON report: what it took to end it here.
+    (task.meta as Record<string, unknown>).streamEndedUnread = { platform: process.platform, queued, bound, most, cards: sent, cardFrame };
+
+    // Its place under the cap (1 here) is released, and its reader's lease with it.
+    expect(streams.size).toBe(0);
+    page.socket.destroy();
+
+    // The page reconnects by cursor: the reply recorded meanwhile once, then the card whole, the latest.
+    const back = await openStream(streamPath('t-main', cursor));
+    expect(back.status).toBe(200);
+    expect((await back.next()).type).toBe('hello');
+    expect((await back.next()).type).toBe('session');
+    expect(uuids(await back.next())).toEqual(['r-2']);
+    expect(await back.next()).toEqual(latest);
+    expect((await back.next()).type).toBe('state');
+    expect(back.events.filter(isEntries).flatMap(uuids)).toEqual(['r-2']);
+    back.close();
+  });
+
+  it('a page that reads keeps its stream however much is sent, and a window passing the bound is sent whole', async () => {
+    let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
+    serve(buildDeps({ live: { attach: (_agent, send) => { sink = send; return { recorded: () => {}, ready: () => {}, detach: () => {} }; } } }));
+    // A window of 2 MiB: one reply of 2 MiB (reply text is not cut, and an entry is never split).
+    const big = { ...reply(1), message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'r'.repeat(2 * 1024 * 1024) }] } };
+    writeRecord(SESSION, lines(prompt(1), big));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    expect(uuids(window!)).toContain('r-1');
+    // 4 MiB of the largest card, 200 a second (a hundred times a card's pace), to a page that reads.
+    for (let n = 0; n < 64; n += 1) {
+      sink!(largestCard(n));
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    await stream.until(event => event.type === 'live' && event.elapsedMs === 63 * 500, 5000);
+    expect(logs.filter(line => line.includes('ended a stream'))).toEqual([]);
+    expect(counters.streamsEndedUnread).toBe(0);
+    stream.close();
   });
 });
 

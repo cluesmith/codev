@@ -14,7 +14,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Browser, type BrowserContext, type Locator } from '@playwright/test';
-import { assistant, everyKindSession, prompt, resetFixtures, text } from '../../../../../../apps/web/__tests__/conversation/fixtures.js';
+import { assistant, everyKindSession, prompt, resetFixtures, text, toolUse } from '../../../../../../apps/web/__tests__/conversation/fixtures.js';
 import { DESKTOP, PHONE, type Place, type Scenario, type Viewport } from '../../../../../../apps/web/playwright/conversation/driver.js';
 import { expectConversation, expectTerminal, viewScenarios, type PaneScenario } from '../../../../../../apps/web/playwright/conversation/view.scenarios.js';
 import { itemsScenarios } from '../../../../../../apps/web/playwright/conversation/items.scenarios.js';
@@ -340,6 +340,76 @@ test.describe('the real-Tower criteria', () => {
         await expect(again.locator('.xterm')).toBeVisible();
         await expect(again.locator('.cv-view')).toHaveCount(0);
         expect((await settled()).resizeCount).toBeGreaterThan(shown.resizeCount);
+      },
+    }, DESKTOP);
+  });
+
+  // The architect's integration review (2026-12-10): a page that stops reading (a frozen phone tab, a
+  // stalled tunnel stream) must not make Tower queue without bound. Here the stand-in stops reading
+  // Tower's answer with the page still connected, so Tower's own bound ends the stream; then the stall
+  // clears, the page gets what was sent before the end, sees the end, and comes back by cursor. (A
+  // stall that never clears is found by the page's silence check instead, after three missed pings.)
+  test('the stream bound: Tower ends a stream whose page leaves 1 MiB unread, and the page comes back by cursor with its history once, the card whole and nothing twice', async ({ browser }) => {
+    await runSingle(browser, MAIN, {
+      name: 'the stream bound',
+      async run(scenarioDriver) {
+        const driver = scenarioDriver as TowerDriver;
+        resetFixtures();
+        const { page } = driver;
+        const ended = () => readFileSync(TOWERS.main.logFile, 'utf-8').split('\n').filter(line => line.includes('conversation: ended a stream'));
+        const endedBefore = ended().length;
+        await driver.open([prompt('Earlier prompt'), assistant('earlier', [text('Earlier reply.')])]);
+        await driver.startLive({ name: 'bound', events: [{ id: 't1', mode: 'text', activity: 'writing', elapsedMs: 1_000, text: 'First paragraph of the reply.\n\nSecond paragraph of the reply.' }] });
+        const card = page.locator('.cv-list > article[data-kind="live"]');
+        await expect(card.locator('.cv-live-line')).toHaveCount(2);
+
+        const stall = driver.stallStream();
+        expect(stall.stalled).toBe(1);
+        const requestsBefore = driver.streamRequests();
+        // While nothing reaches the page, the agent writes files: tool calls of 60 KiB each, in batches
+        // of eight, until Tower ends the stream (on this Mac about 2 MB is sent before it does).
+        const calls: string[] = [];
+        for (let batch = 0; batch < 16 && ended().length === endedBefore; batch += 1) {
+          const entries = Array.from({ length: 8 }, (_, index) => {
+            const n = batch * 8 + index;
+            calls.push(`notes/${n}.md`);
+            return assistant(`write-${n}`, [toolUse(`call-${n}`, 'Write', { file_path: `notes/${n}.md`, content: `${n} ${'w'.repeat(60 * 1024)}` })]);
+          });
+          driver.writeUnseen(entries);
+          await page.waitForTimeout(400);
+        }
+        await expect.poll(() => ended().length, { timeout: 10_000 }).toBe(endedBefore + 1);
+        expect(ended().at(-1)).toMatch(/its page left \d+ bytes unread, past \d+ \(1 MiB beyond its last window of \d+\)/);
+
+        // The stall clears: what Tower sent before its end reaches the page, then the end. The page
+        // reconnects by cursor. What it missed is more than a window, so Tower answers `reset` and the
+        // latest window (R3.7), and the rest is a page back away: paged back to the start, the history
+        // once, every call once, and the card whole, once.
+        stall.resume();
+        await expect(page.locator('.cv-stream-status')).toHaveText(/Reconnecting/, { timeout: 10_000 });
+        await expect(page.locator('.cv-stream-status')).toHaveText('', { timeout: 20_000 });
+        expect(driver.streamRequests()).toBe(requestsBefore + 1);
+        const tools = page.locator('.cv-list > article[data-kind="tool"]');
+        await expect(tools.last()).toContainText(calls[calls.length - 1], { timeout: 20_000 });
+        const earlier = page.getByRole('button', { name: 'Show earlier' });
+        const rows = page.locator('.cv-list > article[data-item-id]');
+        for (let back = 0; back < 20 && await earlier.count() > 0; back += 1) {
+          const held = await rows.count();
+          await earlier.click();
+          await expect.poll(() => rows.count()).toBeGreaterThan(held);
+        }
+        await expect(earlier).toHaveCount(0);
+        await expect(tools).toHaveCount(calls.length);
+        const ids = await rows.evaluateAll(rows => rows.map(row => row.getAttribute('data-item-id')));
+        expect(new Set(ids).size, 'no item drawn twice').toBe(ids.length);
+        await expect(page.locator('.cv-list > article[data-kind="prompt"]')).toHaveCount(1);
+        await expect(page.locator('.cv-list > article[data-kind="text"]')).toHaveCount(1);
+        await expect(card).toHaveCount(1);
+        await expect(card.locator('.cv-live-line')).toHaveText(['First paragraph of the reply.', 'Second paragraph of the reply.']);
+        // The reply recorded: the card gives way to it, once.
+        await driver.recordReply([assistant('reply-1', [text('First paragraph of the reply.\n\nSecond paragraph of the reply.')])]);
+        await expect(card).toHaveCount(0);
+        await expect(page.locator('.cv-list > article[data-kind="text"]')).toHaveCount(2);
       },
     }, DESKTOP);
   });

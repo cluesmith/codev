@@ -444,6 +444,22 @@ export class TowerDriver implements ConversationDriver {
     this.calls.site.standIn.dropAll(new RegExp(`/api/conversation/${encodeURIComponent(this.terminalId)}/stream`), ms);
   }
 
+  /** The page's stream stops being read on the way, the page still connected (`stallAll`). */
+  stallStream(): { stalled: number; resume(): void } {
+    return this.calls.site.standIn.stallAll(new RegExp(`/api/conversation/${encodeURIComponent(this.terminalId)}/stream`));
+  }
+
+  /** The stand-in's requests for this agent's stream so far. */
+  streamRequests(): number {
+    const stream = `/api/conversation/${encodeURIComponent(this.terminalId)}/stream`;
+    return this.calls.site.standIn.requests.filter(request => request.path.includes(stream)).length;
+  }
+
+  /** Entries written to the record without waiting for the page to draw them (a stalled stream's). */
+  writeUnseen(entries: readonly ConversationEntry[]): void {
+    this.newest = this.agent().record.write(entries).at(-1) ?? this.newest;
+  }
+
   async reload(): Promise<void> {
     await this.page.reload();
     await this.showAgent(this.page);

@@ -106,6 +106,15 @@ export interface PrefixStandIn {
    * listener and every WebSocket are not touched. Resolves with how many open requests were dropped.
    */
   dropAll(path?: RegExp, refuseMs?: number): number;
+  /**
+   * Stop reading Tower's answer to every open HTTP request whose path matches `path`, and pass the
+   * browser nothing more of it, its connection left open: as a stalled tunnel stream, or a page that
+   * stopped reading, leaves Tower's side. `resume` reads on: what Tower sent meanwhile reaches the
+   * browser, and if Tower ended the answer before it was whole, the browser's connection is ended after
+   * it, as Codev Cloud's tunnel ends its stream (`tunnel-client.ts`). A reader that is not reading never
+   * learns the answer ended: that comes after the bytes still unread.
+   */
+  stallAll(path?: RegExp): { stalled: number; resume(): void };
   /** Bytes of answers' bodies sent to the browser so far, over HTTP and WebSockets (SC1.8's budget). */
   bytesSent(): number;
   close(): Promise<void>;
@@ -138,8 +147,8 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
   const upgrades: string[] = [];
   const refused: string[] = [];
   const sockets = new Set<net.Socket>();
-  /** HTTP requests being answered, by path, for `dropAll`. */
-  const open = new Map<http.ServerResponse, { path: string; dropped: boolean; socket: net.Socket }>();
+  /** HTTP requests being answered, by path, for `dropAll` and `stallAll`. */
+  const open = new Map<http.ServerResponse, { path: string; dropped: boolean; socket: net.Socket; answer: http.IncomingMessage | null }>();
   let sent = 0;
   /** While a drop lasts: the paths it refuses, until when. */
   let refusing: { path: RegExp; until: number } | null = null;
@@ -168,7 +177,7 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       req.socket.destroy();
       return;
     }
-    const held = { path, dropped: false, socket: req.socket };
+    const held: { path: string; dropped: boolean; socket: net.Socket; answer: http.IncomingMessage | null } = { path, dropped: false, socket: req.socket, answer: null };
     open.set(res, held);
     res.on('close', () => open.delete(res));
     const headers: http.OutgoingHttpHeaders = { ...req.headers, host: upstreamHost };
@@ -189,6 +198,12 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
         'x-frame-options': 'SAMEORIGIN',
       });
       answer.on('data', (chunk: Buffer) => { sent += chunk.length; });
+      // Tower ended its answer before it was whole: so is the browser's, as the tunnel does.
+      answer.on('error', () => {});
+      answer.on('close', () => {
+        if (!answer.complete && !res.destroyed) res.destroy();
+      });
+      held.answer = answer;
       answer.pipe(res);
     });
     let browserLeft = false;
@@ -272,6 +287,21 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       }
       refusing = refuseMs > 0 ? { path, until: Date.now() + refuseMs } : null;
       return dropped;
+    },
+    stallAll: (path: RegExp = /./) => {
+      const stalled: Array<{ res: http.ServerResponse; answer: http.IncomingMessage }> = [];
+      for (const [res, held] of open) {
+        if (!path.test(held.path) || held.answer === null) continue;
+        held.answer.unpipe(res);
+        held.answer.pause();
+        stalled.push({ res, answer: held.answer });
+      }
+      return {
+        stalled: stalled.length,
+        resume: () => {
+          for (const { res, answer } of stalled) if (!res.destroyed) answer.pipe(res);
+        },
+      };
     },
     bytesSent: () => sent,
     close: () => new Promise<void>((resolve) => {
