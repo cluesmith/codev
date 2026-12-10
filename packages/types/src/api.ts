@@ -1588,8 +1588,14 @@ export interface PeerLogResponse {
 export interface TunnelStatus {
   /** False for a deregistered registration, whose credentials stay on disk (Issue #1871). */
   registered: boolean;
-  state: 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'error';
+  /** `displaced` (issue #2180): another Tower signed in with this registration; this one stopped. */
+  state: 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'displaced' | 'error';
   uptime: number | null;
+  /**
+   * Issue #2180: what is wrong with the cloud connection, in words and with the remedy (displaced,
+   * rate limited, flapping); null when nothing is. Absent from a Tower that predates it.
+   */
+  notice?: string | null;
   towerId: string | null;
   /** The cloud's slug: the routing identity in `/t/<slug>/` (Issue #1871). */
   towerName: string | null;

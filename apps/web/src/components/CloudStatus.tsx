@@ -158,6 +158,18 @@ export function CloudStatus({ tunnelStatus, onRefresh }: CloudStatusProps) {
   }
 
   const { towerName, accessUrl, uptime } = tunnelStatus;
+  // Issue #2180: displaced, rate limited or flapping, in words with the remedy.
+  const notice = tunnelStatus.notice ?? undefined;
+
+  if (state === 'displaced') {
+    return (
+      <span className="cloud-status cloud-status--error" data-testid="cloud-status" title={notice}>
+        <span className="cloud-dot cloud-dot--red" />
+        Cloud: another Tower took this registration
+        <span className="cloud-hint">Run afx tower connect on the Tower that should keep it</span>
+      </span>
+    );
+  }
 
   if (state === 'auth_failed') {
     return (
@@ -217,7 +229,7 @@ export function CloudStatus({ tunnelStatus, onRefresh }: CloudStatusProps) {
   // Disconnected
   return (
     <>
-      <span className="cloud-status cloud-status--disconnected" data-testid="cloud-status">
+      <span className="cloud-status cloud-status--disconnected" data-testid="cloud-status" title={notice}>
         <span className="cloud-dot cloud-dot--gray" />
         Cloud: disconnected
         <button

@@ -164,8 +164,20 @@ export interface TunnelPeerOptions {
  * already connected in this client's lifetime, which means the tower was
  * deleted in the cloud or its key replaced. Unlike `auth_failed`, it never
  * half-opens.
+ *
+ * `displaced` (issue #2180): the service closed the current connection because another Tower
+ * signed in with this registration. The client does not reconnect by itself: any retry would
+ * take the registration back from the Tower that holds it, which would then be displaced in
+ * turn. A new client (a Tower restart, Connect, `afx tower connect`) starts again.
  */
-export type TunnelState = 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered';
+export type TunnelState = 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'displaced';
+
+/** Sign-ins closed in a row within STABLE_CONNECTION_MS (issue #2180). */
+export interface TunnelFlapping {
+  closes: number;
+  /** When the first of them signed in (epoch ms). */
+  since: number;
+}
 
 /** The identity the cloud confirms in `auth_ok` (Issue #1871). */
 export interface TunnelIdentity {
@@ -360,6 +372,30 @@ export const AUTH_RETRY_INTERVAL_MS = 15 * 60_000;
  * is a shared contract, not a free-form string — do not inline the literal.
  */
 export const AUTH_RETRY_FAILED_MARKER = 'half-open retry failed';
+
+/**
+ * How long a connection must last before it counts as good (issue #2180). Only then does the
+ * back-off counter reset, so a sign-in the service closes again within seconds climbs the
+ * normal curve to its cap instead of retrying every 2 to 3 s for ever. A minute outlasts one
+ * heartbeat round (PING_INTERVAL_MS + PONG_TIMEOUT_MS), so a connection that lives through it
+ * has carried traffic both ways.
+ */
+export const STABLE_CONNECTION_MS = 60_000;
+
+/** Sign-ins closed in a row within STABLE_CONNECTION_MS before the link counts as flapping: one is a blip. */
+export const FLAPPING_AFTER_CLOSES = 2;
+
+/**
+ * The close the service sends a connection it replaces (issue #2180): another connection has
+ * signed in with this Tower's id and key and now holds its place. Honoured only on the
+ * connection the client still considers current; a Tower that reconnects by itself after a
+ * blip displaces its own older session, and that close lands on a socket already given up.
+ */
+export const DISPLACED_CLOSE_CODE = 4409;
+export const DISPLACED_CLOSE_REASON = 'displaced';
+
+/** The last failure while the service refuses sign-ins as rate limited: a shared contract with tower-tunnel.ts. */
+export const RATE_LIMITED_FAILURE = 'auth rejected: rate_limited';
 
 /**
  * Calculate reconnection backoff with exponential increase and jitter.
@@ -771,7 +807,14 @@ export class TunnelClient {
   private h2Server: http2.Http2Server | null = null;
   private h2Session: http2.ServerHttp2Session | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When `reconnectTimer` fires (epoch ms); null while none is pending. */
+  private nextAttemptAt: number | null = null;
   private connectTimeout: ReturnType<typeof setTimeout> | null = null;
+  /** Pending while the current connection is younger than STABLE_CONNECTION_MS (issue #2180). */
+  private stableTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Connections in a row that ended before `stableTimer` fired, and when the first signed in. */
+  private flapCloses = 0;
+  private flapSince: number | null = null;
   private consecutiveFailures = 0;
   private rateLimitCount = 0;
   private destroyed = false;
@@ -812,6 +855,20 @@ export class TunnelClient {
     return Date.now() - this.connectedAt;
   }
 
+  /**
+   * Whether the link is flapping (issue #2180): at least FLAPPING_AFTER_CLOSES connections in a
+   * row ended within STABLE_CONNECTION_MS of reaching `connected`. Clears once one lasts.
+   */
+  getFlapping(): TunnelFlapping | null {
+    if (this.flapCloses < FLAPPING_AFTER_CLOSES || this.flapSince === null) return null;
+    return { closes: this.flapCloses, since: this.flapSince };
+  }
+
+  /** When the next connect attempt is due (epoch ms); null while none is scheduled. */
+  getNextAttemptAt(): number | null {
+    return this.nextAttemptAt;
+  }
+
   onStateChange(callback: StateChangeCallback): void {
     this.stateListeners.push(callback);
   }
@@ -828,7 +885,7 @@ export class TunnelClient {
   private setState(newState: TunnelState, reason?: string, { failure = true }: { failure?: boolean } = {}): void {
     // The last failure stays until the tunnel is up again (or disconnected on purpose).
     if (newState === 'connected') this.lastFailure = null;
-    else if ((newState === 'disconnected' || newState === 'auth_failed') && reason && failure) this.lastFailure = reason;
+    else if ((newState === 'disconnected' || newState === 'auth_failed' || newState === 'displaced') && reason && failure) this.lastFailure = reason;
     if (this.state === newState) return;
     const prev = this.state;
     this.state = newState;
@@ -837,10 +894,15 @@ export class TunnelClient {
     if (newState === 'connected') {
       this.hasConnected = true;
       this.connectedAt = Date.now();
-      this.consecutiveFailures = 0;
-      this.rateLimitCount = 0;
       this.authFailureLogged = false;
-    } else if (newState === 'disconnected' || newState === 'auth_failed' || newState === 'deregistered') {
+      // The back-off counters reset only once this connection has lasted (issue #2180).
+      this.armStableTimer();
+    } else if (newState === 'disconnected' || newState === 'auth_failed' || newState === 'deregistered' || newState === 'displaced') {
+      if (prev === 'connected' && this.stableTimer !== null) {
+        this.flapCloses++;
+        this.flapSince ??= this.connectedAt;
+      }
+      this.clearStableTimer();
       this.connectedAt = null;
     }
     for (const listener of this.stateListeners) {
@@ -872,6 +934,9 @@ export class TunnelClient {
     this.cleanup();
     this.setState('disconnected', 'disconnect() called');
     this.lastFailure = null;
+    // Disconnected on purpose: not a flap.
+    this.flapCloses = 0;
+    this.flapSince = null;
   }
 
   /**
@@ -920,6 +985,41 @@ export class TunnelClient {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    this.nextAttemptAt = null;
+  }
+
+  /** Run `attempt` after `delay`, replacing any pending attempt, and say when (`getNextAttemptAt`). */
+  private setReconnectTimer(delay: number, attempt: () => void): void {
+    this.clearReconnectTimer();
+    this.nextAttemptAt = Date.now() + delay;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.nextAttemptAt = null;
+      attempt();
+    }, delay);
+  }
+
+  /**
+   * Issue #2180: a connection that reaches `connected` resets the back-off only after it has
+   * lasted STABLE_CONNECTION_MS. Reset at sign-in, a service that closes each connection a moment
+   * after it signs in held the Tower at `calculateBackoff(1)`, 2 to 3 s, for ever.
+   */
+  private armStableTimer(): void {
+    this.clearStableTimer();
+    this.stableTimer = setTimeout(() => {
+      this.stableTimer = null;
+      this.consecutiveFailures = 0;
+      this.rateLimitCount = 0;
+      this.flapCloses = 0;
+      this.flapSince = null;
+    }, STABLE_CONNECTION_MS);
+  }
+
+  private clearStableTimer(): void {
+    if (this.stableTimer) {
+      clearTimeout(this.stableTimer);
+      this.stableTimer = null;
+    }
   }
 
   /**
@@ -935,19 +1035,16 @@ export class TunnelClient {
    */
   private scheduleReconnect(): void {
     if (this.destroyed || this.isParked()) return;
-    this.clearReconnectTimer();
-    const delay = calculateBackoff(this.consecutiveFailures);
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
+    this.setReconnectTimer(calculateBackoff(this.consecutiveFailures), () => {
       if (!this.destroyed && !this.isParked()) {
         this.doConnect();
       }
-    }, delay);
+    });
   }
 
-  /** Auth parked the client: only the breaker's half-open (or nothing) may reconnect. */
+  /** Auth or displacement parked the client: only the breaker's half-open (or nothing) may reconnect. */
   private isParked(): boolean {
-    return this.state === 'auth_failed' || this.state === 'deregistered';
+    return this.state === 'auth_failed' || this.state === 'deregistered' || this.state === 'displaced';
   }
 
   private clearConnectTimeout(): void {
@@ -1119,6 +1216,14 @@ export class TunnelClient {
         // here closes it. Deferring this teardown (a timer, an await, a later event) reopens
         // it. bugfix-2161-tunnel-teardown.test.ts pins it.
         this.cleanup();
+        // Issue #2180: the service replaced this connection with another Tower's sign-in under
+        // the same registration. Reconnecting would displace that Tower in turn, so stop. The
+        // stale guard above keeps a close on a socket already given up out of here.
+        if (code === DISPLACED_CLOSE_CODE && reasonBuf?.toString() === DISPLACED_CLOSE_REASON) {
+          this.clearReconnectTimer();
+          this.setState('displaced', `another Tower signed in with this registration (code ${code}: ${DISPLACED_CLOSE_REASON})`);
+          return;
+        }
         this.consecutiveFailures++;
         this.setState('disconnected', `websocket closed (code ${code}${detail})`);
         this.scheduleReconnect();
@@ -1263,17 +1368,15 @@ export class TunnelClient {
     }
 
     // Transient errors: rate_limited, internal_error, etc.
-    this.setState('disconnected', `auth rejected: ${sanitizeRemoteDetail(reason)}`);
+    this.setState('disconnected', reason === 'rate_limited' ? RATE_LIMITED_FAILURE : `auth rejected: ${sanitizeRemoteDetail(reason)}`);
 
     if (reason === 'rate_limited') {
       this.rateLimitCount++;
       // First rate limit: 60s. Subsequent: 5 minutes (per spec).
       const delay = this.rateLimitCount <= 1 ? 60_000 : 300_000;
-      this.clearReconnectTimer();
-      this.reconnectTimer = setTimeout(() => {
-        this.reconnectTimer = null;
+      this.setReconnectTimer(delay, () => {
         if (!this.destroyed) this.doConnect();
-      }, delay);
+      });
     } else {
       this.scheduleReconnect();
     }
@@ -1286,13 +1389,11 @@ export class TunnelClient {
    */
   private scheduleAuthRetry(): void {
     if (this.destroyed) return;
-    this.clearReconnectTimer();
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
+    this.setReconnectTimer(AUTH_RETRY_INTERVAL_MS, () => {
       if (this.destroyed || this.state !== 'auth_failed') return;
       this.setState('disconnected', 'auth circuit breaker half-open, retrying', { failure: false });
       this.doConnect();
-    }, AUTH_RETRY_INTERVAL_MS);
+    });
   }
 
   private handleConnectionError(err: Error): void {
