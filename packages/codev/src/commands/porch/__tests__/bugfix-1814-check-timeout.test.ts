@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { loadProtocol, getPhaseChecks } from '../protocol.js';
 import { runCheck, runPhaseChecks, type CheckEnv } from '../checks.js';
 import { logCheckOverrides } from '../index.js';
+import { START_TIME_PRECISION_MS } from '../../../lib/platform/posix/processes.js';
 
 const env: CheckEnv = { PROJECT_ID: '1814', PROJECT_TITLE: 'check-timeout' };
 
@@ -186,6 +187,31 @@ describe('bugfix #1814: a timed-out check dies with its whole process tree', () 
 
     expect(result.error).toContain('Timed out after 0.3s');
     await expectProcessGone(await readPid(pidFile), 500);
+  }, 30_000);
+
+  // #1813: the SIGKILL escalation works from the SIGTERM teardown's own record. A descendant in a
+  // session of its own that ignores SIGTERM is reparented once the shell exits, so a fresh table
+  // read at the escalation no longer finds it. POSIX-only, as above.
+  it.skipIf(process.platform === 'win32')('a descendant in a session of its own that ignores SIGTERM is gone after the check times out (#1813)', async () => {
+    const pidFile = path.join(root, 'own-session.pid');
+    const command =
+      `perl -MPOSIX -e 'POSIX::setsid(); $SIG{TERM} = "IGNORE"; open(my $f, ">", $ARGV[0]); print $f "$$\\n"; close $f; sleep 600' ${pidFile} >/dev/null 2>&1 & wait`;
+
+    // The timeout lands once the tree is older than a start time's precision, as a real check's
+    // is: a younger descendant is signalled only through its group.
+    const result = await runCheck('own-session', command, root, env, START_TIME_PRECISION_MS + 500);
+
+    expect(result.error).toContain('Timed out');
+    const pid = await readPid(pidFile);
+    try {
+      await expectProcessGone(pid, 500);
+    } finally {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // Gone, as it should be
+      }
+    }
   }, 30_000);
 
   // POSIX-only assertion: relays SIGINT to the check's process group and probes the grandchild by

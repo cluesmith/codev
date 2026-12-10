@@ -39,7 +39,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 import { processes } from '../lib/platform/processes.js';
-import { posixProcesses, readProcCwds, readProcStartTime } from '../lib/platform/posix/processes.js';
+import { posixProcesses, readProcCwds, readProcStartTime, readStartTimes } from '../lib/platform/posix/processes.js';
 import { windowsProcesses } from '../lib/platform/windows/processes.js';
 import { PID_REUSE_TOLERANCE_MS } from '../terminal/pid-reuse.js';
 import { useHostPlatform } from './helpers/host-platform.js';
@@ -125,15 +125,36 @@ describe('POSIX: the pre-refactor forms', () => {
     await expect(posixProcesses.listeningPidsAsync(4100)).resolves.toEqual([]);
   });
 
-  it('startTime on macOS parses `ps -o lstart=`', async () => {
+  it('startTime on macOS parses `ps -o pid=,lstart=`', async () => {
     const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
     Object.defineProperty(process, 'platform', { value: 'darwin' });
     try {
       childProcess.execFile.mockImplementation((_file: string, _args: string[], cb: (err: Error | null, stdout: string) => void) => {
-        cb(null, 'Tue Nov 10 09:00:00 2026\n');
+        cb(null, '   42 Tue Nov 10 09:00:00 2026    \n');
       });
       await expect(posixProcesses.startTime(42)).resolves.toBe(new Date('Tue Nov 10 09:00:00 2026').getTime());
-      expect(childProcess.execFile.mock.calls[0].slice(0, 2)).toEqual(['ps', ['-p', '42', '-o', 'lstart=']]);
+      expect(childProcess.execFile.mock.calls[0].slice(0, 2)).toEqual(['ps', ['-p', '42', '-o', 'pid=,lstart=']]);
+    } finally {
+      Object.defineProperty(process, 'platform', original);
+    }
+  });
+
+  it('readStartTimes on macOS reads every pid in one ps, a gone one as null (#1813)', async () => {
+    const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    try {
+      childProcess.execFile.mockImplementation((_file: string, _args: string[], cb: (err: Error | null, stdout: string) => void) => {
+        // ps exits 1 when a listed pid is gone, and still prints the others.
+        cb(Object.assign(new Error('exit 1'), { code: 1 }), '   42 Tue Nov 10 09:00:00 2026    \n 4300 Wed Nov 11 10:30:05 2026    \n');
+      });
+      const times = await readStartTimes([42, 4300, 4301]);
+      expect(childProcess.execFile).toHaveBeenCalledTimes(1);
+      expect(childProcess.execFile.mock.calls[0].slice(0, 2)).toEqual(['ps', ['-p', '42,4300,4301', '-o', 'pid=,lstart=']]);
+      expect([...times]).toEqual([
+        [42, new Date('Tue Nov 10 09:00:00 2026').getTime()],
+        [4300, new Date('Wed Nov 11 10:30:05 2026').getTime()],
+        [4301, null],
+      ]);
     } finally {
       Object.defineProperty(process, 'platform', original);
     }

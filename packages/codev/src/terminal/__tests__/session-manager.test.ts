@@ -13,6 +13,7 @@ import { isWindows, resetHostPlatformForTests } from '../../lib/platform.js';
 import { testEndpointIn } from './shellper-test-endpoint.js';
 import { isRunning, killProcessAndGroup, stopShellperTrees } from './shellper-tree-teardown.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
+import { START_TIME_PRECISION_MS } from '../../lib/platform/posix/processes.js';
 
 // Real-shellper tests are skipped in CI, where the child cannot resolve the
 // node-pty binding, and on win32: they run /bin/echo, /bin/sh, /bin/cat and
@@ -1105,6 +1106,9 @@ describe('SessionManager', () => {
         await new Promise((r) => setTimeout(r, 25));
       }
       const descendant = Number(fs.readFileSync(pidFile, 'utf8').trim());
+      // A real session is older than a start time's precision; a younger descendant is
+      // signalled only through its group.
+      await new Promise((r) => setTimeout(r, START_TIME_PRECISION_MS + 100));
       try {
         expect(await manager.killSession('tree-1813')).toBe(true);
 

@@ -12,6 +12,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { killSessionTree, waitForTreeExit } from '../lib/process-tree.js';
+import { START_TIME_PRECISION_MS, readStartTimes } from '../lib/platform/posix/processes.js';
 import { descendantsOf, isRunning, killProcessAndGroup } from '../terminal/__tests__/shellper-tree-teardown.js';
 
 const NODE_PTY = createRequire(import.meta.url).resolve('node-pty');
@@ -54,8 +55,17 @@ async function until(condition: () => boolean, what: string, timeoutMs = 5_000):
   }
 }
 
-/** Tear the tree down as a stop does, and confirm every pid is gone. */
+/** Until every process started so far is older than a start time's precision, as a real session's are. */
+function olderThanPrecision(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, START_TIME_PRECISION_MS + 100));
+}
+
+/**
+ * Tear the tree down as a stop does, and confirm every pid is gone. The tree is first let age
+ * past the start time's precision: a younger descendant is signalled only through its group.
+ */
 async function tearDownAndConfirm(rootPid: number, pids: number[]): Promise<void> {
+  await olderThanPrecision();
   const { signaled, snapshot } = await killSessionTree(rootPid);
   expect(signaled).toBe(true);
   expect(await waitForTreeExit(rootPid, snapshot, 5_000)).toBe(true);
@@ -130,29 +140,50 @@ describe.skipIf(process.platform === 'win32')('killSessionTree on POSIX reaches 
     await tearDownAndConfirm(root.pid!, pids);
    }, 15_000);
 
-  it('leaves alone a process holding a pid the process table showed as a descendant', async () => {
+  it("leaves alone a process that took a descendant's pid in the same second as the table read", async () => {
     const root = spawn('sleep', ['600'], { detached: true, stdio: 'ignore' });
     started.add(root.pid!);
     let other: ChildProcess | undefined;
-    // The table read sees a descendant; by the time the start times are read, an unrelated process
-    // holds its pid. Start times are whole seconds on macOS, so the unrelated process starts more
-    // than a second after the read.
-    const groupTable = async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1_100));
-      other = spawn('sleep', ['600'], { detached: true, stdio: 'ignore' });
-      started.add(other.pid!);
-      await until(() => isRunning(other!.pid!), 'the unrelated process to start');
+    // The table read shows a descendant; by the time its start time is read, an unrelated process
+    // holds its pid, started in the same second as the read: on macOS its whole-second start time
+    // reads as no later than the read. Both table reads show it under the root, so the start
+    // time's precision is all that tells it apart.
+    const table = async () => {
+      if (other === undefined) {
+        other = spawn('sleep', ['600'], { detached: true, stdio: 'ignore' });
+        started.add(other.pid!);
+        await until(() => isRunning(other!.pid!), 'the unrelated process to start');
+      }
       return [
         { pid: root.pid!, ppid: process.pid, pgid: root.pid! },
         { pid: other.pid!, ppid: root.pid!, pgid: other.pid! },
       ];
     };
 
-    const { snapshot } = await killSessionTree(root.pid!, { groupTable });
+    await killSessionTree(root.pid!, { groupTable: table, escalateAfterMs: 300 });
 
     await until(() => !isRunning(root.pid!), 'the root to exit');
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Past the escalation too.
+    await new Promise((resolve) => setTimeout(resolve, 600));
     expect(isRunning(other!.pid!)).toBe(true);
-    expect(snapshot.members).toEqual([]);
+  });
+
+  // macOS reads every start time in one ps; the values must be the ones the one-pid form gave,
+  // since a teardown compares them for equality with earlier reads.
+  it.skipIf(process.platform !== 'darwin')('reads start times in one ps, each as the one-pid form reads it', async () => {
+    const sleepers = [0, 1].map(() => spawn('sleep', ['600'], { detached: true, stdio: 'ignore' }));
+    for (const s of sleepers) started.add(s.pid!);
+    const pids = [process.pid, ...sleepers.map((s) => s.pid!)];
+    await until(() => pids.every(isRunning), 'the sleepers to start');
+    const exited = spawn('true', [], { stdio: 'ignore' });
+    await new Promise((resolve) => exited.once('exit', resolve));
+
+    const times = await readStartTimes([...pids, exited.pid!]);
+
+    for (const pid of pids) {
+      const onePid = new Date(execFileSync('ps', ['-p', String(pid), '-o', 'lstart='], { encoding: 'utf8' }).trim()).getTime();
+      expect(times.get(pid)).toBe(onePid);
+    }
+    expect(times.get(exited.pid!)).toBeNull();
   });
 });
