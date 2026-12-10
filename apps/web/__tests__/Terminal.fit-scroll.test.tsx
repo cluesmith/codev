@@ -13,6 +13,7 @@ import { render, cleanup } from '@testing-library/react';
 
 // Capture mock instances
 let mockTermInstance: {
+  write: ReturnType<typeof vi.fn>;
   scrollToBottom: ReturnType<typeof vi.fn>;
   scrollToLine: ReturnType<typeof vi.fn>;
   cols: number;
@@ -53,6 +54,9 @@ vi.mock('@xterm/xterm', () => {
       return { dispose: vi.fn() };
     });
     registerLinkProvider = vi.fn(() => ({ dispose: vi.fn() }));
+    parser = { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })) };
+    modes = { mouseTrackingMode: 'none' };
+    onWriteParsed = vi.fn(() => ({ dispose: vi.fn() }));
     attachCustomKeyEventHandler = vi.fn();
     cols = 80;
     rows = 24;

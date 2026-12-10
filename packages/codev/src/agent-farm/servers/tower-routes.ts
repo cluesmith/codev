@@ -56,11 +56,12 @@ import {
   DECISIONS_API,
   TOWER_LIVENESS_ROUTE,
   REMOTE_HELD_ON_FAULT_ERROR,
+  DIALOG_SHOWING_ERROR,
   REMOTE_REFUSED_ERROR,
   PASTE_IMAGE_MAX_BYTES,
   PASTE_IMAGE_MAX_MB,
 } from '@cluesmith/codev-types';
-import type { RemoteSendAnswer, RemoteSendRefusal } from '@cluesmith/codev-types';
+import type { RemoteSendAnswer, RemoteSendRefusal, SessionProcessNotEnded } from '@cluesmith/codev-types';
 import { isWindows } from '../../lib/platform.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { expandHomePath } from '../../lib/host-paths.js';
@@ -137,7 +138,8 @@ import {
 } from '../utils/message-format.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeMessageToSession, writeEscapeToSession, writeStrategyForApp } from './message-write.js';
-import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf } from './mailbox-wiring.js';
+import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, withHeldFacts } from './mailbox-wiring.js';
+import { keysRefusedMessage, lockedScreen, submitUnlessRecognisedScreen } from './recognised-screen.js';
 import { warnIfMailWillBeHeld } from './agent-profile.js';
 import { deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
 import { deliverCronMail, CRON_SENDER, type CronDeliveryResult } from './cron-delivery.js';
@@ -156,7 +158,7 @@ import {
   type MailScope,
 } from '../db/mailbox.js';
 import type { DbMailbox, MailboxReason } from '../db/types.js';
-import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
+import { formatVerdict, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 // Spec 1273 per-terminal submission lock. Originally the anti-fusion lock for the two
 // explicit human-bypass paths (escape + interrupt); since Issue #1365 the gated mailbox
 // delivery path takes it too, so it now serializes the whole write edge of a terminal.
@@ -174,7 +176,7 @@ import {
   getInstances,
   getDirectorySuggestions,
   launchInstance,
-  killTerminalWithShellper,
+  stopTerminal,
   instancesReady,
   isWorkspaceRunning,
   holdsTerminals,
@@ -1700,18 +1702,28 @@ async function handleTerminalRoutes(
       respondStartingUp(res);
       return;
     }
-    if (!(await killTerminalWithShellper(manager, terminalId))) {
+    const { found, notEndedPid } = await stopTerminal(manager, terminalId, 'Terminal stop');
+    if (!found) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'NOT_FOUND', message: `Session ${terminalId} not found` }));
       return;
     }
 
-    // TICK-001: Delete from SQLite
+    // TICK-001: Delete from SQLite. Issue #2176: also when the session process
+    // outlived the kill; the PtySession is gone, and whoever stops the terminal
+    // reaps it by identity (`afx cleanup` stops the worktree's shellpers itself).
     deleteTerminalSession(terminalId);
 
     // Bugfix #290: Also remove from in-memory registry so dashboard
     // stops showing tabs for cleaned-up builders
     removeTerminalFromRegistry(terminalId);
+
+    // Issue #2176: a stop that left the session process running says so.
+    if (notEndedPid !== null) {
+      const sessionProcessNotEnded: SessionProcessNotEnded = { terminalId, pid: notEndedPid };
+      sendJson(res, 200, { sessionProcessNotEnded });
+      return;
+    }
 
     res.writeHead(204);
     res.end();
@@ -1986,6 +1998,9 @@ async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverr
   // attribution badge): the same code the dashboard-state handler and the machine's
   // agents read run (`live-agents.ts`).
   data.architects = applyLiveAgentFacts(data.builders, entry, getTerminalManager(), workspaceRoot).architects;
+  // Issue #2189: for each no-live-pty hold, what the registry says about its recipient. The owner
+  // notice words the same facts, and `afx status` takes its remedy from them.
+  if (data.heldReasons !== undefined) data.heldReasons = withHeldFacts(data.heldReasons, workspaceRoot);
 
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(data));
@@ -2847,7 +2862,11 @@ function handleDelayedSend(
       if (!isStillLive()) return; // shutdown before/at due → drop the ^C nudge (body survives)
       if (terminalId) {
         let fired = false;
-        void submitToSession(
+        let atScreen: string | null = null;
+        // Issue #2146: the screen is flushed first, so the locked read below sees a whole frame
+        // when the lock is free; output that arrives while it waits leaves it unread, and an
+        // unread screen gets no ^C.
+        void Promise.resolve(getTerminalManager().getSession(terminalId)?.gateScreen?.read()).then(() => submitToSession(
           terminalId,
           () => {
             // Re-check EVERYTHING inside the lock: the queued submission can acquire the lock only
@@ -2857,6 +2876,13 @@ function handleDelayedSend(
             if (!isStillLive()) return 0;
             const live = getTerminalManager().getSession(terminalId);
             if (!live || !live.writable) return 0;
+            // Issue #2146: unattended, so never into a screen only a person answers, where a ^C
+            // would answer it for them, nor into one it cannot read; the body still waits for the gate.
+            const screen = lockedScreen(live, { kind: agentKindOf(workspacePath, toAgent), scope: workspacePath });
+            if (screen !== 'clear') {
+              atScreen = screen;
+              return 0;
+            }
             live.write('\x03'); // Ctrl+C only — end the turn; body follows via the gate
             fired = true;
             return 0; // no body, no Enter on this path
@@ -2873,11 +2899,15 @@ function handleDelayedSend(
             // that would make a concurrent delivery hold and re-deliver for nothing.
             wroteBytes: () => fired,
           },
-        )
+        ))
           .then(() =>
             ctx.log('INFO', fired
               ? `Delayed interrupt ^C fired → ${toAgent} (terminal ${terminalId.slice(0, 8)}...); body delivers via the gate`
-              : `Delayed interrupt for ${toAgent}: session not live/writable at write time — body delivers via the gate on the next clean pass`),
+              : atScreen !== null
+                ? atScreen === 'unread'
+                  ? `Delayed interrupt for ${toAgent}: no ^C, its screen was still changing when the lock came free — body delivers via the gate`
+                  : `Delayed interrupt for ${toAgent}: no ^C, its screen shows ${atScreen}, which only a person answers — body delivers via the gate once it is answered`
+                : `Delayed interrupt for ${toAgent}: session not live/writable at write time — body delivers via the gate on the next clean pass`),
           )
           .catch((err) => ctx.log('ERROR', `Delayed interrupt ^C failed for ${toAgent}: ${(err as Error).message}`));
       } else {
@@ -2998,6 +3028,8 @@ async function handleSend(
   const noEnter = options.noEnter === true;
   const interrupt = options.interrupt === true;
   const escape = options.escape === true;
+  // Issue #2146: write the ESC or interrupt even into a screen only a person answers.
+  const force = options.force === true;
 
   // Spec 1307 `--delay` (re-homed onto the mailbox): optional deferred delivery.
   // Validated here as well as at the CLI boundary — /api/send is a public route, so an
@@ -3215,6 +3247,34 @@ async function handleSend(
 
   // --- Live, writable session ---
 
+  // Issue #2146: an ESC, or a ^C followed by the message and Enter, written into a screen only a
+  // person answers would answer it for them (on the account dialog, Enter and Esc both end the
+  // session). Unless the sender forces it, the keys are written under the terminal's lock only
+  // when the screen, read inside that same lock, is clear (`submitUnlessRecognisedScreen`): a
+  // dialog drawn while they waited stops them too, and a screen that never stays still enough to
+  // read is refused rather than taken for clear.
+  const screenAgent = { kind: agentKindOf(result.workspacePath, toAgent), scope: result.workspacePath };
+  const submitKeys = async (
+    write: () => number,
+    label: string,
+  ): Promise<{ refused: RecognisedScreenDetail | 'unread' | null; bypassed: boolean }> => {
+    const options = {
+      waitCeilingMs: OPERATOR_SUBMIT_WAIT_CEILING_MS,
+      onCeilingExpired: (waitedMs: number) => logCeilingExpired(ctx, label, toAgent, result.terminalId, waitedMs),
+    };
+    if (!force) return submitUnlessRecognisedScreen(result.terminalId, session, screenAgent, write, options);
+    let bypassed = false;
+    await submitToSession(result.terminalId, write, undefined, {
+      ...options,
+      onCeilingExpired: (waitedMs) => { bypassed = true; options.onCeilingExpired(waitedMs); },
+    });
+    return { refused: null, bypassed };
+  };
+  const refuseKeys = (screen: RecognisedScreenDetail | 'unread'): void => {
+    ctx.log('WARN', `${escape ? 'Interrupt (ESC)' : 'Interrupt'} refused: ${from ?? 'unknown'} → ${toAgent} shows ${screen}`);
+    sendJson(res, 409, { error: DIALOG_SHOWING_ERROR, message: keysRefusedMessage(toAgent, screen, escape ? 'the ESC' : 'the interrupt', !escape) });
+  };
+
   // Spec 1273: `escape` delivers a bare ESC keystroke and returns. Explicit human
   // bypass — no gate, no mailbox row. ESC ends the running turn so already-queued
   // messages process; the trailing Enter (default) is what lets them through
@@ -3225,14 +3285,12 @@ async function handleSend(
     // Issue #1365: escape is an operator submission — it blocks behind an in-flight write
     // (including a gated mailbox delivery, which now takes this same lock) so its ESC and
     // Enter can no longer truncate a delivery mid-pace, but only up to the wait ceiling.
-    let escapeDegraded = false;
-    await submitToSession(result.terminalId, () => writeEscapeToSession(session, noEnter), undefined, {
-      waitCeilingMs: OPERATOR_SUBMIT_WAIT_CEILING_MS,
-      onCeilingExpired: (waitedMs) => {
-        escapeDegraded = true;
-        logCeilingExpired(ctx, 'ESC', toAgent, result.terminalId, waitedMs);
-      },
-    });
+    const escapeWrite = await submitKeys(() => writeEscapeToSession(session, noEnter), 'ESC');
+    if (escapeWrite.refused !== null) {
+      refuseKeys(escapeWrite.refused);
+      return;
+    }
+    const escapeDegraded = escapeWrite.bypassed;
     broadcastMessage({
       type: 'message',
       from: { project: path.basename(senderWorkspace), agent: from ?? 'unknown' },
@@ -3262,16 +3320,23 @@ async function handleSend(
   // WITHOUT the render-gate (the operator is looking at this terminal). A row is
   // still persisted and marked delivered for audit parity — every send is a row.
   if (interrupt) {
-    const row = enqueueMailbox(db, {
-      workspacePath: result.workspacePath,
-      toAgent,
-      body: message,
-      formattedMessage,
-      fromAgent: from ?? null,
-      fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
-      noEnter,
-      terminalId: result.terminalId,
-    });
+    // Issue #2146: the row is made and claimed INSIDE the lock, after the screen is read again
+    // there, so an interrupt refused at a dialog leaves no row claiming a delivery it never made.
+    let row = null as DbMailbox | null; // set in the locked write
+    const claimRow = (): DbMailbox => {
+      const claimed = enqueueMailbox(db, {
+        workspacePath: result.workspacePath,
+        toAgent,
+        body: message,
+        formattedMessage,
+        fromAgent: from ?? null,
+        fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
+        noEnter,
+        terminalId: result.terminalId,
+      });
+      markMailboxDelivered(db, claimed.id);
+      return claimed;
+    };
     // Claim the row as delivered SYNCHRONOUSLY, before any await (CMAP round 2 — Codex): the
     // interrupt writes the message itself (a gate bypass), so the row must never be visible to
     // the mailbox drainer as `held`, or a concurrent backstop/scheduleDrain pass could gate-deliver
@@ -3283,7 +3348,8 @@ async function handleSend(
     // transactional, so a partial write may already have put bytes on the wire, and re-holding (the
     // alternative) would let the backstop gate-deliver a SECOND copy. Losing a crashed interrupt is
     // preferred over double-delivering it; `--interrupt` is the explicit human gate-bypass anyway.
-    markMailboxDelivered(db, row.id);
+    // (Issue #2146: both now run in `claimRow`, inside the locked write below, still with no await
+    // between them.)
     // Deliver the interrupt as ONE atomic critical section under the Spec 1273 per-terminal
     // submission lock (CMAP round 1 — Gemini/Codex/Claude): the Ctrl+C, its 100 ms settle, and
     // the message write all occur inside a single lock acquisition. Previously the \x03 + the
@@ -3305,10 +3371,9 @@ async function handleSend(
     // for a body that may have interleaved with the delivery it skipped. We keep the
     // claim-first tradeoff (un-claiming risks a double delivery — see above) and tell the
     // truth about it instead.
-    let degraded = false;
-    await submitToSession(
-      result.terminalId,
+    const interruptWrite = await submitKeys(
       () => {
+        row = claimRow();
         session.write('\x03'); // Ctrl+C
         // Issue #1567: the same per-harness write strategy the gated path uses — an
         // interrupt to an opted-out harness must not be bracketed just because it bypassed
@@ -3327,15 +3392,15 @@ async function handleSend(
           ),
         );
       },
-      undefined,
-      {
-        waitCeilingMs: OPERATOR_SUBMIT_WAIT_CEILING_MS,
-        onCeilingExpired: (waitedMs) => {
-          degraded = true;
-          logCeilingExpired(ctx, 'interrupt', toAgent, result.terminalId, waitedMs);
-        },
-      },
+      'interrupt',
     );
+    if (interruptWrite.refused !== null) {
+      refuseKeys(interruptWrite.refused);
+      return;
+    }
+    const degraded = interruptWrite.bypassed;
+    if (row === null) throw new Error(`interrupt to ${toAgent}: its locked write ran without claiming its row`);
+    const delivered: DbMailbox = row;
     broadcastMessage({
       type: 'message',
       from: { project: path.basename(senderWorkspace), agent: from ?? 'unknown' },
@@ -3352,7 +3417,7 @@ async function handleSend(
       deferred: false,
       delivered: true,
       held: false,
-      mailboxId: row.id,
+      mailboxId: delivered.id,
       reason: null,
       detail: null,
       bodyLength,
@@ -4855,7 +4920,7 @@ async function handleWorkspaceTabDelete(
       return;
     }
     // Disable shellper auto-restart if applicable, then kill the PtySession
-    await killTerminalWithShellper(manager, terminalId);
+    await stopTerminal(manager, terminalId, 'Tab close');
 
     // TICK-001: Delete from SQLite
     deleteTerminalSession(terminalId);
@@ -4900,14 +4965,15 @@ async function handleWorkspaceStopAll(
 
   // Kill all terminals (disable shellper auto-restart if applicable).
   // Spec 755: iterate all named architects, not just the singleton.
+  const what = `Stop all in ${workspacePath}`;
   for (const terminalId of entry.architects.values()) {
-    await killTerminalWithShellper(manager, terminalId);
+    await stopTerminal(manager, terminalId, what);
   }
   for (const terminalId of entry.shells.values()) {
-    await killTerminalWithShellper(manager, terminalId);
+    await stopTerminal(manager, terminalId, what);
   }
   for (const terminalId of entry.builders.values()) {
-    await killTerminalWithShellper(manager, terminalId);
+    await stopTerminal(manager, terminalId, what);
   }
 
   // Clear registry

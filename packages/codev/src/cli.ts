@@ -17,6 +17,7 @@ import { consult } from './commands/consult/index.js';
 import { registerConsultOptions, buildConsultOptions } from './commands/consult/cli-options.js';
 import { handleStats } from './commands/consult/stats.js';
 import { cli as porchCli } from './commands/porch/index.js';
+import { forgeRun } from './commands/forge.js';
 import { importCommand } from './commands/import.js';
 import { generateImage } from './commands/generate-image.js';
 import { buildCheckCommand, CheckExit } from './commands/check/index.js';
@@ -242,6 +243,25 @@ program
   .action(async (subcommand, args) => {
     try {
       await porchCli([subcommand, ...args]);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exit(1);
+    }
+  });
+
+// Forge command (Spec 1229): one forge concept, run as porch runs it, configuration read inside
+program
+  .command('forge')
+  .description('Run one forge concept as porch runs it; its settings are read inside, never on the line')
+  .argument('<concept>', 'The forge concept, e.g. pr-merge')
+  .argument('[inputs...]', 'The caller\'s own inputs, each as CODEV_NAME=value')
+  .action(async (concept: string, inputs: string[]) => {
+    try {
+      const code = await forgeRun([concept, ...inputs], { cwd: process.cwd() });
+      // A pipe is written asynchronously: let the concept's output reach it before exiting.
+      await new Promise<void>((done) => process.stdout.write('', () => done()));
+      await new Promise<void>((done) => process.stderr.write('', () => done()));
+      process.exit(code);
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));
       process.exit(1);

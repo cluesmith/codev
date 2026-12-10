@@ -30,6 +30,9 @@ vi.mock('@xterm/xterm', () => {
       capturedKeyHandler = handler;
     });
     registerLinkProvider = vi.fn();
+    parser = { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })) };
+    modes = { mouseTrackingMode: 'none' };
+    onWriteParsed = vi.fn(() => ({ dispose: vi.fn() }));
     constructor() {
       mockPaste = this.paste;
       mockWrite = this.write;

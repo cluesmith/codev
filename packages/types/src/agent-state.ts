@@ -25,9 +25,20 @@ export type AgentActivity = 'working' | 'needs-input' | 'idle';
  * needs-input episode and cleared when the activity changes.
  */
 export interface NeedsInputDetail {
-  kind: 'permission' | 'question' | 'other';
+  /**
+   * `dialog` is Tower's own, never reported by an agent (Issue #2146): the agent's screen shows a
+   * dialog or first-run screen only a person answers, and `summary` is its words.
+   */
+  kind: 'permission' | 'question' | 'other' | 'dialog';
   tool?: string;
   summary?: string;
+  /**
+   * Issue #2191: for a `dialog`, the id of the screen Tower recognised. The id is a gate detail
+   * from the fixed set the sdk words (`dialog:account`, `dialog`, `first-run:folder-trust`, …,
+   * `sign-in`). Tower's own, like `dialog`, and never reported by an agent. It is what a read from
+   * another Tower carries in place of the words.
+   */
+  screen?: string;
 }
 
 /**
@@ -56,7 +67,10 @@ export interface ServedAgentState {
   activityAt: string | null;
   /** True when the agent ended its turn with its own background work still running. */
   backgroundWork: boolean;
-  /** Present only while `activity` is `needs-input`. */
+  /**
+   * Present while `activity` is `needs-input`, and while Tower reads a dialog on the agent's screen
+   * (Issue #2146: `state` is then `needs-input` and the detail's `kind` is `dialog`, whatever was reported).
+   */
   needsInput?: NeedsInputDetail;
 }
 

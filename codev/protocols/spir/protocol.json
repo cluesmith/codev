@@ -155,7 +155,7 @@
     {
       "id": "verify",
       "name": "Verify",
-      "description": "Post-merge environmental verification (optional — skip with porch verify --skip)",
+      "description": "Pre-merge verification on the PR's head; the human's verify-approval only when asked (porch verify --ask)",
       "type": "once",
       "gate": "verify-approval",
       "next": null

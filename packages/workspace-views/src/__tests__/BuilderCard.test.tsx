@@ -157,6 +157,17 @@ describe('BuilderCard — Spec 1595 agent state', () => {
     expect(stateCell().textContent).toBe('Needs input');
   });
 
+  // Issue #2146: Tower's needs-input for a builder at a dialog only a person answers.
+  it('shows a builder at a dialog as needing a person, in words, even at a porch gate', () => {
+    const words = 'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal';
+    const dialog = served('needs-input', { source: 'tower', needsInput: { kind: 'dialog', summary: words } });
+    renderBuilder({ builder: makeBuilder(dialog) });
+    expect(stateCell().textContent).toBe(`Needs input: ${words}`);
+    cleanup();
+    renderBuilder({ builder: makeBuilder({ ...dialog, blocked: 'plan review', blockedGate: 'plan-approval' }) });
+    expect(stateCell().textContent).toBe(`Needs input: ${words}`);
+  });
+
   it('shows Idle for a turn end and the phase for a working agent', () => {
     renderBuilder({ builder: makeBuilder(served('idle')) });
     expect(stateCell().textContent).toBe('Idle');
@@ -198,5 +209,74 @@ describe('BuilderCard — Spec 1595 agent state', () => {
     expect(stateCell().children.length).toBe(0);
     expect(document.querySelector('.builder-col-state img')).toBeNull();
     expect(document.querySelector('.builder-col-state a')).toBeNull();
+  });
+});
+
+describe('BuilderCard — Spec 1229 PR state beside the gate (S1 display, S2)', () => {
+  it('shows "PR #N merged" in place of the phase when the merge ended the gate (S1)', () => {
+    renderBuilder({ builder: makeBuilder({ ...served('working'), gatePrNote: 'PR #1 merged', prGatePr: 1 }) });
+    expect(stateCell().textContent).toBe('PR #1 merged');
+    expect(stateCell().getAttribute('title')).toBe('PR #1 merged');
+    expect(stateCell().className).toBe('builder-state-active');
+    expect(document.querySelector('.builder-row--blocked')).toBeNull();
+    expect(document.querySelector('.progress-fill--blocked')).toBeNull();
+  });
+
+  it('shows "PR #N closed" for a gate a close ended', () => {
+    renderBuilder({ builder: makeBuilder({ gatePrNote: 'PR #7 closed', prGatePr: 7 }) });
+    expect(stateCell().textContent).toBe('PR #7 closed');
+  });
+
+  it('shows the merged note in place of Idle: an agent left at its gate sits idle (S1)', () => {
+    renderBuilder({ builder: makeBuilder({ ...served('idle'), gatePrNote: 'PR #1 merged', prGatePr: 1 }) });
+    expect(stateCell().textContent).toBe('PR #1 merged');
+    expect(document.querySelector('.builder-row--waiting')).toBeNull();
+    expect(document.querySelector('.progress-fill--waiting')).toBeNull();
+  });
+
+  it('shows the merged note in place of the PTY-silence wait when Tower serves no state', () => {
+    renderBuilder({ builder: makeBuilder({ lastDataAt: new Date(Date.now() - 10 * 60_000).toISOString(), gatePrNote: 'PR #1 merged' }) });
+    expect(stateCell().textContent).toBe('PR #1 merged');
+  });
+
+  it('keeps an agent asking for input, or exited, ahead of the merged note', () => {
+    renderBuilder({ builder: makeBuilder({ ...served('needs-input', { needsInput: { kind: 'question' } }), gatePrNote: 'PR #1 merged' }) });
+    expect(stateCell().textContent).toBe('Needs input: asking a question');
+    cleanup();
+    renderBuilder({ builder: makeBuilder({ ...served('dead'), gatePrNote: 'PR #1 merged' }) });
+    expect(stateCell().textContent).toBe('Agent exited');
+  });
+
+  it('shows a blocked card with the reason its PR was not checked, both parts (S2)', () => {
+    renderBuilder({ builder: makeBuilder({
+      blocked: 'PR review',
+      blockedGate: 'pr',
+      blockedSince: '2026-12-01T00:00:00Z',
+      prReady: true,
+      prGatePr: 1,
+      gatePrNote: 'PR state not checked: forge unavailable',
+    }) });
+    expect(stateCell().textContent).toBe('Blocked: PR review — PR state not checked: forge unavailable');
+    expect(stateCell().getAttribute('title')).toBe('Blocked: PR review — PR state not checked: forge unavailable');
+    // Long, so clipped like a needs-input summary: the State column keeps main's width.
+    expect(stateCell().className).toBe('builder-state-blocked builder-state-clipped');
+    expect(document.querySelector('.builder-row--blocked')).not.toBeNull();
+  });
+
+  it('keeps a plain blocked label when the gate carries no note, or from an older Tower', () => {
+    renderBuilder({ builder: makeBuilder({ blocked: 'plan review', blockedGate: 'plan-approval', blockedSince: '2026-12-01T00:00:00Z', gatePrNote: null }) });
+    expect(stateCell().textContent).toBe('Blocked: plan review');
+    expect(stateCell().className).toBe('builder-state-blocked');
+    cleanup();
+    renderBuilder({ builder: makeBuilder({ blocked: 'plan review', blockedGate: 'plan-approval', blockedSince: '2026-12-01T00:00:00Z' }) });
+    expect(stateCell().textContent).toBe('Blocked: plan review');
+  });
+
+  it('shows the phase when there is no note (null, or absent from an older Tower)', () => {
+    renderBuilder({ builder: makeBuilder({ ...served('working'), gatePrNote: null }) });
+    expect(stateCell().textContent).toBe('implement');
+    cleanup();
+    renderBuilder({ builder: makeBuilder(served('working')) });
+    expect(stateCell().textContent).toBe('implement');
   });
 });

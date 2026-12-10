@@ -55,7 +55,7 @@ import { defaultLockFile, readTowerOwner, releaseTowerOwnerIfMine, resolveProbeH
 import { getProcessesOnPort } from '../../utils/port.js';
 import { killSessionTree, type KillSessionTreeOptions, type KillSessionTreeResult } from '../../../lib/process-tree.js';
 import { listProcessCensus, type ProcessCensusEntry } from '../../servers/process-census.js';
-import { SHELLPER_MARKER, shellperTeardownIdentities } from '../../../terminal/shellper-cmdline.js';
+import { SHELLPER_MARKER, shellperTeardownIdentities, shellpersOfTower } from '../../../terminal/shellper-cmdline.js';
 
 const CIM_LAUNCH_TIMEOUT_MS = 30_000;
 
@@ -375,11 +375,12 @@ export async function stopTowerWindows(port: number, deps: WindowsStopDeps): Pro
 }
 
 /**
- * Kill Tower's tree and every shellper session tree on the machine, matching
- * the POSIX `pgrep -f shellper-main` sweep. Returns how many trees were
- * killed, Tower's included.
+ * Kill Tower's tree and the session tree of each of its shellpers: those whose
+ * config names its socket directory, as the POSIX force stop picks them
+ * (#2117). Another Tower's shellpers are left alone and named. Returns how many
+ * trees were killed, Tower's included.
  */
-export async function forceKillTowerWindows(port: number, deps: WindowsStopDeps): Promise<number> {
+export async function forceKillTowerWindows(port: number, deps: WindowsStopDeps, socketDir: string): Promise<number> {
   const towerPids = new Set<number>(deps.listeners(port));
   const owner = liveOwnerFor(deps, port);
   if (owner && towerPids.size === 0) towerPids.add(owner.pid);
@@ -391,9 +392,8 @@ export async function forceKillTowerWindows(port: number, deps: WindowsStopDeps)
     deps.log.warn(`Process census unavailable (${(err as Error).message}); killing Tower only`);
     census = [];
   }
-  const shellperPids = census
-    .filter((entry) => entry.cmdline.includes(SHELLPER_MARKER) && entry.pid !== process.pid)
-    .map((entry) => entry.pid);
+  const { ours: shellperPids, others } = shellpersOfTower(census, socketDir);
+  if (others.length > 0) deps.log.warn(`Left ${others.length} shellper(s) of another Tower running (socket directory not ${socketDir}): ${pidList(others)}`);
   const { startTimes, jobNames } = shellperTeardownIdentities(census, shellperPids);
 
   let killed = 0;

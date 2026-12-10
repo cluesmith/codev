@@ -5,7 +5,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { checkForge, checkState, matchLines, normalizeState, parseLogMessages, parseMergeTree, parsePrView } from '../pr.js';
+import { normalizePrState } from '../../../lib/pr-state.js';
+import { checkForge, checkState, matchLines, parseLogMessages, parseMergeTree, parsePrView } from '../pr.js';
 import { CheckCommandError, fitList } from '../report.js';
 
 const SHA = 'a'.repeat(40);
@@ -120,11 +121,11 @@ describe('Spec 1951 — state and forge from pr-view', () => {
   };
 
   it('normalizes the state word: upper-cased, OPENED is OPEN, a merge time means MERGED', () => {
-    expect(normalizeState('open', null)).toBe('OPEN');
-    expect(normalizeState('opened', null)).toBe('OPEN');
-    expect(normalizeState('OPEN', null)).toBe('OPEN');
-    expect(normalizeState('closed', '2026-11-20T10:00:00Z')).toBe('MERGED');
-    expect(normalizeState('closed', null)).toBe('CLOSED');
+    expect(normalizePrState('open', null)).toBe('OPEN');
+    expect(normalizePrState('opened', null)).toBe('OPEN');
+    expect(normalizePrState('OPEN', null)).toBe('OPEN');
+    expect(normalizePrState('closed', '2026-11-20T10:00:00Z')).toBe('MERGED');
+    expect(normalizePrState('closed', null)).toBe('CLOSED');
   });
 
   it('only an open PR that is not a draft is ok', () => {

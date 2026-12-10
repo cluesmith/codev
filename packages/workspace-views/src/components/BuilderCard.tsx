@@ -1,4 +1,4 @@
-import { agentAttentionState, describeNeedsInput, isIdleWaiting } from '@cluesmith/codev-sdk/builder-helpers';
+import { agentAttentionState, describeNeedsInput, isAtDialog, isIdleWaiting } from '@cluesmith/codev-sdk/builder-helpers';
 import type { OverviewBuilder } from '@cluesmith/codev-types';
 import { issueRef } from '../lib/issueIds.js';
 
@@ -19,12 +19,29 @@ interface BuilderCardProps {
  * then the served agent state (a stale `working` reads as idle), then, when Tower serves no state,
  * the PTY-silence predicate (`waiting`).
  */
-type CardState = 'blocked' | 'needs-input' | 'idle' | 'dead' | 'waiting' | 'active';
+type CardState = 'blocked' | 'needs-input' | 'idle' | 'dead' | 'waiting' | 'pr-ended' | 'active';
+
+/**
+ * Spec 1229 (S1): the words for a gate its PR's merge or close ended (`PR #N merged` /
+ * `PR #N closed`), carried on an unblocked row's `gatePrNote`; null when there are none. Tower sets
+ * them only when no gate is waiting, so a blocked row's note is never read here.
+ */
+function endedGateNote(builder: OverviewBuilder): string | null {
+  if (builder.blocked) return null;
+  return builder.gatePrNote || null;
+}
 
 function cardState(builder: OverviewBuilder): CardState {
+  // Issue #2146: a dialog only a person answers stops the builder whatever its gate says.
+  if (isAtDialog(builder)) return 'needs-input';
   if (builder.blocked) return 'blocked';
   const served = agentAttentionState(builder);
-  if (served === 'needs-input' || served === 'idle' || served === 'dead' || served === 'blocked') return served;
+  if (served === 'needs-input' || served === 'dead' || served === 'blocked') return served;
+  // The gate the PR ended is what the human was last asked about, so its words stand where the
+  // phase would, and in place of an idle agent too: an agent left at a gate sits idle, and "Idle"
+  // would hide that the PR merged (S1). An agent asking for input or exited still says so first.
+  if (endedGateNote(builder) !== null) return 'pr-ended';
+  if (served === 'idle') return served;
   if (served === null && isIdleWaiting(builder)) return 'waiting';
   return 'active';
 }
@@ -36,8 +53,19 @@ function needsInputLabel(builder: OverviewBuilder): string {
   return `Needs input: ${describeNeedsInput(detail)}`;
 }
 
+/**
+ * `Blocked: <label>`, and beside it the gate's PR-state words when Tower could not read that PR
+ * (Spec 1229 S2: `PR state not checked: <reason>`): the gate is shown waiting on missing evidence,
+ * and the card says the evidence is missing.
+ */
+function blockedLabel(builder: OverviewBuilder): string {
+  const label = `Blocked: ${builder.blocked ?? 'gate'}`;
+  return builder.gatePrNote ? `${label} — ${builder.gatePrNote}` : label;
+}
+
 function stateLabel(builder: OverviewBuilder, state: CardState): string {
-  if (state === 'blocked') return `Blocked: ${builder.blocked ?? 'gate'}`;
+  if (state === 'blocked') return blockedLabel(builder);
+  if (state === 'pr-ended') return endedGateNote(builder) ?? '';
   if (state === 'needs-input') return needsInputLabel(builder);
   if (state === 'idle') return 'Idle';
   if (state === 'dead') return 'Agent exited';
@@ -53,11 +81,17 @@ function stateLabel(builder: OverviewBuilder, state: CardState): string {
   return `${builder.phase} (${idx + 1}/${phases.length})`;
 }
 
-/** The state text's class: a distinct one for a dead agent, the shared "needs me" one for the waits. */
-function stateClass(state: CardState): string {
+/**
+ * The state text's class: a distinct one for a dead agent, the shared "needs me" one for the waits.
+ * A gate its PR ended asks nothing of the human, so it reads as a running card does. A blocked
+ * label carrying its PR's not-checked reason is long, so it is clipped like a needs-input summary
+ * (the full text is the `title`), keeping the State column, and the titles' share, as they were.
+ */
+function stateClass(builder: OverviewBuilder, state: CardState): string {
   if (state === 'dead') return 'builder-state-dead';
   if (state === 'needs-input') return 'builder-state-blocked builder-state-needs-input';
-  if (state === 'active') return 'builder-state-active';
+  if (state === 'active' || state === 'pr-ended') return 'builder-state-active';
+  if (state === 'blocked' && builder.gatePrNote) return 'builder-state-blocked builder-state-clipped';
   return 'builder-state-blocked';
 }
 
@@ -65,13 +99,13 @@ function stateClass(state: CardState): string {
 function rowModifier(state: CardState): string {
   if (state === 'blocked') return ' builder-row--blocked';
   if (state === 'dead') return ' builder-row--dead';
-  if (state === 'active') return '';
+  if (state === 'active' || state === 'pr-ended') return '';
   return ' builder-row--waiting';
 }
 
 function fillModifier(state: CardState): string {
   if (state === 'blocked') return ' progress-fill--blocked';
-  if (state === 'active') return '';
+  if (state === 'active' || state === 'pr-ended') return '';
   return ' progress-fill--waiting';
 }
 
@@ -124,7 +158,7 @@ export function BuilderCard({ builder, onOpen, architectCount = 0 }: BuilderCard
       <td className="builder-col-title">{displayTitle}</td>
       <td className="builder-col-state">
         {/* A text node and a plain `title`: a needs-input summary renders literally (SC19). */}
-        <span className={stateClass(state)} title={label}>
+        <span className={stateClass(builder, state)} title={label}>
           {label}
         </span>
       </td>

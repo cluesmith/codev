@@ -457,13 +457,50 @@ describe('Spec 2041 — the wiring finds the Machine Manager and tells its sende
     expect(notices.find((r) => r.to_agent === 'spir-1')!.body).toMatch(/^2 messages you sent to the Machine Manager \(manager\) are held ~/);
     expect(notices.find((r) => r.to_agent === 'main')!.body).toMatch(/^1 message you sent to the Machine Manager \(manager\) is held ~/);
 
-    // Raised again: superseded in place, still one notice per sender.
+    // Raised again in a LATER episode while those notices are still held (the first episode's mail
+    // was delivered while Tower was down, so nothing cleared them): superseded in place, still one
+    // notice per sender. The same episode is never told twice (Issue #2182), so it ends first.
+    const sentAt = Math.max(...notices.map((r) => r.created_at));
+    for (const row of mailbox.listHeld(db).filter((r) => r.workspace_path === null && r.to_agent === MANAGER)) {
+      mailbox.markDelivered(db, row.id, sentAt + 1);
+    }
+    toManager({ fromAgent: 'architect:main', fromWorkspace: WS_A }, sentAt + 2);
+    toManager({ fromAgent: 'spir-1', fromWorkspace: WS_B }, sentAt + 2);
     expect(ports.escalateHeldToOwner!(info)).toBe(true);
-    expect(mailbox.listHeld(db).filter((r) => r.supersede_key?.startsWith(machineScopeNoticeKeyPrefix(MANAGER)))).toHaveLength(2);
+    const raised = mailbox.listHeld(db).filter((r) => r.supersede_key?.startsWith(machineScopeNoticeKeyPrefix(MANAGER)));
+    expect(raised).toHaveLength(2);
+    expect(raised.map((r) => r.id).filter((id) => notices.some((n) => n.id === id))).toEqual([]); // new rows
+    for (const row of raised) expect(row.body).toMatch(/^1 message you sent to the Machine Manager \(manager\) is held ~/);
 
     ports.clearHeldOwnerNotice!(null, MANAGER);
     expect(mailbox.listHeld(db).filter((r) => r.supersede_key?.startsWith(machineScopeNoticeKeyPrefix(MANAGER)))).toHaveLength(0);
     expect(statusOf(unrelated.id)).toBe('held');
+  });
+
+  it('a sender already told this episode is not told again after a Tower restart, and is once the episode ends (Issue #2182)', () => {
+    present(NOT_READY);
+    const first = toManager({ fromAgent: 'spir-1', fromWorkspace: WS_B }, NOW - 300_000);
+    const info: HeldOwnerNoticeInfo = {
+      workspacePath: null, toAgent: MANAGER, reason: 'no-live-pty', detail: null, ageMs: 300_000, heldCount: 1, streak: 1,
+    };
+    const notices = () =>
+      db.prepare('SELECT * FROM mailbox WHERE supersede_key LIKE ?').all(`${machineScopeNoticeKeyPrefix(MANAGER)}%`) as Array<{ id: string; created_at: number }>;
+
+    expect(makeDeliveryPorts(() => {}).escalateHeldToOwner!(info)).toBe(true);
+    expect(notices()).toHaveLength(1);
+    // Times after the notice, which takes the real clock where this file's mail uses NOW.
+    const sentAt = notices()[0].created_at;
+    mailbox.markDelivered(db, notices()[0].id, sentAt + 1); // the sender read it
+
+    // A restarted Tower's first notice pass: told already, so true (the guard arms) and no new row.
+    expect(makeDeliveryPorts(() => {}).escalateHeldToOwner!(info)).toBe(true);
+    expect(notices()).toHaveLength(1);
+
+    // The episode ends (its mail delivered, nothing else held) and a new one starts: told again.
+    mailbox.markDelivered(db, first.id, sentAt + 2);
+    toManager({ fromAgent: 'spir-1', fromWorkspace: WS_B }, sentAt + 3);
+    expect(makeDeliveryPorts(() => {}).escalateHeldToOwner!(info)).toBe(true);
+    expect(notices()).toHaveLength(2);
   });
 
   it('with nobody to tell, no notice is raised', () => {

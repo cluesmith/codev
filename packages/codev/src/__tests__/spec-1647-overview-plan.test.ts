@@ -176,9 +176,10 @@ describe('doctor overview line text (Spec 1647)', () => {
   });
 
   it('appends the projection to the reason', () => {
-    expect(formatOverviewLine(plan(null))).toBe('bundled — 26 forge calls/h idle, 66 under constant invalidation');
+    const bound = 'plus at most one pr-view per builder PR outside those lists, once per Tower run, or hourly while it reads open (a failed read retries after 3 min)';
+    expect(formatOverviewLine(plan(null))).toBe(`bundled — 26 forge calls/h idle, 66 under constant invalidation, ${bound}`);
     expect(formatOverviewLine(plan({ 'issue-list': 'i' })))
-      .toBe('four calls: issue-list overridden — 52 forge calls/h idle, 132 under constant invalidation');
+      .toBe(`four calls: issue-list overridden — 52 forge calls/h idle, 132 under constant invalidation, ${bound}`);
   });
 });
 

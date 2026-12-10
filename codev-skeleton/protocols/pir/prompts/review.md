@@ -4,7 +4,7 @@ You are executing the **REVIEW** phase of the PIR protocol.
 
 ## Your Goal
 
-Write a retrospective at `codev/reviews/{{artifact_name}}.md` including **Summary**, **Architecture Updates**, and **Lessons Learned Updates** sections. Push, open a PR using the review file as the PR body, record the PR with porch, then signal completion. Porch then hands you the consultation commands (three reviewers by default — Gemini, Codex, Claude — unless `.codev/config.json` sets fewer) and you run them. The consultation is a *single advisory pass* (`max_iterations: 1`): its verdicts are surfaced to the human at the `pr` gate, **not** an iterate-until-APPROVE loop. You notify the architect (leading with any REQUEST_CHANGES) and wait at the gate. When the architect relays the human's approval, you record it with `porch approve` and merge the PR yourself.
+Write a retrospective at `codev/reviews/{{artifact_name}}.md` including **Summary**, **Architecture Updates**, and **Lessons Learned Updates** sections. Push, open a PR using the review file as the PR body, record the PR with porch, then signal completion. Porch then hands you the consultation commands (three reviewers by default — Gemini, Codex, Claude — unless `.codev/config.json` sets fewer) and you run them. The consultation is a *single advisory pass* (`max_iterations: 1`): its verdicts are surfaced to the human at the `pr` gate, **not** an iterate-until-APPROVE loop. You notify the architect (leading with any REQUEST_CHANGES) and wait at the gate. When the architect relays the human's approval, you record it with `porch approve`, and then merge, yourself, the head porch's merge task names.
 
 The retrospective ships with the merged PR — it's durable team knowledge, searchable in `codev/reviews/` on `main`.
 
@@ -133,7 +133,7 @@ Immediately after creating the PR, tell porch about it so `status.yaml` carries 
 porch done {{project_id}} --pr <PR-number> --branch "$(git branch --show-current)"
 ```
 
-Porch stores it as `pr_history[].pr_number` in `codev/projects/{{project_id}}-*/status.yaml`. Without it, status views and audit trails can't link the porch project to its PR, and the `--merged` record in step 9 fails.
+Porch stores it as `pr_history[].pr_number` in `codev/projects/{{project_id}}-*/status.yaml`. Without it, status views and audit trails can't link the porch project to its PR, and porch cannot hand the merge task in step 9.
 
 ### 5. Signal Completion, Then Run the Consultation Porch Hands You
 
@@ -199,23 +199,17 @@ If porch's own message arrives instead — "Gate pr approved — please run `por
 
 Neither a consultation `APPROVE` nor approving prose that does not relay the human's decision ("looks good", "lgtm") authorizes the merge.
 
-### 9. After Approval — Merge and Record
+### 9. After Approval — Merge Last
+
+Your thread's last entry goes in before the merge: commit and push it first. Then:
 
 ```bash
 porch next {{project_id}}
 ```
 
-The response must be `status: complete` with a **"Merge the pull request"** task. If it is still `gate_pending`, the approval was not recorded — do not merge. (`porch status {{project_id}} --json` shows `gate_status` for the current gate, before this `porch next` moves the project to `verified`.)
+Porch writes the project's final record and pushes it. The response must be `status: complete` with a **merge task**: the PR, the head that carries that record, and your forge's `pr-merge` command for exactly that head. If it is still `gate_pending`, the approval was not recorded — do not merge. (`porch status {{project_id}} --json` shows `gate_status` for the current gate.)
 
-**Check whether the human already merged it before merging** — never blind-merge. Look at the PR on your forge (on GitHub: `gh pr view <PR-number> --json state`). If it is already merged, skip the merge command and only record it:
-
-```bash
-export CODEV_PR_NUMBER=<PR-number from step 4a>
-{{pr_merge_command}}
-porch done {{project_id}} --merged "$CODEV_PR_NUMBER"
-```
-
-The second line is your forge's `pr-merge` concept, substituted by porch (`gh pr merge "$CODEV_PR_NUMBER" --merge` by default) — the same command porch's merge task names. It reads the PR number from `CODEV_PR_NUMBER`. Merge with a merge commit, never a squash: individual commits are development history. The `Fixes #{{issue.number}}` in the PR body auto-closes the issue.
+Follow the task as it is written. Wait for `codev check pr <PR-number>` to report `CLEAR` on the head it names, then merge with the command it gives: a merge commit, never a squash, since individual commits are development history. Porch's `pr-merge` presets bind the head, so the forge refuses the merge if anything was pushed after it; commit anything more and run `porch next` again for the new head. If the PR is already merged, `porch next` hands no merge task and there is nothing to do. The `Fixes #{{issue.number}}` in the PR body auto-closes the issue.
 
 ### 10. Final Notification
 
@@ -223,21 +217,21 @@ The second line is your forge's `pr-merge` concept, substituted by porch (`gh pr
 afx send architect "Project {{project_id}} complete. PR #<M> merged. Ready for cleanup."
 ```
 
-Together with the `--pr` record from step 4a and the `--merged` record from step 9, porch's `status.yaml` carries the complete PR lifecycle (created → merged → done) for analytics, status displays, and audit trails.
+After the merge porch records nothing that reaches the default branch: the record that closes the project went in before it, with the head the merge took.
 
 ## Signals
 
 Signals are informational — `porch done` is what moves porch.
 
 ```
-<signal>PHASE_COMPLETE</signal>          # PR merged and recorded
+<signal>PHASE_COMPLETE</signal>          # PR merged
 <signal>BLOCKED:reason</signal>          # Cannot proceed
 ```
 
 ## What NOT to Do
 
-- **Don't merge before the `pr` gate is approved and recorded** (steps 8–9). Neither a consultation APPROVE verdict nor approving prose that does not relay the human's decision authorizes the merge — only the architect's relay, recorded with `porch approve`, does.
-- Don't skip porch's PR/merge records (steps 4a, 9). The `--pr` record links the project to its PR; the `--merged` record closes the lifecycle in porch state. Skipping either leaves `pr_history` incomplete and downstream tooling blind.
+- **Don't merge before porch's merge task** (steps 8–9). Neither a consultation APPROVE verdict nor approving prose that does not relay the human's decision authorizes the merge — only the architect's relay, recorded with `porch approve`, does, and then only the head the merge task names.
+- Don't skip porch's PR record (step 4a). It links the project to its PR; without it, porch cannot hand the merge task and downstream tooling is blind.
 - Don't run `porch approve` for any gate on your own initiative — only when the architect relays the human's approval
 - Don't push to the default branch — only merge via PR
 - Don't skip the Architecture Updates / Lessons Learned sections — porch checks enforce their presence (the section must exist; explaining "no changes needed" in one line is fine)

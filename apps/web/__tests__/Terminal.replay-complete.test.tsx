@@ -49,15 +49,18 @@ class MockWs {
     this.readyState = 3;
     this.onclose?.({ code: 1006 } as CloseEvent);
   }
-  /** What Tower sends on attach: the replay (pause/data/resume when non-empty), then seq. */
-  replay(text: string, { replayComplete }: { replayComplete: boolean }) {
+  /**
+   * What Tower sends on attach: the replay (pause/data/resume when non-empty), then seq.
+   * `repaint` is replay-complete's payload (#2123); left out, as an older Tower sends it.
+   */
+  replay(text: string, { replayComplete, repaint, seq = 7 }: { replayComplete: boolean; repaint?: boolean; seq?: number }) {
     if (text) {
       this.onmessage?.({ data: controlFrame('pause') });
       this.onmessage?.({ data: dataFrame(text) });
       this.onmessage?.({ data: controlFrame('resume') });
     }
-    if (replayComplete) this.onmessage?.({ data: controlFrame('replay-complete') });
-    this.onmessage?.({ data: controlFrame('seq', { seq: 7 }) });
+    if (replayComplete) this.onmessage?.({ data: controlFrame('replay-complete', repaint === undefined ? {} : { repaint }) });
+    this.onmessage?.({ data: controlFrame('seq', { seq }) });
   }
   output(text: string) {
     this.onmessage?.({ data: dataFrame(text) });
@@ -65,12 +68,13 @@ class MockWs {
 }
 vi.stubGlobal('WebSocket', MockWs);
 
-let term: { write: ReturnType<typeof vi.fn> };
+let term: { write: ReturnType<typeof vi.fn>; reset: ReturnType<typeof vi.fn> };
 vi.mock('@xterm/xterm', () => {
   class MockTerminal {
     loadAddon = vi.fn();
     open = vi.fn();
     write = vi.fn((_data: string, cb?: () => void) => { cb?.(); });
+    reset = vi.fn();
     paste = vi.fn();
     getSelection = vi.fn().mockReturnValue('');
     dispose = vi.fn();
@@ -78,6 +82,9 @@ vi.mock('@xterm/xterm', () => {
     onResize = vi.fn();
     onScroll = vi.fn(() => ({ dispose: vi.fn() }));
     registerLinkProvider = vi.fn(() => ({ dispose: vi.fn() }));
+    parser = { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })) };
+    modes = { mouseTrackingMode: 'none' };
+    onWriteParsed = vi.fn(() => ({ dispose: vi.fn() }));
     attachCustomKeyEventHandler = vi.fn();
     scrollToBottom = vi.fn();
     cols = 80;
@@ -110,15 +117,19 @@ const resizesSent = (ws: MockWs) => ws.send.mock.calls
   .filter((bytes) => bytes[0] === 0x00)
   .filter((bytes) => JSON.parse(new TextDecoder().decode(bytes.subarray(1))).type === 'resize').length;
 
-/** Mount, connect, and come back from one dropped connection; returns the new socket. */
-function reconnected(): MockWs {
+/**
+ * Mount, connect, and come back from one dropped connection; returns the new socket. `seq` is
+ * the sequence number the first connection was given: 0 for a session with no newline yet.
+ */
+function reconnected(seq = 7): MockWs {
   const first = wsInstances[0];
-  act(() => { first.open(); first.replay(REPLAY, { replayComplete: true }); });
+  act(() => { first.open(); first.replay(REPLAY, { replayComplete: true, seq }); });
   act(() => { first.drop(); });
   act(() => { vi.advanceTimersByTime(1000); }); // first backoff step
   const next = wsInstances[1];
   act(() => { next.open(); });
   term.write.mockClear();
+  term.reset.mockClear();
   return next;
 }
 
@@ -187,5 +198,59 @@ describe('Terminal paints the replay on replay-complete (Issue #2119)', () => {
     act(() => { wsInstances[0].onmessage?.({ data: controlFrame('replay-complete') }); });
     expect(written()).toEqual([REPLAY, 'live']);
     expect(resizesSent(wsInstances[0])).toBe(resizes);
+  });
+});
+
+/** The terminal's calls in order, reset and writes, to see a reset come before the replay. */
+const calls = () => [
+  ...term.reset.mock.invocationCallOrder.map((order) => ({ order, call: 'reset' })),
+  ...term.write.mock.calls.map((call, i) => ({ order: term.write.mock.invocationCallOrder[i], call: call[0] as string })),
+].sort((a, b) => a.order - b.order).map((c) => c.call);
+
+describe('a reconnect whose replay repaints the terminal clears it first (Issue #2123)', () => {
+  const PROMPT = '$ pack my bo';
+
+  beforeEach(() => {
+    wsInstances.length = 0;
+    vi.useFakeTimers();
+    render(<Terminal wsPath="/ws/terminal/t1" />);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it('a session with no newline yet: the reconnect gets the whole terminal back, and the screen is cleared before it', () => {
+    const next = reconnected(0);
+    expect(next.url).not.toContain('resume=');
+    act(() => { next.replay(PROMPT, { replayComplete: true, repaint: true, seq: 0 }); });
+    expect(calls()).toEqual(['reset', PROMPT]);
+  });
+
+  it('against a Tower that does not say (older than #2123), a connection without resume is a repaint', () => {
+    const next = reconnected(0);
+    act(() => { next.replay(PROMPT, { replayComplete: false, seq: 0 }); });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(calls()).toEqual(['reset', PROMPT]);
+  });
+
+  it('a resume answered with the lines since keeps the screen and its scrollback', () => {
+    const next = reconnected(7);
+    expect(next.url).toContain('resume=7');
+    act(() => { next.replay('line 3\r\n', { replayComplete: true, repaint: false }); });
+    expect(calls()).toEqual(['line 3\r\n']);
+  });
+
+  it('a resume Tower answers with a snapshot (a full-screen app) is a repaint', () => {
+    const next = reconnected(7);
+    act(() => { next.replay(REPLAY, { replayComplete: true, repaint: true }); });
+    expect(calls()).toEqual(['reset', REPLAY]);
+  });
+
+  it('the first connection of a page has no screen to clear', () => {
+    act(() => { wsInstances[0].open(); wsInstances[0].replay(REPLAY, { replayComplete: true, repaint: true }); });
+    expect(term.reset).not.toHaveBeenCalled();
+    expect(written()).toEqual([REPLAY]);
   });
 });

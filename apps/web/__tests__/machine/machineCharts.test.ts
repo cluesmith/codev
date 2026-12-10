@@ -48,7 +48,7 @@ describe('the axis', () => {
     expect([load.start, load.end]).toEqual([END - CHART_WINDOW_MS, END]);
     for (const chart of [load, memory]) {
       const ticks = chart.ticks;
-      expect(ticks.at(-1)).toEqual({ at: END, label: 'now' });
+      expect(ticks.at(-1)).toEqual({ at: END, label: 'now', anchor: 'end' });
       const sixHourly = ticks.slice(0, -1);
       expect(sixHourly.length).toBeGreaterThanOrEqual(3);
       for (const tick of sixHourly) {
@@ -81,6 +81,31 @@ describe('the axis', () => {
     expect(labels(new Date(2026, 11, 6, 1, 12), h12)).toEqual(['6:00 AM', '12:00 PM', '6:00 PM', 'now']);
     expect(labels(new Date(2026, 11, 6, 4, 0), h12)).toEqual(['6:00 AM', '12:00 PM', '6:00 PM', 'now']);
     expect(labels(new Date(2026, 11, 6, 4, 30), h12)).toEqual(['6:00 AM', '12:00 PM', '6:00 PM', '12:00 AM', 'now']);
+  });
+
+  // #2097: a tick in the axis's first hour is drawn from its tick rightward (start-anchored).
+  describe('a tick in the first hour of the axis (#2097)', () => {
+    const ticks = (endAt: Date, format: (ms: number) => string) => {
+      const end = endAt.getTime();
+      return chartTicks(end - CHART_WINDOW_MS, end, format).map((t) => [t.label, t.anchor]);
+    };
+    const h12 = (ms: number) => {
+      const hours = new Date(ms).getHours();
+      return `${String(hours % 12 === 0 ? 12 : hours % 12).padStart(2, '0')}:00 ${hours < 12 ? 'AM' : 'PM'}`;
+    };
+    const h24 = (ms: number) => `${String(new Date(ms).getHours()).padStart(2, '0')}:00`;
+
+    it('on a 12-hour clock, is left out when its label would reach the next one\'s (11:58 gives "12:00 PM" two minutes in)', () => {
+      expect(ticks(new Date(2026, 11, 6, 11, 58), h12)).toEqual([['06:00 PM', 'middle'], ['12:00 AM', 'middle'], ['06:00 AM', 'middle'], ['now', 'end']]);
+    });
+
+    it('on a 24-hour clock, its narrower label clears the next one, so it is kept and anchored at its start', () => {
+      expect(ticks(new Date(2026, 11, 6, 11, 58), h24)).toEqual([['12:00', 'start'], ['18:00', 'middle'], ['00:00', 'middle'], ['06:00', 'middle'], ['now', 'end']]);
+    });
+
+    it('every other tick is centred, and "now" ends at the axis\'s end', () => {
+      expect(ticks(new Date(2026, 11, 6, 16, 30), h12)).toEqual([['06:00 PM', 'middle'], ['12:00 AM', 'middle'], ['06:00 AM', 'middle'], ['12:00 PM', 'middle'], ['now', 'end']]);
+    });
   });
 });
 

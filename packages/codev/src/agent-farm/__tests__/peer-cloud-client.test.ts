@@ -9,6 +9,9 @@
  * - the relay call: the contract's headers, the key, the payload bytes, and the answer read
  *   as section 6 reads it; S's 20-second call timeout, body included; no redirect followed;
  *   the answer cap;
+ * - a call its kept-alive connection drops (#2188): made once more at once only on a reused
+ *   socket with no byte of an answer in, never twice; no repeat on a new connection, after part
+ *   of an answer, on a timeout, or when undici's diagnostics are missing or of another shape;
  * - the listing: read, within its call budget (10 s on demand, 30 s while holding mail),
  *   shared while in flight; an old cloud is no relay, a cloud that stated one is unreachable;
  * - the switch-state report: retried at 5 s, 30 s and 2 min (or `retryAfterSec`), then not
@@ -17,6 +20,8 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import diagnostics from 'node:diagnostics_channel';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   CloudClient,
   LISTING_HOLDING_INTERVAL_MS,
@@ -231,6 +236,143 @@ describe('the relay call (section 4)', () => {
     });
     const answer = await clientFor(mbp, { registration: () => ({ serverUrl: flood.url, apiKey: 'k' }) }).relay(message(devvm.towerId));
     expect(answer).toMatchObject({ called: true, answer: { decidedBy: 'none', status: 200, outcome: 'unavailable', reason: 'tower-error' } });
+  });
+});
+
+// ===========================================================================
+// A call its kept-alive connection drops (#2188)
+// ===========================================================================
+
+describe('a call its kept-alive connection drops (#2188)', () => {
+  /** R's answer, as a cloud passes it on. */
+  function delivered(res: ServerResponse): void {
+    res.writeHead(200, { 'content-type': 'application/json', 'x-codev-peer-outcome': 'delivered' });
+    res.end('{"v":1,"outcome":"delivered"}');
+  }
+
+  /** A cloud that answers its `n`-th call (0 the first, on any connection) as `plan` says, once the call's body is in. */
+  async function cloud(plan: (n: number, req: IncomingMessage, res: ServerResponse) => void): Promise<{ server: FaultServer; client: CloudClient }> {
+    let n = 0;
+    const server = await serve((req, res) => {
+      const call = n++;
+      req.resume();
+      req.on('end', () => plan(call, req, res));
+    });
+    return { server, client: clientFor(mbp, { registration: () => ({ serverUrl: server.url, apiKey: 'k' }) }) };
+  }
+
+  /** One call answered, and a few turns for fetch to put its connection back in the pool, so the next call reuses it. */
+  async function keptAlive(client: CloudClient): Promise<void> {
+    expect(await client.relay(message(devvm.towerId))).toMatchObject({ called: true, answer: { outcome: 'delivered' } });
+    for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  const unreachable = { decidedBy: 'none', status: null, outcome: 'unavailable', reason: 'cloud-unreachable', answer: null };
+  const reset = (req: IncomingMessage) => req.socket.resetAndDestroy();
+
+  it('reset on a reused connection before any answer: made again once, at once, and that answer is the one read', async () => {
+    const { server, client } = await cloud((n, req, res) => (n === 1 ? reset(req) : delivered(res)));
+    await keptAlive(client);
+    expect(await client.relay(message(devvm.towerId))).toEqual({
+      called: true,
+      answer: { decidedBy: 'receiver', status: 200, outcome: 'delivered', reason: null, answer: { v: 1, outcome: 'delivered' }, size: 29 },
+      repeat: { at: T0 },
+    });
+    expect(server.requests).toHaveLength(3);
+    expect(logged).toEqual([
+      expect.stringMatching(
+        /^INFO Peer: POST \/api\/peer\/relay: a kept-alive connection was dropped under the call before any answer \((ECONNRESET|UND_ERR_SOCKET)\); made again at once on (a new|another kept-alive) connection, which answered HTTP 200$/,
+      ),
+    ]);
+  });
+
+  it('dropped again under the repeat: never a second repeat, and no answer', async () => {
+    const { server, client } = await cloud((n, req, res) => (n === 1 || n === 2 ? reset(req) : delivered(res)));
+    await keptAlive(client);
+    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable, repeat: { at: T0 } });
+    expect(server.requests).toHaveLength(3);
+    expect(logged).toEqual([expect.stringMatching(/made again at once on (a new|another kept-alive) connection, which failed too \((ECONNRESET|UND_ERR_SOCKET)\)$/)]);
+  });
+
+  it('reset on a new connection: not made again, and the log says why', async () => {
+    const { server, client } = await cloud((_n, req) => reset(req));
+    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable });
+    expect(server.requests).toHaveLength(1);
+    expect(logged).toEqual([
+      expect.stringMatching(/^INFO Peer: POST \/api\/peer\/relay: the connection was dropped under the call \((ECONNRESET|UND_ERR_SOCKET)\); not made again: it went out on a new connection$/),
+    ]);
+  });
+
+  it('closed after part of an answer arrived on a reused connection: not made again', async () => {
+    const { server, client } = await cloud((n, req, res) => (n === 1 ? req.socket.end('HTTP/1.1 2') : delivered(res)));
+    await keptAlive(client);
+    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable });
+    expect(server.requests).toHaveLength(2);
+    expect(logged).toEqual([expect.stringMatching(/\(UND_ERR_SOCKET\); not made again: 10 bytes of an answer had arrived$/)]);
+  });
+
+  it('timed out on a reused connection: not made again', async () => {
+    const { server, client } = await cloud((n, _req, res) => (n === 1 ? undefined : delivered(res)));
+    await keptAlive(client);
+    const pending = client.relay(message(devvm.towerId));
+    await vi.waitFor(() => expect(server.requests).toHaveLength(2));
+    clock.advance(20_000);
+    expect(await pending).toEqual({ called: true, answer: unreachable });
+    expect(server.requests).toHaveLength(2);
+    expect(logged).toEqual([]);
+  });
+
+  /** fetch's own error for a connection reset, from a fetch the channels may or may not have reported. */
+  const resetError = () => new TypeError('fetch failed', { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) });
+
+  it("the call's time runs out in the turn before the repeat: not made again, no repeat reported, and it ends as the timeout it is", async () => {
+    const fetch = vi.fn(async () => {
+      // The diagnostics as undici gives them for a call on a reused socket that no answer reached.
+      const request = {};
+      const socket = { bytesRead: 100 };
+      diagnostics.channel('undici:client:sendHeaders').publish({ request: {}, socket });
+      diagnostics.channel('undici:request:create').publish({ request });
+      diagnostics.channel('undici:client:sendHeaders').publish({ request, socket });
+      // The 20-second timeout fires in the turn the client waits before its repeat.
+      setImmediate(() => clock.advance(20_000));
+      throw resetError();
+    });
+    const client = clientFor(mbp, { fetch });
+    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(logged).toEqual([expect.stringMatching(/^INFO .*\(ECONNRESET\); not made again: the call's time ran out$/)]);
+  });
+
+  it.each([
+    [
+      'no diagnostics at all (a fetch undici does not make)',
+      () => {},
+      /^WARN .*\(ECONNRESET\); not made again: Node's fetch diagnostics \(undici:request:create\) did not report the call, so the connection it used is unknown$/,
+    ],
+    [
+      'a request message of another shape',
+      () => diagnostics.channel('undici:request:create').publish({ req: {} }),
+      /^WARN .*not made again: Node's fetch diagnostics \(undici:request:create\) did not report the call/,
+    ],
+    [
+      'a send message whose socket has no byte count',
+      () => {
+        const request = {};
+        diagnostics.channel('undici:request:create').publish({ request });
+        diagnostics.channel('undici:client:sendHeaders').publish({ request, socket: {} });
+        diagnostics.channel('undici:client:sendHeaders').publish({ request, socket: {} });
+      },
+      /^INFO .*not made again: it was not seen going out on a connection \(undici:client:sendHeaders\)$/,
+    ],
+  ])('the diagnostics missing or of another shape (%s): not made again, and the log says why', async (_what, publish, line) => {
+    const fetch = vi.fn(async () => {
+      publish();
+      throw resetError();
+    });
+    const client = clientFor(mbp, { fetch });
+    expect(await client.relay(message(devvm.towerId))).toEqual({ called: true, answer: unreachable });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(logged).toEqual([expect.stringMatching(line)]);
   });
 });
 

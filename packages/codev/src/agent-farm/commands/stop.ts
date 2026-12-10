@@ -10,6 +10,25 @@ import { logger, fatal } from '../utils/logger.js';
 import { getConfig } from '../utils/config.js';
 import { getTowerClient } from '../lib/tower-client.js';
 import { checkTower } from '../lib/tower-check.js';
+import type { SessionProcessNotEnded } from '@cluesmith/codev-types';
+
+/**
+ * Issue #2176: the stop went on, but these session processes were still running after it. Name
+ * each one, say what ends it, and exit non-zero.
+ */
+function reportSessionProcessesNotEnded(notEnded: readonly SessionProcessNotEnded[]): void {
+  if (notEnded.length === 0) return;
+  for (const p of notEnded) {
+    const what = p.kind && p.name ? `${p.kind} '${p.name}'` : 'a terminal';
+    logger.error(`${what} (terminal ${p.terminalId}) was stopped, but its session process (pid ${p.pid}) was still running after the stop`);
+  }
+  logger.error(
+    "The rest of the workspace is stopped. 'afx workspace start' ends an architect's leftover session process " +
+      "that still holds its conversation before relaunching it; any other stays running until it is ended by hand " +
+      "('afx status' lists it among unregistered shellpers).",
+  );
+  process.exitCode = 1;
+}
 
 /**
  * Stop all agent farm processes
@@ -52,6 +71,7 @@ export async function stop(options: { port?: number } = {}): Promise<void> {
       // have undone Tower's intentional-stop preservation. Use `clearRuntime`
       // for graceful stop; `clearState` remains for uninstall / nuke flows.
       clearRuntime(workspacePath);
+      reportSessionProcessesNotEnded(result.sessionProcessesNotEnded ?? []);
       return;
     }
 

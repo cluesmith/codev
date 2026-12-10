@@ -3126,6 +3126,24 @@ describe('the held-mail counts (Spec 1967)', () => {
     expect(data.heldCount).toBe(2);
   });
 
+  it("Issue #2189: heldReasons names each agent's newest hold reason and whether its mail escalated, keyed by its name lowercased", async () => {
+    fs.mkdirSync(path.dirname(dbState.globalDbPath), { recursive: true });
+    const db = new Database(dbState.globalDbPath);
+    db.exec(GLOBAL_SCHEMA);
+    const ws = normalizeWorkspacePath(dir);
+    const stopped = mailbox.enqueue(db, { workspacePath: ws, toAgent: 'Task-AbCd', body: 'b', formattedMessage: 'b', reason: 'no-live-pty' }, 1000);
+    mailbox.markEscalated(db, stopped.id, 2000);
+    mailbox.enqueue(db, { workspacePath: ws, toAgent: 'builder-x', body: 'b', formattedMessage: 'b', reason: 'busy' }, 1000);
+    db.close();
+
+    const data = await new OverviewCache().getOverview(dir);
+    // The registry's facts are Tower's to add per request (`withHeldFacts`), not the cached overview's.
+    expect(data.heldReasons).toEqual({
+      'task-abcd': { agent: 'Task-AbCd', reason: 'no-live-pty', escalated: true },
+      'builder-x': { agent: 'builder-x', reason: 'busy', escalated: false },
+    });
+  });
+
   it('reports zero for each when nothing is held, and when there is no database', async () => {
     const none = await new OverviewCache().getOverview(dir);
     expect([none.heldCount, none.heldForReleaseCount, none.waitingForPeerCount]).toEqual([0, 0, 0]);

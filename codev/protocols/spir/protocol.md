@@ -104,10 +104,14 @@ skipping it is paid later by someone with less context.
 
 ## Gates
 
-`spec-approval`, `plan-approval`, `pr` and `verify-approval` are **human** decisions. Stop and
-wait. A gate message is a notification to a human, not authorization to proceed. When the
+`spec-approval`, `plan-approval`, `pr` and `verify-approval` are **human** decisions
+(`verify-approval` is asked only when the architect asks for it, below). Stop and wait. A gate message is a notification to a human, not authorization to proceed. When the
 architect relays the human's decision, you run
 `porch approve <id> <gate> --a-human-explicitly-approved-this` yourself.
+
+{{> protocols/verify-before-merge.md}}
+
+{{> protocols/merge-last.md}}
 
 ## Baked Decisions
 

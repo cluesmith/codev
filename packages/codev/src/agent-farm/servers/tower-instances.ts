@@ -59,7 +59,7 @@ import {
   type ArchitectLaunchSpec,
 } from './architect-launch.js';
 import type { ArchitectState } from '../types.js';
-import type { HeldStart, SignInNotChecked } from '@cluesmith/codev-types';
+import type { HeldStart, SignInNotChecked, SessionProcessNotEnded } from '@cluesmith/codev-types';
 import { signInNotCheckedWords } from '../../lib/harness-checks.js';
 import { architectKey, signInGate, workspaceArchitectsKey } from './sign-in-gate.js';
 import { warnIfMailWillBeHeld } from './agent-profile.js';
@@ -143,9 +143,8 @@ export function isIntentionallyStopping(workspacePath: string): boolean {
  * ensure the cascaded exit handler has finished BEFORE the
  * `intentionallyStopping` flag is cleared.
  *
- * Why this exists: `killTerminalWithShellper` returns after sending SIGTERM,
- * not after the process is reaped. node-pty's 'exit' event fires later, on
- * its own tick. Without this await, the `finally` block in `stopInstance`
+ * Why this exists: `endTerminal` returns before the terminal's 'exit' event:
+ * that event fires later, on its own tick. Without this await, the `finally` block in `stopInstance`
  * clears the flag before the exit handler runs — the handler then reads
  * `isIntentionallyStopping === false` and incorrectly deletes the persisted
  * architect row. Unit tests don't catch it because they mock timing.
@@ -201,8 +200,8 @@ export function shutdownInstances(): void {
  *
  * Issue #1261: routes that call into this module need to tell "not wired yet"
  * apart from "no such thing", because those deserve different answers — 503
- * "try again" versus 404 "it isn't here". `killTerminalWithShellper()` returns
- * a bare boolean and cannot express the difference, so the DELETE route lands
+ * "try again" versus 404 "it isn't here". `stopTerminal()`'s `found` cannot
+ * express the difference, so the DELETE route would land
  * on 404 for a terminal that exists. Tower's readiness gate now holds requests
  * until boot completes, so this should never be false at request time; it is
  * kept as a second line of defence.
@@ -1125,31 +1124,82 @@ function persistedSiblingIsLive(workspacePath: string, resolvedPath: string, sib
 /**
  * Kill a terminal session, including its shellper auto-restart if applicable.
  * For shellper-backed sessions, calls SessionManager.killSession() which clears
- * the restart timer and removes the session before sending SIGTERM, preventing
- * the shellper from auto-restarting the process.
+ * the restart timer and removes the session before ending the shellper,
+ * preventing it from auto-restarting the process.
+ *
+ * Issue #2176: it reports what it ended. `found` is whether Tower had the
+ * terminal. For a shellper-backed terminal,
+ * `shellperEnded` is whether its shellper process is gone: false when it
+ * outlived the kill, or when SessionManager held no session for it (so it was
+ * never signalled, only its child was, through the PtySession) and it is still
+ * running. Null for a terminal with no shellper.
  */
-export async function killTerminalWithShellper(manager: TerminalManager, terminalId: string): Promise<boolean> {
-  if (!_deps) return false;
+async function endTerminal(
+  manager: TerminalManager,
+  terminalId: string,
+): Promise<{ found: boolean; shellperEnded: boolean | null }> {
+  if (!_deps) return { found: false, shellperEnded: null };
 
   const session = manager.getSession(terminalId);
-  if (!session) return false;
+  if (!session) return { found: false, shellperEnded: null };
 
   // If shellper-backed, disable auto-restart via SessionManager before killing the PtySession
-  if (session.shellperBacked && session.shellperSessionId && _deps.shellperManager) {
-    await _deps.shellperManager.killSession(session.shellperSessionId);
+  let shellperEnded: boolean | null = null;
+  if (session.shellperBacked) {
+    const killed = session.shellperSessionId && _deps.shellperManager
+      ? await _deps.shellperManager.killSession(session.shellperSessionId)
+      : false;
+    // A session the manager no longer held may have ended on its own already.
+    shellperEnded = killed || !processAlive(session.pid);
   }
 
-  return manager.killSession(terminalId);
+  return { found: await manager.killSession(terminalId), shellperEnded };
+}
+
+/**
+ * Issue #2176: stop a terminal as `endTerminal` does, and when its session process outlived
+ * the kill, log an ERROR naming the terminal and the pid, and return the pid. `what` names the
+ * stop in that line.
+ */
+export async function stopTerminal(
+  manager: TerminalManager,
+  terminalId: string,
+  what: string,
+): Promise<{ found: boolean; notEndedPid: number | null }> {
+  const pid = manager.getSession(terminalId)?.pid;
+  const { found, shellperEnded } = await endTerminal(manager, terminalId);
+  if (shellperEnded !== false || pid === undefined) return { found, notEndedPid: null };
+  _deps?.log('ERROR', `${what}: terminal ${terminalId} was stopped, but its session process (pid ${pid}) was not seen to end`);
+  return { found, notEndedPid: pid };
+}
+
+/** Whether `pid` names a running process (one this process may not signal counts). */
+function processAlive(pid: number): boolean {
+  // `kill(0, 0)` and `kill(-1, 0)` address a group or every process, and succeed.
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
 }
 
 /**
  * Stop an agent-farm instance by killing all its terminals.
  * Phase 4 (Spec 0090): Tower manages terminals directly.
  */
-export async function stopInstance(workspacePath: string): Promise<{ success: boolean; error?: string; stopped: number[] }> {
+export async function stopInstance(workspacePath: string): Promise<{
+  success: boolean;
+  error?: string;
+  stopped: number[];
+  /** Issue #2176: terminals stopped whose session process was still running after the kill. */
+  sessionProcessesNotEnded?: SessionProcessNotEnded[];
+}> {
   if (!_deps) return { success: false, error: 'Tower is still starting up. Try again shortly.', stopped: [] };
 
   const stopped: number[] = [];
+  const notEnded: SessionProcessNotEnded[] = [];
   const manager = _deps.getTerminalManager();
 
   // Resolve symlinks for consistent lookup
@@ -1181,9 +1231,9 @@ export async function stopInstance(workspacePath: string): Promise<{ success: bo
   try {
     if (entry) {
       // Spec 786 Phase 3 / PR iter-2 race-fix: register exit-promises for
-      // every terminal BEFORE we kill anything. `killTerminalWithShellper`
-      // sends SIGTERM and returns; node-pty's 'exit' event fires later, on
-      // its own tick. If we cleared the flag in `finally` before 'exit'
+      // every terminal BEFORE we kill anything. `endTerminal` returns
+      // before the terminal's 'exit' event, which fires later, on its own
+      // tick. If we cleared the flag in `finally` before 'exit'
       // fired, the cascaded architect exit handler would see
       // `isIntentionallyStopping === false` and incorrectly delete the
       // persisted `state.db.architect` row — defeating the entire Phase 3
@@ -1191,36 +1241,33 @@ export async function stopInstance(workspacePath: string): Promise<{ success: bo
       // timeout per terminal) before falling through to the finally.
       const exitPromises: Promise<void>[] = [];
 
+      // Issue #2176: a stop is not refused when a session process outlives its
+      // kill; the stop goes on, and the process is named in the result and the
+      // log. The terminal's state goes as usual (each terminal's exit handler
+      // drops its row anyway). The architect registrations, which an intentional
+      // stop keeps, are what a retry reaps it by: `afx workspace start`, before
+      // relaunching each architect, reaps our own shellper still holding that
+      // architect's stored session (#1224). A finished builder's is stopped by
+      // `afx cleanup`, which finds the worktree's shellpers itself; the husk
+      // sweep reaps any childless one.
+      const stopOne = async (terminalId: string, kind: 'architect' | 'shell' | 'builder', name: string): Promise<void> => {
+        const session = manager.getSession(terminalId);
+        if (!session) return;
+        exitPromises.push(waitForTerminalExit(manager, terminalId));
+        const { notEndedPid } = await stopTerminal(manager, terminalId, `Stopping ${resolvedPath}, ${kind} '${name}'`);
+        stopped.push(session.pid);
+        if (notEndedPid !== null) notEnded.push({ terminalId, pid: notEndedPid, kind, name });
+      };
+
       // Kill all architects (disable shellper auto-restart if applicable)
       // Spec 755: iterate the named-architect Map instead of the old scalar.
-      for (const terminalId of entry.architects.values()) {
-        const session = manager.getSession(terminalId);
-        if (session) {
-          exitPromises.push(waitForTerminalExit(manager, terminalId));
-          await killTerminalWithShellper(manager, terminalId);
-          stopped.push(session.pid);
-        }
-      }
+      for (const [name, terminalId] of entry.architects) await stopOne(terminalId, 'architect', name);
 
       // Kill all shells (disable shellper auto-restart if applicable)
-      for (const terminalId of entry.shells.values()) {
-        const session = manager.getSession(terminalId);
-        if (session) {
-          exitPromises.push(waitForTerminalExit(manager, terminalId));
-          await killTerminalWithShellper(manager, terminalId);
-          stopped.push(session.pid);
-        }
-      }
+      for (const [name, terminalId] of entry.shells) await stopOne(terminalId, 'shell', name);
 
       // Kill all builders (disable shellper auto-restart if applicable)
-      for (const terminalId of entry.builders.values()) {
-        const session = manager.getSession(terminalId);
-        if (session) {
-          exitPromises.push(waitForTerminalExit(manager, terminalId));
-          await killTerminalWithShellper(manager, terminalId);
-          stopped.push(session.pid);
-        }
-      }
+      for (const [name, terminalId] of entry.builders) await stopOne(terminalId, 'builder', name);
 
       // Await every 'exit' event before clearing the intentional-stop flag.
       // Each promise has its own 5s safety timeout so a stuck process never
@@ -1258,7 +1305,7 @@ export async function stopInstance(workspacePath: string): Promise<{ success: bo
     return { success: true, error: 'No terminals found to stop', stopped };
   }
 
-  return { success: true, stopped };
+  return { success: true, stopped, ...(notEnded.length > 0 ? { sessionProcessesNotEnded: notEnded } : {}) };
 }
 
 // ============================================================================
@@ -1767,6 +1814,28 @@ export async function removeArchitect(
     });
     const zombieIdentities = shellperTeardownIdentities(processSnapshot, zombiePids);
     if (hasStaleRow || staleTerminalIds.length > 0 || zombiePids.length > 0) {
+      // Issue #2176: this branch is the retry a removal that could not end its
+      // session process points to. Reap first and check what survived: the
+      // registration goes only once no session process of this architect runs,
+      // so the retry never reports a removal while one is still alive.
+      if (zombiePids.length > 0) {
+        let reapError = '';
+        try {
+          await reapShellpers(zombiePids, { startTimes: zombieIdentities.startTimes, jobNames: zombieIdentities.jobNames });
+        } catch (err) {
+          reapError = ` (${(err as Error).message})`;
+          _deps.log('WARN', `Zombie shellper reap for architect '${name}' incomplete: ${(err as Error).message}`);
+        }
+        const survivors = zombiePids.filter((pid) => processAlive(pid));
+        if (survivors.length > 0) {
+          const error =
+            `Architect '${name}' was not removed: its session process (pid ${survivors.join(', ')}) was still running ` +
+            `after Tower tried to end it${reapError}. The architect stays registered; retry ` +
+            `'afx workspace remove-architect ${name}' to end it.`;
+          _deps.log('ERROR', error);
+          return { success: false, error };
+        }
+      }
       try {
         if (hasStaleRow) {
           setArchitectByName(resolvedPath, name, null);
@@ -1777,15 +1846,8 @@ export async function removeArchitect(
       } catch (err) {
         return {
           success: false,
-          error: `Architect '${name}' has no live terminal, and deleting its stale state failed: ${(err as Error).message}. Retry 'afx workspace remove-architect --name ${name}'.`,
+          error: `Architect '${name}' has no live terminal, and deleting its stale state failed: ${(err as Error).message}. Retry 'afx workspace remove-architect ${name}'.`,
         };
-      }
-      if (zombiePids.length > 0) {
-        try {
-          await reapShellpers(zombiePids, { startTimes: zombieIdentities.startTimes, jobNames: zombieIdentities.jobNames });
-        } catch (err) {
-          _deps.log('WARN', `Zombie shellper reap for architect '${name}' incomplete: ${(err as Error).message}`);
-        }
       }
       _deps.log('INFO', `Purged stale architect state for '${name}' from workspace ${workspacePath} (no live terminal; registration=${hasStaleRow}, terminal rows=${staleTerminalIds.length}, zombie shellpers=${zombiePids.length})`);
       return { success: true };
@@ -1795,6 +1857,28 @@ export async function removeArchitect(
   }
 
   const manager = _deps.getTerminalManager();
+
+  // Issue #2176: removal is a permanent stop. A shellper-backed session that
+  // SessionManager does not hold cannot be ended from here: only its child
+  // could be signalled, and the shellper would outlive the removal unregistered.
+  // Refuse before anything is torn down, so the architect stays registered.
+  // In practice the session manager has just dropped a session whose connection
+  // died or whose program gave up; Tower drops the terminal moments later, and a
+  // retry then reaches the stale-state branch above, which reaps by identity.
+  // One whose process is already gone has nothing to end, so removal goes on.
+  const ptySession = manager.getSession(terminalId);
+  if (
+    ptySession?.shellperBacked &&
+    !(ptySession.shellperSessionId && _deps.shellperManager?.holdsSession(ptySession.shellperSessionId)) &&
+    processAlive(ptySession.pid)
+  ) {
+    const error =
+      `Architect '${name}' was not removed: Tower no longer holds its session process (pid ${ptySession.pid}), ` +
+      `so it cannot end it yet. The architect stays registered. Tower drops its terminal within about ` +
+      `15 seconds; retry 'afx workspace remove-architect ${name}' then to end the process.`;
+    _deps.log('ERROR', error);
+    return { success: false, error };
+  }
 
   // Raise the intentional-stop flag so the cascaded exit handler does NOT also
   // delete the state.db row (we delete it explicitly below). Without this, the
@@ -1814,8 +1898,23 @@ export async function removeArchitect(
     // both paths symmetric so a future contributor doesn't accidentally
     // diverge them.)
     const exitPromise = waitForTerminalExit(manager, terminalId);
-    await killTerminalWithShellper(manager, terminalId);
+    const { shellperEnded } = await endTerminal(manager, terminalId);
     entry.architects.delete(name);
+
+    // Issue #2176: the terminal is gone, but its session process was not seen
+    // to end. Keep the architect's registration (its terminal row goes with the
+    // terminal: the exit handler drops it), so the architect stays registered
+    // and a retry lands in the stale-state branch above, which reaps the process
+    // by identity.
+    if (shellperEnded === false) {
+      await exitPromise;
+      const errMsg =
+        `Architect '${name}' was not removed: Tower stopped its terminal but could not confirm that its ` +
+        `session process (pid ${ptySession?.pid}) ended. The architect stays registered; retry ` +
+        `'afx workspace remove-architect ${name}' to end it.`;
+      _deps.log('ERROR', errMsg);
+      return { success: false, error: errMsg };
+    }
 
     // Explicitly delete persisted rows (the intentional-stop flag suppressed
     // the exit-handler delete; we want the row gone for this remove path).
@@ -1847,7 +1946,7 @@ export async function removeArchitect(
       const errMsg =
         `Architect '${name}' terminal was stopped, but deleting its persisted state failed ` +
         `(${deleteErrors.join('; ')}). It may resurrect on the next workspace start. ` +
-        `Retry 'afx workspace remove-architect --name ${name}' to purge it.`;
+        `Retry 'afx workspace remove-architect ${name}' to purge it.`;
       _deps.log('ERROR', errMsg);
       return { success: false, error: errMsg };
     }

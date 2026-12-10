@@ -44,8 +44,9 @@ pr create` on GitHub), body carrying Summary, Root Cause, Fix and Test Plan plus
 lists, record each verdict, and address or rebut every `REQUEST_CHANGES`. Notify the architect
 with the verdicts, then `porch done <id>` and wait.
 
-Merge with `gh pr merge --merge`. **Do not pass `--delete-branch`** — the builder is checked out
-on that branch in a worktree, and deleting it out from under them breaks the worktree.
+Merge with the command porch's merge task gives, as *Merge last* below sets out. **Do not pass
+`--delete-branch`** — the builder is checked out on that branch in a worktree, and deleting it
+out from under them breaks the worktree.
 
 ## The gate exists to make merge authorization structural
 
@@ -56,6 +57,8 @@ self-merge bug class: a builder cannot infer authorization from ambiguous prose.
 When the architect relays the human's approval, the builder runs
 `porch approve <id> pr --a-human-explicitly-approved-this`, then follows `porch next` to merge.
 `Fixes #<N>` closes the issue on merge; the builder never closes it by hand.
+
+{{> protocols/merge-last.md}}
 
 ## Consultation
 

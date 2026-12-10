@@ -207,8 +207,14 @@ export const NO_READS = {
 // Section 6's keys, written out from the spec
 // ---------------------------------------------------------------------------
 
-/** A key set: an object's keys with what each holds, a list of one entry's, or a leaf (null). */
+/**
+ * A key set: an object's keys with what each holds, a list of one entry's, or a leaf (null). A key
+ * ending in `?` may be absent (Issue #2191: `needsInput`, which a Tower older than it never sends).
+ */
 export type Keys = null | Keys[] | { [key: string]: Keys };
+
+/** Issue #2191: what a needs-input agent waits on, by identifiers only. */
+const NEEDS_INPUT_KEYS: Keys = { kind: null, screen: null };
 
 export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
   machine: {
@@ -239,7 +245,7 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
         name: null,
         running: null,
         unreadable: null,
-        architects: [{ name: null, agentState: { state: null, since: null } }],
+        architects: [{ name: null, agentState: { state: null, since: null, 'needsInput?': NEEDS_INPUT_KEYS } }],
         builders: [
           {
             id: null,
@@ -252,7 +258,7 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
             blockedSince: null,
             spawnedByArchitect: null,
             pr: { number: null, merged: null },
-            agentState: { state: null, since: null },
+            agentState: { state: null, since: null, 'needsInput?': NEEDS_INPUT_KEYS },
           },
         ],
       },
@@ -264,7 +270,13 @@ export const SECTION_6_KEYS: Record<PeerReadName, Keys> = {
   },
 };
 
-/** Every object in `value` has exactly the keys `keys` gives it; a null value fits any key set. */
+/** A key's name, without the `?` that marks it optional. */
+const keyName = (key: string) => key.replace(/\?$/, '');
+
+/**
+ * Every object in `value` has exactly the keys `keys` gives it, an optional one (`?`) present or
+ * not; a null value fits any key set.
+ */
 export function expectKeys(keys: Keys, value: unknown, at: string): void {
   if (keys === null || value === null) return;
   if (Array.isArray(keys)) {
@@ -273,16 +285,20 @@ export function expectKeys(keys: Keys, value: unknown, at: string): void {
     return;
   }
   expect(typeof value, at).toBe('object');
-  expect(Object.keys(value as object).sort(), at).toEqual(Object.keys(keys).sort());
-  for (const [key, inner] of Object.entries(keys)) expectKeys(inner, (value as Record<string, unknown>)[key], `${at}.${key}`);
+  const object = value as Record<string, unknown>;
+  const expected = Object.keys(keys).filter((key) => !key.endsWith('?') || object[keyName(key)] !== undefined).map(keyName);
+  expect(Object.keys(object).sort(), at).toEqual(expected.sort());
+  for (const [key, inner] of Object.entries(keys)) {
+    if (object[keyName(key)] !== undefined) expectKeys(inner, object[keyName(key)], `${at}.${keyName(key)}`);
+  }
 }
 
-/** Does every list and nullable object in `keys` hold at least one entry, and one present value, in `value`? */
+/** Does every list, nullable object and optional key in `keys` hold at least one entry, and one present value, in `value`? */
 export function covers(keys: Keys, value: unknown): boolean {
   if (keys === null) return true;
   if (value === null || value === undefined) return false;
   if (Array.isArray(keys)) return (value as unknown[]).some((entry) => covers(keys[0], entry));
-  return Object.entries(keys).every(([key, inner]) => covers(inner, (value as Record<string, unknown>)[key]));
+  return Object.entries(keys).every(([key, inner]) => covers(inner, (value as Record<string, unknown>)[keyName(key)]));
 }
 
 // ---------------------------------------------------------------------------

@@ -599,6 +599,8 @@ export interface HeldAgentCount {
    * when it has none. It names a harness first-run screen when the gate last saw one.
    */
   latestDetail: MailboxGateDetail | null;
+  /** Issue #2189: the gate's reason on that same newest counted row, or null when it has none. */
+  latestReason: MailboxReason | null;
 }
 
 /** Workspace-level held summary: total, whether any row is escalated, and the per-agent split. */
@@ -640,7 +642,7 @@ export function heldSummaryForWorkspace(
     .all(scope, now) as Array<{ toAgent: string; count: number; esc: number }>;
   // Each agent's newest counted row (Spec 2104 F1): its detail is the gate's latest reading of that screen.
   const latest = db.prepare(
-    `SELECT detail FROM mailbox WHERE ${eligible} AND to_agent = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1`
+    `SELECT reason, detail FROM mailbox WHERE ${eligible} AND to_agent = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1`
   );
   let total = 0;
   let escalated = false;
@@ -648,8 +650,14 @@ export function heldSummaryForWorkspace(
     total += r.count;
     const rowEsc = r.esc === 1;
     if (rowEsc) escalated = true;
-    const newest = latest.get(scope, now, r.toAgent) as { detail: MailboxGateDetail | null } | undefined;
-    return { toAgent: r.toAgent, count: r.count, escalated: rowEsc, latestDetail: newest?.detail ?? null };
+    const newest = latest.get(scope, now, r.toAgent) as { reason: MailboxReason | null; detail: MailboxGateDetail | null } | undefined;
+    return {
+      toAgent: r.toAgent,
+      count: r.count,
+      escalated: rowEsc,
+      latestDetail: newest?.detail ?? null,
+      latestReason: newest?.reason ?? null,
+    };
   });
   return { total, escalated, byAgent };
 }
@@ -1060,6 +1068,62 @@ export function countHeldWithKey(
     )
     .get(scope, supersedeKey) as { n: number };
   return row.n;
+}
+
+/**
+ * Whether a notice about `toAgent` was already sent in its CURRENT episode (Issue #2182).
+ * Read from the rows, so it holds across a Tower restart, which empties the drainer's in-memory
+ * guard. An episode is an unbroken run in which the agent always has eligible held mail; it ends
+ * the moment none is left. So the newest notice (keyed `noticeKey` in `noticeScope`, in ANY
+ * status: held, delivered, superseded or dismissed) belongs to the current episode only if the
+ * agent's eligible mail has covered every moment from that notice until now. Which row is the
+ * OLDEST does not matter, so a later message that keeps the episode going after an earlier one
+ * resolves keeps it told.
+ *
+ * A row covers from its {@link ESCALATION_START_SQL} until it resolved (still held: until now),
+ * as {@link findStarvingAgents} counts it; never a notice row. A row held for release (Spec 1967)
+ * leaves the set at a moment no column records, so it covers nothing while parked, and a released
+ * one only from its release (its escalation start). Dismissing or delivering a parked row clears
+ * its flag and records no release, so a FINISHED row from another Tower that was never released
+ * may have been parked for any part of its life: it covers nothing. Each of these can find a gap
+ * that was not there, so the error is one notice too many, never one too few. Gaps are found where they would begin: at
+ * the notice itself, or where a covering row resolved.
+ *
+ * Terminal rows are pruned after the retention window, so a delivered notice is the record for
+ * that long; once it is pruned the episode is told once more. `scope` is the agent's mail;
+ * `noticeScope` is where the notice lives, which differs for the Machine Manager, whose notices
+ * sit in each sender's workspace (Spec 2041).
+ */
+export function noticedThisEpisode(
+  db: Database.Database,
+  scope: MailScope,
+  toAgent: string,
+  noticeScope: MailScope,
+  noticeKey: string
+): boolean {
+  const notice = db
+    .prepare(`SELECT MAX(created_at) AS sentAt FROM mailbox WHERE ${SCOPE_MATCH} AND supersede_key = ?`)
+    .get(noticeScope, noticeKey) as { sentAt: number | null };
+  if (notice.sentAt === null) return false;
+  const gap = db
+    .prepare(
+      `WITH covering AS (
+         SELECT ${ESCALATION_START_SQL} AS since, resolved_at AS until FROM mailbox
+          WHERE ${SCOPE_MATCH} AND to_agent = ?
+            AND (supersede_key IS NULL OR supersede_key NOT LIKE ?)
+            AND release_hold = 0
+            AND NOT (remote_tower_id IS NOT NULL AND resolved_at IS NOT NULL AND released_at IS NULL)
+       ),
+       moments AS (
+         SELECT ? AS at
+         UNION SELECT until FROM covering WHERE until >= ?
+       )
+       SELECT 1 AS found FROM moments m
+        WHERE NOT EXISTS (SELECT 1 FROM covering c WHERE c.since <= m.at AND (c.until IS NULL OR c.until > m.at))
+        LIMIT 1`
+    )
+    .get(scope, toAgent, `${NOTICE_SUPERSEDE_PREFIX}%`, notice.sentAt, notice.sentAt);
+  return gap === undefined;
 }
 
 /**

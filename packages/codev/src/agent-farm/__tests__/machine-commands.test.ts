@@ -187,6 +187,22 @@ async function json(run: () => Promise<number>): Promise<Record<string, unknown>
 
 const REMOTE = { tower: 'devvm', readAt: new Date(READ_AT).toISOString(), pages: 1, complete: true };
 
+/**
+ * The agents read as `--json` prints it (Issue #2191): each `needsInput` with the words this reader
+ * writes for it. The fixture's agents wait only at permission prompts.
+ */
+function asPrinted(agents: Extract<PeerReadResult, { read: 'agents' }>['agents']) {
+  const printedRead = structuredClone(agents) as unknown as { workspaces: Array<{ architects: Array<{ agentState: any }>; builders: Array<{ agentState: any }> }> };
+  for (const w of printedRead.workspaces) {
+    for (const agent of [...w.architects, ...w.builders]) {
+      if (agent.agentState?.needsInput === undefined) continue;
+      expect(agent.agentState.needsInput.kind).toBe('permission');
+      agent.agentState.needsInput.words = 'at a permission prompt';
+    }
+  }
+  return printedRead;
+}
+
 describe('the JSON shapes (Spec 2125 section 7)', () => {
   it("bare local afx machine --json prints today's report, unchanged", async () => {
     expect(await json(() => machineStatus({ json: true }))).toEqual(machineStatusFixture());
@@ -219,7 +235,7 @@ describe('the JSON shapes (Spec 2125 section 7)', () => {
       expect(Object.keys(local).sort(), read).toEqual(['generatedAt', 'workspaces']);
       expect(JSON.stringify(local), read).not.toContain(SENTINEL);
     }
-    expect(await json(() => machineAgents({ json: true }))).toEqual(projectAgents(agentsReport()).agents);
+    expect(await json(() => machineAgents({ json: true }))).toEqual(asPrinted(projectAgents(agentsReport()).agents));
     expect(await json(() => machineDecisions({ json: true }))).toEqual(projectDecisions(decisionsReport()).decisions);
   });
 
@@ -234,7 +250,24 @@ describe('the JSON shapes (Spec 2125 section 7)', () => {
   it("this Tower's own name reads locally: no remote", async () => {
     stand.read = async () => ({ outcome: 'self' });
     const own = await json(() => machineAgents({ json: true, tower: 'mbp' }));
-    expect(own).toEqual(projectAgents(agentsReport()).agents);
+    expect(own).toEqual(asPrinted(projectAgents(agentsReport()).agents));
+  });
+
+  it("Issue #2191: --json words what another Tower's agents wait on from its ids, and an id it does not know as needs a person", async () => {
+    const page = projectAgents(agentsReport());
+    const [, b] = page.agents.workspaces;
+    b.architects[1].agentState = { state: 'needs-input', since: b.architects[1].agentState!.since, needsInput: { kind: 'dialog', screen: 'dialog:account' } };
+    b.builders[0].agentState = { state: 'needs-input', since: b.architects[1].agentState.since, needsInput: { kind: 'dialog', screen: 'dialog:from-a-later-codev' } };
+    stand.read = async () => ({ outcome: 'answered', peer: { towerId: DEVVM, name: 'devvm' }, result: page, pageTimes: [READ_AT], incomplete: null });
+
+    const remote = (await json(() => machineAgents({ json: true, tower: 'devvm' }))) as any;
+    const [, read] = remote.workspaces;
+    expect(read.architects[1].agentState.needsInput).toEqual({
+      kind: 'dialog',
+      screen: 'dialog:account',
+      words: 'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal',
+    });
+    expect(read.builders[0].agentState.needsInput).toEqual({ kind: 'dialog', screen: 'dialog:from-a-later-codev', words: 'needs a person' });
   });
 });
 
@@ -259,9 +292,16 @@ describe('one renderer for afx machine, locally and with --tower', () => {
     expect(printed).toContain('Machine Manager: running');
   });
 
-  it('prints the agents read with the builders waiting at a gate first', async () => {
+  it('prints the agents read with the builders waiting at a gate first, then the agents that need a person', async () => {
     expect(await machineAgents({})).toBe(0);
     expect(printed.slice(0, 3)).toEqual(['Waiting at a gate', expect.stringMatching(/^ {2}b: builder-b at plan-approval, since /), '']);
+    // Issue #2191: worded by the reader from the kind; a permission's tool and summary never arrive.
+    expect(printed.slice(3, 7)).toEqual([
+      'Needs a person',
+      expect.stringMatching(/^ {2}b: architect zed: at a permission prompt, since /),
+      expect.stringMatching(/^ {2}b: builder builder-b: at a permission prompt, since /),
+      '',
+    ]);
     expect(printed).toContain('Workspaces');
     expect(printed).toContain('  b (running, its agents could not all be read): /w/b');
     expect(printed).toContain('    architects: main, zed (needs-input)');

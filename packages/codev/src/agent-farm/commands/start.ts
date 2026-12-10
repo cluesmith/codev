@@ -5,7 +5,9 @@
  * Tower is the single daemon that manages all workspaces.
  */
 
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { formatCopyNotice, type HeldStart, type SignInNotChecked } from '@cluesmith/codev-types';
 import type { StartOptions } from '../types.js';
 import { getConfig } from '../utils/index.js';
@@ -56,6 +58,48 @@ export function signInNotCheckedLines(notChecked: readonly SignInNotChecked[]): 
   return notChecked.map((n) => `Architect '${printable(n.agent)}': ${n.words}.`);
 }
 
+/** A folder's top-level entries: when each last changed, and whether it is a directory. */
+export type TopLevelEntries = Map<string, { mtimeMs: number; dir: boolean }>;
+
+/** `dir`'s top-level entries, or null when it cannot be read. */
+export function topLevelEntries(dir: string): TopLevelEntries | null {
+  try {
+    const entries: TopLevelEntries = new Map();
+    for (const name of fs.readdirSync(dir)) {
+      const stat = fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false });
+      if (stat) entries.set(name, { mtimeMs: stat.mtimeMs, dir: stat.isDirectory() });
+    }
+    return entries;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Issue #2147: what `afx workspace start` says when Tower adopted a folder that was not a Codev
+ * project. Adopt writes into the person's folder (`codev/`, `.codev/`, `CLAUDE.md`, `AGENTS.md`,
+ * `.gitignore`…), so this names each top-level entry it added and each it changed, from the
+ * folder as it was before activation and after, and how to undo it.
+ */
+export function adoptedLines(before: TopLevelEntries | null, after: TopLevelEntries | null): string[] {
+  const lead = 'This folder was not a Codev project, so Tower adopted it';
+  if (before === null || after === null) return [`${lead} (it wrote a codev/ directory into it).`];
+  const shown = (name: string) => `${printable(name)}${after.get(name)?.dir ? '/' : ''}`;
+  const added = [...after.keys()].filter((name) => !before.has(name)).sort().map(shown);
+  const changed = [...after.keys()]
+    .filter((name) => before.has(name) && before.get(name)?.mtimeMs !== after.get(name)?.mtimeMs)
+    .sort()
+    .map(shown);
+  const lines = [`${lead} and wrote into it:`];
+  if (added.length > 0) lines.push(`  added: ${added.join(', ')}`);
+  if (changed.length > 0) lines.push(`  changed: ${changed.join(', ')}`);
+  lines.push(
+    'To undo: run `afx workspace stop` here, delete what was added and restore what was changed '
+      + '(in a git repository, `git status` lists both).',
+  );
+  return lines;
+}
+
 /**
  * Start via tower API (Phase 3 - Spec 0090)
  *
@@ -98,7 +142,9 @@ export async function start(options: StartOptions = {}, deps: StartDeps = {}): P
     if (refusal) fatal(refusal);
   }
 
-  // Activate workspace via tower API
+  // Activate workspace via tower API. Tower adopts a folder with no codev/ (Issue #2147): note
+  // what is there first, so what adopt wrote can be named.
+  const beforeAdopt = fs.existsSync(path.join(workspacePath, 'codev')) ? null : topLevelEntries(workspacePath);
   logger.info('Activating workspace...');
   const result = options.mainLaunch
     ? await client.activateWorkspace(workspacePath, { mainLaunch: options.mainLaunch })
@@ -109,7 +155,7 @@ export async function start(options: StartOptions = {}, deps: StartDeps = {}): P
   }
 
   if (result.adopted) {
-    logger.info('Workspace auto-adopted (codev/ directory created)');
+    for (const line of adoptedLines(beforeAdopt, topLevelEntries(workspacePath))) logger.warn(line);
   }
   // Spec 2178: an architect started before profiles is now recorded on the default (R6); one moved to
   // another harness starts a fresh conversation, and main not on the current default says so (R5).

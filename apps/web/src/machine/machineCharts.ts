@@ -65,6 +65,11 @@ export interface ChartRun {
 export interface ChartTick {
   at: number;
   label: string;
+  /**
+   * How the label sits on its tick: `start` (running right) in the axis's first hour, where a
+   * centred label would run off its left end; `end` for "now"; `middle` otherwise.
+   */
+  anchor: 'start' | 'middle' | 'end';
 }
 
 export interface MachineChart {
@@ -94,8 +99,21 @@ export interface MachineChart {
 type FormatTime = (epochMs: number) => string;
 
 /**
- * The 6-hourly ticks inside the axis, on the viewer's clock, then "now". A tick whose label would
- * meet "now"'s is left out.
+ * Whether a label running right from its tick (anchored at `start`) ends clear of the next tick's
+ * centred label, by the same width rule as `clearOfNow` (#2097: on a 12-hour clock "12:00 PM" two
+ * minutes into the axis reached "06:00 PM").
+ */
+function clearOfNext(first: ChartTick, next: ChartTick, start: number, end: number): boolean {
+  const msPerUnit = (end - start) / CHART_AXIS_UNITS;
+  const firstEnds = first.at + first.label.length * LABEL_CHAR_UNITS * msPerUnit;
+  const nextStarts = next.at - ((next.label.length * LABEL_CHAR_UNITS) / 2) * msPerUnit;
+  return firstEnds + LABEL_GAP_UNITS * msPerUnit <= nextStarts;
+}
+
+/**
+ * The 6-hourly ticks inside the axis, on the viewer's clock, then "now", each with how its label is
+ * anchored. A tick whose label would meet "now"'s is left out, and so is a tick in the axis's first
+ * hour whose label would reach the next one's.
  */
 export function chartTicks(start: number, end: number, formatTime: FormatTime): ChartTick[] {
   const ticks: ChartTick[] = [];
@@ -105,9 +123,11 @@ export function chartTicks(start: number, end: number, formatTime: FormatTime): 
   while (at.getHours() % CHART_TICK_HOURS !== 0) at.setHours(at.getHours() + 1);
   for (; at.getTime() < end; at.setHours(at.getHours() + CHART_TICK_HOURS)) {
     const label = formatTime(at.getTime());
-    if (clearOfNow(at.getTime(), label, start, end)) ticks.push({ at: at.getTime(), label });
+    const anchor = at.getTime() - start < (end - start) / 24 ? 'start' : 'middle';
+    if (clearOfNow(at.getTime(), label, start, end)) ticks.push({ at: at.getTime(), label, anchor });
   }
-  ticks.push({ at: end, label: 'now' });
+  ticks.push({ at: end, label: 'now', anchor: 'end' });
+  if (ticks.length > 1 && ticks[0].anchor === 'start' && !clearOfNext(ticks[0], ticks[1], start, end)) ticks.shift();
   return ticks;
 }
 

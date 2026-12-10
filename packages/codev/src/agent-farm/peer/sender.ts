@@ -66,7 +66,7 @@ import {
 } from './contract.js';
 import { OutboxStoppedError, type FirstAnswer, type LateEnd, type Outbox } from './outbox.js';
 import type { OwnRegistration, PeerList } from './peer-list.js';
-import { recordOutbound, type OutboundFacts } from './records.js';
+import { DROPPED_CALL, recordOutbound, type OutboundFacts } from './records.js';
 import { joinReadPages, validateReadPage } from './reads.js';
 import { cachedCoordinator, countHeldOutbox, insertOutbox, readListing, type PeerOutboxRow } from './store.js';
 import { isRemoteMessagingOn } from './switch.js';
@@ -643,6 +643,7 @@ export class Sender {
     const payload = query.what === 'addresses' ? encodeQueryPayload(this.deps.now()) : encodeQueryPayload(this.deps.now(), query);
     if (!payload.ok) throw new Error(`sender: the query payload could not be built (${payload.reason})`);
     const queryId = this.newMessageId();
+    const calledAt = this.deps.now();
     const call = await this.deps.client.relay({ kind: 'query', expect: what, toTowerId: peer.towerId, requestId: queryId, payload: payload.bytes });
     if (!call.called) {
       const refusal: Refusal =
@@ -652,12 +653,11 @@ export class Sender {
       return refuse(refusal, peer);
     }
     const answer = call.answer;
-    this.recordQuery(
-      { peerTowerId: peer.towerId, peerSlug: peer.name, queryId, payloadSize: payload.bytes.length, what },
-      answer.outcome,
-      answer.reason,
-      answer.size ?? null,
-    );
+    const recorded = { peerTowerId: peer.towerId, peerSlug: peer.name, queryId, payloadSize: payload.bytes.length, what };
+    // A query made again after its connection dropped (#2188) is two relay calls, two rows, each
+    // at the time it was made; it is acted on once, on the repeat's answer.
+    if (call.repeat !== undefined) this.recordQuery(recorded, DROPPED_CALL.outcome, DROPPED_CALL.reason, null, calledAt);
+    this.recordQuery(recorded, answer.outcome, answer.reason, answer.size ?? null, call.repeat?.at);
 
     // An answer under a registration since replaced came through the cloud this Tower has left.
     const current = this.deps.registration();
@@ -696,12 +696,13 @@ export class Sender {
     outcome: ClassifiedAnswer['outcome'],
     reason: string | null,
     answerSize: number | null,
+    at: number = this.deps.now(),
   ): void {
     try {
       recordOutbound(
         this.deps.db(),
         {
-          at: this.deps.now(),
+          at,
           kind: 'query',
           peerTowerId: query.peerTowerId,
           peerSlug: query.peerSlug,

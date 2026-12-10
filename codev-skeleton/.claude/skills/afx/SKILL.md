@@ -82,6 +82,7 @@ afx send [builder] [message]
 | `--file <path>` | Append a file's content to the message |
 | `--message-file <path>` | Read the message body from a file — no shell quoting. Combines with `--file`; 48 KB limit on the result. |
 | `--interrupt` | Send Ctrl+C first |
+| `--force` | With `--interrupt`: send even into a dialog only a person answers |
 | `--raw` | Skip structured formatting |
 | `--no-enter` | Don't press Enter after message |
 | `--delay <seconds>` | Deliver after N seconds (persisted; survives a Tower restart, except a delayed `--interrupt` ^C) |
@@ -89,7 +90,7 @@ afx send [builder] [message]
 | `--retry <n>` | Up to N retries in total, only when the request provably never reached Tower (connection refused, Tower down). Never after held, refused or a timeout. |
 
 ```bash
-afx send spir-42 "PR approved, please merge"
+afx send spir-42 "The human approved the PR. Run: porch approve 42 pr --a-human-explicitly-approved-this"
 afx send 585 "check the test output" --file /tmp/test-results.txt
 afx send architect --message-file /tmp/report.md --exit-code --retry 3
 ```
@@ -186,9 +187,15 @@ afx interrupt <builder>
 | Flag | Description |
 |------|-------------|
 | `--no-enter` | Send ESC alone, without the trailing Enter |
+| `--force` | Send even when the builder shows a dialog only a person answers |
 
 A builder chaining foreground waits inside one turn queues every `afx send` unread — including your order
 to stop. ESC ends the turn so the queue processes. Distinct from `afx send --interrupt` (Ctrl+C).
+
+At a Claude Code dialog that waits for a person's choice (e.g. "This session belongs to another account",
+where Enter or Esc ends the session) or a first-run screen, Tower refuses the keys and says why; open the
+builder's terminal and let the person choose. The same refusal covers `afx send --interrupt` and
+`afx refresh --interrupt-first`; `--force` sends anyway.
 
 ```bash
 afx interrupt spir-42
@@ -210,6 +217,7 @@ afx refresh <builder>
 | `--note <text>` | Extra context appended to the re-orientation |
 | `--file <path>` | Append file content (48KB max, read from *your* filesystem) |
 | `--interrupt-first` | ESC before the save request, for a builder already wedged |
+| `--force` | Send its ESCs even into a dialog only a person answers |
 | `--mode <strict\|soft>` | Override mode if it cannot be detected |
 | `--timeout <seconds>` | Wait for the save-state receipt (default 300) |
 | `--min-bytes <n>` | Minimum state-file size to accept (default 1000) |
@@ -498,6 +506,7 @@ afx tower log                   # Tail Tower logs
 afx tower status                # Daemon and cloud connection; time reporting while on; this Tower's name and remote messaging
 afx tower connect               # Connect to Codev Cloud
 afx tower connect --service <url>   # To a cloud other than the default
+afx tower connect --retry       # Try the connection again now with this registration (displaced, rate limited, flapping); never re-registers
 afx tower connect --claim       # Re-register, taking the name back from your disconnected tower
 afx tower connect --headless    # Sign in with a code entered on any device (default over SSH / no display)
 afx tower connect --allow-coordinator --a-human-explicitly-approved-this   # Yes to the coordinator question, unasked (human only)

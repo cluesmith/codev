@@ -11,3 +11,12 @@
 export function shellEscapeSingleQuote(value: string): string {
   return value.replace(/'/g, "'\\''");
 }
+
+/**
+ * A POSIX shell word for `value`: as it is when every character is safe unquoted, else
+ * single-quoted (`shellEscapeSingleQuote`), so nothing in it is expanded or split. For command
+ * lines porch prints for a person to run (`pr-merge`, `pr-create`).
+ */
+export function shellWord(value: string): string {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${shellEscapeSingleQuote(value)}'`;
+}

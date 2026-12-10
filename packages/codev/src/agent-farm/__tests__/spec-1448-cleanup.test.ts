@@ -26,8 +26,14 @@ const shared = vi.hoisted(() => ({
   removed: [] as Array<[string, string | undefined]>,
   logged: [] as string[],
   killedTerminals: [] as string[],
+  /** Issue #2176: the pid Tower answers it did not see end, for the next stopped terminal. */
+  notEndedPid: null as number | null,
   refreshed: 0,
   gitCalls: [] as string[][],
+  /** Each cleanup git call's first two words and the time limit it asked for (#2137). */
+  gitLimits: [] as Array<[string, number | null | undefined]>,
+  /** A delay before `git worktree remove` runs, standing in for a large worktree (#2137). */
+  removalDelayMs: 0,
   identity: (() => ({ type: 'architect', workspace: 'w', name: 'main', address: 'w:architect:main' })) as () => unknown,
 }));
 
@@ -64,9 +70,10 @@ vi.mock('../utils/config.js', async (importOriginal) => ({
 vi.mock('../lib/tower-client.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/tower-client.js')>()),
   TowerClient: class {
-    async killTerminal(id: string) {
+    async stopTerminal(id: string) {
       shared.killedTerminals.push(id);
-      return true;
+      const pid = shared.notEndedPid;
+      return pid === null ? { stopped: true } : { stopped: true, sessionProcessNotEnded: { terminalId: id, pid } };
     }
     async refreshOverview() {
       shared.refreshed++;
@@ -78,8 +85,10 @@ vi.mock('../lib/git-argv.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/git-argv.js')>();
   return {
     ...actual,
-    gitArgv: (args: readonly string[], cwd: string, options?: { timeoutMs?: number }) => {
+    gitArgv: async (args: readonly string[], cwd: string, options?: { timeoutMs?: number | null }) => {
       shared.gitCalls.push([...args]);
+      shared.gitLimits.push([args.slice(0, 2).join(' '), options?.timeoutMs]);
+      if (args[0] === 'worktree' && args[1] === 'remove') await new Promise((r) => setTimeout(r, shared.removalDelayMs));
       return actual.gitArgv(args, cwd, options);
     },
   };
@@ -173,8 +182,11 @@ beforeEach(() => {
   shared.removed = [];
   shared.logged = [];
   shared.killedTerminals = [];
+  shared.notEndedPid = null;
   shared.refreshed = 0;
   shared.gitCalls = [];
+  shared.gitLimits = [];
+  shared.removalDelayMs = 0;
   census = [LAUNCHD];
   cwds = new Map();
   terminals = [];
@@ -254,6 +266,7 @@ function deps(over: Partial<CleanupDeps> = {}): Partial<CleanupDeps> {
       waitCalls.push(pid);
       return !survive;
     },
+    startTime: async (pid) => 1_000 + pid,
     ...over,
   };
 }
@@ -389,6 +402,14 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
       expect(shared.killedTerminals).toEqual(['term-sh']);
       expect(shared.removed).toEqual([['shell-1', fx.main]]);
       expect(output()).toContain('success: Removed shell-1: terminal stopped, registry row removed');
+    });
+
+    // Issue #2176: Tower answers that the session process outlived the stop; cleanup names it.
+    it('names a session process Tower stopped the terminal of but did not see end', async () => {
+      shared.builders.push({ id: 'shell-2', name: 'shell', status: 'implementing', phase: '', worktree: '', branch: '', type: 'shell', terminalId: 'term-sh2' });
+      shared.notEndedPid = 4242;
+      expect(await run({ project: 'shell-2' })).toBe(0);
+      expect(output()).toContain('warn: Tower stopped terminal term-sh2, but did not see its session process (pid 4242) end');
     });
   });
 
@@ -596,6 +617,64 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
       expect(fs.existsSync(b.dir)).toBe(true);
       expect(shared.builders).toContainEqual(row);
     });
+
+    // #2100: node-pty starts the agent in a session of its own, so it is outside the shellper's
+    // process group and outlives it for a moment after the stop.
+    describe("the agent outside the shellper's process group (#2100)", () => {
+      /** The builder's own shellper and its agent; the agent works in the worktree. */
+      function session(b: Builder, shellperPid: number): ProcessCensusEntry {
+        rowFor(b, 'protocol', { terminalId: `term-${shellperPid}` });
+        const shellper = { pid: shellperPid, ppid: 1, rssKb: 1, cmdline: shellperCmdline(b.dir) };
+        const agent = { pid: shellperPid + 1, ppid: shellperPid, rssKb: 1, cmdline: 'claude --model haiku' };
+        census.push(shellper, agent);
+        cwds.set(agent.pid, b.dir);
+        terminals.push({ id: `term-${shellperPid}`, pid: shellperPid, label: 'builder' });
+        return agent;
+      }
+
+      /** The stop ends the shellper only; the agent exits once it is waited on, as a hangup would end it. */
+      function stopEndsShellperOnly(waited: Array<{ pid: number; members: number[] }>, agentExits: boolean): Partial<CleanupDeps> {
+        return {
+          stopShellpers: async (_worktree, only) => {
+            stopCalls.push([...only]);
+            census = census.filter((e) => !only.some((o) => o.pid === e.pid));
+            return only.map((e) => ({ pid: e.pid, snapshot: { rootPid: e.pid, members: [] } }));
+          },
+          waitForTreeExit: async (pid, snapshot) => {
+            waited.push({ pid, members: snapshot.members.map((m) => m.pid) });
+            if (!agentExits) return snapshot.members.length === 0;
+            census = census.filter((e) => !snapshot.members.some((m) => m.pid === e.pid));
+            return true;
+          },
+        };
+      }
+
+      it('the wait covers the agent, with its recorded start time, and one run removes the worktree', async () => {
+        const b = finished('air-43');
+        const agent = session(b, 430);
+        const waited: Array<{ pid: number; members: number[] }> = [];
+        let recorded: unknown;
+        const over = stopEndsShellperOnly(waited, true);
+        const wait = over.waitForTreeExit!;
+        over.waitForTreeExit = async (pid, snapshot, ms) => {
+          recorded = snapshot.members;
+          return wait(pid, snapshot, ms);
+        };
+        expect(await run({ project: 'builder-air-43' }, over)).toBe(0);
+        expect(waited).toEqual([{ pid: 430, members: [agent.pid] }]);
+        expect(recorded).toEqual([{ pid: agent.pid, creationTime: 1_000 + agent.pid }]);
+        expect(fs.existsSync(b.dir)).toBe(false);
+      });
+
+      it('an agent still running at the limit keeps the worktree, named as the stopped session\'s process', async () => {
+        const b = finished('air-44');
+        const agent = session(b, 440);
+        expect(await run({ project: 'builder-air-44' }, stopEndsShellperOnly([], false))).toBe(1);
+        expect(output()).toContain('The re-check before removal kept it');
+        expect(output()).toContain(`process ${agent.pid} of the stopped session still running from it 10 s after the stop: claude --model haiku`);
+        expect(fs.existsSync(b.dir)).toBe(true);
+      });
+    });
   });
 
   describe('races between evaluation and removal', () => {
@@ -630,6 +709,19 @@ describe('Spec 1448 — afx cleanup', { timeout: 120_000 }, () => {
       expect(fs.existsSync(path.join(b.dir, 'later.md'))).toBe(true);
       expect(localTip(b.branch)).toBe(b.head);
       expect(shared.builders).toContainEqual(row);
+    });
+
+    // #2137: a large worktree's removal outran a fixed 30 s limit and was killed part-way.
+    it.skipIf(isWindows)('a slow removal is not given a time limit, and says it is still running', async () => {
+      const b = finished('air-53');
+      const row = rowFor(b);
+      shared.removalDelayMs = 250;
+      expect(await run({ project: row.id }, { removalProgressMs: 50 })).toBe(0);
+      expect(shared.gitLimits).toContainEqual(['worktree remove', null]);
+      expect(shared.gitLimits).toContainEqual(['branch -D', null]);
+      expect(output()).toContain('Removing .builders/air-53…');
+      expect(output()).toMatch(/Still removing \.builders\/air-53 \(\d+ s so far\)…/);
+      expect(fs.existsSync(b.dir)).toBe(false);
     });
 
     it.skipIf(isWindows)('a hold set after the re-check: git refuses (exit 2); after unhold a re-run reuses its own kept folder and completes', async () => {

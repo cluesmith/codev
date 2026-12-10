@@ -82,6 +82,7 @@ import { commandLaunch } from '../../lib/platform/command-launch.js';
 import { agyRespondsToVersion, isRealAgyCli, resolveAgyBin } from './agy-bin.js';
 export { agyRespondsToVersion, isRealAgyCli, resolveAgyBin };
 import { detectProjectIdFromCwd } from '../../lib/worktree-project-id.js';
+import { branchBase, phaseScope, type PhaseScope } from './phase-scope.js';
 
 // Content reference — resolved artifact content with a display label
 interface ContentRef {
@@ -2639,16 +2640,20 @@ function buildImplQuery(
   plan: ContentRef | null,
   planPhase?: string,
   diffRef?: string,
+  scope?: PhaseScope,
 ): string {
-  // Get compact diff summary
+  // Get compact diff summary. A phase review starts where the previous phase was recorded done
+  // (Issue #2135); anything else at the branch's base.
   let diffStat = '';
   let changedFiles: string[] = [];
+  let scopeLines = '';
   try {
-    const defaultBranch = resolveDefaultBranch(workspaceRoot);
-    const ref = diffRef ?? execFileSync('git', ['merge-base', 'HEAD', defaultBranch], { cwd: workspaceRoot, encoding: 'utf-8' }).trim();
+    const ref = diffRef
+      ?? (scope ? (scope.kind === 'phase' ? scope.start : scope.base) : branchBase(workspaceRoot, resolveDefaultBranch(workspaceRoot)));
     const result = getDiffStat(workspaceRoot, ref);
     diffStat = result.stat;
     changedFiles = result.files;
+    if (!diffRef && scope) scopeLines = phaseScopeLines(workspaceRoot, planPhase ?? '', scope);
   } catch {
     // If git diff fails, reviewer will explore filesystem
   }
@@ -2678,6 +2683,7 @@ function buildImplQuery(
 
   if (changedFiles.length > 0) {
     query += `\n## Changed Files (${changedFiles.length} files)\n`;
+    query += scopeLines;
     query += `\`\`\`\n${diffStat}\`\`\`\n`;
     query += `\n### File List\n`;
     query += changedFiles.map(f => `- ${f}`).join('\n');
@@ -2685,8 +2691,12 @@ function buildImplQuery(
     query += `**Read the changed files from disk** to review their actual content. You have full filesystem access.\n`;
     query += `For each file listed above, read it and evaluate the implementation against the spec/plan.\n`;
     query += `\n### Scope is the file list above\n`;
-    query += `The files above are the canonical scope of this PR (three-dot diff against the PR's base, equivalent to GitHub's PR view). `;
-    query += `If this PR targets an integration branch, the file list reflects the diff against that integration branch — not necessarily \`main\`. `;
+    if (!diffRef && scope?.kind === 'phase') {
+      query += `The files above are the canonical scope of this phase's review. `;
+    } else {
+      query += `The files above are the canonical scope of this PR (three-dot diff against the PR's base, equivalent to GitHub's PR view). `;
+      query += `If this PR targets an integration branch, the file list reflects the diff against that integration branch — not necessarily \`main\`. `;
+    }
     query += `Do not flag files outside this list, even if you see other changes in the worktree. `;
     query += `If you compute a diff yourself, use \`git diff <base>...HEAD\` (three-dot) — never two-dot, which over-includes commits the base branch picked up since this branch was created.\n`;
   } else {
@@ -2874,6 +2884,31 @@ function findPRForIssue(workspaceRoot: string, issueId: string): { number: numbe
   return { number: pr.number, headRefName: pr.headRefName, baseRefName: pr.baseRefName };
 }
 
+/** A commit as the prompt names it: its short form. */
+function shortCommit(workspaceRoot: string, commit: string): string {
+  return execFileSync('git', ['rev-parse', '--short', commit], { cwd: workspaceRoot, encoding: 'utf-8' }).trim();
+}
+
+/**
+ * Issue #2135: the lines under a phase review's "Changed Files" heading: whose files they are and
+ * from which commit; for a later phase, how many files earlier phases changed and the command that
+ * lists them (not listed); or, when the phase's start is not known, that this is the whole branch.
+ */
+export function phaseScopeLines(workspaceRoot: string, planPhase: string, scope: PhaseScope): string {
+  const base = shortCommit(workspaceRoot, scope.base);
+  if (scope.kind === 'branch') {
+    return `This is the whole branch's file list, since its base ${base}: where plan phase "${planPhase}" starts is not known (${scope.reason}).\n`;
+  }
+  if (scope.previousPhase === null) {
+    return `These are plan phase "${planPhase}"'s files: changed since the branch's base ${base} (it is the first phase).\n`;
+  }
+  const start = shortCommit(workspaceRoot, scope.start);
+  const earlier = execFileSync('git', ['diff', '--name-only', scope.base, scope.start], { cwd: workspaceRoot, encoding: 'utf-8' })
+    .split('\n').filter(Boolean).length;
+  return `These are plan phase "${planPhase}"'s files: changed since ${start}, where porch recorded plan phase "${scope.previousPhase}" done.\n`
+    + `Earlier phases changed ${earlier} file${earlier === 1 ? '' : 's'}, not listed; \`git diff --stat ${base} ${start}\` lists them.\n`;
+}
+
 /**
  * Resolve query for builder context (auto-detected from porch state)
  */
@@ -2907,7 +2942,11 @@ function resolveBuilderQuery(workspaceRoot: string, type: string, options: Consu
       if (spec) console.error(`Spec: ${spec.label}`);
       if (plan) console.error(`Plan: ${plan.label}`);
       if (options.planPhase) console.error(`Plan phase: ${options.planPhase}`);
-      return buildImplQuery(workspaceRoot, spec, plan, options.planPhase);
+      // Issue #2135: a phase review lists that phase's files, from porch's record.
+      const scope = options.planPhase
+        ? phaseScope(workspaceRoot, path.join(projectState.projectDir, 'status.yaml'), options.planPhase, resolveDefaultBranch(workspaceRoot))
+        : undefined;
+      return buildImplQuery(workspaceRoot, spec, plan, options.planPhase, undefined, scope);
     }
 
     case 'pr': {
@@ -3301,6 +3340,7 @@ export {
   resolveArchitectQuery as _resolveArchitectQuery,
   computePersistentOutputPath as _computePersistentOutputPath,
   getBuilderProjectState as _getBuilderProjectState,
+  resolveBuilderQuery as _resolveBuilderQuery,
   MODEL_CONFIGS as _MODEL_CONFIGS,
   MODEL_ALIASES as _MODEL_ALIASES,
   runAgyConsultation as _runAgyConsultation,

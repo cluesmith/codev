@@ -134,6 +134,23 @@ export interface DashboardState {
   copyOf?: WorkspaceCopyOf | null;
 }
 
+// --- Session process not seen to end (Issue #2176) ---
+
+/**
+ * A terminal Tower stopped whose session process (its shellper) was still running after the
+ * kill: `afx workspace stop` (`sessionProcessesNotEnded` on the deactivate response) and
+ * `DELETE /api/terminals/:id` (the 200 body; 204 when it ended) report it instead of success.
+ */
+export interface SessionProcessNotEnded {
+  terminalId: string;
+  /** The shellper's pid. */
+  pid: number;
+  /** Set by `afx workspace stop`, which knows each terminal's role. */
+  kind?: 'architect' | 'builder' | 'shell';
+  /** The architect's name, or the builder's or shell's id; set with `kind`. */
+  name?: string;
+}
+
 // --- Terminal Entry (returned by tower routes) ---
 
 export interface TerminalEntry {
@@ -219,6 +236,10 @@ export interface OverviewBuilder {
    * Canonical gate name (e.g. "plan-approval") for the gate the builder is
    * blocked on. Use this when calling `porch approve` — `blocked` is a
    * display label and won't match porch's gate keys.
+   *
+   * Spec 1229 (contract 2): a pending, requested gate is not blocking when the forge says its PR
+   * closed, or merged and the gate ended with the merge; `blocked`, `blockedGate`,
+   * `blockedSince` and `prReady` all derive from that one read.
    */
   blockedGate: string | null;
   blockedSince: string | null;
@@ -270,11 +291,39 @@ export interface OverviewBuilder {
    */
   prReady: boolean;
   /**
-   * Spec 2045: the builder's latest PR as porch recorded it, from the LAST entry of `status.yaml`'s
-   * `pr_history` (its `pr_number`, and whether it carries `merged: true`). Optional and additive:
-   * absent or `null` when there is no PR history or its last entry has no number.
+   * Spec 2045: the builder's latest PR, the LAST entry of `status.yaml`'s `pr_history`. Optional and
+   * additive: absent or `null` when there is no PR history or its last entry has no number.
+   *
+   * Spec 1229 (contract 3): `merged` is what the forge says (`state === 'merged'`), read rather than
+   * taken from `pr_history`. Only when the forge's state is not known (`state` absent or
+   * `not checked`) does it fall back to an older porch's `--merged` record in that entry.
    */
-  pr?: { number: number; merged: boolean } | null;
+  pr?: {
+    number: number;
+    merged: boolean;
+    /**
+     * Spec 1229: the PR's state as the forge reported it to Tower: from the open-PR or
+     * recently-merged list Tower already holds, else one `pr-view`. `not checked` is a read that
+     * failed or answered nothing usable, with `reason`. Absent when no read was consulted (a
+     * reader that holds none, such as the machine read on a cold cache).
+     */
+    state?: 'open' | 'merged' | 'closed' | 'not checked';
+    /** Spec 1229: why the state is `not checked`; present only then. */
+    reason?: string;
+  } | null;
+  /**
+   * Spec 1229: the PR-state words beside the builder's gate. With a gate still waiting: `PR state
+   * not checked: <reason>` when its PR's read failed, else null. With no gate waiting because a
+   * merge or close ended it: `PR #N merged` / `PR #N closed`. Absent (an older Tower, or a builder
+   * with no porch file) and `null` both mean none.
+   */
+  gatePrNote?: string | null;
+  /**
+   * Spec 1229: the PR the builder's `pr` gate decides: the gate's recorded `pr`, else the last
+   * `pr_history` entry (the PR that gate is, or will be, asked for); null when there is neither.
+   * Absent from an older Tower, which does not judge gates by their PR.
+   */
+  prGatePr?: number | null;
   /**
    * Spec 1313: count of currently-held mailbox rows addressed to THIS builder (its
    * `roleId`). Optional — `undefined` (or absent) means none held, so existing
@@ -386,6 +435,12 @@ export interface OverviewData {
    * only, never bodies. Absent from a Tower older than Spec 2104: read it as `{}`.
    */
   heldDetails?: Record<string, string>;
+  /**
+   * Issue #2189: why each agent's mail is held, keyed as `heldDetails` is. One entry per agent
+   * with counted held mail. Metadata only, never bodies. Absent from a Tower older than #2189:
+   * read it as unknown, not as `{}`.
+   */
+  heldReasons?: Record<string, HeldAgentReason>;
   /**
    * Spec 1967: mail from another Tower held for release for recipients in this workspace. It
    * waits for a human's `afx inbox release`, not for an agent, so it is not part of `heldCount`.
@@ -1585,11 +1640,45 @@ export interface PeerLogResponse {
 
 // --- Tunnel (GET /api/tunnel/status) ---
 
+/**
+ * The `lastFailure` a Tower reports while the service refuses its sign-ins as rate limited (issue
+ * #2180). Rate limited is not a state of its own: the Tower is `disconnected` with this failure.
+ * The tunnel client sets it; the status route's notice and the Overview's machine line (issue
+ * #2193) read it.
+ */
+export const RATE_LIMITED_FAILURE = 'auth rejected: rate_limited';
+
 export interface TunnelStatus {
   /** False for a deregistered registration, whose credentials stay on disk (Issue #1871). */
   registered: boolean;
-  state: 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'error';
+  /**
+   * `displaced` (issue #2180): another Tower signed in with this registration; this one waits and
+   * tries again on a slow curve (15 min, 30 min, then every 60), not the normal back-off.
+   */
+  state: 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'displaced' | 'error';
   uptime: number | null;
+  /**
+   * Why the connection is down, while it is: the client's last failure (sanitized), e.g.
+   * {@link RATE_LIMITED_FAILURE}; null once connected. Absent from a Tower that predates it.
+   */
+  lastFailure?: string | null;
+  /**
+   * Issue #2180: connections in a row the service closed within a minute of sign-in, and when the
+   * first signed in (ISO); null while the link is not flapping. Absent from a Tower that predates it.
+   */
+  flapping?: { closes: number; since: string } | null;
+  /**
+   * Issue #2180: since when another Tower's sign-in displaced this one (ISO), and the slow
+   * retries it has made since; null once a connection lasts, or never displaced.
+   */
+  displaced?: { since: string; tries: number } | null;
+  /** When the client tries to connect next (ISO), while it waits to; null otherwise. */
+  nextAttemptAt?: string | null;
+  /**
+   * Issue #2180: what is wrong with the cloud connection, in words and with the remedy (displaced,
+   * rate limited, flapping); null when nothing is. Absent from a Tower that predates it.
+   */
+  notice?: string | null;
   towerId: string | null;
   /** The cloud's slug: the routing identity in `/t/<slug>/` (Issue #1871). */
   towerName: string | null;
@@ -1695,6 +1784,46 @@ export interface ProtocolStats {
  *   human releases it with `afx inbox release`.
  */
 export type HeldMailReason = 'busy' | 'no-profile' | 'no-live-pty' | 'held-for-release';
+
+/**
+ * What Tower knows about a recipient whose mail is held `no-live-pty` (Issue #2182). It comes
+ * from the registry lookup that delivery used. The sdk's `noSessionHold` turns it into words.
+ */
+export interface NoSessionFacts {
+  /**
+   * What the recipient is, from Tower's registry: a `builder` has a builder row or a builder
+   * terminal; a `shell` is a shell terminal (a shell exists only as one); `other` is neither, such
+   * as a shell whose terminal is gone. Only a builder has a resume command.
+   */
+  kind: 'builder' | 'shell' | 'other';
+  /**
+   * Tower's workspace registry still lists a terminal for it, though no live session is behind
+   * it: the session ended without being stopped. False when none is listed: a builder is then
+   * stopped (its terminal closed, or not resumed since a Tower restart).
+   */
+  listed: boolean;
+  /** A builder's command to start it again, `afx spawn <issue|id> --resume`; null for any other. */
+  resume: string | null;
+}
+
+/** Issue #2189: why one agent's counted held mail is held, as `OverviewData.heldReasons` serves it. */
+export interface HeldAgentReason {
+  /** The agent's address name as its mail is addressed (the map's key is this, lowercased). */
+  agent: string;
+  /** The gate's reason on its newest counted held row; null when that row has none. */
+  reason: HeldMailReason | null;
+  /** True when any of its counted held rows has crossed the escalation age. */
+  escalated: boolean;
+  /** For a `no-live-pty` hold: what Tower's registry says about the recipient. Absent otherwise. */
+  session?: NoSessionFacts;
+  /**
+   * For a `no-profile` hold: the recipient's kind, whose harness setting is one of the two fixes;
+   * null when it is neither an architect nor a builder. Absent otherwise. The configured kinds, as
+   * Tower's own lookup types them; an overview is a workspace's, so it never holds the Machine
+   * Manager's mail, which is machine scope.
+   */
+  agentKind?: 'architect' | 'builder' | 'machine-manager' | null;
+}
 
 /**
  * Issue 1450: one currently-*held* mailbox row as `GET /api/inbox` projects it —

@@ -11,12 +11,19 @@ import { getTowerClient } from '../lib/tower-client.js';
 import { checkTower, type TowerCheck } from '../lib/tower-check.js';
 import { getTypeColor } from '../utils/display.js';
 import { currentArchitectName } from '../utils/architect-name.js';
-import { discoverBuilders, type StoredBuilderIdentity } from '../servers/overview.js';
+import {
+  applyGatePrOverlay,
+  discoverBuildersWithStatus,
+  waitingGatePrs,
+  type StoredBuilderIdentity,
+} from '../servers/overview.js';
+import { noProfileHold } from '../servers/gate-profiles.js';
+import { readPrStates } from '../../lib/pr-state-read.js';
 import { gatherBuilderActivity, type BuilderActivity } from '../lib/builder-activity.js';
 import type { Builder } from '../types.js';
-import type { OverviewBuilder, OverviewData } from '@cluesmith/codev-types';
+import type { OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
 import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
-import { firstRunWords } from '@cluesmith/codev-sdk/hold-verdict';
+import { isRecognisedScreen, noSessionHold, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
@@ -90,7 +97,19 @@ interface PorchState {
   phase: string | null;
   /** The human gate the builder is waiting at, and since when. */
   gate: { name: string; since: string | null } | null;
+  /**
+   * Spec 1229: the PR-state words beside the gate (`OverviewBuilder.gatePrNote`): the waiting
+   * gate's `PR state not checked: <reason>`, or with no gate waiting, `PR #N merged` / `closed`.
+   */
+  gatePrNote: string | null;
 }
+
+/** Bound on each forge read `afx status` makes itself, when Tower cannot judge a gate for it (Spec 1229). */
+export const STATUS_PR_READ_MS = 5_000;
+/** Bound on all of those reads together. */
+const STATUS_PR_DEADLINE_MS = 10_000;
+/** Those reads in flight at once. */
+const STATUS_PR_CONCURRENCY = 4;
 
 /**
  * What `afx status` shows for a builder beyond its state.db row (#1893). The
@@ -118,18 +137,46 @@ interface BuilderLiveView {
  * copies of status.yaml go stale (#1229, #1703), so the worktree is the only
  * live source. Reuses the overview's discovery, so `afx status` reads the same
  * file the same way the dashboard does, with or without Tower.
+ *
+ * Spec 1229 (contract 3): a gate is judged by its PR's state. Where Tower's overview row judged it
+ * (a Tower carrying `prGatePr`), its gate and note are used, matched by role id. Otherwise (Tower
+ * down, an older Tower, or a builder Tower does not list) `afx status` reads each waiting gate's PR
+ * itself, once per distinct PR and bounded, and applies the same overlay. Tower being down is not a
+ * failed read; a read that fails or runs past its bound is, and the gate stays waiting with the note.
  */
-function readPorchStates(workspacePath: string, builders: Builder[]): Map<string, PorchState> {
+async function readPorchStates(workspacePath: string, builders: Builder[], overview: OverviewData | null): Promise<Map<string, PorchState>> {
   const stored = new Map<string, StoredBuilderIdentity>(builders.map((b) => [b.worktree, {
     roleId: b.id,
     issueNumber: b.issueNumber != null ? String(b.issueNumber) : null,
     spawnedByArchitect: b.spawnedByArchitect ?? null,
   }]));
+  const judgedByTower = new Map<string, OverviewBuilder>();
+  for (const row of overview?.builders ?? []) {
+    if (row.roleId && row.prGatePr !== undefined) judgedByTower.set(row.roleId.toLowerCase(), row);
+  }
+  const towerRow = (b: OverviewBuilder) => (b.roleId === null ? undefined : judgedByTower.get(b.roleId.toLowerCase()));
+
+  const found = discoverBuildersWithStatus(workspacePath, stored);
+  const local = found.filter(({ builder, parsed }) => parsed !== null && towerRow(builder) === undefined);
+  const numbers = local.flatMap(({ parsed }) => waitingGatePrs(parsed!));
+  if (numbers.length > 0) {
+    const states = await readPrStates(numbers, {
+      workspaceRoot: workspacePath,
+      cwd: workspacePath,
+      perReadMs: STATUS_PR_READ_MS,
+      concurrency: STATUS_PR_CONCURRENCY,
+      deadlineMs: STATUS_PR_DEADLINE_MS,
+    });
+    for (const { builder, parsed } of local) applyGatePrOverlay(builder, parsed!, (n) => states.get(n));
+  }
+
   const byWorktree = new Map<string, PorchState>();
-  for (const found of discoverBuilders(workspacePath, stored)) {
-    byWorktree.set(found.worktreePath, {
-      phase: found.protocolPhase || null,
-      gate: found.blockedGate ? { name: found.blockedGate, since: found.blockedSince } : null,
+  for (const { builder } of found) {
+    const judged = towerRow(builder) ?? builder;
+    byWorktree.set(builder.worktreePath, {
+      phase: builder.protocolPhase || null,
+      gate: judged.blockedGate ? { name: judged.blockedGate, since: judged.blockedSince } : null,
+      gatePrNote: judged.gatePrNote ?? null,
     });
   }
   return byWorktree;
@@ -141,13 +188,13 @@ function readPorchStates(workspacePath: string, builders: Builder[]): Map<string
  * which equals the state.db builder `id` — the key Tower's terminal registry and
  * the mailbox both use. A null overview means Tower could not be asked.
  */
-function buildLiveViews(
+async function buildLiveViews(
   workspacePath: string,
   builders: Builder[],
   overview: OverviewData | null,
   activity: Map<string, BuilderActivity> | null,
-): Map<string, BuilderLiveView> {
-  const porch = readPorchStates(workspacePath, builders);
+): Promise<Map<string, BuilderLiveView>> {
+  const porch = await readPorchStates(workspacePath, builders, overview);
   const fromTower = new Map<string, OverviewBuilder>();
   for (const b of overview?.builders ?? []) {
     if (b.roleId) fromTower.set(b.roleId.toLowerCase(), b);
@@ -156,10 +203,10 @@ function buildLiveViews(
   for (const builder of builders) {
     const live = fromTower.get(builder.id.toLowerCase());
     views.set(builder.id, {
-      porch: porch.get(builder.worktree) ?? { phase: null, gate: null },
+      porch: porch.get(builder.worktree) ?? { phase: null, gate: null, gatePrNote: null },
       terminal: { live: overview ? live !== undefined : null, lastDataAt: live?.lastDataAt ?? null },
       heldCount: live?.heldCount ?? 0,
-      waiting: firstRunWaiting(overview, builder.id),
+      waiting: screenWaiting(live?.agentState) ?? heldScreenWaiting(overview, builder.id),
       activity: activity?.get(builder.id) ?? null,
     });
   }
@@ -167,12 +214,27 @@ function buildLiveViews(
 }
 
 /**
- * Spec 2104 (F1): the words for the harness first-run screen `agent`'s held mail waits on, read
- * from the gate detail on its newest held row (`OverviewData.heldDetails`); null when it names
- * none, or when Tower could not be asked.
+ * Spec 2104 (F1), Issue #2146: the words for the first-run screen or dialog `agent`'s held mail
+ * waits on, read from the gate detail on its newest held row (`OverviewData.heldDetails`); null
+ * when it names none, or when Tower could not be asked.
  */
-function firstRunWaiting(overview: OverviewData | null, agent: string): string | null {
-  return firstRunWords(overview?.heldDetails?.[agent.toLowerCase()]);
+function heldScreenWaiting(overview: OverviewData | null, agent: string): string | null {
+  return recognisedScreenWords(overview?.heldDetails?.[agent.toLowerCase()]);
+}
+
+/**
+ * Issue #2146: the words for the dialog or first-run screen Tower reads on an agent's screen now,
+ * from its served state, mail or no mail; null when it shows none.
+ */
+function screenWaiting(agentState: ServedAgentState | null | undefined): string | null {
+  const detail = agentState?.needsInput;
+  return detail?.kind === 'dialog' ? (detail.summary ?? null) : null;
+}
+
+/** Issue #2146: the words for what architect `name` waits at, from its served state, else its held mail. */
+function architectWaiting(overview: OverviewData | null, name: string): string | null {
+  const served = overview?.architects?.find((a) => (a.name ?? 'main') === name)?.agentState;
+  return screenWaiting(served) ?? heldScreenWaiting(overview, name);
 }
 
 /** `"6m ago"` / `"just now"` for an ISO time; `"unknown"` when it cannot be read. */
@@ -188,10 +250,16 @@ function lastActivityCell(terminal: BuilderLiveView['terminal']): string {
   return ago(terminal.lastDataAt);
 }
 
-function gateCell(gate: PorchState['gate']): string {
-  if (!gate) return chalk.gray('—');
+/**
+ * The Gate column: the waiting gate and its age, with the PR-state words when its PR could not be
+ * read; with no gate waiting because a merge or close ended it, `PR #N merged` / `PR #N closed`.
+ */
+function gateCell(porch: PorchState): string {
+  const { gate, gatePrNote } = porch;
+  if (!gate) return gatePrNote ? chalk.green(gatePrNote) : chalk.gray('—');
   const age = formatAge(gate.since);
-  return chalk.yellow(age ? `${gate.name} (${age})` : gate.name);
+  const cell = age ? `${gate.name} (${age})` : gate.name;
+  return chalk.yellow(gatePrNote ? `${cell} — ${gatePrNote}` : cell);
 }
 
 /**
@@ -200,14 +268,62 @@ function gateCell(gate: PorchState['gate']): string {
  * its composer classifies busy and holds ALL its mail (cron nudges included). `afx status` is
  * the reachable surface that names it and the fix; escalation was previously SSE/log-only.
  * Reuses the overview payload (`heldCount` / `mailboxEscalated`) — no re-derivation.
+ *
+ * Issue #2189: the remedy follows each escalated agent's hold reason (`heldReasons`). A hold with
+ * no running session (`no-live-pty`) gets one line per agent, in the words the owner notice uses
+ * (the sdk's `noSessionHold`). Those lines never name an interrupt, because there is no session to
+ * interrupt. Nor does a `no-profile` hold's line, in the notice's words (`noProfileHold`): no
+ * screen is ever read, so no interrupt delivers it. A screen only a person answers keeps #2146's lines, and any other hold (a stuck
+ * composer) keeps the interrupt line, each judged by its own agent's newest held row, both when
+ * both are held. A Tower older than #2189 serves no reasons, so every escalated hold is read as
+ * before.
  */
-function renderMailboxSummary(heldCount: number, escalated: boolean): void {
+function renderMailboxSummary(heldCount: number, escalated: boolean, overview: OverviewData | null): void {
   if (heldCount === 0) {
     logger.kv('Held messages', chalk.gray('none'));
     return;
   }
   logger.kv('Held messages', escalated ? chalk.yellow(`${heldCount} (escalated)`) : String(heldCount));
-  if (escalated) {
+  if (!escalated) return;
+  const details = overview?.heldDetails ?? {};
+  const reasons = overview?.heldReasons;
+  const held = Object.entries(reasons ?? {}).filter(([, r]) => r.escalated);
+  const noSession = held.filter(([, r]) => r.reason === 'no-live-pty');
+  for (const [, r] of noSession) {
+    // Tower serves the registry's facts with every no-live-pty hold (`withHeldFacts`). One
+    // without them is a contract break, not a stuck composer to offer an interrupt for.
+    if (r.session === undefined) throw new Error(`Tower served a no-live-pty hold for ${printable(r.agent)} without its session facts`);
+    const words = noSessionHold(r.session);
+    const state = words.stuck ? `${chalk.yellow('stuck')}: ${words.state}` : words.state;
+    logger.info(`  ${chalk.cyan(printable(r.agent))}: ${state}. ${words.remedy}.`);
+  }
+  // A no-profile hold: no screen is ever read, so no interrupt can deliver it. Worded as the owner
+  // notice words it, from the agent kind Tower serves with it (`withHeldFacts`).
+  const noProfile = held.filter(([, r]) => r.reason === 'no-profile');
+  for (const [, r] of noProfile) {
+    if (r.agentKind === undefined) throw new Error(`Tower served a no-profile hold for ${printable(r.agent)} without its agent kind`);
+    logger.info(`  ${chalk.cyan(printable(r.agent))}: ${noProfileHold(r.agentKind)}. 'afx inbox' lists them.`);
+  }
+  // The other escalated holds, each by its own agent's newest detail: at a screen, or not (a stuck
+  // composer); both lines when both kinds are held. A Tower older than #2189 serves no reasons, so
+  // every escalated hold is read as before, at a screen if any agent's newest held row is.
+  let atScreen: boolean;
+  let stuck: boolean;
+  if (reasons === undefined) {
+    atScreen = Object.values(details).some((detail) => isRecognisedScreen(detail));
+    stuck = !atScreen;
+  } else {
+    const others = held.filter(([, r]) => r.reason !== 'no-live-pty' && r.reason !== 'no-profile');
+    atScreen = others.some(([key]) => isRecognisedScreen(details[key]));
+    stuck = others.some(([key]) => !isRecognisedScreen(details[key]));
+  }
+  if (atScreen) {
+    // Issue #2146: some wait at a dialog or first-run screen (the ↳ lines name it), where an
+    // interrupt's keys would answer it for the person, so this names no interrupt for them.
+    logger.info('  Messages have been held past their escalation age; some wait at a screen only a person answers (the ↳ lines above).');
+    logger.info(`  A person answers it in that agent's terminal; send it no keys.   ·   Inspect: ${chalk.cyan('afx inbox')}`);
+  }
+  if (stuck) {
     logger.info('  Messages have been held past their escalation age — a stuck composer may be starving delivery.');
     logger.info(`  Inspect: ${chalk.cyan('afx inbox')}   ·   clear a stuck composer: ${chalk.cyan('afx interrupt <id>')}`);
   }
@@ -258,7 +374,7 @@ function renderBuilders(
       ownerCell,
       typeColor(builder.type || 'spec'),
       view.porch.phase ?? chalk.gray('—'),
-      gateCell(view.porch.gate),
+      gateCell(view.porch),
       lastActivityCell(view.terminal),
     ];
     if (showHeld) {
@@ -415,7 +531,7 @@ function emitStatusJson(params: {
     heldForSignIn,
     signInNotChecked,
     ownerFilter: ownerFilter ?? null,
-    architects: architects.map((a) => ({ name: a.name ?? 'main', waiting: firstRunWaiting(overview, a.name ?? 'main') })),
+    architects: architects.map((a) => ({ name: a.name ?? 'main', waiting: architectWaiting(overview, a.name ?? 'main') })),
     builders: visible.map((b) => ({
       id: b.id,
       name: b.name,
@@ -445,6 +561,7 @@ function liveJson(view: BuilderLiveView) {
   return {
     porchPhase: view.porch.phase,
     gate: view.porch.gate,
+    gatePrNote: view.porch.gatePrNote,
     lastActivityAt: view.terminal.lastDataAt,
     terminalLive: view.terminal.live,
     waiting: view.waiting,
@@ -490,7 +607,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
   // session/process activity when asked for (the costly part, so only behind --activity).
   const visible = sortByOwner(filterByOwner(builders, ownerFilter));
   const activity = options.activity ? await gatherBuilderActivity(workspacePath, visible) : null;
-  const views = buildLiveViews(workspacePath, visible, overview, activity);
+  const views = await buildLiveViews(workspacePath, visible, overview, activity);
 
   // Spec 2041: the Machine Manager belongs to the Tower, not to this workspace. A Tower that
   // predates it, or that does not answer, leaves it out.
@@ -609,7 +726,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
             const termId = ` terminal=${termIdValue}`;
             logger.info(`  ${chalk.cyan(name)} (${pid}${port}${termId})`);
             // Spec 2104 (F1): the first-run screen its held mail waits on, by name.
-            const waiting = firstRunWaiting(overview, term.architectName || 'main');
+            const waiting = architectWaiting(overview, term.architectName || 'main');
             if (waiting) logger.info(`    ${chalk.yellow(`↳ ${waiting}`)}`);
           }
         }
@@ -659,7 +776,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       }
       renderHolds(holds);
       logger.blank();
-      renderMailboxSummary(mailboxSummary.heldCount, mailboxSummary.escalated);
+      renderMailboxSummary(mailboxSummary.heldCount, mailboxSummary.escalated, overview);
       // Spec 1967: remote messaging in one line: the switch, peers online, and this
       // workspace's mail held for release and waiting for a peer.
       await renderRemoteMessagingLine(client, overview);

@@ -18,7 +18,7 @@ import type {
   PeerDecisionsRead,
   PeerReadRemote,
 } from '@cluesmith/codev-types';
-import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
+import { describePeerNeedsInput, formatAge } from '@cluesmith/codev-sdk/builder-helpers';
 import { formatBytes } from '../../lib/migration-backup-audit.js';
 import { describeMachineManagerState } from './manager.js';
 
@@ -213,7 +213,8 @@ function builderLine(b: PeerAgentsBuilder): string {
 
 /**
  * The `agents` read as lines for a person: the builders waiting at a human gate first, under
- * "Waiting at a gate", then each workspace with its architects and builders. Pure.
+ * "Waiting at a gate", then the agents that need a person (Issue #2191), under "Needs a person",
+ * then each workspace with its architects and builders. Pure.
  */
 export function renderMachineAgents(read: PeerAgentsRead): string[] {
   const lines: string[] = ['Waiting at a gate'];
@@ -223,6 +224,22 @@ export function renderMachineAgents(read: PeerAgentsRead): string[] {
     const since = b.blockedSince === null ? '' : `, since ${ago(b.blockedSince)}`;
     lines.push(`  ${w.name}: ${b.id} at ${b.blockedGate}${since}`);
   }
+
+  // Issue #2191: worded here, by the reader, from the identifiers the read carries.
+  lines.push('');
+  lines.push('Needs a person');
+  const needing = read.workspaces.flatMap((w) => [
+    ...w.architects.map((a) => ({ w, kind: 'architect', name: a.name, agentState: a.agentState })),
+    ...w.builders.map((b) => ({ w, kind: 'builder', name: b.id, agentState: b.agentState })),
+  ]);
+  let needs = 0;
+  for (const { w, kind, name, agentState } of needing) {
+    // Every agent at needs-input, with or without the detail: an older Tower sends none.
+    if (agentState?.state !== 'needs-input') continue;
+    needs++;
+    lines.push(`  ${w.name}: ${kind} ${name}: ${describePeerNeedsInput(agentState.needsInput)}, since ${ago(agentState.since)}`);
+  }
+  if (needs === 0) lines.push('  none');
 
   lines.push('');
   lines.push('Workspaces');

@@ -46,6 +46,23 @@ The command the builder runs requires `--a-human-explicitly-approved-this`, and 
 load-bearing: a gate message is a notification *to* a human, never a token an agent may spend on
 its own authority.
 
+**The merge comes last, from porch.** At the gate that decides the merge, relay the human's
+approval like any other. The builder records it, runs `porch next`, and merges exactly the head
+porch's merge task names, once `codev check pr` reports `CLEAR` on it. Porch's final record and
+the builder's thread are on that head; after the merge porch records nothing. So no message of
+yours asks the builder to merge ahead of porch, and there is no merge to record.
+
+**SPIR and ASPIR verify before the merge, and ask the human only on request.** After the `pr`
+gate the builder shows the PR's head running and writes what it saw in its thread, every time.
+The human's `verify-approval` is asked only when you ask for it: send the builder the ask with a
+reason, and the builder records it with `porch verify <id> --ask "<reason>"`. Ask for the human's verify when the change's real test is the human's own use of it: something they see or operate.
+
+**A follow-on PR in a finished project** (the interim rule; its full form is #2167). A gate
+decides the PR it was requested for. A PR the builder opens later in the same project has no
+porch gate: it is never shown under the earlier gate or with that gate's age, but as the open
+PR it is, with its own. The builder records it with `porch done <id> --pr <N>`; bring it to the
+human as a merge word like any PR.
+
 ## Integration review — depth matched to risk
 
 **Run `codev check pr <N>` first.** One read-only command collects what you would otherwise
@@ -83,8 +100,8 @@ reaches the human — at every risk tier, Low included:
 AIR and BUGFIX are unchanged: they already review only at the PR, and how deeply you review
 them stays your judgment by the table above.
 
-Post findings as a PR comment, not a terminal message. Then tell the builder to merge — you
-don't merge their work.
+Post findings as a PR comment, not a terminal message. You don't merge their work: once the
+human approves, relay that approval, and the builder merges the head porch's merge task names.
 
 **Fix in place.** Ask for a small adjacent bug to be fixed in the same PR rather than filed. A
 follow-up issue is for work that needs something unavailable now (a device, an owner decision),

@@ -414,38 +414,3 @@ export async function fetchRecentFiles(): Promise<RecentFile[]> {
   return res.json();
 }
 
-// Spec 0097: Tunnel status and control APIs for cloud connection
-export type { TunnelStatus } from '@cluesmith/codev-types';
-import type { TunnelStatus } from '@cluesmith/codev-types';
-
-const ERROR_STATUS: TunnelStatus = {
-  registered: false, state: 'error', uptime: null,
-  towerId: null, towerName: null, serverUrl: null, accessUrl: null,
-};
-
-export async function fetchTunnelStatus(): Promise<TunnelStatus | null> {
-  try {
-    const res = await fetch(apiUrl('api/tunnel/status'), { headers: getAuthHeaders() });
-    if (res.status === 404) return null; // Tunnel not configured
-    if (!res.ok) return ERROR_STATUS; // Server error — distinct from not-registered
-    return res.json();
-  } catch {
-    return ERROR_STATUS; // Network error
-  }
-}
-
-export async function connectTunnel(): Promise<void> {
-  const res = await fetch(apiUrl('api/tunnel/connect'), {
-    method: 'POST',
-    headers: getAuthHeaders(),
-  });
-  if (!res.ok) throw new Error(`Connect failed: ${res.status}`);
-}
-
-export async function disconnectTunnel(): Promise<void> {
-  const res = await fetch(apiUrl('api/tunnel/disconnect'), {
-    method: 'POST',
-    headers: getAuthHeaders(),
-  });
-  if (!res.ok) throw new Error(`Disconnect failed: ${res.status}`);
-}

@@ -152,6 +152,7 @@ export async function towerRegister(
     );
     if (!proceed) {
       logger.info('Registration cancelled.');
+      logger.info("To try this registration's connection again at once instead: afx tower connect --retry");
       return 0;
     }
   }
@@ -342,6 +343,46 @@ async function browserSignIn(serverUrl: string, reauth: boolean | undefined, pas
 }
 
 /**
+ * Issue #2193: `afx tower connect --retry`. The running Tower tries its cloud connection again at
+ * once with the registration it has, keeping its waits; nothing is registered afresh and nothing is
+ * asked. Says how the try ended. Returns the exit status: 1 when the Tower is still not connected.
+ */
+export async function towerRetry(options: { port?: number } = {}): Promise<number> {
+  const config = readCloudConfig();
+  if (!config) {
+    fatal("This Tower is not registered with Codev Cloud, so there is no connection to try again. Run 'afx tower connect' to register it.");
+  }
+  if (config.deregistered_at) {
+    fatal(`Codev Cloud no longer knows this Tower (deregistered ${config.deregistered_at}), so there is no connection to try again. Run 'afx tower connect' to register it again.`);
+  }
+
+  const result = await getTowerClient(options.port).retryTunnel();
+  if (!result.ok) {
+    if (result.status === 0 && result.connectionRefused) {
+      fatal(`No Tower answered (${result.error}). A Tower connects with its registration when it starts: 'afx tower start'.`);
+    }
+    if (result.status === 0) {
+      fatal(`The Tower did not answer in time (${result.error}); 'afx tower status' shows how its connection stands.`);
+    }
+    fatal(result.error ?? `The Tower refused to try again (HTTP ${result.status}).`);
+  }
+
+  const answer = result.data!;
+  if (answer.state === 'connected') {
+    logger.success(answer.tried === false ? 'Already connected to Codev Cloud.' : 'Connected to Codev Cloud.');
+    return 0;
+  }
+  if (answer.state === 'connecting') {
+    logger.info("Still signing in to Codev Cloud; 'afx tower status' shows how it ends.");
+    return 0;
+  }
+  logger.warn(`Not connected to Codev Cloud: ${answer.lastFailure ?? answer.state}.`);
+  if (answer.notice) logger.warn(answer.notice);
+  if (answer.nextAttemptAt) logger.kv('Next attempt', new Date(answer.nextAttemptAt).toLocaleTimeString());
+  return 1;
+}
+
+/**
  * Deregister this tower from codevos.ai.
  */
 export async function towerDeregister(options: { port?: number } = {}): Promise<void> {
@@ -417,6 +458,10 @@ export async function towerCloudStatus(port?: number): Promise<void> {
     logger.kv('Connection', status.state);
     if (status.lastFailure) {
       logger.kv('Last failure', status.lastFailure);
+    }
+    // Issue #2180: displaced, rate limited or flapping, in words with the remedy.
+    if (status.notice) {
+      logger.warn(status.notice);
     }
     if (status.uptime !== null) {
       logger.kv('Uptime', formatUptime(status.uptime));
