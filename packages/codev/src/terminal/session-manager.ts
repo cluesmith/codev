@@ -854,8 +854,10 @@ export class SessionManager extends EventEmitter {
 
   /**
    * Kill a session for good: remove it from the map first, so its auto-restart
-   * cannot relaunch anything, then SIGTERM, wait 5s, SIGKILL if needed.
-   * Cleans up socket file. `id` is the session's map key or its shellper
+   * cannot relaunch anything, then tear down its process tree. On POSIX that
+   * signals every process the teardown recorded (#1813), SIGKILLs what is left
+   * after 5s, and waits up to 7s for all of it; on Windows it kills the tree
+   * through the session's job. Cleans up socket file. `id` is the session's map key or its shellper
    * session id (see `resolveSessionKey`).
    *
    * Resolves true once the shellper process has exited; false when no session
@@ -967,12 +969,16 @@ export class SessionManager extends EventEmitter {
       return false;
     }
     let snapshot: TreeSnapshot = { rootPid: pid, members: [] };
+    // The SIGKILL is for a tree still running after 5s: once the wait sees it gone, it is called off.
+    const escalation = new AbortController();
     try {
-      ({ snapshot } = await killSessionTree(pid, { fallbackToPid: true, escalateAfterMs: 5000 }));
+      ({ snapshot } = await killSessionTree(pid, { fallbackToPid: true, escalateAfterMs: 5000, cancelEscalation: escalation.signal }));
     } catch (err) {
       this.log(`Session ${sessionId}: ${(err as Error).message}`);
     }
-    if (await waitForTreeExit(pid, snapshot, 7000)) return true;
+    const ended = await waitForTreeExit(pid, snapshot, 7000);
+    escalation.abort();
+    if (ended) return true;
     this.log(`Session ${sessionId}: processes still alive 7s after tree teardown of pid=${pid}`);
     return !this.isProcessAlive(pid);
   }

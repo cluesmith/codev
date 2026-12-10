@@ -12,10 +12,10 @@
  *   BEFORE any signal, and the signal goes to the root's group, to each group
  *   a descendant leads, and to each descendant in neither. A descendant is
  *   signalled by its pid only on proof it is of the tree: a second read, just
- *   before the signal, shows it under the root; or it was reparented into a
- *   recorded group and its start time is clearly older than the read (by the
- *   start time's precision), since signalling a process that reused the pid
- *   is the worse error. The SIGKILL escalation, later, needs the start-time
+ *   before the signal, shows it under the root; or it was reparented and its
+ *   start time is clearly older than the read (by the start time's
+ *   precision), since signalling a process that reused the pid is the worse
+ *   error. The SIGKILL escalation, later, needs the start-time
  *   proof. A group signal reaches every member of that group, including one
  *   already reparented out of the tree: the leftover this exists to end. The
  *   descendants are the snapshot `waitForTreeExit` waits on.

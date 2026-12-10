@@ -547,8 +547,12 @@ export class TerminalManager {
     this.sendJson(res, status, { error: code, message } as ErrorResponse);
   }
 
-  /** Kill all sessions and clean up. */
-  shutdown(): void {
+  /**
+   * Kill all sessions and clean up. Resolves once each local session's teardown has signalled:
+   * it reads the process table first (#1813), so Tower awaits it before exiting.
+   */
+  shutdown(): Promise<void> {
+    const teardowns: Promise<void>[] = [];
     for (const session of this.sessions.values()) {
       if (session.shellperBacked) {
         // Shellper-backed sessions survive Tower restart. Detach listeners
@@ -557,12 +561,13 @@ export class TerminalManager {
         session.detachShellper();
         continue;
       }
-      session.kill();
+      teardowns.push(session.kill());
     }
     this.sessions.clear();
     if (this.wss) {
       this.wss.close();
     }
+    return Promise.all(teardowns).then(() => {});
   }
 }
 

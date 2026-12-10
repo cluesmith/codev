@@ -384,44 +384,45 @@ interface PosixMember extends TreeMember {
  * gives it:
  * - a pid that read shows under the root is a process of the tree now, whichever process holds
  *   it: one that took the pid would have to be the tree's own child to be there;
- * - a pid that read shows only as a member of the root's group, or of a group a descendant led
- *   in the first read (one it does not lead itself), was reparented out of the tree. A group's id
- *   is not reused while the group has members, so that membership ties it to the tree, but
- *   whether the pid still names the recorded process rests on its start time: it must be older
- *   than the moment the first read began by at least START_TIME_PRECISION_MS. A process that
- *   took the pid started after the read, and a start time that can read up to that much early
- *   cannot tell such a process from one that started in the same second as the read. A younger
- *   one is reached only through a signalled group. Leading a group of its own id ties nothing:
- *   a process that took the pid may have started a new group.
+ * - a pid that read shows outside the tree was reparented: as a member of the root's group or
+ *   of a group a descendant led in the first read, or leading a group of its own id (an
+ *   intermediate parent exited between the reads). Whether the pid still names the recorded
+ *   process then rests on its start time: it must be older than the moment the first read began
+ *   by at least START_TIME_PRECISION_MS. A process that took the pid started after the read, and
+ *   a start time that can read up to that much early cannot tell such a process from one that
+ *   started in the same second as the read. A younger one is reached only through a signalled
+ *   group, never by its pid.
  * The same start-time test decides the escalation, later, when no read can show the tree: only
  * a member whose start time proves its identity is SIGKILLed by its pid (see `escalateTree`).
- * One the second read shows outside the tree, leading a group of its own id, is recorded but
- * never signalled by its pid: it may be the descendant reparented, or a process that took the
- * pid. A descendant whose start time cannot be read (it exited), or that the second read shows
- * nowhere or in no recorded group, is not recorded. Every recorded one is in the snapshot, so
- * the caller's wait reports it if it survives.
+ * A descendant whose start time cannot be read (it exited), or that the second read shows
+ * nowhere, or outside the tree in a group neither recorded nor its own, is not recorded. Every
+ * recorded one is in the snapshot, so the caller's wait reports it if it survives.
  */
-async function recordDescendants(rootPid: number, opts: KillSessionTreeOptions): Promise<PosixMember[]> {
+async function recordDescendants(rootPid: number, opts: KillSessionTreeOptions): Promise<{ members: PosixMember[]; rootStart: number | null }> {
   const readTable = opts.groupTable ?? readGroupTable;
   const readAt = Date.now();
   const found = descendantsIn(await readTable(), rootPid);
-  if (found.length === 0) return [];
-  const starts = await startTimesOf(found.map((row) => row.pid), opts.startTime);
+  // An escalation checks the root against its start time too, read in the same batch.
+  const escalating = opts.escalateAfterMs !== undefined;
+  if (found.length === 0 && !escalating) return { members: [], rootStart: null };
+  const starts = await startTimesOf([...(escalating ? [rootPid] : []), ...found.map((row) => row.pid)], opts.startTime);
+  const rootStart = escalating ? (starts.get(rootPid) ?? null) : null;
+  if (found.length === 0) return { members: [], rootStart };
   const again = await readTable();
   const stillUnder = new Set(descendantsIn(again, rootPid).map((row) => row.pid));
   const groups = new Set([rootPid, ...found.filter((row) => row.pgid === row.pid).map((row) => row.pid)]);
   const groupNow = new Map(again.map((row) => [row.pid, row.pgid]));
-  return found.flatMap((row) => {
+  const members = found.flatMap((row): PosixMember[] => {
     const started = starts.get(row.pid) ?? null;
     const pgidNow = groupNow.get(row.pid);
     const under = stillUnder.has(row.pid);
     const inGroup = pgidNow !== undefined && pgidNow !== row.pid && groups.has(pgidNow);
     const leadsOwn = pgidNow !== undefined && pgidNow === row.pid;
     if (started === null || !(under || inGroup || leadsOwn)) return [];
-    if (!under && !inGroup) return [{ pid: row.pid, pgid: row.pgid, creationTime: started, signalled: false, identified: false }];
     const identified = started + START_TIME_PRECISION_MS <= readAt;
     return [{ pid: row.pid, pgid: row.pgid, creationTime: started, signalled: under || identified, identified }];
   });
+  return { members, rootStart };
 }
 
 /** Signals a stopped process acts on only once it is continued (all but these three). */
@@ -464,7 +465,12 @@ function signalTree(rootPid: number, members: readonly PosixMember[], signal: No
  * than the recorded one. A member whose pid now belongs to another process is left alone, and
  * one not identified (under a second old at the read) is reached only through the root's group.
  */
-async function escalateTree(rootTarget: number | undefined, members: readonly PosixMember[], opts: KillSessionTreeOptions): Promise<void> {
+async function escalateTree(
+  rootTarget: number | undefined,
+  rootStart: number | null,
+  members: readonly PosixMember[],
+  opts: KillSessionTreeOptions,
+): Promise<void> {
   const kill = opts.kill ?? defaultKill;
   const send = (target: number): void => {
     try {
@@ -473,19 +479,26 @@ async function escalateTree(rootTarget: number | undefined, members: readonly Po
       // Already dead
     }
   };
-  // The root is SIGKILLed only as its first signal reached it: a group that signal could not
-  // reach is no evidence of anything.
-  if (rootTarget !== undefined) send(rootTarget);
-  const answering = members.filter((m) => {
-    if (!m.identified) return false;
+  const answers = (pid: number): boolean => {
     try {
-      kill(m.pid, 0);
+      kill(pid, 0);
       return true;
     } catch {
       return false;
     }
-  });
-  const starts = await startTimesOf(answering.map((m) => m.pid), opts.startTime);
+  };
+  // The root is SIGKILLed only as its first signal reached it: a group that signal could not
+  // reach is no evidence of anything. Nor is it when its pid now names a process that started
+  // at another time: the root exited, its group emptied, and the pid was taken. A root that is
+  // gone leaves a group id no one can take while that group has members.
+  const rootPid = rootTarget === undefined ? undefined : Math.abs(rootTarget);
+  const rootAnswers = rootPid !== undefined && rootStart !== null && answers(rootPid);
+  const answering = members.filter((m) => m.identified && answers(m.pid));
+  const starts = await startTimesOf([...(rootAnswers ? [rootPid] : []), ...answering.map((m) => m.pid)], opts.startTime);
+  if (rootTarget !== undefined) {
+    const rootNow = rootAnswers ? (starts.get(rootPid!) ?? null) : null;
+    if (rootNow === null || rootNow === rootStart) send(rootTarget);
+  }
   answering.forEach((member) => {
     if (starts.get(member.pid) !== member.creationTime) return;
     if (member.pgid === member.pid) send(-member.pid);
@@ -511,9 +524,10 @@ export class TreeTableUnreadableError extends Error {
 
 async function killPosixTree(rootPid: number, opts: KillSessionTreeOptions): Promise<KillSessionTreeResult> {
   let members: PosixMember[] = [];
+  let rootStart: number | null = null;
   let unread: Error | null = null;
   try {
-    members = await recordDescendants(rootPid, opts);
+    ({ members, rootStart } = await recordDescendants(rootPid, opts));
   } catch (err) {
     unread = err as Error;
   }
@@ -522,7 +536,7 @@ async function killPosixTree(rootPid: number, opts: KillSessionTreeOptions): Pro
   const rootTarget = reached.find((target) => target === -rootPid || target === rootPid);
   if (signaled && opts.escalateAfterMs !== undefined && !opts.cancelEscalation?.aborted) {
     const escalation = setTimeout(() => {
-      escalateTree(rootTarget, members, opts).catch(() => {
+      escalateTree(rootTarget, rootStart, members, opts).catch(() => {
         // A start time that cannot be read leaves that member alone; the caller's wait reports it
       });
     }, opts.escalateAfterMs);
