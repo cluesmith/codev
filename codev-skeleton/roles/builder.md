@@ -91,7 +91,9 @@ the slash are what that Tower says. Reply with the command on its last line.
 
 `afx peer on`, `afx peer grant` and `afx inbox release` let another machine write into an agent's
 prompt, so each is a human's decision. Don't run one on your own initiative; when your architect
-relays a human's decision to, run it with `--a-human-explicitly-approved-this`.
+relays a human's decision to, run it with `--a-human-explicitly-approved-this`. The account's
+coordinator question is a person's alone: never answer it at `afx tower connect`, pass
+`--allow-coordinator` or `--deny-coordinator`, or run `afx peer coordinator allow`.
 
 ## Waiting on external work
 

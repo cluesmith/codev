@@ -44,7 +44,8 @@ const WS = '/work/codev';
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
 function read(call: Parameters<typeof classifyRelayAnswer>[0], relayStated = true, kind: PeerRequestKind = 'message'): ClassifiedAnswer {
-  return classifyRelayAnswer(call, { kind, relayStated });
+  // A query here is discovery's (Spec 2125: a query names what it expects back).
+  return classifyRelayAnswer(call, kind === 'query' ? { kind, expect: 'addresses', relayStated } : { kind, relayStated });
 }
 
 /** R's answer (status 200). */

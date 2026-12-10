@@ -31,16 +31,21 @@ import {
   encodeDiscoveryAnswer,
   encodeMessagePayload,
   encodeQueryPayload,
+  encodeReadAnswer,
   encodeReceiverAnswer,
   encodeSwitchStateReport,
+  isRoleList,
   isWireAddress,
+  listingCoordinator,
   normalizeRemoteBody,
   prepareRemoteBody,
   printableDetail,
   readMessagePayload,
   readPeerListing,
+  readPageJson,
   readQueryPayload,
   readRelayRequestHeaders,
+  statementRoles,
   verifyRelayedRequest,
   type RelayCallResult,
 } from '../peer/contract.js';
@@ -91,7 +96,9 @@ function forwarded(body: Uint8Array, statementText: string, secret: Uint8Array =
 // ---------------------------------------------------------------------------
 
 describe('statement field rules', () => {
-  const inside: Record<keyof PeerStatement, unknown[]> = {
+  /** The fields every statement carries; `fromTowerRoles` (Spec 2125) is optional and has its own rule. */
+  type RequiredField = Exclude<keyof PeerStatement, 'fromTowerRoles'>;
+  const inside: Record<RequiredField, unknown[]> = {
     v: [1, 2, 9007199254740991],
     kind: ['message', 'query'],
     toTowerId: ['a', 'A'.repeat(64), 'abc_-09'],
@@ -106,7 +113,7 @@ describe('statement field rules', () => {
     statementId: ['AAECAwQFBgcICQoLDA0ODw', '-_-_-_-_-_-_-_-_-_-_-_'],
     payloadSha256: ['0'.repeat(64), 'f'.repeat(64)],
   };
-  const outside: Record<keyof PeerStatement, unknown[]> = {
+  const outside: Record<RequiredField, unknown[]> = {
     v: [0, -1, 1.5, '1', null, 9007199254740992],
     kind: ['Message', '', 'queries', null],
     toTowerId: ['', 'A'.repeat(65), 'a.b', 'a b', 1],
@@ -140,7 +147,7 @@ describe('statement field rules', () => {
     ]);
   });
 
-  for (const field of Object.keys(inside) as Array<keyof PeerStatement>) {
+  for (const field of Object.keys(inside) as RequiredField[]) {
     it(`${field}: accepts values just inside its rule and refuses values just outside`, () => {
       for (const value of inside[field]) expect(STATEMENT_FIELD_RULES[field](value), String(value)).toBe(true);
       for (const value of outside[field]) expect(STATEMENT_FIELD_RULES[field](value), String(value)).toBe(false);
@@ -343,6 +350,34 @@ describe("R's checks, steps 1 to 7", () => {
     expect(verifyRelayedRequest(forwarded(body, separate)).verdict).toBe('verified');
   });
 
+  it('reads fromTowerRoles (Spec 2125, C-4): optional, kept as given when it fits, not verified at step 4 when not', () => {
+    const verify = (roles: unknown) => verifyRelayedRequest(forwarded(body, JSON.stringify(statementFor(body, { fromTowerRoles: roles }))));
+
+    const absent = verifyRelayedRequest(forwarded(body, goodStatement));
+    if (absent.verdict !== 'verified') throw new Error('expected verified');
+    expect(absent.statement).not.toHaveProperty('fromTowerRoles');
+    expect(statementRoles(absent.statement)).toEqual([]);
+
+    const coordinator = verify(['observer', 'coordinator']);
+    if (coordinator.verdict !== 'verified') throw new Error('expected verified');
+    expect(coordinator.statement.fromTowerRoles).toEqual(['observer', 'coordinator']);
+    expect(statementRoles(coordinator.statement)).toEqual(['coordinator']);
+
+    const none = verify([]);
+    if (none.verdict !== 'verified') throw new Error('expected verified');
+    expect(none.statement.fromTowerRoles).toEqual([]);
+    expect(statementRoles(none.statement)).toEqual([]);
+
+    // A present value outside the rule fails step 4, and the record still learns the sending Tower.
+    for (const roles of [null, 'coordinator', {}, ['coordinator', 'coordinator'], ['Coordinator'], [1]]) {
+      expect(verify(roles), JSON.stringify(roles)).toEqual({
+        verdict: 'not-verified',
+        step: 4,
+        fromTowerId: '01JMBP000000000000000000AA',
+      });
+    }
+  });
+
   it('step 3: statement bytes that are not UTF-8, or start with a byte-order mark, are not a JSON object', () => {
     const invalidUtf8 = new Uint8Array([...utf8(goodStatement.slice(0, -1)), 0xff, 0x7d]);
     const withBom = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8(goodStatement)]);
@@ -525,12 +560,48 @@ describe('the payload', () => {
     if (!encoded.ok) throw new Error('refused');
     expect(Buffer.from(encoded.bytes).toString('utf8')).toBe(`{"sentAt":${NOW},"what":"addresses"}`);
     expect(readQueryPayload(encoded.bytes, NOW)).toEqual({ ok: true, payload: { sentAt: NOW, what: 'addresses' } });
-    expect(readQueryPayload(utf8(`{"sentAt":${NOW},"what":"agents"}`), NOW)).toEqual({ ok: false, reason: 'malformed' });
+    expect(readQueryPayload(utf8(`{"sentAt":${NOW},"what":"processes"}`), NOW)).toEqual({ ok: false, reason: 'malformed' });
     expect(readQueryPayload(utf8(`{"what":"addresses"}`), NOW)).toEqual({ ok: false, reason: 'malformed' });
     expect(readQueryPayload(utf8(`{"sentAt":${NOW + 300_001},"what":"addresses"}`), NOW)).toEqual({
       ok: false,
       reason: 'clock-skew',
     });
+  });
+
+  it("R's step 12 for a read (Spec 2125 section 7): the read, a workspace that is an address component, a cursor", () => {
+    for (const what of ['machine', 'agents', 'decisions'] as const) {
+      const encoded = encodeQueryPayload(NOW, { what, workspace: 'codev' });
+      if (!encoded.ok) throw new Error('refused');
+      expect(Buffer.from(encoded.bytes).toString('utf8')).toBe(`{"sentAt":${NOW},"what":"${what}","workspace":"codev"}`);
+      expect(readQueryPayload(encoded.bytes, NOW)).toEqual({ ok: true, payload: { sentAt: NOW, what, workspace: 'codev' } });
+    }
+    const cursor = 'A'.repeat(512);
+    const paged = encodeQueryPayload(NOW, { what: 'agents', page: cursor });
+    if (!paged.ok) throw new Error('refused');
+    expect(readQueryPayload(paged.bytes, NOW)).toEqual({ ok: true, payload: { sentAt: NOW, what: 'agents', page: cursor } });
+    expect(readQueryPayload(utf8(`{"sentAt":${NOW},"what":"machine"}`), NOW)).toEqual({ ok: true, payload: { sentAt: NOW, what: 'machine' } });
+
+    const malformed = [
+      // Discovery names no workspace and no page.
+      `{"sentAt":${NOW},"what":"addresses","workspace":"codev"}`,
+      `{"sentAt":${NOW},"what":"addresses","page":"AAAA"}`,
+      // A workspace is an address component.
+      `{"sentAt":${NOW},"what":"machine","workspace":""}`,
+      `{"sentAt":${NOW},"what":"machine","workspace":"Codev"}`,
+      `{"sentAt":${NOW},"what":"machine","workspace":"code v"}`,
+      `{"sentAt":${NOW},"what":"machine","workspace":7}`,
+      // A cursor is 1 to 512 base64url characters.
+      `{"sentAt":${NOW},"what":"agents","page":""}`,
+      `{"sentAt":${NOW},"what":"agents","page":"${'A'.repeat(513)}"}`,
+      `{"sentAt":${NOW},"what":"agents","page":"a+b/"}`,
+      `{"sentAt":${NOW},"what":"agents","page":null}`,
+      `{"sentAt":${NOW},"what":"agents","what":"agents"}`,
+    ];
+    for (const text of malformed) expect(readQueryPayload(utf8(text), NOW), text).toEqual({ ok: false, reason: 'malformed' });
+    expect(encodeQueryPayload(NOW, { what: 'machine', workspace: 'Codev' })).toEqual({ ok: false, reason: 'malformed' });
+    expect(encodeQueryPayload(NOW, { what: 'agents', page: 'A'.repeat(513) })).toEqual({ ok: false, reason: 'malformed' });
+    expect(encodeQueryPayload(NOW, { what: 'processes' as 'agents' })).toEqual({ ok: false, reason: 'malformed' });
+    expect(readQueryPayload(utf8(`{"sentAt":${NOW + 300_001},"what":"decisions"}`), NOW)).toEqual({ ok: false, reason: 'clock-skew' });
   });
 
   it('accepts only addresses a payload may carry', () => {
@@ -613,7 +684,7 @@ function encodedAsCall(encoded: { status: number; headers: Record<string, string
 }
 
 const message = { kind: 'message' as const, relayStated: true };
-const query = { kind: 'query' as const, relayStated: true };
+const query = { kind: 'query' as const, expect: 'addresses' as const, relayStated: true };
 
 describe("answers as R writes them", () => {
   it('encodes an answer with v, the outcome header and the JSON media type', () => {
@@ -640,31 +711,70 @@ describe("answers as R writes them", () => {
       { address: { workspace: 'codev', kind: 'architect', name: 'local' }, live: true },
       { address: { workspace: 'codev', kind: 'id', name: 'builder-spir-1940' }, live: false },
     ];
-    const encoded = encodeDiscoveryAnswer(addresses);
+    const encoded = encodeDiscoveryAnswer(addresses, []);
     expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toEqual({
       v: 1,
       outcome: 'answered',
       truncated: false,
       addresses,
+      reads: [],
     });
     expect(classifyRelayAnswer(encodedAsCall(encoded), query)).toMatchObject({
       decidedBy: 'receiver',
       outcome: 'answered',
-      answer: { addresses, truncated: false },
+      answer: { addresses, truncated: false, reads: [] },
     });
   });
 
+  it('carries the reads the asker may make, known names once each in the wire order (Spec 2125)', () => {
+    const encoded = encodeDiscoveryAnswer([], ['decisions', 'machine', 'agents', 'machine']);
+    expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toEqual({
+      v: 1,
+      outcome: 'answered',
+      truncated: false,
+      addresses: [],
+      reads: ['machine', 'agents', 'decisions'],
+    });
+    expect(classifyRelayAnswer(encodedAsCall(encoded), query).answer).toMatchObject({ reads: ['machine', 'agents', 'decisions'] });
+  });
+
+  it("reads a discovery answer's reads: absent from an older receiver, unknown names dropped, a non-list not fitting", () => {
+    const answered = (extra: Record<string, unknown>) =>
+      classifyRelayAnswer(
+        {
+          answered: true,
+          status: 200,
+          contentType: 'application/json',
+          outcomeHeader: 'answered',
+          body: Buffer.from(JSON.stringify({ v: 1, outcome: 'answered', truncated: false, addresses: [], ...extra })),
+        },
+        query,
+      );
+    const older = answered({});
+    expect(older).toMatchObject({ decidedBy: 'receiver', outcome: 'answered' });
+    expect(older.answer).not.toHaveProperty('reads');
+    expect(answered({ reads: ['agents', 'files', 'machine'] }).answer).toMatchObject({ reads: ['machine', 'agents'] });
+    expect(answered({ reads: [] }).answer).toMatchObject({ reads: [] });
+    for (const bad of ['machine', [1], [null], { machine: true }]) {
+      expect(answered({ reads: bad }), JSON.stringify(bad)).toMatchObject({ decidedBy: 'none', outcome: 'unavailable', reason: 'tower-error' });
+    }
+  });
+
   it('leaves out a discovery address that does not fit the address rules, and copies only known fields', () => {
-    const encoded = encodeDiscoveryAnswer([
-      { address: { workspace: 'Codev', kind: 'architect' }, live: true },
-      { address: { workspace: 'codev', kind: 'id', name: 'arch' }, live: true },
-      { address: { workspace: 'codev', kind: 'architect', extra: 'x' } as PeerDiscoveredAddress['address'], live: false },
-    ]);
+    const encoded = encodeDiscoveryAnswer(
+      [
+        { address: { workspace: 'Codev', kind: 'architect' }, live: true },
+        { address: { workspace: 'codev', kind: 'id', name: 'arch' }, live: true },
+        { address: { workspace: 'codev', kind: 'architect', extra: 'x' } as PeerDiscoveredAddress['address'], live: false },
+      ],
+      [],
+    );
     expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toEqual({
       v: 1,
       outcome: 'answered',
       truncated: false,
       addresses: [{ address: { workspace: 'codev', kind: 'architect' }, live: false }],
+      reads: [],
     });
   });
 
@@ -674,7 +784,7 @@ describe("answers as R writes them", () => {
       live: true,
     });
     const untruncatedSize = (list: PeerDiscoveredAddress[]) =>
-      byteLength(JSON.stringify({ v: 1, outcome: 'answered', truncated: false, addresses: list }));
+      byteLength(JSON.stringify({ v: 1, outcome: 'answered', truncated: false, addresses: list, reads: ['machine', 'agents'] }));
     /** Addresses whose untruncated answer is exactly `target` bytes. */
     const exactly = (target: number) => {
       const list: PeerDiscoveredAddress[] = [];
@@ -688,14 +798,18 @@ describe("answers as R writes them", () => {
     };
 
     const fits = exactly(65_536);
-    const atCap = JSON.parse(Buffer.from(encodeDiscoveryAnswer(fits).body).toString('utf8')) as { truncated: boolean; addresses: unknown[] };
+    const atCap = JSON.parse(Buffer.from(encodeDiscoveryAnswer(fits, ['machine', 'agents']).body).toString('utf8')) as {
+      truncated: boolean;
+      addresses: unknown[];
+    };
     expect(atCap).toMatchObject({ truncated: false });
     expect(atCap.addresses).toHaveLength(fits.length);
 
     const over = exactly(65_537);
-    const encoded = encodeDiscoveryAnswer(over);
-    const trimmed = JSON.parse(Buffer.from(encoded.body).toString('utf8')) as { truncated: boolean; addresses: unknown[] };
+    const encoded = encodeDiscoveryAnswer(over, ['machine', 'agents']);
+    const trimmed = JSON.parse(Buffer.from(encoded.body).toString('utf8')) as { truncated: boolean; addresses: unknown[]; reads: string[] };
     expect(trimmed.truncated).toBe(true);
+    expect(trimmed.reads).toEqual(['machine', 'agents']);
     expect(trimmed.addresses.length).toBeLessThan(over.length);
     expect(encoded.body.length).toBeLessThanOrEqual(65_536);
   });
@@ -705,7 +819,7 @@ describe("answers as R writes them", () => {
       address: { workspace: `workspace-${i}`, kind: 'id', name: `builder-spir-${i}-${'x'.repeat(i % 7)}` },
       live: i % 2 === 0,
     }));
-    const encoded = encodeDiscoveryAnswer(addresses);
+    const encoded = encodeDiscoveryAnswer(addresses, []);
     expect(encoded.body.length).toBeLessThanOrEqual(65_536);
     const answer = JSON.parse(Buffer.from(encoded.body).toString('utf8')) as { truncated: boolean; addresses: unknown[] };
     expect(answer.truncated).toBe(true);
@@ -714,6 +828,73 @@ describe("answers as R writes them", () => {
     const oneMore = JSON.stringify({ ...answer, addresses: addresses.slice(0, answer.addresses.length + 1) });
     expect(byteLength(oneMore)).toBeGreaterThan(65_536);
     expect(classifyRelayAnswer(encodedAsCall(encoded), query)).toMatchObject({ outcome: 'answered' });
+  });
+});
+
+describe("a read's answers as R writes them, and busy as a refusal (Spec 2125)", () => {
+  const page = {
+    v: 1 as const,
+    outcome: 'answered' as const,
+    next: null,
+    read: 'decisions' as const,
+    unlisted: 0,
+    decisions: { generatedAt: '2026-12-09T00:00:00.000Z', workspaces: [] },
+  };
+
+  it('writes the envelope first, then the read, as one page', () => {
+    expect(readPageJson(page)).toBe(
+      '{"v":1,"outcome":"answered","read":"decisions","next":null,"unlisted":0,"decisions":{"generatedAt":"2026-12-09T00:00:00.000Z","workspaces":[]}}',
+    );
+    const encoded = encodeReadAnswer(page);
+    expect(encoded.headers).toEqual({ 'content-type': 'application/json', [PEER_HEADER.outcome]: 'answered' });
+    expect(Buffer.from(encoded.body).toString('utf8')).toBe(readPageJson(page));
+  });
+
+  it('throws rather than send a page past the answer cap', () => {
+    const big = { ...page, decisions: { generatedAt: page.decisions.generatedAt, workspaces: [{ path: 'x'.repeat(70_000) }] } };
+    expect(() => encodeReadAnswer(big as unknown as typeof page)).toThrow();
+  });
+
+  it('refuses a read busy with retryAfterSec, which S reads as the receiver\'s refusal of a query only', () => {
+    const encoded = encodeReceiverAnswer({ outcome: 'refused', reason: 'busy', retryAfterSec: 10, detail: 'too slow' });
+    expect(JSON.parse(Buffer.from(encoded.body).toString('utf8'))).toEqual({
+      v: 1,
+      outcome: 'refused',
+      reason: 'busy',
+      retryAfterSec: 10,
+      detail: 'too slow',
+    });
+    expect(classifyRelayAnswer(encodedAsCall(encoded), { ...query, expect: 'agents' })).toEqual({
+      decidedBy: 'receiver',
+      status: 200,
+      outcome: 'refused',
+      reason: 'busy',
+      answer: { v: 1, outcome: 'refused', reason: 'busy', retryAfterSec: 10, detail: 'too slow' },
+      size: encoded.body.length,
+    });
+    // A message is never refused busy: S cannot take that as final, so it is a fault of the Tower.
+    expect(classifyRelayAnswer(encodedAsCall(encoded), message)).toMatchObject({ decidedBy: 'none', reason: 'tower-error' });
+  });
+
+  it('keeps busy a held reason for a message, with no retryAfterSec', () => {
+    const held = encodeReceiverAnswer({ outcome: 'held', reason: 'busy' });
+    expect(classifyRelayAnswer(encodedAsCall(held), message)).toMatchObject({
+      decidedBy: 'receiver',
+      outcome: 'held',
+      reason: 'busy',
+      answer: { v: 1, outcome: 'held', reason: 'busy' },
+    });
+    const stray = classifyRelayAnswer(answered(200, { v: 1, outcome: 'held', reason: 'busy', retryAfterSec: 10 }), message);
+    expect(stray.answer).toEqual({ v: 1, outcome: 'held', reason: 'busy' });
+  });
+
+  it('types busy with retryAfterSec, and retryAfterSec with no other refusal but rate-limited', () => {
+    // @ts-expect-error a busy refusal says when to ask again
+    const noRetry: Parameters<typeof encodeReceiverAnswer>[0] = { outcome: 'refused', reason: 'busy' };
+    expect(noRetry.outcome).toBe('refused');
+    // @ts-expect-error `retryAfterSec` goes only with `rate-limited` and `busy`
+    const stray: Parameters<typeof encodeReceiverAnswer>[0] = { outcome: 'refused', reason: 'too-large', retryAfterSec: 3 };
+    expect(stray.outcome).toBe('refused');
   });
 });
 
@@ -737,7 +918,7 @@ describe('answers as S reads them: who decided, and what', () => {
 
   for (const relayStated of [false, true]) {
     for (const kind of ['message', 'query'] as const) {
-      const context = { kind, relayStated };
+      const context = kind === 'query' ? { kind, expect: 'addresses' as const, relayStated } : { kind, relayStated };
       const when = `${kind}, relay ${relayStated ? 'stated' : 'never stated'}`;
 
       it(`${when}: each of C's statuses with the body is C's decision, as section 6's table says`, () => {
@@ -806,6 +987,7 @@ describe('answers as S reads them: who decided, and what', () => {
             outcome: 'unavailable',
             reason: 'tower-error',
             answer: null,
+            size: (call as { body: Uint8Array }).body.length,
           });
         }
       });
@@ -837,13 +1019,15 @@ describe('answers as S reads them: who decided, and what', () => {
     ];
     for (const relayStated of [false, true]) {
       for (const body of answers) {
-        const result = classifyRelayAnswer(answered(200, body), { kind: 'message', relayStated });
+        const call = answered(200, body);
+        const result = classifyRelayAnswer(call, { kind: 'message', relayStated });
         expect(result, JSON.stringify(body)).toEqual({
           decidedBy: 'receiver',
           status: 200,
           outcome: body.outcome,
           reason: 'reason' in body ? body.reason : null,
           answer: body,
+          size: (call as { body: Uint8Array }).body.length,
         });
       }
     }
@@ -937,6 +1121,99 @@ describe('answers as S reads them: who decided, and what', () => {
     expect(classifyRelayAnswer(answered(200, noLive), query).reason).toBe('tower-error');
   });
 
+  describe("Spec 2125: an answered body is read by what the query expects", () => {
+    const agents = { kind: 'query' as const, expect: 'agents' as const, relayStated: true };
+    const object = { generatedAt: '2026-12-09T09:00:00.000Z', workspaces: [] };
+    const page = { v: 1, outcome: 'answered', read: 'agents', next: null, unlisted: 0, agents: object };
+
+    it("takes a read's page envelope into page, its object unchecked, with the answer's size", () => {
+      const call = answered(200, { ...page, extra: 'dropped', agents: { ...object, unknown: 'kept for reads.ts to drop' } });
+      expect(classifyRelayAnswer(call, agents)).toEqual({
+        decidedBy: 'receiver',
+        status: 200,
+        outcome: 'answered',
+        reason: null,
+        answer: null,
+        page: { read: 'agents', next: null, unlisted: 0, object: { ...object, unknown: 'kept for reads.ts to drop' } },
+        size: (call as { body: Uint8Array }).body.length,
+      });
+      const encoded = encodeReadAnswer({ v: 1, outcome: 'answered', next: 'c_9-Z', read: 'agents', unlisted: 3, agents: object });
+      expect(classifyRelayAnswer(encodedAsCall(encoded), agents).page).toEqual({ read: 'agents', next: 'c_9-Z', unlisted: 3, object });
+    });
+
+    it('refuses as tower-error an envelope that does not fit: the read asked, the cursor, the count, the object', () => {
+      const misfits: Array<[string, Record<string, unknown>]> = [
+        ['another read', { ...page, read: 'machine', machine: object }],
+        ['no read', { ...page, read: undefined }],
+        ['no next', { ...page, next: undefined }],
+        ['an empty cursor', { ...page, next: '' }],
+        ['a cursor outside base64url', { ...page, next: 'a+b/' }],
+        ['a cursor over 512 characters', { ...page, next: 'a'.repeat(513) }],
+        ['no unlisted', { ...page, unlisted: undefined }],
+        ['a negative unlisted', { ...page, unlisted: -1 }],
+        ['a fractional unlisted', { ...page, unlisted: 1.5 }],
+        ['no object', { ...page, agents: undefined }],
+        ['a list for the object', { ...page, agents: [] }],
+        ['null for the object', { ...page, agents: null }],
+        ["a discovery answer to a read", { v: 1, outcome: 'answered', truncated: false, addresses: [] }],
+      ];
+      for (const [name, body] of misfits) {
+        expect(classifyRelayAnswer(answered(200, body, 'answered'), agents), name).toMatchObject({
+          decidedBy: 'none',
+          outcome: 'unavailable',
+          reason: 'tower-error',
+          answer: null,
+        });
+      }
+      expect(classifyRelayAnswer(answered(200, { ...page, next: 'a'.repeat(512) }), agents).page?.next).toHaveLength(512);
+    });
+
+    it("reads a discovery answer exactly as before when it expects addresses, and a read's page there does not fit", () => {
+      const discovery = { v: 1, outcome: 'answered', truncated: true, addresses: [], reads: ['agents'] };
+      expect(classifyRelayAnswer(answered(200, discovery), query)).toEqual({
+        decidedBy: 'receiver',
+        status: 200,
+        outcome: 'answered',
+        reason: null,
+        answer: discovery,
+        size: Buffer.byteLength(JSON.stringify(discovery)),
+      });
+      expect(classifyRelayAnswer(answered(200, page), query)).toMatchObject({ decidedBy: 'none', reason: 'tower-error' });
+    });
+
+    it('takes busy from a read only: a discovery query or a message refused busy does not fit', () => {
+      const busy = { v: 1, outcome: 'refused', reason: 'busy', retryAfterSec: 10 };
+      expect(classifyRelayAnswer(answered(200, busy), agents)).toMatchObject({ decidedBy: 'receiver', reason: 'busy', answer: busy });
+      for (const [name, context] of [
+        ['discovery', query],
+        ['a message', message],
+      ] as const) {
+        expect(classifyRelayAnswer(answered(200, busy), context), name).toMatchObject({ decidedBy: 'none', outcome: 'unavailable', reason: 'tower-error', answer: null });
+      }
+    });
+
+    it("reads a read's refusals as any query's", () => {
+      for (const body of [
+        { v: 1, outcome: 'refused', reason: 'no-grant', detail: 'needs the read capability' },
+        { v: 1, outcome: 'refused', reason: 'malformed' },
+        { v: 1, outcome: 'refused', reason: 'no-such-agent', detail: 'No workspace here answers to w' },
+        { v: 1, outcome: 'refused', reason: 'rate-limited', retryAfterSec: 30 },
+        { v: 1, outcome: 'not-verified' },
+      ]) {
+        expect(classifyRelayAnswer(answered(200, body), agents), JSON.stringify(body)).toMatchObject({ decidedBy: 'receiver', answer: body });
+      }
+      expect(classifyRelayAnswer(answered(503, { v: 1, outcome: 'unavailable', reason: 'tower-offline' }), agents)).toMatchObject({
+        decidedBy: 'cloud',
+        reason: 'tower-offline',
+      });
+    });
+
+    it('a query that names nothing it expects is a fault of this Tower, never a guess', () => {
+      const unnamed = { kind: 'query', relayStated: true } as unknown as Parameters<typeof classifyRelayAnswer>[1];
+      expect(() => classifyRelayAnswer(answered(200, page), unnamed)).toThrow(/a query must name what it expects back/);
+    });
+  });
+
   it('makes a detail safe to print: no control or invisible characters, at most 500 characters', () => {
     const hostile = `ok${cp(0x1b)}[2J${cp(0x0a)}line${cp(0x2028)}${cp(0x202e)}rev${cp(0x200b)}`;
     expect(printableDetail(hostile)).toBe('ok[2Jlinerev');
@@ -972,6 +1249,24 @@ function listingWith(path: string, value: unknown): Record<string, unknown> {
 }
 
 const listingBytes = (value: unknown) => utf8(typeof value === 'string' ? value : JSON.stringify(value));
+
+describe("the role rule (Spec 2125, C-4 and C-5)", () => {
+  it('admits up to 8 distinct role names of 1 to 32 characters, lower-case and starting with a letter', () => {
+    const eight = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'coordinator'];
+    for (const roles of [[], ['coordinator'], eight, ['r' + 'o'.repeat(31)], ['a-1'], ['observer', 'coordinator']]) {
+      expect(isRoleList(roles), JSON.stringify(roles)).toBe(true);
+    }
+  });
+
+  it('refuses anything else: not a list, 9 roles, a repeat, a non-string, and a name outside the pattern', () => {
+    const nine = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
+    const outside = [
+      undefined, null, 'coordinator', {}, nine, ['coordinator', 'coordinator'], [1], [null], [['coordinator']],
+      [''], ['Coordinator'], ['1a'], ['-a'], ['a_b'], ['a b'], ['r' + 'o'.repeat(32)], [`co${cp(0x200b)}ordinator`],
+    ];
+    for (const roles of outside) expect(isRoleList(roles), JSON.stringify(roles)).toBe(false);
+  });
+});
 
 describe('the listing, read strictly (section 3)', () => {
   it('reads a listing that fits, leaving out the fields it does not know', () => {
@@ -1009,6 +1304,52 @@ describe('the listing, read strictly (section 3)', () => {
     ['towers.0.slug', 'ana-s-mbp', "towers[0].slug repeats this Tower's or another entry's"],
   ])('refuses %s set to %j, naming the field', (path, value, problem) => {
     expect(readPeerListing(listingBytes(listingWith(path, value)))).toEqual({ ok: false, problem });
+  });
+
+  it('reads roles on self and on each entry (Spec 2125, C-5), keeping an absent field absent', () => {
+    const withRoles = { ...LISTING, self: { ...LISTING.self, roles: [] }, towers: [{ ...LISTING.towers[0], roles: ['observer', 'coordinator'] }] };
+    const read = readPeerListing(listingBytes(withRoles));
+    expect(read).toEqual({ ok: true, listing: withRoles });
+    if (!read.ok) throw new Error('expected a listing');
+    expect(listingCoordinator(read.listing)).toEqual({ towerId: '01JDEVVM0000000000000000AA', slug: 'devvm' });
+
+    const without = readPeerListing(listingBytes(LISTING));
+    if (!without.ok) throw new Error('expected a listing');
+    expect(without.listing.self).not.toHaveProperty('roles');
+    expect(without.listing.towers[0]).not.toHaveProperty('roles');
+    expect(listingCoordinator(without.listing)).toBeNull();
+
+    const self = readPeerListing(listingBytes(listingWith('self.roles', ['coordinator'])));
+    if (!self.ok) throw new Error('expected a listing');
+    expect(listingCoordinator(self.listing)).toBe('self');
+  });
+
+  it.each([
+    ['self.roles', null, 'self.roles is not a list of roles'],
+    ['self.roles', ['Coordinator'], 'self.roles is not a list of roles'],
+    ['towers.0.roles', 'coordinator', 'towers[0].roles is not a list of roles'],
+    ['towers.0.roles', ['coordinator', 'coordinator'], 'towers[0].roles is not a list of roles'],
+  ])('refuses %s set to %j (Spec 2125, C-5)', (path, value, problem) => {
+    expect(readPeerListing(listingBytes(listingWith(path, value)))).toEqual({ ok: false, problem });
+  });
+
+  it('refuses a listing naming two coordinators, self included (Spec 2125, C-5)', () => {
+    const selfAndEntry = { ...LISTING, self: { ...LISTING.self, roles: ['coordinator'] }, towers: [{ ...LISTING.towers[0], roles: ['coordinator'] }] };
+    expect(readPeerListing(listingBytes(selfAndEntry))).toEqual({
+      ok: false,
+      problem: 'towers[0].roles names a second coordinator in one listing',
+    });
+    const twoEntries = {
+      ...LISTING,
+      towers: [
+        { ...LISTING.towers[0], roles: ['coordinator'] },
+        { ...LISTING.towers[0], towerId: '01JBLDBX0000000000000000AA', slug: 'buildbox', roles: ['coordinator'] },
+      ],
+    };
+    expect(readPeerListing(listingBytes(twoEntries))).toEqual({
+      ok: false,
+      problem: 'towers[1].roles names a second coordinator in one listing',
+    });
   });
 
   it('refuses two entries for one Tower, and a name listed twice', () => {

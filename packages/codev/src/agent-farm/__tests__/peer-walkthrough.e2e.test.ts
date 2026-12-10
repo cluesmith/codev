@@ -43,7 +43,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { makeWorkspace, runCli, startTwoTowers, type CliAgent, type CliRun, type HarnessTower, type TwoTowers } from './helpers/two-towers.js';
+import { drawCleanClaude, makeWorkspace, runCli, startTwoTowers, type CliAgent, type CliRun, type HarnessTower, type TwoTowers } from './helpers/two-towers.js';
 import { encodeWorkspacePath, waitFor } from './helpers/tower-test-utils.js';
 
 vi.mock('../lib/tower-client.js', async (importOriginal) =>
@@ -55,10 +55,6 @@ vi.mock('../db/index.js', async (importOriginal) =>
 
 const { runAgentFarm } = await import('../cli.js');
 
-const ESC = '\x1b';
-const CLEAR_SCREEN = `${ESC}[2J${ESC}[H`;
-/** A clean claude composer: the marker and a dim placeholder only (send-integration.e2e). */
-const CLAUDE_CLEAN = `${CLEAR_SCREEN}❯ ${ESC}[2mTry "fix the flaky test"${ESC}[0m\r\n${'─'.repeat(22)}\r\n`;
 
 const BODY = 'CI is green on the tunnel branch';
 const REPLY = 'Thanks, taking over';
@@ -137,17 +133,9 @@ describe('Spec 1967 phase 13: the stage 2 walkthrough, from nothing to a reply',
     return terminalId;
   };
 
-  /** Draw a clean claude composer on an architect's terminal, past the input settle (#1473). */
-  const cleanPrompt = async (tower: HarnessTower, workspacePath: string, name: string) => {
-    const terminalId = await architectTerminal(tower, workspacePath, name);
-    const res = await tower.fetch(`/api/terminals/${terminalId}/write`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: CLAUDE_CLEAN }),
-    });
-    expect(res.ok).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 600));
-  };
+  /** Draw a clean claude composer on an architect's terminal, and wait until the gate would write onto it. */
+  const cleanPrompt = async (tower: HarnessTower, workspacePath: string, name: string) =>
+    drawCleanClaude(tower, await architectTerminal(tower, workspacePath, name));
 
   /** What an architect's terminal has shown, as lines of text. */
   const screenOf = async (tower: HarnessTower, workspacePath: string, name: string): Promise<string[]> => {
@@ -194,6 +182,14 @@ describe('Spec 1967 phase 13: the stage 2 walkthrough, from nothing to a reply',
     await a.activate(wsA);
     await b.activate(wsB);
     await b.addArchitect(wsB, 'local');
+    // Each Tower fetches its peer list when its tunnel comes up (Spec 2125), and mbp's came up
+    // before devvm's: its list says devvm is offline until the next fetch, which the call budget
+    // allows 10 seconds after the last. Step 1 is what a person sees once it has.
+    const mbpSeesDevvm = async () =>
+      (await a.json<{ towers: Array<{ towerId: string; online: boolean }> }>('GET', '/api/peer/towers')).body.towers.some(
+        (t) => t.towerId === b.towerId && t.online,
+      );
+    expect(await waitFor(mbpSeesDevvm, 20_000, 1_000)).toBe(true);
     noteSessions();
   }, 240_000);
 
@@ -241,7 +237,8 @@ describe('Spec 1967 phase 13: the stage 2 walkthrough, from nothing to a reply',
     // Step 6, mbp: one address a line, ready to paste, and only what mbp has been granted.
     const step6 = await afx(a, mainOnMbp(), 'peer', 'show', 'devvm');
     expect(step6.exitCode, JSON.stringify(step6)).toBeNull();
-    expect(step6.stdout).toEqual([`${TO_LOCAL}  live`]);
+    // Spec 2125: then what mbp may read on devvm, which no grant there allows.
+    expect(step6.stdout).toEqual([`${TO_LOCAL}  live`, 'Nothing on devvm that this Tower may read.']);
 
     // Step 7, mbp, architect main.
     await cleanPrompt(b, wsB, 'local');

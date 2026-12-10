@@ -1,0 +1,67 @@
+Spec 2125: `afx tower connect` asking the account's coordinator question, answered once yes and once no.
+
+Recorded by script(1) in a pseudo-terminal (stdin and stdout both terminals), with the CLI as built
+from this branch, against scratch Towers on throwaway ports and the stand-in relay on loopback. The
+stand-in's account names the Tower mbp as its coordinator. Device sign-in was approved at once by
+the stand-in; the answer was typed once the question showed. The only edit: colours and cursor
+movements removed. Names are scratch names.
+
+=== 1. Answered yes, on the Tower buildbox
+
+$ afx tower connect --headless --service http://127.0.0.1:62060 --name buildbox
+Tower Registration
+──────────────────
+[info] Open http://127.0.0.1:62060/device on any device and enter the code: SCRA-TCH1
+[info] Or open: http://127.0.0.1:62060/device?code=SCRA-TCH1
+[info] Waiting for approval...
+[info] Exchanging token...
+
+[ok] Tower 'buildbox' registered successfully.
+  Tower ID: 01JSTANDIN0000000000000002
+  API Key: ctk_****cl-a
+  Access URL: http://127.0.0.1:62060/t/buildbox/
+
+Your Codev Cloud account has a coordinator: the Tower 'mbp'.
+Allow the account's coordinator to:
+  - send messages to every architect on this Tower. They arrive in the architects' prompts without
+    waiting for your release, and an architect may act on them as on any instruction: run
+    commands, read and change files, start builders.
+  - read this Tower's status: its workspaces and agents, builders' phases and gates, load, memory,
+    disk, harness sign-in and the Machine Manager's state
+  - read the questions waiting for your ruling in each workspace's decisions file, and their rulings
+Builders, shells and the Machine Manager cannot be messaged. The reads return only the above:
+never terminal contents, transcripts, messages, or any other file contents.
+This turns remote messaging on for this Tower. The permission belongs to whichever Tower your
+account names as its coordinator, now or later.
+Allow? [y/N] y
+[ok] Remote messaging is on. The account's coordinator (now mbp) may message every architect here and read this Tower.
+
+=== 2. Answered no, on the Tower labbox
+
+$ afx tower connect --headless --service http://127.0.0.1:62060 --name labbox
+Tower Registration
+──────────────────
+[info] Open http://127.0.0.1:62060/device on any device and enter the code: SCRA-TCH1
+[info] Or open: http://127.0.0.1:62060/device?code=SCRA-TCH1
+[info] Waiting for approval...
+[info] Exchanging token...
+
+[ok] Tower 'labbox' registered successfully.
+  Tower ID: 01JSTANDIN0000000000000003
+  API Key: ctk_****7DxW
+  Access URL: http://127.0.0.1:62060/t/labbox/
+
+Your Codev Cloud account has a coordinator: the Tower 'mbp'.
+Allow the account's coordinator to:
+  - send messages to every architect on this Tower. They arrive in the architects' prompts without
+    waiting for your release, and an architect may act on them as on any instruction: run
+    commands, read and change files, start builders.
+  - read this Tower's status: its workspaces and agents, builders' phases and gates, load, memory,
+    disk, harness sign-in and the Machine Manager's state
+  - read the questions waiting for your ruling in each workspace's decisions file, and their rulings
+Builders, shells and the Machine Manager cannot be messaged. The reads return only the above:
+never terminal contents, transcripts, messages, or any other file contents.
+This turns remote messaging on for this Tower. The permission belongs to whichever Tower your
+account names as its coordinator, now or later.
+Allow? [y/N] n
+[ok] Nothing is granted to the account's coordinator, and your no is recorded.

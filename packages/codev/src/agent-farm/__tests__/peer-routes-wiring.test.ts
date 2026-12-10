@@ -19,13 +19,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as store from '../peer/store.js';
 import { handleRequest, type RouteContext } from '../servers/tower-routes.js';
+import { getInstances } from '../servers/tower-instances.js';
 
 const holder = vi.hoisted(() => ({ db: null as unknown as Database.Database }));
 vi.mock('../db/index.js', () => ({ getGlobalDb: () => holder.db, getDb: () => holder.db, closeDb: vi.fn() }));
@@ -75,6 +76,8 @@ vi.mock('../servers/tower-messages.js', () => ({
   broadcastMessage: vi.fn(),
   runningWorkspacePaths: vi.fn(() => []),
   isResolveError: vi.fn((r: unknown) => typeof r === 'object' && r !== null && 'code' in r),
+  // The workspace a read names: `codev` only, as the registry in this file has it.
+  resolveRemoteWorkspace: vi.fn((name: string) => (name === 'codev' ? workspace : null)),
 }));
 vi.mock('../utils/message-format.js', () => ({
   formatArchitectMessage: vi.fn((_to: string, msg: string) => msg),
@@ -244,11 +247,16 @@ describe('the peer routes through handleRequest', () => {
               protocols: [1],
               remoteMessaging: 'on',
               mayMessage: [expect.objectContaining({ recipient: 'codev:architect:review', mode: 'deliver' })],
+              // Spec 2125: no read grant, and the listing names no coordinator.
+              mayRead: [],
+              coordinator: false,
+              asCoordinator: null,
               // Phase 11: no mark is set, and no relayed request was refused for this Tower's clock.
               marks: [],
             },
           ],
           clockSkewSince: null,
+          coordinatorReminder: null,
         },
       });
       // The switch report goes nowhere either: the tunnel is down.
@@ -281,6 +289,60 @@ describe('the peer routes through handleRequest', () => {
     const grant = await call('POST', '/api/peer/grants', { tower: 'devvm', addresses: ['codev:architect:review'], humanApproved: true });
     expect(grant).toMatchObject({ status: 404, body: { error: 'UNKNOWN_TOWER' } });
     expect(store.listGrants(holder.db)).toHaveLength(1);
+  });
+
+  it("bind a grant to the account's coordinator to the registration in the cloud config, and list it as current (Spec 2125)", async () => {
+    store.writeListing(
+      holder.db,
+      {
+        relay: { protocols: [1] },
+        limits: { messagesPerTowerPerMinute: 60, messagesPerPairPerMinute: 30, queriesPerPairPerMinute: 10 },
+        towers: [{ towerId: DEVVM, slug: 'devvm', online: true, protocols: [1], remoteMessaging: 'on', roles: ['coordinator'] }],
+        selfRoles: [],
+        fetchedFor: FETCHED_FOR,
+      },
+      Date.now(),
+    );
+    const answer = await call('POST', '/api/peer/grants', { coordinator: true, architects: true, readDecisions: true, humanApproved: true });
+    expect(answer).toMatchObject({ status: 200, body: { subject: { kind: 'coordinator' }, tower: null } });
+    expect(store.listGrants(holder.db).map((g) => [g.subject, g.capability, g.registration])).toEqual([
+      ['coordinator', 'mail', FETCHED_FOR],
+      ['coordinator', 'read-decisions', FETCHED_FOR],
+    ]);
+    expect(store.readCoordinatorAnswer(holder.db)).toMatchObject({ answer: 'grant', registration: FETCHED_FOR });
+    const listed = await call('GET', '/api/peer/grants');
+    expect(listed.body.grants).toMatchObject([
+      { subject: 'coordinator', capability: 'mail', recipient: 'every architect', matchesNothing: null },
+      { subject: 'coordinator', capability: 'read-decisions', recipient: 'decisions', matchesNothing: null },
+    ]);
+    // A role grant names no Tower in the list's "may message".
+    expect((await call('GET', '/api/peer/towers')).body.towers).toMatchObject([{ towerId: DEVVM, mayMessage: [] }]);
+  });
+
+  it("answer this Tower's own read from the projection a peer gets, narrowed to a workspace, and refuse what it cannot serve (Spec 2125)", async () => {
+    // The decisions read covers the running workspaces: this one, a directory without a decisions file.
+    mkdirSync(workspace);
+    const running = [{ workspacePath: workspace, workspaceName: 'codev', running: true }] as unknown as Awaited<ReturnType<typeof getInstances>>;
+    vi.mocked(getInstances).mockResolvedValueOnce(running).mockResolvedValueOnce(running);
+    const read = await call('GET', '/api/peer/read?read=decisions');
+    expect(read.status).toBe(200);
+    expect(Object.keys(read.body).sort()).toEqual(['decisions', 'read', 'unlisted']);
+    expect(read.body).toMatchObject({ read: 'decisions', unlisted: 0 });
+    const decisions = read.body.decisions as { generatedAt: string; workspaces: Array<Record<string, unknown>> };
+    expect(decisions.workspaces).toEqual([{ path: workspace, name: 'codev', hasFile: false, items: null }]);
+
+    const narrowed = await call('GET', '/api/peer/read?read=decisions&workspace=codev');
+    expect((narrowed.body.decisions as typeof decisions).workspaces.map((w) => w.path)).toEqual([workspace]);
+    // Its own code, so a client tells it from a Tower without the route.
+    expect(await call('GET', '/api/peer/read?read=decisions&workspace=nowhere')).toMatchObject({ status: 404, body: { error: 'NO_SUCH_AGENT' } });
+    expect(await call('GET', '/api/peer/read?read=processes')).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });
+    expect(await call('GET', '/api/peer/read')).toMatchObject({ status: 400, body: { error: 'INVALID_PARAMS' } });
+    // Another Tower is asked through the sender, whose own checks come first: remote messaging is off here.
+    expect(await call('GET', '/api/peer/read?read=machine&tower=devvm')).toMatchObject({
+      status: 403,
+      body: { error: 'REMOTE_REFUSED', refusedBy: 'this-tower', reason: 'remote-off', peer: null, detail: null },
+    });
+    expect((await call('POST', '/api/peer/read?read=machine')).status).toBe(405);
   });
 
   it('answer an unknown peer path with a coded 404, so a client can tell it from an older Tower', async () => {

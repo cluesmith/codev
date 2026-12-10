@@ -91,6 +91,11 @@ export interface PeerListingTower {
   /** What that Tower's live session stated, or its last session's (`[]` if none). */
   protocols: number[];
   remoteMessaging: PeerListedSwitchState;
+  /**
+   * The roles this Tower holds on the account (Spec 2125, C-5), under the role rule. Absent from a
+   * cloud that predates roles, and read as `[]`.
+   */
+  roles?: string[];
 }
 
 /** C's own rate limits, approximate and C's to change. */
@@ -104,12 +109,40 @@ export interface PeerListing {
   v: number;
   /** `null` when this cloud has no relay. */
   relay: { protocols: number[] } | null;
-  /** The caller's own Tower as C has it now. */
-  self: { towerId: string; slug: string };
+  /** The caller's own Tower as C has it now; `roles` as on a listed Tower. */
+  self: { towerId: string; slug: string; roles?: string[] };
   limits: PeerCloudLimits;
   /** Every other Tower on the caller's account. */
   towers: PeerListingTower[];
 }
+
+// ---------------------------------------------------------------------------
+// Spec 2125: roles on the account, in the statement (C-4) and the listing (C-5).
+// ---------------------------------------------------------------------------
+
+/**
+ * The one role a Tower acts on: the account's coordinator. The service decides which Tower holds it
+ * (C-2: set only in the owner's signed-in session), at most one per account (C-1).
+ */
+export const PEER_COORDINATOR_ROLE = 'coordinator';
+/** The roles a Tower knows. Any other name fits the rule and is ignored. */
+export type PeerRole = typeof PEER_COORDINATOR_ROLE;
+/** A role name: lower-case, starting with a letter, at most 32 characters. */
+export const PEER_ROLE_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+/** At most this many roles in one list, none repeated. */
+export const PEER_MAX_ROLES = 8;
+
+/**
+ * The reads one Tower may make of another (Spec 2125 section 6), as a discovery answer's `reads`
+ * names them: `machine` and `agents` under the `read` capability, `decisions` under
+ * `read-decisions`. A reader drops any other name, so a later read can be added.
+ */
+export const PEER_READ_NAMES = ['machine', 'agents', 'decisions'] as const;
+export type PeerReadName = (typeof PEER_READ_NAMES)[number];
+
+/** What a query asks (Spec 2125 sections 7 and 8): discovery is `addresses`; the rest are reads. */
+export const PEER_QUERY_WHATS = ['addresses', ...PEER_READ_NAMES] as const;
+export type PeerQueryWhat = (typeof PEER_QUERY_WHATS)[number];
 
 // ---------------------------------------------------------------------------
 // Section 4: the relay call, S → C.
@@ -153,10 +186,17 @@ export interface PeerMessagePayload {
   body: string;
 }
 
-/** The payload of kind `query` (discovery). */
+/**
+ * The payload of kind `query`: discovery (`addresses`), or one of the reads (Spec 2125 section 7).
+ * `workspace` and `page` go only with a read: `workspace` narrows it to the workspace that answers
+ * to that name (an address component), and `page` is the cursor an earlier page of the same read
+ * gave as `next` (at most 512 base64url characters), which the asker never reads or builds.
+ */
 export interface PeerQueryPayload {
   sentAt: number;
-  what: 'addresses';
+  what: PeerQueryWhat;
+  workspace?: string;
+  page?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -193,6 +233,12 @@ export interface PeerStatement {
   statementId: string;
   /** SHA-256 of exactly the bytes C forwards, lowercase hex. */
   payloadSha256: string;
+  /**
+   * The roles `fromTowerId` holds on its own account when C issues the statement (Spec 2125, C-4):
+   * `["coordinator"]` or `[]`, under the role rule. Absent from a cloud that predates roles, and
+   * read as `[]`. The only field a statement may leave out.
+   */
+  fromTowerRoles?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -221,7 +267,13 @@ export type PeerReceiverRefusalReason =
   | 'unsupported-version'
   | 'mismatch'
   | 'dismissed'
-  | 'malformed';
+  | 'malformed'
+  /**
+   * Spec 2125: a read this Tower could not build within 4 seconds, with `retryAfterSec`. Given only
+   * to reads, which only Towers that know reads ask. Distinct from a held message's `busy`: the
+   * outcome says which it is.
+   */
+  | 'busy';
 
 /** Why C refuses a relay call. */
 export type PeerCloudRefusalReason =
@@ -266,7 +318,7 @@ export type PeerAnswer =
   | (PeerAnswerBase & {
       outcome: 'refused';
       reason: PeerReceiverRefusalReason | PeerCloudRefusalReason;
-      /** Seconds until the sender may try again; only with `rate-limited`. */
+      /** Seconds until the sender may try again; only with `rate-limited`, and with `busy` (a read). */
       retryAfterSec?: number;
       /** The versions the answering party speaks; with `unsupported-version`. */
       supported?: number[];
@@ -277,5 +329,10 @@ export type PeerAnswer =
       addresses: PeerDiscoveredAddress[];
       /** `true` when R trimmed `addresses` to fit the answer cap. */
       truncated: boolean;
+      /**
+       * The reads the asker may make there (Spec 2125 section 3), known names only. Absent from a
+       * receiving Tower that predates reads: the asker then does not know.
+       */
+      reads?: PeerReadName[];
     })
   | (PeerAnswerBase & { outcome: 'unavailable'; reason: PeerUnavailableReason });

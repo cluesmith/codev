@@ -52,6 +52,7 @@ import { fileURLToPath } from 'node:url';
 import { PEER_MESSAGE_LIFETIME_MS } from '@cluesmith/codev-types';
 import { RingBuffer } from '../../terminal/ring-buffer.js';
 import {
+  drawCleanClaude,
   INERT_SCRIPT,
   makeWorkspace,
   runCli,
@@ -75,8 +76,6 @@ const { workspaceName } = await import('../commands/workspace-name.js');
 
 const ESC = '\x1b';
 const CLEAR_SCREEN = `${ESC}[2J${ESC}[H`;
-/** A clean claude composer: the marker and a dim placeholder only (send-integration.e2e). */
-const CLAUDE_CLEAN = `${CLEAR_SCREEN}❯ ${ESC}[2mTry "fix the flaky test"${ESC}[0m\r\n${'─'.repeat(22)}\r\n`;
 /** A clean agy composer: the captured idle screen the render gate's own tests classify clean. */
 const AGY_CLEAN = (() => {
   const raw = readFileSync(fileURLToPath(new URL('./fixtures/gate/agy-idle.clean.txt', import.meta.url)), 'utf8');
@@ -310,7 +309,7 @@ describe('Spec 1967 phase 9: afx send across Towers, end to end', () => {
 
     // With the grant, and devvm's architect at a clean prompt: delivered through the gate.
     await grant(b, 'mbp');
-    await render(await mainArchitectTerminal(b, liveB), CLAUDE_CLEAN, b);
+    await drawCleanClaude(b, await mainArchitectTerminal(b, liveB));
     const sent = await runCli(a, liveMainA, () => send({ builder: 'afx://devvm/live:architect', message: BODY }));
     expect(sent.exitCode, JSON.stringify(sent)).toBeNull();
     expect(sent.result).toBe('delivered');
@@ -335,7 +334,7 @@ describe('Spec 1967 phase 9: afx send across Towers, end to end', () => {
     ]);
 
     await grant(a, 'devvm');
-    await render(await mainArchitectTerminal(a, liveA), CLAUDE_CLEAN, a);
+    await drawCleanClaude(a, await mainArchitectTerminal(a, liveA));
     const replied = await runCli(b, liveMainB, () => send({ builder: replyTo, message: REPLY }));
     expect(replied.exitCode, JSON.stringify(replied)).toBeNull();
     expect(replied.result).toBe('delivered');
@@ -735,7 +734,7 @@ describe('Spec 1967 phase 9: afx send across Towers, end to end', () => {
     ]);
 
     await b.activate(liveB);
-    await render(await mainArchitectTerminal(b, liveB), CLAUDE_CLEAN, b);
+    await drawCleanClaude(b, await mainArchitectTerminal(b, liveB));
     const delivered = await waitFor(async () => mailFor(b, id)[0]?.status === 'delivered', 30_000, 200);
     expect(delivered, JSON.stringify(mailFor(b, id))).toBe(true);
     expect(mailFor(b, id)).toHaveLength(1);

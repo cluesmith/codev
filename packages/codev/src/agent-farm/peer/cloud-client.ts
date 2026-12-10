@@ -15,7 +15,7 @@
  * timeout, the call budget and the report's retries are tested on a controlled clock.
  */
 
-import { PEER_MAX_ANSWER_BYTES, PEER_SENDER_CALL_TIMEOUT_MS, type PeerRequestKind, type PeerSwitchState } from '@cluesmith/codev-types';
+import { PEER_MAX_ANSWER_BYTES, PEER_SENDER_CALL_TIMEOUT_MS, type PeerSwitchState } from '@cluesmith/codev-types';
 import {
   PEER_CLOUD_PATHS,
   PEER_HEADER,
@@ -27,6 +27,7 @@ import {
   isSecureCloudTransport,
   type ClassifiedAnswer,
   type ListingAnswer,
+  type RelayAsked,
   type RelayCallResult,
 } from './contract.js';
 
@@ -76,14 +77,14 @@ export interface CloudClientOptions {
  */
 export type NoCallReason = 'not-connected' | 'insecure';
 
-export interface RelayRequest {
-  kind: PeerRequestKind;
+/** One relay call: a message, or a query naming what it expects back (Spec 2125), which decides how its answer is read. */
+export type RelayRequest = RelayAsked & {
   toTowerId: string;
   /** The message id or query id: a UUID in canonical lower-case form. */
   requestId: string;
   /** The payload's exact bytes, as stored with the message. */
   payload: Uint8Array;
-}
+};
 
 export type RelayCall = { called: false; reason: NoCallReason } | { called: true; answer: ClassifiedAnswer };
 
@@ -228,7 +229,8 @@ export class CloudClient {
     const headers = buildRelayRequestHeaders(request);
     const relayStated = this.options.relayStated();
     const result = await this.call('POST', target, headers, request.payload, PEER_MAX_ANSWER_BYTES);
-    return { called: true, answer: classifyRelayAnswer(result, { kind: request.kind, relayStated }) };
+    const asked: RelayAsked = request.kind === 'query' ? { kind: 'query', expect: request.expect } : { kind: 'message' };
+    return { called: true, answer: classifyRelayAnswer(result, { ...asked, relayStated }) };
   }
 
   // -------------------------------------------------------------------------
