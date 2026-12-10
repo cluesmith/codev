@@ -91,6 +91,10 @@ export function AgentPane({
   // R2.6 as amended at review (2026-12-10): a terminal the view covers imposes no size, and nor does
   // one the view is about to cover, while the setting is first read; otherwise a page reading the
   // conversation would size it once on arrival. Shown, the terminal sends its size once (`Terminal`).
+  // It needs `harness` at the first render, which `/api/state` gives with the tab for an agent Tower has
+  // identified. A tab whose harness Tower names only later (an agent just started) sizes its terminal
+  // once when it mounts, as before; an unknown harness is not held, or a terminal Tower never identifies
+  // would never be sized.
   const sizeless = conversation || (claude && setting.status === 'loading' && mode === 'conversation' && handedBack === null);
   // Loaded the first time it is shown; unmounted when the view is no longer offered.
   const [wanted, setWanted] = useState(false);

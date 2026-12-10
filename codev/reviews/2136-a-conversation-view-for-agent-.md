@@ -993,6 +993,39 @@ what happened to it is stated.
 - **Concern**: (trivia) SC1.8's byte count includes event-stream and `/api/state` traffic, making the 1 MB limit stricter than the criterion → **N/A**: the reviewer said it was not worth changing; left as is.
 - *Not a reviewer concern*: 1f22f05bc applies the architect's #2166 scratch-Tower rule; it was committed before this round's review. Round 1's two left items stay unchanged; this round's Claude review says both "check out".
 
+### PR Review (Round 1, on PR #2172 at 04a9287c0)
+
+Both lanes ran with an empty diff: GitHub could not build one while the PR conflicted with main, so each
+reviewed from the files on disk.
+
+#### Codex — REQUEST_CHANGES
+- **Concern**: the PR conflicts with main → **Addressed**: main merged in. The two conflicts were test
+  infrastructure from bugfix-2055 (the PDF viewer), both resolved as unions: `playwright.config.ts`
+  ignores both `FILE_VIEWER_SUITE` and `CONVERSATION_SUITE`, and the prefix stand-in takes both `towers`
+  and main's `csp`. Main is still at migration 26, so v27 stands.
+- **Concern**: SC1.28 is unchecked → **Rebutted**: SC1.28 is the owner's own look, on the final build.
+  The architect asked that no Tower be started for it while they ask the owner which device he will
+  use; the cloud trial's two parts may serve as that look. It stays open for the owner, as the PR says.
+
+#### Claude — REQUEST_CHANGES
+- **Concern**: (blocker) the PR conflicts with main, maybe at migration v27 → **Addressed**: as above; it
+  was not the migration.
+- **Concern**: `AgentPane`'s `sizeless` assumes the harness is known at the first render → **Addressed**:
+  the comment now says so, and what happens when it is not. A tab whose harness Tower names only later
+  (an agent just started) sizes its terminal once when it mounts, as before. Holding the size for an
+  unknown harness would leave a terminal Tower never identifies unsized.
+- **Concern**: the conversation stream ignores backpressure, while a live card can send 64 KiB twice a
+  second → **N/A here**: the same as `/api/events`, and bounded by the 64-stream cap; added to Follow-up
+  Items.
+- **Concern**: (nit) the replay's guard refuses a state folder holding the default, but not a HOME holding
+  the person's home (`--home /Users`) → **Addressed**: it is refused now, with a test for `/` and a parent
+  folder.
+- **Concern**: the PR body leaves out two follow-ups (the 12 pre-existing apps/web test type errors, and
+  the real-Tower fixtures naming 2.1.340) → **Addressed**: added to the PR's Known limitations.
+- **Concern**: SC1.28 must use the final head → **Agreed**: noted for whoever runs it.
+- *Not a concern*: the reviewer notes that `Connection: keep-alive` is forbidden on HTTP/2. Tower serves
+  over `node:http`, so it is correct here.
+
 ## Lessons Learned
 
 ### What Went Well
@@ -1119,13 +1152,17 @@ worker under Node 26. That was the local Node setting, not the test; with
 
 - Steps 2, 3 and 4: issues #2141 (type and answer from the page), #2142 (the rest of the surface) and
   #2143 (the contract check runs itself).
-- SC1.28 and the architect's trial through the real Codev Cloud relay, before the `pr` gate.
+- SC1.28, the owner's own look, on the final build. (The trial through the real Codev Cloud relay has
+  run, both parts.)
 - The agent-state store restarts its turn time on every `turn-started`, and Claude Code reports one for a
   line queued mid-turn, so the elapsed time restarts then. The live tracker keeps its own turn. The store
   is shared, so this is not changed here.
 - After Esc, which fires no hook, a new prompt counts as the same turn until the interrupt's entry is
   read. Step 2's Stop (R7.2–R7.5, #2128) is where this belongs.
 - `/api/events` has the buffering headers but not the cork and nudge; its WebKit behaviour is untested.
+- Neither event stream waits for `drain`: a stalled client's answers queue in Node's buffer. The
+  conversation stream's live card makes each event larger (up to 64 KiB, twice a second); the only bound
+  is the 64-stream cap. (Claude's PR review.)
 - A light theme: SC1.18, SC1.24 and SC1.26 apply to it once the dashboard has one (Amendment A).
 - Pre-existing type errors: 12 in 5 apps/web test files outside `check-types` (`activityFeed`,
   `Terminal.fit-scroll`, `Terminal.reconnect`, `useOverview.stability`, `useSSE.reconnect`). Also,

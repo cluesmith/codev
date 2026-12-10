@@ -6,9 +6,9 @@
  * - the port is a port, and never 4100 (the machine's own Tower);
  * - the state directory (the scratch Tower's `CODEV_AGENT_FARM_DIR`, where its key is) is absolute and
  *   neither the default `~/.agent-farm` nor inside it nor holding it;
- * - the HOME (the scratch Tower's, under whose `.claude` the record is written) is absolute, is not the
- *   person's home, and its `.claude` is not the person's `~/.claude` (through a link included), nor
- *   inside it.
+ * - the HOME (the scratch Tower's, under whose `.claude` the record is written) is absolute, is neither
+ *   the person's home nor holds it (`/`, `/Users`), and its `.claude` is not the person's `~/.claude`
+ *   (through a link included), nor inside it.
  *
  * The person's home is the account database's (`os.userInfo()`), never `$HOME`, which a caller may
  * have set. Paths are compared after following links, as far as they exist.
@@ -67,8 +67,8 @@ export function checkReplayTarget(
 
   const personClaude = real(join(personHome, '.claude'));
   const homeReal = real(home);
-  if (homeReal === real(personHome)) {
-    throw new Error(`refusing: ${home} is the person's own home; give the scratch Tower's HOME`);
+  if (within(real(personHome), homeReal)) {
+    throw new Error(`refusing: ${home} is or holds the person's own home; give the scratch Tower's HOME`);
   }
   const homeClaude = real(join(home, '.claude'));
   if (within(homeClaude, personClaude) || within(homeReal, personClaude)) {

@@ -1215,3 +1215,12 @@ Windows run 48460702670 on 73640d2b9 passed: 13,484 tests, none failed. The read
 edge, passed every check: first text 542 to 576 ms, swap 121 to 132 ms, HTTP/2 with no encoding, 15 s
 pings, no policy violation, reconnect whole after a 4 s cut, and the phone's card streaming text. Not
 covered: a real model's pace, a real phone, production's Cloudflare edge.
+
+## 2026-12-10 03:50 UTC: PR #2172 opened; PR review round 1
+
+PR #2172 opened on 04a9287c0 after Windows passed there. Both lanes asked for changes for one reason:
+the PR conflicted with main (and so their diff was empty). Main's bugfix-2055 touched two test files;
+both resolved as unions, and migration v27 stands (main is at 26). Claude's notes: the replay guard now
+refuses a HOME holding the person's home; the AgentPane comment says what happens when the harness
+arrives late (one resize at mount, as before); stream backpressure is a follow-up. SC1.28 stays the
+owner's look, as the architect arranged.
