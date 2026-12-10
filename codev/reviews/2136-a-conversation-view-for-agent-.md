@@ -161,8 +161,25 @@ Every run used scratch Towers (ports 14338–14340) with their own state, socket
 - **The live card on the wire** (a bound, not a measurement; Claude's note in phase 4, round 3): each
   `live` event carries the card's whole text so far. With at most 2 events a second and the text capped
   at 64 KiB (R6.5), one card costs a page at most about 128 KiB a second while a long reply streams.
-- **Tower's CPU while streaming** (two streams and a live card for a minute): **not measured**. The
-  plan lists it as a measurement for this review, not a bound. See Follow-up Items.
+- **Tower's CPU while streaming** (two streams and a live card for a minute), measured on 2026-12-10 at
+  02:02 UTC, with the 1-minute load at 13.5 to 13.8 on 18 cores:
+  - quiet: Tower used **0.32 s of CPU in 60 s, about 0.5% of one core**, with two conversation streams
+    open and no turn;
+  - streaming: **0.55 s in 60 s, about 0.9% of one core**, with the same two streams and one live card
+    growing a paragraph every 700 ms. Each stream received 100 live events, and the card ended
+    `recorded`.
+
+  So a streaming card added about 0.23 s of CPU a minute, about 0.4% of one core.
+
+  The method:
+  - a scratch Tower from this branch, with its own HOME, state and socket folders, and port 4871;
+  - `scripts/conversation-replay.mts` driving a stand-in agent through 100 paragraphs;
+  - two `curl` clients holding the agent's conversation stream;
+  - Tower's own CPU time read with `ps -o cputime` at both ends of each 60 s window. The streaming window
+    starts 2 s after the first paragraph.
+
+  This is one run, at centisecond resolution. Neither client was a page, so the dashboard's own event
+  stream is not in it.
 - **The covered terminal's blur on phones** (phase 8): 390×844 at 3× pixels with the CPU slowed 4×, while
   output streams into the covered terminal and the conversation scrolls, two runs each. With and without
   the blur the frame p50 was 8.5–8.7 ms and p95 about 17 ms, with no frame over 50 ms. CPU throttling
@@ -389,6 +406,21 @@ Each has a mutation-checked tracker test.
   recorded block replaced the card. The page decides by the card's own last `live` event
   (`mode: 'fallback'`).
 
+- **The record reader held the record open, which Windows punishes.** The first Windows run of the
+  branch (48450077876) failed six of its own tests: every test that replaces the record by a rename
+  got `EPERM`. On Windows a file that is held open cannot be replaced by a rename, and the reader kept
+  its handle on the record for as long as anyone followed it. So, on Windows, Tower following a record
+  would make any program's rename over that record fail. The handle bought nothing: a replaced file's
+  remaining bytes are dropped anyway.
+  - **The fix:** the reader settles on the file once, checks it (R3.1) and keeps only its identity.
+    Each later read (the tail, a catch-up from a cursor, a cursor's line check) opens the path, goes on
+    only while it is that same file, and closes it again. A file swapped in between the look and the
+    read is not read; the next poll resets for it.
+  - **The test:** "holds the record open only while it reads, never between reads" counts the
+    process's descriptors (`/dev/fd` here, `/proc/self/fd` on Linux CI). It fails on the old reader
+    (15 against 14) and passes on the new one. The conversation server tests pass, 411 of 411.
+  - The Windows run is dispatched again on the new head.
+
 ### Added in the review phase
 
 - **`packages/codev/scripts/conversation-replay.mts`**, for the trial through the real Codev Cloud relay
@@ -417,8 +449,8 @@ Each has a mutation-checked tracker test.
 
 ### Not done from the plan
 
-- Tower's CPU while streaming was not measured (Costs measured).
-- SC1.28 is pending, as above.
+- SC1.28 is pending, as above. (Tower's CPU while streaming, first reported here as not done, was
+  measured on 2026-12-10: see Costs measured.)
 
 ## Consultation Feedback
 
@@ -913,7 +945,13 @@ Hot tier: no change. `lessons-critical.md` holds its 10 lessons, and none of the
 
 ## Flaky Tests
 
-No flaky tests encountered. Two failures that are not flaky, and not from this branch:
+- `packages/codev/src/agent-farm/__tests__/peer-pipeline.test.ts` › "a backlog of held mail › drains
+  in order against R's own limit with C's raised, none refused" failed once, on this branch's Windows
+  run 48450077876: `expected [] to have a length of 30 but got +0`, after 27.6 s. This branch touches
+  no peer code. The same file failed on bugfix-2161's Windows run 48442124202 ("a fresh send refused
+  for rate …"), and passed on other branches' runs. Left running, not skipped.
+
+Two failures that are not flaky, and not from this branch:
 
 - `packages/codev/src/agent-farm/servers/__tests__/canvas-relay.test.ts` › "matches the same file spelled
   differently…" failed every time on this Mac while `TMPDIR` was under `/var/folders`, which is a
@@ -930,7 +968,6 @@ worker under Node 26. That was the local Node setting, not the test; with
 - Steps 2, 3 and 4: issues #2141 (type and answer from the page), #2142 (the rest of the surface) and
   #2143 (the contract check runs itself).
 - SC1.28 and the architect's trial through the real Codev Cloud relay, before the `pr` gate.
-- Tower's CPU while streaming (two streams and a live card for a minute), not measured here.
 - The agent-state store restarts its turn time on every `turn-started`, and Claude Code reports one for a
   line queued mid-turn, so the elapsed time restarts then. The live tracker keeps its own turn. The store
   is shared, so this is not changed here.

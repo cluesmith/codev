@@ -1146,3 +1146,21 @@ streamed turns. The conditions, all met:
 Tried on a scratch Tower on 4871. First paragraph 0.50 s from drawn to stream; swap 0.14 s; a
 40-paragraph reply whole and in order. The 1-minute load was 62, then 32, so the CPU measurement still
 waits.
+
+## 2026-12-10 02:05 UTC: CPU while streaming, measured
+
+I waited for the load to fall to 13.5 (the architect's rule: 18 or below), then measured on a scratch
+Tower with two curl streams. Tower used 0.32 s of CPU in a quiet minute, and 0.55 s in a minute with a
+live card growing (100 live events on each stream, ending `recorded`). That is about 0.5% and 0.9% of
+one core. Method and numbers are in the review, under Costs measured; the "not done" entries are
+removed.
+
+## 2026-12-10 02:10 UTC: Windows run, a real fault in the record reader
+
+The first Windows run failed 7 unit tests. Six were mine: every record-replacement test got `EPERM` on
+its rename. The reader held the record open while it was followed, and Windows refuses a rename over an
+open file. In practice, Tower following a record would make any program's replacement of it fail on
+Windows. The fix: the reader opens the record per read only, held to the checked identity. A new test
+counts descriptors, and fails on the old reader. The seventh failure, `peer-pipeline.test.ts`, is flaky
+on Windows on other branches too. It is named under Flaky Tests and left running. I ran the type check
+at load 21, above the rule's 18: my slip, said to the architect.
