@@ -1063,23 +1063,49 @@ export function countHeldWithKey(
 }
 
 /**
- * Whether a row sharing `(scope, supersedeKey)` was created at or after `since`, in ANY status
- * (Issue #2182). The owner starvation notice reads it to stay once per episode across Tower
- * restarts: the drainer's guard is in memory and starts empty on boot, and the notice row an
- * earlier lifetime wrote (held, delivered, superseded or dismissed) is the durable record that
- * this episode was already told. Terminal rows are pruned after the retention window, so the
- * record lasts that long.
+ * Whether the owner notice about `toAgent` was already sent in its CURRENT episode (Issue #2182).
+ * Read from the rows, so it holds across a Tower restart, which empties the drainer's in-memory
+ * guard. An episode is an unbroken run in which the agent always has eligible held mail; it ends
+ * the moment the last of it resolves. So the newest notice about the agent (keyed `noticeKey`, in
+ * ANY status: held, delivered, superseded or dismissed) belongs to the current episode unless one
+ * of the agent's rows resolved after it with nothing else of its mail then held: that moment
+ * emptied the set and began a new episode. Which row is the OLDEST does not matter, so a later
+ * message that keeps the episode going after an earlier one resolves keeps it told.
+ *
+ * "Held then" uses the same eligibility as {@link findStarvingAgents}: a row counts from its
+ * {@link ESCALATION_START_SQL} until it resolved, never a notice row, never a row still held for
+ * release. Terminal rows are pruned after the retention window, so a delivered notice is the
+ * record for that long; once it is pruned the episode is told once more.
  */
-export function hasRowWithKeySince(
+export function noticedThisEpisode(
   db: Database.Database,
   scope: MailScope,
-  supersedeKey: string,
-  since: number
+  toAgent: string,
+  noticeKey: string
 ): boolean {
-  const row = db
-    .prepare(`SELECT 1 AS found FROM mailbox WHERE ${SCOPE_MATCH} AND supersede_key = ? AND created_at >= ? LIMIT 1`)
-    .get(scope, supersedeKey, since);
-  return row !== undefined;
+  const notice = db
+    .prepare(`SELECT MAX(created_at) AS sentAt FROM mailbox WHERE ${SCOPE_MATCH} AND supersede_key = ?`)
+    .get(scope, noticeKey) as { sentAt: number | null };
+  if (notice.sentAt === null) return false;
+  // A resolution since the notice that left none of the agent's mail held, if there was one.
+  // Unqualified columns in the inner query are its own row's (`o`), as ESCALATION_START_SQL needs.
+  const emptied = db
+    .prepare(
+      `SELECT 1 AS found FROM mailbox r
+        WHERE r.workspace_path IS ? AND r.to_agent = ?
+          AND (r.supersede_key IS NULL OR r.supersede_key NOT LIKE ?)
+          AND r.resolved_at IS NOT NULL AND r.resolved_at >= ?
+          AND NOT EXISTS (
+            SELECT 1 FROM mailbox o
+             WHERE o.workspace_path IS ? AND o.to_agent = ? AND o.id != r.id
+               AND (o.supersede_key IS NULL OR o.supersede_key NOT LIKE ?)
+               AND NOT (o.status = 'held' AND o.release_hold = 1)
+               AND ${ESCALATION_START_SQL} <= r.resolved_at
+               AND (o.resolved_at IS NULL OR o.resolved_at > r.resolved_at))
+        LIMIT 1`
+    )
+    .get(scope, toAgent, `${NOTICE_SUPERSEDE_PREFIX}%`, notice.sentAt, scope, toAgent, `${NOTICE_SUPERSEDE_PREFIX}%`);
+  return emptied === undefined;
 }
 
 /**

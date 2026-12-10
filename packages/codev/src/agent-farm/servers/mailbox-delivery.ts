@@ -377,11 +377,6 @@ export interface HeldOwnerNoticeInfo {
   detail: MailboxGateDetail | null;
   /** How long the oldest eligible held row has been stuck, in ms. */
   ageMs: number;
-  /**
-   * When this episode began: the escalation start of the oldest eligible held row (epoch ms).
-   * A notice about the agent created at or after it belongs to this episode (Issue #2182).
-   */
-  stuckSince: number;
   /** How many eligible held rows are backed up for the agent. */
   heldCount: number;
   /**
@@ -1876,7 +1871,6 @@ export class MailboxDrainer {
           // human reads it.
           detail: agent.detail,
           ageMs: now - agent.stuckSince,
-          stuckSince: agent.stuckSince,
           heldCount: agent.count,
           streak: this.notCleanStreak.get(key) ?? 0,
         });

@@ -94,7 +94,6 @@ function info(overrides: Partial<HeldOwnerNoticeInfo> = {}): HeldOwnerNoticeInfo
     reason: 'busy',
     detail: 'no-region-end',
     ageMs: 7 * 60_000,
-    stuckSince: Date.now() - 7 * 60_000,
     heldCount: 3,
     streak: 41,
     ...overrides,
@@ -197,10 +196,17 @@ describe('Issue #1477 — escalateHeldToOwner owner-resolution wiring', () => {
 
     expect(ports().escalateHeldToOwner!(info({ heldCount: 3 }))).toBe(true);
     const stale = notices('air-1477')[0].id;
-    // A LATER episode while the first notice is still pending (its drain landed while Tower was
-    // down, so nothing cleared it). The same episode is never told twice (Issue #2182).
-    const later = getById(getGlobalDb(), stale)!.created_at + 1;
-    expect(ports().escalateHeldToOwner!(info({ heldCount: 9, stuckSince: later }))).toBe(true);
+    // A LATER episode while the first notice is still pending: the agent's mail resolved with
+    // nothing else held (while Tower was down, so nothing cleared the notice), and new mail is now
+    // starving. The same episode is never told twice (Issue #2182), so the episode must end first.
+    const sentAt = getById(getGlobalDb(), stale)!.created_at;
+    const ended = mailbox.enqueue(
+      getGlobalDb(),
+      { workspacePath: WS, toAgent: 'air-1477', body: 'x', formattedMessage: 'x' },
+      sentAt - 60_000,
+    );
+    mailbox.markDelivered(getGlobalDb(), ended.id, sentAt + 1);
+    expect(ports().escalateHeldToOwner!(info({ heldCount: 9 }))).toBe(true);
     // A different starving agent gets its OWN key, so it is not collapsed into the first.
     expect(ports().escalateHeldToOwner!(info({ toAgent: 'air-1500' }))).toBe(true);
 

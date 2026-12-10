@@ -42,7 +42,7 @@ import {
   dismissHeldWithKey,
   dismissHeldWithKeyPrefix,
   findHeldSenders,
-  hasRowWithKeySince,
+  noticedThisEpisode,
   NOTICE_SUPERSEDE_PREFIX,
   type HeldSender,
   type MailScope,
@@ -618,9 +618,9 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   // An architect-addressed row gets no notice (it would starve in the same mailbox).
   if (getArchitectByName(info.workspacePath, info.toAgent)) return false;
   // Issue #2182: once per episode, across Tower restarts. The drainer's guard is in memory and
-  // starts empty on boot; the notice row an earlier lifetime wrote about this episode says it was
-  // already told, so a restart (an install, say) does not tell it again.
-  if (hasRowWithKeySince(getGlobalDb(), info.workspacePath, noticeSupersedeKey(info.toAgent), info.stuckSince)) {
+  // starts empty on boot; the rows say whether this episode was already told (a notice since
+  // which the agent's mail has stayed held), so a restart (an install, say) does not tell it again.
+  if (noticedThisEpisode(getGlobalDb(), info.workspacePath, info.toAgent, noticeSupersedeKey(info.toAgent))) {
     log('INFO', `[inbox] starvation notice about ${info.toAgent} @ ${path.basename(info.workspacePath)} already sent for this episode; not repeated`);
     return true;
   }

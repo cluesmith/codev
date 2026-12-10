@@ -164,18 +164,52 @@ describe('Issue #2182 — a stopped builder\'s held message is noticed once, as 
     expect(noticesAbout('task-AbCd')[0].body).toContain("'afx spawn task-AbCd --resume'");
   });
 
-  it('a notice from an EARLIER episode does not silence a new one', async () => {
-    registerBuilder('bugfix-9003', '9003');
-    // A notice about an episode that ended long ago (delivered then), before this hold began.
-    const old = mailbox.supersede(
+  /** A notice about `toAgent` the architect already read, sent `agoMs` ago (an earlier lifetime's). */
+  function noticeSent(toAgent: string, agoMs: number): void {
+    const row = mailbox.supersede(
       getGlobalDb(),
       WS,
-      `${mailbox.NOTICE_SUPERSEDE_PREFIX}bugfix-9003`,
-      { workspacePath: WS, toAgent: 'main', body: 'old notice', formattedMessage: 'old notice' },
-      Date.now() - 60 * MINUTE,
+      `${mailbox.NOTICE_SUPERSEDE_PREFIX}${toAgent}`,
+      { workspacePath: WS, toAgent: 'main', body: 'earlier notice', formattedMessage: 'earlier notice' },
+      Date.now() - agoMs,
     );
-    mailbox.markDelivered(getGlobalDb(), old.id);
-    holdOne('bugfix-9003', 10 * MINUTE);
+    mailbox.markDelivered(getGlobalDb(), row.id, Date.now() - agoMs + 1_000);
+  }
+
+  /** Enqueue one held message to `toAgent` created `agoMs` ago, returning its id. */
+  function heldSince(toAgent: string, agoMs: number): string {
+    return mailbox.enqueue(
+      getGlobalDb(),
+      { workspacePath: WS, toAgent, body: 'please merge', formattedMessage: 'please merge' },
+      Date.now() - agoMs,
+    ).id;
+  }
+
+  it('a later message that keeps the episode going after the first resolves keeps it told, across a restart', async () => {
+    registerBuilder('bugfix-9005', '9005');
+    const first = heldSince('bugfix-9005', 60 * MINUTE);
+    noticeSent('bugfix-9005', 50 * MINUTE);
+    heldSince('bugfix-9005', 40 * MINUTE); // arrives after the notice, while the first is held
+    // The first resolves (dismissed) while the second is still held: the episode never ended,
+    // though its OLDEST held message is now newer than the notice.
+    mailbox.dismiss(getGlobalDb(), first, Date.now() - 30 * MINUTE);
+
+    const d = drainer(); // a fresh drainer: the guard as a restarted Tower has it
+    d.start(ports(), getGlobalDb());
+    await ticks(d, 3);
+    d.stop();
+
+    expect(noticesAbout('bugfix-9005')).toHaveLength(1);
+  });
+
+  it('once the episode ended (all its mail resolved), new held mail is a new episode and is told', async () => {
+    registerBuilder('bugfix-9003', '9003');
+    const first = heldSince('bugfix-9003', 60 * MINUTE);
+    noticeSent('bugfix-9003', 50 * MINUTE);
+    // Its only message resolves with nothing else held (here while Tower was down, so nothing
+    // cleared the notice in memory): the episode is over.
+    mailbox.markDelivered(getGlobalDb(), first, Date.now() - 30 * MINUTE);
+    heldSince('bugfix-9003', 20 * MINUTE); // a new episode begins
 
     const d = drainer();
     d.start(ports(), getGlobalDb());
@@ -195,7 +229,6 @@ describe('Issue #2182 — formatOwnerNoticeBody for a no-live-pty hold', () => {
     reason: 'no-live-pty' as const,
     detail: null,
     ageMs: 20 * MINUTE,
-    stuckSince: 0,
     heldCount: 2,
     streak: 0,
   };
