@@ -7,6 +7,10 @@
  * it two seconds later, and the shellper lived on with no registration. `afx workspace
  * stop` went the same way for `main`.
  *
+ * A builder's terminal, which `afx cleanup` stops through `DELETE /api/terminals/:id`, missed
+ * the same way (issue #2100, second form): the agent ended, the shellper stayed childless and
+ * unregistered, and cleanup's re-check kept the worktree naming it.
+ *
  * A real Tower with its own state and socket directories and its own port, restarted once
  * between adding the architect and removing it; a stand-in architect that records each
  * launch. POSIX only (`ps`).
@@ -48,6 +52,7 @@ describe.skipIf(process.platform === 'win32')('Bugfix #2176: removing an archite
   let workspacePath: string;
   let encoded: string;
   let tower: ChildProcess | null = null;
+  let builderTerminalId: string;
 
   function startTower(): ChildProcess {
     const env: NodeJS.ProcessEnv = {
@@ -79,18 +84,27 @@ describe.skipIf(process.platform === 'win32')('Bugfix #2176: removing an archite
     return condition();
   }
 
-  /** The architect's shellper, as Tower recorded it. */
-  function architectShellper(name: string): ShellperRow {
+  /** A terminal's shellper, as Tower recorded it. */
+  function recordedShellper(type: 'architect' | 'builder', roleId: string): ShellperRow {
     const db = new Database(join(agentFarmDir, `test-${PORT}.db`), { readonly: true, fileMustExist: true });
     try {
       const row = db
-        .prepare("SELECT shellper_pid, shellper_socket FROM terminal_sessions WHERE type = 'architect' AND role_id = ?")
-        .get(name) as ShellperRow | undefined;
-      if (!row) throw new Error(`no terminal row for architect '${name}'`);
+        .prepare('SELECT shellper_pid, shellper_socket FROM terminal_sessions WHERE type = ? AND role_id = ?')
+        .get(type, roleId) as ShellperRow | undefined;
+      if (!row) throw new Error(`no terminal row for ${type} '${roleId}'`);
       return row;
     } finally {
       db.close();
     }
+  }
+  const architectShellper = (name: string): ShellperRow => recordedShellper('architect', name);
+
+  /** The workspace's builder entries, by builder id (the terminal's role id). */
+  async function builderIds(): Promise<string[]> {
+    const res = await fetch(`${BASE}/api/workspaces/${encoded}/status`);
+    if (!res.ok) return [];
+    const body = (await res.json()) as { terminals?: Array<{ type: string; id: string }> };
+    return (body.terminals ?? []).filter((t) => t.type === 'builder').map((t) => t.id);
   }
 
   async function architectLabels(): Promise<string[]> {
@@ -129,12 +143,26 @@ describe.skipIf(process.platform === 'win32')('Bugfix #2176: removing an archite
     });
     expect(add.ok).toBe(true);
     expect(await waitFor(() => launches('main') === 1 && launches('quill') === 1, 10_000)).toBe(true);
+    // A builder's terminal, created the way `afx spawn` creates one.
+    const created = await fetch(`${BASE}/api/terminals`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        command: '/bin/sh', args: ['-c', 'exec sleep 600'], cwd: workspacePath, cols: 80, rows: 24,
+        persistent: true, workspacePath, type: 'builder', roleId: 'bugfix-9001', label: 'stand-in builder',
+      }),
+    });
+    expect(created.ok).toBe(true);
+    const terminal = (await created.json()) as { id: string; persistent: boolean };
+    expect(terminal.persistent).toBe(true);
+    builderTerminalId = terminal.id;
 
     // The restart: Tower re-adopts both sessions from their rows.
     await stopServer(tower);
     tower = startTower();
     expect(await waitForPort(PORT, 15_000)).toBe(true);
     expect(await waitFor(async () => (await architectLabels()).includes('quill'), 15_000)).toBe(true);
+    expect(await waitFor(async () => (await builderIds()).includes('bugfix-9001'), 15_000)).toBe(true);
   }, 90_000);
 
   afterAll(async () => {
@@ -160,6 +188,17 @@ describe.skipIf(process.platform === 'win32')('Bugfix #2176: removing an archite
     await new Promise((r) => setTimeout(r, PAST_RESTART_DELAY_MS));
     expect(pidsNamingSocketDir(shellper.shellper_socket)).toEqual([]);
     expect(launches('quill')).toBe(1);
+  }, 30_000);
+
+  it("stopping a builder's re-adopted terminal, as afx cleanup does, ends its shellper", async () => {
+    const shellper = recordedShellper('builder', 'bugfix-9001');
+    expect(pidAlive(shellper.shellper_pid)).toBe(true);
+
+    const res = await fetch(`${BASE}/api/terminals/${builderTerminalId}`, { method: 'DELETE' });
+    expect(res.ok).toBe(true);
+
+    expect(await waitFor(() => !pidAlive(shellper.shellper_pid), 10_000)).toBe(true);
+    expect(pidsNamingSocketDir(shellper.shellper_socket)).toEqual([]);
   }, 30_000);
 
   it('workspace stop ends the re-adopted main session, and nothing is relaunched', async () => {
