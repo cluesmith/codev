@@ -145,6 +145,7 @@ test.describe('#2149: OSC 52 clipboard writes', () => {
     // xterm has parsed the write and is tracking the mouse (its own class on the screen).
     await expect(page.locator('.xterm.enable-mouse-events')).toHaveCount(1);
     await expect(page.locator('.terminal-select-hint')).toHaveCount(0);
+    // No hint under any class name: without toolbarExtra the toolbar holds only its icon buttons.
     await expect(page.locator('.terminal-controls')).toHaveText('');
     await shot(page, 'bugfix-2203-no-select-hint');
   });

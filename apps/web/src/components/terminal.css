@@ -85,7 +85,7 @@
   background: rgba(255, 255, 255, 0.15);
 }
 
-/* Issue #2149: the OSC 52 copy's note, and the toolbar's hint while the program tracks the mouse. */
+/* Issue #2149: the OSC 52 copy's note. */
 .terminal-clipboard-note {
   position: absolute;
   bottom: 8px;

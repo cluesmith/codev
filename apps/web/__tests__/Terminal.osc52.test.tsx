@@ -138,7 +138,7 @@ describe('the web terminal honours OSC 52 clipboard writes (Issue #2149)', () =>
   it('while the program tracks the mouse, the toolbar shows no select hint (Issue #2203)', () => {
     act(() => { modes.mouseTrackingMode = 'drag'; writeParsed?.(); });
     expect(container.querySelector('.terminal-select-hint')).toBeNull();
-    // The toolbar holds its icon buttons and nothing that reads as text.
+    // No hint under any class name: without toolbarExtra the toolbar holds only its icon buttons.
     expect(container.querySelector('.terminal-controls')?.textContent).toBe('');
   });
 });
