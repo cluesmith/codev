@@ -1,7 +1,7 @@
 id: '2125'
 title: messaging-between-towers-accep
 protocol: spir
-phase: verify
+phase: verified
 plan_phases:
   - id: contract_roles
     title: The coordinator role on the wire, and the shared vectors
@@ -52,7 +52,7 @@ iteration: 1
 build_complete: true
 history: []
 started_at: '2026-12-08T19:04:47.480Z'
-updated_at: '2026-12-10T14:06:00.992Z'
+updated_at: '2026-12-10T14:06:03.294Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-08T19:44:35.329Z'
