@@ -1171,3 +1171,13 @@ The architect asked whether the CPU number predates the reader fix. It did, so I
 464df020e, with Tower recompiled, adding a four-stream window. The results: 0.32 s quiet, 0.56 s with
 two streams, 0.64 s with four streams on one record (per minute). One shared reader per record means
 one open per poll, however many pages follow.
+
+## 2026-12-10 02:30 UTC: cloud trial part 1, and the phone finding settled
+
+Codev Cloud's spir-47 ran part 1 through the real server. Policy, stream and reconnect pass, and the
+cloud adds a median of 1 ms. At 390x844 the card showed only the fallback, the same direct to Tower.
+It was my replay's drawing: the shared screen writer wrote the prompt as one line, the 48-column
+terminal wrapped it, and Tower's mark found no prompt. Claude Code wraps and indents the echo itself;
+the real 40-column capture shows that, and the reader passes on it. The writer now wraps the same way
+(a test against the capture). At 48x51 the card streams all paragraphs. The open question for the
+architect: a Conversation-mode page still sizes the terminal (R2.6 as written).

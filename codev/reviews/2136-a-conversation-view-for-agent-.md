@@ -339,7 +339,8 @@ control.
   on Tower's existing `GET /api/events`, which lacked them. The architect ruled this in words (15:08 UTC).
   It is one shared `EVENT_STREAM_HEADERS`, with a test on each stream. The `/api/events` part is a small
   adjacent fix. Codev Cloud's relay to the browser is not in this repository and how it buffers is
-  untested; the architect has asked for a trial through the real relay before the PR (SC1.28).
+  untested; the architect has asked for a trial through the real relay before the PR (SC1.28). Part 1
+  of that trial has since run; see "The Codev Cloud trial, part 1" below.
 - **Small adjacent fix:** `session-screen-generations.test.ts` (phase 4) used `/tmp` without an entry in
   `scripts/tmp-residue-allowlist.json`; it was added as `opaque`.
 - Cross-browser harness: `isMobile` is passed only to Chromium and WebKit (Firefox cannot emulate a
@@ -454,6 +455,58 @@ Each has a mutation-checked tracker test.
   Tried on a scratch Tower (port 4871). Paragraph 1 reached the stream 0.50 s after it was drawn (bound
   1.5 s). The formatted reply replaced the card 0.14 s after the record received it (bound 1 s). A
   40-paragraph reply, longer than the screen, arrived whole and in order.
+
+### The Codev Cloud trial, part 1 (2026-12-10)
+
+Run by codev-cloud's builder spir-47 on this Mac:
+- the cloud's real server (develop 03ef32a), a production build with production's content policy;
+- a scratch Tower from 365ac24cd, connected under a test account, its tunnel through a relay that could
+  be cut;
+- Chrome 158, headless;
+- each turn watched through the cloud prefix and, as a baseline, straight to Tower.
+
+The results, in its words, summarised:
+- **Content policy: pass.** Zero violations, zero requests outside the prefix, over 430 requests, three
+  turns, two cuts and "Show earlier".
+- **The stream is not held back: pass.**
+  - The first paragraph was on the card 501 to 507 ms after it was drawn (bound 1.5 s; direct 500 to
+    505).
+  - The formatted reply was in the card's place 72 to 150 ms after the record (bound 1 s).
+  - The cloud added a median of 1 ms per paragraph.
+  - The stream headers arrive unchanged, with no compression.
+- **Reconnect: pass.**
+  - Cut 1, 4 s mid-reply: the page reconnected 0.5 s after the tunnel was back, and the card came back
+    whole, with no gap and no repeat. Every history item appeared once.
+  - Cut 2, held across the turn's end: the page was live 14.8 s after the tunnel came back, and the
+    formatted reply was there once.
+  - Up to 15 s after a long outage is the backoff as designed (R2.7: 1 s doubling to 15 s). It is not
+    changed here.
+- **Phone, 390×844: the layout passes, but the live card showed only the fallback, never text.** The same
+  happened straight to Tower. Settled by measurement as **the replay's drawing, not Tower's reader**:
+  - The screen writer the suite and the replay share wrote the turn's prompt as one line. Into a
+    48-column terminal that 63-character prompt was wrapped by the terminal itself, so its second row
+    began with text. Tower's mark (R6.3) takes only empty, indented or status rows between the input
+    box and the prompt, so it found none, and with no mark the card stays on the fallback.
+  - Claude Code wraps the echo itself and indents the later rows. The real 40-column capture `long-40`
+    shows it, and the reader already passes on that capture (SC1.10's test, narrower than the phone's
+    48).
+  - The writer now wraps the prompt the same way (`promptRows`). A test compares it with the capture,
+    row for row.
+  - On a scratch Tower resized to 48×51, the card then streamed all 12 paragraphs, in order, and ended
+    `recorded`.
+  - The suite's own prompts are short and never wrapped, which is why its phone scenarios passed.
+- **Found for the architect, outside this spec:** `afx tower connect --service http://127.0.0.1:<port>`
+  is silently made `https` (`tower-cloud.ts`; only `http://localhost` stays `http`), and then fails
+  with a bare "fetch failed".
+- **Raised for the architect's ruling:** a page in Conversation mode still sizes the terminal. Its
+  terminal stays mounted under the view (R2.6), fits the pane, and sends its size to Tower:
+  - when its socket opens;
+  - on every fit;
+  - whenever the pane's size changes.
+
+  So a phone that only reads the conversation narrows the terminal for every page, and makes Claude Code
+  redraw. That follows R2.6 ("does not change the terminal's size" on switching) and SC1.3. A covered
+  terminal that imposes no size would change both, so it waits for the ruling.
 
 ### Not done from the plan
 
