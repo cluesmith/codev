@@ -1492,8 +1492,10 @@ dialog that waits for a person's choice, such as "This session belongs to anothe
 Enter takes the preselected *Exit Claude Code* and Esc exits too, so either key ends the session), or
 a first-run screen, Tower writes no ESC: the command says what the screen is and to open the
 builder's terminal and let the person choose. `afx send --interrupt` and `afx refresh
---interrupt-first` are refused the same way; `--force` sends anyway. A delayed `afx send --interrupt`
-never sends its ^C into such a screen; its message waits for the person's choice.
+--interrupt-first` are refused the same way; `--force` sends anyway. Tower reads the screen again
+inside the terminal's write lock, right before the keys, so a dialog drawn while they waited stops
+them too; a screen that keeps changing too fast to read is refused, saying so. A delayed
+`afx send --interrupt` never sends its ^C into such a screen; its message waits for the person's choice.
 
 **Examples:**
 
