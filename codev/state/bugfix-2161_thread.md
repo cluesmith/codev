@@ -229,3 +229,14 @@ an over-limit paste through the stand-in relay into a scratch Tower.
   keep-alive early 404 (Node's server drains an unread body) and the WebSocket non-upgrade case.
 - e2e through a scratch Tower, 26.15: over-limit paste 12 and 40 MiB x10, fast and slow, each a whole 413
   closed NO_ERROR, then GET and POST answered on the same session; Tower's early 404 likewise.
+- CI cell (run 48440607271, fixed code, 3 runs per Node): 26.15.0 clean in every cell. 22.23.5: fast 12 MiB, slow 12 and
+  40 MiB, slow early 404 clean; fast 40 MiB paste and fast early 404 (12 MiB): ENHANCE_YOUR_CALM from the first
+  request, then the GET and POST too, every run. The architect's ruling: a Node limit, stated in the PR, not chased.
+- The PR's unit job (Node 22) then failed on the new stub tests' fast cells (status null, ENHANCE_YOUR_CALM); 26.3.1
+  locally fails the same seven, and also the WebSocket guard when its far side sends fast. So
+  `helpers/node-limits.ts` (NODE_CARRIES_FAST_EARLY_ANSWERS, 26.15 on) gates every fast early-answer cell; the slow
+  ones run everywhere; the WebSocket guard sends slowly. The paste e2e is now a kept guard; the current-Node job
+  builds codev and runs it.
+- The current-Node job had failed at install on every PR head: `node-version: current` with check-latest now
+  resolves to v27.0.0-alpha.0.3.0 (top of nodejs.org's index), and better-sqlite3 cannot build for it. Pinned to
+  '26' with check-latest (newest 26.x). Missed until now because test.yml only runs on pull requests.
