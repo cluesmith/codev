@@ -70,7 +70,7 @@ import { shutdownDelayedSends } from './delayed-send.js';
 import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
 import { harnessSnapshot, refreshTowerHarness, startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
 import { initSignInGate, restartSignInScreens, shutdownSignInGate } from './sign-in-gate.js';
-import { signInScreenCandidates } from './sign-in-screens.js';
+import { signInScreenCandidates, towerBuilderHarnesses } from './sign-in-screens.js';
 import { startLoadHistory, stopLoadHistory } from './load-history.js';
 import { startOwnerInputRecorder, stopOwnerInputRecorder } from './owner-time.js';
 import { machineUnsentKeeping, startTimeReporter, stopTimeReporter } from './time-report.js';
@@ -964,7 +964,8 @@ async function bootSequence(): Promise<void> {
   initSignInGate({
     snapshot: harnessSnapshot,
     refreshHarness: refreshTowerHarness,
-    restartSignInScreens: (harness) => restartSignInScreens(harness, signInScreenCandidates(getTerminalManager(), signInShellperManager), log),
+    restartSignInScreens: (harness) =>
+      restartSignInScreens(harness, signInScreenCandidates(getTerminalManager(), signInShellperManager, towerBuilderHarnesses(() => getWorkspaceTerminals().values())), log),
     log,
   });
 
