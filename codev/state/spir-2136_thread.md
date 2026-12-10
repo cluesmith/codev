@@ -1098,3 +1098,35 @@ headings of this day were estimated the same way and may run ahead too.)
   - Run on the final build: PASS. 42 entries hold the tag, and 1 passed text holds a reminder; its entry
     reached the stream and its words did not.
   - Also corrected the script header's list of what the run folder holds.
+
+## 2026-12-10 ~01:30 UTC — Review phase
+
+- Re-entered after porch's refresh at the review boundary. Main has nothing new since a4333b516, and its
+  `GLOBAL_CURRENT_VERSION` is still 26 (spir-2125 not merged), so this branch's v27 stands with no second
+  merge.
+- The review (`codev/reviews/2136-a-conversation-view-for-agent-.md`) carries the contract report, the
+  evidence numbers, every deviation with its ruling and time, and the consultation feedback for all 26
+  rounds, with Codex and Claude in each (two subagents summarised the consult files; I checked their
+  open items).
+- SC1.27 measured in full. The script does not count words, so I read the scratch run's own record: on
+  Claude Code 2.1.341, `--model opus` was `claude-opus-5-5`, and the reply was 2,599 words.
+- SC1.26: the two screenshots taken through the prefix are committed beside the review, under
+  `codev/reviews/2136-a-conversation-view-for-agent-/`. The view's code has not changed since they were
+  taken.
+- **Fixed in the review phase: a card that only ever showed the fallback no longer freezes as "did not
+  record this reply".** Claude's reviewer raised it in phase 5. I carried "the page drops it" to phase 8
+  and did not do it there; phase 8 instead pinned the old behaviour in a test. Now:
+  - the page drops such a card on `not-recorded`, with no swap;
+  - Tower does not keep it for streams that join, and the stub Tower matches.
+
+  The fix has tests in `tracker.test.ts` and `streams.test.ts`, each seen failing with its half
+  reverted, and a browser scenario run by both drivers. R6.9 is not edited; I read its subject, "a reply
+  that is never recorded", as not covering a card that never held a reply. **The architect read it the
+  same way, in words (01:32 UTC).** The conditions: the spec is not edited, and the PR body lists it for
+  the owner to overrule (the requirement, the reading, the reason, the tests). The wire is unchanged:
+  the same `live-end not-recorded`, and the page decides by the card's own `mode: 'fallback'`.
+- arch.md: event streams and buffering (the shared headers, WebKit, cork and nudge); `owner_settings`
+  v27 and why it was renumbered. lessons-learned.md: ten `[From 2136]` entries, all cold. No hot-tier
+  change.
+- Not done: Tower's CPU while streaming (the plan's costs list). SC1.28 and the Codev Cloud relay trial
+  come after the push, before the `pr` gate.
