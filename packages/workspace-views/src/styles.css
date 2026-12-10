@@ -394,7 +394,7 @@ a.attention-row {
   color: var(--codev-wv-status-implementing, #f97316);
 }
 
-/* verify-approval — post-merge human gate (#927). Review-style wait, grouped
+/* verify-approval — the human's verify, asked only on request (#927, Spec 1229). Review-style wait, grouped
    visually with the PR review row rather than the urgent pre-PR error gates. */
 .attention-kind--verify {
   color: var(--codev-wv-status-waiting, #eab308);

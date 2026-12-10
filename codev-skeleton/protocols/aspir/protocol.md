@@ -50,9 +50,14 @@ The rules it shares with SPIR:
 
 ## Gates
 
-`pr` and `verify-approval` are **human** decisions. Stop and wait; a gate message is a
+`pr` and `verify-approval` are **human** decisions (`verify-approval` is asked only when the
+architect asks for it, below). Stop and wait; a gate message is a
 notification to a human, not authorization. When the architect relays the human's decision, you
 run `porch approve <id> <gate> --a-human-explicitly-approved-this` yourself.
+
+{{> protocols/verify-before-merge.md}}
+
+{{> protocols/merge-last.md}}
 
 ## Baked Decisions
 

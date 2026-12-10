@@ -529,3 +529,37 @@ paragraph putting commit renames, squashes, reorders, clean-merging rebases and 
    holds.
 2. **Guard kept, not retired.** Only the baselines move.
 3. **Audit trail.** This entry and `bugfix-2072-framework-faults.test.ts`.
+
+## R11 — re-baseline spir/aspir builder-prompt.md and pir review.md for Spec 1229 (merge last)
+
+**Status: required by Spec 1229's approved plan (Phase 11, plan-approval 2026-12-10), which names
+each removal below. The owner sees them at the `pr` gate.**
+
+| | |
+|---|---|
+| **Assertion** | `spec-1280-prompt-deletion-guard.test.ts` → *"no baseline line has been deleted"* (kept, not retired) |
+| **Files (3)** | `codev/protocols/{spir,aspir}/builder-prompt.md`, `codev/protocols/pir/prompts/review.md` |
+| **Originating issue** | #1229 — porch terminal state never reaches main |
+| **Baselines** | `fixtures/spec-1280-baselines/{spir,aspir}-builder-prompt.md.baseline` and `pir-review.md.baseline`, re-captured |
+
+### What was removed
+
+- **SPIR/ASPIR builder-prompt.** The `porch done <id> --merged <N>` record line, and the "Verify
+  Phase" steps that began after the merge ("After the final PR merges the project enters
+  verify", pull the integration branch, the architect approves `verify-approval`). Porch now
+  writes the final record before the merge and `--merged` writes nothing (contract 7); verify
+  comes before the merge and the human's `verify-approval` is asked only on request
+  (contract 6). The section now says that.
+- **PIR review.md.** Step 9's `{{pr_merge_command}}` + `porch done --merged` block, its
+  "record the merge" paragraphs and the "Don't skip porch's merge record" bullet. The merge now
+  comes from porch's merge task, which names the head and binds it in the `pr-merge` command;
+  an unbound copy of that command in the prompt would let a merge take another head. The guard's
+  anti-vacuity string for review.md moves from `{{pr_merge_command}}` to `merge task`.
+
+### Class-invariant compliance
+
+1. **Behaviour grep green.** The builder-prompts keep `## Baked Decisions` and `do not
+   autonomously`; PIR review.md keeps its `porch approve … pr` rule and `{{pr_create_command}}`;
+   mirror parity holds.
+2. **Guard kept, not retired.** Only the baselines move.
+3. **Audit trail.** This entry and `spec-1229-merge-last-text.test.ts`.

@@ -798,3 +798,40 @@ Mutation check, the 14 earlier mutants plus 8 for these rules: all 22 killed (se
 gate; branch tie ignored; no under-way rule; the rule off by one day; a decided verify still held;
 no under-way rule on synthesise; the body is the listing; the listing not in the commit).
 
+
+## 2026-12-10 ~12:30 UTC: step 11 (protocol_text), merge-last text in both trees
+
+Contract 10's ordering is one partial per tree, `protocols/merge-last.md`, byte-identical,
+included with `{{> protocols/merge-last.md}}` in the `protocol.md` of BUGFIX, AIR, PIR, SPIR,
+ASPIR and MAINTAIN. Contract 6 is a second partial, `protocols/verify-before-merge.md`, included
+by SPIR and ASPIR ahead of it. The second partial is my addition to the plan: ASPIR does not
+inline SPIR's protocol.md, so one source keeps the two from drifting. Both resolve through
+`resolveCodevIncludes` at spawn and in porch's prompts, so no agent is told to read a path.
+
+Elsewhere, both trees:
+- BUGFIX/AIR `pr.md`, PIR/SPIR/ASPIR/MAINTAIN `review.md` and the BUGFIX/SPIR/ASPIR
+  builder-prompts: the merge follows porch's merge task. PIR's step 9 loses its
+  `{{pr_merge_command}}` + `porch done --merged` block: an unbound copy of the merge command
+  would let a merge take another head. SPIR/ASPIR "Verify Phase" now states contract 6.
+- `roles/builder.md`: one ready-for-cleanup row for every protocol, the merge-last and verify
+  paragraphs, the follow-on PR rule naming #2167; no `--merged`.
+- `roles/architect.md`: relay the approval, the builder merges the head porch names; the verify
+  ask and its when-to-ask sentence; the follow-on rule and #2167.
+- `templates/lifecycle.md`: verify sits between `pr` and the merge.
+- Porch skill (four copies): `repair`, `verify --ask`, the `--merged` no-op, a merge-last section.
+  afx skill: its "please merge" example now relays an approval. Skill hashes regenerated.
+- `resources/commands/overview.md`, `risk-triage.md`, and `workflow-reference.md` (fixed in place:
+  "Architect tells builder to merge" and a bare `gh pr merge`).
+- Two stale comments: the VS Code overview refresh comment and the CSS one calling
+  `verify-approval` a post-merge gate.
+
+Guards: R11 in `codev/resources/1280-retirements.md` re-baselines the SPIR/ASPIR builder-prompts
+and PIR review.md (lines deleted on the approved plan's word); the guard's anti-vacuity string for
+PIR review.md moves from `{{pr_merge_command}}` to `merge task`. #1903's test now pins "no unbound
+merge command". #1902's sweep pins the single ready-for-cleanup row. New
+`spec-1229-merge-last-text.test.ts` (S17, S18) renders each protocol through the include and
+scans both trees' protocols and roles.
+
+Repo-wide grep after the edits: the hits left are intentional (`codev check deploy`'s "after
+merging", the porch skill's `--merged` no-op row, historical analyses, release notes, specs, and
+porch's own `--merged` handling and its tests).

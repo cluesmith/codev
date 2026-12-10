@@ -71,20 +71,31 @@ The architect MAY request a PR at any point — for spec review, mid-implementat
 slicing a large spec into shippable pieces. Follow that direction when they do; the prohibition
 is on *you* deciding to open per-phase PRs unasked.
 
-Record them: `porch done {{project_id}} --pr <N> --branch <name>`, and
-`porch done {{project_id}} --merged <N>`.
+Record each with `porch done {{project_id}} --pr <N> --branch <name>`. A merge needs no record:
+porch's merge task comes before it, and after it porch records nothing.
 
 ## Verify Phase
 
-After the final PR merges the project enters **verify**, and you stay alive through it:
+After the human approves the `pr` gate, `porch next` moves the project to **verify**, before the
+merge:
 
-1. Pull the integration branch into your worktree
-2. Run `porch done {{project_id}}` to signal verification is ready
-3. The architect approves `verify-approval` when satisfied
-
-If verification is not needed: `porch verify {{project_id}} --skip "reason"`
+1. Show the PR's head running (`afx dev` on this worktree, or an install of the head) and write
+   what you ran and what you saw in your thread, committed on the PR branch. Every time, asked
+   or not.
+2. Run `porch done {{project_id}}`. If the architect asked for the human's verify, you recorded
+   it with `porch verify {{project_id}} --ask "<reason>"`, and porch now requests
+   `verify-approval`: stop and wait for the human's answer. If no one asked, porch records
+   verify as not requested.
+3. `porch next` then hands the merge task: merge exactly the head it names (*Merge last*, in the
+   protocol below).
 
 ## Notifications
 
 The architect is not watching. `afx send architect "..."` at each of: gate reached, PR ready, PR
 merged, blocked.
+
+---
+
+## Protocol Reference (full text)
+
+{{protocol_reference}}
