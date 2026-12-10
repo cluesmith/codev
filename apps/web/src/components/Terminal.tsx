@@ -472,6 +472,11 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       initialBuffer: '',
       flushTimer: null as ReturnType<typeof setTimeout> | null,
       skipReplay: false,  // When true, discard replay data and just send SIGWINCH
+      // #2123: whether this connection's replay paints the whole terminal (a fresh
+      // attach, or what Tower's replay-complete says), and whether an earlier
+      // connection of this mount has already put a screen there to clear first.
+      repaint: false,
+      connectedBefore: false,
       // #991: pending give-up timer for a permanent close. While it runs we sit
       // in 'reconnecting' awaiting a successor-id remount; on expiry we surface
       // the session-gone message. Cleared on remount/unmount and on successor.
@@ -514,6 +519,11 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       if (rc.flushTimer) { clearTimeout(rc.flushTimer); rc.flushTimer = null; }
       escBuf.flush();
       scrollCtrl.reset();
+      // A connection without `resume` gets the whole terminal back (a snapshot, or every
+      // ring line from an older Tower); Tower's replay-complete may say so for a resume.
+      rc.repaint = resumeSeq === undefined;
+      const screenHeld = rc.connectedBefore;
+      rc.connectedBefore = true;
 
       const flushInitialBuffer = () => {
         rc.initialPhase = false;
@@ -539,6 +549,10 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           const filtered = filterDA(rc.initialBuffer);
           rc.initialBuffer = '';
           if (filtered) {
+            // A repaint written over the screen an earlier connection drew shows it
+            // twice (a prompt with no newline yet: `$ pack my bo$ pack my bo`, #2123).
+            // Clear it first; the repaint carries the scrollback back.
+            if (rc.repaint && screenHeld) term.reset();
             // Measure the container now: replay-complete can arrive before the
             // mount's settling refit has run (Issue #2119), and the replay must
             // be written at the settled width.
@@ -604,7 +618,9 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
               rc.lastSeq = msg.payload.seq;
             } else if (msg.type === 'replay-complete' && rc.initialPhase) {
               // Tower says the replay has ended (Issue #2119): paint it now rather
-              // than when the fallback timer fires.
+              // than when the fallback timer fires. It also says whether the replay
+              // repaints the terminal (Issue #2123); an older Tower leaves it out.
+              if (typeof msg.payload?.repaint === 'boolean') rc.repaint = msg.payload.repaint;
               if (rc.flushTimer) { clearTimeout(rc.flushTimer); rc.flushTimer = null; }
               flushInitialBuffer();
             }
