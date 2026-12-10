@@ -11,6 +11,15 @@ editing `.codev/config.json`, spawning, and editing it back, which changes every
 between. And an agent that is restarted comes back as whatever the config says at that moment, not as what
 it was started as. Affected: the owner and any architect starting agents on the owner's word.
 
+The case that motivates this, as it happens today on the owner's machine: to run one architect on agy, the
+person edits three things into a workspace's config (`shell.architect` = the agy command,
+`shell.architectHarness` = `agy`, and a custom `harness.agy` block), runs `add-architect`, and restores the
+file at once, so nothing on disk names agy. A Tower restart keeps the same agy process, but re-arms its
+restart as Claude; a clean exit reruns agy with Claude's flags; and after a stop or a reboot the next workspace
+start drops the architect altogether (finding 4).
+This spec makes that one flag: a profile `{ command: agy …, harness: agy }`, with the `harness.agy` block
+left in config for good, started by `--profile`, and still agy after every relaunch.
+
 ## Current State
 
 Config: `shell.architect`, `shell.builder` (command, string or array) and `shell.architectHarness`,
@@ -32,7 +41,7 @@ How each start path resolves its command today, read in the code, and what it do
 | `afx refresh` (builders) | harness read from `.builder-start.sh` | the record's harness, then the script |
 | `main` at `afx workspace start` | Tower: `TOWER_ARCHITECT_CMD`, else `shell.architect`; harness from **current** config | the row's record, else default; `--profile` |
 | `add-architect` | same as main; takes `--name` only | `--profile`/`--cmd`, else default; recorded |
-| Sibling recreated at workspace start | current config + its stored conversation id | the row's record |
+| Sibling recreated at workspace start | current config; kept only if the **workspace's** harness finds its conversation, or has none | the row's record; kept by its own harness |
 | Architect crash relaunch, clean-exit rerun | harness re-read from **current** config at each exit | the row's record |
 | Tower restart, architect | auto-restart re-baked from **current** config | the row's record |
 | Sign-in gate | one harness for all of a workspace's architects | each agent's own harness (R5) |
@@ -49,9 +58,16 @@ Findings that shape the design:
    each start and never read. A config edit therefore changes a live architect at its next crash.
 3. **`afx workspace stop` deletes every builder row of the workspace** (`clearRuntime`). A builder's choice
    cannot live on its row; its worktree is what survives until `--resume`.
-4. **agy cannot be launched by Codev.** It has a screen profile but no harness provider: an `agy` command
-   falls through to Claude's harness and would be handed Claude's flags (`--append-system-prompt`,
-   `--session-id`, `--settings`). This is #1062's class.
+4. **agy runs only through a custom harness, and only until a relaunch.** Detection does not know agy, so an
+   `agy` command with no harness named falls to Claude's harness and is handed Claude's flags
+   (`--append-system-prompt`, `--session-id`, `--settings`; agy's help lists only the last): #1062's class.
+   With `shell.architectHarness` naming a custom `harness.agy` block, `buildCustomHarnessProvider` hands agy
+   only that block's `roleArgs` (agy reads the role from its prompt argument): no conversation session, no
+   lifecycle reporter, no context reset; its mail is delivered (agy has a screen profile). Once the config is
+   restored, every relaunch reads Claude again: the auto-restart Tower re-bakes at a restart names `claude`;
+   a clean exit's rerun hands agy Claude's role and session flags; and at the next workspace start the
+   sibling's row is **pruned**, because its liveness is judged by the workspace's harness (Claude, which has
+   sessions) and an agy architect has no conversation id (#1150's rule).
 5. **One command, two meanings.** A builder's command is written unquoted into a bash script (a shell line:
    `$`, redirects and backticks are live, `$VAR` is expanded first); an architect's is split on whitespace
    and run with no shell (argv).
@@ -70,12 +86,13 @@ its version and flags were read from the installed package and its binary's stri
 |---|---|---|---|---|---|
 | claude | 2.1.341 | builder and architect: role, resume, lifecycle | yes | `--model` | `--permission-mode`, `--effort` |
 | codex | 0.167.0 | builder and architect: role; no conversation resume | yes | `-m`/`--model` | `-c model_reasoning_effort=…` |
-| agy | 1.5.27 | no (finding 4) | yes | `--model` | `--mode accept-edits\|auto\|plan`, `--effort` |
+| agy | 1.5.27 | through a custom harness: role by its `roleArgs`; no conversation resume | yes | `--model` | `--mode accept-edits\|auto\|plan`, `--effort` |
 | opencode | 1.4.0 | builder only | no | `-m provider/model` | `--agent` |
 | gemini | 0.44.1 | no: retired built-in (#1338) | no | — | — |
 
-So two harnesses can be driven in both roles here today: claude and codex. A model is chosen by the
-command's flag (`--model`), never by a `/model` command, which saves the machine default.
+So three programs can be driven here today: claude and codex by their built-in harnesses, agy by a custom
+one. A model is chosen by the command's flag (`--model`), never by a `/model` command, which saves the
+machine default.
 
 ## Desired State
 
@@ -83,7 +100,11 @@ A person writes named profiles once, then starts any agent on one by name:
 
 ```json
 {
+  "harness": {
+    "agy": { "roleArgs": ["…"], "roleScriptFragment": "…" }
+  },
   "profiles": {
+    "agy":        { "command": "agy --model <model> --dangerously-skip-permissions", "harness": "agy", "for": ["architect"] },
     "codex":      { "command": "codex", "harness": "codex" },
     "opus":       { "command": "claude --model opus", "harness": "claude", "for": ["architect"] },
     "plan-only":  { "command": "claude --permission-mode plan", "harness": "claude", "choose": "person" }
@@ -91,8 +112,12 @@ A person writes named profiles once, then starts any agent on one by name:
 }
 ```
 
+The `harness.agy` block is the one that already works (its role arguments elided here); it stays in
+config, and nothing names it unless a profile does.
+
 ```
 afx spawn 42 --protocol air --profile codex
+afx workspace add-architect --name design --profile agy
 afx workspace add-architect --name review --profile opus
 ```
 
@@ -106,7 +131,9 @@ each runs. Requirements:
   word, so it means the same for a builder and an architect (finding 5). Nothing is expanded or substituted;
   a word containing `$` or a backtick is refused, naming the profile, because a `shell.*` command moved into
   a profile would otherwise run with that text literally. (`shell.*` keeps expanding as today.)
-- `harness` (required): a built-in or custom harness name. Never detected, never defaulted.
+- `harness` (required): a built-in harness (claude, codex, opencode) or a custom one defined in the
+  `harness` block, which is how a program Codev has no built-in for (agy) is driven. Never detected, never
+  defaulted.
 - `for`: `["builder"]`, `["architect"]` or both (the default).
 - `choose`: `"anyone"` (the default) or `"person"` (R3).
 
@@ -142,6 +169,12 @@ it, naming the flag. The architect role (both trees) gains one line: pass it onl
 that choice. Codev cannot tell a person from an agent at the CLI; the flag records a person's decision, as
 it does for `porch approve`, and is not a lock against an agent that types it.
 
+A person typing a one-off pays the flag too. That is accepted: a one-off is the one choice no person has
+written down, so it is exactly where cost and quota change unseen; the flag is one more word on a line the
+person is already writing out in full; and a one-off used twice belongs in a profile. The lighter rule, no
+flag for one-offs, was rejected because it would let an architect start any program on any harness with
+nothing on record that a person chose it.
+
 **R4. It fails loudly.** Before any worktree, porch project, terminal or row is created, a start on a
 profile or one-off is refused, in this order, naming what is missing and what fixes it; it never falls back
 to the default:
@@ -150,13 +183,17 @@ to the default:
 - c. R3's flag is missing;
 - d. the harness is unknown or retired (the resolver's existing words);
 - e. the harness cannot serve the role (OpenCode as an architect);
-- f. the mailbox has no screen profile for it ("Codev cannot deliver messages to it"; claude, codex and
-  agy have one today). This is stricter than the default path, which only warns (#2083), and it means an
-  OpenCode builder stays a `shell.builder` choice: the issue asks that a harness Codev cannot deliver to be
-  refused, and a builder that never receives its architect's messages is one a person would not choose;
-- g. the program's name identifies a known harness (the mailbox's own rule) other than the one named
-  (command `codex`, harness `claude`): the running command decides delivery (PIR #1475), so the pair would
-  misdeliver. A wrapper whose name identifies no harness passes g, and its mail uses the named harness;
+- f. the mailbox finds no screen profile for it ("Codev cannot deliver messages to it"), judged as it judges
+  a running agent: by the command's program first, then by the named harness's name. claude, codex and agy
+  have one today, so a custom harness whose program is `agy` passes. This is stricter than the default path,
+  which only warns (#2083), and it means an OpenCode builder stays a `shell.builder` choice: the issue asks
+  that a harness Codev cannot deliver to be refused, and a builder that never receives its architect's
+  messages is one a person would not choose;
+- g. the program's name and the named harness's name both identify a harness by the mailbox's rule, and
+  they identify different ones (command `codex`, harness `claude`; command `agy`, harness `claude`): the
+  running command decides delivery (PIR #1475), so the pair would misdeliver. When either name identifies
+  none (a custom harness named for the person's own setup, or a wrapper script), g does not apply, and the
+  mail uses whichever name does identify one;
 - h. the command's program is not found, as a path or on `PATH`. An architect is checked by Tower, which
   launches it. A builder is checked by `afx spawn` on its own `PATH` (limit: a Tower started with a different
   `PATH` is not detected; the builder's terminal then shows the shell's "command not found").
@@ -172,8 +209,15 @@ today), which every relaunch runs exactly as the default path runs it today.
 - A builder's record is a file in its worktree, `.builder-launch.json`:
   `{ "version": 1, "profile": "…", "command": [ "…" ] or "…", "harness": "…" }` (finding 3). Its name makes
   it spawn scaffold, handled by `afx cleanup` and the worktree checks like `.builder-prompt.txt`.
-- Every relaunch in the table above reads the record, never current config. `afx refresh` and the mail
-  screen-profile tier read the recorded harness first.
+- Every relaunch in the table above reads the record, never current config. `afx refresh`, the mail
+  screen-profile tier, and the liveness check that decides whether a sibling's row is kept at workspace start
+  read the recorded harness first (so an agy sibling, which has no conversation id, is kept and recreated).
+- **Custom harnesses.** The record names the harness; its `harness` block is read at each launch, being how
+  to drive the program rather than the choice of it. A custom harness has no conversation session, so each
+  relaunch of an agent on one starts a fresh conversation with its role given again (agy can resume a
+  conversation by id but has no flag to set one at start, which Codev's stored-id resume needs). If the block
+  has been removed, a start refuses (R4d) and a relaunch stops with that reason, as for a retired harness
+  (#1338), never relaunching on another harness.
 - `TOWER_ARCHITECT_CMD` stays what it is, a stub in Tower's environment for tests and CI: when set, it is
   the command of every architect whose record is `default` (or which has none) at every launch, as today,
   and is never recorded. It does not apply to an architect on a profile or one-off.
@@ -181,8 +225,9 @@ today), which every relaunch runs exactly as the default path runs it today.
   on its record's; if that harness is signed out, `main` and its siblings are held together as today (a
   sibling cannot start before `main`). Once `main` runs, each sibling is checked on its own record's harness
   as it is recreated, and only a sibling whose harness is signed out is held, under its own key. A builder
-  spawn and an architect's crash relaunch are checked on the agent's own harness. The not-checked notes are
-  unchanged (one for `main`, one per sibling as it starts).
+  spawn and an architect's crash relaunch are checked on the agent's own harness. A harness the gate does not
+  check (it checks claude, codex, gemini and opencode; a custom `agy` is not among them) starts, as today. The not-checked notes are unchanged (one for `main`, one per
+  sibling as it starts).
 - Editing or removing a profile, or changing the default, never changes an agent that has a record. To
   change one: `afx spawn N --resume --profile <x>`; for `main`, stop the workspace and
   `afx workspace start --profile <x>`; for a sibling, remove it and add it again. A change of harness starts a
@@ -232,12 +277,17 @@ machine config and already records its harness on its row: it is one agent per m
 not one a person starts with a flag. `afx architect` keeps `--architect-cmd`. `TOWER_ARCHITECT_CMD` as in R5.
 
 **R13. Docs.** The `afx` skill and `resources/commands/agent-farm.md`, in both trees: the `profiles` block,
-the flags, `afx profiles`, the three examples above, R9's rule, and R3's role line.
+the flags, `afx profiles`, the examples above, R9's rule, and R3's role line; and a worked example of a
+profile on a custom harness, the agy one: the `harness.agy` block (its `roleArgs` and `roleScriptFragment`
+taken from the form that works today, not invented), the profile naming it, the one-line start, and what a
+relaunch does (fresh conversation, role given again).
 
 Left out, and why:
 - **Per-protocol or per-phase defaults** ("experiments run on X"): not needed for the owner's sentence and a
   second resolution layer; nothing here blocks adding them later.
-- **agy launch support:** needs its role injection and resume measured by launching agy; a follow-on.
+- **Conversation resume for custom harnesses (agy):** Codev's resume pins an id at start; agy has no flag to
+  set one, and resuming "the latest" in a directory several architects share is the #1145 hijack. A relaunch
+  starts fresh, with its role; a follow-on if agy gains a way to set the id.
 - **Built-in profiles:** the flags that let a harness run unattended, and model names, vary by version and by
   the person's risk choice; a built-in would make that choice for them.
 - **Machine Manager profiles:** R12.
@@ -256,16 +306,22 @@ Left out, and why:
       crash relaunch, clean-exit rerun, Tower restart, `workspace stop`+`start` (main and sibling), builder
       `--resume`, `workspace recover`; `--resume --profile Y` switches a builder and records Y.
 - [ ] R5: with `main` on claude and a sibling on codex, codex signed out holds only the sibling.
+- [ ] R4/R5 with a custom harness: a stand-in program named `agy` and a custom harness `agy` pass R4, start
+      with the block's `roleArgs`, deliver mail on agy's screen profile, and after a config restore come back
+      as agy from every relaunch path, including a workspace `stop`+`start` (the sibling is kept, not pruned);
+      command `agy` with harness `claude` is refused by g; a removed `harness.agy` block refuses a start and
+      stops a relaunch.
 - [ ] R6: an older row or worktree starts on the default with its notice, then has a record.
 - [ ] R7: `afx status` (table and `--json`), both VS Code views and the web dashboard show each agent's profile.
 - [ ] R8: VS Code Spawn Builder and Add Architect offer the pick; a choice reaches `afx`; the relay cannot pick.
 - [ ] R11: a profile request to an older Tower refuses; nothing starts.
 - [ ] Unchanged: the Machine Manager, `afx architect`, a first start on the default path, and
       `TOWER_ARCHITECT_CMD` stubs; their existing tests pass without edits.
-- [ ] **Done when** a person, with three profiles written into machine config beforehand and no file edited in
-      between, runs one line each: a builder on the default, a builder on `codex`, an architect on a third
-      profile (Open Question 1); restarts Tower (with the owner's permission); and finds all three running what
-      they were started as (each process's command line), each labelled in `afx status`.
+- [ ] **Done when** the owner, with the profiles and the `harness.agy` block written into config beforehand
+      and no file edited in between, runs one line each: a builder on the default (claude), a builder on
+      `codex`, an architect on `agy` (the third harness, through the custom harness); restarts Tower (with his
+      permission); and finds all three running what they were started as (each process's command line), each
+      labelled in `afx status`. Run by him at verify (he has agy); the suites use the stand-in.
 
 ## Constraints
 
@@ -275,7 +331,8 @@ Left out, and why:
 - `global.db` changes are a migration (v28 or later) adding nullable columns; never a hand edit.
 - Message delivery stays inbox-first through the render gate; this spec only changes which harness the gate
   is told an agent runs.
-- Tested without launching codex and without touching a live agy agent; a model is chosen by `--model`.
+- Tested without launching codex and without touching a live agy agent (the suites use a stand-in program
+  named `agy`); a model is chosen by `--model`.
 
 ## Assumptions
 
@@ -308,15 +365,12 @@ can be resumed.
 
 ## Open Questions
 
-**Critical** (for the person at `spec-approval`):
-1. The issue's done-when asks for an architect on a *third harness*. This machine can drive two (claude,
-   codex); agy needs launch support, left out because measuring it means launching agy. The done-when above
-   uses a third *profile*. Accept that, or add agy launch support to this spec?
+**Critical:** none. (The third harness is agy through its custom harness, which needs no new launch support.)
 
-**Important:**
-2. `choose` defaults to `"anyone"` (config is the person's standing word). Reversing it makes every named
+**Important** (for the person at `spec-approval`):
+1. `choose` defaults to `"anyone"` (config is the person's standing word). Reversing it makes every named
    profile need the person's flag; one value either way.
-3. `main` sticks too (R5): editing `shell.architect` no longer changes `main` at its next start;
+2. `main` sticks too (R5): editing `shell.architect` no longer changes `main` at its next start;
    `afx workspace start --profile default`, after a stop, does. This protects `main`'s conversation.
 
 **Nice-to-know:** per-protocol defaults and a Machine Manager profile, both follow-ons.
@@ -335,6 +389,11 @@ can be resumed.
    are X's (resolver unit tests with a fake shellper; Tower restart in an isolated test Tower).
 7. `TOWER_ARCHITECT_CMD` set: default architects launch it at every launch; a profile architect does not.
 8. Sign-in gate: main and sibling on different harnesses, each signed out in turn.
+8a. Custom harness, with a stand-in program named `agy` on a test `PATH` (never the real agy): a profile on
+    custom harness `agy` passes R4 and starts with the block's `roleArgs`; its mail resolves agy's screen
+    profile; config restored, then each relaunch path (crash, clean exit, Tower restart, workspace
+    `stop`+`start`) keeps it agy and keeps the sibling's row; `agy` with harness `claude` refused by g;
+    the block removed: start refused, relaunch stopped.
 9. Re-choice: `--resume --profile Y` records Y; a harness change starts fresh and says so;
    `workspace start --profile` after a stop replaces main's record.
 10. Older agents: architect row without harness, worktree without the file, unparseable file.
@@ -348,9 +407,10 @@ can be resumed.
 | Risk | Probability | Impact | Mitigation |
 |---|---|---|---|
 | A relaunch path still reads current config | Medium | Agent changes harness mid-life | R5 list is the test list; every `getArchitectHarness` caller audited |
-| Owner expects a `shell.architect` edit to reach `main` | Medium | Surprise | R5 notice at `workspace start`; Open Question 3 |
+| Owner expects a `shell.architect` edit to reach `main` | Medium | Surprise | R5 notice at `workspace start`; Open Question 2 |
 | A person expects shell syntax in a profile command | Medium | Command fails | `$` and backtick refused at load; docs say argv, wrapper for the rest |
 | A builder edits its own `.builder-launch.json` | Low | Next resume runs another profile | Same trust as its other spawn files; not a security boundary |
+| A custom `harness` block is edited or removed while agents use it | Low | Next relaunch's role args change, or it stops | Stated in R5; a removal stops loudly, never falls back |
 | Tower's `PATH` differs from the CLI's | Low | Builder terminal shows "command not found" | Stated limit in R4h |
 | "profile" collides with "screen profile" in code and words | Medium | Confusion | User text says "profile" and "screen profile"; code names must differ |
 | An older Tower runs after upgrade | Medium | Profile ignored | R11 refuses before starting |

@@ -33,3 +33,17 @@ fixed; R9 reworded to what is true; the VS Code pick gets a modal for `choose: p
 choose. Kept: R4f refuses a profile Codev cannot deliver to (the issue asks for it; the default path still
 warns), the one-off `--cmd` (the issue asks for it), and the VS Code pick.
 Stopped at spec-approval. Critical question for the person: third harness vs third profile in the done-when.
+
+## 2026-12-10, architect correction: agy is the third harness
+
+Architect main corrected finding 4: an agy architect runs on this machine today, through a CUSTOM HARNESS
+(shell.architectHarness = agy plus a harness.agy block; the person restores the config right after
+add-architect). Read in the code, launching nothing: buildCustomHarnessProvider hands agy only roleArgs (no
+session, reporter or context reset); mail delivers on agy's screen profile. After the restore, a Tower
+restart re-arms its restart as claude, a clean exit reruns agy with Claude's flags, and the next workspace
+start PRUNES the sibling row (siblingRegistrationIsLive judges by the workspace's harness, which has sessions,
+and an agy architect has no conversation id). Spec revised: owner's story is the motivating example; R4f
+judges a custom harness by its program; R4g applies only when both names identify different harnesses; the
+liveness check reads the recorded harness; custom-harness relaunch = fresh conversation, removed block = stop;
+R3 justifies the one-off flag; R13 gets the agy worked example; done-when keeps the third harness (agy, run by
+the owner at verify, stand-in program in the suites). Critical question gone. Load rule is now 30.
