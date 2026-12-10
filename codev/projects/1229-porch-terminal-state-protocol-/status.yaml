@@ -18,11 +18,28 @@ gates:
     status: pending
 iteration: 1
 build_complete: true
-history: []
+history:
+  - iteration: 1
+    build_output: ''
+    reviews:
+      - model: codex
+        verdict: REQUEST_CHANGES
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-1229/codev/projects/1229-porch-terminal-state-protocol-/1229-plan-iter1-codex.txt
+      - model: claude
+        verdict: COMMENT
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-1229/codev/projects/1229-porch-terminal-state-protocol-/1229-plan-iter1-claude.txt
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T02:12:46.003Z'
+updated_at: '2026-12-10T02:27:36.146Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
     acknowledged_at: '2026-12-10T01:59:58.530Z'
+force_advanced:
+  phase: plan
+  iteration: 1
+  max_iterations: 1
+  rebuttal_file: 1229-plan-iter1-rebuttals.md
+  at: '2026-12-10T02:27:36.146Z'
