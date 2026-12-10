@@ -36,13 +36,16 @@ describe('bugfix #2207: writeWarmExecutables', () => {
     expect(execFileSync(b, { encoding: 'utf-8' })).toBe('b\n');
   });
 
-  describe.skipIf(onWindows)('a warm-up run that fails is an error naming the file, and the file never gets its contents', () => {
-    // The warm-up always runs `#!/bin/sh\nexit 0`, so a failure needs a stand-in `spawn`.
-    async function withSpawn(stand: (real: typeof import('node:child_process')) => unknown, run: (write: typeof writeWarmExecutables) => Promise<void>) {
+  describe.skipIf(onWindows)('with a stand-in spawn', () => {
+    /** Load the helper with `spawn` replaced by `stand`, which gets the real module and the file asked for. */
+    async function withSpawn(
+      stand: (real: typeof import('node:child_process'), file: string) => unknown,
+      run: (write: typeof writeWarmExecutables) => Promise<void>,
+    ) {
       vi.resetModules();
       vi.doMock('node:child_process', async (importOriginal) => {
         const real = await importOriginal<typeof import('node:child_process')>();
-        return { ...real, spawn: () => stand(real) };
+        return { ...real, spawn: (file: string) => stand(real, file) };
       });
       try {
         await run((await import('./helpers/warm-executables.js')).writeWarmExecutables);
@@ -52,44 +55,45 @@ describe('bugfix #2207: writeWarmExecutables', () => {
       }
     }
 
-    it('when it exits non-zero', async () => {
-      const file = path.join(dir, 'x.sh');
-      await withSpawn((real) => real.spawn('/bin/sh', ['-c', 'exit 3'], { stdio: 'ignore' }), async (write) => {
-        await expect(write({ [file]: 'real' })).rejects.toThrow(`the warm-up run of ${file} ended with exit code 3`);
+    // The warm-up must exec the very file the test will run (macOS's first-run cost follows the
+    // file's inode), as a stub that exits at once, and only then give it its contents in place.
+    it('runs each file once as the exit-at-once stub, then writes its contents into the same file', async () => {
+      const a = path.join(dir, 'a.sh');
+      const b = path.join(dir, 'b.sh');
+      const runs: { file: string; content: string; mode: number; ino: number }[] = [];
+      await withSpawn((real, file) => {
+        const st = fs.statSync(file);
+        runs.push({ file, content: fs.readFileSync(file, 'utf-8'), mode: st.mode & 0o777, ino: st.ino });
+        return real.spawn('/bin/sh', ['-c', 'exit 0'], { stdio: 'ignore' });
+      }, async (write) => {
+        await write({ [a]: 'contents of a', [b]: 'contents of b' });
       });
-      expect(fs.readFileSync(file, 'utf-8')).not.toBe('real');
+      expect(runs.map((r) => r.file).sort()).toEqual([a, b].sort());
+      for (const r of runs) {
+        expect(r.content).toBe('#!/bin/sh\nexit 0\n');
+        expect(r.mode).toBe(0o755);
+        expect(fs.statSync(r.file).ino, `${r.file} was replaced by a new file after its warm-up`).toBe(r.ino);
+      }
+      expect(fs.readFileSync(a, 'utf-8')).toBe('contents of a');
+      expect(fs.readFileSync(b, 'utf-8')).toBe('contents of b');
     });
 
-    it('when it cannot start', async () => {
-      const file = path.join(dir, 'x.sh');
-      await withSpawn((real) => real.spawn(path.join(dir, 'missing'), [], { stdio: 'ignore' }), async (write) => {
-        await expect(write({ [file]: 'real' })).rejects.toThrow('ENOENT');
+    describe('a warm-up run that fails is an error naming the file, and the file never gets its contents', () => {
+      it('when it exits non-zero', async () => {
+        const file = path.join(dir, 'x.sh');
+        await withSpawn((real) => real.spawn('/bin/sh', ['-c', 'exit 3'], { stdio: 'ignore' }), async (write) => {
+          await expect(write({ [file]: 'real' })).rejects.toThrow(`the warm-up run of ${file} ended with exit code 3`);
+        });
+        expect(fs.readFileSync(file, 'utf-8')).not.toBe('real');
       });
-      expect(fs.readFileSync(file, 'utf-8')).not.toBe('real');
+
+      it('when it cannot start', async () => {
+        const file = path.join(dir, 'x.sh');
+        await withSpawn((real) => real.spawn(path.join(dir, 'missing'), [], { stdio: 'ignore' }), async (write) => {
+          await expect(write({ [file]: 'real' })).rejects.toThrow('ENOENT');
+        });
+        expect(fs.readFileSync(file, 'utf-8')).not.toBe('real');
+      });
     });
-  });
-
-  it.runIf(process.platform === 'darwin')('on macOS, a file it wrote runs its first time without the check a fresh file pays', async () => {
-    const warm = path.join(dir, 'warm.sh');
-    const fresh = path.join(dir, 'fresh.sh');
-    // Distinct contents, so neither can be taken for a file the system has seen.
-    const body = (tag: string) => `#!/bin/sh\n# ${tag} ${process.pid} ${Date.now()}\nexit 0\n`;
-    await writeWarmExecutables({ [warm]: body('warm') });
-    fs.writeFileSync(fresh, body('fresh'));
-    fs.chmodSync(fresh, 0o755);
-
-    const firstRunMs = (file: string): number => {
-      const start = performance.now();
-      execFileSync(file);
-      return performance.now() - start;
-    };
-    const warmMs = firstRunMs(warm);
-    const freshMs = firstRunMs(fresh);
-    // Measured: a fresh file's first run takes 300 ms or more, a warmed one's a few ms.
-    expect(
-      warmMs,
-      `first run of a warmed file ${warmMs.toFixed(0)} ms, of a fresh file ${freshMs.toFixed(0)} ms: ` +
-        'either the warm-up no longer takes, or this macOS no longer checks a new file on its first exec',
-    ).toBeLessThan(freshMs / 2);
   });
 });

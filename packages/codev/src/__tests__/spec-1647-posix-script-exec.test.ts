@@ -62,6 +62,8 @@ describe.skipIf(onWindows)('Spec 1647 — a concept script path runs as the proc
 
   it('a timeout signals the script itself: its TERM trap runs and its child dies', async () => {
     const marks = path.join(dir, 'marks');
+    // The folder outlives a test, so marks from an earlier run of this one must not count.
+    for (const mark of [`${marks}.trap`, `${marks}.child`]) fs.rmSync(mark, { force: true });
     const started = Date.now();
     const err = await posixCommandLaunch.execShellString(hang, options(1500)).then(() => null, (e: unknown) => e);
     expect(Date.now() - started).toBeLessThan(10_000);

@@ -23,8 +23,8 @@ import { writeWarmExecutables } from './helpers/warm-executables.js';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const isWindows = process.platform === 'win32';
 
-/** What `npm install --prefix` links into `<prefix>/bin`: `$PREFIX_BINS/codev` and `afx`. */
-const PREFIX_BINS = ['codev', 'afx'];
+/** The bins `npm install --prefix` links into `<prefix>/bin`, from the warmed stand-ins in `$PREFIX_BIN_DIR`. */
+const PREFIX_BIN_NAMES = ['codev', 'afx'];
 
 const STUBS: Record<string, string> = {
   pnpm: 'echo "pnpm $*" >> "$STUB_LOG"\n',
@@ -39,7 +39,7 @@ case "$1" in
   root) echo "$prefix/lib/node_modules" ;;
   install)
     mkdir -p "$prefix/lib/node_modules/@cluesmith/codev/scripts/forge" "$prefix/bin"
-    for b in codev afx; do ln -s "$PREFIX_BINS/$b" "$prefix/bin/$b"; done ;;
+    for b in codev afx; do ln -s "$PREFIX_BIN_DIR/$b" "$prefix/bin/$b"; done ;;
 esac
 `,
 };
@@ -71,7 +71,7 @@ describe.skipIf(isWindows)('bugfix #2118: local-install', () => {
     fs.mkdirSync(path.join(stubs, 'prefix-bin'));
     await writeWarmExecutables({
       ...Object.fromEntries(Object.entries(STUBS).map(([name, body]) => [path.join(stubs, name), `#!/bin/sh\n${body}`])),
-      ...Object.fromEntries(PREFIX_BINS.map((b) => [path.join(stubs, 'prefix-bin', b), `#!/bin/sh\necho ${b}-from-prefix "$@"\n`])),
+      ...Object.fromEntries(PREFIX_BIN_NAMES.map((b) => [path.join(stubs, 'prefix-bin', b), `#!/bin/sh\necho ${b}-from-prefix "$@"\n`])),
     });
   });
 
@@ -91,7 +91,7 @@ describe.skipIf(isWindows)('bugfix #2118: local-install', () => {
       PATH: `${stubs}${path.delimiter}${process.env.PATH ?? ''}`,
       STUB_LOG: log,
       FAKE_GLOBAL: fakeGlobal,
-      PREFIX_BINS: path.join(stubs, 'prefix-bin'),
+      PREFIX_BIN_DIR: path.join(stubs, 'prefix-bin'),
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
     };
