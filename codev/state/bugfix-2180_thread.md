@@ -106,3 +106,25 @@ passes (22 tests).
 The architect flagged a stray node-pty spawn-helper (`sleep 300`, pid 58931). It was from my
 full test run (issue 2174's leak), and one SIGTERM stopped it. I check for these after
 terminal/session runs.
+
+## 2026-12-10, the architect's ruling: displaced retries slowly
+
+The architect ruled that displaced must not park for ever. A Tower may be a machine whose owner's
+only way in is the cloud link (the owner's Mac is one), and a park there is a lock-out. The
+shape, as built:
+- Retry on the slow curve only: 15 min, then 30, then every 60, with up to a minute of jitter.
+- While displaced, every failed attempt stays `displaced` (one remap in `setState`, the real
+  reason kept in `lastFailure`) and goes through `scheduleReconnect` onto the slow curve, which
+  does not start over. The rate-limit timer is skipped while displaced.
+- A connection that lasts the stable minute leaves it; `disconnect()` drops it; Connect and
+  `afx tower connect` make a new client and try at once.
+- Words: "tries again at HH:MM (in N min)" in status, the log and the page (the page on the
+  viewer's clock). Each retry is its own logged transition. The first displacement is an ERROR,
+  a retry displaced again a WARN.
+
+Consequence of "a stable connection clears it", flagged to the architect rather than changed:
+two live Towers on one registration swap every 15 minutes for ever. Each holds for more than a
+minute, so each one's slow curve starts over at its next displacement, and the 30/60 steps only
+come when retries fail quickly. Keeping the curve's position until a connection holds for an
+hour, while the displaced state still clears at the minute, would let them settle at one swap
+an hour.
