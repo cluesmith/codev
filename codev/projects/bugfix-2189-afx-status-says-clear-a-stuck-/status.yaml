@@ -1,0 +1,14 @@
+id: bugfix-2189
+title: afx-status-says-clear-a-stuck-
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-10T14:45:45.722Z'
+updated_at: '2026-12-10T14:45:45.723Z'
