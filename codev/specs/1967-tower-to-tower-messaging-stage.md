@@ -807,7 +807,9 @@ the next back-off interval if it does not, then retries the same row first, keep
   body. The row stays held and is sent again, after `retryAfterSec` or the next back-off interval,
   with the same message id, and no second repeat; if the first call had arrived, R answers that one
   `duplicate: true`. R's own answer to a repeat is read as any other, as R dedupes (step 9) before
-  it refuses. A query repeated this way stores nothing at R, and S acts on the repeat's answer
+  it refuses. A repeat that reaches R while the first call is still in its gate attempt is told
+  the first's state so far, `held`, `busy`, so S resolves it as held at R; R still delivers it once,
+  as it does any held message, and S is not told later (Decision 5). A query repeated this way stores nothing at R, and S acts on the repeat's answer
   alone. S records the dropped call and its repeat as two attempts (section 8).
 - An answer from R of `not-verified`: S holds and retries.
 - **Retrying.** Apart from an immediate repeat, a held message is retried on a back-off that starts

@@ -590,6 +590,8 @@ export class Outbox {
     now: number,
     waitMs: number | null,
   ): void {
+    // `attempts` counts the outbox's attempts: a call made again at once after its connection
+    // dropped (#2188) is one attempt here, though the record holds its two relay calls.
     const wait = waitMs ?? backoffDelayMs(row.attempts + 1, this.baseMs);
     recordOutboxAttempt(this.deps.db(), row.messageId, { ...noted, nextAttemptAt: now + wait }, now);
     const reason = noted.reason ?? noted.outcome;
