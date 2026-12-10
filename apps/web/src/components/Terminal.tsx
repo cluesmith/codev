@@ -14,6 +14,7 @@ import { pasteImageFailureNotice } from '../lib/paste-image.js';
 import { ScrollController } from '../lib/scrollController.js';
 import { EscapeBuffer } from '../lib/escapeBuffer.js';
 import { attachImeInput, type ImeInputBridge } from '../lib/imeInput.js';
+import { handleOsc52, nativeSelectKey } from '../lib/osc52.js';
 import { BackoffController, classifyUpgradeError } from '@cluesmith/codev-sdk/reconnect-policy';
 import { terminalWsProtocols } from '@cluesmith/codev-types';
 
@@ -28,6 +29,7 @@ function TerminalControls({
   wsRef,
   xtermRef,
   connStatus,
+  selectHint = null,
   toolbarExtra,
   onReconnect,
 }: {
@@ -35,6 +37,8 @@ function TerminalControls({
   wsRef: React.RefObject<WebSocket | null>;
   xtermRef: React.RefObject<XTerm | null>;
   connStatus: 'connected' | 'reconnecting' | 'disconnected';
+  /** "Shift-drag to select" while the running program tracks the mouse (Issue #2149). */
+  selectHint?: string | null;
   toolbarExtra?: React.ReactNode;
   onReconnect: () => void;
 }) {
@@ -53,6 +57,7 @@ function TerminalControls({
 
   return (
     <div className="terminal-controls">
+      {selectHint && <span className="terminal-select-hint">{selectHint}</span>}
       <button
         className="terminal-control-btn"
         onPointerDown={handleRefresh}
@@ -254,6 +259,16 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     droppedKeysRef.current += 1;
     setDroppedKeys(droppedKeysRef.current);
   }, []);
+  // The OSC 52 copy's note ("Copied", or why not), shown briefly (Issue #2149).
+  const [clipboardNote, setClipboardNote] = useState<string | null>(null);
+  const clipboardNoteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showClipboardNote = useCallback((note: string) => {
+    if (clipboardNoteTimer.current) clearTimeout(clipboardNoteTimer.current);
+    setClipboardNote(note);
+    clipboardNoteTimer.current = setTimeout(() => { clipboardNoteTimer.current = null; setClipboardNote(null); }, note === 'Copied' ? 1500 : 6000);
+  }, []);
+  // "Shift-drag to select" while the running program tracks the mouse; null otherwise.
+  const [selectHint, setSelectHint] = useState<string | null>(null);
   const noteKeyDelivered = useCallback(() => {
     if (droppedKeysRef.current === 0) return;
     droppedKeysRef.current = 0;
@@ -281,6 +296,9 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         cursor: '#ffffff',
       },
       allowProposedApi: true,
+      // Option-drag selects with the browser on macOS while the program tracks the mouse, as
+      // Shift-drag does elsewhere (Issue #2149); off by default, which left a Mac no way to.
+      macOptionClickForcesSelection: true,
       // Override xterm's default OSC 8 link handler which shows a confirm()
       // dialog ("This link could potentially be dangerous"). We trust links
       // from our own terminal sessions.
@@ -362,6 +380,28 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
 
     // Clipboard handling
     const isMac = navigator.platform.toUpperCase().includes('MAC');
+
+    // A program that tracks the mouse copies its own selection with OSC 52 (Issue #2149):
+    // put clipboard writes on the browser's clipboard, never answer a read (lib/osc52.ts).
+    const selectKey = nativeSelectKey(navigator.platform);
+    const osc52Disposable = term.parser.registerOscHandler(52, (data) => {
+      const clipboard = window.isSecureContext ? navigator.clipboard : undefined;
+      void handleOsc52(data, {
+        focused: !!containerRef.current?.contains(document.activeElement),
+        writeText: clipboard?.writeText ? (text) => clipboard.writeText(text) : null,
+        selectKey,
+      }).then((note) => { if (note) showClipboardNote(note); });
+      return true;
+    });
+    // While it tracks the mouse, the toolbar says how to select with the browser instead.
+    let tracking = false;
+    const trackingDisposable = term.onWriteParsed(() => {
+      const now = term.modes.mouseTrackingMode !== 'none';
+      if (now !== tracking) {
+        tracking = now;
+        setSelectHint(now ? `${selectKey}-drag to select` : null);
+      }
+    });
 
     // Copy: Cmd+C (Mac) or Ctrl+Shift+C (Linux/Windows) copies selection.
     // If no selection, let the key event pass through (sends SIGINT on Ctrl+C).
@@ -887,6 +927,9 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       scrollCtrl.dispose();
       decorationManager?.dispose();
       linkProviderDisposable?.dispose();
+      osc52Disposable.dispose();
+      trackingDisposable.dispose();
+      if (clipboardNoteTimer.current) clearTimeout(clipboardNoteTimer.current);
       containerRef.current?.removeEventListener('paste', onNativePaste, true);
       resizeObserver.disconnect();
       document.removeEventListener('visibilitychange', handleVisibility);
@@ -927,7 +970,12 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           {droppedKeys} {droppedKeys === 1 ? 'key' : 'keys'} not sent: disconnected
         </div>
       )}
-      <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} toolbarExtra={toolbarExtra} onReconnect={() => reconnectRef.current?.()} />
+      {clipboardNote && (
+        <div className={`terminal-clipboard-note${clipboardNote === 'Copied' ? '' : ' terminal-clipboard-note--refused'}`} role="status">
+          {clipboardNote}
+        </div>
+      )}
+      <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} selectHint={selectHint} toolbarExtra={toolbarExtra} onReconnect={() => reconnectRef.current?.()} />
       {isMobile && (
         <VirtualKeyboard wsRef={wsRef} modifierRef={modifierRef} onKeySent={handleVirtualKeySent} onKeyDropped={noteKeyDropped} />
       )}

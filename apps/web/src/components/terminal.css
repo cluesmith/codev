@@ -89,6 +89,35 @@
  * Keys typed while the socket was closed were dropped (Issue #2119). Top left, clear of the
  * toolbar (top right) and of the phone's virtual keys (bottom); under the toolbar if they meet.
  */
+/* Issue #2149: the OSC 52 copy's note, and the toolbar's hint while the program tracks the mouse. */
+.terminal-clipboard-note {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 15;
+  max-width: calc(100% - 16px);
+  padding: 4px 10px;
+  background: rgba(30, 30, 30, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 6px;
+  color: #e0e0e0;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.terminal-clipboard-note--refused {
+  background: rgba(58, 26, 26, 0.92);
+  border-color: var(--status-error);
+  color: #ffb4b4;
+}
+
+.terminal-select-hint {
+  padding: 0 4px;
+  color: #b0b0b0;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 .terminal-dropped-keys {
   position: absolute;
   top: 8px;
