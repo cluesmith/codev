@@ -1,0 +1,14 @@
+id: bugfix-2055
+title: file-viewers-through-codev-clo
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-10T01:09:30.207Z'
+updated_at: '2026-12-10T01:09:30.209Z'
