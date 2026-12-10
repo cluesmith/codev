@@ -50,6 +50,10 @@ const OPTION = /\s-\S/;
  * `SHELLPER_MARKER`), and the config as the last argument, a JSON object that runs to the end of
  * the line. The script's name anywhere else on a command line does not make a process a shellper
  * (#2201: an agent whose prompt names it, even a prompt that ends in a shellper's launch line).
+ *
+ * The limit: `ps` joins argv with spaces, so on POSIX a node process given no options whose
+ * arguments happen to end in exactly such a line reads the same as a shellper. Windows argv is
+ * unquoted first and has the same limit. Every agent Codev starts carries options.
  */
 export function shellperConfigArgument(argvText: string): string | null {
   const text = argvText.trim();

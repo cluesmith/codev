@@ -1230,9 +1230,11 @@ export class SessionManager extends EventEmitter {
     if (isWindows()) return this.findWindowsShellperProcesses();
     return new Promise((resolve) => {
       // -ww prevents arg truncation on macOS/Linux. `timeout: 0` disables the
-      // execFile timeout, so floor it at 1ms to keep the bound meaningful.
+      // execFile timeout, so floor it at 1ms to keep the bound meaningful. Every
+      // process's whole argv passes execFile's default 1 MB on a busy machine,
+      // which failed the read and left the sweep finding nothing: the census's limit.
       // windows-console: posix-only (Windows returned above)
-      execFile('ps', ['-ww', '-eo', 'pid,args'], { timeout: Math.max(1, timeoutMs) }, (err, stdout) => {
+      execFile('ps', ['-ww', '-eo', 'pid,args'], { timeout: Math.max(1, timeoutMs), maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
         if (err || !stdout.trim()) {
           resolve([]);
           return;

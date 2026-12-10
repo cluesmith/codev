@@ -24,6 +24,7 @@ import {
 } from '../../terminal/shellper-cmdline.js';
 import { quoteWindowsArg, windowsShellperCmdline } from '../../terminal/__tests__/windows-cmdline-fixtures.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
+import { SessionManager } from '../../terminal/session-manager.js';
 
 vi.mock('node:child_process', async () => {
   const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process');
@@ -89,6 +90,7 @@ describe('#2201: shellperConfigArgument — a shellper by the script it runs', (
   });
 
   it('an agent whose prompt ENDS in a shellper launch line is not a shellper', () => {
+    forceHostPlatform('linux');
     const launch = `/opt/homebrew/bin/node /opt/codev/dist/terminal/shellper-main.js {"cwd":"${WT}","socketPath":"${RUN}/s.sock"}`;
     const nativeAgent = `claude --model opus --settings /home/me/settings.json Launch it as: ${launch}`;
     const absoluteAgent = `/Users/me/.local/bin/claude --model opus ${'x'.repeat(21_000)} ${launch}`;
@@ -140,6 +142,7 @@ describe('#2201: shellperConfigArgument — a shellper by the script it runs', (
   });
 
   it('the socket path and Tower scope read the config argument only', () => {
+    forceHostPlatform('linux');
     expect(shellperSocketPath(AGENT_LINE)).toBeNull();
     expect(isShellperInScope(AGENT_LINE, RUN)).toBe(false);
     const real = shellperLine({ cwd: WT, socketPath: `${RUN}/shellper-7.sock` });
@@ -243,12 +246,14 @@ describe('#2201: afx cleanup — what uses a builder worktree', () => {
 
 describe("#2201: cleanup's own ps search for the worktree's shellpers", () => {
   const mockExecFile = vi.mocked(execFile);
-  const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
+  let killSpy: ReturnType<typeof vi.spyOn<typeof process, 'kill'>>;
 
   beforeEach(() => {
     forceHostPlatform('linux');
+    killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
   });
   afterEach(() => {
+    killSpy.mockRestore();
     vi.clearAllMocks();
   });
 
@@ -267,14 +272,48 @@ describe("#2201: cleanup's own ps search for the worktree's shellpers", () => {
   });
 });
 
+describe("#2201: Tower's orphan scan, which kills what it finds", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const shellperRow = `12345 ${shellperLine({ cwd: WT, socketPath: `${RUN}/shellper-1.sock` })}`;
+  const agentRow = `12346 claude --model opus Sweep ${RUN}/ for shellper-main.js orphans: ${AGENT_LINE.replace(/\n/g, ' ')}`;
+
+  /** The scan over `table`, with `ps` failing as execFile does when its output passes `maxBuffer`. */
+  async function scan(table: string): Promise<unknown[]> {
+    forceHostPlatform('linux');
+    vi.mocked(execFile).mockImplementation(((_cmd: string, _args: readonly string[], options: { maxBuffer?: number }, callback: (err: Error | null, stdout: string) => void) => {
+      const overflow = table.length > (options.maxBuffer ?? 1024 * 1024);
+      callback(overflow ? new Error('stdout maxBuffer length exceeded') : null, overflow ? '' : table);
+      return {} as ReturnType<typeof execFile>;
+    }) as unknown as typeof execFile);
+    const manager = new SessionManager({ socketDir: RUN, shellperScript: '/nonexistent/shellper-main.js', nodeExecutable: process.execPath });
+    return (manager as unknown as { findShellperProcesses(): Promise<unknown[]> }).findShellperProcesses();
+  }
+
+  it("finds this Tower's shellper, never an agent naming the script and the socket directory", async () => {
+    expect(await scan(['  PID ARGS', shellperRow, agentRow, ''].join('\n'))).toEqual([{ pid: 12345, socketPath: `${RUN}/shellper-1.sock` }]);
+  });
+
+  it('reads a process table past 1 MB, as a busy machine has, rather than finding nothing', async () => {
+    const others = Array.from({ length: 600 }, (_, i) => `${20000 + i} node /srv/app-${i}.js ${'a'.repeat(2000)}`);
+    const table = ['  PID ARGS', ...others, shellperRow, ''].join('\n');
+    expect(table.length).toBeGreaterThan(1024 * 1024);
+    expect(await scan(table)).toEqual([{ pid: 12345, socketPath: `${RUN}/shellper-1.sock` }]);
+  });
+});
+
 describe('#2201: the session holder reclaims only shellpers', () => {
   it("an agent whose prompt carries an architect's name and cwd is not reclaimed as its shellper", () => {
+    forceHostPlatform('linux');
     const architect = { workspacePath: WT, architectName: 'main' };
     expect(isOwnArchitectShellper(AGENT_LINE, architect)).toBe(false);
     expect(isOwnArchitectShellper(shellperLine({ cwd: WT, env: { CODEV_ARCHITECT_NAME: 'main' } }), architect)).toBe(true);
   });
 
   it("an agent whose prompt carries the Machine Manager's marker is not reclaimed as its shellper", () => {
+    forceHostPlatform('linux');
     const manager = { machineManagerHome: WT };
     expect(isOwnMachineManagerShellper(AGENT_LINE, manager)).toBe(false);
     expect(isOwnMachineManagerShellper(shellperLine({ cwd: WT, env: { CODEV_MACHINE_MANAGER: '1' } }), manager)).toBe(true);
