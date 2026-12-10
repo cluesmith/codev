@@ -3043,6 +3043,67 @@ describe('tower-routes', () => {
       expect(mockWrite).not.toHaveBeenCalled();
     });
 
+    // Issue #2146: an ESC (afx interrupt, afx refresh --interrupt-first) or a ^C + message + Enter
+    // (afx send --interrupt) into Claude Code's account dialog answers it for the person: Esc and
+    // the preselected Enter both end the session. Tower refuses unless the sender forces it.
+    describe('a target at a dialog only a person answers (Issue #2146)', () => {
+      const ACCOUNT_DIALOG = fs.readFileSync(
+        path.join(import.meta.dirname, 'fixtures', 'dialogs', 'claude-account-dialog-98x46.txt'),
+        'utf8',
+      );
+
+      async function atDialog(write: (data: string) => void) {
+        const gateScreen = new SessionScreen(98, 46);
+        gateScreen.feed(ACCOUNT_DIALOG);
+        await gateScreen.read();
+        return {
+          id: 'term-dialog', write: (data: string) => { write(data); return true; }, pid: 1234, status: 'running' as const,
+          writable: true, isUserIdle: () => true, composing: false, command: 'claude', launchArgs: [] as string[],
+          cwd: '/tmp/ws', gateScreen, lastDataAt: 0,
+        };
+      }
+
+      async function send(options: Record<string, unknown>, write: (data: string) => void) {
+        mockParseJsonBody.mockResolvedValue({ to: '2146', message: '\x1b', workspace: '/tmp/ws', options });
+        mockResolveTarget.mockReturnValue({ terminalId: 'term-dialog', workspacePath: '/tmp/ws', agent: 'builder-bugfix-2146' });
+        const session = await atDialog(write);
+        mockGetTerminalManager.mockReturnValue({ getSession: () => session, listSessions: () => [] });
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        return { status: statusCode(), parsed: JSON.parse(body()) };
+      }
+
+      it('refuses an ESC, writes nothing, and says what to do instead before naming --force', async () => {
+        const mockWrite = vi.fn();
+        const { status, parsed } = await send({ escape: true }, mockWrite);
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(parsed.message).toContain("Not sent: 'builder-bugfix-2146' is waiting at a Claude Code dialog: it asks which account");
+        expect(parsed.message).toContain('Enter (which takes the preselected Exit) or Esc ends the session');
+        expect(parsed.message).toContain('Instead, open its terminal');
+        expect(parsed.message.endsWith('To send the ESC anyway, repeat with --force.')).toBe(true);
+        expect(mockWrite).not.toHaveBeenCalled();
+      });
+
+      it('refuses an interrupt (^C, the message, Enter) the same way', async () => {
+        const mockWrite = vi.fn();
+        const { status, parsed } = await send({ interrupt: true }, mockWrite);
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(parsed.message).toContain('Sent without --interrupt, the message waits and is delivered once they have.');
+        expect(parsed.message.endsWith('To send the interrupt anyway, repeat with --force.')).toBe(true);
+        expect(mockWrite).not.toHaveBeenCalled();
+      });
+
+      it('writes the ESC when the sender forces it', async () => {
+        const mockWrite = vi.fn();
+        const { status, parsed } = await send({ escape: true, force: true }, mockWrite);
+        expect(status).toBe(200);
+        expect(parsed.ok).toBe(true);
+        expect(mockWrite.mock.calls[0][0]).toBe('\x1b');
+      });
+    });
+
     it('leaves normal sends unaffected when escape is absent (Spec 1273 regression guard)', async () => {
       mockParseJsonBody.mockResolvedValue({ to: 'architect', message: 'hello', workspace: '/tmp/ws' });
       mockResolveTarget.mockReturnValue({

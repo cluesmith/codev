@@ -1,0 +1,69 @@
+[H[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[H[38;2;255;255;255m⏺[3G[39mStep 1: the build passed and the unit tests ran in the background.
+[3GAll 1 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 2: the build passed and the unit tests ran in the background.
+[3GAll 4 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 3: the build passed and the unit tests ran in the background.
+[3GAll 7 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 4: the build passed and the unit tests ran in the background.
+[3GAll 10 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 5: the build passed and the unit tests ran in the background.
+[3GAll 13 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 6: the build passed and the unit tests ran in the background.
+[3GAll 16 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 7: the build passed and the unit tests ran in the background.
+[3GAll 19 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 8: the build passed and the unit tests ran in the background.
+[3GAll 22 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 9: the build passed and the unit tests ran in the background.
+[3GAll 25 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 10: the build passed and the unit tests ran in the background.
+[3GAll 28 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 11: the build passed and the unit tests ran in the background.
+[3GAll 31 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 12: the build passed and the unit tests ran in the background.
+[3GAll 34 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 13: the build passed and the unit tests ran in the background.
+[3GAll 37 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 14: the build passed and the unit tests ran in the background.
+[3GAll 40 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mStep 15: the build passed and the unit tests ran in the background.
+[3GAll 43 checks passed; nothing else to report for this step.
+
+[38;2;255;255;255m⏺[3G[39mClaude Code showed this dialog in another session:
+
+[38;2;255;204;0m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;204;0m[1mThis[8Gsession[16Gbelongs[24Gto[27Ganother[35Gaccount[22m[39m
+
+[3G[38;2;153;153;153mStarted[11Gas[17G[39mdana@example.org
+[3G[38;2;153;153;153mLogged[10Gin[13Gas[17G[39mrobin@example.com
+
+[3G[38;2;153;204;255m❯[5GExit[10GClaude[17GCode[39m
+[5GChange[12Glogin
+[5GCopy[10Gto[13Grobin@example.com[31Gand[35Gcontinue
+[5GContinue,[15Gand[19Gdon't[25Gask[29Gagain[35Gfor[39Gdana@example.org[56G→[58Grobin@example.com
+
+
+[3G[38;2;153;153;153menter[9Gto[12Gconfirm[20G·[22Gesc[26Gto[29Gexit[39m
+
+[38;2;255;153;51m✻[39m [38;2;255;153;51mCrunching… [39m
+
+[38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[39m
+[38;2;153;153;153m❯ [39m
+[38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[39m
+[3G[36mbugfix-42[38;2;153;153;153m [90m|[38;2;153;153;153m [33mbuilder/bugfix-42[31m*[32m+[38;2;153;153;153m [90m|[38;2;153;153;153m [34mLC:[41G6m[44Gago[38;2;153;153;153m [90m|[38;2;153;153;153m [35mOpus[55G5.5[38;2;153;153;153m [90m|[38;2;153;153;153m [32mctx[65G178k[39m
+[3G[38;2;255;102;102m⏵⏵[6Gbypass[13Gpermissions[25Gon[38;2;153;153;153m (shift+tab[39Gto[42Gcycle)[49G·[51Gesc[55Gto[58Ginterrupt[68G·[70G←[72G2[74Gagents[39m
+[2C[4A

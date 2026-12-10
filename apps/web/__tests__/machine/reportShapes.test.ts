@@ -66,6 +66,11 @@ describe('the agents read', () => {
     expect(isMachineAgentsReport(fullAgents())).toBe(true);
   });
 
+  it("accepts Tower's own ask for an agent at a Claude Code dialog (Issue #2146)", () => {
+    const ask = { kind: 'dialog', summary: 'waiting at a Claude Code dialog that asks for a choice; a person must choose in its terminal' };
+    expect(isMachineAgentsReport(withValue(fullAgents(), ['workspaces', 0, 'architects', 0, 'agentState', 'needsInput'], ask))).toBe(true);
+  });
+
   it.each([
     ['no answer', null, null],
     ['an IDE with no availability', ['ide'], null],
