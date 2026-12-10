@@ -87,3 +87,19 @@ platform code: dispatch the Windows workflow on the final head and link the run 
 (2) the VS Code "checked once by hand" step can't be done here (builders don't start the IDE):
 the PR names it NOT checked, with what the adapter's unit tests do cover. The plan text gets
 both once the gate is decided.
+
+## 2026-12-10 — plan approved (owner, main-217); step 1 (tower_holder) built
+
+PR 2200 still open at the start of step 1, so built on main as is. Holder lives on PtySession
+(`session.sizes`); Tower derives kind/label (viewer-label.ts) and passes strings in. `settledSize`
+reports the size a nudge restores to while one is in flight, so a window opening mid-wiggle is not
+told the wiggled size. Adoption is reported on any re-attach with a mirror seed (and on a corrected
+belief); with PR 2200 that condition becomes `options.adopted`. The nudge's restore half is now
+`restoreAfterWiggle`, shared with the new `redrawForViewer` (no arm). Snapshot fallback with
+`no-mirror` (nothing ever drawn) is not a fallback for the redraw.
+Architect note for the next main merge: PR 2205 (issue 2203) removes the toolbar's select hint from
+Terminal.tsx (selectHint state and prop, the onWriteParsed watcher feeding it). When resolving
+conflicts there, bring none of it back.
+Flaky (pre-existing, unrelated): `bugfix-1267-launch-loop.test.ts` > "the switch to fresh is
+sticky…" timed out at 5000 ms in the full suite (load ~15–20); 7/7 alone. Left running; named here
+and in the review.

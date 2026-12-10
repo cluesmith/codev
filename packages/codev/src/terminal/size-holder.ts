@@ -1,0 +1,233 @@
+/**
+ * Who sets a terminal's size (Spec 2202).
+ *
+ * A terminal has one PTY and so one size, and several windows may show it at once: dashboard tabs
+ * on different screens, a phone, VS Code. Each fits its own space and used to send that size the
+ * moment it changed, so the last window to re-fit (often one nobody was looking at) set the size
+ * for all, and every other window drew the app wrapped at the wrong width.
+ *
+ * Now one window holds the size, or none does:
+ *
+ * - A window takes it when the person uses it: types (`typed`), clicks or focuses it (`focused`),
+ *   or asks (`asked`: a button, a command, a REST call). Its size is applied.
+ * - When nobody holds it, any window's size report takes it (`unheld`): a window opening, coming
+ *   back after a reconnect, or being shown again.
+ * - A report from the holder applies (`resized`); a report from any other window is only
+ *   recorded as what that window would fit (`wants`).
+ * - The holder leaving lets go (`left`); the size stays as it is.
+ * - A REST resize that names no window sets the size and leaves nobody holding it (`api`).
+ *
+ * Every window is told the size Tower has and who holds it, and every change is logged once.
+ * The size is applied only through {@link SizedSession.resize}, so a resize the process does not
+ * take is not believed (Issue #1482): windows are told the real size, not the request.
+ *
+ * Memory only: a Tower restart forgets holders and windows, and the session keeps its size.
+ */
+
+import {
+  isTerminalSize,
+  type TerminalSizeEvent,
+  type TerminalSizePayload,
+  type TerminalTakeReason,
+  type TerminalViewerKind,
+  type TerminalViewerRef,
+  type TerminalViewersReport,
+} from '@cluesmith/codev-types';
+
+/** What the holder needs of a terminal session. */
+export interface SizedSession {
+  readonly id: string;
+  /** The size windows are told: the applied size, or during a repaint nudge the size it restores to. */
+  readonly settledSize: { cols: number; rows: number };
+  /** Apply a size; false when the process did not take it (the request stays outstanding). */
+  resize(cols: number, rows: number): boolean;
+}
+
+/** A change the session made to its size that no window asked for. */
+export type SessionGeometryChange = 'adopted' | 'reapplied' | 'restore-failed';
+
+export interface SizeHolderOptions {
+  clock?: () => number;
+  log?: (line: string) => void;
+}
+
+interface Viewer extends TerminalViewerRef {
+  wants: { cols: number; rows: number } | null;
+  send: (payload: TerminalSizePayload) => void;
+}
+
+const TAKE_REASONS: readonly TerminalTakeReason[] = ['focused', 'asked'];
+
+/** A take's reason as sent; anything else counts as `asked`. */
+export function takeReason(value: unknown): TerminalTakeReason {
+  return (TAKE_REASONS as readonly unknown[]).includes(value) ? (value as TerminalTakeReason) : 'asked';
+}
+
+export class SizeHolder {
+  private readonly viewers = new Map<string, Viewer>();
+  private nextViewer = 1;
+  private holderId: string | null = null;
+  private setBy: { how: TerminalSizeEvent; by: TerminalViewerRef | null };
+  private setAt: number;
+  private readonly clock: () => number;
+  private readonly log: (line: string) => void;
+
+  constructor(private readonly session: SizedSession, options: SizeHolderOptions = {}) {
+    this.clock = options.clock ?? Date.now;
+    this.log = options.log ?? ((line) => console.log(line));
+    this.setBy = { how: 'spawned', by: null };
+    this.setAt = this.clock();
+  }
+
+  /** Register a window; it is told nothing until {@link sizeFor} or the next change. Returns its id. */
+  addViewer(kind: TerminalViewerKind, label: string, send: (payload: TerminalSizePayload) => void): string {
+    const id = `v${this.nextViewer++}`;
+    this.viewers.set(id, { id, kind, label, wants: null, send });
+    return id;
+  }
+
+  /** A window closed or disconnected. If it held the size, nobody does now; the size stays. */
+  removeViewer(id: string): void {
+    const viewer = this.viewers.get(id);
+    if (!viewer) return;
+    this.viewers.delete(id);
+    if (this.holderId === id) {
+      this.holderId = null;
+      this.record('left', null);
+    }
+  }
+
+  /**
+   * A window's `resize`: the size its own space would fit. Applied when it holds the size or
+   * nobody does (it then holds it); otherwise only recorded. False for a size out of bounds.
+   */
+  report(id: string, cols: unknown, rows: unknown): boolean {
+    const viewer = this.validViewer(id, cols, rows, 'resize');
+    if (!viewer) return false;
+    viewer.wants = { cols: cols as number, rows: rows as number };
+    if (this.holderId === null) {
+      this.holderId = id;
+      this.session.resize(cols as number, rows as number);
+      this.record('unheld', viewer);
+    } else if (this.holderId === id && this.differs(cols as number, rows as number)) {
+      this.session.resize(cols as number, rows as number);
+      this.record('resized', viewer);
+    }
+    return true;
+  }
+
+  /** A window's `take`: it holds the size now, at the size it sent. False for a size out of bounds. */
+  take(id: string, cols: unknown, rows: unknown, reason: TerminalTakeReason): boolean {
+    const viewer = this.validViewer(id, cols, rows, 'take');
+    if (!viewer) return false;
+    viewer.wants = { cols: cols as number, rows: rows as number };
+    if (this.holderId === id && !this.differs(cols as number, rows as number)) return true;
+    this.holderId = id;
+    this.session.resize(cols as number, rows as number);
+    this.record(reason, viewer);
+    return true;
+  }
+
+  /**
+   * The person typed or pasted in a window: it holds the size now, at the size it last reported.
+   * A window that has reported none yet holds it at the current size; its first report applies.
+   */
+  input(id: string): void {
+    const viewer = this.viewers.get(id);
+    if (!viewer || this.holderId === id) return;
+    this.holderId = id;
+    if (viewer.wants) this.session.resize(viewer.wants.cols, viewer.wants.rows);
+    this.record('typed', viewer);
+  }
+
+  /**
+   * A REST resize that names no window: the size is set and nobody holds it. Returns whether the
+   * process took it, or `'invalid'` for a size out of bounds (nothing changes).
+   */
+  apiResize(cols: unknown, rows: unknown): boolean | 'invalid' {
+    if (!isTerminalSize(cols, rows)) {
+      this.log(`[terminal-size] ${this.session.id} ignored REST resize ${String(cols)}x${String(rows)}: out of range`);
+      return 'invalid';
+    }
+    this.holderId = null;
+    const applied = this.session.resize(cols as number, rows as number);
+    this.record('api', null);
+    return applied;
+  }
+
+  /** The session changed its own size (Issue #1482's adoption and re-assert, a failed nudge restore). */
+  noteGeometry(change: SessionGeometryChange): void {
+    if (change === 'restore-failed') {
+      // Not an event of its own: the size is not what windows were told, so tell them again.
+      this.broadcast();
+      return;
+    }
+    this.record(change, null);
+  }
+
+  /** The `size` frame for one window. */
+  sizeFor(id: string): TerminalSizePayload {
+    const { cols, rows } = this.session.settledSize;
+    if (this.holderId === null) return { cols, rows, holder: 'none' };
+    if (this.holderId === id) return { cols, rows, holder: 'you' };
+    const holder = this.viewers.get(this.holderId);
+    return holder ? { cols, rows, holder: 'other', by: holder.label } : { cols, rows, holder: 'other' };
+  }
+
+  /** `GET /api/terminals/:id/viewers`. */
+  viewersReport(): TerminalViewersReport {
+    const { cols, rows } = this.session.settledSize;
+    const holder = this.holderId ? this.viewers.get(this.holderId) ?? null : null;
+    return {
+      cols,
+      rows,
+      holder: holder ? ref(holder) : null,
+      setBy: this.setBy.by ? { ...this.setBy.by, how: this.setBy.how } : { how: this.setBy.how },
+      setAt: new Date(this.setAt).toISOString(),
+      viewers: [...this.viewers.values()].map((viewer) => ({
+        ...ref(viewer),
+        wants: viewer.wants ? { ...viewer.wants } : null,
+        holds: viewer.id === this.holderId,
+      })),
+    };
+  }
+
+  private validViewer(id: string, cols: unknown, rows: unknown, what: 'resize' | 'take'): Viewer | null {
+    const viewer = this.viewers.get(id);
+    if (!viewer) return null;
+    if (!isTerminalSize(cols, rows)) {
+      this.log(
+        `[terminal-size] ${this.session.id} ignored ${what} ${String(cols)}x${String(rows)} from ` +
+          `${describe(viewer)}: out of range`,
+      );
+      return null;
+    }
+    return viewer;
+  }
+
+  private differs(cols: number, rows: number): boolean {
+    const size = this.session.settledSize;
+    return size.cols !== cols || size.rows !== rows;
+  }
+
+  private record(how: TerminalSizeEvent, by: Viewer | null): void {
+    this.setBy = { how, by: by ? ref(by) : null };
+    this.setAt = this.clock();
+    const { cols, rows } = this.session.settledSize;
+    const holder = this.holderId ? this.viewers.get(this.holderId) : undefined;
+    this.log(`[terminal-size] ${this.session.id} ${cols}x${rows} holder=${holder ? describe(holder) : 'none'}: ${how}`);
+    this.broadcast();
+  }
+
+  private broadcast(): void {
+    for (const viewer of this.viewers.values()) viewer.send(this.sizeFor(viewer.id));
+  }
+}
+
+function ref(viewer: TerminalViewerRef): TerminalViewerRef {
+  return { id: viewer.id, kind: viewer.kind, label: viewer.label };
+}
+
+function describe(viewer: TerminalViewerRef): string {
+  return `${viewer.kind} "${viewer.label}" (${viewer.id})`;
+}

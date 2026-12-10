@@ -1741,30 +1741,54 @@ async function handleTerminalRoutes(
         res.end(JSON.stringify({ error: 'INVALID_PARAMS', message: 'cols and rows must be numbers' }));
         return;
       }
-      const info = manager.resizeSession(terminalId, body.cols, body.rows);
-      if (!info) {
+      const session = manager.getSession(terminalId);
+      if (!session) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'NOT_FOUND', message: `Session ${terminalId} not found` }));
+        return;
+      }
+      // Spec 2202: a resize that names no window sets the size and leaves nobody holding it, so
+      // the next window to report a size (or the person's next use of one) takes it.
+      const applied = session.sizes.apiResize(body.cols, body.rows);
+      if (applied === 'invalid') {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          error: 'INVALID_PARAMS',
+          message: 'cols must be a whole number from 2 to 1000 and rows one from 1 to 500',
+        }));
+        return;
+      }
+      if (!applied) {
         // Issue #1482: a resize that did not reach the process is NOT a missing session, and it
         // is not a success either — echoing back the requested dimensions (what a 200 here used
         // to do) is how Tower came to believe a geometry the TUI never adopted.
-        if (!manager.getSession(terminalId)) {
-          res.writeHead(404, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'NOT_FOUND', message: `Session ${terminalId} not found` }));
-        } else {
-          res.writeHead(409, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({
-            error: 'RESIZE_DROPPED',
-            message: `Session ${terminalId} did not accept the resize (no live process or dropped shellper write); dimensions unchanged`,
-          }));
-        }
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          error: 'RESIZE_DROPPED',
+          message: `Session ${terminalId} did not accept the resize (no live process or dropped shellper write); dimensions unchanged`,
+        }));
         return;
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(info));
+      res.end(JSON.stringify(session.info));
     } catch (err) {
       if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'INVALID_PARAMS', message: 'Invalid JSON body' }));
     }
+    return;
+  }
+
+  // GET /api/terminals/:id/viewers - Who sets this terminal's size, and every window on it (Spec 2202)
+  if (req.method === 'GET' && subpath === '/viewers') {
+    const session = manager.getSession(terminalId);
+    if (!session) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'NOT_FOUND', message: `Session ${terminalId} not found` }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(session.sizes.viewersReport()));
     return;
   }
 

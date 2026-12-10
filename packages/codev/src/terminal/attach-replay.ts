@@ -30,7 +30,14 @@ export type ReplayLog = (level: 'INFO' | 'WARN', msg: string) => void;
  */
 export type AttachReplay =
   | { kind: 'snapshot'; data: string; repaint: true }
-  | { kind: 'lines'; lines: string[]; repaint: boolean };
+  | { kind: 'lines'; lines: string[]; repaint: boolean; fallback?: true };
+
+/*
+ * `fallback`: the snapshot failed for a session that has drawn something, and raw ring lines
+ * were sent instead (not the normal-buffer delta resume, which is the right payload). Those lines
+ * were drawn at whatever sizes the terminal had then, so the window cannot show the app's current
+ * screen from them; Tower asks the app to draw it again (Spec 2202, rule 9).
+ */
 
 /**
  * Attach `client` to `session` and compute its replay payload. `sinceSeq` is the
@@ -94,8 +101,9 @@ export async function attachWithReplay(
     `replay-snapshot-fallback session=${session.id} reason=${reason} bytesWritten=${session.bytesWritten}${detail}`,
   );
 
+  const fallback = reason === 'no-mirror' ? {} : { fallback: true as const };
   if (sinceSeq !== null) {
-    return { kind: 'lines', lines: session.attachResume(client, sinceSeq), repaint: false };
+    return { kind: 'lines', lines: session.attachResume(client, sinceSeq), repaint: false, ...fallback };
   }
-  return { kind: 'lines', lines: session.attach(client), repaint: true };
+  return { kind: 'lines', lines: session.attach(client), repaint: true, ...fallback };
 }

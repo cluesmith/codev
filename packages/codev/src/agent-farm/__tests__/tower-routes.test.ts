@@ -5227,6 +5227,105 @@ describe('tower-routes', () => {
   // recording path rather than about a fake's bookkeeping.
   // ==========================================================================
 
+  describe('terminal size routes (Spec 2202)', () => {
+    /** A real session over a fake shellper whose resizes land unless `drop` is set. */
+    function sizedSession(id: string): { session: PtySession; resizes: Array<[number, number]>; setDrop: (d: boolean) => void } {
+      const resizes: Array<[number, number]> = [];
+      let drop = false;
+      const client = new EventEmitter() as unknown as IShellperClient;
+      Object.defineProperty(client, 'lastDataAt', { get: () => Date.now() });
+      Object.defineProperty(client, 'connected', { get: () => true });
+      (client as { write: (d: string) => boolean }).write = () => true;
+      (client as { resize: (c: number, r: number) => boolean }).resize = (c: number, r: number) => {
+        if (drop) return false;
+        resizes.push([c, r]);
+        return true;
+      };
+      const session = new PtySession({
+        id, command: '', args: [], cols: 80, rows: 24, cwd: '/tmp', env: {},
+        label: 'test', logDir: '/tmp', diskLogEnabled: false,
+      });
+      session.attachShellper(client, Buffer.alloc(0), 1234);
+      return { session, resizes, setDrop: (d) => { drop = d; } };
+    }
+
+    async function call(method: string, url: string, session: PtySession | undefined, body?: unknown) {
+      if (body !== undefined) mockParseJsonBody.mockResolvedValue(body);
+      mockGetTerminalManager.mockReturnValue({ getSession: () => session, listSessions: () => [] });
+      const { res, statusCode, body: out } = makeRes();
+      await handleRequest(makeReq(method, url), res, makeCtx());
+      return { status: statusCode(), json: out() ? JSON.parse(out()) : null };
+    }
+
+    it('GET /viewers reports the size, its holder and every window', async () => {
+      const { session } = sizedSession('size-1');
+      const sent: unknown[] = [];
+      const id = session.sizes.addViewer('dashboard', 'Chrome on macOS', (p) => sent.push(p));
+      session.sizes.report(id, 120, 40);
+      const { status, json } = await call('GET', '/api/terminals/size-1/viewers', session);
+      expect(status).toBe(200);
+      expect(json).toMatchObject({
+        cols: 120,
+        rows: 40,
+        holder: { id, kind: 'dashboard', label: 'Chrome on macOS' },
+        setBy: { id, kind: 'dashboard', label: 'Chrome on macOS', how: 'unheld' },
+        viewers: [{ id, kind: 'dashboard', label: 'Chrome on macOS', wants: { cols: 120, rows: 40 }, holds: true }],
+      });
+      expect(typeof json.setAt).toBe('string');
+    });
+
+    it('GET /viewers is 404 for an unknown terminal', async () => {
+      const { status, json } = await call('GET', '/api/terminals/size-gone/viewers', undefined);
+      expect(status).toBe(404);
+      expect(json.error).toBe('NOT_FOUND');
+    });
+
+    it('POST /resize without a viewer sets the size and leaves nobody holding it (200 with the info)', async () => {
+      const { session, resizes } = sizedSession('size-2');
+      const id = session.sizes.addViewer('dashboard', 'Browser', () => {});
+      session.sizes.report(id, 120, 40);
+      const { status, json } = await call('POST', '/api/terminals/size-2/resize', session, { cols: 100, rows: 30 });
+      expect(status).toBe(200);
+      expect(json).toMatchObject({ id: 'size-2', cols: 100, rows: 30 });
+      expect(resizes[resizes.length - 1]).toEqual([100, 30]);
+      expect(session.sizes.viewersReport()).toMatchObject({ holder: null, setBy: { how: 'api' } });
+    });
+
+    it('POST /resize keeps 409 RESIZE_DROPPED when the process does not take it (#1482), size unchanged', async () => {
+      const { session, setDrop } = sizedSession('size-3');
+      setDrop(true);
+      const { status, json } = await call('POST', '/api/terminals/size-3/resize', session, { cols: 100, rows: 30 });
+      expect(status).toBe(409);
+      expect(json.error).toBe('RESIZE_DROPPED');
+      expect(session.info).toMatchObject({ cols: 80, rows: 24 });
+    });
+
+    it('POST /resize keeps 404 for an unknown terminal', async () => {
+      const { status, json } = await call('POST', '/api/terminals/size-gone/resize', undefined, { cols: 100, rows: 30 });
+      expect(status).toBe(404);
+      expect(json.error).toBe('NOT_FOUND');
+    });
+
+    it.each([[0, 30], [100, 0], [1001, 30], [100, 501], [100.5, 30]])(
+      'POST /resize answers 400 for %s x %s and changes nothing',
+      async (cols, rows) => {
+        const { session, resizes } = sizedSession('size-4');
+        const before = resizes.length;
+        const { status, json } = await call('POST', '/api/terminals/size-4/resize', session, { cols, rows });
+        expect(status).toBe(400);
+        expect(json.error).toBe('INVALID_PARAMS');
+        expect(resizes.length).toBe(before);
+        expect(session.sizes.viewersReport().setBy).toEqual({ how: 'spawned' });
+      },
+    );
+
+    it('POST /resize keeps its 400 for sizes that are not numbers', async () => {
+      const { session } = sizedSession('size-5');
+      const { status } = await call('POST', '/api/terminals/size-5/resize', session, { cols: '100', rows: 30 });
+      expect(status).toBe(400);
+    });
+  });
+
   describe('POST /api/terminals/:id/write (Issue #1473 input signal)', () => {
     function realSession(id: string): { session: PtySession; ptyWrites: string[] } {
       const ptyWrites: string[] = [];

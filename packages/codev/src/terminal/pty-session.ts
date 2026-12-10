@@ -42,6 +42,7 @@ import { PTY_TERMINAL_TYPE, withPtyTerminalType } from '../lib/agent-env.js';
 import { ptyCommand } from '../lib/pty-command.js';
 import { withNativeLoadExplanation } from '../lib/native-deps.js';
 import { loadNodePty } from './node-pty-loader.js';
+import { SizeHolder } from './size-holder.js';
 
 /**
  * Terminal delivery-signal bus (Spec 1313, Phase 5).
@@ -196,6 +197,13 @@ export type ReplaySnapshotResult =
  */
 export type RepaintNudgeOutcome = 'drew' | 'silent' | 'restore-failed' | 'not-armed' | 'unavailable';
 
+/**
+ * What {@link PtySession.redrawForViewer} did (Spec 2202): the same wiggle as the repaint nudge,
+ * or `in-flight` when a nudge or redraw is already changing the size (its redraw serves this
+ * window too), or `unavailable` when nothing could be changed.
+ */
+export type ViewerRedrawOutcome = 'drew' | 'silent' | 'restore-failed' | 'in-flight' | 'unavailable';
+
 /** How long {@link PtySession.nudgeRepaint} waits at each step (Issue #2164). */
 export interface RepaintNudgeTiming {
   /** For the app's first output after the one-row shrink, before restoring the size anyway. */
@@ -295,6 +303,11 @@ export class PtySession extends EventEmitter {
   private _lastDataAt = Date.now();
   private _composing = false;
   private readonly clock: () => number;
+  /**
+   * Which window sets this terminal's size, and what every window is told (Spec 2202). Sizes from
+   * windows reach {@link resize} only through it.
+   */
+  readonly sizes: SizeHolder;
 
   constructor(private readonly config: PtySessionConfig) {
     super();
@@ -311,6 +324,7 @@ export class PtySession extends EventEmitter {
     this.reconnectTimeoutMs = config.reconnectTimeoutMs ?? 300_000;
     this.clock = config.clock ?? Date.now;
     this.logPath = path.join(config.logDir, `${config.id}.log`);
+    this.sizes = new SizeHolder(this, { clock: this.clock });
   }
 
   /** Spawn the PTY process. Must be called after construction. */
@@ -423,7 +437,8 @@ export class PtySession extends EventEmitter {
     // immediately below, and only takes effect (per `resize`) if it reaches the process.
     const reportedCols = client.welcomeCols ?? null;
     const reportedRows = client.welcomeRows ?? null;
-    if (reportedCols && reportedRows && (reportedCols !== this.cols || reportedRows !== this.rows)) {
+    const diverged = Boolean(reportedCols && reportedRows && (reportedCols !== this.cols || reportedRows !== this.rows));
+    if (reportedCols && reportedRows && diverged) {
       // This log line is the one that would have made #1482 self-evident in the field: it
       // names both geometries at the moment they are known to disagree.
       console.warn(
@@ -443,6 +458,12 @@ export class PtySession extends EventEmitter {
       // A mirror that outlived a disconnect was built at the stale geometry; re-wrap it now,
       // BEFORE the seed below is fed into it. A null mirror is created at the corrected dims.
       this._gateScreen?.resize(reportedCols, reportedRows);
+    }
+    // Spec 2202: the size is the one Tower found, not one a window set: a corrected belief, or a
+    // session Tower adopted from a running process (after a restart; its mirror seed says so).
+    // Windows are told; nobody's hold changes.
+    if (diverged || mirrorSeed !== undefined) {
+      this.sizes.noteGeometry('adopted');
     }
 
     // Populate the ring buffer and seed the screen mirror so both reflect the session's
@@ -481,6 +502,8 @@ export class PtySession extends EventEmitter {
           `[pty-session ${this.id}] could not re-apply requested ${this.requestedCols}x${this.requestedRows} ` +
             `on attach; running at ${this.cols}x${this.rows}`,
         );
+      } else {
+        this.sizes.noteGeometry('reapplied');
       }
     }
 
@@ -893,6 +916,16 @@ export class PtySession extends EventEmitter {
     return true;
   }
 
+  /**
+   * The size windows are told (Spec 2202): the applied size, except while a repaint nudge or a
+   * viewer redraw has changed it for a moment, when it is the size about to be restored. The
+   * wiggle is not a change of size anyone should draw at.
+   */
+  get settledSize(): { cols: number; rows: number } {
+    if (this._repaintNudgeInFlight) return { cols: this.requestedCols, rows: this.requestedRows };
+    return { cols: this.cols, rows: this.rows };
+  }
+
   /** Whether {@link nudgeRepaint} would run now (Issue #2164). */
   get repaintNudgeArmed(): boolean {
     return this._repaintNudgeArmed;
@@ -945,6 +978,36 @@ export class PtySession extends EventEmitter {
     const bytesBefore = this.bytesWritten;
     if (!this.applyGeometry(cols, rows >= 2 ? rows - 1 : rows + 1)) return 'unavailable';
     this._repaintNudgeArmed = false; // the size changed: this attach's one nudge is spent
+    return this.restoreAfterWiggle(bytesBefore, timing, left);
+  }
+
+  /**
+   * Ask the app to redraw its whole screen for a window whose replay could not be a snapshot
+   * (Spec 2202, rule 9): raw history lines were sent instead, written at whatever sizes they were
+   * drawn at, and only the app can draw its current screen again. The same one-row wiggle as
+   * {@link nudgeRepaint}, but not the render gate's: it neither needs nor spends that arm.
+   */
+  async redrawForViewer(timing: RepaintNudgeTiming = REPAINT_NUDGE_TIMING): Promise<ViewerRedrawOutcome> {
+    if (this._repaintNudgeInFlight) return 'in-flight';
+    if (this.status !== 'running' || this._relaunchHeld || this._restartCancelFn !== null) return 'unavailable';
+    const cols = this.cols;
+    const rows = this.rows;
+    const deadline = Date.now() + timing.maxMs;
+    const left = (): number => Math.max(0, deadline - Date.now());
+    const bytesBefore = this.bytesWritten;
+    if (!this.applyGeometry(cols, rows >= 2 ? rows - 1 : rows + 1)) return 'unavailable';
+    return this.restoreAfterWiggle(bytesBefore, timing, left);
+  }
+
+  /**
+   * The second half of a wiggle, once its first resize has landed: wait for the app's redraw,
+   * restore the requested size, wait for that redraw too (Issue #2164).
+   */
+  private async restoreAfterWiggle(
+    bytesBefore: number,
+    timing: RepaintNudgeTiming,
+    left: () => number,
+  ): Promise<'drew' | 'silent' | 'restore-failed'> {
     // Until the restore lands, the requested size is outstanding (#1482): a reconnect in the
     // meantime then re-asserts it rather than re-basing the request on the shrunken size.
     this.resizePending = true;
@@ -956,6 +1019,9 @@ export class PtySession extends EventEmitter {
       if (drew) await this.waitForQuiet(timing.quietMs, left());
       const bytesBeforeRestore = this.bytesWritten;
       if (!this.restoreRequestedGeometry()) {
+        this._repaintNudgeInFlight = false;
+        // The terminal stays at the wiggled size until a retry lands: windows draw at that.
+        this.sizes.noteGeometry('restore-failed');
         this.retryRestore(0, timing.restoreRetryMs);
         return 'restore-failed';
       }
@@ -1004,6 +1070,7 @@ export class PtySession extends EventEmitter {
       }
       if (this.restoreRequestedGeometry()) {
         console.log(`[pty-session ${this.id}] repaint nudge: restored ${this.cols}x${this.rows} on retry ${attempt + 1}`);
+        this.sizes.noteGeometry('reapplied');
         return;
       }
       this.retryRestore(attempt + 1, delaysMs);

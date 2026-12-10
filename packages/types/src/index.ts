@@ -6,8 +6,17 @@ export {
   WS_MARKER_PROTOCOL,
   WS_KEY_PROTOCOL_PREFIX,
   terminalWsProtocols,
+  TERMINAL_SIZE_LIMITS,
+  isTerminalSize,
   type ControlMessage,
   type DecodedFrame,
+  type TerminalViewerKind,
+  type TerminalTakeReason,
+  type TerminalTakePayload,
+  type TerminalSizePayload,
+  type TerminalSizeEvent,
+  type TerminalViewerRef,
+  type TerminalViewersReport,
 } from './websocket.js';
 
 export {

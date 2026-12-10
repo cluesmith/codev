@@ -54,8 +54,90 @@ export function terminalWsProtocols(authKey: string | null | undefined): string[
  * so they cannot mark the replay's end. New clients key off `replay-complete`.
  */
 export interface ControlMessage {
-  type: 'resize' | 'ping' | 'pong' | 'pause' | 'resume' | 'error' | 'seq' | 'replay-complete';
+  type: 'resize' | 'ping' | 'pong' | 'pause' | 'resume' | 'error' | 'seq' | 'replay-complete' | 'take' | 'size';
   payload: Record<string, unknown>;
+}
+
+/*
+ * Who sets a terminal's size (Spec 2202). A terminal has one PTY and so one size; one window
+ * holds it at a time, or none does.
+ *
+ * - `resize {cols, rows}` (window → Tower): the size this window's own space would fit, never the
+ *   grid it is drawing. Applied when the sender holds the size or nobody does (the sender then
+ *   holds it); otherwise only recorded.
+ * - `take {cols, rows, reason}` (window → Tower): the person is using this window; it becomes the
+ *   holder and its size is applied.
+ * - `size` (Tower → window): the real size and who holds it, sent before every attach's replay and
+ *   on every change. A client that sees no `size` before `replay-complete` is talking to an older
+ *   Tower and keeps its old behaviour.
+ */
+
+/** How a window says what it is, on the terminal WebSocket URL: `?kind=dashboard`. */
+export type TerminalViewerKind = 'dashboard' | 'vscode' | 'attach' | 'other';
+
+/** Why a window takes the size: the person clicked or focused it, or asked (button, command). */
+export type TerminalTakeReason = 'focused' | 'asked';
+
+export interface TerminalTakePayload {
+  cols: number;
+  rows: number;
+  /** Missing or unknown counts as `asked`. */
+  reason?: TerminalTakeReason;
+}
+
+/** The `size` frame: the real size, and who holds it from the receiving window's point of view. */
+export interface TerminalSizePayload {
+  cols: number;
+  rows: number;
+  holder: 'you' | 'other' | 'none';
+  /** A short label of the holder ("Chrome on macOS", "VS Code", "afx attach") when it is another window. */
+  by?: string;
+}
+
+/** The event behind a change of a terminal's size or holder (`GET /api/terminals/:id/viewers`, Tower's log). */
+export type TerminalSizeEvent =
+  | 'typed'
+  | 'focused'
+  | 'asked'
+  | 'unheld'
+  | 'resized'
+  | 'left'
+  | 'reapplied'
+  | 'api'
+  | 'lapsed'
+  | 'spawned'
+  | 'adopted';
+
+export interface TerminalViewerRef {
+  id: string;
+  kind: TerminalViewerKind;
+  label: string;
+}
+
+/** `GET /api/terminals/:id/viewers`. */
+export interface TerminalViewersReport {
+  cols: number;
+  rows: number;
+  holder: TerminalViewerRef | null;
+  /** Window fields are absent when no window caused the change (`left`, `spawned`, `adopted`, `api`, `reapplied`). */
+  setBy: (Partial<TerminalViewerRef> & { how: TerminalSizeEvent }) | null;
+  setAt: string | null;
+  viewers: Array<TerminalViewerRef & { wants: { cols: number; rows: number } | null; holds: boolean }>;
+}
+
+/** The sizes a window may ask for: whole numbers, 2–1000 columns and 1–500 rows. */
+export const TERMINAL_SIZE_LIMITS = { minCols: 2, maxCols: 1000, minRows: 1, maxRows: 500 } as const;
+
+/** Whether `cols`×`rows` is a size a window may ask for ({@link TERMINAL_SIZE_LIMITS}). */
+export function isTerminalSize(cols: unknown, rows: unknown): boolean {
+  return (
+    Number.isInteger(cols) &&
+    Number.isInteger(rows) &&
+    (cols as number) >= TERMINAL_SIZE_LIMITS.minCols &&
+    (cols as number) <= TERMINAL_SIZE_LIMITS.maxCols &&
+    (rows as number) >= TERMINAL_SIZE_LIMITS.minRows &&
+    (rows as number) <= TERMINAL_SIZE_LIMITS.maxRows
+  );
 }
 
 export type DecodedFrame =

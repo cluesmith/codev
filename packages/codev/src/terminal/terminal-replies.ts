@@ -177,3 +177,37 @@ export function stripTerminalReplies(data: string): string {
   }
   return out;
 }
+
+/**
+ * Mouse reports a terminal sends while the app tracks the mouse (Spec 2202): SGR
+ * (`ESC[<b;x;yM` / `…m`), urxvt (`ESC[b;x;yM`) and X10 (`ESC[M` plus three bytes). Moving the
+ * pointer over a window is not the person using it, so these never take a terminal's size.
+ * Case-sensitive like the table above: `ESC[…M` with digits and semicolons only, never a key.
+ */
+const MOUSE_REPORT_PATTERNS: readonly RegExp[] = [
+  /\x1b\[<\d+;\d+;\d+[Mm]/g,
+  /\x1b\[\d+;\d+;\d+M/g,
+  /\x1b\[M[\s\S]{3}/g,
+];
+
+/** `data` without mouse reports. Signal only, like {@link stripTerminalReplies}. */
+export function stripMouseReports(data: string): string {
+  if (!data.includes('\x1b')) return data;
+  let out = data;
+  for (const pattern of MOUSE_REPORT_PATTERNS) {
+    out = out.replace(pattern, '');
+    if (out === '') return '';
+  }
+  return out;
+}
+
+/**
+ * Whether a chunk a window sent is the person's own input, a key or a paste (Spec 2202): whatever
+ * is left after removing terminal replies and mouse reports. Typing in a window takes the
+ * terminal's size for it; a reply the terminal answered by itself, or a mouse moving over it,
+ * does not. {@link stripTerminalReplies} is not changed by this, so the render gate's input signal
+ * (Issue #1473) is exactly what it was.
+ */
+export function isPersonInput(data: string): boolean {
+  return stripMouseReports(stripTerminalReplies(data)) !== '';
+}

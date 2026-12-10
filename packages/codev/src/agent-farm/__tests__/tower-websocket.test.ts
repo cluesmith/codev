@@ -13,6 +13,7 @@ import { EventEmitter } from 'node:events';
 import { handleTerminalWebSocket, setupUpgradeHandler } from '../servers/tower-websocket.js';
 import { WS_CLOSE_SESSION_UNKNOWN, WS_CLOSE_UNAUTHORIZED } from '../lib/reconnect-backoff.js';
 import { isWebSocketAllowed } from '../utils/server-utils.js';
+import { SizeHolder } from '../../terminal/size-holder.js';
 
 // ============================================================================
 // Mocks
@@ -59,7 +60,7 @@ function makeWs(): any {
 }
 
 function makeSession(seq = 0): any {
-  return {
+  const session: any = {
     id: 'sess-t',
     attach: vi.fn(() => []),
     attachResume: vi.fn(() => []),
@@ -81,7 +82,32 @@ function makeSession(seq = 0): any {
     screenBufferType: null,
     bytesWritten: 0,
     replaySnapshot: vi.fn(async () => ({ ok: false, reason: 'no-mirror' })),
+    // Spec 2202: the real size holder over a fake process size.
+    cols: 80,
+    rows: 24,
+    redrawForViewer: vi.fn(async () => 'drew'),
   };
+  session.resize = vi.fn((cols: number, rows: number) => {
+    session.cols = cols;
+    session.rows = rows;
+    return true;
+  });
+  Object.defineProperty(session, 'settledSize', { get: () => ({ cols: session.cols, rows: session.rows }) });
+  session.sizes = new SizeHolder(session, { log: () => {} });
+  return session;
+}
+
+/** Control frames sent to `ws`, decoded, in order. */
+function controlFrames(ws: any): Array<{ type: string; payload: any }> {
+  return ws.send.mock.calls
+    .map((call: unknown[]) => call[0] as Buffer)
+    .filter((buf: Buffer) => buf[0] === 0x00)
+    .map((buf: Buffer) => JSON.parse(buf.subarray(1).toString('utf-8')));
+}
+
+/** The last `size` frame sent to `ws`. */
+function lastSize(ws: any): any {
+  return controlFrames(ws).filter((msg) => msg.type === 'size').pop()?.payload;
 }
 
 function makeReq(headers: Record<string, string> = {}, url = '/'): http.IncomingMessage {
@@ -159,16 +185,16 @@ describe('tower-websocket', () => {
 
       await handleTerminalWebSocket(ws, session, req);
 
-      // pause control + replay data + resume control + replay-complete + seq = 5 frames.
-      // The pause/resume bracket lets the client exclude the (potentially large)
+      // size (Spec 2202) + pause control + replay data + resume control + replay-complete + seq
+      // = 6 frames. The pause/resume bracket lets the client exclude the (potentially large)
       // replay snapshot from its live-backpressure budget (#1047).
-      expect(ws.send).toHaveBeenCalledTimes(5);
+      expect(ws.send).toHaveBeenCalledTimes(6);
 
       const controlTypes = ws.send.mock.calls
         .map((call: unknown[]) => call[0] as Buffer)
         .filter((buf: Buffer) => buf[0] === 0x00)
         .map((buf: Buffer) => JSON.parse(buf.subarray(1).toString('utf-8')).type);
-      expect(controlTypes).toEqual(['pause', 'resume', 'replay-complete', 'seq']);
+      expect(controlTypes).toEqual(['size', 'pause', 'resume', 'replay-complete', 'seq']);
     });
 
     it('marks the end of the replay with replay-complete, after the replay data (#2119)', async () => {
@@ -183,7 +209,7 @@ describe('tower-websocket', () => {
         const buf = call[0] as Buffer;
         return buf[0] === 0x01 ? 'data' : JSON.parse(buf.subarray(1).toString('utf-8')).type;
       });
-      expect(frames).toEqual(['pause', 'data', 'resume', 'replay-complete', 'seq']);
+      expect(frames).toEqual(['size', 'pause', 'data', 'resume', 'replay-complete', 'seq']);
     });
 
     it('serves the O(screen) snapshot on fresh attach, bracketed like a replay (PIR #1354)', async () => {
@@ -198,9 +224,9 @@ describe('tower-websocket', () => {
       expect(session.addClient).toHaveBeenCalledTimes(1);
       expect(session.attach).not.toHaveBeenCalled();
 
-      // pause + snapshot data + resume + replay-complete + seq — same wire framing
+      // size + pause + snapshot data + resume + replay-complete + seq — same wire framing
       // as the raw replay, so clients need no changes.
-      expect(ws.send).toHaveBeenCalledTimes(5);
+      expect(ws.send).toHaveBeenCalledTimes(6);
       const dataFrame = ws.send.mock.calls
         .map((call: unknown[]) => call[0] as Buffer)
         .find((buf: Buffer) => buf[0] === 0x01);
@@ -250,7 +276,7 @@ describe('tower-websocket', () => {
       // the first live output until its fallback timer.
       const controlTypes = ws.send.mock.calls
         .map((call: unknown[]) => JSON.parse((call[0] as Buffer).subarray(1).toString('utf-8')).type);
-      expect(controlTypes).toEqual(['replay-complete', 'seq']);
+      expect(controlTypes).toEqual(['size', 'replay-complete', 'seq']);
     });
 
     it('writes data frames to session', async () => {
@@ -460,6 +486,174 @@ describe('tower-websocket', () => {
       ws.bufferedAmount = 0;
       client.send('resumed data');
       expect(ws.send).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // =========================================================================
+  // Spec 2202: one window holds the size
+  // =========================================================================
+
+  describe('who sets the size (Spec 2202)', () => {
+    const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+    async function open(session: any, url = '/?kind=dashboard', headers: Record<string, string> = { 'user-agent': CHROME }) {
+      const ws = makeWs();
+      await handleTerminalWebSocket(ws, session, makeReq(headers, url));
+      return ws;
+    }
+
+    function resize(ws: any, cols: number, rows: number): void {
+      ws.emit('message', encodeControlFrame({ type: 'resize', payload: { cols, rows } }));
+    }
+
+    it('sends the real size and its holder before the replay', async () => {
+      const session = makeSession(5);
+      session.attach.mockReturnValue(['line1']);
+      const ws = await open(session);
+      const frames = controlFrames(ws);
+      expect(frames[0]).toEqual({ type: 'size', payload: { cols: 80, rows: 24, holder: 'none' } });
+      expect(frames.map((f) => f.type)).toEqual(['size', 'pause', 'resume', 'replay-complete', 'seq']);
+    });
+
+    it('two windows: the first report takes the size, the other\'s only is recorded', async () => {
+      const session = makeSession();
+      const a = await open(session);
+      const b = await open(session, '/?kind=vscode', {});
+      resize(a, 177, 60);
+      expect(lastSize(a)).toEqual({ cols: 177, rows: 60, holder: 'you' });
+      expect(lastSize(b)).toEqual({ cols: 177, rows: 60, holder: 'other', by: 'Chrome on macOS' });
+
+      resize(b, 87, 30);
+      expect(session.resize).toHaveBeenCalledTimes(1);
+      expect(session.cols).toBe(177);
+      const report = session.sizes.viewersReport();
+      expect(report.viewers).toEqual([
+        { id: 'v1', kind: 'dashboard', label: 'Chrome on macOS', wants: { cols: 177, rows: 60 }, holds: true },
+        { id: 'v2', kind: 'vscode', label: 'VS Code', wants: { cols: 87, rows: 30 }, holds: false },
+      ]);
+    });
+
+    it('a take frame takes the size, with its reason', async () => {
+      const session = makeSession();
+      const a = await open(session);
+      const b = await open(session);
+      resize(a, 177, 60);
+      b.emit('message', encodeControlFrame({ type: 'take', payload: { cols: 87, rows: 30, reason: 'focused' } }));
+      expect(session.cols).toBe(87);
+      expect(session.sizes.viewersReport().setBy).toMatchObject({ id: 'v2', how: 'focused' });
+      a.emit('message', encodeControlFrame({ type: 'take', payload: { cols: 177, rows: 60 } }));
+      expect(session.sizes.viewersReport().setBy).toMatchObject({ id: 'v1', how: 'asked' });
+    });
+
+    it('typing takes the size; replies and mouse reports do not', async () => {
+      const session = makeSession();
+      const a = await open(session);
+      const b = await open(session);
+      resize(a, 177, 60);
+      resize(b, 87, 30);
+
+      b.emit('message', encodeDataFrame('\x1b[?1;2c'));
+      b.emit('message', encodeDataFrame('\x1b[<35;10;5M'));
+      expect(session.cols).toBe(177);
+      // Replies still reach the app.
+      expect(session.handleUserInput).toHaveBeenCalledTimes(2);
+
+      b.emit('message', encodeDataFrame('x'));
+      expect(session.cols).toBe(87);
+      expect(session.sizes.viewersReport().setBy).toMatchObject({ id: 'v2', how: 'typed' });
+      expect(session.handleUserInput).toHaveBeenLastCalledWith('x');
+    });
+
+    it('raw text from a client that does not frame its input also takes the size', async () => {
+      const session = makeSession();
+      const a = await open(session);
+      const b = await open(session);
+      resize(a, 177, 60);
+      resize(b, 87, 30);
+      b.emit('message', Buffer.from('raw text'));
+      expect(session.cols).toBe(87);
+    });
+
+    it('the holder closing lets go and tells the others; the size stays', async () => {
+      const session = makeSession();
+      const a = await open(session);
+      const b = await open(session);
+      resize(a, 177, 60);
+      a.emit('close');
+      a.emit('error');
+      expect(lastSize(b)).toEqual({ cols: 177, rows: 60, holder: 'none' });
+      expect(session.sizes.viewersReport().setBy).toEqual({ how: 'left' });
+      expect(session.sizes.viewersReport().viewers.map((v: any) => v.id)).toEqual(['v2']);
+      // A window coming back takes it (rule 3).
+      const again = await open(session);
+      resize(again, 170, 58);
+      expect(session.cols).toBe(170);
+      expect(session.sizes.viewersReport().setBy).toMatchObject({ how: 'unheld' });
+    });
+
+    it('a window closed while its replay was computed leaves no viewer behind', async () => {
+      const session = makeSession();
+      const ws = makeWs();
+      session.replaySnapshot.mockImplementation(async () => {
+        ws.readyState = 3;
+        return { ok: false, reason: 'no-mirror' };
+      });
+      await handleTerminalWebSocket(ws, session, makeReq({}, '/?kind=dashboard'));
+      expect(session.sizes.viewersReport().viewers).toEqual([]);
+      expect(ws.send).not.toHaveBeenCalled();
+    });
+
+    it('ignores sizes out of range', async () => {
+      const session = makeSession();
+      const a = await open(session);
+      resize(a, 0, 40);
+      a.emit('message', encodeControlFrame({ type: 'take', payload: { cols: 120, rows: 9999 } }));
+      a.emit('message', encodeControlFrame({ type: 'resize', payload: { cols: '120', rows: 40 } }));
+      expect(session.resize).not.toHaveBeenCalled();
+      expect(session.sizes.viewersReport().viewers[0].wants).toBeNull();
+    });
+
+    it('an old client (no kind, no take) follows the holder rules and typing', async () => {
+      const session = makeSession();
+      const a = await open(session, '/', { origin: 'http://localhost:4100', 'user-agent': CHROME });
+      const b = await open(session, '/', {});
+      expect(session.sizes.viewersReport().viewers.map((v: any) => [v.kind, v.label])).toEqual([
+        ['dashboard', 'Chrome on macOS'],
+        ['other', 'Window'],
+      ]);
+      resize(a, 177, 60);
+      resize(b, 87, 30); // its re-fit does not move the size (rule 1)
+      expect(session.cols).toBe(177);
+      b.emit('message', encodeDataFrame('k'));
+      expect(session.cols).toBe(87);
+    });
+
+    it('asks the app to redraw when the replay could not be a snapshot', async () => {
+      const session = makeSession();
+      session.bytesWritten = 10;
+      session.replaySnapshot.mockResolvedValue({ ok: false, reason: 'flush-timeout' });
+      session.attach.mockReturnValue(['old line']);
+      const ws = await open(session);
+      expect(session.redrawForViewer).toHaveBeenCalledTimes(1);
+      expect(controlFrames(ws).map((f) => f.type)).toContain('replay-complete');
+    });
+
+    it('does not redraw for a snapshot, a session that never drew, or a delta resume', async () => {
+      const snapshot = makeSession();
+      snapshot.replaySnapshot.mockResolvedValue({ ok: true, data: 'S', token: 0 });
+      await open(snapshot);
+      expect(snapshot.redrawForViewer).not.toHaveBeenCalled();
+
+      const neverDrew = makeSession();
+      await open(neverDrew);
+      expect(neverDrew.redrawForViewer).not.toHaveBeenCalled();
+
+      const resumed = makeSession();
+      resumed.screenBufferType = 'normal';
+      resumed.attachResume.mockReturnValue(['line2']);
+      await open(resumed, '/?kind=dashboard&resume=3');
+      expect(resumed.attachResume).toHaveBeenCalledWith(expect.anything(), 3);
+      expect(resumed.redrawForViewer).not.toHaveBeenCalled();
     });
   });
 
