@@ -38,9 +38,11 @@ that is stopped on purpose, and its wording offers `afx interrupt`.
 
 ## Fix (2026-12-10)
 
-- `hasRowWithKeySince` (db/mailbox.ts); `HeldOwnerNoticeInfo.stuckSince` carried from the
-  drainer; `escalateHeldToOwner` returns true without enqueuing when this episode already has a
-  notice row. `noSessionFacts` + `noSessionNoticeBody` in mailbox-wiring; the formatter throws if
+- First version (did not ship): `hasRowWithKeySince` + `HeldOwnerNoticeInfo.stuckSince` (a notice
+  created at/after the oldest held row's start = told). CMAP replaced it twice; what shipped is
+  `noticedThisEpisode` (db/mailbox.ts): the newest notice is current only if the agent's eligible
+  mail covered every moment since it (see the PR section below). `escalateHeldToOwner` returns
+  true without enqueuing when it is. `noSessionFacts` + `noSessionNoticeBody` in mailbox-wiring; the formatter throws if
   a no-live-pty notice arrives without the facts (never guesses the wording).
 - `NO_LIVE_PTY_WAIT` (sdk hold-verdict) shared by `afx send`'s held line and `afx inbox show`.
 - air-1477 coalesce test now models a LATER episode (the same episode is never told twice).
@@ -56,3 +58,20 @@ that is stopped on purpose, and its wording offers `afx interrupt`.
 - Porch fix checks: build ✓ (35s), tests ✓ (582s).
 
 ## PR (2026-12-10)
+- PR #2186 opened. CMAP iter 1: codex REQUEST_CHANGES (right: the guard compared the notice with
+  the OLDEST held row, so a message arriving after the notice and outliving the first re-opened
+  the episode at a restart). Reworked: `noticedThisEpisode` — the newest notice is current unless
+  one of the agent's rows resolved after it with nothing else of its mail then held. New test
+  fails "got 2" on the first version. claude APPROVE with notes; acted on two: the Machine
+  Manager's per-sender notices (`escalateHeldToSenders`, Spec 2041) had the same repeat — same
+  check per sender, notice scope given apart from the agent's; log levels now asserted.
+- Side note: the architect found a stray node-pty spawn-helper (`sleep 300`) from my porch test
+  run (issue 2174's leak); confirmed mine, one SIGTERM, none left. Check after terminal tests
+  until PR 2175 is in this branch.
+- CMAP iter 2: codex REQUEST_CHANGES (right again: a message held for release leaves the set
+  without resolving, so a released one's new episode was suppressed). Now continuous coverage:
+  a parked row covers nothing, a released one only from its release, so any error is one notice
+  too many, never too few. Gaps are checked at the notice moment and at each covering row's end.
+  claude APPROVE; fixed its vacuous spec-2041 "raised again" assertion (now ends the episode first
+  and checks a real supersede). Noted, not changed: a replaced architect does not hear about an
+  in-flight episode (the check precedes owner resolution); `afx status` hint follow-up to offer.
