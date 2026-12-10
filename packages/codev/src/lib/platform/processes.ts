@@ -34,10 +34,17 @@ export interface ProcessCensusEntry {
    */
   cmdline: string;
   /**
-   * POSIX: the name the kernel records for the executable the process runs (`ps -o ucomm`, at most
-   * 15 or 16 characters), read in a second `ps` and joined by pid (#2201). Its arguments cannot
-   * change it, where `cmdline` and `ps -o comm` (argv[0] on macOS) are whatever the process was
-   * given. Absent for a pid the second read did not list, when that read failed, and on Windows.
+   * POSIX: the file name of the executable the process runs, as the kernel knows it (#2201). Its
+   * arguments cannot change it, where `cmdline` and `ps -o comm` (argv[0] on macOS) are whatever
+   * the process was given.
+   * - macOS: `ps -o ucomm` (the exec'd file's name, at most 16 characters), read in a second `ps`
+   *   after the table and joined by pid, for every process.
+   * - Linux: the file name of `/proc/<pid>/exe`, the kernel's link to the executable (symlinks
+   *   resolved, a ` (deleted)` suffix dropped), read only for lines that name the shellper script.
+   *   Not `ucomm`: on Linux that is the main thread's name, which the runtime may change (Node
+   *   v26.15.0 names it `node-MainThread`; v22.23.5 leaves `node`).
+   * Absent when it could not be read (another user's process, one gone between the reads, a
+   * failed read), for a Linux line that does not name the script, and on Windows.
    */
   program?: string;
   /**

@@ -157,7 +157,7 @@ export async function stopShellperTrees(worktreePath: string, options: KillShell
   const wanted = options.only ? new Set(options.only.map((e) => e.pid)) : null;
   const stopped: StoppedTree[] = [];
   try {
-    // The census, both of its reads (#2201): what each process runs, and its argv. A failed read
+    // The census, both of its reads (#2201): its argv table, then what each process runs. A failed read
     // rejects, and is said below, never read as "no shellpers".
     const census = await processes().strictCensus(PROCESS_READ_LIMIT_MS);
 

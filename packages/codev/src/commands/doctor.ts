@@ -344,7 +344,9 @@ export function checkTowerEnv(
  * so can still be carrying markers after Tower itself has been restarted clean.
  * A shellper by the script it runs, never a process whose command line only
  * mentions it, or a program that does not run node (#2201). Read from the
- * census (both of its `ps` reads); a failed read lists none.
+ * census (its table and its program read); a failed read lists none. POSIX
+ * only: doctor reads a process's environment with `ps eww` and never asks this
+ * on Windows, where it would list none (a Windows census entry has no program).
  */
 export async function findShellperPids(): Promise<number[]> {
   let census;

@@ -1214,8 +1214,7 @@ export class SessionManager extends EventEmitter {
   /**
    * Find shellper-main.js processes belonging to THIS Tower instance.
    *
-   * Reads the census (both of its `ps` reads: what each process runs, and its
-   * argv) and keeps the shellpers (by what they run, #2201) whose socket is in
+   * Reads the census (its argv table, then what each process runs) and keeps the shellpers (by what they run, #2201) whose socket is in
    * this instance's socketDir. Returns PID and socketPath (from the config
    * argument) for each match. A process with a shellper's line whose program
    * could not be read is named in the log and left alone.

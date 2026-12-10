@@ -14,6 +14,8 @@ import type { ProcessCensusEntry, StartTimeLookup, WorkingDirectories } from '..
 import type { KillSessionTreeOptions, KillSessionTreeResult, ProcessGroupEntry, TreeMember, TreeSnapshot } from '../../process-tree.js';
 import type { Processes } from '../processes.js';
 import { timedOutMessage, withTimeLimit } from '../time-limit.js';
+import { hostPlatform } from '../../platform.js';
+import { SHELLPER_SCRIPT_NAME } from '../../../terminal/shellper-script.js';
 
 function defaultKill(pid: number, signal: NodeJS.Signals | 0): void {
   process.kill(pid, signal);
@@ -22,9 +24,9 @@ function defaultKill(pid: number, signal: NodeJS.Signals | 0): void {
 /** `ps` arguments for the census: every process, untruncated argv. */
 const CENSUS_ARGS = ['-A', '-ww', '-eo', 'pid=,ppid=,rss=,args='];
 /**
- * `ps` arguments for the census's second read (#2201): every process's executable name as the
- * kernel records it, the last column so a name with a space reads whole. `ucomm`, not `comm`: on
- * macOS `comm` is argv[0], which the process's parent chose.
+ * macOS: `ps` arguments for the census's program read (#2201): every process's executable name
+ * as the kernel records it, the last column so a name with a space reads whole. `ucomm`, not
+ * `comm`: on macOS `comm` is argv[0], which the process's parent chose.
  */
 export const PROGRAM_ARGS = ['-A', '-o', 'pid=,ucomm='];
 
@@ -39,9 +41,8 @@ export function parsePrograms(out: string): Map<number, string> {
   return programs;
 }
 
-/** Join the two reads by pid: an entry the second read did not list gets no `program`. */
-function withPrograms(entries: ProcessCensusEntry[], programs: Map<number, string> | null): ProcessCensusEntry[] {
-  if (programs === null) return entries;
+/** Join the program read to the table by pid: an entry the read did not give one gets no `program`. */
+function withPrograms(entries: ProcessCensusEntry[], programs: Map<number, string>): ProcessCensusEntry[] {
   for (const entry of entries) {
     const program = programs.get(entry.pid);
     if (program !== undefined) entry.program = program;
@@ -49,8 +50,13 @@ function withPrograms(entries: ProcessCensusEntry[], programs: Map<number, strin
   return entries;
 }
 
-/** The second read; resolves its table, or rejects with why it failed. */
-function readPrograms(timeoutMs: number): Promise<Map<number, string>> {
+/**
+ * macOS: the program of every process, from `ps -o ucomm`; resolves its table, or rejects with why
+ * it failed. A `ps` that does not know `ucomm` fails this read, and then NO process reads as a
+ * shellper: the lenient census has no programs (every line shaped like a shellper's is named as
+ * unread, none is stopped) and the strict census rejects.
+ */
+function readPsPrograms(timeoutMs: number): Promise<Map<number, string>> {
   return new Promise((resolve, reject) => {
     // windows-console: posix-only (the POSIX processes capability)
     execFile('ps', PROGRAM_ARGS, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
@@ -66,6 +72,58 @@ function readPrograms(timeoutMs: number): Promise<Map<number, string>> {
       resolve(programs);
     });
   });
+}
+
+/** Errors that mean "not this process" while reading `/proc/<pid>/cwd` or `exe`: another user's, or gone. */
+const PROC_SKIPPED = new Set(['EACCES', 'EPERM', 'ENOENT', 'ESRCH']);
+
+/** What Linux appends to a `/proc/<pid>/exe` link once the executable's file is gone (replaced while running). */
+const DELETED_SUFFIX = ' (deleted)';
+
+/**
+ * The file name of the executable a `/proc/<pid>/exe` link names. The kernel resolves symlinks, so
+ * this is the real file's name, and appends ` (deleted)` once that file was replaced or removed: a
+ * Node upgrade under a running Tower leaves every shellper's link so. The suffix is dropped.
+ */
+export function programOfExeLink(link: string): string {
+  const file = link.endsWith(DELETED_SUFFIX) ? link.slice(0, -DELETED_SUFFIX.length) : link;
+  return file.slice(file.lastIndexOf('/') + 1);
+}
+
+/**
+ * Linux: the program of each of `pids`, from `<procRoot>/<pid>/exe`. A process the user may not
+ * inspect, or one that exited since the table was read, is left out: unread, so named and never
+ * stopped. Any other error rejects. With no `/proc` every pid is left out the same way.
+ */
+export async function readProcPrograms(pids: readonly number[], procRoot = '/proc'): Promise<Map<number, string>> {
+  const programs = new Map<number, string>();
+  await Promise.all(
+    pids.map(async (pid) => {
+      // `/proc` paths are POSIX paths on any host, so they are joined with '/', not the host's separator.
+      const link = `${procRoot}/${pid}/exe`;
+      try {
+        programs.set(pid, programOfExeLink(await readlink(link)));
+      } catch (err) {
+        if (PROC_SKIPPED.has((err as NodeJS.ErrnoException).code ?? '')) return;
+        throw new Error(`could not read ${link}: ${(err as Error).message}`);
+      }
+    }),
+  );
+  return programs;
+}
+
+/**
+ * The census's program read, run after the table, so a process the table lists was already running
+ * when it began (one started meanwhile is not misnamed as unread).
+ * - Linux: `/proc/<pid>/exe` (`readProcPrograms`), only for lines that name the shellper script,
+ *   the only processes any reader asks it of. Not `ps -o ucomm`: on Linux that is the main
+ *   thread's name, and Node v26.15.0 renames its main thread `node-MainThread`.
+ * - macOS: `ps -o ucomm` for every process (`readPsPrograms`): the exec'd file's name.
+ */
+function readPrograms(entries: readonly ProcessCensusEntry[], timeoutMs: number): Promise<Map<number, string>> {
+  if (hostPlatform() !== 'linux') return readPsPrograms(timeoutMs);
+  const named = entries.filter((entry) => entry.cmdline.includes(SHELLPER_SCRIPT_NAME)).map((entry) => entry.pid);
+  return withTimeLimit(readProcPrograms(named), timeoutMs);
 }
 
 function parseCensus(out: string): ProcessCensusEntry[] {
@@ -113,9 +171,10 @@ function listPosixCensus(): Promise<ProcessCensusEntry[]> {
       resolve(parseCensus(stdout));
     });
   });
-  // A failed second read leaves every entry without a program: no process reads as a shellper.
-  const programs = readPrograms(5000).catch(() => null);
-  return Promise.all([table, programs]).then(([entries, names]) => withPrograms(entries, names));
+  // A failed program read leaves every entry without a program: no process reads as a shellper.
+  return table.then((entries) =>
+    entries.length === 0 ? entries : readPrograms(entries, 5000).then((programs) => withPrograms(entries, programs), () => entries),
+  );
 }
 
 /** Why a child run with `execFile`'s `timeout` failed: its limit, a missing program, or its own complaint. */
@@ -132,9 +191,11 @@ function execFailure(program: string, err: ExecFileException, timeoutMs: number)
  * running".
  */
 function strictPosixCensus(timeoutMs: number): Promise<ProcessCensusEntry[]> {
-  // Both reads, or a rejection: an unread program table is a failed read, not a table of no shellpers.
-  return Promise.all([strictPosixTable(timeoutMs), readPrograms(timeoutMs)])
-    .then(([entries, programs]) => withPrograms(entries, programs));
+  // Both reads, each within `timeoutMs`, or a rejection: a failed program read is a failed census,
+  // not a table of no shellpers.
+  return strictPosixTable(timeoutMs).then((entries) =>
+    readPrograms(entries, timeoutMs).then((programs) => withPrograms(entries, programs)),
+  );
 }
 
 function strictPosixTable(timeoutMs: number): Promise<ProcessCensusEntry[]> {
@@ -204,9 +265,6 @@ function darwinWorkingDirectories(timeoutMs: number): Promise<WorkingDirectories
     });
   });
 }
-
-/** Errors that mean "not this process" while reading `/proc/<pid>/cwd`: another user's, or gone. */
-const PROC_SKIPPED = new Set(['EACCES', 'EPERM', 'ENOENT', 'ESRCH']);
 
 /**
  * Linux: `<procRoot>/<pid>/cwd` for every pid. A process the user may not inspect, or one that

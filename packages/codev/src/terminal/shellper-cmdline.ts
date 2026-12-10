@@ -24,9 +24,7 @@ import { sameWindowsPath } from '../lib/platform/windows/host-paths.js';
 import { readJsonStringField } from './shellper-config-field.js';
 import { splitWindowsCommandLine } from '../lib/platform/windows/command-line.js';
 import { shellperTransport } from '../lib/platform/shellper-transport.js';
-
-/** The file name of the shellper entry script, the argument a shellper's runtime runs. */
-export const SHELLPER_MARKER = 'shellper-main.js';
+import { SHELLPER_SCRIPT_NAME as SHELLPER_MARKER } from './shellper-script.js';
 
 /**
  * The command line as matchers should read it: the raw `ps` argv on POSIX, the
@@ -43,9 +41,10 @@ export interface ProcessLine {
   /** The joined argv on POSIX (`ps -o args`), the raw command line on Windows. */
   readonly cmdline: string;
   /**
-   * POSIX: the name the kernel records for the executable the process runs (`ps -o ucomm`), which
-   * its arguments cannot change (`ps -o comm` is argv[0] on macOS and can). Absent when it could not
-   * be read, and on Windows, where the argv is exact instead.
+   * POSIX: the file name of the executable the process runs, as the kernel knows it: macOS
+   * `ps -o ucomm`, Linux `/proc/<pid>/exe` (see `ProcessCensusEntry.program`). Its arguments cannot
+   * change it (`ps -o comm` is argv[0] on macOS and can). Absent when it could not be read, and on
+   * Windows, where the argv is exact instead.
    */
   readonly program?: string;
 }
@@ -113,10 +112,17 @@ function configOfArgv(argv: readonly string[]): string | null {
  *   command line as `CommandLineToArgvW` does. Exactly three arguments: a runtime whose file name
  *   is `node`/`nodejs`(`.exe`), a script whose file name is `shellper-main.js`, a JSON object.
  * - POSIX: `ps` joins argv with spaces and cannot say where one argument ends, so the executable
- *   is asked separately: `program` (`ps -o ucomm`) must be `node`/`nodejs`, and the joined line must
- *   be the runtime, then the script as its script argument, then the config running to the end of
- *   the line, with no option (` -x`) anywhere before the config. A process whose program was not
- *   read is not a shellper.
+ *   is asked separately: `program` must be `node`/`nodejs`, and the joined line must be the
+ *   runtime, then the script as its script argument, then the config running to the end of the
+ *   line, with no option (` -x`) anywhere before the config. A process whose program was not read
+ *   is not a shellper. `program` is the kernel's: macOS `ps -o ucomm`, the exec'd file's name;
+ *   Linux the file name of `/proc/<pid>/exe`, symlinks resolved and a ` (deleted)` suffix dropped
+ *   (a Node upgrade under a running Tower), never `ucomm`, which there is the main thread's name
+ *   (Node v26.15.0: `node-MainThread`). Version managers: Tower spawns with `process.execPath`, the
+ *   real file, so the link names that file. Measured: the CI toolcache
+ *   (`…/hostedtoolcache/node/<v>/x64/bin/node`), fnm (`…/fnm/node-versions/<v>/installation/bin/node`)
+ *   and Homebrew (`…/Cellar/node/<v>/bin/node`) all resolve to a file named `node`; nvm, Volta,
+ *   asdf and mise are not measured.
  *
  * The limits, both ways. POSIX: a process whose executable IS node, given no options, whose
  * arguments end in `<path>/shellper-main.js <JSON object>` reads as a shellper (for example
