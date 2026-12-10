@@ -84,3 +84,11 @@ that is stopped on purpose, and its wording offers `afx interrupt`.
   Manager's; shared recipient key keeps the first counts); `inbox show` label `Waits:`; air-1477
   comment. Named in the PR, not changed: a reason that changes mid-episode keeps the first wording;
   a dead terminal in the shells map would read "afx spawn … --resume" (pre-existing "builder" text).
+- Architect answers (09:19Z): (a) once per episode for every hold reason: wanted. (b) afx status
+  per-reason wording: in this PR after PR 2184 lands, else filed. (c) agreed.
+- Architect integration review (09:21Z): REQUEST_CHANGES, two points. (1) accepted limit, pinned by
+  a test (dismissed remote row that carried the notice moment: one more notice after a restart).
+  (2) fixed in b9e552552: the notice tells recipients apart from the registry (builder row or
+  builder terminal / shell terminal / neither); a non-builder gets no resume command.
+- 12:30Z: PR 2184 still open, so 2186 goes to the owner as it stands; the afx status hint is
+  issue 2189 (filed by the architect). b9e552552 pushed on the architect's word.
