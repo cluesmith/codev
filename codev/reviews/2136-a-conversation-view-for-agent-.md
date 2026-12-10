@@ -1018,8 +1018,10 @@ reviewed from the files on disk.
   second → **N/A here**: the same as `/api/events`, and bounded by the 64-stream cap; added to Follow-up
   Items.
 - **Concern**: (nit) the replay's guard refuses a state folder holding the default, but not a HOME holding
-  the person's home (`--home /Users`) → **Addressed**: it is refused now, with a test for `/` and a parent
-  folder.
+  the person's home (`--home /Users`) → **Addressed**: it is refused now, with a test for a parent folder
+  and the root of the person's drive. The first version of that test used `/`, which on Windows is the
+  current drive's root (`D:` on the runner) rather than the person's (`C:`); Windows run 48468186734
+  caught it.
 - **Concern**: the PR body leaves out two follow-ups (the 12 pre-existing apps/web test type errors, and
   the real-Tower fixtures naming 2.1.340) → **Addressed**: added to the PR's Known limitations.
 - **Concern**: SC1.28 must use the final head → **Agreed**: noted for whoever runs it.
@@ -1132,7 +1134,9 @@ Hot tier: no change. `lessons-critical.md` holds its 10 lessons, and none of the
 - `packages/codev/src/agent-farm/__tests__/peer-pipeline.test.ts` › "a backlog of held mail › drains
   in order against R's own limit with C's raised, none refused" failed on this branch's Windows runs
   48450077876 and 48454155034: `expected [] to have a length of 30 but got +0`, after 27.6 s. It passed
-  on run 48460702670. This branch touches
+  on run 48460702670. On run 48468186734 three of its tests failed: that one, "… against C's per-pair
+  limit …" (`expected [] to have a length of 29 but got +0`) and "one relay call in flight per peer ›
+  twenty sends at once go in acceptance order" (`expected false to be true`). This branch touches
   no peer code. The same file failed on bugfix-2161's Windows run 48442124202 ("a fresh send refused
   for rate …"), and passed on other branches' runs. Left running, not skipped.
 

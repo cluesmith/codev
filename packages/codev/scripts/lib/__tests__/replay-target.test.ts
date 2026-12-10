@@ -5,7 +5,7 @@
 
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, parse } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkReplayTarget } from '../replay-target.mjs';
 
@@ -54,9 +54,10 @@ describe('the replay target', () => {
 
   it("refuses the person's home, a HOME holding it, a HOME whose .claude is the person's, and one inside it", () => {
     expect(() => checkReplayTarget({ port: '4871', state, home: person }, person)).toThrow(/own home/);
-    // A HOME holding the person's home (as `/Users` holds theirs) is refused as their home is.
+    // A HOME holding the person's home (as `/Users` holds theirs) is refused as their home is, up to
+    // the root of its drive (`/`; on Windows `C:\`, as `/` there is the current drive's).
     expect(() => checkReplayTarget({ port: '4871', state, home: root }, person)).toThrow(/holds the person's own home/);
-    expect(() => checkReplayTarget({ port: '4871', state, home: '/' }, person)).toThrow(/holds the person's own home/);
+    expect(() => checkReplayTarget({ port: '4871', state, home: parse(person).root }, person)).toThrow(/holds the person's own home/);
     const linked = join(root, 'linked-home');
     mkdirSync(linked);
     symlinkSync(join(person, '.claude'), join(linked, '.claude'));
