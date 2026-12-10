@@ -159,7 +159,7 @@ class Fixture {
           call.answered = true;
           this.duringCall?.();
           this.inFlight--;
-          resolve('called' in answer ? answer : { called: true, answer });
+          resolve('called' in answer ? answer : { called: true, answer, repeated: false });
         },
       };
       this.calls.push(call);
@@ -580,6 +580,62 @@ describe('rate-limited mail (C4)', () => {
     await f.settle();
     await f.advance(5 * SECOND);
     expect(f.row(row.messageId).nextAttemptAt).toBe(T0 + 6 * SECOND);
+  });
+});
+
+// ===========================================================================
+// The answer to a call made again after its connection dropped (#2188)
+// ===========================================================================
+
+describe('the answer to a call made again after its connection dropped (#2188)', () => {
+  /** The cloud client made the call twice: the first may have reached R, and this is the repeat's answer. */
+  const repeat = (answer: ClassifiedAnswer): RelayCall => ({ called: true, answer, repeated: true });
+
+  it("a fresh send whose repeat C refuses for rate is held, not refused, and sent after retryAfterSec with the same id", async () => {
+    f.answers(DEVVM, repeat(A.cloudRateLimited(20)), A.delivered());
+    const { row, first } = f.send();
+    await f.settle();
+    expect(await first).toMatchObject({ kind: 'held', reason: 'rate-limited' });
+    expect(f.row(row.messageId)).toMatchObject({ state: 'held', lastReason: 'rate-limited', nextAttemptAt: T0 + 20 * SECOND });
+    await f.advance(20 * SECOND);
+    expect(f.row(row.messageId).state).toBe('accepted');
+    expect(f.calls.map((c) => c.request.requestId)).toEqual([row.messageId, row.messageId]);
+    expect(f.told).toEqual([]);
+  });
+
+  it.each([
+    ['a 5xx', () => A.cloudError()],
+    ['the cloud unreachable', () => A.nothing()],
+    ["C's refusal", () => fromC(404, { outcome: 'refused', reason: 'unknown-tower' })],
+    ["no relay, from a cloud that never stated one", () => bodyless(404, false)],
+  ])("a repeat answered with %s, not R's verdict: held with the same id, never refused", async (_what, answer) => {
+    f.answers(DEVVM, repeat(answer()), A.delivered());
+    const { row, first } = f.send();
+    await f.settle();
+    expect(await first).toMatchObject({ kind: 'held' });
+    expect(f.row(row.messageId)).toMatchObject({ state: 'held', nextAttemptAt: T0 + 5 * SECOND });
+    await f.advance(5 * SECOND);
+    expect(f.row(row.messageId).state).toBe('accepted');
+    expect(f.calls.map((c) => c.request.requestId)).toEqual([row.messageId, row.messageId]);
+  });
+
+  it("R's own verdict on a repeat is read as any other: R dedupes before it refuses", async () => {
+    f.answers(DEVVM, repeat(A.refused('no-grant')), repeat(A.refused('rate-limited', { retryAfterSec: 7 })), repeat(A.delivered()));
+    const a = f.send();
+    const b = f.send();
+    const c = f.send();
+    await f.settle();
+    expect(await a.first).toMatchObject({ kind: 'resolved', state: 'refused', answer: { reason: 'no-grant' } });
+    expect(await b.first).toMatchObject({ kind: 'resolved', state: 'refused', answer: { decidedBy: 'receiver', reason: 'rate-limited' } });
+    expect(await c.first).toMatchObject({ kind: 'resolved', state: 'accepted' });
+  });
+
+  it('the table: a refusal that is not R’s holds a repeat; R’s refuses it as before', () => {
+    expect(decide(A.cloudRateLimited(20), true, true)).toEqual({ act: 'hold', waitMs: 20 * SECOND });
+    expect(decide(A.cloudRateLimited(20), true, false)).toEqual({ act: 'refuse' });
+    expect(decide(fromC(401, { outcome: 'refused', reason: 'unauthenticated' }), true, true)).toEqual({ act: 'hold', waitMs: null });
+    expect(decide(A.refused('no-grant'), true, true)).toEqual({ act: 'refuse' });
+    expect(decide(A.delivered(), true, true)).toEqual({ act: 'accept' });
   });
 });
 

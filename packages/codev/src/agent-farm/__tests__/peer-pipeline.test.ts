@@ -15,6 +15,7 @@
  *   is a 429 like any other;
  * - twenty sends at once go in acceptance order, never two in flight;
  * - an answer lost after R accepted, then the retry's `duplicate: true`;
+ * - a kept-alive connection closed under a call: made again at once, once (#2188);
  * - a restart resumes the queue in order;
  * - a message the outbox could not take (it had stopped, or its attempt failed in S) is
  *   stored and held: the sender is told so in words that say not to send it again, and it
@@ -444,6 +445,128 @@ describe('an answer lost after R accepted', () => {
     await t.advance(5 * SECOND);
     expect(store.getOutbox(t.dbS, (first as { messageId: string }).messageId)).toMatchObject({ state: 'accepted', lastOutcome: 'held' });
     expect(t.rMail()).toMatchObject([{ status: 'held' }]);
+  });
+});
+
+// ===========================================================================
+// A kept-alive connection closed under a call (#2188)
+// ===========================================================================
+
+describe('a kept-alive connection closed under a call (#2188)', () => {
+  /**
+   * One message delivered, then a few turns of the event loop: fetch puts its connection back in
+   * its pool, and S's next call goes out on it. Each test checks the stand-in saw that call come on
+   * a reused connection, so a slip here fails loudly rather than testing nothing.
+   */
+  async function keptAlive(t: Pipeline): Promise<void> {
+    expect(await t.send('warm-up')).toMatchObject({ outcome: 'delivered' });
+    for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  /** The relay calls C saw for one request id: how each ended, and on what connection. */
+  function callsFor(t: Pipeline, requestId: string): Array<{ answer: string; status: number; reused: boolean }> {
+    return t.relay.calls
+      .filter((c) => c.route === 'relay' && c.requestId === requestId)
+      .map((c) => ({ answer: c.answer, status: c.status, reused: c.reusedConnection }));
+  }
+
+  const madeAgain = (t: Pipeline) => t.logs.filter((line) => line.includes('made again at once'));
+
+  it.each(['reset', 'close'] as const)('closed (%s) just as the call arrives: made again at once and delivered, never held', async (how) => {
+    const t = await pipeline();
+    await keptAlive(t);
+    t.relay.injectFault({ kind: 'drop-connection', how }, 1);
+    const result = await t.send('after the idle close');
+    expect(result).toMatchObject({ outcome: 'delivered' });
+    const id = (result as { messageId: string }).messageId;
+    expect(callsFor(t, id)).toEqual([
+      { answer: 'dropped', status: 0, reused: true },
+      { answer: 'receiver', status: 200, reused: expect.any(Boolean) },
+    ]);
+    expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'accepted', lastOutcome: 'delivered', attempts: 1 });
+    expect(t.rMail().map((m) => m.message)).toEqual(['warm-up', 'after the idle close']);
+    expect(madeAgain(t)).toEqual([
+      expect.stringMatching(
+        /^S INFO Peer: POST \/api\/peer\/relay: a kept-alive connection was dropped under the call before any answer \((ECONNRESET|UND_ERR_SOCKET)\); made again at once on (a new|another kept-alive) connection, which answered HTTP 200$/,
+      ),
+    ]);
+    expect(t.logs.filter((line) => line.includes('is held here'))).toEqual([]);
+  });
+
+  it('closed again under the repeat: one repeat only, then the normal hold; the back-off sends it with the same id', async () => {
+    const t = await pipeline();
+    await keptAlive(t);
+    t.relay.injectFault({ kind: 'drop-connection', on: 'any' }, 2);
+    const result = await t.send('dropped twice');
+    expect(result).toMatchObject({ outcome: 'held', where: 'this-tower', reason: 'cloud-unreachable' });
+    const id = (result as { messageId: string }).messageId;
+    expect(callsFor(t, id)).toEqual([
+      { answer: 'dropped', status: 0, reused: true },
+      { answer: 'dropped', status: 0, reused: expect.any(Boolean) },
+    ]);
+    expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'held', lastReason: 'cloud-unreachable', nextAttemptAt: t.clock.now + 5 * SECOND });
+    expect(madeAgain(t)).toEqual([expect.stringMatching(/, which failed too \((ECONNRESET|UND_ERR_SOCKET)\)$/)]);
+
+    await t.advance(5 * SECOND);
+    expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'accepted', lastOutcome: 'delivered' });
+    expect(callsFor(t, id).map((c) => c.answer)).toEqual(['dropped', 'dropped', 'receiver']);
+    expect(t.rMail().map((m) => m.message)).toEqual(['warm-up', 'dropped twice']);
+  });
+
+  it('R took the first call before its connection closed: the repeat is told duplicate: true, and the message is delivered once, not held', async () => {
+    const t = await pipeline();
+    await keptAlive(t);
+    t.relay.injectFault({ kind: 'drop-connection', taken: true }, 1);
+    const result = await t.send('taken before the close');
+    expect(result).toMatchObject({ outcome: 'delivered' });
+    const id = (result as { messageId: string }).messageId;
+    expect(callsFor(t, id)).toEqual([
+      { answer: 'dropped', status: 0, reused: true },
+      { answer: 'receiver', status: 200, reused: expect.any(Boolean) },
+    ]);
+    const [first, repeat] = t.relay.calls.filter((c) => c.route === 'relay' && c.requestId === id);
+    expect(JSON.parse(first.forward!.answer!.body.toString('utf8'))).toEqual({ v: 1, outcome: 'delivered' });
+    expect(JSON.parse(repeat.forward!.answer!.body.toString('utf8'))).toMatchObject({ outcome: 'delivered', duplicate: true });
+    expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'accepted', lastOutcome: 'delivered' });
+    expect(t.rMail().map((m) => m.message)).toEqual(['warm-up', 'taken before the close']);
+  });
+
+  it("the repeat is C's 429, as C counted the first call too: held, not refused, and sent after retryAfterSec with the same id", async () => {
+    // The warm-up and the first call are this minute's two; the repeat is over C's per-pair limit.
+    const t = await pipeline({ messagesPerPairPerMinute: 2 });
+    await keptAlive(t);
+    t.relay.injectFault({ kind: 'drop-connection', taken: true }, 1);
+    const result = await t.send('counted twice');
+    expect(result).toMatchObject({ outcome: 'held', where: 'this-tower', reason: 'rate-limited' });
+    const id = (result as { messageId: string }).messageId;
+    expect(callsFor(t, id).map((c) => [c.answer, c.status])).toEqual([
+      ['dropped', 0],
+      ['cloud', 429],
+    ]);
+    expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'held', lastReason: 'rate-limited', nextAttemptAt: T0 + MINUTE });
+    expect(t.rMail().map((m) => m.message)).toEqual(['warm-up', 'counted twice']);
+    expect(madeAgain(t)).toHaveLength(1);
+
+    await t.advance(T0 + MINUTE - t.clock.now);
+    expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'accepted', lastOutcome: 'delivered' });
+    const calls = t.relay.calls.filter((c) => c.route === 'relay' && c.requestId === id);
+    expect(calls.map((c) => c.answer)).toEqual(['dropped', 'cloud', 'receiver']);
+    expect(JSON.parse(calls[2].forward!.answer!.body.toString('utf8'))).toMatchObject({ outcome: 'delivered', duplicate: true });
+    expect(t.rMail()).toHaveLength(2);
+    expect(madeAgain(t)).toHaveLength(1);
+  });
+
+  it('a query R answered before its connection closed: R answers the repeat too and stores nothing; S acts on one answer', async () => {
+    const t = await pipeline();
+    await keptAlive(t);
+    t.relay.injectFault({ kind: 'drop-connection', taken: true }, 1);
+    expect(await t.sender.show('devvm')).toMatchObject({ outcome: 'answered', addresses: [{ address: 'afx://devvm/codev:architect:main' }] });
+    const queries = t.relay.calls.filter((c) => c.route === 'relay' && c.kind === 'query');
+    expect(queries.map((c) => c.answer)).toEqual(['dropped', 'receiver']);
+    expect(queries[1].requestId).toBe(queries[0].requestId);
+    expect(queries.map((c) => JSON.parse(c.forward!.answer!.body.toString('utf8')).outcome)).toEqual(['answered', 'answered']);
+    expect(store.listRecords(t.dbS).filter((r) => r.kind === 'query').map((r) => r.outcome)).toEqual(['answered']);
+    expect(t.rMail().map((m) => m.message)).toEqual(['warm-up']);
   });
 });
 
