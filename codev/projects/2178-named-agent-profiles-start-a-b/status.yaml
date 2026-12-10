@@ -1,7 +1,7 @@
 id: '2178'
 title: named-agent-profiles-start-a-b
 protocol: spir
-phase: specify
+phase: plan
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -17,8 +17,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T07:15:31.804Z'
-updated_at: '2026-12-10T14:05:30.552Z'
+updated_at: '2026-12-10T14:05:33.239Z'
+context_refreshes:
+  - boundary: enter:plan
+    at: '2026-12-10T14:05:33.238Z'
