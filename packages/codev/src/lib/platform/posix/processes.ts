@@ -310,6 +310,9 @@ function killPosixGroup(rootPid: number, opts: KillSessionTreeOptions): KillSess
 }
 
 
+/** How often `waitForTreeExit` checks that a member still answering is the process it recorded. */
+const IDENTITY_CHECK_MS = 1000;
+
 export const posixProcesses: Processes = Object.freeze<Processes>({
   census() {
     return listPosixCensus();
@@ -338,21 +341,40 @@ export const posixProcesses: Processes = Object.freeze<Processes>({
     return Promise.resolve(killPosixGroup(rootPid, opts));
   },
 
-  async waitForTreeExit(rootPid, _snapshot, timeoutMs, opts) {
-    // Probes the process group (`process.kill(-rootPid, 0)`); the snapshot is unused.
+  async waitForTreeExit(rootPid, snapshot, timeoutMs, opts) {
+    // Probes the process group (`process.kill(-rootPid, 0)`) and each snapshot member: a
+    // shellper's PTY child runs in a session of its own, outside the group (#2100).
     const pollMs = opts.pollMs ?? 100;
     const kill = opts.kill ?? defaultKill;
+    const startTime = opts.startTime ?? getProcessStartTime;
     const deadline = Date.now() + timeoutMs;
-
-    while (Date.now() < deadline) {
+    const answers = (pid: number): boolean => {
       try {
-        kill(-rootPid, 0);
+        kill(pid, 0);
+        return true;
       } catch {
-        return true; // Group is empty
+        return false;
       }
+    };
+
+    let groupAlive = true;
+    let members = snapshot.members.filter((m) => m.pid !== rootPid);
+    let identityCheckAt = Date.now() + IDENTITY_CHECK_MS;
+    for (;;) {
+      if (groupAlive) groupAlive = answers(-rootPid);
+      members = members.filter((m) => answers(m.pid));
+      const timedOut = Date.now() >= deadline;
+      // A member that still answers may be a pid an unrelated process reused: compare start
+      // times now and then, not on every poll (each is a `ps` on macOS).
+      if (members.length > 0 && (timedOut || Date.now() >= identityCheckAt)) {
+        const same = await Promise.all(members.map(async (m) => m.creationTime === null || (await startTime(m.pid)) === m.creationTime));
+        members = members.filter((_, i) => same[i]);
+        identityCheckAt = Date.now() + IDENTITY_CHECK_MS;
+      }
+      if (!groupAlive && members.length === 0) return true;
+      if (timedOut) return false;
       await new Promise((r) => setTimeout(r, pollMs));
     }
-    return false;
   },
 
   isConsoleInfrastructure() {

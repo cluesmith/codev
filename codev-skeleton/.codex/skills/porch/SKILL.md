@@ -13,13 +13,15 @@ Porch manages the state machine behind development protocols. It tracks phases, 
 porch next [id]                Get the next tasks as JSON (the strict-mode loop)
 porch done [id]                Signal the current phase is complete (runs its checks, advances)
 porch done [id] --pr N --branch NAME   Record a PR (no phase advancement)
-porch done [id] --merged N     Record a merge (no phase advancement)
+porch done [id] --merged N     Writes nothing: a PR's merged state is read from the forge
 porch status [id]              Show current project state and phase
 porch check [id]               Run checks for the current phase
 porch gate [id]                Request human approval at a gate
 porch pending [--all]          List gates awaiting approval
 porch approve <id> <gate> --a-human-explicitly-approved-this
-porch verify <id> --skip "reason"   Skip post-merge verification and mark verified
+porch verify <id> --ask "reason"    Record the architect's ask for the human's verify-approval (SPIR/ASPIR)
+porch verify <id> --skip "reason"   In the verify phase, on the human's word: finish verify without verify-approval
+porch repair [--apply]         List records stranded by the old merge order and their repair; --apply commits them for a PR
 porch rollback <id> <phase>    Rewind to an earlier phase
 porch skip-phase <id> <plan-phase> --reason "..." --a-human-explicitly-approved-this
                                Drop one unbuilt plan phase from an approved plan
@@ -41,6 +43,14 @@ porch -C .builders/spir-42-feature status
 ## The strict-mode loop
 
 Run `porch next`, do the tasks it returns, run `porch done` when the phase work is complete, then `porch next` again. After `porch done` on a reviewed phase, `porch next` hands you the `consult` commands to run (three reviewers by default; `.codev/config.json` `porch.consultation` can change the lanes). Run exactly those, each as a background task. Porch commits only `status.yaml` — commit your own work.
+
+## The merge comes last
+
+After the gate that decides the merge (and, for SPIR and ASPIR, the `verify` phase), `porch next` writes the project's final record, pushes it, and hands the merge task: the PR, the head that carries that record, and `codev forge pr-merge` for exactly that head, which runs this workspace's `pr-merge` with its forge settings read inside, never on the line. Merge only from that task, once `codev check pr` reports `CLEAR` on that head; the builder's thread goes in before the merge too. After the merge porch records nothing, so there is no merge to record.
+
+**SPIR and ASPIR verify before the merge.** The builder shows the PR's head running every time and writes it in its thread. The human's `verify-approval` is asked only when the architect asks: the builder records the ask with `porch verify <id> --ask "<reason>"`, and `porch done` in `verify` then requests the gate. Unasked, `porch done` records verify as not requested.
+
+**Records stranded by the old order.** Before this order, porch wrote a project's last records after its PR merged, so they never reached the default branch. `porch repair` lists each one, its merged PR and the repair it proposes, and writes nothing. `porch repair --apply` is a human's act: on a branch cut fresh from the default branch for it, it commits the repairs, pushes, and prints the `pr-create` command; a person reviews and merges that PR.
 
 ## Gate approvals
 
@@ -79,7 +89,7 @@ The phase is marked `skipped` with the reason (keep it to one short line) and dr
 
 ```bash
 porch pending                  # List all gates waiting for approval
-porch pending --all            # Include stale records on finished/advanced projects (hidden by default)
+porch pending --all            # Every record as filed: also those on finished/advanced projects and merged/closed PRs
 ```
 
 ## Critical rules

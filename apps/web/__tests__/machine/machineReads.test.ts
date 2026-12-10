@@ -4,12 +4,14 @@
  * cadence, the usage read's Overview-only cadence, the generation guard, and the failure states.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { MachineUsageReport } from '@cluesmith/codev-types';
+import type { MachineHarnessQuota, MachineUsageReport } from '@cluesmith/codev-types';
 import {
   AGENTS_BACKSTOP_MS,
   DECISIONS_POLL_MS,
   READ_TIMEOUT_MS,
   USAGE_POLL_MS,
+  USAGE_REREAD_WHILE_READING_MS,
+  usageNextReadMs,
   createMachineReads,
   readProblem,
   readProblemText,
@@ -440,6 +442,62 @@ describe('the usage read (Spec 2093 R10)', () => {
     answer = json({ ...USAGE, load: { ...USAGE.load, buckets: [{ at: 'yesterday', loadPeak: 1, memoryUsedPeak: null }] } });
     await vi.advanceTimersByTimeAsync(USAGE_POLL_MS);
     expect(r.getState().usage).toMatchObject({ data: USAGE, readAt, failure: { kind: 'malformed' } });
+  });
+
+  // #2098: the quota readers answer at once with their last result and start an attempt beside it,
+  // so the first answer after Tower starts says "reading…"; the attempt ends in about a second.
+  describe('while a quota is still being read (#2098)', () => {
+    const withQuota = (...states: MachineHarnessQuota['state'][]): MachineUsageReport => ({
+      ...USAGE,
+      usage: {
+        windowStart: '2026-12-01T12:00:00.000Z',
+        windowEnd: '2026-12-02T12:00:00.000Z',
+        rows: [],
+        tokens: { state: 'read', asOf: '2026-12-02T12:00:00.000Z', sources: [] },
+        time: { state: 'read', since: null, reason: null },
+        quota: states.map((state, i) => ({ harness: i === 0 ? 'claude' : 'gemini', state, reason: null, nextTryAt: null, accounts: [] })),
+      },
+      usageReason: null,
+    });
+
+    it('reads again after 5 s, not 60 s, until no quota says reading', async () => {
+      const answers = [withQuota('read', 'reading'), withQuota('reading', 'read'), withQuota('read', 'off')];
+      const fetch = answeringFetch((url) => (url.endsWith('usage') ? json(answers.shift() ?? withQuota('read', 'off')) : json(answerFor(url))));
+      const r = make(fetch);
+      r.start();
+      r.setOverviewShown(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(callsTo(fetch, 'usage')).toBe(1);
+      expect(r.getState().usage.data?.usage?.quota.map((q) => q.state)).toEqual(['read', 'reading']);
+      await vi.advanceTimersByTimeAsync(USAGE_REREAD_WHILE_READING_MS - 1);
+      expect(callsTo(fetch, 'usage')).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(callsTo(fetch, 'usage')).toBe(2);
+      await vi.advanceTimersByTimeAsync(USAGE_REREAD_WHILE_READING_MS);
+      expect(callsTo(fetch, 'usage')).toBe(3);
+      expect(r.getState().usage.data?.usage?.quota.map((q) => q.state)).toEqual(['read', 'off']);
+      // Nothing reading: back to once a minute.
+      await vi.advanceTimersByTimeAsync(USAGE_POLL_MS - 1);
+      expect(callsTo(fetch, 'usage')).toBe(3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(callsTo(fetch, 'usage')).toBe(4);
+    });
+
+    it('a hidden page still reads nothing, and a usage with no quota (not read) keeps the minute', async () => {
+      const page = fakeVisibility(true);
+      const fetch = answeringFetch((url) => (url.endsWith('usage') ? json(withQuota('reading')) : json(answerFor(url))));
+      const r = make(fetch, page.visibility);
+      r.start();
+      r.setOverviewShown(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(callsTo(fetch, 'usage')).toBe(1);
+      page.set(false);
+      await vi.advanceTimersByTimeAsync(USAGE_POLL_MS * 2);
+      expect(callsTo(fetch, 'usage')).toBe(1);
+      expect(usageNextReadMs(USAGE)).toBe(USAGE_POLL_MS);
+      expect(usageNextReadMs(withQuota('read', 'refused'))).toBe(USAGE_POLL_MS);
+      expect(usageNextReadMs(withQuota('read', 'reading'))).toBe(USAGE_REREAD_WHILE_READING_MS);
+    });
   });
 });
 

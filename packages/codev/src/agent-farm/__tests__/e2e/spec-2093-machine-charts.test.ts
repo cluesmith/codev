@@ -142,6 +142,25 @@ test.describe('the time axis as the browser draws it', () => {
     }
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
+
+  test('a 12-hour clock\'s first tick never meets the second: at 11:58 the "12:00 PM" two minutes in is left out (#2097)', async ({ page }) => {
+    // Before the fix, "12:00 PM", drawn rightward from a tick 2 minutes into the axis, ran into "06:00 PM".
+    await page.route('**/api/machine/usage', (route) => route.fulfill({ json: madeUpUsage(Date.UTC(2026, 11, 6, 11, 58)) }));
+    await page.route('**/api/machine', madeUpMachine);
+    await openTower(page);
+    await expect(charts(page)).toHaveCount(2, { timeout: 15_000 });
+    for (const picture of await pictures(page).all()) {
+      const ticks = picture.locator('.codev-machine-chart__tick');
+      await expect(ticks).toHaveText(['06:00 PM', '12:00 AM', '06:00 AM', 'now']);
+      const spans = await ticks.evaluateAll((els) => els.map((el) => {
+        const box = (el as SVGGraphicsElement).getBBox();
+        return [box.x, box.x + box.width];
+      }));
+      for (let i = 1; i < spans.length; i++) expect(spans[i][0], `tick ${i} starts after tick ${i - 1} ends`).toBeGreaterThan(spans[i - 1][1]);
+    }
+    await screenshot(page, 'bugfix-2097-first-tick');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
 });
 
 test.describe('test scenario 17: under Codev Cloud\'s prefix, through the tunnel', () => {

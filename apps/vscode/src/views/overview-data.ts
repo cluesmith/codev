@@ -110,7 +110,7 @@ export class OverviewCache {
    * call increments `latestSeq` and only commits its result if the seq is
    * still current. This guarantees the cache reflects the most-recently
    * requested state even when SSE bursts (e.g. `porch done --pr` →
-   * `porch done --merged` → `afx cleanup`) trigger several refreshes back-
+   * `porch approve` → `afx cleanup`) trigger several refreshes back-
    * to-back. A naive `if (loading) return` gate drops requests #2 and #3
    * and freezes the cache on the mid-transition state from request #1
    * until something else triggers an SSE event — the bug this fixes.

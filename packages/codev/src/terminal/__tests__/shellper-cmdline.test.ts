@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { shellperTeardownIdentities, isShellperInScope, shellperArgvText } from '../shellper-cmdline.js';
+import { shellperTeardownIdentities, isShellperInScope, shellperArgvText, shellperSocketPath } from '../shellper-cmdline.js';
 import { readJsonStringField } from '../shellper-config-field.js';
 import { sameWindowsPath } from '../../lib/platform/windows/host-paths.js';
 import { unquoteWindowsCommandLine } from '../../lib/platform/windows/command-line.js';
@@ -74,6 +74,27 @@ describe('isShellperInScope', () => {
     expect(isShellperInScope(line, '/run')).toBe(true);
     expect(isShellperInScope(line, '/run/')).toBe(true);
     expect(isShellperInScope('node shellper-main.js {"socketPath":"/run2/s.sock"}', '/run')).toBe(false);
+  });
+
+  // #2117 review: the force stop kills what this returns, so only the config's own socketPath
+  // counts, never this Tower's directory named in another field of another Tower's shellper.
+  it('POSIX: another Tower\'s shellper is not in scope when its cwd, an argument or its environment names this directory', () => {
+    forceHostPlatform('linux');
+    const config = (fields: Record<string, unknown>) =>
+      `/usr/bin/node /opt/codev/dist/terminal/shellper-main.js ${JSON.stringify({ command: 'bash', args: [], cwd: '/w', env: {}, cols: 80, rows: 24, socketPath: '/towers/b/run/shellper-1.sock', ...fields })}`;
+    expect(isShellperInScope(config({}), '/towers/b/run')).toBe(true);
+    expect(isShellperInScope(config({ cwd: '/towers/a/run/' }), '/towers/a/run')).toBe(false);
+    expect(isShellperInScope(config({ args: ['/towers/a/run/x'] }), '/towers/a/run')).toBe(false);
+    expect(isShellperInScope(config({ env: { SHELLPER_SOCKET_DIR: '/towers/a/run/', socketPath: '/towers/a/run/s.sock' } }), '/towers/a/run')).toBe(false);
+    // Only a socket directly in the directory: not one in a directory below it.
+    expect(isShellperInScope(config({ socketPath: '/towers/a/run/nested/s.sock' }), '/towers/a/run')).toBe(false);
+  });
+
+  it('POSIX: a line whose config does not parse is not in scope', () => {
+    forceHostPlatform('linux');
+    expect(isShellperInScope('node shellper-main.js {"socketPath":"/run/s.sock"', '/run')).toBe(false);
+    expect(isShellperInScope('node shellper-main.js --socket /run/s.sock', '/run')).toBe(false);
+    expect(shellperSocketPath('node -e "x={}" shellper-main.js {"socketPath":"/run/s.sock"}')).toBe('/run/s.sock');
   });
 
   it('Windows: matches the decoded socketDir field, case-insensitively', () => {

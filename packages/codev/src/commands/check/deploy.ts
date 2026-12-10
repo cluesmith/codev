@@ -20,7 +20,7 @@
 import type { WorkflowRunItem } from '../../lib/forge-contracts.js';
 import { ancestry, ensureCommits, gitVersion, liveTip, type GitVersion, type Lookup } from './git-facts.js';
 import { lookupRuns } from './porch-only.js';
-import { normalizeState } from './pr.js';
+import { normalizePrState } from '../../lib/pr-state.js';
 import { defaultLabel, renderHuman, short, type RenderOptions } from './render.js';
 import {
   check,
@@ -73,7 +73,7 @@ export function parseDeployView(data: unknown): Lookup<DeployView> {
 
   let merge: Lookup<string>;
   if (state === null) merge = { ok: false, reason: 'pr-view did not return state' };
-  else if (normalizeState(state, mergedAt) !== 'MERGED') merge = { ok: false, reason: `the PR is not merged (${normalizeState(state, mergedAt)})` };
+  else if (normalizePrState(state, mergedAt) !== 'MERGED') merge = { ok: false, reason: `the PR is not merged (${normalizePrState(state, mergedAt)})` };
   else if (raw.mergeCommit === undefined) merge = { ok: false, reason: 'pr-view did not return mergeCommit' };
   else if (raw.mergeCommit === null) merge = { ok: false, reason: 'pr-view returned no merge commit for a merged PR' };
   else {
@@ -150,7 +150,7 @@ function runsOf(ctx: Context, workflow: string, branch: string): Promise<Lookup<
 
 function checkMerged(view: DeployView): Check {
   const details = {
-    state: view.state === null ? null : normalizeState(view.state, view.mergedAt),
+    state: view.state === null ? null : normalizePrState(view.state, view.mergedAt),
     mergedAt: view.mergedAt,
     mergeCommit: view.merge.ok ? view.merge.value : null,
   };

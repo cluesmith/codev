@@ -13,7 +13,6 @@ import '../../lib/process-bootstrap.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import { WebSocketServer } from 'ws';
@@ -21,6 +20,7 @@ import { SessionManager, ORPHAN_SWEEP_TIMEOUT_MS } from '../../terminal/session-
 import type { SSEClient } from './tower-types.js';
 import { startRateLimitCleanup, persistableCommand, logSessionIdentity } from './tower-utils.js';
 import { sweepShellperHusks, resolveHuskGraceMs, livenessFromStartTimes } from './shellper-husk-sweep.js';
+import { towerSocketDir } from '../../terminal/shellper-cmdline.js';
 import { listProcessCensus, type ProcessCensusEntry } from './process-census.js';
 import {
   sweepSessionLogs,
@@ -70,7 +70,7 @@ import { shutdownDelayedSends } from './delayed-send.js';
 import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
 import { harnessSnapshot, refreshTowerHarness, startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
 import { initSignInGate, restartSignInScreens, shutdownSignInGate } from './sign-in-gate.js';
-import { signInScreenCandidates } from './sign-in-screens.js';
+import { signInScreenCandidates, towerBuilderHarnesses } from './sign-in-screens.js';
 import { startLoadHistory, stopLoadHistory } from './load-history.js';
 import { startOwnerInputRecorder, stopOwnerInputRecorder } from './owner-time.js';
 import { machineUnsentKeeping, startTimeReporter, stopTimeReporter } from './time-report.js';
@@ -96,7 +96,7 @@ import { validateHost, getExpectedKey, selectWsSubprotocol } from '../utils/serv
 import { version } from '../../version.js';
 import { isWindows } from '../../lib/platform.js';
 import { machineConfigFiles } from '../../lib/config.js';
-import { findRetiredRoleOverride, findRetiredSettings, retiredRoleMessage, retiredSettingsMessage } from '../../lib/retired-names.js';
+import { findRetiredRoleOverride, findRetiredSettings, retiredEnvIn, retiredEnvMessage, retiredRoleMessage, retiredSettingsMessage } from '../../lib/retired-names.js';
 import { WindowsJobHelper, getTowerJobHelper, setTowerJobHelper } from '../../lib/platform/windows/job-objects.js';
 import { sessionJobNamesToCheck, towerBootSessionWarning, towerSessionJobRefusal } from '../commands/windows/tower-lifecycle.js';
 
@@ -554,6 +554,12 @@ if (retiredSettings.length > 0) {
   log('ERROR', retiredSettingsMessage(retiredSettings, 'Tower will not start'));
   process.exit(1);
 }
+// The same for the Machine Manager's test switches under their old names (Issue #2147).
+const retiredEnv = retiredEnvIn(process.env);
+if (retiredEnv.length > 0) {
+  log('ERROR', retiredEnvMessage(retiredEnv, 'Tower will not start'));
+  process.exit(1);
+}
 const retiredRole = findRetiredRoleOverride();
 if (retiredRole !== null) log('WARN', retiredRoleMessage(retiredRole));
 
@@ -662,7 +668,7 @@ async function bootSequence(): Promise<void> {
   }
 
   // Initialize shellper session manager for persistent terminals
-  const socketDir = process.env.SHELLPER_SOCKET_DIR || path.join(homedir(), '.codev', 'run');
+  const socketDir = towerSocketDir();
   const shellperScript = path.join(__dirname, '..', '..', 'terminal', 'shellper-main.js');
   shellperManager = new SessionManager({
     socketDir,
@@ -964,7 +970,8 @@ async function bootSequence(): Promise<void> {
   initSignInGate({
     snapshot: harnessSnapshot,
     refreshHarness: refreshTowerHarness,
-    restartSignInScreens: (harness) => restartSignInScreens(harness, signInScreenCandidates(getTerminalManager(), signInShellperManager), log),
+    restartSignInScreens: (harness) =>
+      restartSignInScreens(harness, signInScreenCandidates(getTerminalManager(), signInShellperManager, towerBuilderHarnesses(() => getWorkspaceTerminals().values())), log),
     log,
   });
 

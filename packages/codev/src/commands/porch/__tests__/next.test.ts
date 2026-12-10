@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { next } from '../next.js';
 import { writeState, getProjectDir, getStatusPath, PROJECTS_DIR } from '../state.js';
 import type { ProjectState, Protocol, PorchNextResponse } from '../types.js';
+import { setPrStateReaderForTests } from '../../../lib/pr-state-read.js';
 
 /** A review file path that does not exist (the history entry's file is never written). */
 function missingReview(name: string): string {
@@ -168,6 +169,7 @@ describe('porch next', () => {
   afterEach(() => {
     fs.rmSync(testDir, { recursive: true, force: true });
     configRef.models = ['gemini', 'codex', 'claude'];
+    setPrStateReaderForTests(null);
   });
 
   // --------------------------------------------------------------------------
@@ -453,13 +455,19 @@ describe('porch next', () => {
   // --------------------------------------------------------------------------
 
   it('returns complete when protocol is finished', async () => {
-    const state = makeState({ phase: 'complete' });
+    // Spec 1229, contract 7: once the forge reads the PR merged there is nothing left to merge.
+    setPrStateReaderForTests(async () => ({ state: 'merged', mergedAt: '2026-12-10T08:00:00Z' }));
+    const state = makeState({
+      phase: 'complete',
+      pr_history: [{ phase: 'review', pr_number: 42, branch: 'builder/spir-1', created_at: '2026-12-10T06:00:00Z' }],
+    });
     setupState(testDir, state);
 
     const result = await next(testDir, '0001');
 
     expect(result.status).toBe('complete');
     expect(result.summary).toContain('completed');
+    expect(result.tasks).toBeUndefined();
   });
 
   // --------------------------------------------------------------------------
@@ -885,14 +893,16 @@ describe('porch next', () => {
   });
 
   // --------------------------------------------------------------------------
-  // Bugfix complete — merge task emitted post-gate-approval (#887)
+  // Bugfix complete — the merge-task path (#887, Spec 1229)
   // Pre-#887 BUGFIX had no `pr` gate and stopped at `verified` with an
   // "architect takes it from here" summary. After #887 BUGFIX carries the
-  // same `gate: "pr"` as AIR; the builder merges (post-gate-approval) via
-  // the standard merge-task path, mirroring AIR exactly.
+  // same `gate: "pr"` as AIR and reaches the standard merge-task path. Since
+  // Spec 1229 that path names the PR and the head to merge, so a project with
+  // no PR on record is told to record it first. The head-bound task itself is
+  // tested against real git in spec-1229-merge-task.test.ts.
   // --------------------------------------------------------------------------
 
-  it('returns merge task for completed bugfix protocol (matches AIR post-#887)', async () => {
+  it('a completed bugfix with no PR on record is told to record it, with no merge command (Spec 1229 S6)', async () => {
     const bugfixProtocol = {
       name: 'bugfix',
       version: '1.2.0',
@@ -945,23 +955,31 @@ describe('porch next', () => {
 
     const result = await next(testDir, 'builder-bugfix-42');
 
-    expect(result.status).toBe('complete');
+    expect(result.status).toBe('tasks');
     expect(result.tasks!.length).toBe(1);
-    expect(result.tasks![0].subject).toContain('Merge');
-    expect(result.tasks![0].description).toContain('pr-merge');
+    expect(result.tasks![0].subject).toBe('Before the merge: record the PR');
+    expect(result.tasks![0].description).toContain('porch done builder-bugfix-42 --pr <N> --branch <branch>');
+    expect(result.tasks![0].description).not.toContain('CODEV_PR_HEAD_SHA');
   });
 
-  it('returns merge task for completed non-bugfix protocol (no manual commit-status task)', async () => {
-    const state = makeState({ phase: 'complete' });
+  it('a completed project whose head porch cannot read gets no merge command (no manual commit-status task)', async () => {
+    // Under test, porch's git is off unless a test opts in: the head cannot be read, so no
+    // head is handed. The single task says why; there is no commit-status task either
+    // (writeStateAndCommit commits every record).
+    setPrStateReaderForTests(async () => ({ state: 'open' }));
+    const state = makeState({
+      phase: 'complete',
+      pr_history: [{ phase: 'review', pr_number: 42, branch: 'builder/spir-1', created_at: '2026-12-10T06:00:00Z' }],
+    });
     setupState(testDir, state);
 
     const result = await next(testDir, '0001');
 
-    expect(result.status).toBe('complete');
-    // Only merge task — no manual commit-status task (writeStateAndCommit handles it)
+    expect(result.status).toBe('tasks');
     expect(result.tasks!.length).toBe(1);
-    expect(result.tasks![0].subject).toContain('Merge');
-    expect(result.tasks![0].description).toContain('pr-merge');
+    expect(result.tasks![0].subject).toBe('Before the merge: read the local head');
+    expect(result.tasks![0].description).toContain('git reads are off under test');
+    expect(result.tasks![0].description).not.toContain('CODEV_PR_HEAD_SHA');
   });
 
   // --------------------------------------------------------------------------

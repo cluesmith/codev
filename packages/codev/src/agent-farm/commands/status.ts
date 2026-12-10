@@ -11,8 +11,14 @@ import { getTowerClient } from '../lib/tower-client.js';
 import { checkTower, type TowerCheck } from '../lib/tower-check.js';
 import { getTypeColor } from '../utils/display.js';
 import { currentArchitectName } from '../utils/architect-name.js';
-import { discoverBuilders, type StoredBuilderIdentity } from '../servers/overview.js';
+import {
+  applyGatePrOverlay,
+  discoverBuildersWithStatus,
+  waitingGatePrs,
+  type StoredBuilderIdentity,
+} from '../servers/overview.js';
 import { noProfileHold } from '../servers/gate-profiles.js';
+import { readPrStates } from '../../lib/pr-state-read.js';
 import { gatherBuilderActivity, type BuilderActivity } from '../lib/builder-activity.js';
 import type { Builder } from '../types.js';
 import type { OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
@@ -91,7 +97,19 @@ interface PorchState {
   phase: string | null;
   /** The human gate the builder is waiting at, and since when. */
   gate: { name: string; since: string | null } | null;
+  /**
+   * Spec 1229: the PR-state words beside the gate (`OverviewBuilder.gatePrNote`): the waiting
+   * gate's `PR state not checked: <reason>`, or with no gate waiting, `PR #N merged` / `closed`.
+   */
+  gatePrNote: string | null;
 }
+
+/** Bound on each forge read `afx status` makes itself, when Tower cannot judge a gate for it (Spec 1229). */
+export const STATUS_PR_READ_MS = 5_000;
+/** Bound on all of those reads together. */
+const STATUS_PR_DEADLINE_MS = 10_000;
+/** Those reads in flight at once. */
+const STATUS_PR_CONCURRENCY = 4;
 
 /**
  * What `afx status` shows for a builder beyond its state.db row (#1893). The
@@ -119,18 +137,46 @@ interface BuilderLiveView {
  * copies of status.yaml go stale (#1229, #1703), so the worktree is the only
  * live source. Reuses the overview's discovery, so `afx status` reads the same
  * file the same way the dashboard does, with or without Tower.
+ *
+ * Spec 1229 (contract 3): a gate is judged by its PR's state. Where Tower's overview row judged it
+ * (a Tower carrying `prGatePr`), its gate and note are used, matched by role id. Otherwise (Tower
+ * down, an older Tower, or a builder Tower does not list) `afx status` reads each waiting gate's PR
+ * itself, once per distinct PR and bounded, and applies the same overlay. Tower being down is not a
+ * failed read; a read that fails or runs past its bound is, and the gate stays waiting with the note.
  */
-function readPorchStates(workspacePath: string, builders: Builder[]): Map<string, PorchState> {
+async function readPorchStates(workspacePath: string, builders: Builder[], overview: OverviewData | null): Promise<Map<string, PorchState>> {
   const stored = new Map<string, StoredBuilderIdentity>(builders.map((b) => [b.worktree, {
     roleId: b.id,
     issueNumber: b.issueNumber != null ? String(b.issueNumber) : null,
     spawnedByArchitect: b.spawnedByArchitect ?? null,
   }]));
+  const judgedByTower = new Map<string, OverviewBuilder>();
+  for (const row of overview?.builders ?? []) {
+    if (row.roleId && row.prGatePr !== undefined) judgedByTower.set(row.roleId.toLowerCase(), row);
+  }
+  const towerRow = (b: OverviewBuilder) => (b.roleId === null ? undefined : judgedByTower.get(b.roleId.toLowerCase()));
+
+  const found = discoverBuildersWithStatus(workspacePath, stored);
+  const local = found.filter(({ builder, parsed }) => parsed !== null && towerRow(builder) === undefined);
+  const numbers = local.flatMap(({ parsed }) => waitingGatePrs(parsed!));
+  if (numbers.length > 0) {
+    const states = await readPrStates(numbers, {
+      workspaceRoot: workspacePath,
+      cwd: workspacePath,
+      perReadMs: STATUS_PR_READ_MS,
+      concurrency: STATUS_PR_CONCURRENCY,
+      deadlineMs: STATUS_PR_DEADLINE_MS,
+    });
+    for (const { builder, parsed } of local) applyGatePrOverlay(builder, parsed!, (n) => states.get(n));
+  }
+
   const byWorktree = new Map<string, PorchState>();
-  for (const found of discoverBuilders(workspacePath, stored)) {
-    byWorktree.set(found.worktreePath, {
-      phase: found.protocolPhase || null,
-      gate: found.blockedGate ? { name: found.blockedGate, since: found.blockedSince } : null,
+  for (const { builder } of found) {
+    const judged = towerRow(builder) ?? builder;
+    byWorktree.set(builder.worktreePath, {
+      phase: builder.protocolPhase || null,
+      gate: judged.blockedGate ? { name: judged.blockedGate, since: judged.blockedSince } : null,
+      gatePrNote: judged.gatePrNote ?? null,
     });
   }
   return byWorktree;
@@ -142,13 +188,13 @@ function readPorchStates(workspacePath: string, builders: Builder[]): Map<string
  * which equals the state.db builder `id` — the key Tower's terminal registry and
  * the mailbox both use. A null overview means Tower could not be asked.
  */
-function buildLiveViews(
+async function buildLiveViews(
   workspacePath: string,
   builders: Builder[],
   overview: OverviewData | null,
   activity: Map<string, BuilderActivity> | null,
-): Map<string, BuilderLiveView> {
-  const porch = readPorchStates(workspacePath, builders);
+): Promise<Map<string, BuilderLiveView>> {
+  const porch = await readPorchStates(workspacePath, builders, overview);
   const fromTower = new Map<string, OverviewBuilder>();
   for (const b of overview?.builders ?? []) {
     if (b.roleId) fromTower.set(b.roleId.toLowerCase(), b);
@@ -157,7 +203,7 @@ function buildLiveViews(
   for (const builder of builders) {
     const live = fromTower.get(builder.id.toLowerCase());
     views.set(builder.id, {
-      porch: porch.get(builder.worktree) ?? { phase: null, gate: null },
+      porch: porch.get(builder.worktree) ?? { phase: null, gate: null, gatePrNote: null },
       terminal: { live: overview ? live !== undefined : null, lastDataAt: live?.lastDataAt ?? null },
       heldCount: live?.heldCount ?? 0,
       waiting: screenWaiting(live?.agentState) ?? heldScreenWaiting(overview, builder.id),
@@ -204,10 +250,16 @@ function lastActivityCell(terminal: BuilderLiveView['terminal']): string {
   return ago(terminal.lastDataAt);
 }
 
-function gateCell(gate: PorchState['gate']): string {
-  if (!gate) return chalk.gray('—');
+/**
+ * The Gate column: the waiting gate and its age, with the PR-state words when its PR could not be
+ * read; with no gate waiting because a merge or close ended it, `PR #N merged` / `PR #N closed`.
+ */
+function gateCell(porch: PorchState): string {
+  const { gate, gatePrNote } = porch;
+  if (!gate) return gatePrNote ? chalk.green(gatePrNote) : chalk.gray('—');
   const age = formatAge(gate.since);
-  return chalk.yellow(age ? `${gate.name} (${age})` : gate.name);
+  const cell = age ? `${gate.name} (${age})` : gate.name;
+  return chalk.yellow(gatePrNote ? `${cell} — ${gatePrNote}` : cell);
 }
 
 /**
@@ -322,7 +374,7 @@ function renderBuilders(
       ownerCell,
       typeColor(builder.type || 'spec'),
       view.porch.phase ?? chalk.gray('—'),
-      gateCell(view.porch.gate),
+      gateCell(view.porch),
       lastActivityCell(view.terminal),
     ];
     if (showHeld) {
@@ -509,6 +561,7 @@ function liveJson(view: BuilderLiveView) {
   return {
     porchPhase: view.porch.phase,
     gate: view.porch.gate,
+    gatePrNote: view.porch.gatePrNote,
     lastActivityAt: view.terminal.lastDataAt,
     terminalLive: view.terminal.live,
     waiting: view.waiting,
@@ -554,7 +607,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
   // session/process activity when asked for (the costly part, so only behind --activity).
   const visible = sortByOwner(filterByOwner(builders, ownerFilter));
   const activity = options.activity ? await gatherBuilderActivity(workspacePath, visible) : null;
-  const views = buildLiveViews(workspacePath, visible, overview, activity);
+  const views = await buildLiveViews(workspacePath, visible, overview, activity);
 
   // Spec 2041: the Machine Manager belongs to the Tower, not to this workspace. A Tower that
   // predates it, or that does not answer, leaves it out.

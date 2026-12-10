@@ -388,7 +388,10 @@ describe('Spec 2045 — the machine agents read', () => {
 
   it('a cold overview cache: titles from status.yaml, drafts not known, and the forge never asked', async () => {
     const [codev] = (await readMachineAgents(sources(statusReport(), new OverviewCache()))).workspaces;
-    expect(builderOf(codev, 'spir-101')).toMatchObject({ issueTitle: 'slug-of-101', pr: { number: 301, merged: false, draft: null } });
+    // Spec 1229: no PR state held, so the gate is shown as the file says.
+    expect(builderOf(codev, 'spir-101')).toMatchObject({
+      issueTitle: 'slug-of-101', blockedGate: 'pr', pr: { number: 301, merged: false, draft: null },
+    });
     expect(builderOf(codev, 'spir-102').issueTitle).toBe('slug-of-102');
     expect(forge.calls).toEqual([]);
   });
@@ -408,6 +411,22 @@ describe('Spec 2045 — the machine agents read', () => {
     // Not in the held issue list (a closed issue, say): status.yaml's title.
     expect(builderOf(codev, 'spir-102').issueTitle).toBe('slug-of-102');
     expect(forge.calls).toEqual([]);
+  });
+
+  it('Spec 1229 (4b): a PR the held merged list holds is merged, and its gate is not waiting, with no merged flag on file', async () => {
+    const list = statusReport();
+    const cache = new OverviewCache();
+    forge.lists = {
+      'recently-merged': [{ number: 301, title: 'The PR', url: 'u', body: '', createdAt: '2026-12-01T00:00:00Z', mergedAt: '2026-12-02T11:00:00Z', headRefName: 'builder/spir-101' }],
+    };
+    await cache.getOverview(list[0].source.workspacePath);
+    forge.calls.length = 0;
+    spawned.calls.length = 0;
+
+    const [codev] = (await readMachineAgents(sources(list, cache))).workspaces;
+    expect(builderOf(codev, 'spir-101')).toMatchObject({ blockedGate: null, blockedSince: null, pr: { number: 301, merged: true, draft: null } });
+    expect(forge.calls).toEqual([]);
+    expect(spawned.calls).toEqual([]);
   });
 
   it("one workspace whose builders cannot be read carries its error; the others are intact", async () => {

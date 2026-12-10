@@ -356,10 +356,14 @@ describe('#1902 D — dead machinery and stale text', () => {
     }
   });
 
-  it.each(['codev-skeleton', 'codev'])('%s builder.md: "ready for cleanup" never precedes SPIR/ASPIR verification', (tree) => {
-    const lines = read(`${tree}/roles/builder.md`).split('\n').filter((l) => /Ready for cleanup/.test(l));
-    expect(lines.length).toBeGreaterThan(0);
-    for (const line of lines) expect(line, line).toMatch(/no `verify` phase|Verified/);
-    expect(read(`${tree}/roles/builder.md`)).toMatch(/PR merged — SPIR, ASPIR \| `afx send architect "Project <id>: PR merged\. Entering verify\."`/);
+  // Spec 1229 replaced the SPIR/ASPIR "Entering verify" row: verify comes before the merge, so
+  // every protocol's ready-for-cleanup line follows the merge, which is the project's last act.
+  it.each(['codev-skeleton', 'codev'])('%s builder.md: "ready for cleanup" follows the merge, for every protocol', (tree) => {
+    const builder = read(`${tree}/roles/builder.md`);
+    const lines = builder.split(/\r?\n/).filter((l) => /Ready for cleanup/.test(l));
+    expect(lines).toEqual([
+      '| PR merged — every protocol (the merge comes last, after porch\'s final record) | `afx send architect "Project <id> complete. PR merged. Ready for cleanup."` |',
+    ]);
+    expect(builder).not.toMatch(/Entering verify/);
   });
 });

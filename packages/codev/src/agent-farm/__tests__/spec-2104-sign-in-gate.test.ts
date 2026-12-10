@@ -54,6 +54,7 @@ vi.mock('../servers/tower-terminals.js', async (importOriginal) => {
 const { SignInGate, SIGN_IN_RECHECK_MS, restartSignInScreens, initSignInGate, shutdownSignInGate, signInGate, architectKey, MACHINE_MANAGER_KEY } =
   await import('../servers/sign-in-gate.js');
 const { signInScreenCandidates } = await import('../servers/sign-in-screens.js');
+type BuilderHarnesses = import('../servers/sign-in-screens.js').BuilderHarnesses;
 const { HarnessRefresher } = await import('../servers/machine-status.js');
 const { SessionManager } = await import('../../terminal/session-manager.js');
 const { PtySession } = await import('../../terminal/pty-session.js');
@@ -300,12 +301,13 @@ describe('Spec 2104 S2 — agents on the sign-in screen are restarted once signe
   const recording = (id: string, name: string, extra: Record<string, unknown> = {}) => terminal(id, fixture(name), recordedSize(name), extra);
 
   /** Tower's candidates over these terminals, with each shellper session's signal as a spy. */
-  function candidatesOf(terminals: Array<ReturnType<typeof terminal>>, signalled = new Set<string>()) {
+  function candidatesOf(terminals: Array<ReturnType<typeof terminal>>, signalled = new Set<string>(), builders: BuilderHarnesses | null = null) {
     const clients = new Map(terminals.map((t) => [t.shellperSessionId, { signal: vi.fn() }]));
     for (const key of signalled) clients.delete(key);
     const candidates = signInScreenCandidates(
       { listSessions: () => terminals.map((t) => ({ id: t.id })), getSession: (id) => terminals.find((t) => t.id === id) as never },
       { listSessions: () => clients as never },
+      builders,
     );
     return { candidates, signal: (id: string) => clients.get(`shellper-${id}`)?.signal };
   }
@@ -338,6 +340,72 @@ describe('Spec 2104 S2 — agents on the sign-in screen are restarted once signe
     const log = vi.fn();
     expect(await restartSignInScreens('claude', candidates, log)).toBe(0);
     expect(logged(log)).toContain('Could not restart terminal a (Architect a)');
+  });
+
+  // #2153: a builder's harness is relaunched by its own launch script, which resumes the
+  // conversation when the harness exits other than cleanly. The gate ends the harness; it never
+  // starts one, so the builder is started again once, by its script.
+  describe('builders (#2153)', () => {
+    /** Builders f (shellper 900 → launch script 901 → harness 902) and k (910 → 911 → 912). */
+    function builders(table: Array<{ pid: number; ppid: number; cmdline: string }>, ids = ['f', 'k']) {
+      const killed: Array<[number, string]> = [];
+      const harnesses: BuilderHarnesses = {
+        isBuilderTerminal: (id) => ids.includes(id),
+        census: async () => table,
+        kill: (pid, signal) => killed.push([pid, signal]),
+      };
+      return { harnesses, killed };
+    }
+    const SHELLPER = 'node /opt/codev/dist/terminal/shellper-main.js {}';
+    const SCRIPT = (id: string) => `/bin/bash /w/.builders/${id}/.builder-start.sh`;
+    const TABLE = [
+      { pid: 900, ppid: 1, cmdline: SHELLPER }, { pid: 901, ppid: 900, cmdline: SCRIPT('f') }, { pid: 902, ppid: 901, cmdline: 'claude' },
+      { pid: 910, ppid: 1, cmdline: SHELLPER }, { pid: 911, ppid: 910, cmdline: SCRIPT('k') }, { pid: 912, ppid: 911, cmdline: 'claude' },
+    ];
+
+    it("ends the harness of a builder on the sign-in screen (its launch script's one child), with the architect; a builder on its composer is not touched", async () => {
+      const terminals = [
+        recording('a', 'claude-sign-in.txt'),
+        recording('f', 'claude-sign-in.txt', { restartOnExit: false, pid: 900, label: 'Builder f' }),
+        terminal('k', STUB_SCREENS.ready, [110, 32], { restartOnExit: false, pid: 910, label: 'Builder k' }),
+      ];
+      const { harnesses, killed } = builders(TABLE);
+      const { candidates, signal } = candidatesOf(terminals, new Set(), harnesses);
+      const log = vi.fn();
+      expect(await restartSignInScreens('claude', candidates, log)).toBe(2);
+      expect(signal('a')).toHaveBeenCalledWith(9);
+      expect(killed).toEqual([[902, 'SIGKILL']]);
+      // Neither the launch script nor the shellper is signalled: the script must live to relaunch.
+      expect(signal('f')).not.toHaveBeenCalled();
+      expect(logged(log)).toContain("Restarting terminal f (Builder f): it was on claude's sign-in screen, and claude is now signed in");
+    });
+
+    it('a builder whose harness cannot be told apart is not signalled, and says so', async () => {
+      const twoChildren = [...TABLE, { pid: 903, ppid: 901, cmdline: 'claude' }];
+      const { harnesses, killed } = builders(twoChildren);
+      const { candidates } = candidatesOf([recording('f', 'claude-sign-in.txt', { restartOnExit: false, pid: 900, label: 'Builder f' })], new Set(), harnesses);
+      const log = vi.fn();
+      expect(await restartSignInScreens('claude', candidates, log)).toBe(0);
+      expect(killed).toEqual([]);
+      expect(logged(log)).toContain('Could not restart terminal f (Builder f)');
+    });
+
+    // CMAP review: with no launch script between the shellper and the harness, the harness would
+    // be taken for the script, and its one child (a tool call) for the harness.
+    it('a builder whose harness runs with no launch script above it is not signalled', async () => {
+      const noScript = [{ pid: 900, ppid: 1, cmdline: SHELLPER }, { pid: 901, ppid: 900, cmdline: 'claude' }, { pid: 902, ppid: 901, cmdline: 'npm test' }];
+      const { harnesses, killed } = builders(noScript);
+      const { candidates } = candidatesOf([recording('f', 'claude-sign-in.txt', { restartOnExit: false, pid: 900, label: 'Builder f' })], new Set(), harnesses);
+      expect(await restartSignInScreens('claude', candidates, vi.fn())).toBe(0);
+      expect(killed).toEqual([]);
+    });
+
+    it("a terminal neither Tower nor a builder's launch script relaunches (a shell) is never restarted", async () => {
+      const { harnesses, killed } = builders(TABLE, []);
+      const { candidates } = candidatesOf([recording('f', 'claude-sign-in.txt', { restartOnExit: false, pid: 900 })], new Set(), harnesses);
+      expect(await restartSignInScreens('claude', candidates, vi.fn())).toBe(0);
+      expect(killed).toEqual([]);
+    });
   });
 });
 

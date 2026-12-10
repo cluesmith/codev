@@ -74,7 +74,9 @@ conceived → specified → planned → implementing → implemented → committ
 
 **What it means:** The PR has been merged to the main branch.
 
-**Who does it:** The Builder merges after approval from the Architect's review.
+**Who does it:** The Builder merges, after the human approves the `pr` gate (relayed by the
+Architect), exactly the head porch's merge task names. The merge is the project's last act:
+porch's final record is on that head, and after the merge porch records nothing.
 
 **What happens next:** Human validates in production and marks as integrated.
 
@@ -123,11 +125,13 @@ Porch stops at each protocol's human gates — AI agents cannot bypass them. Eac
 | RESEARCH | `scope-approval`, `research-complete` |
 | EXPERIMENT | `experiment-complete` |
 
-In lifecycle terms, SPIR's `spec-approval` moves a project from conceived to specified, and
-`verify-approval` (post-merge validation) from committed to integrated:
+In lifecycle terms, SPIR's `spec-approval` moves a project from conceived to specified. Its
+`verify` phase comes after the `pr` gate and before the merge: the builder shows the PR's head
+running every time, and `verify-approval`, the human's own verify, is asked only when the
+architect asks for it:
 
 ```
-conceived → [spec-approval] → specified → [plan-approval] → planned → implementing → implemented → [pr] → committed → [verify-approval] → integrated
+conceived → [spec-approval] → specified → [plan-approval] → planned → implementing → implemented → [pr] → verify ([verify-approval] when asked) → committed → integrated
 ```
 
 The human decides; the Architect relays the decision to the Builder, and the Builder runs

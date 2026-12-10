@@ -13,7 +13,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
-import { pending, isStalePendingGate } from '../index.js';
+import { pending } from '../index.js';
+import { isStalePendingGate } from '../protocol.js';
 import { writeState } from '../state.js';
 import type { ProjectState, Protocol } from '../types.js';
 
@@ -149,7 +150,7 @@ describe('porch pending hides stale records and dedupes worktree copies', () => 
     expect(out).not.toContain('pir-2');
     expect(out).not.toContain('pir-3');
     expect(out).not.toContain('pir-4');
-    expect(out).toContain('3 stale pending records');
+    expect(out).toContain('(3 stale pending records hidden: 3 on finished or advanced projects; porch pending --all shows them)');
   });
 
   it('--all shows the raw view', async () => {

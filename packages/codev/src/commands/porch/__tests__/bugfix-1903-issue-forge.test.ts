@@ -105,9 +105,12 @@ describe('#1903 — porch substitutes {{pr_merge_command}}', () => {
     expect(prompt).toContain('false;');
   });
 
-  it.each(['codev', 'codev-skeleton'])('%s PIR review.md merges through the concept, not a gh command', (tree) => {
+  // Spec 1229: the merge comes from porch's merge task, whose command is the concept with the head
+  // bound; the prompt carries no unbound copy of it, and no gh command.
+  it.each(['codev', 'codev-skeleton'])('%s PIR review.md merges through porch\'s merge task, not a gh command', (tree) => {
     const review = fs.readFileSync(path.join(repoRoot, tree, 'protocols/pir/prompts/review.md'), 'utf-8');
-    expect(review.match(/\{\{pr_merge_command\}\}/g)).toHaveLength(1);
+    expect(review).not.toContain('{{pr_merge_command}}');
+    expect(review).toContain('merge task');
     expect(review).not.toMatch(/^\s*gh pr merge\b/m);
   });
 });

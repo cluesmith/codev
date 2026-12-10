@@ -26,6 +26,7 @@ import { followFile } from '../../lib/file-follow.js';
 import { defaultWindowsStopDeps, forceKillTowerWindows, pidList, stopTowerWindows } from './windows/tower-lifecycle.js';
 import { cimRefusalMessage, daemonEnvironment, launchViaCim } from './windows/tower-lifecycle.js';
 import { isInsideCodevSession } from '../../terminal/shellper-endpoint.js';
+import { shellpersOfTower, towerSocketDir } from '../../terminal/shellper-cmdline.js';
 import { findRetiredRoleOverride, retiredRoleMessage } from '../../lib/retired-names.js';
 
 // Log file location
@@ -473,7 +474,9 @@ export async function towerStop(options: TowerStopOptions = {}): Promise<void> {
   if (forceKill) {
     // Shellper processes are spawned DETACHED from Tower — they intentionally
     // survive Tower restarts. So pgrep -P won't find them. We need to:
-    // 1. Find all shellper-main processes via pgrep -f
+    // 1. Find this Tower's shellpers: those whose socket is in its socket
+    //    directory (#2117: a machine-wide `pgrep -f shellper-main` reached
+    //    another Tower's sessions)
     // 2. Find all their children (claude, bash, etc.)
     // 3. Kill the Tower daemon itself
     const { execSync } = await import('node:child_process');
@@ -498,15 +501,14 @@ export async function towerStop(options: TowerStopOptions = {}): Promise<void> {
       collectDescendants(pid);
     }
 
-    // Collect ALL shellper processes and their descendants (claude, bash, etc.)
-    try {
-      // windows-console: posix-only (Windows stops through towerStopWindows, above)
-      const shellperOutput = execSync('pgrep -f shellper-main', { encoding: 'utf-8' }).trim();
-      for (const line of shellperOutput.split('\n')) {
-        const pid = parseInt(line, 10);
-        if (!isNaN(pid)) collectDescendants(pid);
-      }
-    } catch { /* no shellper processes */ }
+    // Collect this Tower's shellpers and their descendants (claude, bash, etc.);
+    // another Tower's are left alone and named.
+    const socketDir = towerSocketDir();
+    const { ours, others } = shellpersOfTower(await listProcessCensus(), socketDir);
+    for (const pid of ours) collectDescendants(pid);
+    if (others.length > 0) {
+      logger.info(`Left ${others.length} shellper(s) of another Tower running (socket not in ${socketDir}): ${others.join(', ')}`);
+    }
 
     // Kill leaves first (reverse order: deepest descendants → root)
     const orderedPids = [...allPids].reverse();
@@ -575,7 +577,7 @@ async function towerStopWindows(port: number, forceKill: boolean): Promise<void>
     success: (m) => logger.success(m),
   });
   if (forceKill) {
-    const killed = await forceKillTowerWindows(port, deps);
+    const killed = await forceKillTowerWindows(port, deps, towerSocketDir());
     if (killed === 0) {
       logger.info('Tower is not running');
       return;

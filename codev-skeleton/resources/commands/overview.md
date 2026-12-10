@@ -88,8 +88,10 @@ See [agent-farm.md](agent-farm.md) for full documentation.
 | `porch done [id]` | Signal the current phase complete: run its checks and advance |
 | `porch status [id]` | Show project protocol status |
 | `porch approve <id> <gate> --a-human-explicitly-approved-this` | Record a human's gate decision (run by the builder, after the architect relays it) |
-| `porch pending` | List live pending gates across projects (stale records on finished/advanced projects hidden; `--all` shows them) |
-| `porch verify <id> --skip "reason"` | Skip post-merge verification and mark the project verified |
+| `porch pending` | List live pending gates across projects (stale records on finished/advanced projects, and gates whose PR the forge reads merged or closed, hidden; a failed read is listed with `PR state not checked: <reason>`; `--all` shows every record as filed) |
+| `porch verify <id> --ask "reason"` | Record the architect's ask for the human's `verify-approval` (SPIR/ASPIR); unasked, verify is recorded as not requested |
+| `porch verify <id> --skip "reason"` | In the verify phase, on the human's word: finish verify without `verify-approval` |
+| `porch repair [--apply]` | List records stranded by the old merge order (written after the merge, so never on the default branch) and their repair; `--apply`, a human's act, commits them on a branch for a PR |
 | `porch -C <dir> <command>` | Run any command as if porch was started in `<dir>`, like `git -C` — no `cd` into a builder worktree. Grants nothing: `approve` still needs its flag. |
 
 Porch drives every protocol's state machine (SPIR, ASPIR, AIR, BUGFIX, PIR, MAINTAIN, RESEARCH, EXPERIMENT). `afx spawn` starts builders in strict mode, where the builder runs the `porch next` / `porch done` loop; soft-mode builders follow the protocol document themselves.
