@@ -569,3 +569,38 @@ Tests: `spec-1229-verify-ask` (18 cases, real git, injected forge; the CLI flag 
 no-ask skip. Mutation check, 3 mutants, all killed: no "not requested" branch in `done` (3
 failures), no approve guard (1), rollback keeping the skip (1). Porch directory: 52 files, 854
 tests; the one failure was the `done-verification` case above, updated.
+
+## 2026-12-10 — Step 8 (six_protocol_e2e): the six protocols end to end, real git, fake forge
+
+`__tests__/helpers/scratch-forge.ts` (new) is the fake forge phases 9 and 10 reuse: one `sh`
+script per PR concept (`pr-view`, `pr-merge`, `pr-list`, `recently-merged`, `pr-search`,
+`pr-exists`, `pr-create`), each running a small `forge.mjs` over a JSON file of PRs, with branch
+tips read from the bare remote. `pr-merge` merges the PR's head into the bare base with
+`git merge --no-ff` in a temporary clone, and refuses when `CODEV_PR_HEAD_SHA` is not the branch
+tip. Its `config` sets every other known forge concept to `null`, so nothing falls through to the
+GitHub default; a `gh`/`glab`/`tea` trap first on PATH records any call, and every test asserts
+the record is empty.
+
+`spec-1229-scratch-e2e.test.ts` (new, POSIX only) runs the shipped protocol.json of BUGFIX, AIR,
+PIR, MAINTAIN, SPIR and ASPIR (copied from codev-skeleton/), SPIR and ASPIR twice (no ask; with
+`porch verify --ask`). Each project is seeded at the phase carrying its PR, earlier gates
+approved. A driver then does what a builder and a human do: the change and review pushed, the PR
+opened through the forge and recorded with `porch done --pr`, `porch done`, a gate approved only
+when `porch next` waits at one, and in verify a thread entry pushed (the ask first, in the asked
+runs). It runs the merge line exactly as the merge task hands it. Asserted from git and the forge:
+the merge commit's parents are [old base, handed head]; the base's status.yaml is byte-identical to
+the head's and reads `verified`, with the last gate approved and tied to the PR; for SPIR/ASPIR
+the thread entry is on the base, and either `verify_skip_reason: "not requested"` with
+`verify-approval` exactly `{status: pending}`, or the ask reason with `verify-approval` approved;
+a `porch next` after the merge returns complete, writes nothing, and leaves a clean tree. A ninth
+case pushes after porch's head: the handed merge is refused naming both heads, the base does not
+move, and the next `porch next` names the new tip.
+
+No check is overridden: the PR phases' checks all run as shipped (`pr_exists` goes through the
+forge's `pr-exists` concept regardless of overrides; the review checks read the review the driver
+writes). Consultation is `none`.
+
+Mutation check, 2 mutants of next.ts, both killed on exactly the runs they target:
+the old last-gate ordering (merge task handed before `protocol complete` is written) fails BUGFIX,
+AIR, PIR and MAINTAIN with the base at `pr`/`review`; the old "merge first, then verify" fails the
+four SPIR/ASPIR runs with the base at `verify`. 9 cases, ~38s.
