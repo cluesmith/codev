@@ -34,27 +34,37 @@ export function shellperArgvText(cmdline: string): string {
   return shellperTransport().commandLineText(cmdline);
 }
 
+/** The runtime Tower starts a shellper with (`process.execPath`): `node` or `nodejs`, bare or as an absolute path. */
+const RUNTIME = String.raw`(?:(?:/|[A-Za-z]:[\\/]|\\\\)(?:[^"]*?[\\/])?)?node(?:js)?(?:\.exe)?`;
+/** `<runtime> <script>`, the script a path whose file name is `SHELLPER_MARKER`. */
+const SHELLPER_HEAD = new RegExp(String.raw`^${RUNTIME}\s+(?:[^"]*?[\\/])?${SHELLPER_MARKER.replace('.', '\\.')}$`, 'i');
+/** An option (`-e`, `--model`): a shellper's runtime is given its script and config, nothing else. */
+const OPTION = /\s-\S/;
+
 /**
  * The JSON config argument of a shellper, as text, from its argv text (`shellperArgvText`: the
  * `ps` argv, or a Windows command line already unquoted); null when the process is not a shellper.
  *
- * A process is a shellper by what it runs, `<runtime> <…/shellper-main.js> <json-config>`: the
- * entry script, an argument whose file name is `SHELLPER_MARKER`, followed by its config as the
- * last argument, a JSON object that runs to the end of the line. The script's name anywhere else
- * on a command line does not make a process a shellper (#2201: an agent whose prompt names it).
+ * A process is a shellper by what it runs, `<runtime> <…/shellper-main.js> <json-config>` and
+ * nothing else: the runtime, the entry script as its script argument (a path whose file name is
+ * `SHELLPER_MARKER`), and the config as the last argument, a JSON object that runs to the end of
+ * the line. The script's name anywhere else on a command line does not make a process a shellper
+ * (#2201: an agent whose prompt names it, even a prompt that ends in a shellper's launch line).
  */
 export function shellperConfigArgument(argvText: string): string | null {
-  for (let at = argvText.indexOf(SHELLPER_MARKER); at !== -1; at = argvText.indexOf(SHELLPER_MARKER, at + 1)) {
-    if (at > 0 && !/[\s/\\]/.test(argvText[at - 1])) continue;
-    const next = /^\s+/.exec(argvText.slice(at + SHELLPER_MARKER.length));
-    if (!next) continue;
-    const config = argvText.slice(at + SHELLPER_MARKER.length + next[0].length).trimEnd();
-    if (!config.startsWith('{')) return null;
+  const text = argvText.trim();
+  for (let at = text.indexOf(SHELLPER_MARKER); at !== -1; at = text.indexOf(SHELLPER_MARKER, at + 1)) {
+    const end = at + SHELLPER_MARKER.length;
+    const gap = /^\s+/.exec(text.slice(end));
+    if (!gap || text[end + gap[0].length] !== '{') continue;
+    const head = text.slice(0, end);
+    if (OPTION.test(head) || !SHELLPER_HEAD.test(head)) continue;
+    const config = text.slice(end + gap[0].length);
     try {
       const value: unknown = JSON.parse(config);
-      return typeof value === 'object' && value !== null && !Array.isArray(value) ? config : null;
+      if (typeof value === 'object' && value !== null && !Array.isArray(value)) return config;
     } catch {
-      return null;
+      // Not a config that runs to the end of the line: not this occurrence.
     }
   }
   return null;

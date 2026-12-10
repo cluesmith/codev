@@ -50,10 +50,16 @@ describe('bugfix #2117: a force stop picks only its own Tower\'s shellpers', () 
       if (root) fs.rmSync(root, { recursive: true, force: true });
     });
 
-    /** A process whose command line reads like a shellper of the Tower using `socketDir`. */
+    /**
+     * A process whose command line reads like a shellper of the Tower using `socketDir`: the
+     * runtime running a stand-in script named as the shellper's entry script (#2201: a shellper by
+     * the script it runs), with its config.
+     */
     function standIn(socketDir: string): ChildProcess {
+      const script = path.join(root, 'shellper-main.js');
+      fs.writeFileSync(script, 'setInterval(() => {}, 1e6);\n');
       const config = JSON.stringify({ cwd: root, socketPath: path.join(socketDir, 'shellper-standin.sock') });
-      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e6)', 'shellper-main.js', config], { stdio: 'ignore' });
+      const child = spawn(process.execPath, [script, config], { stdio: 'ignore' });
       started.push(child);
       return child;
     }

@@ -94,7 +94,7 @@ describe('isShellperInScope', () => {
     forceHostPlatform('linux');
     expect(isShellperInScope('node shellper-main.js {"socketPath":"/run/s.sock"', '/run')).toBe(false);
     expect(isShellperInScope('node shellper-main.js --socket /run/s.sock', '/run')).toBe(false);
-    expect(shellperSocketPath('node -e "x={}" shellper-main.js {"socketPath":"/run/s.sock"}')).toBe('/run/s.sock');
+    expect(shellperSocketPath('node /opt/{x}/shellper-main.js {"socketPath":"/run/s.sock"}')).toBe('/run/s.sock');
   });
 
   it('Windows: matches the decoded socketDir field, case-insensitively', () => {

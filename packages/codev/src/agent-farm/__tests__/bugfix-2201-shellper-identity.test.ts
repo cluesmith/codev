@@ -88,8 +88,32 @@ describe('#2201: shellperConfigArgument — a shellper by the script it runs', (
     expect(isShellperCommandLine(AGENT_LINE, false)).toBe(false);
   });
 
+  it('an agent whose prompt ENDS in a shellper launch line is not a shellper', () => {
+    const launch = `/opt/homebrew/bin/node /opt/codev/dist/terminal/shellper-main.js {"cwd":"${WT}","socketPath":"${RUN}/s.sock"}`;
+    const nativeAgent = `claude --model opus --settings /home/me/settings.json Launch it as: ${launch}`;
+    const absoluteAgent = `/Users/me/.local/bin/claude --model opus ${'x'.repeat(21_000)} ${launch}`;
+    // An agent installed through npm runs under node, its own script first.
+    const npmAgent = `/opt/homebrew/bin/node /opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/cli.js --model opus Launch it as: ${launch}`;
+    for (const line of [nativeAgent, absoluteAgent, npmAgent]) {
+      expect(shellperConfigArgument(line)).toBeNull();
+      expect(isShellperInScope(line, RUN)).toBe(false);
+    }
+    expect(shellperConfigArgument(launch)).not.toBeNull();
+  });
+
+  it.each([
+    ['node', '/usr/bin/node /opt/codev/dist/terminal/shellper-main.js'],
+    ['nodejs', '/usr/bin/nodejs /usr/lib/codev/dist/terminal/shellper-main.js'],
+    ['a bare runtime and script', 'node shellper-main.js'],
+    ['paths with spaces', '/Users/me/Library/Application Support/fnm/node-versions/v22/installation/bin/node /Users/me/My Projects/codev/dist/terminal/shellper-main.js'],
+  ])('a shellper: %s', (_name, head) => {
+    expect(shellperConfigArgument(`${head} {"cwd":"/ws"}`)).toBe('{"cwd":"/ws"}');
+  });
+
   it.each([
     ['the script followed by no config', 'node shellper-main.js'],
+    ['another program running the script name', 'python3 /opt/shellper-main.js {"cwd":"/ws"}'],
+    ['an option before the script', 'node -e setInterval(()=>{},1e6) shellper-main.js {"cwd":"/ws"}'],
     ['the script followed by something else', 'node shellper-main.js --socket /run/s.sock'],
     ['a config that does not run to the end of the line', 'node shellper-main.js {"cwd":"/ws"} and then more prose'],
     ['a config that is not an object', 'node shellper-main.js ["cwd"]'],
@@ -107,9 +131,12 @@ describe('#2201: shellperConfigArgument — a shellper by the script it runs', (
     expect(isShellperCommandLine('"C:\\node.exe" C:\\codev\\shellper-main.js "{\\"cwd\\":\\"C:\\\\ws\\"}"', true)).toBe(true);
   });
 
-  it('Windows: an agent whose quoted prompt names the script is not a shellper', () => {
+  it('Windows: an agent whose quoted prompt names the script, or ends in its launch line, is not a shellper', () => {
     const agent = ['C:\\Users\\me\\.local\\bin\\claude.exe', '--model', 'opus', PROMPT].map(quoteWindowsArg).join(' ');
     expect(isShellperCommandLine(agent, true)).toBe(false);
+    const launch = 'C:\\Program Files\\nodejs\\node.exe C:\\codev\\dist\\terminal\\shellper-main.js {"cwd":"C:\\\\ws"}';
+    const ending = ['C:\\Users\\me\\.local\\bin\\claude.exe', '--model', 'opus', `Launch it as: ${launch}`].map(quoteWindowsArg).join(' ');
+    expect(isShellperCommandLine(ending, true)).toBe(false);
   });
 
   it('the socket path and Tower scope read the config argument only', () => {
