@@ -143,3 +143,8 @@ What stands: an idle screen whose last frames carry no input row, released by a 
 - Integration review (architect): one item, that the dismissal log named the caller without its workspace. Fixed in c9ae0b934. Windows run 48660031163 on c9ae0b934 was green, and all 11 GitHub checks passed.
 - The human approved the pr gate at 22:38:09Z (main-219: approve and merge). Merged origin/main (PR #2205, web terminal only, no overlap), ran `porch approve`, and porch wrote its final record. This entry and the follow-up notes above go in on top, then the merge with a merge commit, never squash.
 - What this PR leaves open: the idle agy hold that has no restart behind it. Cause unknown. The masked diagnostic is how its next occurrence names which anchor failed. See "for whoever takes the unexplained hold next" above.
+- New lead (architect, 22:52Z; nothing built):
+  - What was seen: the owner's screenshot, taken right after he opened that agy terminal, shows a list panel where the input row normally is (background tasks, a count line, a keyboard-hint footer). The hold returned a minute later. Earlier the other architect saw a "models and quota" overlay in the same place.
+  - Candidate: agy's panels and overlays replace the input row; because agy tracks the mouse, a click from a viewer can open or close one; and while one is open the gate holds correctly.
+  - How to confirm: the masked record shows bottom rows of footer or other classes and no marker row.
+  - The follow-up if confirmed: not a nudge, but naming the state as a hold detail (for example "a panel is open in the app"), so the owner knows to press Esc. It belongs in the status lines and in the held-message notice.
