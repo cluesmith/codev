@@ -133,3 +133,19 @@ for the force-stop help text.
   the checkout look changed).
 - The VS Code terminal reconnects the same way and ignores replay-complete: likely the same
   #2123 fault, not reproduced. Filed as #2185 (area/vscode) rather than changed here.
+
+## CMAP round 1 (PR #2187)
+
+- codex REQUEST_CHANGES, one point, real: the POSIX shellper scope test searched the whole
+  command line, so another Tower's shellper whose cwd or environment named this Tower's socket
+  directory counted as ours (and the #2117 force stop would kill it). Now the config argument is
+  parsed and its own socketPath's directory compared exactly. session-manager.ts has its own copy
+  of the substring test: left, since bugfix-2176 has that file open (its kill probes the socket
+  first, which spares a live shellper).
+- claude APPROVE, with points. Taken: the third retired switch (`…_READY_GRACE_MS`); the #2153
+  restart now requires `.builder-start.sh` above the harness (without it, a harness started with
+  no script would have had its tool-call child killed); the #2098 e2e precondition made a note
+  (the usage Tower is shared, so a retry finds the readers warm); small wording fixes. Not taken,
+  with reasons in the PR: a cap on the 5 s re-read (Tower bounds each reader's first attempt at
+  10 to 20 s, so "reading" ends by itself), a rate limit on OSC 52 writes (each needs the pane the
+  person is looking at; a flood does no more than one write).
