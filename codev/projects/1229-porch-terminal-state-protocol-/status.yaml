@@ -32,11 +32,11 @@ plan_phases:
     status: complete
   - id: repair_apply
     title: 'porch repair --apply: guarded commit, push, printed pr-create'
-    status: in_progress
+    status: complete
   - id: protocol_text
     title: Merge-last text in both trees, roles, prompts and skills
-    status: pending
-current_plan_phase: repair_apply
+    status: in_progress
+current_plan_phase: protocol_text
 gates:
   spec-approval:
     status: approved
@@ -53,11 +53,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T11:48:05.197Z'
+updated_at: '2026-12-10T11:48:24.106Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
@@ -92,6 +92,8 @@ context_refreshes:
   - boundary: plan-phase:repair_apply
     at: '2026-12-10T11:04:29.394Z'
     acknowledged_at: '2026-12-10T11:12:00.976Z'
+  - boundary: plan-phase:protocol_text
+    at: '2026-12-10T11:48:24.106Z'
 force_advanced:
   phase: plan
   iteration: 1
