@@ -12,27 +12,18 @@ gates:
     approved_at: '2026-12-10T01:59:05.658Z'
   plan-approval:
     status: pending
+    requested_at: '2026-12-10T02:27:38.431Z'
+    reviewers: 2 of 2 reviewers ran; changes still requested by codex
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
-history:
-  - iteration: 1
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-1229/codev/projects/1229-porch-terminal-state-protocol-/1229-plan-iter1-codex.txt
-      - model: claude
-        verdict: COMMENT
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/spir-1229/codev/projects/1229-porch-terminal-state-protocol-/1229-plan-iter1-claude.txt
+build_complete: false
+history: []
 opt_in_reviews: true
 started_at: '2026-12-10T01:09:57.710Z'
-updated_at: '2026-12-10T02:27:36.146Z'
+updated_at: '2026-12-10T02:27:38.431Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T01:59:08.531Z'
