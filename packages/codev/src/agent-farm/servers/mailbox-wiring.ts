@@ -751,6 +751,10 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
     }
     const key = `${machineScopeNoticeKeyPrefix(info.toAgent)}${to.agent}`;
     // Issue #2182: a sender this episode already told (by an earlier Tower lifetime) is not told again.
+    // The episode is the Machine Manager's, not the sender's: a sender told once is not retold while
+    // the Manager's mail stays held, even if its own resolved and re-starved. Two senders that share
+    // a recipient (both fall back to the workspace architect) share this key, so the first one's
+    // counts stand for the episode.
     if (noticedThisEpisode(db, null, info.toAgent, to.workspacePath, key)) {
       told++;
       log('INFO', `[inbox] held-message notice → ${to.agent} @ ${path.basename(to.workspacePath)} about ${info.toAgent} already sent for this episode; not repeated`);

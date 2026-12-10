@@ -367,7 +367,7 @@ describe('inboxShow', () => {
 
     await inboxShow('abc');
 
-    const line = mockLogger.kv.mock.calls.find((c) => c[0] === 'Held')?.[1] as string;
+    const line = mockLogger.kv.mock.calls.find((c) => c[0] === 'Waits')?.[1] as string;
     expect(line).toContain('until that agent is running again');
     expect(line).toContain('afx spawn <issue> --resume');
     logSpy.mockRestore();

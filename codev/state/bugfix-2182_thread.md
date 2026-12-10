@@ -75,3 +75,12 @@ that is stopped on purpose, and its wording offers `afx interrupt`.
   claude APPROVE; fixed its vacuous spec-2041 "raised again" assertion (now ends the episode first
   and checks a real supersede). Noted, not changed: a replaced architect does not hear about an
   in-flight episode (the check precedes owner resolution); `afx status` hint follow-up to offer.
+- CMAP iter 3: codex REQUEST_CHANGES (right: dismissing a parked row clears release_hold and
+  records no release, so it read as held all along and could bridge two episodes). A finished
+  remote row never released now covers nothing; released rows are never re-parked
+  (remoteMailAllowed returns true for them), so every counted interval is within real eligibility.
+- CMAP iter 4 (final head): codex APPROVE, claude APPROVE. Claude's comment-level notes applied:
+  arch.md sentence on the no-live-pty branch + durable guard; machine-scope comment (episode is the
+  Manager's; shared recipient key keeps the first counts); `inbox show` label `Waits:`; air-1477
+  comment. Named in the PR, not changed: a reason that changes mid-episode keeps the first wording;
+  a dead terminal in the shells map would read "afx spawn … --resume" (pre-existing "builder" text).

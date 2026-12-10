@@ -198,7 +198,8 @@ describe('Issue #1477 — escalateHeldToOwner owner-resolution wiring', () => {
     const stale = notices('air-1477')[0].id;
     // A LATER episode while the first notice is still pending: the agent's mail resolved with
     // nothing else held (while Tower was down, so nothing cleared the notice), and new mail is now
-    // starving. The same episode is never told twice (Issue #2182), so the episode must end first.
+    // starving. The same episode is never told twice (Issue #2182), so the episode must end first:
+    // the row below is backdated to before the notice to stand for that earlier mail.
     const sentAt = getById(getGlobalDb(), stale)!.created_at;
     const ended = mailbox.enqueue(
       getGlobalDb(),
