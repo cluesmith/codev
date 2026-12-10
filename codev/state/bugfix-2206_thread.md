@@ -45,3 +45,13 @@ timeout: 631 files passed, 16 skipped, 0 failed, in 917s (load 19 at start, 29 a
 hangs; the suite is just over the limit at this load. Siblings' runs today took 625-690s. Slowest
 tests are pre-existing (spec-1229-repair 31s, bugfix-2161 tunnel 20s, spec-1448 cleanup 19s); the
 new test file takes ~40ms. Asked the architect: retry at lower load, or raise timeout_ms.
+
+## PR (2026-12-10)
+
+The architect raised `tests.timeout_ms` to 1800000; the retry passed (build 39s, tests 594s). PR #2208
+opened (Problem / Root cause / Fix / Testing) and recorded with porch. CMAP: codex APPROVE
+(no issues), claude APPROVE (no blocking issues). Claude's two notes, left as they are:
+(1) a finished file still carrying an unsettled plan phase now shows no trace of it. PLAN PHASES
+never showed for a finished project before this change either; I removed only the CURRENT line and
+the banner. (2) `isTerminalPhase` is id-based, already true across next/readStatusPr/repair, and
+matching them is the point.
