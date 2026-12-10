@@ -6,7 +6,7 @@
  * thing every readiness probe checks — but binding used to mean "serving".
  * Requests landing between the bind and `initInstances()` were answered by a
  * half-wired Tower: `DELETE /api/terminals/:id` returned 404 for a terminal
- * that existed, because `killTerminalWithShellper()` bails when `_deps` is
+ * that existed, because the terminal kill (then `killTerminalWithShellper()`, now `stopTerminal()`) bails when `_deps` is
  * null and the route reads that `false` as "not found".
  *
  * These tests widen that window to a known duration with

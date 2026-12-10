@@ -1017,6 +1017,87 @@ describe('SessionManager', () => {
     }, 15000);
   });
 
+  // Issue #2176: after a Tower restart a session is held under the id Tower
+  // passes to reconnectSession (its terminal id), while Tower's PtySession
+  // carries the shellper session id and kills by that. The lookup missed, the
+  // session's auto-restart stayed armed, and the child it then signalled was
+  // relaunched. Real shellpers: one manager creates the session, a second
+  // reconnects to it, as Tower does across a restart.
+  describe.skipIf(skipRealShellper)('killSession of a reconnected session (Issue #2176)', () => {
+    const shellperScript = path.resolve(
+      path.dirname(new URL(import.meta.url).pathname),
+      '../../../dist/terminal/shellper-main.js',
+    );
+    const env = { PATH: process.env.PATH || '/usr/bin:/bin' };
+    const pidAlive = (pid: number): boolean => {
+      try { process.kill(pid, 0); return true; } catch { return false; }
+    };
+
+    async function reconnectedSession(shellperSessionId: string, terminalId: string) {
+      const before = new SessionManager({ socketDir, shellperScript, nodeExecutable: process.execPath });
+      await before.createSession({
+        sessionId: shellperSessionId, command: '/bin/cat', args: [], cwd: '/tmp', env, cols: 80, rows: 24,
+        restartOnExit: true, restartDelay: 100,
+      });
+      const info = before.getSessionInfo(shellperSessionId)!;
+      shellperPids.add(info.pid);
+      before.shutdown(); // Tower stopping: the shellper keeps running.
+
+      // As Tower reconnects (rowReconnectAuth): keyed by the terminal id, told the row's shellper session id.
+      const after = new SessionManager({ socketDir, shellperScript, nodeExecutable: process.execPath });
+      const client = await after.reconnectSession(
+        terminalId, info.socketPath, info.pid, info.startTime,
+        { command: '/bin/cat', args: [], cwd: '/tmp', env, restartDelay: 100 },
+        { shellperSessionId: info.shellperSessionId, secret: info.secret },
+      );
+      expect(client).toBeInstanceOf(ShellperClient);
+      return { manager: after, info };
+    }
+
+    it('ends the shellper when asked by its shellper session id', async () => {
+      const { manager, info } = await reconnectedSession('shellper-2176', 'terminal-2176');
+
+      const ended = await manager.killSession('shellper-2176');
+
+      expect(pidAlive(info.pid)).toBe(false);
+      expect(ended).toBe(true);
+      expect(manager.holdsSession('terminal-2176')).toBe(false);
+    }, 20000);
+
+    it('reports false and signals nothing when no session is held under the id', async () => {
+      const { manager, info } = await reconnectedSession('shellper-2176b', 'terminal-2176b');
+      cleanupFns.push(async () => { await manager.killSession('terminal-2176b'); });
+
+      expect(await manager.killSession('no-such-session')).toBe(false);
+
+      expect(manager.holdsSession('terminal-2176b')).toBe(true);
+      expect(pidAlive(info.pid)).toBe(true);
+    }, 20000);
+  });
+
+  // Issue #2176, runnable in CI: the lookup alone, against an in-process
+  // shellper. Nothing is killed: the recorded pid is this test process.
+  describe('holdsSession of a reconnected session (Issue #2176)', () => {
+    it.skipIf(process.platform === 'win32')('finds the session by its terminal id and by its shellper session id', async () => {
+      const socketPath = path.join(socketDir, 'shellper-lookup.sock');
+      const shellper = new ShellperProcess(() => new MockPty(), socketPath, 100);
+      await shellper.start('/bin/bash', [], '/tmp', {}, 80, 24);
+      cleanupFns.push(() => shellper.shutdown());
+      const manager = new SessionManager({ socketDir, shellperScript: '/nonexistent/shellper.js', nodeExecutable: process.execPath });
+      cleanupFns.push(() => manager.shutdown());
+
+      const startTime = (await getProcessStartTime(process.pid))!;
+      const client = await manager.reconnectSession(
+        'terminal-x', socketPath, process.pid, startTime, undefined, { shellperSessionId: 'shellper-x', secret: null },
+      );
+      expect(client).toBeInstanceOf(ShellperClient);
+
+      expect(manager.holdsSession('terminal-x')).toBe(true);
+      expect(manager.holdsSession('shellper-x')).toBe(true);
+      expect(manager.holdsSession('no-such-session')).toBe(false);
+    });
+  });
+
   describe('killSession', () => {
     it('kills session and cleans up', async () => {
       // Create a shellper with MockPty

@@ -29,7 +29,7 @@ vi.mock('../servers/tower-instances.js', () => ({
   getKnownWorkspacePaths: vi.fn(() => []),
   getDirectorySuggestions: vi.fn(async () => []),
   launchInstance: vi.fn(),
-  killTerminalWithShellper: vi.fn(),
+  stopTerminal: vi.fn(async () => ({ found: true, notEndedPid: null })),
   stopInstance: vi.fn(),
   addArchitect: vi.fn(),
 }));

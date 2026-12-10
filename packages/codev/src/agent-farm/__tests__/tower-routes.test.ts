@@ -133,7 +133,7 @@ vi.mock('../servers/tower-instances.js', async (importOriginal) => ({
   getAllKnownWorkspacePaths: (...args: unknown[]) => mockGetAllKnownWorkspacePaths(...args),
   getDirectorySuggestions: vi.fn(async () => []),
   launchInstance: vi.fn(async () => ({ success: true })),
-  killTerminalWithShellper: vi.fn(async () => true),
+  stopTerminal: vi.fn(async () => ({ found: true, notEndedPid: null })),
   // Issue #1261: routes that need the instances module ask this first, so a
   // wired-up Tower is the default for every route test here.
   instancesReady: vi.fn(() => true),
@@ -2349,8 +2349,8 @@ describe('tower-routes', () => {
     const terminalId = 'term-123';
 
     it('removes terminal from both SQLite and in-memory registry on success', async () => {
-      const { killTerminalWithShellper } = await import('../servers/tower-instances.js');
-      (killTerminalWithShellper as any).mockResolvedValueOnce(true);
+      const { stopTerminal } = await import('../servers/tower-instances.js');
+      (stopTerminal as any).mockResolvedValueOnce({ found: true, notEndedPid: null });
 
       const req = makeReq('DELETE', `/api/terminals/${terminalId}`);
       const { res, statusCode } = makeRes();
@@ -2363,8 +2363,8 @@ describe('tower-routes', () => {
     });
 
     it('does not call cleanup functions when terminal not found', async () => {
-      const { killTerminalWithShellper } = await import('../servers/tower-instances.js');
-      (killTerminalWithShellper as any).mockResolvedValueOnce(false);
+      const { stopTerminal } = await import('../servers/tower-instances.js');
+      (stopTerminal as any).mockResolvedValueOnce({ found: false, notEndedPid: null });
 
       const req = makeReq('DELETE', `/api/terminals/${terminalId}`);
       const { res, statusCode } = makeRes();
@@ -2380,7 +2380,7 @@ describe('tower-routes', () => {
     // Answering 404 sent callers off hunting for a terminal that was there all
     // along; 503 + Retry-After tells them to try again instead.
     it('returns 503 rather than 404 when the instances module is not wired yet', async () => {
-      const { instancesReady, killTerminalWithShellper } = await import('../servers/tower-instances.js');
+      const { instancesReady, stopTerminal } = await import('../servers/tower-instances.js');
       (instancesReady as any).mockReturnValueOnce(false);
 
       const req = makeReq('DELETE', `/api/terminals/${terminalId}`);
@@ -2391,7 +2391,24 @@ describe('tower-routes', () => {
       expect(headers()['Retry-After']).toBe('1');
       expect(JSON.parse(body()).error).toBe('STARTING_UP');
       // And it must not have tried to kill anything on the way out.
-      expect(killTerminalWithShellper).not.toHaveBeenCalled();
+      expect(stopTerminal).not.toHaveBeenCalled();
+    });
+
+    // Issue #2176: a session process that outlived the kill is named in the answer, so the
+    // caller (afx cleanup) can say so; the terminal's state goes as on success.
+    it('answers 200 naming the session process when it was not seen to end', async () => {
+      const { stopTerminal } = await import('../servers/tower-instances.js');
+      (stopTerminal as any).mockResolvedValueOnce({ found: true, notEndedPid: 4242 });
+
+      const req = makeReq('DELETE', `/api/terminals/${terminalId}`);
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(req, res, makeCtx());
+
+      expect(statusCode()).toBe(200);
+      expect(JSON.parse(body())).toEqual({ sessionProcessNotEnded: { terminalId, pid: 4242 } });
+      const { deleteTerminalSession, removeTerminalFromRegistry } = await import('../servers/tower-terminals.js');
+      expect(deleteTerminalSession).toHaveBeenCalledWith(terminalId);
+      expect(removeTerminalFromRegistry).toHaveBeenCalledWith(terminalId);
     });
   });
 

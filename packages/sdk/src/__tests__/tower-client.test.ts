@@ -123,6 +123,33 @@ describe('TowerClient REST', () => {
     expect(await new TowerClient(opts(impl)).getOverview()).toBeNull();
   });
 
+  // Issue #2176: Tower answers 200 naming a session process it did not see end, 204 otherwise.
+  it('stopTerminal reports a session process Tower did not see end', async () => {
+    const notEnded = { terminalId: 't-1', pid: 4242 };
+    const { impl, calls } = jsonFetch(200, { sessionProcessNotEnded: notEnded });
+    const client = new TowerClient(opts(impl));
+    expect(await client.stopTerminal('t-1')).toEqual({ stopped: true, sessionProcessNotEnded: notEnded });
+    expect(calls[0].url).toBe('http://localhost:4100/api/terminals/t-1');
+    expect(calls[0].init!.method).toBe('DELETE');
+    expect(await client.killTerminal('t-1')).toBe(true);
+  });
+
+  it('stopTerminal: 204 is a plain stop, 404 is no stop', async () => {
+    expect(await new TowerClient(opts(jsonFetch(204, null).impl)).stopTerminal('t-1')).toEqual({ stopped: true });
+    expect(await new TowerClient(opts(jsonFetch(404, { error: 'NOT_FOUND' }).impl)).stopTerminal('t-1')).toEqual({ stopped: false });
+  });
+
+  it('deactivateWorkspace passes on the session processes Tower did not see end', async () => {
+    const notEnded = [{ terminalId: 'arch-1', pid: 4242, kind: 'architect', name: 'main' }];
+    const { impl } = jsonFetch(200, { success: true, stopped: [4242], sessionProcessesNotEnded: notEnded });
+    expect(await new TowerClient(opts(impl)).deactivateWorkspace('/w')).toEqual({
+      ok: true,
+      stopped: [4242],
+      error: undefined,
+      sessionProcessesNotEnded: notEnded,
+    });
+  });
+
   it('keeps the numeric-port constructor form working', async () => {
     const { impl } = jsonFetch(200, { status: 'healthy' });
     const client = new TowerClient(5000);
