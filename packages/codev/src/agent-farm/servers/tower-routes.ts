@@ -157,7 +157,7 @@ import {
   type MailScope,
 } from '../db/mailbox.js';
 import type { DbMailbox, MailboxReason } from '../db/types.js';
-import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
+import { formatVerdict, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 // Spec 1273 per-terminal submission lock. Originally the anti-fusion lock for the two
 // explicit human-bypass paths (escape + interrupt); since Issue #1365 the gated mailbox
 // delivery path takes it too, so it now serializes the whole write edge of a terminal.
@@ -3202,17 +3202,23 @@ async function handleSend(
   // Issue #2146: an ESC, or a ^C followed by the message and Enter, written into a screen only a
   // person answers would answer it for them (on the account dialog, Enter and Esc both end the
   // session). Refused unless the sender forces it, and only for a screen the gate names.
+  const screenAgent = { kind: agentKindOf(result.workspacePath, toAgent), scope: result.workspacePath };
+  const refuseKeys = (screen: RecognisedScreenDetail): void => {
+    ctx.log('WARN', `${escape ? 'Interrupt (ESC)' : 'Interrupt'} refused: ${from ?? 'unknown'} → ${toAgent} shows ${screen}`);
+    sendJson(res, 409, { error: DIALOG_SHOWING_ERROR, message: keysRefusedMessage(toAgent, screen, escape ? 'the ESC' : 'the interrupt', !escape) });
+  };
   if ((escape || interrupt) && !force) {
-    const screen = await readRecognisedScreen(session, {
-      kind: agentKindOf(result.workspacePath, toAgent),
-      scope: result.workspacePath,
-    });
+    const screen = await readRecognisedScreen(session, screenAgent);
     if (screen !== null) {
-      ctx.log('WARN', `${escape ? 'Interrupt (ESC)' : 'Interrupt'} refused: ${from ?? 'unknown'} → ${toAgent} shows ${screen}`);
-      sendJson(res, 409, { error: DIALOG_SHOWING_ERROR, message: keysRefusedMessage(toAgent, screen, escape ? 'the ESC' : 'the interrupt', !escape) });
+      refuseKeys(screen);
       return;
     }
   }
+  // The same check again INSIDE the per-terminal lock, right before the keys are written (CMAP,
+  // codex): the dialog can appear while the write waits behind another submission. Synchronous,
+  // so it reads the last parsed frame; bytes still being parsed show no screen, a window of one
+  // parse turn against a wait of up to the operator ceiling.
+  const screenAtWrite = (): RecognisedScreenDetail | null => (force ? null : peekRecognisedScreen(session, screenAgent));
 
   // Spec 1273: `escape` delivers a bare ESC keystroke and returns. Explicit human
   // bypass — no gate, no mailbox row. ESC ends the running turn so already-queued
@@ -3225,13 +3231,27 @@ async function handleSend(
     // (including a gated mailbox delivery, which now takes this same lock) so its ESC and
     // Enter can no longer truncate a delivery mid-pace, but only up to the wait ceiling.
     let escapeDegraded = false;
-    await submitToSession(result.terminalId, () => writeEscapeToSession(session, noEnter), undefined, {
-      waitCeilingMs: OPERATOR_SUBMIT_WAIT_CEILING_MS,
-      onCeilingExpired: (waitedMs) => {
-        escapeDegraded = true;
-        logCeilingExpired(ctx, 'ESC', toAgent, result.terminalId, waitedMs);
+    let refusedAt = null as RecognisedScreenDetail | null; // set in the locked write
+    await submitToSession(
+      result.terminalId,
+      () => {
+        refusedAt = screenAtWrite();
+        return refusedAt === null ? writeEscapeToSession(session, noEnter) : 0;
       },
-    });
+      undefined,
+      {
+        waitCeilingMs: OPERATOR_SUBMIT_WAIT_CEILING_MS,
+        onCeilingExpired: (waitedMs) => {
+          escapeDegraded = true;
+          logCeilingExpired(ctx, 'ESC', toAgent, result.terminalId, waitedMs);
+        },
+        wroteBytes: () => refusedAt === null,
+      },
+    );
+    if (refusedAt !== null) {
+      refuseKeys(refusedAt);
+      return;
+    }
     broadcastMessage({
       type: 'message',
       from: { project: path.basename(senderWorkspace), agent: from ?? 'unknown' },
@@ -3261,16 +3281,24 @@ async function handleSend(
   // WITHOUT the render-gate (the operator is looking at this terminal). A row is
   // still persisted and marked delivered for audit parity — every send is a row.
   if (interrupt) {
-    const row = enqueueMailbox(db, {
-      workspacePath: result.workspacePath,
-      toAgent,
-      body: message,
-      formattedMessage,
-      fromAgent: from ?? null,
-      fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
-      noEnter,
-      terminalId: result.terminalId,
-    });
+    // Issue #2146: the row is made and claimed INSIDE the lock, after the screen is read again
+    // there, so an interrupt refused at a dialog leaves no row claiming a delivery it never made.
+    let row = null as DbMailbox | null; // set in the locked write
+    let refusedAt = null as RecognisedScreenDetail | null; // set in the locked write
+    const claimRow = (): DbMailbox => {
+      const claimed = enqueueMailbox(db, {
+        workspacePath: result.workspacePath,
+        toAgent,
+        body: message,
+        formattedMessage,
+        fromAgent: from ?? null,
+        fromWorkspace: storedSenderWorkspace(sender, senderWorkspace),
+        noEnter,
+        terminalId: result.terminalId,
+      });
+      markMailboxDelivered(db, claimed.id);
+      return claimed;
+    };
     // Claim the row as delivered SYNCHRONOUSLY, before any await (CMAP round 2 — Codex): the
     // interrupt writes the message itself (a gate bypass), so the row must never be visible to
     // the mailbox drainer as `held`, or a concurrent backstop/scheduleDrain pass could gate-deliver
@@ -3282,7 +3310,8 @@ async function handleSend(
     // transactional, so a partial write may already have put bytes on the wire, and re-holding (the
     // alternative) would let the backstop gate-deliver a SECOND copy. Losing a crashed interrupt is
     // preferred over double-delivering it; `--interrupt` is the explicit human gate-bypass anyway.
-    markMailboxDelivered(db, row.id);
+    // (Issue #2146: both now run in `claimRow`, inside the locked write below, still with no await
+    // between them.)
     // Deliver the interrupt as ONE atomic critical section under the Spec 1273 per-terminal
     // submission lock (CMAP round 1 — Gemini/Codex/Claude): the Ctrl+C, its 100 ms settle, and
     // the message write all occur inside a single lock acquisition. Previously the \x03 + the
@@ -3308,6 +3337,9 @@ async function handleSend(
     await submitToSession(
       result.terminalId,
       () => {
+        refusedAt = screenAtWrite();
+        if (refusedAt !== null) return 0;
+        row = claimRow();
         session.write('\x03'); // Ctrl+C
         // Issue #1567: the same per-harness write strategy the gated path uses — an
         // interrupt to an opted-out harness must not be bracketed just because it bypassed
@@ -3332,8 +3364,15 @@ async function handleSend(
           degraded = true;
           logCeilingExpired(ctx, 'interrupt', toAgent, result.terminalId, waitedMs);
         },
+        wroteBytes: () => refusedAt === null,
       },
     );
+    if (refusedAt !== null) {
+      refuseKeys(refusedAt);
+      return;
+    }
+    if (row === null) throw new Error(`interrupt to ${toAgent}: its locked write ran without claiming its row`);
+    const delivered: DbMailbox = row;
     broadcastMessage({
       type: 'message',
       from: { project: path.basename(senderWorkspace), agent: from ?? 'unknown' },
@@ -3350,7 +3389,7 @@ async function handleSend(
       deferred: false,
       delivered: true,
       held: false,
-      mailboxId: row.id,
+      mailboxId: delivered.id,
       reason: null,
       detail: null,
       bodyLength,

@@ -3102,6 +3102,69 @@ describe('tower-routes', () => {
         expect(parsed.ok).toBe(true);
         expect(mockWrite.mock.calls[0][0]).toBe('\x1b');
       });
+
+      // CMAP (codex): the screen is read again inside the per-terminal lock, right before the
+      // write, so a dialog that appears while the keys wait behind another submission still stops
+      // them. The agent starts mid-turn (the recorded dialog lines quoted above its live composer,
+      // which the gate reads as a clean prompt), and the recorded dialog draws during the wait.
+      const fixture = (name: string) =>
+        fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'dialogs', name), 'utf8');
+
+      async function dialogDuringLockWait(options: Record<string, unknown>) {
+        const gateScreen = new SessionScreen(168, 83);
+        gateScreen.feed(fixture('claude-account-dialog-quoted-168x83.negative.txt'));
+        let preChecked!: () => void;
+        const preCheck = new Promise<void>((r) => { preChecked = r; });
+        const read = gateScreen.read.bind(gateScreen);
+        let reads = 0;
+        gateScreen.read = async () => {
+          const view = await read();
+          if (++reads === 1) preChecked();
+          return view;
+        };
+        const mockWrite = vi.fn();
+        const session = {
+          id: 'term-dialog', write: (data: string) => { mockWrite(data); return true; }, pid: 1234, status: 'running' as const,
+          writable: true, isUserIdle: () => true, composing: false, command: 'claude', launchArgs: [] as string[],
+          cwd: '/tmp/ws', gateScreen, lastDataAt: 0,
+        };
+        mockParseJsonBody.mockResolvedValue({ to: '2146', message: 'stop and report', workspace: '/tmp/ws', options });
+        mockResolveTarget.mockReturnValue({ terminalId: 'term-dialog', workspacePath: '/tmp/ws', agent: 'builder-bugfix-2146' });
+        mockGetTerminalManager.mockReturnValue({ getSession: () => session, listSessions: () => [] });
+
+        // Another submission holds the terminal's lock until released.
+        let releaseLock!: () => void;
+        const lockHeld = new Promise<void>((r) => { releaseLock = r; });
+        void submitToSession('term-dialog', () => 1, { sleep: () => lockHeld });
+
+        const { res, statusCode, body } = makeRes();
+        const handled = handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        await preCheck; // the screen was read before the lock: no dialog yet
+        gateScreen.feed(fixture('claude-account-dialog-168x83.txt'));
+        await read(); // the dialog is drawn and parsed while the keys wait
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        expect(mockWrite).not.toHaveBeenCalled();
+        releaseLock();
+        await handled;
+        return { status: statusCode(), parsed: JSON.parse(body()), mockWrite };
+      }
+
+      it('refuses an ESC when the dialog appears while it waits for the lock, and writes nothing', async () => {
+        const { status, parsed, mockWrite } = await dialogDuringLockWait({ escape: true });
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(mockWrite).not.toHaveBeenCalled();
+      });
+
+      it('refuses an interrupt the same way, and leaves no row claiming a delivery', async () => {
+        const rows = () => sendDbHolder.db.prepare('SELECT * FROM mailbox').all() as DbMailbox[];
+        const before = rows().length;
+        const { status, parsed, mockWrite } = await dialogDuringLockWait({ interrupt: true });
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(mockWrite).not.toHaveBeenCalled();
+        expect(rows().length).toBe(before);
+      });
     });
 
     it('leaves normal sends unaffected when escape is absent (Spec 1273 regression guard)', async () => {
