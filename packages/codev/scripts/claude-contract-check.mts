@@ -27,10 +27,11 @@
  *   status line with `thinking` and with tokens, the composer's rules, and the reply drawn on the
  *   normal screen below the turn's mark (Tower's own live card shows its text, and the recorded reply
  *   replaces it).
- * - `<system-reminder>` (R4.4): Claude Code still writes the tag (a record with none means it was renamed
- *   or moved, and Tower's stripping, which matches the exact tags, would strip nothing); in every text
- *   Tower passes (a user entry's, a tool result's) the tags balance as Tower's rule needs; and no
- *   reminder's words reach the stream.
+ * - `<system-reminder>` (R4.4): Claude Code still writes the tag, and in the texts Tower passes (a user
+ *   entry's, a tool result's): at least one of them holds a reminder, so the check has a sample (a tag
+ *   renamed only there would leave none, and Tower's stripping, which matches the exact tags, would
+ *   strip nothing); in every one the tags balance as Tower's rule needs; and no reminder's words reach
+ *   the stream.
  * Which entry types carry `permissionMode` is reported, not asserted (step 3 relies on it).
  *
  * It prints pass or fail per item with Claude Code's version, writes `contract-report.md` and
@@ -574,9 +575,10 @@ function passedTexts(entry: Json): string[] {
 /**
  * R4.4 and R11.1: Tower removes each `<system-reminder>` span from the texts it passes by those exact
  * tags, and withholds a text whose tags do not balance. A renamed tag would strip nothing and raise no
- * misfit, so: Claude Code must still write the tag (every session writes some, in entries Tower never
- * passes as well as in ones it does); every passed text holding it must balance by Tower's own rule; and
- * no reminder's words may reach the stream. Counts only in the report.
+ * misfit, so: Claude Code must still write the tag, and at least one text Tower passes must hold a
+ * reminder (a tag renamed only in those texts would leave none, and the rest would pass on nothing;
+ * entries Tower never passes do not count); every passed text holding it must balance by Tower's own
+ * rule; and no reminder's words may reach the stream. Counts only in the report.
  */
 function checkReminders(session: ClaudeSession, record: Json[]): void {
   const written = record.filter(entry => JSON.stringify(entry).includes(REMINDER_OPEN)).length;
@@ -593,8 +595,8 @@ function checkReminders(session: ClaudeSession, record: Json[]): void {
   const streamed = holding.filter(entry => entry.uuid !== '' && stream.includes(JSON.stringify(entry.uuid))).length;
   item(
     'system-reminder',
-    'Claude Code writes `<system-reminder>`; in the texts Tower passes its tags balance, and none of a reminder reaches the stream',
-    written > 0 && unbalanced === 0 && leaked === 0,
+    'Claude Code writes `<system-reminder>`, in texts Tower passes too; there its tags balance, and none of a reminder reaches the stream',
+    written > 0 && texts.length > 0 && words.length > 0 && unbalanced === 0 && leaked === 0,
     `${written} record entries hold the tag; ${texts.length} passed texts hold it (${unbalanced} unbalanced), in ${holding.length} entries, ${streamed} of them on the stream; ${words.length} reminders checked, ${leaked} on the stream`,
   );
 }
