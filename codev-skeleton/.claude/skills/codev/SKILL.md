@@ -114,6 +114,17 @@ pnpm -w run local-install   # packs both packages, installs globally, restarts T
 Tower is up; only the final restart causes downtime. **Do not stop Tower first**, and do not use
 `npm link` / `pnpm link` — it breaks global installs.
 
+It packs whatever `dist/` holds, so it first checks the build against the checkout (a stamp the
+build writes) and **refuses a stale build**, naming `pnpm build`: after a `git pull` without a
+build it would otherwise install the previous one under the same version string. Options, passed
+after `--` (`pnpm -w run local-install -- --prefix /tmp/codev-try`):
+
+- `--prefix <dir>`: install under `<dir>`, beside the installed Codev, and print the path of its
+  `codev`/`afx`. The Tower is not restarted (it does not run from `<dir>`) unless `--restart` is
+  also given. The uninstall-first step applies to that prefix only.
+- `--no-restart`: install without restarting the Tower.
+- `--allow-stale-build`: install a build that does not match the checkout, on purpose.
+
 **Native Windows:** pnpm runs `package.json` scripts through `cmd.exe`, which cannot run the
 `.sh` files that `build` and `local-install` invoke, so both fail with `'scripts' is not
 recognized as an internal or external command`. Point pnpm at Git Bash once:

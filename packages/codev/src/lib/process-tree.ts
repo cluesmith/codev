@@ -20,7 +20,7 @@
  *   no parent link leads to.
  */
 
-import { processes, type ProcessCensusEntry } from './platform/processes.js';
+import { processes, type ProcessCensusEntry, type StartTimeLookup } from './platform/processes.js';
 import type { JobResult } from './platform/windows/job-objects.js';
 
 /** A process recorded by a teardown snapshot. */
@@ -32,8 +32,10 @@ export interface TreeMember {
 
 /**
  * The processes a teardown targeted. On Windows, the root (when it was alive)
- * and every descendant the census showed before the kill. Empty on POSIX,
- * where the process group is the tracking mechanism.
+ * and every descendant the census showed before the kill. `killSessionTree`
+ * leaves it empty on POSIX, where the process group is the tracking mechanism;
+ * a caller may fill it there with processes outside the group that it also
+ * waits on (a shellper's PTY child runs in a session of its own: #2100).
  */
 export interface TreeSnapshot {
   rootPid: number;
@@ -120,6 +122,8 @@ export interface WaitForTreeExitOptions {
   pollMs?: number;
   /** Seam: liveness probe (`process.kill(pid, 0)` by default). */
   kill?: (pid: number, signal: 0) => void;
+  /** Seam (POSIX): a member's start time, to tell it from a process that reused its pid. */
+  startTime?: StartTimeLookup;
   /** Seam (Windows): fresh census for the final creation-time check. */
   census?: () => Promise<ProcessCensusEntry[]>;
 }
@@ -127,8 +131,10 @@ export interface WaitForTreeExitOptions {
 /**
  * Resolve true once the tree is gone, false when `timeoutMs` passes first.
  *
- * - POSIX: probes the process group (`process.kill(-rootPid, 0)`); the
- *   snapshot is unused.
+ * - POSIX: probes the process group (`process.kill(-rootPid, 0)`) and each
+ *   snapshot member (#2100). A member that still answers is checked against
+ *   its recorded start time about once a second, and at the deadline, so a pid
+ *   reused by an unrelated process is not waited on.
  * - Windows: probes each snapshot member. At the deadline, members that still
  *   answer are checked against a fresh census, so a pid reused by an unrelated
  *   process does not count as a survivor.

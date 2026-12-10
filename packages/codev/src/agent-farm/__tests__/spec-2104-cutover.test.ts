@@ -21,7 +21,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import type { AddressBookWorkspace, CutoverRequest, CutoverResponse, WorkspaceCopyOf } from '@cluesmith/codev-types';
+import type { AddressBookWorkspace, CutoverRequest, CutoverResponse, HeldStart, WorkspaceCopyOf } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { loadNodePty } from '../../terminal/node-pty-loader.js';
@@ -65,7 +65,7 @@ const { answerCutover, handleCutover } = await import('../servers/workspace-impo
 const { TUNNEL_PROXY_HEADER } = await import('../lib/tunnel-client.js');
 const { cutoverMessageText, CUTOVER_SENDER } = await import('../lib/workspace-import/first-message.js');
 const { initCron, shutdownCron, tick, runStartupTasksAtCutover } = await import('../servers/tower-cron.js');
-const { workspaceCutover, cutoverQuestion, startupLine, architectMessagesLine, SCHEDULE_TIMING_LINE } = await import('../commands/workspace-cutover.js');
+const { workspaceCutover, cutoverQuestion, startupLine, architectMessagesLine, liveArchitectsLines, SCHEDULE_TIMING_LINE } = await import('../commands/workspace-cutover.js');
 
 const SOURCE = { towerId: 'tower-0001', towerSlug: 'studio-mac', hostname: 'studio.example.invalid' };
 const COPY_OF: WorkspaceCopyOf = { ...SOURCE, exportedAt: '2026-12-01T10:00:00.000Z' };
@@ -339,7 +339,7 @@ interface Run {
   questions: string[];
 }
 
-function commandDeps(workspaces: AddressBookWorkspace[], opts: { interactive?: boolean; answer?: string; reply?: CutoverResponse; cwd?: string } = {}) {
+function commandDeps(workspaces: AddressBookWorkspace[], opts: { interactive?: boolean; answer?: string; reply?: CutoverResponse; cwd?: string; held?: HeldStart[] | null } = {}) {
   const run: Run = { lines: [], calls: [], questions: [] };
   const deps = {
     cwd: opts.cwd ?? ws,
@@ -357,6 +357,7 @@ function commandDeps(workspaces: AddressBookWorkspace[], opts: { interactive?: b
         startup: { started: ['boot', 'warm'] },
       };
     },
+    heldForSignIn: async () => (opts.held === undefined ? [] : opts.held),
     print: (line: string) => run.lines.push(line),
   };
   return { deps, run };
@@ -391,6 +392,19 @@ describe.skipIf(onWindows)('Spec 2104 C6: afx workspace cutover', () => {
       'Tower did not say whether it started the @startup cron tasks (it is older than this command); they run when Tower next starts.',
     );
     expect(SCHEDULE_TIMING_LINE).toContain('within a minute');
+  });
+
+  // Issue #2147: an architect Tower holds at the sign-in gate is not live.
+  it("says this side's architects held at the sign-in gate are not live", async () => {
+    const held: HeldStart[] = [{ agent: 'main', harness: 'claude', signInCommand: 'claude auth login', words: 'not signed in: run `claude auth login` on this machine' }];
+    const { deps, run } = commandDeps([listed(ws, COPY_OF)], { cwd: join(ws), held });
+    await workspaceCutover({ yes: true }, deps);
+    expect(run.lines.slice(-2)).toEqual([
+      "Until then, the original's architects are live. Here, Tower holds these until their harness is signed in:",
+      "  Architect 'main': not signed in: run `claude auth login` on this machine.",
+    ]);
+    expect(liveArchitectsLines(null)).toEqual(["Until then, both sides' architects are live."]);
+    expect(liveArchitectsLines([])).toEqual(["Until then, both sides' architects are live."]);
   });
 
   it('says which architects were told: none, its one architect, or each of several', () => {

@@ -331,6 +331,15 @@ export interface WorktreeUsersRead {
 }
 
 /**
+ * The process table as the verdict reads it (strict, with its limit): cleanup records the session
+ * it is about to stop from it (#2100).
+ */
+export function readCensus(deps: Partial<VerdictDeps> = {}): Promise<ProcessCensusEntry[]> {
+  const merged = { ...defaultDeps(), ...deps };
+  return withTimeLimit(merged.strictCensus(merged.processReadLimitMs), merged.processReadLimitMs);
+}
+
+/**
  * Part 3's process read on its own, with the verdict's strict reads and limits: cleanup's
  * re-check before removal reads it again, and `--keep-worktree` takes the shellpers to stop
  * from it.
