@@ -62,3 +62,23 @@ committed and pushed on the PR branch, shown by `porch status`); with no ask, `p
 verify writes `phase: verified` + `verify_skip_reason: "not requested"` and never touches the
 gate. Changed: Desired State 3, the options table's (a) cells, Approach 1, the contracts preamble,
 contracts 6 and 10, S9 (+ new S9a-c), S17, OQ1 (resolved), tests 11/11a, one Risks row.
+
+## 2026-12-10 — Plan
+
+Wrote `codev/plans/1229-porch-terminal-state-protocol-.md`: nine phases, one commit each —
+(1) base guard + push remote + real-git test opt-in (`CODEV_PORCH_TEST_REAL_IO=1`, since the VITEST
+short-circuit would make every git-effect criterion pass vacuously); (2) `GateStatus.pr`, one
+`requestGate` for all five request sites, pure `lib/pr-state.ts` (contract 2 incl. the 5-min
+margin) + `lib/pr-state-read.ts`; (3) `porch pending`/`status`; (4) overview overlay with a
+per-Tower PR-state cache, `afx status`, machine read, doctor bound; (5) BuilderCard + attention
+list (S20) + one Playwright test; (6) head-bound merge task, presets, `--merged` no-op, post-merge
+notice on stderr; (7) SPIR/ASPIR verify before merge + `porch verify --ask` + six-protocol
+scratch-repo e2e with a fake `sh` forge; (8) `porch repair`; (9) one `protocols/merge-last.md`
+partial included by all six protocol.md in both trees, roles, prompts, skills (+ hash regen).
+Plan-level choices flagged for review: `-u` only when the branch has no upstream (avoids
+rewriting a fork's `branch.<b>.remote`); contract 11 read narrowly (a linked open PR lists on
+unaffiliated terms only when it is not the PR the builder's `pr` gate decides — the literal
+reading would list every PR under CMAP, undoing #927); repair fetches with
+`--refmap= --no-write-fetch-head` so the dry run moves no ref (S14 vs "after a fetch").
+Architect's contract-10 note is in phase 9 (when to ask: "the change's real test is the human's
+own use of it: something they see or operate").
