@@ -1,7 +1,7 @@
 id: bugfix-2221
 title: tower-s-reconcile-signals-a-re
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-11T12:56:19.247Z'
-updated_at: '2026-12-11T15:40:50.584Z'
+updated_at: '2026-12-11T15:40:56.235Z'
 pr_history:
   - phase: pr
     pr_number: 2222
