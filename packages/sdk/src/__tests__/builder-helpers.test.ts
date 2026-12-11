@@ -23,6 +23,7 @@ import {
   launchLabel,
   launchProgram,
   launchTag,
+  launchWord,
 } from '../builder-helpers.js';
 import { NO_INPUT_BOX_SCREEN, NO_INPUT_BOX_SUMMARY } from '../hold-verdict.js';
 import type { AttentionSummary } from '../builder-helpers.js';
@@ -733,21 +734,39 @@ describe('launchLabel (Spec 2178 R7)', () => {
   });
 });
 
-describe('launchTag (Issue #2226)', () => {
+describe('launchTag (Issue #2226, #2229)', () => {
   const tag = (agent: Parameters<typeof launchLabel>[0]) => launchTag(launchLabel(agent))?.name;
 
-  it('gives no tag for the ordinary: unrecorded, the default, or nothing served', () => {
+  it('gives no tag where there is no record: unrecorded, or nothing served', () => {
     expect(tag({ profile: null, harness: null, launchUnreadable: null })).toBeUndefined();
-    expect(tag({ profile: 'default', harness: 'claude' })).toBeUndefined();
-    expect(tag({ profile: 'default', harness: null })).toBeUndefined();
     expect(tag({})).toBeUndefined();
     expect(launchTag(undefined)).toBeNull();
   });
 
-  it('gives the label of a named profile, a one-off and an unreadable record', () => {
+  it('tags every agent with a record: the default, a named profile, a one-off, an unreadable record', () => {
+    expect(tag({ profile: 'default', harness: 'claude' })).toBe('default');
+    expect(tag({ profile: 'default', harness: null })).toBe('default');
     expect(tag({ profile: 'codex-high', harness: 'codex' })).toBe('codex-high');
     expect(tag({ profile: 'one-off', harness: 'agy' })).toBe('one-off');
     expect(tag({ profile: null, harness: null, launchUnreadable: 'not JSON' })).toBe('unreadable');
+  });
+});
+
+describe('launchWord: a text-only place (Issue #2226)', () => {
+  const word = (agent: Parameters<typeof launchLabel>[0]) => launchWord(launchLabel(agent));
+
+  it('names a profile someone chose, a one-off and an unreadable record', () => {
+    expect(word({ profile: 'codex-high', harness: 'codex' })).toBe('codex-high');
+    expect(word({ profile: 'one-off', harness: 'agy' })).toBe('one-off');
+    expect(word({ profile: null, harness: null, launchUnreadable: 'not JSON' })).toBe('unreadable');
+  });
+
+  it('names neither the default nor an unrecorded agent, and nothing for nothing served', () => {
+    expect(word({ profile: 'default', harness: 'claude' })).toBeNull();
+    expect(word({ profile: 'default', harness: null })).toBeNull();
+    expect(word({ profile: null, harness: null, launchUnreadable: null })).toBeNull();
+    expect(word({})).toBeNull();
+    expect(launchWord(undefined)).toBeNull();
   });
 });
 
@@ -774,8 +793,15 @@ describe('launchTag: the program icon (Issue #2229)', () => {
   it('gives any other program the generic icon, named by its harness', () => {
     expect(icon({ profile: 'oc', harness: 'opencode' })).toEqual(['other', 'opencode (profile oc · opencode)']);
     expect(icon({ profile: 'bot', harness: 'my-harness' })).toEqual(['other', 'my-harness (profile bot · my-harness)']);
-    // A record Codev writes always names the harness of a profile; one that names none still reads.
-    expect(icon({ profile: 'bot', harness: null })).toEqual(['other', 'another program (profile bot · (none named))']);
+  });
+
+  it('marks the default with its program, like any profile (the owner\'s ruling)', () => {
+    expect(icon({ profile: 'default', harness: 'claude' })).toEqual(['claude-code', 'Claude Code (profile default · claude)']);
+    expect(icon({ profile: 'default', harness: 'codex' })).toEqual(['codex', 'Codex (profile default · codex)']);
+  });
+
+  it('gives a default whose command names no harness the generic icon, saying its program is not named', () => {
+    expect(icon({ profile: 'default', harness: null })).toEqual(['other', 'Unnamed program (profile default · (none named))']);
   });
 
   it('marks an unreadable record with the warning, saying why, never with a program', () => {
@@ -783,9 +809,8 @@ describe('launchTag: the program icon (Issue #2229)', () => {
       .toEqual(['unreadable', 'launch record unreadable: not JSON']);
   });
 
-  it('gives no icon where there is no tag: unrecorded, the default, or nothing served', () => {
+  it('gives no icon where there is no record: unrecorded, or nothing served', () => {
     expect(icon({ profile: null, harness: null, launchUnreadable: null })).toBeNull();
-    expect(icon({ profile: 'default', harness: 'codex' })).toBeNull();
     expect(icon({})).toBeNull();
   });
 });

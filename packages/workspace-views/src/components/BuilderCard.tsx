@@ -141,7 +141,7 @@ export function BuilderCard({ builder, onOpen, architectCount = 0 }: BuilderCard
   // pre-823 (no extra DOM, per baked decision 2b).
   const showAttribution = architectCount > 1 && !!builder.spawnedByArchitect;
   // Spec 2178 (R7): the profile it was started on, in the cell's title; nothing from a Tower that
-  // serves none. Issue #2226: tagged only when it is out of the ordinary; #2229: with its program's icon.
+  // serves none. Issue #2229: tagged with its program's icon whenever it has a record.
   const launch = launchLabel(builder);
   const launchTitle = launch ? `Profile: ${launch.full}` : undefined;
   const tag = launchTag(launch);

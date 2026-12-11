@@ -37,7 +37,7 @@ export function ArchitectTabStrip({ tabs, activeTabId, onSelectTab, onRequestRem
   return (
     <div className="architect-tab-strip tab-bar" role="tablist" aria-label="Architect tabs">
       {tabs.map(tab => {
-        // Issue #2226: tagged only when it was started on something out of the ordinary.
+        // Issue #2229: tagged with its program's icon whenever it has a launch record.
         const tag = launchTag(tab.launch);
         return (
         <button

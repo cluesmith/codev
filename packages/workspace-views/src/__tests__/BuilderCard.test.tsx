@@ -318,20 +318,26 @@ describe('BuilderCard — the profile it was started on (Spec 2178 R7)', () => {
     }
   });
 
-  it('tags neither a builder on the default nor an unrecorded one: the cell\'s title says it (#2226)', () => {
-    for (const [launch, title] of [
-      [{ profile: 'default', harness: null }, 'Profile: default · (none named)'],
-      [{ profile: 'default', harness: 'claude' }, 'Profile: default · claude'],
-      [{ profile: null, harness: null, launchUnreadable: null }, 'Profile: unrecorded'],
-    ] as const) {
-      renderBuilder({ builder: makeBuilder(launch) });
-      expect(document.querySelector('.builder-profile')).toBeNull();
-      expect(screen.queryByRole('img')).toBeNull();
-      const cell = document.querySelector('.builder-col-id');
-      expect(cell?.textContent).toBe('#823');
-      expect(cell?.getAttribute('title')).toBe(title);
-      cleanup();
-    }
+  it('tags no unrecorded builder: the cell\'s title says it', () => {
+    renderBuilder({ builder: makeBuilder({ profile: null, harness: null, launchUnreadable: null }) });
+    expect(document.querySelector('.builder-profile')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    const cell = document.querySelector('.builder-col-id');
+    expect(cell?.textContent).toBe('#823');
+    expect(cell?.getAttribute('title')).toBe('Profile: unrecorded');
+  });
+
+  it('marks a builder on the default with its program, like any profile (the owner\'s ruling, #2229)', () => {
+    renderBuilder({ builder: makeBuilder({ profile: 'default', harness: 'claude' }) });
+    expect(screen.getByRole('img', { name: 'Claude Code (profile default · claude)' }).className)
+      .toBe('builder-profile launch-icon launch-icon--claude-code');
+    expect(document.querySelector('.builder-col-id')?.getAttribute('title')).toBe('Profile: default · claude');
+    cleanup();
+
+    // A default whose command names no harness: which program it runs is not known.
+    renderBuilder({ builder: makeBuilder({ profile: 'default', harness: null }) });
+    expect(screen.getByRole('img', { name: 'Unnamed program (profile default · (none named))' }).className)
+      .toBe('builder-profile launch-icon launch-icon--other');
   });
 
   it('marks a one-off with its program, and a builder whose record could not be read with a warning', () => {

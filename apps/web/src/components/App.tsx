@@ -328,9 +328,8 @@ export function App() {
     setCollapsedPane(collapsedPane === 'left' ? null : 'right');
   };
 
-  // Spec 2178 (R7): one architect has no tab strip, so the profile it was started on shows in its
-  // toolbar, when it is out of the ordinary (Issue #2226), as its program's icon (Issue #2229);
-  // several show theirs in their tabs.
+  // Spec 2178 (R7): one architect has no tab strip, so the program it was started on shows in its
+  // toolbar, as an icon, whenever it has a record (Issue #2229); several show theirs in their tabs.
   const soloLaunch = architectTabs.length === 1 ? launchTag(architectTab?.launch) : null;
 
   // Left button: visible when architect is visible (not collapsed)

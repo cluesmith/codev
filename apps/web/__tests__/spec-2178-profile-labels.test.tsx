@@ -2,9 +2,9 @@
  * Spec 2178 (R7): the dashboard's architect list shows the profile each architect was started on.
  * Several architects: in each tab, with the profile and its harness in the tab's title. One
  * architect (no tab strip): in its terminal toolbar. An architect from a Tower that serves no launch
- * fields renders as before. Issue #2226: one on the workspace default, or started before profiles,
- * carries no tag. Issue #2229: a tag is the icon of the program the architect runs, its words in the
- * icon's title and accessible name.
+ * fields renders as before; one started before profiles carries no tag. Issue #2229: the tag is the
+ * icon of the program the architect runs, its words in the icon's title and accessible name, on
+ * every architect with a record, the workspace default included (the owner's ruling).
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
@@ -118,9 +118,17 @@ describe('App: architect profiles (Spec 2178 R7)', () => {
     expect(label?.classList.contains('launch-icon--other')).toBe(true);
   });
 
-  it('N=1: an architect on the default, or an unrecorded one, carries no tag (#2226)', () => {
+  it('N=1: an architect on the default carries its program\'s icon; an unrecorded one carries none (#2229)', () => {
+    showArchitects([archEntry('main', 'term-main', { profile: 'default', launchHarness: 'claude', harness: 'claude', launchUnreadable: null })]);
+    expect(screen.getByRole('img', { name: 'Claude Code (profile default · claude)' }).className)
+      .toBe('architect-profile launch-icon launch-icon--claude-code');
+    expect(screen.queryByText('default')).toBeNull();
+    cleanup();
+
+    // A default whose command names no harness: the generic icon, never a guess at the program.
     showArchitects([archEntry('main', 'term-main', { profile: 'default', launchHarness: null, harness: 'claude', launchUnreadable: null })]);
-    expect(document.querySelector('.architect-profile')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Unnamed program (profile default · (none named))' }).className)
+      .toBe('architect-profile launch-icon launch-icon--other');
     cleanup();
 
     showArchitects([archEntry('main', 'term-main', { profile: null, launchHarness: null, harness: null, launchUnreadable: null })]);
@@ -144,7 +152,7 @@ describe('App: architect profiles (Spec 2178 R7)', () => {
     expect(document.querySelector('.architect-profile')).toBeNull();
   });
 
-  it('N>1: each tab shows its architect\'s program icon when it is out of the ordinary, and both values in its title', () => {
+  it('N>1: each tab with a record shows its architect\'s program icon, and both values in its title', () => {
     showArchitects([
       archEntry('main', 'term-main', { profile: 'default', launchHarness: 'claude', harness: 'claude', launchUnreadable: null }),
       archEntry('review', 'term-review', { profile: 'agy', launchHarness: 'agy', harness: 'agy', launchUnreadable: null }),
@@ -153,7 +161,7 @@ describe('App: architect profiles (Spec 2178 R7)', () => {
     ]);
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((t) => [t.querySelector('.tab-label')?.textContent, t.querySelector('.tab-profile')?.getAttribute('aria-label'), t.getAttribute('title')])).toEqual([
-      ['main', undefined, 'main: profile default · claude'],
+      ['main', 'Claude Code (profile default · claude)', 'main: profile default · claude'],
       ['review', 'Gemini (profile agy · agy)', 'review: profile agy · agy'],
       ['older', undefined, 'older: profile unrecorded'],
       ['broken', 'launch record unreadable: the architect rows could not be read: locked', 'broken: profile launch record unreadable: the architect rows could not be read: locked'],

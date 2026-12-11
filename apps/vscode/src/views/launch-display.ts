@@ -2,8 +2,9 @@
  * Spec 2178 (R7): what an agent was started on, as the sidebar shows it on every builder and
  * architect row: the profile's name in the row's description when it is out of the ordinary
  * (Issue #2226: not `default`, nor `unrecorded`), and the profile with its harness in its tooltip.
- * The dashboard shows the same tag as its program's icon (Issue #2229); a tree row's description
- * holds text only, and its icon is the row's state, so here the tag stays the profile's name.
+ * The dashboard marks every recorded agent, `default` included, with its program's icon (Issue
+ * #2229); a tree row's description holds text only, and its icon is the row's state, so here the
+ * tag stays the profile's name, and only where it is out of the ordinary (the sdk's `launchWord`).
  * Kept free of any `vscode` import so it is unit-tested under vitest.
  *
  * The words come from the sdk's `launchLabel`, which the web dashboard and `afx status` also use.
@@ -11,7 +12,7 @@
  */
 
 import type { AgentLaunchFields } from '@cluesmith/codev-types';
-import { launchLabel, launchTag } from '@cluesmith/codev-sdk/builder-helpers';
+import { launchLabel, launchWord } from '@cluesmith/codev-sdk/builder-helpers';
 
 /**
  * A row's description with the agent's profile name first: `codex`, `codex · 2 held`, or the
@@ -19,7 +20,7 @@ import { launchLabel, launchTag } from '@cluesmith/codev-sdk/builder-helpers';
  * Undefined when there is neither.
  */
 export function withLaunchDescription(agent: AgentLaunchFields, description?: string): string | undefined {
-  const parts = [launchTag(launchLabel(agent))?.name, description].filter((part): part is string => !!part);
+  const parts = [launchWord(launchLabel(agent)), description].filter((part): part is string => !!part);
   return parts.length > 0 ? parts.join(' · ') : undefined;
 }
 

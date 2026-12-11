@@ -241,20 +241,31 @@ export interface LaunchTag extends LaunchLabel {
 }
 
 /**
- * Issue #2226: what a compact place (an architect's tab, the terminal toolbar, a builder's row) tags an
- * agent with: its {@link LaunchLabel} when that says something out of the ordinary (a profile someone
- * chose, a one-off, or a record that could not be read), else null, and the place shows no tag.
- * Started before profiles (`unrecorded`) or on the workspace's own command (`default`) is ordinary:
- * the hover title and `afx status` say it. Issue #2229: the tag is the icon of the program it runs.
+ * What a compact place (an architect's tab, the terminal toolbar, a builder's row) tags an agent
+ * with: the icon of the program it runs, for every agent with a record, the workspace's `default`
+ * included (Issue #2229, the owner's ruling); a warning for a record that could not be read; null,
+ * and no tag, for an agent started before profiles (`unrecorded`) or one a Tower that predates the
+ * fields serves. The hover title and `afx status` say the rest.
  */
 export function launchTag(label: LaunchLabel | null | undefined): LaunchTag | null {
   if (!label || label.kind === 'unrecorded') return null;
   if (label.kind === 'unreadable') return { ...label, icon: 'unreadable', iconLabel: label.full };
-  if (label.name === 'default') return null;
-  // A record always names the harness of a profile or a one-off; only a `default` may name none.
+  // Only a `default` whose command names no harness has none: which program that command runs is
+  // not known, so it gets the generic icon and says so, never a guess.
   const icon = label.harness === null ? 'other' : launchProgram(label.harness);
-  const program = icon === 'other' ? (label.harness ?? 'another program') : PROGRAM_NAMES[icon];
+  const program = icon !== 'other' ? PROGRAM_NAMES[icon] : (label.harness ?? 'Unnamed program');
   return { ...label, icon, iconLabel: `${program} (profile ${label.full})` };
+}
+
+/**
+ * The tag a text-only place shows (the VS Code tree's row description, which holds no icon): the
+ * profile's name where it is out of the ordinary, a profile someone chose, a one-off or `unreadable`;
+ * null for `default` and `unrecorded`, whose words take room and say nothing (Issue #2226). Issue
+ * #2229's icon for every recorded agent is for places that can draw one.
+ */
+export function launchWord(label: LaunchLabel | null | undefined): string | null {
+  const tag = launchTag(label);
+  return tag === null || (tag.kind === 'recorded' && tag.name === 'default') ? null : tag.name;
 }
 
 /** The classifier states that mean "the human's move". */

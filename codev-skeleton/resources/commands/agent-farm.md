@@ -674,11 +674,12 @@ An agent started before profiles shows no profile in `afx status`. It starts nex
 workspace default, says so in one line, and is recorded from then on. `afx status` warns under an
 architect this would move to another program.
 
-The dashboard marks an agent on a profile or a one-off with a small icon for its program, after
-its tab's or row's name: a prompt `>_` for Claude Code, an open book for Codex, the twins' sign
-for Gemini (agy), a hexagon for any other, and a warning sign for a record that cannot be read.
-Hovering the icon names the program, the profile and the harness. An agent on the default, or
-started before profiles, has no icon.
+The dashboard marks every agent with a record, the default included, with a small icon for its
+program, after its tab's or row's name: a prompt `>_` for Claude Code, an open book for Codex, the
+twins' sign for Gemini (agy), a hexagon for any other (or a default whose command names no
+harness), and a warning sign for a record that cannot be read. Hovering the icon names the
+program, the profile and the harness. An agent started before profiles has no icon. The VS Code
+sidebar, whose rows hold text, names a profile only when it is not the default.
 
 #### The listing
 

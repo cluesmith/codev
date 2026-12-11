@@ -37,3 +37,17 @@ Verification so far:
 - porch's tests check caught the afx skill edit: regenerated `shipped-skill-hashes.ts`.
 - porch checks passed (build, codev tests). Merged origin/main (#2227) at the architect's ask:
   clean, no conflict with this work.
+
+## 2026-12-11 — the owner's ruling: every recorded agent
+
+RULED main-241 "every" (relayed by the architect): the icon shows on every agent with a launch
+record, the workspace default included; unrecorded still shows nothing.
+- `launchTag` no longer returns null for `default`. A default naming no harness gets the generic
+  hexagon, called `Unnamed program (profile default · (none named))`: its program is not known,
+  and the icon does not guess (Tower drives such a command with the Claude harness, which is how it
+  talks to it, not what it is).
+- The VS Code tree has no icon to show, so its word comes from a new sdk `launchWord`, which still
+  never writes `default` or `unrecorded` (#2226's removal stands there): my call, reported.
+- Tests and the e2e suite updated (default tabs as wide as a named profile's on the same program;
+  unrecorded as narrow as an older Tower's); screenshots regenerated with default agents in tabs,
+  toolbar and builder rows, at 390×844 and 1440×900. 9/9 e2e, all unit suites pass.
