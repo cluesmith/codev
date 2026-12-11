@@ -164,16 +164,16 @@ function conversationControl(tab: Locator): Locator {
 }
 
 test.describe('the real-Tower criteria', () => {
-  test('SC1.4: the view on a Claude Code architect, a second architect and a builder; none on a shell or a codex agent', async ({ browser }) => {
+  test('SC1.4: the view on a Claude Code architect, a second architect and a builder once each is flipped; none on a shell or a codex agent', async ({ browser }) => {
     await runPane(browser, MAIN, {
       name: 'SC1.4',
       async run(driver) {
         resetFixtures();
         await driver.setSetting('on');
         await driver.openPage([
-          { id: 'architect', harness: 'claude', pane: 'left', entries: [prompt('The main architect is asked')] },
-          { id: 'second', harness: 'claude', pane: 'left', entries: [prompt('The second architect is asked')] },
-          { id: 'builder-claude', harness: 'claude', pane: 'right', entries: [prompt('The builder is asked')] },
+          { id: 'architect', harness: 'claude', pane: 'left', entries: [prompt('The main architect is asked')], flipped: true },
+          { id: 'second', harness: 'claude', pane: 'left', entries: [prompt('The second architect is asked')], flipped: true },
+          { id: 'builder-claude', harness: 'claude', pane: 'right', entries: [prompt('The builder is asked')], flipped: true },
           { id: 'builder-codex', harness: 'codex', pane: 'right' },
           { id: 'shell', harness: null, kind: 'shell', pane: 'right' },
         ], HERE);
@@ -214,7 +214,7 @@ test.describe('the real-Tower criteria', () => {
         await expect(tab.locator('.cv-view')).toHaveCount(0);
         const sentBefore = MAIN.standIn.bytesSent();
         const started = Date.now();
-        await driver.setSetting('on');
+        await conversationControl(tab).click();
         await expect(tab.locator('.cv-list > article')).toHaveCount(300, { timeout: 2_000 });
         const elapsed = Date.now() - started;
         const sent = MAIN.standIn.bytesSent() - sentBefore;
@@ -233,8 +233,8 @@ test.describe('the real-Tower criteria', () => {
         resetFixtures();
         await driver.setSetting('on');
         await driver.openPage([
-          { id: 'builder-a', harness: 'claude', pane: 'right', entries: [prompt('Builder A is asked')] },
-          { id: 'builder-b', harness: 'claude', pane: 'right', entries: [prompt('Builder B is asked')] },
+          { id: 'builder-a', harness: 'claude', pane: 'right', entries: [prompt('Builder A is asked')], flipped: true },
+          { id: 'builder-b', harness: 'claude', pane: 'right', entries: [prompt('Builder B is asked')], flipped: true },
         ], HERE);
         for (const id of ['builder-a', 'builder-b']) {
           await driver.showTab(id);
@@ -327,7 +327,7 @@ test.describe('the real-Tower criteria', () => {
 
         // The phone shows the terminal, whose size no window holds: sized once, to the phone.
         expect((await driver.terminalViewers()).holder).toBeNull();
-        await phone.locator('.cv-header').getByRole('button', { name: 'Terminal', exact: true }).click();
+        await phone.getByRole('button', { name: 'Conversation view', exact: true }).click();
         await expect(phone.locator('.cv-view')).toBeHidden();
         await expect(phone.locator('.agent-pane-terminal-covered')).toHaveCount(0);
         const shown = await settled();
@@ -441,6 +441,78 @@ test.describe('the real-Tower criteria', () => {
           await driver.open(everyKindSession());
           await driver.page.waitForTimeout(500);
           await driver.page.screenshot({ path: path.join(dir!, `conversation-view-${viewport.width}x${viewport.height}.png`) });
+        },
+      }, viewport);
+    }
+  });
+
+  test('Issue #2226: screenshots of tabs not flipped, one flipped beside one not, and the icon\'s panel, beside architects started before profiles, at 1280×800 and 390×844', async ({ browser }) => {
+    const dir = process.env.CONVERSATION_SCREENSHOTS;
+    test.skip(dir === undefined || dir === '', 'CONVERSATION_SCREENSHOTS=<dir> writes them');
+    for (const viewport of [DESKTOP, PHONE]) {
+      await runPane(browser, MAIN, {
+        name: 'Issue #2226',
+        async run(driver) {
+          resetFixtures();
+          // As before anyone flips a tab: the view's setting off.
+          await driver.setSetting('off');
+          // As a Tower serves agents started before profiles.
+          await driver.page.route('**/api/state', async route => {
+            const response = await route.fetch();
+            const state = await response.json() as { architects: object[] };
+            for (const architect of state.architects) Object.assign(architect, { profile: null, launchHarness: null, launchUnreadable: null });
+            await route.fulfill({ response, json: state });
+          });
+          await driver.openPage([
+            ...['architect', 'review', 'design', 'docs'].map(id => ({ id, harness: 'claude' as const, pane: 'left' as const, entries: everyKindSession() })),
+            { id: 'builder', harness: 'claude', pane: 'right', entries: everyKindSession() },
+          ], HERE);
+          const { page } = driver;
+          const size = `${viewport.width}x${viewport.height}`;
+          const file = (name: string) => path.join(dir!, `${name}-${size}.png`);
+          const shot = async (name: string) => {
+            await page.waitForTimeout(500);
+            await page.screenshot({ path: file(name) });
+          };
+          const architect = driver.tab('architect');
+          const builder = driver.tab('builder');
+          await driver.writeTerminal('architect', 'An invented line on the architect\'s terminal.\r\n> ');
+          await driver.writeTerminal('builder', 'An invented line on the builder\'s terminal.\r\n> ');
+          await driver.showTab('architect');
+          await expectTerminal(architect);
+          await expectTerminal(builder);
+          await expect(page.getByText('unrecorded')).toHaveCount(0);
+          await shot('not-flipped');
+
+          // One click on the architect's icon: its conversation, and no other tab's.
+          await conversationControl(architect).click();
+          await expectConversation(architect);
+          await expectTerminal(builder);
+          await expect(page.locator('.cv-view')).toHaveCount(1);
+          await shot('flipped');
+          if (viewport.touch) {
+            // The builder's tab on the same phone, still its terminal; then the two side by side.
+            await driver.showTab('builder');
+            await expectTerminal(builder);
+            await shot('other-tab-not-flipped');
+            const pair = await browser.newPage({ viewport: { width: viewport.width * 2 + 24, height: viewport.height } });
+            const inline = (name: string) => `data:image/png;base64,${readFileSync(file(name)).toString('base64')}`;
+            await pair.setContent(`<body style="margin:0;display:flex;gap:24px;background:#888"><img src="${inline('flipped')}"><img src="${inline('other-tab-not-flipped')}"></body>`);
+            await pair.screenshot({ path: file('two-tabs-one-flipped') });
+            await pair.close();
+            await driver.showTab('architect');
+          } else {
+            await page.screenshot({ path: file('two-tabs-one-flipped') });
+          }
+
+          // The panel, from the conversation's side; then back to the terminal.
+          await conversationControl(architect).click({ button: 'right' });
+          await shot('panel');
+          await page.keyboard.press('Escape');
+          await conversationControl(architect).click();
+          await expectTerminal(architect);
+          await shot('flipped-back');
+          await page.unrouteAll({ behavior: 'wait' });
         },
       }, viewport);
     }

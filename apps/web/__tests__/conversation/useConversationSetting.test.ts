@@ -153,4 +153,12 @@ describe('turning it on and off', () => {
     expect(await store.set('on')).toBe(false);
     expect(store.snapshot()).toMatchObject({ value: 'off', writing: false, error: 'Turning the conversation view on: Tower answered 500' });
   });
+
+  it('a write Tower answers with the other value says so (#2226)', async () => {
+    const { store } = storeWith(async () => 'off', async () => 'off');
+    store.start();
+    await vi.waitFor(() => expect(store.snapshot().value).toBe('off'));
+    expect(await store.set('on')).toBe(false);
+    expect(store.snapshot()).toMatchObject({ value: 'off', writing: false, error: 'Turning the conversation view on: Tower kept it off' });
+  });
 });

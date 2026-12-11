@@ -31,6 +31,8 @@ const tabs = JSON.parse(new URLSearchParams(window.location.search).get('tabs') 
 function Pane({ pane, setting }: { pane: 'left' | 'right'; setting: ConversationSetting }) {
   const mine = tabs.filter(tab => tab.pane === pane);
   const [active, setActive] = useState(mine[0]?.id ?? null);
+  // A phone has one pane.
+  if (mine.length === 0 && window.innerWidth <= 768) return null;
   return (
     <section aria-label={`${pane} pane`} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', borderLeft: pane === 'right' ? '1px solid var(--border-color)' : undefined }}>
       <div role="tablist" aria-label={`${pane} tabs`} style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: 4 }}>

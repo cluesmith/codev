@@ -22,16 +22,17 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import path from 'node:path';
 import type { Browser, BrowserContext, Locator, Page, WebSocket } from '@playwright/test';
 import type { ConversationEntry, TerminalViewersReport } from '@cluesmith/codev-types';
-import type {
-  AgentState,
-  ConversationDriver,
-  LiveCapture,
-  PaneDriver,
-  PaneTab,
-  Place,
-  StreamCounts,
-  TerminalTraffic,
-  Viewport,
+import {
+  rememberFlipped,
+  type AgentState,
+  type ConversationDriver,
+  type LiveCapture,
+  type PaneDriver,
+  type PaneTab,
+  type Place,
+  type StreamCounts,
+  type TerminalTraffic,
+  type Viewport,
 } from '../../../../../../apps/web/playwright/conversation/driver.js';
 import { encodeClaudeProjectDir } from '../../utils/claude-session-discovery.js';
 import type { PrefixStandIn } from './prefix-stand-in.js';
@@ -59,6 +60,9 @@ const MARK_READING_MS = 1_500;
 export const STAND_IN_TOWERS = { main: 'one', other: ['two'] } as const;
 
 const MAIN_ARCHITECT = 'main';
+
+/** The dashboard's id for that architect's tab. */
+const MAIN_ARCHITECT_TAB = 'architect';
 
 function encodeWorkspace(workspacePath: string): string {
   return Buffer.from(workspacePath).toString('base64url');
@@ -510,6 +514,7 @@ export class TowerDriver implements ConversationDriver {
     if (browser === null) throw new Error('no browser for another device');
     const context = await newContext(browser, viewport, this.calls.site);
     this.devices.push(context);
+    await rememberFlipped(context, this.page.url(), [MAIN_ARCHITECT_TAB]);
     const page = await context.newPage();
     await page.goto(this.page.url());
     await this.showAgent(page, viewport);
@@ -626,7 +631,9 @@ export class TowerDriver implements ConversationDriver {
   // --- the page ---
 
   private async goto(): Promise<void> {
-    await this.page.goto(this.agent().workspace.pageUrl(STAND_IN_TOWERS.main));
+    const url = this.agent().workspace.pageUrl(STAND_IN_TOWERS.main);
+    await rememberFlipped(this.context, url, [MAIN_ARCHITECT_TAB]);
+    await this.page.goto(url);
     await this.showAgent(this.page);
   }
 
@@ -732,6 +739,8 @@ export class TowerPaneDriver implements PaneDriver {
   async openPage(tabs: readonly PaneTab[], place?: Place): Promise<void> {
     const where = place ?? this.place;
     this.tabs = await this.make(tabs, where.workspace);
+    const flipped = this.tabs.filter(opened => tabs.find(tab => tab.id === opened.id)?.flipped === true).map(tab => tab.tabId);
+    await rememberFlipped(this.context, this.world.workspaces.get(where.workspace)!.workspace.pageUrl(where.tower), flipped);
     await this.visit(where);
   }
 
@@ -866,7 +875,7 @@ export class TowerPaneDriver implements PaneDriver {
       const index = architects.findIndex(architect => architect.terminalId === tab.terminalId);
       if (index !== -1) {
         const name = architects[index].name ?? MAIN_ARCHITECT;
-        tab.tabId = index === 0 ? 'architect' : `architect:${name}`;
+        tab.tabId = index === 0 ? MAIN_ARCHITECT_TAB : `architect:${name}`;
         tab.label = architects.length === 1 ? 'Architect' : name;
         continue;
       }

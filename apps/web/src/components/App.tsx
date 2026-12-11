@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
 import { formatCopyNotice, type WorkspaceCopyOf } from '@cluesmith/codev-types';
+import { launchTag } from '@cluesmith/codev-sdk/builder-helpers';
 import { useBuilderStatus } from '../hooks/useBuilderStatus.js';
 import { useTabs, type Tab } from '../hooks/useTabs.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
@@ -327,8 +328,8 @@ export function App() {
   };
 
   // Spec 2178 (R7): one architect has no tab strip, so the profile it was started on shows in its
-  // toolbar; several show theirs in their tabs. Nothing from a Tower that serves no launch fields.
-  const soloLaunch = architectTabs.length === 1 ? architectTab?.launch ?? null : null;
+  // toolbar, when it is out of the ordinary (Issue #2226); several show theirs in their tabs.
+  const soloLaunch = architectTabs.length === 1 ? launchTag(architectTab?.launch) : null;
 
   // Left button: visible when architect is visible (not collapsed)
   // Right button: visible when work is not collapsed

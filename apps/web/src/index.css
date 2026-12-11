@@ -308,11 +308,6 @@ body {
   align-self: center;
 }
 
-.tab-profile--unrecorded,
-.architect-profile--unrecorded {
-  opacity: 0.7;
-}
-
 .tab-profile--unreadable,
 .architect-profile--unreadable {
   color: var(--status-waiting, #eab308);

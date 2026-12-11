@@ -1,5 +1,6 @@
 /**
- * Spec 2178 plan phase 6 (R7): the dashboard shows the profile each agent was started on.
+ * Spec 2178 plan phase 6 (R7): the dashboard shows the profile each agent was started on, as a tag
+ * only where it says something out of the ordinary (Issue #2226).
  *
  * Mocks `/api/state` and `/api/overview` with the launch fields Tower serves and asserts, in a real
  * browser against the built dashboard bundle:
@@ -7,9 +8,10 @@
  *   - one architect (no tab strip): the profile's name in its terminal toolbar, the profile and its
  *     harness in the title;
  *   - several architects: each tab carries its architect's profile name, and its title both values;
- *     an unrecorded and an unreadable architect say so;
+ *     an unreadable architect says so; one on the default or unrecorded carries no tag, and its tab is
+ *     as narrow as an older Tower's, on a desktop and on a phone;
  *   - builder cards: a profile tag after the id, the profile and its harness in its title; an
- *     unrecorded builder says so; a builder an older Tower served carries no tag;
+ *     unrecorded builder, one on the default, or one an older Tower served carries no tag;
  *   - an architect that has yet to start: what it waits for in the Work view, and no tab;
  *   - a long profile name clips with an ellipsis (the full name in the title), in a tab and on a
  *     card, and at a normal dashboard width the titles lose no more than the capped tag.
@@ -83,6 +85,7 @@ function builder(issueId: string, launch: Launch) {
 const BUILDERS = [
   builder('81', { profile: 'codex-high', harness: 'codex', launchUnreadable: null }),
   builder('82', { profile: null, harness: null, launchUnreadable: null }),
+  builder('84', { profile: 'default', harness: 'claude', launchUnreadable: null }),
   // An older Tower serves no launch fields.
   builder('83', {}),
 ];
@@ -134,11 +137,14 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
     await expect(codex).toHaveText('codex-high');
     await expect(codex).toHaveAttribute('title', 'Profile: codex-high · codex');
     await expect(codex).toBeVisible();
-    const unrecorded = cardOf(page, '82').locator('.builder-profile');
-    await expect(unrecorded).toHaveText('unrecorded');
-    await expect(unrecorded).toHaveAttribute('title', 'Profile: unrecorded');
-    await expect(cardOf(page, '83').locator('.builder-profile')).toHaveCount(0);
-    await expect(cardOf(page, '83').locator('.builder-col-id')).toHaveText('#83');
+    // Nothing out of the ordinary (an unrecorded builder, one on the default), or nothing known: no tag.
+    for (const [issue, title] of [['82', 'Profile: unrecorded'], ['84', 'Profile: default · claude'], ['83', null]] as const) {
+      const id = cardOf(page, issue).locator('.builder-col-id');
+      await expect(id).toHaveText(`#${issue}`);
+      await expect(id.locator('.builder-profile')).toHaveCount(0);
+      if (title === null) await expect(id).not.toHaveAttribute('title');
+      else await expect(id).toHaveAttribute('title', title);
+    }
 
     await page.screenshot({ path: screenshotPath('one-architect'), fullPage: true });
   });
@@ -163,7 +169,7 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
     await page.screenshot({ path: screenshotPath('architect-held'), fullPage: true });
   });
 
-  test('several architects: each tab carries its profile, and both values in its title', async ({ page }) => {
+  test('several architects: each tab carries its profile unless it is the ordinary one, and both values in its title', async ({ page }) => {
     await show(page, [
       architect('main', { profile: 'default', harness: 'claude', launchUnreadable: null }),
       architect('review', { profile: 'agy', harness: 'agy', launchUnreadable: null }),
@@ -173,22 +179,53 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
 
     const tabs = page.getByLabel('Architect tabs').getByRole('tab');
     await expect(tabs).toHaveCount(4);
-    await expect(tabs.locator('.tab-profile')).toHaveText(['default', 'agy', 'unrecorded', 'unreadable']);
+    await expect(tabs.locator('.tab-profile')).toHaveText(['agy', 'unreadable']);
     await expect(tabs.nth(0)).toHaveAttribute('title', 'main: profile default · claude');
     await expect(tabs.nth(1)).toHaveAttribute('title', 'review: profile agy · agy');
     await expect(tabs.nth(2)).toHaveAttribute('title', 'old: profile unrecorded');
     await expect(tabs.nth(3)).toHaveAttribute('title', 'broken: profile launch record unreadable: the architect rows could not be read: locked');
-    for (let i = 0; i < 4; i++) await expect(tabs.nth(i).locator('.tab-profile')).toBeVisible();
+    for (const i of [1, 3]) await expect(tabs.nth(i).locator('.tab-profile')).toBeVisible();
+    for (const i of [0, 2]) await expect(tabs.nth(i).locator('.tab-profile')).toHaveCount(0);
     // The toolbar label is for one architect: several carry theirs in their tabs.
     await expect(page.locator('.architect-profile')).toHaveCount(0);
 
     await page.screenshot({ path: screenshotPath('several-architects'), fullPage: true });
   });
 
-  test('an architect from an older Tower shows no label', async ({ page }) => {
-    await show(page, [architect('main', {})]);
-    await expect(page.locator('.architect-profile')).toHaveCount(0);
+  test('an architect from an older Tower, an unrecorded one, and one on the default show no label', async ({ page }) => {
+    for (const launch of [{}, { profile: null, harness: null, launchUnreadable: null }, { profile: 'default', harness: 'claude', launchUnreadable: null }]) {
+      await show(page, [architect('main', launch)]);
+      await expect(page.locator('.terminal-controls')).toBeVisible();
+      await expect(page.locator('.architect-profile')).toHaveCount(0);
+      await page.unrouteAll();
+    }
   });
+
+  for (const [name, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]] as const) {
+    test(`Issue #2226: older architects' tabs say nothing of a profile, and take no width for it (${name})`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const names = ['main', 'review', 'design', 'ops'];
+      const tabWidths = async (launch: Launch) => {
+        await show(page, names.map((each) => architect(each, launch)), [builder('82', launch), builder('83', launch)]);
+        // A phone has one strip, with every tab in it; a desktop's architects have their own.
+        const tabs = page.getByRole('tab').filter({ hasText: new RegExp(`(${names.join('|')})`) });
+        await expect(tabs).toHaveCount(names.length);
+        const widths = await tabs.evaluateAll((all) => all.map((tab) => tab.getBoundingClientRect().width));
+        if (launch.profile !== 'unrecorded') await expect(page.getByText(/^(unrecorded|default)$/)).toHaveCount(0);
+        await page.screenshot({ path: screenshotPath(`architect-tabs-${name}-${launch.profile ?? 'untagged'}`), fullPage: true });
+        await page.unrouteAll();
+        return widths.reduce((sum, each) => sum + each, 0);
+      };
+      const served = { harness: 'claude', launchUnreadable: null };
+      // A profile a person named 'unrecorded' shows the tag every unrecorded agent's tab carried.
+      const tagged = await tabWidths({ ...served, profile: 'unrecorded' });
+      const never = await tabWidths({});
+      expect(await tabWidths({ ...served, profile: 'default' }), 'default').toBe(never);
+      expect(await tabWidths({ ...served, profile: null, harness: null }), 'unrecorded').toBe(never);
+      // A phone's tabs never carried the tag (its builder rows did); a desktop's are narrower for its going.
+      if (name === 'desktop') expect(never).toBeLessThan(tagged - names.length * 40);
+    });
+  }
 
   test('a long profile name clips, and the titles keep their share', async ({ page }) => {
     const LONG = 'claude-opus-high-effort-for-reviews';
