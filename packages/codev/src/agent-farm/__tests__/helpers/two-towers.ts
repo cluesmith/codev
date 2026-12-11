@@ -328,10 +328,19 @@ export function makeWorkspace(path: string, agentCommand: string): string {
   return path;
 }
 
+/** Resets the text style, so it shows nothing; no screen drawn here holds it. */
+const RAW_PROBE = '\x1b[0;0m';
+
 /**
  * Draw `screen` on a terminal through Tower's write route, for a program that echoes its input
  * (the `claude` echo programs of the two-Tower e2e), and return once the render gate would write
  * onto it at its first attempt.
+ *
+ * Such a program puts its terminal in raw mode, then echoes (`stty raw -echo; exec cat`). A screen
+ * written before that is echoed by the terminal itself with its escapes spelled out (`^[[2J`), and
+ * reaches the program without its carriage returns: the gate holds mail on it (`no-region-end`)
+ * and nothing draws it again (#2219). So this first writes {@link RAW_PROBE} and waits for it to
+ * come back as written, which only the program does.
  *
  * At a first attempt the gate writes only onto a screen that has had no output for
  * {@link SETTLE_BEFORE_WRITE_MS} and no input for {@link INPUT_SETTLE_BEFORE_WRITE_MS} (#1573,
@@ -342,21 +351,30 @@ export function makeWorkspace(path: string, agentCommand: string): string {
  * `screen` shows) counted once more in the terminal's output, then twice the longer settle.
  */
 export async function drawScreen(tower: HarnessTower, terminalId: string, screen: string, marker: string): Promise<void> {
-  const shown = async (): Promise<number> => {
-    const output = await tower.json<{ lines: string[] }>('GET', `/api/terminals/${terminalId}/output?lines=10000`);
-    if (output.status !== 200) throw new Error(`the output of terminal ${terminalId}: ${output.status}`);
-    return stripVTControlCharacters(output.body.lines.join('\n')).split(marker).length - 1;
+  const output = async (): Promise<string> => {
+    const read = await tower.json<{ lines: string[] }>('GET', `/api/terminals/${terminalId}/output?lines=10000`);
+    if (read.status !== 200) throw new Error(`the output of terminal ${terminalId}: ${read.status}`);
+    return read.body.lines.join('\n');
   };
-  const before = await shown();
-  const res = await tower.fetch(`/api/terminals/${terminalId}/write`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: screen }),
-  });
-  if (!res.ok) throw new Error(`writing to terminal ${terminalId}: ${res.status}`);
-  if (!(await waitFor(async () => (await shown()) !== before, 15_000, 25))) {
-    throw new Error(`terminal ${terminalId} never echoed the screen drawn on it ("${marker}")`);
-  }
+  const writeUntilEchoed = async (data: string, count: (text: string) => number, what: string): Promise<void> => {
+    const before = count(await output());
+    const res = await tower.fetch(`/api/terminals/${terminalId}/write`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data }),
+    });
+    if (!res.ok) throw new Error(`writing to terminal ${terminalId}: ${res.status}`);
+    if (!(await waitFor(async () => count(await output()) !== before, 15_000, 25))) {
+      throw new Error(`terminal ${terminalId} never echoed ${what}`);
+    }
+  };
+  // The newline ends the line, so a terminal not yet in raw mode hands the probe over too.
+  await writeUntilEchoed(`${RAW_PROBE}\n`, (text) => text.split(RAW_PROBE).length, 'in raw mode');
+  await writeUntilEchoed(
+    screen,
+    (text) => stripVTControlCharacters(text).split(marker).length,
+    `the screen drawn on it ("${marker}")`,
+  );
   await new Promise((resolve) => setTimeout(resolve, 2 * Math.max(SETTLE_BEFORE_WRITE_MS, INPUT_SETTLE_BEFORE_WRITE_MS)));
 }
 
