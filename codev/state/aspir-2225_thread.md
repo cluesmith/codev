@@ -161,3 +161,72 @@ Two commits: the pane, then test updates outside `apps/web`.
 - Local test note: this Mac's Node 26 defines its own `localStorage`, which shadows jsdom's, so 163
   existing `apps/web` tests fail here on `getItem` of undefined. With `--no-experimental-webstorage`
   all 1648 pass. CI runs Node 22. Not a flaky test and not this change.
+
+## Phase 4: the browser proof (2026-12-11)
+
+- New browser suite `e2e/spec-2225-machine-shells.test.ts`, in the Machine Manager config. It runs on
+  a Tower of its own on TOWER_TEST_PORT + 4 (`e2e/machine-shells-tower.ts`), which it starts, stops
+  as `afx tower stop` does and starts again; the run's teardown stops it and ends its session
+  processes if the suite did not. Its Machine Manager is the stub run as `claude`, drawing claude's
+  ready prompt, so the state reads "Running (claude)." as it most often does; its shells run
+  `/bin/sh` with a startup file (`ENV`) that sets a plain prompt and, while a marker file exists,
+  exits at once (the "broken startup file" case).
+- The issue's done-when, three times: 390 × 844, 1280 × 800, and 390 × 844 through the
+  `/t/<tower>/` prefix stand-in (every request and socket under the prefix, none refused, no CSP
+  violation). Each run: no shell (no strip, + Shell the pane's only button, its title, no
+  `aria-label`, the page's parts the same with and without it); + Shell (chosen, cursor in it,
+  strip and "Manager and shells" come; on a phone the on-screen keys); `pwd` prints the home; a
+  second shell; reload (both listed, the chosen one remembered, each screen replayed); the strip's
+  keys; Tower stopped (the page keeps its list and says it could not read it) and started (the
+  page recovers by itself, same ids, the shell takes typing, screens after a reload); Close (asks,
+  Cancel, Escape and focus leaving keep it; Close ends the shell, a background `sleep` and its
+  session process, checked by pid; the entry to its left chosen); `exit` (gone, "Shell 2 has
+  ended."); the last one closed (strip and the phone's name go); one that exits at once (the
+  Machine Manager at once, "Shell 1 has ended." until a click). Once each: five shells at 360 px
+  (no sideways scroll, + Shell fully in view, the strip scrolls in itself, a long name cut with an
+  ellipsis); two pages on one Tower (listed on the other at its next read, one closes what the
+  other shows, which says it ended; reloaded, the Machine Manager); the off Tower's Machine Manager
+  not running (a shell opens, connects, closes; its strip entry says the state).
+- Found by the browser: with a long Machine Manager state (the first run's stub read "readiness not
+  known", seven lines) at desktop width the state sits beside the title and + Shell takes about
+  75 px of its width, so the line grew 32 px. At phone width a long state is on its own row either
+  way. No plain CSS keeps + Shell in the line and the line never taller. Asked the architect, who
+  accepted my recommendation: the spec now says "no taller while the state fits beside it; a long
+  state may wrap a line or two more at desktop width", no placement by script. The suite asserts
+  equality for the short state at both widths, and for "Not ready" at desktop that only the
+  state's own wrapping changes (the line grows by what the state grows, the terminal moves and
+  shrinks by as much, the title re-centres, nothing else moves), with a screenshot for the owner.
+- The existing Machine Manager browser suites, whose button counting phase 3 changed, pass in a
+  browser: the whole config, 88 passed, 2 skipped (spec-2045's opt-in screenshot tests).
+- Windows workflow on the phase 3 head (run 48838557168): the Windows test passes on native
+  Windows (opens in the home in PowerShell, survives `afx tower stop`/`start`, Close ends it). One
+  phase 2 unit test expected `/bin/sh` from `$SHELL` everywhere; on Windows a machine shell runs
+  the machine config's shell, PowerShell by default. Fixed in this phase. Its "Install
+  verification" job failed on an npm registry 404 for `bare-fs@4.10.0`, nothing of this change.
+- Found by the browser, fixed in the pane: after a reload with a shell remembered, the choice is
+  `remembered` until the first list, and the pane showed the Machine Manager meanwhile, terminal and
+  all, dropping it as soon as the list came. A socket for nothing, against the spec's "only the
+  chosen terminal is connected", and at desktop width about one run in three xterm 5.5 then threw
+  "Cannot read properties of undefined (reading 'dimensions')": a new terminal's Viewport schedules
+  `syncScrollArea` (a 0 ms timer, a frame) that its dispose does not cancel. Now the Machine
+  Manager's line stands in with no terminal until the list says whether the shell is there (a failed
+  first read shows its terminal at once). Unit tests for the three cases; the browser suite checks a
+  reload opens only the chosen terminal's socket and the page throws nothing.
+- Found in my own helper: `startShellsTower` took the log's size in bytes and sliced the text in
+  characters. Tower's log lines carry `→` and `—`, so each restart in a run moved the offset further
+  past the new output, until it skipped the "listening" line and every later start timed out. It
+  slices bytes now. A failed test keeps the suite Tower's log as a file in its results.
+- Seen once in about forty restarts by this suite (a phone run, before those fixes), not again: after
+  the suite's Tower restart, Shell 1's record was gone (Shell 2's kept). No log was kept that time (the run folder goes
+  at teardown); the suite now keeps it on any failure. Reading the code, nothing deletes a machine
+  shell's row at a graceful stop (the listener is off before the terminals go, and nothing else
+  deletes machine-scope rows), so I cannot say what it was; recorded here and in the PR as seen once.
+- arch.md: "Machine shells" paragraph in "The Machine Manager and Machine Scope", its reconcile
+  hand-off by type, and the "Landing page" paragraph's left pane.
+- Merged main at e1a8eef44 (PR #2228, issue 2226): one conflict, Terminal.tsx's props (main dropped
+  `conversationControl`, this branch added `autoFocus`), both kept. Main touched no migration: the
+  database step stays 30.
+- Final local run on the merged build: the whole spec-2225 suite twice, 14 passed. Screenshots from
+  it in `codev/reviews/2225-machine-page-open-a-shell-on-t/`: phone and desktop, no shells and two
+  shells, and the long state at desktop width for the owner. Strays swept after the runs: none (no
+  test Tower, browser or session process left; the run folders gone).
