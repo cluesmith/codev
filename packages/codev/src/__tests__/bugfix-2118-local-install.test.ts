@@ -6,6 +6,10 @@
  * stand-in `pnpm`, `npm`, `afx` and `codev` on PATH that only record how they were called (and,
  * for `npm install`, lay out the folders the script reads after it). Nothing is packed, installed,
  * downloaded or restarted. POSIX only: the script is bash.
+ *
+ * The stand-ins are the same for every case (each run's log and folders come from its env), so
+ * they are written once, with their first run taken there (#2207): on macOS the first exec of a
+ * new file can take over 2 s, and a case runs up to five stand-ins inside its 5 s.
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -13,10 +17,14 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { writeWarmExecutables } from './helpers/warm-executables.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const isWindows = process.platform === 'win32';
+
+/** The bins `npm install --prefix` links into `<prefix>/bin`, from the warmed stand-ins in `$PREFIX_BIN_DIR`. */
+const PREFIX_BIN_NAMES = ['codev', 'afx'];
 
 const STUBS: Record<string, string> = {
   pnpm: 'echo "pnpm $*" >> "$STUB_LOG"\n',
@@ -31,12 +39,13 @@ case "$1" in
   root) echo "$prefix/lib/node_modules" ;;
   install)
     mkdir -p "$prefix/lib/node_modules/@cluesmith/codev/scripts/forge" "$prefix/bin"
-    for b in codev afx; do printf '#!/bin/sh\\necho %s-from-prefix "$@"\\n' "$b" > "$prefix/bin/$b"; chmod +x "$prefix/bin/$b"; done ;;
+    for b in codev afx; do ln -s "$PREFIX_BIN_DIR/$b" "$prefix/bin/$b"; done ;;
 esac
 `,
 };
 
 describe.skipIf(isWindows)('bugfix #2118: local-install', () => {
+  let stubs: string;
   let root: string;
   let repo: string;
   let log: string;
@@ -57,21 +66,32 @@ describe.skipIf(isWindows)('bugfix #2118: local-install', () => {
     return { status: r.status, out: `${r.stdout}${r.stderr}`, calls };
   }
 
+  beforeAll(async () => {
+    stubs = fs.mkdtempSync(path.join(os.tmpdir(), 'bugfix-2118-stubs-'));
+    fs.mkdirSync(path.join(stubs, 'prefix-bin'));
+    await writeWarmExecutables({
+      ...Object.fromEntries(Object.entries(STUBS).map(([name, body]) => [path.join(stubs, name), `#!/bin/sh\n${body}`])),
+      ...Object.fromEntries(PREFIX_BIN_NAMES.map((b) => [path.join(stubs, 'prefix-bin', b), `#!/bin/sh\necho ${b}-from-prefix "$@"\n`])),
+    });
+  });
+
+  afterAll(() => {
+    fs.rmSync(stubs, { recursive: true, force: true });
+  });
+
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'bugfix-2118-'));
     repo = path.join(root, 'repo');
-    const stubs = path.join(root, 'stubs');
     log = path.join(root, 'calls.log');
     fakeGlobal = path.join(root, 'global');
     fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
-    fs.mkdirSync(stubs);
     for (const f of ['local-install.sh', 'build-stamp.mjs']) fs.copyFileSync(path.join(REPO_ROOT, 'scripts', f), path.join(repo, 'scripts', f));
-    for (const [name, body] of Object.entries(STUBS)) fs.writeFileSync(path.join(stubs, name), `#!/bin/sh\n${body}`, { mode: 0o755 });
     env = {
       ...process.env,
       PATH: `${stubs}${path.delimiter}${process.env.PATH ?? ''}`,
       STUB_LOG: log,
       FAKE_GLOBAL: fakeGlobal,
+      PREFIX_BIN_DIR: path.join(stubs, 'prefix-bin'),
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
     };

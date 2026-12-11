@@ -48,9 +48,9 @@ function configure(check?: Record<string, unknown>): void {
   writeConfig(fx, { forge: { 'commit-checks': ci.script }, ...(check ? { check } : {}) });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   fx = createFixture();
-  stub = createStubBin(path.join(fx.root, 'bin'));
+  stub = await createStubBin(path.join(fx.root, 'bin'));
   uninstall = stub.install();
   ci = commitChecksOverride(fx);
   ci.answerAll(passing(3));
