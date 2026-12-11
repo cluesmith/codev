@@ -135,6 +135,12 @@ links are checked for all four, as today. What differs:
 | Information | Exactly `seen` | Not required | n/a |
 | Operational | One or more | Required when there are two or more | Required |
 
+Every word still needs its ` = <what happens>`, the fixed ones too, so that each says what it means
+on that item: `` `done` = you are signed in / `cannot` = say why in the comment ``,
+`` `seen` = close it ``. `Impact` fits each kind: what a yes changes (decision), what is stuck until
+it is done (task), what the result means for the owner (information), what is broken and for whom
+(operational).
+
 ### D3. Questions and answers
 
 **Asking.** Above the ruling, each item that is still waiting has a box, "Ask web", naming the
@@ -151,15 +157,19 @@ card says why.
 ```text
 ### [USER via Attention tab → web | 2026-12-11T02:05:11Z] ###
 QUESTION web-4 #2: Keep the page when a session expires mid-edit, so nobody loses a draft?
-Could retry hide a real sign-out from the user?
+> Could retry hide a real sign-out from the user?
 
 Answer it on the item, in plain words: afx attention answer web-4 2 --file <file>
 ###############################
 ```
 
+The owner's text is quoted, every line after `> `, so nothing pasted into a question can pass for
+the message's own header, end or command. The page shows it unquoted.
+
 **Answering.** The architect runs that command, or `afx attention answer <id> <number> '<answer>'`.
 Tower records the answer and the page shows it at its next read (two seconds on the workspace's
-tab). An architect may answer the same question again, for a correction: both are shown.
+tab). An architect may answer the same question again, for a correction: both are shown, the later
+one last.
 
 **What the page shows**, in the order asked, each question with its own answers under it:
 
@@ -169,6 +179,7 @@ tab). An architect may answer the same question again, for a correction: both ar
 | The message is held | "Not yet with web: <the inbox's own reason>", for example that web is not running |
 | Someone dismissed the message from the inbox | "Web did not get this. Ask again." |
 | Answered | The answer, "web · 2:12 PM" |
+| The inbox has since cleared out its record of the message (30 days, as for any message), no answer yet | "Waiting for web's answer · asked 40 days ago" |
 
 A second question is asked the same way while the first waits, and gets its own number and state.
 On the Tower page a collapsed item says "asked, waiting for web" or "answered", so the owner can
@@ -190,16 +201,21 @@ the architect sends the hub the rewritten item, as today.
 
 #### Contracts
 
-These are additions. The existing routes and fields keep their names and meanings, so the version
-number of the decisions routes (`DECISIONS_API`) stays 1.
+These are additions, but for one field. The document's `version` was a hash of the file; it now
+covers the thread too. Pages only ask whether it changed, and that stays true, so the version number
+of the decisions routes (`DECISIONS_API`) stays 1.
 
 | What | Shape |
 |---|---|
 | Ask | `POST …/api/decisions/ask`, body `{ id, question, requestId }` → the re-read document, or a refusal |
 | Answer | `POST …/api/decisions/answer`, body `{ id, number, answer, from }` → the re-read document, or a refusal |
 | On each item | `kind`; `questionTo`: the architect a question goes to, or null when none can be asked. Absent from an older Tower, so a newer page shows no box |
-| On each recorded question and answer | `number`, and `instant` (when, as an ISO time); on a question also `delivery`: `delivered`, `held` or `dismissed`, with the inbox's reason. `delivery` is absent once the inbox has cleared out the old message |
-| On the document | `version` also covers the thread, so a page that skips an unchanged document still shows a new answer |
+| On each recorded question | An entry in the item's existing `qa` list, in today's shape: `{ kind: 'asked', time, markdown, answered }`, plus `number`, `instant` (ISO time), `delivery` (`delivered`, `held` or `dismissed`) and `deliveryReason` (the inbox's, when held). `answered` is true from the first answer on |
+| On each recorded answer | The same list: `{ kind: 'answer', name, time, markdown }`, plus `number` and `instant` |
+| The `qa` list's order | The hub's pasted entries first; then each recorded question by number, with its own answers after it, oldest first. `time` is written out (`2026-12-11 02:05 UTC`), so an older page reads the whole thread as it reads pasted entries |
+| On the document | `version` covers the file and the thread, so a page that skips an unchanged document still shows a new answer |
+| `requestId` | Made by the page for one press of Ask, and unique in a workspace. The same id, item and text again returns the document and records and sends nothing, even if the item has since closed; two at the same moment count as one. The same id with another item or text is refused as `invalid-request` |
+| The same answer again | Same question, architect and text: recorded once |
 | In Tower's database | One table, only ever added to: workspace, item id, question number, whether it is a question or an answer, who, the text, when, the request id, and the message it was sent as |
 | Commands | `afx attention answer <id> <number> ['<answer>' \| --file <path>]`; `afx attention show <id>`, which prints an item's thread |
 
@@ -239,14 +255,16 @@ says what is wanted:
 
 Today's comment box is labelled "Comment or question". It becomes "Comment", since questions have
 their own box. A comment with no word is still accepted, as a ruling in the owner's own words
-("neither, do X"). The hub's notice for it changes from `QUESTION <id>:` to
-`RULED <id>: (own words)`.
+("neither, do X"). The hub's notice for it stays `QUESTION <id>:`, as today: the owner wrote
+something and chose no word, and the hub reads which it is. A question to an architect is told apart
+by its number, `QUESTION <id> #<n>:`, and its answer command.
 
 ### D5. Order, filters and counts
 
 **One meaning for every count: what is waiting on the owner.** An item is waiting while nothing is
-written under its word line, whatever its kind and whether or not a question is unanswered. The
-tab, the headings, the Overview, the Cockpit and `afx machine attention` all use it.
+written under its word line, whatever its kind and whether or not a question is unanswered. An
+item with a fault counts too, until the hub fixes it. The tab, the headings, the Overview, the
+Cockpit and `afx machine attention` all use it.
 
 | Where | Reads |
 |---|---|
@@ -257,7 +275,7 @@ tab, the headings, the Overview, the Cockpit and `afx machine attention` all use
 | Empty | "Nothing needs your attention." |
 
 The Cockpit and dashboard numbers come from one addition to the overview Tower already serves:
-`attention: { hasFile, waiting, byKind }`, or null when it cannot be read. It is read from the
+`attention: { hasFile, waiting }`, or null when it cannot be read. It is read from the
 parsed copy Tower already keeps, so an unchanged file is not read again. The Cockpit's
 activity-bar badge and the workspace row's own summary stay as they are.
 
@@ -265,9 +283,10 @@ activity-bar badge and the workspace row's own summary stay as they are.
 **Operational**, **Tasks**, **Decisions**, **Information**. Within a group, today's order: oldest
 first on the Tower page, the file's order on the workspace's tab. An empty group is not shown.
 
-**Filters.** A row of kind buttons (All, and each kind present) on both pages; on the Tower page
-also a workspace menu when more than one workspace has something waiting. A filter is not
-remembered: a reload shows everything, so nothing stays hidden by accident.
+**Filter.** On the Tower page, a workspace menu when more than one workspace has something waiting.
+It is not remembered: a reload shows everything, so nothing stays hidden by accident. There is no
+filter by kind, since the groups already separate them; a row of kind buttons can be added at the
+gate, at the cost of a row of a phone's screen.
 
 ### D6. The rename
 
@@ -293,8 +312,9 @@ remembered: a reload shows everything, so nothing stays hidden by accident.
   without sideways scrolling, hovering or zooming.
 - **VS Code** shows the same cards, so it has the same kinds and the same question box.
 - **Codev Cloud** reaches the Tower page through its proxy; asking works there as ruling does.
-- **Another Tower's read** (`afx machine attention --tower`) is unchanged: the title and the word,
-  without kinds or threads.
+- **Another Tower's read** (`afx machine attention --tower`): what that Tower sends is unchanged,
+  the title and the word, without kinds or threads. It is printed as this Tower's own is, with the
+  same count, which that Tower's answer already allows.
 
 ## Success Criteria
 
@@ -321,10 +341,10 @@ remembered: a reload shows everything, so nothing stays hidden by accident.
 
 **Counts, order, rename**
 
-- [ ] S9. With one file open in all of them, the two tabs, the Overview, the Cockpit and
+- [ ] S9. With one workspace running, the two tabs, the Overview, the Cockpit and
   `afx machine attention` show the same number.
-- [ ] S10. A new operational item appears above older items of other kinds. Filters narrow the
-  list; a reload clears them.
+- [ ] S10. A new operational item appears above older items of other kinds. The workspace
+  menu narrows the list; a reload clears it.
 - [ ] S11. No text a person reads on the pages, in VS Code or in the commands' help calls the tab
   Decisions. Every name in D6's second and third columns still works.
 
@@ -335,11 +355,14 @@ remembered: a reload shows everything, so nothing stays hidden by accident.
 - [ ] S14. Each row of D3's edge table behaves as written.
 - [ ] S15. Question and answer text is rendered by the same safe renderer as an item's body: a
   script or a raw tag in it does not run.
+- [ ] S16. A question holding a message header, a message's closing line and a command of its own
+  reaches the agent as quoted text, inside one message.
 
 **Both trees**
 
-- [ ] S16. The protocol, the command reference, the architect's role and the `afx` skill describe
-  the four kinds and the questions, the same in `codev/` and `codev-skeleton/`.
+- [ ] S17. The protocol, the command reference, the architect's role and the `afx` skill describe
+  the four kinds and the questions, the same in `codev/` and `codev-skeleton/`. The architecture
+  notes no longer say the file is the only state.
 
 ## Constraints
 
@@ -350,12 +373,15 @@ remembered: a reload shows everything, so nothing stays hidden by accident.
 - New state goes in Tower's existing database; the change adds a table and alters none.
 - The views stay free of anything tied to one host: the box shows only where the host can send.
 - **Who can reach the new routes:** whoever can reach Tower today, locally or signed in through
-  Codev Cloud, the same as for ruling. The name on an answer is the name the command gives,
-  checked to be an architect registered in that workspace. It is not proof of who sent it; that is
-  the trust `afx send` has today. Builders cannot answer.
-- **What removes a thread:** nothing in this change. Threads stay in the database, as small text.
+  Codev Cloud, the same as for ruling. The name on an answer is **not
+  verified**: Tower checks only that it is an architect registered in that workspace. The command
+  fills it in from the terminal it runs in, and refuses in a builder's; a caller that skips the
+  command can give any architect's name. That is the trust `afx send` has today.
+- **What removes a thread:** nothing in this change, and nothing limits how many are recorded. This
+  is accepted: each is at most 10,000 characters, and whoever can add one can already rule and
+  message agents.
 - **Moving to another machine:** `afx workspace export` carries the file but not the thread, as it
-  carries no held messages. It prints how many questions it leaves behind.
+  carries no held messages.
 
 **Not in this change:** Tower raising or closing items by itself; showing porch's gates as items;
 telling the owner about an answer when no page is open; kinds or threads in another Tower's read;
@@ -478,7 +504,7 @@ them, and any can be changed at the gate.
 1. The headline path (S1, S2), on both pages, at phone width and at desktop width.
 2. Two questions, answered out of order (S3). An answer during a half-typed ruling (S4).
 3. The owning architect stopped: the question says it is held; on start it is delivered.
-4. Four kinds, their groups, filters and counts (S5, S9, S10). Screenshots at both widths.
+4. Four kinds, their groups and counts, and the workspace menu (S5, S9, S10). Screenshots at both widths.
 5. A connection dropped during Ask, then a retry: one question recorded.
 
 **In unit tests**
@@ -486,12 +512,14 @@ them, and any can be changed at the gate.
 6. The parser: each kind, none, unknown, misplaced; a set of files written before this change,
    unchanged but for the kind (S6, S7).
 7. The lint: each row of D2's table (S8).
-8. Asking and answering: each refusal; numbers under concurrent asks; the question and its message
+8. Asking and answering: each refusal; a repeated request id, before and after the item closes, and
+   with other text; a repeated answer; numbers under concurrent asks; the question and its message
    saved together or not at all; the file untouched (S13, S14).
 9. Who a question goes to: the id's architect, the hub when it is gone, no box when neither exists.
 10. The document's version changes on a question, an answer and a delivery; a page polling an
     unchanged file shows the answer.
-11. Text holding a script, raw tags, headings and code blocks, as a question and as an answer (S15).
+11. Text holding a script, raw tags, headings, code blocks and a message's own header and closing
+    line, as a question and as an answer (S15, S16).
 12. Old names: each in D6's second and third columns (S11).
 13. Mixed versions: a document without `questionTo` shows no box; a document with the new fields
     passes through the views as they are today.
@@ -511,7 +539,8 @@ them, and any can be changed at the gate.
 | An agent answers in chat, and the question waits forever | Medium | Medium | The message ends with the exact command; the protocol says so; the page shows how long it has waited, and the owner can ask again |
 | An answer is recorded but an open page never shows it, because the page skips unchanged files | Medium if missed | High | The document's version covers the thread; scenario 10 tests it |
 | The owner types a password into the tab | Low | High | The line on each task, and the protocol's rule. It cannot be enforced |
-| A hub working from its old instructions meets the new kinds | High at first | Low | Its messages keep their form; an unknown kind of word is still relayed as a word |
+| A hub working from its old instructions meets the new kinds | High at first | Low | Every message it gets today keeps its form; `done` or `seen` is relayed like any other word |
+| The thread table grows without limit | Low | Low | Accepted (see Constraints) |
 | Reading the file for the overview slows Tower (#2038) | Low | Medium | It uses the parsed copy Tower keeps; an unchanged file costs one file check |
 | A rename misses a place | Medium | Low | S11 searches both trees and the built pages |
 
