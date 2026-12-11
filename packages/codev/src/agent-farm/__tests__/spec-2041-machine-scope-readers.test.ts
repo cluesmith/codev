@@ -356,6 +356,56 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
   });
 });
 
+describe('Spec 2225 — the startup reconcile hands each machine-scope row to its owner', () => {
+  it("hands the Machine Manager only its own row, and keeps a machine shell's, unprobed", async () => {
+    insertMachineScopeRows();
+    const before = machineScopeRows();
+    const probed: Array<[number, string | number | undefined]> = [];
+    const realKill = process.kill.bind(process);
+    vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
+      probed.push([pid, signal]);
+      return signal === 0 ? realKill(pid, 0) : true;
+    }) as typeof process.kill);
+    const adoptMachineManagerSessions = vi.fn(async () => {});
+    const reconnectSession = vi.fn(async () => null);
+    const log = vi.fn();
+    initTerminals({
+      log,
+      shellperManager: { reconnectSession } as never,
+      registerKnownWorkspace: vi.fn(),
+      getKnownWorkspacePaths: () => [],
+      adoptMachineManagerSessions,
+    });
+
+    await reconcileTerminalSessions();
+
+    expect(adoptMachineManagerSessions).toHaveBeenCalledTimes(1);
+    expect((adoptMachineManagerSessions.mock.calls[0] as unknown[])[0]).toEqual([expect.objectContaining({ id: MM_TERMINAL, type: 'machine-manager' })]);
+    expect(machineScopeRows()).toEqual(before);
+    expect(reconnectSession).not.toHaveBeenCalled();
+    expect(probed.filter(([pid]) => pid === MACHINE_SHELL_SHELLPER_PID)).toEqual([]);
+    expect(log).toHaveBeenCalledWith('INFO', `Keeping 1 machine shell session row(s): ${MACHINE_SHELL}`);
+  });
+
+  it("a Machine Manager reconcile that throws still leaves a machine shell's row", async () => {
+    insertMachineScopeRows();
+    const before = machineScopeRows();
+    const log = vi.fn();
+    initTerminals({
+      log,
+      shellperManager: { reconnectSession: vi.fn(async () => null) } as never,
+      registerKnownWorkspace: vi.fn(),
+      getKnownWorkspacePaths: () => [],
+      adoptMachineManagerSessions: async () => { throw new Error('boom'); },
+    });
+
+    await reconcileTerminalSessions();
+
+    expect(log).toHaveBeenCalledWith('ERROR', 'Machine Manager reconcile failed: boom');
+    expect(machineScopeRows()).toEqual(before);
+  });
+});
+
 describe('Spec 2041 — whole-table mailbox readers with machine-scope mail present', () => {
   it('lists held machine-scope mail with no workspace, beside workspace mail', () => {
     insertMachineScopeRows();

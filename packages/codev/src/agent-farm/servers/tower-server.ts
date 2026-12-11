@@ -797,7 +797,7 @@ async function bootSequence(): Promise<void> {
   log('INFO', 'Shellper session manager initialized');
 
   // Spec 2041: the Machine Manager's module, before the reconcile, which hands it the Machine
-  // Manager's persisted row through `adoptMachineScopeSessions`.
+  // Manager's persisted row through `adoptMachineManagerSessions`.
   initMachineManager({ log, towerPort: port, shellperManager, agentFarmDir: AGENT_FARM_DIR, notify: broadcastNotification });
 
   // Spec 0105 Phase 4: Initialize terminal management module
@@ -807,7 +807,7 @@ async function bootSequence(): Promise<void> {
     shellperManager,
     registerKnownWorkspace,
     getKnownWorkspacePaths,
-    adoptMachineScopeSessions: adoptMachineManagerSessions,
+    adoptMachineManagerSessions,
   });
 
   // Spec 2136: the conversation view's live cards, listening for turn starts from now on (they do

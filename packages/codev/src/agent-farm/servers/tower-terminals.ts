@@ -76,7 +76,7 @@ export function rowShellperAuth(dbSession: DbTerminalSession): ShellperRowAuth {
 import { isIdentityRefused, isShellperPidReused, type SessionManager, type ReconnectRestartOptions, type ReconnectAuth } from '../../terminal/session-manager.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import type { WorkspaceTerminals, TerminalEntry, DbTerminalSession, DbWorkspaceTerminalSession, ShellperRowAuth } from './tower-types.js';
-import { isWorkspaceSession } from './tower-types.js';
+import { isMachineManagerSession, isMachineShellSession, isWorkspaceSession } from './tower-types.js';
 import {
   normalizeWorkspacePath,
   buildArchitectReconnectRestartOptions,
@@ -151,12 +151,13 @@ export interface TerminalDeps {
   /** Get all known workspace paths (from tower-instances) */
   getKnownWorkspacePaths: () => string[];
   /**
-   * Spec 2041: the startup reconcile's machine-scope branch. Given the Machine Manager's
-   * persisted rows, which the workspace passes below never judge, it reconnects one (or, when
-   * the Machine Manager is configured off, stops it and removes its row). Runs inside the
-   * reconcile, so before the #341 orphan sweep. Absent, the rows are left as they are.
+   * Spec 2041: the startup reconcile's Machine Manager branch. Given the Machine Manager's
+   * persisted rows, and only those (Spec 2225: a machine shell's row has no workspace either),
+   * which the workspace passes below never judge, it reconnects one (or, when the Machine Manager
+   * is configured off, stops it and removes its row). Runs inside the reconcile, so before the
+   * #341 orphan sweep. Absent, the rows are left as they are.
    */
-  adoptMachineScopeSessions?: (rows: DbTerminalSession[]) => Promise<void>;
+  adoptMachineManagerSessions?: (rows: DbTerminalSession[]) => Promise<void>;
 }
 
 // ============================================================================
@@ -828,20 +829,26 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
     everyDbSession = [];
   }
 
-  // Spec 2041: a machine-scope row (the Machine Manager's) has no workspace, so neither pass
-  // below may judge it: the missing-workspace check would kill its shellper and delete its
-  // row on every Tower start. It is set aside here, never probed, swept or signaled.
+  // Spec 2041: a machine-scope row (the Machine Manager's, or since Spec 2225 a machine shell's)
+  // has no workspace, so neither pass below may judge it: the missing-workspace and temporary-
+  // workspace checks would end its process and delete its row on every Tower start. It is set
+  // aside here, never probed, swept or signaled, and each kind goes to its own owner: the Machine
+  // Manager is handed only its own rows, since it ends every live one past the first.
   const allDbSessions: DbWorkspaceTerminalSession[] = everyDbSession.filter(isWorkspaceSession);
-  const machineScopeRows = everyDbSession.filter((row) => !isWorkspaceSession(row));
-  if (machineScopeRows.length > 0) {
-    _deps.log('INFO', `Leaving ${machineScopeRows.length} machine-scope session row(s) to the Machine Manager`);
-    if (_deps.adoptMachineScopeSessions) {
+  const machineManagerRows = everyDbSession.filter(isMachineManagerSession);
+  const machineShellRows = everyDbSession.filter(isMachineShellSession);
+  if (machineManagerRows.length > 0) {
+    _deps.log('INFO', `Leaving ${machineManagerRows.length} machine-scope session row(s) to the Machine Manager`);
+    if (_deps.adoptMachineManagerSessions) {
       try {
-        await _deps.adoptMachineScopeSessions(machineScopeRows);
+        await _deps.adoptMachineManagerSessions(machineManagerRows);
       } catch (err) {
         _deps.log('ERROR', `Machine Manager reconcile failed: ${(err as Error).message}`);
       }
     }
+  }
+  if (machineShellRows.length > 0) {
+    _deps.log('INFO', `Keeping ${machineShellRows.length} machine shell session row(s): ${machineShellRows.map((row) => row.id).join(', ')}`);
   }
 
   const shellperSessions = allDbSessions.filter(s => s.shellper_socket !== null);
