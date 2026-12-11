@@ -95,3 +95,23 @@ Tests: the three new shellper tests fail on the old `broadcast()`. In
 listener (2 fail), the retry (5), the client's GAP case (1), the shellper's GAP write (1), the
 LIVENESS words (1). Targeted suites: codev terminal plus the nudge, liveness, inbox and send
 suites, 989 passed; sdk hold-verdict, 27 passed.
+
+## 2026-12-11 PR #2235, CMAP
+
+- **codex, round 1: REQUEST_CHANGES.** (1) EXIT went through `broadcast()` and was dropped
+  like output past the cap, so a Tower over the cap when the process ended would keep it
+  "running". This was real. Fixed: past the cap only DATA is dropped and any other frame is still
+  queued, with a test (exit while paused → `['kept', 'EXIT']`) that fails without the change.
+  (2) It also asked for the Windows run linked in the PR.
+- **claude: APPROVE.** Its notes, all taken:
+  - Five passages still said "once" for the nudge. The repaint-nudge test titled "runs once
+    per attach" passed only because the 10 s wait had not run out; it now pins two, then
+    `not-armed`.
+  - The `writableLength` fake now walks the prototype chain and fails by name.
+  - `broadcast()`'s doc says a terminal connection gets no GAP.
+  - arch.md names the browser WebSocket's own silent drop past 1 MiB (`tower-websocket.ts`). It
+    is one layer out, does not touch the gate's copy, and is not fixed here. It is raised with
+    the architect.
+- **codex, round 2 on the new head: REQUEST_CHANGES**, only for the Windows run link ("no
+  substantive correctness, security, or regression-test defect"). The first Windows run was on
+  the head before the EXIT fix, so it was cancelled and re-dispatched on the final head.
