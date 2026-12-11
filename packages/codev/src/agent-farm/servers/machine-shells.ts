@@ -84,6 +84,12 @@ const _closing = new Set<string>();
 const _machineShellTerminals = new Set<string>();
 /** Shells Tower could not reach: when it last tried, and why it failed. */
 const _unreachable = new Map<string, { at: number; reason: string }>();
+/**
+ * Sessions an open or a reconnect is waiting on, and whether their program's exit (`session-exit`)
+ * came meanwhile. Only that exit proves the shell ended: the session manager also lets a session go
+ * when it merely lost the connection (`declareSessionDead`), so its no longer holding one proves nothing.
+ */
+const _exitWatch = new Map<string, boolean>();
 
 /** Run `op` after every earlier one has finished; its own failure does not block the next. */
 function serialise<T>(op: () => Promise<T>): Promise<T> {
@@ -93,6 +99,7 @@ function serialise<T>(op: () => Promise<T>): Promise<T> {
 }
 
 function onSessionExit(sessionId: string): void {
+  if (_exitWatch.has(sessionId)) _exitWatch.set(sessionId, true);
   // A shell being closed: Close decides its record, from what the kill did.
   if (_closing.has(sessionId)) return;
   const row = machineShellRow(sessionId);
@@ -113,6 +120,7 @@ export function shutdownMachineShells(): void {
   _queue = Promise.resolve();
   _closing.clear();
   _unreachable.clear();
+  _exitWatch.clear();
   _machineShellTerminals.clear();
 }
 
@@ -255,55 +263,65 @@ export function openMachineShell(): Promise<MachineShell> {
     const { number, name } = nextShellNumberAndName(machineShellRows());
     const id = crypto.randomUUID();
 
-    let client: IShellperClient;
+    _exitWatch.set(id, false);
     try {
-      client = await shellperManager.createSession({
-        sessionId: id,
-        command: launch.command,
-        args: launch.args,
-        cwd: home,
-        env: machineShellEnv(process.env, deps.towerPort, id),
-        ...defaultSessionOptions(),
-      });
-    } catch (err) {
-      throw couldNotOpen((err as Error).message);
-    }
-
-    // From here on a failure must not leave a session process running unrecorded.
-    let terminalMade = false;
-    try {
-      // Read before awaiting the replay: an instantly-exiting child can remove the session (#1198).
-      const info = shellperManager.getSessionInfo(id);
-      if (!info) throw new Error('its session process ended as soon as it started');
-      const replay = await client.waitForReplay();
-
-      _machineShellTerminals.add(id);
-      manager.createSessionRaw({ label: name, cwd: home, id, command: launch.command, args: launch.args });
-      terminalMade = true;
-      const ptySession = manager.getSession(id);
-      ptySession?.attachShellper(client, replay, info.pid, id);
-      saveMachineShellSession({
-        terminalId: id,
-        number,
-        name,
-        shellperSocket: info.socketPath,
-        shellperPid: info.pid,
-        shellperStartTime: info.startTime,
-        cwd: home,
-        command: persistableCommand(ptySession) ?? launch.command,
-        shellperAuth: { sessionId: info.shellperSessionId, secret: info.secret },
-      });
-      // Its exit may have come before its record: the session manager has let it go, so the record goes too.
-      if (!shellperManager.holdsSession(id)) {
-        deleteRow(id);
-        deps.log('INFO', `Machine shell ${name} (${id}) exited as soon as it opened`);
-      } else {
-        deps.log('INFO', `Opened machine shell ${name} in ${home} → ${id} (session process ${info.pid})`);
+      let client: IShellperClient;
+      try {
+        client = await shellperManager.createSession({
+          sessionId: id,
+          command: launch.command,
+          args: launch.args,
+          cwd: home,
+          env: machineShellEnv(process.env, deps.towerPort, id),
+          ...defaultSessionOptions(),
+        });
+      } catch (err) {
+        throw couldNotOpen((err as Error).message);
       }
-      return { id, name, state: 'running' };
-    } catch (err) {
-      await rollbackOpen(deps, shellperManager, id, terminalMade);
-      throw couldNotOpen((err as Error).message);
+
+      // From here on a failure must not leave a session process running unrecorded.
+      let terminalMade = false;
+      try {
+        // Read before awaiting the replay: an instantly-exiting child can remove the session (#1198).
+        const info = shellperManager.getSessionInfo(id);
+        if (!info) throw new Error('its session process ended as soon as it started');
+        const replay = await client.waitForReplay();
+
+        _machineShellTerminals.add(id);
+        manager.createSessionRaw({ label: name, cwd: home, id, command: launch.command, args: launch.args });
+        terminalMade = true;
+        const ptySession = manager.getSession(id);
+        ptySession?.attachShellper(client, replay, info.pid, id);
+        saveMachineShellSession({
+          terminalId: id,
+          number,
+          name,
+          shellperSocket: info.socketPath,
+          shellperPid: info.pid,
+          shellperStartTime: info.startTime,
+          cwd: home,
+          command: persistableCommand(ptySession) ?? launch.command,
+          shellperAuth: { sessionId: info.shellperSessionId, secret: info.secret },
+        });
+        // Its exit may have come before its record, when there was nothing to remove: the record goes now.
+        if (_exitWatch.get(id)) {
+          deleteRow(id);
+          deps.log('INFO', `Machine shell ${name} (${id}) exited as soon as it opened`);
+          return { id, name, state: 'running' };
+        }
+        // Let go with no exit: only the connection was lost, and the shell may still run. The record stays.
+        if (!shellperManager.holdsSession(id)) {
+          deps.log('WARN', `Machine shell ${name} (${id}): Tower lost its connection to session process ${info.pid} as it opened; keeping its record`);
+          return { id, name, state: 'unreachable', reason: lostConnectionReason(info.pid) };
+        }
+        deps.log('INFO', `Opened machine shell ${name} in ${home} → ${id} (session process ${info.pid})`);
+        return { id, name, state: 'running' };
+      } catch (err) {
+        await rollbackOpen(deps, shellperManager, id, terminalMade);
+        throw couldNotOpen((err as Error).message);
+      }
+    } finally {
+      _exitWatch.delete(id);
     }
   });
 }
@@ -347,8 +365,8 @@ function unreachable(row: DbTerminalSession, reason: string): ReconnectOutcome {
   return { kind: 'unreachable', reason };
 }
 
-function lostConnectionReason(row: DbTerminalSession): string {
-  return `Tower lost its connection to its session process (pid ${row.shellper_pid}) and tries again within 30 seconds`;
+function lostConnectionReason(pid: number | null): string {
+  return `Tower lost its connection to its session process (pid ${pid}) and tries again within 30 seconds`;
 }
 
 /** Make its terminal, with its own id, and attach the connection to it. */
@@ -373,8 +391,9 @@ function attach(row: DbTerminalSession, client: IShellperClient, replay: Buffer,
  *
  * - Not answered and provably gone, or refused on identity: the row is deleted.
  * - Not answered but alive: kept, unreachable.
- * - Answered: its terminal is made with the same id, unless its exit came with the replay (the
- *   session manager has then let it go), when the row is deleted.
+ * - Answered: its terminal is made with the same id, unless its exit came with the replay, when the
+ *   row is deleted; or unless the connection was lost again before it was attached, when the row is
+ *   kept, unreachable.
  */
 async function reconnectRow(id: string): Promise<ReconnectOutcome> {
   const deps = requireDeps();
@@ -383,7 +402,7 @@ async function reconnectRow(id: string): Promise<ReconnectOutcome> {
   const manager = getTerminalManager();
   const existing = manager.getSession(id);
   if (existing?.status === 'running') return { kind: 'running' };
-  if (existing) return unreachable(row, lostConnectionReason(row));
+  if (existing) return unreachable(row, lostConnectionReason(row.shellper_pid));
 
   const shellperManager = deps.shellperManager;
   if (!shellperManager) return unreachable(row, 'Tower has no session processes to reach it with');
@@ -406,8 +425,19 @@ async function reconnectRow(id: string): Promise<ReconnectOutcome> {
     return { kind: 'running' };
   }
 
+  _exitWatch.set(id, false);
+  try {
+    return await reconnectAndAttach(row, shellperManager, deps);
+  } finally {
+    _exitWatch.delete(id);
+  }
+}
+
+/** `reconnectRow`'s connection to a recorded session process, with its exit watched for (`_exitWatch`). */
+async function reconnectAndAttach(row: DbTerminalSession, shellperManager: SessionManager, deps: MachineShellsDeps): Promise<ReconnectOutcome> {
+  const id = row.id;
   const client = await shellperManager.reconnectSession(
-    id, row.shellper_socket, row.shellper_pid, row.shellper_start_time, undefined, rowReconnectAuth(row),
+    id, row.shellper_socket!, row.shellper_pid!, row.shellper_start_time!, undefined, rowReconnectAuth(row),
   );
   if (isIdentityRefused(client)) {
     deps.log('WARN', `Machine shell row ${id} refused reconnect on identity; removing the row without signalling pid ${row.shellper_pid}`);
@@ -425,10 +455,16 @@ async function reconnectRow(id: string): Promise<ReconnectOutcome> {
   }
 
   const replay = await client.waitForReplay();
-  if (!shellperManager.holdsSession(id)) {
+  // Its exit came with the replay: it ended while Tower was stopped, and its record goes.
+  if (_exitWatch.get(id)) {
     deps.log('INFO', `Machine shell ${shellName(row)} (${id}) had exited; removing its record`);
     deleteRow(id);
     return { kind: 'gone' };
+  }
+  // Let go with no exit: the connection was lost again, and the shell may still run. The record stays.
+  if (!shellperManager.holdsSession(id)) {
+    deps.log('WARN', `Machine shell row ${id}: the connection to pid ${row.shellper_pid} was lost as it was made; keeping the row`);
+    return unreachable(row, lostConnectionReason(row.shellper_pid));
   }
   try {
     attach(row, client, replay, true);
@@ -485,7 +521,7 @@ async function describe(row: DbTerminalSession): Promise<MachineShell | null> {
   const name = shellName(row);
   const ptySession = getTerminalManager().getSession(row.id);
   if (ptySession?.status === 'running') return { id: row.id, name, state: 'running' };
-  if (ptySession) return { id: row.id, name, state: 'unreachable', reason: lostConnectionReason(row) };
+  if (ptySession) return { id: row.id, name, state: 'unreachable', reason: lostConnectionReason(row.shellper_pid) };
 
   const last = _unreachable.get(row.id);
   if (last && Date.now() - last.at < MACHINE_SHELL_RETRY_MS) {
@@ -524,7 +560,7 @@ export function closeMachineShell(id: string): Promise<void> {
         if (outcome.kind === 'gone') throw notFound(id);
         if (outcome.kind === 'unreachable') throw new MachineShellError('UNREACHABLE', `Could not close ${name}: ${outcome.reason}`);
       } else if (ptySession.status !== 'running') {
-        throw new MachineShellError('UNREACHABLE', `Could not close ${name}: ${lostConnectionReason(row)}`);
+        throw new MachineShellError('UNREACHABLE', `Could not close ${name}: ${lostConnectionReason(row.shellper_pid)}`);
       }
       // Close ends a connected shell through its connection (`stopTerminal`), which takes its whole
       // process tree; `signalRecordedProcess` is for a process Tower knows only by a recorded id, and

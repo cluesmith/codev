@@ -24,7 +24,7 @@ export function fakeClient(replay = ''): FakeClient {
   return client;
 }
 
-export type ReconnectBehaviour = 'answer' | 'no-answer' | 'refuse' | 'exit-with-replay';
+export type ReconnectBehaviour = 'answer' | 'no-answer' | 'refuse' | 'exit-with-replay' | 'lost-during-replay';
 
 /**
  * The session manager, as Tower sees it: `session-exit` comes first on a program's exit, then the
@@ -45,12 +45,23 @@ export class FakeSessionManager extends EventEmitter {
   createError: Error | null = null;
   /** The program exits while its replay is awaited. */
   exitDuringReplay = false;
+  /**
+   * The connection is declared dead while the replay is awaited: the session is let go with no exit,
+   * as `declareSessionDead` does, and the program still runs.
+   */
+  lostDuringReplay = false;
   /** getSessionInfo finds nothing: the session ended as soon as it started. */
   noInfo = false;
   reconnect: ReconnectBehaviour = 'answer';
   /** Ids whose reconnect throws. */
   readonly throwFor = new Set<string>();
   replay = 'previous screen';
+
+  /** Let a session go with no exit, as the session manager does when its connection is declared dead. */
+  private loseConnection(id: string): void {
+    this.sessions.delete(id);
+    this.emit('session-error', id, new Error('Shellper disconnected unexpectedly'));
+  }
 
   private wire(id: string, client: FakeClient): void {
     client.on('exit', (info: unknown) => {
@@ -71,6 +82,11 @@ export class FakeSessionManager extends EventEmitter {
     if (this.exitDuringReplay) {
       client.waitForReplay = async () => {
         client.emit('exit', { code: 1, signal: null });
+        return Buffer.alloc(0);
+      };
+    } else if (this.lostDuringReplay) {
+      client.waitForReplay = async () => {
+        this.loseConnection(opts.sessionId);
         return Buffer.alloc(0);
       };
     }
@@ -100,6 +116,11 @@ export class FakeSessionManager extends EventEmitter {
     if (this.reconnect === 'exit-with-replay') {
       client.waitForReplay = async () => {
         client.emit('exit', { code: 0, signal: null });
+        return Buffer.from(this.replay);
+      };
+    } else if (this.reconnect === 'lost-during-replay') {
+      client.waitForReplay = async () => {
+        this.loseConnection(id);
         return Buffer.from(this.replay);
       };
     }

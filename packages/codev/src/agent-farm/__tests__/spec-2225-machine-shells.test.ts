@@ -362,6 +362,23 @@ describe('Spec 2225 — opening refused or failed: nothing listed, nothing left 
     expect(shellper.kills).toEqual([]);
   });
 
+  it('its connection lost as it opens, with no exit: the record stays and it is answered unreachable', async () => {
+    shellper.lostDuringReplay = true;
+
+    const shell = await openMachineShell();
+
+    const pid = shellper.pids.get(shell.id)!;
+    expect(shell).toEqual({
+      id: shell.id,
+      name: 'Shell 1',
+      state: 'unreachable',
+      reason: `Tower lost its connection to its session process (pid ${pid}) and tries again within 30 seconds`,
+    });
+    expect(rows()).toHaveLength(1);
+    expect(shellper.kills).toEqual([]);
+    expect(killSpy).not.toHaveBeenCalled();
+  });
+
   it('before Tower has wired the module: STARTING_UP', async () => {
     shutdownMachineShells();
 
@@ -502,6 +519,24 @@ describe('Spec 2225 — reconnecting recorded shells at Tower\'s start', () => {
     expect(rows()).toEqual([]);
     expect(holder.manager.getSession('s1')).toBeUndefined();
     expect(await listMachineShells()).toEqual([]);
+  });
+
+  it('one whose connection is lost again during its replay, with no exit: kept, unreachable, no terminal made', async () => {
+    insertShellRow('s1', 1);
+    holder.alive.add(60_001);
+    shellper.reconnect = 'lost-during-replay';
+
+    await adoptAll();
+
+    expect(rows()).toHaveLength(1);
+    expect(holder.manager.getSession('s1')).toBeUndefined();
+    expect(await listMachineShells()).toEqual([{
+      id: 's1',
+      name: 'Shell 1',
+      state: 'unreachable',
+      reason: 'Tower lost its connection to its session process (pid 60001) and tries again within 30 seconds',
+    }]);
+    expect(shellper.reconnects).toEqual(['s1']);
   });
 
   it('a record with no session process is removed', async () => {
@@ -666,6 +701,30 @@ describe('Spec 2225 — closing a machine shell', () => {
 
     expect((await refusal(closeMachineShell('s1'))).code).toBe('NOT_FOUND');
     expect(rows()).toEqual([]);
+  });
+
+  it('one Tower holds no terminal for, whose program had exited: its exit comes with the replay; NOT_FOUND, its record gone', async () => {
+    insertShellRow('s1', 1);
+    holder.alive.add(60_001);
+    shellper.reconnect = 'exit-with-replay';
+
+    expect((await refusal(closeMachineShell('s1'))).code).toBe('NOT_FOUND');
+    expect(stopTerminal).not.toHaveBeenCalled();
+    expect(rows()).toEqual([]);
+  });
+
+  it('one Tower holds no terminal for, whose connection is lost again during its replay: UNREACHABLE, its record kept, nothing signalled', async () => {
+    insertShellRow('s1', 1);
+    holder.alive.add(60_001);
+    shellper.reconnect = 'lost-during-replay';
+
+    const err = await refusal(closeMachineShell('s1'));
+
+    expect(err.code).toBe('UNREACHABLE');
+    expect(err.message).toContain('pid 60001');
+    expect(stopTerminal).not.toHaveBeenCalled();
+    expect(killSpy).not.toHaveBeenCalled();
+    expect(rows()).toHaveLength(1);
   });
 
   it('a shell being closed is left out of the list read meanwhile', async () => {
