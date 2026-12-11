@@ -93,3 +93,21 @@ three CLI commands. At the top of BUGFIX's guideline, but the fix is prescribed 
   of all of them.
 - Consequence: a real change of look is now worded this way too, on every surface, where it was
   "likely drifted" in the log alone; and it is raised for an idle app as well.
+
+## Architect's second integration review: REQUEST_CHANGES, three findings (2026-12-11)
+
+All three hold.
+
+1. The workspace view labelled the new state "At a dialog", because it labels every needs-input of
+   kind `dialog` so. It now says "No input box found", with the full words on hover, in the same
+   place beside a porch gate. The kind stays `dialog` and the screen id tells the two apart: a new
+   kind would make an older Tower refuse a whole agents page, since its read check knows four kinds.
+2. The summary was 400 characters against a limit of 200. It is now one short line
+   (`NO_INPUT_BOX_SUMMARY`), and `afx status`, `afx machine agents` and the hover word the screen id.
+   A test holds every served screen to the limit.
+3. `no-profile` passes counted towards "for a while". The alarm still counts them; the words count
+   only passes that found no input box, in a row. When the alarm's run is mixed, its log line says
+   only that Tower could not verify the screen, since "for a while" would not be true yet.
+
+Met on the way: `apps/web` `MachineView.test.tsx`, "mounts the view once, into its three panels",
+fails on this machine every time, also with main's copies of the files I changed. CI passes it.
