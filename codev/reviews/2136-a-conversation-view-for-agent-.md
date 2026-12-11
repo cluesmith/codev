@@ -1329,6 +1329,10 @@ Hot tier: no change. `lessons-critical.md` holds its 10 lessons, and none of the
   twenty sends at once go in acceptance order" (`expected false to be true`). This branch touches
   no peer code. The same file failed on bugfix-2161's Windows run 48442124202 ("a fresh send refused
   for rate …"), and passed on other branches' runs. Left running, not skipped.
+- `packages/codev/src/agent-farm/__tests__/e2e/spec-823-builder-attribution.test.ts` › "N=3 — attribution
+  renders for three sibling architects" failed once and passed on retry in the Dashboard E2E run
+  48717123114: `route.fetch: Target page, context or browser has been closed`. Other branches' threads
+  record the same (bugfix-2160, bugfix-2161). This branch does not touch it. Left running, not skipped.
 
 Two failures that are not flaky, and not from this branch:
 

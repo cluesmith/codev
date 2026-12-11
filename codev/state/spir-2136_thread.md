@@ -1422,3 +1422,10 @@ passed. But two of its tests passed only on retry. `spec-823-builder-attribution
   all) showed the hold needs two writes almost together, which gave the test that answered it.
 - The head changes, so the checks and the Windows run are done again. The scratch Tower keeps a05e8e32f's
   build, so it still has the fault: on an iPhone or Safari a piece of the page may come up to 15 s late.
+
+## 2026-12-11 05:45 UTC: this branch does not wait for PR 2213
+
+The architect, 05:31 UTC: the size holder's builder is stopped at a usage limit, so 2172 goes to the owner
+as it stands when its head is ready, with the covered-size logic and `onlyIfChanged` intact. 2213's side
+reconciles after, and R2.6's tests here are the guard. If 2213 lands first after all, the earlier plan holds.
+Main is merged at e35462b24 (#2201, the shellper census), no conflict.
