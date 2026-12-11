@@ -17,10 +17,17 @@ describe('formatLivenessWarning (#2015)', () => {
   // Issue #2214: both used to be called a drifted profile, which is only one thing such a screen may
   // be, so they carry the words every other surface gives this hold.
   it.each(['no-composer-marker', 'no-region-end'])('a recognized app with no input box found (%s) is named as that, not as an unrecognized app', (detail) => {
-    const w = formatLivenessWarning({ ...base, reason: 'busy', detail });
+    const w = formatLivenessWarning({ ...base, reason: 'busy', detail, noInputBox: true });
     expect(w.log).toContain(`held busy:${detail} for 10 consecutive checks: ${NO_INPUT_BOX_WORDS}`);
     expect(`${w.log} ${w.title} ${w.body}`).not.toMatch(/no-profile|unrecognized/);
     expect(w.title).toBe('Messages held: no input box found');
+  });
+
+  it('a run only partly on a screen with no input box claims no "for a while" (Issue #2214)', () => {
+    const w = formatLivenessWarning({ ...base, reason: 'busy', detail: 'no-composer-marker' });
+    expect(w.log).toContain("Tower could not verify its screen on 10 consecutive checks, the last busy:no-composer-marker; 'afx inbox' lists its messages");
+    expect(w.title).toBe('Messages held: screen not verified');
+    expect(`${w.log} ${w.title} ${w.body}`).not.toMatch(/no input box|for a while|unrecognized/);
   });
 
   it('an unmatched app keeps the unrecognized-app warning', () => {

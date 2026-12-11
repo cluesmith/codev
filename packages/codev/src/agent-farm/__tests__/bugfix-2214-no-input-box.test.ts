@@ -52,7 +52,7 @@ vi.mock('../servers/tower-terminals.js', async (importActual) => ({
   getTerminalManager: () => holder.manager,
 }));
 
-import { NO_INPUT_BOX_SCREEN, NO_INPUT_BOX_WORDS, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { DIALOGS, dialogGateDetail, FIRST_RUN_SCREENS, firstRunGateDetail, NO_INPUT_BOX_SCREEN, NO_INPUT_BOX_SUMMARY, NO_INPUT_BOX_WORDS, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import {
   formatLivenessWarning,
   formatOwnerNoticeBody,
@@ -63,6 +63,8 @@ import {
   withHeldFacts,
 } from '../servers/mailbox-wiring.js';
 import { applyLiveAgentFacts } from '../servers/live-agents.js';
+import { withRecognisedScreen } from '../servers/recognised-screen.js';
+import { MAX_SUMMARY_LENGTH } from '../servers/agent-state/route.js';
 import { handleInboxList } from '../servers/tower-routes.js';
 import { projectAgents } from '../peer/reads.js';
 import { renderMachineAgents } from '../commands/machine-render.js';
@@ -129,10 +131,20 @@ describe('the words', () => {
   });
 
   it.each(['no-composer-marker', 'no-region-end'])('the liveness line (%s) carries them, with no drift and no claim of recent output', (detail) => {
-    const w = formatLivenessWarning({ workspacePath: '/ws/heron', toAgent: 'b-1', streak: 10, reason: 'busy', detail });
+    const w = formatLivenessWarning({ workspacePath: '/ws/heron', toAgent: 'b-1', streak: 10, reason: 'busy', detail, noInputBox: true });
     expect(w.log).toBe(`[inbox] LIVENESS: b-1 @ heron held busy:${detail} for 10 consecutive checks: ${NO_INPUT_BOX_WORDS}`);
     expect(w.body).toContain(NO_INPUT_BOX_WORDS);
   });
+
+  // `NeedsInputDetail.summary` is one line of at most 200 characters, and these are twice that.
+  it.each([...FIRST_RUN_SCREENS.map(firstRunGateDetail), ...DIALOGS.map(dialogGateDetail), NO_INPUT_BOX_SCREEN])(
+    'the summary served for an agent at %s keeps to the limit; its screen id carries the rest', (screen) => {
+      const { needsInput } = withRecognisedScreen(null, screen)!;
+      expect(needsInput).toMatchObject({ kind: 'dialog', screen });
+      expect(needsInput!.summary!.length).toBeGreaterThan(0);
+      expect(needsInput!.summary!.length).toBeLessThanOrEqual(MAX_SUMMARY_LENGTH);
+      expect(needsInput!.summary).not.toMatch(/[\x00-\x1f\x7f]/);
+    });
 
   it('the owner notice carries them and no interrupt', () => {
     const body = formatOwnerNoticeBody({
@@ -292,11 +304,16 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
   /** All five surfaces: Tower's log, `afx inbox`, `afx status`, "Needs a person", and the notice. */
   function expectWordsEverywhere(held: string): void {
     expect(wordedLogs()).toHaveLength(1);
+    expectWordsServed(held);
+  }
+
+  /** The four of them that are read on request. */
+  function expectWordsServed(held: string): void {
     expect(inboxFlags()).toEqual([true]);
     expect(statusFlag()).toBe(true);
     expect(served()).toMatchObject({
       state: 'needs-input',
-      needsInput: { kind: 'dialog', screen: NO_INPUT_BOX_SCREEN, summary: NO_INPUT_BOX_WORDS },
+      needsInput: { kind: 'dialog', screen: NO_INPUT_BOX_SCREEN, summary: NO_INPUT_BOX_SUMMARY },
     });
     expect(needsAPerson()).toHaveLength(1);
     expect(needsAPerson()[0]).toContain(`${AGENT}: ${NO_INPUT_BOX_WORDS}`);
@@ -428,6 +445,28 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
     }
     expect([...new Set(details)]).toEqual(['no-region-end', 'no-composer-marker']);
     expectWordsEverywhere(held);
+  }, 30_000);
+
+  it('passes that looked at no screen (no-profile) do not count towards "for a while"', async () => {
+    await standIn('agy', panelFrame(COLS, ROWS));
+    // An app no profile matches, until Tower is told which it is.
+    const command = vi.spyOn(session, 'command', 'get').mockReturnValue('no-such-app');
+    const held = enqueue('second');
+    for (let i = 0; i < 9; i++) await pass();
+    expect(mailbox.getById(getGlobalDb(), held)).toMatchObject({ reason: 'no-profile' });
+    command.mockRestore();
+    for (let i = 0; i < 9; i++) {
+      await pass();
+      expect(mailbox.getById(getGlobalDb(), held)).toMatchObject({ reason: 'busy', detail: 'no-composer-marker' });
+      expectNoWords();
+    }
+    // The alarm counts all ten passes Tower could not verify, as before, and claims no more.
+    expect(logs.filter((line) => line.includes('LIVENESS'))).toEqual([
+      expect.stringContaining('Tower could not verify its screen on 10 consecutive checks, the last busy:no-composer-marker'),
+    ]);
+    await pass();
+    expectWordsServed(held);
+    expect(logs.filter((line) => line.includes('LIVENESS'))).toHaveLength(1);
   }, 30_000);
 
   it('mail dismissed while the panel is open takes the words with it', async () => {
