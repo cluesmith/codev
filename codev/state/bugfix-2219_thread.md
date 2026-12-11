@@ -39,3 +39,25 @@ boot output as soon as the port opened. Its line is printed before the listening
 stream, so it has arrived by the time `startTower()` returns.
 
 Without the fix the new test file fails 3 of 3 (four Towers started at once all got 14100).
+
+## A second race the fix brought out
+
+Measured `peer-send.e2e.test.ts` alone, 6 runs each: 1 failure with the old helper, 5 with the new.
+Always "the receiving Tower restarts with mail waiting for it", held `busy:no-region-end`, which is
+on the flaky list (#2076) with its cause open. I had first called it unrelated by reading the code;
+measuring showed otherwise.
+
+Cause, from a failing run's captured terminal: the stand-in agent is `stty raw -echo; exec cat`, and
+`drawScreen` writes a screen to it as soon as it starts. Written before `stty` runs, the screen is
+echoed by the terminal with its escapes spelled out, and `cat` then gets it without carriage
+returns. The line under the prompt lands out of place, the gate holds, and nothing redraws.
+The `startTower()` change only moved the timing.
+
+Fix, in `drawScreen`: write a sequence that shows nothing, and wait for it to come back as written,
+before drawing. 6 of 6 passes since. Pinned by a case in `two-towers-harness.e2e.test.ts` with a
+stand-in that takes a second to go raw; it fails on the old `drawScreen`.
+
+Also fixed: `shellper-cleanup` and `shellper-husk-sweep` left their readiness probe's shellper
+running. Both now end it at teardown.
+
+Merged main at 34fdb6da4 (agent profiles), as the architect asked.
