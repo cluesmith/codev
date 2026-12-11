@@ -363,3 +363,24 @@ conflicts were trivial. Two faults git did not see, found by reading what both s
   not read. I had left it out in three places of my own too. `SessionAgent.name` is now required.
 
 Both have tests; eighteen mutations, each caught.
+
+The architect read the new head and gave the go; the owner's approval (main-227) is recorded at the
+`pr` gate. CI on it failed once, in `bugfix-2161-body-refusal.e2e` (two test Towers on one port;
+issue 2219), and passed on the next head.
+
+Verify, before the merge, on this head: a scratch Tower and stand-in programs, never a real agent.
+
+- One line each started a builder on the default, a builder on `codex`, an architect on `agy` and an
+  architect on claude through a wrapper script. An unknown profile, and a `choose: person` one
+  without the flag, were refused and created nothing.
+- With every profile then gone from config and the default changed to codex: after a Tower restart
+  the same four processes ran; after a workspace stop, start and `--resume` each came back on what
+  it was started on, the wrapped architect in its own conversation.
+- `afx status`, `/api/state` and the dashboard in a browser named each one's profile. The
+  conversation view was offered on the wrapped architect and not on the agy one.
+- `spec-2178-profiles-tower.e2e` (the done-when composite) and `spec-2178-held-start.e2e`: 12/12.
+
+A Claude architect nobody has spoken to is not brought back by a workspace stop and start, because
+it has no conversation (the rule of issue 1150, as on main). It is the same on a profile.
+
+Left for the owner, on his word: the done-when with the real programs, and the VS Code pickers.
