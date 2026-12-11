@@ -85,3 +85,20 @@
 - Final state at c5fb2c51b: local unit suite 677 files, 15781 tests passed, nothing left running.
   Windows unit tests passed (run 48794514144, two commits earlier; what changed since is POSIX
   only). In CI, `spec-2136-setting.e2e.test.ts` failed once with the port clash of #2219; run again.
+
+## 2026-12-11 Architect's integration review: two points
+
+1. A plain terminal's process was matched on its row's `created_at`. Measured: 40 terminals, row
+   written at most 6 ms after the start (median 1 ms). But the insert waits for the database's
+   write lock, up to `busy_timeout` (5 s), and `created_at` is set after the wait: with the lock
+   held 4 s it was 4 s late, outside the 2 s tolerance. So the start is now recorded:
+   `PtySession.spawn` takes the time, `saveTerminalSession` writes it to `shellper_start_time`,
+   null on these rows until now and read elsewhere only beside `shellper_pid`. No database step.
+   `created_at` is no longer consulted; a row from before this has no start and is "unconfirmed".
+   What that leaves is bounded: a normal Tower stop already ends these processes (SIGTERM, then
+   SIGKILL), so one is left only by a crash, and only if it survives the hangup; its row is
+   deleted unsignalled when the workspace's terminals are next listed, as on main.
+2. The guard reads the process table for every signal; the half-second window is gone. The cost was
+   one test: `session-manager.test.ts` (#2176) looked for its killed child the instant after the
+   kill, before Node reaps it. It now waits for that. (Reading less for SIGCONT alone did not fix
+   it: the teardown's second SIGTERM, to the terminal's own process, does the same.)
