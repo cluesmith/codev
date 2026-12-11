@@ -155,3 +155,14 @@ CMAP round 3, on the old-shellper part:
   Both were mutation-checked.
 - **codex: REQUEST_CHANGES**, only for the Windows run on the final head. That run was
   re-dispatched on `4e33bb30d`.
+
+## 2026-12-11 at the pr gate
+
+- Merged main twice on the architect's word: PR #2231 (#2229, program icons) and PR #2233 (Spec
+  2209, Attention). Neither conflicted. Spec 2209 added an unrelated helper to
+  `hold-verdict.ts`, and this PR's `REDRAW_REMEDY` wording is intact; the sdk and the
+  wording-dependent suites were re-run.
+- Windows on the final code head `c81dbb785`: run 48888842218 passed (unit, install, CLI, both
+  probes). The runs on earlier heads were cancelled as each merge moved the head.
+- CMAP round 4, codex on that head: **APPROVE**, key issues none. Final: claude APPROVE, codex
+  APPROVE.
