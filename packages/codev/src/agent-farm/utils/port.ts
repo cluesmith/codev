@@ -25,7 +25,9 @@ import { processes } from '../../lib/platform/processes.js';
  * notably the VSCode extension host (its SSE stream + terminal WebSockets) and
  * dashboard browsers. `afx tower stop` SIGTERMs whatever this returns, so the
  * unfiltered form would kill the editor's extension host (and every open
- * terminal with it), not just the Tower server.
+ * terminal with it), not just the Tower server. So is `tcp:` (#2221): the state
+ * filter applies to TCP alone, so without it every process with a UDP socket on
+ * the port, a browser's among them, was returned and signalled too.
  */
 export function getProcessesOnPort(port: number): number[] {
   return processes().listeningPids(port);

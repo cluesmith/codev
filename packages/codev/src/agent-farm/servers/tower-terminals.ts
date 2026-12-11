@@ -83,6 +83,7 @@ import {
   persistableCommand,
   logSessionIdentity,
 } from './tower-utils.js';
+import { signalRecordedProcess } from './recorded-process.js';
 import { setArchitectByName } from '../state.js';
 import { isIntentionallyStopping } from './tower-instances.js';
 import { isWindows } from '../../lib/platform.js';
@@ -400,11 +401,16 @@ export function saveTerminalSession(
       return;
     }
 
+    // #2221: a terminal with no shellper records when its own process started, which is how a later
+    // reconcile tells that process from one that has taken its id. The row's own `created_at`
+    // cannot say: the write waits for the database, longer than start times are matched to.
+    const startTime = shellperPid === null ? terminalManager?.getSession(terminalId)?.startedAt ?? null : shellperStartTime;
+
     const db = getGlobalDb();
     db.prepare(`
       INSERT OR REPLACE INTO terminal_sessions (id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time, label, cwd, command, shellper_session_id, shellper_secret)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(terminalId, normalizedPath, type, roleId, pid, shellperSocket, shellperPid, shellperStartTime, label, cwd, command,
+    `).run(terminalId, normalizedPath, type, roleId, pid, shellperSocket, shellperPid, startTime, label, cwd, command,
       shellperAuth?.sessionId ?? null, shellperAuth?.secret ?? null);
     _deps?.log('INFO', `Saved terminal session to SQLite: ${terminalId} (${type}) for ${path.basename(normalizedPath)}`);
   } catch (err) {
@@ -783,6 +789,36 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
   // recorded pid is alive, and never signals that pid: it is not ours.
   const identityRefusedIds = new Set<string>();
 
+  // Issue #2221: rows a Phase 1 skip already dealt with; Phase 2 does not judge them again.
+  const sweptIds = new Set<string>();
+
+  /**
+   * Deal with a row that will not be reconnected: end the process it recorded as `pid`, if that is
+   * still running, and delete it. Every signal the reconcile sends is sent here (#2221), and only
+   * to a process that matches what the row recorded. A live process that cannot be matched is left
+   * alone and its row kept, as the failed reconnect below keeps one (#1686): a shellper's for a
+   * later pass, another terminal's until its workspace's terminals are next listed, which deletes
+   * it without a signal (`getTerminalsForWorkspace`).
+   */
+  const sweepRow = async (row: DbWorkspaceTerminalSession, pid: number | null): Promise<void> => {
+    sweptIds.add(row.id);
+    const result = await signalRecordedProcess(row, pid);
+    const what = `${row.type} for ${path.basename(row.workspace_path)}`;
+    if (result.outcome === 'unconfirmed') {
+      _deps?.log('WARN', `Terminal session ${row.id}: pid ${pid} is alive but not identified as the process recorded (${result.reason}) — not signaled, leaving row untouched (${what})`);
+      unconfirmed++;
+      return;
+    }
+    if (result.outcome === 'signaled') {
+      _deps?.log('INFO', `Killing orphaned process: PID ${pid} (${what})`);
+      killed++;
+    } else if (result.outcome === 'reused') {
+      _deps?.log('INFO', `Terminal session ${row.id}: pid ${pid} was reused by another process (${result.reason}) — deleting stale row, pid not signaled (${what})`);
+    }
+    db.prepare('DELETE FROM terminal_sessions WHERE id = ?').run(row.id);
+    cleaned++;
+  };
+
   // ---- Phase 1: Shellper reconnection ----
   let everyDbSession: DbTerminalSession[];
   try {
@@ -813,7 +849,7 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
     _deps.log('INFO', `Found ${shellperSessions.length} shellper session(s) in SQLite — reconnecting...`);
   }
 
-  // Pre-filter: remove sessions with invalid workspace paths synchronously
+  // Pre-filter: remove sessions with invalid workspace paths
   interface ProbeTask {
     dbSession: DbWorkspaceTerminalSession;
     restartOptions?: ReconnectRestartOptions;
@@ -824,22 +860,12 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
     const workspacePath = dbSession.workspace_path;
 
     // Skip sessions whose workspace path doesn't exist or is in temp directory
-    if (!fs.existsSync(workspacePath)) {
-      _deps.log('INFO', `Skipping shellper session ${dbSession.id} — workspace path no longer exists: ${workspacePath}`);
-      if (dbSession.shellper_pid && processExists(dbSession.shellper_pid)) {
-        try { process.kill(dbSession.shellper_pid, 'SIGTERM'); killed++; } catch { /* not killable */ }
-      }
-      db.prepare('DELETE FROM terminal_sessions WHERE id = ?').run(dbSession.id);
-      cleaned++;
-      continue;
-    }
-    if (isTemporaryWorkspace(workspacePath)) {
-      _deps.log('INFO', `Skipping shellper session ${dbSession.id} — workspace is in temp directory: ${workspacePath}`);
-      if (dbSession.shellper_pid && processExists(dbSession.shellper_pid)) {
-        try { process.kill(dbSession.shellper_pid, 'SIGTERM'); killed++; } catch { /* not killable */ }
-      }
-      db.prepare('DELETE FROM terminal_sessions WHERE id = ?').run(dbSession.id);
-      cleaned++;
+    let skipReason: string | null = null;
+    if (!fs.existsSync(workspacePath)) skipReason = `workspace path no longer exists: ${workspacePath}`;
+    else if (isTemporaryWorkspace(workspacePath)) skipReason = `workspace is in temp directory: ${workspacePath}`;
+    if (skipReason !== null) {
+      _deps.log('INFO', `Skipping shellper session ${dbSession.id} — ${skipReason}`);
+      await sweepRow(dbSession, dbSession.shellper_pid);
       continue;
     }
 
@@ -1066,7 +1092,7 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
 
   // ---- Phase 2: Sweep stale SQLite rows ----
   for (const session of allDbSessions) {
-    if (matchedSessionIds.has(session.id)) continue;
+    if (matchedSessionIds.has(session.id) || sweptIds.has(session.id)) continue;
 
     const existing = manager.getSession(session.id);
     if (existing && existing.status !== 'exited') continue;
@@ -1115,16 +1141,7 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
     }
 
     // Stale row — kill orphaned process if any, then delete
-    if (session.pid && processExists(session.pid)) {
-      _deps.log('INFO', `Killing orphaned process: PID ${session.pid} (${session.type} for ${path.basename(session.workspace_path)})`);
-      try {
-        process.kill(session.pid, 'SIGTERM');
-        killed++;
-      } catch { /* process not killable */ }
-    }
-
-    db.prepare('DELETE FROM terminal_sessions WHERE id = ?').run(session.id);
-    cleaned++;
+    await sweepRow(session, session.pid);
   }
 
   const total = shellperReconnected + orphanReconnected;
