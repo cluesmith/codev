@@ -19,3 +19,23 @@
   (`shellperConfigOf`, #2201) for the row's own socket, and its start time matches where recorded.
   A plain pid: its start time matches when the row was written. Guard in the unit setup replacing
   `process.kill`: refuses and fails the test for any id outside the test's own process tree.
+
+## 2026-12-11 Fix
+
+- `servers/recorded-process.ts`: `signalRecordedProcess(row, pid)` is the one place the reconcile
+  signals from. Verdicts: signaled, gone, reused (proven another process: the row goes, nothing is
+  sent), unconfirmed (nothing is sent, the row stays, WARN with the reason).
+- A shellper is identified by #2201's check (`shellperConfigOf`) on the session's own socket, plus
+  the recorded start time, within the tolerance the reconnect already uses. The socket rather than
+  the socket directory, so another session's shellper is refused too.
+- A plain pid has no recorded start time. The row is written as its process starts, so its
+  `created_at` stands in for one. The recorded launch command is not used: it is often a wrapper
+  that has become another program, and (id, start time) already names one process.
+- The guard is its own setup file (`vitest-signal-guard.ts`), in the unit config only. The e2e
+  suites stop Towers and shellpers some of which are already reparented; refusing such a signal
+  would leave one running. A refused signal throws EPERM at the call and fails the test after it,
+  since the code under test swallows the error. It remembers descendants it has seen, so a
+  grandchild whose parent died first is still the test's.
+- Full unit suite before merging main: 657 files, 15384 tests passed, and no test tripped the
+  guard. No stray process left.
+- Merged main at 34fdb6da4 (agent profiles); no conflict.
