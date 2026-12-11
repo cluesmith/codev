@@ -121,3 +121,10 @@ answer still pushes. Each of the 10 new lines fails a test when taken out. Brows
 passed. The same real Claude Code check (resumed with `--fork-session`, no model turn, record
 checked before any key): cases 1, 3, 4, scroll history unchanged after the first window's redraw and
 three Refreshes (9 → 9, 31 → 31, 0 → 0), the screen as before, case 3 clean. Turns used in total: 1.
+
+Review of this change: codex round 3 REQUEST_CHANGES. Taken: a row erase before the home now reads
+as a partial redraw (pushed: the safe direction; Claude Code sends none there), and an OSC whose
+`ESC \` is cut after the ESC is held like any cut sequence (it ended the wait). Declined: held output
+is invisible to the wiggle's timing; the clear still goes in front of every byte the app drew, so
+the only effect is the 1 s first-output wait in that case. Round 4: APPROVE. On the final code the
+real Claude Code check again: cases 1, 3, 4, scroll history unchanged, no model request.
