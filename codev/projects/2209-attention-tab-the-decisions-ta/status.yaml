@@ -42,7 +42,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T22:40:07.897Z'
-updated_at: '2026-12-11T19:45:56.831Z'
+updated_at: '2026-12-11T19:50:45.403Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-11T11:36:50.515Z'
@@ -68,3 +68,8 @@ context_refreshes:
   - boundary: enter:review
     at: '2026-12-11T19:44:52.589Z'
     acknowledged_at: '2026-12-11T19:45:56.706Z'
+pr_history:
+  - phase: review
+    pr_number: 2233
+    branch: builder/spir-2209
+    created_at: '2026-12-11T19:50:45.282Z'
