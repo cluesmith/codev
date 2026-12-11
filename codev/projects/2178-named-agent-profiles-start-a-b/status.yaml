@@ -23,11 +23,11 @@ plan_phases:
     status: complete
   - id: page_profile_pick
     title: VS Code Spawn Builder and Add Architect profile picks
-    status: in_progress
+    status: complete
   - id: docs_and_role
     title: Docs, skill and architect role line in both trees
-    status: pending
-current_plan_phase: page_profile_pick
+    status: in_progress
+current_plan_phase: docs_and_role
 gates:
   spec-approval:
     status: approved
@@ -44,11 +44,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T07:15:31.804Z'
-updated_at: '2026-12-11T05:19:52.269Z'
+updated_at: '2026-12-11T05:19:57.158Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T14:05:33.238Z'
@@ -71,3 +71,5 @@ context_refreshes:
   - boundary: plan-phase:page_profile_pick
     at: '2026-12-11T04:56:27.768Z'
     acknowledged_at: '2026-12-11T04:57:31.858Z'
+  - boundary: plan-phase:docs_and_role
+    at: '2026-12-11T05:19:57.033Z'
