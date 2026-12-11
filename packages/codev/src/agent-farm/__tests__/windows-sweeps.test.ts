@@ -8,7 +8,7 @@
  *   match escaped-backslash Windows command lines.
  */
 
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach, onTestFinished } from 'vitest';
 import Database from 'better-sqlite3';
 import type { ProcessCensusEntry } from '../servers/process-census.js';
 import { windowsShellperCmdline } from '../../terminal/__tests__/windows-cmdline-fixtures.js';
@@ -159,8 +159,21 @@ describe('architect session-holder on Windows', () => {
 
   it('a reclaim ends the session job too: the job name is read from the raw command line (#2201)', async () => {
     censusMock.list.mockResolvedValue([shellper(100)]);
-    await reconcileArchitectSessionHolder({ sessionId: SID, identity: { workspacePath: WS, architectName: 'main' } });
+    // No `reap` seam: this is the real reap, which after its kill polls the pid with signal 0 until
+    // it is gone, for up to 5 s. Pid 100 is invented, so the test answers the poll: alive until the
+    // kill, gone after. Left to the host, a real process with that pid holds the poll to its end.
+    const probe = vi.spyOn(process, 'kill').mockImplementation(() => {
+      if (treeMock.kill.mock.calls.length === 0) return true;
+      throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+    });
+    onTestFinished(() => probe.mockRestore());
+    const result = await reconcileArchitectSessionHolder({ sessionId: SID, identity: { workspacePath: WS, architectName: 'main' } });
+    expect(result).toEqual({ foreignHolder: false, reclaimedPids: [100] });
+    expect(treeMock.kill).toHaveBeenCalledTimes(1);
     expect(treeMock.kill).toHaveBeenCalledWith(100, expect.objectContaining({ jobName: 'Local\\codev-session-s-100' }));
+    // The pid was only ever probed, never signalled.
+    expect(probe.mock.calls.length).toBeGreaterThan(0);
+    expect(probe.mock.calls.every(([pid, signal]) => pid === 100 && signal === 0)).toBe(true);
   });
 
   it('finds our own shellper by decoded cwd and architect name', async () => {

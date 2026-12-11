@@ -198,3 +198,21 @@ for, goes up with this head) and Windows on an old head (rerun on the final head
 
 **Local on the final tree:** full unit suite 14,778 passed, 119 skipped, 0 failed (load 5-10);
 related suites 29 files 1,114 passed earlier on 49bad1141; e2e on macOS 2 passed + 1 Linux-only.
+
+## Gate approved; a red check on the first merge head (2026-12-10/11)
+
+The human approved the `pr` gate (relayed by the architect: "RULED main-223: approve", approve
+means approve and merge). Merged main (#2205, #2200; `tower-routes.ts` overlapped, cleanly),
+porch wrote its final record, and the merge head cb43193b9 passed everything (Windows included)
+except one unit test, mine: 'a reclaim ends the session job too…' hit its 5 s limit on Linux.
+
+**Cause: the test depended on the host.** It is the one reclaim test with no `reap` seam, so it
+runs the real `reapShellpers`, which polls the killed pid with `process.kill(100, 0)`. Pid 100 is
+invented, but the probe was real: on a host where some process has pid 100 the poll runs its
+whole budget (3 s + 2 s), which is exactly the limit. No pid 100 on this Mac, nor evidently on
+the earlier runners, so it finished in 1 ms. Nothing was ever signalled: signal 0 only probes and
+the kill is mocked. Reproduced here by making pid 100 answer EPERM: times out at 5003 ms.
+
+**Fix:** the test answers the probe itself (alive until the kill, gone after), and now also pins
+that the reap reclaims, kills once and only ever probes. Not a longer limit, which would have
+hidden it. Passes in 1 ms with and without a live pid 100. Not re-run to get past it.
