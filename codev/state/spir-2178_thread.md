@@ -300,3 +300,22 @@ the four copies of the `afx` skill, the architect role's line on the person's fl
   that file on disk (#1910's rule).
 - `spec-2178-docs.test.ts`: every profile example in the shipped docs is resolved by the code a start
   runs, so no doc can show one that is refused. Four mutations, each caught, with a passing control.
+
+## Review phase, 2026-12-10
+
+Merged origin/main (fed7c4d15, 69 commits, no conflicts; main still at migration v27, #2172 still
+open, so v28 stands). Reread the spec clause by clause against the code before writing the review,
+and found three gaps, fixed in c83ac70b8 with eleven tests (ten mutations, each caught):
+
+- R11's last clause, "a start on the new machine is checked by R4", was in no plan phase. A start
+  from a recorded profile or one-off is now checked by R4 e–h again (workspace start, a recreated
+  sibling, `--resume`); a relaunch of one already running is not. A sibling not started is named
+  in `afx workspace start`'s output, not only Tower's log.
+- R4h looked up a relative program path (`./tools/agent`) from Tower's own directory; now from the
+  workspace (the worktree for a resume), where the agent runs it.
+- A `default` builder on a custom `shell.builderHarness` lost `afx refresh` (record before script)
+  and, with `env X=1 codex`, mail delivery. For a default, the script is read first again, as
+  before records; a recorded profile still reads its record first.
+
+Review file written; arch.md gains "Agent launch records and profiles" (cold; arch-critical is at
+its cap), five lessons to lessons-learned.md (cold).
