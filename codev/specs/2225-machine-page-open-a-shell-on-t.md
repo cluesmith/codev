@@ -41,10 +41,9 @@ they don't mean and open a shell there. On a machine with no workspace they can'
 
 **The strip.** Across the top of the left pane: **Machine Manager**, then each machine shell by
 name, then the control that opens one. Choosing an entry shows its terminal below. The entries
-scroll sideways when they don't fit; the control always stays visible. An entry's name is cut with
-an ellipsis past about 16 characters. While a shell is chosen and the Machine Manager is not
-running, its entry says its state in a word or two (Starting, Not ready, Not signed in, Stopped,
-Off, Failed).
+scroll sideways when they don't fit; the control always stays visible. A long name is cut
+with an ellipsis. While a shell is chosen and the Machine Manager is not running, its entry says its
+state in the words its own line begins with (Starting, Not ready, Not started, Stopped, Off, Failed).
 
 **+ Shell** opens a shell, chooses it and puts the cursor in it. It has the wording and look of the
 control a workspace's dashboard has for the same act, and its title and accessible name are "Open a
@@ -86,16 +85,19 @@ waiting for a sign-in.
    arguments; when Tower's environment has no `$SHELL`, the account's own login shell. On Windows,
    the `shell.shell` setting of the machine's configuration or its default; no project's
    configuration is read.
-2. **Where.** The person's home directory.
+2. **Where.** The person's home directory: that of the account Tower runs as (`$HOME`, or
+   `USERPROFILE` on Windows). Not the Machine Manager's own directory.
 3. **Environment.** Tower's own, less everything a workspace shell also loses (the Claude Code
    session markers; a builder's, an architect's workspace's and the Machine Manager's marks), less
    `CODEV_ARCHITECT_NAME`. Added: `SHELLPER_SESSION_ID` (its id, which `afx rename` uses),
    `TOWER_PORT` and `CODEV_TOWER_PORT` (this Tower).
-4. **Name.** "Shell N": one more than the highest number among the machine shells listed,
-   else 1. A number that has gone from the list may be used again. `afx rename <name>`
-   inside the shell renames it, under the rules a workspace shell's name follows, unique among
-   machine shells. Two opened at the same moment get different numbers: Tower opens and closes
-   machine shells one at a time.
+4. **Number and name.** Each shell has a number, one more than the highest among the machine shells
+   listed, else 1, and keeps it whatever it is renamed to. The list is ordered by it. A number that
+   has gone from the list may be used again. Its first name is "Shell N"; if another shell has been
+   renamed to that, the next number free of such a clash is taken. `afx rename <name>` inside the
+   shell renames it under the rules a workspace shell's name follows, unique among machine shells.
+   Tower opens, closes and renames machine shells one at a time, so two opened at the same moment
+   get different numbers and two renamed at the same moment different names.
 5. **Persistence.** Held by a session process, so it outlives Tower. Its id, which is also its
    terminal's, stays the same across restarts.
 6. **Not relaunched.** When the shell exits, it has ended. Tower never starts it again.
@@ -110,7 +112,8 @@ waiting for a sign-in.
 
 - **running**: Tower holds its terminal.
 - **unreachable**: its process is alive but Tower could not connect to it. Tower tries again when the
-  list is read, at most once every 30 seconds, and it becomes running, or ends. It can't be closed
+  list is read, at most once every 30 seconds (it holds a lost connection's terminal that long), and
+  it becomes running, or ends. It can't be closed
   meanwhile: Tower signals no process it has not identified. The reason given names the process, so a
   person can end it from another shell.
 
@@ -120,7 +123,8 @@ that happened while Tower ran, while Tower was stopped (found at its next start)
 machine (so after the machine restarts, the list is empty). Nothing else is an end: Tower stopping,
 or losing its connection to a shell that still runs, deletes nothing.
 
-What is stored: one row per machine shell, type `shell`, no workspace, deleted when it ends.
+What is stored: one row per machine shell, type `shell`, no workspace, its number as the role
+(`shell-1`), its name as the label; deleted when it ends.
 
 ### Requests
 
@@ -142,8 +146,11 @@ is present only for `unreachable`.
 A refusal's body is `{ "error": "<code>", "message": "<sentence shown to the person>" }`. An id that is
 not a listed machine shell's is `NOT_FOUND`: one that has ended, or the Machine Manager's.
 
-`PATCH /api/terminals/<id>/rename` and `DELETE /api/terminals/<id>` work on a machine shell as they do
-on a workspace shell. `GET /api/terminals` leaves machine shells out, as it does the Machine Manager,
+Two existing requests by id take a machine shell too. `PATCH /api/terminals/<id>/rename` renames it,
+as it does a workspace shell. `DELETE /api/terminals/<id>` does exactly what
+`DELETE /api/machine-shells/<id>` does, with the same answers, so no route drops the record of a shell
+that is still running. The rest (its output, its size) act on any terminal's id and need no change.
+`GET /api/terminals`, the list, leaves machine shells out, as it does the Machine Manager,
 so nothing that expects workspace terminals sees one.
 
 The page reads the list on loading, every 5 seconds while it is visible, after each action, and when
@@ -153,7 +160,7 @@ a terminal's connection says it is gone. So a second device shows a new shell wi
 
 | What happens | What the person gets |
 |---|---|
-| Tower is at its limit (100 terminals of every kind; one that has just ended counts for 30 seconds more) | "Tower has 100 terminals open, its limit. Close one and try again." Nothing is started. |
+| Tower is at its limit (100 terminals of every kind; one that has just ended counts for 30 seconds more) | "Tower has 100 terminals open, its limit. Close one and try again." The count is checked before anything is started. |
 | The shell can't be started (no home directory, no session process) | "Could not open a shell: " and the reason. Nothing is listed or left running. |
 | Its record can't be saved | As above; what was started is ended. |
 | Close can't end its process | The reason; the shell stays listed. |
@@ -260,6 +267,7 @@ In a browser on a scratch Tower, at 390 × 844 and at desktop width, with screen
       page) and it goes from the list.
 - [ ] A shell that exits goes from the list, one that exited while Tower was stopped included. A page
       that had it chosen says so in one line.
+- [ ] The entry chosen before a reload is chosen after it; if its shell has gone, the Machine Manager.
 - [ ] All of the above behind a path prefix.
 - [ ] The page does not scroll sideways at 360 px with five shells listed, and + Shell is visible.
 
@@ -273,6 +281,10 @@ On any Tower:
       the answer the workspace shell route gives.
 - [ ] No answer to another Tower's read, and nothing sent to Codev Cloud, holds a machine shell's id
       or name; `GET /api/terminals` does not list one.
+- [ ] `afx rename` inside a machine shell renames it, keeping its number; a name another machine shell
+      has gets "-1" added, as in a workspace.
+- [ ] `DELETE /api/terminals/<id>` on a machine shell keeps the record of one that can't be ended.
+- [ ] A workspace shell is told its Tower's port (the adjacent fix).
 - [ ] The environment a machine shell runs in has none of the variables named above as removed and
       all those named as added.
 - [ ] The database step keeps every row of every type byte for byte, and the indexes; a failed step
@@ -331,7 +343,7 @@ dangerous direction to be wrong in.
 2. **Startup**: live machine shells reconnect, keep their ids and are not swept; one whose process is
    gone, or whose process number was reused, goes with no signal sent; one that exited while Tower was
    stopped goes; one that can't be reached is kept; Tower stopping deletes none.
-3. **Routes**: every row of the request table; two opens at once; close twice; `NOT_FOUND` for the
+3. **Routes**: every row of the request table, and the two existing requests by id; two opens at once; close twice; `NOT_FOUND` for the
    Machine Manager's id; key and Host refusals compared with the workspace shell route's; through a
    path prefix.
 4. **Failure**: at the limit; home missing; record not saved; a process that will not end.
