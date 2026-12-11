@@ -1,0 +1,55 @@
+/**
+ * Spec 2141 detail 5 and Spec 2136 R7.3, R8.8: what the box says about a key's answer, a Stop's
+ * hand-back, and a line refused because Claude Code's box holds text (plan phase 6).
+ */
+
+import { describe, expect, it } from 'vitest';
+import { handBackNotice, keyNotice, returnedNotice } from '../../../src/conversation/input/notices.js';
+
+describe('keyNotice (detail 5)', () => {
+  it('Stop: the three refusals detail 5 names, and the box holding text', () => {
+    expect(keyNotice('escape', { status: 'not-ready', refusal: 'no-box' })).toEqual({ text: 'Not stopped: Claude Code is showing something in the terminal.', openTerminal: true });
+    expect(keyNotice('escape', { status: 'not-ready', refusal: 'not-working' })).toEqual({ text: 'Not stopped: Claude Code is not working.', openTerminal: false });
+    expect(keyNotice('escape', { status: 'busy' })).toEqual({ text: 'Not stopped: try again.', openTerminal: false });
+    expect(keyNotice('escape', { status: 'not-ready', refusal: 'box-holds-text' })).toMatchObject({ openTerminal: true, clearIt: true });
+  });
+
+  it('Press Enter and Clear it', () => {
+    expect(keyNotice('enter', { status: 'not-ready', refusal: 'not-the-line' })).toEqual({ text: "Not pressed: Claude Code's input box does not hold this line.", openTerminal: true });
+    expect(keyNotice('enter', { status: 'not-ready', refusal: 'no-box' })).toEqual({ text: 'Not pressed: Claude Code is showing something in the terminal.', openTerminal: true });
+    expect(keyNotice('clear-composer', { status: 'not-ready', refusal: 'box-empty' })).toEqual({ text: "Claude Code's input box is already empty.", openTerminal: false });
+    expect(keyNotice('clear-composer', { status: 'not-ready', refusal: 'no-box' })).toEqual({ text: 'Not cleared: Claude Code is showing something in the terminal.', openTerminal: true });
+  });
+
+  it('pressed, or its fate not known: nothing to say', () => {
+    for (const key of ['escape', 'enter', 'clear-composer'] as const) {
+      expect(keyNotice(key, { status: 'written' })).toBeNull();
+      expect(keyNotice(key, { status: 'unknown' })).toBeNull();
+    }
+  });
+
+  it('not sent, not writable, rejected: said, never as pressed', () => {
+    expect(keyNotice('escape', { status: 'not-sent', reason: 'not-connected' })?.text).toBe('Not stopped: not connected. Press again once reconnected.');
+    expect(keyNotice('enter', { status: 'not-sent', reason: 'checking' })?.text).toBe('Not pressed: connecting. Press again in a moment.');
+    expect(keyNotice('escape', { status: 'not-sent', reason: 'unsupported' })?.text).toContain('update Tower');
+    expect(keyNotice('clear-composer', { status: 'not-writable' })?.text).toBe('Not cleared: the terminal is not taking input.');
+    expect(keyNotice('escape', { status: 'rejected' })?.text).toBe('Not stopped: Tower did not take it.');
+  });
+});
+
+describe('the hand-back (R7.3) and a line refused on a box holding text (R8.8)', () => {
+  it('handed back: Claude Code\'s box holds your stopped line, with Clear it and Open terminal', () => {
+    const line = { key: 3, text: 'stopped' };
+    expect(handBackNotice({ line }, 'box')).toEqual({ text: "Claude Code's input box holds your stopped line.", openTerminal: true, clearIt: true });
+    expect(handBackNotice({ line }, 'history').text).toBe("Claude Code's input box holds your stopped line. Press ↑ to get it back here.");
+  });
+
+  it('someone else\'s text: holds text', () => {
+    expect(handBackNotice({ line: null }, null)).toEqual({ text: "Claude Code's input box holds text.", openTerminal: true, clearIt: true });
+  });
+
+  it('composer-busy offers Clear it as well as Open terminal; other refusals do not', () => {
+    expect(returnedNotice('composer-busy', 'box', 0)).toMatchObject({ openTerminal: true, clearIt: true });
+    expect(returnedNotice('not-ready', 'box', 0).clearIt).toBeUndefined();
+  });
+});

@@ -187,6 +187,18 @@ export interface LineScript {
   lineResults?: Array<string | null>;
   /** How long each `line-result` takes to arrive, in ms. */
   resultDelayMs?: number;
+  /** Each `key`'s answer, in order; past the end, `written`. Null: never answered. */
+  keyResults?: Array<string | KeyScript | null>;
+}
+
+/**
+ * A key's answer (plan phase 6): its status, with what refused it for `not-ready`; and, for a Stop
+ * answered `written`, Claude Code's box coming to hold text `afterMs` later (R7.3), the page's line or not.
+ */
+export interface KeyScript {
+  status: string;
+  refusal?: string;
+  handBack?: { handedBack: boolean; afterMs?: number };
 }
 
 /**
@@ -215,6 +227,8 @@ export interface InputDriver {
   append(entries: readonly ConversationEntry[]): Promise<void>;
   /** The lines the view's terminal connection carried, in order. */
   sentLines(): Promise<string[]>;
+  /** The keys it carried (Stop, Press Enter, Clear it), in order. */
+  sentKeys(): Promise<string[]>;
   /** How long ago (ms) the page received each line's result, by line id. */
   resultAges(): Promise<{ [id: number]: number }>;
   /** What the view's terminal has sent its Tower. */

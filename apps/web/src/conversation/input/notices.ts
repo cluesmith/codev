@@ -1,25 +1,28 @@
 /**
  * What the box says when a line was not sent, or may not have been (Spec 2136 R8.8, R8.9; Spec 2141
- * details 1 and 2; plan phase 5). Pure.
+ * details 1 and 2; plan phase 5), and what became of a key (Stop, Press Enter, Clear it: detail 5,
+ * R7.3; plan phase 6). Pure.
  *
  * A line Tower did not write comes back to the person: into the box when it is empty, else as the newest
  * history entry. It is never sent again by itself.
  */
 
-import type { LineProgress, SendRefusal } from './lineChannel.js';
+import type { HandBack, KeyAnswer, LineProgress, PageKey, SendRefusal } from './lineChannel.js';
 
 export interface BoxNotice {
   text: string;
   /** Offer Open terminal: the cause is on the terminal's screen. */
   openTerminal: boolean;
+  /** Offer Clear it: Claude Code's input box holds text (R7.3, R8.8). */
+  clearIt?: boolean;
 }
 
 /** Where a line that came back was put. */
 export type ReturnedTo = 'box' | 'history';
 
-const CAUSE: Partial<Record<LineProgress, { text: string; openTerminal: boolean }>> = {
+const CAUSE: Partial<Record<LineProgress, { text: string; openTerminal: boolean; clearIt?: boolean }>> = {
   busy: { text: 'Not sent: the terminal was busy (a message being delivered, or its screen still changing).', openTerminal: false },
-  'composer-busy': { text: "Not sent: Claude Code's input box holds text.", openTerminal: true },
+  'composer-busy': { text: "Not sent: Claude Code's input box holds text.", openTerminal: true, clearIt: true },
   'not-ready': { text: 'Not sent: Claude Code is showing something in the terminal.', openTerminal: true },
   'not-writable': { text: 'Not sent: the terminal is not taking input.', openTerminal: false },
   dropped: { text: "Not sent whole: the terminal stopped taking input partway, so part of it may be in Claude Code's input box.", openTerminal: true },
@@ -42,7 +45,7 @@ export function returnedNotice(progress: LineProgress, to: ReturnedTo, more: num
   const cause = CAUSE[progress] ?? { text: 'Not sent.', openTerminal: false };
   const where = to === 'box' ? 'Your text is back in the box.' : 'Press ↑ to get it back.';
   const behind = more === 0 ? '' : ` ${more === 1 ? 'The line' : `${more} lines`} waiting behind it ${more === 1 ? 'was' : 'were'} not sent either: press ↑ to get ${more === 1 ? 'it' : 'them'} back.`;
-  return { text: `${cause.text} ${where}${behind}`, openTerminal: cause.openTerminal };
+  return { text: `${cause.text} ${where}${behind}`, openTerminal: cause.openTerminal, clearIt: cause.clearIt };
 }
 
 /** What the box says when Send sent nothing; null when there is nothing to say (an empty box). */
@@ -59,4 +62,58 @@ export function refusedNotice(reason: SendRefusal): BoxNotice | null {
     case 'unsupported':
       return { text: 'This Tower does not support typing from the conversation view yet: update Tower.', openTerminal: false };
   }
+}
+
+/** Each key's verb in a refusal: "Not stopped", "Not pressed", "Not cleared". */
+const NOT: Record<PageKey, string> = { escape: 'Not stopped', enter: 'Not pressed', 'clear-composer': 'Not cleared' };
+
+/**
+ * What the box says about a key's answer; null when there is nothing to say (it was pressed, or its
+ * fate is not known: a Stop then shows as stopping until the agent's state changes).
+ */
+export function keyNotice(key: PageKey, answer: KeyAnswer): BoxNotice | null {
+  const not = NOT[key];
+  switch (answer.status) {
+    case 'written':
+    case 'unknown':
+      return null;
+    case 'not-sent':
+      switch (answer.reason) {
+        case 'unsupported':
+          return { text: 'This Tower does not support typing from the conversation view yet: update Tower.', openTerminal: false };
+        case 'checking':
+          return { text: `${not}: connecting. Press again in a moment.`, openTerminal: false };
+        case 'not-connected':
+          return { text: `${not}: not connected. Press again once reconnected.`, openTerminal: false };
+      }
+      return null;
+    case 'busy':
+      return { text: `${not}: try again.`, openTerminal: false };
+    case 'not-writable':
+      return { text: `${not}: the terminal is not taking input.`, openTerminal: false };
+    case 'rejected':
+      return { text: `${not}: Tower did not take it.`, openTerminal: false };
+    case 'not-ready':
+      break;
+  }
+  switch (answer.refusal) {
+    case 'not-working':
+      return { text: 'Not stopped: Claude Code is not working.', openTerminal: false };
+    case 'box-holds-text':
+      return { text: "Not stopped: Claude Code's input box holds text, so the terminal does not show whether it is working.", openTerminal: true, clearIt: true };
+    case 'box-empty':
+      return { text: "Claude Code's input box is already empty.", openTerminal: false };
+    case 'not-the-line':
+      return { text: "Not pressed: Claude Code's input box does not hold this line.", openTerminal: true };
+    case 'no-box':
+    default:
+      return { text: `${not}: Claude Code is showing something in the terminal.`, openTerminal: true };
+  }
+}
+
+/** After a Stop, Claude Code's box holds text (R7.3): the line handed back, or someone's text. */
+export function handBackNotice(handBack: HandBack, to: ReturnedTo | null): BoxNotice {
+  if (handBack.line === null) return { text: "Claude Code's input box holds text.", openTerminal: true, clearIt: true };
+  const where = to === 'history' ? ' Press ↑ to get it back here.' : '';
+  return { text: `Claude Code's input box holds your stopped line.${where}`, openTerminal: true, clearIt: true };
 }

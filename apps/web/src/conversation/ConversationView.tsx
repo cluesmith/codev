@@ -23,9 +23,19 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import { lineIsPasted } from '@cluesmith/codev-types';
 import type { TerminalLink } from '../components/terminalLink.js';
 import { BoxPromptsContext } from './input/boxPrompts.js';
-import { InputBox } from './input/InputBox.js';
+import { InputBox, type InputBoxHandle } from './input/InputBox.js';
 import { LineChannel, type LineChannelSnapshot, type PageLine } from './input/lineChannel.js';
-import { lineWord, seeLines, type LineSeen, type SentLine } from './input/pending.js';
+import {
+  NOT_TAKEN_AFTER_MS,
+  NOT_TAKEN_WORD,
+  lineWord,
+  notTaken,
+  seeLines,
+  turnStartedSince,
+  type LineSeen,
+  type SentLine,
+  type TurnSeen,
+} from './input/pending.js';
 import type { DrawnLine } from './input/SentLine.js';
 import { useKeyboardInset } from './input/useKeyboardInset.js';
 import { ConversationControls, ConversationList } from './ConversationList.js';
@@ -149,6 +159,13 @@ function useLineChannel(link: TerminalLink | undefined): { channel: LineChannel 
 /** A line the page sent, with what it held when it sent it. */
 interface Sent extends SentLine {
   sentAt: number;
+  /** The agent's turn when it was sent: a turn started since silences "not taken yet" (R8.11). */
+  turn: TurnSeen;
+}
+
+/** The agent's turn as the served state shows it. */
+function turnOf(state: FeedSnapshot['agentState']): TurnSeen {
+  return { activity: state?.activity ?? null, turnStart: state?.turnStart ?? null };
 }
 
 /** Lines the record may show (detail 4): written, or whose fate is not known (detail 1). */
@@ -164,8 +181,9 @@ function mayBeRecorded(line: PageLine): boolean {
 function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | null, snapshot: FeedSnapshot, model: ReturnType<typeof buildConversation>) {
   const sent = useRef(new Map<number, Sent>());
   // What the page holds now, for `noteSent`.
-  const held = useRef({ newest: null as string | null, sessionId: null as string | null });
-  held.current = { newest: snapshot.entries.at(-1)?.uuid ?? null, sessionId: snapshot.sessionId };
+  const turn = turnOf(snapshot.agentState);
+  const held = useRef({ newest: null as string | null, sessionId: null as string | null, turn });
+  held.current = { newest: snapshot.entries.at(-1)?.uuid ?? null, sessionId: snapshot.sessionId, turn };
 
   const noteSent = useCallback((key: number) => {
     const line = channel?.snapshot().lines.find(candidate => candidate.key === key);
@@ -177,6 +195,7 @@ function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | 
       after: held.current.newest,
       sessionId: held.current.sessionId,
       sentAt: Date.now(),
+      turn: held.current.turn,
     });
   }, [channel]);
 
@@ -205,12 +224,25 @@ function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | 
     }
   }, [channel, all, seen]);
 
+  // R8.11: a line becomes "not taken yet" 3 s after `written`; look again when the next one is due.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const due = all.flatMap(line => (line.progress === 'written' && line.writtenAt !== null ? [line.writtenAt + NOT_TAKEN_AFTER_MS] : []))
+      .filter(at => at > now);
+    if (due.length === 0) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(...due) - Date.now());
+    return () => clearTimeout(timer);
+  }, [all, now]);
+
+  const { activity, turnStart } = turn;
   const drawn = useMemo(() => all.flatMap((line): DrawnLine[] => {
     const meta = sent.current.get(line.key);
-    const word = lineWord(line.progress, seen.get(line.key) ?? NOT_SEEN);
+    const lineSeen = seen.get(line.key) ?? NOT_SEEN;
+    const word = lineWord(line.progress, lineSeen);
     if (meta === undefined || word === null) return [];
-    return [{ key: line.key, text: line.text, removed: line.removed, sentAt: meta.sentAt, word }];
-  }), [all, seen]);
+    const waiting = notTaken(line.progress, lineSeen, line.writtenAt, now, turnStartedSince(meta.turn, { activity, turnStart }));
+    return [{ key: line.key, text: line.text, removed: line.removed, sentAt: meta.sentAt, word: waiting ? NOT_TAKEN_WORD : word, notTaken: waiting }];
+  }), [all, seen, now, activity, turnStart]);
   const hiddenQueued = useMemo(() => {
     const ids = new Set<string>();
     for (const what of seen.values()) if (what.seen === 'queued') ids.add(what.itemId);
@@ -239,6 +271,8 @@ function FeedView({ feed, snapshot, shown, onSwitch, channel, lines }: FeedViewP
   const model = useMemo(() => buildConversation(snapshot.entries), [snapshot.entries]);
   const own = useSentLines(channel, lines, snapshot, model);
   const view = useRef<HTMLDivElement>(null);
+  const box = useRef<InputBoxHandle>(null);
+  const pressEnter = useCallback(() => box.current?.pressEnter(), []);
   const inset = useKeyboardInset(view);
   const openTerminal = useCallback(() => onSwitch('terminal'), [onSwitch]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -310,6 +344,7 @@ function FeedView({ feed, snapshot, shown, onSwitch, channel, lines }: FeedViewP
               prefs={prefs}
               openTerminal={openTerminal}
               sent={own.drawn}
+              pressEnter={pressEnter}
               hiddenQueued={own.hiddenQueued}
             />
           </BoxPromptsContext.Provider>
@@ -323,6 +358,7 @@ function FeedView({ feed, snapshot, shown, onSwitch, channel, lines }: FeedViewP
       <StateLine state={state} agentId={snapshot.agent?.id ?? null} />
       {channel !== null && lines !== null && (
         <InputBox
+          ref={box}
           channel={channel}
           lines={lines}
           working={state?.activity === 'working'}

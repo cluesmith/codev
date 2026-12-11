@@ -479,12 +479,31 @@
   outline-offset: 1px;
 }
 
-/* Fixed widths: "Stopping…" fits Stop's own (D1, C3). */
+/*
+ * Compact and fixed (D1; the architect's request after step 5): Send, an up arrow, and Stop, a square,
+ * so the box takes the rest of the row on a phone. Stopping is Stop's busy state, a hollow pulsing
+ * square, never words needing width (C3).
+ */
 .cv-input-send,
 .cv-input-stop {
   flex: none;
-  width: 5.5em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 36px;
   height: 36px;
+  padding: 0;
+}
+
+.cv-input-icon {
+  display: block;
+}
+
+.cv-input-stop .cv-input-icon rect {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.5;
 }
 
 .cv-input-row .cv-control:disabled {
@@ -493,8 +512,38 @@
   opacity: 0.6;
 }
 
+.cv-input-row .cv-input-stop[data-stopping='true'] {
+  color: var(--text-primary);
+  cursor: progress;
+  opacity: 1;
+}
+
+.cv-input-stop[data-stopping='true'] .cv-input-icon rect {
+  fill: none;
+  animation: cv-stopping 1s ease-in-out infinite;
+}
+
+@keyframes cv-stopping {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-input-stop[data-stopping='true'] .cv-input-icon rect {
+    animation: none;
+  }
+}
+
+/* R8.11: under a line Claude Code has not taken. */
+.cv-press-enter {
+  margin-top: 4px;
+}
+
+/* On a phone the notice's buttons take a row of their own, together, rather than wrapping their words. */
 .cv-input-notice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   color: var(--text-primary);
@@ -502,8 +551,16 @@
 }
 
 .cv-input-notice-text {
-  flex: 1 1 auto;
+  flex: 1 1 14em;
   min-width: 0;
+}
+
+.cv-input-notice-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .cv-input-note {
@@ -765,6 +822,7 @@
 
   .cv-input-send,
   .cv-input-stop {
+    width: 44px;
     height: 44px;
   }
 

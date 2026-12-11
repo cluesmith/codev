@@ -26,10 +26,23 @@
  * The page removes control characters as Tower does (`cleanLine`, detail 3) and counts them on the
  * line; nothing but white space is not sent. Lines stay in the snapshot until `dismiss`ed.
  *
+ * **Keys** (plan phase 6: Stop, Press Enter, Clear it) go as `key` frames on the same connection, each
+ * answered by one `key-result` ({@link LineChannel.press}). Tower compares Press Enter and a Stop's
+ * hand-back with the last line this connection wrote, so the channel keeps that line: a Stop's second
+ * `key-result` (Claude Code's box came to hold text, R7.3) names it when it was handed back. A key whose
+ * answer does not come, or whose connection is lost, is `unknown`: it may have been pressed.
+ *
  * A store: `subscribe` and `snapshot` suit `useSyncExternalStore`. Nothing here is drawn.
  */
 
-import { LINE_MAX_BYTES, cleanLine, type LineStatus } from '@cluesmith/codev-types';
+import {
+  LINE_MAX_BYTES,
+  STOP_WATCH_MS,
+  cleanLine,
+  type KeyRefusal,
+  type KeyStatus,
+  type LineStatus,
+} from '@cluesmith/codev-types';
 import type { LinkEvent, LinkFrame, TerminalLink } from '../../components/terminalLink.js';
 
 /** How long the hello may go unanswered on an open connection before the page calls it not connected. */
@@ -83,6 +96,42 @@ export type SendRefusal = 'empty' | 'too-long' | Exclude<Readiness, 'ready'>;
 
 export type SendResult = { sent: true; key: number } | { sent: false; reason: SendRefusal };
 
+/** The keys the view presses: Stop, Press Enter and Clear it (`shift-tab` is step 3's). */
+export type PageKey = 'escape' | 'enter' | 'clear-composer';
+
+/**
+ * What became of a key: Tower's answer (with what refused it, for `not-ready`); `unknown`, when the
+ * connection was lost or stayed silent first (it may have been pressed); or `not-sent`, with why the
+ * page could not send it.
+ */
+export type KeyAnswer =
+  | { status: KeyStatus; refusal?: KeyRefusal }
+  | { status: 'unknown' }
+  | { status: 'not-sent'; reason: Exclude<Readiness, 'ready'> };
+
+/**
+ * After a Stop (R7.3): Claude Code's box came to hold text. `line` is the page's line it holds, when
+ * Tower found it was this connection's last line (handed back), else null.
+ */
+export interface HandBack {
+  line: { key: number; text: string } | null;
+}
+
+/** How long the page listens for a Stop's hand-back after its answer: Tower watches for `STOP_WATCH_MS`. */
+export const HAND_BACK_WAIT_MS = STOP_WATCH_MS + 2_000;
+
+const KEY_STATUSES: ReadonlySet<string> = new Set<KeyStatus>(['written', 'not-writable', 'not-ready', 'busy', 'rejected']);
+const KEY_REFUSALS: ReadonlySet<string> = new Set<KeyRefusal>(['no-box', 'not-working', 'box-holds-text', 'box-empty', 'not-the-line']);
+
+/** A key awaiting its answer, or, after a Stop's, its hand-back. */
+interface PendingKey {
+  resolve?: (answer: KeyAnswer) => void;
+  onHandBack?: (handBack: HandBack) => void;
+  /** The connection's last line when the key went: what Tower compares with. */
+  last: { key: number; text: string } | null;
+  timer: ReturnType<typeof setTimeout>;
+}
+
 const LINE_STATUSES: ReadonlySet<string> = new Set<LineStatus>([
   'written', 'busy', 'composer-busy', 'not-ready', 'not-writable', 'dropped', 'interrupted', 'rejected',
 ]);
@@ -116,6 +165,11 @@ export class LineChannel {
   private stale = false;
   private helloTimer: ReturnType<typeof setTimeout> | null = null;
   private answerTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The next `key` id on this connection: ids count from 1 on each. */
+  private nextKeyId = 1;
+  private readonly keys = new Map<number, PendingKey>();
+  /** The last line this connection wrote (Tower's `lastLine`): Press Enter and a hand-back are about it. */
+  private lastWritten: { key: number; text: string } | null = null;
 
   constructor(private readonly link: TerminalLink) {
     this.unlisten = link.listen(event => this.heard(event));
@@ -164,6 +218,36 @@ export class LineChannel {
     else if (connection === 'open' && this.stale) this.link.reconnect({ stale: true });
   }
 
+  /**
+   * Press a key in the terminal (plan phase 6). Resolves with Tower's answer, `unknown` when the
+   * connection is lost or silent before it, or `not-sent` when the page may not send now (on no
+   * connection, or a stale one, it asks for a fresh one, as `send` does). After a Stop that was written,
+   * `onHandBack` is called if Claude Code's box comes to hold text within the watch (R7.3).
+   */
+  press(key: PageKey, onHandBack?: (handBack: HandBack) => void): Promise<KeyAnswer> {
+    if (this.readiness !== 'ready') {
+      const reason = this.readiness;
+      if (reason === 'not-connected') this.wake();
+      return Promise.resolve({ status: 'not-sent', reason });
+    }
+    const id = this.nextKeyId++;
+    if (!this.link.send({ type: 'key', payload: { id, key } })) {
+      this.readiness = 'not-connected';
+      this.publish();
+      return Promise.resolve({ status: 'not-sent', reason: 'not-connected' });
+    }
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        if (this.keys.get(id)?.resolve === undefined) return;
+        this.lost();
+        this.stale = true;
+        this.readiness = 'not-connected';
+        this.publish();
+      }, LINE_ANSWER_WAIT_MS);
+      this.keys.set(id, { resolve, onHandBack, last: this.lastWritten, timer });
+    });
+  }
+
   /** Forget a settled line: the page has drawn what became of it. A line still waiting or sending stays. */
   dismiss(key: number): void {
     const before = this.lines.length;
@@ -175,6 +259,7 @@ export class LineChannel {
     this.unlisten();
     this.clearHelloTimer();
     this.clearAnswerTimer();
+    this.settleKeys();
     this.listeners.clear();
   }
 
@@ -197,6 +282,8 @@ export class LineChannel {
   /** A connection opened: ask whether its Tower takes lines (R8.9). */
   private opened(): void {
     this.nextId = 1;
+    this.nextKeyId = 1;
+    this.lastWritten = null;
     this.stale = false;
     this.readiness = 'checking';
     this.helloPending = true;
@@ -225,6 +312,16 @@ export class LineChannel {
       this.inFlight = null;
     }
     this.returnWaiting();
+    this.settleKeys();
+  }
+
+  /** The keys riding on the connection there was: unanswered ones may have been pressed; no hand-back will come. */
+  private settleKeys(): void {
+    for (const pending of this.keys.values()) {
+      clearTimeout(pending.timer);
+      pending.resolve?.({ status: 'unknown' });
+    }
+    this.keys.clear();
   }
 
   private frame(frame: LinkFrame): void {
@@ -247,8 +344,10 @@ export class LineChannel {
       case 'line-result':
         this.lineResult(frame.payload);
         return;
+      case 'key-result':
+        this.keyResult(frame.payload);
+        return;
       default:
-        // `key-result` answers Stop and the other keys (plan phase 6).
         return;
     }
   }
@@ -260,6 +359,7 @@ export class LineChannel {
     this.inFlight = null;
     this.clearAnswerTimer();
     line.progress = status as LineStatus;
+    if (status === 'written' || status === 'interrupted') this.lastWritten = { key: line.key, text: line.text };
     if (status === 'written') line.writtenAt = Date.now();
     else {
       this.returnWaiting();
@@ -267,6 +367,33 @@ export class LineChannel {
     }
     const next = this.lines.find(candidate => candidate.progress === 'waiting');
     if (next !== undefined) this.transmit(next);
+  }
+
+  /** A key's answer; or, for a Stop already answered `written`, Claude Code's box holding text after it. */
+  private keyResult(payload: Record<string, unknown>): void {
+    const { id, status, refusal, composerBusy, handedBack } = payload;
+    if (typeof id !== 'number' || typeof status !== 'string' || !KEY_STATUSES.has(status)) return;
+    const pending = this.keys.get(id);
+    if (pending === undefined) return;
+    clearTimeout(pending.timer);
+    if (pending.resolve !== undefined) {
+      const resolve = pending.resolve;
+      const answer: KeyAnswer = typeof refusal === 'string' && KEY_REFUSALS.has(refusal)
+        ? { status: status as KeyStatus, refusal: refusal as KeyRefusal }
+        : { status: status as KeyStatus };
+      if (status === 'written' && pending.onHandBack !== undefined) {
+        // Listen on for the hand-back; nothing more is awaited after it.
+        pending.resolve = undefined;
+        pending.timer = setTimeout(() => this.keys.delete(id), HAND_BACK_WAIT_MS);
+      } else {
+        this.keys.delete(id);
+      }
+      resolve(answer);
+      return;
+    }
+    this.keys.delete(id);
+    if (composerBusy !== true) return;
+    pending.onHandBack?.({ line: handedBack === true ? pending.last : null });
   }
 
   /** Send a line on the open connection; it is in flight until its result. */

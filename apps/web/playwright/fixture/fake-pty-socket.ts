@@ -62,10 +62,20 @@ export interface PtyLineScript {
   answersPing?: boolean;
   /** Each `line`'s status, in order; past the end, `written`. Null: never answered. */
   lineResults?: Array<string | null>;
-  /** Each `key`'s status, in order; past the end, `written`. Null: never answered. */
-  keyResults?: Array<string | null>;
+  /** Each `key`'s answer, in order; past the end, `written`. Null: never answered. */
+  keyResults?: Array<string | PtyKeyResult | null>;
   /** How long each `line-result` takes to arrive, in ms: added one-way delay (SC2.16). */
   resultDelayMs?: number;
+}
+
+/**
+ * A key's scripted answer: its status, with what refused it for `not-ready`; and, for a Stop answered
+ * `written`, Claude Code's box coming to hold text `afterMs` later (R7.3), the page's line or not.
+ */
+export interface PtyKeyResult {
+  status: string;
+  refusal?: string;
+  handBack?: { handedBack: boolean; afterMs?: number };
 }
 
 /** The status scripted for the frame at `index`: past the script's end, `written`; null, no answer. */
@@ -252,8 +262,14 @@ export class FakePtySocket {
     } else if (type === 'key') {
       const id = payload.id as number;
       this.record.keys.push({ id, key: payload.key as string });
-      const status = scripted(script.keyResults, this.record.keys.length - 1);
-      if (status !== null) this.control('key-result', { id, status });
+      const index = this.record.keys.length - 1;
+      const answer = script.keyResults !== undefined && index < script.keyResults.length ? script.keyResults[index] : 'written';
+      if (answer === null) return;
+      const result: PtyKeyResult = typeof answer === 'string' ? { status: answer } : answer;
+      this.control('key-result', { id, status: result.status, ...(result.refusal === undefined ? {} : { refusal: result.refusal }) });
+      if (result.handBack !== undefined) {
+        this.control('key-result', { id, status: 'written', composerBusy: true, handedBack: result.handBack.handedBack }, result.handBack.afterMs ?? 200);
+      }
     }
   }
 

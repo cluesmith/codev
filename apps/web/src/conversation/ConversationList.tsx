@@ -79,6 +79,8 @@ export interface ConversationListProps {
   openTerminal: () => void;
   /** The lines the page sent that the record does not show yet (Spec 2141 D3). */
   sent?: readonly DrawnLine[];
+  /** Press Enter in the terminal, for a sent line Claude Code has not taken (R8.11). */
+  pressEnter?: () => void;
   /** The record's queued items that are lines the page sent: drawn as those lines instead. */
   hiddenQueued?: ReadonlySet<string>;
 }
@@ -98,6 +100,7 @@ export function ConversationList({
   prefs,
   openTerminal,
   sent = NO_LINES,
+  pressEnter,
   hiddenQueued = NO_IDS,
 }: ConversationListProps) {
   const { rows } = useMemo(
@@ -116,7 +119,7 @@ export function ConversationList({
           {placed.map(item => item.type === 'row'
             ? <ConversationRowView key={item.row.id} row={item.row} />
             : <LiveCardView key={`live:${item.card.id}`} card={item.card} />)}
-          {sent.map(line => <SentLineView key={`sent:${line.key}`} line={line} />)}
+          {sent.map(line => <SentLineView key={`sent:${line.key}`} line={line} pressEnter={pressEnter} />)}
           {model.returnedToTerminal !== null && <ReturnedView returned={model.returnedToTerminal} />}
           {startup && <StartupCard />}
           {waiting !== null && <WaitingCard needs={waiting} />}

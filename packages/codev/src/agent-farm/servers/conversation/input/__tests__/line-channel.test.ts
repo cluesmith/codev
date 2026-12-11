@@ -1,13 +1,15 @@
 /**
- * One connection's lines (Spec 2141; R8.7, R8.9, R13.7, details 3 and 6; SC2.22, SC2.25): `input-ready`
- * at once, exactly one `line-result` per `line` in order, every refusal `rejected` with nothing
- * delivered, a delivery that throws answered once, and no line's text in any log.
+ * One connection's lines and keys (Spec 2141; R7.3, R8.7, R8.9, R13.7, details 3, 5 and 6; SC2.22,
+ * SC2.25): `input-ready` at once, exactly one `line-result` per `line` in order, every refusal
+ * `rejected` with nothing delivered, a delivery that throws answered once, and no line's text in any
+ * log; each `key` answered once, with the last line written, and a Stop's hand-back as a second answer.
  */
 
 import { describe, expect, it, vi } from 'vitest';
 import { LINE_MAX_BYTES, type ControlMessage } from '@cluesmith/codev-types';
 import type { BoxClock } from '../composer.js';
 import type { DeliverLineOptions, DeliveredStatus, LineSession } from '../deliver-line.js';
+import type { HandBack, KeyOutcome, LastLine, PressedKey, WatchHandBackOptions } from '../keys.js';
 import { LineChannel, isLineFrame, type LineChannelDeps, type LineFrameType } from '../line-channel.js';
 
 /** A line's words, which no log may carry. */
@@ -50,10 +52,11 @@ const flush = async (): Promise<void> => {
 };
 
 describe('isLineFrame', () => {
-  it('takes line-hello and line, and nothing else', () => {
+  it('takes line-hello, line and key, and nothing else', () => {
     expect(isLineFrame({ type: 'line-hello', payload: {} })).toBe(true);
     expect(isLineFrame({ type: 'line', payload: {} })).toBe(true);
-    for (const other of [{ type: 'ping', payload: {} }, { type: 'resize' }, { type: 'key', payload: {} }, { type: 5 }, null, 'line', 7]) {
+    expect(isLineFrame({ type: 'key', payload: {} })).toBe(true);
+    for (const other of [{ type: 'ping', payload: {} }, { type: 'resize' }, { type: 'key-result', payload: {} }, { type: 5 }, null, 'line', 7]) {
       expect(isLineFrame(other)).toBe(false);
     }
   });
@@ -215,6 +218,200 @@ describe('LineChannel', () => {
     pending[1].resolve('written');
     await channel.settled();
     expect(logs.length).toBeGreaterThan(2);
+    for (const { message } of logs) expect(message).not.toContain('words');
+  });
+});
+
+describe('LineChannel: keys (plan phase 6)', () => {
+  interface Press {
+    key: PressedKey;
+    last: LastLine | null;
+    resolve(outcome: KeyOutcome): void;
+    reject(err: unknown): void;
+  }
+  interface Watch {
+    last: LastLine | null;
+    options: WatchHandBackOptions;
+    resolve(back: HandBack | null): void;
+  }
+
+  function keyHarness(overrides: Partial<LineChannelDeps> = {}) {
+    const presses: Press[] = [];
+    const watches: Watch[] = [];
+    const press = vi.fn(
+      (_session: LineSession, key: PressedKey, last: LastLine | null) =>
+        new Promise<KeyOutcome>((resolve, reject) => presses.push({ key, last, resolve, reject })),
+    );
+    const watch = vi.fn(
+      (_session: LineSession, last: LastLine | null, options: WatchHandBackOptions) =>
+        new Promise<HandBack | null>(resolve => watches.push({ last, options, resolve })),
+    );
+    const base = harness({ press, watch, ...overrides });
+    const keyResults = (): unknown[] => base.sent.filter(m => m.type === 'key-result').map(m => m.payload);
+    return { ...base, presses, watches, press, watch, keyResults };
+  }
+  const key = (payload: unknown) => frame('key', payload);
+
+  it('presses the key and answers its outcome, a refusal with what refused it (detail 5)', async () => {
+    const { channel, presses, keyResults, logs } = keyHarness();
+    channel.take(key({ id: 1, key: 'enter' }));
+    channel.take(key({ id: 2, key: 'clear-composer' }));
+    expect(presses.map(p => p.key)).toEqual(['enter', 'clear-composer']);
+    presses[1].resolve({ status: 'not-ready', refusal: 'box-empty' });
+    presses[0].resolve({ status: 'written' });
+    await channel.settled();
+    // Each answered when done, by its id.
+    expect(keyResults()).toEqual([
+      { id: 2, status: 'not-ready', refusal: 'box-empty' },
+      { id: 1, status: 'written' },
+    ]);
+    expect(logs).toContainEqual({ level: 'INFO', message: expect.stringMatching(/^key 2 \(clear-composer\) on term-1: not-ready box-empty \(\d+ ms\)$/) });
+  });
+
+  it('a key while a line is pending is pressed too: the lock, not the channel, orders them', async () => {
+    const { channel, pending, presses, keyResults, results } = keyHarness();
+    channel.take(line({ id: 1, text: WORDS }));
+    channel.take(key({ id: 1, key: 'escape' }));
+    expect(presses).toHaveLength(1);
+    presses[0].resolve({ status: 'busy' });
+    await flush();
+    expect(keyResults()).toEqual([{ id: 1, status: 'busy' }]);
+    pending[0].resolve('written');
+    await channel.settled();
+    expect(results()).toEqual([{ id: 1, status: 'written' }]);
+  });
+
+  it('the last line written, and only one written, is what Press Enter and the hand-back compare with', async () => {
+    const { channel, pending, presses } = keyHarness();
+    channel.take(key({ id: 1, key: 'enter' }));
+    expect(presses[0].last).toBeNull();
+    presses[0].resolve({ status: 'not-ready', refusal: 'not-the-line' });
+    channel.take(line({ id: 1, text: 'typed\x1b line' }));
+    pending[0].resolve('written');
+    await channel.settled();
+    channel.take(line({ id: 2, text: 'refused line' }));
+    pending[1].resolve('composer-busy');
+    await channel.settled();
+    channel.take(key({ id: 2, key: 'enter' }));
+    expect(presses[1].last).toEqual({ text: 'typed line', pasted: false });
+    presses[1].resolve({ status: 'written' });
+    channel.take(line({ id: 3, text: 'with\ta tab' }));
+    pending[2].resolve('interrupted');
+    await channel.settled();
+    channel.take(key({ id: 3, key: 'enter' }));
+    expect(presses[2].last).toEqual({ text: 'with\ta tab', pasted: true });
+    presses[2].resolve({ status: 'written' });
+    await channel.settled();
+  });
+
+  it('a Stop written: watched, and the box holding text answered again with the same id (R7.3)', async () => {
+    const { channel, presses, watches, keyResults, logs } = keyHarness();
+    channel.take(key({ id: 4, key: 'escape' }));
+    presses[0].resolve({ status: 'written' });
+    await flush();
+    expect(keyResults()).toEqual([{ id: 4, status: 'written' }]);
+    expect(watches).toHaveLength(1);
+    watches[0].resolve({ composerBusy: true, handedBack: true });
+    await channel.settled();
+    expect(keyResults()).toEqual([
+      { id: 4, status: 'written' },
+      { id: 4, status: 'written', composerBusy: true, handedBack: true },
+    ]);
+    expect(logs).toContainEqual({ level: 'INFO', message: 'key 4 on term-1: the box holds text after Stop, the line handed back' });
+  });
+
+  it('a Stop whose box stays empty: one answer; a Stop refused, Press Enter and Clear it: never watched', async () => {
+    const { channel, presses, watches, keyResults, watch } = keyHarness();
+    channel.take(key({ id: 1, key: 'escape' }));
+    presses[0].resolve({ status: 'written' });
+    await flush();
+    watches[0].resolve(null);
+    channel.take(key({ id: 2, key: 'escape' }));
+    presses[1].resolve({ status: 'not-ready', refusal: 'not-working' });
+    channel.take(key({ id: 3, key: 'enter' }));
+    presses[2].resolve({ status: 'written' });
+    channel.take(key({ id: 4, key: 'clear-composer' }));
+    presses[3].resolve({ status: 'written' });
+    await channel.settled();
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(keyResults()).toEqual([
+      { id: 1, status: 'written' },
+      { id: 2, status: 'not-ready', refusal: 'not-working' },
+      { id: 3, status: 'written' },
+      { id: 4, status: 'written' },
+    ]);
+  });
+
+  it('the connection closed: the watch is told to stop', async () => {
+    const { channel, presses, watches } = keyHarness();
+    channel.take(key({ id: 1, key: 'escape' }));
+    presses[0].resolve({ status: 'written' });
+    await flush();
+    expect(watches[0].options.stopped?.()).toBe(false);
+    channel.close();
+    expect(watches[0].options.stopped?.()).toBe(true);
+    watches[0].resolve(null);
+    await channel.settled();
+  });
+
+  it.each([
+    ['an id of 0', { id: 0, key: 'escape' }, 0],
+    ['no id', { key: 'escape' }, 0],
+    ['no payload', null, 0],
+    ['a key that is not one', { id: 5, key: 'ctrl-c' }, 5],
+    ['no key', { id: 5 }, 5],
+    ['the mode key (step 3)', { id: 5, key: 'shift-tab' }, 5],
+  ])('%s: rejected, nothing pressed', async (_why, payload, id) => {
+    const { channel, keyResults, press } = keyHarness();
+    channel.take(key(payload));
+    await channel.settled();
+    expect(keyResults()).toEqual([{ id, status: 'rejected' }]);
+    expect(press).not.toHaveBeenCalled();
+  });
+
+  it('a terminal that is not Claude Code\'s, or an agent that cannot be identified: rejected (detail 6)', async () => {
+    for (const isClaudeCode of [() => false, () => { throw new Error('unreadable'); }]) {
+      const { channel, keyResults, press } = keyHarness({ isClaudeCode });
+      channel.take(key({ id: 1, key: 'escape' }));
+      await channel.settled();
+      expect(keyResults()).toEqual([{ id: 1, status: 'rejected' }]);
+      expect(press).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a press that throws: not-writable, never written, logged; nothing watched', async () => {
+    const { channel, presses, keyResults, logs, watch } = keyHarness();
+    channel.take(key({ id: 6, key: 'escape' }));
+    presses[0].reject(new Error('the mirror is gone'));
+    await channel.settled();
+    expect(keyResults()).toEqual([{ id: 6, status: 'not-writable' }]);
+    expect(logs).toContainEqual({ level: 'ERROR', message: 'key 6 (escape) on term-1 failed: the mirror is gone' });
+    expect(watch).not.toHaveBeenCalled();
+  });
+
+  it('a watch that throws: logged, and the Stop\'s one answer stands', async () => {
+    const { channel, presses, keyResults, logs } = keyHarness({
+      watch: async () => {
+        throw new Error('the mirror is gone');
+      },
+    });
+    channel.take(key({ id: 9, key: 'escape' }));
+    presses[0].resolve({ status: 'written' });
+    await channel.settled();
+    expect(keyResults()).toEqual([{ id: 9, status: 'written' }]);
+    expect(logs).toContainEqual({ level: 'WARN', message: 'key 9 on term-1: the watch after Stop failed: the mirror is gone' });
+  });
+
+  it('never logs the last line\'s text', async () => {
+    const { channel, pending, presses, watches, logs } = keyHarness();
+    channel.take(line({ id: 1, text: WORDS }));
+    pending[0].resolve('written');
+    await channel.settled();
+    channel.take(key({ id: 1, key: 'escape' }));
+    presses[0].resolve({ status: 'written' });
+    await flush();
+    watches[0].resolve({ composerBusy: true, handedBack: true });
+    await channel.settled();
     for (const { message } of logs) expect(message).not.toContain('words');
   });
 });

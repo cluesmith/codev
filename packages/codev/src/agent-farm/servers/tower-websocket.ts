@@ -121,8 +121,8 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
     session.handleUserInput(text);
   };
 
-  // Lines from the conversation view (Spec 2141): a separate kind of frame on this connection. Not
-  // keyboard input, so never the size holder's business (Spec 2202), and never typed raw.
+  // Lines and keys from the conversation view (Spec 2141): a separate kind of frame on this connection.
+  // Not keyboard input, so never the size holder's business (Spec 2202), and never typed raw.
   const lines = new LineChannel({
     session,
     isClaudeCode: () => isClaudeCodeTerminal(session.id),
@@ -131,6 +131,7 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
     },
     log: logTerminal,
   });
+  ws.on('close', () => lines.close());
 
   // Handle incoming messages from client (binary protocol)
   ws.on('message', (rawData: Buffer) => {

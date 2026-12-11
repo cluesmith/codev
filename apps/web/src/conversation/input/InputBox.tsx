@@ -3,8 +3,17 @@
  * phase 5): type a line and press Send or Enter, whether or not the agent is working.
  *
  * - **One row that never changes with the agent's state** (D1): the box, growing to six rows and then
- *   scrolling; **Send** (C5); and Stop, always drawn, enabled only while the agent works (what it does
- *   comes with `onStop`). Notices and the paste note sit above the row, so the row keeps its place.
+ *   scrolling; **Send** (C5); and **Stop**, always drawn, enabled only while the agent works. Both are
+ *   compact icon buttons (`StopButton.tsx`), so on a phone the box takes the rest of the row. Notices
+ *   and the paste note sit above the row, so the row keeps its place.
+ * - **Stop** (R7.2, C3; plan phase 6), and Esc in an empty box: a `key` frame, `escape`. Stop is then
+ *   stopping, taking no press, until the agent's state changes or `STOP_WATCH_MS` passes; a refusal
+ *   ends that at once and says why (detail 5). If Claude Code then hands a prompt back to its own box
+ *   (R7.3), the page's line comes back to this box (or the history), and the notice says Claude Code's
+ *   input box holds it, with **Clear it** (`clear-composer`, the person's own action) and **Open
+ *   terminal**. Until that box is empty, lines are refused (`composer-busy`), with Clear it too.
+ * - **Press Enter in the terminal** (R8.11, C4), offered on a line Claude Code has not taken: the list
+ *   calls `pressEnter` on this box's handle, and the notice says what became of it.
  * - **Keys** as `keys.ts` decides them: Enter sends, Shift+Enter is a new line, Enter on an empty box
  *   does nothing, a key that is part of an IME composition is the browser's.
  * - **Sending.** The box clears at once and the line is the view's to draw (D3). A line Tower does not
@@ -23,14 +32,21 @@
  * return key.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { cleanLine, lineIsPasted } from '@cluesmith/codev-types';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { STOP_WATCH_MS, cleanLine, lineIsPasted } from '@cluesmith/codev-types';
+import { InputNotice } from './InputNotice.js';
 import { boxKeyAction, caretLines } from './keys.js';
-import type { LineChannel, LineChannelSnapshot } from './lineChannel.js';
-import { cameBack, refusedNotice, returnedNotice, type BoxNotice, type ReturnedTo } from './notices.js';
+import type { HandBack, LineChannel, LineChannelSnapshot } from './lineChannel.js';
+import { cameBack, handBackNotice, keyNotice, refusedNotice, returnedNotice, type BoxNotice, type ReturnedTo } from './notices.js';
+import { SendButton, StopButton } from './StopButton.js';
 
 /** The rows the box grows to before it scrolls (R8.1). */
 export const BOX_MAX_ROWS = 6;
+
+/** What the view's list asks of the box: Press Enter for a line Claude Code has not taken (R8.11). */
+export interface InputBoxHandle {
+  pressEnter(): void;
+}
 
 export interface InputBoxProps {
   channel: LineChannel;
@@ -44,8 +60,7 @@ export interface InputBoxProps {
   /** The keys of lines the record has shown: a notice about them goes (detail 1). */
   seen: ReadonlySet<number>;
   openTerminal(): void;
-  /** What Stop does; without it Stop is drawn but never enabled. */
-  onStop?: () => void;
+  ref?: Ref<InputBoxHandle>;
 }
 
 interface ShownNotice extends BoxNotice {
@@ -53,9 +68,15 @@ interface ShownNotice extends BoxNotice {
   unknownKeys: number[];
 }
 
-export function InputBox({ channel, lines, working, shown, onSent, seen, openTerminal, onStop }: InputBoxProps) {
+export function InputBox({ channel, lines, working, shown, onSent, seen, openTerminal, ref }: InputBoxProps) {
   const [value, setValueState] = useState('');
   const [notice, setNotice] = useState<ShownNotice | null>(null);
+  const [stopping, setStopping] = useState(false);
+  /** Clear it or Press Enter is in flight: the notice's buttons take no press. */
+  const [pressing, setPressing] = useState(false);
+  const stoppingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** False once unmounted: a key's late answer changes nothing. */
+  const live = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
   // Read by handlers and effects between renders.
   const valueNow = useRef('');
@@ -73,6 +94,73 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
   const remember = useCallback((text: string) => {
     if (history.current.at(-1) !== text) history.current.push(text);
   }, []);
+
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      if (stoppingTimer.current !== null) clearTimeout(stoppingTimer.current);
+    };
+  }, []);
+
+  const show = useCallback((next: BoxNotice | null) => {
+    setNotice(next === null ? null : { ...next, unknownKeys: [] });
+  }, []);
+
+  const endStopping = useCallback(() => {
+    if (stoppingTimer.current !== null) clearTimeout(stoppingTimer.current);
+    stoppingTimer.current = null;
+    setStopping(false);
+  }, []);
+
+  // C3: stopping ends when the agent's state changes (it is no longer working), or after STOP_WATCH_MS.
+  useEffect(() => {
+    if (!working) endStopping();
+  }, [working, endStopping]);
+
+  // R7.3: Claude Code's box holds text after a Stop. The page's line it holds comes back here.
+  const handedBack = useCallback((handBack: HandBack) => {
+    if (!live.current) return;
+    let to: ReturnedTo | null = null;
+    if (handBack.line !== null) {
+      if (valueNow.current.trim() === '' && walk.current === null) {
+        setValue(handBack.line.text);
+        to = 'box';
+      } else {
+        remember(handBack.line.text);
+        to = 'history';
+      }
+      // It was stopped before Claude Code recorded it: no longer the view's to draw as sent.
+      channel.dismiss(handBack.line.key);
+    }
+    show(handBackNotice(handBack, to));
+  }, [channel, remember, setValue, show]);
+
+  const stop = useCallback(() => {
+    if (!working || stopping) return;
+    setStopping(true);
+    stoppingTimer.current = setTimeout(endStopping, STOP_WATCH_MS);
+    void channel.press('escape', handedBack).then(answer => {
+      if (!live.current) return;
+      const said = keyNotice('escape', answer);
+      if (said !== null) show(said);
+      // Nothing was written: Stop takes a press again at once. Written, or not known: it waits (C3).
+      if (answer.status !== 'written' && answer.status !== 'unknown') endStopping();
+    });
+  }, [working, stopping, channel, handedBack, endStopping, show]);
+
+  /** Clear it and Press Enter: one key, its answer said in the notice. */
+  const pressFromNotice = useCallback((key: 'clear-composer' | 'enter') => {
+    if (pressing) return;
+    setPressing(true);
+    void channel.press(key).then(answer => {
+      if (!live.current) return;
+      setPressing(false);
+      show(keyNotice(key, answer));
+    });
+  }, [channel, pressing, show]);
+
+  useImperativeHandle(ref, () => ({ pressEnter: () => pressFromNotice('enter') }), [pressFromNotice]);
 
   // Grow to six rows, then scroll.
   useLayoutEffect(() => {
@@ -150,8 +238,7 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
     if (text.trim() === '') return;
     const result = channel.send(text);
     if (!result.sent) {
-      const refused = refusedNotice(result.reason);
-      setNotice(refused === null ? null : { ...refused, unknownKeys: [] });
+      show(refusedNotice(result.reason));
       return;
     }
     onSent(result.key);
@@ -160,7 +247,7 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
     draft.current = '';
     setValue('');
     setNotice(null);
-  }, [channel, onSent, remember, setValue]);
+  }, [channel, onSent, remember, setValue, show]);
 
   const walkHistory = useCallback((step: -1 | 1): boolean => {
     const entries = history.current;
@@ -204,7 +291,7 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
         caretOnFirstLine: caret.first,
         caretOnLastLine: caret.last,
         walkingHistory: walk.current !== null,
-        agentWorking: working,
+        agentWorking: working && !stopping,
       },
     );
     switch (action) {
@@ -219,7 +306,7 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
         return;
       case 'stop':
         event.preventDefault();
-        onStop?.();
+        stop();
         return;
       case 'back-to-draft':
         event.preventDefault();
@@ -242,13 +329,13 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
   return (
     <div className="cv-input">
       {notice !== null && (
-        <div className="cv-input-notice" role="status">
-          <span className="cv-input-notice-text">{notice.text}</span>
-          {notice.openTerminal && (
-            <button type="button" className="cv-control" onClick={openTerminal}>Open terminal</button>
-          )}
-          <button type="button" className="cv-control" aria-label="Dismiss" onClick={() => setNotice(null)}>×</button>
-        </div>
+        <InputNotice
+          notice={notice}
+          openTerminal={openTerminal}
+          clearIt={() => pressFromNotice('clear-composer')}
+          pressing={pressing}
+          dismiss={() => setNotice(null)}
+        />
       )}
       {pasted && <p className="cv-input-note">Reaches Claude Code as pasted text</p>}
       <div className="cv-input-row">
@@ -265,18 +352,10 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
           onChange={event => setValue(event.target.value)}
           onKeyDown={onKeyDown}
         />
-        <button type="button" className="cv-control cv-input-send" disabled={empty} onClick={send}>
-          Send
-        </button>
-        <button
-          type="button"
-          className="cv-control cv-input-stop"
-          disabled={!working || onStop === undefined}
-          onClick={() => onStop?.()}
-        >
-          Stop
-        </button>
+        <SendButton disabled={empty} onSend={send} />
+        <StopButton enabled={working} stopping={stopping} onStop={stop} />
       </div>
+      <span className="cv-sr-only" role="status">{stopping ? 'Stopping…' : ''}</span>
     </div>
   );
 }

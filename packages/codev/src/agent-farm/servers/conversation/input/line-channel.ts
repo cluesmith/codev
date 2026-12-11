@@ -13,25 +13,37 @@
  * connection (R8.7). Otherwise `deliverLine` writes it and its status is the answer. A delivery that
  * throws is answered too: `rejected` before its first byte, `dropped` after.
  *
+ * A `key` (Stop, Press Enter, Clear it: plan phase 6) is answered by one `key-result` when it is done,
+ * whatever lines are pending: `pressKey` decides and writes it, under the lock behind any line. It is
+ * `rejected`, with nothing written, when its id is not a whole number of at least 1 (answered with id
+ * 0), its key is not one of R13.7's, it is `shift-tab` (step 3's mode key), or the terminal's agent is
+ * not Claude Code (detail 6). A Stop that was written is followed, within `STOP_WATCH_MS`, by a second
+ * `key-result` with the same id when Claude Code's box comes to hold text (`composerBusy`), saying
+ * whether that text is this connection's last line (`handedBack`, R7.3). Press Enter and the hand-back
+ * compare with the last line this connection wrote.
+ *
  * Nothing here is size: a line never takes or changes the terminal's size (Spec 2202), and the
  * connection hands these frames here before its keyboard input path, never through it.
  *
- * Logged: each line's id, length, status and time, never its text.
+ * Logged: each line's id, length, status and time, never its text; each key's id, name, status and time.
  */
 
-import { LINE_MAX_BYTES, cleanLine, type ControlMessage, type LineStatus } from '@cluesmith/codev-types';
+import { LINE_MAX_BYTES, cleanLine, lineIsPasted, type ControlMessage, type InputKey, type KeyResultPayload, type LineStatus } from '@cluesmith/codev-types';
 import type { BoxClock } from './composer.js';
 import { deliverLine, type DeliverLineOptions, type DeliveredStatus, type LineSession } from './deliver-line.js';
+import { pressKey, watchHandBack, type HandBack, type KeyOutcome, type LastLine, type PressedKey, type PressKeyOptions, type WatchHandBackOptions } from './keys.js';
 
 /** The control frames a line channel takes. */
-export type LineFrameType = 'line-hello' | 'line';
+export type LineFrameType = 'line-hello' | 'line' | 'key';
 
 /** A decoded control frame that is the line channel's, not the terminal's. */
 export function isLineFrame(message: unknown): message is ControlMessage & { type: LineFrameType } {
   if (typeof message !== 'object' || message === null) return false;
   const type = (message as { type?: unknown }).type;
-  return type === 'line-hello' || type === 'line';
+  return type === 'line-hello' || type === 'line' || type === 'key';
 }
+
+const INPUT_KEYS: ReadonlySet<string> = new Set<InputKey>(['escape', 'enter', 'shift-tab', 'clear-composer']);
 
 export interface LineChannelDeps {
   session: LineSession;
@@ -42,7 +54,11 @@ export interface LineChannelDeps {
   log(level: 'INFO' | 'WARN' | 'ERROR', message: string): void;
   /** The delivery; `deliverLine` by default (tests replace it). */
   deliver?: (session: LineSession, text: string, options: DeliverLineOptions) => Promise<DeliveredStatus>;
-  /** Passed to the delivery, and times each line for the log. */
+  /** A key's press; `pressKey` by default (tests replace it). */
+  press?: (session: LineSession, key: PressedKey, last: LastLine | null, options: PressKeyOptions) => Promise<KeyOutcome>;
+  /** The watch after a Stop; `watchHandBack` by default (tests replace it). */
+  watch?: (session: LineSession, last: LastLine | null, options: WatchHandBackOptions) => Promise<HandBack | null>;
+  /** Passed to the delivery and the keys, and times each line and key for the log. */
   clock?: BoxClock;
 }
 
@@ -56,17 +72,28 @@ export class LineChannel {
   private pending = false;
   /** The last answer queued: each `line-result` goes out after the one before it. */
   private answered: Promise<void> = Promise.resolve();
+  /** The keys and watches under way, for {@link settled}. */
+  private readonly keys = new Set<Promise<void>>();
+  /** The last line this connection wrote: what Press Enter and a Stop's hand-back compare with. */
+  private lastLine: LastLine | null = null;
+  private closed = false;
 
   constructor(private readonly deps: LineChannelDeps) {}
 
-  /** A `line-hello` or `line` frame from this connection. Never throws. */
+  /** A `line-hello`, `line` or `key` frame from this connection. Never throws. */
   take(message: ControlMessage & { type: LineFrameType }): void {
     try {
       if (message.type === 'line-hello') this.send({ type: 'input-ready', payload: {} });
-      else this.line(message.payload);
+      else if (message.type === 'line') this.line(message.payload);
+      else this.key(message.payload);
     } catch (err) {
       this.deps.log('ERROR', `line channel on ${this.deps.session.id}: ${describe(err)}`);
     }
+  }
+
+  /** The connection closed: a Stop's watch ends early. */
+  close(): void {
+    this.closed = true;
   }
 
   /** Whether a line from this connection awaits its result (tests). */
@@ -74,9 +101,10 @@ export class LineChannel {
     return this.pending;
   }
 
-  /** Every answer queued so far has been sent (tests). */
-  settled(): Promise<void> {
-    return this.answered;
+  /** Every answer queued so far has been sent, every key's included (tests). */
+  async settled(): Promise<void> {
+    await this.answered;
+    while (this.keys.size > 0) await Promise.all([...this.keys]);
   }
 
   private line(payload: unknown): void {
@@ -115,25 +143,88 @@ export class LineChannel {
     if (Buffer.byteLength(text, 'utf8') > LINE_MAX_BYTES) return `longer than ${LINE_MAX_BYTES} bytes`;
     if (cleanLine(text) === null) return 'nothing but white space once control characters are removed';
     if (attachments !== undefined && !(Array.isArray(attachments) && attachments.length === 0)) return 'attachments are not taken';
-    let claude: boolean;
-    try {
-      claude = this.deps.isClaudeCode();
-    } catch (err) {
-      return `its agent could not be identified: ${describe(err)}`;
-    }
-    return claude ? null : 'its terminal is not a Claude Code agent';
+    return this.notClaudeCode();
   }
 
   /** The delivery, answered whatever happens: a throw is `rejected` before the first byte, `dropped` after. */
   private async deliver(id: number, line: Accepted): Promise<LineStatus> {
     const progress = { wrote: false };
     try {
-      return await (this.deps.deliver ?? deliverLine)(this.deps.session, line.text, { progress, clock: this.deps.clock });
+      const status = await (this.deps.deliver ?? deliverLine)(this.deps.session, line.text, { progress, clock: this.deps.clock });
+      if (status === 'written' || status === 'interrupted') this.lastLine = { text: line.text, pasted: lineIsPasted(line.text) };
+      return status;
     } catch (err) {
       const status: LineStatus = progress.wrote ? 'dropped' : 'rejected';
       this.deps.log('ERROR', `line ${id} on ${this.deps.session.id} failed ${progress.wrote ? 'after' : 'before'} its first byte, answered ${status}: ${describe(err)}`);
       return status;
     }
+  }
+
+  private key(payload: unknown): void {
+    const id = idOf(payload);
+    const key = (payload as { key?: unknown } | null)?.key;
+    const refusal = id === null
+      ? 'its id is not a whole number of at least 1'
+      : typeof key !== 'string' || !INPUT_KEYS.has(key)
+        ? 'it is not a key the view presses'
+        : key === 'shift-tab'
+          ? 'the mode key is not pressed from the view yet'
+          : this.notClaudeCode();
+    if (refusal !== null) {
+      this.deps.log('WARN', `key ${id ?? '?'} on ${this.deps.session.id} rejected: ${refusal}`);
+      this.answerKey({ id: id ?? 0, status: 'rejected' });
+      return;
+    }
+    this.track(this.pressed(id as number, key as PressedKey));
+  }
+
+  /** Press the key, answer it, and after a Stop that was written watch for the hand-back. */
+  private async pressed(id: number, key: PressedKey): Promise<void> {
+    const started = this.now();
+    const last = this.lastLine;
+    let outcome: KeyOutcome;
+    try {
+      outcome = await (this.deps.press ?? pressKey)(this.deps.session, key, last, { clock: this.deps.clock });
+    } catch (err) {
+      // A fault before the first key leaves nothing written; after it, a key may be: say not-writable,
+      // never written.
+      this.deps.log('ERROR', `key ${id} (${key}) on ${this.deps.session.id} failed: ${describe(err)}`);
+      outcome = { status: 'not-writable' };
+    }
+    const why = outcome.refusal === undefined ? '' : ` ${outcome.refusal}`;
+    this.deps.log('INFO', `key ${id} (${key}) on ${this.deps.session.id}: ${outcome.status}${why} (${this.now() - started} ms)`);
+    this.answerKey({ id, ...outcome });
+    if (key !== 'escape' || outcome.status !== 'written') return;
+    let back: HandBack | null;
+    try {
+      back = await (this.deps.watch ?? watchHandBack)(this.deps.session, last, { clock: this.deps.clock, stopped: () => this.closed });
+    } catch (err) {
+      this.deps.log('WARN', `key ${id} on ${this.deps.session.id}: the watch after Stop failed: ${describe(err)}`);
+      return;
+    }
+    if (back === null) return;
+    this.deps.log('INFO', `key ${id} on ${this.deps.session.id}: the box holds text after Stop${back.handedBack ? ', the line handed back' : ''}`);
+    this.answerKey({ id, status: 'written', composerBusy: true, handedBack: back.handedBack });
+  }
+
+  /** Why the terminal does not take keys, or null when its agent is Claude Code (detail 6). */
+  private notClaudeCode(): string | null {
+    try {
+      return this.deps.isClaudeCode() ? null : 'its terminal is not a Claude Code agent';
+    } catch (err) {
+      return `its agent could not be identified: ${describe(err)}`;
+    }
+  }
+
+  private answerKey(payload: KeyResultPayload): void {
+    this.send({ type: 'key-result', payload: payload as unknown as Record<string, unknown> });
+  }
+
+  private track(work: Promise<void>): void {
+    const tracked = work.catch(err => this.deps.log('ERROR', `key on ${this.deps.session.id}: ${describe(err)}`)).finally(() => {
+      this.keys.delete(tracked);
+    });
+    this.keys.add(tracked);
   }
 
   private send(message: ControlMessage): void {

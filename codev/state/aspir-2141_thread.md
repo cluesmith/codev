@@ -248,3 +248,69 @@ The box under the state line, sending on the phase 4 channel; each sent line dra
 - Checked: tsc (app and tests), apps/web vitest 101 files / 1626 tests, Playwright full suite 115 passed,
   input spec 22/22 in Chromium. Firefox/WebKit not run here: the installed builds are other revisions and
   installing is a download, so CI's dashboard-e2e job runs them.
+
+## Phase 6: stop (2026-12-11)
+
+Stop, the hand-back, Clear it, and the line Claude Code has not taken, end to end.
+
+- **The architect's request after step 5, done first:** Send and Stop are compact icon buttons (an up
+  arrow, a square), 36 px on a desktop and 44 px on touch, still in fixed places (D1), so on a 390 px
+  phone the box gets about 265 px instead of about 210. Their accessible names and titles stay "Send" and
+  "Stop". "Stopping…" is Stop's busy state (`aria-busy`, a hollow pulsing square, still with reduced
+  motion), never words, plus a hidden status line for screen readers. The same buttons on a desktop.
+  Nothing else was added on screen. The owner's phone test is the architect's to arrange (after merge and
+  install, on the real Tower); nothing was built for it.
+- Tower: `input/keys.ts` (new). `pressKey`: one `'operator'` hold; `decideKey` decides on the settled
+  reading in the same synchronous step as the first key's write. `watchHandBack`: after a Stop that was
+  written, settled readings for 4 s until the box holds text. `line-channel.ts` takes `key` frames:
+  `shift-tab` and anything else not R13.7's are `rejected` (bad id → id 0), and so is a terminal that is
+  not Claude Code's. It keeps the connection's last line written (`written` or `interrupted`) for Press
+  Enter and the hand-back, and sends a second `key-result` (`composerBusy`, `handedBack`) when the watch
+  sees text. `tower-websocket.ts` closes the channel with the socket, which ends a watch.
+- Types: `KeyRefusal` on `key-result` (`refusal`, with `not-ready`), `STOP_WATCH_MS` (4 s), and
+  `PASTE_PLACEHOLDER`, now one pattern for the page's record matching and Tower's Press Enter.
+- Page: `lineChannel.press(key, onHandBack)` → Tower's answer, `unknown` (connection lost or silent: it
+  may have been pressed), or `not-sent`. `StopButton.tsx` (Send and Stop), `InputNotice.tsx` (Clear it,
+  Open terminal, Dismiss; on a phone the buttons take a row of their own, together). `notices.ts` gains
+  detail 5's words. The `composer-busy` refusal offers Clear it too, as R8.8 says. "Not taken yet" is
+  on the line's own item (R8.11 says "the line's item"; the plan had put it in the notice).
+- Decisions:
+  - **Stop with text in Claude Code's box: refused (`box-holds-text`)**, with Clear it and Open terminal.
+    Phase 1 left this case for phase 6 to decide. I checked the `draft-while-working` capture again:
+    with text in the box mid-reply, Claude Code draws neither its status line nor "esc to interrupt". So
+    the screen cannot tell a working Claude Code from an idle one, and C3 allows Esc only where the
+    screen shows it working. This adds one refusal and one sentence to detail 5's list.
+  - Stop into an ask's dialog writes Esc (detail 9 counts the dialog as working; it cancels the ask).
+  - Stopping ends at once on a refusal (nothing was written). On `written` or `unknown` it lasts until
+    the state changes or 4 s.
+  - Clear it writes Ctrl+U, then Backspace+Ctrl+U for each further row of the box, 15 ms apart, at most
+    50 rows (inside a line's 0.8 s budget). Phase 1 measured that Ctrl+U takes back one row of the box.
+  - Press Enter and the hand-back compare with the connection's last line, white space aside; a pasted
+    line also matches the placeholder. A placeholder in the box was never captured, so that match rests
+    on the pattern the record shows. Phase 9's contract check can confirm it.
+  - "Not taken yet" is silenced by a turn start since the line was SENT: `turnStart` moved on, or, from
+    a Tower without it, idle → working. That covers a turn-start report that reaches the page before
+    `written` does.
+  - Stop is enabled whenever the served state says working. On a connection that is not ready the press
+    sends nothing, says so ("Not stopped: not connected. Press again once reconnected."), and asks the
+    terminal for a fresh connection, as Send does (SC2.21).
+- Tests: `input/__tests__/keys.test.ts` (40): the decision table; C2's screens (first-run and account
+  dialogs) write nothing for any of the three keys; Stop pressed every 100 ms across every capture writes
+  Esc only inside a turn, and is refused in each capture's last second; the permission dialog; a draft
+  mid-reply; a second Stop after the first; the races (the turn ends, or the box clears, while a key
+  waits behind a held lock); Clear it on one row and on several; Stop behind a line; busy on the lock and
+  when no reading settles; the watch on `stop-early` (handed back, or someone else's text) and on
+  `stop-text` and `stop-queued` (nothing in 4 s). Line channel: key frames (a watch that throws
+  included). Socket: 3 (a key is never typed and never the size holder's, SC2.17; not Claude Code's;
+  the socket closing ends the watch). Page: the channel's keys, notices (new file), not-taken in pending.
+  Playwright, both sizes unless noted: Stop's life cycle with SC2.28 while stopping, the 4 s release
+  (desktop), refusals, the hand-back with a line refused until Clear it, and not-taken with Press Enter,
+  not shown when a turn started.
+- A finding for the captures' readers: their served states do not show the turn Claude Code runs for a
+  queued line once the first turn ends (`stop-queued`, `queued-and-message`). The Stop test takes those
+  turns from the record's own prompts.
+- Checked: tsc (types, Tower, web app and tests); Tower conversation + socket tests 210/210 after the
+  last change (645 across `servers/conversation/` before it); web unit 102 files, 1647 passed (1 skipped,
+  pre-existing); Playwright in Chromium, every spec with the terminal-in-agent-pane project, 124/124
+  (the input spec alone 31/31); screenshots at both sizes in tmp/step6-screens/ (untracked). Firefox and
+  WebKit run in CI's dashboard-e2e job only. Next: phase 7 (#2128's interrupt watch).

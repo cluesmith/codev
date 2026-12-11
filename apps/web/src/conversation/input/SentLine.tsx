@@ -4,6 +4,9 @@
  * small word: Sending…, Waiting to send, Sent or Queued, with "N control characters removed" beside it
  * when the page removed any (detail 3). When the record shows the line, the recorded prompt takes its
  * place, drawn the same and saying "Sent" (`boxPrompts.tsx`), so the item keeps its shape.
+ *
+ * A line Claude Code has not taken 3 s after Tower wrote it says so, with **Press Enter in the
+ * terminal** (R8.11, C4): never pressed by itself.
  */
 
 import type { PromptItem } from '../model/items.js';
@@ -18,9 +21,11 @@ export interface DrawnLine {
   /** When the page sent it (epoch ms): the item's time. */
   sentAt: number;
   word: string;
+  /** Claude Code has not taken it (R8.11): offer Press Enter in the terminal. */
+  notTaken: boolean;
 }
 
-export function SentLineView({ line }: { line: DrawnLine }) {
+export function SentLineView({ line, pressEnter }: { line: DrawnLine; pressEnter?: () => void }) {
   const item: PromptItem = {
     id: `sent:${line.key}`,
     uuid: '',
@@ -33,7 +38,14 @@ export function SentLineView({ line }: { line: DrawnLine }) {
   return (
     <PromptView
       item={item}
-      after={<SentWord word={line.word} removed={line.removed} sentKey={line.key} />}
+      after={(
+        <>
+          <SentWord word={line.word} removed={line.removed} sentKey={line.key} />
+          {line.notTaken && pressEnter !== undefined && (
+            <button type="button" className="cv-control cv-press-enter" onClick={pressEnter}>Press Enter in the terminal</button>
+          )}
+        </>
+      )}
     />
   );
 }

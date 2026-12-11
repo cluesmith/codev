@@ -450,6 +450,13 @@ export class FixtureInputDriver implements InputDriver {
     }, this.socketPath());
   }
 
+  async sentKeys(): Promise<string[]> {
+    return await this.page.evaluate(where => {
+      const record = (window as unknown as { __ptys: Record<string, { keys: Array<{ key: string }> } | undefined> }).__ptys[where];
+      return (record?.keys ?? []).map(key => key.key);
+    }, this.socketPath());
+  }
+
   async resultAges(): Promise<{ [id: number]: number }> {
     return await this.page.evaluate(where => {
       const record = (window as unknown as { __ptys: Record<string, { answeredAt: Record<number, number> } | undefined> }).__ptys[where];

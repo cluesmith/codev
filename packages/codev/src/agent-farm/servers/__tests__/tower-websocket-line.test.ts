@@ -1,8 +1,8 @@
 /**
- * Lines on a terminal's own connection (Spec 2141; R8.6, R8.9, R13.7, detail 6; SC2.17's Tower half,
- * SC2.25): the handler hands `line-hello` and `line` to the connection's line channel, before the
- * `try` whose `catch` types an undecodable frame into the terminal; they never reach the keyboard
- * input path, so never the size holder.
+ * Lines and keys on a terminal's own connection (Spec 2141; R8.6, R8.9, R13.7, detail 6; SC2.17's Tower
+ * half, SC2.25): the handler hands `line-hello`, `line` and `key` to the connection's line channel,
+ * before the `try` whose `catch` types an undecodable frame into the terminal; they never reach the
+ * keyboard input path, so never the size holder.
  */
 
 import { EventEmitter } from 'node:events';
@@ -11,9 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SizeHolder } from '../../../terminal/size-holder.js';
 import { handleTerminalWebSocket } from '../tower-websocket.js';
 
-const { isClaudeCodeTerminal, deliverLine } = vi.hoisted(() => ({
+const { isClaudeCodeTerminal, deliverLine, pressKey, watchHandBack } = vi.hoisted(() => ({
   isClaudeCodeTerminal: vi.fn((_terminalId: string): boolean => true),
   deliverLine: vi.fn(async (): Promise<string> => 'written'),
+  pressKey: vi.fn(async (): Promise<{ status: string }> => ({ status: 'written' })),
+  watchHandBack: vi.fn(async (): Promise<unknown> => null),
 }));
 
 vi.mock('../tower-terminals.js', () => ({
@@ -25,6 +27,7 @@ vi.mock('../tower-terminals.js', () => ({
 vi.mock('../tower-utils.js', () => ({ normalizeWorkspacePath: (p: string) => p }));
 vi.mock('../conversation/tower.js', () => ({ isClaudeCodeTerminal }));
 vi.mock('../conversation/input/deliver-line.js', () => ({ deliverLine }));
+vi.mock('../conversation/input/keys.js', () => ({ pressKey, watchHandBack }));
 
 function makeWs(): any {
   const ws = new EventEmitter() as any;
@@ -74,6 +77,7 @@ function controlFrames(ws: any): Array<{ type: string; payload: any }> {
 }
 
 const lineResults = (ws: any): unknown[] => controlFrames(ws).filter(f => f.type === 'line-result').map(f => f.payload);
+const keyResults = (ws: any): unknown[] => controlFrames(ws).filter(f => f.type === 'key-result').map(f => f.payload);
 
 async function open(session: any): Promise<any> {
   const ws = makeWs();
@@ -90,6 +94,8 @@ describe('lines on the terminal\'s connection (Spec 2141)', () => {
   beforeEach(() => {
     isClaudeCodeTerminal.mockReset().mockReturnValue(true);
     deliverLine.mockReset().mockResolvedValue('written');
+    pressKey.mockReset().mockResolvedValue({ status: 'written' });
+    watchHandBack.mockReset().mockResolvedValue(null);
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -189,6 +195,51 @@ describe('lines on the terminal\'s connection (Spec 2141)', () => {
     expect(input).not.toHaveBeenCalled();
     expect(session.sizes.viewersReport()).toEqual(before);
     expect([session.cols, session.rows]).toEqual([177, 60]);
+  });
+
+  it('a key (Stop) to a Claude Code terminal is pressed and answered; never typed, never the size holder\'s (SC2.17)', async () => {
+    const session = makeSession();
+    const holder = await open(session);
+    const phone = await open(session);
+    holder.emit('message', control({ type: 'resize', payload: { cols: 177, rows: 60 } }));
+    const before = session.sizes.viewersReport();
+    const input = vi.spyOn(session.sizes, 'input');
+    phone.emit('message', control({ type: 'key', payload: { id: 1, key: 'escape' } }));
+    phone.emit('message', control({ type: 'key', payload: { id: 2, key: 'clear-composer' } }));
+    await flush();
+    expect(pressKey.mock.calls.map(call => (call as unknown[])[1])).toEqual(['escape', 'clear-composer']);
+    expect(keyResults(phone)).toEqual([{ id: 1, status: 'written' }, { id: 2, status: 'written' }]);
+    expect(watchHandBack).toHaveBeenCalledTimes(1);
+    expect(session.handleUserInput).not.toHaveBeenCalled();
+    expect(session.write).not.toHaveBeenCalled();
+    expect(input).not.toHaveBeenCalled();
+    expect(session.sizes.viewersReport()).toEqual(before);
+    expect([session.cols, session.rows]).toEqual([177, 60]);
+  });
+
+  it('a key to a terminal that is not Claude Code\'s: rejected, nothing pressed (detail 6)', async () => {
+    isClaudeCodeTerminal.mockReturnValue(false);
+    const session = makeSession();
+    const ws = await open(session);
+    ws.emit('message', control({ type: 'key', payload: { id: 1, key: 'escape' } }));
+    await flush();
+    expect(keyResults(ws)).toEqual([{ id: 1, status: 'rejected' }]);
+    expect(pressKey).not.toHaveBeenCalled();
+  });
+
+  it('the connection closing ends a Stop\'s watch', async () => {
+    let stopped: (() => boolean) | undefined;
+    watchHandBack.mockImplementation((async (_session: unknown, _last: unknown, options: { stopped: () => boolean }) => {
+      stopped = options.stopped;
+      return null;
+    }) as never);
+    const session = makeSession();
+    const ws = await open(session);
+    ws.emit('message', control({ type: 'key', payload: { id: 1, key: 'escape' } }));
+    await flush();
+    expect(stopped?.()).toBe(false);
+    ws.emit('close');
+    expect(stopped?.()).toBe(true);
   });
 
   it('other frames keep their handling: keys are typed, a ping is answered', async () => {

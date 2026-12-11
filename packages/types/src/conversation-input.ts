@@ -36,6 +36,13 @@ export function lineIsPasted(text: string): boolean {
   return text.includes('\t') || new TextEncoder().encode(text).length > LINE_TYPED_MAX_BYTES;
 }
 
+/**
+ * Claude Code's placeholder for a paste (`[Pasted text #2 +5 lines]`), in its input box and in its
+ * queue and record: a line written as a paste may show as one (details 4 and 11, C4). Test it on text
+ * whose white space runs are single spaces, trimmed.
+ */
+export const PASTE_PLACEHOLDER = /^\[Pasted text #\d+[^\]]*\]$/u;
+
 /** `line` (page → Tower): one line from the box. `id` counts from 1 on each connection. */
 export interface LinePayload {
   id: number;
@@ -88,15 +95,35 @@ export interface KeyPayload {
  */
 export type KeyStatus = 'written' | 'not-writable' | 'not-ready' | 'busy' | 'rejected';
 
+/**
+ * What on screen refused a key (`not-ready`, detail 5; C2–C4):
+ * - `no-box`: no input box on screen: a dialog only a person answers, a first-run screen, or a screen
+ *   Tower does not know (C2);
+ * - `not-working`: Stop, and Claude Code shows itself idle (C3);
+ * - `box-holds-text`: Stop, and Claude Code's box holds text: Claude Code then draws no sign of
+ *   working, so the screen cannot say whether Esc would stop a turn or act on that text;
+ * - `box-empty`: Clear it, and the box is already empty;
+ * - `not-the-line`: Press Enter, and the box does not hold this connection's last line (C4).
+ */
+export type KeyRefusal = 'no-box' | 'not-working' | 'box-holds-text' | 'box-empty' | 'not-the-line';
+
 /** `key-result` (Tower → page). */
 export interface KeyResultPayload {
   id: number;
   status: KeyStatus;
+  /** With `not-ready`: what on screen refused it. */
+  refusal?: KeyRefusal;
   /** After a Stop: Claude Code's box holds text. */
   composerBusy?: boolean;
   /** After a Stop: that text is this connection's last line, handed back (R7.3). */
   handedBack?: boolean;
 }
+
+/**
+ * After a Stop (C3, R7.3): how long Tower watches Claude Code's box for the hand-back, and the longest
+ * the page shows Stop as stopping and takes no press.
+ */
+export const STOP_WATCH_MS = 4_000;
 
 /** A line with its control characters removed, and how many there were (detail 3). */
 export interface CleanedLine {

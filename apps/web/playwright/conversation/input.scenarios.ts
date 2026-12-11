@@ -8,6 +8,11 @@
  * SC2.18 (the keyboard up), SC2.21 (a connection given up), SC2.23 (a drop while a line awaits its
  * result), SC2.24's matching as drawn, SC2.28 (D1) idle and working, SC2.29 (D3, D2), R8.1's focus rule,
  * every refused result's notice, and axe.
+ *
+ * Plan phase 6: Stop's life cycle (C3: one at a time, stopping until the state changes or 4 s), its
+ * refusals (detail 5), the hand-back with Clear it (R7.3, SC2.8's automated half), a line refused while
+ * Claude Code's box holds text, "not taken yet" with Press Enter in the terminal and not when a turn
+ * started (R8.11, SC2.24), and SC2.28 while stopping.
  */
 
 import AxeBuilder from '@axe-core/playwright';
@@ -156,9 +161,9 @@ const sentWithin: InputScenario = {
   },
 };
 
-const REFUSED: Array<{ status: string; says: RegExp; openTerminal: boolean }> = [
+const REFUSED: Array<{ status: string; says: RegExp; openTerminal: boolean; clearIt?: boolean }> = [
   { status: 'busy', says: /terminal was busy/, openTerminal: false },
-  { status: 'composer-busy', says: /input box holds text/, openTerminal: true },
+  { status: 'composer-busy', says: /input box holds text/, openTerminal: true, clearIt: true },
   { status: 'not-ready', says: /showing something in the terminal/, openTerminal: true },
   { status: 'not-writable', says: /not taking input/, openTerminal: false },
   { status: 'dropped', says: /Not sent whole/, openTerminal: true },
@@ -183,6 +188,7 @@ const refusals: InputScenario = {
       await expect(notice).toContainText('Your text is back in the box.');
       await expect(driver.box).toHaveValue(line);
       await expect(notice.getByRole('button', { name: 'Open terminal' })).toHaveCount(refused.openTerminal ? 1 : 0);
+      await expect(notice.getByRole('button', { name: 'Clear it' })).toHaveCount(refused.clearIt === true ? 1 : 0);
       await expect(rowOf(driver, line)).toHaveCount(0);
       await driver.box.fill('');
     }
@@ -431,6 +437,176 @@ const accessible: InputScenario = {
   },
 };
 
+/** A press as the person makes it: a tap on a phone, a click on a desktop. */
+async function pressIt(driver: InputDriver, target: Locator): Promise<void> {
+  if (driver.viewport.touch) await target.tap();
+  else await target.click();
+}
+
+const stopLifeCycle: InputScenario = {
+  name: 'C3, SC2.28: Stop while the agent works sends one Esc key; stopping, it is busy and takes no press, nor does Esc, until the agent is idle; the row never moves',
+  viewports: BOTH,
+  async run(driver) {
+    await driver.open(session());
+    await driver.setState(working());
+    await expect(driver.stopButton).toBeEnabled();
+    await expect(driver.stopButton).toHaveAttribute('title', 'Stop');
+    await expect(driver.sendButton).toHaveAttribute('title', 'Send');
+    const before = await rowShapes(driver);
+
+    await pressIt(driver, driver.stopButton);
+    await expect(driver.stopButton).toHaveAttribute('aria-busy', 'true');
+    await expect(driver.stopButton).toBeDisabled();
+    expect(await rowShapes(driver)).toEqual(before);
+    // Two presses, one frame: Esc in the empty box does nothing while stopping.
+    await driver.box.press('Escape');
+    await driver.page.waitForTimeout(300);
+    expect(await driver.sentKeys()).toEqual(['escape']);
+    await expect(driver.view.locator('.cv-input-notice')).toHaveCount(0);
+
+    // The agent's state changes: no longer stopping, and Stop is disabled while it is idle.
+    await driver.setState(IDLE);
+    await expect(driver.stopButton).toHaveAttribute('aria-busy', 'false');
+    await expect(driver.stopButton).toBeDisabled();
+    expect(await rowShapes(driver)).toEqual(before);
+    await driver.box.press('Escape');
+
+    // Working again: Esc in the empty box stops, as Stop does.
+    await driver.setState(working());
+    await expect(driver.stopButton).toBeEnabled();
+    await driver.box.press('Escape');
+    await expect.poll(() => driver.sentKeys()).toEqual(['escape', 'escape']);
+    await expect(driver.stopButton).toHaveAttribute('aria-busy', 'true');
+    expect(await settledLines(driver)).toEqual([]);
+  },
+};
+
+const stopTimesOut: InputScenario = {
+  name: 'C3: the served state still says working 4 s after a Stop (#2128): Stop takes a press again',
+  viewports: [DESKTOP],
+  async run(driver) {
+    await driver.open(session());
+    await driver.setState(working());
+    await pressIt(driver, driver.stopButton);
+    await expect(driver.stopButton).toHaveAttribute('aria-busy', 'true');
+    await driver.page.waitForTimeout(3_000);
+    await expect(driver.stopButton).toHaveAttribute('aria-busy', 'true');
+    await expect(driver.stopButton).toHaveAttribute('aria-busy', 'false', { timeout: 3_000 });
+    await expect(driver.stopButton).toBeEnabled();
+    await pressIt(driver, driver.stopButton);
+    await expect.poll(() => driver.sentKeys()).toEqual(['escape', 'escape']);
+  },
+};
+
+const stopRefused: InputScenario = {
+  name: 'Detail 5: a Stop refused says why, offers Open terminal where the cause is on the terminal\'s screen, and takes a press again at once',
+  viewports: BOTH,
+  async run(driver) {
+    await driver.open(session(), {
+      keyResults: [
+        { status: 'not-ready', refusal: 'not-working' },
+        { status: 'not-ready', refusal: 'no-box' },
+        'busy',
+        { status: 'not-ready', refusal: 'box-holds-text' },
+      ],
+    });
+    await driver.setState(working());
+    const notice = driver.view.locator('.cv-input-notice');
+    const expected = [
+      { says: 'Not stopped: Claude Code is not working.', openTerminal: 0, clearIt: 0 },
+      { says: 'Not stopped: Claude Code is showing something in the terminal.', openTerminal: 1, clearIt: 0 },
+      { says: 'Not stopped: try again.', openTerminal: 0, clearIt: 0 },
+      { says: "Not stopped: Claude Code's input box holds text", openTerminal: 1, clearIt: 1 },
+    ];
+    for (const { says, openTerminal, clearIt } of expected) {
+      await pressIt(driver, driver.stopButton);
+      await expect(notice).toContainText(says);
+      await expect(notice.getByRole('button', { name: 'Open terminal' })).toHaveCount(openTerminal);
+      await expect(notice.getByRole('button', { name: 'Clear it' })).toHaveCount(clearIt);
+      await expect(driver.stopButton).toHaveAttribute('aria-busy', 'false');
+      await expect(driver.stopButton).toBeEnabled();
+    }
+    expect(await driver.sentKeys()).toEqual(['escape', 'escape', 'escape', 'escape']);
+  },
+};
+
+const handBack: InputScenario = {
+  name: 'R7.3, SC2.8 (automated half): a line stopped before any output comes back to the box; while Claude Code\'s box holds it lines are refused, with Clear it, which only the person presses',
+  viewports: BOTH,
+  async run(driver) {
+    await driver.open(session());
+    await driver.setState(IDLE);
+    await driver.box.fill('a line to stop');
+    await sendIt(driver);
+    await expect(rowOf(driver, 'a line to stop').locator('.cv-sent-word')).toHaveText('Sent');
+
+    // The turn starts; Stop; Claude Code hands the line back to its own box.
+    await driver.script({ keyResults: [{ status: 'written', handBack: { handedBack: true, afterMs: 300 } }, 'written'], lineResults: ['written', 'composer-busy', 'written'] });
+    await driver.setState(working());
+    await pressIt(driver, driver.stopButton);
+    const notice = driver.view.locator('.cv-input-notice');
+    await expect(notice).toContainText("Claude Code's input box holds your stopped line.");
+    await expect(driver.box).toHaveValue('a line to stop');
+    await expect(rowOf(driver, 'a line to stop')).toHaveCount(0);
+    await expect(notice.getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
+    await driver.setState(IDLE);
+
+    // Sent again before clearing: refused, the text kept, Clear it offered. Tower cleared nothing.
+    await sendIt(driver);
+    await expect(notice).toContainText("Not sent: Claude Code's input box holds text.");
+    await expect(driver.box).toHaveValue('a line to stop');
+    expect(await driver.sentKeys()).toEqual(['escape']);
+
+    // The person clears it; the line then goes.
+    await pressIt(driver, notice.getByRole('button', { name: 'Clear it' }));
+    await expect.poll(() => driver.sentKeys()).toEqual(['escape', 'clear-composer']);
+    await expect(notice).toHaveCount(0);
+    await sendIt(driver);
+    await expect(rowOf(driver, 'a line to stop').locator('.cv-sent-word')).toHaveText('Sent');
+    expect(await settledLines(driver)).toEqual(['a line to stop', 'a line to stop', 'a line to stop']);
+  },
+};
+
+const notTakenYet: InputScenario = {
+  name: 'R8.11, SC2.24: a line Claude Code has not taken 3 s after it was written says so and offers Press Enter in the terminal, never pressed by itself; not when a turn started',
+  viewports: BOTH,
+  async run(driver) {
+    await driver.open(session(), { keyResults: [{ status: 'not-ready', refusal: 'not-the-line' }, 'written'] });
+    await driver.setState(IDLE);
+    await driver.box.fill('press it for me');
+    await sendIt(driver);
+    const row = rowOf(driver, 'press it for me');
+    await expect(row.locator('.cv-sent-word')).toHaveText('Sent');
+    await expect(row.locator('.cv-sent-word')).toHaveText('Claude Code has not taken this line yet', { timeout: 5_000 });
+    const pressEnter = row.getByRole('button', { name: 'Press Enter in the terminal' });
+    await expect(pressEnter).toBeVisible();
+    expect(await driver.sentKeys()).toEqual([]);
+
+    // Refused: the box does not hold this line. Then pressed.
+    await pressIt(driver, pressEnter);
+    const notice = driver.view.locator('.cv-input-notice');
+    await expect(notice).toContainText("Not pressed: Claude Code's input box does not hold this line.");
+    await expect(notice.getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
+    await pressIt(driver, pressEnter);
+    await expect.poll(() => driver.sentKeys()).toEqual(['enter', 'enter']);
+    await expect(notice).toHaveCount(0);
+    // The record shows it: taken.
+    await driver.append([prompt('press it for me')]);
+    await expect(row.locator('.cv-sent-word')).toHaveText('Sent');
+    await expect(row.getByRole('button', { name: 'Press Enter in the terminal' })).toHaveCount(0);
+
+    // A turn starts after the line is written, the record not yet showing it: never "not taken".
+    await driver.box.fill('a turn takes this');
+    await sendIt(driver);
+    const taken = rowOf(driver, 'a turn takes this');
+    await expect(taken.locator('.cv-sent-word')).toHaveText('Sent');
+    await driver.setState(working());
+    await driver.page.waitForTimeout(3_500);
+    await expect(taken.locator('.cv-sent-word')).toHaveText('Sent');
+    await expect(taken.getByRole('button', { name: 'Press Enter in the terminal' })).toHaveCount(0);
+  },
+};
+
 export const inputScenarios: readonly InputScenario[] = [
   headline,
   sentWithin,
@@ -444,4 +620,9 @@ export const inputScenarios: readonly InputScenario[] = [
   fixedRow,
   sentShape,
   accessible,
+  stopLifeCycle,
+  stopTimesOut,
+  stopRefused,
+  handBack,
+  notTakenYet,
 ];

@@ -11,9 +11,13 @@
  * command, or when the session changes (as `/clear` does); any other line the session change leaves
  * unmatched is **gone**: it leaves the page's list. Lines match in the order sent, each record entry to
  * one line at most, so two equal lines match two entries. A turn starting does not take a line.
+ *
+ * A line written that the record has not shown for {@link NOT_TAKEN_AFTER_MS}, with no turn started
+ * since it was sent, is **not taken yet** (R8.11, plan phase 6): its item says so and offers Press Enter
+ * in the terminal ({@link notTaken}).
  */
 
-import type { ConversationEntry } from '@cluesmith/codev-types';
+import { PASTE_PLACEHOLDER, type ConversationEntry } from '@cluesmith/codev-types';
 import type { ConversationModel } from '../model/items.js';
 import type { LineProgress } from './lineChannel.js';
 
@@ -40,8 +44,6 @@ export type LineSeen =
   /** The session changed and the record never showed it. */
   | { seen: 'gone' };
 
-/** Claude Code's placeholder for a paste in its box and queue. */
-const PLACEHOLDER = /^\[Pasted text #\d+[^\]]*\]$/;
 const PASTED_TAG = /<\/?pasted_content(?:\s+id="[^"]*")?\s*>/g;
 
 /** A text as lines are compared: paste tags removed, white space runs as one space, trimmed. */
@@ -98,7 +100,7 @@ function candidates(entries: readonly ConversationEntry[], model: ConversationMo
 
 function matches(line: SentLine, text: string, candidate: Candidate): boolean {
   if (candidate.kind === 'slash') return text.startsWith('/') && candidate.text === text;
-  return candidate.text === text || (line.pasted && PLACEHOLDER.test(candidate.text));
+  return candidate.text === text || (line.pasted && PASTE_PLACEHOLDER.test(candidate.text));
 }
 
 /**
@@ -139,6 +141,35 @@ export function seeLines(
     seen.set(line.key, { seen: 'no' });
   }
   return seen;
+}
+
+/** How long after `written` a line the record does not show is "not taken yet" (R8.11). */
+export const NOT_TAKEN_AFTER_MS = 3_000;
+
+/** The word on such a line. */
+export const NOT_TAKEN_WORD = 'Claude Code has not taken this line yet';
+
+/** The agent's turn as the page saw it: its activity, and when the turn began (`turnStart`, when Tower sends it). */
+export interface TurnSeen {
+  activity: string | null;
+  turnStart: number | null;
+}
+
+/**
+ * Whether a turn started between `atSend` and `now` (detail 4: it silences "not taken yet"): the
+ * reporter's turn start moved on, or, from a Tower that does not send it, the agent began working.
+ */
+export function turnStartedSince(atSend: TurnSeen, now: TurnSeen): boolean {
+  if (now.turnStart !== null && now.turnStart !== atSend.turnStart) return true;
+  return atSend.activity !== 'working' && now.activity === 'working';
+}
+
+/**
+ * R8.11: written at least {@link NOT_TAKEN_AFTER_MS} ago (`writtenAt`, epoch ms; `now` the same clock),
+ * the record showing neither its prompt nor its enqueue, and no turn started since it was sent.
+ */
+export function notTaken(progress: LineProgress, seen: LineSeen, writtenAt: number | null, now: number, turnStarted: boolean): boolean {
+  return progress === 'written' && seen.seen === 'no' && writtenAt !== null && now - writtenAt >= NOT_TAKEN_AFTER_MS && !turnStarted;
 }
 
 /** The small word on a line the page drew as sent (D3), or null when the page does not draw it. */

@@ -1,9 +1,17 @@
-/** Spec 2141 detail 4 and D3: the page's own lines, as the record shows them. */
+/** Spec 2141 detail 4 and D3: the page's own lines, as the record shows them; R8.11's "not taken yet". */
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ConversationEntry } from '@cluesmith/codev-types';
 import { buildConversation } from '../../../src/conversation/model/items.js';
-import { comparable, lineWord, seeLines, type SentLine } from '../../../src/conversation/input/pending.js';
+import {
+  NOT_TAKEN_AFTER_MS,
+  comparable,
+  lineWord,
+  notTaken,
+  seeLines,
+  turnStartedSince,
+  type SentLine,
+} from '../../../src/conversation/input/pending.js';
 import { assistant, pasted, prompt, queue, resetFixtures, system, text, user } from '../fixtures.js';
 
 let nextKey = 1;
@@ -130,5 +138,39 @@ describe('lineWord (D3)', () => {
     for (const progress of ['busy', 'composer-busy', 'not-ready', 'unknown', 'not-sent'] as const) {
       expect(lineWord(progress, { seen: 'no' })).toBeNull();
     }
+  });
+});
+
+describe('not taken yet (R8.11, SC2.24\'s "not taken" half)', () => {
+  const WRITTEN_AT = 1_000_000;
+  const NO = { seen: 'no' } as const;
+
+  it('3 s after written, the record showing nothing of it and no turn started: not taken', () => {
+    expect(notTaken('written', NO, WRITTEN_AT, WRITTEN_AT + NOT_TAKEN_AFTER_MS - 1, false)).toBe(false);
+    expect(notTaken('written', NO, WRITTEN_AT, WRITTEN_AT + NOT_TAKEN_AFTER_MS, false)).toBe(true);
+  });
+
+  it('a turn started since it was sent silences it; the record showing it ends it', () => {
+    const later = WRITTEN_AT + NOT_TAKEN_AFTER_MS + 500;
+    expect(notTaken('written', NO, WRITTEN_AT, later, true)).toBe(false);
+    expect(notTaken('written', { seen: 'queued', itemId: 'q1' }, WRITTEN_AT, later, false)).toBe(false);
+    expect(notTaken('written', { seen: 'taken', uuid: 'u1' }, WRITTEN_AT, later, false)).toBe(false);
+  });
+
+  it('only a line Tower wrote', () => {
+    const later = WRITTEN_AT + NOT_TAKEN_AFTER_MS + 500;
+    for (const progress of ['sending', 'waiting', 'unknown', 'composer-busy'] as const) {
+      expect(notTaken(progress, NO, WRITTEN_AT, later, false)).toBe(false);
+    }
+    expect(notTaken('written', NO, null, later, false)).toBe(false);
+  });
+
+  it('a turn started: the reporter\'s turn start moved on, or, from a Tower without it, the agent began working', () => {
+    expect(turnStartedSince({ activity: 'idle', turnStart: 100 }, { activity: 'working', turnStart: 200 })).toBe(true);
+    expect(turnStartedSince({ activity: 'working', turnStart: 100 }, { activity: 'working', turnStart: 200 })).toBe(true);
+    expect(turnStartedSince({ activity: 'working', turnStart: 100 }, { activity: 'working', turnStart: 100 })).toBe(false);
+    expect(turnStartedSince({ activity: 'idle', turnStart: 100 }, { activity: 'idle', turnStart: 100 })).toBe(false);
+    expect(turnStartedSince({ activity: 'idle', turnStart: null }, { activity: 'working', turnStart: null })).toBe(true);
+    expect(turnStartedSince({ activity: 'working', turnStart: null }, { activity: 'working', turnStart: null })).toBe(false);
   });
 });

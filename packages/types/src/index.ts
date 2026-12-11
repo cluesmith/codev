@@ -24,6 +24,8 @@ export {
 export {
   LINE_MAX_BYTES,
   LINE_TYPED_MAX_BYTES,
+  PASTE_PLACEHOLDER,
+  STOP_WATCH_MS,
   cleanLine,
   lineIsPasted,
   type CleanedLine,
@@ -33,6 +35,7 @@ export {
   type InputKey,
   type KeyPayload,
   type KeyStatus,
+  type KeyRefusal,
   type KeyResultPayload,
 } from './conversation-input.js';
 
