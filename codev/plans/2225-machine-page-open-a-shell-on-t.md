@@ -218,8 +218,10 @@ How each thing happens:
 - **List**: a row whose terminal is in memory and running is `running`. Any other is tried again, at
   most once every 30 seconds, then is `unreachable`. While Tower still holds a lost connection's
   terminal it is not tried: the terminal manager drops that id 30 seconds after, whoever holds it.
-- **Signals**: only by `stopTerminal`, or PR #2222's `signalRecordedProcess` once merged. The module
-  itself signals nothing.
+- **Signals**: a shell Tower holds connected is known by its connection, so Close ends it through
+  `stopTerminal`, as a workspace shell's close does. Where Tower holds no connection (the reconcile, a
+  row found at startup) only PR #2222's `signalRecordedProcess` may decide, and nothing here needs it to:
+  such a row is kept or deleted, never signalled. One sentence says so in the code where Close chooses.
 - **Close**: `stopTerminal`; if its process outlived the kill, an error naming it, and the row stays.
   A row with no terminal in memory is tried once; still not reached, `UNREACHABLE`.
 
@@ -368,7 +370,7 @@ At 390 × 844 and at 1280 × 800, in one run of the suite each:
 | Second shell; reload; both listed with their screens | Playwright |
 | Tower restart; both running, same ids, screens | Playwright; e2e for the processes |
 | Close asks; Cancel; Close ends its processes | Playwright; e2e for the processes |
-| An exited shell goes; the page says so | Playwright; e2e for "while Tower was stopped" |
+| An exited shell goes; the page says so | Playwright, once by typing `exit` and once with a shell whose program exits at once (the last one: back to the Machine Manager, "Shell 1 has ended." until a click); e2e for "while Tower was stopped" |
 | The remembered entry | Playwright; `paneChoice.test.ts` |
 | Behind a path prefix | Playwright, through `prefix-stand-in.ts`: every request under the prefix |
 | No sideways scroll at 360 px with five shells; + Shell visible | Playwright |
