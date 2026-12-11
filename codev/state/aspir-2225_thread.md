@@ -16,3 +16,22 @@
   record is deleted (no Remove, no "ended" entry); and the control is "+ Shell", as in a workspace's
   dashboard, not "New shell". Both in the spec. So the risk moves: deleting a record on a lost
   connection, or on Tower stopping, would lose a running shell. The spec says neither is an end.
+
+## Plan written (2026-12-11)
+
+Four phases: the records (database step and every reader), Tower (the module and routes), the page (the
+strip), the proof (browser, documents, CI). The records come first because they are the part that can
+lose someone's work.
+
+Two decisions the spec left open:
+
+- A machine shell has one id for its terminal, its session process and its row.
+- Tower deletes a shell's row only on the session manager's `session-exit`, a process provably gone, or
+  a refused identity. The terminal's own `exit` event also fires when Tower only lost the connection,
+  so it is not used.
+
+Two readers would do harm today and change in phase 1: the startup reconcile and the Machine Manager's
+own lookup both take every row with no workspace as the Machine Manager's. Start would have adopted a
+shell as the Machine Manager.
+
+Holding for the architect's word before the plan's review round.
