@@ -1375,3 +1375,24 @@ refusing default, with no peer switch and no grants. The first code lapsed unapp
 nothing; the owner approved the second at 20:50 UTC, and `afx tower status -p 4871` shows it connected.
 Next, on the architect's word: `afx tower disconnect -p 4871`, then stop the scratch Tower. Its row on
 staging is removed by the owner or the cloud's architect.
+
+## 2026-12-11 00:05 UTC: merge of main (428a542dd), and PR 2213 (the terminal size holder)
+
+Merged main locally as 427b14bca. Three conflicts:
+- pty-session.ts: my resizeCount counter beside main's repaint-nudge fields.
+- Terminal.tsx: my conversationControl prop beside main's clipboard note. PR 2205's removed select hint
+  stays removed.
+- The terminal fixture: main's #2123/#2149 changes carried into my shared fake-pty-socket.ts.
+The schema stays v28 (main is at v27). spir-2178 also has a v28 and renumbers, by the architect's word.
+To type-check I rebuilt only types, sdk and core, not codev's dist, which the scratch Tower (still on
+staging) runs.
+
+PR 2213 read for the view. On its own it breaks nothing. It sends a window's size only while isSeen()
+(page visible, container sized), and my covered terminal keeps its box (blurred, overlaid, inert), so it
+would read as seen and take the size on a page alone. The architect accepted the plan for the merge after
+2213 lands:
+- covered feeds the "not seen" Terminal prop that 2213's builder is adding;
+- onlyIfChanged goes;
+- R2.6 is carried by the holder rule, and the PR says so.
+My step-2 point (typing on a window's socket takes the size) goes on issue 2141. If 2213 lands before I
+push, merge it first, so the sizing parts are not pushed twice.
