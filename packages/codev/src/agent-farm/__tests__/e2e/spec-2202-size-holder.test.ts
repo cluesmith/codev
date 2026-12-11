@@ -25,19 +25,12 @@
  */
 
 import { test, expect } from './tower-auth.js';
-import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { copyFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
-import type { TerminalViewersReport } from '@cluesmith/codev-types';
 import { closeWorkspaceShells, startShell } from './workspace-shells.js';
-import { towerAuthHeaders } from './tower-key.js';
+import { TOWER_URL, closeWindows, openWindow, viewers, type Window } from './terminal-windows.js';
 
-const TOWER_PORT = process.env.TOWER_TEST_PORT;
-if (!TOWER_PORT || TOWER_PORT === '4100') {
-  throw new Error('TOWER_TEST_PORT must be set to a throwaway Tower port (not 4100, the live Tower) for the size-holder suite.');
-}
-const TOWER_URL = `http://localhost:${TOWER_PORT}`;
 const REPO_ROOT = resolve(import.meta.dirname, '../../../../../../');
 const STAND_IN = resolve(import.meta.dirname, '../helpers/inkish-stand-in.mjs');
 const LINK = 'https://example.invalid/spec-2202-link';
@@ -45,75 +38,12 @@ const LINK = 'https://example.invalid/spec-2202-link';
 test.describe.configure({ mode: 'serial' });
 
 let workspaceRoot: string | null = null;
-const contexts: BrowserContext[] = [];
 
 test.afterAll(async () => {
-  for (const context of contexts.splice(0)) await context.close();
+  await closeWindows();
   await closeWorkspaceShells();
   if (workspaceRoot) rmSync(workspaceRoot, { recursive: true, force: true });
 });
-
-/** Refuse WebGL, and a 2D context to xterm's canvas layers, so xterm draws with its DOM renderer. */
-function xtermDrawsAsText(): void {
-  const getContext = HTMLCanvasElement.prototype.getContext;
-  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
-    if (type === 'webgl2' || type === 'webgl' || type === 'experimental-webgl') return null;
-    if (type === '2d' && Array.from(this.classList).some((name) => /^xterm-.+-layer$/.test(name))) return null;
-    return (getContext as (...args: unknown[]) => unknown).call(this, type, ...rest);
-  } as unknown as typeof getContext;
-}
-
-/** Keep each terminal socket the page opens, so a test can drop it as a network blip would. */
-function keepSockets(): void {
-  const Native = window.WebSocket;
-  const kept: WebSocket[] = [];
-  (window as unknown as { __sockets: WebSocket[] }).__sockets = kept;
-  window.WebSocket = class extends Native {
-    constructor(url: string | URL, protocols?: string | string[]) {
-      super(url, protocols);
-      if (String(url).includes('/ws/terminal/')) kept.push(this);
-    }
-  } as typeof WebSocket;
-}
-
-interface Window {
-  page: Page;
-  /** The terminal's screen rows as text. */
-  rows: () => Promise<string[]>;
-  /** The font size xterm draws at, in px. */
-  fontSize: () => Promise<number>;
-  /** The size line's text, or null when it is not shown. */
-  line: () => Promise<string | null>;
-}
-
-async function openWindow(browser: Browser, url: string, viewport: { width: number; height: number }, isMobile = false): Promise<Window> {
-  const context = await browser.newContext({ viewport, isMobile, hasTouch: isMobile });
-  contexts.push(context);
-  // Links open a stub page, never the network.
-  await context.route('https://example.invalid/**', (route) => route.fulfill({ status: 200, body: 'ok' }));
-  const page = await context.newPage();
-  await page.addInitScript(xtermDrawsAsText);
-  await page.addInitScript(keepSockets);
-  await page.goto(url);
-  const terminal = page.locator('.fullscreen-terminal .terminal-container');
-  await expect(terminal).toBeVisible({ timeout: 15_000 });
-  const rowsEl = terminal.locator('.xterm-rows');
-  return {
-    page,
-    rows: async () => (await rowsEl.evaluate((el) => Array.from(el.children).map((row) => row.textContent ?? ''))).map((r) => r.replace(/ /g, ' ')),
-    fontSize: async () => rowsEl.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
-    line: async () => {
-      const line = page.locator('.terminal-size-line-text');
-      return (await line.count()) > 0 ? line.textContent() : null;
-    },
-  };
-}
-
-async function viewers(terminalId: string): Promise<TerminalViewersReport> {
-  const response = await fetch(`${TOWER_URL}/api/terminals/${terminalId}/viewers`, { headers: towerAuthHeaders() });
-  expect(response.ok).toBe(true);
-  return response.json() as Promise<TerminalViewersReport>;
-}
 
 /** The stand-in's frame as one window shows it: how many top borders, and the size it says it drew for. */
 async function frameIn(w: Window): Promise<{ tops: number; drawnFor: string | null }> {
