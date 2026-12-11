@@ -234,3 +234,19 @@ Two commits: the pane, then test updates outside `apps/web`.
   `spec-1448-hold.test.ts` "a worktree list that fails after the change is reported, for hold and
   unhold" timed out at 5 s while the machine's load peaked; alone it passed twice (36/36). Pre-existing,
   nothing of this change: a flaky test, left running. `apps/web`: 1676 passed.
+
+## Review phase (2026-12-11)
+
+- Merged main at 0d7579907 (PR #2227, issue 2210: Refresh asks Tower for a redraw), as the architect
+  asked. Clean: it touched `Terminal.tsx`, `arch.md` and `playwright.config.ts`, as this branch does,
+  in other places. This suite does not use the Spec 2202 window helpers it moved. No migration from
+  main: the database step stays 30.
+- On the merged head: build green; `apps/web` 1678 passed; the whole spec-2225 browser suite, 7 passed
+  (Shell 1 and 2, `pwd`, reload, Tower restart, Close, exits at both widths and through the prefix,
+  five shells at 360 px, two pages, the Machine Manager off). Strays swept after it: none (no test
+  Tower listening, no session process or browser from the run).
+- Dispatched dashboard-e2e and the Windows workflow (machine shell test + full suites) on this head;
+  linked in the PR. The runs on the previous head (96f69a837) were still going when these started.
+- Review written: `codev/reviews/2225-machine-page-open-a-shell-on-t.md`. Three lessons to the cold
+  `lessons-learned.md` (which event deletes a session's record; slicing a log by bytes; mounting no
+  terminal while a remembered choice is unconfirmed). The hot tier changed only in phase 1.
