@@ -82,9 +82,10 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
 
   /** The app's real picture, for this window (Issue #2210); bounded by the session. */
   const redraw = (): void => {
-    void session.requestRedraw().then((outcome) => {
-      logTerminal('INFO', `viewer-redraw session=${session.id} viewer=${viewerId} outcome=${outcome}`);
-    });
+    session.requestRedraw().then(
+      (outcome) => logTerminal('INFO', `viewer-redraw session=${session.id} viewer=${viewerId} outcome=${outcome}`),
+      (err: unknown) => logTerminal('WARN', `viewer-redraw session=${session.id} viewer=${viewerId} failed: ${err instanceof Error ? err.message : String(err)}`),
+    );
   };
 
   // A window whose replay could not be the app's current screen is owed a redraw of it, by

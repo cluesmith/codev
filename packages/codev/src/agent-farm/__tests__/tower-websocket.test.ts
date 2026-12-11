@@ -13,6 +13,7 @@ import { EventEmitter } from 'node:events';
 import { handleTerminalWebSocket, setupUpgradeHandler } from '../servers/tower-websocket.js';
 import { WS_CLOSE_SESSION_UNKNOWN, WS_CLOSE_UNAUTHORIZED } from '../lib/reconnect-backoff.js';
 import { isWebSocketAllowed } from '../utils/server-utils.js';
+import { logTerminal } from '../servers/tower-terminals.js';
 import { SizeHolder } from '../../terminal/size-holder.js';
 
 // ============================================================================
@@ -707,6 +708,15 @@ describe('tower-websocket', () => {
         expect(session.sizes.viewersReport()).toEqual(before);
         expect(session.handleUserInput).not.toHaveBeenCalled();
       });
+    });
+
+    it('a redraw that fails is logged, not left unhandled (Issue #2210)', async () => {
+      const session = makeSession();
+      session.requestRedraw.mockRejectedValue(new Error('mirror gone'));
+      const ws = await open(session);
+      ws.emit('message', encodeControlFrame({ type: 'redraw', payload: {} }));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(vi.mocked(logTerminal)).toHaveBeenCalledWith('WARN', expect.stringMatching(/^viewer-redraw session=.* failed: mirror gone$/));
     });
 
     describe('a snapshot of a screen Tower rebuilt from a replay (Issue #2210)', () => {

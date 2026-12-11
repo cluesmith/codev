@@ -533,7 +533,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, convers
     const renderCell = (): Cell | null => {
       const cell = (term as unknown as { _core?: { _renderService?: { dimensions?: { device?: { cell?: Cell } } } } })
         ._core?._renderService?.dimensions?.device?.cell;
-      const dpr = window.devicePixelRatio;
+      const dpr = window.devicePixelRatio || 1;
       return cell && cell.width > 0 && cell.height > 0 ? { width: cell.width / dpr, height: cell.height / dpr } : null;
     };
     const baseCell = (): Cell | null => {

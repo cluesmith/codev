@@ -98,6 +98,9 @@ describe('drawsInPlace (Issue #2210)', () => {
     expect(drawsInPlace('\x1b[?25l\x1b[2K')).toBe(true);
     expect(drawsInPlace('\x1b[?1049h')).toBe(true);
     expect(drawsInPlace('\x1b[5;1Hpanel')).toBe(true);
+    expect(drawsInPlace('\x1b[Hpanel')).toBe(true);
+    expect(drawsInPlace('\x1b[5Hpanel')).toBe(true);
+    expect(drawsInPlace('\x1b[5dpanel')).toBe(true);
     expect(drawsInPlace('\x1b[2J')).toBe(true);
     expect(drawsInPlace('\x1b[2A')).toBe(true);
   });

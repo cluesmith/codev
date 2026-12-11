@@ -283,12 +283,12 @@ export const VIEWER_REDRAW_GAP_MS = 4_000;
 /**
  * Whether output is an app drawing its screen in place, over what it drew before (Issue #2210): it
  * hides the cursor, opens a synchronized frame, enters the alternate screen, erases the screen,
- * puts the cursor at a row, or moves it up more than one row. A shell redrawing a one- or two-line
- * prompt does none of these, and the lines above its prompt are not cleared for a redraw that would
- * not bring them back.
+ * puts the cursor at a row (home included), or moves it up more than one row. A shell redrawing a
+ * one- or two-line prompt does none of these (it returns to the line start and moves by one row),
+ * and the lines above its prompt are not cleared for a redraw that would not bring them back.
  */
 export function drawsInPlace(data: string): boolean {
-  if (/\x1b\[(?:\?(?:25l|2026h|1049h)|2J|\d+;\d+[Hf])/.test(data)) return true;
+  if (/\x1b\[(?:\?(?:25l|2026h|1049h)|2J|\d*(?:;\d*)?[Hf]|\d*d)/.test(data)) return true;
   let up = 0;
   for (const [, n] of data.matchAll(/\x1b\[(\d*)[AF]/g)) up += Number(n || 1);
   return up >= 2;
@@ -1203,7 +1203,9 @@ export class PtySession extends EventEmitter {
    * narrowing, rows of its last frame that the terminal wrapped into more than it erases. So what
    * the screen shows goes into the scrollback first ({@link SessionScreen.clearSequence}), in the
    * mirror and every window alike, just before the app's first output after the shrink. An app
-   * that answers nothing, or does not draw in place, keeps its screen.
+   * that answers nothing, or does not draw in place, keeps its screen. The bytes are worked out at
+   * the size before the shrink and land one row shorter: the move to the bottom row stops at the
+   * new bottom row, where the app's own cursor is too, and at most one more empty row goes up.
    */
   async redrawForViewer(timing: RepaintNudgeTiming = REPAINT_NUDGE_TIMING): Promise<ViewerRedrawOutcome> {
     if (this._gateScreen) await this._gateScreen.read();
