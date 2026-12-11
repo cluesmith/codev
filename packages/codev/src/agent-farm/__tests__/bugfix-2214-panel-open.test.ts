@@ -60,7 +60,6 @@ import {
   getMailboxDrainer,
   makeDeliveryPorts,
   panelOpenFor,
-  startMailboxDrainer,
   stopMailboxDrainer,
   withHeldFacts,
 } from '../servers/mailbox-wiring.js';
@@ -233,6 +232,8 @@ describe('the live path: a stand-in agy agent opens its task list, then closes i
       await pass();
       expect(statusOf(id)).toBe('delivered');
     }, { timeout: 10_000, interval: 100 });
+    // A pass held while the composer settled armed a retry; let it run, so it adds no pass later.
+    await vi.waitFor(() => expect(getMailboxDrainer().pendingInputRetries).toEqual([]), { timeout: 10_000 });
   }
 
   /** What the overview, the dashboard and the machine's agents read serve for the stand-in. */
@@ -294,7 +295,11 @@ describe('the live path: a stand-in agy agent opens its task list, then closes i
       id: AGENT, name: AGENT, status: 'implementing', phase: 'fix', worktree: path.join(WS, '.builders', AGENT),
       branch: `builder/${AGENT}`, type: 'bugfix', spawnedByArchitect: 'main',
     });
-    startMailboxDrainer((level, message) => logs.push(`${level} ${message}`));
+    // Only this test's passes run: the backstop timer is made on a fake clock that never advances,
+    // and Tower's own start, which also subscribes the fast triggers, is not used.
+    vi.useFakeTimers({ toFake: ['setInterval'] });
+    getMailboxDrainer().start(makeDeliveryPorts((level, message) => logs.push(`${level} ${message}`)), getGlobalDb());
+    vi.useRealTimers();
   });
 
   afterEach(() => {
@@ -417,6 +422,22 @@ describe('the live path: a stand-in agy agent opens its task list, then closes i
     await pass();
     expect(panelLogs()).toHaveLength(1);
     expect(panelOpenFor(WS, AGENT)).toBe(true);
+  }, 30_000);
+
+  it('a screen the gate cannot verify for changing reasons still raises the liveness line', async () => {
+    // An input row with no rule below it (no-region-end), and a frame with no input row at all.
+    const unbounded = (): string => `\x1b[H\x1b[2J${ECHO} an earlier message\r\nits reply\r\n${MARK} `;
+    await draw(unbounded);
+    const held = enqueue('second');
+    const details: Array<string | null | undefined> = [];
+    for (let i = 0; i < 10; i++) {
+      await draw(i % 2 === 0 ? unbounded : tornFrame);
+      await pass();
+      details.push(mailbox.getById(getGlobalDb(), held)?.detail);
+    }
+    expect([...new Set(details)]).toEqual(['no-region-end', 'no-composer-marker']);
+    expect(logs.filter((line) => line.includes('LIVENESS'))).toHaveLength(1);
+    expect(panelLogs()).toEqual([]);
   }, 30_000);
 
   it('mail dismissed while the panel is open takes the words with it', async () => {
