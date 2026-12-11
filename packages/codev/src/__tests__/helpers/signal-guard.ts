@@ -84,6 +84,15 @@ export function ownerOf(target: number, own: ReadonlyMap<number, number>, table:
 // Taken now, before a test can mock the module or fake the clock.
 const run = execFileSync;
 const parseDate = Date.parse.bind(Date);
+const clock = process.hrtime.bigint.bind(process.hrtime);
+
+/**
+ * How long one read of the table serves more signals to the processes it showed to be the test's.
+ * A read blocks the test, and a teardown signals one process twice (SIGTERM, then SIGCONT): a
+ * read in between holds up the exit the test is about to look for. Too short for POSIX to reuse
+ * an id; Windows can reuse one at once, so there every signal reads.
+ */
+const READ_SERVES_NS = process.platform === 'win32' ? 0n : 500_000_000n;
 
 const WINDOWS_TABLE = 'Get-CimInstance Win32_Process | ForEach-Object { $s = 0; ' +
   'if ($_.CreationDate) { $s = [long][math]::Floor($_.CreationDate.ToUniversalTime().Ticks / 10000) }; ' +
@@ -116,6 +125,8 @@ function readTable(): ProcessRow[] {
 interface GuardState {
   /** Kept between reads, so a process whose parent has since exited stays the test's. */
   own: OwnProcesses;
+  /** When the table was last read (`process.hrtime`). */
+  readAt: bigint | null;
   refused: string[];
   /** The real `process.kill`. */
   osKill: typeof process.kill;
@@ -142,11 +153,13 @@ export function installSignalGuard(): GuardState {
   if (installed) return installed;
 
   const osKill = process.kill.bind(process);
-  const state: GuardState = { own: new Map(), refused: [], osKill };
+  const state: GuardState = { own: new Map(), readAt: null, refused: [], osKill };
   g[STATE_KEY] = state;
 
   const owner = (target: number): Owner => {
-    const table = readTable(); // Read for every signal: what an id named at the last one proves nothing now.
+    if (state.own.has(Math.abs(target)) && state.readAt !== null && clock() - state.readAt < READ_SERVES_NS) return 'own';
+    const table = readTable();
+    state.readAt = clock();
     refreshOwn(state.own, table, process.pid);
     return ownerOf(target, state.own, table);
   };
