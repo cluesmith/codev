@@ -1438,3 +1438,24 @@ the record reader's cost on a very long line (quadratic backward, unbounded at t
 - Fixed: linear both ways, and one cap of 8 MiB a line; past it the page shows a "too large" item.
 - The tests count bytes and reads, not time. They failed on the old reader first.
 - The scratch Tower stays up, on a05e8e32f's build, until the owner has ruled.
+
+## 2026-12-11 11:15 UTC: approved by the owner; the PR's head shown running, before the merge
+
+The architect accepted the record-reader fix on 07a269739. The owner approved the PR (decision main-225,
+"approve", 10:48 UTC: merge, the view off by default), and the `pr` gate is approved. Main is still
+e35462b24, which this branch holds.
+
+Verify, on 9086c06ec (07a269739 and porch's two records):
+- Built in a folder of its own from `git archive`, because this worktree's `dist` is the one SC1.28's
+  scratch Tower runs. Nothing installed or downloaded.
+- The real-Tower suite on that build, in Chromium: 48 passed, 3 skipped, no retries allowed and none
+  needed. It left no process behind. SC1.1, off by default and unchanged for the terminals, is in it.
+- By hand, the newest code: a real Tower and a record with two replies of 9 MB each, one there before the
+  page opened and one written while it watched. At 1280×800 and 390×844 each shows "Too large to show
+  here", with the prompts around them in order, after a reload too, and Open terminal opens the terminal.
+  My first version of this check timed out: the suite's driver waits for the newest entry's own id, which
+  a line Tower does not parse cannot give. The page was right throughout.
+- `verify-approval` was not asked for.
+
+After the merge: PR #2213 (the terminal size holder) is fitted onto this by its own builder, which rewrites
+the end of the R2.6 real-Tower test: a window takes the size by being used, not by being shown.
