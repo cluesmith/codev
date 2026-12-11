@@ -629,14 +629,65 @@ describe('tower-websocket', () => {
       expect(session.cols).toBe(87);
     });
 
-    it('asks the app to redraw when the replay could not be a snapshot', async () => {
-      const session = makeSession();
-      session.bytesWritten = 10;
-      session.replaySnapshot.mockResolvedValue({ ok: false, reason: 'flush-timeout' });
-      session.attach.mockReturnValue(['old line']);
-      const ws = await open(session);
-      expect(session.redrawForViewer).toHaveBeenCalledTimes(1);
-      expect(controlFrames(ws).map((f) => f.type)).toContain('replay-complete');
+    describe('a replay that could not be a snapshot', () => {
+      function fallbackSession(): any {
+        const session = makeSession();
+        session.bytesWritten = 10;
+        session.replaySnapshot.mockResolvedValue({ ok: false, reason: 'flush-timeout' });
+        session.attach.mockReturnValue(['old line']);
+        return session;
+      }
+
+      it('asks the app to redraw at the end of the replay, for a window that has said what it fits', async () => {
+        const session = fallbackSession();
+        const ws = makeWs();
+        const attached = handleTerminalWebSocket(ws, session, makeReq({}, '/?kind=dashboard'));
+        resize(ws, 80, 24); // a seen window says it as its socket opens, before the replay is computed
+        expect(session.redrawForViewer).not.toHaveBeenCalled();
+        await attached;
+        expect(session.redrawForViewer).toHaveBeenCalledTimes(1);
+        expect(controlFrames(ws).map((f) => f.type)).toContain('replay-complete');
+      });
+
+      it('waits for a window nobody sees yet, then asks once when it first says what it fits', async () => {
+        const session = fallbackSession();
+        const ws = await open(session);
+        ws.emit('message', encodeDataFrame('\x1b[?1;2c')); // the terminal's own reply is not a size
+        ws.emit('message', encodeControlFrame({ type: 'resize', payload: { cols: 0, rows: 24 } })); // nor is this
+        expect(session.redrawForViewer).not.toHaveBeenCalled();
+        resize(ws, 80, 24);
+        expect(session.redrawForViewer).toHaveBeenCalledTimes(1);
+        resize(ws, 80, 24);
+        resize(ws, 90, 30);
+        expect(session.redrawForViewer).toHaveBeenCalledTimes(1);
+      });
+
+      it('asks for a window shown while another holds the size, which its own size does not change', async () => {
+        const session = fallbackSession();
+        const holder = await open(session);
+        resize(holder, 177, 60);
+        session.redrawForViewer.mockClear();
+        const ws = await open(session);
+        resize(ws, 87, 30);
+        expect(session.cols).toBe(177);
+        expect(session.redrawForViewer).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not ask when the window\'s own size changes the terminal, which redraws the app already', async () => {
+        const session = fallbackSession();
+        const ws = await open(session);
+        resize(ws, 120, 40);
+        expect(session.resize).toHaveBeenCalledTimes(1);
+        resize(ws, 120, 40);
+        expect(session.redrawForViewer).not.toHaveBeenCalled();
+      });
+
+      it('a window that closes before it is ever seen never asks', async () => {
+        const session = fallbackSession();
+        const ws = await open(session);
+        ws.emit('close');
+        expect(session.redrawForViewer).not.toHaveBeenCalled();
+      });
     });
 
     it('does not redraw for a snapshot, a session that never drew, or a delta resume', async () => {

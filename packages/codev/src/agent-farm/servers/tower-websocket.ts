@@ -80,6 +80,30 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
     session.sizes.removeViewer(viewerId);
   };
 
+  // A window whose replay was raw history lines is owed a redraw of the app's current screen, by
+  // changing the terminal's size and back (rule 9). It waits until the window has said what it
+  // fits: one nobody sees (a hidden tab, a terminal another view covers) says nothing until it is
+  // shown, so it never makes the app redraw for the windows that are seen.
+  let fitsSaid = false;
+  let redrawOwed = false;
+  const redrawIfOwed = (): void => {
+    if (!redrawOwed || !fitsSaid) return;
+    redrawOwed = false;
+    void session.redrawForViewer().then((outcome) => {
+      logTerminal('INFO', `viewer-redraw session=${session.id} viewer=${viewerId} outcome=${outcome}`);
+    });
+  };
+  /** A size from this window; `apply` gives it to the holder, and is false for one out of range. */
+  const sizeFromWindow = (apply: () => boolean): void => {
+    const before = session.settledSize;
+    if (!apply()) return;
+    fitsSaid = true;
+    const after = session.settledSize;
+    // A size that changed the terminal makes the app redraw by itself.
+    if (before.cols !== after.cols || before.rows !== after.rows) redrawOwed = false;
+    redrawIfOwed();
+  };
+
   /** Keys or a paste from the person take the size for this window; replies and mouse reports do not. */
   const input = (text: string): void => {
     if (isPersonInput(text)) session.sizes.input(viewerId);
@@ -102,9 +126,9 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
         if (msg.type === 'resize') {
           // The size this window would fit. Out-of-range sizes are logged and ignored by the
           // holder; a resize the process does not take stays requested (#1482).
-          session.sizes.report(viewerId, msg.payload.cols, msg.payload.rows);
+          sizeFromWindow(() => session.sizes.report(viewerId, msg.payload.cols, msg.payload.rows));
         } else if (msg.type === 'take') {
-          session.sizes.take(viewerId, msg.payload.cols, msg.payload.rows, takeReason(msg.payload.reason));
+          sizeFromWindow(() => session.sizes.take(viewerId, msg.payload.cols, msg.payload.rows, takeReason(msg.payload.reason)));
         } else if (msg.type === 'ping') {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(encodeControl({ type: 'pong', payload: {} }));
@@ -167,11 +191,11 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
   ws.send(encodeControl({ type: 'replay-complete', payload: { repaint: replay.repaint } }));
 
   // Raw history lines instead of a snapshot: they cannot show the app's current screen, so ask
-  // the app to draw it again (Spec 2202, rule 9). Windows no longer nudge unless they hold the size.
+  // the app to draw it again (Spec 2202, rule 9), once this window has said what it fits. Windows no
+  // longer nudge unless they hold the size.
   if (replay.kind === 'lines' && replay.fallback) {
-    void session.redrawForViewer().then((outcome) => {
-      logTerminal('INFO', `viewer-redraw session=${session.id} viewer=${viewerId} outcome=${outcome}`);
-    });
+    redrawOwed = true;
+    redrawIfOwed();
   }
 
   // Send current sequence number so client can resume from this point (Bugfix #442)

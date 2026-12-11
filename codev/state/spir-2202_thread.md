@@ -240,3 +240,16 @@ On that head: types/codev/web/vscode tsc clean; codev terminal, Tower, attach an
 1304 pass, 7 skipped; the full web suite 1091 pass, 1 skipped; VS Code 2141 pass, 1 skipped; the
 Playwright size-holder suite passed on a scratch Tower (dirs removed, no stray process). The
 Windows run on the previous code head (d9638cf97, run 48676278226) was green.
+
+## 2026-12-11 — Tower's fallback redraw waits for a window to be seen
+Read PR 2172's sizing code before it merged. One thing the holder rule did not express: a window
+that gets raw lines instead of a snapshot makes Tower redraw the app by a resize and back, and
+Tower does not know a terminal is covered; in 2172 any resize drops the live card on every page.
+Asked main, who ruled: hold that redraw until the window first reports a size. Built: a hidden or
+covered window reports none, so it causes none; shown, it gets one, unless its own size changed the
+terminal, which redraws the app by itself. Tests on the socket handler and on a real PtySession
+(three snapshot attempts overtaken by output: no resize reaches the process). Five mutations, all
+caught. The live-card half of that test comes with the merge of 2172.
+Also ruled: uncovering while another window holds the size only reports (a change to what R2.6's
+amendment promised; main names it to the owner); a covered holder keeps holding; `onlyIfChanged`
+goes; `resizeCount` stays, since the viewers report does not show a shrink-and-restore redraw.
