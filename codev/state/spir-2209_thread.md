@@ -119,3 +119,21 @@ First run on scratch Towers (own ports and folders, stand-in architects), after 
 The screenshots for the architect, at 390 and 1440 on both pages, first showed the Tower page's
 Machine Manager pane at desktop width, which prints the machine's node path. The screenshot step
 now takes only the tabs. Looked at all ten: no machine path, load or name.
+
+## 2026-12-11 · two changes the architect asked for after the screenshots
+
+1. **The Ask box is one row when empty and grows as he types** (the Comment box is unchanged). The
+   height is measured in script, not left to CSS `field-sizing`, which not every phone's browser has.
+   The first browser run caught a trap: empty, Chrome measures the placeholder's wrapped lines too, so
+   the empty box came out two rows high. An empty box now keeps its natural one row, and the
+   placeholder is shorter ("A question before you give your word") so it fits on a phone. A browser
+   test at 390 checks one row empty, taller with four lines, back to one row when cleared.
+2. **The Tower page's tabs wrapped at 390** ("Machine" alone on a second line). Main does this too:
+   main's tab-row CSS is the same, it allows the wrap, and the "N asking" count (Issue #2060) makes the
+   row too wide. Measured at 360 with both counts: 396px of tabs for 352px of room. At phone width the
+   tabs' side padding, font and count chip are now a little smaller, and the existing 360px test now
+   also asserts that the four tabs sit on one line. The PR will say this predates the branch.
+
+Porch's step-2 check failed one test that this branch does not touch: `claude-cli.test.ts`,
+"readClaudeAuthStatus (scenario 16)", a 5-second timeout at load ~15; it passes alone. It goes in
+the PR's flaky list.

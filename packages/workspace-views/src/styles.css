@@ -918,8 +918,12 @@ a.attention-row {
   text-transform: none;
 }
 
+/* One row when empty; its height then follows its text (`useFitHeight`), up to half the screen. */
 .decisions-comment.decisions-ask-box {
-  min-height: 44px;
+  min-height: 0;
+  max-height: 50vh;
+  resize: none;
+  overflow-y: auto;
 }
 
 .decisions-ask .decisions-error {

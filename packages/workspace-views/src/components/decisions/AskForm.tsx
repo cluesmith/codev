@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import type { FormEvent } from 'react';
 import type { DecisionItem } from '@cluesmith/codev-types';
 import { kindOf } from './kinds.js';
@@ -16,6 +16,28 @@ function noRecipientText(item: DecisionItem): string {
   return 'No architect is registered in this workspace, so there is nobody to ask.';
 }
 
+/**
+ * The question box's height as its text needs (architect, 2026-12-11): one row when empty, so a card
+ * on a phone is no taller than it must be, and growing as the owner types. Measured rather than left
+ * to `field-sizing`, which not every phone's browser has.
+ */
+function useFitHeight(text: string, shown: boolean) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    // Empty, it is one row (`rows={1}`): its measured height would count the placeholder's wrapped lines.
+    if (text === '') {
+      box.style.removeProperty('height');
+      return;
+    }
+    box.style.height = 'auto';
+    const borders = box.offsetHeight - box.clientHeight;
+    box.style.height = `${box.scrollHeight + borders}px`;
+  }, [text, shown]);
+  return ref;
+}
+
 interface AskFormProps {
   item: DecisionItem;
   draft: QuestionDraft | undefined;
@@ -31,10 +53,11 @@ interface AskFormProps {
  */
 export function AskForm({ item, draft, asking, handlers }: AskFormProps) {
   const boxId = useId();
+  const text = draft?.text ?? '';
+  const boxRef = useFitHeight(text, typeof item.questionTo === 'string');
   if (item.questionTo === undefined) return null;
   if (item.questionTo === null) return <p className="decisions-ask-none">{noRecipientText(item)}</p>;
 
-  const text = draft?.text ?? '';
   const canAsk = !asking && text.trim() !== '';
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -45,11 +68,12 @@ export function AskForm({ item, draft, asking, handlers }: AskFormProps) {
       <label htmlFor={boxId} className="decisions-section-label decisions-ask-label">Ask <span className="decisions-ask-who">{item.questionTo}</span></label>
       <textarea
         id={boxId}
+        ref={boxRef}
         className="decisions-comment decisions-ask-box"
-        rows={2}
+        rows={1}
         value={text}
         readOnly={asking}
-        placeholder="A question before you give your word. The answer shows here."
+        placeholder="A question before you give your word"
         onChange={event => handlers.onEdit(item, event.target.value)}
       />
       {kindOf(item) === 'task' && <NoSecrets />}

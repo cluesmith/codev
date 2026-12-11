@@ -429,6 +429,31 @@ test.describe('Spec 1819: Decisions tab', () => {
     });
   });
 
+  test('on a phone, the Ask box is one row when empty and grows as the owner types (Spec 2209)', async ({ page, request }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await withArchitect(request, async (ws) => {
+      await openDecisions(page, ws);
+      const main = card(page, QUESTION.main);
+      const box = main.getByRole('textbox', { name: 'Ask main' });
+      const height = () => box.evaluate((el) => el.getBoundingClientRect().height);
+      const lineHeight = await box.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.2);
+      const empty = await height();
+      // One line and the box's padding and borders, and its placeholder needs no more.
+      expect(empty).toBeLessThan(1.5 * lineHeight + 16);
+      expect(await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+      expect(await height()).toBeLessThan(await comment(main).evaluate((el) => el.getBoundingClientRect().height));
+
+      await box.fill('One.\nTwo.\nThree.\nFour.');
+      const typed = await height();
+      expect(typed).toBeGreaterThan(empty + 2 * lineHeight);
+      expect(await box.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+      await expect(main.getByRole('button', { name: 'Ask', exact: true })).toBeVisible();
+
+      await box.fill('');
+      expect(await height()).toBe(empty);
+    });
+  });
+
   test('where no architect is registered, a card says there is nobody to ask (Spec 2209)', async ({ page }) => {
     const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     await openDecisions(page, ws);

@@ -1167,10 +1167,14 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
       const doc = document.scrollingElement!;
       return { doc: doc.scrollWidth - doc.clientWidth, panel: panel.scrollWidth - panel.clientWidth, tabs: tabs.scrollWidth - tabs.clientWidth };
     }, tab);
-    // Every tab of the strip within the page's width.
-    for (const box of await page.locator('#machine-tabs [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.getBoundingClientRect().right))) {
-      expect(box).toBeLessThanOrEqual(360);
-    }
+    // Every tab of the strip within the page's width, and on one line (architect, Spec 2209): with both
+    // counts showing, Machine no longer drops to a second line of its own.
+    const tabBoxes = await page.locator('#machine-tabs [role="tab"]').evaluateAll((tabs) => tabs.map((t) => {
+      const box = t.getBoundingClientRect();
+      return { right: box.right, top: box.top, width: box.width };
+    }));
+    for (const box of tabBoxes) expect(box.right).toBeLessThanOrEqual(360);
+    expect(new Set(tabBoxes.map((box) => box.top)).size, JSON.stringify(tabBoxes)).toBe(1);
     await expect(overviewBlock(page, 'Workspaces')).toContainText('docs-site › main');
     expect(await overflow('overview')).toEqual({ doc: 0, panel: 0, tabs: 0 });
     await showMachineViewTab(page, 'Machine');

@@ -697,7 +697,8 @@
       }
     }
 
-    /* Four tabs fit at 360px without scrolling sideways (Issue #2060); a label too long still wraps. */
+    /* Four tabs fit at 360px without scrolling sideways (Issue #2060), on one line with both counts
+       showing ("Decisions 3", "Workspaces 2 asking"); a label longer still wraps. */
     @media (max-width: 480px) {
       .machine-tabs {
         flex-wrap: wrap;
@@ -706,8 +707,13 @@
       }
 
       .machine-tab {
-        padding: 10px 7px;
-        font-size: 14px;
+        padding: 10px 4px;
+        font-size: 13px;
+      }
+
+      .machine-tab-count {
+        padding: 0 5px;
+        font-size: 11px;
       }
     }
 
