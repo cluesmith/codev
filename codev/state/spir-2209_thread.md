@@ -68,3 +68,18 @@ Standing rules from the architect for the build:
   once, named in the PR.
 - Before the PR: dispatch `dashboard-e2e.yml` and the Windows workflow on this branch.
 - Hold heavy runs while the one-minute load is above 30. Choose nothing in a limit or account dialog.
+
+## 2026-12-11 · step 1: questions and answers, in Tower
+
+Built and tested: the table (database step 30), the ask, answer and thread routes, the message to
+the architect, `afx attention answer` and `show`. `attention.e2e.test.ts` runs the whole path on a
+scratch Tower with stand-in architects: question out through the inbox's gate, held while the input
+box holds a half-typed line, the answer command, the answer on the item, the file unchanged; and
+again with the hub's terminal stopped. CI does not run that suite, so the PR says it ran here.
+
+From the architect since the plan:
+
+- The database step: issue #2225 (a shell on the machine page) needs one too. Whichever PR reaches
+  main first keeps 30; the other takes 31 at its last merge of main. Settle it then and say which.
+- PR #2223 (test Towers' ports, issue #2219) is merged here, so a 401 or refused connection in a
+  Tower e2e setup is now a real failure.
