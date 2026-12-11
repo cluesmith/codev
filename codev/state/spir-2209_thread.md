@@ -419,3 +419,11 @@ its own, with its own agent-farm folder and socket folder, never 4100:
 What I saw: every test passed. The Windows suites (run 48878235053) and the Dashboard E2E workflow
 (run 48878240225) passed at 6ca9c61d4, and every PR check passed there. Afterwards, no stray
 process of mine was running.
+
+Then PR #2231 (the program icons) merged to main, and I merged main in at 43d6cdc61. The one conflict
+was in `apps/web/src/index.css`, where both sides only added: this branch's `.tab-count` and main's
+comment for the icon. I kept both. Both sides had edited the afx skill, so the merged skill's hash was
+regenerated (2dee2d7bb). The script reads git history, so it has to run after the merge is committed:
+run before, it dropped main's newest hash. On the merged head, built fresh: the sdk (624), workspace-views
+(359), web (1592), VS Code (2224) and the affected codev tests (198) all passed. The Attention tab
+browser suite (52) and the Tower page browser suite (32, 4 skipped) passed too.
