@@ -1,0 +1,115 @@
+/**
+ * Spec 2136, migration v28: the owner's settings (`owner_settings`). Driven through the real
+ * production runner, against a database at v27 (Spec 2125's step, the newest before it) and one at
+ * v26 (which gets v27, then v28), and compared with a fresh install's table. The full chain from v20
+ * on real tables is `peer-storage-migration.test.ts`'s, which asserts both steps' lines in order.
+ */
+
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import Database from 'better-sqlite3';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { GLOBAL_SCHEMA } from '../db/schema.js';
+import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js';
+
+const V27_LOG = "[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)";
+const V28_LOG = '[info] Added the owner_settings table (Spec 2136)';
+
+let dir: string;
+let db: Database.Database;
+let logs: string[];
+
+function migrate(): void {
+  runGlobalMigrations(db, { log: (m) => logs.push(m), runDir: join(dir, 'run') });
+}
+
+/** A database whose markers run 1..`through`, with a table the steps must leave alone. */
+function buildAt(through: number): void {
+  db.exec(`CREATE TABLE _migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+  for (let v = 1; v <= through; v++) db.prepare('INSERT INTO _migrations (version) VALUES (?)').run(v);
+  db.exec(`CREATE TABLE known_workspaces (workspace_path TEXT PRIMARY KEY, name TEXT NOT NULL)`);
+  db.prepare(`INSERT INTO known_workspaces (workspace_path, name) VALUES ('/w/one', 'one')`).run();
+}
+
+const markers = (): number[] =>
+  (db.prepare('SELECT version FROM _migrations ORDER BY version').all() as Array<{ version: number }>).map((r) => r.version);
+
+const tableNames = (): string[] =>
+  (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).all() as Array<{ name: string }>).map((r) => r.name);
+
+const tableInfo = (target: Database.Database, table: string) =>
+  target.prepare(`SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?)`).all(table);
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'spec-2136-v28-'));
+  db = new Database(join(dir, 'global.db'));
+  logs = [];
+});
+
+afterEach(() => {
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('Spec 2136 — migration v28 (owner_settings)', () => {
+  it('is the newest step', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(28);
+  });
+
+  it('walks a v27 database to v28: only this step runs, adding the table empty and touching no other', () => {
+    buildAt(27);
+    const before = tableNames();
+    migrate();
+
+    expect(logs).toEqual([V28_LOG]);
+    expect(markers()).toEqual(Array.from({ length: 28 }, (_, i) => i + 1));
+    expect(tableNames()).toEqual([...before, 'owner_settings'].sort());
+    expect(db.prepare('SELECT workspace_path, name FROM known_workspaces').all()).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
+    expect(db.prepare('SELECT * FROM owner_settings').all()).toEqual([]);
+    const insert = db.prepare('INSERT INTO owner_settings (key, value, updated_at) VALUES (?, ?, ?)');
+    expect(() => insert.run('conversation-view', 'on', 1)).not.toThrow();
+    expect(() => insert.run('conversation-view', 'off', 2)).toThrow(/UNIQUE/);
+    expect(() => insert.run('other', null, 1)).toThrow(/NOT NULL/);
+    expect(() => insert.run('other', 'x', null)).toThrow(/NOT NULL/);
+  });
+
+  it('walks a v26 database through both steps, in order: v27 (Spec 2125), then v28', () => {
+    buildAt(26);
+    migrate();
+
+    expect(logs).toEqual([V27_LOG, V28_LOG]);
+    expect(markers()).toEqual(Array.from({ length: 28 }, (_, i) => i + 1));
+    expect(tableNames()).toContain('peer_coordinator_changes');
+    expect(tableNames()).toContain('owner_settings');
+    expect(db.prepare('SELECT * FROM owner_settings').all()).toEqual([]);
+  });
+
+  it('leaves the table exactly as a fresh install has it', () => {
+    buildAt(27);
+    migrate();
+
+    const fresh = new Database(':memory:');
+    try {
+      fresh.exec(GLOBAL_SCHEMA);
+      expect(tableInfo(db, 'owner_settings')).toEqual(tableInfo(fresh, 'owner_settings'));
+      expect(tableInfo(fresh, 'owner_settings').map((c) => (c as { name: string }).name)).toEqual(['key', 'value', 'updated_at']);
+    } finally {
+      fresh.close();
+    }
+  });
+
+  it('is idempotent and keeps the rows', () => {
+    buildAt(27);
+    migrate();
+    db.prepare('INSERT INTO owner_settings (key, value, updated_at) VALUES (?, ?, ?)').run('conversation-view', 'on', 7);
+    logs = [];
+
+    migrate();
+
+    expect(logs).toEqual([]);
+    expect(db.prepare('SELECT key, value, updated_at FROM owner_settings').all())
+      .toEqual([{ key: 'conversation-view', value: 'on', updated_at: 7 }]);
+    expect((db.prepare('SELECT COUNT(*) AS n FROM _migrations WHERE version = 28').get() as { n: number }).n).toBe(1);
+  });
+});

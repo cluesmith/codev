@@ -189,3 +189,45 @@ describe('PtySession adopts the shellper WELCOME geometry on attach (Issue #1482
     warn.mockRestore();
   });
 });
+
+describe('PtySession counts the resizes it commits (Spec 2136, SC1.3)', () => {
+  it('starts at zero, and adopting a shellper geometry on attach is not a resize', () => {
+    const session = makeSession(80, 24);
+    const client = makeFakeClient();
+    client.setWelcomeGeometry(139, 63);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(session.info.resizeCount).toBe(0);
+    attachWithOutput(session, client);
+    expect(session.info.resizeCount).toBe(0);
+    warn.mockRestore();
+  });
+
+  it('counts every landed resize, a same-size one included, and no dropped one', () => {
+    const session = makeSession();
+    const client = makeFakeClient();
+    client.setWelcomeGeometry(80, 24);
+    attachWithOutput(session, client);
+
+    expect(session.resize(120, 40)).toBe(true);
+    expect(session.resize(120, 40)).toBe(true);
+    expect(session.info.resizeCount).toBe(2);
+
+    client.resizeLands = false;
+    expect(session.resize(100, 30)).toBe(false);
+    expect(session.info.resizeCount).toBe(2);
+  });
+
+  it('counts the re-assertion of a dropped resize when it lands on re-attach', () => {
+    const session = makeSession();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(session.resize(139, 63)).toBe(false);
+    expect(session.info.resizeCount).toBe(0);
+
+    const client = makeFakeClient();
+    client.setWelcomeGeometry(80, 24);
+    attachWithOutput(session, client);
+
+    expect(session.info.resizeCount).toBe(1);
+    warn.mockRestore();
+  });
+});

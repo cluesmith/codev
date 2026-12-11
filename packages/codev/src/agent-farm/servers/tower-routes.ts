@@ -185,6 +185,9 @@ import {
 } from './tower-instances.js';
 import { OverviewCache } from './overview.js';
 import { handleAgentLifecycle } from './agent-state/route.js';
+import { handleConversationViewSetting } from './conversation/setting.js';
+import { EVENT_STREAM_HEADERS } from './event-stream-headers.js';
+import { handleConversationPage, handleConversationStream, harnessOfTerminal } from './conversation/tower.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
 import { applyLiveAgentFacts, liveArchitects, liveBuilderRoleIds } from './live-agents.js';
@@ -395,6 +398,14 @@ const ROUTES: Record<string, RouteEntry> = {
     store: agentStateStore,
     resolve: identity => resolveAgentIdentity(identity),
   }),
+  // Spec 2136: the owner's conversation view setting, one value for the whole Tower; also served
+  // under every workspace's base (handleWorkspaceRoutes).
+  'GET /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
+  'PUT /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
+  // Other methods answer 405 here as under a workspace's base, rather than falling through to 404.
+  'POST /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
+  'PATCH /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
+  'DELETE /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
   'GET /api/browse':      (_req, res, url) => handleBrowse(res, url),
   'POST /api/create':     (req, res, _url, ctx) => handleCreateWorkspace(req, res, ctx),
   'POST /api/launch':     (req, res) => handleLaunchInstance(req, res),
@@ -2269,11 +2280,7 @@ function handleSSEEvents(
     return;
   }
 
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
-    Connection: 'keep-alive',
-  });
+  res.writeHead(200, { ...EVENT_STREAM_HEADERS });
 
   // Bugfix #1124: send retry directive to space out browser reconnections.
   // Without this, browsers default to ~3s which amplifies churn.
@@ -4146,6 +4153,27 @@ async function handleWorkspaceRoutes(
   if (isApiCall) {
     const apiPath = subPath.replace(/^api\/?/, '');
 
+    // Spec 2136: the conversation view setting, Tower-wide (the same value as at the root).
+    if (apiPath === 'conversation-view/setting') {
+      return handleConversationViewSetting(req, res, ctx);
+    }
+
+    // Spec 2136 (R13.1, R13.2): an agent's conversation, by its terminal id under this workspace.
+    const conversationMatch = apiPath.match(/^conversation\/([^/]+)\/(stream|entries)$/);
+    if (conversationMatch) {
+      let terminalId: string;
+      try {
+        terminalId = decodeURIComponent(conversationMatch[1]);
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'INVALID_TERMINAL_ID' }));
+        return;
+      }
+      return conversationMatch[2] === 'stream'
+        ? handleConversationStream(req, res, ctx.log, workspacePath, terminalId, url)
+        : handleConversationPage(req, res, ctx.log, workspacePath, terminalId, url);
+    }
+
     // GET /api/state - Return workspace state (architect, builders, shells)
     if (req.method === 'GET' && (apiPath === 'state' || apiPath === '')) {
       return handleWorkspaceState(res, ctx, workspacePath);
@@ -4499,6 +4527,17 @@ async function handleWorkspaceState(
         spawnedByArchitect: spawnedByMap.get(builderId) ?? null,
       });
     }
+  }
+
+  // Spec 2136 (R2.1, R2.4): each agent's harness, so the dashboard offers the view, and with the
+  // setting off "Turn on", only on Claude Code tabs. Served whether the setting is on or off (the
+  // architect's ruling of 2026-12-09, 12:21 UTC, over plan point 3); remembered per terminal, so a
+  // poll costs a lookup, not a read.
+  for (const architect of state.architects) {
+    if (architect.terminalId !== undefined) architect.harness = harnessOfTerminal(workspacePath, architect.terminalId, ctx.log);
+  }
+  for (const builder of state.builders) {
+    if (builder.terminalId !== undefined) builder.harness = harnessOfTerminal(workspacePath, builder.terminalId, ctx.log);
   }
 
   // Add file tabs (Spec 0092 - served through Tower, no separate ports)

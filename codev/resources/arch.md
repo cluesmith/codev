@@ -473,6 +473,13 @@ reused across repos); `utils`/`annotations` are UUID-keyed. `state.ts` reads/wri
 `db/consolidate.ts` (marker-gated boot one-off + the manual `afx db consolidate <path>`). See
 `packages/codev/src/agent-farm/db/schema.ts` (`GLOBAL_SCHEMA`, migration v14) for the full schema.
 
+`owner_settings` (migration v28, Spec 2136) holds settings that belong to the person who owns the
+machine rather than to a workspace: one row per key, no row meaning the default. Its one key today is
+`conversation-view` (`on`/`off`). Migration numbers are taken in merge order: Spec 2136 had numbered
+this step v26, then v27, and renumbered it on each merge of main that took the number first (Spec 2104
+v26, Spec 2125 v27). A live Tower already holding the marker would have skipped the step and never made
+the table; `peer-storage-migration.test.ts` fails a merge where two steps record one number.
+
 #### Imported workspaces and copy state (Spec 2104)
 
 `afx workspace export` writes one archive of a workspace (`commands/workspace-export.ts`; the
@@ -556,6 +563,25 @@ Known limitations:
 - An **approved** long-running tool stays `needs-input` until it completes, because Claude fires no hook on approval: a false "needs input" while the agent is working (#1851).
 - An agent at a pre-session dialog (folder trust, external imports) reports nothing until the dialog closes, so it is served `null`.
 - If `~/.agent-farm/hooks` is deleted by hand, Claude fails with "Settings file not found" (exit 1), and baked builder loops relaunch every 2 s until the next `afx spawn --resume` or `afx workspace recover` reinstalls the files. Any Tower launch or `afx spawn --resume` recovers.
+
+### The Conversation View (Spec 2136)
+
+A dashboard pane can show a Claude Code agent's session as a conversation (prompts, replies, tool calls, a live card for the reply being written) instead of its terminal. One owner setting turns it on for the whole Tower; then each Claude Code architect or builder tab has a "Conversation view" / "Terminal" switch, remembered per device. A shell, or an agent on another harness, has no switch. Off is the default, and while it is off Tower does no view work at all (`counters.ts` stays at zero).
+
+- **Setting** (`servers/conversation/setting.ts`): `global.db` table `owner_settings`, key `conversation-view`, value `on` or `off` (no row is off). Read once and kept in memory. A write broadcasts `conversation-view-setting` on `/api/events`; every open stream ends with `hello { supported: false, reason: 'setting-off' }` when it is turned off.
+- **Which agent, which record** (`agents.ts`, `session-record.ts`, `record-location.ts`): the terminal's agent and harness (by the mailbox's identification: the running command, then the launch script, then the configured harness), its session (the agent-state store's, else the launch session: the architect's row or the builder's `.builder-session-id`), and its record. The record is the lifecycle reporter's `transcript_path` when it is a regular `<session id>.jsonl` directly inside a directory directly inside `<Claude home>/projects` after every link is resolved, else where resume looks, under the same check. Tower never writes there.
+- **Reading** (`record-reader.ts`): one reader per record, shared. A window is the latest 300 items and a byte budget, read backward; `follow` catches up from a cursor and joins the tail in one step. A cursor names the session, the file's identity and a line-boundary offset; a stale one gets a `reset` and a new window. A record that shrinks or is replaced resets every follower. Reading a line costs its own length either way (its pieces are joined once), and a line past `RECORD_LINE_MAX_BYTES` (8 MiB) is stepped over unread: a "too large" item with Open terminal stands in its place.
+- **What leaves Tower** (`allowlist.ts`): an allowlist that builds each entry afresh from named fields, never a filter. `<system-reminder>` spans are stripped (unbalanced tags withhold the whole text); tool inputs and results are cut by UTF-8 bytes, each cut marked. A shape Tower relies on and does not find is a **misfit**: the page hands the person the terminal with a banner, and Tower logs `conversation: Claude Code <version> wrote an entry the view does not fit: <reason>` once per version and reason. Nothing logged carries record text.
+- **Stream** (`stream.ts`): `hello` (the agent, its Claude Code version, and whether the release contract check passed that version: `claude-contract-versions.ts`), `session`, the window as `entries`, then new entries, `state` on every activity change, `live`/`live-end`, `reset`, `misfit`, and `ping` every 15 s. Streams are capped apart from `/api/events`.
+- **Live card** (`live/`): while a reply streams into the terminal and the record holds nothing of it yet, Tower reads the reply off the screen (`live/contract.ts` holds every fact it relies on in Claude Code's screen) and sends it as `live`. The recorded reply replaces it (`live-end`); a turn that ends with nothing recorded ends it `not-recorded` after 5 s, and the page keeps it, frozen, after the newest entry recorded by the turn's end (a prompt typed in those 5 s comes after it). Only a page's stream reads the record for the swap, so when those 5 s run out with no page open Tower decides nothing: the card waits, undecided, and the next stream's first entries settle it, frozen if they reach back to it with no reply, else gone unsaid (a window that starts after it, or no record). No card starts with no page open, so what waits is at most the cards open when the last page left. A card that only ever showed the fallback held no reply (its turn's last work was tools, or it was interrupted before any text): the page drops it, and Tower does not keep it for streams that join. When a reading does not continue the held rows, the card stops growing and says the whole reply appears when complete. `CODEV_CONVERSATION_LIVE_EXTRACTION=off` in Tower's environment forces the fallback card (status only).
+- **Page** (`apps/web/src/conversation/`): the view (`ConversationView` and what only it imports) is a lazy chunk, fetched the first time a pane shows a conversation; the setting client, the per-tab mode store, the misfit banner and the switch load with the dashboard. Per-device choices (the per-tab switch, Hide messages, fold) are in local storage under `codev.conversationView.v1.`. "Open terminal" switches the tab to its terminal for anything the view cannot do.
+- **The Claude Code contract**: the reader and the live card rely on undocumented record and screen shapes. `pnpm claude-contract-check` (packages/codev) runs a scripted session on a scratch Tower and asserts them; the RELEASE protocol runs it before every release, and a version that passes is added to `claude-contract-versions.ts`. The page shows "Not yet checked against Claude Code <version>" for any other.
+
+**Event streams and buffering** (both of Tower's event streams, `/api/events` and the conversation stream): their head is one shared `EVENT_STREAM_HEADERS` (`servers/event-stream-headers.ts`): `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no` ask a proxy between Tower and the browser neither to compress nor to hold the stream. WebKit (Playwright's WebKit 26.4 on macOS, and probably Safari) holds the newest bytes of a fetched stream until more arrive: a `live-end` written right behind its entry reached the page only with the next 15 s ping. The conversation stream therefore writes every frame of one tick as one corked write (Node joins them into one HTTP chunk), then sends an SSE comment `:` 50 ms after the last frame (`CONVERSATION_NUDGE_MS`) to release what WebKit holds. Every frame restarts that wait: a comment written right behind a frame can be held with it, and frees nothing. Node 26 sends a corked response's last chunk before the corked data, so `end()` uncorks fully first. `/api/events` has the headers but not the cork and nudge; its WebKit behaviour is untested. A new event stream should take both. Codev Cloud's relay to the browser is outside this repository; a trial through it (2026-12-10, review 2136) found nothing held.
+
+Known limitations:
+- The agent-state store restarts its turn time on every `turn-started`, and Claude Code reports one for a line queued mid-turn, so a turn's elapsed time restarts then. The live tracker keeps the turn (`Turn.reported`).
+- After Esc, which fires no hook, a new prompt is taken as part of the same turn until the interrupt's entry is read.
 
 ### Worktree Management
 
@@ -819,6 +845,7 @@ This dual-source strategy (SQLite + live shellper processes) ensures sessions su
 | `POST` | `/api/create` | Create new project (codev init + activate) |
 | `GET` | `/api/events` | SSE stream for push notifications |
 | `POST` | `/api/notify` | Broadcast notification to SSE clients |
+| `GET`, `PUT` | `/api/conversation-view/setting` | The owner's conversation view setting, `on` or `off`, one for the whole Tower (Spec 2136); also served under each workspace's `api/` |
 
 **SSE event types** broadcast on `/api/events` (each arrives as a JSON envelope `{ type, title, body, workspace?, id }` on the `data:` field):
 
@@ -827,6 +854,7 @@ This dual-source strategy (SQLite + live shellper processes) ensures sessions su
 | `overview-changed` | Overview cache invalidated | Human-readable string |
 | `notification` | `POST /api/notify` called | Caller-supplied string |
 | `builder-spawned` | Tower registers a new builder terminal (in `handleTerminalCreate`) | JSON-stringified `BuilderSpawnedPayload`: `{ terminalId, roleId, workspacePath }` (see `packages/types/src/sse.ts`) |
+| `conversation-view-setting` | The conversation view setting is written (Spec 2136) | The new value: every open page applies it at once |
 | `connected` | SSE client first connects | Client id |
 | `heartbeat` | Every 30s keepalive | `:heartbeat` (not JSON) |
 
@@ -842,6 +870,8 @@ Clients may ignore unknown event types — older clients silently drop `builder-
 | `DELETE` | `/workspace/:enc/api/tabs/:id` | Close a tab |
 | `POST` | `/workspace/:enc/api/stop` | Stop all terminals for workspace |
 | `GET` | `/workspace/:enc/api/statistics` | Aggregated statistics (GitHub, builders, consultation) (Spec 456) |
+| `GET` | `/workspace/:enc/api/conversation/:terminalId/stream` | The conversation view's stream of an agent's session (Spec 2136): SSE, below |
+| `GET` | `/workspace/:enc/api/conversation/:terminalId/entries?before=&limit=` | "Show earlier": the entries before a cursor (Spec 2136) |
 | `WS` | `/workspace/:enc/ws/terminal/:id` | WebSocket terminal connection |
 
 **Note**: `:enc` is the workspace path encoded as Base64URL (RFC 4648). Example: `/Users/me/project` → `L1VzZXJzL21lL3Byb2plY3Q`

@@ -28,6 +28,7 @@ import {
   MAILBOX_COLUMNS,
   MAILBOX_INDEXES,
   OWNER_INPUT_BLOCKS_SCHEMA,
+  OWNER_SETTINGS_SCHEMA,
   PEER_COORDINATOR_CHANGES_SCHEMA,
   PEER_GRANTS_COLUMNS,
   PEER_SCHEMA,
@@ -38,7 +39,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 27;
+export const GLOBAL_CURRENT_VERSION = 28;
 
 export interface GlobalMigrationOptions {
   /**
@@ -797,6 +798,18 @@ export function runGlobalMigrations(
       db.prepare('INSERT INTO _migrations (version) VALUES (27)').run();
     })();
     log("[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)");
+  }
+
+  // Migration v28: the owner's settings (Spec 2136). One new table from OWNER_SETTINGS_SCHEMA, the
+  // same text GLOBAL_SCHEMA embeds; no other table is touched, and no row is written (no row means
+  // each setting's default). One transaction: a failure leaves neither the table nor the marker.
+  const v28 = db.prepare('SELECT version FROM _migrations WHERE version = 28').get();
+  if (!v28) {
+    db.transaction(() => {
+      db.exec(OWNER_SETTINGS_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (28)').run();
+    })();
+    log('[info] Added the owner_settings table (Spec 2136)');
   }
 }
 

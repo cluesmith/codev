@@ -148,9 +148,12 @@ describe('PtySession.nudgeRepaint wiggle (Issue #2164)', () => {
       realResize(c, r);
     });
     client.redrawOnResize = '\x1b[H\x1b[2Jredrawn';
+    const resizesBefore = session.info.resizeCount;
 
     expect(await session.nudgeRepaint(FAST)).toBe('drew');
     expect(client.resizeCalls).toEqual([{ cols: 80, rows: 23 }, { cols: 80, rows: 24 }]);
+    // Spec 2136's resizeCount counts every resize that reached the process: the shrink and the restore.
+    expect(session.info.resizeCount - resizesBefore).toBe(2);
     expect(mirrorSizes).toEqual([[80, 23], [80, 24]]);
     expect(session.info.cols).toBe(80);
     expect(session.info.rows).toBe(24);
@@ -199,9 +202,12 @@ describe('PtySession.nudgeRepaint wiggle (Issue #2164)', () => {
     const client = makeFakeClient();
     adopt(session, client);
     client.landing = [false];
+    const resizesBefore = session.info.resizeCount;
     expect(await session.nudgeRepaint(FAST)).toBe('unavailable');
     expect([session.info.cols, session.info.rows]).toEqual([80, 24]);
     expect(session.repaintNudgeArmed).toBe(true);
+    // A shrink that did not land is not counted (Spec 2136's resizeCount).
+    expect(session.info.resizeCount).toBe(resizesBefore);
 
     expect(await session.nudgeRepaint(FAST)).toBe('silent');
     expect(client.resizeCalls.map((c) => c.rows)).toEqual([23, 23, 24]);

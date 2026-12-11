@@ -1,0 +1,158 @@
+/**
+ * The interface every conversation-view scenario is written against (Spec 2136, plan phase 6).
+ *
+ * A scenario is written once and run twice: against the stub Tower in apps/web's fixture browser
+ * suite (`fixture-driver.ts`, every PR) and against a real scratch Tower through the Codev Cloud
+ * prefix stand-in (phase 9's driver). So a scenario says only what the person's Tower holds and does
+ * (entries in the record, the agent's state, a live card, a dropped stream), never how.
+ */
+
+import type { Browser, Locator, Page } from '@playwright/test';
+import type { ConversationEntry, ConversationLiveEvent, ConversationStateEvent } from '@cluesmith/codev-types';
+
+/** The page's size, and whether it is used by touch (a phone). Set when the driver starts. */
+export interface Viewport {
+  name: string;
+  width: number;
+  height: number;
+  touch: boolean;
+}
+
+export const DESKTOP: Viewport = { name: 'desktop 1280×800', width: 1280, height: 800, touch: false };
+export const PHONE: Viewport = { name: 'phone 390×844', width: 390, height: 844, touch: true };
+
+/** The agent's turn state, as Tower serves it (Spec 1595). */
+export type AgentState = Omit<ConversationStateEvent, 'type'>;
+
+/**
+ * A reply in progress, for the live card (R6). The fixture driver sends `events` as Tower would; the
+ * real-Tower driver replays the named PTY capture (`captures/<name>`) into the agent's terminal.
+ */
+export interface LiveCapture {
+  name: string;
+  events: Array<Omit<ConversationLiveEvent, 'type'>>;
+}
+
+export interface ConversationDriver {
+  readonly page: Page;
+  readonly viewport: Viewport;
+  /** Open the view on a new agent whose record holds `entries`; resolves once the page holds them. */
+  open(entries: readonly ConversationEntry[]): Promise<void>;
+  /**
+   * Open the view on a new agent whose session has no record yet (Claude Code at a trust or sign-in
+   * screen, R3.9); resolves once the page has been told so.
+   */
+  openBeforeRecord(): Promise<void>;
+  /** The record appears, holding `entries`; resolves once the page holds them. */
+  recordStarts(entries: readonly ConversationEntry[]): Promise<void>;
+  /** Entries written to the record after it opened; resolves once the page holds them. */
+  append(entries: readonly ConversationEntry[]): Promise<void>;
+  /** The agent's turn state changes. */
+  setState(state: AgentState): Promise<void>;
+  /** A reply starts being written in the terminal, or goes on being written (the card's next readings). */
+  startLive(capture: LiveCapture): Promise<void>;
+  /** The reply in progress (the oldest card still open) reaches the record as these entries. */
+  recordReply(entries: readonly ConversationEntry[]): Promise<void>;
+  /** The turn ends and the reply in progress never reaches the record (R6.9). */
+  replyNotRecorded(): Promise<void>;
+  /** The conversation stream drops, and the network refuses it for `ms`. */
+  dropStream(ms: number): Promise<void>;
+  /** Reload the page; the device's storage stays. */
+  reload(): Promise<void>;
+  /**
+   * The page goes away (closed, or a phone ended it): every stream it held closes. Until `comeBack`,
+   * `recordReply` and `replyNotRecorded` wait on no page.
+   */
+  leave(): Promise<void>;
+  /** The view opened again where it was, a new page load; resolves once it holds the record's newest entry. */
+  comeBack(): Promise<void>;
+  /** The same view in a second page of this device; resolves once it holds what the first holds. */
+  anotherPage(): Promise<Page>;
+  /** How many times the view has asked to switch its tab to the terminal (Open terminal, the header's switch). */
+  openTerminalCount(): Promise<number>;
+  close(): Promise<void>;
+}
+
+export type DriverFactory = (browser: Browser, viewport: Viewport) => Promise<ConversationDriver>;
+
+/** A scenario, and the sizes it runs at (desktop alone unless it says). */
+export interface Scenario {
+  name: string;
+  viewports?: readonly Viewport[];
+  run(driver: ConversationDriver): Promise<void>;
+}
+
+/** One tab of the dashboard, for the view's scenarios (plan phase 7). */
+export interface PaneTab {
+  /** The tab's id, which is also its name in the tab list. */
+  id: string;
+  /** The harness Tower names for the agent; a shell has none. */
+  harness: 'claude' | 'codex' | null;
+  kind?: 'agent' | 'shell';
+  pane: 'left' | 'right';
+  /** What a Claude Code agent's record holds. */
+  entries?: readonly ConversationEntry[];
+}
+
+/** Where the dashboard is served from: a Tower path (a Codev Cloud `/t/<name>`) and a workspace. */
+export interface Place {
+  tower: string;
+  workspace: string;
+}
+
+/** What a terminal has sent Tower. */
+export interface TerminalTraffic {
+  resizes: number;
+  size: { cols: number; rows: number } | null;
+  frames: string[];
+  connections: number;
+}
+
+/** The streams Tower holds for this device's pages: open now, and asked for in all. */
+export interface StreamCounts {
+  open: number;
+  opened: number;
+}
+
+/**
+ * The dashboard with several agents' tabs on one Tower, for the switch, the setting and the streams
+ * (SC1.1–SC1.3, SC1.8, SC1.22). Written once, run against the stub Tower's pane fixture here and
+ * against a real scratch Tower's dashboard in phase 9.
+ */
+export interface PaneDriver {
+  readonly page: Page;
+  readonly viewport: Viewport;
+  /** Every request the page has made since the driver started or `clearRequests`: `<method> <path and query>`. */
+  readonly requests: readonly string[];
+  clearRequests(): void;
+  /** The setting, as another page of this Tower turns it. */
+  setSetting(value: 'on' | 'off'): Promise<void>;
+  /** Open the dashboard on these tabs, served from `place`; resolves once every terminal is connected. */
+  openPage(tabs: readonly PaneTab[], place?: Place): Promise<void>;
+  /** The same tabs, served from another place (storage and records stay). */
+  visit(place: Place): Promise<void>;
+  reload(): Promise<void>;
+  /** A tab's area: its terminal and, over it, its conversation view. */
+  tab(id: string): Locator;
+  /** Show a tab in its pane. */
+  showTab(id: string): Promise<void>;
+  /** Entries written to a tab's record. */
+  append(id: string, entries: readonly ConversationEntry[]): Promise<void>;
+  /** An entry the view cannot fit is written to a tab's record (R11.2): Tower sends `misfit`. */
+  appendMisfit(id: string): Promise<void>;
+  /** A tab's conversation stream drops, and the network refuses it for `ms`. */
+  dropStream(id: string, ms: number): Promise<void>;
+  streams(): Promise<StreamCounts>;
+  /** Output written into a tab's terminal. */
+  writeTerminal(id: string, text: string): Promise<void>;
+  /**
+   * What a tab's terminal has sent Tower: its resize frames and the size the last one set, its data
+   * frames (keys), and the connections it has opened.
+   */
+  terminalTraffic(id: string): Promise<TerminalTraffic>;
+  /** The text on a tab's terminal screen. */
+  terminalScreen(id: string): Promise<string>;
+  /** This Tower's dashboard in a second browser context: another device, here on `place`. */
+  anotherDevice(tabs: readonly PaneTab[], place: Place): Promise<PaneDriver>;
+  close(): Promise<void>;
+}
