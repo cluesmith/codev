@@ -18,7 +18,6 @@ import { spawn as cpSpawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { execFile } from 'node:child_process';
 import { defaultSessionOptions } from './index.js';
 import { sanitizeAgentEnv, withPtyTerminalType } from '../lib/agent-env.js';
 import type { Readable } from 'node:stream';
@@ -44,9 +43,8 @@ import { killSessionTree, waitForTreeExit, TreeTableUnreadableError, type TreeSn
 import { getTowerJobHelper, sessionJobName, type JobAssignOutcome, type WindowsJobHelper } from '../lib/platform/windows/job-objects.js';
 import { listProcessCensus } from '../agent-farm/servers/process-census.js';
 import { WINDOWS_CENSUS_TIMEOUT_MS } from '../lib/platform/windows/process-census.js';
-import { SHELLPER_MARKER, isShellperInScope } from './shellper-cmdline.js';
+import { isShellperInScope, isUnreadShellperInScope, shellperConfigOf, shellperSocketPath } from './shellper-cmdline.js';
 import { readJsonStringField } from './shellper-config-field.js';
-import { unquoteWindowsCommandLine } from '../lib/platform/windows/command-line.js';
 import { isDeliberateExit, type ExitMessage } from './shellper-protocol.js';
 import { DEFER_PTY_DEADLINE_MS } from './shellper-process.js';
 
@@ -1216,48 +1214,36 @@ export class SessionManager extends EventEmitter {
   /**
    * Find shellper-main.js processes belonging to THIS Tower instance.
    *
-   * Uses `ps -ww -eo pid,args` and filters for lines containing both
-   * "shellper-main.js" and this instance's socketDir. Returns PID and
-   * socketPath (extracted from the JSON config argument) for each match.
+   * Reads the census (its argv table, then what each process runs) and keeps the shellpers (by what they run, #2201) whose socket is in
+   * this instance's socketDir. Returns PID and socketPath (from the config
+   * argument) for each match. A process with a shellper's line whose program
+   * could not be read is named in the log and left alone.
    *
    * The socketPath is used by killOrphanedShellpers() to probe the socket
    * before killing — if the socket is responsive, the process is spared.
    *
-   * Bugfix #1685: `ps` can hang on a flooded/wedged process table, so it is
-   * bounded by `timeoutMs` (execFile kills the child on overrun); a timed-out or
-   * failed scan resolves to `[]` and is non-fatal.
+   * Bugfix #1685: `ps` can hang on a flooded/wedged process table, so each
+   * read is bounded by `timeoutMs` (execFile kills the child on overrun); a
+   * timed-out or failed scan resolves to `[]` and is non-fatal.
    */
   private findShellperProcesses(timeoutMs = ORPHAN_SWEEP_TIMEOUT_MS): Promise<Array<{ pid: number; socketPath?: string; creationTime?: number; jobName?: string }>> {
     if (isWindows()) return this.findWindowsShellperProcesses();
-    return new Promise((resolve) => {
-      // -ww prevents arg truncation on macOS/Linux. `timeout: 0` disables the
-      // execFile timeout, so floor it at 1ms to keep the bound meaningful.
-      // windows-console: posix-only (Windows returned above)
-      execFile('ps', ['-ww', '-eo', 'pid,args'], { timeout: Math.max(1, timeoutMs) }, (err, stdout) => {
-        if (err || !stdout.trim()) {
-          resolve([]);
-          return;
+    // `timeout: 0` disables execFile's timeout, so floor it at 1ms to keep the bound meaningful.
+    return processes().strictCensus(Math.max(1, timeoutMs)).then((census) => {
+      const results: Array<{ pid: number; socketPath?: string }> = [];
+      // A shellper of this instance by what the process runs, with its socket directly in this
+      // socketDir (`/run` never matches `/run2`). A process whose command line only mentions the
+      // script or the directory is not one, nor is one that does not run node (#2201).
+      for (const entry of census) {
+        if (isUnreadShellperInScope(entry, this.config.socketDir)) {
+          this.log(`Orphan scan: pid ${entry.pid} has a shellper's command line but what it runs could not be read; left running`);
+          continue;
         }
-        const results: Array<{ pid: number; socketPath?: string }> = [];
-        // Use socketDir + separator to prevent prefix overlaps (e.g. /run matching /run2)
-        let scopeMarker = this.config.socketDir;
-        if (!scopeMarker.endsWith(path.sep)) {
-          scopeMarker += path.sep;
-        }
-        for (const line of stdout.trim().split('\n')) {
-          if (line.includes('shellper-main.js') && line.includes(scopeMarker)) {
-            const pid = parseInt(line.trim(), 10);
-            if (!isNaN(pid) && pid > 0) {
-              // Extract socketPath from the JSON config argument visible in ps output.
-              // shellper-main.js receives JSON as argv[2]: {"socketPath":"/path/to/sock",...}
-              const socketMatch = line.match(/"socketPath"\s*:\s*"([^"]+)"/);
-              results.push({ pid, socketPath: socketMatch?.[1] });
-            }
-          }
-        }
-        resolve(results);
-      });
-    });
+        if (!isShellperInScope(entry, this.config.socketDir)) continue;
+        results.push({ pid: entry.pid, socketPath: shellperSocketPath(entry) ?? undefined });
+      }
+      return results;
+    }, () => []);
   }
 
   /**
@@ -1270,9 +1256,8 @@ export class SessionManager extends EventEmitter {
   private async findWindowsShellperProcesses(): Promise<Array<{ pid: number; socketPath?: string; creationTime?: number; jobName?: string }>> {
     const results: Array<{ pid: number; socketPath?: string; creationTime?: number; jobName?: string }> = [];
     for (const entry of await listProcessCensus()) {
-      if (!entry.cmdline.includes(SHELLPER_MARKER)) continue;
-      if (!isShellperInScope(entry.cmdline, this.config.socketDir)) continue;
-      const config = unquoteWindowsCommandLine(entry.cmdline);
+      const config = shellperConfigOf(entry, true);
+      if (config === null || !isShellperInScope(entry, this.config.socketDir)) continue;
       const socketPath = readJsonStringField(config, 'socketPath');
       const shellperSessionId = readJsonStringField(config, 'sessionId');
       const found: { pid: number; socketPath?: string; creationTime?: number; jobName?: string } = {

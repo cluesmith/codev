@@ -13,11 +13,15 @@
  *
  * `install()` puts the stub directory first on the TEST PROCESS's PATH, so a subprocess
  * started by any module — not only the runner — is recorded.
+ *
+ * `createStubBin` takes both stubs' first run itself (#2207): on macOS the first exec of a new
+ * file can take over 2 s, which a test's 5 s should not include. Await it from a hook.
  */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { REAL_GIT } from './git-fixture.js';
+import { writeWarmExecutables } from '../../../../__tests__/helpers/warm-executables.js';
 
 const GIT_STUB = `#!/bin/sh
 # Stub git (Spec 1951 tests): record, check a CLOSED read-only grammar of its own, exec the
@@ -200,10 +204,9 @@ export interface StubBin {
   install(): () => void;
 }
 
-export function createStubBin(dir: string): StubBin {
+export async function createStubBin(dir: string): Promise<StubBin> {
   fs.mkdirSync(path.join(dir, 'answers'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'git'), GIT_STUB, { mode: 0o755 });
-  fs.writeFileSync(path.join(dir, 'gh'), GH_STUB, { mode: 0o755 });
+  await writeWarmExecutables({ [path.join(dir, 'git')]: GIT_STUB, [path.join(dir, 'gh')]: GH_STUB });
   const pathValue = `${dir}${path.delimiter}${process.env.PATH ?? ''}`;
   const env = { PATH: pathValue, STUB_DIR: dir, REAL_GIT };
   let answers = 0;

@@ -134,6 +134,7 @@ import {
   type PrSearchOverride,
   type SearchItem,
 } from '../../commands/check/__tests__/helpers/worktree-fixture.js';
+import { posixProgram } from '../../terminal/__tests__/census-fixtures.js';
 
 const { cleanup } = await import('../commands/cleanup.js');
 const { hold, unhold } = await import('../commands/hold.js');
@@ -246,7 +247,11 @@ function rowFor(b: Builder, type: BuilderType = 'protocol', extra: Partial<Build
 function deps(over: Partial<CleanupDeps> = {}): Partial<CleanupDeps> {
   return {
     verdict: {
-      strictCensus: async () => census,
+      // The POSIX census's second read: each process's program, as `ps -o ucomm` gives it (#2201).
+      strictCensus: async () => {
+        if (!isWindows) for (const e of census) e.program = posixProgram(e.cmdline);
+        return census;
+      },
       workingDirectories: async () => ({ supported: true, cwds }),
       towerTerminals: async () => ({ ok: true, terminals }),
       recordedShellperPid: () => null,
