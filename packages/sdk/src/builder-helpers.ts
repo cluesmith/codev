@@ -187,6 +187,8 @@ export interface LaunchLabel {
   name: string;
   /** `<profile> · <harness>` (`(none named)` for a `default` naming none), `unrecorded`, or why it could not be read. */
   full: string;
+  /** The harness the record names; null when it names none, or there is no record that could be read. */
+  harness: string | null;
 }
 
 /**
@@ -196,23 +198,74 @@ export interface LaunchLabel {
  */
 export function launchLabel(agent: AgentLaunchFields): LaunchLabel | null {
   if (typeof agent.launchUnreadable === 'string') {
-    return { kind: 'unreadable', name: 'unreadable', full: `launch record unreadable: ${agent.launchUnreadable}` };
+    return { kind: 'unreadable', name: 'unreadable', full: `launch record unreadable: ${agent.launchUnreadable}`, harness: null };
   }
   if (agent.profile === undefined) return null;
-  if (agent.profile === null) return { kind: 'unrecorded', name: 'unrecorded', full: 'unrecorded' };
-  return { kind: 'recorded', name: agent.profile, full: `${agent.profile} · ${agent.harness ?? '(none named)'}` };
+  if (agent.profile === null) return { kind: 'unrecorded', name: 'unrecorded', full: 'unrecorded', harness: null };
+  const harness = agent.harness ?? null;
+  return { kind: 'recorded', name: agent.profile, full: `${agent.profile} · ${harness ?? '(none named)'}`, harness };
 }
 
 /**
- * Issue #2226: what a compact place (an architect's tab, the terminal toolbar, a builder's row) tags an
- * agent with: its {@link LaunchLabel} when that says something out of the ordinary (a profile someone
- * chose, a one-off, or a record that could not be read), else null, and the place shows no tag.
- * Started before profiles (`unrecorded`) or on the workspace's own command (`default`) is ordinary:
- * the hover title and `afx status` say it.
+ * Issue #2229: the program a harness name stands for, by the rules that identify one from a command
+ * (`detectHarnessFromCommand`, and agy or Antigravity for Gemini): Claude Code, Codex, Gemini, or
+ * `other` for any other (opencode, a harness named for someone's own setup). The match is by what
+ * the name contains, as loose as those rules on purpose (`wagyu-runner` contains `agy`): change
+ * them together or not at all.
  */
-export function launchTag(label: LaunchLabel | null | undefined): LaunchLabel | null {
+export type LaunchProgram = 'claude-code' | 'codex' | 'gemini' | 'other';
+
+const PROGRAM_NAMES: Record<Exclude<LaunchProgram, 'other'>, string> = {
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+  gemini: 'Gemini',
+};
+
+export function launchProgram(harness: string): LaunchProgram {
+  const name = harness.toLowerCase();
+  if (name.includes('claude')) return 'claude-code';
+  if (name.includes('codex')) return 'codex';
+  if (name.includes('gemini') || name.includes('agy') || name.includes('antigravity')) return 'gemini';
+  return 'other';
+}
+
+/**
+ * Issue #2229: a compact place's tag. It shows as {@link LaunchTag.icon}, never as words; what the
+ * words were is its accessible name and its hover title, {@link LaunchTag.iconLabel}.
+ */
+export interface LaunchTag extends LaunchLabel {
+  /** The program the agent runs, or `unreadable` for a record that could not be read. */
+  icon: LaunchProgram | 'unreadable';
+  /** `<program> (profile <profile> · <harness>)`, or why the record could not be read. */
+  iconLabel: string;
+}
+
+/**
+ * What a compact place (an architect's tab, the terminal toolbar, a builder's row) tags an agent
+ * with: the icon of the program it runs, for every agent with a record, the workspace's `default`
+ * included (Issue #2229, the owner's ruling); a warning for a record that could not be read; null,
+ * and no tag, for an agent started before profiles (`unrecorded`) or one a Tower that predates the
+ * fields serves. The hover title and `afx status` say the rest.
+ */
+export function launchTag(label: LaunchLabel | null | undefined): LaunchTag | null {
   if (!label || label.kind === 'unrecorded') return null;
-  return label.kind === 'recorded' && label.name === 'default' ? null : label;
+  if (label.kind === 'unreadable') return { ...label, icon: 'unreadable', iconLabel: label.full };
+  // Only a `default` whose command names no harness has none: which program that command runs is
+  // not known, so it gets the generic icon and says so, never a guess.
+  const icon = label.harness === null ? 'other' : launchProgram(label.harness);
+  const program = icon !== 'other' ? PROGRAM_NAMES[icon] : (label.harness ?? 'Unnamed program');
+  return { ...label, icon, iconLabel: `${program} (profile ${label.full})` };
+}
+
+/**
+ * The tag a text-only place shows (the VS Code tree's row description, which holds no icon): the
+ * profile's name where it is out of the ordinary, a profile someone chose, a one-off or `unreadable`;
+ * null for `default` and `unrecorded`, whose words take room and say nothing (Issue #2226). Issue
+ * #2229's icon for every recorded agent is for places that can draw one.
+ */
+export function launchWord(label: LaunchLabel | null | undefined): string | null {
+  const tag = launchTag(label);
+  return tag === null || (tag.kind === 'recorded' && tag.name === 'default') ? null : tag.name;
 }
 
 /** The classifier states that mean "the human's move". */

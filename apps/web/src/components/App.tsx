@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
 import { formatCopyNotice, type WorkspaceCopyOf } from '@cluesmith/codev-types';
 import { launchTag } from '@cluesmith/codev-sdk/builder-helpers';
+import { LaunchIcon } from '@cluesmith/codev-workspace-views';
 import { useBuilderStatus } from '../hooks/useBuilderStatus.js';
 import { useTabs, type Tab } from '../hooks/useTabs.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
@@ -327,22 +328,15 @@ export function App() {
     setCollapsedPane(collapsedPane === 'left' ? null : 'right');
   };
 
-  // Spec 2178 (R7): one architect has no tab strip, so the profile it was started on shows in its
-  // toolbar, when it is out of the ordinary (Issue #2226); several show theirs in their tabs.
+  // Spec 2178 (R7): one architect has no tab strip, so the program it was started on shows in its
+  // toolbar, as an icon, whenever it has a record (Issue #2229); several show theirs in their tabs.
   const soloLaunch = architectTabs.length === 1 ? launchTag(architectTab?.launch) : null;
 
   // Left button: visible when architect is visible (not collapsed)
   // Right button: visible when work is not collapsed
   const architectToolbarExtra = (
     <>
-      {soloLaunch && (
-        <span
-          className={`architect-profile${soloLaunch.kind === 'recorded' ? '' : ` architect-profile--${soloLaunch.kind}`}`}
-          title={`Architect profile: ${soloLaunch.full}`}
-        >
-          {soloLaunch.name}
-        </span>
-      )}
+      {soloLaunch && <LaunchIcon tag={soloLaunch} className="architect-profile" />}
       {collapsedPane !== 'left' && (
         <button
           className="terminal-control-btn"
