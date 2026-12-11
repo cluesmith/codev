@@ -149,7 +149,12 @@ describe('Spec 2225 — opening a machine shell', () => {
     expect(shell).toEqual({ id: expect.any(String), name: 'Shell 1', state: 'running' });
     const created = shellper.created[0];
     expect(created.sessionId).toBe(shell.id);
-    expect(created).toMatchObject({ command: '/bin/sh', args: [], cwd: home });
+    const program = process.platform === 'win32'
+      // On Windows the machine config's `shell.shell`; this home has none, so the default, Windows PowerShell.
+      ? { command: expect.stringMatching(/\\powershell\.exe$/i), args: ['-NoLogo'] }
+      // On POSIX, `$SHELL`.
+      : { command: '/bin/sh', args: [] };
+    expect(created).toMatchObject({ ...program, cwd: home });
     expect(created.restartOnExit).toBe(false);
     expect(holder.manager.getSession(shell.id)?.status).toBe('running');
     expect(rows()).toEqual([{ id: shell.id, workspace_path: null, type: 'shell', role_id: 'shell-1', label: 'Shell 1', cwd: home, shellper_pid: shellper.pids.get(shell.id) }]);
