@@ -26,6 +26,12 @@ export function isIssueKey(value: string): boolean {
   return ISSUE_KEY.test(value);
 }
 
+/** True for what `afx spawn` takes as an issue: a positive number or a tracker key. Never a flag. */
+export function isIssueId(value: string): boolean {
+  const trimmed = value.trim();
+  return /^0*[1-9]\d*$/.test(trimmed) || isIssueKey(trimmed);
+}
+
 /**
  * Whether a surface should accept key-shaped issue ids, from Tower's
  * `issueIdKind` (#1740):

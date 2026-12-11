@@ -1,4 +1,4 @@
-import { agentAttentionState, describeNeedsInput, isAtDialog, isIdleWaiting } from '@cluesmith/codev-sdk/builder-helpers';
+import { agentAttentionState, describeNeedsInput, isAtDialog, isIdleWaiting, launchLabel } from '@cluesmith/codev-sdk/builder-helpers';
 import type { OverviewBuilder } from '@cluesmith/codev-types';
 import { issueRef } from '../lib/issueIds.js';
 
@@ -139,6 +139,8 @@ export function BuilderCard({ builder, onOpen, architectCount = 0 }: BuilderCard
   // the builder carries a spawning-architect name. N=1 renders identically to
   // pre-823 (no extra DOM, per baked decision 2b).
   const showAttribution = architectCount > 1 && !!builder.spawnedByArchitect;
+  // Spec 2178 (R7): the profile it was started on; nothing from a Tower that serves none.
+  const launch = launchLabel(builder);
 
   // The waits reuse the blocked text color (all are "needs me" states); a dead
   // agent has its own row and text treatment (SC7).
@@ -153,6 +155,17 @@ export function BuilderCard({ builder, onOpen, architectCount = 0 }: BuilderCard
           <span className="builder-attribution" title={`spawned by ${builder.spawnedByArchitect}`}>
             {' · '}{builder.spawnedByArchitect}
           </span>
+        )}
+        {launch && (
+          <>
+            {' '}
+            <span
+              className={`builder-profile${launch.kind === 'recorded' ? '' : ` builder-profile--${launch.kind}`}`}
+              title={`Profile: ${launch.full}`}
+            >
+              {launch.name}
+            </span>
+          </>
         )}
       </td>
       <td className="builder-col-title">{displayTitle}</td>

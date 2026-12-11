@@ -11,6 +11,7 @@
  */
 
 import type { ArchitectState } from '@cluesmith/codev-types';
+import { profileArgs, type ProfileChoice } from './profile-choice.js';
 
 /** The recipient addressing form for the request — main, explicitly. */
 export const ADD_ARCHITECT_RECIPIENT = 'architect:main';
@@ -27,9 +28,13 @@ export function resolveMainArchitect(architects: ArchitectState[]): ArchitectSta
 }
 
 /**
- * The message asking main to create a new architect. Name-only for v1 (the
- * issue defers a scope/brief prompt); main asks for scope if it needs it.
+ * The message asking main to create a new architect: its name, and the profile the person picked
+ * for it, when there was one to pick (Spec 2178). Main asks for scope if it needs it. A profile the
+ * person confirmed says so, which is what lets main pass the person's flag.
  */
-export function addArchitectRequestMessage(name: string): string {
-  return `Please add a ${name} architect.`;
+export function addArchitectRequestMessage(name: string, choice?: ProfileChoice): string {
+  const request = `Please add a ${name} architect`;
+  if (!choice) { return `${request}.`; }
+  const onProfile = `${request} on the "${choice.name}" profile (${profileArgs(choice).join(' ')}).`;
+  return choice.confirmed ? `${onProfile} The person confirmed this choice in VS Code.` : onProfile;
 }

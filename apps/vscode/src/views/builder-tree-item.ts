@@ -79,6 +79,22 @@ export class BuilderGroupTreeItem extends AreaGroupTreeItem {
 }
 
 /**
+ * An architect that has yet to start on its launch, and what it waits for (Spec 2178):
+ * `review  held until codex is signed in, on profile codex`. Architect axis only. It has no
+ * terminal, so the row opens none; its `contextValue` is outside every architect menu.
+ */
+export class ArchitectNotStartedTreeItem extends vscode.TreeItem {
+  constructor(public readonly architectName: string, words: string, public readonly scope: string = '') {
+    super(architectName, vscode.TreeItemCollapsibleState.None);
+    this.id = `${scope}architect-not-started:${architectName}`;
+    this.description = words;
+    this.tooltip = `${architectName}: ${words}`;
+    this.contextValue = 'architect-not-started';
+    this.iconPath = new vscode.ThemeIcon('watch');
+  }
+}
+
+/**
  * Container header that rolls up idle **sibling** architects (never `main`) under
  * the architect axis (Issue 1182). Emitted only when ≥ 2 siblings are idle (zero
  * builders); a lone idle sibling keeps its own top-level row. Without this, a

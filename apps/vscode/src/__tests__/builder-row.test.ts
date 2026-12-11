@@ -306,3 +306,23 @@ describe('builderRowTooltip (Spec 1595)', () => {
     expect(builderRowTooltip(builder({ agentState: served('dead') }), 'dead')).toContain('\nAgent exited');
   });
 });
+
+describe('builderRowTooltip: the profile line (Spec 2178 R7)', () => {
+  const base = 'Protocol: pir | Mode: strict | Progress: 0%';
+
+  it('ends with the profile and its harness, after the state phrase', () => {
+    const b = builder({ profile: 'codex', harness: 'codex', launchUnreadable: null, blocked: 'plan review' });
+    expect(builderRowTooltip(b, 'blocked')).toBe(`${base}\nBlocked on plan review\nProfile: codex · codex`);
+  });
+
+  it('names an unrecorded builder, and one whose record could not be read', () => {
+    expect(builderRowTooltip(builder({ profile: null, harness: null }), 'active')).toBe(`${base}\nProfile: unrecorded`);
+    const unreadable = builder({ profile: null, harness: null, launchUnreadable: '/w/.builder-launch.json: not JSON' });
+    expect(builderRowTooltip(unreadable, 'active'))
+      .toBe(`${base}\nProfile: launch record unreadable: /w/.builder-launch.json: not JSON`);
+  });
+
+  it('adds nothing for a builder served by an older Tower', () => {
+    expect(builderRowTooltip(builder({}), 'active')).toBe(base);
+  });
+});

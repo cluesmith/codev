@@ -105,7 +105,8 @@ import { renderMachineAgents } from '../commands/machine-render.js';
 const REPORT_FIELDS = Object.keys({ generatedAt: true, ide: true, workspaces: true } satisfies Record<keyof MachineAgentsReport, true>).sort();
 const WORKSPACE_FIELDS = Object.keys({
   path: true, name: true, running: true, lastUsed: true, error: true, architects: true, builders: true,
-} satisfies Record<keyof MachineAgentsWorkspace, true>).sort();
+  // `architectsNotStarted` (Spec 2178) is there only when an architect has yet to start.
+} satisfies Record<Exclude<keyof MachineAgentsWorkspace, 'architectsNotStarted'>, true>).sort();
 const ARCHITECT_FIELDS = Object.keys({
   name: true, tabId: true, agentState: true, lastDataAt: true,
 } satisfies Record<keyof MachineArchitectRow, true>).sort();

@@ -134,6 +134,24 @@
   padding: 8px 0;
 }
 
+.architects-not-started {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--codev-wv-font-size-lg, 14px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+  overflow-wrap: anywhere;
+}
+
+.architects-not-started li {
+  padding: 4px 0;
+}
+
+.architects-not-started-name {
+  color: var(--codev-wv-fg, #e0e0e0);
+  font-weight: 600;
+}
+
 .work-unavailable {
   color: var(--codev-wv-status-waiting, #eab308);
   font-size: var(--codev-wv-font-size-lg, 14px);
@@ -214,6 +232,33 @@
   font-size: 0.9em;
   color: var(--codev-wv-fg-secondary, #a0a0a0);
   font-weight: normal;
+}
+
+/* Spec 2178 (R7): the profile a builder was started on, a small tag after its id; both the
+   profile and its harness are in the `title`. A profile's name is the person's to choose, and the
+   id cell does not wrap, so whatever it gains the title loses: the tag is capped and clips with an
+   ellipsis. */
+.builder-profile {
+  display: inline-block;
+  max-width: 10ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: text-bottom;
+  font-size: 0.8em;
+  font-weight: normal;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 4px;
+}
+
+.builder-profile--unrecorded {
+  opacity: 0.7;
+}
+
+.builder-profile--unreadable {
+  color: var(--codev-wv-status-waiting, #eab308);
 }
 
 .builder-col-title {

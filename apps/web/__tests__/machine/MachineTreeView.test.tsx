@@ -125,6 +125,16 @@ describe('Spec 2045 Phase 6: the tree as rendered', () => {
     expect(within(working).getByRole('img', { name: /^Working/ })).toBeInTheDocument();
   });
 
+  it('prints what an architect that has yet to start waits for, with no glyph and no state word (Spec 2178)', () => {
+    const report = machineReport();
+    report.workspaces[0].architectsNotStarted = [{ name: 'design', words: 'held until codex is signed in, on profile codex' }];
+    renderTree({}, report);
+    const row = rowNamed(/^design/);
+    expect(row.textContent).toContain('held until codex is signed in, on profile codex');
+    expect(row.textContent).not.toMatch(/Stopped|Exited|Idle|Working/);
+    expect(row.querySelector('.codev-machine-glyph')).toBeNull();
+  });
+
   it('folds finished builders into "N finished builders", which opens in place', () => {
     renderTree();
     expect(rowTexts().some((t) => t.includes('bugfix-7'))).toBe(false);

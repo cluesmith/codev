@@ -43,6 +43,7 @@ import {
 import { stoppedImportedBuilderText } from '../lib/workspace-import/builder-notices.js';
 import { isSameWorkspace, validateProposedName, workspaceAddressName } from '../utils/workspace-address.js';
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
+import { chosenLaunchOf, type ChosenLaunch } from '../utils/launch-profiles.js';
 import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
 import type { SSEClient } from './tower-types.js';
 import { isWorkspaceSession } from './tower-types.js';
@@ -191,6 +192,7 @@ import { EVENT_STREAM_HEADERS } from './event-stream-headers.js';
 import { handleConversationPage, handleConversationStream, harnessOfTerminal } from './conversation/tower.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
+import { architectsNotStarted } from './architects-not-started.js';
 import { applyLiveAgentFacts, liveArchitects, liveBuilderRoleIds } from './live-agents.js';
 import {
   fetchIssue,
@@ -1161,17 +1163,27 @@ async function handleAddArchitect(
     return;
   }
 
-  let body: { name?: string };
+  let body: { name?: string; launch?: unknown };
   try {
-    body = (await parseJsonBody(req)) as { name?: string };
+    body = (await parseJsonBody(req)) as { name?: string; launch?: unknown };
   } catch (err) {
     if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
     res.writeHead(400, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Invalid JSON body' }));
     return;
   }
+  // Spec 2178 (R2): what to start it on, checked here for shape only; Tower's resolver applies R3/R4.
+  let choice: ChosenLaunch | undefined;
+  try {
+    choice = chosenLaunchOf(body.launch, 'launch');
+  } catch (err) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: false, error: (err as Error).message }));
+    return;
+  }
 
-  const result = await addArchitect(workspacePath, body.name);
+  // A request with no choice is the call it always was.
+  const result = choice ? await addArchitect(workspacePath, body.name, choice) : await addArchitect(workspacePath, body.name);
   if (result.success) {
     // Spec 823: emit an `architects-updated` SSE event so VSCode's
     // WorkspaceProvider tree refreshes when the add happens via the CLI
@@ -1193,6 +1205,8 @@ async function handleAddArchitect(
       ...(result.held ? { held: result.held } : {}),
       // Spec 2104 (S1): started without a sign-in check, its command naming no known harness.
       ...(result.signInNotChecked ? { signInNotChecked: result.signInNotChecked } : {}),
+      // Spec 2178: started on the default with no record before (R6), or on a fresh conversation (R5).
+      ...(result.launchNotice ? { launchNotice: result.launchNotice } : {}),
     }));
   } else {
     // Distinguish "workspace not active" (404) from validation errors (400).
@@ -1423,6 +1437,11 @@ async function handleWorkspaceAction(
         copyOf: workspaceCopyOf(instance.workspacePath),
         // Spec 2104 (S1): architects held back because their harness reports signed out.
         heldForSignIn: signInGate()?.heldStarts(instance.workspacePath) ?? [],
+        // Spec 2178: architects that have yet to start on their launch, and what each waits for.
+        architectsNotStarted: architectsNotStarted(
+          instance.workspacePath,
+          (name) => instance.terminals.some((t) => t.type === 'architect' && t.architectName === name),
+        ),
         // Spec 2104 (S1): architects started without a sign-in check (no known harness).
         signInNotChecked: signInGate()?.notCheckedStarts(instance.workspacePath) ?? [],
       })
@@ -1440,13 +1459,27 @@ async function handleWorkspaceAction(
       return;
     }
 
-    const result = await launchInstance(workspacePath);
+    // Spec 2178 (R2): what to start `main` on, checked here for shape only; launchInstance applies R3/R4.
+    let mainLaunch: ChosenLaunch | undefined;
+    try {
+      const body = (await parseJsonBody(req)) as { mainLaunch?: unknown };
+      mainLaunch = chosenLaunchOf(body.mainLaunch, 'mainLaunch');
+    } catch (err) {
+      if (err instanceof BodyTooLargeError) throw err; // answered by handleRequest
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, error: (err as Error).message }));
+      return;
+    }
+
+    const result = mainLaunch ? await launchInstance(workspacePath, { mainLaunch }) : await launchInstance(workspacePath);
     if (result.success) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         success: true,
         adopted: result.adopted,
         ...(result.mailNotices ? { mailNotices: result.mailNotices } : {}),
+        // Spec 2178: R6's and R5's lines (no record before; a fresh conversation; main not on the default).
+        ...(result.launchNotices ? { launchNotices: result.launchNotices } : {}),
         // Spec 2104 (C1): `afx workspace start` labels a copy until it is cut over.
         copyOf: workspaceCopyOf(workspacePath),
         // Spec 2104 (F2): a trust offer still waiting for the person. Tower only reports it;
@@ -1635,7 +1668,7 @@ async function handleTerminalCreate(
     // Issue #2083: a builder whose mail will be held `no-profile` is told so once, at its start:
     // in Tower's log, and in this answer for `afx spawn` to show the person who started it.
     const mailNotice = workspacePath && termType === 'builder' && roleId
-      ? warnIfMailWillBeHeld(ctx.log, manager.getSession(info.id), { kind: 'builder', scope: normalizeWorkspacePath(workspacePath) }, `builder ${roleId}`)
+      ? warnIfMailWillBeHeld(ctx.log, manager.getSession(info.id), { kind: 'builder', scope: normalizeWorkspacePath(workspacePath), name: roleId }, `builder ${roleId}`)
       : null;
     res.writeHead(201, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ...info, wsPath: `/ws/terminal/${info.id}`, persistent, ...(mailNotice ? { mailNotice } : {}) }));
@@ -2047,7 +2080,11 @@ async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverr
   // live architects, main-first, for the VSCode Agents tree's architect tier and
   // attribution badge): the same code the dashboard-state handler and the machine's
   // agents read run (`live-agents.ts`).
-  data.architects = applyLiveAgentFacts(data.builders, entry, getTerminalManager(), workspaceRoot).architects;
+  const { architects } = applyLiveAgentFacts(data.builders, entry, getTerminalManager(), workspaceRoot);
+  data.architects = architects;
+  // Spec 2178: an architect that has yet to start is not in that list; say what it waits for.
+  const notStarted = architectsNotStarted(workspaceRoot, (name) => architects.some((a) => a.name === name));
+  data.architectsNotStarted = notStarted.length > 0 ? notStarted : undefined;
   // Issue #2189: for each no-live-pty hold, what the registry says about its recipient. The owner
   // notice words the same facts, and `afx status` takes its remedy from them.
   if (data.heldReasons !== undefined) data.heldReasons = withHeldFacts(data.heldReasons, workspaceRoot);
@@ -2924,7 +2961,7 @@ function handleDelayedSend(
             if (!live || !live.writable) return 0;
             // Issue #2146: unattended, so never into a screen only a person answers, where a ^C
             // would answer it for them, nor into one it cannot read; the body still waits for the gate.
-            const screen = lockedScreen(live, { kind: agentKindOf(workspacePath, toAgent), scope: workspacePath });
+            const screen = lockedScreen(live, { kind: agentKindOf(workspacePath, toAgent), scope: workspacePath, name: toAgent });
             if (screen !== 'clear') {
               atScreen = screen;
               return 0;
@@ -3299,7 +3336,7 @@ async function handleSend(
   // when the screen, read inside that same lock, is clear (`submitUnlessRecognisedScreen`): a
   // dialog drawn while they waited stops them too, and a screen that never stays still enough to
   // read is refused rather than taken for clear.
-  const screenAgent = { kind: agentKindOf(result.workspacePath, toAgent), scope: result.workspacePath };
+  const screenAgent = { kind: agentKindOf(result.workspacePath, toAgent), scope: result.workspacePath, name: toAgent };
   const submitKeys = async (
     write: () => number,
     label: string,
@@ -3433,6 +3470,7 @@ async function handleSend(
             resolveProfileForSession(session, {
               kind: agentKindOf(result.workspacePath, toAgent),
               scope: result.workspacePath,
+              name: toAgent,
             })?.app,
           ),
         );
@@ -4599,7 +4637,10 @@ async function handleWorkspaceState(
   // setting off "Turn on", only on Claude Code tabs. Served whether the setting is on or off (the
   // architect's ruling of 2026-12-09, 12:21 UTC, over plan point 3); remembered per terminal, so a
   // poll costs a lookup, not a read.
+  // Spec 2178 (R7): what its launch record names, which `liveArchitects` gives as `harness`, is
+  // served here as `launchHarness`.
   for (const architect of state.architects) {
+    architect.launchHarness = architect.harness;
     if (architect.terminalId !== undefined) architect.harness = harnessOfTerminal(workspacePath, architect.terminalId, ctx.log);
   }
   for (const builder of state.builders) {

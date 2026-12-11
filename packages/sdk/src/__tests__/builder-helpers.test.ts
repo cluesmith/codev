@@ -20,6 +20,7 @@ import {
   isAtDialog,
   isIdleWaiting,
   IDLE_WAITING_THRESHOLD_MS,
+  launchLabel,
 } from '../builder-helpers.js';
 import { NO_INPUT_BOX_SCREEN, NO_INPUT_BOX_SUMMARY } from '../hold-verdict.js';
 import type { AttentionSummary } from '../builder-helpers.js';
@@ -694,5 +695,37 @@ describe('describePeerNeedsInput (Issue #2191): the reader words what a read car
     expect(describePeerNeedsInput({ kind: 'permission', screen: null })).toBe('at a permission prompt');
     expect(describePeerNeedsInput({ kind: 'question', screen: null })).toBe('asking a question');
     expect(describePeerNeedsInput({ kind: 'other', screen: null })).toBe('needs input');
+  });
+});
+
+describe('launchLabel (Spec 2178 R7)', () => {
+  it('names a profile, and the profile with its harness in full', () => {
+    expect(launchLabel({ profile: 'codex', harness: 'codex', launchUnreadable: null }))
+      .toEqual({ kind: 'recorded', name: 'codex', full: 'codex · codex' });
+    expect(launchLabel({ profile: 'one-off', harness: 'agy' }))
+      .toEqual({ kind: 'recorded', name: 'one-off', full: 'one-off · agy' });
+  });
+
+  it('says (none named) for a default whose command names no harness', () => {
+    expect(launchLabel({ profile: 'default', harness: 'claude' })?.full).toBe('default · claude');
+    expect(launchLabel({ profile: 'default', harness: null })?.full).toBe('default · (none named)');
+  });
+
+  it('calls an agent with no record unrecorded', () => {
+    expect(launchLabel({ profile: null, harness: null, launchUnreadable: null }))
+      .toEqual({ kind: 'unrecorded', name: 'unrecorded', full: 'unrecorded' });
+  });
+
+  it('says a record that could not be read is unreadable, never unrecorded', () => {
+    const label = launchLabel({ profile: null, harness: null, launchUnreadable: '/w/.builder-launch.json: not JSON' });
+    expect(label).toEqual({
+      kind: 'unreadable',
+      name: 'unreadable',
+      full: 'launch record unreadable: /w/.builder-launch.json: not JSON',
+    });
+  });
+
+  it('is null for an agent served by a Tower that predates the fields', () => {
+    expect(launchLabel({})).toBeNull();
   });
 });
