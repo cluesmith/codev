@@ -287,3 +287,29 @@ nothing here. Until issue 2221 is fixed, my own unit runs leave out `tower-termi
 is almost 10, which is what the Linux runner shows; Courier New gives the same failure on a Mac. Not
 a layout fault, so no CSS changed: the test now measures the space. main ruled it is fixed here,
 since the profiles builder is finished.
+
+## 2026-12-11 — approved (main-231), and verified running before the merge
+The human approved the `pr` gate for PR 2213 at 15:08 UTC. verify-approval was not asked for.
+
+Ran: the head's build on a scratch Tower (port 14501, own state, socket and home folders), one builder
+terminal running the stand-in agent, opened in a 1400×900 page, a 700×500 page (both Chromium) and
+`afx attach -p` in a real 100×30 terminal (tmux). No real agent. Tower's viewers report was read at
+every step.
+
+Saw:
+- The wide page opened and held 177×60. The narrow page opened and the size did not move; it drew
+  177×60 at 8 px with "Sized by Chrome on macOS (177×60)" and the button.
+- `afx attach` started: the size became 100×30, and both pages said "Sized by afx attach (100×30)". The
+  wide page clicked: 177×60. "hello" typed in attach: it reached the agent, and the size was 100×30
+  again. Attach's window resized to 84×26: the size followed.
+- The narrow page's button took it (87×30). Typing in attach took it back. `Ctrl-\` detached with exit
+  status 0, nobody held the size, and both pages said "This terminal is 84×26". Click and typing in the
+  pages then took it as usual.
+- In both pages the newest frame was whole at every step, with the older frames above it that the PR
+  names. While a page holds a bigger size, attach shows wrapped lines until its person types; the spec
+  says so (it cannot shrink its text).
+- One wart: the first click on the wide page after attach resized twice, 176 columns and then 177. The
+  second such click resized once. Not looked into.
+
+Not run by hand: VS Code (no IDE here), and an attach whose window is closed instead of detached.
+The scratch Tower and its terminal are stopped; nothing of mine is left running.

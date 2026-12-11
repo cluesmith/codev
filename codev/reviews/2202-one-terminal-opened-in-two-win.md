@@ -38,8 +38,8 @@ dashboard, VS Code, `afx attach`), each a commit in this one PR, plus a merge of
       (Phase 3). **Unit tests only:** the IDE is not started on this machine, so this was not
       checked by hand.
 - [x] `afx attach`: start, window resize and typing (at most once a second) take the size; a clean
-      detach releases it (Phase 4). **Unit tests only** so far; it is run by hand against a scratch
-      Tower in the verify phase.
+      detach releases it (Phase 4). Run by hand against a scratch Tower in the verify phase, with two
+      pages open: all four seen. Not run by hand: the lapse after a window is closed.
 - [x] Mixed versions: a client without `take`/`size` against the new Tower (Phase 1, legacy
       socket tests); a new dashboard or VS Code against a Tower that sends no `size` (Phases 2–3,
       legacy mode); an old `afx attach` (no `viewer`) → `api` (Phase 1 REST tests).
