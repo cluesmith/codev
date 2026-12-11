@@ -1687,6 +1687,12 @@ export class TowerClient {
      * or failed. The hold's `reason` is unchanged. Absent otherwise, and from older Towers.
      */
     recipientNote?: string;
+    /**
+     * Issue #2214: on a `busy:no-composer-marker` or `busy:no-region-end` hold, true when Tower has
+     * found no input box on the recipient's screen for the liveness threshold (the sdk's
+     * `NO_INPUT_BOX_WORDS`). Absent otherwise, and from older Towers.
+     */
+    noInputBox?: true;
   }> {
     const body = JSON.stringify({
       to,
@@ -1731,6 +1737,7 @@ export class TowerClient {
       unverifiedCause?: 'no-echo' | 'input-raced';
       remote?: RemoteSendAnswer;
       recipientNote?: string;
+      noInputBox?: boolean;
     }>(
       '/api/send',
       { method: 'POST', body },
@@ -1769,6 +1776,7 @@ export class TowerClient {
       verified: result.data!.verified,
       unverifiedCause: result.data!.unverifiedCause,
       ...(typeof result.data!.recipientNote === 'string' ? { recipientNote: result.data!.recipientNote } : {}),
+      ...(result.data!.noInputBox === true ? { noInputBox: true as const } : {}),
       ...(remote === undefined ? {} : { remote }),
     };
   }

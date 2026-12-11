@@ -33,7 +33,7 @@ import {
   type PeerReadRule,
   type ServedAgentState,
 } from '@cluesmith/codev-types';
-import { DIALOGS, FIRST_RUN_SCREENS, dialogGateDetail, firstRunGateDetail, isRecognisedScreen } from '@cluesmith/codev-sdk/hold-verdict';
+import { DIALOGS, FIRST_RUN_SCREENS, NO_INPUT_BOX_SCREEN, dialogGateDetail, firstRunGateDetail, isRecognisedScreen } from '@cluesmith/codev-sdk/hold-verdict';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import {
   READ_CURSOR_TTL_MS,
@@ -415,6 +415,9 @@ describe('Issue #2191: what a needs-input agent waits on crosses as identifiers,
       expect(isRecognisedScreen(id), id).toBe(true);
       expect(fitsReadString('screen', id), id).toBe(true);
     }
+    // Issue #2214: sent too, though it names no recognised screen.
+    expect(isRecognisedScreen(NO_INPUT_BOX_SCREEN)).toBe(false);
+    expect(fitsReadString('screen', NO_INPUT_BOX_SCREEN)).toBe(true);
     for (const text of ['', 'waiting at a dialog', 'Exit', 'dialog:', ':account', 'a'.repeat(65), `dialog${ZWSP}`]) {
       expect(fitsReadString('screen', text), JSON.stringify(text)).toBe(false);
     }

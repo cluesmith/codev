@@ -27,7 +27,8 @@ export type AgentActivity = 'working' | 'needs-input' | 'idle';
 export interface NeedsInputDetail {
   /**
    * `dialog` is Tower's own, never reported by an agent (Issue #2146): the agent's screen shows a
-   * dialog or first-run screen only a person answers, and `summary` is its words.
+   * dialog or first-run screen only a person answers, and `summary` is its words. With the `screen`
+   * `no-input-box` it claims no dialog (Issue #2214).
    */
   kind: 'permission' | 'question' | 'other' | 'dialog';
   tool?: string;
@@ -35,7 +36,8 @@ export interface NeedsInputDetail {
   /**
    * Issue #2191: for a `dialog`, the id of the screen Tower recognised. The id is a gate detail
    * from the fixed set the sdk words (`dialog:account`, `dialog`, `first-run:folder-trust`, …,
-   * `sign-in`). Tower's own, like `dialog`, and never reported by an agent. It is what a read from
+   * `sign-in`), or `no-input-box` (Issue #2214): a screen Tower has found no input box on for a
+   * while. Tower's own, like `dialog`, and never reported by an agent. It is what a read from
    * another Tower carries in place of the words.
    */
   screen?: string;

@@ -11,6 +11,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MachineManagerState } from '@cluesmith/codev-types';
+import { NO_INPUT_BOX_SCREEN, NO_INPUT_BOX_SUMMARY, NO_INPUT_BOX_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 
 const mockLoadState = vi.fn();
 const mockGetOverview = vi.fn();
@@ -130,6 +131,17 @@ describe('Spec 2104 F1 — `afx status` names the first-run screen an agent wait
       ['builder-a', TRUST_WORDS],
       ['builder-b', null],
     ]);
+  });
+
+  // Issue #2214: the served state carries a short line; `afx status` has room for the whole.
+  it('an agent in whose terminal no input box is found shows the full words under its row, not the served short line', async () => {
+    const agentState = { state: 'needs-input', needsInput: { kind: 'dialog', screen: NO_INPUT_BOX_SCREEN, summary: NO_INPUT_BOX_SUMMARY } };
+    const base = overview();
+    mockGetOverview.mockResolvedValue({
+      ...base, builders: [{ ...base.builders[0], agentState }, base.builders[1]], architects: [{ name: 'main', agentState }],
+    });
+    await status({});
+    expect(infoLines().filter((l) => l.includes('↳'))).toEqual([`    ↳ ${NO_INPUT_BOX_WORDS}`, `  ↳ ${NO_INPUT_BOX_WORDS}`]);
   });
 
   it("an overview from a Tower without heldDetails keeps today's output", async () => {

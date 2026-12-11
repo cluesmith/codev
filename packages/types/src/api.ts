@@ -1792,6 +1792,12 @@ export interface HeldAgentReason {
    * Manager's mail, which is machine scope.
    */
   agentKind?: 'architect' | 'builder' | 'machine-manager' | null;
+  /**
+   * Issue #2214: true when Tower has found no input box on the recipient's screen for the liveness
+   * threshold, and finds none now (the sdk's `NO_INPUT_BOX_WORDS`). Read live per request; absent
+   * otherwise, and from an older Tower.
+   */
+  noInputBox?: true;
 }
 
 /**
@@ -1865,6 +1871,12 @@ export interface HeldMessage {
   remoteSender?: string | null;
   /** Spec 1967: for mail from another Tower, the sending Tower's owner, when its statement named one. */
   remoteOwnerEmail?: string | null;
+  /**
+   * Issue #2214: true when Tower has found no input box on the recipient's screen for a while (as
+   * `HeldAgentReason.noInputBox`); `detail` still reads `no-composer-marker` or `no-region-end`.
+   * Absent otherwise, and from an older Tower.
+   */
+  noInputBox?: true;
 }
 
 /** Body of `POST /api/inbox/:id/release` (Spec 1967): refused unless `humanApproved` is `true`. */

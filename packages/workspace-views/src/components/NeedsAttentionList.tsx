@@ -1,4 +1,4 @@
-import { deriveAttention, describeNeedsInput } from '@cluesmith/codev-sdk/builder-helpers';
+import { deriveAttention, describeNeedsInput, foundNoInputBox, NO_INPUT_BOX_LABEL, NO_INPUT_BOX_WORDS } from '@cluesmith/codev-sdk/builder-helpers';
 import type { OverviewPR, OverviewBuilder, ArchitectState, NeedsInputDetail } from '@cluesmith/codev-types';
 import { issueRef } from '../lib/issueIds.js';
 import { hostLinkClick } from '../lib/links.js';
@@ -169,13 +169,17 @@ export function buildItems(
 
 /**
  * The row kind and class for an agent's wait. Issue #2146: an agent Tower reads at a dialog only a
- * person answers says so, with the dialog's words on hover.
+ * person answers says so, with the dialog's words on hover. Issue #2214: one in whose terminal Tower
+ * finds no input box may be at no dialog, so it is named only as that, with what to do on hover.
  */
 function agentKind(
   state: 'needs-input' | 'dead',
   needsInput: NeedsInputDetail | undefined,
 ): { kind: string; kindClass: string; kindDetail?: string } {
   if (state === 'dead') return { kind: 'Agent exited', kindClass: 'attention-kind--dead' };
+  if (foundNoInputBox(needsInput)) {
+    return { kind: NO_INPUT_BOX_LABEL, kindClass: 'attention-kind--needs-input', kindDetail: NO_INPUT_BOX_WORDS };
+  }
   if (needsInput?.kind === 'dialog') {
     return { kind: 'At a dialog', kindClass: 'attention-kind--needs-input', kindDetail: describeNeedsInput(needsInput) };
   }

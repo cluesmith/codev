@@ -273,6 +273,11 @@ describe('builderRowLabel over a served state (Spec 1595)', () => {
     expect(builderRowLabel(b, 'needs-input', NOW, '')).toBe('#794 x asking a question [3m]');
   });
 
+  it('no input box found in its terminal reads as that, in one short line, and as no dialog (Issue #2214)', () => {
+    const b = builder({ issueId: '794', issueTitle: 'x', agentState: served('needs-input', { needsInput: { kind: 'dialog', screen: 'no-input-box' } }) });
+    expect(builderRowLabel(b, 'needs-input', NOW, '')).toBe('#794 x no input box found in its terminal for a while; look there, and press Esc if a panel is open [3m]');
+  });
+
   it('a served idle reads "turn ended"; a dead agent reads "agent exited"', () => {
     expect(builderRowLabel(builder({ issueId: '1', issueTitle: 'x', agentState: served('idle') }), 'idle', NOW, '')).toBe('#1 x turn ended [3m]');
     expect(builderRowLabel(builder({ issueId: '1', issueTitle: 'x', agentState: served('dead') }), 'dead', NOW, '')).toBe('#1 x agent exited [3m]');
