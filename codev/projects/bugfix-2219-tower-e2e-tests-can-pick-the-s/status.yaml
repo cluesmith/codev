@@ -1,7 +1,7 @@
 id: bugfix-2219
 title: tower-e2e-tests-can-pick-the-s
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-11T12:27:28.057Z'
-updated_at: '2026-12-11T15:11:35.896Z'
+updated_at: '2026-12-11T15:11:41.641Z'
 pr_history:
   - phase: pr
     pr_number: 2223
