@@ -27,9 +27,7 @@ import { listProcessCensus, type ProcessCensusEntry } from './process-census.js'
 import { getProcessStartTime, PID_REUSE_TOLERANCE_MS } from '../../terminal/session-manager.js';
 import { reapShellpers } from './architect-session-holder.js';
 import { processes, type StartTimeLookup } from '../../lib/platform/processes.js';
-import { SHELLPER_MARKER, isShellperInScope, shellperTeardownIdentities } from '../../terminal/shellper-cmdline.js';
-
-export { SHELLPER_MARKER };
+import { isShellperInScope, isUnreadShellperInScope, shellperTeardownIdentities } from '../../terminal/shellper-cmdline.js';
 
 /**
  * True for the console host ConPTY runs under a Windows PTY owner
@@ -146,15 +144,14 @@ export async function findHuskShellpers(opts: FindHuskShellpersOptions): Promise
   const now = opts.now ?? Date.now();
   const getStartTime = opts.getStartTime ?? startTimeLookupFor(census);
 
-  // Scope to this instance: the trailing-'/' socketDir marker on POSIX
-  // (prevents /run matching /run2), the decoded `socketDir` config field on
-  // Windows (see isShellperInScope).
+  // Scope to this instance's shellpers (isShellperInScope): by what a process
+  // runs (#2201), and its config's socket directory (`/run` never
+  // matches `/run2`), the decoded `socketDir` field on Windows.
   const parentPids = new Set(census.filter((entry) => !isConsoleHostEntry(entry)).map((entry) => entry.ppid));
 
   const candidates: number[] = [];
   for (const entry of census) {
-    if (!entry.cmdline.includes(SHELLPER_MARKER)) continue;
-    if (!isShellperInScope(entry.cmdline, opts.socketDir)) continue;
+    if (!isShellperInScope(entry, opts.socketDir)) continue;
     if (opts.registeredShellperPids.has(entry.pid)) continue;
     if (parentPids.has(entry.pid)) continue; // has a live child — not a husk
 
@@ -214,6 +211,10 @@ export async function sweepShellperHusks(
     now: opts.now,
     getStartTime,
   });
+
+  // A shellper's line whose program the census could not read is not swept: named here (#2201).
+  const unread = census.filter((entry) => isUnreadShellperInScope(entry, opts.socketDir)).map((entry) => entry.pid);
+  if (unread.length > 0) opts.log?.(`Not sweeping ${unread.length} process(es) with a shellper's command line whose program could not be read: ${unread.join(', ')}`);
 
   if (pids.length > 0) {
     opts.log?.(`Sweeping ${pids.length} husk shellper process(es): ${pids.join(', ')}`);

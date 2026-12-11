@@ -1,0 +1,238 @@
+/**
+ * A PTY stand-in for the fixture pages: a fake WebSocket that records every data frame and echoes it
+ * like a line editor (DEL erases one character). Each terminal is a record kept per socket path, across
+ * its reconnects: `ptyRecord(path)`, and `window.__ptys[path]` for the tests.
+ *
+ * Issue #2119: with `replayComplete`, after its replay (the prompt) the socket sends the
+ * `replay-complete` control frame, as a current Tower does; without it, it behaves like an older Tower
+ * that never sends one. A record's `downUntil` refuses reconnects, as a connection reset does;
+ * `delivered` and `writes` say when each data frame reached the Terminal, and when the Terminal wrote
+ * into xterm. Issue #2123: each connection's replay is the prompt and the line typed so far (as
+ * Tower's snapshot of a session with no newline yet), not the prompt alone; `window.__term` is the
+ * xterm opened last, so a test can read its rows.
+ *
+ * Spec 2136 (R2.6, SC1.3): `resizes` counts the resizes applied, as Tower counts a PTY's size changes.
+ * `connections` counts the sockets opened to a terminal; `window.__xtermScreen(selector)` reads the
+ * screen of the xterm inside an element.
+ *
+ * Spec 2202: with `sizes`, a connection is told the terminal's size and whether it holds it (`size`),
+ * as a current Tower tells it; the terminal's one window holds the size from the first time it says
+ * what it fits, and a size the terminal already has is not applied again. Without it, the socket is an
+ * older Tower's: it sends no `size`, and applies every `resize` as sent.
+ */
+import { Terminal as XTerm } from '@xterm/xterm';
+
+const FRAME_CONTROL = 0x00;
+const FRAME_DATA = 0x01;
+const DEL = '\x7f';
+
+export interface PtyRecord {
+  frames: string[];
+  line: string;
+  submitted: string[];
+  delivered: { at: number; text: string }[];
+  writes: { at: number; text: string }[];
+  downUntil: number;
+  resizes: { cols: number; rows: number }[];
+  /** The sockets opened to this terminal: one, unless it reconnected. */
+  connections: number;
+}
+
+const records = new Map<string, PtyRecord>();
+/** The socket now connected to each terminal; kept apart so a record stays plain data for the tests. */
+const sockets = new Map<string, FakePtySocket>();
+/** Each terminal's size, with `sizes`; a new one's is what Tower starts a terminal at. */
+const sizes = new Map<string, { cols: number; rows: number }>();
+
+export function ptyRecord(path: string): PtyRecord {
+  let record = records.get(path);
+  if (record === undefined) {
+    record = { frames: [], line: '', submitted: [], delivered: [], writes: [], downUntil: 0, resizes: [], connections: 0 };
+    records.set(path, record);
+    (window as unknown as { __ptys: Record<string, PtyRecord> }).__ptys[path] = record;
+  }
+  return record;
+}
+
+/** Write terminal output into the terminal at `path`, such as a TUI's queries. */
+export function ptyWrite(path: string, text: string): void {
+  sockets.get(path)?.echo(text);
+}
+
+/** Close the terminal's socket as a connection reset does, and refuse reconnects for `ms`. */
+export function ptyDrop(path: string, ms: number): void {
+  ptyRecord(path).downUntil = performance.now() + ms;
+  sockets.get(path)?.reset();
+}
+
+/**
+ * The text on the screen of the xterm drawn inside the element `selector` names: xterm draws to a
+ * canvas, so its screen is read from its buffer, without the empty rows under it: how many there are is
+ * the grid's height, which is the pane's only once the terminal is shown (Spec 2202).
+ */
+function xtermScreen(selector: string): string | null {
+  const container = document.querySelector(selector);
+  const term = terminals.find(candidate => candidate.element !== undefined && container?.contains(candidate.element));
+  if (term === undefined) return null;
+  const buffer = term.buffer.active;
+  const lines: string[] = [];
+  for (let index = 0; index < buffer.length; index += 1) lines.push(buffer.getLine(index)?.translateToString(true) ?? '');
+  return lines.join('\n').trimEnd();
+}
+
+const terminals: XTerm[] = [];
+
+Object.assign(window as unknown as Record<string, unknown>, { __ptys: {}, __ptyWriteTo: ptyWrite, __xtermScreen: xtermScreen });
+
+function frame(prefix: number, text: string): ArrayBuffer {
+  const encoded = new TextEncoder().encode(text);
+  const bytes = new Uint8Array(1 + encoded.length);
+  bytes[0] = prefix;
+  bytes.set(encoded, 1);
+  return bytes.buffer;
+}
+
+let sendsReplayComplete = false;
+let sendsSizes = false;
+
+export class FakePtySocket {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  readyState = FakePtySocket.CONNECTING;
+  binaryType = 'arraybuffer';
+  onopen: ((ev: Event) => void) | null = null;
+  onmessage: ((ev: { data: ArrayBuffer }) => void) | null = null;
+  onclose: ((ev: CloseEvent) => void) | null = null;
+  onerror: ((ev: Event) => void) | null = null;
+  private readonly record: PtyRecord;
+  private readonly path: string;
+  /** With `sizes`: this window holds the terminal's size. */
+  private holds = false;
+
+  constructor(url: string) {
+    const path = new URL(url, window.location.href).pathname;
+    this.path = path;
+    this.record = ptyRecord(path);
+    if (performance.now() < this.record.downUntil) {
+      setTimeout(() => this.reset(), 0);
+      return;
+    }
+    sockets.set(path, this);
+    this.record.connections += 1;
+    setTimeout(() => {
+      this.readyState = FakePtySocket.OPEN;
+      this.onopen?.(new Event('open'));
+      if (sendsSizes) this.sendSize();
+      this.echo(`$ ${this.record.line}`);
+      if (sendsReplayComplete) this.control('replay-complete', {});
+    }, 0);
+  }
+
+  send(buffer: ArrayBuffer): void {
+    const bytes = new Uint8Array(buffer);
+    // A closed socket discards what is sent into it: only delivered input is recorded.
+    if (this.readyState !== FakePtySocket.OPEN) return;
+    const text = new TextDecoder().decode(bytes.subarray(1));
+    if (bytes[0] === FRAME_CONTROL) {
+      const { type, payload } = JSON.parse(text) as { type: string; payload: { cols: number; rows: number } };
+      if (sendsSizes) {
+        if (type === 'resize' || type === 'take') this.sized(payload.cols, payload.rows);
+      } else if (type === 'resize') {
+        this.record.resizes.push({ cols: payload.cols, rows: payload.rows });
+      }
+      return;
+    }
+    if (bytes[0] !== FRAME_DATA) return;
+    const pty = this.record;
+    pty.frames.push(text);
+    let echo = '';
+    // A cursor position report answers our own query; the line never sees it.
+    for (const ch of Array.from(text.replace(/\x1b\[\d+;\d+R/g, ''))) {
+      if (ch === DEL) {
+        if (pty.line) {
+          pty.line = Array.from(pty.line).slice(0, -1).join('');
+          echo += '\b \b';
+        }
+      } else if (ch === '\r') {
+        pty.submitted.push(pty.line);
+        pty.line = '';
+        echo += '\r\n$ ';
+      } else {
+        pty.line += ch;
+        echo += ch;
+      }
+    }
+    if (echo) this.echo(echo);
+  }
+
+  close(): void {
+    this.readyState = FakePtySocket.CLOSED;
+  }
+
+  /** The connection drops: closed with 1006, as the browser reports a reset. */
+  reset(): void {
+    this.readyState = FakePtySocket.CLOSED;
+    this.onclose?.({ code: 1006 } as CloseEvent);
+  }
+
+  /** The size this window fits (Spec 2202): it is the terminal's only window, so it holds the size. */
+  private sized(cols: number, rows: number): void {
+    const size = this.size();
+    const changed = size.cols !== cols || size.rows !== rows;
+    if (!changed && this.holds) return;
+    this.holds = true;
+    if (changed) {
+      sizes.set(this.path, { cols, rows });
+      this.record.resizes.push({ cols, rows });
+    }
+    this.sendSize();
+  }
+
+  private size(): { cols: number; rows: number } {
+    return sizes.get(this.path) ?? { cols: 80, rows: 24 };
+  }
+
+  private sendSize(): void {
+    this.control('size', { ...this.size(), holder: this.holds ? 'you' : 'none' });
+  }
+
+  private control(type: string, payload: Record<string, unknown>): void {
+    setTimeout(() => {
+      if (this.readyState === FakePtySocket.OPEN) this.onmessage?.({ data: frame(FRAME_CONTROL, JSON.stringify({ type, payload })) });
+    }, 0);
+  }
+
+  echo(text: string): void {
+    setTimeout(() => {
+      if (this.readyState !== FakePtySocket.OPEN) return;
+      this.record.delivered.push({ at: performance.now(), text });
+      this.onmessage?.({ data: frame(FRAME_DATA, text) });
+    }, 0);
+  }
+}
+
+/**
+ * Put the fake socket in place of the browser's WebSocket, and record xterm's writes into the record of
+ * `writesTo` (a page with one terminal; xterm does not say which terminal it writes for).
+ */
+export function installFakePty(options: { replayComplete?: boolean; sizes?: boolean; writesTo?: string } = {}): void {
+  sendsReplayComplete = options.replayComplete ?? false;
+  sendsSizes = options.sizes ?? false;
+  const open = XTerm.prototype.open;
+  XTerm.prototype.open = function (this: XTerm, parent: HTMLElement) {
+    terminals.push(this);
+    (window as unknown as { __term: XTerm }).__term = this;
+    return open.call(this, parent);
+  };
+  if (options.writesTo !== undefined) {
+    const record = ptyRecord(options.writesTo);
+    const write = XTerm.prototype.write;
+    XTerm.prototype.write = function (this: XTerm, data: string | Uint8Array, callback?: () => void) {
+      record.writes.push({ at: performance.now(), text: String(data) });
+      return write.call(this, data, callback);
+    };
+  }
+  (window as unknown as { WebSocket: unknown }).WebSocket = FakePtySocket;
+}

@@ -293,6 +293,10 @@
       "reason": "posix-only",
       "note": "real disk and process uses of /tmp sit in the real-shellper tests, skipped on win32 by skipRealShellper; the rest are mock cwd strings"
     },
+    "packages/codev/src/terminal/__tests__/session-screen-generations.test.ts": {
+      "reason": "opaque",
+      "note": "every /tmp is a cwd/logDir string in a PtySession config backed by a fake shellper client; disk logging is off"
+    },
     "packages/codev/src/terminal/__tests__/shellper-cmdline.test.ts": {
       "reason": "opaque",
       "note": "the /tmp socket path is a JSON string parsed with string ops"

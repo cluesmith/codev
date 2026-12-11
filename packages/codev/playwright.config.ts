@@ -79,9 +79,16 @@ export const PEERS_SUITE = [
  */
 export const MACHINE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts', '**/spec-2093-*.test.ts', '**/spec-2104-*.test.ts'];
 
+/**
+ * The conversation view's real-Tower suite (Spec 2136) writes records into its Towers' HOME and draws
+ * into their terminals, so it runs only through `playwright.conversation.config.ts`, which starts two
+ * fresh Towers with directories of their own.
+ */
+export const CONVERSATION_SUITE = '**/spec-2136-conversation.test.ts';
+
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, CONVERSATION_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',

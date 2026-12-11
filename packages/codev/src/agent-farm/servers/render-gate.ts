@@ -394,12 +394,12 @@ function isFirstInputCell(line: BufferLine, row: number, col: number, markerRow:
  * Where the composer is on a rendered screen, or why it could not be found. The failure arm
  * carries the classifier's own detail, so {@link classifyBuffer} does not have to re-derive it.
  */
-type LocatedRegion =
+export type LocatedRegion =
   | { lines: string[]; top: number; markerRow: number; endRow: number; cursorRow: number; cursorCol: number }
   | { detail: 'no-composer-marker' | 'no-region-end' };
 
 /** Narrows {@link LocatedRegion} to the located case. */
-function isLocated(r: LocatedRegion): r is Extract<LocatedRegion, { markerRow: number }> {
+export function isLocated(r: LocatedRegion): r is Extract<LocatedRegion, { markerRow: number }> {
   return 'markerRow' in r;
 }
 
@@ -411,8 +411,13 @@ function isLocated(r: LocatedRegion): r is Extract<LocatedRegion, { markerRow: n
  * the delivery path's stability signal, and a fingerprint computed over a different span than
  * the one the classifier judged would be a stability claim about the wrong rows — the sort of
  * divergence the render gate's whole design exists to make impossible.
+ *
+ * Exported for the conversation view's live card (Spec 2136, R6.3), which finds the input box this
+ * way when a turn starts and marks the turn's prompt above it; the gate's own use of it is unchanged.
+ * `lines`, `markerRow`, `endRow` and `cursorRow` index the viewport (from `top`, the buffer's
+ * `viewportY`).
  */
-function locateComposerRegion(term: HeadlessTerminal, rows: number, profile: GateProfile): LocatedRegion {
+export function locateComposerRegion(term: HeadlessTerminal, rows: number, profile: GateProfile): LocatedRegion {
   const buf = term.buffer.active;
   const lines = screenLines(term, rows);
   const top = buf.viewportY;

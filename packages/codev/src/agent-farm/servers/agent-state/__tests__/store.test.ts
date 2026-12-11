@@ -7,6 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { AgentLifecycleEvent } from '@cluesmith/codev-types';
 import {
   AgentStateStore,
+  AGENT_LIFECYCLE_EVENT,
   AGENT_STATE_CHANGED,
   MAX_FUTURE_SKEW_MS,
 } from '../store.js';
@@ -116,6 +117,39 @@ describe('AgentStateStore: event to activity', () => {
     expect(store.get(WS, ID)).toMatchObject({ activity: 'working', activitySince: NOW - 300, reportedAt: NOW - 200 });
     store.apply(WS, ID, event({ event: 'turn-ended', at: NOW - 100 }));
     expect(store.get(WS, ID)).toMatchObject({ activity: 'idle', activitySince: NOW - 100 });
+  });
+});
+
+describe('AgentStateStore: the turn\'s start (Spec 2136, R7.1)', () => {
+  it('is set by a turn start, kept through needs-input and back to working, and cleared at idle', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'session-started', at: NOW - 600 }));
+    expect(store.get(WS, ID)?.turnStartedAt).toBeNull();
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 500 }));
+    expect(store.get(WS, ID)?.turnStartedAt).toBe(NOW - 500);
+    store.apply(WS, ID, event({ event: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' }, at: NOW - 400 }));
+    store.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 300 }));
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'working', activitySince: NOW - 300, turnStartedAt: NOW - 500 });
+    store.apply(WS, ID, event({ event: 'turn-ended', at: NOW - 200 }));
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'idle', turnStartedAt: null });
+  });
+
+  it('is unknown for a turn whose start was not seen, and belongs to its session', () => {
+    const store = makeStore();
+    // Tower started mid-turn: working, with no turn start.
+    store.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 500 }));
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'working', turnStartedAt: null });
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 400 }));
+    // Another session's report does not inherit this session's turn.
+    store.apply(WS, ID, event({ event: 'tool-activity', sessionId: 's2', at: NOW - 300 }));
+    expect(store.get(WS, ID)?.turnStartedAt).toBeNull();
+  });
+
+  it('a new turn start while working starts a new turn', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 500 }));
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 400 }));
+    expect(store.get(WS, ID)).toMatchObject({ activitySince: NOW - 500, turnStartedAt: NOW - 400 });
   });
 });
 
@@ -281,5 +315,81 @@ describe('AgentStateStore: keys and drop', () => {
     ]);
     store.drop(WS, ID);
     expect(store.agents()).toEqual([{ workspacePath: '/other', agentId: 'main' }]);
+  });
+});
+
+describe('AgentStateStore: the session record and lifecycle notices (Spec 2136)', () => {
+  const RECORD = '/home/x/.claude/projects/-repo/s1.jsonl';
+
+  it('keeps a reported record for its session, through reports that carry none', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'session-started', record: RECORD, at: NOW - 300 }));
+    expect(store.get(WS, ID)?.record).toBe(RECORD);
+    store.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 200 }));
+    store.apply(WS, ID, event({ event: 'turn-ended', at: NOW - 100 }));
+    expect(store.get(WS, ID)?.record).toBe(RECORD);
+  });
+
+  it('replaces the record when a later report names another', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ record: RECORD, at: NOW - 300 }));
+    store.apply(WS, ID, event({ record: '/home/x/.claude/projects/-repo/moved.jsonl', at: NOW - 200 }));
+    expect(store.get(WS, ID)?.record).toBe('/home/x/.claude/projects/-repo/moved.jsonl');
+  });
+
+  it('clears the record when the session changes without one', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ record: RECORD, at: NOW - 300 }));
+    store.apply(WS, ID, event({ sessionId: 's2', event: 'session-started', at: NOW - 200 }));
+    expect(store.get(WS, ID)?.record).toBeNull();
+  });
+
+  it('holds no record for an agent whose reporter sends none', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event());
+    expect(store.get(WS, ID)?.record).toBeNull();
+  });
+
+  it('a record alone changes no served field', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ at: NOW - 300 }));
+    const listener = vi.fn();
+    store.on(AGENT_STATE_CHANGED, listener);
+    expect(store.apply(WS, ID, event({ record: RECORD, at: NOW - 300 }))).toBe('unchanged');
+    expect(store.get(WS, ID)?.record).toBe(RECORD);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('notifies every applied report, changed or not, with its event and session', () => {
+    const store = makeStore();
+    const notices = vi.fn();
+    store.on(AGENT_LIFECYCLE_EVENT, notices);
+    store.apply(WS, ID, event({ event: 'session-started', at: NOW - 300 }));
+    store.apply(WS, ID, event({ event: 'session-started', at: NOW - 300 }));
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 200 }));
+    expect(notices.mock.calls.map(([n]) => n)).toEqual([
+      { workspacePath: WS, agentId: ID, event: 'session-started', sessionId: 's1', outcome: 'changed' },
+      { workspacePath: WS, agentId: ID, event: 'session-started', sessionId: 's1', outcome: 'unchanged' },
+      { workspacePath: WS, agentId: ID, event: 'turn-started', sessionId: 's1', outcome: 'changed' },
+    ]);
+  });
+
+  it('notifies a claim-less turn end held by background work as unchanged', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 100 }));
+    const notices = vi.fn();
+    store.on(AGENT_LIFECYCLE_EVENT, notices);
+    store.apply(WS, ID, event({ event: 'turn-ended', at: NOW - 40 }));
+    expect(notices).toHaveBeenCalledWith(expect.objectContaining({ event: 'turn-ended', outcome: 'unchanged' }));
+  });
+
+  it('does not notify a stale or a future report', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ at: NOW - 100 }));
+    const notices = vi.fn();
+    store.on(AGENT_LIFECYCLE_EVENT, notices);
+    expect(store.apply(WS, ID, event({ at: NOW - 200 }))).toBe('stale');
+    expect(store.apply(WS, ID, event({ at: NOW + MAX_FUTURE_SKEW_MS + 1 }))).toBe('future');
+    expect(notices).not.toHaveBeenCalled();
   });
 });

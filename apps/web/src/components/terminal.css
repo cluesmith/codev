@@ -232,3 +232,146 @@
     min-height: 30px;
   }
 }
+
+/*
+ * Spec 2136: an agent's tab (AgentPane): the terminal, with the conversation view over the whole
+ * terminal area (the terminal and, on a phone, its virtual keys). The terminal keeps its size under
+ * the view (R2.6): the view is laid over it, never beside it.
+ */
+.agent-pane {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.agent-pane-terminal {
+  width: 100%;
+  height: 100%;
+}
+
+.agent-pane-terminal-covered {
+  filter: blur(3px);
+}
+
+.agent-pane-view {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+}
+
+/* Kept laid out while the terminal is shown, so the conversation keeps its scroll position. */
+.agent-pane-view-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.agent-pane-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(26, 26, 26, 0.85);
+  color: var(--text-secondary);
+}
+
+/* A session the view cannot read (R10.6, R11.2): laid over the terminal's top, so its size is kept. */
+.agent-pane-banner {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 26;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--conversation-error-text);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.agent-pane-banner p {
+  flex: 1 1 240px;
+  margin: 0;
+}
+
+.agent-pane-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The Conversation control in the floating terminal controls (R2.4). */
+.conversation-control {
+  position: relative;
+  display: flex;
+}
+
+.conversation-control-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.conversation-control-panel p {
+  margin: 0;
+}
+
+.conversation-control-switch {
+  display: flex;
+}
+
+.conversation-control-switch button,
+.conversation-control-action {
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.conversation-control-switch button + button {
+  border-left: 0;
+}
+
+.conversation-control-switch button[aria-pressed='true'] {
+  border-color: var(--conversation-prompt-edge);
+  background: var(--conversation-prompt-bg);
+}
+
+.conversation-control-action:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.conversation-control-error {
+  color: var(--conversation-error-text);
+}
+
+@media (pointer: coarse) {
+  .conversation-control-switch button,
+  .conversation-control-action {
+    min-height: 44px;
+  }
+}

@@ -25,7 +25,7 @@ import { TowerClient } from '../lib/tower-client.js';
 import { checkTower } from '../lib/tower-check.js';
 import { ARCHITECT_NAME_PATTERN, MAX_ARCHITECT_NAME_LENGTH } from '../utils/architect-name.js';
 import { MAX_MESSAGE_BYTES, messageLimitError } from '../utils/message-format.js';
-import { dialogOfDetail, formatVerdict, isUnverifiableVerdict, isUnverifiedScreen, NO_LIVE_PTY_WAIT, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { dialogOfDetail, formatVerdict, isUnverifiableVerdict, isUnverifiedScreen, NO_LIVE_PTY_WAIT, NO_INPUT_BOX_WORDS, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { parseAddress, MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
 import { MAX_REQUEST_BODY_BYTES, type RemoteSendAnswer } from '@cluesmith/codev-types';
 import { olderTowerError } from '../utils/older-tower.js';
@@ -753,6 +753,9 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
         // says it. It names the cause and the remedy, so it stands in for the warning below.
         if (result.recipientNote) {
           logger.warn(result.recipientNote);
+        } else if (result.noInputBox === true) {
+          // Issue #2214: no input box on its screen for a while; what Tower knows, and what to do.
+          logger.warn(`${NO_INPUT_BOX_WORDS}.`);
         } else if (dialogOfDetail(result.detail) !== null) {
           // Issue #2146: it waits for a person's choice at a Claude Code dialog; say what a key
           // sent there would do, so nobody sends one to "clear" it.

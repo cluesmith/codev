@@ -1,0 +1,734 @@
+/*
+ * The conversation view (Spec 2136). Every colour comes from the dashboard's custom properties
+ * (index.css, the --conversation-* ones added for the view), in the dashboard's one theme
+ * (Amendment A). One column: every item starts at the same left edge (R5.12); wide content
+ * (code, diffs, tables) scrolls sideways in its own box, never the page (R14.4).
+ */
+
+/* --- The view: header, options, list (R2.4, R5.6, R5.11) --- */
+
+.cv-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  background: var(--conversation-agent-bg);
+  color: var(--text-primary);
+}
+
+.cv-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.cv-switch {
+  display: flex;
+}
+
+.cv-switch .cv-control + .cv-control {
+  border-left: 0;
+}
+
+.cv-stream-status {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cv-menu {
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.cv-menu .cv-controls {
+  border-bottom: 0;
+}
+
+.cv-menu-note,
+.cv-menu-row {
+  margin: 0;
+  padding: 0 12px 8px;
+}
+
+.cv-menu-note {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cv-menu-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cv-menu-error {
+  color: var(--conversation-error-text);
+}
+
+/* The view's body, under its header (not `.cv-body`, an opened item's body). */
+.cv-view-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.cv-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* The view places the reader itself (anchoring.ts): the browser's own anchoring would fight it. */
+  overflow-anchor: none;
+}
+
+.cv-earlier {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 0;
+}
+
+.cv-new-below {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.cv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 0 12px;
+}
+
+/* --- Items --- */
+
+.cv-item {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 12px 6px 30px;
+  border-left: 3px solid transparent;
+  color: var(--text-primary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cv-look-prompt {
+  background: var(--conversation-prompt-bg);
+  border-left-color: var(--conversation-prompt-edge);
+}
+
+.cv-look-agent {
+  background: var(--conversation-agent-bg);
+}
+
+.cv-look-message {
+  background: var(--conversation-message-bg);
+  border-left-color: var(--conversation-message-edge);
+}
+
+.cv-look-error {
+  background: var(--conversation-error-bg);
+  border-left-color: var(--conversation-error-text);
+}
+
+.cv-look-quiet {
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+}
+
+/* A message carried inside the person's prompt. */
+.cv-inner-message {
+  margin: 4px 0;
+  padding: 2px 8px 2px 26px;
+  border-left: 3px solid var(--conversation-message-edge);
+  position: relative;
+}
+
+/* --- Folding --- */
+
+.cv-foldable {
+  min-width: 0;
+}
+
+.cv-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  /* The chevron sits in the item's left gutter, so the line's text starts where open text does. */
+  width: calc(100% + 22px);
+  margin-left: -22px;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cv-toggle:focus-visible,
+.cv-control:focus-visible,
+.cv-show-all:focus-visible,
+.cv-pre:focus-visible,
+.cv-md pre:focus-visible,
+.cv-md-table:focus-visible {
+  outline: 2px solid var(--conversation-link);
+  outline-offset: 1px;
+}
+
+.cv-chevron {
+  flex: 0 0 16px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.cv-summary {
+  display: flex;
+  /* Not grown: an error mark follows the line rather than the row's far edge. */
+  flex: 0 1 auto;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cv-line-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-item[data-kind='text'] .cv-line-label {
+  font-weight: normal;
+}
+
+.cv-line-detail {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * The architect's screenshot rulings (B1, B2): a message's sender or recipient and a sent message's
+ * verdict are never cut, only the text between them; and a message's line is in the replies'
+ * proportional type (monospace is for tool arguments and code).
+ */
+.cv-line-label.cv-line-kept,
+.cv-line-verdict {
+  flex: none;
+}
+
+.cv-line-verdict {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.cv-look-message .cv-line-detail {
+  font-family: inherit;
+}
+
+.cv-toggle.cv-error .cv-line-label,
+.cv-error-mark,
+.cv-error-text {
+  color: var(--conversation-error-text);
+}
+
+.cv-error-mark {
+  flex: none;
+  font-weight: 600;
+}
+
+/*
+ * An open reply's control: the chevron alone, in the gutter beside the text. It closes a long reply,
+ * so it is drawn as a control (ruling B4): a full-strength glyph on a visible 24 px target.
+ */
+.cv-toggle-icon {
+  position: absolute;
+  top: 4px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  justify-content: center;
+  align-items: center;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+}
+
+.cv-toggle-icon .cv-chevron {
+  flex: none;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.cv-toggle-icon:hover {
+  background: var(--bg-hover);
+}
+
+.cv-body {
+  min-width: 0;
+  padding: 2px 0;
+}
+
+/* --- Text --- */
+
+.cv-plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cv-note,
+.cv-quiet-line,
+.cv-time-line {
+  margin: 4px 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cv-quiet-line,
+.cv-time-line {
+  margin: 0;
+}
+
+/* What only the terminal has, with Open terminal beside it (R4.3, R4.4) */
+.cv-terminal-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 4px 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cv-terminal-note.cv-quiet-line {
+  margin: 0;
+}
+
+.cv-open-terminal {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.cv-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cv-divider::before,
+.cv-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border-color);
+}
+
+.cv-message-heading {
+  margin: 4px 0;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.cv-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 4px 0;
+}
+
+.cv-fields-row {
+  display: contents;
+}
+
+.cv-fields dt {
+  color: var(--text-secondary);
+}
+
+.cv-queued .cv-line-label {
+  margin-right: 6px;
+}
+
+/* --- The live card (R6) --- */
+
+.cv-live-mark {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cv-live-line {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cv-live-gap {
+  height: 0.6em;
+}
+
+.cv-live-box {
+  margin: 4px 0;
+}
+
+.cv-live-more {
+  margin-top: 6px;
+}
+
+.cv-live-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+  color: var(--text-secondary);
+}
+
+.cv-live:not(:has(.cv-live-text)) .cv-live-facts {
+  margin-top: 0;
+}
+
+/* --- Cards: the start-up card, "waiting in the terminal" (R10.3, R9.9) --- */
+
+.cv-card-text {
+  margin: 0 0 4px;
+}
+
+.cv-look-ask {
+  background: var(--conversation-ask-bg);
+  border-left-color: var(--conversation-ask-edge);
+}
+
+.cv-ask-tool {
+  font-weight: 600;
+}
+
+.cv-ask-summary {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--bg-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.95em;
+  overflow-wrap: anywhere;
+}
+
+/* --- The state line (R7.1), where step 2's box will be --- */
+
+.cv-state-line {
+  flex: none;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cv-state-working {
+  color: var(--text-primary);
+}
+
+.cv-state-needs-input {
+  color: var(--conversation-ask-text);
+}
+
+/* Read by a screen reader only: "Reply complete" (R14.1). */
+.cv-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --- Markdown (R5.4) --- */
+
+.cv-md {
+  min-width: 0;
+}
+
+.cv-md > :first-child {
+  margin-top: 0;
+}
+
+.cv-md > :last-child {
+  margin-bottom: 0;
+}
+
+.cv-md p,
+.cv-md ul,
+.cv-md ol,
+.cv-md blockquote,
+.cv-md pre,
+.cv-md .cv-md-table {
+  margin: 0.5em 0;
+}
+
+.cv-md h1,
+.cv-md h2,
+.cv-md h3,
+.cv-md h4,
+.cv-md h5,
+.cv-md h6 {
+  margin: 0.8em 0 0.4em;
+  line-height: 1.3;
+}
+
+.cv-md h1 { font-size: 1.4em; }
+.cv-md h2 { font-size: 1.25em; }
+.cv-md h3 { font-size: 1.1em; }
+.cv-md h4,
+.cv-md h5,
+.cv-md h6 { font-size: 1em; }
+
+.cv-md ul,
+.cv-md ol {
+  padding-left: 1.6em;
+}
+
+.cv-md blockquote {
+  padding-left: 10px;
+  border-left: 3px solid var(--border-color);
+  color: var(--text-secondary);
+}
+
+.cv-md hr {
+  margin: 1em 0;
+  border: 0;
+  border-top: 1px solid var(--border-color);
+}
+
+.cv-md code,
+.cv-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.95em;
+}
+
+.cv-md :not(pre) > code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--bg-secondary);
+}
+
+.cv-md a,
+.cv-item a {
+  color: var(--conversation-link);
+}
+
+.cv-md-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.cv-md table {
+  border-collapse: collapse;
+}
+
+.cv-md th,
+.cv-md td {
+  padding: 3px 8px;
+  border: 1px solid var(--border-color);
+  text-align: left;
+  vertical-align: top;
+}
+
+.cv-md th[align='center'],
+.cv-md td[align='center'] {
+  text-align: center;
+}
+
+.cv-md th[align='right'],
+.cv-md td[align='right'] {
+  text-align: right;
+}
+
+/* --- Preformatted text, diffs and fields (R5.5) --- */
+
+.cv-pre,
+.cv-md pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.cv-result-error .cv-pre,
+.cv-pre.cv-result-error {
+  border-left: 3px solid var(--conversation-error-text);
+}
+
+.cv-diff-added { color: var(--conversation-diff-added); }
+.cv-diff-removed { color: var(--conversation-diff-removed); }
+
+.cv-field {
+  min-width: 0;
+  margin: 6px 0;
+}
+
+.cv-field-label {
+  margin-bottom: 2px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cv-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cv-show-all {
+  margin: 4px 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--conversation-link);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.cv-todos,
+.cv-options {
+  list-style: none;
+}
+
+.cv-options {
+  padding-left: 12px;
+}
+
+.cv-todo {
+  display: flex;
+  gap: 6px;
+}
+
+.cv-todo-text .cv-plain,
+.cv-option-description.cv-plain {
+  margin: 0;
+}
+
+.cv-todo-state {
+  color: var(--text-secondary);
+}
+
+.cv-todo-completed .cv-todo-text {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+
+.cv-option-label {
+  font-weight: 600;
+}
+
+.cv-option-description {
+  color: var(--text-secondary);
+}
+
+/* --- The controls: the fold control and Hide messages (R5.3, R5.13) --- */
+
+.cv-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.cv-fold-control {
+  display: flex;
+}
+
+.cv-control {
+  padding: 4px 10px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cv-fold-control .cv-control + .cv-control {
+  border-left: 0;
+}
+
+.cv-control[aria-pressed='true'] {
+  border-color: var(--conversation-prompt-edge);
+  background: var(--conversation-prompt-bg);
+}
+
+/* --- The phone (R14.4): buttons at least 44 px high --- */
+
+@media (pointer: coarse) {
+  .cv-toggle,
+  .cv-control,
+  .cv-show-all {
+    min-height: 44px;
+  }
+
+  .cv-open-terminal {
+    padding: 4px 10px;
+  }
+
+  .cv-toggle {
+    align-items: center;
+  }
+
+  .cv-toggle-icon {
+    top: 0;
+    width: 26px;
+    height: 44px;
+  }
+
+  /* A one-line reply's row is as tall as its control, which so never reaches into the row below. */
+  .cv-item:has(.cv-toggle-icon) {
+    min-height: 44px;
+  }
+}
+
+/* --- Motion (R14.3) --- */
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-scroll,
+  .cv-scroll *,
+  .cv-controls * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

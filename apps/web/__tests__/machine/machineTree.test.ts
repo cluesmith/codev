@@ -127,6 +127,11 @@ describe('state mapping (R8)', () => {
     expect(atDialog).toMatchObject({ glyph: 'asking', word: 'Asking', ask: words, text: `Asking · ${words} · 4 min` });
   });
 
+  it('words an agent in whose terminal no input box is found as that, and as no dialog (Issue #2214)', () => {
+    const none = statusOf(served('needs-input', { source: 'tower', needsInput: { kind: 'dialog', screen: 'no-input-box' } }), null);
+    expect(none.ask).toBe('no input box found in its terminal for a while; look there, and press Esc if a panel is open');
+  });
+
   it('reads a stale working as idle', () => {
     expect(statusOf(served('working', { since: ago(HOUR) }), ago(20 * MIN))).toMatchObject({ word: 'Idle', since: ago(20 * MIN) });
   });

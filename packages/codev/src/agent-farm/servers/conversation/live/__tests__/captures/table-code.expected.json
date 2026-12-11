@@ -1,0 +1,32 @@
+{
+  "name": "table-code",
+  "claudeCode": "2.1.340",
+  "model": "haiku",
+  "cols": 110,
+  "rows": 40,
+  "prompt": "Do not use any tools. Write a short markdown note about three sorting algorithms: one paragraph of introduction, a markdown table comparing them (columns: name, average time, extra memory, stable), a fenced TypeScript code block of about 15 lines implementing insertion sort, and a closing paragraph.",
+  "enterAt": 405,
+  "endAt": 9129,
+  "states": [
+    {
+      "t": 627,
+      "activity": "working"
+    },
+    {
+      "t": 4102,
+      "activity": "idle"
+    }
+  ],
+  "blocks": [
+    {
+      "t": 540,
+      "kind": "prompt",
+      "text": "Do not use any tools. Write a short markdown note about three sorting algorithms: one paragraph of introduction, a markdown table comparing them (columns: name, average time, extra memory, stable), a fenced TypeScript code block of about 15 lines implementing insertion sort, and a closing paragraph."
+    },
+    {
+      "t": 4178,
+      "kind": "text",
+      "text": "Sorting algorithms differ mainly in how fast they run on typical inputs, how much extra memory they need, and whether they keep equal elements in their original order. Three common choices show the range well: insertion sort, which is simple and fast on small or nearly sorted data; merge sort, which guarantees good performance at the cost of extra space; and quicksort, which is usually the fastest in practice but has a poor worst case and is not stable in its usual form. The table below compares them, and the code block gives a complete insertion sort you can read through.\n\n| Name | Average time | Extra memory | Stable |\n|---|---|---|---|\n| Insertion sort | O(n²) | O(1) | Yes |\n| Merge sort | O(n log n) | O(n) | Yes |\n| Quicksort | O(n log n) | O(log n) | No |\n\n```typescript\nfunction insertionSort<T>(items: T[], compare: (a: T, b: T) => number): T[] {\n  const result = [...items];\n  for (let i = 1; i < result.length; i++) {\n    const current = result[i];\n    let j = i - 1;\n    // Shift larger elements one slot right until current's place is found.\n    while (j >= 0 && compare(result[j], current) > 0) {\n      result[j + 1] = result[j];\n      j--;\n    }\n    result[j + 1] = current;\n  }\n  return result;\n}\n\nconst numbers = insertionSort([5, 2, 9, 1], (a, b) => a - b);\nconsole.log(numbers); // [1, 2, 5, 9]\n```\n\nInsertion sort is the right tool when the input is small or already mostly ordered, because it does little work in that case and uses no extra memory. Its quadratic running time makes it a poor choice for large, random data, where merge sort or quicksort wins. Merge sort trades memory for predictable speed and stability, which is why it underlies many library sorts for objects. Quicksort is often the fastest in practice, but its worst case and its lack of stability are worth weighing before choosing it."
+    }
+  ]
+}

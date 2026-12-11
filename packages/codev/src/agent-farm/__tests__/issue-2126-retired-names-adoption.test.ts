@@ -33,6 +33,11 @@ import { setSwitch } from '../peer/switch.js';
 import type { VerifiedPeerRequest } from '../lib/tunnel-client.js';
 import { messagePayload } from './helpers/stand-in-relay.js';
 import { NO_READS } from './helpers/peer-read-fixtures.js';
+import { posixProcess } from '../../terminal/__tests__/census-fixtures.js';
+import { useHostPlatform } from '../../__tests__/helpers/host-platform.js';
+
+// POSIX fixtures (`ps` lines and their programs): the shellper identity reads them as POSIX on every host (#2201).
+useHostPlatform('linux');
 
 const T0 = Date.UTC(2026, 11, 8, 6, 0, 0, 0);
 const OLD = { [RETIRED_MACHINE_MANAGER_ENV]: '1' };
@@ -106,13 +111,13 @@ describe('the shellper of a Machine Manager that 4.0.0 started', () => {
     `/usr/bin/node /opt/codev/dist/terminal/shellper-main.js ${JSON.stringify({ command: 'claude', args: ['--session-id', 's'], cwd, env, socketPath: '/run/s.sock' })}`;
 
   it('is ours in the same home, with the 4.0.0 variable as with the new one', () => {
-    expect(isOwnMachineManagerShellper(shellper(OLD), { machineManagerHome: HOME })).toBe(true);
-    expect(isOwnMachineManagerShellper(shellper({ [MACHINE_MANAGER_ENV]: '1' }), { machineManagerHome: HOME })).toBe(true);
+    expect(isOwnMachineManagerShellper(posixProcess(shellper(OLD)), { machineManagerHome: HOME })).toBe(true);
+    expect(isOwnMachineManagerShellper(posixProcess(shellper({ [MACHINE_MANAGER_ENV]: '1' })), { machineManagerHome: HOME })).toBe(true);
   });
 
   it('is not ours in another directory, or with a value Tower never wrote', () => {
-    expect(isOwnMachineManagerShellper(shellper(OLD, '/Users/x/workspace'), { machineManagerHome: HOME })).toBe(false);
-    expect(isOwnMachineManagerShellper(shellper({ [RETIRED_MACHINE_MANAGER_ENV]: 'yes' }), { machineManagerHome: HOME })).toBe(false);
+    expect(isOwnMachineManagerShellper(posixProcess(shellper(OLD, '/Users/x/workspace')), { machineManagerHome: HOME })).toBe(false);
+    expect(isOwnMachineManagerShellper(posixProcess(shellper({ [RETIRED_MACHINE_MANAGER_ENV]: 'yes' })), { machineManagerHome: HOME })).toBe(false);
   });
 });
 

@@ -1,0 +1,42 @@
+{
+  "name": "read-between",
+  "claudeCode": "2.1.340",
+  "model": "haiku",
+  "cols": 110,
+  "rows": 40,
+  "prompt": "First write two sentences saying what you are about to do. Then use the Read tool to read src/fixture.ts. Then, with no further tool calls, write about 200 words explaining that file.",
+  "enterAt": 403,
+  "endAt": 10217,
+  "states": [
+    {
+      "t": 494,
+      "activity": "working"
+    },
+    {
+      "t": 5179,
+      "activity": "idle"
+    }
+  ],
+  "blocks": [
+    {
+      "t": 661,
+      "kind": "prompt",
+      "text": "First write two sentences saying what you are about to do. Then use the Read tool to read src/fixture.ts. Then, with no further tool calls, write about 200 words explaining that file."
+    },
+    {
+      "t": 2174,
+      "kind": "text",
+      "text": "I'm going to read src/fixture.ts with the Read tool so I can explain what it contains. After that I'll write a short explanation without making any more tool calls."
+    },
+    {
+      "t": 2174,
+      "kind": "tool_use",
+      "name": "Read"
+    },
+    {
+      "t": 5347,
+      "kind": "text",
+      "text": "The file src/fixture.ts is a very small TypeScript module with three lines of real code. It exports a constant named `fixture` set to the number 1, so any other file that imports it can read that value. It also exports a function named `double`, which takes a number parameter `n` and returns `n * 2`. The return type is declared as `number`, so the compiler will check that callers and the function body both work with numbers.\n\nBoth exports are marked with the `export` keyword, which makes them available to other modules through `import`. Nothing in the file performs side effects such as logging, network calls or file access; it only defines values and a pure function. That makes it easy to test, since calling `double(3)` always gives `6` with no setup required.\n\nGiven its name and contents, the file looks like a test fixture, a small known module used to check that tooling, imports or a test runner behave correctly. It is not part of any real application logic. If it is used that way, the constant `fixture` and the function `double` serve as predictable values a test can assert against. I read only this file and did not inspect how other files use it, so that role is an inference from the name and the code."
+    }
+  ]
+}

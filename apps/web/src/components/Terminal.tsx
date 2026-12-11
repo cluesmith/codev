@@ -42,6 +42,7 @@ function TerminalControls({
   xtermRef,
   connStatus,
   toolbarExtra,
+  conversationControl,
   onReconnect,
 }: {
   fitRef: React.RefObject<FitAddon | null>;
@@ -49,6 +50,7 @@ function TerminalControls({
   xtermRef: React.RefObject<XTerm | null>;
   connStatus: 'connected' | 'reconnecting' | 'disconnected';
   toolbarExtra?: React.ReactNode;
+  conversationControl?: React.ReactNode;
   onReconnect: () => void;
 }) {
   const handleRefresh = (e: React.PointerEvent) => {
@@ -91,6 +93,7 @@ function TerminalControls({
           <line x1="4" y1="13" x2="12" y2="13" />
         </svg>
       </button>
+      {conversationControl}
       <span
         className={`terminal-control-btn terminal-status-icon terminal-status-${connStatus}`}
         role="status"
@@ -149,6 +152,8 @@ interface TerminalProps {
   persistent?: boolean;
   /** Extra controls to render in the terminal toolbar (Bugfix #522) */
   toolbarExtra?: React.ReactNode;
+  /** Spec 2136 (R2.4): a Claude Code tab's Conversation control, drawn beside Refresh and Scroll to bottom. */
+  conversationControl?: React.ReactNode;
   /**
    * Called when the socket hits a permanent (session-unknown) close — the
    * session id is gone for good (#991). The parent re-fetches workspace state
@@ -165,10 +170,11 @@ interface TerminalProps {
    */
   allowImagePaste?: boolean;
   /**
-   * Another view lies over this terminal (Spec 2202): it keeps its box, but nobody sees it, so it
-   * counts as unseen, as a hidden tab does. It sends no size and takes none, to a Tower that holds
-   * sizes and to an older one alike; when the cover is lifted it reports its fit once, as a tab
-   * shown again does. Default `false`.
+   * Another view lies over this terminal (Spec 2202; the conversation view, Spec 2136 R2.6): it keeps
+   * its box, stays connected and receives output, but nobody sees it, so it counts as unseen, as a
+   * hidden tab does. It sends no size and takes none, to a Tower that holds sizes and to an older one
+   * alike, and is not fitted as its pane changes; when the cover is lifted it reports its fit once, as
+   * a tab shown again does. Default `false`.
    */
   covered?: boolean;
 }
@@ -256,7 +262,7 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
  * Terminal component — renders an xterm.js instance connected to the
  * node-pty backend via WebSocket using the hybrid binary protocol.
  */
-export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true, covered = false }: TerminalProps) {
+export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, conversationControl, onPermanentClose, allowImagePaste = true, covered = false }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -1147,7 +1153,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         if (fitRef.current) {
           fitRef.current.fit();
         }
-        sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
+        if (!coveredRef.current) sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
         return;
       }
       if (rc.disposed) return;
@@ -1248,7 +1254,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           {clipboardNote}
         </div>
       )}
-      <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} toolbarExtra={toolbarExtra} onReconnect={() => reconnectRef.current?.()} />
+      <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} toolbarExtra={toolbarExtra} conversationControl={conversationControl} onReconnect={() => reconnectRef.current?.()} />
       {isMobile && (
         <VirtualKeyboard wsRef={wsRef} modifierRef={modifierRef} onKeySent={handleVirtualKeySent} onKeyDropped={noteKeyDropped} />
       )}

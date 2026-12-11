@@ -75,6 +75,12 @@ const REFUSED_SEGMENT = '/__tower/';
  */
 export const CLIENT_CLOSED_REQUEST = 499;
 
+/**
+ * The status recorded for a request the test dropped on purpose (`dropAll`): its connection destroyed
+ * mid-answer, or refused while the drop lasts. No answer reaches the browser, as when a network fails.
+ */
+export const DROPPED_BY_TEST = 0;
+
 /** One request the stand-in received: its path as the browser sent it, and the status it answered. */
 export interface StandInRequest {
   method: string;
@@ -91,6 +97,26 @@ export interface PrefixStandIn {
   upgrades: string[];
   /** Every path refused: outside the prefix, or under `/__tower/`. */
   refused: string[];
+  /** The page's URL under another tower name this stand-in also serves (`towers`), on the same origin. */
+  baseOf(tower: string): string;
+  /**
+   * Drop every open HTTP request whose path (as the browser sent it) matches `path`, as a network
+   * failure does: its connection is destroyed with no answer, and recorded as {@link DROPPED_BY_TEST}.
+   * For `refuseMs` after, a new request matching it is dropped the same way. Other requests, the
+   * listener and every WebSocket are not touched. Resolves with how many open requests were dropped.
+   */
+  dropAll(path?: RegExp, refuseMs?: number): number;
+  /**
+   * Stop reading Tower's answer to every open HTTP request whose path matches `path`, and pass the
+   * browser nothing more of it, its connection left open: as a stalled tunnel stream, or a page that
+   * stopped reading, leaves Tower's side. `resume` reads on: what Tower sent meanwhile reaches the
+   * browser, and if Tower ended the answer before it was whole, the browser's connection is ended after
+   * it, as Codev Cloud's tunnel ends its stream (`tunnel-client.ts`). A reader that is not reading never
+   * learns the answer ended: that comes after the bytes still unread.
+   */
+  stallAll(path?: RegExp): { stalled: number; resume(): void };
+  /** Bytes of answers' bodies sent to the browser so far, over HTTP and WebSockets (SC1.8's budget). */
+  bytesSent(): number;
   close(): Promise<void>;
 }
 
@@ -103,6 +129,11 @@ export interface PrefixStandInOptions {
   host?: string;
   /** Stamp the tunnel client's marker on what it passes on, as Codev Cloud's tunnel does (default off). */
   tunnelMarker?: boolean;
+  /**
+   * More tower names served by the same stand-in, at `/t/<name>/`, all to the same Tower: one origin
+   * holding several Tower paths, as Codev Cloud's does (a page's storage is shared, its paths are not).
+   */
+  towers?: string[];
   /** The content policy every answer carries (default {@link CLOUD_CSP}). */
   csp?: string;
 }
@@ -110,16 +141,23 @@ export interface PrefixStandInOptions {
 /** Start the stand-in on a free loopback port. */
 export async function startPrefixStandIn(options: PrefixStandInOptions): Promise<PrefixStandIn> {
   const prefix = `/t/${options.tower}`;
+  const prefixes = [prefix, ...(options.towers ?? []).map(tower => `/t/${tower}`)];
   const upstreamHost = `localhost:${options.towerPort}`;
   const requests: StandInRequest[] = [];
   const upgrades: string[] = [];
   const refused: string[] = [];
   const sockets = new Set<net.Socket>();
+  /** HTTP requests being answered, by path, for `dropAll` and `stallAll`. */
+  const open = new Map<http.ServerResponse, { path: string; dropped: boolean; socket: net.Socket; answer: http.IncomingMessage | null }>();
+  let sent = 0;
+  /** While a drop lasts: the paths it refuses, until when. */
+  let refusing: { path: RegExp; until: number } | null = null;
 
   /** The Tower's path for a browser path, or null when the cloud would refuse it. */
   const towerPath = (path: string): string | null => {
-    if (!path.startsWith(`${prefix}/`)) return null;
-    const stripped = path.slice(prefix.length);
+    const under = prefixes.find(candidate => path.startsWith(`${candidate}/`));
+    if (under === undefined) return null;
+    const stripped = path.slice(under.length);
     return stripped.startsWith(REFUSED_SEGMENT) ? null : stripped;
   };
 
@@ -134,6 +172,14 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       res.end('refused by the prefix stand-in');
       return;
     }
+    if (refusing !== null && Date.now() < refusing.until && refusing.path.test(path)) {
+      requests.push({ method, path, status: DROPPED_BY_TEST });
+      req.socket.destroy();
+      return;
+    }
+    const held: { path: string; dropped: boolean; socket: net.Socket; answer: http.IncomingMessage | null } = { path, dropped: false, socket: req.socket, answer: null };
+    open.set(res, held);
+    res.on('close', () => open.delete(res));
     const headers: http.OutgoingHttpHeaders = { ...req.headers, host: upstreamHost };
     delete headers[TUNNEL_MARKER];
     if (options.tunnelMarker) headers[TUNNEL_MARKER] = '1';
@@ -151,10 +197,22 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
         'content-security-policy': options.csp ?? CLOUD_CSP,
         'x-frame-options': 'SAMEORIGIN',
       });
+      answer.on('data', (chunk: Buffer) => { sent += chunk.length; });
+      // Tower ended its answer before it was whole: so is the browser's, as the tunnel does.
+      answer.on('error', () => {});
+      answer.on('close', () => {
+        if (!answer.complete && !res.destroyed) res.destroy();
+      });
+      held.answer = answer;
       answer.pipe(res);
     });
     let browserLeft = false;
     upstream.on('error', () => {
+      // Dropped by the test: recorded as such, never as the browser's doing or a proxy failure.
+      if (held.dropped) {
+        requests.push({ method, path, status: DROPPED_BY_TEST });
+        return;
+      }
       // Destroyed below because the browser left first: that request was abandoned, not failed.
       if (browserLeft) {
         requests.push({ method, path, status: CLIENT_CLOSED_REQUEST });
@@ -196,6 +254,7 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       if (options.tunnelMarker) lines.push(`${TUNNEL_MARKER}: 1`);
       upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
       if (head.length > 0) upstream.write(head);
+      upstream.on('data', (chunk: Buffer) => { sent += chunk.length; });
       upstream.pipe(client);
       client.pipe(upstream);
     });
@@ -208,11 +267,43 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
 
+  const origin = `http://${options.host ?? 'localhost'}:${port}`;
   return {
-    base: `http://${options.host ?? 'localhost'}:${port}${prefix}/`,
+    base: `${origin}${prefix}/`,
     requests,
     upgrades,
     refused,
+    baseOf: (tower: string) => {
+      if (!prefixes.includes(`/t/${tower}`)) throw new Error(`the stand-in does not serve tower ${tower}`);
+      return `${origin}/t/${tower}/`;
+    },
+    dropAll: (path: RegExp = /./, refuseMs = 0) => {
+      let dropped = 0;
+      for (const held of open.values()) {
+        if (!path.test(held.path)) continue;
+        held.dropped = true;
+        held.socket.destroy();
+        dropped += 1;
+      }
+      refusing = refuseMs > 0 ? { path, until: Date.now() + refuseMs } : null;
+      return dropped;
+    },
+    stallAll: (path: RegExp = /./) => {
+      const stalled: Array<{ res: http.ServerResponse; answer: http.IncomingMessage }> = [];
+      for (const [res, held] of open) {
+        if (!path.test(held.path) || held.answer === null) continue;
+        held.answer.unpipe(res);
+        held.answer.pause();
+        stalled.push({ res, answer: held.answer });
+      }
+      return {
+        stalled: stalled.length,
+        resume: () => {
+          for (const { res, answer } of stalled) if (!res.destroyed) answer.pipe(res);
+        },
+      };
+    },
+    bytesSent: () => sent,
     close: () => new Promise<void>((resolve) => {
       for (const socket of sockets) socket.destroy();
       server.close(() => resolve());

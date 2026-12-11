@@ -1148,6 +1148,19 @@ describe('tower-routes', () => {
       }));
     });
 
+    it('asks a proxy between Tower and the browser neither to compress nor to hold the stream', async () => {
+      const ctx = makeCtx();
+      const req = makeReq('GET', '/api/events');
+      const { res } = makeRes();
+
+      await handleRequest(req, res, ctx);
+
+      expect(res.writeHead).toHaveBeenCalledWith(200, expect.objectContaining({
+        'Cache-Control': 'no-cache, no-transform',
+        'X-Accel-Buffering': 'no',
+      }));
+    });
+
     it('removes SSE client on close', async () => {
       const ctx = makeCtx();
       const req = makeReq('GET', '/api/events');

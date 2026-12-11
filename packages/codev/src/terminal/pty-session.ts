@@ -156,6 +156,13 @@ export interface PtySessionInfo {
    * `afx refresh` uses this to avoid typing into a terminal that is still working.
    */
   lastDataAt: number;
+  /**
+   * Spec 2136 (SC1.3): how many resizes have reached the process since Tower made this session —
+   * every one that landed (`applyGeometry`): a viewer's, the re-assertion on re-attach, and
+   * #2164's repaint nudge (its shrink and its restore) alike. A resize that did not land is not
+   * counted. The conversation view's switch must never move it.
+   */
+  resizeCount: number;
 }
 
 /**
@@ -313,6 +320,8 @@ export class PtySession extends EventEmitter {
   // the constructor's own defaults, which would immediately overwrite the geometry just
   // adopted from the shellper — trading a measurement back for the memory it corrected.
   private resizePending = false;
+  /** Resizes committed (Spec 2136, `PtySessionInfo.resizeCount`). */
+  private committedResizes = 0;
   // Issue #2164: may {@link nudgeRepaint} still run for this attach? Armed by an adopting
   // `attachShellper`, spent by the gate reading a composer on the mirror (`noteComposerShown`)
   // or by the nudge itself (once per attach). Not by output (Issue #2199): an idle app's status
@@ -519,6 +528,9 @@ export class PtySession extends EventEmitter {
     const screenSeed = options.mirrorSeed ?? replayData;
     if (screenSeed.length > 0) {
       this.feedGateScreen(screenSeed.toString('utf-8'));
+      // Spec 2136 (R6.2): a seed may leave the mirror torn, so the conversation view's live card
+      // drops any turn mark set before it.
+      this._gateScreen?.markSeeded();
     }
     // Issue #2164: an adopted session's mirror holds only what the replay could rebuild, which
     // for an idle full-screen app may be no current frame at all. Until the gate has read a
@@ -944,6 +956,7 @@ export class PtySession extends EventEmitter {
     }
     if (!applied) return false;
 
+    this.committedResizes += 1;
     this.cols = cols;
     this.rows = rows;
     // Keep the gate mirror at the live geometry (Spec 1313) so the classified screen wraps
@@ -1414,6 +1427,7 @@ export class PtySession extends EventEmitter {
       persistent: this._shellperBacked,
       lastDataAt: this._lastDataAt,
       writable: this.writable,
+      resizeCount: this.committedResizes,
     };
   }
 

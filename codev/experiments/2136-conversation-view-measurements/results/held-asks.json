@@ -1,0 +1,814 @@
+{
+ "note": "Runs 3 and 4 (Claude Code 2.1.340, --model haiku, scratch Tower :14337). Times are ms since each probe started. Hold-hook events come from the hook itself (hold-hook.cjs); record entries are summarised to kind only, except Claude Code's fixed marker strings.",
+ "run3": {
+  "marks": {
+   "aEnter": 6548,
+   "aQueue": 8451,
+   "aUp": 9653,
+   "aClear": 10453,
+   "aIdle": 29656,
+   "bEnter": 30057,
+   "bHookStart": 31165,
+   "bEsc": 35166,
+   "bIdle": 40733,
+   "cEnter": 42135,
+   "cHookStart": 43448,
+   "cReleased": 49370,
+   "cIdle": 59106,
+   "dEnter": 59507,
+   "dHookStart": 60721,
+   "dReleased": 66747,
+   "dIdle": 74275
+  },
+  "holds": [
+   {
+    "at": 31088,
+    "e": "start",
+    "hook": "PermissionRequest",
+    "tool": "Bash",
+    "holdMs": 120000
+   },
+   {
+    "at": 35252,
+    "e": "signal",
+    "sig": "SIGTERM",
+    "heldMs": 4171
+   },
+   {
+    "at": 35252,
+    "e": "exit",
+    "code": 0,
+    "heldMs": 4171
+   },
+   {
+    "at": 43347,
+    "e": "start",
+    "hook": "PreToolUse",
+    "tool": "AskUserQuestion",
+    "holdMs": 6000
+   },
+   {
+    "at": 49349,
+    "e": "released",
+    "heldMs": 6008
+   },
+   {
+    "at": 49350,
+    "e": "exit",
+    "code": 0,
+    "heldMs": 6009
+   },
+   {
+    "at": 49424,
+    "e": "start",
+    "hook": "PermissionRequest",
+    "tool": "AskUserQuestion",
+    "holdMs": 6000
+   },
+   {
+    "at": 55425,
+    "e": "released",
+    "heldMs": 6008
+   },
+   {
+    "at": 55426,
+    "e": "exit",
+    "code": 0,
+    "heldMs": 6009
+   },
+   {
+    "at": 60644,
+    "e": "start",
+    "hook": "PermissionRequest",
+    "tool": "Bash",
+    "holdMs": 6000
+   },
+   {
+    "at": 66646,
+    "e": "released",
+    "heldMs": 6008
+   },
+   {
+    "at": 66646,
+    "e": "exit",
+    "code": 0,
+    "heldMs": 6008
+   }
+  ],
+  "record": [
+   {
+    "t": 6593,
+    "type": "mode"
+   },
+   {
+    "t": 6593,
+    "type": "permission-mode"
+   },
+   {
+    "t": 6593,
+    "type": "session-owner"
+   },
+   {
+    "t": 6593,
+    "type": "atis-latch"
+   },
+   {
+    "t": 6593,
+    "type": "api-request-route"
+   },
+   {
+    "t": 6696,
+    "type": "file-history-snapshot"
+   },
+   {
+    "t": 6696,
+    "type": "user",
+    "content": [
+     {
+      "type": "string"
+     }
+    ]
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "attachment"
+   },
+   {
+    "t": 6696,
+    "type": "data-flow-records"
+   },
+   {
+    "t": 6696,
+    "type": "api-request-shape"
+   },
+   {
+    "t": 6697,
+    "type": "api-request-blob"
+   },
+   {
+    "t": 6697,
+    "type": "api-request-blob"
+   },
+   {
+    "t": 6697,
+    "type": "api-request"
+   },
+   {
+    "t": 6697,
+    "type": "last-prompt"
+   },
+   {
+    "t": 6697,
+    "type": "mode"
+   },
+   {
+    "t": 6697,
+    "type": "permission-mode"
+   },
+   {
+    "t": 6697,
+    "type": "session-owner"
+   },
+   {
+    "t": 6697,
+    "type": "atis-latch"
+   },
+   {
+    "t": 6697,
+    "type": "api-request-route"
+   },
+   {
+    "t": 7008,
+    "type": "ai-title"
+   },
+   {
+    "t": 8558,
+    "type": "data-flow-records"
+   },
+   {
+    "t": 8558,
+    "type": "queue-operation",
+    "operation": "enqueue"
+   },
+   {
+    "t": 9770,
+    "type": "queue-operation",
+    "operation": "popAll"
+   },
+   {
+    "t": 22434,
+    "type": "assistant",
+    "content": [
+     {
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "t": 22434,
+    "type": "assistant",
+    "content": [
+     {
+      "type": "text"
+     }
+    ]
+   },
+   {
+    "t": 22434,
+    "type": "attachment"
+   },
+   {
+    "t": 22434,
+    "type": "system",
+    "subtype": "stop_hook_summary"
+   },
+   {
+    "t": 22434,
+    "type": "system",
+    "subtype": "turn_duration"
+   },
+   {
+    "t": 22434,
+    "type": "last-prompt"
+   },
+   {
+    "t": 22434,
+    "type": "ai-title"
+   },
+   {
+    "t": 22434,
+    "type": "mode"
+   },
+   {
+    "t": 22434,
+    "type": "permission-mode"
+   },
+   {
+    "t": 22434,
+    "type": "session-owner"
+   },
+   {
+    "t": 22434,
+    "type": "atis-latch"
+   },
+   {
+    "t": 22434,
+    "type": "api-request-route"
+   },
+   {
+    "t": 30176,
+    "type": "file-history-snapshot"
+   },
+   {
+    "t": 30176,
+    "type": "user",
+    "content": [
+     {
+      "type": "string"
+     }
+    ]
+   },
+   {
+    "t": 30176,
+    "type": "attachment"
+   },
+   {
+    "t": 30176,
+    "type": "api-request-blob"
+   },
+   {
+    "t": 30176,
+    "type": "api-request"
+   },
+   {
+    "t": 35371,
+    "type": "tools-used"
+   },
+   {
+    "t": 35371,
+    "type": "data-flow-records"
+   },
+   {
+    "t": 35371,
+    "type": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "name": "Bash"
+     }
+    ]
+   },
+   {
+    "t": 35371,
+    "type": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "is_error": true,
+      "marker": "The user doesn't want to proceed with this tool use. The too"
+     }
+    ]
+   },
+   {
+    "t": 35371,
+    "type": "user",
+    "content": [
+     {
+      "type": "text",
+      "marker": "[Request interrupted by user for tool use]"
+     }
+    ]
+   },
+   {
+    "t": 42254,
+    "type": "file-history-snapshot"
+   },
+   {
+    "t": 42254,
+    "type": "user",
+    "content": [
+     {
+      "type": "string"
+     }
+    ]
+   },
+   {
+    "t": 42254,
+    "type": "attachment"
+   },
+   {
+    "t": 42254,
+    "type": "api-request-blob"
+   },
+   {
+    "t": 42254,
+    "type": "api-request"
+   },
+   {
+    "t": 49482,
+    "type": "tools-used"
+   },
+   {
+    "t": 49482,
+    "type": "data-flow-records"
+   },
+   {
+    "t": 49482,
+    "type": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "name": "AskUserQuestion"
+     }
+    ]
+   },
+   {
+    "t": 51991,
+    "type": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "marker": "Your questions have been answered: \u2026"
+     }
+    ]
+   },
+   {
+    "t": 51991,
+    "type": "attachment"
+   },
+   {
+    "t": 51991,
+    "type": "api-request-blob"
+   },
+   {
+    "t": 51991,
+    "type": "api-request"
+   },
+   {
+    "t": 53601,
+    "type": "data-flow-records"
+   },
+   {
+    "t": 53601,
+    "type": "assistant",
+    "content": [
+     {
+      "type": "text"
+     }
+    ]
+   },
+   {
+    "t": 53601,
+    "type": "system",
+    "subtype": "stop_hook_summary"
+   },
+   {
+    "t": 53601,
+    "type": "system",
+    "subtype": "turn_duration"
+   },
+   {
+    "t": 59622,
+    "type": "file-history-snapshot"
+   },
+   {
+    "t": 59622,
+    "type": "data-flow-records"
+   },
+   {
+    "t": 59622,
+    "type": "user",
+    "content": [
+     {
+      "type": "string"
+     }
+    ]
+   },
+   {
+    "t": 59622,
+    "type": "attachment"
+   },
+   {
+    "t": 59622,
+    "type": "api-request"
+   },
+   {
+    "t": 60707,
+    "type": "data-flow-records"
+   },
+   {
+    "t": 60707,
+    "type": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "name": "Bash"
+     }
+    ]
+   },
+   {
+    "t": 69448,
+    "type": "file-history-snapshot"
+   },
+   {
+    "t": 69448,
+    "type": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "is_error": false
+     }
+    ]
+   },
+   {
+    "t": 69448,
+    "type": "attachment"
+   },
+   {
+    "t": 69448,
+    "type": "api-request-blob"
+   },
+   {
+    "t": 69448,
+    "type": "api-request"
+   },
+   {
+    "t": 70146,
+    "type": "data-flow-records"
+   },
+   {
+    "t": 70146,
+    "type": "assistant",
+    "content": [
+     {
+      "type": "text"
+     }
+    ]
+   },
+   {
+    "t": 70146,
+    "type": "system",
+    "subtype": "stop_hook_summary"
+   },
+   {
+    "t": 70146,
+    "type": "system",
+    "subtype": "turn_duration"
+   },
+   {
+    "t": 70146,
+    "type": "last-prompt"
+   },
+   {
+    "t": 70146,
+    "type": "ai-title"
+   },
+   {
+    "t": 70146,
+    "type": "mode"
+   },
+   {
+    "t": 70146,
+    "type": "permission-mode"
+   },
+   {
+    "t": 70146,
+    "type": "session-owner"
+   },
+   {
+    "t": 70146,
+    "type": "atis-latch"
+   },
+   {
+    "t": 70146,
+    "type": "api-request-route"
+   }
+  ]
+ },
+ "run4": {
+  "marks": {
+   "eEnter": 3442,
+   "eHookStart": 4453,
+   "eTerminalYes": 5956,
+   "eHookExit": 12495,
+   "eIdle": 15061,
+   "fEnter": 16464,
+   "fHookStart": 17773,
+   "fReleased": 19774,
+   "fIdle": 26649
+  },
+  "holds": [
+   {
+    "at": 4412,
+    "e": "start",
+    "hook": "PermissionRequest",
+    "tool": "Bash",
+    "holdMs": 8000
+   },
+   {
+    "at": 12412,
+    "e": "released",
+    "heldMs": 8007,
+    "printed": "deny"
+   },
+   {
+    "at": 12413,
+    "e": "exit",
+    "code": 0,
+    "heldMs": 8008
+   },
+   {
+    "at": 17609,
+    "e": "start",
+    "hook": "PreToolUse",
+    "tool": "AskUserQuestion",
+    "holdMs": 0
+   },
+   {
+    "at": 17610,
+    "e": "released",
+    "heldMs": 7,
+    "printed": null
+   },
+   {
+    "at": 17610,
+    "e": "exit",
+    "code": 0,
+    "heldMs": 7
+   },
+   {
+    "at": 17682,
+    "e": "start",
+    "hook": "PermissionRequest",
+    "tool": "AskUserQuestion",
+    "holdMs": 4000
+   },
+   {
+    "at": 21683,
+    "e": "released",
+    "heldMs": 4007,
+    "printed": "allow"
+   },
+   {
+    "at": 21684,
+    "e": "exit",
+    "code": 0,
+    "heldMs": 4008
+   }
+  ],
+  "record": [
+   {
+    "t": 3560,
+    "type": "file-history-snapshot"
+   },
+   {
+    "t": 3560,
+    "type": "user",
+    "content": [
+     {
+      "type": "string"
+     }
+    ]
+   },
+   {
+    "t": 3560,
+    "type": "attachment"
+   },
+   {
+    "t": 3560,
+    "type": "api-request"
+   },
+   {
+    "t": 6127,
+    "type": "file-history-snapshot"
+   },
+   {
+    "t": 6127,
+    "type": "data-flow-records"
+   },
+   {
+    "t": 6127,
+    "type": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "name": "Bash"
+     }
+    ]
+   },
+   {
+    "t": 6127,
+    "type": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "is_error": false
+     }
+    ]
+   },
+   {
+    "t": 6127,
+    "type": "attachment"
+   },
+   {
+    "t": 6127,
+    "type": "api-request"
+   },
+   {
+    "t": 6952,
+    "type": "data-flow-records"
+   },
+   {
+    "t": 6952,
+    "type": "assistant",
+    "content": [
+     {
+      "type": "text"
+     }
+    ]
+   },
+   {
+    "t": 6952,
+    "type": "system",
+    "subtype": "stop_hook_summary"
+   },
+   {
+    "t": 6952,
+    "type": "system",
+    "subtype": "turn_duration"
+   },
+   {
+    "t": 16587,
+    "type": "file-history-snapshot"
+   },
+   {
+    "t": 16587,
+    "type": "user",
+    "content": [
+     {
+      "type": "string"
+     }
+    ]
+   },
+   {
+    "t": 16587,
+    "type": "attachment"
+   },
+   {
+    "t": 16587,
+    "type": "api-request"
+   },
+   {
+    "t": 17723,
+    "type": "data-flow-records"
+   },
+   {
+    "t": 17723,
+    "type": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "name": "AskUserQuestion"
+     }
+    ]
+   },
+   {
+    "t": 21803,
+    "type": "attachment"
+   },
+   {
+    "t": 21803,
+    "type": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "marker": "Your questions have been answered: \u2026"
+     }
+    ]
+   },
+   {
+    "t": 21803,
+    "type": "attachment"
+   },
+   {
+    "t": 21803,
+    "type": "api-request-blob"
+   },
+   {
+    "t": 21803,
+    "type": "api-request"
+   },
+   {
+    "t": 22604,
+    "type": "data-flow-records"
+   },
+   {
+    "t": 22604,
+    "type": "assistant",
+    "content": [
+     {
+      "type": "text"
+     }
+    ]
+   },
+   {
+    "t": 22604,
+    "type": "system",
+    "subtype": "stop_hook_summary"
+   },
+   {
+    "t": 22604,
+    "type": "system",
+    "subtype": "turn_duration"
+   }
+  ]
+ }
+}
