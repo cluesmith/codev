@@ -12,9 +12,14 @@
  *
  * Announced politely: new items (the list is a polite log) and "Reply complete" when a formatted reply
  * replaces its live card; the live card's own updates are not (R14.1).
+ *
+ * Given its terminal's link (Spec 2141), the view keeps a line channel on it for the box: it asks the
+ * terminal's Tower whether it takes lines, and `data-lines` on the view says what it answered.
  */
 
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { TerminalLink } from '../components/terminalLink.js';
+import { LineChannel, type LineChannelSnapshot } from './input/lineChannel.js';
 import { ConversationControls, ConversationList } from './ConversationList.js';
 import { buildConversation } from './model/items.js';
 import { ScrollKeeper } from './ScrollKeeper.js';
@@ -45,10 +50,13 @@ export interface ConversationViewProps {
   onSwitch(mode: TabMode): void;
   /** Tower said the view is not offered for this terminal, or could not read its record (R11.2). */
   onHandedBack(reason: HandedBack, misfit: MisfitDetail | null): void;
+  /** The terminal's connection, lent for the box's lines (Spec 2141). */
+  link?: TerminalLink;
 }
 
 const NO_FEED = (): (() => void) => () => {};
 const EMPTY: FeedSnapshot | null = null;
+const NO_LINES: LineChannelSnapshot | null = null;
 
 /** The header's few words for a stream that is not live. */
 function streamWords(snapshot: FeedSnapshot, now: number): string {
@@ -74,9 +82,10 @@ export function versionNote(snapshot: Pick<FeedSnapshot, 'version' | 'verified'>
   return `Not yet checked against Claude Code ${snapshot.version}`;
 }
 
-export default function ConversationView({ terminalId, pane, shown, onSwitch, onHandedBack }: ConversationViewProps) {
+export default function ConversationView({ terminalId, pane, shown, onSwitch, onHandedBack, link }: ConversationViewProps) {
   const streams = conversationStreams();
   const [feed, setFeed] = useState<ConversationFeed | null>(null);
+  const lines = useLineChannel(link);
 
   useEffect(() => {
     const held = streams.acquire(terminalId);
@@ -106,8 +115,24 @@ export default function ConversationView({ terminalId, pane, shown, onSwitch, on
       snapshot={snapshot}
       shown={shown}
       onSwitch={onSwitch}
+      lines={lines}
     />
   );
+}
+
+/** The line channel on the terminal's link while the view has one, and what it says. */
+function useLineChannel(link: TerminalLink | undefined): LineChannelSnapshot | null {
+  const [channel, setChannel] = useState<LineChannel | null>(null);
+  useEffect(() => {
+    if (link === undefined) return;
+    const made = new LineChannel(link);
+    setChannel(made);
+    return () => {
+      made.dispose();
+      setChannel(null);
+    };
+  }, [link]);
+  return useSyncExternalStore(channel?.subscribe ?? NO_FEED, channel?.snapshot ?? (() => NO_LINES));
 }
 
 interface FeedViewProps {
@@ -115,9 +140,10 @@ interface FeedViewProps {
   snapshot: FeedSnapshot;
   shown: boolean;
   onSwitch(mode: TabMode): void;
+  lines: LineChannelSnapshot | null;
 }
 
-function FeedView({ feed, snapshot, shown, onSwitch }: FeedViewProps) {
+function FeedView({ feed, snapshot, shown, onSwitch, lines }: FeedViewProps) {
   const prefs = useConversationPrefs();
   const model = useMemo(() => buildConversation(snapshot.entries), [snapshot.entries]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -143,6 +169,7 @@ function FeedView({ feed, snapshot, shown, onSwitch }: FeedViewProps) {
       data-entries={snapshot.entries.length}
       data-newest={newest}
       data-record-found={snapshot.recordFound === null ? undefined : String(snapshot.recordFound)}
+      data-lines={lines?.readiness}
     >
       <div className="cv-header">
         <span className="cv-stream-status" role="status">{words}</span>

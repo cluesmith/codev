@@ -29,6 +29,7 @@ import {
   type Space,
 } from '../lib/terminal-sizing.js';
 import { SizeLine, type SizeLineState } from './SizeLine.js';
+import { isLinkFrame, type LinkConnection, type LinkPort, type TerminalLink } from './terminalLink.js';
 
 /**
  * Floating controls overlay for terminal windows — refresh (the program draws its
@@ -169,6 +170,13 @@ interface TerminalProps {
    * a tab shown again does. Default `false`.
    */
   covered?: boolean;
+  /**
+   * The conversation view's box borrows this terminal's connection (Spec 2141, R13.7): the terminal
+   * lends it to the link, hands the link the frames that answer the box and the connection's state,
+   * and connects afresh when the link asks. Giving a link to a mounted terminal, or taking it away,
+   * neither remounts nor reconnects it. Without one, nothing changes.
+   */
+  link?: TerminalLink;
 }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'];
@@ -254,7 +262,7 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
  * Terminal component — renders an xterm.js instance connected to the
  * node-pty backend via WebSocket using the hybrid binary protocol.
  */
-export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true, covered = false }: TerminalProps) {
+export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true, covered = false, link }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -303,6 +311,14 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     coveredRef.current = covered;
     coverChangedRef.current?.();
   }, [covered]);
+  // Spec 2141: the link the connection is lent to, read by the connection's handlers, and how a new
+  // one is lent the connection there is (set by the connection's effect).
+  const linkRef = useRef(link);
+  const lendRef = useRef<((next: TerminalLink | undefined) => void) | null>(null);
+  useEffect(() => {
+    linkRef.current = link;
+    lendRef.current?.(link);
+  }, [link]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -736,6 +752,23 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     const MAX_ATTEMPTS = 6;
     const backoff = new BackoffController({ maxAttempts: MAX_ATTEMPTS });
 
+    // Spec 2141: the link this connection is lent to, if any, and the connection's state for it.
+    let linkConnection: LinkConnection = 'connecting';
+    let lentTo: TerminalLink | null = null;
+    let releaseLink: (() => void) | null = null;
+    const reportToLink = (next: LinkConnection) => {
+      linkConnection = next;
+      lentTo?.report(next);
+    };
+    /** Lend the connection to `next`, taking it back from the link it was lent to. */
+    const lendTo = (next: TerminalLink | undefined) => {
+      if ((next ?? null) === lentTo) return;
+      releaseLink?.();
+      releaseLink = null;
+      lentTo = next ?? null;
+      if (lentTo !== null) releaseLink = lentTo.lend(linkPort, linkConnection);
+    };
+
     const filterDA = (text: string): string => {
       text = text.replace(/\x1b\[[\?>][\d;]*c/g, '');
       text = text.replace(/\[[\?>][\d;]*c/g, '');
@@ -759,6 +792,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       const ws = protocols ? new WebSocket(wsUrl, protocols) : new WebSocket(wsUrl);
       ws.binaryType = 'arraybuffer';
       wsRef.current = ws;
+      reportToLink('connecting');
 
       // Reset DA filter state, escape buffer, and scroll controller for this
       // connection. On reconnection, the controller needs to return to
@@ -859,6 +893,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           else sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
           sizing.seen = true;
         }
+        reportToLink('open');
       };
 
       ws.onmessage = (event) => {
@@ -890,7 +925,10 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           // Parse control frames for seq updates (Bugfix #442)
           try {
             const msg = JSON.parse(new TextDecoder().decode(payload));
-            if (msg.type === 'seq' && typeof msg.payload?.seq === 'number') {
+            if (isLinkFrame(msg)) {
+              // An answer to the conversation view's box (Spec 2141): its link's, not the terminal's.
+              lentTo?.receive(msg);
+            } else if (msg.type === 'seq' && typeof msg.payload?.seq === 'number') {
               rc.lastSeq = msg.payload.seq;
             } else if (msg.type === 'size' && isTerminalSizePayload(msg.payload)) {
               // Spec 2202: the real size and who holds it. Before the replay ends it only says
@@ -934,6 +972,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           // 'reconnecting' and defer the give-up message so a successful heal
           // doesn't flash "session no longer exists".
           setConnStatus('reconnecting');
+          reportToLink('waiting');
           onPermanentClose?.();
           if (!rc.recoveryTimer) {
             rc.recoveryTimer = setTimeout(() => {
@@ -942,6 +981,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
               // No successor arrived in the grace window — the session really
               // is gone. Surface the give-up message and the refresh affordance.
               setConnStatus('disconnected');
+              reportToLink('down');
               term.write('\r\n\x1b[31m[Codev: This terminal session no longer exists. Press the refresh button to reconnect.]\x1b[0m\r\n');
             }, PERMANENT_RECOVERY_MS);
           }
@@ -950,11 +990,13 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
 
         if (backoff.recordFailure() === 'give-up') {
           setConnStatus('disconnected');
+          reportToLink('down');
           return;
         }
 
         // Start reconnection — status icon in toolbar handles visual feedback
         setConnStatus('reconnecting');
+        reportToLink('waiting');
 
         const delay = backoff.nextDelayMs();
         rc.timer = setTimeout(() => {
@@ -966,6 +1008,45 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       ws.onerror = () => {
         // onerror is always followed by onclose — reconnect logic is in onclose
       };
+    };
+
+    /**
+     * Connect again now, from a fresh budget of retries (#961): Refresh on a connection that is not
+     * open, and the link's `reconnect` (Spec 2141). A socket still opening, or one dropped as stale,
+     * is let go first, its handlers removed so that its close schedules no retry: one socket at a time.
+     */
+    const connectAfresh = () => {
+      if (rc.disposed) return;
+      const old = wsRef.current;
+      if (old) {
+        old.onopen = null;
+        old.onmessage = null;
+        old.onclose = null;
+        old.onerror = null;
+        if (old.readyState === WebSocket.CONNECTING || old.readyState === WebSocket.OPEN) old.close();
+      }
+      if (rc.timer) {
+        clearTimeout(rc.timer);
+        rc.timer = null;
+      }
+      backoff.reset();
+      connect(rc.lastSeq || undefined);
+    };
+
+    // Spec 2141: the connection as lent to the conversation view's box: frames sent on it, a fresh
+    // connection when the box asks for one, and the connection's state as the link last heard it.
+    const linkPort: LinkPort = {
+      send: (frame) => {
+        const ws = wsRef.current;
+        if (ws?.readyState !== WebSocket.OPEN) return false;
+        sendControl(ws, frame.type, frame.payload);
+        return true;
+      },
+      reconnect: ({ stale = false } = {}) => {
+        const state = wsRef.current?.readyState;
+        if (state === WebSocket.CONNECTING || (state === WebSocket.OPEN && !stale)) return;
+        connectAfresh();
+      },
     };
 
     // IME input deduplication (Issue #253, #517, #1886)
@@ -1158,14 +1239,12 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         if (!coveredRef.current) sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
         return;
       }
-      if (rc.disposed) return;
-      if (rc.timer) {
-        clearTimeout(rc.timer);
-        rc.timer = null;
-      }
-      backoff.reset();
-      connect(rc.lastSeq || undefined);
+      connectAfresh();
     };
+
+    // Lent to the link there is, and to each one given later, before the first connection opens.
+    lendRef.current = lendTo;
+    lendTo(linkRef.current);
 
     // Initial connection
     connect();
@@ -1207,6 +1286,8 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       window.removeEventListener('focus', onWindowFocus);
       takeSizeRef.current = null;
       coverChangedRef.current = null;
+      lendRef.current = null;
+      lendTo(undefined);
       wsRef.current?.close();
       term.dispose();
       xtermRef.current = null;

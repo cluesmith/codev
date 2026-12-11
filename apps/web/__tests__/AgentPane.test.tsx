@@ -3,17 +3,21 @@
  * Code tab, one icon over both views that a click flips (Issue #2226); the view laid over the terminal, which stays mounted, blurred and keyless under it; the
  * per-tab choice remembered under its key; the view never loaded while the setting is off; and a tab
  * handed back to its terminal, with plan phase 8's banner over the terminal for a session the view
- * cannot read (R10.6, R11.2).
+ * cannot read (R10.6, R11.2). Spec 2141: the terminal's connection lent to the view's box, through one
+ * link per terminal, only while the view is mounted.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ConversationSetting } from '../src/conversation/useConversationSetting.js';
 
 const terminalMounts = vi.fn();
+/** The link the terminal was given at each render (Spec 2141). */
+const terminalLinks = vi.fn();
 vi.mock('../src/components/Terminal.js', async () => {
   const { useEffect } = await import('react');
   return {
-    Terminal: ({ wsPath, covered }: { wsPath: string; covered?: boolean }) => {
+    Terminal: ({ wsPath, covered, link }: { wsPath: string; covered?: boolean; link?: unknown }) => {
+      terminalLinks(link);
       useEffect(() => {
         terminalMounts(wsPath);
       }, [wsPath]);
@@ -33,6 +37,7 @@ vi.mock('../src/conversation/ConversationView.js', () => {
   return {
     default: (props: {
       terminalId: string;
+      link?: unknown;
       shown: boolean;
       onSwitch(mode: string): void;
       onHandedBack(reason: string, misfit: { reason: string; version: string } | null): void;
@@ -51,6 +56,7 @@ vi.mock('../src/conversation/ConversationView.js', () => {
 });
 
 const { AgentPane } = await import('../src/components/AgentPane.js');
+const { TerminalLink } = await import('../src/components/terminalLink.js');
 const { SHOW_CONVERSATION, SHOW_TERMINAL, TURN_OFF } = await import('../src/components/ConversationControl.js');
 
 function setting(overrides: Partial<ConversationSetting> = {}): ConversationSetting {
@@ -83,6 +89,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   terminalMounts.mockClear();
+  terminalLinks.mockClear();
   viewProps.mockClear();
 });
 
@@ -414,5 +421,59 @@ describe('handed back to the terminal (R11.2)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'misfit' }));
     rerender(pane({ terminalId: 'term-8' }));
     await waitFor(() => expect(screen.getByTestId('conversation-view')).toBeInTheDocument());
+  });
+});
+
+describe('the terminal\'s connection lent to the box (Spec 2141)', () => {
+  const lastLink = () => terminalLinks.mock.calls.at(-1)?.[0];
+
+  it('a tab turned to its conversation lends it through one link, the view\'s', async () => {
+    window.localStorage.setItem(KEY, 'conversation');
+    render(pane());
+    await screen.findByTestId('conversation-view');
+    const link = lastLink();
+    expect(link).toBeInstanceOf(TerminalLink);
+    expect(viewProps.mock.calls.at(-1)?.[0].link).toBe(link);
+  });
+
+  it('nothing is lent on a tab showing its terminal, with the setting off, on a codex tab, or on one Tower has not named', () => {
+    render(pane());
+    expect(screen.queryByTestId('conversation-view')).toBeNull();
+    expect(lastLink()).toBeUndefined();
+    cleanup();
+    window.localStorage.setItem(KEY, 'conversation');
+    render(pane({ setting: setting({ value: 'off' }) }));
+    expect(lastLink()).toBeUndefined();
+    cleanup();
+    render(pane({ harness: 'codex' }));
+    expect(lastLink()).toBeUndefined();
+    cleanup();
+    render(pane({ harness: null }));
+    expect(lastLink()).toBeUndefined();
+  });
+
+  it('flipped, the mounted terminal gets its link without remounting; flipped back it keeps it while the view stays; turned off, gives it back', async () => {
+    const { rerender } = render(pane());
+    fireEvent.click(icon());
+    await screen.findByTestId('conversation-view');
+    const link = lastLink();
+    expect(link).toBeInstanceOf(TerminalLink);
+    fireEvent.click(icon());
+    expect(screen.getByTestId('conversation-view')).toHaveAttribute('data-shown', 'false');
+    expect(lastLink()).toBe(link);
+    rerender(pane({ setting: setting({ value: 'off' }) }));
+    await waitFor(() => expect(lastLink()).toBeUndefined());
+    expect(terminalMounts).toHaveBeenCalledTimes(1);
+  });
+
+  it('a new terminal gets a new link', async () => {
+    window.localStorage.setItem(KEY, 'conversation');
+    const { rerender } = render(pane());
+    await screen.findByTestId('conversation-view');
+    const first = lastLink();
+    rerender(pane({ terminalId: 'term-8', wsPath: '/ws/term-8' }));
+    expect(lastLink()).toBeInstanceOf(TerminalLink);
+    expect(lastLink()).not.toBe(first);
+    expect(viewProps.mock.calls.at(-1)?.[0].link).toBe(lastLink());
   });
 });

@@ -126,6 +126,8 @@ export interface TerminalTraffic {
   size: { cols: number; rows: number } | null;
   frames: string[];
   connections: number;
+  /** The type of every control frame its connections sent, in order (Spec 2141). */
+  controls: string[];
 }
 
 /** The streams Tower holds for this device's pages: open now, and asked for in all. */
@@ -167,7 +169,7 @@ export interface PaneDriver {
   writeTerminal(id: string, text: string): Promise<void>;
   /**
    * What a tab's terminal has sent Tower: its resize frames and the size the last one set, its data
-   * frames (keys), and the connections it has opened.
+   * frames (keys), the connections it has opened, and its control frames' types.
    */
   terminalTraffic(id: string): Promise<TerminalTraffic>;
   /** The text on a tab's terminal screen. */

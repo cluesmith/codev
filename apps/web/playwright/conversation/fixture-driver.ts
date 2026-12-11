@@ -303,13 +303,19 @@ export class FixturePaneDriver implements PaneDriver {
   async terminalTraffic(id: string): Promise<TerminalTraffic> {
     const path = this.socketPath(id);
     return await this.page.evaluate(where => {
-      type Record = { resizes: Array<{ cols: number; rows: number }>; frames: string[]; connections: number };
+      type Record = {
+        resizes: Array<{ cols: number; rows: number }>;
+        frames: string[];
+        connections: number;
+        controls: Array<{ type: string }>;
+      };
       const record = (window as unknown as { __ptys: { [path: string]: Record | undefined } }).__ptys[where];
       return {
         resizes: record?.resizes.length ?? 0,
         size: record?.resizes.at(-1) ?? null,
         frames: [...(record?.frames ?? [])],
         connections: record?.connections ?? 0,
+        controls: (record?.controls ?? []).map(control => control.type),
       };
     }, path);
   }

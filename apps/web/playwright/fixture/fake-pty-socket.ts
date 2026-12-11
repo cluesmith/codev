@@ -19,6 +19,12 @@
  * as a current Tower tells it; the terminal's one window holds the size from the first time it says
  * what it fits, and a size the terminal already has is not applied again. Without it, the socket is an
  * older Tower's: it sends no `size`, and applies every `resize` as sent.
+ *
+ * Spec 2141: `controls` records every control frame a terminal's connections sent, in order, and
+ * `lines` and `keys` the conversation view's lines and keys. The socket answers them as a Tower that
+ * takes lines does: `line-hello` with `input-ready`, `ping` with `pong`, a `line` with `written` (the
+ * line then reaches the PTY as typed and entered) and a `key` with `written`, unless a scenario scripts
+ * otherwise in `window.__ptyLines[path]` ({@link PtyLineScript}).
  */
 import { Terminal as XTerm } from '@xterm/xterm';
 
@@ -36,6 +42,35 @@ export interface PtyRecord {
   resizes: { cols: number; rows: number }[];
   /** The sockets opened to this terminal: one, unless it reconnected. */
   connections: number;
+  /** Every control frame sent on an open connection, in order (Spec 2141). */
+  controls: { type: string; payload: unknown }[];
+  /** The `line` frames received, and the `key` frames. */
+  lines: { id: number; text: string }[];
+  keys: { id: number; key: string }[];
+}
+
+/**
+ * How a terminal's Tower answers the conversation view's frames (Spec 2141), for a scenario to set in
+ * `window.__ptyLines[path]`; every field defaults to a Tower that takes lines.
+ */
+export interface PtyLineScript {
+  /** Answers `line-hello` with `input-ready`. False: an older Tower, which ignores it. */
+  takesLines?: boolean;
+  /** Answers `ping` with `pong`. False, with `takesLines` false: a connection that answers nothing. */
+  answersPing?: boolean;
+  /** Each `line`'s status, in order; past the end, `written`. Null: never answered. */
+  lineResults?: Array<string | null>;
+  /** Each `key`'s status, in order; past the end, `written`. Null: never answered. */
+  keyResults?: Array<string | null>;
+}
+
+/** The status scripted for the frame at `index`: past the script's end, `written`; null, no answer. */
+function scripted(results: Array<string | null> | undefined, index: number): string | null {
+  return results !== undefined && index < results.length ? (results[index] ?? null) : 'written';
+}
+
+function lineScript(path: string): PtyLineScript {
+  return (window as unknown as { __ptyLines: Record<string, PtyLineScript | undefined> }).__ptyLines[path] ?? {};
 }
 
 const records = new Map<string, PtyRecord>();
@@ -47,7 +82,10 @@ const sizes = new Map<string, { cols: number; rows: number }>();
 export function ptyRecord(path: string): PtyRecord {
   let record = records.get(path);
   if (record === undefined) {
-    record = { frames: [], line: '', submitted: [], delivered: [], writes: [], downUntil: 0, resizes: [], connections: 0 };
+    record = {
+      frames: [], line: '', submitted: [], delivered: [], writes: [], downUntil: 0, resizes: [], connections: 0,
+      controls: [], lines: [], keys: [],
+    };
     records.set(path, record);
     (window as unknown as { __ptys: Record<string, PtyRecord> }).__ptys[path] = record;
   }
@@ -82,7 +120,7 @@ function xtermScreen(selector: string): string | null {
 
 const terminals: XTerm[] = [];
 
-Object.assign(window as unknown as Record<string, unknown>, { __ptys: {}, __ptyWriteTo: ptyWrite, __xtermScreen: xtermScreen });
+Object.assign(window as unknown as Record<string, unknown>, { __ptys: {}, __ptyLines: {}, __ptyWriteTo: ptyWrite, __xtermScreen: xtermScreen });
 
 function frame(prefix: number, text: string): ArrayBuffer {
   const encoded = new TextEncoder().encode(text);
@@ -137,11 +175,13 @@ export class FakePtySocket {
     const text = new TextDecoder().decode(bytes.subarray(1));
     if (bytes[0] === FRAME_CONTROL) {
       const { type, payload } = JSON.parse(text) as { type: string; payload: { cols: number; rows: number } };
+      this.record.controls.push({ type, payload });
       if (sendsSizes) {
         if (type === 'resize' || type === 'take') this.sized(payload.cols, payload.rows);
       } else if (type === 'resize') {
         this.record.resizes.push({ cols: payload.cols, rows: payload.rows });
       }
+      this.answer(type, payload as unknown as Record<string, unknown>);
       return;
     }
     if (bytes[0] !== FRAME_DATA) return;
@@ -169,6 +209,31 @@ export class FakePtySocket {
 
   close(): void {
     this.readyState = FakePtySocket.CLOSED;
+  }
+
+  /** Answer the conversation view's frames as this terminal's Tower is scripted to (Spec 2141). */
+  private answer(type: string, payload: Record<string, unknown>): void {
+    const script = lineScript(this.path);
+    if (type === 'line-hello') {
+      if (script.takesLines !== false) this.control('input-ready', {});
+    } else if (type === 'ping') {
+      if (script.answersPing !== false) this.control('pong', {});
+    } else if (type === 'line') {
+      const id = payload.id as number;
+      const text = payload.text as string;
+      this.record.lines.push({ id, text });
+      const status = scripted(script.lineResults, this.record.lines.length - 1);
+      if (status === 'written') {
+        this.record.submitted.push(text);
+        this.echo(`${text.replace(/\n/g, '\r\n')}\r\n$ `);
+      }
+      if (status !== null) this.control('line-result', { id, status });
+    } else if (type === 'key') {
+      const id = payload.id as number;
+      this.record.keys.push({ id, key: payload.key as string });
+      const status = scripted(script.keyResults, this.record.keys.length - 1);
+      if (status !== null) this.control('key-result', { id, status });
+    }
   }
 
   /** The connection drops: closed with 1006, as the browser reports a reset. */

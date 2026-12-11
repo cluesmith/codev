@@ -157,3 +157,50 @@
   `stop-text`, but the `stop-text` recording ends "Interrupted · What should Claude do instead?" with the
   box empty; `stop-early`'s did hand its prompt back. So the hand-back depends on when the Esc lands, and
   the tests have both.
+
+## 2026-12-11: phase 4, the page's line channel on the terminal's connection
+
+- After a context refresh at the phase boundary; nothing lost (state file read in full).
+- `apps/web/src/components/terminalLink.ts` (main chunk, no imports): a `TerminalLink` the `Terminal` lends
+  its connection to: `send(frame)` (false when not open), `listen` (the connection's state, `connecting` |
+  `open` | `waiting` | `down`, and only the frames that answer the box: `input-ready`, `pong`,
+  `line-result`, `key-result`), `reconnect()`.
+- `Terminal.tsx`: an optional `link` prop, read through a ref; given or taken away it neither remounts nor
+  reconnects (tested). Without a link nothing changes.
+- `conversation/input/lineChannel.ts` (lazy chunk): the store the box will use. `checking` → `ready` on
+  `input-ready`, `unsupported` on a `pong` with nothing before it, `not-connected` with no open connection
+  or no answer in 5 s (a late answer still counts). One line in flight, the rest waiting; ids from 1 on
+  each connection; control characters removed and counted (`cleanLine`); 64 KiB checked. A drop: the line
+  in flight `unknown`, the waiting ones `not-sent`, nothing sent again without a press. `send` on no
+  connection asks for a fresh one and sends nothing (SC2.21's channel half); `wake()` is for phase 5's
+  visible/online triggers. The view creates it from its link; `data-lines` on `.cv-view` says its readiness
+  (nothing drawn).
+- **Plan details changed, and why:**
+  - **The channel says `line-hello` and `ping`, through the link, not the Terminal.** The channel is in the
+    lazy chunk and may load after a connection opened; if the Terminal said hello, its answers could arrive
+    before anyone listened. This way the channel never misses them, and a terminal whose view never loaded
+    sends nothing new at all.
+  - **The link is lent only while the view is mounted**, not to every Claude Code tab with the setting on:
+    `App.agent-pane-off.test.tsx` (step 1's "off means today") requires a tab never turned to its
+    conversation to get exactly a bare terminal's props. It caught my first version.
+- **Decisions of mine (for the PR body):**
+  - A line not `written` takes back the lines waiting behind it (`not-sent`), so no line reaches Claude Code
+    ahead of one sent before it. The spec says "Lines match in the order sent" but not this case.
+  - A line's result is awaited at most 10 s (Tower answers within about 4 s, detail 7); then it is
+    `unknown`, as on a drop, and the connection is taken as stale. Without it a half-open socket after a
+    phone sleeps would show "Sending…" forever.
+  - `reconnect({ stale: true })` replaces an open connection that answered nothing (hello 5 s, line 10 s),
+    so the plan's "the next Send reconnects" works on a half-open socket; plain `reconnect()` does nothing
+    on an open or opening one, as planned.
+- **Adjacent fix:** Refresh while a socket was still opening made a second socket beside it (both live, the
+  first one's output also written to the screen). Refresh and the link now share `connectAfresh()`, which
+  lets the opening socket go first (handlers removed, closed). Tested.
+- Fixture: the fake PTY socket records every control frame (`controls`) and answers the box's frames as a
+  Tower that takes lines, or as `window.__ptyLines[path]` scripts. `TerminalTraffic` gains `controls`.
+- Tests: channel (27), Terminal's link (13, incl. the Refresh fix), AgentPane (4 new); Playwright
+  (`channel.scenarios.ts`, run by `conversation-view.spec.ts`): setting off, codex tab and an unflipped
+  Claude Code tab send no frame of the box's; turned on mid-session, the one connection carries
+  `line-hello`, `ping` and nothing else (no resize, take or reconnect).
+- Environment note: on this machine's Node 26, apps/web's jsdom suites need
+  `NODE_OPTIONS=--no-experimental-webstorage` (Node's own `localStorage` shadows jsdom's); CI runs them on
+  Node 22. Pre-existing, not changed here.

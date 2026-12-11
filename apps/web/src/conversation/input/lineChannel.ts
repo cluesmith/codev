@@ -1,0 +1,316 @@
+/**
+ * The page's lines to one agent's terminal (Spec 2141, plan phase 4; Spec 2136 R8.7, R8.9, R13.7;
+ * this step's details 1–3).
+ *
+ * Built on the terminal's link (`components/terminalLink.ts`): each line is one `line` frame on the
+ * terminal's own connection, answered by exactly one `line-result`.
+ *
+ * - **Whether lines may be sent now** (R8.9). On every connection that opens, the channel says
+ *   `line-hello` and then `ping`. A Tower that takes lines answers `input-ready` before that ping's
+ *   `pong`: `ready`. A `pong` with nothing before it is an older Tower: `unsupported`. Until one of
+ *   them, `checking`; neither within {@link HELLO_WAIT_MS} is `not-connected`, as is a connection
+ *   that is not open. A late answer still counts.
+ * - **One line in flight** (R8.7). A line sent while another awaits its result waits on the device,
+ *   in order, and goes when the one before it was written. If that one was not written, the lines
+ *   waiting behind it are not sent either: they come back as `not-sent`, so no line ever reaches
+ *   Claude Code ahead of one sent before it.
+ * - **A connection lost** (detail 1). The line in flight settles as `unknown` (it may or may not
+ *   have been written), the lines waiting come back as `not-sent`, and nothing is ever sent again
+ *   without a fresh press (R8.9). So does a line whose result does not come within
+ *   {@link LINE_ANSWER_WAIT_MS} (Tower answers within about 4 s, detail 7): the connection is then
+ *   taken as stale, like one whose hello was never answered.
+ * - **Trying again** (detail 2). `send` on a connection that is not there, and `wake` (the page
+ *   visible again, the device online), ask the terminal to connect afresh; a stale one is replaced.
+ *   A connection coming back sends nothing by itself.
+ *
+ * The page removes control characters as Tower does (`cleanLine`, detail 3) and counts them on the
+ * line; nothing but white space is not sent. Lines stay in the snapshot until `dismiss`ed.
+ *
+ * A store: `subscribe` and `snapshot` suit `useSyncExternalStore`. Nothing here is drawn.
+ */
+
+import { LINE_MAX_BYTES, cleanLine, type LineStatus } from '@cluesmith/codev-types';
+import type { LinkEvent, LinkFrame, TerminalLink } from '../../components/terminalLink.js';
+
+/** How long the hello may go unanswered on an open connection before the page calls it not connected. */
+export const HELLO_WAIT_MS = 5_000;
+
+/** How long a line may await its result before the page takes the connection as stale (detail 7: ~4 s). */
+export const LINE_ANSWER_WAIT_MS = 10_000;
+
+/**
+ * Whether the page may send a line now:
+ * - `checking`: connecting, or connected and the hello not yet answered;
+ * - `ready`: this connection's Tower takes lines;
+ * - `not-connected`: no connection, or one that answered nothing in time;
+ * - `unsupported`: this connection's Tower is too old for lines (R8.9).
+ */
+export type Readiness = 'checking' | 'ready' | 'not-connected' | 'unsupported';
+
+/**
+ * Where a line is:
+ * - `waiting`: on the device, behind a line in flight ("Waiting to send", R8.7);
+ * - `sending`: sent, its result not yet back;
+ * - a {@link LineStatus}: Tower's answer;
+ * - `unknown`: the connection was lost, or stayed silent, before the answer: it may have been written
+ *   (detail 1);
+ * - `not-sent`: it was waiting, and was not sent (the connection was lost, or the line before it was
+ *   not written).
+ */
+export type LineProgress = 'waiting' | 'sending' | LineStatus | 'unknown' | 'not-sent';
+
+/** A line this page sent. */
+export interface PageLine {
+  /** The page's own number for the line, unique for the channel's life. */
+  key: number;
+  /** The text as sent: the person's, with its control characters removed. */
+  text: string;
+  /** How many control characters were removed (detail 3). */
+  removed: number;
+  progress: LineProgress;
+  /** When Tower answered `written` (epoch ms), for "has not taken this line yet" (R8.11). */
+  writtenAt: number | null;
+}
+
+export interface LineChannelSnapshot {
+  readiness: Readiness;
+  /** The lines sent, oldest first, until dismissed. */
+  lines: readonly PageLine[];
+}
+
+/** Why `send` sent nothing: nothing left to send, too long (R8.6), or the page may not send now. */
+export type SendRefusal = 'empty' | 'too-long' | Exclude<Readiness, 'ready'>;
+
+export type SendResult = { sent: true; key: number } | { sent: false; reason: SendRefusal };
+
+const LINE_STATUSES: ReadonlySet<string> = new Set<LineStatus>([
+  'written', 'busy', 'composer-busy', 'not-ready', 'not-writable', 'dropped', 'interrupted', 'rejected',
+]);
+
+/** The progresses a line no longer leaves. */
+function settled(progress: LineProgress): boolean {
+  return progress !== 'waiting' && progress !== 'sending';
+}
+
+const encoder = new TextEncoder();
+
+export class LineChannel {
+  private readiness: Readiness = 'checking';
+  private lines: PageLine[] = [];
+  private current: LineChannelSnapshot = { readiness: 'checking', lines: [] };
+  private readonly listeners = new Set<() => void>();
+  private readonly unlisten: () => void;
+  private nextKey = 1;
+  /** The next `line` id on this connection: ids count from 1 on each (R13.7). */
+  private nextId = 1;
+  /** The line awaiting its `line-result`, and its id on this connection. */
+  private inFlight: { line: PageLine; id: number } | null = null;
+  /** The hello on this connection awaits its answer. */
+  private helloPending = false;
+  /** This connection is open but answered nothing in time: the next try replaces it. */
+  private stale = false;
+  private helloTimer: ReturnType<typeof setTimeout> | null = null;
+  private answerTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private readonly link: TerminalLink) {
+    this.unlisten = link.listen(event => this.heard(event));
+    this.connectionIs(link.connection);
+    this.publish();
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  readonly snapshot = (): LineChannelSnapshot => this.current;
+
+  /**
+   * Send a line the person entered. It goes now, or waits behind the line in flight; or nothing is
+   * sent and the reason says why. On no connection, or a stale one, it asks for a fresh one (detail 2)
+   * and still sends nothing: the person presses again once connected.
+   */
+  send(text: string): SendResult {
+    const cleaned = cleanLine(text);
+    if (cleaned === null) return { sent: false, reason: 'empty' };
+    if (encoder.encode(cleaned.text).length > LINE_MAX_BYTES) return { sent: false, reason: 'too-long' };
+    if (this.readiness !== 'ready') {
+      if (this.readiness === 'not-connected') this.wake();
+      return { sent: false, reason: this.readiness };
+    }
+    const line: PageLine = { key: this.nextKey++, text: cleaned.text, removed: cleaned.removed, progress: 'waiting', writtenAt: null };
+    this.lines.push(line);
+    if (this.inFlight === null) this.transmit(line);
+    this.publish();
+    return { sent: true, key: line.key };
+  }
+
+  /**
+   * Try to connect again when the connection is down, waiting to retry, or open but stale (detail 2:
+   * the page visible again, the device online). Sends nothing.
+   */
+  wake(): void {
+    const connection = this.link.connection;
+    if (connection === 'waiting' || connection === 'down') this.link.reconnect();
+    else if (connection === 'open' && this.stale) this.link.reconnect({ stale: true });
+  }
+
+  /** Forget a settled line: the page has drawn what became of it. A line still waiting or sending stays. */
+  dismiss(key: number): void {
+    const before = this.lines.length;
+    this.lines = this.lines.filter(line => line.key !== key || !settled(line.progress));
+    if (this.lines.length !== before) this.publish();
+  }
+
+  dispose(): void {
+    this.unlisten();
+    this.clearHelloTimer();
+    this.clearAnswerTimer();
+    this.listeners.clear();
+  }
+
+  private heard(event: LinkEvent): void {
+    if (event.kind === 'connection') this.connectionIs(event.connection);
+    else this.frame(event.frame);
+    this.publish();
+  }
+
+  private connectionIs(connection: TerminalLink['connection']): void {
+    if (connection === 'open') {
+      this.opened();
+      return;
+    }
+    // Whatever was in progress on the connection there was is over.
+    this.lost();
+    this.readiness = connection === 'connecting' ? 'checking' : 'not-connected';
+  }
+
+  /** A connection opened: ask whether its Tower takes lines (R8.9). */
+  private opened(): void {
+    this.nextId = 1;
+    this.stale = false;
+    this.readiness = 'checking';
+    this.helloPending = true;
+    this.clearHelloTimer();
+    if (!this.link.send({ type: 'line-hello', payload: {} }) || !this.link.send({ type: 'ping', payload: {} })) {
+      this.helloPending = false;
+      this.readiness = 'not-connected';
+      return;
+    }
+    this.helloTimer = setTimeout(() => {
+      this.helloTimer = null;
+      if (!this.helloPending) return;
+      this.stale = true;
+      this.readiness = 'not-connected';
+      this.publish();
+    }, HELLO_WAIT_MS);
+  }
+
+  /** The connection there was is gone, or is no longer trusted: settle what was riding on it. */
+  private lost(): void {
+    this.helloPending = false;
+    this.clearHelloTimer();
+    this.clearAnswerTimer();
+    if (this.inFlight !== null) {
+      this.inFlight.line.progress = 'unknown';
+      this.inFlight = null;
+    }
+    this.returnWaiting();
+  }
+
+  private frame(frame: LinkFrame): void {
+    switch (frame.type) {
+      case 'input-ready':
+        if (!this.helloPending) return;
+        this.helloPending = false;
+        this.clearHelloTimer();
+        this.stale = false;
+        this.readiness = 'ready';
+        return;
+      case 'pong':
+        // A pong with no `input-ready` before it: this Tower does not take lines (R8.9).
+        if (!this.helloPending) return;
+        this.helloPending = false;
+        this.clearHelloTimer();
+        this.stale = false;
+        this.readiness = 'unsupported';
+        return;
+      case 'line-result':
+        this.lineResult(frame.payload);
+        return;
+      default:
+        // `key-result` answers Stop and the other keys (plan phase 6).
+        return;
+    }
+  }
+
+  private lineResult(payload: Record<string, unknown>): void {
+    const { id, status } = payload;
+    if (this.inFlight === null || id !== this.inFlight.id || typeof status !== 'string' || !LINE_STATUSES.has(status)) return;
+    const { line } = this.inFlight;
+    this.inFlight = null;
+    this.clearAnswerTimer();
+    line.progress = status as LineStatus;
+    if (status === 'written') line.writtenAt = Date.now();
+    else {
+      this.returnWaiting();
+      return;
+    }
+    const next = this.lines.find(candidate => candidate.progress === 'waiting');
+    if (next !== undefined) this.transmit(next);
+  }
+
+  /** Send a line on the open connection; it is in flight until its result. */
+  private transmit(line: PageLine): void {
+    const id = this.nextId++;
+    if (!this.link.send({ type: 'line', payload: { id, text: line.text } })) {
+      // Not open after all: nothing was sent, this one included.
+      line.progress = 'not-sent';
+      this.returnWaiting();
+      this.readiness = 'not-connected';
+      return;
+    }
+    line.progress = 'sending';
+    this.inFlight = { line, id };
+    this.answerTimer = setTimeout(() => {
+      this.answerTimer = null;
+      if (this.inFlight?.line !== line) return;
+      this.lost();
+      this.stale = true;
+      this.readiness = 'not-connected';
+      this.publish();
+    }, LINE_ANSWER_WAIT_MS);
+  }
+
+  /** The lines still waiting are not sent. */
+  private returnWaiting(): void {
+    for (const line of this.lines) if (line.progress === 'waiting') line.progress = 'not-sent';
+  }
+
+  private clearHelloTimer(): void {
+    if (this.helloTimer !== null) clearTimeout(this.helloTimer);
+    this.helloTimer = null;
+  }
+
+  private clearAnswerTimer(): void {
+    if (this.answerTimer !== null) clearTimeout(this.answerTimer);
+    this.answerTimer = null;
+  }
+
+  /** A new snapshot, with copies of the lines, when anything a reader sees changed. */
+  private publish(): void {
+    const lines = this.lines.map(line => ({ ...line }));
+    const same = this.current.readiness === this.readiness
+      && this.current.lines.length === lines.length
+      && this.current.lines.every((line, index) => sameLine(line, lines[index]!));
+    if (same) return;
+    this.current = { readiness: this.readiness, lines };
+    for (const listener of [...this.listeners]) listener();
+  }
+}
+
+function sameLine(a: PageLine, b: PageLine): boolean {
+  return a.key === b.key && a.progress === b.progress && a.writtenAt === b.writtenAt;
+}
