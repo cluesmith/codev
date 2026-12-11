@@ -142,7 +142,10 @@ describe('parseDecisions — the issue format', () => {
   });
 
   it('reports unruled, writable items with fingerprints, and the ruled section', () => {
+    // Spec 2209: a file from before kinds reads as it did, every item a decision.
+    expect(doc.items.map(i => i.kind)).toEqual(['decision', 'decision']);
     for (const item of doc.items) {
+      expect(item).not.toHaveProperty('kindWritten');
       expect(item.currentRuling).toBe('');
       expect(item.writable).toBe(true);
       expect(item.problems).toEqual([]);
@@ -456,6 +459,75 @@ describe('parseDecisions — Q&A thread', () => {
   it('does not read Q&A lines inside a fence', () => {
     const { items } = parseDecisions(oneItem('```\n- **You asked (1:00 am):** no\n```'));
     expect(items[0].qa).toEqual([]);
+  });
+});
+
+describe('parseDecisions — kinds (Spec 2209)', () => {
+  /** One item whose first lines under the heading are `lines`. */
+  const withLines = (...lines: string[]) =>
+    `# Decisions\n\n## Open\n\n### main-1 · 2026-12-11 16:40 UTC · The backup failed twice\n\n${lines.join('\n')}\n\n**Your word:** \`retry\` = run it now / \`wait\` = leave it\n`;
+  const itemOf = (text: string) => toDecisionsDocument(parseDecisions(text), 'p').items[0];
+
+  it.each(['decision', 'task', 'information', 'operational'])('reads %s from its line, out of the body, and the item takes a word', (kind) => {
+    const item = itemOf(withLines(`**Kind:** ${kind}`, '', '- **Impact:** nothing is lost yet.'));
+    expect(item).toMatchObject({ kind, writable: true, problems: [], bodyMarkdown: '- **Impact:** nothing is lost yet.' });
+    expect(item).not.toHaveProperty('kindWritten');
+  });
+
+  it('reads the kind in any letter case, the line indented up to three spaces, with blank lines above it', () => {
+    expect(itemOf(withLines('**Kind:** OPERATIONAL', '', '- x')).kind).toBe('operational');
+    expect(itemOf(withLines('   **Kind:**   Task  ', '', '- x')).kind).toBe('task');
+    expect(itemOf(withLines('', '', '**Kind:** information', '- x'))).toMatchObject({ kind: 'information', bodyMarkdown: '- x' });
+  });
+
+  it('reads an item with no kind line as a decision', () => {
+    expect(itemOf(withLines('- **Impact:** x.'))).toMatchObject({ kind: 'decision', writable: true });
+  });
+
+  it.each([
+    ['a word not one of the four', '**Kind:** Urgent', 'Urgent'],
+    ['a kind with a full stop', '**Kind:** task.', 'task.'],
+    ['nothing after the label', '**Kind:**', ''],
+  ])('reads %s as unknown, keeps what was written, and the item takes no word but is no problem', (_what, line, written) => {
+    const item = itemOf(withLines(line, '', '- x'));
+    expect(item).toMatchObject({ kind: 'unknown', kindWritten: written, writable: false, problems: [], bodyMarkdown: '- x' });
+  });
+
+  it('reads a kind line that is not the first under the heading as body text', () => {
+    const item = itemOf(withLines('- **Impact:** x.', '', '**Kind:** task'));
+    expect(item).toMatchObject({ kind: 'decision', writable: true });
+    expect(item.bodyMarkdown).toContain('**Kind:** task');
+  });
+
+  it('reads a kind line inside a code block as text', () => {
+    const item = itemOf(withLines('```', '**Kind:** task', '```'));
+    expect(item.kind).toBe('decision');
+    expect(item.bodyMarkdown).toContain('**Kind:** task');
+  });
+
+  it('reads a CRLF file as its LF form', () => {
+    const text = withLines('**Kind:** task', '', '- **Impact:** x.');
+    expect(itemOf(text.replace(/\n/g, '\r\n'))).toMatchObject({ kind: 'task', bodyMarkdown: '- **Impact:** x.', writable: true });
+  });
+
+  it('covers the kind line in the fingerprint: a changed kind is an edit of the item', () => {
+    const a = parseDecisions(withLines('**Kind:** task', '', '- x')).items[0];
+    const b = parseDecisions(withLines('**Kind:** information', '', '- x')).items[0];
+    expect(a.fingerprint).not.toBe(b.fingerprint);
+  });
+
+  it('takes a ruling on each kind under its word line, and refuses one on an unknown kind (unknown-kind)', () => {
+    for (const kind of ['decision', 'task', 'information', 'operational']) {
+      const text = withLines(`**Kind:** ${kind}`, '', '- x');
+      const ruled = spliceRuling(text, { id: 'main-1', word: 'retry', fingerprint: parseDecisions(text).items[0].fingerprint });
+      expect(ruled).toEqual({ ok: true, text: text.replace('leave it\n', 'leave it\nretry\n') });
+    }
+    const unknown = withLines('**Kind:** urgent', '', '- x');
+    expect(spliceRuling(unknown, { id: 'main-1', word: 'retry', fingerprint: parseDecisions(unknown).items[0].fingerprint })).toEqual({
+      ok: false,
+      code: 'unknown-kind',
+      message: 'Item main-1\'s kind, "urgent", is not decision, task, information or operational, so it takes no word until main fixes it.',
+    });
   });
 });
 

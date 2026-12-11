@@ -7,13 +7,17 @@
 // back. On top of what the tab reads, this adds:
 //   - the item's shape (`resources/decision-protocol.md` section 2): `Impact` first, one
 //     `Recommendation` naming the first option, a table for three or more options, and no
-//     text between an option's word and its ` = ` on the word line;
+//     text between an option's word and its ` = ` on the word line; by kind (Spec 2209): a task's
+//     words are `done` then `cannot`, an information item's `seen`, neither needs a
+//     recommendation, and an operational item needs one only between two or more actions;
+//   - a `**Kind:**` line anywhere but first under the heading, which the tab reads as text;
 //   - the project's word list, matched outside code, link targets and `You asked` lines;
 //   - links: a relative or `/`-rooted path must exist inside the workspace, and a forge
 //     `/blob/` or `/tree/` link must name a commit. Nothing is fetched.
 
 import { classifyLines, type SourceLine } from './grammar.js';
-import { CONTINUATION_INDENT_RE, extractQa, optionSegments, parseDecisions, type ParsedItem } from './parse.js';
+import type { DecisionKind } from '@cluesmith/codev-types';
+import { CONTINUATION_INDENT_RE, KIND_LINE_RE, extractQa, optionSegments, parseDecisions, type ParsedItem } from './parse.js';
 
 export interface LintFinding {
   /** 1-based line in the checked text. */
@@ -57,6 +61,15 @@ export class WordListError extends Error {
 
 const HEADING_FORM = '### <name>-<n> · <YYYY-MM-DD HH:mm UTC> · <question>';
 const WORD_LINE_FORM = '**Your word:** `<word>` = <what happens> / `<word>` = <what happens>';
+const TASK_WORD_LINE = '**Your word:** `done` = <what it means on this item> / `cannot` = <what to write in the comment>';
+const INFORMATION_WORD_LINE = '**Your word:** `seen` = <what happens on it>';
+/** What an item's `Impact` says, by kind (Spec 2209). */
+const IMPACT_HINT: Record<DecisionKind, string> = {
+  decision: 'what changes for the owner, or for a person using the product, on a yes',
+  task: 'what is stuck until it is done',
+  information: 'what the result means for the owner',
+  operational: 'what is broken, and for whom',
+};
 const BULLET_RE = /^ {0,3}[-*+][ \t]+/;
 const LABEL_RE = /^ {0,3}[-*+][ \t]+\*\*([^*\n]+?):\*\*/;
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
@@ -109,6 +122,8 @@ function lintItem(
   const heading = item.headingLine;
   const wordLine = item.yourWordLines.length === 1 ? item.yourWordLines[0] : null;
   const body = lines.slice(heading + 1, wordLine ?? item.endLine);
+  // An unknown kind is checked as a decision, beside the finding that names it.
+  const kind: DecisionKind = item.kind === undefined || item.kind === 'unknown' ? 'decision' : item.kind;
 
   // 1. What the tab reads.
   if (item.problems.includes('id-missing')) {
@@ -120,10 +135,26 @@ function lintItem(
   if (item.problems.includes('duplicate-id')) report(heading, `another item has the id ${item.id}; give each item its own id`);
   if (item.problems.includes('your-word-missing')) report(heading, `no **Your word:** line; end the item with ${WORD_LINE_FORM}`);
   for (const extra of item.yourWordLines.slice(1)) report(extra, 'a second **Your word:** line; keep exactly one, as the last line of the item');
+  if (item.kind === 'unknown' && item.kindLine !== null) {
+    report(item.kindLine, `the kind "${item.kindWritten}" is not one the tab knows, so the item takes no word; write **Kind:** decision, task, information or operational`);
+  }
+  for (const line of body) {
+    if (line.index === item.kindLine || line.fenced || !KIND_LINE_RE.test(line.text)) continue;
+    report(line.index, 'a **Kind:** line counts only as the first line under the heading, and the tab reads this one as text; move it there');
+  }
 
   if (wordLine !== null) {
     const count = item.options.length;
-    if (count < 2) report(wordLine, `the word line has ${count} option${count === 1 ? '' : 's'}; give at least two: ${WORD_LINE_FORM}`);
+    const words = JSON.stringify(item.options.map(o => o.word));
+    if (kind === 'task') {
+      if (words !== '["done","cannot"]') report(wordLine, `a task's words are \`done\` then \`cannot\`; write ${TASK_WORD_LINE}`);
+    } else if (kind === 'information') {
+      if (words !== '["seen"]') report(wordLine, `an information item's one word is \`seen\`; write ${INFORMATION_WORD_LINE}`);
+    } else if (kind === 'operational') {
+      if (count < 1) report(wordLine, `the word line has no option; give one or more actions, or \`seen\` when there is nothing to choose: ${WORD_LINE_FORM}`);
+    } else if (count < 2) {
+      report(wordLine, `the word line has ${count} option${count === 1 ? '' : 's'}; give at least two: ${WORD_LINE_FORM}`);
+    }
     const hidden = new Set(
       optionSegments(lines[wordLine].text)
         .filter(segment => !segment.after.startsWith('=') && segment.after.includes('='))
@@ -149,19 +180,21 @@ function lintItem(
     return label ? label[1].replace(/[ \t]*\([^)]*\)$/, '').trim() : null;
   };
   if (bullets.length === 0) {
-    report(heading, 'no bullets; start the body with - **Impact:** what changes for the owner, or for a person using the product, on a yes');
+    report(heading, `no bullets; start the body with - **Impact:** ${IMPACT_HINT[kind]}`);
   } else if (labelOf(bullets[0]) !== 'Impact') {
     const label = LABEL_RE.exec(bullets[0].text)?.[1];
     report(
       bullets[0].index,
-      `the first bullet ${label ? `is **${label}:**` : 'has no **Label:**'}; start with - **Impact:** what changes for the owner, or for a person using the product, on a yes`,
+      `the first bullet ${label ? `is **${label}:**` : 'has no **Label:**'}; start with - **Impact:** ${IMPACT_HINT[kind]}`,
     );
   }
 
-  const recommendation = bullets.find(l => labelOf(l) === 'Recommendation');
-  if (!recommendation) {
+  // A task's or information's words are not a choice, nor is an operational item's one action.
+  const needsRecommendation = kind === 'decision' || (kind === 'operational' && item.options.length >= 2);
+  const recommendation = needsRecommendation ? bullets.find(l => labelOf(l) === 'Recommendation') : undefined;
+  if (needsRecommendation && !recommendation) {
     report(wordLine ?? heading, 'no **Recommendation:** bullet; add - **Recommendation (<name>):** `<word>`, and why, in one or two sentences');
-  } else if (item.options.length > 0) {
+  } else if (recommendation && item.options.length > 0) {
     const words = new Set(item.options.map(o => o.word));
     const named = [...new Set(codeSpans(bulletText(body, recommendation)).map(s => s.content.trim()))].filter(w => words.has(w));
     const first = item.options[0].word;
@@ -174,7 +207,7 @@ function lintItem(
     }
   }
 
-  if (item.options.length >= 3 && !hasTable(body)) {
+  if ((kind === 'decision' || kind === 'operational') && item.options.length >= 3 && !hasTable(body)) {
     report(
       wordLine ?? heading,
       `${item.options.length} options and no table; add a table with a row per option and columns for what differs for the owner (what happens, what it costs, what a person sees)`,

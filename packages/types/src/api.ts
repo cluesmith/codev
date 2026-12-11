@@ -884,6 +884,9 @@ export type DecisionItemProblem =
 
 export type DecisionsFileProblem = 'open-missing' | 'open-multiple' | 'ruled-multiple';
 
+/** Spec 2209: what an item asks of the owner, from its `**Kind:**` line. */
+export type DecisionKind = 'decision' | 'task' | 'information' | 'operational';
+
 export interface DecisionItem {
   id: string;
   stamp: DecisionStamp | null;
@@ -900,6 +903,14 @@ export interface DecisionItem {
    * to, or the item has no id of its own. Absent from a Tower that takes no questions.
    */
   questionTo?: string | null;
+  /**
+   * Spec 2209: what the item asks of the owner, from its `**Kind:**` line; `decision` when it has
+   * none. `unknown` for a kind that is not one of the four: the item then takes no word, and
+   * `kindWritten` holds what was written. Absent from an older Tower: read it as `decision`.
+   */
+  kind?: DecisionKind | 'unknown';
+  /** Spec 2209: the kind as written, on an item whose kind is `unknown` alone. */
+  kindWritten?: string;
   /** SHA-256 of the item's exact text (trailing blank lines excluded); echoed back on a ruling request. */
   fingerprint: string;
   problems: DecisionItemProblem[];
@@ -982,6 +993,8 @@ export type DecisionsRefusalCode =
   | 'question-unknown'
   /** Spec 2209: the one answering is not an architect registered in the workspace. */
   | 'not-an-architect'
+  /** Spec 2209: the item's kind is not one of the four, so it takes no word until it is fixed. */
+  | 'unknown-kind'
   /** Issue #2156: the workspace is not running, so its decisions are not read (its config is not even loaded). */
   | 'workspace-stopped';
 

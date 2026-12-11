@@ -14,7 +14,7 @@ import { encodeWorkspacePath } from '@cluesmith/codev-sdk/workspace';
 import { DecisionsPanel } from '../../src/machine/DecisionsPanel.js';
 import type { DecisionsPanelProps } from '../../src/machine/DecisionsPanel.js';
 import type { ReadSnapshot } from '../../src/machine/machineReads.js';
-import { ago, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW } from './fixtures.js';
+import { ago, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, option } from './fixtures.js';
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -103,6 +103,22 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(within(row).getByRole('button', { name: 'Open alpha in the Codev IDE' })).toBeInTheDocument();
     // Collapsed: more than one item.
     expect(row.querySelector('.decisions-card')).toBeNull();
+  });
+
+  it('names each row\'s kind, a decision where Tower gives none, and credits no recommendation on a task (Spec 2209)', () => {
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [
+      item('main-1'),
+      item('main-2', { kind: 'task', options: [option('done', true), option('cannot')] }),
+      item('main-3', { kind: 'operational' }),
+      item('main-4', { kind: 'unknown', kindWritten: 'urgent', writable: false }),
+    ])]));
+    const kind = (ref: string) => rowFor(ref).querySelector('.codev-machine-decision__kind');
+    expect(kind('alpha › main-1')).toHaveTextContent('Decision');
+    expect(kind('alpha › main-2')).toHaveTextContent('Task');
+    expect(rowFor('alpha › main-2')).not.toHaveTextContent('recommends');
+    expect(kind('alpha › main-3')).toHaveTextContent('Operational');
+    expect(rowFor('alpha › main-3')).toHaveTextContent('main recommends approve');
+    expect(kind('alpha › main-4')).toHaveTextContent('Unknown kind');
   });
 
   it('opens the only row when the list holds one item', () => {

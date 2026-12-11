@@ -66,8 +66,12 @@ export function architectOfItemId(id: string): string | null {
   return match ? match[1] : null;
 }
 
-/** "main recommends approve": the parser's recommended option, credited to the architect the id's prefix names. */
-export function decisionRecommendation(item: Pick<DecisionItem, 'id' | 'options'>): string | null {
+/**
+ * "main recommends approve": the parser's recommended option, credited to the architect the id's prefix
+ * names. None on a task or information (Spec 2209), whose words are not a choice.
+ */
+export function decisionRecommendation(item: Pick<DecisionItem, 'id' | 'options' | 'kind'>): string | null {
+  if (item.kind === 'task' || item.kind === 'information') return null;
   const architect = architectOfItemId(item.id);
   const recommended = item.options.find((option) => option.recommended);
   if (architect === null || recommended === undefined) return null;

@@ -87,6 +87,7 @@ export const DECISIONS_REFUSAL_STATUS: Record<DecisionsRefusalCode, number> = {
   'your-word-multiple': 409,
   'already-ruled': 409,
   'unknown-word': 409,
+  'unknown-kind': 409,
   'item-changed': 409,
   'no-recipient': 409,
   'workspace-stopped': 409,

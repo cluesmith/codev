@@ -190,6 +190,60 @@ describe('a DecisionCard in another tree', () => {
   });
 });
 
+describe('the four kinds (Spec 2209)', () => {
+  const show = (item: DecisionItem) => {
+    const host = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
+    render(<Workspace name="codev" host={host} initial={openSection('v1', item)} />);
+    return card('codev', item.question);
+  };
+  const words = (word: string, description: string, recommended: boolean) => ({ word, description, recommended });
+
+  it.each([
+    ['decision', 'Decision', 'Your word', true],
+    ['operational', 'Operational', 'Your word', true],
+    ['task', 'Task', 'When it is done', false],
+    ['information', 'Information', 'When you have read it', false],
+  ] as const)('a %s names its kind and labels its word "%s / %s"; Recommended only where the words are a choice', (kind, name, label, recommended) => {
+    const options = kind === 'task'
+      ? [words('done', 'you are signed in', true), words('cannot', 'say why in the comment', false)]
+      : kind === 'information' ? [words('seen', 'close it', true)] : undefined;
+    const itemCard = show(makeItem('main-1', 'What now?', { kind, questionTo: 'main', ...(options && { options }) }));
+    expect(itemCard.querySelector('.decisions-kind')).toHaveTextContent(name);
+    expect(within(itemCard).getByRole('group', { name: label })).toBeInTheDocument();
+    expect(within(itemCard).queryAllByText('Recommended')).toHaveLength(recommended ? 1 : 0);
+    // The line about passwords, under both boxes, on a task alone.
+    expect(within(itemCard).queryAllByText('Do not type a password or key here.')).toHaveLength(kind === 'task' ? 2 : 0);
+  });
+
+  it('reads an item from a Tower that gives no kind as a decision', () => {
+    const itemCard = show(makeItem('main-1', 'Merge it?'));
+    expect(itemCard.querySelector('.decisions-kind')).toHaveTextContent('Decision');
+    expect(within(itemCard).getByRole('group', { name: 'Your word' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['one Tower calls unknown', { kind: 'unknown' as const, kindWritten: 'urgent', writable: false }, 'urgent'],
+    ['a newer Tower knows and this page does not', { kind: 'incident' as never, writable: false }, 'incident'],
+  ])('names a kind %s, takes no word, and takes a question', (_case, overrides, written) => {
+    const itemCard = show(makeItem('main-1', 'What now?', { questionTo: 'main', ...overrides }));
+    expect(itemCard.querySelector('.decisions-kind')).toHaveTextContent('Unknown kind');
+    expect(within(itemCard).getByRole('note')).toHaveTextContent(
+      `This item's kind, ${written}, is not one the tab knows (decision, task, information or operational), so it takes no word until the kind is fixed. You can still ask about it.`,
+    );
+    expect(within(itemCard).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(itemCard).queryByRole('button', { name: 'Submit' })).not.toBeInTheDocument();
+    expect(within(itemCard).getByRole('list', { name: 'Options' })).toHaveTextContent('approve');
+    expect(within(itemCard).queryByText('Recommended')).not.toBeInTheDocument();
+    expect(within(itemCard).getByRole('textbox', { name: 'Ask main' })).toBeInTheDocument();
+  });
+
+  it('shows the kind as written as text, never as markup', () => {
+    const itemCard = show(makeItem('main-1', 'What now?', { kind: 'unknown', kindWritten: '<img src=x onerror=alert(1)>', writable: false }));
+    expect(itemCard.querySelector('img')).toBeNull();
+    expect(within(itemCard).getByRole('note')).toHaveTextContent('<img src=x onerror=alert(1)>');
+  });
+});
+
 describe('two workspaces with the same item id', () => {
   function showBoth() {
     const codev = fakeDecisionsHost();

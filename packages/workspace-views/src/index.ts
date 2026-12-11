@@ -27,6 +27,8 @@ export { DECISIONS_FILE_PROBLEM_TEXT } from './components/decisions/fileProblems
 // Spec 2045: the Tower page's Machine view reads the open decisions at the Decisions tab's own cadence.
 export { DECISIONS_POLL_MS } from './hooks/useDecisions.js';
 export { useRulingState } from './components/decisions/rulingState.js';
+// Spec 2209: an item's kind, as the card reads and names it.
+export { kindOf as decisionKindOf, kindName as decisionKindName } from './components/decisions/kinds.js';
 export type {
   Draft,
   DocumentGone,

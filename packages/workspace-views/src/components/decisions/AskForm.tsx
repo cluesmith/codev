@@ -1,7 +1,13 @@
 import { useId } from 'react';
 import type { FormEvent } from 'react';
 import type { DecisionItem } from '@cluesmith/codev-types';
+import { kindOf } from './kinds.js';
 import type { QuestionDraft, QuestionHandlers } from './rulingState.js';
+
+/** Spec 2209: under each box on a task, whose answer may be a sign-in or a value: what is typed is written to a file and sent as a message. */
+export function NoSecrets() {
+  return <p className="decisions-no-secrets">Do not type a password or key here.</p>;
+}
 
 /** Why nobody can be asked about an item Tower gives no recipient for. */
 function noRecipientText(item: DecisionItem): string {
@@ -46,6 +52,7 @@ export function AskForm({ item, draft, asking, handlers }: AskFormProps) {
         placeholder="A question before you give your word. The answer shows here."
         onChange={event => handlers.onEdit(item, event.target.value)}
       />
+      {kindOf(item) === 'task' && <NoSecrets />}
       {draft?.refusal && <div className="decisions-error" role="alert">{draft.refusal}</div>}
       <div className="decisions-form-actions">
         <button type="submit" className="decisions-ask-btn" disabled={!canAsk}>{asking ? 'Asking…' : 'Ask'}</button>

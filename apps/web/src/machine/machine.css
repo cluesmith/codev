@@ -616,6 +616,19 @@
   font-size: 12px;
 }
 
+/* Spec 2209: the item's kind, first in its row's meta; an operational one, or one unknown, stands out. */
+.codev-machine .codev-machine-decision__kind {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--machine-fg-muted);
+}
+
+.codev-machine .codev-machine-decision__kind[data-kind='operational'],
+.codev-machine .codev-machine-decision__kind[data-kind='unknown'] {
+  color: var(--machine-attention);
+}
+
 /* Spec 2209: the item's question has its answer, which is there to read. */
 .codev-machine .codev-machine-decision__answered {
   color: var(--machine-working);

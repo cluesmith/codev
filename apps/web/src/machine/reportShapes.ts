@@ -111,6 +111,9 @@ const isDecisionItem = shape({
   currentRuling: isString,
   qa: arrayOf(isQaEntry),
   questionTo: optional(nullOr(isString)),
+  // Spec 2209: any text, so that a kind added later reads as unknown rather than refusing the read.
+  kind: optional(isString),
+  kindWritten: optional(isString),
   fingerprint: isString,
   problems: arrayOf(oneOf('id-missing', 'duplicate-id', 'your-word-missing', 'your-word-multiple')),
   writable: isBoolean,

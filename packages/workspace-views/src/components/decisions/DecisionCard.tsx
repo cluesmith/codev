@@ -3,11 +3,13 @@ import type { FormEvent, ReactNode } from 'react';
 import type {
   DecisionItem,
   DecisionItemProblem,
+  DecisionKind,
   DecisionOption,
   DecisionStamp,
 } from '@cluesmith/codev-types';
-import { AskForm } from './AskForm.js';
+import { AskForm, NoSecrets } from './AskForm.js';
 import { DecisionsMarkdown } from './DecisionsMarkdown.js';
+import { KNOWN_KINDS, kindName, kindOf, recommends, wordLabel } from './kinds.js';
 import { draftText } from './rulingState.js';
 import type { Draft, RulingHandlers, RulingState } from './rulingState.js';
 import { Thread } from './Thread.js';
@@ -91,27 +93,27 @@ function Stamp({ stamp }: { stamp: DecisionStamp }) {
   );
 }
 
-/** An option as it reads: "word: what it does", then the Recommended marker. */
-function OptionText({ option }: { option: DecisionOption }) {
+/** An option as it reads: "word: what it does", then the Recommended marker where the item's kind is a choice. */
+function OptionText({ option, kind }: { option: DecisionOption; kind: DecisionKind | 'unknown' }) {
   return (
     <>
       <span className="decisions-option-term">
         <code className="decisions-option-word">{option.word}</code>{option.description && ':'}
       </span>
       {option.description && <>{' '}<span className="decisions-option-desc">{option.description}</span></>}
-      {option.recommended && <>{' '}<span className="decisions-badge">Recommended</span></>}
+      {option.recommended && recommends(kind) && <>{' '}<span className="decisions-badge">Recommended</span></>}
     </>
   );
 }
 
-function OptionList({ options }: { options: DecisionOption[] }) {
+function OptionList({ options, kind }: { options: DecisionOption[]; kind: DecisionKind | 'unknown' }) {
   return (
     <div className="decisions-options">
-      <div className="decisions-section-label">Your word</div>
+      <div className="decisions-section-label">{wordLabel(kind)}</div>
       <ul className="decisions-option-list" aria-label="Options">
         {options.map((option, index) => (
           <li key={`${option.word}#${index}`} className="decisions-option">
-            <OptionText option={option} />
+            <OptionText option={option} kind={kind} />
           </li>
         ))}
       </ul>
@@ -134,6 +136,7 @@ function RulingForm({ item, draft, submitting, onEdit, onSubmit }: RulingFormPro
   const word = draft?.word;
   const comment = draft?.comment ?? '';
   const canSubmit = !submitting && draft !== undefined && draftText(draft) !== '';
+  const kind = kindOf(item);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -144,7 +147,7 @@ function RulingForm({ item, draft, submitting, onEdit, onSubmit }: RulingFormPro
     <form className="decisions-form" onSubmit={handleSubmit}>
       {item.options.length > 0 && (
         <fieldset className="decisions-options" disabled={submitting}>
-          <legend className="decisions-section-label">Your word</legend>
+          <legend className="decisions-section-label">{wordLabel(kind)}</legend>
           {item.options.map((option, index) => (
             <label key={`${option.word}#${index}`} className="decisions-option decisions-choice">
               <input
@@ -154,7 +157,7 @@ function RulingForm({ item, draft, submitting, onEdit, onSubmit }: RulingFormPro
                 checked={word === option.word}
                 onChange={() => onEdit(item, { word: option.word })}
               />
-              {' '}<OptionText option={option} />
+              {' '}<OptionText option={option} kind={kind} />
             </label>
           ))}
           {word !== undefined && (
@@ -180,6 +183,7 @@ function RulingForm({ item, draft, submitting, onEdit, onSubmit }: RulingFormPro
         placeholder="Anything to add to your word, or instead of one."
         onChange={event => onEdit(item, { comment: event.target.value })}
       />
+      {kind === 'task' && <NoSecrets />}
       {draft?.refusal && <div className="decisions-error" role="alert">{draft.refusal}</div>}
       <div className="decisions-form-actions">
         <button type="submit" className="decisions-submit-btn" disabled={!canSubmit}>
@@ -233,6 +237,7 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
   const idLabelId = useId();
   const heldDraft = ruling.held.filter(draft => draft.id === item.id).at(-1);
   const anchor = anchored && item.id !== '';
+  const kind = kindOf(item);
   return (
     <article
       id={anchor ? decisionCardDomId(item.id, scope) : undefined}
@@ -241,6 +246,7 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
       aria-labelledby={item.question ? questionId : idLabelId}
     >
       <div className="decisions-card-meta">
+        <span className="decisions-kind" data-kind={kind}>{kindName(kind)}</span>
         <span id={idLabelId} className="decisions-item-id">{item.id || '(no id)'}</span>
         {item.stamp && <Stamp stamp={item.stamp} />}
       </div>
@@ -248,6 +254,12 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
       {item.problems.map(problem => (
         <div key={problem} className="decisions-notice" role="note">{ITEM_PROBLEM_TEXT[problem]}</div>
       ))}
+      {kind === 'unknown' && (
+        <div className="decisions-notice" role="note">
+          This item's kind, <code>{item.kindWritten ?? item.kind}</code>, is not one the tab knows ({KNOWN_KINDS}),
+          so it takes no word until the kind is fixed. You can still ask about it.
+        </div>
+      )}
       {item.bodyMarkdown && <div className="decisions-card-body"><DecisionsMarkdown source={item.bodyMarkdown} /></div>}
       {item.qa.length > 0 && <Thread entries={item.qa} />}
       {handlers.question && item.currentRuling === '' && (
@@ -267,7 +279,7 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
           onSubmit={handlers.onSubmit}
         />
       ) : (
-        item.options.length > 0 && <OptionList options={item.options} />
+        item.options.length > 0 && <OptionList options={item.options} kind={kind} />
       )}
       {item.currentRuling && <CurrentRuling text={item.currentRuling} />}
       {heldDraft && (

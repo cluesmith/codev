@@ -437,6 +437,25 @@ describe('POST decisions/rule', () => {
     });
   }
 
+  it('rules a task with its word and tells the hub, and refuses an unknown kind (unknown-kind, 409) leaving the file as it was (Spec 2209)', async () => {
+    const kinded = (kind: string) =>
+      `## Open\n\n### web-8 · 2026-12-11 16:40 UTC · Sign in?\n\n**Kind:** ${kind}\n\n- **Impact:** x.\n\n**Your word:** \`done\` = signed in / \`cannot\` = say why\n`;
+    fs.writeFileSync(decisionsFile, kinded('task'));
+    const done = await rule({ id: 'web-8', word: 'done', fingerprint: fingerprintOf(kinded('task'), 'web-8') });
+    expect(done.status).toBe(200);
+    expect(done.body.document.items[0]).toMatchObject({ kind: 'task', currentRuling: 'done' });
+    expect(notify.mock.calls).toEqual([['RULED web-8: done']]);
+
+    notify.mockClear();
+    fs.writeFileSync(decisionsFile, kinded('chore'));
+    const refused = await rule({ id: 'web-8', word: 'done', fingerprint: fingerprintOf(kinded('chore'), 'web-8') });
+    expect(refused).toEqual({ status: 409, body: { ok: false, code: 'unknown-kind', message: expect.stringContaining('"chore"') } });
+    expect(fs.readFileSync(decisionsFile, 'utf8')).toBe(kinded('chore'));
+    expect(notify).not.toHaveBeenCalled();
+    const read = await get();
+    expect(read.body.document.items[0]).toMatchObject({ kind: 'unknown', kindWritten: 'chore', writable: false, questionTo: 'main' });
+  });
+
   it('refuses a ruling that would change the structure (structure-changed, 422)', async () => {
     const text = FIXTURE.replace(ACCEPT_LINE, '**Your word:** `####` = a heading / `hold`');
     fs.writeFileSync(decisionsFile, text);

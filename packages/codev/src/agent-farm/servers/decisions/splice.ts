@@ -71,6 +71,9 @@ function checkItem(parsed: ParsedDecisions, request: RulingRequest, word: string
   const item = matches[0];
   if (item.yourWordLines.length === 0) return refuse('your-word-missing', `Item ${id} has no **Your word:** line to rule under.`);
   if (item.yourWordLines.length > 1) return refuse('your-word-multiple', `Item ${id} has ${item.yourWordLines.length} **Your word:** lines; the tab cannot tell which one to rule under.`);
+  if (item.kind === 'unknown') {
+    return refuse('unknown-kind', `Item ${id}'s kind, "${item.kindWritten}", is not decision, task, information or operational, so it takes no word until main fixes it.`);
+  }
   if (item.currentRuling !== '') return refuse('already-ruled', `Item ${id} already has text under its **Your word:** line; a change goes through main or a hand edit.`);
   if (word && !item.options.some(option => option.word === word)) {
     return refuse('unknown-word', `"${word}" is not an option on item ${id}'s current **Your word:** line.`);

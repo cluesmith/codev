@@ -20,12 +20,16 @@
 //   - current ruling = everything after the `**Your word:**` line, verbatim.
 //   - `- **You asked (t):**` / `- **<Name>'s answer (t):**` body entries form the
 //     item's question-and-answer thread; each time is resolved as a heading's stamp is.
+//   - kind (Spec 2209) = a `**Kind:** <kind>` line, alone, as the first non-blank line under the
+//     heading, taken out of the body; `decision` without one. A kind not one of the four is
+//     `unknown`, and the item takes no word; a kind line anywhere else is body text.
 // Malformed input is reported as problems, never guessed at.
 
 import { createHash } from 'node:crypto';
 import type {
   DecisionItem,
   DecisionItemProblem,
+  DecisionKind,
   DecisionOption,
   DecisionQaEntry,
   DecisionQaTime,
@@ -47,6 +51,8 @@ export interface ParsedItem extends DecisionItem {
   end: number;
   /** Line indices of the item's `**Your word:**` lines. */
   yourWordLines: number[];
+  /** Line index of the item's `**Kind:**` line (Spec 2209); null when it has none. */
+  kindLine: number | null;
 }
 
 export interface ParsedDecisions {
@@ -60,6 +66,10 @@ export interface ParsedDecisions {
 }
 
 const SEPARATOR = ' · ';
+/** Spec 2209: the kinds an item may be, as its `**Kind:**` line writes them (in any letter case). */
+export const DECISION_KINDS: readonly DecisionKind[] = ['decision', 'task', 'information', 'operational'];
+/** A `**Kind:** <kind>` line; the kind is what follows the label, trimmed. */
+export const KIND_LINE_RE = /^ {0,3}\*\*Kind:\*\*[ \t]*(.*?)[ \t]*$/;
 const ZONE_LINE_RE = /^ {0,3}_Zone:[ \t]*(\S+?)\.?_[ \t]*$/;
 const ASKED_RE = /^ {0,3}- \*\*You asked \(([^)]*)\):\*\*[ \t]*(.*)$/;
 const ANSWER_RE = /^ {0,3}- \*\*(.+?)['’]s answer \(([^)]*)\):\*\*[ \t]*(.*)$/;
@@ -314,7 +324,7 @@ export function parseDecisions(text: string): ParsedDecisions {
   for (const item of items) idCounts.set(item.id, (idCounts.get(item.id) ?? 0) + 1);
   for (const item of items) {
     if (item.id && (idCounts.get(item.id) ?? 0) > 1) item.problems.push('duplicate-id');
-    item.writable = item.problems.length === 0 && item.currentRuling === '' && !problems.includes('open-multiple');
+    item.writable = item.problems.length === 0 && item.currentRuling === '' && !problems.includes('open-multiple') && item.kind !== 'unknown';
   }
 
   const ruled = ruledHeadings[0];
@@ -341,6 +351,7 @@ function parseItem(
   let lastContent = heading;
   for (const l of itemLines) if (l.text.trim() !== '') lastContent = l;
   const yourWordLines = itemLines.filter(l => l.yourWord).map(l => l.index);
+  const { kind, kindWritten, kindLine } = itemKind(itemLines);
 
   const problems: DecisionItemProblem[] = [];
   if (!id) problems.push('id-missing');
@@ -357,7 +368,7 @@ function parseItem(
     currentRuling = joinTrimmed(lines.slice(yw + 1, endLine)).trim();
   }
 
-  const { qa, rest } = extractQa(bodyLines, zone);
+  const { qa, rest } = extractQa(bodyLines.filter(l => l.index !== kindLine), zone);
   if (options.some(option => !option.description)) {
     const fromBody = bodyOptionDescriptions(rest);
     options = options.map(option =>
@@ -373,6 +384,8 @@ function parseItem(
     options,
     currentRuling,
     qa,
+    kind,
+    ...(kindWritten !== undefined && { kindWritten }),
     fingerprint: sha256(text.slice(start, lastContent.end)),
     problems,
     writable: false,
@@ -381,7 +394,22 @@ function parseItem(
     start,
     end,
     yourWordLines,
+    kindLine,
   };
+}
+
+/**
+ * An item's kind (Spec 2209), from the lines under its heading: its `**Kind:**` line when that is the
+ * first non-blank one, else `decision`. A kind that is not one of the four is `unknown`, with what
+ * was written.
+ */
+function itemKind(itemLines: SourceLine[]): { kind: DecisionKind | 'unknown'; kindWritten?: string; kindLine: number | null } {
+  const first = itemLines.find(l => l.text.trim() !== '');
+  const match = first && !first.fenced && first.headingLevel === 0 && !first.yourWord ? KIND_LINE_RE.exec(first.text) : null;
+  if (!first || !match) return { kind: 'decision', kindLine: null };
+  const written = match[1];
+  const kind = DECISION_KINDS.find(k => k === written.toLowerCase());
+  return kind ? { kind, kindLine: first.index } : { kind: 'unknown', kindWritten: written, kindLine: first.index };
 }
 
 /** Project the parse onto the wire document served to the dashboard. */
@@ -397,6 +425,8 @@ export function toDecisionsDocument(parsed: ParsedDecisions, path: string): Deci
       options: item.options,
       currentRuling: item.currentRuling,
       qa: item.qa,
+      kind: item.kind,
+      ...(item.kindWritten !== undefined && { kindWritten: item.kindWritten }),
       fingerprint: item.fingerprint,
       problems: item.problems,
       writable: item.writable,

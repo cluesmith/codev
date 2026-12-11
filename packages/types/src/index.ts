@@ -302,6 +302,7 @@ export {
   type DecisionQaEntry,
   type DecisionItemProblem,
   type DecisionsFileProblem,
+  type DecisionKind,
   type DecisionItem,
   type DecisionsDocument,
   type DecisionsRuleRequest,

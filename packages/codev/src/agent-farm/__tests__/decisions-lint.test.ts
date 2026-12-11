@@ -171,6 +171,74 @@ describe("check 2: the item's shape", () => {
   });
 });
 
+describe('check 2, by kind (Spec 2209)', () => {
+  const HEADING = '### ops-7 · 2026-12-11 16:40 UTC · The nightly backup has failed twice';
+  /** An item of `kind` with `bullets` and the word line `words`; the kind line is line 3. */
+  const item = (kind: string | null, bullets: string[], words: string) =>
+    [HEADING, '', ...(kind === null ? [] : [`**Kind:** ${kind}`, '']), ...bullets, '', words, ''].join('\n');
+  const IMPACT = '- **Impact:** a third failure leaves two days without a backup.';
+  const RECOMMEND = '- **Recommendation (ops):** `retry`, since the disk has room again.';
+  const TASK_WORDS = '**Your word:** `done` = you are signed in / `cannot` = say why in the comment';
+  const SEEN = '**Your word:** `seen` = close it';
+
+  it('passes one good item of each kind', () => {
+    expect(lint(item('decision', [IMPACT, RECOMMEND], '**Your word:** `retry` = run it now / `wait` = leave it until tonight'))).toEqual([]);
+    expect(lint(item('task', ['- **Impact:** the deploy waits until you sign in.', '- **How:** run `gh auth login` on the Mac.'], TASK_WORDS))).toEqual([]);
+    expect(lint(item('information', ['- **Impact:** the new cache halves the page time.', '- **Results:** 2.1 s to 1.0 s.'], SEEN))).toEqual([]);
+    expect(lint(item('operational', [IMPACT], '**Your word:** `retry` = run it again now'))).toEqual([]);
+    expect(lint(item('operational', [IMPACT], SEEN))).toEqual([]);
+    expect(lint(item('operational', [IMPACT, RECOMMEND], '**Your word:** `retry` = run it now / `wait` = leave it until tonight'))).toEqual([]);
+  });
+
+  it("checks a task's and an information item's fixed words, in order", () => {
+    const taskWords = 'a task\'s words are `done` then `cannot`; write **Your word:** `done` = <what it means on this item> / `cannot` = <what to write in the comment>';
+    expect(lint(item('task', [IMPACT], '**Your word:** `yes` = signed in / `no` = not'))).toEqual([{ line: 7, message: taskWords }]);
+    expect(lint(item('task', [IMPACT], '**Your word:** `cannot` = say why / `done` = signed in'))).toEqual([{ line: 7, message: taskWords }]);
+    expect(lint(item('task', [IMPACT], '**Your word:** `done` = signed in'))).toEqual([{ line: 7, message: taskWords }]);
+    expect(lint(item('information', [IMPACT], '**Your word:** `seen` = close it / `ask` = more'))).toEqual([
+      { line: 7, message: 'an information item\'s one word is `seen`; write **Your word:** `seen` = <what happens on it>' },
+    ]);
+  });
+
+  it('still needs each fixed word described', () => {
+    expect(lint(item('information', [IMPACT], '**Your word:** `seen`'))).toEqual([
+      { line: 7, message: '`seen` has no description; write `seen` = <what happens on that word>' },
+    ]);
+  });
+
+  it('asks a recommendation of an operational item only between two or more actions, and a table at three', () => {
+    expect(lint(item('operational', [IMPACT], '**Your word:** `retry` = run it now / `wait` = leave it until tonight')).map(f => f.message)).toEqual([
+      expect.stringContaining('no **Recommendation:** bullet'),
+    ]);
+    expect(lint(item('operational', [IMPACT, RECOMMEND], '**Your word:** `retry` = now / `wait` = tonight / `skip` = not at all')).map(f => f.message)).toEqual([
+      expect.stringContaining('3 options and no table'),
+    ]);
+    expect(lint(item('operational', [IMPACT], '**Your word:**')).map(f => f.message)).toEqual([
+      'the word line has no option; give one or more actions, or `seen` when there is nothing to choose: **Your word:** `<word>` = <what happens> / `<word>` = <what happens>',
+    ]);
+  });
+
+  it('words the Impact a body starts with by kind', () => {
+    const first = (kind: string, words: string) => lint(item(kind, ['- **Results:** 2.1 s to 1.0 s.'], words))[0].message;
+    expect(first('task', TASK_WORDS)).toBe('the first bullet is **Results:**; start with - **Impact:** what is stuck until it is done');
+    expect(first('information', SEEN)).toBe('the first bullet is **Results:**; start with - **Impact:** what the result means for the owner');
+    expect(first('operational', SEEN)).toBe('the first bullet is **Results:**; start with - **Impact:** what is broken, and for whom');
+  });
+
+  it('names an unknown kind on its line, and checks the rest as a decision', () => {
+    expect(lint(item('urgent', [IMPACT, RECOMMEND], '**Your word:** `retry` = run it now / `wait` = leave it'))).toEqual([
+      { line: 3, message: 'the kind "urgent" is not one the tab knows, so the item takes no word; write **Kind:** decision, task, information or operational' },
+    ]);
+  });
+
+  it('reports a kind line that is not the first under the heading, outside code blocks', () => {
+    expect(lint(item(null, [IMPACT, RECOMMEND, '', '**Kind:** task'], '**Your word:** `retry` = run it now / `wait` = leave it'))).toEqual([
+      { line: 6, message: 'a **Kind:** line counts only as the first line under the heading, and the tab reads this one as text; move it there' },
+    ]);
+    expect(lint(item(null, [IMPACT, RECOMMEND, '', '```', '**Kind:** task', '```'], '**Your word:** `retry` = run it now / `wait` = leave it'))).toEqual([]);
+  });
+});
+
 describe('check 3: words', () => {
   it('matches a literal case-insensitively on word boundaries, and a /…/ expression', () => {
     const text = withLine('- **Context:**', '- **Context:** the Builder finished phase 2; the builders, gated, wait.');
