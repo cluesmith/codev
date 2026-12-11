@@ -65,3 +65,15 @@ three CLI commands. At the top of BUGFIX's guideline, but the fix is prescribed 
 - Checks: six deliberate breakages of the fix each fail the new test. sdk 595 passed; codev build
   clean; codev suite 14,756 passed, 1 failed: `spec-1229-merge-task.test.ts` "a local head that is
   not a full commit id gives no merge command" timed out at 5 s, and passes alone (22 of 22).
+
+## PR phase (2026-12-10)
+
+- PR #2215. CMAP on the first head: codex APPROVE, claude APPROVE with four notes, all fixed:
+  the liveness alarm could be lost when an unverified screen's reason alternated (it now counts
+  consecutive unverified passes, whatever the detail, and the panel's own run besides); the
+  comment on how an open panel and a porch gate are served; the live test ran against the
+  drainer's real timer; two type comments.
+- Ran the built Tower on a scratch state, port and socket directory with a stand-in agent, and the
+  real `afx send`, `inbox`, `status` and `machine agents`: the old words before the threshold, the
+  panel words on each after it, the held message delivered by itself once the stand-in drew its
+  input row, and the words gone. Nothing left running.
