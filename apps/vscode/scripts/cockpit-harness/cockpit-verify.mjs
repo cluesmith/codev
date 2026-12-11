@@ -1455,9 +1455,9 @@ SCRIPTS.dashboard = async (R, context, page) => {
     if (!await page.locator('.work-file-panel .work-file-panel-search').count()) problems.push('no collapsed Files panel with its search box');
     if (!await page.locator('.work-view .tip-banner').count()) problems.push('no tip banner');
     const attention = (await page.locator('.attention-rows .attention-row').allTextContents()).join(' | ');
-    if (!/#101.*spec review/.test(attention)) problems.push(`Needs Attention lacks #101's spec review: "${attention}"`);
+    if (!/#101.*spec review/.test(attention)) problems.push(`Pull requests and builders lacks #101's spec review: "${attention}"`);
     const prRow = page.locator('a.attention-row', { hasText: '#301' });
-    if (await prRow.getAttribute('href').catch(() => null) !== 'https://example.com/fixture/pull/301') problems.push('Needs Attention lacks PR #301 as a link');
+    if (await prRow.getAttribute('href').catch(() => null) !== 'https://example.com/fixture/pull/301') problems.push('Pull requests and builders lacks PR #301 as a link');
     const backlog = (await page.locator('.backlog-rows .backlog-row').allTextContents()).join(' | ');
     if (!/#401/.test(backlog) || !/#402/.test(backlog) || /#10[123]/.test(backlog)) problems.push(`Backlog is "${backlog}"`);
     const b401 = page.locator('.backlog-row', { hasText: '#401' });
@@ -2125,7 +2125,7 @@ SCRIPTS.work = async (R, context, page) => {
   const work = () => frame.locator('.work-view');
   const builderRow = (id) => frame.locator('.builder-row', { has: frame.locator('.builder-col-id', { hasText: new RegExp(`^#${id}\\b`) }) });
 
-  await R.check('scenario 17: Open Work opens one panel; builders, Needs Attention, Backlog and Recently Closed render; no dropped affordance', async () => {
+  await R.check('scenario 17: Open Work opens one panel; builders, Pull requests and builders, Backlog and Recently Closed render; no dropped affordance', async () => {
     // The overview Tower computed when VS Code first opened alpha (before the seed wrote its forge
     // config) is cached with the forge concepts failed: drop it, and wait for one with every list.
     const ws = Buffer.from(path.join(R.opts.fixtures, 'alpha')).toString('base64url');
@@ -2146,10 +2146,10 @@ SCRIPTS.work = async (R, context, page) => {
     if (await frame.locator('.builder-table .builder-row-open').count() !== 3) problems.push('not three Open buttons');
     const buttons = (await work().locator('button').allTextContents()).map((t) => t.trim());
     const headings = (await work().locator('h2, h3').allTextContents()).map((t) => t.trim());
-    if (JSON.stringify(headings) !== JSON.stringify(['Work', 'Builders', 'Needs Attention', 'Backlog', 'Recently Closed'])) problems.push(`headings ${JSON.stringify(headings)}`);
+    if (JSON.stringify(headings) !== JSON.stringify(['Work', 'Builders', 'Pull requests and builders', 'Backlog', 'Recently Closed'])) problems.push(`headings ${JSON.stringify(headings)}`);
     const attention = (await frame.locator('.attention-rows .attention-row').allTextContents()).join(' | ');
-    if (!/#101.*spec review/.test(attention)) problems.push(`Needs Attention lacks #101's spec review: "${attention}"`);
-    if (await frame.locator('a.attention-row', { hasText: '#301' }).getAttribute('href').catch(() => null) !== 'https://example.com/fixture/pull/301') problems.push('Needs Attention lacks PR #301 as a link');
+    if (!/#101.*spec review/.test(attention)) problems.push(`Pull requests and builders lacks #101's spec review: "${attention}"`);
+    if (await frame.locator('a.attention-row', { hasText: '#301' }).getAttribute('href').catch(() => null) !== 'https://example.com/fixture/pull/301') problems.push('Pull requests and builders lacks PR #301 as a link');
     const backlog = (await frame.locator('.backlog-rows .backlog-row').allTextContents()).join(' | ');
     if (!/#401/.test(backlog) || !/#402/.test(backlog) || /#10[123]/.test(backlog)) problems.push(`Backlog is "${backlog}"`);
     const artifacts = (await frame.locator('.backlog-row', { hasText: '#401' }).locator('.backlog-artifact-link').allTextContents()).map((t) => t.trim());

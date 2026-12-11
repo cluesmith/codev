@@ -52,8 +52,10 @@ steps, one PR. Every place that gives a count now gives the same one: what is wa
   the only state (step 6, `decision-protocol-doc.test.ts`, `spec-2209-names.test.ts`).
 
 Not done: test scenario 14 asks for VS Code's own harness (`cockpit-verify.mjs`). Its checks were
-updated for this branch but the harness was not run, because it drives a real VS Code. The panel's
-path (asking, answers, the Cockpit's number and "no file") is covered by the extension's unit tests.
+updated for this branch. One heading was missed and was fixed in the PR's first round. The harness
+was not run: its default mode downloads a VS Code server, which needs the owner's word, and it
+does not yet ask a question. The panel's path (asking, answers, the Cockpit's number and "no file")
+is covered by the extension's unit tests.
 
 ## Deviations from Plan
 
@@ -147,6 +149,30 @@ run after this document.
   clock; an older page meeting an unknown kind. → **Addressed**, every one.
 - **Concern**: Cut `afx attention show` and its route. → **Rebutted**: the approved spec names the
   command.
+
+### PR (Round 1)
+
+#### Codex (REQUEST_CHANGES)
+- **Concern**: Run the VS Code cockpit harness (spec scenario 14) and record its result. →
+  **N/A here**: its default mode downloads a VS Code server, and downloads onto the machine need
+  the owner's word. Its checks do not yet ask a question. The choice goes to the architect at the
+  `pr` gate.
+
+#### Claude (REQUEST_CHANGES)
+- **Concern**: `cockpit-verify.mjs` still expects the Work heading "Needs Attention", and its
+  README names it. → **Addressed**: "Pull requests and builders".
+- **Concern**: Mailbox rows from asking and from ruling spell the workspace path differently. →
+  **Rebutted**: both get the path `handleWorkspaceRoutes` has already normalized.
+- **Concern**: The size check is built with question number 1. → **Addressed**: it is measured at
+  the widest number.
+- **Concern**: Inbox words such as `busy:user-text` can reach the owner's card. → **N/A**: that is
+  the spec's choice; plain words for every surface is a follow-up.
+- **Concern**: `withThreads` hashes every thread on each read. → **N/A**: it is bounded, and a
+  follow-up if it shows in the timing.
+- **Concern**: "0 waiting" sits beside the empty line. → **Rebutted**: the empty line shows only
+  with no items, and the heading carries the count in every state.
+- **Concern**: A `**Kind:**` line with no kind is shown as an empty kind. → **Addressed**: the
+  card and the lint say the line names no kind.
 
 ## Lessons Learned
 
@@ -246,4 +272,11 @@ None of these files is changed by this branch. Each was left running, and each p
   - Tower raising or closing operational items itself;
   - kinds or threads in another Tower's read;
   - renaming the file.
-- **VS Code cockpit harness.** `cockpit-verify.mjs` was updated but not run.
+- **VS Code cockpit harness.** `cockpit-verify.mjs` was updated but not run (the download needs
+  the owner's word). Running it means adding an ask check to `verify decisions`.
+- **Plain words for held messages.** A held question can read "Not yet with web: busy:user-text"
+  on the owner's card. That is the inbox's own wording, which `hold-verdict.ts` gives every surface.
+  Plain words belong there, for all of them.
+- **The page's version over threads.** `withThreads` hashes every recorded thread on each read.
+  That is bounded, but it grows with the records. A per-item summary (the highest row id) would
+  bound it, if it ever shows in the overview timing.

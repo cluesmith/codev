@@ -258,8 +258,10 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
       ))}
       {kind === 'unknown' && (
         <div className="decisions-notice" role="note">
-          This item's kind, <code>{item.kindWritten ?? item.kind}</code>, is not one the tab knows ({KNOWN_KINDS}),
-          so it takes no word until the kind is fixed. You can still ask about it.
+          {item.kindWritten === ''
+            ? <>This item's <code>**Kind:**</code> line names no kind ({KNOWN_KINDS}),</>
+            : <>This item's kind, <code>{item.kindWritten ?? item.kind}</code>, is not one the tab knows ({KNOWN_KINDS}),</>}
+          {' '}so it takes no word until the kind is fixed. You can still ask about it.
         </div>
       )}
       {item.bodyMarkdown && <div className="decisions-card-body"><DecisionsMarkdown source={item.bodyMarkdown} /></div>}

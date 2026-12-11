@@ -136,7 +136,8 @@ function lintItem(
   if (item.problems.includes('your-word-missing')) report(heading, `no **Your word:** line; end the item with ${WORD_LINE_FORM}`);
   for (const extra of item.yourWordLines.slice(1)) report(extra, 'a second **Your word:** line; keep exactly one, as the last line of the item');
   if (item.kind === 'unknown' && item.kindLine !== null) {
-    report(item.kindLine, `the kind "${item.kindWritten}" is not one the tab knows, so the item takes no word; write **Kind:** decision, task, information or operational`);
+    const what = item.kindWritten ? `the kind "${item.kindWritten}" is not one the tab knows` : 'the **Kind:** line names no kind';
+    report(item.kindLine, `${what}, so the item takes no word; write **Kind:** decision, task, information or operational`);
   }
   for (const line of body) {
     if (line.index === item.kindLine || line.fenced || !KIND_LINE_RE.test(line.text)) continue;

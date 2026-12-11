@@ -272,6 +272,14 @@ describe('the four kinds (Spec 2209)', () => {
     expect(within(itemCard).getByRole('textbox', { name: 'Ask main' })).toBeInTheDocument();
   });
 
+  it('says a kind line with no kind names none', () => {
+    const itemCard = show(makeItem('main-1', 'What now?', { questionTo: 'main', kind: 'unknown', kindWritten: '', writable: false }));
+    expect(within(itemCard).getByRole('note')).toHaveTextContent(
+      "This item's **Kind:** line names no kind (decision, task, information or operational), so it takes no word until the kind is fixed. You can still ask about it.",
+    );
+    expect(within(itemCard).queryByRole('radio')).not.toBeInTheDocument();
+  });
+
   it('shows the kind as written as text, never as markup', () => {
     const itemCard = show(makeItem('main-1', 'What now?', { kind: 'unknown', kindWritten: '<img src=x onerror=alert(1)>', writable: false }));
     expect(itemCard.querySelector('img')).toBeNull();

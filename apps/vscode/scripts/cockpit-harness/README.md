@@ -149,7 +149,7 @@ before retrying.
       http(s) link, `web-1` with a ruling already written, and one `## Ruled` line;
     - a forge: its `.codev/config.json` points the `pr-list`, `issue-list`, `recently-closed` and
       `recently-merged` concepts at `cat` of fixed JSON under `.codev/forge/`, committed with the
-      spec, plan and review those items name. Work's Needs Attention gets PR `#301`, Backlog gets
+      spec, plan and review those items name. Work's Pull requests and builders gets PR `#301`, Backlog gets
       `#401` (spec and plan) and `#402` (a bug), and Recently Closed gets `#399` (review, merged PR
       `#398`). The other workspaces have no forge, so their `gh` concepts fail, as on a machine
       without `gh`.

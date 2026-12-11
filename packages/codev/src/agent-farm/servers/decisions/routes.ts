@@ -418,7 +418,8 @@ export async function handleDecisionsAsk(
   const to = questionRecipient(id, threads.architects());
   if (to === null) return refuse(refusal('no-recipient', `No architect is registered in this workspace to answer it, so ${lost}.`), id);
   const messageOf = (number: number): string => questionMessage({ id, number, title: item.question, text });
-  const overLimit = messageLimitError(messageOf(1));
+  // Measured at the widest number a question can carry, so the message sent is never longer.
+  const overLimit = messageLimitError(messageOf(Number.MAX_SAFE_INTEGER));
   if (overLimit) return refuse(refusal('text-too-long', overLimit), id);
 
   const result = recordQuestion(threads.db, { ...press, to }, (number, messageId) => threads.saveMessage(to, messageOf(number), messageId));

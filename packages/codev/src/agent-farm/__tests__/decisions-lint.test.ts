@@ -231,6 +231,12 @@ describe('check 2, by kind (Spec 2209)', () => {
     ]);
   });
 
+  it('names a kind line with no kind as one', () => {
+    expect(lint(item('', [IMPACT, RECOMMEND], '**Your word:** `retry` = run it now / `wait` = leave it'))).toEqual([
+      { line: 3, message: 'the **Kind:** line names no kind, so the item takes no word; write **Kind:** decision, task, information or operational' },
+    ]);
+  });
+
   it('reports a kind line that is not the first under the heading, outside code blocks', () => {
     expect(lint(item(null, [IMPACT, RECOMMEND, '', '**Kind:** task'], '**Your word:** `retry` = run it now / `wait` = leave it'))).toEqual([
       { line: 6, message: 'a **Kind:** line counts only as the first line under the heading, and the tab reads this one as text; move it there' },
