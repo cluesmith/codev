@@ -27,6 +27,7 @@ import {
   describeLaunch,
   isLaunchRecord,
   launchFieldsOf,
+  rechooseSteps,
   recordedProvider,
   resolveLaunchChoice,
   runsOnHarness,
@@ -89,13 +90,6 @@ export class ArchitectLaunchRefusedError extends Error {
   }
 }
 
-/** The way to choose an architect's launch again, for a refusal to name. */
-export function rechooseWords(name: string): string {
-  return name === DEFAULT_ARCHITECT_NAME
-    ? 'choose again: stop the workspace, then `afx workspace start --profile <name>`'
-    : `choose again: \`afx workspace remove-architect ${name}\`, then \`afx workspace add-architect --name ${name} --profile <name>\``;
-}
-
 /** How a recorded command is run: an array as written, a `default` text split on whitespace as Tower always has. */
 function argvOf(command: string[] | string): string[] {
   return Array.isArray(command) ? [...command] : command.split(/\s+/);
@@ -150,7 +144,7 @@ export function architectLaunchFor(
   const unreadable = stored !== undefined && !isLaunchRecord(stored) ? stored.unreadable : null;
   if (unreadable !== null && !opts.choice) {
     throw new ArchitectLaunchRefusedError(
-      `${who} has a launch record that cannot be read (${unreadable}). It is not started on the default in its place; ${rechooseWords(name)}.`,
+      `${who} has a launch record that cannot be read (${unreadable}). It is not started on the default in its place; choose again: ${rechooseSteps(name)}.`,
     );
   }
 
@@ -170,7 +164,7 @@ export function architectLaunchFor(
   // The stub replaces a default's command with its harness resolved as today (`shell.architectHarness`,
   // else detected from the stub); it is never what the row records.
   const running = stub && record.profile === 'default' ? defaultLaunchRecord('architect', config, stub) : record;
-  const rechoose = rechooseWords(name);
+  const rechoose = `choose again: ${rechooseSteps(name)}`;
   const provider = recordedProvider(running, config.harness, who, rechoose);
 
   return {

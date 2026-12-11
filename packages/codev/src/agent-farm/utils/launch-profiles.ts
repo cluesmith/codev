@@ -18,6 +18,7 @@ import type { AgentLaunchFields } from '@cluesmith/codev-types';
 import type { CodevConfig } from '../../lib/config.js';
 import { findOnHostPath } from '../../lib/host-executable.js';
 import { resolveProfile } from '../servers/gate-profiles.js';
+import { DEFAULT_ARCHITECT_NAME } from './architect-name.js';
 import { expandEnvVars } from './config.js';
 import {
   detectHarnessFromCommand,
@@ -411,6 +412,30 @@ export function launchFieldsOf(stored: StoredLaunch | undefined): Required<Agent
 export function describeLaunch(record: LaunchRecord): string {
   const harness = record.harness ?? '(none named)';
   return `${record.profile} · ${harness} (${basename(programOf(record.command))})`;
+}
+
+/** How a person puts architect `name` on another launch (R5), for a refusal or a notice to name. */
+export function rechooseSteps(name: string): string {
+  return name === DEFAULT_ARCHITECT_NAME
+    ? 'stop the workspace, then `afx workspace start --profile <name>`'
+    : `\`afx workspace remove-architect ${name}\`, then \`afx workspace add-architect --name ${name} --profile <name>\``;
+}
+
+/**
+ * R6: the notice for an unrecorded architect that was started on another program (`command`, its
+ * row's) than the workspace default runs: its next start is on the default, so it cannot come back
+ * as it is. Null when both run the same program. Names the programs, never their arguments (R9).
+ */
+export function unrecordedArchitectNotice(
+  name: string,
+  command: string,
+  config: Pick<CodevConfig, 'shell'>,
+): string | null {
+  const startedOn = basename(programOf(command));
+  const defaultProgram = basename(programOf(defaultCommandText('architect', config)));
+  if (startedOn === '' || startedOn === defaultProgram) return null;
+  return `started on ${startedOn} before profiles: once it exits it does not come back on ${startedOn} (the workspace default is ${defaultProgram}). ` +
+    `To keep ${startedOn}, define a profile for it, then ${rechooseSteps(name)}; that starts a new conversation.`;
 }
 
 // =============================================================================

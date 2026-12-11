@@ -23,7 +23,7 @@ import { gatherBuilderActivity, type BuilderActivity } from '../lib/builder-acti
 import type { ArchitectState, Builder } from '../types.js';
 import type { AgentLaunchFields, OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
 import { formatAge, launchLabel } from '@cluesmith/codev-sdk/builder-helpers';
-import { launchFieldsOf } from '../utils/launch-profiles.js';
+import { launchFieldsOf, unrecordedArchitectNotice } from '../utils/launch-profiles.js';
 import { builderLaunchFields } from '../utils/builder-launch-record.js';
 import { isRecognisedScreen, noSessionHold, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
@@ -242,13 +242,36 @@ function architectWaiting(overview: OverviewData | null, name: string): string |
   return screenWaiting(served) ?? heldScreenWaiting(overview, name);
 }
 
+/** Spec 2178 (R7): one architect as `afx status` prints it: its Profile cell, and the lines under it. */
+interface ArchitectLaunchLines {
+  cell: string;
+  notes: string[];
+}
+
 /**
- * Spec 2178 (R7): each architect's launch fields by name, from the rows `afx status` already read
- * (`loadState`). One with no row is unrecorded.
+ * Spec 2178 (R6, R7): how to print each architect's launch, by name, from the rows `afx status`
+ * already read (`loadState`). One with no row is unrecorded. An unrecorded one started on another
+ * program than the workspace default says it will not come back on it.
  */
-function architectLaunchOf(architects: ArchitectState[]): (name: string) => Required<AgentLaunchFields> {
-  const byName = new Map(architects.map((a) => [a.name ?? 'main', a.launch]));
-  return (name) => launchFieldsOf(byName.get(name));
+function architectLaunchLines(architects: ArchitectState[], workspacePath: string): (name: string) => ArchitectLaunchLines {
+  const byName = new Map(architects.map((a) => [a.name ?? 'main', a]));
+  return (name) => {
+    const row = byName.get(name);
+    const fields = launchFieldsOf(row?.launch);
+    const notes = [launchNote(fields), row && !row.launch ? unrecordedNote(name, row.cmd, workspacePath) : null];
+    return { cell: launchCell(fields), notes: notes.filter((note): note is string => note !== null) };
+  };
+}
+
+/** R6's notice for an unrecorded architect, or why the workspace default could not be read for it. */
+function unrecordedNote(name: string, command: string, workspacePath: string): string | null {
+  let config: ReturnType<typeof loadConfig>;
+  try {
+    config = loadConfig(workspacePath);
+  } catch (err) {
+    return `could not tell whether it comes back as it is once it exits: config could not be read (${(err as Error).message})`;
+  }
+  return unrecordedArchitectNotice(name, command, config);
 }
 
 /**
@@ -756,7 +779,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
         if (architectTerminals.length > 0) {
           logger.blank();
           logger.info('Architects:');
-          const launchOf = architectLaunchOf(architects);
+          const launchOf = architectLaunchLines(architects, workspacePath);
           for (const term of architectTerminals) {
             const name = term.architectName || term.label;
             const pid = term.pid ? `pid=${term.pid}` : 'pid=?';
@@ -768,9 +791,8 @@ export async function status(options: StatusOptions = {}): Promise<void> {
             const termIdValue = term.terminalId ?? term.id;
             const termId = ` terminal=${termIdValue}`;
             const launch = launchOf(term.architectName || 'main');
-            logger.info(`  ${chalk.cyan(name)} (${pid}${port}${termId})  ${launchCell(launch)}`);
-            const note = launchNote(launch);
-            if (note) logger.info(`    ${chalk.yellow(`↳ ${printable(note)}`)}`);
+            logger.info(`  ${chalk.cyan(name)} (${pid}${port}${termId})  ${launch.cell}`);
+            for (const note of launch.notes) logger.info(`    ${chalk.yellow(`↳ ${printable(note)}`)}`);
             // Spec 2104 (F1): the first-run screen its held mail waits on, by name.
             const waiting = architectWaiting(overview, term.architectName || 'main');
             if (waiting) logger.info(`    ${chalk.yellow(`↳ ${waiting}`)}`);
@@ -861,11 +883,11 @@ export async function status(options: StatusOptions = {}): Promise<void> {
   if (architects.length > 0) {
     logger.kv('Architects', chalk.green(`${architects.length} registered`));
     logger.info(`  (Tower not running — PID/port not available)`);
+    const launchOf = architectLaunchLines(architects, workspacePath);
     for (const a of architects) {
-      const launch = launchFieldsOf(a.launch);
-      logger.info(`  ${chalk.cyan(a.name ?? 'main')}: ${launchCell(launch)} started=${a.startedAt}`);
-      const note = launchNote(launch);
-      if (note) logger.info(`    ${chalk.yellow(`↳ ${printable(note)}`)}`);
+      const launch = launchOf(a.name ?? 'main');
+      logger.info(`  ${chalk.cyan(a.name ?? 'main')}: ${launch.cell} started=${a.startedAt}`);
+      for (const note of launch.notes) logger.info(`    ${chalk.yellow(`↳ ${printable(note)}`)}`);
     }
   } else {
     logger.kv('Architects', chalk.gray('none registered'));

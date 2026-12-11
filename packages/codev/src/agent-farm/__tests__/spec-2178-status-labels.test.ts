@@ -6,6 +6,8 @@
  * - `--json` carries `profile`, `harness` (null when unrecorded) and `launchUnreadable` on every
  *   architect and builder.
  * - With Tower down, the architects' lines show the same, and no longer the stored command.
+ * - An unrecorded architect started on another program than the workspace default has a line saying
+ *   it does not come back on it, and what to do (R6); one on the default's program has none.
  * - No command argument appears in any of it (R9).
  *
  * Drives the real `status()` against a temp workspace whose builder worktrees hold real record
@@ -20,6 +22,7 @@ import type { LaunchRecord } from '../utils/launch-profiles.js';
 
 const mockGetConfig = vi.fn();
 const mockLoadState = vi.fn();
+const mockLoadConfig = vi.fn();
 const mockIsRunning = vi.fn();
 const mockGetWorkspaceStatus = vi.fn();
 const mockLoggerRow = vi.fn();
@@ -41,7 +44,7 @@ vi.mock('../lib/tower-client.js', () => ({
     getPeerStatus: async () => ({ ok: false, status: 404, error: 'Not found', unknownRoute: true }),
   }),
 }));
-vi.mock('../../lib/config.js', () => ({ loadConfig: vi.fn(() => ({})) }));
+vi.mock('../../lib/config.js', () => ({ loadConfig: (...a: any[]) => mockLoadConfig(...a) }));
 vi.mock('../utils/logger.js', () => ({
   logger: {
     header: vi.fn(),
@@ -89,8 +92,8 @@ function builderRow(id: string, worktreeName: string, record?: LaunchRecord | st
   };
 }
 
-function architectRow(name: string, launch?: LaunchRecord | { unreadable: string }) {
-  return { name, cmd: 'claude --secret-flag', startedAt: '2026-12-10T10:00:00.000Z', ...(launch ? { launch } : {}) };
+function architectRow(name: string, launch?: LaunchRecord | { unreadable: string }, cmd = 'claude --secret-flag') {
+  return { name, cmd, startedAt: '2026-12-10T10:00:00.000Z', ...(launch ? { launch } : {}) };
 }
 
 function architectTerminal(name: string) {
@@ -118,6 +121,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2178-status-'));
   mockGetConfig.mockReturnValue({ workspaceRoot: workspace });
+  mockLoadConfig.mockReturnValue({});
   brokenRecord = path.join(workspace, '.builders', 'spir-5', '.builder-launch.json');
   mockLoadState.mockReturnValue({
     architects: [
@@ -196,6 +200,63 @@ describe('afx status: the Profile column (Spec 2178 R7)', () => {
     await status({});
     const printed = [...infoLines(), ...rows().flat()].join('\n');
     for (const word of ARGUMENT_WORDS) expect(printed).not.toContain(word);
+  });
+});
+
+describe('afx status: an unrecorded architect the workspace default would not bring back (Spec 2178 R6)', () => {
+  const OLD_AGY = '/opt/stand-ins/agy --mode plan';
+  const note = (program: string, fallback: string, steps: string) =>
+    `    ↳ started on ${program} before profiles: once it exits it does not come back on ${program} (the workspace default is ${fallback}). ` +
+    `To keep ${program}, define a profile for it, then ${steps}; that starts a new conversation.`;
+  const SIBLING_STEPS = '`afx workspace remove-architect older`, then `afx workspace add-architect --name older --profile <name>`';
+
+  function only(...architects: ReturnType<typeof architectRow>[]) {
+    mockLoadState.mockReturnValue({ architects, builders: [], utils: [], annotations: [] });
+    mockGetWorkspaceStatus.mockResolvedValue({ name: 'ws', active: true, terminals: architects.map((a) => architectTerminal(a.name)) });
+  }
+  const underArchitect = (name: string) => {
+    const lines = infoLines();
+    return lines[lines.findIndex((l) => l.startsWith(`  ${name} (`) || l.startsWith(`  ${name}: `)) + 1];
+  };
+
+  it.each([['up', true], ['down', false]])('says so under a sibling on another program, with Tower %s', async (_, running) => {
+    mockIsRunning.mockResolvedValue(running);
+    only(architectRow('main', DEFAULT_CLAUDE), architectRow('older', undefined, OLD_AGY));
+    await status({});
+    expect(underArchitect('older')).toBe(note('agy', 'claude', SIBLING_STEPS));
+    expect(infoLines().filter((l) => l.includes('before profiles'))).toHaveLength(1);
+    expect(infoLines().join('\n')).not.toContain('--mode');
+  });
+
+  it('names main\'s own steps, and the default config sets', async () => {
+    mockLoadConfig.mockReturnValue({ shell: { architect: ['codex', '--secret-flag'] } });
+    only(architectRow('main', undefined, 'claude --secret-flag'));
+    await status({});
+    expect(underArchitect('main')).toBe(
+      note('claude', 'codex', 'stop the workspace, then `afx workspace start --profile <name>`'),
+    );
+    expect(infoLines().join('\n')).not.toContain('--secret-flag');
+  });
+
+  it('says nothing under one on the default\'s program, whatever its path or arguments', async () => {
+    only(architectRow('older', undefined, '/usr/local/bin/claude --resume x'));
+    await status({});
+    expect(infoLines().some((l) => l.includes('↳'))).toBe(false);
+  });
+
+  it('says nothing under a recorded one on another program, nor a second line under an unreadable one', async () => {
+    only(architectRow('review', AGY_ONE_OFF, OLD_AGY), architectRow('old', { unreadable: ROW_UNREADABLE }, OLD_AGY));
+    await status({});
+    expect(infoLines().filter((l) => l.includes('↳'))).toEqual([`    ↳ launch record unreadable: ${ROW_UNREADABLE}`]);
+  });
+
+  it('says it could not tell when config cannot be read, rather than nothing', async () => {
+    mockLoadConfig.mockImplementation(() => { throw new Error('config.json: not JSON'); });
+    only(architectRow('older', undefined, OLD_AGY));
+    await status({});
+    expect(underArchitect('older')).toBe(
+      '    ↳ could not tell whether it comes back as it is once it exits: config could not be read (config.json: not JSON)',
+    );
   });
 });
 
