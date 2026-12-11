@@ -84,15 +84,6 @@ export function ownerOf(target: number, own: ReadonlyMap<number, number>, table:
 // Taken now, before a test can mock the module or fake the clock.
 const run = execFileSync;
 const parseDate = Date.parse.bind(Date);
-const clock = process.hrtime.bigint.bind(process.hrtime);
-
-/**
- * How long one read of the table serves more signals to the processes it showed to be the test's.
- * A read blocks the test, and a teardown signals one process twice (SIGTERM, then SIGCONT): a
- * read in between holds up the exit the test is about to look for. Too short for POSIX to reuse
- * an id; Windows can reuse one at once, so there every signal reads.
- */
-const READ_SERVES_NS = process.platform === 'win32' ? 0n : 500_000_000n;
 
 const WINDOWS_TABLE = 'Get-CimInstance Win32_Process | ForEach-Object { $s = 0; ' +
   'if ($_.CreationDate) { $s = [long][math]::Floor($_.CreationDate.ToUniversalTime().Ticks / 10000) }; ' +
@@ -122,11 +113,22 @@ function readTable(): ProcessRow[] {
   return rows;
 }
 
+/**
+ * Whose the target of each signal is. Remembers between signals the processes seen to be the
+ * test's, so one whose parent has since exited stays the test's, but reads the process table for
+ * every signal: an id seen to be the test's may have been reused since. A read blocks the test
+ * for about 40 ms.
+ */
+export function ownershipCheck(root: number, read: () => ProcessRow[]): (target: number) => Owner {
+  const own: OwnProcesses = new Map();
+  return (target) => {
+    const table = read();
+    refreshOwn(own, table, root);
+    return ownerOf(target, own, table);
+  };
+}
+
 interface GuardState {
-  /** Kept between reads, so a process whose parent has since exited stays the test's. */
-  own: OwnProcesses;
-  /** When the table was last read (`process.hrtime`). */
-  readAt: bigint | null;
   refused: string[];
   /** The real `process.kill`. */
   osKill: typeof process.kill;
@@ -153,16 +155,10 @@ export function installSignalGuard(): GuardState {
   if (installed) return installed;
 
   const osKill = process.kill.bind(process);
-  const state: GuardState = { own: new Map(), readAt: null, refused: [], osKill };
+  const state: GuardState = { refused: [], osKill };
   g[STATE_KEY] = state;
 
-  const owner = (target: number): Owner => {
-    if (state.own.has(Math.abs(target)) && state.readAt !== null && clock() - state.readAt < READ_SERVES_NS) return 'own';
-    const table = readTable();
-    state.readAt = clock();
-    refreshOwn(state.own, table, process.pid);
-    return ownerOf(target, state.own, table);
-  };
+  const ownerFor = ownershipCheck(process.pid, readTable);
 
   process.kill = ((pid: number, signal?: string | number): true => {
     if (signal === 0) return osKill(pid, 0);
@@ -173,7 +169,7 @@ export function installSignalGuard(): GuardState {
       // No such process: nothing to signal. EPERM is someone else's process, refused below.
       if ((err as NodeJS.ErrnoException).code !== 'EPERM') throw err;
     }
-    const whose = owner(target);
+    const whose = ownerFor(target);
     if (whose === 'own') return osKill(pid, signal);
     if (whose === 'none') throw killError('ESRCH'); // It exited since the probe.
     const stack = (new Error().stack ?? '').split('\n').slice(2).join('\n');

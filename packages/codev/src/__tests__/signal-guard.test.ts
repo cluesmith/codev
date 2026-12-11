@@ -8,7 +8,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { foreignSignalMessage, ownerOf, refreshOwn, type OwnProcesses, type ProcessRow } from './helpers/signal-guard.js';
+import { foreignSignalMessage, ownerOf, ownershipCheck, refreshOwn, type OwnProcesses, type ProcessRow } from './helpers/signal-guard.js';
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -74,6 +74,18 @@ describe('whose process a signal names', () => {
   it('an id no process has is nobody\'s', () => {
     expect(ownerOf(12345, own, TABLE)).toBe('none');
     expect(ownerOf(-12345, own, TABLE)).toBe('none');
+  });
+
+  it('an id reused between one signal and the next is refused: every signal reads the table again', () => {
+    let table = TABLE;
+    let reads = 0;
+    const whose = ownershipCheck(500, () => { reads++; return table; });
+    expect(whose(510)).toBe('own');
+    expect(whose(510)).toBe('own');
+    expect(reads).toBe(2);
+    table = TABLE.map((row) => (row.pid === 510 ? { ...row, ppid: 1, pgid: 510, started: 500_000 } : row));
+    expect(whose(510)).toBe('foreign');
+    expect(whose(-510)).toBe('foreign');
   });
 
   it('the message names the target, the signal and the way out', () => {
