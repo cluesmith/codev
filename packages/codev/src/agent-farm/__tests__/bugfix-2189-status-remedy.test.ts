@@ -15,7 +15,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { HeldAgentReason } from '@cluesmith/codev-types';
-import { PANEL_OPEN_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
+import { NO_INPUT_BOX_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 
 const mockLoadState = vi.fn();
 const mockGetOverview = vi.fn();
@@ -174,13 +174,13 @@ describe('Issue #2189 — afx status takes the held-mail remedy from the hold\'s
     ]);
   });
 
-  it('a panel open in the app: says so and how to close it; no interrupt (#2214)', async () => {
+  it('no input box found for a while: says so and what to do; no interrupt (#2214)', async () => {
     mockGetOverview.mockResolvedValue(
-      overviewWith({ agent: 'bugfix-9', reason: 'busy', escalated: true, panelOpen: true }, 'no-composer-marker'),
+      overviewWith({ agent: 'bugfix-9', reason: 'busy', escalated: true, noInputBox: true }, 'no-composer-marker'),
     );
     await status();
 
-    expect(summary()).toEqual([`  bugfix-9: held: ${PANEL_OPEN_WORDS}. 'afx inbox' lists them.`]);
+    expect(summary()).toEqual([`  bugfix-9: ${NO_INPUT_BOX_WORDS}. 'afx inbox' lists them.`]);
     expect(printed().join('\n')).not.toContain('interrupt');
   });
 

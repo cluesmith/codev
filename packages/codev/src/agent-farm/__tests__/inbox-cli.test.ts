@@ -6,7 +6,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
-import { PANEL_OPEN_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
+import { NO_INPUT_BOX_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 
 const mockRequest = vi.hoisted(() => vi.fn());
 
@@ -132,13 +132,13 @@ describe('inboxList', () => {
     expect(dataRow).toBeDefined();
   });
 
-  it('says once, per agent, that a panel is open in its app, beside the unchanged reason (Issue #2214)', async () => {
+  it('says once, per agent, that no input box was found in its terminal, beside the unchanged reason (Issue #2214)', async () => {
     mockRequest.mockResolvedValueOnce({
       ok: true,
       status: 200,
       data: [
-        row({ detail: 'no-composer-marker', panelOpen: true }),
-        row({ id: 'ffffffff-0000-0000-0000-000000000000', detail: 'no-composer-marker', panelOpen: true }),
+        row({ detail: 'no-composer-marker', noInputBox: true }),
+        row({ id: 'ffffffff-0000-0000-0000-000000000000', detail: 'no-composer-marker', noInputBox: true }),
         row({ id: 'eeeeeeee-0000-0000-0000-000000000000', toAgent: 'spir-2', detail: 'no-composer-marker' }),
       ],
     });
@@ -147,8 +147,8 @@ describe('inboxList', () => {
 
     // The table's REASON column cuts this one sub-code at 20 characters; it is the machine's word, unchanged.
     expect(mockLogger.row.mock.calls.filter((c) => (c[0] as string[]).includes('busy:no-composer-ma…'))).toHaveLength(3);
-    const said = mockLogger.info.mock.calls.map((c) => String(c[0])).filter((line) => line.includes(PANEL_OPEN_WORDS));
-    expect(said).toEqual([`spir-1: ${PANEL_OPEN_WORDS}.`]);
+    const said = mockLogger.info.mock.calls.map((c) => String(c[0])).filter((line) => line.includes(NO_INPUT_BOX_WORDS));
+    expect(said).toEqual([`spir-1: ${NO_INPUT_BOX_WORDS}.`]);
   });
 
   it('warns, and lists the rest, when Tower is older than this CLI and has no mail waiting for a peer to list', async () => {
@@ -316,18 +316,18 @@ describe('inboxShow', () => {
     logSpy.mockRestore();
   });
 
-  it('words the detail as an open panel when Tower says one is open, and as before when it does not (Issue #2214)', async () => {
+  it('words the detail as no input box found when Tower says so, and as before when it does not (Issue #2214)', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    mockRequest.mockResolvedValue({ ok: true, status: 200, data: fullRow({ detail: 'no-composer-marker', panelOpen: true }) });
+    mockRequest.mockResolvedValue({ ok: true, status: 200, data: fullRow({ detail: 'no-composer-marker', noInputBox: true }) });
     await inboxShow('abcdef01-2345-6789-abcd-ef0123456789');
-    expect(mockLogger.kv).toHaveBeenCalledWith('Detail', `no-composer-marker — ${PANEL_OPEN_WORDS}`);
+    expect(mockLogger.kv).toHaveBeenCalledWith('Detail', `no-composer-marker — ${NO_INPUT_BOX_WORDS}`);
 
     mockLogger.kv.mockClear();
     mockRequest.mockResolvedValue({ ok: true, status: 200, data: fullRow({ detail: 'no-composer-marker' }) });
     await inboxShow('abcdef01-2345-6789-abcd-ef0123456789');
     const detail = mockLogger.kv.mock.calls.find((c) => c[0] === 'Detail')?.[1] as string;
     expect(detail.startsWith('no-composer-marker — ')).toBe(true);
-    expect(detail).not.toContain(PANEL_OPEN_WORDS);
+    expect(detail).not.toContain(NO_INPUT_BOX_WORDS);
     logSpy.mockRestore();
   });
 
