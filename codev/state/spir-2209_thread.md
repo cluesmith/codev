@@ -325,3 +325,22 @@ question line and a task word of `ok`) failed four tests at the right places.
 The skill's new version is added to the shipped skill history (`generate-skill-hashes`), as
 `skill-refresh.test.ts` asks, so `codev update` recognises it as a shipped version. Every other
 codev test that reads these files passed: 37 files, 890 tests. The build passed.
+
+## 2026-12-11 · review: the document, and what goes in the PR
+
+Main has not moved since the last merge (0d7579907), so there is nothing to merge, and the database
+step stays 30. PR #2232 (Spec 2225, a shell on the machine page) is open and also needs a step;
+whichever PR reaches main second takes 31.
+
+- **The Tower page's script**, built from main at 0d7579907 and from this branch:
+  - `index-*.js`: 1,318,165 → 1,325,535 bytes (+7,370). Gzipped: 391,194 → 393,414 (+2,220).
+  - CSS: 67,983 → 69,409 bytes (+1,426). Gzipped: +231.
+- **Dispatched on the branch:** `dashboard-e2e.yml` (run 48861767993) and the Windows workflow
+  with the full suites (run 48861772709).
+- **Temp-file check:** `scripts/tmp-residue-check.mjs` passed.
+- **Screenshots:** ten of the step-5 set (eight at 390 × 844, two at 1440) are committed beside the
+  review, in `codev/reviews/2209-attention-tab-the-decisions-ta/`, for the PR body. I looked at each
+  first: only the pages, with stand-in architects and invented items.
+- **The review document:** each criterion with the test that decides it, the deviations, both
+  consultation rounds, and five lessons routed to the cold archive. Two gaps are named there: the VS
+  Code cockpit harness was not run, and #1970 can close with this PR.
