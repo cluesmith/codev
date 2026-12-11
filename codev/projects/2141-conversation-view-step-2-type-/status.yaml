@@ -1,17 +1,44 @@
 id: '2141'
 title: conversation-view-step-2-type-
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: measurements
+    title: 'Measured on a real Claude Code: asks, framing, Esc, and the captures'
+    status: in_progress
+  - id: holder_and_reading
+    title: The lock's line holder and a settled reading of Claude Code's box
+    status: pending
+  - id: line_delivery
+    title: Tower writes a line sent on the terminal's connection
+    status: pending
+  - id: page_channel
+    title: The page's line channel on the terminal's connection
+    status: pending
+  - id: box_on_the_phone
+    title: The box on the page, at phone width
+    status: pending
+  - id: stop
+    title: Stop, the hand-back and the line not taken
+    status: pending
+  - id: interrupted_state
+    title: The agent's state leaves working on an interrupt (#2128)
+    status: pending
+  - id: history_and_guards
+    title: History, drafts and the menu guard
+    status: pending
+  - id: real_tower_and_contract
+    title: On a real Tower through the prefix, and the contract check
+    status: pending
+current_plan_phase: measurements
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-11T15:33:33.978Z'
-updated_at: '2026-12-11T15:59:20.370Z'
+updated_at: '2026-12-11T18:05:21.787Z'
