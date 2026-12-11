@@ -22,72 +22,102 @@
 import { execFileSync } from 'node:child_process';
 import { win32 } from 'node:path';
 
-/** A row of the process table. `pgid` is 0 on Windows, which has no process groups. */
+/**
+ * A row of the process table. `pgid` is 0 on Windows, which has no process groups. `started` is
+ * when the process started, in ms: only ever compared with another read of the same table.
+ */
 export interface ProcessRow {
   pid: number;
   ppid: number;
   pgid: number;
+  started: number;
 }
+
+/** The processes known to be the test's own: pid to when it started, since an id can be reused. */
+export type OwnProcesses = Map<number, number>;
 
 /** Whose process a signal's target is: the test's own, nobody's, or someone else's. */
 export type Owner = 'own' | 'none' | 'foreign';
 
-/** Adds every process in `table` descended from `root` (not itself) to `own`. */
-export function addDescendants(own: Set<number>, table: readonly ProcessRow[], root: number): void {
-  const parents = new Set([root, ...own]);
+/** How far two reads of one start time may differ: `ps` gives whole seconds, and Linux derives them from the clock. */
+const START_TOLERANCE_MS = process.platform === 'win32' ? 0 : 2_000;
+
+/**
+ * Bring `own` up to date with `table`: drop every process that has gone or whose id another
+ * process has taken, and add every one descended from `root` (not itself). One already known
+ * stays when its parent exits. A child cannot be older than its parent: Windows goes on naming a
+ * parent that has exited, whose id may since have been taken by a process of the test's.
+ */
+export function refreshOwn(own: OwnProcesses, table: readonly ProcessRow[], root: number): void {
+  const now = new Map(table.map((row) => [row.pid, row.started]));
+  for (const [pid, started] of own) {
+    const startedNow = now.get(pid);
+    if (startedNow === undefined || Math.abs(startedNow - started) > START_TOLERANCE_MS) own.delete(pid);
+  }
+  const parents = new Map(own);
+  const rootStarted = now.get(root);
+  if (rootStarted !== undefined) parents.set(root, rootStarted);
   for (let before = -1; before !== parents.size; ) {
     before = parents.size;
-    for (const row of table) if (parents.has(row.ppid)) parents.add(row.pid);
+    for (const { pid, ppid, started } of table) {
+      const parentStarted = parents.get(ppid);
+      if (parentStarted === undefined || parents.has(pid) || started < parentStarted - START_TOLERANCE_MS) continue;
+      parents.set(pid, started);
+      own.set(pid, started);
+    }
   }
-  parents.delete(root);
-  for (const pid of parents) own.add(pid);
 }
 
 /**
- * Whose `target` is, given the process table and the pids known to be the test's own. A negative
+ * Whose `target` is, given the process table and the test's own processes in it. A negative
  * target is a process group: the test's when the test's process leads it, or when every member is
  * the test's. 0 and -1 address the caller's own group and every process: never the test's.
  */
-export function ownerOf(target: number, own: ReadonlySet<number>, table: readonly ProcessRow[]): Owner {
+export function ownerOf(target: number, own: ReadonlyMap<number, number>, table: readonly ProcessRow[]): Owner {
   if (!Number.isInteger(target) || target === 0 || target === -1) return 'foreign';
   const id = Math.abs(target);
-  if (own.has(id)) return 'own';
   const named = table.filter((row) => (target < 0 ? row.pgid : row.pid) === id);
   if (named.length === 0) return 'none';
-  return named.every((row) => own.has(row.pid)) ? 'own' : 'foreign';
+  return own.has(id) || named.every((row) => own.has(row.pid)) ? 'own' : 'foreign';
 }
 
 // Taken now, before a test can mock the module or fake the clock.
 const run = execFileSync;
-const clock = process.hrtime.bigint.bind(process.hrtime);
+const parseDate = Date.parse.bind(Date);
+
+const WINDOWS_TABLE = 'Get-CimInstance Win32_Process | ForEach-Object { $s = 0; ' +
+  'if ($_.CreationDate) { $s = [long][math]::Floor($_.CreationDate.ToUniversalTime().Ticks / 10000) }; ' +
+  "'{0} {1} 0 {2}' -f $_.ProcessId, $_.ParentProcessId, $s }";
 
 /** Every process now. Throws when it cannot be read: the signal is then not sent. */
 function readTable(): ProcessRow[] {
-  const out = process.platform === 'win32'
+  const windows = process.platform === 'win32';
+  const out = windows
     ? run(
       win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell\\v1.0\\powershell.exe'),
-      ['-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} 0' -f $_.ProcessId, $_.ParentProcessId }"],
+      ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_TABLE],
       { encoding: 'utf8', windowsHide: true, timeout: 20_000 },
     )
-    : run('/bin/ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024 });
+    : run('/bin/ps', ['-A', '-o', 'pid=,ppid=,pgid=,lstart='], {
+      encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024, env: { LC_ALL: 'C', TZ: 'UTC' },
+    });
   const rows: ProcessRow[] = [];
   for (const line of out.split('\n')) {
-    const fields = /^\s*(\d+)\s+(\d+)\s+(\d+)\s*$/.exec(line);
-    if (fields) rows.push({ pid: Number(fields[1]), ppid: Number(fields[2]), pgid: Number(fields[3]) });
+    const fields = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S.*?)\s*$/.exec(line);
+    if (!fields) continue;
+    const started = windows ? Number(fields[4]) : parseDate(`${fields[4]} UTC`);
+    if (Number.isNaN(started)) throw new Error(`the test harness could not read a start time: ${line}`);
+    rows.push({ pid: Number(fields[1]), ppid: Number(fields[2]), pgid: Number(fields[3]), started });
   }
   if (rows.length === 0) throw new Error('the test harness could not read the process table');
   return rows;
 }
 
 interface GuardState {
-  /** Pids known to be the test's own. Kept, so one whose parent has since exited stays the test's. */
-  own: Set<number>;
-  readAt: bigint | null;
+  /** Kept between reads, so a process whose parent has since exited stays the test's. */
+  own: OwnProcesses;
   refused: string[];
 }
-
-/** How long a read of the table serves signals to pids already known to be the test's own. */
-const REREAD_NS = 1_000_000_000n;
 
 function killError(code: 'EPERM' | 'ESRCH'): NodeJS.ErrnoException {
   return Object.assign(new Error(`kill ${code}`), { code, syscall: 'kill' });
@@ -109,20 +139,13 @@ export function installSignalGuard(): GuardState {
   const installed = g[STATE_KEY] as GuardState | undefined;
   if (installed) return installed;
 
-  const state: GuardState = { own: new Set(), readAt: null, refused: [] };
+  const state: GuardState = { own: new Map(), refused: [] };
   g[STATE_KEY] = state;
   const osKill = process.kill.bind(process);
 
   const owner = (target: number): Owner => {
-    const known = state.own.has(Math.abs(target));
-    // Windows keeps a process's parent id after that parent exits, and a read there takes
-    // seconds, so a known pid needs no read. On POSIX each read remembers the children of a
-    // process about to be ended, which are reparented once it is.
-    const fresh = state.readAt !== null && clock() - state.readAt < REREAD_NS;
-    if (known && (fresh || process.platform === 'win32')) return 'own';
-    const table = readTable();
-    state.readAt = clock();
-    addDescendants(state.own, table, process.pid);
+    const table = readTable(); // Read for every signal: what an id named at the last one proves nothing now.
+    refreshOwn(state.own, table, process.pid);
     return ownerOf(target, state.own, table);
   };
 

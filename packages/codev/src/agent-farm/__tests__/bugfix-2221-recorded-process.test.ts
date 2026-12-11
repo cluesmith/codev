@@ -36,9 +36,9 @@ vi.mock('../../lib/platform/processes.js', async (importOriginal) => {
 });
 
 const { initTerminals, shutdownTerminals, getWorkspaceTerminals, reconcileTerminalSessions } = await import('../servers/tower-terminals.js');
-const { signalRecordedProcess } = await import('../servers/recorded-process.js');
+const { rowWrittenAt, signalRecordedProcess } = await import('../servers/recorded-process.js');
+const { processes } = await import('../../lib/platform/processes.js');
 
-const WINDOWS = process.platform === 'win32';
 const TIMEOUT_MS = 30_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const STAY = 'setTimeout(() => {}, 120_000);';
@@ -112,6 +112,13 @@ async function endOf(pid: number): Promise<NodeJS.Signals | null> {
   return child.signalCode;
 }
 
+/** When the process started, as the process table says: a spawn can return seconds after that on a loaded machine. */
+async function startOf(pid: number): Promise<number> {
+  const started = await processes().startTimeLookup(await processes().strictCensus(TIMEOUT_MS))(pid);
+  if (started === null) throw new Error(`no start time for pid ${pid}`);
+  return started;
+}
+
 const isRunning = (pid: number): boolean => children.some((c) => c.pid === pid && c.exitCode === null && c.signalCode === null);
 
 /** A row as Tower writes it. `createdAt` (epoch ms) defaults to SQLite's own clock, as in production. */
@@ -140,7 +147,7 @@ describe('reconcile signals only the process a stale row recorded (#2221)', { ti
   describe.each(SKIPS)('a shellper row skipped because %s', (_why, workspace) => {
     it('its id now belongs to an unrelated process: nothing is signalled, the row stays, the log says why', async () => {
       const pid = startUnrelated();
-      insertRow('a', { workspace, pid, shellperPid: pid, startTime: Date.now() });
+      insertRow('a', { workspace, pid, shellperPid: pid, startTime: await startOf(pid) });
 
       await reconcileTerminalSessions();
 
@@ -154,7 +161,7 @@ describe('reconcile signals only the process a stale row recorded (#2221)', { ti
 
     it('its id now belongs to another session\'s shellper: nothing is signalled', async () => {
       const pid = startShellper('someone-elses');
-      insertRow('a', { workspace, pid, shellperPid: pid, startTime: Date.now() });
+      insertRow('a', { workspace, pid, shellperPid: pid, startTime: await startOf(pid) });
 
       await reconcileTerminalSessions();
 
@@ -164,24 +171,33 @@ describe('reconcile signals only the process a stale row recorded (#2221)', { ti
       expect(logged('WARN').join()).toContain('not identified as the process recorded');
     });
 
-    it('the row names this session\'s shellper, but one started at another time: nothing is signalled', async () => {
-      const pid = startShellper('a');
-      insertRow('a', { workspace, pid, shellperPid: pid, startTime: Date.now() - DAY_MS });
+    it('its id now belongs to a process started at another time: nothing is signalled, the row is deleted', async () => {
+      const pid = startUnrelated();
+      insertRow('a', { workspace, pid, shellperPid: pid, startTime: (await startOf(pid)) - DAY_MS });
 
       await reconcileTerminalSessions();
 
       expect(signals).toEqual([]);
       expect(isRunning(pid)).toBe(true);
-      // Windows reads no start time here, so there the reuse is not proven and the row stays.
-      expect(rowIds()).toEqual(WINDOWS ? ['a'] : []);
-      expect([...logged('INFO'), ...logged('WARN')].join('\n')).toMatch(
-        WINDOWS ? /start time is not confirmed/ : new RegExp(`pid ${pid} was reused by another process \\(start time mismatch\\)`),
-      );
+      expect(rowIds()).toEqual([]);
+      expect(logged('INFO').join('\n')).toContain(`pid ${pid} was reused by another process (it started at another time) — deleting stale row, pid not signaled`);
+    });
+
+    it('it runs this session\'s shellper, but started at another time: nothing is signalled, the row stays', async () => {
+      const pid = startShellper('a');
+      insertRow('a', { workspace, pid, shellperPid: pid, startTime: (await startOf(pid)) - DAY_MS });
+
+      await reconcileTerminalSessions();
+
+      expect(signals).toEqual([]);
+      expect(isRunning(pid)).toBe(true);
+      expect(rowIds()).toEqual(['a']);
+      expect(logged('WARN').join()).toContain('its start time is not confirmed to be the recorded one');
     });
 
     it('the recorded shellper is still running: it is ended and the row deleted', async () => {
       const pid = startShellper('a');
-      insertRow('a', { workspace, pid, shellperPid: pid, startTime: Date.now() });
+      insertRow('a', { workspace, pid, shellperPid: pid, startTime: await startOf(pid) });
 
       await reconcileTerminalSessions();
 
@@ -216,7 +232,7 @@ describe('reconcile signals only the process a stale row recorded (#2221)', { ti
   describe('a stale row of a terminal with no shellper', () => {
     it('its id now belongs to a process started since: nothing is signalled, the log says why', async () => {
       const pid = startUnrelated();
-      insertRow('a', { workspace: LIVE_WORKSPACE, pid, createdAt: Date.now() - DAY_MS });
+      insertRow('a', { workspace: LIVE_WORKSPACE, pid, createdAt: (await startOf(pid)) - DAY_MS });
 
       await reconcileTerminalSessions();
 
@@ -228,7 +244,7 @@ describe('reconcile signals only the process a stale row recorded (#2221)', { ti
 
     it('its id belongs to a process that cannot be told from the recorded one: the row stays', async () => {
       const pid = startUnrelated();
-      insertRow('a', { workspace: LIVE_WORKSPACE, pid, createdAt: Date.now() + DAY_MS });
+      insertRow('a', { workspace: LIVE_WORKSPACE, pid, createdAt: (await startOf(pid)) + DAY_MS });
 
       await reconcileTerminalSessions();
 
@@ -240,7 +256,7 @@ describe('reconcile signals only the process a stale row recorded (#2221)', { ti
 
     it('the recorded process is still running: it is ended and the row deleted', async () => {
       const pid = startUnrelated();
-      insertRow('a', { workspace: LIVE_WORKSPACE, pid });
+      insertRow('a', { workspace: LIVE_WORKSPACE, pid, createdAt: await startOf(pid) });
 
       await reconcileTerminalSessions();
 
@@ -252,7 +268,7 @@ describe('reconcile signals only the process a stale row recorded (#2221)', { ti
 
     it('a shellper row whose shellper is dead, its other id since taken: nothing is signalled', async () => {
       const pid = startUnrelated();
-      insertRow('a', { workspace: LIVE_WORKSPACE, pid, shellperPid: DEAD_PID, startTime: Date.now() - DAY_MS, createdAt: Date.now() - DAY_MS });
+      insertRow('a', { workspace: LIVE_WORKSPACE, pid, shellperPid: DEAD_PID, startTime: Date.now() - DAY_MS, createdAt: (await startOf(pid)) - DAY_MS });
 
       await reconcileTerminalSessions();
 
@@ -275,6 +291,13 @@ describe('signalRecordedProcess', { timeout: TIMEOUT_MS }, () => {
     expect(await signalRecordedProcess(a, shellper)).toEqual(unread);
     expect(await signalRecordedProcess(b, plain)).toEqual(unread);
     expect(signals).toEqual([]);
+  });
+
+  it('reads when a row was written from SQLite\'s clock, which is UTC and does not say so', () => {
+    const row = insertRow('a', { workspace: LIVE_WORKSPACE, pid: null });
+    expect(Math.abs(rowWrittenAt(row)! - Date.now())).toBeLessThan(60_000);
+    expect(rowWrittenAt({ created_at: '2026-12-11 13:00:00' })).toBe(Date.UTC(2026, 11, 11, 13));
+    expect(rowWrittenAt({ created_at: 'never' })).toBeNull();
   });
 
   it('never signals a process group, every process, the system\'s own or this Tower', async () => {

@@ -9,7 +9,6 @@
  */
 
 import { processes } from '../../lib/platform/processes.js';
-import { isShellperPidReused } from '../../terminal/session-manager.js';
 import { isShellperOnSocket } from '../../terminal/shellper-cmdline.js';
 import { startTimeMatches } from './shellper-husk-sweep.js';
 import type { DbTerminalSession } from './tower-types.js';
@@ -21,7 +20,7 @@ const PROCESS_TABLE_LIMIT_MS = 10_000;
  * What became of a recorded process.
  * - `signaled`: it runs, is the one recorded, and was sent SIGTERM.
  * - `gone`: no process has the id.
- * - `reused`: the id is proven to belong to a process started since; never signalled.
+ * - `reused`: the id is proven to belong to a process started at another time; never signalled.
  * - `unconfirmed`: a process has the id and could not be identified; never signalled.
  */
 export type RecordedProcessOutcome =
@@ -30,10 +29,12 @@ export type RecordedProcessOutcome =
   | { outcome: 'reused'; reason: string }
   | { outcome: 'unconfirmed'; reason: string };
 
+const NOT_ITS_SHELLPER = 'it is not running this session\'s shellper';
+
 /** A verdict on the process running under a recorded id, before any signal. */
 type Identity = { outcome: 'identified' } | Exclude<RecordedProcessOutcome, { outcome: 'signaled' }>;
 
-/** Whether any process this user may signal has `pid`. */
+/** Whether any process this user may signal has `pid` (`processExists` is in a module that imports this one). */
 function pidExists(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -43,8 +44,8 @@ function pidExists(pid: number): boolean {
   }
 }
 
-/** When the row was written, epoch ms; null when it does not say. SQLite's `datetime('now')` is UTC with no zone. */
-function rowWrittenAt(row: DbTerminalSession): number | null {
+/** When the row was written, epoch ms; null when it does not say (exported for tests). SQLite's `datetime('now')` is UTC with no zone. */
+export function rowWrittenAt(row: Pick<DbTerminalSession, 'created_at'>): number | null {
   const text = row.created_at ?? '';
   const written = Date.parse(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(text) ? `${text.replace(' ', 'T')}Z` : text);
   return Number.isNaN(written) ? null : written;
@@ -54,25 +55,25 @@ function rowWrittenAt(row: DbTerminalSession): number | null {
  * The row's shellper: it runs the shellper program for the row's own socket (#2201: by what it
  * runs, never by a name on its command line), and started when the row says it did, where the row
  * says. The socket is the session's own, so another Tower's shellper is not taken for this one.
+ * Only a process that differs in both is proven to be another; where one agrees and the other
+ * does not, the evidence conflicts and nothing is proven.
  */
 async function identifyShellper(row: DbTerminalSession, pid: number): Promise<Identity> {
-  if (await isShellperPidReused(pid, row.shellper_start_time)) {
-    return { outcome: 'reused', reason: 'start time mismatch' };
-  }
   const census = await processes().strictCensus(PROCESS_TABLE_LIMIT_MS);
   const running = census.find((entry) => entry.pid === pid);
   if (!running) return { outcome: 'gone' };
-  if (row.shellper_socket === null || !isShellperOnSocket(running, row.shellper_socket)) {
-    return { outcome: 'unconfirmed', reason: 'it is not running this session\'s shellper' };
+  const isShellper = row.shellper_socket !== null && isShellperOnSocket(running, row.shellper_socket);
+  const recorded = row.shellper_start_time;
+  if (recorded === null) {
+    return isShellper ? { outcome: 'identified' } : { outcome: 'unconfirmed', reason: NOT_ITS_SHELLPER };
   }
   // Read last, so it is as close to the signal as it can be.
-  if (row.shellper_start_time !== null) {
-    const started = await processes().startTimeLookup(census)(pid);
-    if (!startTimeMatches(started, row.shellper_start_time)) {
-      return { outcome: 'unconfirmed', reason: 'its start time is not confirmed to be the recorded one' };
-    }
-  }
-  return { outcome: 'identified' };
+  const started = await processes().startTimeLookup(census)(pid);
+  const startMatches = startTimeMatches(started, recorded);
+  if (isShellper && startMatches) return { outcome: 'identified' };
+  if (isShellper) return { outcome: 'unconfirmed', reason: 'its start time is not confirmed to be the recorded one' };
+  if (started !== null && !startMatches) return { outcome: 'reused', reason: 'it started at another time' };
+  return { outcome: 'unconfirmed', reason: NOT_ITS_SHELLPER };
 }
 
 /**
