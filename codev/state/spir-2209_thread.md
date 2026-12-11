@@ -272,3 +272,56 @@ shows load, memory, …", compares the page's memory line with a second read of 
 the macOS memory-status percentage moved between the two (66% read, 65% and 67% shown). Its file
 passed on the rerun (8 of 8). For the PR's flaky list. The screenshots were taken again with the
 four changes in and replace the set in `tmp/2209-screenshots-step5/`.
+
+## 2026-12-11 · step 6, the instructions in both trees
+
+**The protocol** (`decision-protocol.md`, twins byte for byte) is now "The Attention tab: one file,
+one hub". Section 1: the first line of an intake message names the kind (`DECISION`, `TASK`,
+`INFORMATION`, `OPERATIONAL`), the kind line in the item is what counts, and `CLEARED` and
+`WITHDRAWN` close an item without the owner's word. A new section 2a has the four kinds (what each
+is, its word line, what closes it), the kind line, the lint's table by kind, the word labels, and
+"a task never asks for a secret through the tab". The worked examples gain one of each new kind: a
+task (`web-9`, sign in to the app store, where the sign-in goes and "type nothing from it here"),
+information (`ops-8`, a load test's results, `seen`) and an operational item (`ops-7`, the nightly
+backup, `retry`/`wait`), with the `## Ruled` line a `CLEARED` would leave. Section 3: the notice's
+header, a comment with no word read as a question or a ruling, a task's `done` checked by its
+architect, `CLEARED`/`WITHDRAWN` recorded as one line each. Section 3c is now two routes: the Ask
+box (straight to the item's architect, the message exactly as Tower sends it, `afx attention
+answer` with a file or in quotes, corrections, second questions, refusals, what the owner sees
+while waiting, 10,000 characters), and the hub's old relay for a question that reaches it another
+way. 3d: a rewrite keeps the tab's questions.
+
+**The rest.** `agent-farm.md` (both trees): `afx attention init`/`lint` (old names said once),
+new `afx attention answer` and `afx attention show` sections, `afx machine attention` and its one
+count (`attention: N waiting`), the lint's kind checks, and the Decisions tab section rewritten as
+the Attention tab, with a Questions paragraph saying the file is no longer the only state.
+`afx workspace remove` now names the questions and answers among what it removes. The architect
+role (both trees): raising each kind, `CLEARED`/`WITHDRAWN`, checking a task's `done`, answering
+with `afx attention answer`. The `afx` skill (all four copies, identical): a new `afx attention`
+section, the machine read renamed. `arch.md`: the `attention_thread` table (migration v30), the
+Attention View with kinds, questions (routes, `withThreads`, delivery state, the peer read stays
+plain) and the one count, and the Tower page and VS Code arrange notes renamed. The VS Code README,
+the cockpit harness README and `docs/workspace-views.md` say Attention.
+
+**Fixed in place: the VS Code cockpit harness** (`cockpit-verify.mjs`, run by hand, not in CI) had
+four checks this branch made stale: it filtered Tower's log for "Decisions notice" (step 1 made it
+"Attention tab message"), expected `afx decisions init` in the empty state (now `afx attention
+init`), and read the panel's count as "2 open"/"3 open"/"0 open" (now the one count: "1
+waiting"/"2 waiting"/"0 waiting", since the fixture's `web-1` already has its word). Updated, and
+it now runs `afx attention init`. My state note had called the first one pre-existing; it is not:
+main's log line was "Decisions notice delivered → main @". Syntax checked; the harness itself was
+not run (it drives VS Code).
+
+**Tests.** `decision-protocol-doc.test.ts`: every example of each kind parses, passes the lint with
+the starter word list and no relative link, and takes its word with the hub told; section 2a's word
+table rows and the lint agree; the tab's group order and word labels are read from the page's own
+`kinds.ts`, and the no-secrets line from `AskForm.tsx`; the question message in 3c is byte for byte
+`formatUserViaAttentionTabMessage(questionMessage(…))` at its own timestamp; the answer commands are
+the one the message gives; and both trees' `agent-farm.md` and role, the four skill copies and
+`arch.md` say what S17 asks. `spec-2209-names.test.ts` now reads these 14 documents and fails on the
+old tab, panel or command names except on a line that says it is the old name. A mutation (a broken
+question line and a task word of `ok`) failed four tests at the right places.
+
+The skill's new version is added to the shipped skill history (`generate-skill-hashes`), as
+`skill-refresh.test.ts` asks, so `codev update` recognises it as a shipped version. Every other
+codev test that reads these files passed: 37 files, 890 tests. The build passed.

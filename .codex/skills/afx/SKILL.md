@@ -398,7 +398,7 @@ afx peer limits                 # The limits this Tower enforces, and Codev Clou
   here, now and later) or `--all` (every architect and builder). Never a shell. `--hold` holds its
   messages for `afx inbox release`; where grants of both modes cover one recipient, hold wins.
 - `--read` lets that Tower read this one's machine and agents (`afx machine --tower`, `afx machine
-  agents --tower`); `--read-decisions` its decisions (`afx machine decisions --tower`). `revoke` with
+  agents --tower`); `--read-decisions` its Attention items (`afx machine attention --tower`). `revoke` with
   `--read` or `--read-decisions` removes that capability only.
 - A yes to the coordinator grants it, bound to this Tower's registration: messages to every
   architect, delivered (still through the mailbox and the render gate), and both reads. A Tower that
@@ -541,9 +541,9 @@ Load averages and CPUs; memory available to new work (on macOS from the kernel's
 level, as `memory_pressure` reports it; never the free pages alone), fleet RSS and RSS by workspace; disk
 free and total for each volume that holds a running workspace or the agent-farm directory (each
 volume once); each workspace with its live agents (a builder's spawning architect in JSON,
-`spawnedByArchitect`), its repository (`origin`, never with a credential) and its open decisions
-(`decisions: N open`, from its Decisions file; JSON `decisionsFile`, `openDecisions`,
-`decisionsReason`); the installed Codev version; each harness, installed and signed in, from `codev doctor`'s checks
+`spawnedByArchitect`), its repository (`origin`, never with a credential) and how many Attention
+items wait on the owner (`attention: N waiting`, from its decisions file; JSON `decisionsFile`,
+`openDecisions`, `decisionsReason`); the installed Codev version; each harness, installed and signed in, from `codev doctor`'s checks
 (Tower re-runs them at most every 10 minutes); and the Machine Manager's state. It reports numbers,
 not verdicts. A figure that cannot be read says why. A stopped workspace is listed so it can be
 started, and nothing of it is read (#2156): its repository and decisions are null in JSON, with no
@@ -554,11 +554,11 @@ reason, and the text prints only its line.
 ```bash
 afx machine --tower <tower>        # <tower>'s machine read, printed as afx machine prints, under the line naming it
 afx machine agents [--tower <tower>]      # Each workspace's architects and builders; builders waiting at a gate first
-afx machine decisions [--tower <tower>]   # Each workspace's open decisions: the question and the owner's word
+afx machine attention [--tower <tower>]   # What waits on the owner in each workspace: each item's title and word
 ```
 
 Each takes `--workspace <name>` and `--json`. A read carries a fixed set of fields: names, states,
-phases, gates, numbers and times, and for decisions the question and its ruling. Never terminal
+phases, gates, numbers and times, and for Attention items the title and the word. Never terminal
 contents, transcripts, message bodies or other file contents. With `--tower`, `--json` adds
 `remote: { tower, readAt, pages, complete }`; a long read arrives in pages, joined. Without
 `--tower`, `afx machine --json` is unchanged, and `afx machine --workspace <name>` gives the read's
@@ -801,6 +801,25 @@ enabled: true                   # optional, default true
 
 The command runs through the platform shell — `/bin/sh` on macOS/Linux, `cmd.exe` on Windows. cmd.exe does not treat single quotes as quotes, so quote arguments with double quotes (`\"` for a quote inside one, e.g. `--jq "select(.conclusion == \"failure\")"`). But cmd.exe still counts every `"` as a quote toggle, so the text *between* an escaped `\"…\"` pair is unquoted to it: keep shell metacharacters (`|`, `&`, `<`, `>`, `^`) out of inner strings, and put anything that needs them in a script. A condition is evaluated on failed runs too, so a condition that inspects `output` should also require `exitCode == 0` — otherwise the command's own error text (tool missing, not authenticated, offline) reads as the alert.
 
+## afx attention
+
+The Attention tab: what waits on the owner, in the workspace's decisions file
+(`codev/state/pending-decisions.md`, kept by the hub architect `main`). Each item is a
+decision, task, information or operational item; `resources/decision-protocol.md` has the format.
+
+```bash
+afx attention init              # Create the decisions file; turns on the Attention tab
+afx attention lint [file]       # Check items before posting: exit 0 clean, 1 findings, 2 unreadable
+afx attention answer <id> <n> --file <path>   # Answer the owner's question <n> on item <id>, from an architect's terminal
+afx attention answer <id> <n> '<answer>'      # The same, with the answer in quotes
+afx attention show <id>         # An item's questions and answers, open or closed
+```
+
+The owner's question arrives as a message, `QUESTION <id> #<n>: <title>`, with their words quoted
+after `> ` and the command that answers it; it goes to the architect the item's id names, else
+`main`. The answer shows on the item; the file is not touched.
+`afx decisions init` and `afx decisions lint` are the same commands, under their old name.
+
 ## Other commands
 
 ```bash
@@ -808,8 +827,6 @@ afx open <file>                 # Open file in annotation viewer (NOT system ope
 afx shell                       # Spawn utility shell
 afx attach                      # Attach to running builder terminal
 afx rename <name>               # Rename current shell session
-afx decisions init              # Create the decisions file; turns on the Decisions tab
-afx decisions lint [file]       # Check decision items before posting: exit 0 clean, 1 findings, 2 unreadable
 afx architect                   # Start architect session in current terminal
 afx dev [builder-id]            # Run a builder's dev server (see the runnable-worktrees skill)
 afx setup [builder-id]          # Re-run worktree.postSpawn for an existing builder

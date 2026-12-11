@@ -1,20 +1,27 @@
-# Owner decisions: one file, one hub
+# The Attention tab: one file, one hub
 
-How a workspace's owner and its architects make decisions through one markdown file,
-`codev/state/pending-decisions.md`. The dashboard's **Decisions** tab is a view of that file:
-see the Decisions tab section of [`commands/agent-farm.md`](commands/agent-farm.md). This is a
-working agreement between people and agents, not a porch protocol; nothing is spawned from it.
+How a workspace's owner and its architects handle everything that waits on the owner through one
+markdown file, `codev/state/pending-decisions.md`. The dashboard's **Attention** tab is a view of
+that file: see the Attention tab section of [`commands/agent-farm.md`](commands/agent-farm.md).
+This is a working agreement between people and agents, not a porch protocol; nothing is spawned
+from it.
 
 - **The owner** is the human whose word clears a gate, a merge, a spend or a product choice.
 - **The hub** is one architect, named `main`. It is the only agent that edits the file.
-- **Every other architect** sends its asks to the hub and acts on the ruling the hub relays.
+- **Every other architect** sends its items to the hub and acts on the word the hub relays.
 
-Anything that needs the owner's word goes through the file, one item per question. Status
-reports and FYIs do not.
+Anything that waits on the owner goes through the file, one item per thing, and each item is one
+of four kinds (section 2a): a **decision** to make, a **task** only the owner can do,
+**information** to see, or an **operational** problem with the running system. Routine status
+reports do not.
 
-Before writing an item at all, ask what the owner could notice that the agents could not. If
-nothing, do not post a decision: propose a standing rule instead, so that kind of step stops
-coming to the owner.
+Before writing an item at all, ask what the owner could notice that the agents could not, or do
+that they could not. If nothing, do not post it: propose a standing rule instead, so that kind of
+step stops coming to the owner.
+
+The owner can ask about any open item before giving a word, as often as they like. A question
+asked on the tab goes straight to the architect that owns the item, and that architect answers it
+on the item with `afx attention answer` (section 3c).
 
 ## 1. The intake message (architect → hub)
 
@@ -33,12 +40,20 @@ afx send architect:main 'DECISION <name>-<n>: <question>
 <path to the file holding the item>'
 ```
 
-The first line is `DECISION <name>-<n>: <question>`; append ` [urgent]` only when a live user
-or running work is blocked. In the quoted form, single-quote the message, because inside double
+The first line is `<KIND> <name>-<n>: <title>`. `<KIND>` is the item's kind (section 2a):
+`DECISION`, `TASK`, `INFORMATION` or `OPERATIONAL`. For a decision the title is its question, so
+the line reads `DECISION <name>-<n>: <question>`. The `**Kind:**` line inside the item is what
+counts; the first word tells the hub what is coming. Append ` [urgent]` only when a live user or
+running work is blocked. In the quoted form, single-quote the message, because inside double
 quotes the shell runs the item's backticks; write an apostrophe inside it as `'\''`. A file
-needs no quoting, and the architect can run `afx decisions lint <file>` on it before sending.
+needs no quoting, and the architect can run `afx attention lint <file>` on it before sending.
 Ids are `<architect name>-<running number>` (`web-4`, `main-12`): each architect keeps its own
-counter and never reuses a number.
+counter, across all four kinds, and never reuses a number. The id also decides who is asked:
+a question on `web-4` goes to the architect named `web` (section 3c).
+
+Two more messages close an open item without the owner's word: `CLEARED <id>: <what happened>`
+when an operational problem has gone away, and `WITHDRAWN <id>: <why>` when an item of any kind
+no longer needs the owner (section 3, step 6).
 
 ## 2. The item
 
@@ -64,7 +79,9 @@ fit it:
   and answers of 3c between `Links` and the word line. The labels between `Context` and
   `Recommendation` are chosen to fit the item: `Cause`, `Fix`, `Testing` and `Not checked`
   below serve most items that propose a fix. The hub adds `Hub's check` just above
-  `Recommendation` (section 3).
+  `Recommendation` (section 3). The template is a decision's; an item of another kind starts
+  with its kind line, and a task, an information item or an operational item with one action
+  has no `Recommendation` (section 2a).
 - **Title.** The heading's question states the decision and its consequence in plain words, as
   a question or a statement.
 - **Impact.** What changes for the owner, or for a person using the product, on a yes, in about
@@ -113,9 +130,55 @@ The stamp is when the item was written, in UTC on the 24-hour clock, as
 `date -u '+%Y-%m-%d %H:%M UTC'` prints it; the tab shows it in each viewer's own time. The hub
 bounces a malformed item back, naming what is missing, and does not post it.
 
-### Two worked examples
+### 2a. Four kinds
 
-A fix with two options:
+Every item is one of four kinds, and every kind keeps exactly one `**Your word:**` line, so every
+item is still answered with one word.
+
+| Kind | What it is | What the owner does | Word line | What closes it |
+|---|---|---|---|---|
+| **Decision** | A choice the owner makes | Asks; gives a word, with or without a comment | The options, two or more | The owner's word |
+| **Task** | Something only the owner can do: sign in, approve a code on a device, supply a value | Asks; does it; says so | `done` / `cannot` | The owner's word. The architect then checks that it worked, and raises a new task if it did not |
+| **Information** | Something to see, with nothing to choose: an experiment's results, a report | Asks; reads it; says so | `seen` | The owner's word |
+| **Operational** | Something wrong with the running system: a hold, a load limit, a service down | Asks; gives a word | One or more actions, or `seen` when there is nothing to choose | The owner's word, or the architect reporting that it cleared (`CLEARED`), whichever comes first |
+
+Each kind is opened the same way, by an architect's message to the hub (section 1); an
+operational item comes from the architect that saw the problem. The hub does the closing for
+every kind, moving the item to `## Ruled` as one line (section 3). Tower closes nothing and raises
+nothing by itself.
+
+**The kind line.** An item that is not a decision says its kind in a line `**Kind:** <kind>`,
+alone, as the first non-blank line under its heading: `task`, `information` or `operational`
+(`decision` may be written too, and any letter case reads). An item without one is a decision,
+so a file written before kinds reads as it always did. A kind line anywhere else is ordinary
+text, and the lint says so. A kind that is not one of the four is named on the card, which takes
+no word until the hub fixes it; it still takes questions.
+
+**What changes by kind.** The rest of section 2 holds for all four: the heading, `Impact` first,
+`Context`, `Hub's check`, the links, and a ` = <what happens>` after every word. What differs:
+
+| Kind | Word line | `Recommendation` | Table at three or more options |
+|---|---|---|---|
+| Decision | Two or more options | Required, names the first | Required |
+| Task | Exactly `done`, then `cannot` | Not needed | n/a |
+| Information | Exactly `seen` | Not needed | n/a |
+| Operational | One or more actions, or `seen` | Required when there are two or more | Required |
+
+The fixed words still say what they mean on that item: `` `done` = you are signed in / `cannot` =
+say why in the comment ``, `` `seen` = close it ``. `Impact` fits the kind: what a yes changes
+(decision), what is stuck until it is done (task), what the result means for the owner
+(information), what is broken and for whom (operational). The tab labels the word for what is
+wanted: "Your word" on a decision or an operational item, "When it is done" on a task, "When you
+have read it" on an information item, whose one word starts chosen.
+
+**A task never asks for a secret through the tab.** Whatever the owner types on the tab is
+written to a file or sent as a message. A task that needs a password or key says where the owner
+puts it (a sign-in command, a keychain, a settings file), and `done` means it is there. The tab
+says so on every task: "Do not type a password or key here."
+
+### Worked examples
+
+A decision: a fix with two options.
 
 ```markdown
 ### web-4 · 2026-10-18 01:40 UTC · Keep the page when a session expires mid-edit, so nobody loses a draft?
@@ -132,7 +195,7 @@ A fix with two options:
 **Your word:** `retry` = merge the fix as built: refresh the sign-in in the background and keep the page / `signout` = rework the fix to sign the person out and keep the draft on this device
 ```
 
-A choice among three, with its table:
+A decision among three, with its table:
 
 ```markdown
 ### ops-3 · 2026-10-20 16:05 UTC · Backups stop on 2026-11-02 when their storage fills: pay for more, keep fewer days, or leave out uploaded files
@@ -155,14 +218,85 @@ A choice among three, with its table:
 **Your word:** `storage` = buy double the storage and keep 30 days / `fewer` = keep 14 days, from tonight / `noattach` = leave uploaded files out of backups, from tonight
 ```
 
+A task: something only the owner can do, with no secret through the tab.
+
+```markdown
+### web-9 · 2026-10-21 09:10 UTC · Sign in to the app store again, so the iOS update that keeps drafts can go out
+
+**Kind:** task
+
+- **Impact:** the iOS update that keeps the page when a session expires waits until you sign in; the web update is out already.
+- **Context:** the app store asks the account holder for a code from their phone every 30 days, and your last sign-in ran out on 2026-10-20. Your ruling on keeping the page when a session expires (web-4) on 2026-10-18 was `retry`.
+- **What to do:** in a terminal on this machine, run `npm run store:signin`, sign in as the account holder, and enter the code your phone shows. The sign-in is kept in this machine's keychain: type nothing from it here.
+- **Hub's check:** read by me: the failed upload's log, which stops at the sign-in. Nothing else has to happen first.
+- **Links:** the failed upload of the iOS update: https://github.com/example/app/actions/runs/7360
+
+**Your word:** `done` = you are signed in, and web uploads the update / `cannot` = say why in the comment, and web asks how else to send it
+```
+
+Information: a result to see, with nothing to choose.
+
+```markdown
+### ops-8 · 2026-10-22 18:30 UTC · The new search holds 400 people at once under a second, and slows past 600
+
+**Kind:** information
+
+- **Impact:** the launch you set for 2026-11-05 expects at most 300 people at once, which the test held with room to spare; nothing needs your word but that you have seen it.
+- **Context:** you asked for a load test before the new search goes live, in your ruling on the search launch (ops-5) on 2026-10-15: `test`. It ran on staging on 2026-10-22, against a copy of production's data.
+
+| People at once | Slowest page in 100 | Errors |
+|---|---|---|
+| 200 | 0.4 s | none |
+| 400 | 0.9 s | none |
+| 600 | 2.8 s | 3 in 1,000 |
+
+- **Not checked:** searches in languages other than English; the test sent English searches only.
+- **Hub's check:** read by me: the test's report. The figures are ops', not re-run by me.
+- **Links:** the test's report at commit `b7d20e4`: https://github.com/example/app/blob/b7d20e4/ops/load-test-search.md; the run itself: https://github.com/example/app/actions/runs/7375
+
+**Your word:** `seen` = close it
+```
+
+Operational: something wrong with the running system, with two actions.
+
+```markdown
+### ops-7 · 2026-10-24 16:40 UTC · The nightly backup has failed twice: run it again now, or wait for tonight's
+
+**Kind:** operational
+
+- **Impact:** nothing is lost yet: the last good backup of production is from 2026-10-22. A third failure would leave it three days without one.
+- **Context:** production is backed up every night and each backup kept 30 days; your ruling on backup storage (ops-3) on 2026-10-20 was `storage`. The backups of 2026-10-23 and 2026-10-24 failed.
+- **Cause:** the storage provider replaced the key the backup signs in with on 2026-10-23. Ops has put the new key in the backup settings, and a test sign-in with it succeeds.
+- **Hub's check:** read by me: both failed runs' logs, which stop at the sign-in, and the test sign-in's output. Nothing has to happen before a retry.
+- **Recommendation (ops):** `retry`: the cause is fixed, and waiting leaves one more day without a backup.
+- **Links:** both failed runs: https://github.com/example/app/actions/runs/7381 and https://github.com/example/app/actions/runs/7389; the backup settings at commit `c41e9a2`: https://github.com/example/app/blob/c41e9a2/ops/backup.yaml
+
+**Your word:** `retry` = run the backup again now / `wait` = leave it for tonight's run
+```
+
+Had tonight's backup succeeded before the owner gave a word, ops would send the hub
+`CLEARED ops-7: tonight's backup succeeded with the new key`, and the hub would record it in
+`## Ruled` (section 3, step 6) as:
+
+```markdown
+- **ops-7** · The nightly backup has failed twice: run it again now, or wait for tonight's → CLEARED 02:14 UTC: tonight's backup succeeded with the new key
+```
+
 ### What the tab reads
 
-The Decisions tab parses the file by these rules. An item that follows them gets a click box
-per option and a comment box.
+The Attention tab parses the file by these rules. An item that follows them gets a click box
+per option, a comment box, and above them a box to ask its architect a question (3c).
 
 - **Items are the `###` headings under `## Open`.** An item runs to the next `#`, `##` or `###`
   heading, so inside an item use `####` or bold labels, never a higher heading. The file has
   exactly one `## Open`.
+- **The kind is the `**Kind:**` line** that is the first non-blank line under the heading
+  (section 2a); without one, the item is a decision. An older Tower shows the line as text and
+  treats the item as a decision, which it can still answer. The tab groups the open items by
+  kind, in this order: Operational, Tasks, Decisions, Information, each group with its count and
+  in the file's order within it; an empty group is not shown. The count on the tab, as on the
+  Tower page and in VS Code, is how many items wait on the owner: those with nothing written
+  under their word line, whatever their kind.
 - **The heading is id · stamp · question.** The first word is the id; ` · ` (space, middle dot,
   space) separates the id, the stamp and the question. A heading without a stamp is id ·
   question, and a first part the tab cannot read as a stamp stays in the question, shown as
@@ -197,7 +331,8 @@ per option and a comment box.
   description on the word line wins; a word with neither shows bare.
 - **Questions and answers** are body lines above the word line, `- **You asked (<time>):** …`
   and `- **<Name>'s answer (<time>):** …`, continued on lines indented two spaces. The tab shows
-  them on the card as a thread (section 3c).
+  them on the card as a thread (section 3c). Questions asked in the tab's own box are not in the
+  file: Tower keeps them, and shows them after these.
 - **Images** are ordinary markdown in the body, above the `**Your word:**` line:
   `![Compact layout](decision-assets/web-4-compact.png)`. A relative path is read from the
   decisions file's directory and a path starting with `/` from the workspace root; keep the files
@@ -210,7 +345,8 @@ per option and a comment box.
   card takes a submit, which writes the chosen word on the next line and then the comment after
   a blank line, exactly as the owner would type them. Once any text follows the line, typed by
   hand or written by the tab, the card shows it as the current ruling and takes no new submit.
-- **`## Ruled`** is shown read-only, as written.
+- **`## Ruled`** is shown read-only, as written, under the label "Closed", since not everything
+  in it was ruled.
 
 In a file that names its zone, a bare time converts, and a heading without a stamp is an id
 and a question (the item bodies are left out here):
@@ -229,15 +365,18 @@ _Zone: UTC_
 
 1. **Check.** Before posting, the hub checks the item itself: it reads or runs what it can of
    what the item rests on, and adds the `Hub's check` paragraph (section 2). It then runs
-   `afx decisions lint <file>` on the item, writing an item that came quoted in a message to a
-   file first, and posts only when the lint reports nothing to fix.
+   `afx attention lint <file>` on the item, writing an item that came quoted in a message to a
+   file first, and posts only when the lint reports nothing to fix. The lint checks each kind's
+   words (section 2a).
 2. **Post.** The hub puts the item at the top of `## Open`, updates the status line
    (`N open — <ids>`), and tells the owner in chat (3e), marking it `[urgent]` if the architect
    did. The item's stamp is in UTC (section 2), and
    the file's `_Zone: UTC_` line stays UTC (section 4).
 3. **Learn of rulings.** The owner rules in the tab, by typing in the file, or in chat. A ruling
-   made in the tab reaches the hub as a message from Tower: `RULED <id>: <word>`, or
-   `QUESTION <id>:` when no word was chosen, with the comment on the lines after it. The notice
+   made in the tab reaches the hub as a message from Tower, under a `[USER via Attention tab]`
+   header: `RULED <id>: <word>`, or `QUESTION <id>:` when no word was chosen, with the comment
+   on the lines after it. A comment with no word may be a question or a ruling in the owner's
+   own words ("neither: do X"); the hub reads which, and carries a question by 3c. The notice
    goes only to an architect named `main`, and waits for it to come back if it is not running;
    a workspace without one gets no notice, so its hub must scan the file. A ruling typed
    into the file reaches the hub when the owner says so in chat (a short agreed word, such as
@@ -252,10 +391,19 @@ _Zone: UTC_
    ``- **<id>** · <time> UTC · <question> → `<word>` — "<comment>"``.
    A ruling that carries a question goes through 3b first.
 5. **Done.** The architect acts and replies `DONE <id>: <one line of what happened>`; the hub
-   appends ` → DONE <time> UTC: <what happened>` to the item's line in `## Ruled`.
-6. If the owner rules in chat to another architect directly, that architect sends the hub
+   appends ` → DONE <time> UTC: <what happened>` to the item's line in `## Ruled`. On a task's
+   `done`, the architect first checks that the task worked; if it did not, it raises a new task
+   saying what is still missing.
+6. **Cleared and withdrawn.** An open item can close without the owner's word. An architect
+   whose operational problem has gone away sends `CLEARED <id>: <what happened>`, and the hub
+   moves the item to `## Ruled` as
+   ``- **<id>** · <title> → CLEARED <time> UTC: <what happened>``. An item of any kind that no
+   longer needs the owner goes the same way with `WITHDRAWN <id>: <why>`, recorded as
+   ``- **<id>** · <title> → WITHDRAWN <time> UTC: <why>``. If the owner gave a word first, the
+   word stands: the architect acts on it and replies `DONE`, as for any ruling.
+7. If the owner rules in chat to another architect directly, that architect sends the hub
    `RULED <id>: <word> (owner, <time> UTC, in chat)`, and the hub records it the same way.
-7. The hub's own asks use the same format, under `main-<n>`.
+8. The hub's own items use the same format, under `main-<n>`.
 
 The hub writes the file as little as possible: one write per scan, recording every ruling
 found, and new items in batches. It re-reads the file immediately before each write. Every
@@ -273,10 +421,55 @@ not cover what was ruled on, a step the ruling implied but did not say): it goes
 as an item or as a line under the ruled item, not into chat alone. Chat tells the owner the
 file changed; the file is where the decision lives.
 
-### 3c. The owner's question gets the architect's answer, in the item
+### 3c. Questions and answers, in the item
 
-When the owner writes a question instead of a word (in the tab's comment box, under the word
-line, or in chat), the hub, in order:
+The owner can ask about an open item any number of times before giving a word. A question
+reaches an architect in one of two ways.
+
+**Asked in the tab, to the item's architect.** Every open item on the tab has a box, "Ask web",
+above the word. A question asked there goes, through the inbox and its gate, to the architect the
+item's id names (`web` for `web-4`), or to the hub when no architect of that name is registered in
+the workspace. The hub is not involved and the file is not touched: Tower keeps the questions and
+answers under the item's id, in its own database, and shows them on the item in the order asked.
+The architect receives:
+
+```text
+### [USER via Attention tab → web | 2026-10-18T02:05:11.000Z] ###
+QUESTION web-4 #1: Keep the page when a session expires mid-edit, so nobody loses a draft?
+> Could retry hide a real sign-out from the user?
+
+Answer it on the item, in plain words: afx attention answer web-4 1 --file <file>
+###############################
+```
+
+The owner's words are the lines after `> `. The quoting is there so that nothing pasted into a
+question can pass for the message's own header, end or command. The architect answers from its
+own terminal, with the answer in a file or in quotes:
+
+```bash
+afx attention answer web-4 1 --file answer.md
+afx attention answer web-4 1 'No. A refresh that fails still signs the user out and says why.'
+```
+
+- **The answer** shows on the item under its question at the tab's next read. Write it as an
+  item is written (section 2): plain words, for an owner who last thought about this a week
+  ago, saying who checked what. If the answer changes the item, send the hub the rewritten item
+  as well (3d).
+- **A correction** is another answer to the same question: both are shown, the later one last.
+- **A second question** while the first waits gets its own number, and each answer goes under
+  its own question, whichever is answered first.
+- **Only an architect answers.** The command refuses any other terminal. It is refused, too, once
+  the item has left `## Open`; `afx attention show <id>` still prints the item's questions and
+  answers, open or closed.
+- **What the owner sees while waiting.** Each question says whether it is waiting for the
+  answer, not yet delivered (with the inbox's reason, for example that the architect is not
+  running), or dismissed from the inbox, in which case the owner is asked to ask again. A held
+  question reaches the architect when it comes back, as any held message does.
+- **Limits.** A question or an answer holds at most 10,000 characters, and an empty one is
+  refused.
+
+**Reaching the hub another way.** A question typed into the file under the word line, a comment
+with no word that asks something, or a question in chat comes to the hub, which, in order:
 
 1. Relays it verbatim to the owning architect:
    `afx send architect:<name> '<id>: no word yet. The owner asks: "<question>". Answer in one short plain-words message.'`
@@ -301,7 +494,8 @@ A second question gets a second pair of lines under the first.
 A change to an open item is a rewrite in place: the architect sends the whole item again under
 the same id with a new stamp, and the hub checks it (step 1) and replaces the open item with
 it. Nothing is appended to the old text. The question-and-answer lines of 3c are the one
-exception and stay as they are. A rewrite changes the item, so a submit the owner started on
+exception and stay as they are; the questions asked in the tab belong to the item's id, so a
+rewrite keeps them too. A rewrite changes the item, so a submit the owner started on
 the old text is refused, with a request to review the item and submit again.
 
 - **A wrong figure that reached the owner is corrected in the item, by name:** "Earlier you
@@ -334,9 +528,10 @@ Waiting on you:
 
 ## 4. The file
 
-Create it with `afx attention init` (or `afx decisions init`), which writes the template below to
+Create it with `afx attention init`, which writes the template below to
 `codev/state/pending-decisions.md`, or to the path `dashboard.decisionsFile` names, and never
 replaces a file that is already there. The Attention tab appears once the file exists.
+`afx decisions init` is the same command, under its old name.
 
 ```markdown
 # Attention: what waits on the owner — all architects (hub: main)

@@ -1,7 +1,7 @@
-# The Work and Decisions views, for another page
+# The Work and Attention views, for another page
 
-`@cluesmith/codev` ships the Work and Decisions views of Tower's dashboard as a built folder,
-`workspace-views/`, so another page can show the same Decisions widget instead of copying it. This
+`@cluesmith/codev` ships the Work and Attention views of Tower's dashboard as a built folder,
+`workspace-views/`, so another page can show the same Attention widget instead of copying it. This
 file ships in that folder as its `README.md`; its source is `docs/workspace-views.md` in the Codev
 repository.
 
@@ -117,7 +117,7 @@ also reports `decisionsEnabled: false`, so a host that reads that first never as
 
 ### `decisionsApi`: the version of these routes
 
-A host reads a Tower's `decisionsApi` before it shows the Decisions views:
+A host reads a Tower's `decisionsApi` before it shows the Attention views:
 
 - on the workspace state, `GET /workspace/<path>/api/state`, beside `decisionsEnabled`;
 - on the machine-wide read, `GET /api/machine/decisions`, beside `generatedAt`, for a page that

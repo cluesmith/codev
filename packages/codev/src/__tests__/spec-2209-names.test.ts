@@ -11,6 +11,9 @@
  * - **The old commands are the same commands.** `afx decisions init` and `lint` run what
  *   `afx attention init` and `lint` run, and `afx machine decisions` what `afx machine attention`
  *   runs, with the same options and no notice.
+ * - **The documents say Attention too** (step 6, S17): the protocol, the command reference, the
+ *   architect's role and the `afx` skill in both trees, the architecture notes and the READMEs. An
+ *   old name may appear only where the line says it is the old name.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -216,6 +219,55 @@ describe('Spec 2209 (S11): the new names are shown', () => {
     const { DECISIONS_FILE_TEMPLATE } = await import('../agent-farm/servers/decisions/template.js');
     expect(DECISIONS_FILE_TEMPLATE.split('\n')[0]).toBe('# Attention: what waits on the owner — all architects (hub: main)');
     expect(DECISIONS_FILE_TEMPLATE).toContain('or in the Attention tab.');
+  });
+});
+
+/** The documents that describe the tab, in both trees (Spec 2209 step 6). */
+const DOCS = [
+  'codev/resources/decision-protocol.md',
+  'codev-skeleton/resources/decision-protocol.md',
+  'codev/resources/commands/agent-farm.md',
+  'codev-skeleton/resources/commands/agent-farm.md',
+  'codev/roles/architect.md',
+  'codev-skeleton/roles/architect.md',
+  '.claude/skills/afx/SKILL.md',
+  '.codex/skills/afx/SKILL.md',
+  'codev-skeleton/.claude/skills/afx/SKILL.md',
+  'codev-skeleton/.codex/skills/afx/SKILL.md',
+  'codev/resources/arch.md',
+  'apps/vscode/README.md',
+  'apps/vscode/scripts/cockpit-harness/README.md',
+  'docs/workspace-views.md',
+];
+
+/** Prose that calls the tab, its panel or its entry Decisions, or names an old command. */
+const DOC_OLD_NAME = /\bDecisions\*{0,2} (?:tab|panel|block|list|entry|entries|view|draft)s?\b|\bOpen Decisions\b|\bafx (?:machine )?decisions\b/;
+/** A line that says the name it gives is the old one. */
+const SAYS_OLD_NAME = /\bold name\b|\b(?:until|before) Spec 2209\b/;
+
+describe('Spec 2209 (S11, S17): the documents call the tab Attention', () => {
+  const lines = DOCS.flatMap((file) =>
+    fs.readFileSync(path.join(ROOT, file), 'utf8').split('\n').map((text, i) => ({ file, line: i + 1, text })),
+  );
+
+  it('no document line uses an old name, unless it says it is the old one', () => {
+    const offending = lines.filter((l) => DOC_OLD_NAME.test(l.text) && !SAYS_OLD_NAME.test(l.text));
+    expect(offending.map((l) => `${l.file}:${l.line}: ${l.text.trim().slice(0, 160)}`)).toEqual([]);
+  });
+
+  it('every document names the tab Attention', () => {
+    for (const file of DOCS) {
+      expect(lines.some((l) => l.file === file && /\bAttention\b/.test(l.text)), file).toBe(true);
+    }
+  });
+
+  it('would catch the old names in prose: the check is not blind', () => {
+    for (const old of ['the dashboard shows a **Decisions** tab', 'Codev: Open Decisions', 'run `afx decisions init`', 'Work over Decisions panel', '`afx machine decisions --tower`']) {
+      expect(DOC_OLD_NAME.test(old) && !SAYS_OLD_NAME.test(old), old).toBe(true);
+    }
+    for (const kept of ['`afx decisions init` is the same command, under its old name.', 'Operational, Tasks, Decisions, Information', 'the decisions file', '`GET /api/machine/decisions`']) {
+      expect(DOC_OLD_NAME.test(kept) && !SAYS_OLD_NAME.test(kept), kept).toBe(false);
+    }
   });
 });
 

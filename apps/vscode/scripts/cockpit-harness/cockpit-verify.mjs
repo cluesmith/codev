@@ -1480,7 +1480,8 @@ SCRIPTS.dashboard = async (R, context, page) => {
     const words = await card('main-1').locator('input[type="radio"]').evaluateAll((els) => els.map((e) => e.value));
     if (JSON.stringify(words) !== JSON.stringify(['compact', 'stacked', 'hold'])) problems.push(`main-1 offers ${JSON.stringify(words)}`);
     if (!/Written under this item/.test(await card('web-1').textContent())) problems.push('web-1 does not show its written ruling');
-    if (!/2 open/.test(await page.locator('.decisions-count').textContent())) problems.push('the count is not "2 open"');
+    // Spec 2209's one count: what waits on the owner. web-1's word is already written, so main-1 alone waits.
+    if (!/^1 waiting$/.test((await page.locator('.decisions-count').textContent()).trim())) problems.push('the count is not "1 waiting"');
     const link = card('main-1').locator('a', { hasText: 'https://example.com/fixture/main-1' });
     if (await link.getAttribute('target') !== '_blank') problems.push('the http(s) link does not open in a new tab');
     if (problems.length) throw new Error(problems.join('; '));
@@ -1624,7 +1625,7 @@ const decisionsReads = (R, from) => R.towerRequests().slice(from)
 function rulingNotices(R) {
   const log = path.join(path.dirname(R.opts['request-log']), 'tower.log');
   if (!fs.existsSync(log)) return [];
-  return fs.readFileSync(log, 'utf-8').split('\n').filter((l) => /Decisions notice .* → main @ /.test(l));
+  return fs.readFileSync(log, 'utf-8').split('\n').filter((l) => /Attention tab message .* → main @ /.test(l));
 }
 
 const hexToRgb = (hex) => {
@@ -1674,7 +1675,7 @@ SCRIPTS.decisions = async (R, context, page) => {
     const problems = [];
     for (const [name, children] of Object.entries(got)) {
       if (children.at(-1) !== 'Attention') problems.push(`${name}'s last child is "${children.at(-1)}"`);
-      if (children.filter((c) => c === 'Attention').length !== 1) problems.push(`${name} has ${children.filter((c) => c === 'Attention').length} Decisions entries`);
+      if (children.filter((c) => c === 'Attention').length !== 1) problems.push(`${name} has ${children.filter((c) => c === 'Attention').length} Attention entries`);
     }
     const delta = dormant.rows.find((r) => r.text === 'delta');
     if (!delta || delta.expanded !== null) problems.push('the dormant delta row is missing or expandable');
@@ -1697,7 +1698,8 @@ SCRIPTS.decisions = async (R, context, page) => {
     await waitFor('three decision cards', async () => (await frame.locator('.decisions-card').count()) === 3, 30_000);
     const problems = [];
     const count = (await frame.locator('.decisions-count').textContent())?.trim();
-    if (count !== '3 open') problems.push(`the count reads "${count}"`);
+    // Spec 2209's one count: main-1 and main-2 wait; web-1's word is already written.
+    if (count !== '2 waiting') problems.push(`the count reads "${count}"`);
     const words = await decisionCard(frame, 'main-1').locator('input[type="radio"]').evaluateAll((els) => els.map((e) => e.value));
     if (JSON.stringify(words) !== JSON.stringify(['compact', 'stacked', 'hold'])) problems.push(`main-1 offers ${JSON.stringify(words)}`);
     if (!/Written under this item/.test(await decisionCard(frame, 'web-1').textContent())) problems.push('web-1 does not show its written ruling');
@@ -1946,7 +1948,7 @@ SCRIPTS.decisions = async (R, context, page) => {
     return { detail: `"${note}"`, shots: [await R.shot(page, 'no-workspace-explains')] };
   });
 
-  await R.check('scenario 16: no decisions file shows the empty state; afx decisions init, then an item, and it appears', async () => {
+  await R.check('scenario 16: no decisions file shows the empty state; afx attention init, then an item, and it appears', async () => {
     await loadWorkbench(page, R.folderUrl('gamma'));
     const gammaCockpit = await openCockpit(page);
     await waitRow(gammaCockpit, GAMMA, 60_000);
@@ -1956,7 +1958,7 @@ SCRIPTS.decisions = async (R, context, page) => {
     const status = frame.locator('.decisions-notice[role="status"]');
     await waitFor('the empty state', async () => (await status.count()) === 1, 20_000);
     const empty = (await status.textContent()).trim();
-    if (!/^There is no decisions file/.test(empty) || !/afx decisions init/.test(empty)) throw new Error(`the empty state reads "${empty}"`);
+    if (!/^There is no decisions file/.test(empty) || !/afx attention init/.test(empty)) throw new Error(`the empty state reads "${empty}"`);
     // An empty state, not a warning: VS Code's description colour on no fill (the dashboard's
     // amber notice read as one).
     const look = await status.evaluate((el) => {
@@ -1971,17 +1973,17 @@ SCRIPTS.decisions = async (R, context, page) => {
     if (look.color !== look.description || look.background !== 'rgba(0, 0, 0, 0)') throw new Error(`the empty state is not plain description text: ${JSON.stringify(look)}`);
     const emptyShot = await R.shot(page, 'empty-state');
 
-    // The real CLI, run in the fixture: `decisions init` only writes the template (no Tower call).
+    // The real CLI, run in the fixture: `attention init` only writes the template (no Tower call).
     const gamma = path.join(R.opts.fixtures, 'gamma');
-    const init = spawnSync(process.execPath, [path.join(REPO, 'packages/codev/bin/afx.js'), 'decisions', 'init'], { cwd: gamma, env: process.env, encoding: 'utf-8', timeout: 60_000 });
-    if (init.status !== 0) throw new Error(`afx decisions init exited ${init.status}: ${init.stderr || init.stdout}`);
-    await waitFor('the new file in place of the empty state', async () => (await status.count()) === 0 && /0 open/.test(await frame.locator('.decisions-count').textContent().catch(() => '')), 15_000);
+    const init = spawnSync(process.execPath, [path.join(REPO, 'packages/codev/bin/afx.js'), 'attention', 'init'], { cwd: gamma, env: process.env, encoding: 'utf-8', timeout: 60_000 });
+    if (init.status !== 0) throw new Error(`afx attention init exited ${init.status}: ${init.stderr || init.stdout}`);
+    await waitFor('the new file in place of the empty state', async () => (await status.count()) === 0 && /0 waiting/.test(await frame.locator('.decisions-count').textContent().catch(() => '')), 15_000);
     const initShot = await R.shot(page, 'initialized');
     addOpenItem(path.join(gamma, DECISIONS_PATH), GAMMA_1, '1 open — main-1.');
     await waitFor('gamma\'s first item', async () => (await decisionCard(frame, 'main-1').count()) === 1, 15_000);
     const words = await decisionCard(frame, 'main-1').locator('input[type="radio"]').evaluateAll((els) => els.map((e) => e.value));
     return {
-      detail: `"${empty}" (${look.color}, the description colour, on no fill) → afx decisions init: "${init.stdout.split('\n').find((l) => /Created/.test(l))?.trim()}" → 0 open → main-1 appears (${words.join(' / ')})`,
+      detail: `"${empty}" (${look.color}, the description colour, on no fill) → afx attention init: "${init.stdout.split('\n').find((l) => /Created/.test(l))?.trim()}" → 0 open → main-1 appears (${words.join(' / ')})`,
       shots: [emptyShot, initShot, await R.shot(page, 'item-appears')],
     };
   });
