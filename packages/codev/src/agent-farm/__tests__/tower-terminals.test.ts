@@ -71,6 +71,15 @@ vi.mock('../utils/file-tabs.js', () => ({
 // Helpers
 // ============================================================================
 
+/**
+ * Issue #2221: no test in this file sends a real signal. Rows here carry made-up process ids,
+ * and on the machine running the suite those can be anyone's. A liveness probe (signal 0)
+ * still reaches the OS; anything else goes nowhere. Assigned rather than spied, so a test's own
+ * `vi.spyOn(process, 'kill')` wraps it and `vi.restoreAllMocks()` returns to it.
+ */
+const osKill = process.kill.bind(process);
+process.kill = ((pid: number, signal?: string | number) => (signal === 0 ? osKill(pid, 0) : true)) as typeof process.kill;
+
 function makeDeps(overrides: Partial<TerminalDeps> = {}): TerminalDeps {
   return {
     log: vi.fn(),
