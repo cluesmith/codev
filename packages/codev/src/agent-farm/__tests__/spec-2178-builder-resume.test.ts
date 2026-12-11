@@ -216,7 +216,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 R5/R6 — afx spawn --r
     spawnedWorktree();
     await resume();
     expect(printed()).toContain(
-      'Builder builder-spir-42 had no launch record (.builder-launch.json; it was spawned before profiles): ' +
+      'Builder builder-spir-42 had no launch record (.builder-launch.json; it was spawned before profiles, or on another machine): ' +
       'it resumes on the workspace default, default · claude (claude), and keeps it from now on.',
     );
     expect(recordNow()).toEqual({ version: 1, profile: 'default', command: 'claude', harness: 'claude' });

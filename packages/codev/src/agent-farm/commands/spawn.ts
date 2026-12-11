@@ -510,7 +510,7 @@ async function builderLaunchFor(
     const record = defaultLaunchRecord('builder', config);
     launch = builderLaunchOf(record, providerForRecord(record, config.harness));
     logger.info(
-      `${who} had no launch record (${BUILDER_LAUNCH_FILE}; it was spawned before profiles): ` +
+      `${who} had no launch record (${BUILDER_LAUNCH_FILE}; it was spawned before profiles, or on another machine): ` +
       `it resumes on the workspace default, ${describeLaunch(record)}, and keeps it from now on.`,
     );
   } else {

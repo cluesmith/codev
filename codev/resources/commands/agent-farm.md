@@ -796,6 +796,9 @@ To change what an agent runs:
 
 A change of harness starts a new conversation, and the command says so.
 
+A workspace moved with `afx workspace export` and `import` carries the choice of each agent on a
+profile or a one-off. An agent on the default starts on the other machine's default.
+
 An agent started before profiles shows as `unrecorded` in `afx status`. It starts next on the
 workspace default, says so in one line, and is recorded from then on. `afx status` warns under an
 architect this would move to another program.

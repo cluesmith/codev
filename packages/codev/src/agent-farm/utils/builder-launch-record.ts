@@ -22,7 +22,10 @@ export const BUILDER_LAUNCH_FILE = '.builder-launch.json';
 /** The record format this version of Codev writes and reads. */
 const RECORD_VERSION = 1;
 
-/** A worktree's record: read, absent (an older worktree, R6), or present but not one Codev wrote. */
+/**
+ * A worktree's record: read, absent (an older worktree, R6, or one disowned by import), or present but
+ * not one Codev wrote.
+ */
 export type BuilderLaunchRead =
   | { record: LaunchRecord }
   | { missing: true }
@@ -43,9 +46,10 @@ export function builderLaunchPath(worktree: string): string {
 
 /**
  * A record file's text, read back: the record, or why it is not one Codev writes (not JSON,
- * another version, or a record `checkedLaunchRecord` refuses). `file` names it in the reason.
+ * another version, or a record `checkedLaunchRecord` refuses). `file` names it in the reason. One
+ * disowned by import ({@link disownDefaultRecord}) is no record here.
  */
-export function parseBuilderLaunchRecord(text: string, file: string): { record: LaunchRecord } | { unreadable: string; file: string } {
+export function parseBuilderLaunchRecord(text: string, file: string): BuilderLaunchRead {
   try {
     let value: unknown;
     try {
@@ -58,6 +62,7 @@ export function parseBuilderLaunchRecord(text: string, file: string): { record: 
     if (obj.version !== RECORD_VERSION) {
       throw new Error(`${file}: "version" is ${JSON.stringify(obj.version) ?? 'missing'}, not ${RECORD_VERSION}`);
     }
+    if (obj.disowned === true) return { missing: true };
     return { record: checkedLaunchRecord({ profile: obj.profile, command: obj.command, harness: obj.harness }, file) };
   } catch (err) {
     return { unreadable: (err as Error).message, file };
@@ -96,9 +101,23 @@ export function builderLaunchFields(worktree: string): Required<AgentLaunchField
  * reader sees the old record or the new one, never part of one.
  */
 export function writeBuilderLaunchRecord(worktree: string, record: LaunchRecord): void {
+  writeRecordFile(worktree, { version: RECORD_VERSION, profile: record.profile, command: record.command, harness: record.harness });
+}
+
+/**
+ * Disown `worktree`'s record if it is a default's: `afx workspace import` does, as it came from
+ * another machine, whose `shell.builder` it names. The worktree reads as having no record until a
+ * start here writes one. The file stays, so git status reads as it did at the source (Spec 2104).
+ */
+export function disownDefaultRecord(worktree: string): void {
+  const read = readBuilderLaunchRecord(worktree);
+  if (!('record' in read) || read.record.profile !== 'default') return;
+  writeRecordFile(worktree, { version: RECORD_VERSION, ...read.record, disowned: true });
+}
+
+function writeRecordFile(worktree: string, content: Record<string, unknown>): void {
   const file = builderLaunchPath(worktree);
   const temporary = `${file}.${process.pid}.tmp`;
-  const content = { version: RECORD_VERSION, profile: record.profile, command: record.command, harness: record.harness };
   writeFileSync(temporary, `${JSON.stringify(content, null, 2)}\n`);
   renameSync(temporary, file);
 }

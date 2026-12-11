@@ -183,7 +183,7 @@ export function architectLaunchFor(
     argv: argvOf(running.command),
     store: readFailed && !opts.choice ? null : record,
     ...(row !== null && stored === undefined && !opts.choice
-      ? { notice: `${who} had no launch record (it was started before profiles): it starts on the workspace default, ${describeLaunch(record)}, and keeps it from now on.` }
+      ? { notice: `${who} had no launch record (it was started before profiles, or on another machine): it starts on the workspace default, ${describeLaunch(record)}, and keeps it from now on.` }
       : {}),
     ...(opts.choice && row !== null ? freshConversationOf(who, recorded, unreadable, record, config) : {}),
     ...(!opts.choice && opts.mode === 'start' && name === DEFAULT_ARCHITECT_NAME && recorded

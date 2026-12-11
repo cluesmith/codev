@@ -162,8 +162,9 @@ beforeEach(() => {
   CLAUDE = standIn('claude');
   CODEX = standIn('codex');
   AGY = standIn('agy');
-  for (const key of ['HOME', 'PATH', 'TOWER_ARCHITECT_CMD', 'CODEV_SKIP_RESUME']) savedEnv[key] = process.env[key];
+  for (const key of ['HOME', 'USERPROFILE', 'PATH', 'TOWER_ARCHITECT_CMD', 'CODEV_SKIP_RESUME']) savedEnv[key] = process.env[key];
   process.env.HOME = home;
+  process.env.USERPROFILE = home; // os.homedir()'s on Windows
   delete process.env.TOWER_ARCHITECT_CMD;
   delete process.env.CODEV_SKIP_RESUME;
   holder.db = new Database(path.join(root, 'global.db'));

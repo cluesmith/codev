@@ -9,11 +9,13 @@
  * - Import accepts the columns as optional (an older archive has none), refuses a record Codev
  *   does not write, and writes the record onto the row.
  * - A workspace whose architect has a record that cannot be read is refused by export.
+ * - A builder's record is a file in its worktree, so it travels with the folder. Import disowns a
+ *   default's, so the builder is unrecorded here, as a default architect is, and keeps any other.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WorkspaceRowArchitect, WorkspaceRows } from '@cluesmith/codev-types';
@@ -24,9 +26,11 @@ import { openDatabase } from '../../lib/sqlite.js';
 import {
   classifyExportRows, EXPORT_COLUMNS, launchRecordRefusals, readRawExportRows, type RawExportRows,
 } from '../lib/workspace-export/rows.js';
+import { disownDefaultBuilderRecords } from '../lib/workspace-import/builder-records.js';
 import { validateRows } from '../lib/workspace-import/validate.js';
 import { answerImportRecords } from '../servers/workspace-import.js';
 import { ExportRefusedError, workspaceExport } from '../commands/workspace-export.js';
+import { BUILDER_LAUNCH_FILE, builderLaunchFields, readBuilderLaunchRecord, writeBuilderLaunchRecord } from '../utils/builder-launch-record.js';
 import type { LaunchRecord } from '../utils/launch-profiles.js';
 
 const onWindows = process.platform === 'win32';
@@ -269,5 +273,46 @@ describe.skipIf(onWindows)('Spec 2178 — an exported then imported architect ke
     } finally {
       target.close();
     }
+  });
+});
+
+describe.skipIf(onWindows)("import and a builder's launch record, a file in its worktree", () => {
+  const worktree = (name: string, record?: LaunchRecord) => {
+    const dir = join(scratch, '.builders', name);
+    mkdirSync(dir, { recursive: true });
+    if (record) writeBuilderLaunchRecord(dir, record);
+    return dir;
+  };
+  const entry = (relPath: string, type: 'file' | 'symlink' = 'file') => ({ part: 'workspace' as const, type, relPath });
+  const recordOf = (name: string) => `.builders/${name}/${BUILDER_LAUNCH_FILE}`;
+
+  it("disowns a default's, so the builder is unrecorded until a start here records it; keeps a profile's and a one-off's", () => {
+    const [onDefault, onProfile, onOneOff] = [worktree('spir-1', DEFAULT_CLAUDE), worktree('spir-2', CODEX_PROFILE), worktree('spir-3', AGY_ONE_OFF)];
+    disownDefaultBuilderRecords(scratch, ['spir-1', 'spir-2', 'spir-3'].map((name) => entry(recordOf(name))));
+    expect(readBuilderLaunchRecord(onDefault)).toEqual({ missing: true });
+    expect(builderLaunchFields(onDefault)).toMatchObject({ profile: null, launchUnreadable: null });
+    expect(readBuilderLaunchRecord(onProfile)).toEqual({ record: CODEX_PROFILE });
+    expect(readBuilderLaunchRecord(onOneOff)).toEqual({ record: AGY_ONE_OFF });
+
+    writeBuilderLaunchRecord(onDefault, DEFAULT_CLAUDE);
+    expect(readBuilderLaunchRecord(onDefault)).toEqual({ record: DEFAULT_CLAUDE });
+  });
+
+  it('leaves one it cannot read as it is, so the resume refuses here too', () => {
+    const dir = worktree('spir-1');
+    writeFileSync(join(dir, BUILDER_LAUNCH_FILE), '{ not json');
+    disownDefaultBuilderRecords(scratch, [entry(recordOf('spir-1'))]);
+    expect(readFileSync(join(dir, BUILDER_LAUNCH_FILE), 'utf8')).toBe('{ not json');
+  });
+
+  it('never follows a record that came as a link, nor touches one that is not in a worktree', () => {
+    const outside = worktree('../elsewhere', DEFAULT_CLAUDE);
+    const linked = worktree('spir-1');
+    symlinkSync(join(outside, BUILDER_LAUNCH_FILE), join(linked, BUILDER_LAUNCH_FILE));
+    writeBuilderLaunchRecord(scratch, DEFAULT_CLAUDE);
+    disownDefaultBuilderRecords(scratch, [entry(recordOf('spir-1'), 'symlink'), entry(BUILDER_LAUNCH_FILE)]);
+    expect(lstatSync(join(linked, BUILDER_LAUNCH_FILE)).isSymbolicLink()).toBe(true);
+    expect(readBuilderLaunchRecord(outside)).toEqual({ record: DEFAULT_CLAUDE });
+    expect(readBuilderLaunchRecord(scratch)).toEqual({ record: DEFAULT_CLAUDE });
   });
 });

@@ -452,7 +452,7 @@ function launchRecordIn(fs: ContextFsPort, worktree: string, builderId: string):
   const read = text === null
     ? (fs.exists(file) ? { unreadable: `${file}: it exists but could not be read`, file } : null)
     : parseBuilderLaunchRecord(text, file);
-  if (read === null) return null;
+  if (read === null || 'missing' in read) return null;
   if ('unreadable' in read) {
     throw new ContextResolutionError(
       `Cannot determine the harness for '${builderId}': its launch record cannot be read (${read.unreadable}). ` +

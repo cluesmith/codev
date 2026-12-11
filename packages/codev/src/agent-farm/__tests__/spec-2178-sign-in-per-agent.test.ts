@@ -90,8 +90,9 @@ beforeEach(() => {
   // A stand-in the start finds by its path; nothing here runs it.
   CODEX = makeStandIn(path.join(root, 'codex'));
   REVIEW_ON_CODEX = { profile: 'codex', command: [CODEX], harness: 'codex' };
-  for (const key of ['HOME', 'TOWER_ARCHITECT_CMD']) savedEnv[key] = process.env[key];
+  for (const key of ['HOME', 'USERPROFILE', 'TOWER_ARCHITECT_CMD']) savedEnv[key] = process.env[key];
   process.env.HOME = home;
+  process.env.USERPROFILE = home; // os.homedir()'s on Windows
   delete process.env.TOWER_ARCHITECT_CMD;
   holder.db = new Database(path.join(root, 'global.db'));
   holder.db.exec(GLOBAL_SCHEMA);

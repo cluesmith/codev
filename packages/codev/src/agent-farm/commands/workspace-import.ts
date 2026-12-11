@@ -17,7 +17,7 @@
  *    `dryRun`, about the rows and the address name. Every refusal is reported at once.
  *    `--dry-run` stops here.
  * 4. Write: create missing parents, claim the workspace path (non-recursive mkdir), extract the
- *    workspace, claim each conversation folder (exclusive mkdir), extract the conversations,
+ *    workspace (and disown its default builders' launch records), claim each conversation folder (exclusive mkdir), extract the conversations,
  *    and only then post the rows (I5: files before rows).
  * 5. Report what it wrote and the next steps (I7). The trust offer (F2) is made here, once the
  *    import has succeeded, only on a terminal; otherwise it is kept for `afx workspace start`.
@@ -53,6 +53,7 @@ import { ArchiveRefusal } from '../lib/workspace-archive/entries.js';
 import { ArchiveReader, type ValidatedArchive, type ValidatedEntry } from '../lib/workspace-archive/reader.js';
 import { conversationFolderContentRefusal, conversationsRoot } from '../lib/workspace-export/conversations.js';
 import { architectHarnessOf, carriedLaunchRecord, harnessFromCommand } from '../lib/workspace-export/rows.js';
+import { disownDefaultBuilderRecords } from '../lib/workspace-import/builder-records.js';
 import { resumeCommandFor } from '../lib/workspace-import/builder-notices.js';
 import { notSupportedOnWindows } from '../lib/workspace-import/not-on-windows.js';
 import { importPathRefusals } from '../lib/workspace-import/protected-paths.js';
@@ -623,6 +624,7 @@ async function writeImport(plan: Plan, reader: ArchiveReader, tower: ImportRecor
   try {
     claim(workspacePath);
     archiveSha256 = (await reader.extractPart('workspace', workspacePath)).archiveSha256;
+    disownDefaultBuilderRecords(workspacePath, plan.validated.entries);
     for (const folder of conversationFolders) claim(folder, 0o700);
     if (conversationFolders.length > 0) {
       archiveSha256 = (await reader.extractPart('conversations', projectsRoot, { claimed: plan.folderNames })).archiveSha256;
