@@ -60,3 +60,19 @@ lines of the fix: all 14 caught; one, a type-only change, is not a behaviour). B
 Tower: 3/3 for Refresh and the take after `afx attach`, before/after screenshots at 700x500 and 390x844.
 Restart path by hand on a scratch Tower: before the fix to the flag, no redraw; after it,
 `viewer-redraw … outcome=drew` and the program saw `125x45`, `125x46`, the picture whole.
+
+## 2026-12-11 pr: CMAP round 1
+
+- codex: REQUEST_CHANGES. The clear was decided on the first output chunk after the shrink, and a
+  chunk boundary means nothing: a title set first, or an escape sequence cut across two chunks,
+  dropped it. Right. Now output that changes nothing on the screen (complete OSC, colours, bell,
+  modes other than the screen-switching ones) leaves the clear waiting; a sequence cut at a chunk's
+  end is held back (at most 512 bytes) until the next chunk completes it; anything held goes out when
+  the redraw ends. Three tests, each failing with its line removed.
+- claude: APPROVE, with notes taken in place: `drawsInPlace` counts a home and a one-row move
+  (`ESC[H`, `ESC[5H`, `ESC[5d`); the redraw promise has a rejection handler (tested); the page's pixel
+  ratio falls back to 1; a comment on why the clear, worked out before the shrink, lands right;
+  arch.md says the clear reaches windows connected through Tower, not `afx attach`. Not taken: an
+  overall deadline on the typing pause. The issue says the redraw never comes during a person's
+  typing, so Refresh waits for the pause however long it is.
+- After both: browser suite 44 passed; restart check by hand still redraws once (`outcome=drew`).
