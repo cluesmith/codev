@@ -7,13 +7,17 @@ current_plan_phase: null
 gates:
   pr:
     status: pending
+    requested_at: '2026-12-11T14:13:55.678Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2223
 iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-11T12:27:28.057Z'
-updated_at: '2026-12-11T13:50:43.019Z'
+updated_at: '2026-12-11T14:13:55.788Z'
 pr_history:
   - phase: pr
     pr_number: 2223
     branch: builder/bugfix-2219
     created_at: '2026-12-11T13:50:42.900Z'
+pr_ready_for_human: true
