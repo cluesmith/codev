@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
+import { makeStandIn, removeStandIn } from './helpers/stand-in-program.js';
 
 const holder = vi.hoisted(() => ({ db: null as unknown as import('better-sqlite3').Database }));
 
@@ -65,13 +66,6 @@ function recordArchitect(name: string, launch?: LaunchRecord, sessionId?: string
   });
 }
 
-/** A stand-in program: a file that would only exit 1, found by its path. Never run here. */
-function standIn(file: string): string {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-  return file;
-}
-
 /** A Claude conversation file for `sessionId` under the test HOME, so the ownership check passes. */
 function writeClaudeConversation(sessionId: string): void {
   const dir = path.join(home, '.claude', 'projects', encodeClaudeProjectDir(workspace));
@@ -88,8 +82,8 @@ beforeEach(() => {
   const dir = path.join(root, 'ws');
   fs.mkdirSync(path.join(dir, 'codev'), { recursive: true });
   workspace = workspaceKey(fs.realpathSync(dir));
-  AGY = standIn(path.join(root, 'bin', 'agy'));
-  CLAUDE = standIn(path.join(root, 'bin', 'claude'));
+  AGY = makeStandIn(path.join(root, 'bin', 'agy'));
+  CLAUDE = makeStandIn(path.join(root, 'bin', 'claude'));
   AGY_RECORD = { profile: 'agy', command: [AGY, '--model', 'm1'], harness: 'agy' };
   for (const key of ['HOME', 'TOWER_ARCHITECT_CMD', 'CODEV_SKIP_RESUME']) savedEnv[key] = process.env[key];
   process.env.HOME = home;
@@ -386,7 +380,7 @@ describe('workspace start (launchInstance, addArchitect)', () => {
     recordArchitect('main', { profile: 'default', command: 'claude', harness: 'claude' });
     writeConfig({ harness: { agy: AGY_BLOCK } });
     recordArchitect('design', AGY_RECORD);
-    fs.rmSync(AGY);
+    removeStandIn(AGY);
     const { started } = startTower();
     const result = await launchInstance(workspace);
     expect(result.success).toBe(true);
@@ -402,7 +396,7 @@ describe('workspace start (launchInstance, addArchitect)', () => {
     expect(architectLaunchFor(workspace, 'main', { mode: 'start', log }).argv).toEqual(['/nowhere/claude', '--x']);
     writeConfig({ harness: { agy: AGY_BLOCK } });
     recordArchitect('design', AGY_RECORD);
-    fs.rmSync(AGY);
+    removeStandIn(AGY);
     expect(architectLaunchFor(workspace, 'design', { mode: 'relaunch' }).argv[0]).toBe(AGY);
   });
 
@@ -410,7 +404,7 @@ describe('workspace start (launchInstance, addArchitect)', () => {
     writeConfig({ profiles: { tool: { command: './tools/claude --x', harness: 'claude' } } });
     const choice = { choice: { kind: 'profile' as const, name: 'tool' }, approved: false };
     expect(() => architectLaunchFor(workspace, 'design', { mode: 'start', log, choice })).toThrow(/no executable file at that path/);
-    standIn(path.join(workspace, 'tools', 'claude'));
+    makeStandIn(path.join(workspace, 'tools', 'claude'));
     const chosen = architectLaunchFor(workspace, 'design', { mode: 'start', log, choice });
     expect(chosen.argv).toEqual(['./tools/claude', '--x']);
     recordArchitect('design', chosen.store!);

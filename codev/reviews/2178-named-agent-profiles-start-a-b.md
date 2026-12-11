@@ -197,6 +197,21 @@ Per-phase reviews were off, so there were no implement-phase consultations.
 - **Concern**: `expandEnvVars` on a `--builder-cmd`; migration v28 against #2172; `unrecorded` shown for every older agent. → **N/A**: the documented deviation, the agreed renumber rule, and R6/R7 as written.
 - **Concern**: the test evidence names an older commit, and CI does not run the new e2e and Playwright suites. → **Addressed**: the suites were rerun by hand on the fix commit, which the PR names.
 
+### Review Phase (PR, Round 2)
+
+#### Codex (APPROVE)
+- No concerns raised.
+
+#### Claude (APPROVE)
+- **Concern**: `--builder-cmd` is now expanded by Node at spawn, and its help does not say so. → **N/A**: the documented deviation, seen only with `$` inside single quotes.
+- **Concern**: the VS Code tag is capped at 10ch and the web one at 12ch, so `unrecorded` may clip. → **N/A**: cosmetic; the tooltip carries the full value.
+- **Concern**: the status column's minimum of 18 has no test. → **N/A**: layout only.
+- **Concern**: a relative-path profile can pass at spawn and refuse at resume. → **N/A**: it fails closed, and the docs say to write full paths.
+
+After round 2, the Windows run failed 33 tests in four of this project's own files, and no others.
+The fixtures were POSIX-only: stand-in programs with no `.exe`, so R4h rightly called them not
+installed, and a docs test that matched only LF line endings. Only test files changed.
+
 ## Lessons Learned
 
 ### What Went Well
@@ -218,6 +233,8 @@ Per-phase reviews were off, so there were no implement-phase consultations.
   lookup one level down that #2176 had fixed. The patch was dropped and the test kept.
 - **The dashboard layout.** Assertions on text and tooltips passed while an uncapped tag squeezed
   the title column; only the screenshot showed it.
+- **Windows found test faults late.** The on-demand Windows suites ran only at the PR, and 33 new
+  tests failed there on POSIX-only fixtures.
 - **Requirements in no phase.** R11's "a start on the new machine is checked by R4" was mapped to no
   plan phase and passed eight phases unbuilt. A sentence-by-sentence reread at review found it.
 

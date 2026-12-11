@@ -19,6 +19,7 @@ import Database from 'better-sqlite3';
 import type { MachineHarnessName } from '@cluesmith/codev-types';
 import type { HarnessCheckResult } from '../servers/quota/gemini-harness.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
+import { makeStandIn } from './helpers/stand-in-program.js';
 
 const holder = vi.hoisted(() => ({ db: null as unknown as import('better-sqlite3').Database }));
 
@@ -87,8 +88,7 @@ beforeEach(() => {
   fs.mkdirSync(path.join(dir, 'codev'), { recursive: true });
   workspace = workspaceKey(fs.realpathSync(dir));
   // A stand-in the start finds by its path; nothing here runs it.
-  CODEX = path.join(root, 'codex');
-  fs.writeFileSync(CODEX, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  CODEX = makeStandIn(path.join(root, 'codex'));
   REVIEW_ON_CODEX = { profile: 'codex', command: [CODEX], harness: 'codex' };
   for (const key of ['HOME', 'TOWER_ARCHITECT_CMD']) savedEnv[key] = process.env[key];
   process.env.HOME = home;

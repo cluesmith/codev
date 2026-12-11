@@ -20,6 +20,7 @@ import Database from 'better-sqlite3';
 import type { MachineHarnessName } from '@cluesmith/codev-types';
 import type { HarnessCheckResult } from '../servers/quota/gemini-harness.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
+import { makeStandIn } from './helpers/stand-in-program.js';
 
 const holder = vi.hoisted(() => ({ db: null as unknown as import('better-sqlite3').Database }));
 
@@ -48,9 +49,7 @@ const log = vi.fn();
 
 /** A stand-in program: a file that would only exit 1, found by its absolute path. Never run here. */
 function standIn(name: string): string {
-  const file = path.join(bin, name);
-  fs.writeFileSync(file, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-  return file;
+  return makeStandIn(path.join(bin, name));
 }
 
 let CLAUDE: string;

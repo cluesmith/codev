@@ -15,7 +15,8 @@ import { PERSON_APPROVAL_FLAG, profilesOf, resolveLaunchChoice, validateProfiles
 import { validateCustomHarnessConfig } from '../utils/harness.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../../../../..');
-const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf-8');
+/** A doc's text; a Windows checkout's line endings are CRLF. */
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf-8').replaceAll('\r\n', '\n');
 
 const SKILLS = [
   '.claude/skills/afx/SKILL.md',
