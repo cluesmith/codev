@@ -168,7 +168,8 @@ export interface BoxClock {
   sleep(ms: number): Promise<void>;
 }
 
-const realBoxClock: BoxClock = {
+/** The real clock: `Date.now` and timers. */
+export const realBoxClock: BoxClock = {
   now: () => Date.now(),
   sleep: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)),
 };

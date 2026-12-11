@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { LINE_MAX_BYTES, cleanLine } from '@cluesmith/codev-types';
+import { LINE_MAX_BYTES, LINE_TYPED_MAX_BYTES, cleanLine, lineIsPasted } from '@cluesmith/codev-types';
 
 describe('cleanLine', () => {
   it('keeps a plain line, its newlines and tabs, untouched', () => {
@@ -55,5 +55,21 @@ describe('cleanLine', () => {
 
   it('the line limit is 64 KiB', () => {
     expect(LINE_MAX_BYTES).toBe(65_536);
+  });
+});
+
+describe('lineIsPasted (detail 11): what Tower writes as a paste, and the box says so', () => {
+  it('a line holding a tab', () => {
+    expect(lineIsPasted('a\tb')).toBe(true);
+    expect(lineIsPasted('no tab\nhere')).toBe(false);
+  });
+
+  it('a line longer than LINE_TYPED_MAX_BYTES, counted in UTF-8 bytes', () => {
+    expect(LINE_TYPED_MAX_BYTES).toBe(4_700);
+    expect(lineIsPasted('t'.repeat(LINE_TYPED_MAX_BYTES))).toBe(false);
+    expect(lineIsPasted('t'.repeat(LINE_TYPED_MAX_BYTES + 1))).toBe(true);
+    // 1,175 four-byte characters: 4,700 bytes; one more is over.
+    expect(lineIsPasted('😀'.repeat(1_175))).toBe(false);
+    expect(lineIsPasted('😀'.repeat(1_176))).toBe(true);
   });
 });

@@ -1,0 +1,202 @@
+/**
+ * Lines on a terminal's own connection (Spec 2141; R8.6, R8.9, R13.7, detail 6; SC2.17's Tower half,
+ * SC2.25): the handler hands `line-hello` and `line` to the connection's line channel, before the
+ * `try` whose `catch` types an undecodable frame into the terminal; they never reach the keyboard
+ * input path, so never the size holder.
+ */
+
+import { EventEmitter } from 'node:events';
+import type http from 'node:http';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SizeHolder } from '../../../terminal/size-holder.js';
+import { handleTerminalWebSocket } from '../tower-websocket.js';
+
+const { isClaudeCodeTerminal, deliverLine } = vi.hoisted(() => ({
+  isClaudeCodeTerminal: vi.fn((_terminalId: string): boolean => true),
+  deliverLine: vi.fn(async (): Promise<string> => 'written'),
+}));
+
+vi.mock('../tower-terminals.js', () => ({
+  getTerminalManager: () => ({ getSession: vi.fn() }),
+  isStartupReconcileSettled: () => true,
+  whenStartupReconcileSettled: () => Promise.resolve(),
+  logTerminal: vi.fn(),
+}));
+vi.mock('../tower-utils.js', () => ({ normalizeWorkspacePath: (p: string) => p }));
+vi.mock('../conversation/tower.js', () => ({ isClaudeCodeTerminal }));
+vi.mock('../conversation/input/deliver-line.js', () => ({ deliverLine }));
+
+function makeWs(): any {
+  const ws = new EventEmitter() as any;
+  ws.readyState = 1;
+  ws.OPEN = 1;
+  ws.send = vi.fn();
+  return ws;
+}
+
+function makeSession(): any {
+  const session: any = {
+    id: 'term-7',
+    attach: vi.fn(() => []),
+    attachResume: vi.fn(() => []),
+    detach: vi.fn(),
+    write: vi.fn(),
+    handleUserInput: vi.fn(),
+    ringBuffer: { currentSeq: 0 },
+    screenBufferType: null,
+    bytesWritten: 0,
+    replaySnapshot: vi.fn(async () => ({ ok: false, reason: 'no-mirror' })),
+    cols: 80,
+    rows: 24,
+    requestRedraw: vi.fn(async () => 'drew'),
+    screenRebuilt: false,
+    pendingSize: null,
+  };
+  session.resize = vi.fn((cols: number, rows: number) => {
+    session.cols = cols;
+    session.rows = rows;
+    return true;
+  });
+  Object.defineProperty(session, 'settledSize', { get: () => ({ cols: session.cols, rows: session.rows }) });
+  session.sizes = new SizeHolder(session, { log: () => {} });
+  return session;
+}
+
+const control = (msg: unknown): Buffer => Buffer.concat([Buffer.from([0x00]), Buffer.from(JSON.stringify(msg), 'utf8')]);
+const data = (text: string): Buffer => Buffer.concat([Buffer.from([0x01]), Buffer.from(text, 'utf8')]);
+
+/** Control frames sent on `ws`, decoded, in order. */
+function controlFrames(ws: any): Array<{ type: string; payload: any }> {
+  return ws.send.mock.calls
+    .map((call: unknown[]) => call[0] as Buffer)
+    .filter((buf: Buffer) => buf[0] === 0x00)
+    .map((buf: Buffer) => JSON.parse(buf.subarray(1).toString('utf8')));
+}
+
+const lineResults = (ws: any): unknown[] => controlFrames(ws).filter(f => f.type === 'line-result').map(f => f.payload);
+
+async function open(session: any): Promise<any> {
+  const ws = makeWs();
+  await handleTerminalWebSocket(ws, session, { headers: {}, url: '/?kind=dashboard' } as http.IncomingMessage);
+  return ws;
+}
+
+/** Let the channel's queued answers go out. */
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+};
+
+describe('lines on the terminal\'s connection (Spec 2141)', () => {
+  beforeEach(() => {
+    isClaudeCodeTerminal.mockReset().mockReturnValue(true);
+    deliverLine.mockReset().mockResolvedValue('written');
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('answers line-hello with input-ready before the pong of the ping after it (R8.9)', async () => {
+    const ws = await open(makeSession());
+    ws.send.mockClear();
+    ws.emit('message', control({ type: 'line-hello', payload: {} }));
+    ws.emit('message', control({ type: 'ping', payload: {} }));
+    expect(controlFrames(ws).map(f => f.type)).toEqual(['input-ready', 'pong']);
+  });
+
+  it('delivers a line to a Claude Code terminal and answers it; it is never typed as input', async () => {
+    const session = makeSession();
+    const ws = await open(session);
+    ws.emit('message', control({ type: 'line', payload: { id: 1, text: 'hello there' } }));
+    await flush();
+    expect(isClaudeCodeTerminal).toHaveBeenCalledWith('term-7');
+    expect(deliverLine).toHaveBeenCalledTimes(1);
+    expect(deliverLine.mock.calls[0]).toMatchObject([session, 'hello there', {}]);
+    expect(lineResults(ws)).toEqual([{ id: 1, status: 'written' }]);
+    expect(session.handleUserInput).not.toHaveBeenCalled();
+    expect(session.write).not.toHaveBeenCalled();
+  });
+
+  it('a line to a terminal that is not Claude Code\'s: rejected, nothing delivered, nothing typed (detail 6)', async () => {
+    isClaudeCodeTerminal.mockReturnValue(false);
+    const session = makeSession();
+    const ws = await open(session);
+    ws.emit('message', control({ type: 'line', payload: { id: 1, text: 'hello' } }));
+    await flush();
+    expect(lineResults(ws)).toEqual([{ id: 1, status: 'rejected' }]);
+    expect(deliverLine).not.toHaveBeenCalled();
+    expect(session.handleUserInput).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no payload', { type: 'line' }],
+    ['a null payload', { type: 'line', payload: null }],
+    ['an id that is not a number', { type: 'line', payload: { id: 'one', text: 'hello' } }],
+    ['text that is not a string', { type: 'line', payload: { id: 2, text: { nested: true } } }],
+  ])('a malformed line (%s) is rejected and types nothing', async (_why, msg) => {
+    const session = makeSession();
+    const ws = await open(session);
+    ws.emit('message', control(msg));
+    await flush();
+    expect(lineResults(ws)).toHaveLength(1);
+    expect(lineResults(ws)[0]).toMatchObject({ status: 'rejected' });
+    expect(deliverLine).not.toHaveBeenCalled();
+    expect(session.handleUserInput).not.toHaveBeenCalled();
+    expect(session.write).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['before its first byte', false, 'rejected'],
+    ['after its first byte', true, 'dropped'],
+  ])('a delivery that throws %s: answered once, nothing typed, no unhandled rejection', async (_when, wrote, status) => {
+    deliverLine.mockImplementation((async (_session: unknown, _text: string, options: { progress: { wrote: boolean } }) => {
+      options.progress.wrote = wrote;
+      throw new Error('fault in the delivery');
+    }) as never);
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const session = makeSession();
+      const ws = await open(session);
+      ws.emit('message', control({ type: 'line', payload: { id: 3, text: '{"type":"line"}' } }));
+      await flush();
+      await new Promise(resolve => setImmediate(resolve));
+      expect(lineResults(ws)).toEqual([{ id: 3, status }]);
+      expect(session.handleUserInput).not.toHaveBeenCalled();
+      expect(session.write).not.toHaveBeenCalled();
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
+  it('a line, written or refused, takes no size and changes nothing the size holder reports (Spec 2202)', async () => {
+    const session = makeSession();
+    const holder = await open(session);
+    const phone = await open(session);
+    holder.emit('message', control({ type: 'resize', payload: { cols: 177, rows: 60 } }));
+    phone.emit('message', control({ type: 'resize', payload: { cols: 40, rows: 30 } }));
+    const before = session.sizes.viewersReport();
+    const input = vi.spyOn(session.sizes, 'input');
+    phone.emit('message', control({ type: 'line-hello', payload: {} }));
+    phone.emit('message', control({ type: 'line', payload: { id: 1, text: 'from the phone' } }));
+    isClaudeCodeTerminal.mockReturnValue(false);
+    phone.emit('message', control({ type: 'line', payload: { id: 2, text: 'refused' } }));
+    await flush();
+    expect(lineResults(phone)).toEqual([
+      { id: 1, status: 'written' },
+      { id: 2, status: 'rejected' },
+    ]);
+    expect(input).not.toHaveBeenCalled();
+    expect(session.sizes.viewersReport()).toEqual(before);
+    expect([session.cols, session.rows]).toEqual([177, 60]);
+  });
+
+  it('other frames keep their handling: keys are typed, a ping is answered', async () => {
+    const session = makeSession();
+    const ws = await open(session);
+    ws.emit('message', data('typed'));
+    ws.emit('message', control({ type: 'ping', payload: {} }));
+    expect(session.handleUserInput).toHaveBeenCalledWith('typed');
+    expect(controlFrames(ws).at(-1)).toEqual({ type: 'pong', payload: {} });
+  });
+});

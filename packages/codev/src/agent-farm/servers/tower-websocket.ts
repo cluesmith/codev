@@ -12,7 +12,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { WS_CLOSE_SESSION_UNKNOWN, WS_CLOSE_UNAUTHORIZED } from '../lib/reconnect-backoff.js';
 import { isWebSocketAllowed, decideForwardAuthorization } from '../utils/server-utils.js';
 import { matchIdePrefix, forwardIdeWebSocket } from './ide-forward.js';
-import { encodeData, encodeControl, decodeFrame } from '../../terminal/ws-protocol.js';
+import { encodeData, encodeControl, decodeFrame, FRAME_CONTROL, type ControlMessage } from '../../terminal/ws-protocol.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { attachWithReplay } from '../../terminal/attach-replay.js';
 import { isPersonInput } from '../../terminal/terminal-replies.js';
@@ -22,6 +22,8 @@ import { getTerminalManager, isStartupReconcileSettled, whenStartupReconcileSett
 import { normalizeWorkspacePath } from './tower-utils.js';
 import { decodeWorkspacePath } from '../lib/tower-client.js';
 import { addSubscriber, removeSubscriber } from './tower-messages.js';
+import { isClaudeCodeTerminal } from './conversation/tower.js';
+import { LineChannel, isLineFrame, type LineFrameType } from './conversation/input/line-channel.js';
 
 // ============================================================================
 // Frame bridging — WS ↔ PTY
@@ -119,8 +121,26 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
     session.handleUserInput(text);
   };
 
+  // Lines from the conversation view (Spec 2141): a separate kind of frame on this connection. Not
+  // keyboard input, so never the size holder's business (Spec 2202), and never typed raw.
+  const lines = new LineChannel({
+    session,
+    isClaudeCode: () => isClaudeCodeTerminal(session.id),
+    send: (message) => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(encodeControl(message));
+    },
+    log: logTerminal,
+  });
+
   // Handle incoming messages from client (binary protocol)
   ws.on('message', (rawData: Buffer) => {
+    // Before the `try` below, whose `catch` writes an undecodable frame into the terminal as input: a
+    // fault in a line must never type its JSON into Claude Code.
+    const lineFrame = lineFrameOf(rawData);
+    if (lineFrame !== null) {
+      lines.take(lineFrame);
+      return;
+    }
     try {
       const frame = decodeFrame(Buffer.from(rawData));
 
@@ -216,6 +236,21 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
 
   // Periodic seq heartbeat so client always has a recent sequence number
   seqInterval = setInterval(sendSeq, 10_000);
+}
+
+/**
+ * The frame as a line channel's control message (`line-hello`, `line`), or null for every other frame,
+ * one that does not decode included (those keep their own handling). Never throws.
+ */
+function lineFrameOf(rawData: Buffer): (ControlMessage & { type: LineFrameType }) | null {
+  const data = Buffer.from(rawData);
+  if (data[0] !== FRAME_CONTROL) return null;
+  try {
+    const frame = decodeFrame(data);
+    return frame.type === 'control' && isLineFrame(frame.message) ? frame.message : null;
+  } catch {
+    return null;
+  }
 }
 
 // ============================================================================

@@ -19,6 +19,23 @@
 /** The largest line, in UTF-8 bytes: refused in the box, and rejected by Tower, beyond it. */
 export const LINE_MAX_BYTES = 64 * 1024;
 
+/**
+ * The longest line Tower types into Claude Code, in UTF-8 bytes (detail 11). Claude Code records a long
+ * paste as pasted text, so a line is typed, in pieces at a measured pace; one longer than this could not
+ * be typed within detail 7's 0.8 s and is written as one bracketed paste instead. Tower's test holds it
+ * to that budget at its pace, with the worst cut a UTF-8 character can force on a piece.
+ */
+export const LINE_TYPED_MAX_BYTES = 4_700;
+
+/**
+ * Whether Tower writes this line as a bracketed paste rather than typing it (detail 11): it holds a tab
+ * (typed, a tab would act as a key), or is longer than {@link LINE_TYPED_MAX_BYTES}. Claude Code then
+ * records it as pasted text, which the box says. Decided on the line as {@link cleanLine} leaves it.
+ */
+export function lineIsPasted(text: string): boolean {
+  return text.includes('\t') || new TextEncoder().encode(text).length > LINE_TYPED_MAX_BYTES;
+}
+
 /** `line` (page → Tower): one line from the box. `id` counts from 1 on each connection. */
 export interface LinePayload {
   id: number;

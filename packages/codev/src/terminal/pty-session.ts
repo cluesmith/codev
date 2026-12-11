@@ -1739,6 +1739,18 @@ export class PtySession extends EventEmitter {
     this.write(data);
   }
 
+  /**
+   * A line from the conversation view was typed into this terminal, its Enter included (Spec 2141,
+   * R8.6). Its bytes went through {@link write}, which moved the input signal as typing does; this is
+   * the rest of what {@link handleUserInput} does for a person's Enter: the owner's-time count and the
+   * end of composing, which fires the `'submit'` trigger. It writes nothing. Called once per line,
+   * after the line's hold of the submit lock has ended.
+   */
+  lineTyped(): void {
+    this.config.onLiveInput?.();
+    this.stopComposing();
+  }
+
   /** Whether the user has been idle (no input) for at least thresholdMs. */
   isUserIdle(thresholdMs: number): boolean {
     return this.clock() - this._lastInputAt >= thresholdMs;

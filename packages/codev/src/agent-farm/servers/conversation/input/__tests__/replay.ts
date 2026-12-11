@@ -12,7 +12,7 @@
 import { vi } from 'vitest';
 import { SessionScreen } from '../../../../../terminal/session-screen.js';
 import { readBox, type BoxReading } from '../composer.js';
-import type { Capture } from '../../live/__tests__/harness.js';
+import { CAPTURE_NAMES, type Capture, type Expected } from '../../live/__tests__/harness.js';
 
 /** One reading: the capture time of the bytes fed so far, and what was read. */
 export interface Reading {
@@ -74,5 +74,39 @@ export function replayReadings(capture: Capture): Reading[] {
     return readings;
   } finally {
     vi.useRealTimers();
+  }
+}
+
+/** Phase 1's captures (Claude Code 2.1.345), each with the box's timeline. */
+export const STEP2_CAPTURES = ['stop-early', 'stop-text', 'stop-text-40', 'stop-queued', 'draft-while-working'] as const;
+export const ALL_CAPTURES = [...CAPTURE_NAMES, ...STEP2_CAPTURES];
+
+/** The capture script's pauses after two of its keys (`scripts/claude-live-captures.mts`). */
+const DRAFT_HELD_MS = 4000;
+const AFTER_CLEARING_DRAFT_MS = 2000;
+
+/**
+ * How far the timeline's times may run ahead of the frames' (measured: the prompt typed noted at 2 ms,
+ * its echo in the frames at 8 ms). A timeline entry is trusted from this long after its time.
+ */
+export const TIMELINE_SKEW_MS = 50;
+
+/** How long after a timeline entry its box state is known to hold: until the capture script's next key. */
+export function knownUntil(entry: NonNullable<Expected['box']>[number], expected: Expected): number {
+  const escapeAt = expected.escapeAt ?? null;
+  switch (entry.after) {
+    case 'typing the prompt':
+      return expected.enterAt;
+    case 'typing the draft':
+      return entry.t + DRAFT_HELD_MS;
+    case 'Ctrl+U':
+      return entry.t + AFTER_CLEARING_DRAFT_MS;
+    case 'Enter on the line':
+      return escapeAt !== null && escapeAt > entry.t ? escapeAt : expected.endAt;
+    case 'clearing the box':
+      return expected.endAt;
+    default:
+      // 'start', 'typing a line', 'Esc': the script's next key follows at once, so no span is known.
+      return entry.t;
   }
 }

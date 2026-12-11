@@ -181,7 +181,8 @@ These fill gaps; they change nothing the approved text says.
     written as one paste is recorded inside `<pasted_content>` tags; typed in 100-byte pieces 15 ms apart,
     each new line as LF, it is recorded as typed text with every new line. (Shorter pastes, 69 bytes of
     three lines and 526 bytes of one, were recorded as typed text.) So a line is typed at that pace; one
-    holding a tab, or too long to type within 0.8 s (about 5,000 bytes), stays a paste with the note.
+    holding a tab, or too long to type within 0.8 s (over 4,700 bytes: at that pace, with the shortest pieces
+    UTF-8 can force, the longest that still writes within 0.8 s), stays a paste with the note.
 
 ## Success Criteria
 

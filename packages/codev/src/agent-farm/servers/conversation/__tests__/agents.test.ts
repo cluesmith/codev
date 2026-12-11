@@ -85,6 +85,32 @@ describe('ConversationAgentDirectory', () => {
     expect(directory.lookup(WS, 't-unknown')).toEqual({ found: false });
   });
 
+  it('finds the agent behind a terminal by its id alone, in whichever workspace holds it (Spec 2141, detail 6)', () => {
+    const other: WorkspaceTerminals = {
+      architects: new Map(),
+      builders: new Map([['AIR-3', 't-codex']]),
+      shells: new Map(),
+      fileTabs: new Map(),
+    };
+    const sessions = { 't-codex': { command: 'codex', launchArgs: [], cwd: '/work/other/.builders/air-3' } };
+    const base = { ...deps };
+    harness.set('t-codex', 'codex');
+    const directory = new ConversationAgentDirectory<FakeSession>({
+      ...base,
+      entryOf: workspacePath => (workspacePath === '/work/other' ? other : base.entryOf(workspacePath)),
+      workspaces: () => [WS, '/work/other'],
+      sessionOf: terminalId => (terminalId === 't-codex' ? sessions['t-codex'] : base.sessionOf(terminalId)),
+      harnessOf: session => (session === sessions['t-codex'] ? 'codex' : base.harnessOf(session, { kind: 'architect', scope: WS, name: '' })),
+    });
+    expect(directory.agentOfTerminal('t-main')).toMatchObject({ kind: 'architect', id: 'main', harness: 'claude' });
+    expect(directory.agentOfTerminal('t-builder')).toMatchObject({ kind: 'builder', id: 'SPIR-9', harness: 'claude' });
+    expect(directory.agentOfTerminal('t-codex')).toMatchObject({ kind: 'builder', id: 'AIR-3', harness: 'codex' });
+    expect(directory.agentOfTerminal('t-shell')).toBeNull();
+    expect(directory.agentOfTerminal('t-unknown')).toBeNull();
+    entry.architects.set('gone', 't-gone');
+    expect(directory.agentOfTerminal('t-gone')).toBeNull();
+  });
+
   it('finds nothing for a registered terminal whose session is gone', () => {
     entry.architects.set('gone', 't-gone');
     entry.shells.set('gone-shell', 't-gone-shell');

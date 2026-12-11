@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { firstRunGateDetail, type FirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
 import { SessionScreen } from '../../../../../terminal/session-screen.js';
 import { INPUT_SETTLE_BEFORE_WRITE_MS } from '../../../mailbox-delivery.js';
-import { CAPTURE_NAMES, loadCapture, type Capture, type Expected } from '../../live/__tests__/harness.js';
+import { loadCapture, type Capture, type Expected } from '../../live/__tests__/harness.js';
 import {
   BOX_LOOK_INTERVAL_MS,
   BOX_LOOK_MS,
@@ -29,21 +29,7 @@ import {
   type BoxReading,
   type SettledBox,
 } from '../composer.js';
-import { replayReadings, type Reading } from './replay.js';
-
-/** Phase 1's captures (Claude Code 2.1.345), each with the box's timeline. */
-const STEP2_CAPTURES = ['stop-early', 'stop-text', 'stop-text-40', 'stop-queued', 'draft-while-working'] as const;
-const ALL_CAPTURES = [...CAPTURE_NAMES, ...STEP2_CAPTURES];
-
-/** The capture script's pauses after two of its keys (`scripts/claude-live-captures.mts`). */
-const DRAFT_HELD_MS = 4000;
-const AFTER_CLEARING_DRAFT_MS = 2000;
-
-/**
- * How far the timeline's times may run ahead of the frames' (measured: the prompt typed noted at 2 ms,
- * its echo in the frames at 8 ms). A timeline entry is trusted from this long after its time.
- */
-const TIMELINE_SKEW_MS = 50;
+import { ALL_CAPTURES, STEP2_CAPTURES, TIMELINE_SKEW_MS, knownUntil, replayReadings, type Reading } from './replay.js';
 
 /** How long before the Stop hook's `idle` Claude Code may already have taken its working signs down. */
 const IDLE_REPORTED_LATE_MS = 200;
@@ -71,26 +57,6 @@ const words = (text: string): string => text.replace(/[\s ]+/gu, ' ').trim();
 function typedTexts(expected: Expected): string[] {
   const texts = [expected.prompt, expected.queuedLine, expected.draft, ...expected.blocks.filter(b => b.kind === 'prompt').map(b => b.text)];
   return texts.filter((text): text is string => typeof text === 'string' && text !== '').map(words);
-}
-
-/** How long after a timeline entry its box state is known to hold: until the capture script's next key. */
-function knownUntil(entry: NonNullable<Expected['box']>[number], expected: Expected): number {
-  const escapeAt = expected.escapeAt ?? null;
-  switch (entry.after) {
-    case 'typing the prompt':
-      return expected.enterAt;
-    case 'typing the draft':
-      return entry.t + DRAFT_HELD_MS;
-    case 'Ctrl+U':
-      return entry.t + AFTER_CLEARING_DRAFT_MS;
-    case 'Enter on the line':
-      return escapeAt !== null && escapeAt > entry.t ? escapeAt : expected.endAt;
-    case 'clearing the box':
-      return expected.endAt;
-    default:
-      // 'start', 'typing a line', 'Esc': the script's next key follows at once, so no span is known.
-      return entry.t;
-  }
 }
 
 /** The readings that show the screen from `from` until `until`: the state at `from`, and every reading after it. */

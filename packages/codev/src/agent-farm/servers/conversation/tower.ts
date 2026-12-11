@@ -111,6 +111,15 @@ export function harnessOfTerminal(workspacePath: string, terminalId: string, log
   return conversationAgents().servedHarness(workspacePath, terminalId, log);
 }
 
+/**
+ * Whether Tower identifies the agent behind a terminal as Claude Code: the only terminals that take a
+ * line or a key from the view (Spec 2141, detail 6). False for a shell and for a terminal no workspace
+ * registers; throws when the identification itself fails.
+ */
+export function isClaudeCodeTerminal(terminalId: string): boolean {
+  return conversationAgents().agentOfTerminal(terminalId)?.harness === 'claude';
+}
+
 /** End every stream, stop the live cards and every reader (Tower shutting down). */
 export function stopConversationView(): void {
   streams?.stop();

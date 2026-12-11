@@ -116,3 +116,44 @@
   the timelines; working while a turn runs and not after Esc; the permission dialog), the first-run and
   account-dialog recordings named, the settle rules, `lookForSettledBox` (69); `cleanLine` (8).
   Trusting half-drawn frames fails 17 of them.
+
+## 2026-12-11: phase 3, Tower writes a line sent on the terminal's connection
+
+- After a context refresh at the phase boundary; nothing lost (state file read in full).
+- `conversation/input/deliver-line.ts`: `deliverLine(session, text)`, one `'line'` hold. Inside it,
+  `lookForSettledBox` for at most 1 s; on the first settled reading, in the same step: text → `composer-busy`,
+  no box → `not-ready`, not writable → `not-writable`, empty → the first piece is written; then the rest,
+  Enter, and `written` (or `interrupted` if an operator passed the lock after the first byte, `dropped` if a
+  later write failed). `lineTyped()` once the hold has ended, for `written` and `interrupted` only.
+- Framing as phase 1 measured: typed in 100-byte pieces 15 ms apart, LF for a new line, Enter 80 ms after
+  the last piece. Pasted (R8.6's bracketed paste) when the line holds a tab or is over **4,700 bytes**:
+  the longest line that types within 0.8 s at that pace when UTF-8 cuts every piece to 97 bytes (spec
+  detail 11 said "about 5,000"; amended to the number). The rule is `lineIsPasted` in the types package,
+  so the page's "Reaches Claude Code as pasted text" note (phase 5) uses the same function. A trailing `@`
+  word gets one space.
+- `conversation/input/line-channel.ts`: one per connection. `input-ready` sent synchronously; one
+  `line-result` per `line`, **in order**: a second line while one is pending is rejected, but its answer
+  goes out after the first's (R13.7 says "in order"). Refusals and logs as the plan says; a malformed id is
+  answered with id 0.
+- `tower-websocket.ts`: `line-hello` and `line` are recognised before the handler's `try`, whose `catch`
+  types an undecodable frame as raw input; they never reach `input()`. **Plan detail:** the agent is
+  identified by terminal id alone (`ConversationAgentDirectory.agentOfTerminal`, new), because the
+  terminal's connection can come by `/ws/terminal/:id`, a route that names no workspace.
+- `PtySession.lineTyped()`: `onLiveInput` and `stopComposing()`, no write.
+- Not changed, noted: a frame with the control prefix whose JSON does not parse is still typed into the
+  terminal by the existing fallback ("for simpler clients"). A line frame never gets there (it parses, or
+  it is not one), so I left that behaviour alone.
+- Logs carry ids, lengths, statuses and times, never text. One exception, by design and off by default:
+  `AF_LOG_INPUT_SIGNAL` prints every keystroke's bytes verbatim (`PtySession.logInputSignal`), and a line's
+  pieces go through the same `write()`, since they must count as typing.
+- Tests: framing byte for byte; pacing, refusals, the look and the first byte in one step; against a
+  delivery (both orders), a lock held 3 s (`busy` at 2 s, nothing let past), an operator behind the
+  longest typed line (Esc after its Enter, no bypass), one whose ceiling passes it (`interrupted`), and the
+  4 s bound; a line offered at every 100 ms of all eleven captures (about 1,500 offers, 3 s): never written
+  where the timeline says text, `composer-busy` on the handed-back prompt, `not-ready` only on the
+  permission dialog, **no `busy` at all** (C1's second look works on these recordings). Channel (26),
+  websocket (11), `agentOfTerminal`, `lineTyped`, `lineIsPasted`.
+- **For phase 6, found in the captures:** the README's Esc table says the prompt came back to the box in
+  `stop-text`, but the `stop-text` recording ends "Interrupted · What should Claude do instead?" with the
+  box empty; `stop-early`'s did hand its prompt back. So the hand-back depends on when the Esc lands, and
+  the tests have both.

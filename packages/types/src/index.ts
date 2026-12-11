@@ -23,7 +23,9 @@ export {
 
 export {
   LINE_MAX_BYTES,
+  LINE_TYPED_MAX_BYTES,
   cleanLine,
+  lineIsPasted,
   type CleanedLine,
   type LinePayload,
   type LineStatus,
