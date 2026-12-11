@@ -75,3 +75,9 @@ guard (the Windows workflow never runs the Tower e2e group).
 Tower e2e group, counts: 4 runs before the `drawScreen` fix, 2 passed and 2 failed on the
 `peer-send` case only; 3 runs after it and after merging main, all passed (318 tests), nothing left
 running.
+
+## Approved
+
+The owner approved the `pr` gate (decision main-233, 2026-12-11 15:10 UTC), relayed by the
+architect. Main had not moved since 34fdb6da4, so there was nothing to merge in. PR 2213 (terminal
+size), about to land, shares no file with this one and uses neither helper removed here.
