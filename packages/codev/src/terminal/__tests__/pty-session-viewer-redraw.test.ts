@@ -238,6 +238,9 @@ describe('PtySession.screenRebuilt (Issue #2210)', () => {
     const seed = Buffer.from('old frames\r\n');
     session.attachShellper(client, seed, 1, 'id', { mirrorSeed: seed, adopted: true });
     expect(session.screenRebuilt).toBe(true);
+    // A window taking the size it already has: no signal reaches the app, so it has drawn nothing.
+    session.resize(40, 6);
+    expect(session.screenRebuilt).toBe(true);
     session.resize(40, 5);
     expect(session.screenRebuilt).toBe(false);
   });

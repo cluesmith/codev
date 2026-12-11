@@ -997,7 +997,8 @@ export class PtySession extends EventEmitter {
     if (!applied) return false;
 
     this.committedResizes += 1;
-    this._screenRebuilt = false; // the app draws at the new size
+    // The app draws at a new size; the same size raises no signal and makes it draw nothing.
+    if (cols !== this.cols || rows !== this.rows) this._screenRebuilt = false;
     this.cols = cols;
     this.rows = rows;
     // Keep the gate mirror at the live geometry (Spec 1313) so the classified screen wraps
