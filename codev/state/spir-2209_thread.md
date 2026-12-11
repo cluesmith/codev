@@ -391,3 +391,31 @@ The architect's word on the VS Code harness: leave it unrun, no download; it goe
 the PR. On the database step: v30 if this merges first; the architect will say if PR #2232 lands
 first. After the checks pass on the new head: the Windows suites once more on it, then tell the
 architect, and stay at the gate.
+
+## 2026-12-11 · verify: the PR's head running
+
+The owner approved the `pr` gate (RULED main-242: approve, 22:03 UTC, relayed by the architect).
+The architect did not ask for the owner's verify-approval.
+
+What I ran, on the head 8b8491ab8 (6ca9c61d4's code plus porch's records), built fresh: `npm run
+build` in packages/codev, whose build stamp names 8b8491ab8. Each run had its own Tower on a port of
+its own, with its own agent-farm folder and socket folder, never 4100:
+
+- **`attention.e2e.test.ts`, the real path on a real Tower: 4 passed.**
+  1. A press of Ask reaches the architect's terminal as a message, and `afx attention answer`
+     puts the answer on the item.
+  2. A question waits while the architect has a half-typed line, and is delivered once the line
+     is gone.
+  3. The command refuses, in words, what it cannot answer.
+  4. With the hub's terminal stopped, another architect's item still takes a question and its
+     answer.
+- **`decisions-tab.test.ts` in Chromium: 22 passed.** The workspace's Attention tab: the four
+  kinds, each with its word; Ask and answers on a card; the empty Ask box fitting its hint on a
+  phone; "main is not an architect in this workspace" where nobody can be asked; rulings,
+  stamps, images, and the tab at phone width.
+- **`spec-2045-machine-view.test.ts` in Chromium: 32 passed, 4 skipped** (the same four as on
+  main). The Tower page's Attention list by kind, the Overview's counts, and the rest of the page.
+
+What I saw: every test passed. The Windows suites (run 48878235053) and the Dashboard E2E workflow
+(run 48878240225) passed at 6ca9c61d4, and every PR check passed there. Afterwards, no stray
+process of mine was running.
