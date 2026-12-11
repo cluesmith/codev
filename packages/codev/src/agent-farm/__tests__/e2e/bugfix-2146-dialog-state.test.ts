@@ -10,6 +10,8 @@
  *   - the builder card says what the builder waits at, in words, even for a builder at a porch gate;
  *   - Needs Attention lists the builder and the architect as "At a dialog", with the words on hover,
  *     and lists the gated builder at its dialog beside its gate row;
+ *   - an agent in whose terminal Tower finds no input box (Issue #2214), served as a dialog is, has the
+ *     same place but is named as no dialog, with what to do on hover;
  *   - the held-mail popover reads the hold as `busy:dialog (…)` in words, never "a human is typing".
  *
  * Runs only through `playwright.peers.config.ts`, on a fresh throwaway Tower (never port 4100,
@@ -23,6 +25,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { NO_INPUT_BOX_SCREEN, NO_INPUT_BOX_SUMMARY, NO_INPUT_BOX_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 
 const TOWER_URL = `http://localhost:${process.env.TOWER_TEST_PORT}`;
 let workspacePath = '';
@@ -56,6 +59,9 @@ const AT_DIALOG = {
   needsInput: { kind: 'dialog', summary: WORDS },
 };
 
+/** Issue #2214: Tower's served state for an agent in whose terminal it has found no input box for a while. */
+const NO_INPUT_BOX = { ...AT_DIALOG, needsInput: { kind: 'dialog', screen: NO_INPUT_BOX_SCREEN, summary: NO_INPUT_BOX_SUMMARY } };
+
 function makeBuilder(issueId: string, overrides: Record<string, unknown> = {}) {
   return {
     id: `spir-${issueId}`,
@@ -88,6 +94,8 @@ const OVERVIEW = JSON.stringify({
   builders: [
     makeBuilder('21'),
     makeBuilder('22', { blocked: 'plan review', blockedGate: 'plan-approval', blockedSince: SINCE, heldCount: 0 }),
+    makeBuilder('23', { agentState: NO_INPUT_BOX, heldCount: 0 }),
+    makeBuilder('24', { agentState: NO_INPUT_BOX, blocked: 'plan review', blockedGate: 'plan-approval', blockedSince: SINCE, heldCount: 0 }),
   ],
   architects: [{ name: 'main', port: 0, pid: 0, terminalId: 'term-2146-main', persistent: false, lastDataAt: FRESH, agentState: AT_DIALOG }],
   pendingPRs: [],
@@ -152,6 +160,19 @@ test.describe('Issue #2146: an agent at a Claude Code dialog', () => {
     }
     await expect(rows.filter({ hasText: '#22' }).filter({ hasText: 'plan review' })).toHaveCount(1);
     await page.screenshot({ path: process.env.BUGFIX_2146_SCREENSHOT || join(tmpdir(), 'bugfix-2146-dashboard.png'), fullPage: true });
+  });
+
+  test('an agent in whose terminal no input box is found is named as that, and as no dialog, gate or no gate', async ({ page }) => {
+    const rows = page.locator('.attention-row');
+    for (const who of ['#23', '#24']) {
+      const state = page.locator('.builder-row', { hasText: who }).locator('.builder-col-state span');
+      await expect(state).toHaveText(`Needs input: ${NO_INPUT_BOX_SUMMARY}`);
+      const kind = rows.filter({ hasText: who }).locator('.attention-row-kind', { hasText: 'No input box found' });
+      await expect(kind).toHaveCount(1);
+      await expect(kind).toHaveAttribute('title', NO_INPUT_BOX_WORDS);
+      await expect(rows.filter({ hasText: who }).filter({ hasText: 'At a dialog' })).toHaveCount(0);
+    }
+    await expect(rows.filter({ hasText: '#24' }).filter({ hasText: 'plan review' })).toHaveCount(1);
   });
 
   test('the held-mail popover reads the hold in words, not as a person typing', async ({ page }) => {
