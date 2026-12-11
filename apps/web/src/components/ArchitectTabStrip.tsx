@@ -1,4 +1,5 @@
 import type React from 'react';
+import { launchTag } from '@cluesmith/codev-sdk/builder-helpers';
 import type { Tab } from '../hooks/useTabs.js';
 
 /**
@@ -34,7 +35,10 @@ export function ArchitectTabStrip({ tabs, activeTabId, onSelectTab, onRequestRem
 
   return (
     <div className="architect-tab-strip tab-bar" role="tablist" aria-label="Architect tabs">
-      {tabs.map(tab => (
+      {tabs.map(tab => {
+        // Issue #2226: tagged only when it was started on something out of the ordinary.
+        const tag = launchTag(tab.launch);
+        return (
         <button
           key={tab.id}
           role="tab"
@@ -45,9 +49,9 @@ export function ArchitectTabStrip({ tabs, activeTabId, onSelectTab, onRequestRem
         >
           <span className="tab-label">{tab.label}</span>
           {/* Spec 2178 (R7): the profile it was started on; its harness is in the title. */}
-          {tab.launch && (
-            <span className={`tab-profile${tab.launch.kind === 'recorded' ? '' : ` tab-profile--${tab.launch.kind}`}`}>
-              {tab.launch.name}
+          {tag && (
+            <span className={`tab-profile${tag.kind === 'recorded' ? '' : ` tab-profile--${tag.kind}`}`}>
+              {tag.name}
             </span>
           )}
           {tab.closable && (
@@ -70,7 +74,8 @@ export function ArchitectTabStrip({ tabs, activeTabId, onSelectTab, onRequestRem
             </span>
           )}
         </button>
-      ))}
+        );
+      })}
     </div>
   );
 }

@@ -177,7 +177,8 @@ export function isAtDialog(agent: { agentState?: ServedAgentState | null }): boo
 
 /**
  * Spec 2178 (R7): how every surface (`afx status`, VS Code, the web dashboard) shows what an agent
- * was started on. `name` is what a row shows; `full` is what a tooltip and `afx status` show.
+ * was started on. `name` is what a tag shows, where {@link launchTag} gives one; `full` is what a
+ * tooltip and `afx status` show.
  */
 export interface LaunchLabel {
   /** `recorded` for a record, `unrecorded` for an older agent (R6), `unreadable` for a record that could not be read. */
@@ -200,6 +201,18 @@ export function launchLabel(agent: AgentLaunchFields): LaunchLabel | null {
   if (agent.profile === undefined) return null;
   if (agent.profile === null) return { kind: 'unrecorded', name: 'unrecorded', full: 'unrecorded' };
   return { kind: 'recorded', name: agent.profile, full: `${agent.profile} · ${agent.harness ?? '(none named)'}` };
+}
+
+/**
+ * Issue #2226: what a compact place (an architect's tab, the terminal toolbar, a builder's row) tags an
+ * agent with: its {@link LaunchLabel} when that says something out of the ordinary (a profile someone
+ * chose, a one-off, or a record that could not be read), else null, and the place shows no tag.
+ * Started before profiles (`unrecorded`) or on the workspace's own command (`default`) is ordinary:
+ * the hover title and `afx status` say it.
+ */
+export function launchTag(label: LaunchLabel | null | undefined): LaunchLabel | null {
+  if (!label || label.kind === 'unrecorded') return null;
+  return label.kind === 'recorded' && label.name === 'default' ? null : label;
 }
 
 /** The classifier states that mean "the human's move". */

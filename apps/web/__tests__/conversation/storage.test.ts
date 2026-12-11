@@ -40,7 +40,8 @@ describe('defaults with nothing stored', () => {
     const storage = memory();
     expect(readHideMessages(storage)).toBe(false);
     expect(readFoldPosition(storage)).toBe('default');
-    expect(readTabMode('/t/mbp', 'codev', 'architect', storage)).toBe('conversation');
+    // Issue #2226: only flipping a tab shows its conversation.
+    expect(readTabMode('/t/mbp', 'codev', 'architect', storage)).toBe('terminal');
   });
 });
 
@@ -49,21 +50,21 @@ describe('remembering', () => {
     const storage = memory();
     expect(writeHideMessages(true, storage)).toBe(true);
     expect(writeFoldPosition('collapsed', storage)).toBe(true);
-    expect(writeTabMode('/t/mbp', 'codev', 'builder-1', 'terminal', storage)).toBe(true);
+    expect(writeTabMode('/t/mbp', 'codev', 'builder-1', 'conversation', storage)).toBe(true);
     expect(storage.values).toEqual(new Map([
       [`${STORAGE_PREFIX}hideMessages`, 'true'],
       [`${STORAGE_PREFIX}fold`, 'collapsed'],
-      [`${STORAGE_PREFIX}tab:/t/mbp|codev|builder-1`, 'terminal'],
+      [`${STORAGE_PREFIX}tab:/t/mbp|codev|builder-1`, 'conversation'],
     ]));
     expect(readHideMessages(storage)).toBe(true);
     expect(readFoldPosition(storage)).toBe('collapsed');
-    expect(readTabMode('/t/mbp', 'codev', 'builder-1', storage)).toBe('terminal');
+    expect(readTabMode('/t/mbp', 'codev', 'builder-1', storage)).toBe('conversation');
   });
 
   it('keeps two Tower paths\' tabs apart', () => {
     const storage = memory();
-    writeTabMode('/t/one', 'codev', 'architect', 'terminal', storage);
-    expect(readTabMode('/t/two', 'codev', 'architect', storage)).toBe('conversation');
+    writeTabMode('/t/one', 'codev', 'architect', 'conversation', storage);
+    expect(readTabMode('/t/two', 'codev', 'architect', storage)).toBe('terminal');
     expect(tabKey('/t/one', 'codev', 'architect')).not.toBe(tabKey('/t/two', 'codev', 'architect'));
   });
 
@@ -74,7 +75,7 @@ describe('remembering', () => {
     storage.values.set(`${STORAGE_PREFIX}${tabKey('', 'w', 't')}`, 'both');
     expect(readFoldPosition(storage)).toBe('default');
     expect(readHideMessages(storage)).toBe(false);
-    expect(readTabMode('', 'w', 't', storage)).toBe('conversation');
+    expect(readTabMode('', 'w', 't', storage)).toBe('terminal');
   });
 });
 
@@ -83,10 +84,10 @@ describe('storage that throws or is missing', () => {
     for (const storage of [throwing, null]) {
       expect(readHideMessages(storage)).toBe(false);
       expect(readFoldPosition(storage)).toBe('default');
-      expect(readTabMode('/t/x', 'w', 'architect', storage)).toBe('conversation');
+      expect(readTabMode('/t/x', 'w', 'architect', storage)).toBe('terminal');
       expect(writeHideMessages(true, storage)).toBe(false);
       expect(writeFoldPosition('expanded', storage)).toBe(false);
-      expect(writeTabMode('/t/x', 'w', 'architect', 'terminal', storage)).toBe(false);
+      expect(writeTabMode('/t/x', 'w', 'architect', 'conversation', storage)).toBe(false);
     }
   });
 

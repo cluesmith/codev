@@ -1,6 +1,6 @@
 /**
  * Spec 2136, plan phase 7: an agent's tab (R2.1, R2.4–R2.7). The Conversation control only on a Claude
- * Code tab; the view laid over the terminal, which stays mounted, blurred and keyless under it; the
+ * Code tab, one icon over both views that a click flips (Issue #2226); the view laid over the terminal, which stays mounted, blurred and keyless under it; the
  * per-tab choice remembered under its key; the view never loaded while the setting is off; and a tab
  * handed back to its terminal, with plan phase 8's banner over the terminal for a session the view
  * cannot read (R10.6, R11.2).
@@ -13,14 +13,13 @@ const terminalMounts = vi.fn();
 vi.mock('../src/components/Terminal.js', async () => {
   const { useEffect } = await import('react');
   return {
-    Terminal: ({ wsPath, conversationControl, covered }: { wsPath: string; conversationControl?: React.ReactNode; covered?: boolean }) => {
+    Terminal: ({ wsPath, covered }: { wsPath: string; covered?: boolean }) => {
       useEffect(() => {
         terminalMounts(wsPath);
       }, [wsPath]);
       return (
         <div data-testid="terminal" data-covered={String(covered === true)}>
           Terminal {wsPath}
-          <div data-testid="terminal-controls">{conversationControl}</div>
         </div>
       );
     },
@@ -41,7 +40,7 @@ vi.mock('../src/conversation/ConversationView.js', () => {
       viewProps(props);
       return (
         <div data-testid="conversation-view" data-shown={String(props.shown)}>
-          <button type="button" onClick={() => props.onSwitch('terminal')}>Terminal</button>
+          <button type="button" onClick={() => props.onSwitch('terminal')}>Open terminal</button>
           <button type="button" onClick={() => props.onHandedBack('misfit', { reason: 'message-content-not-text', version: '2.1.341' })}>misfit</button>
           <button type="button" onClick={() => props.onHandedBack('misfit', { reason: 'record-unreadable', version: 'unknown' })}>unreadable</button>
           <button type="button" onClick={() => props.onHandedBack('unsupported', null)}>unsupported</button>
@@ -52,7 +51,7 @@ vi.mock('../src/conversation/ConversationView.js', () => {
 });
 
 const { AgentPane } = await import('../src/components/AgentPane.js');
-const { TURN_OFF, TURN_ON } = await import('../src/components/ConversationControl.js');
+const { SHOW_CONVERSATION, SHOW_TERMINAL, TURN_OFF } = await import('../src/components/ConversationControl.js');
 
 function setting(overrides: Partial<ConversationSetting> = {}): ConversationSetting {
   return { value: 'on', status: 'ready', writing: false, error: null, set: vi.fn(async () => true), retry: vi.fn(), ...overrides };
@@ -87,20 +86,61 @@ afterEach(() => {
   viewProps.mockClear();
 });
 
-function openControl(): void {
-  fireEvent.click(screen.getByRole('button', { name: 'Conversation view' }));
+function icon(): HTMLElement {
+  return screen.getByRole('button', { name: 'Conversation view' });
+}
+
+/** The control's panel, which a click does not open. */
+function openPanel(): void {
+  fireEvent.contextMenu(icon());
 }
 
 describe('the setting off (R2.1, SC1.1)', () => {
-  it('offers "Turn on" on a Claude Code tab and never loads the view', async () => {
+  it('has the icon on a Claude Code tab, no machine-wide switch in its panel, and never loads the view', async () => {
     const turnOn = setting({ value: 'off' });
     render(pane({ setting: turnOn }));
     expect(screen.queryByTestId('conversation-view')).toBeNull();
-    openControl();
-    fireEvent.click(screen.getByRole('button', { name: TURN_ON }));
+    expect(icon()).toHaveAttribute('title', SHOW_CONVERSATION);
+    expect(icon()).toHaveAttribute('aria-pressed', 'false');
+    openPanel();
+    const panel = screen.getByRole('group', { name: 'Conversation view' });
+    expect(within(panel).getAllByRole('button').map(each => each.textContent)).toEqual([SHOW_CONVERSATION]);
+    fireEvent.click(within(panel).getByRole('button'));
     expect(turnOn.set).toHaveBeenCalledWith('on');
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(viewLoads).not.toHaveBeenCalled();
+  });
+
+  it('one click turns it on and shows the conversation (#2226)', async () => {
+    // As the page's store: the new value is drawn, then the change resolves.
+    const off = setting({ value: 'off', set: vi.fn(async () => {
+      rerender(pane({ setting: setting() }));
+      return true;
+    }) });
+    const { rerender } = render(pane({ setting: off }));
+    fireEvent.click(icon());
+    expect(screen.queryByRole('group', { name: 'Conversation view' })).toBeNull();
+    expect(off.set).toHaveBeenCalledWith('on');
+    expect((await screen.findByTestId('conversation-view')).dataset.shown).toBe('true');
+    expect(window.localStorage.getItem(KEY)).toBe('conversation');
+  });
+
+  it('a change on another tab that Tower does not take marks nothing on this one (#2226)', () => {
+    render(pane({ setting: setting({ value: 'off', error: 'Turning the conversation view on: Tower answered 500' }) }));
+    expect(icon()).toHaveAttribute('title', SHOW_CONVERSATION);
+    expect(screen.queryByText('!')).toBeNull();
+  });
+
+  it('a click Tower does not take changes nothing, and says so on the icon (#2226)', async () => {
+    const refused = setting({ value: 'off', set: vi.fn(async () => false) });
+    const { rerender } = render(pane({ setting: refused }));
+    fireEvent.click(icon());
+    await act(async () => {});
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+    rerender(pane({ setting: setting({ value: 'off', error: 'Turning the conversation view on: Tower answered 500' }) }));
+    expect(icon()).toHaveAttribute('title', `${SHOW_CONVERSATION}. Turning the conversation view on: Tower answered 500`);
+    expect(screen.getByText('!')).toHaveClass('conversation-control-mark');
+    expect(screen.getByRole('status')).toHaveTextContent('Turning the conversation view on: Tower answered 500');
   });
 
   it('a tab of another harness, or one Tower has not named, has no control at all', () => {
@@ -117,7 +157,8 @@ describe('the setting off (R2.1, SC1.1)', () => {
   });
 
   // R2.6 as amended at review (2026-12-10): a terminal under the view, or about to be, sizes nothing.
-  it('a Claude Code terminal imposes no size while the setting is first read, unless its tab is remembered as Terminal', () => {
+  it('a Claude Code terminal imposes no size while the setting is first read, if its tab is remembered as Conversation', () => {
+    window.localStorage.setItem(KEY, 'conversation');
     const { rerender } = render(pane({ setting: setting({ value: null, status: 'loading' }) }));
     expect(screen.getByTestId('terminal').dataset.covered).toBe('true');
     rerender(pane({ setting: setting({ value: 'off', status: 'ready' }) }));
@@ -128,10 +169,14 @@ describe('the setting off (R2.1, SC1.1)', () => {
     expect(screen.getByTestId('terminal').dataset.covered).toBe('false');
     cleanup();
 
-    window.localStorage.setItem(KEY, 'terminal');
-    render(pane({ setting: setting({ value: null, status: 'loading' }) }));
-    expect(screen.getByTestId('terminal').dataset.covered).toBe('false');
-    cleanup();
+    for (const remembered of ['terminal', null]) {
+      if (remembered === null) window.localStorage.removeItem(KEY);
+      else window.localStorage.setItem(KEY, remembered);
+      render(pane({ setting: setting({ value: null, status: 'loading' }) }));
+      expect(screen.getByTestId('terminal').dataset.covered).toBe('false');
+      cleanup();
+    }
+    window.localStorage.setItem(KEY, 'conversation');
 
     render(pane({ harness: 'codex', setting: setting({ value: null, status: 'loading' }) }));
     expect(screen.getByTestId('terminal').dataset.covered).toBe('false');
@@ -140,15 +185,65 @@ describe('the setting off (R2.1, SC1.1)', () => {
   it('a setting that could not be read says so, with Try again, and is never taken as off', () => {
     const unreadable = setting({ value: null, status: 'unreadable', error: 'Tower answered 500' });
     render(pane({ setting: unreadable }));
-    openControl();
-    expect(screen.getByText(/could not be read: Tower answered 500/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: TURN_ON })).toBeNull();
+    // A tab that asked for nothing is as it was; asked, its icon says so.
+    expect(screen.queryByText('!')).toBeNull();
+    fireEvent.click(icon());
+    expect(unreadable.retry).toHaveBeenCalledTimes(1);
+    expect(unreadable.set).not.toHaveBeenCalled();
+    expect(screen.getByText('!')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('could not be read: Tower answered 500');
+    openPanel();
+    const panel = screen.getByRole('group', { name: 'Conversation view' });
+    expect(within(panel).getByText(/could not be read: Tower answered 500/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SHOW_CONVERSATION })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(unreadable.retry).toHaveBeenCalled();
+    expect(unreadable.retry).toHaveBeenCalledTimes(2);
+  });
+
+  it('a setting that could not be read is said at once on a tab flipped before', () => {
+    window.localStorage.setItem(KEY, 'conversation');
+    render(pane({ setting: setting({ value: null, status: 'unreadable', error: 'Tower answered 500' }) }));
+    expect(screen.getByText('!')).toBeInTheDocument();
+    expect(icon()).toHaveAttribute('title', `${SHOW_CONVERSATION}. The conversation view setting could not be read: Tower answered 500.`);
   });
 });
 
-describe('the setting on (R2.4–R2.6)', () => {
+describe('the setting on, the tab not flipped (#2226)', () => {
+  it('shows the terminal, uncovered and taking keys, with the one icon, and loads no view', async () => {
+    render(pane());
+    await act(async () => {});
+    expect(screen.queryByTestId('conversation-view')).toBeNull();
+    expect(screen.getByTestId('terminal').parentElement!.hasAttribute('inert')).toBe(false);
+    expect(screen.getByTestId('terminal').dataset.covered).toBe('false');
+    expect(icon()).toHaveAttribute('title', SHOW_CONVERSATION);
+    expect(screen.getAllByRole('button')).toEqual([icon()]);
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('flipping one tab leaves another on its terminal, and the choice is that tab\'s alone', async () => {
+    render(<>{pane()}{pane({ tabId: 'architect', terminalId: 'term-8', wsPath: '/ws/term-8' })}</>);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Conversation view' })[0]);
+    expect(await screen.findAllByTestId('conversation-view')).toHaveLength(1);
+    expect(screen.getAllByTestId('terminal').map(each => each.dataset.covered)).toEqual(['true', 'false']);
+    expect({ ...window.localStorage }).toEqual({ [KEY]: 'conversation' });
+  });
+
+  it('turned off for every agent, then on again from another tab, a tab flipped before stays on its terminal', async () => {
+    window.localStorage.setItem(KEY, 'conversation');
+    const { rerender } = render(pane());
+    await screen.findByTestId('conversation-view');
+    rerender(pane({ setting: setting({ value: 'off' }) }));
+    expect(window.localStorage.getItem(KEY)).toBe('terminal');
+    rerender(pane());
+    await act(async () => {});
+    expect(screen.queryByTestId('conversation-view')).toBeNull();
+    expect(icon()).toHaveAttribute('title', SHOW_CONVERSATION);
+  });
+});
+
+describe('the setting on, the tab flipped (R2.4–R2.6)', () => {
+  beforeEach(() => window.localStorage.setItem(KEY, 'conversation'));
+
   it('lays the view over the terminal, which stays mounted, blurred and keyless', async () => {
     render(pane());
     const view = await screen.findByTestId('conversation-view');
@@ -160,10 +255,21 @@ describe('the setting on (R2.4–R2.6)', () => {
     expect(terminalMounts).toHaveBeenCalledTimes(1);
   });
 
-  it('switching to the terminal keeps the terminal and the view mounted, and remembers the choice', async () => {
+  it('one click on the one icon flips the tab each way; the terminal and the view stay mounted, and the choice is remembered', async () => {
     render(pane());
     await screen.findByTestId('conversation-view');
-    fireEvent.click(screen.getByRole('button', { name: 'Terminal' }));
+    const before = icon();
+    expect(before).toHaveAttribute('title', SHOW_TERMINAL);
+    expect(before).toHaveAttribute('aria-pressed', 'true');
+    expect(before.querySelector('[data-icon="terminal"]')).not.toBeNull();
+    // Outside both views, so neither covers it or makes it inert.
+    expect(before.closest('.agent-pane-terminal, .agent-pane-view')).toBeNull();
+    fireEvent.click(before);
+    expect(icon()).toBe(before);
+    expect(before).toHaveAttribute('title', SHOW_CONVERSATION);
+    expect(before).toHaveAttribute('aria-pressed', 'false');
+    expect(before.querySelector('[data-icon="conversation"]')).not.toBeNull();
+    expect(screen.queryByRole('group', { name: 'Conversation view' })).toBeNull();
     expect(window.localStorage.getItem(KEY)).toBe('terminal');
     const view = screen.getByTestId('conversation-view');
     expect(view.dataset.shown).toBe('false');
@@ -173,9 +279,10 @@ describe('the setting on (R2.4–R2.6)', () => {
     expect(screen.getByTestId('terminal').dataset.covered).toBe('false');
     expect(terminalMounts).toHaveBeenCalledTimes(1);
 
-    // And back, from the control in the terminal's controls.
-    openControl();
-    fireEvent.click(screen.getByRole('button', { name: 'Conversation', pressed: false }));
+    // And back.
+    fireEvent.click(icon());
+    expect(icon()).toBe(before);
+    expect(before).toHaveAttribute('title', SHOW_TERMINAL);
     expect(window.localStorage.getItem(KEY)).toBe('conversation');
     expect(screen.getByTestId('conversation-view').dataset.shown).toBe('true');
     expect(terminalMounts).toHaveBeenCalledTimes(1);
@@ -185,9 +292,17 @@ describe('the setting on (R2.4–R2.6)', () => {
     window.localStorage.setItem(KEY, 'terminal');
     render(pane());
     expect(screen.queryByTestId('conversation-view')).toBeNull();
-    openControl();
-    fireEvent.click(screen.getByRole('button', { name: 'Conversation', pressed: false }));
+    fireEvent.click(icon());
     expect(await screen.findByTestId('conversation-view')).toBeInTheDocument();
+  });
+
+  it('"Open terminal" inside the conversation flips the tab as the icon does', async () => {
+    render(pane());
+    await screen.findByTestId('conversation-view');
+    fireEvent.click(screen.getByRole('button', { name: 'Open terminal' }));
+    expect(screen.getByTestId('conversation-view').dataset.shown).toBe('false');
+    expect(icon()).toHaveAttribute('title', SHOW_CONVERSATION);
+    expect(window.localStorage.getItem(KEY)).toBe('terminal');
   });
 
   it('a tab out of view in its pane does not want its stream', async () => {
@@ -206,24 +321,28 @@ describe('the setting on (R2.4–R2.6)', () => {
     expect(terminalMounts).toHaveBeenCalledTimes(1);
   });
 
-  it('"Turn off" from the control asks Tower to turn it off', async () => {
+  it('"Turn off" from the control\'s panel asks Tower to turn it off', async () => {
     const on = setting();
     render(pane({ setting: on }));
     await screen.findByTestId('conversation-view');
-    openControl();
+    openPanel();
     fireEvent.click(screen.getByRole('button', { name: TURN_OFF }));
     expect(on.set).toHaveBeenCalledWith('off');
   });
 
-  it('a change Tower did not take is said in the control', async () => {
+  it('a change Tower did not take is marked on the icon and said in its panel', async () => {
     render(pane({ setting: setting({ error: 'Turning the conversation view off: Tower answered 500' }) }));
     await screen.findByTestId('conversation-view');
-    openControl();
+    expect(icon()).toHaveAttribute('title', `${SHOW_TERMINAL}. Turning the conversation view off: Tower answered 500`);
+    expect(screen.getByText('!')).toBeInTheDocument();
+    openPanel();
     expect(screen.getByRole('alert')).toHaveTextContent('Tower answered 500');
   });
 });
 
 describe('handed back to the terminal (R11.2)', () => {
+  beforeEach(() => window.localStorage.setItem(KEY, 'conversation'));
+
   it('the view handing the tab back shows the terminal, says why in the control, and tries again when asked', async () => {
     render(pane());
     await screen.findByTestId('conversation-view');
@@ -231,14 +350,26 @@ describe('handed back to the terminal (R11.2)', () => {
     expect(screen.queryByTestId('conversation-view')).toBeNull();
     expect(screen.getByTestId('terminal').parentElement!.hasAttribute('inert')).toBe(false);
     // The choice is not rewritten: the person still wants the conversation.
-    expect(window.localStorage.getItem(KEY)).toBeNull();
-    openControl();
+    expect(window.localStorage.getItem(KEY)).toBe('conversation');
+    expect(icon()).toHaveAttribute('title', expect.stringContaining("can't read this session"));
+    openPanel();
     const panel = screen.getByRole('group', { name: 'Conversation view' });
     expect(within(panel).getByText(/can't read this session/)).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(within(panel).getByRole('button', { name: 'Try the conversation view again' }));
     });
     expect(await screen.findByTestId('conversation-view')).toBeInTheDocument();
+  });
+
+  it('one click on the icon asks the view handed back for the conversation again (#2226)', async () => {
+    render(pane());
+    await screen.findByTestId('conversation-view');
+    fireEvent.click(screen.getByRole('button', { name: 'unsupported' }));
+    expect(screen.queryByTestId('conversation-view')).toBeNull();
+    expect(icon()).toHaveAttribute('title', `${SHOW_CONVERSATION}. The conversation view is not available for this agent now.`);
+    fireEvent.click(icon());
+    expect(await screen.findByTestId('conversation-view')).toBeInTheDocument();
+    expect(icon()).toHaveAttribute('title', SHOW_TERMINAL);
   });
 
   it('a misfit lays a banner over the terminal naming the version, with Try again and Dismiss', async () => {

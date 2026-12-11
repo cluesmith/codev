@@ -2,7 +2,8 @@
  * Spec 2178 (R7): the dashboard's architect list shows the profile each architect was started on.
  * Several architects: in each tab, with the profile and its harness in the tab's title. One
  * architect (no tab strip): in its terminal toolbar. An architect from a Tower that serves no launch
- * fields renders as before.
+ * fields renders as before. Issue #2226: one on the workspace default, or started before profiles,
+ * carries no tag.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
@@ -110,16 +111,23 @@ describe('App: architect profiles (Spec 2178 R7)', () => {
     expect(document.querySelector('.architect-profile')?.getAttribute('title')).toBe('Architect profile: bot · my-harness');
   });
 
-  it('N=1: a default naming no harness says so, whatever Tower sees running', () => {
+  it('N=1: an architect on the default, or an unrecorded one, carries no tag (#2226)', () => {
     showArchitects([archEntry('main', 'term-main', { profile: 'default', launchHarness: null, harness: 'claude', launchUnreadable: null })]);
-    expect(document.querySelector('.architect-profile')?.getAttribute('title')).toBe('Architect profile: default · (none named)');
+    expect(document.querySelector('.architect-profile')).toBeNull();
+    cleanup();
+
+    showArchitects([archEntry('main', 'term-main', { profile: null, launchHarness: null, harness: null, launchUnreadable: null })]);
+    expect(document.querySelector('.architect-profile')).toBeNull();
+    expect(screen.queryByText('unrecorded')).toBeNull();
   });
 
-  it('N=1: an unrecorded architect says so', () => {
-    showArchitects([archEntry('main', 'term-main', { profile: null, launchHarness: null, harness: null, launchUnreadable: null })]);
-    const label = document.querySelector('.architect-profile');
-    expect(label?.textContent).toBe('unrecorded');
-    expect(label?.className).toBe('architect-profile architect-profile--unrecorded');
+  it('N=1: a one-off, or a record that could not be read, says so', () => {
+    showArchitects([archEntry('main', 'term-main', { profile: 'one-off', launchHarness: 'codex', harness: 'codex', launchUnreadable: null })]);
+    expect(document.querySelector('.architect-profile')?.textContent).toBe('one-off');
+    cleanup();
+
+    showArchitects([archEntry('main', 'term-main', { profile: null, launchHarness: null, harness: null, launchUnreadable: 'locked' })]);
+    expect(document.querySelector('.architect-profile')?.className).toBe('architect-profile architect-profile--unreadable');
   });
 
   it('N=1: an architect from an older Tower renders no label', () => {
@@ -127,19 +135,21 @@ describe('App: architect profiles (Spec 2178 R7)', () => {
     expect(document.querySelector('.architect-profile')).toBeNull();
   });
 
-  it('N>1: each tab shows its architect\'s profile, and both values in its title', () => {
+  it('N>1: each tab shows its architect\'s profile when it is out of the ordinary, and both values in its title', () => {
     showArchitects([
       archEntry('main', 'term-main', { profile: 'default', launchHarness: 'claude', harness: 'claude', launchUnreadable: null }),
       archEntry('review', 'term-review', { profile: 'agy', launchHarness: 'agy', harness: 'agy', launchUnreadable: null }),
-      archEntry('old', 'term-old', { profile: null, launchHarness: null, harness: null, launchUnreadable: 'the architect rows could not be read: locked' }),
+      archEntry('older', 'term-older', { profile: null, launchHarness: null, harness: 'claude', launchUnreadable: null }),
+      archEntry('broken', 'term-broken', { profile: null, launchHarness: null, harness: null, launchUnreadable: 'the architect rows could not be read: locked' }),
     ]);
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((t) => [t.querySelector('.tab-label')?.textContent, t.querySelector('.tab-profile')?.textContent, t.getAttribute('title')])).toEqual([
-      ['main', 'default', 'main: profile default · claude'],
+      ['main', undefined, 'main: profile default · claude'],
       ['review', 'agy', 'review: profile agy · agy'],
-      ['old', 'unreadable', 'old: profile launch record unreadable: the architect rows could not be read: locked'],
+      ['older', undefined, 'older: profile unrecorded'],
+      ['broken', 'unreadable', 'broken: profile launch record unreadable: the architect rows could not be read: locked'],
     ]);
-    expect(tabs[2].querySelector('.tab-profile')?.className).toBe('tab-profile tab-profile--unreadable');
+    expect(tabs[3].querySelector('.tab-profile')?.className).toBe('tab-profile tab-profile--unreadable');
     // The toolbar label is for one architect only: several carry theirs in their tabs.
     expect(document.querySelector('.architect-profile')).toBeNull();
   });

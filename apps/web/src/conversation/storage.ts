@@ -4,8 +4,8 @@
  *
  * - `hideMessages`: `true` or `false` (Hide messages; off by default);
  * - `fold`: `default`, `expanded` or `collapsed` (Expand all / Collapse all; `default` by default);
- * - `tab:<tower path>|<workspace>|<tab id>`: `conversation` or `terminal` (the per-tab switch;
- *   no key means `conversation`).
+ * - `tab:<tower path>|<workspace>|<tab id>`: `conversation` or `terminal` (the per-tab switch; no key
+ *   means `terminal`: only flipping a tab shows its conversation, Issue #2226).
  *
  * Storage that is unavailable or throws leaves the default in force for the visit: a read gives the
  * default, and a write says it was not stored.
@@ -96,7 +96,7 @@ export function readTabMode(
   tabId: string,
   storage: ViewStorage | null = localStorageOrNull(),
 ): TabMode {
-  return read(tabKey(towerPath, workspace, tabId), storage) === 'terminal' ? 'terminal' : 'conversation';
+  return read(tabKey(towerPath, workspace, tabId), storage) === 'conversation' ? 'conversation' : 'terminal';
 }
 
 export function writeTabMode(

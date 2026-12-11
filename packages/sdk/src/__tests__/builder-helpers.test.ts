@@ -21,6 +21,7 @@ import {
   isIdleWaiting,
   IDLE_WAITING_THRESHOLD_MS,
   launchLabel,
+  launchTag,
 } from '../builder-helpers.js';
 import { NO_INPUT_BOX_SCREEN, NO_INPUT_BOX_SUMMARY } from '../hold-verdict.js';
 import type { AttentionSummary } from '../builder-helpers.js';
@@ -727,5 +728,23 @@ describe('launchLabel (Spec 2178 R7)', () => {
 
   it('is null for an agent served by a Tower that predates the fields', () => {
     expect(launchLabel({})).toBeNull();
+  });
+});
+
+describe('launchTag (Issue #2226)', () => {
+  const tag = (agent: Parameters<typeof launchLabel>[0]) => launchTag(launchLabel(agent))?.name;
+
+  it('gives no tag for the ordinary: unrecorded, the default, or nothing served', () => {
+    expect(tag({ profile: null, harness: null, launchUnreadable: null })).toBeUndefined();
+    expect(tag({ profile: 'default', harness: 'claude' })).toBeUndefined();
+    expect(tag({ profile: 'default', harness: null })).toBeUndefined();
+    expect(tag({})).toBeUndefined();
+    expect(launchTag(undefined)).toBeNull();
+  });
+
+  it('gives the label of a named profile, a one-off and an unreadable record', () => {
+    expect(tag({ profile: 'codex-high', harness: 'codex' })).toBe('codex-high');
+    expect(tag({ profile: 'one-off', harness: 'agy' })).toBe('one-off');
+    expect(tag({ profile: null, harness: null, launchUnreadable: 'not JSON' })).toBe('unreadable');
   });
 });
