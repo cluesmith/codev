@@ -352,3 +352,14 @@ Thirty mutations of that change, each caught. Unit 15,127 passed, e2e (Spec 2104
 a new held-start file that holds, restarts Tower, signs in and starts on a scratch Tower, Playwright
 5/5, web, VS Code, Work view and sdk suites passed. `afx machine`, the Stream Deck and the dashboard's
 tabs still list running architects only.
+
+The owner approved the `pr` gate (main-227); the architect asked for the new head before I run
+`porch approve`. #2172 (conversation view) merged first on v28, so this step is v29. The text
+conflicts were trivial. Two faults git did not see, found by reading what both sides named or called:
+
+- Both PRs serve `harness` on an architect in `/api/state`, meaning different things. #2172 keeps it;
+  mine is `launchHarness` there.
+- #2172 and #2215 ask the mailbox which harness an agent runs without its name, so a launch record is
+  not read. I had left it out in three places of my own too. `SessionAgent.name` is now required.
+
+Both have tests; eighteen mutations, each caught.

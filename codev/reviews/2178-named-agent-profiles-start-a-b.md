@@ -78,7 +78,8 @@ runs it with the real programs at verify.
 - **Phase 1:** OpenCode is marked builder-only through a new `serves` field on `HarnessProvider`
   (R4e), and `configuredMailNotices` is split per role so that `afx profiles` and `codev doctor` say
   the same thing. The plan asked for the owner's agy block at this phase; Phase 8 superseded that.
-- **Phase 2:** the migration is **v28**, not v29. Main was still at v27, and a gap would stamp 28 on
+- **Phase 2:** the migration was built as **v28**, not v29, and is v29 since the merge with main
+  (*Merge with the conversation view* below). Main was still at v27, and a gap would stamp 28 on
   fresh installs and later skip that step. The architect agreed: whichever of this PR and #2172
   (the conversation view, also v28) merges second renumbers. The new tests read
   `AGENT_LAUNCH_SCHEMA_VERSION`, so a renumber touches `migrations.ts`, the schema comments and the
@@ -164,6 +165,20 @@ runs it with the real programs at verify.
   3. *`remove-architect`* removes it with the workspace stopped too.
   4. *`main` moved to another harness* gives up its stored conversation when the hold is accepted,
      as an unheld start does when it starts, and says so then, with where the earlier one still is.
+- **Merge with the conversation view (#2172), after the PR gate's approval:** #2172 merged first, so
+  this migration is v29. Two things git merged without a conflict were wrong, and a third was wrong
+  here before the merge:
+  1. *Two meanings of `harness`* on an architect in `/api/state`: the recorded one (R7, here) and the
+     one Tower sees running (#2172), which was written last. The profile label would have read
+     `(none named)` for a custom harness. `harness` there keeps #2172's meaning, and the recorded one
+     is served there as `launchHarness`. The overview and `afx status --json` are unchanged.
+  2. *An agent described without its name* to the mailbox's harness lookup, by the conversation view
+     (#2172) and by the no-input-box check (#2215, also new on main). With no name an architect's
+     record is not read, so one started through a wrapper script was judged by config.
+  3. *The same omission, mine:* three readers on this branch (the dialog check before an interrupt,
+     ESC or scheduled interrupt; the dialog an agent is listed as waiting at; and who else shows it)
+     left the name out. An ESC or ^C could have gone into a sign-in dialog of such an architect. The
+     name is now required by the type, so the compiler finds a caller that leaves it out.
 
 ## Consultation Feedback
 
@@ -248,7 +263,7 @@ Per-phase reviews were off, so there were no implement-phase consultations.
 
 - **Concern**: a start held for sign-in keeps its choice only in memory. → **Addressed**: the
   *Integration review fix* under Deviations. I had listed half of it as a follow-up; it was a fault
-  in R2 and R5 on that path, and a follow-up was the wrong place for it.
+  in R2 and R5 on that path, and a follow-up was the wrong place for it. Accepted in words.
 
 ## Lessons Learned
 
@@ -261,12 +276,14 @@ Per-phase reviews were off, so there were no implement-phase consultations.
   became a one-line change plus a test.
 - Stand-ins named `agy`, `codex` and `claude`, run by absolute path behind a guarded `PATH`, let the
   done-when run end to end on a scratch Tower without launching a real agent.
-- Mutation checks at every phase, about 70 in all, each caught.
+- Mutation checks at every phase, about 130 in all, each caught.
 
 ### Challenges Encountered
 
-- **Migration numbering against an open PR.** #2172 also takes v28. The step is gated on column
-  presence and the tests read one constant, so a renumber is mechanical.
+- **Merging with an open PR.** #2172 also took v28. The step is gated on column presence and the
+  tests read one constant, so the renumber was mechanical. What was not: both PRs had given one field
+  name two meanings, and git saw no conflict. A dry-run merge, read for shared names and shared
+  functions, found it before either of us had a failing test.
 - **A bug wrongly called "still on main"** (Phase 4). I had read main's caller, not the session
   lookup one level down that #2176 had fixed. The patch was dropped and the test kept.
 - **The dashboard layout.** Assertions on text and tooltips passed while an uncapped tag squeezed

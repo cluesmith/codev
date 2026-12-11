@@ -349,7 +349,7 @@ A `codev doctor` audit (`lib/framework-ref-audit.ts`) flags shell-fetch of frame
 - **What is read again.** Only a custom harness's `harness` block, at each launch: how to drive the program, not which. A block that is gone stops a relaunch (`LaunchHarnessGoneError`) rather than running the command on another harness.
 - **`TOWER_ARCHITECT_CMD`** (tests and CI) stands in for a `default` architect's command at every launch and is never recorded.
 - **Mixed versions.** The CLI reads the liveness route's `schemaVersion` before asking Tower for a profile: an older Tower would ignore the choice and start the default.
-- **What is shown** is the profile and harness (`AgentLaunchFields` on the overview, `/api/state` and the workspace's terminals; `launchLabel` in the sdk), never the command, which may hold arguments a person would not want printed.
+- **What is shown** is the profile and harness (`AgentLaunchFields` on the overview, `/api/state` and the workspace's terminals; `launchLabel` in the sdk), never the command, which may hold arguments a person would not want printed. On `/api/state` the recorded harness is `launchHarness`: `harness` there is the one Tower sees running, by which the conversation view is offered (Spec 2136).
 
 #### Multi-Architect Support (Spec 755 / Spec 786)
 
