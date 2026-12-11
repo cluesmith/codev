@@ -110,3 +110,14 @@
   start, as it did for a shellper, so a reused id no longer lets a dead duplicate win.
 - Kept, by the architect's ruling: a shellper row with no recorded start is matched on program and
   socket alone (the rule of #2204). The socket is named by the session's own random id.
+
+## 2026-12-11 Approved
+
+- Head 2e6654aef green in CI and on Windows (run 48808574292). The owner approved PR #2222
+  (decision main-234, relayed by the architect), with the architect's two rulings standing: a
+  process that takes an id within two seconds of the recorded start is accepted as remote, and an
+  old shellper row with no start is matched on program and socket.
+- Merged main at 5d18dbce8 (the pane size holder, and test Towers that never share a port): no
+  conflict, and nothing in it changes what this does on Windows, so no new Windows run.
+- Left for issue #2224: stopping the IDE server signals whatever listens on its recorded port,
+  and the runnable-worktrees skill's `lsof -ti :<port> | xargs kill`.
