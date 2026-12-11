@@ -46,3 +46,16 @@ the only way a shell's process may be signalled; main is merged with that PR bef
 One case that left open: the last shell ends by itself while chosen. With no strip there is nothing to
 choose, so the Machine Manager is shown at once, with "Shell 1 has ended." until the person clicks or
 types in the pane.
+
+## Plan reviewed; phase 1 begun (2026-12-11)
+
+Plan review: Codex and Claude both COMMENT; answers in
+`codev/projects/2225-machine-page-open-a-shell-on-t/2225-plan-iter1-rebuttals.md`. The architect answered
+my two questions: Close on a connected shell goes through `stopTerminal` (the whole tree);
+`signalRecordedProcess` only where Tower holds no connection, and the code says so in one sentence where
+Close chooses. The last shell ending by itself goes back to the Machine Manager with the ended line.
+
+Phase 1 so far, uncommitted: step 30 (schema CHECK, `rebuildTable`), `isMachineManagerSession` /
+`isMachineShellSession`, `persistedMachineManagerRows` by type, the step-number tests moved to 30, and
+`spec-2225-migration-v30.test.ts`. The ten migration test files pass (163 tests). Waiting on PR #2222
+before touching `tower-terminals.ts`.
