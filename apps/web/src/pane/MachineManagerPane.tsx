@@ -13,7 +13,7 @@
  * `/t/<tower>/` prefix.
  */
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { MachineManagerActionResponse, MachineManagerState } from '@cluesmith/codev-types';
 import { firstRunScreenWords, isFirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
 import { Terminal } from '../components/Terminal.js';
@@ -71,6 +71,30 @@ export function describeMachineManager(state: MachineManagerState | null): strin
 }
 
 /**
+ * Spec 2225: the Machine Manager's state in a word or two, the words its own line begins with, for
+ * its entry in the strip while a machine shell is chosen. None while it is running, or before its
+ * state has been read.
+ */
+export function machineManagerStateWord(state: MachineManagerState | null): string | null {
+  switch (state?.state) {
+    case 'starting':
+      return 'Starting';
+    case 'not-ready':
+      return 'Not ready';
+    case 'not-signed-in':
+      return 'Not started';
+    case 'stopped':
+      return 'Stopped';
+    case 'off':
+      return 'Off';
+    case 'failed':
+      return 'Failed';
+    default:
+      return null;
+  }
+}
+
+/**
  * The Start button's label in a state that offers it: stopped and failed offer Start, off offers
  * Start for this Tower session only. Starting, running and not ready offer nothing (R16).
  */
@@ -104,7 +128,15 @@ async function refusal(response: Response): Promise<string> {
   return `HTTP ${response.status}`;
 }
 
-export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
+export interface MachineManagerPaneProps {
+  store: MachineManagerStore;
+  /** Spec 2225: the pane's **+ Shell**, in this line while there is no machine shell. */
+  shellButton?: ReactNode;
+  /** Spec 2225: the pane's own lines, under this one while there is no strip. */
+  notes?: ReactNode;
+}
+
+export function MachineManagerPane({ store, shellButton, notes }: MachineManagerPaneProps) {
   const state = useSyncExternalStore(store.subscribe, store.get);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -150,9 +182,10 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
   const label = startLabel(state);
 
   return (
-    <section className="codev-mm-pane" aria-label="Machine Manager">
-      <header className="codev-mm-pane__header">
+    <>
+      <header className={shellButton ? 'codev-mm-pane__header codev-mm-pane__header--shell-button' : 'codev-mm-pane__header'}>
         <h2 className="codev-mm-pane__title">Machine Manager</h2>
+        {shellButton}
         <p className="codev-mm-pane__status" role="status" data-state={state?.state ?? 'unknown'}>
           {describeMachineManager(state)}
         </p>
@@ -173,6 +206,7 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
           </div>
         )}
         {error !== null && <p className="codev-mm-pane__error" role="alert">{error}</p>}
+        {notes}
       </header>
       <div className="codev-mm-pane__body">
         {terminalId !== null ? (
@@ -186,6 +220,6 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
           <p className="codev-mm-pane__idle">{idleText(state)}</p>
         )}
       </div>
-    </section>
+    </>
   );
 }
