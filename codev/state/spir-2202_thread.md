@@ -224,3 +224,19 @@ After the merge with main, the Playwright size-holder suite passed on a scratch 
 fresh state and socket dirs, removed after; no stray process). After the fixes: types/codev/web/
 vscode tsc clean; codev terminal/Tower/attach 1289 pass, 7 skipped; web 183 pass, 1 skipped;
 VS Code 2141 pass, 1 skipped.
+
+## 2026-12-11 — architect's integration review (REQUEST_CHANGES: one finding, one addition)
+Finding, checked and reproduced: a holder going back to the applied size after a dropped resize
+left the dropped request outstanding (`SizeHolder` compared only with the applied size), and the
+next shellper reconnect re-applied it over the holder's size. Fixed: `PtySession.pendingSize`;
+on resize, take and attach take, the holder's latest size replaces an outstanding request for
+another size, through `resize()` (no PTY change, no event). The regression test on a real
+PtySession (drop, return, reconnect; applied size and gate mirror the holder's) fails without it.
+Addition: `Terminal` takes `covered` (PR 2172's view lies over a terminal that keeps its box):
+covered sends no size and takes none, old Tower or new; uncovered reports its fit once (an old
+Tower is sent the grid once). Merged main again (PR 2211, issue 2207: warm-executables helper);
+none of this project's tests write stub scripts.
+On that head: types/codev/web/vscode tsc clean; codev terminal, Tower, attach and spec-1647 files
+1304 pass, 7 skipped; the full web suite 1091 pass, 1 skipped; VS Code 2141 pass, 1 skipped; the
+Playwright size-holder suite passed on a scratch Tower (dirs removed, no stray process). The
+Windows run on the previous code head (d9638cf97, run 48676278226) was green.

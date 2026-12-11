@@ -81,7 +81,8 @@ dashboard, VS Code, `afx attach`), each a commit in this one PR, plus a merge of
   which `safeFit()` calls (`ScrollController` now takes any `fit()`), not inside `safeFit()`
   itself. Same coverage: ResizeObserver, visibility and refresh never re-fit a window that does
   not hold the size. The size line splits label and size so that on a phone only the label is cut.
-  PR 2172's `covered` state has not merged, so there is one "hidden" check that it can plug into.
+  For PR 2172's conversation view, which covers a terminal that keeps its box, `Terminal` takes a
+  `covered` prop (added at the architect's request during the PR review).
 - **Phase 3 (VS Code):** `take()` does not clear the override itself. The size it sends is
   always the panel's, kept apart from the override, and Tower's answer clears the override. On a
   Tower without `size`, the command sends a plain `resize`. The replay is written at the real size
@@ -175,6 +176,22 @@ and the PR round below.
   (`TERMINAL_SIZE_LABEL_MAX`); tested in the VS Code adapter suite, mutation-checked.
 - **Concern**: VS Code's echo suppression misreads a panel resized to exactly the drawn size →
   **N/A**: already named in this review and the PR body; unverifiable without the IDE.
+
+### Architect's integration review (REQUEST_CHANGES, one finding, and one addition)
+- **Finding**: `SizeHolder` compared a new size only with the applied size, so a holder going back
+  to the applied size after a dropped resize left the dropped request outstanding; the next
+  shellper reconnect re-applied it over the holder's size (#1482's disagreement, which ends in
+  messages held forever) → **Addressed**: `PtySession.pendingSize` exposes an outstanding request,
+  and on resize, take and attach take the holder's latest size replaces one for another size
+  (through `resize()`, so nothing changes on the PTY and no event is recorded). Unit tests per
+  path, and a regression test on a real `PtySession`: dropped request, the holder returns, the
+  shellper reconnects; the applied size and the gate mirror are the holder's, also when the
+  return is itself dropped. Mutation-checked: without it, the real-session test fails.
+- **Addition** (from the conversation-view builder's read): a page that covers a terminal while
+  it keeps its box was read as seen → **Addressed**: `Terminal` takes `covered` (default false).
+  Covered, it sends no size and takes none, to a Tower with holders and to an older one alike;
+  uncovered, it reports its fit once (an older Tower is sent the grid once). Three tests,
+  mutation-checked four ways.
 
 ### Implement Phases
 
@@ -272,6 +289,6 @@ Neither failed in Phase 4's porch run.
   `PtySession.redrawForViewer()`.
 - VS Code by hand: whether VS Code echoes an override through `setDimensions`; the status-bar
   item and command in a real IDE. Needs someone who runs the IDE.
-- PR 2172 (Spec 2136, conversation view): when it merges, its `covered` pane must count as
-  hidden in `Terminal.tsx`'s one "hidden" check.
+- PR 2172 (Spec 2136, conversation view): pass `covered` to `Terminal` while its view lies over
+  the terminal.
 - `afx attach` under SIGHUP (terminal window closed): could release on SIGHUP instead of lapsing.
