@@ -82,3 +82,6 @@
   the test's. Intermittent, so it passed in the earlier runs.
 - It is a product bug too: `afx tower stop` signals what that lookup returns. Fixed here, one
   word (`tcp:PORT`), with a test on real sockets that fails without it.
+- Final state at c5fb2c51b: local unit suite 677 files, 15781 tests passed, nothing left running.
+  Windows unit tests passed (run 48794514144, two commits earlier; what changed since is POSIX
+  only). In CI, `spec-2136-setting.e2e.test.ts` failed once with the port clash of #2219; run again.
