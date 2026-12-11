@@ -298,6 +298,11 @@ export interface StartUpOptions {
   /** Called with the start screen once the empty composer is found. */
   onComposer?(rows: string[]): void;
   log(message: string): void;
+  /**
+   * The footer that marks the ready composer: "? for shortcuts" by default; under
+   * `--dangerously-skip-permissions` Claude Code shows "bypass permissions on" there instead.
+   */
+  ready?: RegExp;
 }
 
 /** Claude Code's start: the folder-trust question for this scratch folder, then the empty composer; nothing else. */
@@ -308,7 +313,7 @@ export async function startUp(session: ClaudeSession, tower: ScratchClaudeTower,
   while (Date.now() < end) {
     session.checkStream();
     const rows = await session.settled();
-    if (session.quietFor(1500) && idle(session, rows) && /for shortcuts|\? for/.test(joined(rows))) {
+    if (session.quietFor(1500) && idle(session, rows) && (options.ready ?? /for shortcuts|\? for/).test(joined(rows))) {
       options.log('the empty composer');
       options.onComposer?.(rows);
       return;

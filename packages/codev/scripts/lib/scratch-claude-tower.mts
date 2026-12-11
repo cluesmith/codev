@@ -40,6 +40,11 @@ export interface ScratchClaudeTowerOptions {
   towerJs?: string;
   /** `alwaysThinkingEnabled` in the scratch workspace's own settings. */
   thinking?: boolean;
+  /**
+   * Launch Claude Code with `--dangerously-skip-permissions`, as Codev's own agents run (Spec 2141's
+   * measurement of which asks still reach the PermissionRequest hook), in place of `--permission-mode default`.
+   */
+  skipPermissions?: boolean;
   /** More environment for Tower (test switches); never its state or socket directory, which stay the run folder's. */
   towerEnv?: Record<string, string>;
   /** More of the scratch workspace's own `.claude/settings.json` (hooks, permissions), merged over the defaults. */
@@ -189,7 +194,7 @@ export async function startScratchClaudeTower(options: ScratchClaudeTowerOptions
     '# Spec 2136: the person\'s own Claude Code, on their own HOME, in a scratch workspace.',
     `export HOME=${shellQuote(home)} USER=${shellQuote(user)} LOGNAME=${shellQuote(user)}`,
     'export DISABLE_AUTOUPDATER=1',
-    `exec env -u CLAUDE_CONFIG_DIR ${shellQuote(claudeBinary())} --model ${model} --permission-mode default \\`,
+    `exec env -u CLAUDE_CONFIG_DIR ${shellQuote(claudeBinary())} --model ${model} ${options.skipPermissions ? '--dangerously-skip-permissions' : '--permission-mode default'} \\`,
     '  --setting-sources project,local --strict-mcp-config "$@"',
     '',
   ].join('\n'), { mode: 0o755 });
