@@ -14,6 +14,7 @@ import {
   startTower,
   cleanupAllTerminals,
   cleanupTestDb,
+  endShellpersNamingSocketDir,
   removeIsolatedAgentFarmDir,
 } from './helpers/tower-test-utils.js';
 
@@ -91,6 +92,8 @@ describe.skipIf(skipOnWindows)('Spec 0116: Shellper cleanup E2E', () => {
     if (!tower) return;
     await cleanupAllTerminals(TEST_TOWER_PORT);
     await tower.stop();
+    // The readiness probe's shellper can outlive its deleted terminal (#2219).
+    await endShellpersNamingSocketDir(tower.socketDir);
     cleanupTestDb(TEST_TOWER_PORT);
   });
 
@@ -178,6 +181,7 @@ describe.skipIf(skipOnWindows)('Spec 0116: Tower graceful shutdown', () => {
     expect(exitCode).not.toBe('timeout');
 
     // Clean up
+    await endShellpersNamingSocketDir(handle.socketDir);
     cleanupTestDb(port);
     try {
       const { rmSync } = await import('node:fs');

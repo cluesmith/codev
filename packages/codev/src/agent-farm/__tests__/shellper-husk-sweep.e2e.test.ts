@@ -15,6 +15,7 @@ import {
   startTower,
   cleanupAllTerminals,
   cleanupTestDb,
+  endShellpersNamingSocketDir,
   removeIsolatedAgentFarmDir,
 } from './helpers/tower-test-utils.js';
 
@@ -176,6 +177,8 @@ describe.skipIf(skipOnWindows)('Issue #1227: husk-sweep graceful shutdown', () =
 
     expect(exitCode).not.toBe('timeout');
 
+    // The readiness probe's shellper can outlive its deleted terminal (#2219).
+    await endShellpersNamingSocketDir(handle.socketDir);
     cleanupTestDb(port);
     try {
       const { rmSync } = await import('node:fs');
