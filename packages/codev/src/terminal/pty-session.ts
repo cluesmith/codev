@@ -272,6 +272,28 @@ export const REPAINT_NUDGE_TIMING: RepaintNudgeTiming = {
   restoreRetryMs: REPAINT_RESTORE_RETRY_MS,
 };
 
+/**
+ * A window's request for a redraw (Issue #2210) waits until nobody has typed for this long, and
+ * until this long after the last such redraw began, which is more than one can take
+ * ({@link REPAINT_NUDGE_TIMING}).
+ */
+export const VIEWER_REDRAW_INPUT_PAUSE_MS = 1_000;
+export const VIEWER_REDRAW_GAP_MS = 4_000;
+
+/**
+ * Whether output is an app drawing its screen in place, over what it drew before (Issue #2210): it
+ * hides the cursor, opens a synchronized frame, enters the alternate screen, erases the screen,
+ * puts the cursor at a row, or moves it up more than one row. A shell redrawing a one- or two-line
+ * prompt does none of these, and the lines above its prompt are not cleared for a redraw that would
+ * not bring them back.
+ */
+export function drawsInPlace(data: string): boolean {
+  if (/\x1b\[(?:\?(?:25l|2026h|1049h)|2J|\d+;\d+[Hf])/.test(data)) return true;
+  let up = 0;
+  for (const [, n] of data.matchAll(/\x1b\[(\d*)[AF]/g)) up += Number(n || 1);
+  return up >= 2;
+}
+
 export class PtySession extends EventEmitter {
   readonly id: string;
   label: string;
@@ -331,6 +353,14 @@ export class PtySession extends EventEmitter {
   private _repaintNudgeSkip: string | null = null;
   // Issue #2164: a nudge is between its two resizes; a second concurrent call does nothing.
   private _repaintNudgeInFlight = false;
+  // Issue #2210: the screen mirror was rebuilt from a replay and the app has not been asked to draw
+  // since, so what a window is sent may be a mix of old frames. See {@link screenRebuilt}.
+  private _screenRebuilt = false;
+  // Issue #2210: the redraw a window asked for, until it is done, and when the last one began.
+  private viewerRedraw: Promise<ViewerRedrawOutcome> | null = null;
+  private viewerRedrawAt = Number.NEGATIVE_INFINITY;
+  // Issue #2210: what a redraw writes just before the app's answer, if the app draws in place.
+  private clearBeforeAnswer: string | null = null;
   private exitCode: number | undefined;
   private logFd: number | null = null;
   private logBytes: number = 0;
@@ -540,6 +570,7 @@ export class PtySession extends EventEmitter {
     // armed. The in-place reconnect keeps its mirror and leaves the arm as it was: a session
     // adopted moments before still holds the rebuilt mirror.
     if (options.adopted) this._repaintNudge = 'armed';
+    if (options.adopted && screenSeed.length > 0) this._screenRebuilt = true;
 
     // Re-assert an OUTSTANDING resize now that a connection exists (Issue #1482). A viewer's
     // size is the one Tower should be driving toward; adopting the shellper's above only fixed
@@ -756,6 +787,12 @@ export class PtySession extends EventEmitter {
   }
 
   private onPtyData(data: string): void {
+    // Issue #2210: the app's answer to a redraw: what it drew before goes first, for every window.
+    if (this.clearBeforeAnswer !== null) {
+      if (drawsInPlace(data)) data = this.clearBeforeAnswer + data;
+      this.clearBeforeAnswer = null;
+    }
+
     // Track last output activity for idle detection (Spec 467)
     this._lastDataAt = Date.now();
 
@@ -957,6 +994,7 @@ export class PtySession extends EventEmitter {
     if (!applied) return false;
 
     this.committedResizes += 1;
+    this._screenRebuilt = false; // the app draws at the new size
     this.cols = cols;
     this.rows = rows;
     // Keep the gate mirror at the live geometry (Spec 1313) so the classified screen wraps
@@ -1070,12 +1108,50 @@ export class PtySession extends EventEmitter {
   }
 
   /**
-   * Ask the app to redraw its whole screen for a window whose replay could not be a snapshot
-   * (Spec 2202, rule 9): raw history lines were sent instead, written at whatever sizes they were
-   * drawn at, and only the app can draw its current screen again. The same one-row wiggle as
+   * Whether the screen mirror is a rebuild: Tower adopted the running session and filled it from
+   * the replay, and no resize has made the app draw since (Issue #2210). A snapshot of it may be a
+   * mix of old frames, so a window that opens on it is owed a redraw.
+   */
+  get screenRebuilt(): boolean {
+    return this._screenRebuilt;
+  }
+
+  /**
+   * A window asks for the app's real picture (Issue #2210): the person pressed Refresh, or the
+   * replay it opened on could not be one. Runs {@link redrawForViewer}, but never while a person is
+   * typing, and not again within {@link VIEWER_REDRAW_GAP_MS}: it waits. Requests made meanwhile
+   * get the same redraw.
+   */
+  requestRedraw(): Promise<ViewerRedrawOutcome> {
+    this.viewerRedraw ??= this.redrawWhenAllowed().finally(() => { this.viewerRedraw = null; });
+    return this.viewerRedraw;
+  }
+
+  private async redrawWhenAllowed(): Promise<ViewerRedrawOutcome> {
+    for (;;) {
+      const allowedAt = Math.max(this._lastInputAt + VIEWER_REDRAW_INPUT_PAUSE_MS, this.viewerRedrawAt + VIEWER_REDRAW_GAP_MS);
+      const wait = allowedAt - this.clock();
+      if (wait <= 0) break;
+      await new Promise<void>((resolve) => { setTimeout(resolve, wait).unref?.(); });
+    }
+    this.viewerRedrawAt = this.clock();
+    return this.redrawForViewer();
+  }
+
+  /**
+   * Ask the app to redraw its whole screen for a window whose picture may not be it: raw history
+   * lines were replayed instead of a snapshot (Spec 2202, rule 9), the snapshot was of a rebuilt
+   * screen, or the person pressed Refresh ({@link requestRedraw}). The same one-row wiggle as
    * {@link nudgeRepaint}, but not the render gate's: it neither needs nor spends that arm.
+   *
+   * An app that draws in place leaves whatever it does not draw over (Issue #2210): after a
+   * narrowing, rows of its last frame that the terminal wrapped into more than it erases. So what
+   * the screen shows goes into the scrollback first ({@link SessionScreen.clearSequence}), in the
+   * mirror and every window alike, just before the app's first output after the shrink. An app
+   * that answers nothing, or does not draw in place, keeps its screen.
    */
   async redrawForViewer(timing: RepaintNudgeTiming = REPAINT_NUDGE_TIMING): Promise<ViewerRedrawOutcome> {
+    if (this._gateScreen) await this._gateScreen.read();
     if (this._repaintNudgeInFlight) return 'in-flight';
     if (this.status !== 'running' || this._relaunchHeld || this._restartCancelFn !== null) return 'unavailable';
     const cols = this.cols;
@@ -1083,8 +1159,14 @@ export class PtySession extends EventEmitter {
     const deadline = Date.now() + timing.maxMs;
     const left = (): number => Math.max(0, deadline - Date.now());
     const bytesBefore = this.bytesWritten;
+    const clear = this._gateScreen?.clearSequence() ?? null;
     if (!this.applyGeometry(cols, rows >= 2 ? rows - 1 : rows + 1)) return 'unavailable';
-    return this.restoreAfterWiggle(bytesBefore, timing, left);
+    this.clearBeforeAnswer = clear;
+    try {
+      return await this.restoreAfterWiggle(bytesBefore, timing, left);
+    } finally {
+      this.clearBeforeAnswer = null;
+    }
   }
 
   /**

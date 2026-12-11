@@ -80,18 +80,23 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
     session.sizes.removeViewer(viewerId);
   };
 
-  // A window whose replay was raw history lines is owed a redraw of the app's current screen, by
+  /** The app's real picture, for this window (Issue #2210); bounded by the session. */
+  const redraw = (): void => {
+    void session.requestRedraw().then((outcome) => {
+      logTerminal('INFO', `viewer-redraw session=${session.id} viewer=${viewerId} outcome=${outcome}`);
+    });
+  };
+
+  // A window whose replay could not be the app's current screen is owed a redraw of it, by
   // changing the terminal's size and back (rule 9). It waits until the window has said what it
   // fits: one nobody sees (a hidden tab, a terminal another view covers) says nothing until it is
   // shown, so it never makes the app redraw for the windows that are seen.
   let fitsSaid = false;
-  let redrawOwed = false;
+  let redrawOwed: () => boolean = () => false;
   const redrawIfOwed = (): void => {
-    if (!redrawOwed || !fitsSaid) return;
-    redrawOwed = false;
-    void session.redrawForViewer().then((outcome) => {
-      logTerminal('INFO', `viewer-redraw session=${session.id} viewer=${viewerId} outcome=${outcome}`);
-    });
+    if (!fitsSaid || !redrawOwed()) return;
+    redrawOwed = () => false;
+    redraw();
   };
   /** A size from this window; `apply` gives it to the holder, and is false for one out of range. */
   const sizeFromWindow = (apply: () => boolean): void => {
@@ -100,7 +105,7 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
     fitsSaid = true;
     const after = session.settledSize;
     // A size that changed the terminal makes the app redraw by itself.
-    if (before.cols !== after.cols || before.rows !== after.rows) redrawOwed = false;
+    if (before.cols !== after.cols || before.rows !== after.rows) redrawOwed = () => false;
     redrawIfOwed();
   };
 
@@ -129,6 +134,8 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
           sizeFromWindow(() => session.sizes.report(viewerId, msg.payload.cols, msg.payload.rows));
         } else if (msg.type === 'take') {
           sizeFromWindow(() => session.sizes.take(viewerId, msg.payload.cols, msg.payload.rows, takeReason(msg.payload.reason)));
+        } else if (msg.type === 'redraw') {
+          redraw();
         } else if (msg.type === 'ping') {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(encodeControl({ type: 'pong', payload: {} }));
@@ -190,13 +197,13 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
   // repaints the whole terminal (Issue #2123).
   ws.send(encodeControl({ type: 'replay-complete', payload: { repaint: replay.repaint } }));
 
-  // Raw history lines instead of a snapshot: they cannot show the app's current screen, so ask
-  // the app to draw it again (Spec 2202, rule 9), once this window has said what it fits. Windows no
-  // longer nudge unless they hold the size.
-  if (replay.kind === 'lines' && replay.fallback) {
-    redrawOwed = true;
-    redrawIfOwed();
-  }
+  // Raw history lines instead of a snapshot cannot show the app's current screen, and a snapshot of
+  // a screen Tower rebuilt from a replay may not (Issue #2210): ask the app to draw it again
+  // (Spec 2202, rule 9), once this window has said what it fits. Windows no longer nudge unless
+  // they hold the size.
+  if (replay.kind === 'lines' && replay.fallback) redrawOwed = () => true;
+  else if (session.screenRebuilt) redrawOwed = () => session.screenRebuilt; // another window's redraw, or a resize, pays it
+  redrawIfOwed();
 
   // Send current sequence number so client can resume from this point (Bugfix #442)
   const sendSeq = () => {
