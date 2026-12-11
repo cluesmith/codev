@@ -2,12 +2,17 @@
 //
 //   GET  /workspace/<enc>/api/decisions             → the parsed decisions document
 //   POST /workspace/<enc>/api/decisions/rule        → write the owner's ruling into the file
+//   POST /workspace/<enc>/api/decisions/ask         → the owner's question on an item, to its architect (Spec 2209)
+//   POST /workspace/<enc>/api/decisions/answer      → an architect's answer to one
+//   GET  /workspace/<enc>/api/decisions/thread?id=  → one item's questions and answers, open or closed
 //   GET  /workspace/<enc>/api/decisions/image?path= → one image an item references (#1938)
 //
 // The document and ruling routes never read a path from the request: the file is the
 // configured one, resolved and contained by file.ts at every call. A write takes its turn
 // on the file, re-reads it, splices, and replaces it atomically; success returns the
 // document re-parsed from the bytes just written, then tells the hub architect (#1828).
+// Asking and answering only read the file: what they record is in Tower's database (thread.ts),
+// and every document answered carries it.
 // The image route is the one that takes a path, so it fails closed (see handleDecisionsImage).
 // None of them reads anything of a workspace that is not running (Issue #2156): Tower answers
 // `workspace-stopped` before the config is loaded (handleDecisionsWorkspaceStopped).
@@ -15,16 +20,40 @@
 import type http from 'node:http';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
-import type { DecisionsRefusalCode, DecisionsReadResponse, DecisionsRuleResponse } from '@cluesmith/codev-types';
+import type {
+  DecisionItem,
+  DecisionsAnswerRequest,
+  DecisionsAskRequest,
+  DecisionsDocument,
+  DecisionsReadResponse,
+  DecisionsRefusalCode,
+  DecisionsRuleResponse,
+  DecisionsThreadResponse,
+} from '@cluesmith/codev-types';
+import { askedBefore, readThreads, recordAnswer, recordQuestion } from '../../db/attention-thread.js';
+import { messageLimitError } from '../../utils/message-format.js';
 import { parseJsonBody, BodyTooLargeError, refuseOversizedBody } from '../../utils/server-utils.js';
 import { workspaceFileHeaders } from '../tower-utils.js';
 import { configuredDecisionsPath, decisionsWriteQueue, isInside, resolveDecisionsPath, writeFileAtomic, type DecisionsLog } from './file.js';
 import { rulingNotice, type RulingNotifier } from './notice.js';
 import { parseDecisions, toDecisionsDocument } from './parse.js';
 import { spliceRuling, type RulingRequest } from './splice.js';
+import {
+  isEmptyText,
+  MAX_THREAD_TEXT_LENGTH,
+  questionMessage,
+  questionRecipient,
+  recordedEntries,
+  withThreads,
+  type ThreadPorts,
+  type ThreadReader,
+} from './thread.js';
 
-/** Largest ruling request body accepted: a maximum-length comment, JSON-escaped, with room to spare. */
+/** Largest request body accepted: a maximum-length comment, question or answer, JSON-escaped, with room to spare. */
 export const MAX_RULE_BODY_BYTES = 256 * 1024;
+
+/** Longest request id accepted: the page's are random and far shorter. */
+const MAX_REQUEST_ID_LENGTH = 128;
 
 /** The image types the image route serves, by extension. */
 export const DECISIONS_IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg']);
@@ -33,8 +62,9 @@ export const DECISIONS_IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['png', '
 export const MAX_DECISIONS_IMAGE_BYTES = 10 * 1024 * 1024;
 
 /**
- * HTTP status per refusal: bad input 400, absent 404, the file's or the workspace's state 409, an
- * image too large 413 or of a type not served 415, a structure the splice would break 422.
+ * HTTP status per refusal: bad input 400, an answer from no architect 403, absent 404, the file's or
+ * the workspace's state 409, an image too large 413 or of a type not served 415, a structure the
+ * splice would break 422.
  */
 export const DECISIONS_REFUSAL_STATUS: Record<DecisionsRefusalCode, number> = {
   'invalid-request': 400,
@@ -43,8 +73,13 @@ export const DECISIONS_REFUSAL_STATUS: Record<DecisionsRefusalCode, number> = {
   'comment-heading': 400,
   'comment-fence': 400,
   'comment-your-word': 400,
+  'empty-question': 400,
+  'empty-answer': 400,
+  'text-too-long': 400,
   'outside-workspace': 400,
+  'not-an-architect': 403,
   'not-found': 404,
+  'question-unknown': 404,
   'open-multiple': 409,
   'heading-missing': 409,
   'heading-duplicate': 409,
@@ -53,6 +88,7 @@ export const DECISIONS_REFUSAL_STATUS: Record<DecisionsRefusalCode, number> = {
   'already-ruled': 409,
   'unknown-word': 409,
   'item-changed': 409,
+  'no-recipient': 409,
   'workspace-stopped': 409,
   'structure-changed': 422,
   'image-too-large': 413,
@@ -68,7 +104,7 @@ function refusal(code: DecisionsRefusalCode, message: string): Refusal {
   return { ok: false, code, message };
 }
 
-function send(res: http.ServerResponse, status: number, body: DecisionsReadResponse | DecisionsRuleResponse): void {
+function send(res: http.ServerResponse, status: number, body: DecisionsReadResponse | DecisionsRuleResponse | DecisionsThreadResponse): void {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 }
@@ -77,15 +113,24 @@ function sendRefusal(res: http.ServerResponse, refused: Refusal): void {
   send(res, DECISIONS_REFUSAL_STATUS[refused.code], refused);
 }
 
+/** What a request to a decisions route asks for: the routes that read, and each that records something. */
+export type DecisionsRouteKind = 'read' | 'rule' | 'ask' | 'answer';
+
+/** Issue #2156: what a stopped workspace's answer says after "its decisions are not read". */
+const WORKSPACE_STOPPED: Record<DecisionsRouteKind, string> = {
+  read: '. Start it to see them.',
+  rule: ' and this ruling was not written. Start it, then send the ruling again.',
+  ask: ' and this question was not sent. Start it, then ask again.',
+  answer: ' and this answer was not recorded. Start it, then answer again.',
+};
+
 /**
- * Issue #2156: the answer of all three routes for a workspace that is not running, sent before
- * anything of it is read (its config is not even loaded). A ruling's says nothing was written, so
- * the card keeps the draft for when the workspace is started.
+ * Issue #2156: the answer of every decisions route for a workspace that is not running, sent before
+ * anything of it is read (its config is not even loaded). One that would record something says it
+ * was not, so the card keeps the draft for when the workspace is started.
  */
-export function handleDecisionsWorkspaceStopped(res: http.ServerResponse, workspaceName: string, route: 'read' | 'rule'): void {
-  sendRefusal(res, refusal('workspace-stopped', route === 'rule'
-    ? `${workspaceName} is not running, so its decisions are not read and this ruling was not written. Start it, then send the ruling again.`
-    : `${workspaceName} is not running, so its decisions are not read. Start it to see them.`));
+export function handleDecisionsWorkspaceStopped(res: http.ServerResponse, workspaceName: string, route: DecisionsRouteKind): void {
+  sendRefusal(res, refusal('workspace-stopped', `${workspaceName} is not running, so its decisions are not read${WORKSPACE_STOPPED[route]}`));
 }
 
 /** The configured decisions file, canonical and inside the workspace, or why not. */
@@ -117,14 +162,23 @@ async function readBytes(canonicalPath: string, displayPath: string): Promise<Bu
   }
 }
 
+/** The configured file, read and parsed as it is, with no questions or answers laid over it. */
+async function readDocument(workspacePath: string): Promise<{ ok: true; document: DecisionsDocument } | Refusal> {
+  const located = await locate(workspacePath);
+  if (!located.ok) return located;
+  const bytes = await readBytes(located.canonicalPath, located.displayPath);
+  if (!Buffer.isBuffer(bytes)) return bytes;
+  return { ok: true, document: toDecisionsDocument(parseDecisions(bytes.toString('utf8')), located.displayPath) };
+}
+
 /**
- * Validate the ruling request body's shape; the splice checks its content. A body over the
- * limit is refused with `tooLarge` set: it is answered with refuseOversizedBody (#2161), so the
- * client receives the refusal while it may still be sending.
+ * A request body: a JSON object naming an item by its `id`. A body over the limit is refused with
+ * `tooLarge` set: it is answered with refuseOversizedBody (#2161), so the client receives the
+ * refusal while it may still be sending.
  */
-async function readRulingRequest(
+async function readRequestBody(
   req: http.IncomingMessage,
-): Promise<{ ok: true; ruling: RulingRequest } | (Refusal & { tooLarge?: true })> {
+): Promise<{ ok: true; id: string; body: Record<string, unknown> } | (Refusal & { tooLarge?: true })> {
   let body: unknown;
   try {
     body = await parseJsonBody(req, MAX_RULE_BODY_BYTES);
@@ -135,21 +189,24 @@ async function readRulingRequest(
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return refusal('invalid-request', 'The request body must be a JSON object.');
   }
-  const { id, fingerprint, word, comment } = body as Record<string, unknown>;
+  const { id } = body as Record<string, unknown>;
   if (typeof id !== 'string' || id === '') return refusal('invalid-request', '"id" must be a non-empty string.');
+  return { ok: true, id, body: body as Record<string, unknown> };
+}
+
+/** Validate a ruling request's shape; the splice checks its content. */
+function readRuling(id: string, { fingerprint, word, comment }: Record<string, unknown>): { ok: true; ruling: RulingRequest } | Refusal {
   if (typeof fingerprint !== 'string' || fingerprint === '') return refusal('invalid-request', '"fingerprint" must be a non-empty string.');
   if (word !== undefined && typeof word !== 'string') return refusal('invalid-request', '"word" must be a string when present.');
   if (comment !== undefined && typeof comment !== 'string') return refusal('invalid-request', '"comment" must be a string when present.');
   return { ok: true, ruling: { id, fingerprint, word, comment } };
 }
 
-/** GET …/api/decisions — the configured file, parsed. */
-export async function handleDecisionsGet(res: http.ServerResponse, workspacePath: string): Promise<void> {
-  const located = await locate(workspacePath);
-  if (!located.ok) return sendRefusal(res, located);
-  const bytes = await readBytes(located.canonicalPath, located.displayPath);
-  if (!Buffer.isBuffer(bytes)) return sendRefusal(res, bytes);
-  send(res, 200, { ok: true, document: toDecisionsDocument(parseDecisions(bytes.toString('utf8')), located.displayPath) });
+/** GET …/api/decisions — the configured file, parsed, with the questions and answers on its items. */
+export async function handleDecisionsGet(res: http.ServerResponse, workspacePath: string, threads: ThreadReader): Promise<void> {
+  const read = await readDocument(workspacePath);
+  if (!read.ok) return sendRefusal(res, read);
+  send(res, 200, { ok: true, document: withThreads(read.document, threads) });
 }
 
 function isImagePath(file: string): boolean {
@@ -220,6 +277,18 @@ export async function handleDecisionsImage(res: http.ServerResponse, workspacePa
 }
 
 /**
+ * How a route that records something refuses: logged (never the text it was sent), then answered. A
+ * body over the limit is refused as {@link refuseOversizedBody} does.
+ */
+function refuser(req: http.IncomingMessage, res: http.ServerResponse, log: DecisionsLog, what: 'ruling' | 'question' | 'answer') {
+  return ({ tooLarge, ...refused }: Refusal & { tooLarge?: true }, id?: string): void => {
+    log('WARN', `Decisions ${what} refused${id ? ` for ${id}` : ''} (${refused.code}): ${refused.message}`);
+    if (tooLarge) refuseOversizedBody(req, res, refused, DECISIONS_REFUSAL_STATUS[refused.code]);
+    else sendRefusal(res, refused);
+  };
+}
+
+/**
  * POST …/api/decisions/rule — splice the owner's ruling into the configured file, then
  * `notify` the hub architect of it. The notice is sent only after the file is replaced,
  * and its failure is logged without touching the response: the file is the source of truth.
@@ -230,20 +299,15 @@ export async function handleDecisionsRule(
   workspacePath: string,
   log: DecisionsLog,
   notify: RulingNotifier,
+  threads: ThreadReader,
 ): Promise<void> {
-  const refuse = (refused: Refusal, id?: string): void => {
-    log('WARN', `Decisions ruling refused${id ? ` for ${id}` : ''} (${refused.code}): ${refused.message}`);
-    sendRefusal(res, refused);
-  };
+  const refuse = refuser(req, res, log, 'ruling');
 
-  const request = await readRulingRequest(req);
-  if (!request.ok && request.tooLarge) {
-    const refused = refusal(request.code, request.message);
-    log('WARN', `Decisions ruling refused (${refused.code}): ${refused.message}`);
-    return refuseOversizedBody(req, res, refused, DECISIONS_REFUSAL_STATUS[refused.code]);
-  }
+  const request = await readRequestBody(req);
   if (!request.ok) return refuse(request);
-  const { ruling } = request;
+  const read = readRuling(request.id, request.body);
+  if (!read.ok) return refuse(read, request.id);
+  const { ruling } = read;
   const located = await locate(workspacePath);
   if (!located.ok) return refuse(located, ruling.id);
   const { canonicalPath, displayPath } = located;
@@ -267,11 +331,155 @@ export async function handleDecisionsRule(
   if (!outcome.ok) return refuse(outcome, ruling.id);
 
   log('INFO', `Decisions ruling written for ${ruling.id} into ${displayPath}`);
-  send(res, 200, { ok: true, document: toDecisionsDocument(parseDecisions(outcome.text), displayPath) });
+  send(res, 200, { ok: true, document: withThreads(toDecisionsDocument(parseDecisions(outcome.text), displayPath), threads) });
 
   try {
     await notify(rulingNotice(ruling));
   } catch (err) {
     log('WARN', `Decisions ruling for ${ruling.id} was written, but the hub architect was not told: ${(err as Error).message}`);
   }
+}
+
+/** A question or an answer as stored: a lone surrogate, which SQLite would replace, is replaced first. */
+function storedText(text: string): string {
+  return Buffer.from(text, 'utf8').toString('utf8');
+}
+
+function tooLong(what: string, text: string): Refusal | null {
+  if (text.length <= MAX_THREAD_TEXT_LENGTH) return null;
+  return refusal('text-too-long', `The ${what} is ${text.length} characters; the limit is ${MAX_THREAD_TEXT_LENGTH}.`);
+}
+
+/** Validate a question's request. */
+function readAsk(id: string, { question, requestId }: Record<string, unknown>): { ok: true; ask: DecisionsAskRequest } | Refusal {
+  if (typeof question !== 'string') return refusal('invalid-request', '"question" must be a string.');
+  if (typeof requestId !== 'string' || requestId === '' || requestId.length > MAX_REQUEST_ID_LENGTH) {
+    return refusal('invalid-request', `"requestId" must be a string of 1 to ${MAX_REQUEST_ID_LENGTH} characters.`);
+  }
+  if (isEmptyText(question)) return refusal('empty-question', 'Write a question first.');
+  return tooLong('question', question) ?? { ok: true, ask: { id, question: storedText(question), requestId } };
+}
+
+/** Validate an answer's request. */
+function readAnswer(id: string, { number, answer, from }: Record<string, unknown>): { ok: true; answered: DecisionsAnswerRequest } | Refusal {
+  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) {
+    return refusal('invalid-request', '"number" must be the number of one of the item\'s questions.');
+  }
+  if (typeof answer !== 'string') return refusal('invalid-request', '"answer" must be a string.');
+  if (typeof from !== 'string' || from === '') return refusal('invalid-request', '"from" must name the architect answering.');
+  if (isEmptyText(answer)) return refusal('empty-answer', 'The answer is empty.');
+  return tooLong('answer', answer) ?? { ok: true, answered: { id, number, answer: storedText(answer), from } };
+}
+
+/** The one item `id` names under `## Open`, or why there is none. `lost` says what was not done. */
+function openItem(document: DecisionsDocument, id: string, lost: string): { ok: true; item: DecisionItem } | Refusal {
+  const matches = document.items.filter((item) => item.id === id);
+  if (matches.length === 0) return refusal('heading-missing', `Item ${id} is closed (it is not under ## Open), so ${lost}.`);
+  if (matches.length > 1) return refusal('heading-duplicate', `Item ${id} appears ${matches.length} times in ## Open, so ${lost}; the ids must differ first.`);
+  return { ok: true, item: matches[0] };
+}
+
+/**
+ * POST …/api/decisions/ask — record the owner's question on an item and send it to the item's
+ * architect (Spec 2209). The question and its message are saved together; the message is delivered
+ * after the response, since that takes over a second, and a failure to deliver leaves it held.
+ */
+export async function handleDecisionsAsk(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  workspacePath: string,
+  log: DecisionsLog,
+  threads: ThreadPorts,
+): Promise<void> {
+  const refuse = refuser(req, res, log, 'question');
+  const lost = 'the question was not sent';
+
+  const request = await readRequestBody(req);
+  if (!request.ok) return refuse(request);
+  const asked = readAsk(request.id, request.body);
+  if (!asked.ok) return refuse(asked, request.id);
+  const { id, question: text, requestId } = asked.ask;
+  const read = await readDocument(workspacePath);
+  if (!read.ok) return refuse(read, id);
+
+  const press = { workspacePath: threads.workspacePath, itemId: id, text, requestId };
+  const respond = (): void => send(res, 200, { ok: true, document: withThreads(read.document, threads) });
+  const reused = (): void => refuse(refusal('invalid-request', `This request id was already used for another question, so ${lost}.`), id);
+  // A repeated press is answered first: the item may have closed since the press it repeats.
+  const before = askedBefore(threads.db, press);
+  if (before === 'same') return respond();
+  if (before === 'different') return reused();
+
+  const found = openItem(read.document, id, lost);
+  if (!found.ok) return refuse(found, id);
+  const { item } = found;
+  if (item.currentRuling !== '') return refuse(refusal('already-ruled', `Item ${id} already has your word under it, so ${lost}.`), id);
+  const to = questionRecipient(id, threads.architects());
+  if (to === null) return refuse(refusal('no-recipient', `No architect is registered in this workspace to answer it, so ${lost}.`), id);
+  const messageOf = (number: number): string => questionMessage({ id, number, title: item.question, text });
+  const overLimit = messageLimitError(messageOf(1));
+  if (overLimit) return refuse(refusal('text-too-long', overLimit), id);
+
+  const result = recordQuestion(threads.db, { ...press, to }, (number, messageId) => threads.saveMessage(to, messageOf(number), messageId));
+  if (!result.recorded) return result.before === 'same' ? respond() : reused();
+  log('INFO', `Decisions question ${id} #${result.number} recorded for ${to}`);
+  respond();
+
+  try {
+    await threads.deliverMessage(to, result.messageId);
+  } catch (err) {
+    log('WARN', `Decisions question ${id} #${result.number} was recorded, but could not be offered to ${to}: ${(err as Error).message}`);
+  }
+}
+
+/** POST …/api/decisions/answer — record an architect's answer to one of an open item's questions (Spec 2209). */
+export async function handleDecisionsAnswer(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  workspacePath: string,
+  log: DecisionsLog,
+  threads: ThreadReader,
+): Promise<void> {
+  const refuse = refuser(req, res, log, 'answer');
+  const lost = 'the answer was not recorded';
+
+  const request = await readRequestBody(req);
+  if (!request.ok) return refuse(request);
+  const parsed = readAnswer(request.id, request.body);
+  if (!parsed.ok) return refuse(parsed, request.id);
+  const { id, number, answer, from } = parsed.answered;
+  if (!threads.architects().includes(from)) {
+    return refuse(refusal('not-an-architect', `No architect named '${from}' is registered in this workspace, so ${lost}.`), id);
+  }
+  const read = await readDocument(workspacePath);
+  if (!read.ok) return refuse(read, id);
+  const found = openItem(read.document, id, lost);
+  if (!found.ok) return refuse(found, id);
+
+  const outcome = recordAnswer(threads.db, { workspacePath: threads.workspacePath, itemId: id, number, from, text: answer });
+  if (outcome === 'question-unknown') return refuse(refusal('question-unknown', `Item ${id} has no question #${number}, so ${lost}.`), id);
+  log('INFO', `Decisions answer to ${id} #${number} from ${from} ${outcome === 'already' ? 'was already recorded' : 'recorded'}`);
+  send(res, 200, { ok: true, document: withThreads(read.document, threads) });
+}
+
+/**
+ * GET …/api/decisions/thread?id= — one item's questions and answers (Spec 2209): those in the file
+ * while it is open, then those Tower recorded, which it keeps when the item closes.
+ */
+export async function handleDecisionsThread(
+  res: http.ServerResponse,
+  workspacePath: string,
+  id: string | null,
+  threads: ThreadReader,
+): Promise<void> {
+  if (!id) return sendRefusal(res, refusal('invalid-request', '"id" must name an item.'));
+  const read = await readDocument(workspacePath);
+  // With no file, no item is open; what was recorded is still there to show.
+  if (!read.ok && read.code !== 'not-found') return sendRefusal(res, read);
+  const item = read.ok ? read.document.items.find((candidate) => candidate.id === id) : undefined;
+  const recorded = recordedEntries(threads.db, readThreads(threads.db, threads.workspacePath, [id]).get(id) ?? []);
+  if (!item && recorded.length === 0) {
+    return sendRefusal(res, refusal('heading-missing', `There is no open item ${id}, and no question was ever asked on one of that id.`));
+  }
+  send(res, 200, { ok: true, thread: { id, open: item !== undefined, qa: [...(item?.qa ?? []), ...recorded] } });
 }

@@ -15,13 +15,17 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { DECISIONS_API, type MachineDecisionsReport, type MachineDecisionsWorkspace, type MachineStatus } from '@cluesmith/codev-types';
 import { DecisionsParseCache, type DecisionsFileRead } from '../servers/decisions/parse-cache.js';
 import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
+import { recordQuestion } from '../db/attention-thread.js';
+import { GLOBAL_SCHEMA } from '../db/schema.js';
 import {
   readMachineDecisions,
   machineWorkspaceDecisions,
   unruledCount,
+  withMachineThreads,
   type MachineDecisionsSources,
   type MachineDecisionsWorkspaceSource,
 } from '../servers/machine-decisions.js';
@@ -112,6 +116,28 @@ describe('Spec 2045 — the machine decisions read', () => {
     expect(withFile.open).not.toHaveProperty('ruledMarkdown');
     expect(withFile.filePath).toBe(withFile.open!.path);
     expect(withoutFile).toEqual({ path: b.workspacePath, name: 'b', hasFile: false, filePath: DEFAULT_DECISIONS_FILE, open: null, reason: null });
+  });
+
+  it("a page's read carries each workspace's own questions (Spec 2209); the read it is made from, which the parse cache and another Tower share, does not", async () => {
+    const a = workspace('a', true, decisionsFile([item('main-1')]));
+    const b = workspace('b', true, decisionsFile([item('main-1')]));
+    const none = workspace('none', true, null);
+    const db = new Database(':memory:');
+    try {
+      db.exec(GLOBAL_SCHEMA);
+      recordQuestion(db, { workspacePath: b.workspacePath, itemId: 'main-1', to: 'main', text: 'Why?', requestId: 'p' }, () => {}, NOW.getTime());
+      const read = sources([a, b, none]);
+      const plain = await readMachineDecisions(read);
+      const before = structuredClone(plain);
+      const forPage = withMachineThreads(plain, (workspacePath) => ({ db, workspacePath, architects: () => ['main'] }));
+
+      expect(forPage.workspaces.map((w) => w.open?.items[0].qa.map((e) => e.markdown))).toEqual([[], ['Why?'], undefined]);
+      expect(forPage.workspaces[0].open!.items[0].questionTo).toBe('main');
+      expect(plain).toEqual(before);
+      expect(await readMachineDecisions(read)).toEqual(before);
+    } finally {
+      db.close();
+    }
   });
 
   it("one workspace that cannot be read leaves the others' answers intact, with its own reason", async () => {

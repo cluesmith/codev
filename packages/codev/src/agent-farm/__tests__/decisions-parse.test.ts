@@ -417,6 +417,29 @@ describe('parseDecisions — Q&A thread', () => {
     expect(items[0].bodyMarkdown).toBe('- **Problem:** p\n- **Fix:** f');
   });
 
+  it("resolves each entry's time as a heading's stamp is (Spec 2209)", () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-10-19T18:00:00.000Z')); // 11 am PDT
+      const body = [
+        '- **You asked (2026-10-16 9:45 pm PT):** dated?',
+        "- **Main's answer (6:30 pm):** time only.",
+        '- **You asked (a while ago):** no time?',
+      ].join('\n');
+      const times = (zone: string) => parseDecisions(oneItem(body).replace('## Open', `${zone}## Open`)).items[0].qa
+        .map(({ time, instant, timeOnly }) => [time, instant, timeOnly]);
+      expect(times('_Zone: PT_\n\n')).toEqual([
+        ['2026-10-16 9:45 pm PT', '2026-10-17T04:45:00.000Z', undefined],
+        ['6:30 pm', '2026-10-20T01:30:00.000Z', true],
+        ['a while ago', undefined, undefined],
+      ]);
+      // With no zone in the file, a time that names none is the text alone.
+      expect(times('')[1]).toEqual(['6:30 pm', undefined, undefined]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('takes only indented lines as continuation: unindented prose and headings stay in the body', () => {
     const body = '- **You asked (6:07 am):** why?\n  more of the question\nUnindented prose.\n- **Main\'s answer (6:09 am):** because.\n#### Detail\ntext';
     const { items } = parseDecisions(oneItem(body));

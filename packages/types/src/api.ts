@@ -800,8 +800,8 @@ export interface TeamApiResponse {
 
 /**
  * #2155: the version of the decisions routes, for a page that shows the Decisions views against a
- * Tower: the three routes under a workspace's base (`api/decisions`, `api/decisions/rule`,
- * `api/decisions/image`) and `GET /api/machine/decisions`. Served as `decisionsApi` on the workspace
+ * Tower: the routes under a workspace's base (`api/decisions` and those below it) and
+ * `GET /api/machine/decisions`. Served as `decisionsApi` on the workspace
  * state (`DashboardState`) and on `MachineDecisionsReport`. Raised only by a change a host must know
  * about (a route or field removed, or its meaning changed); a new field, route or refusal code does
  * not raise it.
@@ -839,10 +839,42 @@ export interface DecisionOption {
   recommended: boolean;
 }
 
-/** One `- **You asked (t):**` / `- **<Name>'s answer (t):**` entry from an item body. */
+/** When an entry of an item's questions and answers was written. */
+export interface DecisionQaTime {
+  /** As written in the file; for an entry Tower recorded, `2026-12-11 02:05 UTC`. */
+  time: string;
+  /** The instant (ISO-8601 UTC). Absent when `time` names none the file's zone can resolve. */
+  instant?: string;
+  /** `time` gives no date (it was read as today): show the time alone. */
+  timeOnly?: true;
+}
+
+/**
+ * One entry of an item's questions and answers: a `- **You asked (t):**` or
+ * `- **<Name>'s answer (t):**` line of its body, or one Tower recorded (Spec 2209), which carries
+ * the question's `number` as well.
+ */
 export type DecisionQaEntry =
-  | { kind: 'asked'; time: string; markdown: string; answered: boolean }
-  | { kind: 'answer'; name: string; time: string; markdown: string };
+  | (DecisionQaTime & {
+      kind: 'asked';
+      markdown: string;
+      answered: boolean;
+      /** The question's number on its item, from 1. Absent on an entry from the file. */
+      number?: number;
+      /** The architect it was sent to. */
+      to?: string;
+      /** What became of its message: `delivered` too once the inbox has forgotten it. */
+      delivery?: 'delivered' | 'held' | 'dismissed';
+      /** Why it is held, as the inbox words it; absent until the inbox has tried to deliver it. */
+      deliveryReason?: string;
+    })
+  | (DecisionQaTime & {
+      kind: 'answer';
+      name: string;
+      markdown: string;
+      /** The number of the question it answers. Absent on an entry from the file. */
+      number?: number;
+    });
 
 export type DecisionItemProblem =
   | 'id-missing'
@@ -856,12 +888,18 @@ export interface DecisionItem {
   id: string;
   stamp: DecisionStamp | null;
   question: string;
-  /** Item body markdown (heading → `**Your word:**` line), Q&A entries removed. */
+  /** Item body markdown (heading → `**Your word:**` line), the file's Q&A entries removed. */
   bodyMarkdown: string;
   options: DecisionOption[];
   /** Text after the `**Your word:**` line, trimmed, verbatim; '' when unruled. */
   currentRuling: string;
+  /** The file's own entries, in order; then each question Tower recorded, with its answers after it (Spec 2209). */
   qa: DecisionQaEntry[];
+  /**
+   * Spec 2209: the architect a question on this item goes to; null when there is none to send it
+   * to, or the item has no id of its own. Absent from a Tower that takes no questions.
+   */
+  questionTo?: string | null;
   /** SHA-256 of the item's exact text (trailing blank lines excluded); echoed back on a ruling request. */
   fingerprint: string;
   problems: DecisionItemProblem[];
@@ -872,7 +910,10 @@ export interface DecisionItem {
 export interface DecisionsDocument {
   /** Workspace-relative path of the decisions file. */
   path: string;
-  /** SHA-256 of the whole file; changes whenever the file does. */
+  /**
+   * A hash of the file and, from a Tower that keeps questions and answers (Spec 2209), of those on
+   * its items: it changes whenever either does.
+   */
   version: string;
   /** `## Open` items, in file order. */
   items: DecisionItem[];
@@ -886,6 +927,27 @@ export interface DecisionsRuleRequest {
   word?: string;
   comment?: string;
   fingerprint: string;
+}
+
+/** POST …/api/decisions/ask (Spec 2209): a question the owner asks on an item. */
+export interface DecisionsAskRequest {
+  id: string;
+  question: string;
+  /**
+   * Made by the page for one press of Ask, and unique in the workspace: the same one sent again,
+   * with the same item and text, records and sends nothing more.
+   */
+  requestId: string;
+}
+
+/** POST …/api/decisions/answer (Spec 2209): an architect's answer to one of an item's questions. */
+export interface DecisionsAnswerRequest {
+  id: string;
+  /** The question's number on the item. */
+  number: number;
+  answer: string;
+  /** The answering architect, one registered in the workspace. */
+  from: string;
 }
 
 export type DecisionsRefusalCode =
@@ -911,6 +973,15 @@ export type DecisionsRefusalCode =
   | 'config-error'
   | 'not-an-image'
   | 'image-too-large'
+  | 'empty-question'
+  | 'empty-answer'
+  | 'text-too-long'
+  /** Spec 2209: no architect can be sent a question on this item. */
+  | 'no-recipient'
+  /** Spec 2209: the item has no question of that number. */
+  | 'question-unknown'
+  /** Spec 2209: the one answering is not an architect registered in the workspace. */
+  | 'not-an-architect'
   /** Issue #2156: the workspace is not running, so its decisions are not read (its config is not even loaded). */
   | 'workspace-stopped';
 
@@ -922,6 +993,23 @@ export type DecisionsReadResponse =
 /** POST …/api/decisions/rule; on success, the document re-parsed from the bytes just written. */
 export type DecisionsRuleResponse =
   | { ok: true; document: DecisionsDocument }
+  | { ok: false; code: DecisionsRefusalCode; message: string };
+
+/** POST …/api/decisions/ask and …/answer; on success, the document re-read, with the new entry. */
+export type DecisionsAskResponse = DecisionsReadResponse;
+export type DecisionsAnswerResponse = DecisionsReadResponse;
+
+/** One item's questions and answers, whether or not the item is still open (Spec 2209). */
+export interface DecisionThread {
+  id: string;
+  /** Whether the item is under `## Open`. */
+  open: boolean;
+  qa: DecisionQaEntry[];
+}
+
+/** GET …/api/decisions/thread?id=. */
+export type DecisionsThreadResponse =
+  | { ok: true; thread: DecisionThread }
   | { ok: false; code: DecisionsRefusalCode; message: string };
 
 // --- Workspace address name (PUT /api/workspaces/:encodedPath/address-name) ---

@@ -1,0 +1,115 @@
+// Questions and answers on Attention items (Spec 2209).
+//
+// The owner asks on an item before ruling on it; the question goes to the architect the item's id
+// names, through the inbox, and the architect's answer comes back by `afx attention answer`. Tower
+// keeps both in its database (`db/attention-thread.ts`), never in the hub's file, and lays them
+// over the parsed file just before sending it to a page. The parser and the ruling's write path
+// know nothing of them.
+//
+// Another Tower's read gets neither (`readMachineDecisions` is sent plain): its paging compares the
+// file's own `version`, which the overlay changes.
+
+import { createHash } from 'node:crypto';
+import type Database from 'better-sqlite3';
+import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
+import type { DecisionItem, DecisionQaEntry, DecisionsDocument } from '@cluesmith/codev-types';
+import { readThreads } from '../../db/attention-thread.js';
+import { getById as getMessage, reportedDetail, reportedReason } from '../../db/mailbox.js';
+import type { DbAttentionThread } from '../../db/types.js';
+import { normalizeRemoteBody } from '../../peer/contract.js';
+import { DEFAULT_ARCHITECT_NAME } from '../../utils/architect-name.js';
+
+/** Longest question or answer accepted, in characters. */
+export const MAX_THREAD_TEXT_LENGTH = 10_000;
+
+/** One workspace's questions and answers, and who may be asked there. */
+export interface ThreadReader {
+  db: Database.Database;
+  /** The workspace, as Tower keys its records. */
+  workspacePath: string;
+  /** The names of the architects registered in it. */
+  architects(): readonly string[];
+}
+
+/** What asking needs besides: the inbox. */
+export interface ThreadPorts extends ThreadReader {
+  /** Save the owner's message for an architect under this id; called inside the transaction that records its question. */
+  saveMessage(to: string, message: string, messageId: string): void;
+  /** Offer a saved message to its recipient. */
+  deliverMessage(to: string, messageId: string): Promise<void>;
+}
+
+/** The architect a question on the item `id` goes to: the one it names, else the hub, else null. */
+export function questionRecipient(id: string, architects: readonly string[]): string | null {
+  const named = /^(.+)-\d+$/.exec(id)?.[1];
+  if (named !== undefined && architects.includes(named)) return named;
+  return architects.includes(DEFAULT_ARCHITECT_NAME) ? DEFAULT_ARCHITECT_NAME : null;
+}
+
+/** Whether a text holds nothing a reader would see, so that it cannot be asked or answered. */
+export function isEmptyText(text: string): boolean {
+  return normalizeRemoteBody(text).trim() === '';
+}
+
+/**
+ * A question as the architect's terminal receives it: what it is about, the owner's words, and the
+ * command that answers it. The owner's words have control characters removed and `> ` before every
+ * line, so nothing pasted into a question can end the message or pass for part of it.
+ */
+export function questionMessage(question: { id: string; number: number; title: string; text: string }): string {
+  const { id, number, title, text } = question;
+  const heading = normalizeRemoteBody(`QUESTION ${id} #${number}: ${title}`).replace(/\n/g, ' ');
+  const quoted = normalizeRemoteBody(text).trim().split('\n').map((line) => `> ${line}`).join('\n');
+  return `${heading}\n${quoted}\n\nAnswer it on the item, in plain words: afx attention answer ${id} ${number} --file <file>`;
+}
+
+/** What became of a question's message. */
+function deliveryOf(db: Database.Database, messageId: string): Pick<Extract<DecisionQaEntry, { kind: 'asked' }>, 'delivery' | 'deliveryReason'> {
+  const message = getMessage(db, messageId);
+  // The inbox forgets a message 30 days after it is settled: the question still waits for its answer.
+  if (message === null || message.status === 'delivered') return { delivery: 'delivered' };
+  if (message.status !== 'held') return { delivery: 'dismissed' };
+  const reason = reportedReason(message);
+  return reason === null ? { delivery: 'held' } : { delivery: 'held', deliveryReason: formatVerdict(reason, reportedDetail(message)) };
+}
+
+/** A recorded entry's time, written out so that a page which knows no instants reads it. */
+function recordedTime(at: number): { time: string; instant: string } {
+  const instant = new Date(at).toISOString();
+  return { time: `${instant.slice(0, 10)} ${instant.slice(11, 16)} UTC`, instant };
+}
+
+/** One item's recorded questions and answers, as the page reads them. */
+export function recordedEntries(db: Database.Database, rows: readonly DbAttentionThread[]): DecisionQaEntry[] {
+  const answered = new Set(rows.filter((row) => row.kind === 'answer').map((row) => row.number));
+  return rows.map((row): DecisionQaEntry => {
+    const common = { number: row.number, ...recordedTime(row.at), markdown: row.text };
+    if (row.kind === 'answer') return { kind: 'answer', name: row.agent, ...common };
+    // The table's CHECK gives every question its message.
+    return { kind: 'asked', ...common, to: row.agent, answered: answered.has(row.number), ...deliveryOf(db, row.message_id!) };
+  });
+}
+
+/** Whether an item's id names it alone, so a question on it has one place to go and to be shown. */
+function hasOwnId(item: DecisionItem): boolean {
+  return item.id !== '' && !item.problems.includes('duplicate-id');
+}
+
+/**
+ * A document with its items' recorded questions and answers, and who each may ask. The document
+ * given is left as it is: Tower hands one parse to several readers. Each item keeps its
+ * `fingerprint`, the hash of its text in the file, which a ruling is checked against.
+ */
+export function withThreads<T extends Pick<DecisionsDocument, 'version' | 'items'>>(document: T, reader: ThreadReader): T {
+  const architects = reader.architects();
+  const threads = readThreads(reader.db, reader.workspacePath, document.items.map((item) => item.id));
+  const added = document.items.map((item) => ({
+    questionTo: hasOwnId(item) ? questionRecipient(item.id, architects) : null,
+    recorded: recordedEntries(reader.db, threads.get(item.id) ?? []),
+  }));
+  return {
+    ...document,
+    items: document.items.map((item, i) => ({ ...item, questionTo: added[i].questionTo, qa: [...item.qa, ...added[i].recorded] })),
+    version: createHash('sha256').update(JSON.stringify([document.version, added]), 'utf8').digest('hex'),
+  };
+}

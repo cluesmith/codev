@@ -182,7 +182,7 @@ function lintItem(
   }
 
   // 3 and 4. Words and links, outside code blocks and the owner's own questions.
-  const { askedLines } = extractQa(body);
+  const { askedLines } = extractQa(body, null);
   const checked = [lines[heading], ...body.filter(l => !l.fenced && !askedLines.has(l.index))];
   if (wordLine !== null) checked.push(lines[wordLine]);
   for (const line of checked) {

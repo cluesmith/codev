@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import type http from 'node:http';
+import Database from 'better-sqlite3';
 import type { DecisionsDocument } from '@cluesmith/codev-types';
 import {
   handleDecisionsGet,
@@ -18,7 +19,9 @@ import {
   MAX_RULE_BODY_BYTES,
 } from '../servers/decisions/routes.js';
 import { CONFIGURED_PATH_MEMO_MS, decisionsFilePresent, DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
-import { parseDecisions } from '../servers/decisions/parse.js';
+import { GLOBAL_SCHEMA } from '../db/schema.js';
+import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
+import { withThreads, type ThreadReader } from '../servers/decisions/thread.js';
 import { WORKSPACE_FILE_CSP } from '../servers/tower-utils.js';
 
 // The fixture is LF; a CRLF checkout (core.autocrlf on Windows) is normalized back, and
@@ -33,6 +36,7 @@ let workspace: string;
 let decisionsFile: string;
 let log: ReturnType<typeof vi.fn>;
 let notify: ReturnType<typeof vi.fn>;
+let db: Database.Database;
 
 beforeEach(() => {
   tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'decisions-routes-')));
@@ -43,12 +47,15 @@ beforeEach(() => {
   fs.mkdirSync(path.dirname(decisionsFile), { recursive: true });
   log = vi.fn();
   notify = vi.fn(async () => {});
+  db = new Database(':memory:');
+  db.exec(GLOBAL_SCHEMA);
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   process.env.HOME = origHome;
+  db.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -73,15 +80,22 @@ function makeReq(body: unknown): http.IncomingMessage {
   return Object.assign(Readable.from([Buffer.from(raw)]), { method: 'POST', headers: {} }) as unknown as http.IncomingMessage;
 }
 
+/** The questions and answers Tower keeps for a workspace (Spec 2209): none here. Theirs are decisions-ask's. */
+const threads = (ws: string): ThreadReader => ({ db, workspacePath: ws, architects: () => ['main'] });
+
+/** The version a page is given for a file's text. */
+const versionOf = (text: string): string =>
+  withThreads(toDecisionsDocument(parseDecisions(text), DEFAULT_DECISIONS_FILE), threads(workspace)).version;
+
 async function get(ws = workspace) {
   const r = makeRes();
-  await handleDecisionsGet(r.res, ws);
+  await handleDecisionsGet(r.res, ws, threads(ws));
   return { status: r.status(), body: r.json() };
 }
 
 async function rule(body: unknown, ws = workspace) {
   const r = makeRes();
-  await handleDecisionsRule(makeReq(body), r.res, ws, log, notify);
+  await handleDecisionsRule(makeReq(body), r.res, ws, log, notify, threads(ws));
   return { status: r.status(), body: r.json() };
 }
 
@@ -106,7 +120,7 @@ describe('GET decisions', () => {
     expect(body.ok).toBe(true);
     expect(document.path).toBe('codev/state/pending-decisions.md');
     expect(document.items.map(i => i.id)).toEqual(['onboarding-3', 'main-11']);
-    expect(document.version).toBe(parseDecisions(FIXTURE).version);
+    expect(document.version).toBe(versionOf(FIXTURE));
   });
 
   it('is not-found when the file is absent', async () => {
@@ -357,7 +371,7 @@ describe('POST decisions/rule', () => {
     const item = (body.document as DecisionsDocument).items.find(i => i.id === 'main-11')!;
     expect(item.currentRuling).toBe(`accept\n\n${COMMENT}`);
     expect(item.fingerprint).toBe(fingerprintOf(written, 'main-11'));
-    expect((body.document as DecisionsDocument).version).toBe(parseDecisions(written).version);
+    expect((body.document as DecisionsDocument).version).toBe(versionOf(written));
     expect(log).toHaveBeenCalledWith('INFO', expect.stringContaining('main-11'));
   });
 

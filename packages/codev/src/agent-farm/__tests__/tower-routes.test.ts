@@ -1500,7 +1500,7 @@ describe('tower-routes', () => {
         expect((await request('GET', 'api/decisions')).body.code).toBe('config-error');
       });
 
-      // Issue #2156: nothing of a stopped workspace is read. All three routes refuse it before its
+      // Issue #2156: nothing of a stopped workspace is read. Every decisions route refuses it before its
       // config is loaded, so a retired config file there is never reported.
       describe('a stopped workspace (Issue #2156)', () => {
         beforeEach(() => {
@@ -1590,6 +1590,17 @@ describe('tower-routes', () => {
             message: `${name()} is not running, so its decisions are not read and this ruling was not written. Start it, then send the ruling again.`,
           });
           expect(fs.readFileSync(decisionsFile, 'utf8')).toBe(FIXTURE);
+        });
+
+        it.each([
+          ['GET', 'api/decisions/thread?id=main-11', 'are not read. Start it to see them.'],
+          ['POST', 'api/decisions/ask', 'are not read and this question was not sent. Start it, then ask again.'],
+          ['POST', 'api/decisions/answer', 'are not read and this answer was not recorded. Start it, then answer again.'],
+        ])('%s %s answers workspace-stopped before the request is read (Spec 2209)', async (method, route, said) => {
+          const { status, body } = await request(method, route);
+          expect(mockParseJsonBody).not.toHaveBeenCalled();
+          expect(status).toBe(409);
+          expect(body).toEqual({ ok: false, code: 'workspace-stopped', message: `${name()} is not running, so its decisions ${said}` });
         });
 
         it('the same workspace, running, answers config-error for the retired config file, as before', async () => {
@@ -1682,17 +1693,96 @@ describe('tower-routes', () => {
             body: 'RULED main-11: accept\nship it\nno new limits',
             status: 'delivered',
           });
-          expect(rows[0].formatted_message).toMatch(/^### \[USER via Decisions tab → main \| .+\] ###\nRULED main-11: accept\n/);
+          expect(rows[0].formatted_message).toMatch(/^### \[USER via Attention tab → main \| .+\] ###\nRULED main-11: accept\n/);
           // Spec 1940: the notice is Tower's own, to the `main` of the same workspace. It is the
           // one frame call site with no sending agent, and its frame is the whole of today's.
           expect(rows[0].formatted_message.replace(/\| \d{4}-\d\d-\d\dT[\d:.]+Z\]/, '| <time>]')).toBe(
-            '### [USER via Decisions tab → main | <time>] ###\n' +
+            '### [USER via Attention tab → main | <time>] ###\n' +
               'RULED main-11: accept\nship it\nno new limits\n' +
               '###############################',
           );
           expect(rows[0].from_workspace).toBe(workspace);
           expect(writes.main.mock.calls.map(([data]) => data).join('')).toContain('RULED main-11: accept');
-          expect(ctx.log).toHaveBeenCalledWith('INFO', expect.stringMatching(/^Decisions notice delivered → main @ /));
+          expect(ctx.log).toHaveBeenCalledWith('INFO', expect.stringMatching(/^Attention tab message delivered → main @ /));
+        });
+
+        // Spec 2209: a question on an item goes the way the notice does, to the item's architect.
+        describe('a question on an item (Spec 2209)', () => {
+          async function post(route: string, body: Record<string, unknown>, ctx = makeCtx()) {
+            mockParseJsonBody.mockResolvedValueOnce(body);
+            const { res, statusCode, body: answered } = makeRes();
+            await handleRequest(makeReq('POST', `/workspace/${encoded}/${route}`), res, ctx);
+            return { status: statusCode(), body: JSON.parse(answered()) };
+          }
+          const ask = (ctx = makeCtx(), requestId = 'press-1') =>
+            post('api/decisions/ask', { id: 'main-11', question: 'Why now?', requestId }, ctx);
+          const qa = async () => (await request('GET', 'api/decisions')).body.document.items.find((i: { id: string }) => i.id === 'main-11').qa;
+
+          beforeEach(() => {
+            fs.writeFileSync(decisionsFile, FIXTURE);
+          });
+
+          it('reaches a live architect as the owner, once, and shows as delivered; the answer shows under it', async () => {
+            const writes = liveArchitects('main');
+            register('main');
+            const ctx = makeCtx();
+
+            expect((await ask(ctx)).status).toBe(200);
+            expect((await ask(ctx)).status).toBe(200);
+            const rows = allRows();
+            expect(rows).toHaveLength(1);
+            expect(rows[0]).toMatchObject({ workspace_path: workspace, to_agent: 'main', from_agent: 'decisions-tab', from_workspace: workspace, status: 'delivered' });
+            expect(rows[0].formatted_message).toMatch(/^### \[USER via Attention tab → main \| .+\] ###\nQUESTION main-11 #1: .+\n> Why now\?\n/);
+            expect(writes.main.mock.calls.map(([data]) => data).join('')).toContain('> Why now?');
+            expect(ctx.log).toHaveBeenCalledWith('INFO', expect.stringMatching(/^Attention tab message delivered → main @ /));
+            expect((await qa()).at(-1)).toMatchObject({ kind: 'asked', number: 1, to: 'main', delivery: 'delivered', answered: false });
+
+            expect((await post('api/decisions/answer', { id: 'main-11', number: 1, answer: 'Because.', from: 'main' })).status).toBe(200);
+            expect((await qa()).slice(-2)).toMatchObject([{ kind: 'asked', answered: true }, { kind: 'answer', name: 'main', markdown: 'Because.' }]);
+            const thread = await request('GET', 'api/decisions/thread?id=main-11');
+            expect(thread.body.thread).toMatchObject({ id: 'main-11', open: true });
+            expect(thread.body.thread.qa).toEqual(await qa());
+          });
+
+          it('waits for an offline architect, saying why', async () => {
+            liveArchitects();
+            register('main');
+            expect((await ask()).status).toBe(200);
+            expect(allRows()).toMatchObject([{ status: 'held', reason: 'no-live-pty' }]);
+            expect((await qa()).at(-1)).toMatchObject({ delivery: 'held', deliveryReason: 'no-live-pty' });
+          });
+
+          it("counts once as the owner's input, in its workspace (Spec 2093 R4)", async () => {
+            liveArchitects('main');
+            register('main');
+            const counter = ownerInputCounter();
+            let totals: Map<string | null, number>;
+            try {
+              await ask();
+              await ask();
+            } finally {
+              totals = counter.stop();
+            }
+            expect(totals).toEqual(new Map([[workspace, 1]]));
+          });
+
+          it('keeps no question whose message could not be saved', async () => {
+            register('main');
+            sendDbHolder.db.exec("CREATE TRIGGER full BEFORE INSERT ON mailbox BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+            const { res, statusCode } = makeRes();
+            mockParseJsonBody.mockResolvedValueOnce({ id: 'main-11', question: 'Why now?', requestId: 'p' });
+            await handleRequest(makeReq('POST', `/workspace/${encoded}/api/decisions/ask`), res, makeCtx());
+            expect(statusCode()).toBe(500);
+            expect(sendDbHolder.db.prepare('SELECT COUNT(*) AS n FROM attention_thread').get()).toEqual({ n: 0 });
+          });
+
+          it('GET of the asking and answering routes is not one of them', async () => {
+            for (const route of ['api/decisions/ask', 'api/decisions/answer']) {
+              const { res, statusCode } = makeRes();
+              await handleRequest(makeReq('GET', `/workspace/${encoded}/${route}`), res, makeCtx());
+              expect(statusCode()).not.toBe(200);
+            }
+          });
         });
 
         it('counts the notice once as the owner\'s input, in its workspace (Spec 2093 R4)', async () => {
@@ -1719,7 +1809,7 @@ describe('tower-routes', () => {
           expect(rows).toHaveLength(1);
           expect(rows[0]).toMatchObject({ to_agent: 'main', body: 'QUESTION main-11:\nwhich branch?', status: 'held', reason: 'no-live-pty' });
           expect(writes.sibling).not.toHaveBeenCalled();
-          expect(ctx.log).toHaveBeenCalledWith('INFO', expect.stringMatching(/^Decisions notice held \(no-live-pty\) → main @ /));
+          expect(ctx.log).toHaveBeenCalledWith('INFO', expect.stringMatching(/^Attention tab message held \(no-live-pty\) → main @ /));
         });
 
         it('tells no architect when none is named main, whatever the registration order (#1633)', async () => {
@@ -1755,7 +1845,7 @@ describe('tower-routes', () => {
           await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
 
           const row = mailbox.getById(sendDbHolder.db, JSON.parse(body()).mailboxId)!;
-          expect(row.formatted_message).toMatch(/^### \[USER via Decisions tab → main \| .+\] ###\nRULED main-11: accept\n#+$/);
+          expect(row.formatted_message).toMatch(/^### \[USER via Attention tab → main \| .+\] ###\nRULED main-11: accept\n#+$/);
         });
 
         it('does not answer twice when the route fails after its response', async () => {
@@ -4157,7 +4247,7 @@ describe('tower-routes', () => {
           [BUILDER, 'architect', `### [BUILDER ${BUILDER} MESSAGE → review | <time>] ###`],
           ['af-cron', 'architect:main', '### [BUILDER af-cron MESSAGE → main | <time>] ###'],
           ['vscode-user', 'architect:main', '### [USER via VS Code → main | <time>] ###'],
-          [DECISIONS_TAB_SENDER, 'architect:main', '### [USER via Decisions tab → main | <time>] ###'],
+          [DECISIONS_TAB_SENDER, 'architect:main', '### [USER via Attention tab → main | <time>] ###'],
           [undefined, 'architect:main', '### [ARCHITECT INSTRUCTION → main | <time>] ###'],
         ];
         it.each(toAnArchitect)('same workspace, %s to an architect (%s)', async (from, to, header) => {
@@ -4202,7 +4292,7 @@ describe('tower-routes', () => {
         const notAgents: Array<[string | undefined, string, string]> = [
           ['af-cron', '### [BUILDER af-cron MESSAGE → tunnel | <time>] ###', 'ARCHITECT'],
           ['vscode-user', '### [USER via VS Code → tunnel | <time>] ###', 'ARCHITECT'],
-          [DECISIONS_TAB_SENDER, '### [USER via Decisions tab → tunnel | <time>] ###', 'ARCHITECT'],
+          [DECISIONS_TAB_SENDER, '### [USER via Attention tab → tunnel | <time>] ###', 'ARCHITECT'],
           [undefined, '### [ARCHITECT INSTRUCTION → tunnel | <time>] ###', 'ARCHITECT'],
         ];
         it.each(notAgents)('another workspace, from %s, which is not an agent', async (from, header, label) => {

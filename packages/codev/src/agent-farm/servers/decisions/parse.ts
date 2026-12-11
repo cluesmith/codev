@@ -19,7 +19,7 @@
 //     option with no `= …` there takes its description from the body's `**Options:**`.
 //   - current ruling = everything after the `**Your word:**` line, verbatim.
 //   - `- **You asked (t):**` / `- **<Name>'s answer (t):**` body entries form the
-//     item's question-and-answer thread.
+//     item's question-and-answer thread; each time is resolved as a heading's stamp is.
 // Malformed input is reported as problems, never guessed at.
 
 import { createHash } from 'node:crypto';
@@ -28,6 +28,7 @@ import type {
   DecisionItemProblem,
   DecisionOption,
   DecisionQaEntry,
+  DecisionQaTime,
   DecisionStamp,
   DecisionsDocument,
   DecisionsFileProblem,
@@ -201,11 +202,20 @@ function bodyOptionDescriptions(bodyLines: SourceLine[]): Map<string, string> {
   return descriptions;
 }
 
+/** A Q&A entry's time as written, and the instant it names, when it names one. */
+function qaTime(written: string, zone: string | null): DecisionQaTime {
+  const time = written.trim();
+  const stamp = resolveStamp(time, zone);
+  if (!stamp?.instant) return { time };
+  return { time, instant: stamp.instant, ...(stamp.timeOnly && { timeOnly: true as const }) };
+}
+
 /**
  * Separate Q&A entries from the rest of an item's body lines. `askedLines` holds the line
- * indices of the owner's own `You asked` entries, continuation lines included.
+ * indices of the owner's own `You asked` entries, continuation lines included. `zone` is the
+ * file's, for a time that names none.
  */
-export function extractQa(bodyLines: SourceLine[]): { qa: DecisionQaEntry[]; rest: SourceLine[]; askedLines: Set<number> } {
+export function extractQa(bodyLines: SourceLine[], zone: string | null): { qa: DecisionQaEntry[]; rest: SourceLine[]; askedLines: Set<number> } {
   const qa: DecisionQaEntry[] = [];
   const rest: SourceLine[] = [];
   const askedLines = new Set<number>();
@@ -240,9 +250,9 @@ export function extractQa(bodyLines: SourceLine[]): { qa: DecisionQaEntry[]; res
     const markdown = parts.join('\n').trim();
 
     if (asked) {
-      qa.push({ kind: 'asked', time: asked[1].trim(), markdown, answered: false });
+      qa.push({ kind: 'asked', ...qaTime(asked[1], zone), markdown, answered: false });
     } else {
-      qa.push({ kind: 'answer', name: answer![1].trim(), time: answer![2].trim(), markdown });
+      qa.push({ kind: 'answer', name: answer![1].trim(), ...qaTime(answer![2], zone), markdown });
     }
   }
 
@@ -347,7 +357,7 @@ function parseItem(
     currentRuling = joinTrimmed(lines.slice(yw + 1, endLine)).trim();
   }
 
-  const { qa, rest } = extractQa(bodyLines);
+  const { qa, rest } = extractQa(bodyLines, zone);
   if (options.some(option => !option.description)) {
     const fromBody = bodyOptionDescriptions(rest);
     options = options.map(option =>

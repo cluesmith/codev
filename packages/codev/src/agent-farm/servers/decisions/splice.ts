@@ -29,10 +29,11 @@ export interface RulingRequest {
   fingerprint: string;
 }
 
-/** The refusals a splice can return; the rest belong to the routes (file, config, images and the workspace's state). */
+/** The refusals a splice can return; the rest belong to the routes (file, config, images, questions and the workspace's state). */
 export type SpliceRefusalCode = Exclude<
   DecisionsRefusalCode,
-  'not-utf8' | 'write-failed' | 'not-found' | 'outside-workspace' | 'config-error' | 'not-an-image' | 'image-too-large' | 'workspace-stopped'
+  | 'not-utf8' | 'write-failed' | 'not-found' | 'outside-workspace' | 'config-error' | 'not-an-image' | 'image-too-large' | 'workspace-stopped'
+  | 'empty-question' | 'empty-answer' | 'text-too-long' | 'no-recipient' | 'question-unknown' | 'not-an-architect'
 >;
 
 export interface SpliceRefusal {

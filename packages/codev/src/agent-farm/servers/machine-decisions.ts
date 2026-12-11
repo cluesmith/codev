@@ -5,11 +5,13 @@
  *
  * Both reads share one {@link DecisionsParseCache} per Tower process: a poll with nothing changed
  * resolves each configured path and stats each file, and neither reads nor parses one. Neither read
- * spawns a process or makes a network call.
+ * spawns a process or makes a network call. The questions and answers on the items (Spec 2209) are
+ * laid over this Tower's own read alone ({@link withMachineThreads}), never over a peer's.
  */
 
 import { DECISIONS_API, type MachineDecisionsOpen, type MachineDecisionsReport, type MachineWorkspace } from '@cluesmith/codev-types';
 import { DecisionsParseCache, type DecisionsFileRead } from './decisions/parse-cache.js';
+import { withThreads, type ThreadReader } from './decisions/thread.js';
 import { getInstances } from './tower-instances.js';
 
 /** A workspace as Tower lists it (the fields the decisions read uses). */
@@ -38,6 +40,17 @@ export async function readMachineDecisions(sources: MachineDecisionsSources): Pr
     generatedAt: sources.now().toISOString(),
     decisionsApi: DECISIONS_API,
     workspaces: running.map((w, i) => ({ path: w.workspacePath, name: w.workspaceName, ...reads[i] })),
+  };
+}
+
+/** The decisions read with the questions and answers on each workspace's items (Spec 2209). */
+export function withMachineThreads(
+  report: MachineDecisionsReport,
+  threads: (workspacePath: string) => ThreadReader,
+): MachineDecisionsReport {
+  return {
+    ...report,
+    workspaces: report.workspaces.map((w) => (w.open === null ? w : { ...w, open: withThreads(w.open, threads(w.path)) })),
   };
 }
 

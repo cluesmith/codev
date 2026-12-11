@@ -1490,6 +1490,38 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Attention commands (Spec 2209) — the questions the owner asks on an item, and their answers
+  const attentionCmd = program
+    .command('attention')
+    .description("The owner's questions on Attention items, and your answers");
+
+  attentionCmd
+    .command('answer <id> <number> [answer]')
+    .description("Answer the owner's question <number> on item <id>; run it from an architect's terminal")
+    .option('--file <path>', 'Read the answer from a file instead')
+    .action(async (id: string, number: string, answer: string | undefined, options: { file?: string }) => {
+      const { attentionAnswer } = await import('./commands/attention.js');
+      try {
+        await attentionAnswer({ id, number, answer, file: options.file });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  attentionCmd
+    .command('show <id>')
+    .description("Print an item's questions and answers, whether or not it is still open")
+    .action(async (id: string) => {
+      const { attentionShow } = await import('./commands/attention.js');
+      try {
+        await attentionShow({ id });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
   // Team commands (Spec 587) — deprecated in favor of standalone `team` CLI (Spec 599)
   const teamCmd = program
     .command('team')
