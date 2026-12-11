@@ -348,6 +348,11 @@ Per-phase reviews were off, so there were no implement-phase consultations.
   and its fix (#2211) is merged on main and now on this branch.
 - `shellper-survive-parent-exit.test.ts` leaked one `spawn-helper` once during this project (noted
   on issue 2076). It has not leaked since.
+- `packages/codev/src/agent-farm/__tests__/bugfix-2161-body-refusal.e2e.test.ts` failed in setup in
+  CI once on this branch (`a5e0fde01`, `ECONNREFUSED 127.0.0.1:14100`), and minutes earlier on
+  another branch (a 401). `startTower()` with no port takes the first free one from 14100, and the
+  files that do so run at once, so two can pick the same port and one talk to the other's Tower.
+  This project's e2e files take ports the OS gives. Left running.
 - Not flaky but local: the full `apps/web` suite has 119 failures on this Mac only. Node 26.15's
   global `localStorage` shadows jsdom's ("--localstorage-file was not provided"). With
   `NODE_OPTIONS=--no-experimental-webstorage` it passes, as it does in CI.
