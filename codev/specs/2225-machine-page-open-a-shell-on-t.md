@@ -40,8 +40,11 @@ they don't mean and open a shell there. On a machine with no workspace they can'
 ### What the person sees
 
 **With no machine shell**, the left pane is as it is today plus one control, **+ Shell**, in the line
-that says the Machine Manager's state. The line is no taller and the terminal no smaller. The
-phone's button keeps its name, **Machine Manager**.
+that says the Machine Manager's state. The line is no taller and the terminal no smaller while the
+state fits beside it; a long state (Not ready's explanation, a long failure) may wrap a line or two
+more at desktop width, having less room beside + Shell. At phone width a long state has a row of its
+own either way. (Measured in the browser in phase 4; the architect accepted this over placing
++ Shell by measurement in script.) The phone's button keeps its name, **Machine Manager**.
 
 **The strip** appears with the first shell and goes when the last one ends. Across the top of the
 left pane: **Machine Manager**, then each machine shell by name, then **+ Shell**, which has moved
@@ -272,7 +275,9 @@ In a browser on a scratch Tower, at 390 × 844 and at desktop width, with screen
 of two:
 
 - [ ] With no shell there is no strip, the phone's button is "Machine Manager", and nothing but
-      + Shell was added: every other part of the page is where it would be without it, at the same size.
+      + Shell was added: with a short state, every other part of the page is where it would be
+      without it, at the same size; with a long state at desktop width, only the state's own
+      wrapping changes (its line grows by the lines it adds, the terminal shrinks by as much).
 - [ ] The strip and "Manager and shells" appear with the first shell and go with the last.
 - [ ] + Shell opens a terminal; `pwd` prints the home directory.
 - [ ] + Shell again opens Shell 2; after a reload both are listed and each shows its screen.

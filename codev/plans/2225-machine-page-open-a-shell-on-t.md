@@ -386,7 +386,7 @@ At 390 × 844 and at 1280 × 800, in one run of the suite each:
 
 | Success criterion | Test |
 |---|---|
-| No shells: no strip, only + Shell added | Playwright: every visible element's box with + Shell and with it hidden are equal; the pane's buttons are exactly today's and it |
+| No shells: no strip, only + Shell added | Playwright: the page's parts' boxes with + Shell and as without it are equal for a short state (the state's own box left out: it narrows by design); for a long state at desktop width only the state's own wrapping changes (spec, narrowed in phase 4); the pane's buttons are exactly today's and it |
 | The strip and the phone's button name come with the first shell and go with the last | Playwright |
 | + Shell, `pwd` is the home directory | Playwright |
 | Second shell; reload; both listed with their screens | Playwright |
