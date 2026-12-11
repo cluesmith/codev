@@ -180,7 +180,10 @@ describe('Terminal WebSocket auto-reconnect (Bugfix #442)', () => {
     act(() => { vi.advanceTimersByTime(1000); });
 
     expect(wsInstances).toHaveLength(2);
-    expect(wsInstances[1].url).toContain('?resume=42');
+    const url = new URL(wsInstances[1].url);
+    expect(url.searchParams.get('resume')).toBe('42');
+    // Spec 2202: the window still says what it is on a reconnect.
+    expect(url.searchParams.get('kind')).toBe('dashboard');
   });
 
   it('shows reconnecting status dot during reconnection', () => {

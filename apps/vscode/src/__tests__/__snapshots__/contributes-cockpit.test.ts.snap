@@ -187,6 +187,10 @@ exports[`existing containers, views and menus are unchanged > every menu entry o
       "command": "codev.dev.switchTarget",
       "when": "codev.hasDevCommand",
     },
+    {
+      "command": "codev.useThisWindowsSize",
+      "when": "codev.terminalFocused",
+    },
   ],
   "comments/comment/context": [
     {

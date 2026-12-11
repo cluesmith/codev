@@ -148,9 +148,10 @@ test.describe('Spec 2041 — the Machine Manager pane on a bare page', () => {
     const firstId = await machineManagerTerminalId(page);
     expect(firstId).not.toBeNull();
 
-    // Its socket: from the page's directory, to the Machine Manager's terminal, carrying the stub's output.
+    // Its socket: from the page's directory, to the Machine Manager's terminal, carrying the stub's output
+    // (`kind` names the window to Tower, Spec 2202).
     const origin = new URL(page.url()).host;
-    await expect.poll(() => observed.sockets).toContain(`ws://${origin}/ws/terminal/${firstId}`);
+    await expect.poll(() => observed.sockets).toContain(`ws://${origin}/ws/terminal/${firstId}?kind=dashboard`);
     await expect.poll(() => observed.frames.join(''), { timeout: 15_000 }).toContain('stub machine manager');
     expect(observed.sockets.some((url) => url.includes(FIXTURE))).toBe(false);
 
@@ -175,7 +176,7 @@ test.describe('Spec 2041 — the Machine Manager pane on a bare page', () => {
     const secondId = await machineManagerTerminalId(page);
     expect(secondId).not.toBeNull();
     expect(secondId).not.toBe(firstId);
-    await expect.poll(() => observed.sockets).toContain(`ws://${origin}/ws/terminal/${secondId}`);
+    await expect.poll(() => observed.sockets).toContain(`ws://${origin}/ws/terminal/${secondId}?kind=dashboard`);
     await expect.poll(() => observed.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub machine manager');
     await expect(controls).toHaveCount(0);
 

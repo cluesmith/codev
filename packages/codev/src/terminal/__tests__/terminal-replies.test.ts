@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import {
   stripTerminalReplies,
+  stripMouseReports,
+  isPersonInput,
   terminalReplyMatches,
   escapeBytes,
   XTERM_REPLY_TABLE_VERSION,
@@ -227,5 +229,57 @@ describe('terminalReplyMatches / escapeBytes — the AF_LOG_INPUT_SIGNAL trace',
       // eslint-disable-next-line no-control-regex
       expect(escapeBytes(reply)).not.toMatch(/[\x00-\x1f\x7f]/);
     }
+  });
+});
+
+describe('isPersonInput — what takes a terminal\'s size (Spec 2202)', () => {
+  // A window takes the size when the person types or pastes in it. Its terminal answering a query
+  // by itself, or the mouse moving over it, is not the person using it.
+  const NOT_PERSON: ReadonlyArray<readonly [string, string]> = [
+    ['DA1 reply', `${ESC}[?1;2c`],
+    ['cursor position report', `${ESC}[24;80R`],
+    ['focus in', `${ESC}[I`],
+    ['focus out', `${ESC}[O`],
+    ['OSC colour reply', `${ESC}]11;rgb:0000/0000/0000${ST}`],
+    ['SGR mouse press', `${ESC}[<0;10;5M`],
+    ['SGR mouse release', `${ESC}[<0;10;5m`],
+    ['SGR mouse motion', `${ESC}[<35;11;5M`],
+    ['urxvt mouse report', `${ESC}[32;10;5M`],
+    ['X10 mouse report', `${ESC}[M${String.fromCharCode(32, 42, 38)}`],
+    ['several replies and reports together', `${ESC}[I${ESC}[<35;11;5M${ESC}[<35;12;5M${ESC}[?1;2c`],
+    ['nothing', ''],
+  ];
+  for (const [name, seq] of NOT_PERSON) {
+    it(`is false for ${name}`, () => {
+      expect(isPersonInput(seq)).toBe(false);
+    });
+  }
+
+  const PERSON: ReadonlyArray<readonly [string, string]> = [
+    ['a letter', 'a'],
+    ['Enter', '\r'],
+    ['Ctrl-C', '\x03'],
+    ['Up', `${ESC}[A`],
+    ['Ctrl-Right', `${ESC}[1;5C`],
+    ['Delete', `${ESC}[3~`],
+    ['bare ESC', ESC],
+    ['a bracketed paste', `${ESC}[200~pasted${ESC}[201~`],
+    ['UTF-8 text', 'héllo 🎉'],
+    ['a key in the same chunk as a reply', `${ESC}[?1;2cx`],
+    ['a key in the same chunk as a mouse report', `${ESC}[<0;10;5Mq`],
+  ];
+  for (const [name, seq] of PERSON) {
+    it(`is true for ${name}`, () => {
+      expect(isPersonInput(seq)).toBe(true);
+    });
+  }
+
+  it('leaves stripTerminalReplies as it was: mouse reports still count for the gate (#1473)', () => {
+    expect(stripTerminalReplies(`${ESC}[<0;10;5M`)).toBe(`${ESC}[<0;10;5M`);
+  });
+
+  it('stripMouseReports removes only mouse reports', () => {
+    expect(stripMouseReports(`a${ESC}[<0;10;5Mb${ESC}[Ac`)).toBe(`ab${ESC}[Ac`);
+    expect(stripMouseReports('plain')).toBe('plain');
   });
 });

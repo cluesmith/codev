@@ -7,6 +7,7 @@
  */
 
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import type { Builder } from '../types.js';
 import { logger, fatal } from '../utils/logger.js';
 import { getTypeColor } from '../utils/display.js';
@@ -16,6 +17,7 @@ import { getConfig } from '../utils/config.js';
 import { TowerClient } from '../lib/tower-client.js';
 import { ShellperClient, DEFAULT_REPLAY_TIMEOUT_MS, type ShellperClientAuth } from '../../terminal/shellper-client.js';
 import { isPipeEndpoint } from '../../terminal/shellper-endpoint.js';
+import { isPersonInput } from '../../terminal/terminal-replies.js';
 import { shellperTransport } from '../../lib/platform/shellper-transport.js';
 import type { DbTerminalSession } from '../servers/tower-types.js';
 import { normalizeWorkspacePath } from '../servers/tower-utils.js';
@@ -170,7 +172,6 @@ export function attachTargetForSession(session: AttachableSessionRow | undefined
 
 const DETACH_KEY = 0x1c; // Ctrl-\
 
-/** What a resize sent through Tower came to. */
 /**
  * Tower's answer to a resize: done; `direct` (why), when Tower holds no mirror of the session to
  * keep in step, so the shellper is resized directly; `refused` (why), when it might.
@@ -178,19 +179,36 @@ const DETACH_KEY = 0x1c; // Ctrl-\
 export type TowerResizeOutcome = 'resized' | { direct: string } | { refused: string };
 /** Resizes an attached session's terminal through Tower. */
 export type TowerResize = (cols: number, rows: number) => Promise<TowerResizeOutcome>;
+/** Tells Tower an attach run has left; rejects with why when Tower did not confirm it. */
+export type TowerRelease = () => Promise<void>;
+
+/** How often typing takes the size again at most: Tower does not see attach's keys (Spec 2202). */
+export const ATTACH_TYPING_TAKE_INTERVAL_MS = 1000;
+/** How long detaching waits for Tower to confirm the attach run left. */
+export const ATTACH_RELEASE_WAIT_MS = 1000;
+
+/**
+ * An id for one attach run (`<pid>-<random>`), by which it holds a terminal's size at Tower
+ * (Spec 2202): 1–64 of `A–Z a–z 0–9 _ -`, as Tower requires.
+ */
+export function attachViewerId(): string {
+  return `${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
+}
 
 /**
  * Resize a terminal through Tower (Spec 2041), so Tower's screen mirror, which the render gate
  * and the Machine Manager's readiness read, follows the size (`PtySession.resize`, #1482). A resize
  * sent to the shellper alone leaves that mirror at the old size, and mail holds from the next turn.
+ * Each one takes the terminal's size for this attach run, `viewer` (Spec 2202): other windows on
+ * the terminal then draw at its size until the person uses one of them.
  * `unreachable` only when the connection was refused: nothing is listening, so there is no
  * mirror to go stale. Anything else Tower says, a timeout included, is a refusal.
  */
-export function resizeThroughTower(client: TowerClient, terminalId: string): TowerResize {
+export function resizeThroughTower(client: TowerClient, terminalId: string, viewer: string): TowerResize {
   return async (cols, rows) => {
     const result = await client.request(`/api/terminals/${encodeURIComponent(terminalId)}/resize`, {
       method: 'POST',
-      body: JSON.stringify({ cols, rows }),
+      body: JSON.stringify({ cols, rows, viewer, kind: 'attach' }),
     });
     if (result.ok) return 'resized';
     if (result.connectionRefused) return { direct: 'Tower is not running' };
@@ -200,23 +218,76 @@ export function resizeThroughTower(client: TowerClient, terminalId: string): Tow
 }
 
 /**
+ * Tell Tower this attach run, `viewer`, has left (Spec 2202), so a size it holds is let go now
+ * rather than when the hold lapses. Nothing listening, or Tower not knowing the terminal (it
+ * ended), leaves nothing held: that is not a failure.
+ */
+export function releaseThroughTower(client: TowerClient, terminalId: string, viewer: string): TowerRelease {
+  return async () => {
+    const result = await client.request(
+      `/api/terminals/${encodeURIComponent(terminalId)}/viewers/${encodeURIComponent(viewer)}`,
+      { method: 'DELETE' },
+      ATTACH_RELEASE_WAIT_MS,
+    );
+    if (result.ok || result.connectionRefused || result.status === 404) return;
+    throw new Error(result.error || `Tower answered ${result.status}`);
+  };
+}
+
+/** The attach client's terminal size, as kept with Tower (Spec 2041, Spec 2202). */
+export interface AttachSizer {
+  /** The terminal window has this size (on start and on every change): take the session's size at it. */
+  resize(cols: number, rows: number): Promise<void>;
+  /** The person typed: take the size again, at most once a second, through Tower only. */
+  typed(cols: number, rows: number): void;
+  /**
+   * Detaching: after every take before it, tell Tower this run has left, waiting at most
+   * {@link ATTACH_RELEASE_WAIT_MS}. Nothing is sent when no take ever reached Tower. No take is
+   * sent after this.
+   */
+  leave(): Promise<void>;
+}
+
+export interface AttachSizerOptions {
+  release?: TowerRelease;
+  clock?: () => number;
+}
+
+/**
  * The attach client's resize: through Tower when the caller gives a way to, else straight to
  * the shellper. When Tower holds no mirror of the session (Tower not running, or the session
  * unknown to it) it resizes the shellper directly, and says so once; when Tower refuses, it
  * prints the error once and leaves the size as Tower has it, never resizing the shellper behind
- * Tower's back. Resizes run in order.
+ * Tower's back. Takes and the release run in order.
  */
-export function attachResizer(direct: (cols: number, rows: number) => void, throughTower?: TowerResize): (cols: number, rows: number) => Promise<void> {
-  if (!throughTower) return async (cols, rows) => direct(cols, rows);
+export function attachResizer(
+  direct: (cols: number, rows: number) => void,
+  throughTower?: TowerResize,
+  options: AttachSizerOptions = {},
+): AttachSizer {
+  const clock = options.clock ?? Date.now;
   let toldDirect = false;
   let toldRefused = false;
+  let left = false;
+  /** Whether Tower may hold this run as the size's holder: any take it did not answer as `direct`. */
+  let reachedTower = false;
+  /** Whether Tower answered the latest take as not holding the session. */
+  let towerLacksSession = false;
+  let lastTypedTake = Number.NEGATIVE_INFINITY;
   let queue: Promise<void> = Promise.resolve();
-  return (cols, rows) => {
+
+  /** One take through Tower; `typed` takes never resize the shellper directly. */
+  const take = (cols: number, rows: number, typed: boolean): Promise<void> => {
     queue = queue.then(async () => {
+      if (!throughTower) return;
       // A call that throws is a refusal too: it may have reached Tower.
       const outcome = await throughTower(cols, rows).catch((err: unknown): TowerResizeOutcome => ({ refused: err instanceof Error ? err.message : String(err) }));
+      towerLacksSession = outcome !== 'resized' && 'direct' in outcome;
+      if (!towerLacksSession) reachedTower = true;
       if (outcome === 'resized') return;
       if ('direct' in outcome) {
+        // A typed take is at the size the window already has: nothing to resize.
+        if (typed) return;
         direct(cols, rows);
         if (!toldDirect) logger.warn(`${outcome.direct}, so this terminal resized the session directly`);
         toldDirect = true;
@@ -227,6 +298,46 @@ export function attachResizer(direct: (cols: number, rows: number) => void, thro
     });
     return queue;
   };
+
+  return {
+    resize(cols, rows) {
+      if (left) return queue;
+      if (!throughTower) {
+        direct(cols, rows);
+        return queue;
+      }
+      return take(cols, rows, false);
+    },
+    typed(cols, rows) {
+      // Without Tower, or with a Tower that does not hold the session, there is no size to take.
+      if (left || !throughTower || towerLacksSession) return;
+      const now = clock();
+      if (now - lastTypedTake < ATTACH_TYPING_TAKE_INTERVAL_MS) return;
+      lastTypedTake = now;
+      void take(cols, rows, true);
+    },
+    async leave() {
+      if (left) return;
+      left = true;
+      const release = options.release;
+      if (!release) return;
+      const released = queue.then(async () => {
+        if (!reachedTower) return 'not-needed';
+        await release();
+        return 'released';
+      }).catch((err: unknown) => (err instanceof Error ? err.message : String(err)));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<string>((resolve) => {
+        timer = setTimeout(() => resolve(`no answer within ${ATTACH_RELEASE_WAIT_MS} ms`), ATTACH_RELEASE_WAIT_MS);
+        timer.unref?.();
+      });
+      const outcome = await Promise.race([released, timedOut]);
+      clearTimeout(timer);
+      if (outcome !== 'released' && outcome !== 'not-needed') {
+        logger.warn(`Tower was not told this terminal left (${outcome}); the size it held is let go within 10 minutes`);
+      }
+    },
+  };
 }
 
 /**
@@ -234,14 +345,16 @@ export function attachResizer(direct: (cols: number, rows: number) => void, thro
  *
  * Connects as a 'terminal' client, enters raw mode, pipes stdin/stdout,
  * handles SIGWINCH for resize, and detaches on Ctrl-\. Given `resize`, it resizes through Tower
- * ({@link attachResizer}).
+ * ({@link attachResizer}), taking the terminal's size on start, on every window resize and when
+ * the person types; given `release` too, it tells Tower it left before it exits (Spec 2202).
  */
 export async function attachTerminal(
   socketPath: string,
   auth: ShellperClientAuth | null = null,
-  options: { resize?: TowerResize } = {},
+  options: { resize?: TowerResize; release?: TowerRelease } = {},
 ): Promise<void> {
   const client = new ShellperClient(socketPath, 'terminal', auth);
+  const sizer = attachResizer((cols, rows) => client.resize(cols, rows), options.resize, { release: options.release });
 
   // Track terminal state for cleanup
   let rawModeEnabled = false;
@@ -287,50 +400,60 @@ export async function attachTerminal(
       process.stdout.write(buf);
     });
 
-    // Handle PTY exit
-    client.on('exit', () => {
+    // Resize on terminal size change: through Tower when given a way to (attachResizer).
+    const onResize = () => {
+      if (process.stdout.columns && process.stdout.rows) {
+        void sizer.resize(process.stdout.columns, process.stdout.rows);
+      }
+    };
+
+    /**
+     * Leave once, whichever way: restore the terminal, say why, tell Tower this run left (at most
+     * a second, so a dead Tower cannot hold up the detach), then exit.
+     */
+    let leaving = false;
+    const leave = async (code: number, say: () => void): Promise<void> => {
+      if (leaving) return;
+      leaving = true;
+      process.stdout.removeListener('resize', onResize);
       cleanup();
       process.removeListener('exit', restoreTerminal);
-      logger.info('Session ended.');
-      process.exit(0);
+      say();
+      await sizer.leave();
+      process.exit(code);
+    };
+
+    // Handle PTY exit
+    client.on('exit', () => {
+      void leave(0, () => logger.info('Session ended.'));
     });
 
     // Handle connection close
     client.on('close', () => {
-      cleanup();
-      process.removeListener('exit', restoreTerminal);
-      logger.info('Connection closed.');
-      process.exit(0);
+      void leave(0, () => logger.info('Connection closed.'));
     });
 
     // Handle connection error
     client.on('error', (err: Error) => {
-      cleanup();
-      process.removeListener('exit', restoreTerminal);
-      logger.error(`Connection error: ${err.message}`);
-      process.exit(1);
+      void leave(1, () => logger.error(`Connection error: ${err.message}`));
     });
 
     // Pipe stdin to shellper as DATA frames
     process.stdin.on('data', (chunk: Buffer) => {
+      if (leaving) return;
       // Check for detach key (Ctrl-\)
       if (chunk.length === 1 && chunk[0] === DETACH_KEY) {
-        cleanup();
-        process.removeListener('exit', restoreTerminal);
-        logger.info('Detached.');
-        process.exit(0);
+        void leave(0, () => logger.info('Detached.'));
         return;
       }
       client.write(chunk);
+      // Tower does not see these keys, so typing takes the size from here (Spec 2202); a reply
+      // the terminal sent by itself, or a mouse report, is not the person typing.
+      if (process.stdout.columns && process.stdout.rows && isPersonInput(chunk.toString('utf8'))) {
+        sizer.typed(process.stdout.columns, process.stdout.rows);
+      }
     });
 
-    // Resize on terminal size change: through Tower when given a way to (attachResizer).
-    const resize = attachResizer((cols, rows) => client.resize(cols, rows), options.resize);
-    const onResize = () => {
-      if (process.stdout.columns && process.stdout.rows) {
-        void resize(process.stdout.columns, process.stdout.rows);
-      }
-    };
     process.stdout.on('resize', onResize);
 
     // Send initial resize to match local terminal
@@ -396,9 +519,18 @@ export async function attach(options: AttachOptions): Promise<void> {
   }
 
   try {
-    // Resized through Tower, so the render gate's mirror of the builder's screen follows (Spec 2041).
-    const resize = builder.terminalId ? resizeThroughTower(new TowerClient(), builder.terminalId) : undefined;
-    await attachTerminal(target.endpoint, target.auth, { resize });
+    // Resized through Tower, so the render gate's mirror of the builder's screen follows (Spec 2041),
+    // as a holder of the size Tower can name and let go of when this run leaves (Spec 2202).
+    let tower: { resize: TowerResize; release: TowerRelease } | undefined;
+    if (builder.terminalId) {
+      const client = new TowerClient();
+      const viewer = attachViewerId();
+      tower = {
+        resize: resizeThroughTower(client, builder.terminalId, viewer),
+        release: releaseThroughTower(client, builder.terminalId, viewer),
+      };
+    }
+    await attachTerminal(target.endpoint, target.auth, tower ?? {});
   } catch (err) {
     fatal(`Failed to attach to builder ${builder.id}: ${(err as Error).message}`);
   }

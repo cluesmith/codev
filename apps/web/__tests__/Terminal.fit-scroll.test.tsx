@@ -60,6 +60,8 @@ vi.mock('@xterm/xterm', () => {
     attachCustomKeyEventHandler = vi.fn();
     cols = 80;
     rows = 24;
+    // Spec 2202: the layout reads and sets the font size (a real xterm always has options).
+    options = { fontSize: 13, scrollback: 50000 };
     buffer = {
       active: {
         type: 'normal',

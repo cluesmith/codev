@@ -240,8 +240,8 @@ test.describe("Spec 2041 — test 25: Tower's URLs work as before", () => {
       await expect(page.locator('.codev-mm-pane__status')).toHaveText(LIVE, { timeout: 30_000 });
       const terminalId = await machineManagerTerminalId(page);
       expect(terminalId).not.toBeNull();
-      // From the page's directory, never appended to `index.html`.
-      const socket = resolved(page, `./ws/terminal/${terminalId}`).replace(/^http:/, 'ws:');
+      // From the page's directory, never appended to `index.html` (`kind` names the window, Spec 2202).
+      const socket = resolved(page, `./ws/terminal/${terminalId}?kind=dashboard`).replace(/^http:/, 'ws:');
       expect(socket).not.toContain('index.html');
       await expect.poll(() => sockets.urls.slice(urlsBefore)).toContain(socket);
       await expect.poll(() => sockets.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub machine manager');

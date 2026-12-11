@@ -22,11 +22,16 @@ async function client(): Promise<APIRequestContext> {
  * return the shell's tab id.
  */
 export async function startWorkspace(workspaceUrl: string): Promise<string> {
+  return (await startShell(workspaceUrl)).id;
+}
+
+/** {@link startWorkspace}, also returning the shell's terminal id (Tower's `/api/terminals/:id`). */
+export async function startShell(workspaceUrl: string): Promise<{ id: string; terminalId: string }> {
   const response = await (await client()).post(`${workspaceUrl}api/tabs/shell`, { data: {} });
   expect(response.ok(), `opening a shell in ${workspaceUrl}: ${response.status()} ${await response.text()}`).toBe(true);
-  const { id } = await response.json() as { id: string };
+  const { id, terminalId } = await response.json() as { id: string; terminalId: string };
   opened.push({ workspaceUrl, id });
-  return id;
+  return { id, terminalId };
 }
 
 /** Close every shell {@link startWorkspace} opened. */
