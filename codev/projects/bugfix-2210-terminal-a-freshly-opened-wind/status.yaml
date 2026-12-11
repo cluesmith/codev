@@ -1,7 +1,7 @@
 id: bugfix-2210
 title: terminal-a-freshly-opened-wind
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-11T15:31:13.378Z'
-updated_at: '2026-12-11T18:52:56.292Z'
+updated_at: '2026-12-11T18:53:01.938Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
