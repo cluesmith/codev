@@ -50,6 +50,9 @@
  *     `/api/send`, every cron notification, every backstop drain. It takes this lock as a
  *     LEAF inside its own per-agent serializer, via `submitMessagePaced`.
  *
+ * Spec 2141 adds a third kind of holder, {@link holdSessionToRead}: a line typed in the conversation
+ * view, and the view's own keys (Stop, Press Enter, Clear it). See "The line holder" below.
+ *
  * These stay deliberately uncovered:
  *
  *   - `POST /api/terminals/:id/write` — a raw passthrough with no Enter semantics of its own.
@@ -86,7 +89,8 @@
  *
  * The lock is a leaf around the WRITE only, never the gate classify. `--interrupt` is the
  * human's escape hatch for a wedged agent; making it queue behind a screen classification
- * would be a real regression for the one action that must always get through.
+ * would be a real regression for the one action that must always get through. The line holder
+ * below is the one exception, and bounded.
  *
  * ### Asymmetric acquisition: deliveries decline, operators wait
  *
@@ -142,6 +146,27 @@
  * degraded write whose callback declines to write anything (the delayed `^C` re-checks
  * liveness inside the lock) bumps nothing, because there is nothing for a delivery to have
  * been raced by.
+ *
+ * ### The line holder (Spec 2141, R8.6 and detail 7)
+ *
+ * A line from the conversation view is written only into Claude Code's input box seen EMPTY, and
+ * the look and the write must be one step: a box read before the lock and written after it could
+ * have filled in between (a delivery, a keystroke at the terminal). So {@link holdSessionToRead}
+ * holds the lock while its caller reads the screen, and alone of the writers it reads the screen
+ * under the lock. That is safe only because it is bounded: it waits at most `waitMs` (2 s) for what
+ * is ahead and then answers `busy` without running, and its caller looks for a settled screen for at
+ * most 1 s and writes a line in under 0.8 s, so it holds the lock under 2 s.
+ *
+ * Against the other writers:
+ *
+ *   - a delivery behind it declines, as behind any submission ({@link trySubmitToSession});
+ *   - an operator behind a `'line'` holder waits under its own unchanged ceiling: a line is not
+ *     counted in {@link pendingOperators}, so the ceiling may pass it as it may a delivery, and
+ *     `--interrupt` and Stop always get through. With the hold bounded under the ceiling that
+ *     happens only if the bound breaks, and the line's own {@link watchBypasses} then says so;
+ *   - the view's keys hold as `'operator'`: counted, so another operator waits for them in full;
+ *   - the holder itself never writes past anything: on expiry it runs nothing, and its link in the
+ *     chain still waits for what it waited for, so nothing behind it is let past either.
  */
 
 /**
@@ -166,9 +191,10 @@ const realClock: SubmitClock = {
  * What kind of writer a submission is (Issue #1365, codex review).
  *
  * Load-bearing for the wait ceiling: the ceiling may only ever let a writer bypass a
- * DELIVERY write, never another operator. See {@link SubmitOptions.waitCeilingMs}.
+ * DELIVERY write or a LINE, never another operator. See {@link SubmitOptions.waitCeilingMs}.
+ * `'line'` is a line typed in the conversation view ({@link holdSessionToRead}, Spec 2141).
  */
-export type SubmissionKind = 'operator' | 'delivery-write';
+export type SubmissionKind = 'operator' | 'delivery-write' | 'line';
 
 /** Options for an operator submission that must not wait unboundedly (Issue #1365). */
 export interface SubmitOptions {
@@ -373,11 +399,6 @@ export function submitToSession(
   const behindOperator = (pendingOperators.get(sessionId) ?? 0) > 0;
   const bounded = contended && ceilingMs !== undefined && ceilingMs >= 0 && !behindOperator;
 
-  // Count ourselves only AFTER the check above, so we do not read our own presence as a
-  // reason to block, and BEFORE any await, so a later operator sees us while we are queued.
-  const kind = options.kind ?? 'operator';
-  if (kind === 'operator') pendingOperators.set(sessionId, (pendingOperators.get(sessionId) ?? 0) + 1);
-
   const current = (async () => {
     let bypassed = false;
     if (bounded) {
@@ -423,34 +444,116 @@ export function submitToSession(
         () => undefined,
       );
 
+  // Count ourselves only AFTER the `behindOperator` check above, so we do not read our own presence
+  // as a reason to block, and BEFORE any await, so a later operator sees us while we are queued
+  // (the body above has not yet passed its first await).
+  if ((options.kind ?? 'operator') === 'operator') claimOperator(sessionId, current);
+  joinChain(sessionId, tail);
+
+  return current;
+}
+
+/**
+ * Count an operator submission in {@link pendingOperators} from now until `done` settles. Released
+ * as soon as ITS write is done — a later operator may then be bypass-eligible again if only
+ * deliveries (or lines) remain ahead of it.
+ */
+function claimOperator(sessionId: string, done: Promise<unknown>): void {
+  pendingOperators.set(sessionId, (pendingOperators.get(sessionId) ?? 0) + 1);
+  void done.then(
+    () => undefined,
+    () => undefined,
+  ).then(() => {
+    const remaining = (pendingOperators.get(sessionId) ?? 1) - 1;
+    if (remaining > 0) pendingOperators.set(sessionId, remaining);
+    else pendingOperators.delete(sessionId);
+  });
+}
+
+/**
+ * Make `tail` the session's chain: the next submission waits for it. The entry is dropped once this
+ * is the last submission in flight, so the map does not accumulate one promise per session for the
+ * life of the process.
+ *
+ * The tail must swallow both outcomes, so this bookkeeping branch can never raise an unhandled
+ * rejection for a failed write — the rejection surfaces only through the caller's own promise.
+ */
+function joinChain(sessionId: string, tail: Promise<void>): void {
   chains.set(sessionId, tail);
-
-  // Release our operator claim as soon as OUR write is done — a later operator may then be
-  // bypass-eligible again if only deliveries remain ahead of it.
-  if (kind === 'operator') {
-    void current.then(
-      () => undefined,
-      () => undefined,
-    ).then(() => {
-      const remaining = (pendingOperators.get(sessionId) ?? 1) - 1;
-      if (remaining > 0) pendingOperators.set(sessionId, remaining);
-      else pendingOperators.delete(sessionId);
-    });
-  }
-
-  // Drop the entry once this is the last submission in flight, so the map does
-  // not accumulate one promise per session for the life of the process.
-  //
-  // The tail already swallows both outcomes, so this bookkeeping branch can never
-  // raise an unhandled rejection for a failed write — the rejection surfaces only
-  // through the returned `current`.
   void tail.then(() => {
     if (chains.get(sessionId) === tail) chains.delete(sessionId);
     // The session may now be quiescent — try to drop its degraded-write count too. Refused
     // while a watch is open; that watch's release re-tries, so the second one wins.
     evictBypassCountIfIdle(sessionId);
   });
+}
 
+/**
+ * How long the conversation view's line and keys wait for the terminal's lock before answering
+ * `busy` (Spec 2141, R8.6, detail 7).
+ */
+export const LINE_LOCK_WAIT_MS = 2000;
+
+/** The kinds of {@link holdSessionToRead}: a line from the view, or one of the view's keys. */
+export type HoldKind = Extract<SubmissionKind, 'line' | 'operator'>;
+
+/** Options for {@link holdSessionToRead}. */
+export interface HoldOptions {
+  /** The longest wait for what is ahead in the chain, operators included; then `busy`. */
+  waitMs: number;
+  /** Injectable sleeper; real timers by default. */
+  clock?: SubmitClock;
+}
+
+/** What a {@link holdSessionToRead} came to: its hold ran, or it waited `waitMs` in vain and ran nothing. */
+export type HoldOutcome<T> = { status: 'held'; value: T } | { status: 'busy' };
+
+/**
+ * Hold the session's submission lock while `hold` reads the screen and writes (Spec 2141, R8.6,
+ * detail 7): "The line holder" in the header.
+ *
+ * Joins the chain at once, so a delivery arriving after this call declines and an operator waits.
+ * Waits at most `options.waitMs` for what is ahead, operators included. On expiry it runs nothing
+ * and answers `busy`, and its link still follows what it waited for, so no later writer is let past
+ * either. Otherwise it runs `hold` and releases the lock when that settles; a `hold` that throws
+ * rejects the returned promise and still releases.
+ *
+ * `kind` `'line'` is not counted as an operator (an operator's ceiling may pass it); `'operator'`
+ * is (another operator waits for it in full). A caller writing under the hold opens
+ * {@link watchBypasses} across its write, to learn whether an operator passed it.
+ */
+export function holdSessionToRead<T>(
+  sessionId: string,
+  kind: HoldKind,
+  hold: () => T | Promise<T>,
+  options: HoldOptions,
+): Promise<HoldOutcome<T>> {
+  const clock = options.clock ?? realClock;
+  const contended = chains.has(sessionId);
+  const previousSettled = (chains.get(sessionId) ?? Promise.resolve()).then(
+    () => undefined,
+    () => undefined,
+  );
+
+  const current = (async (): Promise<HoldOutcome<T>> => {
+    if (contended) {
+      const winner = await Promise.race([previousSettled, clock.sleep(options.waitMs).then(() => CEILING_EXPIRED)]);
+      if (winner === CEILING_EXPIRED) return { status: 'busy' };
+    } else {
+      // Even uncontended, `hold` starts only after this call has joined the chain below, so
+      // nothing it does can find the lock free.
+      await previousSettled;
+    }
+    return { status: 'held', value: await hold() };
+  })();
+
+  if (kind === 'operator') claimOperator(sessionId, current);
+  // Both what was ahead and this hold: on expiry, what this waited for is still running, and a third
+  // writer must not be released by this one's early answer.
+  joinChain(
+    sessionId,
+    Promise.all([previousSettled, current.then(() => undefined, () => undefined)]).then(() => undefined),
+  );
   return current;
 }
 

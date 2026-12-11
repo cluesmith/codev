@@ -22,6 +22,19 @@ export {
 } from './websocket.js';
 
 export {
+  LINE_MAX_BYTES,
+  cleanLine,
+  type CleanedLine,
+  type LinePayload,
+  type LineStatus,
+  type LineResultPayload,
+  type InputKey,
+  type KeyPayload,
+  type KeyStatus,
+  type KeyResultPayload,
+} from './conversation-input.js';
+
+export {
   type MachineManagerStateName,
   type MachineManagerState,
   type MachineManagerAction,

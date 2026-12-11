@@ -1,0 +1,383 @@
+/**
+ * A settled reading of Claude Code's box (Spec 2141, detail 8 and 9; SC2.19), over Claude Code's own
+ * recorded output: step 1's six captures and phase 1's five, read after every byte through each stretch
+ * where the cursor is shown (`replay.ts`).
+ *
+ * Ground truth, from the captures themselves:
+ *   - what was written into the box: the turn's prompt, a queued line, a delivered message, a draft. A
+ *     reading of the box's text is always one of those, or the start of one (never a half-drawn mix);
+ *   - the box's timeline phase 1 recorded from its script's own keys: where it held text, no reading
+ *     says empty; where it was empty, none says text or no box;
+ *   - the turn's served states and the Esc: an empty box reads working while the turn runs, and not
+ *     once the Esc has stopped it;
+ *   - the permission capture's dialog, and the first-run and account-dialog recordings: no box, named.
+ */
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { firstRunGateDetail, type FirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
+import { SessionScreen } from '../../../../../terminal/session-screen.js';
+import { INPUT_SETTLE_BEFORE_WRITE_MS } from '../../../mailbox-delivery.js';
+import { CAPTURE_NAMES, loadCapture, type Capture, type Expected } from '../../live/__tests__/harness.js';
+import {
+  BOX_LOOK_INTERVAL_MS,
+  BOX_LOOK_MS,
+  lookForSettledBox,
+  readBox,
+  type BoxClock,
+  type BoxReading,
+  type SettledBox,
+} from '../composer.js';
+import { replayReadings, type Reading } from './replay.js';
+
+/** Phase 1's captures (Claude Code 2.1.345), each with the box's timeline. */
+const STEP2_CAPTURES = ['stop-early', 'stop-text', 'stop-text-40', 'stop-queued', 'draft-while-working'] as const;
+const ALL_CAPTURES = [...CAPTURE_NAMES, ...STEP2_CAPTURES];
+
+/** The capture script's pauses after two of its keys (`scripts/claude-live-captures.mts`). */
+const DRAFT_HELD_MS = 4000;
+const AFTER_CLEARING_DRAFT_MS = 2000;
+
+/**
+ * How far the timeline's times may run ahead of the frames' (measured: the prompt typed noted at 2 ms,
+ * its echo in the frames at 8 ms). A timeline entry is trusted from this long after its time.
+ */
+const TIMELINE_SKEW_MS = 50;
+
+/** How long before the Stop hook's `idle` Claude Code may already have taken its working signs down. */
+const IDLE_REPORTED_LATE_MS = 200;
+/** How long after an Esc Claude Code may still show itself working (measured: about 100 ms). */
+const ESC_TAKES_EFFECT_MS = 300;
+
+const replays = new Map<string, { capture: Capture; readings: Reading[] }>();
+function replayed(name: string): { capture: Capture; readings: Reading[] } {
+  let run = replays.get(name);
+  if (run === undefined) {
+    const capture = loadCapture(name);
+    run = { capture, readings: replayReadings(capture) };
+    replays.set(name, run);
+  }
+  return run;
+}
+
+const settled = (readings: readonly Reading[]): Array<Reading & { reading: SettledBox }> =>
+  readings.filter((r): r is Reading & { reading: SettledBox } => r.reading.settled);
+
+/** White space of every kind as one space: the box wraps a line onto rows, and draws no-break spaces. */
+const words = (text: string): string => text.replace(/[\s ]+/gu, ' ').trim();
+
+/** Everything written into the box during the capture: its prompts, and a draft that was cleared. */
+function typedTexts(expected: Expected): string[] {
+  const texts = [expected.prompt, expected.queuedLine, expected.draft, ...expected.blocks.filter(b => b.kind === 'prompt').map(b => b.text)];
+  return texts.filter((text): text is string => typeof text === 'string' && text !== '').map(words);
+}
+
+/** How long after a timeline entry its box state is known to hold: until the capture script's next key. */
+function knownUntil(entry: NonNullable<Expected['box']>[number], expected: Expected): number {
+  const escapeAt = expected.escapeAt ?? null;
+  switch (entry.after) {
+    case 'typing the prompt':
+      return expected.enterAt;
+    case 'typing the draft':
+      return entry.t + DRAFT_HELD_MS;
+    case 'Ctrl+U':
+      return entry.t + AFTER_CLEARING_DRAFT_MS;
+    case 'Enter on the line':
+      return escapeAt !== null && escapeAt > entry.t ? escapeAt : expected.endAt;
+    case 'clearing the box':
+      return expected.endAt;
+    default:
+      // 'start', 'typing a line', 'Esc': the script's next key follows at once, so no span is known.
+      return entry.t;
+  }
+}
+
+/** The readings that show the screen from `from` until `until`: the state at `from`, and every reading after it. */
+function readingsBetween(readings: readonly Reading[], from: number, until: number): Reading[] {
+  const atStart = readings.filter(r => r.t <= from).at(-1);
+  const after = readings.filter(r => r.t > from && r.t < until);
+  return atStart === undefined ? after : [atStart, ...after];
+}
+
+/** Where the served states and the Esc say a turn runs: from each `working` to the next `idle`, or the Esc. */
+function workingWindows(expected: Expected): Array<[number, number]> {
+  const windows: Array<[number, number]> = [];
+  const escapeAt = expected.escapeAt ?? null;
+  let from: number | null = null;
+  for (const state of expected.states) {
+    if (state.activity !== 'idle' && from === null) from = state.t;
+    if (state.activity === 'idle' && from !== null) {
+      windows.push([from, state.t - IDLE_REPORTED_LATE_MS]);
+      from = null;
+    }
+  }
+  if (from !== null) windows.push([from, escapeAt !== null && escapeAt > from ? escapeAt : expected.endAt]);
+  return windows.map(([start, end]): [number, number] => [start, escapeAt !== null && escapeAt > start ? Math.min(end, escapeAt) : end]);
+}
+
+describe.each(ALL_CAPTURES)('the box over the %s capture, read after every byte', name => {
+  it('settles often, and never reads "no box" on a half-drawn screen (only on the permission dialog)', () => {
+    const { readings } = replayed(name);
+    const reads = settled(readings);
+    expect(reads.length).toBeGreaterThan(50);
+    expect(reads.filter(r => r.fine).length).toBeGreaterThan(50);
+    for (const { t, reading } of reads) {
+      if (reading.box !== 'none') continue;
+      // A line is refused on `none`. The only one in these recordings is the permission dialog.
+      expect({ name, t, reading }).toMatchObject({ name: 'permission', reading: { ask: true, working: true, screen: null } });
+    }
+  });
+
+  it('reads as the box\'s text only what was written into the box, or the start of it', () => {
+    const { capture, readings } = replayed(name);
+    const typed = typedTexts(capture.expected);
+    const texts = settled(readings).flatMap(r => (r.reading.box === 'text' ? [r.reading.text] : []));
+    expect(texts.length).toBeGreaterThan(0);
+    for (const text of texts) {
+      expect(words(text)).not.toBe('');
+      expect({ text, matches: typed.some(whole => whole.startsWith(words(text))) }).toEqual({ text, matches: true });
+    }
+  });
+
+  it('reads Claude Code working on an empty box while its turn runs', () => {
+    const { capture, readings } = replayed(name);
+    const windows = workingWindows(capture.expected);
+    expect(windows.length).toBeGreaterThan(0);
+    for (const [from, until] of windows) {
+      const reads = settled(readingsBetween(readings, from, until)).filter(r => r.reading.box !== 'text');
+      expect(reads.length).toBeGreaterThan(0);
+      for (const { t, reading } of reads) expect({ t, working: reading.working }).toEqual({ t, working: true });
+    }
+  });
+});
+
+describe.each(STEP2_CAPTURES)('the box over the %s capture, against its timeline', name => {
+  it('never reads empty while the box holds text, nor text or no box while it is empty', () => {
+    const { capture, readings } = replayed(name);
+    const timeline = capture.expected.box ?? [];
+    expect(timeline.length).toBeGreaterThan(1);
+    const spans = timeline.filter(entry => knownUntil(entry, capture.expected) > entry.t + TIMELINE_SKEW_MS);
+    expect(spans.length).toBeGreaterThan(0);
+    for (const entry of spans) {
+      const reads = settled(readingsBetween(readings, entry.t + TIMELINE_SKEW_MS, knownUntil(entry, capture.expected)));
+      // At least the screen as it stood then: each entry was noted at a quiet moment.
+      expect({ after: entry.after, t: entry.t, checked: reads.length > 0 }).toEqual({ after: entry.after, t: entry.t, checked: true });
+      for (const { t, reading } of reads) {
+        expect({ t, after: entry.after, box: reading.box }).toEqual({ t, after: entry.after, box: entry.box });
+      }
+    }
+  });
+
+  it('reads Claude Code not working once an Esc has taken effect', () => {
+    const { capture, readings } = replayed(name);
+    const escapeAt = capture.expected.escapeAt ?? null;
+    if (escapeAt === null) return;
+    const reads = settled(readingsBetween(readings, escapeAt + ESC_TAKES_EFFECT_MS, capture.expected.endAt));
+    expect(reads.length).toBeGreaterThan(0);
+    for (const { t, reading } of reads) expect({ t, working: reading.working }).toEqual({ t, working: false });
+  });
+});
+
+describe('the permission capture: the ask\'s dialog (detail 9)', () => {
+  it('reads no box, an ask, and working, though Claude Code leaves the cursor hidden under the dialog', () => {
+    const { readings } = replayed('permission');
+    const dialog = settled(readings).filter(r => r.reading.box === 'none');
+    expect(dialog.length).toBeGreaterThan(0);
+    for (const { reading } of dialog) expect(reading).toEqual({ settled: true, box: 'none', working: true, screen: null, ask: true });
+    expect(dialog.every(r => !r.fine)).toBe(true);
+  });
+
+  it('never reads a box under the dialog', () => {
+    const { readings } = replayed('permission');
+    const firstDialog = settled(readings).find(r => r.reading.box === 'none');
+    const lastDialog = settled(readings).filter(r => r.reading.box === 'none').at(-1);
+    expect(firstDialog && lastDialog).toBeTruthy();
+    const under = readings.filter(r => r.t >= firstDialog!.t && r.t <= lastDialog!.t);
+    for (const { t, reading } of under) {
+      expect({ t, box: reading.settled ? reading.box : 'unsettled' }).not.toMatchObject({ box: expect.stringMatching(/^(?:empty|text)$/) });
+    }
+  });
+});
+
+/** A mirror showing `raw` at `cols`×`rows`, parsed. */
+async function showing(raw: string, cols: number, rows: number): Promise<{ gateScreen: SessionScreen; lastInputAt: number }> {
+  const screen = new SessionScreen(cols, rows);
+  screen.feed(raw);
+  await screen.read();
+  return { gateScreen: screen, lastInputAt: 0 };
+}
+
+const FIXTURES = join(import.meta.dirname, '..', '..', '..', '..', '__tests__', 'fixtures');
+const fixture = (dir: string, file: string): string => readFileSync(join(FIXTURES, dir, file), 'utf8');
+/** The size a fixture was recorded at: `-<cols>x<rows>` in its name, else 110x32 (the first-run set's). */
+function recordedSize(file: string): [number, number] {
+  const size = /-(\d+)x(\d+)\./.exec(file);
+  return size ? [Number(size[1]), Number(size[2])] : [110, 32];
+}
+
+const FIRST_RUN: Record<string, FirstRunScreen> = {
+  'claude-folder-trust.txt': 'folder-trust',
+  'claude-folder-trust-80x24.txt': 'folder-trust',
+  'claude-onboarding.txt': 'onboarding',
+  'claude-onboarding-80x24.txt': 'onboarding',
+  'claude-bypass-permissions-warning.txt': 'bypass-permissions-warning',
+  'claude-bypass-permissions-warning-80x24.txt': 'bypass-permissions-warning',
+  'claude-sign-in.txt': 'sign-in',
+  'claude-sign-in-80x24.txt': 'sign-in',
+};
+
+describe("C2's screens: those only a person answers read no box, named", () => {
+  it.each(Object.entries(FIRST_RUN))('%s reads no box, named as %s, not working', async (file, screen) => {
+    const [cols, rows] = recordedSize(file);
+    const session = await showing(fixture('first-run', file), cols, rows);
+    expect(readBox(session, 1e12)).toEqual({ settled: true, box: 'none', working: false, screen: firstRunGateDetail(screen), ask: false });
+  });
+
+  it.each(['claude-account-dialog-98x46.txt', 'claude-account-dialog-168x83.txt'])('%s reads no box, the account dialog', async file => {
+    const [cols, rows] = recordedSize(file);
+    const session = await showing(fixture('dialogs', file), cols, rows);
+    expect(readBox(session, 1e12)).toEqual({ settled: true, box: 'none', working: false, screen: 'dialog:account', ask: false });
+  });
+
+  it.each([
+    ['first-run', 'claude-quoted-trust.written.negative.txt'],
+    ['first-run', 'claude-signed-out-composer.negative.txt'],
+    ['dialogs', 'claude-account-dialog-quoted-168x83.negative.txt'],
+  ])('a screen that only quotes one (%s/%s) is never named', async (dir, file) => {
+    const [cols, rows] = recordedSize(file);
+    const reading = readBox(await showing(fixture(dir, file), cols, rows), 1e12);
+    expect(reading.settled && reading.box === 'none' ? reading.screen : null).toBeNull();
+  });
+});
+
+describe('readBox: what makes a reading settled (detail 8)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** The end of the stop-text capture: an idle Claude Code, its box empty, the cursor shown. */
+  async function idleBox(): Promise<{ gateScreen: SessionScreen; lastInputAt: number }> {
+    const capture = loadCapture('stop-text');
+    return showing(capture.prelude + capture.frames.map(f => f.d).join(''), capture.cols, capture.rows);
+  }
+
+  it('the idle box reads empty and not working', async () => {
+    expect(readBox(await idleBox(), 1e12)).toEqual({ settled: true, box: 'empty', working: false });
+  });
+
+  it('no mirror: no-screen', () => {
+    expect(readBox({ gateScreen: null, lastInputAt: 0 }, 1e12)).toEqual({ settled: false, why: 'no-screen' });
+  });
+
+  it('output fed but not yet parsed: unparsed', async () => {
+    const session = await idleBox();
+    session.gateScreen.feed('x');
+    expect(readBox(session, 1e12)).toEqual({ settled: false, why: 'unparsed' });
+    await session.gateScreen.read();
+    expect(readBox(session, 1e12).settled).toBe(true);
+  });
+
+  it('input within the delivery gate\'s settle: input; from the settle on: settled', async () => {
+    const session = await idleBox();
+    session.lastInputAt = 5_000;
+    expect(readBox(session, 5_000 + INPUT_SETTLE_BEFORE_WRITE_MS - 1)).toEqual({ settled: false, why: 'input' });
+    expect(readBox(session, 5_000 + INPUT_SETTLE_BEFORE_WRITE_MS)).toMatchObject({ settled: true, box: 'empty' });
+    session.lastInputAt = Number.NaN;
+    expect(readBox(session, 1e12)).toEqual({ settled: false, why: 'input' });
+  });
+
+  it('the cursor hidden over a box: drawing, until Claude Code shows it again', async () => {
+    const session = await idleBox();
+    session.gateScreen.feed('\x1b[?25l');
+    await session.gateScreen.read();
+    expect(readBox(session, 1e12)).toEqual({ settled: false, why: 'drawing' });
+    session.gateScreen.feed('\x1b[?25h');
+    await session.gateScreen.read();
+    expect(readBox(session, 1e12)).toMatchObject({ settled: true, box: 'empty' });
+  });
+
+  it('a draft in the box: its text, marker and indent off', () => {
+    const { readings } = replayed('draft-while-working');
+    const drafts = settled(readings).flatMap(r => (r.reading.box === 'text' ? [r.reading.text] : []));
+    expect(drafts).toContain('A draft line that is not sent yet');
+  });
+});
+
+describe('lookForSettledBox (C1)', () => {
+  /** A clock that moves only when slept on, recording what happened in order. */
+  function fakeClock(start: number, events: string[]): BoxClock & { at(): number } {
+    let now = start;
+    return {
+      now: () => now,
+      at: () => now,
+      sleep: async (ms: number) => {
+        events.push(`sleep ${ms}`);
+        now += ms;
+      },
+    };
+  }
+
+  it('acts on the first settled reading, at once, and answers its value', async () => {
+    const session = await (async () => {
+      const capture = loadCapture('stop-text');
+      return showing(capture.prelude + capture.frames.map(f => f.d).join(''), capture.cols, capture.rows);
+    })();
+    const events: string[] = [];
+    const act = vi.fn((reading: SettledBox) => reading.box);
+    const outcome = await lookForSettledBox(session, 10_000 + BOX_LOOK_MS, act, fakeClock(10_000, events));
+    expect(outcome).toEqual({ settled: true, value: 'empty' });
+    expect(act).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([]);
+  });
+
+  it('looks again every 50 ms until the box settles, then acts once', async () => {
+    const capture = loadCapture('stop-text');
+    const session = await showing(capture.prelude + capture.frames.map(f => f.d).join(''), capture.cols, capture.rows);
+    session.lastInputAt = 10_000; // a keystroke now: settled 300 ms from now
+    const events: string[] = [];
+    const clock = fakeClock(10_000, events);
+    const act = vi.fn((reading: SettledBox) => {
+      events.push(`act at ${clock.at()}`);
+      return reading.box;
+    });
+    const outcome = await lookForSettledBox(session, 10_000 + BOX_LOOK_MS, act, clock);
+    expect(outcome).toEqual({ settled: true, value: 'empty' });
+    expect(events).toEqual([...Array.from({ length: 6 }, () => `sleep ${BOX_LOOK_INTERVAL_MS}`), 'act at 10300']);
+  });
+
+  it('a box that never settles: no act, and why, after looking until the deadline', async () => {
+    const session = { gateScreen: null, lastInputAt: 0 };
+    const events: string[] = [];
+    const clock = fakeClock(10_000, events);
+    const act = vi.fn();
+    const outcome = await lookForSettledBox(session, 10_000 + BOX_LOOK_MS, act, clock);
+    expect(outcome).toEqual({ settled: false, why: 'no-screen' });
+    expect(act).not.toHaveBeenCalled();
+    expect(clock.at()).toBe(10_000 + BOX_LOOK_MS);
+    expect(events.length).toBe(BOX_LOOK_MS / BOX_LOOK_INTERVAL_MS);
+  });
+
+  it('a deadline already past: one look, no wait', async () => {
+    const events: string[] = [];
+    const outcome = await lookForSettledBox({ gateScreen: null, lastInputAt: 0 }, 9_000, vi.fn(), fakeClock(10_000, events));
+    expect(outcome).toEqual({ settled: false, why: 'no-screen' });
+    expect(events).toEqual([]);
+  });
+
+  it('acts in the same synchronous step as the reading: output landing a moment later is not part of it', async () => {
+    const capture = loadCapture('stop-text');
+    const session = await showing(capture.prelude + capture.frames.map(f => f.d).join(''), capture.cols, capture.rows);
+    // Output that lands at the first chance after this call's synchronous step: a draft typed at the
+    // terminal. Were anything awaited between the reading and the act, the act would see it unparsed.
+    queueMicrotask(() => session.gateScreen.feed('typed at the terminal'));
+    let again: BoxReading | undefined;
+    const outcome = await lookForSettledBox(session, Date.now() + BOX_LOOK_MS, reading => {
+      again = readBox(session, Date.now());
+      return reading.box;
+    });
+    expect(outcome).toEqual({ settled: true, value: 'empty' });
+    expect(again).toMatchObject({ settled: true, box: 'empty' });
+    expect(readBox(session, Date.now())).toEqual({ settled: false, why: 'unparsed' });
+  });
+});

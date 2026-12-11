@@ -130,14 +130,25 @@ These fill gaps; they change nothing the approved text says.
    shown: Claude Code hides it while it draws a frame and shows it when the frame is done, in every
    recording of 2.1.340); and nothing was written to the terminal in the last 300 ms (the delivery gate's
    input settle), so a line right behind another line, a Stop or a keystroke sees what that drew. The box
-   is then read with the render gate's own classifier, as it is: empty, holding text, or not there. The
+   is then read with the render gate's own classifier, as it is: empty, holding text, or not there.
+   **One exception, found building it (2026-12-11):** Claude Code draws its dialogs (an ask, a first-run
+   screen, the account dialog) with the cursor hidden and leaves it hidden while they wait (the
+   `permission` capture, and every first-run and account-dialog recording). A reading with the cursor
+   hidden still counts when it shows one of those screens: it can only refuse (no input box), so a line
+   or a key is never written on it, and the refusal names the screen as C2 and detail 5 say. Without it
+   every dialog would answer `busy`, never "Claude Code is showing something in the terminal". The
    render gate, message delivery and the mailbox's own settling are not changed. The mailbox's
    composer-stability clock (#1664) is not used for lines: it needs the box unchanged across readings for
    250 ms, a rule of time; this one decides from a single reading, so the tests can cut Claude Code's
    recorded output at every byte and know the answer.
 9. **Claude Code working, on screen** (C3). A settled reading that shows Claude Code's status line (the
    live card's `STATUS_LINE`), its "esc to interrupt" footer, or one of the ask dialogs R9.6 names. These
-   are contract facts, checked per release.
+   are contract facts, checked per release. On 2.1.345 an ask's last row ends in "esc to cancel" in either
+   case ("Esc to cancel · Tab to amend" for a permission, "enter to select · esc to cancel" for a
+   question), and a plan asks "Would you like to proceed?"; the markers are read without regard to case.
+   **Measured in phase 1's captures:** while text sits in Claude Code's box and a reply streams, it
+   shows neither the status line nor "esc to interrupt", so such a screen does not read as working; Stop
+   there is phase 6's to decide.
 10. **Part two, decided now for each outcome of R9.0** (Spec 2136 gave this decision to this spec). For
     each kind of ask (a permission, a question, a plan) under `--dangerously-skip-permissions`:
     - **It reaches the PermissionRequest hook, with Claude Code's dialog drawn during the hook:** R9.1–R9.8

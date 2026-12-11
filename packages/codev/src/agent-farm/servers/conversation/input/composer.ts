@@ -1,0 +1,198 @@
+/**
+ * A settled reading of Claude Code's input box (Spec 2141, detail 8; C1, C3, C4), the one notion of
+ * "what the box holds" that lines and the view's keys are decided on.
+ *
+ * Claude Code redraws its screen in pieces: about 40% of the pieces it sends while it works end halfway
+ * through a frame (step 1's measurement), so a look at the screen mirror at an arbitrary moment can find
+ * a half-drawn box. A reading here counts only when:
+ *
+ *   - every byte the terminal has sent is parsed into the mirror (`SessionScreen.peek()`);
+ *   - nothing was written to the terminal in the last {@link INPUT_SETTLE_BEFORE_WRITE_MS} (the delivery
+ *     gate's input settle), so a line right behind another line, a Stop or a keystroke sees what that
+ *     drew;
+ *   - the mirror shows a whole frame: Claude Code hides the cursor while it draws a frame and shows it
+ *     when the frame is done (`isWholeFrame`, the live card's rule). One exception, found in the
+ *     recordings: Claude Code draws its dialogs (an ask, a first-run screen, the account dialog) with
+ *     the cursor hidden and leaves it hidden while they wait. A reading with the cursor hidden still
+ *     counts when it shows one of those screens, because such a reading can only refuse (it reads
+ *     `none`): a line or a key is never written on it, and a half-drawn frame mistaken for a dialog
+ *     costs one refusal that names the screen.
+ *
+ * The box is then read with the render gate's own classifier, as it is (`classifyBuffer`): empty,
+ * holding text, or not there. The render gate, message delivery and the mailbox's own settling are not
+ * changed. The mailbox's composer-stability clock (#1664) is not used: it needs the box unchanged
+ * across readings for 250 ms, a rule of time, where this decides from one reading, so the tests can cut
+ * Claude Code's recorded output at every byte and know the answer.
+ *
+ * Only a terminal whose agent Tower identifies as Claude Code takes lines and keys (detail 6, checked by
+ * the caller), so the box is always read with Claude Code's profile.
+ */
+
+import type { Terminal as HeadlessTerminal } from '@xterm/headless';
+import { isRecognisedScreen, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
+import type { PtySession } from '../../../../terminal/pty-session.js';
+import { CLAUDE_PROFILE } from '../../gate-profiles.js';
+import { INPUT_SETTLE_BEFORE_WRITE_MS } from '../../mailbox-delivery.js';
+import { classifyBuffer, isLocated, locateComposerRegion } from '../../render-gate.js';
+import { COMPOSER_MARKER, COMPOSER_RULE, RESULT_ROW, STATUS_LINE, isWholeFrame } from '../live/contract.js';
+
+/** What a reading needs of a live session: its screen mirror and when it last had input. */
+export type BoxSession = Pick<PtySession, 'gateScreen' | 'lastInputAt'>;
+
+/**
+ * Why a reading is not settled: no mirror yet (`no-screen`), output not yet parsed (`unparsed`), input
+ * within the settle (`input`), or a frame still being drawn (`drawing`).
+ */
+export type UnsettledWhy = 'no-screen' | 'unparsed' | 'input' | 'drawing';
+
+/** A settled reading: what the box holds, and whether Claude Code shows itself working (detail 9). */
+export type SettledBox =
+  | { settled: true; box: 'empty'; working: boolean }
+  /** `text`: the box's rows as drawn, the marker and the continuation indent taken off. */
+  | { settled: true; box: 'text'; text: string; working: boolean }
+  /**
+   * No input box on screen. `screen` names one only a person answers (C2: a first-run screen, the
+   * account dialog, another choice dialog); `ask` says an ask's dialog is up (a permission, a
+   * question, a plan: R9.6), which counts as working.
+   */
+  | { settled: true; box: 'none'; working: boolean; screen: RecognisedScreenDetail | null; ask: boolean };
+
+export type BoxReading = { settled: false; why: UnsettledWhy } | SettledBox;
+
+/**
+ * The last row of an ask's dialog (R9.6): Claude Code's "Esc to cancel" (2.1.340's permission footer
+ * ends with it, 2.1.345 draws "Esc to cancel · Tab to amend" and, for a question, "↑/↓ to navigate ·
+ * enter to select · esc to cancel"). Contract facts, checked per release (phase 9).
+ */
+const ASK_FOOTER = /\besc to cancel\b/iu;
+
+/** What names an ask's dialog above that footer: a permission, a plan; a question's footer itself. */
+const ASK_WORDS: readonly RegExp[] = [/^\s*Do you want to /u, /^\s*Would you like to proceed\?/iu];
+const QUESTION_FOOTER = /\benter to select\b/iu;
+
+/** The footer Claude Code draws under its box while it works (detail 9). */
+const WORKING_FOOTER = /\besc to interrupt\b/iu;
+
+/** Whether the viewport's rows end in an ask's dialog. */
+function askDialogOn(lines: readonly string[]): boolean {
+  const shown = lines.filter(line => line.trim() !== '');
+  const last = shown.at(-1);
+  if (last === undefined || !ASK_FOOTER.test(last)) return false;
+  return QUESTION_FOOTER.test(last) || shown.some(line => ASK_WORDS.some(words => words.test(line)));
+}
+
+/**
+ * Whether the rows around a located box show Claude Code working: the spinner's status line directly
+ * above the box (skipping its top rule, empty rows and the tip hanging from the status line), or "esc to
+ * interrupt" in the footer under it.
+ */
+function workingAround(lines: readonly string[], markerRow: number, endRow: number): boolean {
+  if (lines.slice(endRow).some(line => WORKING_FOOTER.test(line))) return true;
+  for (let row = markerRow - 1; row >= 0; row -= 1) {
+    const line = lines[row];
+    if (line.trim() === '' || RESULT_ROW.test(line) || (row === markerRow - 1 && COMPOSER_RULE.test(line))) continue;
+    return STATUS_LINE.test(line);
+  }
+  return false;
+}
+
+/**
+ * The box's text: its rows as drawn, the marker and the space after it (Claude Code draws a no-break
+ * space there) off the first row, the two-space indent off the rest.
+ */
+function boxText(lines: readonly string[], markerRow: number, endRow: number): string {
+  return lines
+    .slice(markerRow, endRow)
+    .map((line, i) => (i === 0 ? line.replace(COMPOSER_MARKER, '').replace(/^[ \u00a0]/u, '') : line.replace(/^ {1,2}/u, '')))
+    .join('\n')
+    .trimEnd();
+}
+
+/**
+ * One reading of Claude Code's box at `now` (detail 8), synchronous: nothing can change the mirror
+ * while it reads. A caller that writes on what it read does so in the same synchronous step.
+ */
+export function readBox(session: BoxSession, now: number): BoxReading {
+  const screen = session.gateScreen;
+  if (!screen) return { settled: false, why: 'no-screen' };
+  const view = screen.peek();
+  if (view === null) return { settled: false, why: 'unparsed' };
+  // Positive `>=`, as the delivery gate's own: an input time that is not a number is not settled.
+  if (!(now - session.lastInputAt >= INPUT_SETTLE_BEFORE_WRITE_MS)) return { settled: false, why: 'input' };
+
+  const { term, cols, rows } = view;
+  const verdict = classifyBuffer(term, cols, rows, CLAUDE_PROFILE);
+  const located = locateComposerRegion(term, rows, CLAUDE_PROFILE);
+  const lines = isLocated(located) ? located.lines : viewportLines(term, rows);
+  let reading: SettledBox;
+  if (verdict.clean) {
+    const working = isLocated(located) && workingAround(lines, located.markerRow, located.endRow);
+    reading = { settled: true, box: 'empty', working };
+  } else if (isRecognisedScreen(verdict.detail)) {
+    reading = { settled: true, box: 'none', working: false, screen: verdict.detail, ask: false };
+  } else if (askDialogOn(lines)) {
+    // Before the box's text: with a dialog up, the classifier may take the turn's prompt echo above it
+    // for a box holding text.
+    reading = { settled: true, box: 'none', working: true, screen: null, ask: true };
+  } else if (isLocated(located) && verdict.detail === 'user-text') {
+    const text = boxText(lines, located.markerRow, located.endRow);
+    reading = { settled: true, box: 'text', text, working: workingAround(lines, located.markerRow, located.endRow) };
+  } else {
+    reading = { settled: true, box: 'none', working: false, screen: null, ask: false };
+  }
+
+  if (isWholeFrame(screen.cursorHidden)) return reading;
+  // The cursor is hidden: a frame being drawn, or a dialog, which Claude Code leaves it hidden under.
+  // Only the dialog's reading counts, and it can only refuse.
+  if (reading.box === 'none' && (reading.screen !== null || reading.ask)) return reading;
+  return { settled: false, why: 'drawing' };
+}
+
+/** The viewport's rows, right-trimmed, as the classifier reads them: for a screen with no box located. */
+function viewportLines(term: HeadlessTerminal, rows: number): string[] {
+  const buf = term.buffer.active;
+  const lines: string[] = [];
+  for (let i = 0; i < rows; i += 1) lines.push(buf.getLine(buf.viewportY + i)?.translateToString(true).trimEnd() ?? '');
+  return lines;
+}
+
+/** How long a line or a key looks for a settled reading before answering `busy` (C1, detail 7). */
+export const BOX_LOOK_MS = 1000;
+
+/** How often it looks again. */
+export const BOX_LOOK_INTERVAL_MS = 50;
+
+/** The time and the sleeper {@link lookForSettledBox} runs on; real ones by default. */
+export interface BoxClock {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+
+const realBoxClock: BoxClock = {
+  now: () => Date.now(),
+  sleep: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)),
+};
+
+/** What {@link lookForSettledBox} came to: `act`'s value on a settled reading, or why none came. */
+export type LookOutcome<T> = { settled: true; value: T } | { settled: false; why: UnsettledWhy };
+
+/**
+ * Read the box every {@link BOX_LOOK_INTERVAL_MS} until a settled reading or `until` (on `clock`), at
+ * least once. On the first settled reading it calls `act` with it **in the same synchronous step**, so
+ * a caller writes on exactly the screen it read: a turn that ends, a dialog that opens or a box that
+ * fills before the write is part of the reading, never after it.
+ */
+export async function lookForSettledBox<T>(
+  session: BoxSession,
+  until: number,
+  act: (reading: SettledBox) => T,
+  clock: BoxClock = realBoxClock,
+): Promise<LookOutcome<T>> {
+  for (;;) {
+    const reading = readBox(session, clock.now());
+    if (reading.settled) return { settled: true, value: act(reading) };
+    const left = until - clock.now();
+    if (left <= 0) return { settled: false, why: reading.why };
+    await clock.sleep(Math.min(BOX_LOOK_INTERVAL_MS, left));
+  }
+}

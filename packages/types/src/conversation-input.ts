@@ -1,0 +1,109 @@
+/**
+ * Typing into an agent from the conversation view (Spec 2141, step 2 of Spec 2136; R13.7 as amended by
+ * Spec 2141's detail 5).
+ *
+ * A line, a key and the hello that asks whether Tower takes them travel as control frames on the
+ * terminal's own WebSocket (`ControlMessage`), sent only by a connection that uses them. None of them
+ * counts as using the terminal, so none takes or changes its size (Spec 2202).
+ *
+ * - `line-hello` (page → Tower, `{}`) on every (re)connect; a Tower that takes lines answers
+ *   `input-ready` (`{}`) before the `pong` of the page's next `ping`.
+ * - `line` ({@link LinePayload}, page → Tower); exactly one `line-result` ({@link LineResultPayload})
+ *   answers each, in order.
+ * - `key` ({@link KeyPayload}, page → Tower); `key-result` ({@link KeyResultPayload}) answers it. For a
+ *   Stop a second `key-result` with the same id may follow within 4 s (R7.3).
+ *
+ * Tower never logs a line's text.
+ */
+
+/** The largest line, in UTF-8 bytes: refused in the box, and rejected by Tower, beyond it. */
+export const LINE_MAX_BYTES = 64 * 1024;
+
+/** `line` (page → Tower): one line from the box. `id` counts from 1 on each connection. */
+export interface LinePayload {
+  id: number;
+  text: string;
+  attachments?: string[];
+}
+
+/**
+ * What became of a line:
+ * - `written`: Tower wrote it into Claude Code's empty input box, with its Enter;
+ * - `busy`: nothing written: another write held the terminal past 2 s, or no settled reading of the
+ *   box came within 1 s (detail 7, detail 8);
+ * - `composer-busy`: nothing written: the box holds text;
+ * - `not-ready`: nothing written: no input box on screen (a dialog, a start-up screen);
+ * - `not-writable`: nothing written: the terminal cannot be written to;
+ * - `dropped`: the terminal stopped taking bytes partway through: part of the line may be in the box;
+ * - `interrupted`: written, but another writer wrote over it (a Stop that gave up waiting for it);
+ * - `rejected`: nothing written: not a line Tower takes (malformed, too long, nothing but white space,
+ *   not a Claude Code terminal, or one already pending on this connection).
+ */
+export type LineStatus =
+  | 'written'
+  | 'busy'
+  | 'composer-busy'
+  | 'not-ready'
+  | 'not-writable'
+  | 'dropped'
+  | 'interrupted'
+  | 'rejected';
+
+/** `line-result` (Tower → page): the answer to the `line` with the same id. */
+export interface LineResultPayload {
+  id: number;
+  status: LineStatus;
+}
+
+/** The keys a page may press: Stop, Press Enter, the mode key (step 3) and Clear it. */
+export type InputKey = 'escape' | 'enter' | 'shift-tab' | 'clear-composer';
+
+/** `key` (page → Tower). */
+export interface KeyPayload {
+  id: number;
+  key: InputKey;
+}
+
+/**
+ * What became of a key (detail 5): `written`; `not-writable`; `not-ready` (nothing written because of
+ * what is on screen); `busy` (no settled reading of the screen); `rejected` (a key this Tower does not
+ * press here: `shift-tab` in step 2, or a terminal that is not Claude Code's).
+ */
+export type KeyStatus = 'written' | 'not-writable' | 'not-ready' | 'busy' | 'rejected';
+
+/** `key-result` (Tower → page). */
+export interface KeyResultPayload {
+  id: number;
+  status: KeyStatus;
+  /** After a Stop: Claude Code's box holds text. */
+  composerBusy?: boolean;
+  /** After a Stop: that text is this connection's last line, handed back (R7.3). */
+  handedBack?: boolean;
+}
+
+/** A line with its control characters removed, and how many there were (detail 3). */
+export interface CleanedLine {
+  text: string;
+  removed: number;
+}
+
+/**
+ * Every control character (Unicode `Cc`: C0, DEL and C1) but newline and tab. In a terminal they act as
+ * keys: Esc, Ctrl+C, a C1 CSI.
+ */
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu;
+
+/**
+ * A line as Tower writes it (detail 3): `\r\n` and `\r` turned into newlines, then every other control
+ * character but newline and tab removed, counted in `removed`. Null when nothing but white space is
+ * left: an empty box, which the page does not send and Tower rejects. The page and Tower both use it.
+ */
+export function cleanLine(text: string): CleanedLine | null {
+  const lines = text.replace(/\r\n?/gu, '\n');
+  let removed = 0;
+  const cleaned = lines.replace(CONTROL, () => {
+    removed += 1;
+    return '';
+  });
+  return cleaned.trim() === '' ? null : { text: cleaned, removed };
+}

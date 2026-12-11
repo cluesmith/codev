@@ -87,3 +87,32 @@
   capture is kept in the run folder for `--rescrub`. Third run clean; 353 rows read; five captures saved.
 - Turns since the owner's word: script 1 20, script 2 10 (plus 5 before the hold): over the ~24 named,
   because of my two faults above.
+
+## 2026-12-11: phase 2, the lock's line holder and the box's reading
+
+- origin/main merged at the start (PR #2227, issue 2210: Refresh asks Tower for a real redraw): no
+  conflict, nothing in this step changes.
+- `holdSessionToRead(sessionId, kind, hold, { waitMs })` in `session-submit.ts`: joins the chain at once,
+  waits at most 2 s for what is ahead (operators too), then answers `busy` having run nothing, its link
+  still waiting for what it waited for. `'line'` is not counted as an operator; the view's keys hold as
+  `'operator'`. `submitToSession`'s bookkeeping moved into two helpers it now shares (`claimOperator`,
+  `joinChain`), behaviour unchanged (104 existing lock tests pass).
+- `readBox(session, now)` and `lookForSettledBox(session, until, act, clock)` in
+  `conversation/input/composer.ts`. **Plan deviations:** no `agent` argument (only Claude Code terminals
+  take lines, detail 6, so the box is always read with its one profile); `lookForSettledBox` calls `act`
+  with the settled reading in the same synchronous step, rather than returning it for the caller to act
+  on after an `await`.
+- **Found building it, decided by me (spec detail 8 amended):** Claude Code draws every dialog (an ask,
+  the first-run screens, the account dialog) with the cursor hidden and leaves it hidden while it waits.
+  Under detail 8 as written, a dialog would never give a settled reading, and every line or Stop during
+  one would answer `busy` instead of naming the screen (Desired State, C2, detail 5, SC2.20). So a
+  reading with the cursor hidden counts when it shows one of those screens. It can only refuse: no box.
+- **Found in the captures (spec detail 9 notes it, phase 6's to handle):** while text sits in Claude
+  Code's box mid-reply, it shows neither the status line nor "esc to interrupt", so that screen does not
+  read as working. And the `stop-queued` capture's Esc landed after its turn had ended (the script waited
+  for a quiet screen first): it is an Esc at an idle Claude Code, useful for C3.
+- Tests: the holder on a fake clock (12); the box over all eleven captures read after every byte of each
+  cursor-shown stretch, under a second (each box text read is the typed or delivered text or its start;
+  the timelines; working while a turn runs and not after Esc; the permission dialog), the first-run and
+  account-dialog recordings named, the settle rules, `lookForSettledBox` (69); `cleanLine` (8).
+  Trusting half-drawn frames fails 17 of them.
