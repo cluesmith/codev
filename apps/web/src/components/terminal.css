@@ -287,7 +287,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  padding: 10px 12px;
+  /* Its right end holds the tab's Conversation control. */
+  padding: 10px 56px 10px 12px;
   background: var(--bg-secondary);
   border: 1px solid var(--conversation-error-text);
   border-radius: 8px;
@@ -307,10 +308,47 @@
   gap: 8px;
 }
 
-/* The Conversation control in the floating terminal controls (R2.4). */
+/*
+ * The Conversation control (R2.4, Issue #2226): over the terminal, in the space kept for it at the right
+ * end of the floating controls; over the conversation, at the same place in its header. So a second
+ * click without moving flips back.
+ */
 .conversation-control {
-  position: relative;
+  position: absolute;
+  top: 13px;
+  right: 19px;
+  z-index: 35;
   display: flex;
+}
+
+.agent-pane-with-control .terminal-controls {
+  padding-right: 42px;
+}
+
+/* A setting that could not be read or a change Tower did not take: marked on the icon itself. */
+.conversation-control-mark {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--conversation-error-text);
+  color: #1a1a1a;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.conversation-control-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .conversation-control-panel {
@@ -336,11 +374,6 @@
   margin: 0;
 }
 
-.conversation-control-switch {
-  display: flex;
-}
-
-.conversation-control-switch button,
 .conversation-control-action {
   padding: 6px 10px;
   border: 1px solid var(--border-color);
@@ -349,15 +382,6 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-}
-
-.conversation-control-switch button + button {
-  border-left: 0;
-}
-
-.conversation-control-switch button[aria-pressed='true'] {
-  border-color: var(--conversation-prompt-edge);
-  background: var(--conversation-prompt-bg);
 }
 
 .conversation-control-action:disabled {
@@ -370,8 +394,14 @@
 }
 
 @media (pointer: coarse) {
-  .conversation-control-switch button,
   .conversation-control-action {
     min-height: 44px;
+  }
+
+  /* A finger's 44 px around the 32 px icon. */
+  .conversation-control-icon::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 }

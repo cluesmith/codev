@@ -2,9 +2,10 @@
  * The conversation view of one agent's tab (Spec 2136, R2.4–R2.6, R3, R5.6, R5.11, R6, R7.1, R11.5,
  * R14.1), loaded lazily: a page with the setting off never fetches this chunk.
  *
- * The header holds the Conversation | Terminal switch, what the stream is doing when it is not live,
- * and "View options": the fold control, Hide messages, "Not yet checked against Claude Code <version>"
- * when the release check has not passed that version, and turning the view off. Below it the list,
+ * The header holds what the stream is doing when it is not live, and "View options": the fold control,
+ * Hide messages, and "Not yet checked against Claude Code <version>" when the release check has not
+ * passed that version. Its right end is left for the tab's one switch, the Conversation control, which
+ * the pane draws over both views and which also turns the view off (Issue #2226). Below it the list,
  * with "Show earlier" above the first item, the live cards, the start-up and "waiting in the terminal"
  * cards, and "New below ↓" when items arrive below a reader who is not at the bottom; under the list,
  * the state line (where step 2's box will be).
@@ -41,12 +42,9 @@ export interface ConversationViewProps {
   pane: PaneId;
   /** The tab is in view in its pane, in Conversation mode: its stream is wanted. */
   shown: boolean;
-  mode: TabMode;
   onSwitch(mode: TabMode): void;
   /** Tower said the view is not offered for this terminal, or could not read its record (R11.2). */
   onHandedBack(reason: HandedBack, misfit: MisfitDetail | null): void;
-  /** Turning the view off for every agent and every device, and how that is going. */
-  turnOff: { run(): void; writing: boolean; error: string | null };
 }
 
 const NO_FEED = (): (() => void) => () => {};
@@ -76,7 +74,7 @@ export function versionNote(snapshot: Pick<FeedSnapshot, 'version' | 'verified'>
   return `Not yet checked against Claude Code ${snapshot.version}`;
 }
 
-export default function ConversationView({ terminalId, pane, shown, mode, onSwitch, onHandedBack, turnOff }: ConversationViewProps) {
+export default function ConversationView({ terminalId, pane, shown, onSwitch, onHandedBack }: ConversationViewProps) {
   const streams = conversationStreams();
   const [feed, setFeed] = useState<ConversationFeed | null>(null);
 
@@ -107,9 +105,7 @@ export default function ConversationView({ terminalId, pane, shown, mode, onSwit
       feed={feed}
       snapshot={snapshot}
       shown={shown}
-      mode={mode}
       onSwitch={onSwitch}
-      turnOff={turnOff}
     />
   );
 }
@@ -118,12 +114,10 @@ interface FeedViewProps {
   feed: ConversationFeed;
   snapshot: FeedSnapshot;
   shown: boolean;
-  mode: TabMode;
   onSwitch(mode: TabMode): void;
-  turnOff: ConversationViewProps['turnOff'];
 }
 
-function FeedView({ feed, snapshot, shown, mode, onSwitch, turnOff }: FeedViewProps) {
+function FeedView({ feed, snapshot, shown, onSwitch }: FeedViewProps) {
   const prefs = useConversationPrefs();
   const model = useMemo(() => buildConversation(snapshot.entries), [snapshot.entries]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -151,14 +145,6 @@ function FeedView({ feed, snapshot, shown, mode, onSwitch, turnOff }: FeedViewPr
       data-record-found={snapshot.recordFound === null ? undefined : String(snapshot.recordFound)}
     >
       <div className="cv-header">
-        <div className="cv-switch" role="group" aria-label="Show this agent as">
-          <button type="button" className="cv-control" aria-pressed={mode === 'conversation'} onClick={() => onSwitch('conversation')}>
-            Conversation
-          </button>
-          <button type="button" className="cv-control" aria-pressed={mode === 'terminal'} onClick={() => onSwitch('terminal')}>
-            Terminal
-          </button>
-        </div>
         <span className="cv-stream-status" role="status">{words}</span>
         <button
           type="button"
@@ -174,12 +160,6 @@ function FeedView({ feed, snapshot, shown, mode, onSwitch, turnOff }: FeedViewPr
         <div className="cv-menu" id={menuId} role="region" aria-label="View options">
           <ConversationControls prefs={prefs} />
           {note !== null && <p className="cv-menu-note">{note}</p>}
-          <div className="cv-menu-row">
-            <button type="button" className="cv-control" disabled={turnOff.writing} onClick={turnOff.run}>
-              Turn off the conversation view (every agent, every device)
-            </button>
-            {turnOff.error !== null && <span className="cv-menu-error" role="alert">{turnOff.error}</span>}
-          </div>
         </div>
       )}
       <div className="cv-view-body">
