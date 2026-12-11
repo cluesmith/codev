@@ -266,3 +266,11 @@ Run on the merge: build; 2203 codev terminal/Tower/attach/conversation tests; th
 Code (2142); page tests in Chromium (89); the size-holder suite on a scratch Tower; R2.6, SC1.3 and
 "Off means today" on real scratch Towers. All pass. Three browsers and the full real-Tower suites
 run in dashboard-e2e.yml on the branch.
+
+## 2026-12-11 — dashboard-e2e.yml on 1944520a0 found a break of mine
+Passed: the three browsers, both real-Tower suites, the size-holder suite, Windows. Failed: three
+Machine Manager page tests (spec-2041-pane, -parity, -proxy-prefix), which compare the terminal
+socket's URL exactly, and the dashboard now adds `?kind=dashboard`. The workflow is nightly or on
+dispatch, so it had never run on this branch, and main's nightly run would have broken. The five
+expectations are fixed; the four suites pass here (29). Also one flake, not this branch's:
+`bugfix-2161-body-refusal.e2e.test.ts`, 401 opening a shell, probably `startTower()`'s port race.

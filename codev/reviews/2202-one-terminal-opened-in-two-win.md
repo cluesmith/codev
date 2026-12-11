@@ -224,6 +224,14 @@ mechanism, this one.
   buffer ends with a different number of empty rows once shown; the fixture's screen reading drops
   those rows.
 
+### Dashboard E2E run on the branch (1944520a0)
+
+`dashboard-e2e.yml` runs nightly and on dispatch, so it first ran on this branch here. The three
+browsers, both real-Tower suites and the size-holder suite passed. Three Machine Manager page tests
+failed, and the fault was this branch's: the dashboard's terminal socket now carries
+`?kind=dashboard`, and they compare the socket's URL exactly. Their five expectations now carry it.
+A suite that no PR check runs has to be dispatched before a PR is called ready.
+
 ### Implement Phases
 
 No per-phase consultation (review trial). Each new behaviour was mutation-checked by hand
@@ -312,6 +320,12 @@ Pre-existing, unrelated to this change, left running and reported to the archite
   out at the 5000 ms default in porch's Phase 1 run under load; 6/6 alone (9.7 s).
 
 Neither failed in Phase 4's porch run.
+
+- `packages/codev/src/agent-farm/__tests__/bugfix-2161-body-refusal.e2e.test.ts`: failed once, in
+  CI on 1944520a0, its setup getting 401 from Tower ("opening a shell: 401"); passes on main.
+  Likely cause, not reproduced: `startTower()` (`helpers/tower-test-utils.ts`) picks a free port
+  and only then binds it, while two other files do the same, so the test can reach another file's
+  Tower, whose key differs. The file ended after 329 ms, less than a Tower's start takes.
 
 ## Follow-up Items
 
