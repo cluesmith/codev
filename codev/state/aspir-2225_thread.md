@@ -59,3 +59,27 @@ Phase 1 so far, uncommitted: step 30 (schema CHECK, `rebuildTable`), `isMachineM
 `isMachineShellSession`, `persistedMachineManagerRows` by type, the step-number tests moved to 30, and
 `spec-2225-migration-v30.test.ts`. The ten migration test files pass (163 tests). Waiting on PR #2222
 before touching `tower-terminals.ts`.
+
+## Phase 1 finished (2026-12-11)
+
+- PR #2222 (the signalling fix) merged into main at 15:52 UTC; main merged here before
+  `tower-terminals.ts` was touched. The two test files held back until then run again (the
+  architect lifted the exclusion), and since #2222 a unit test that signals a process it did not
+  start fails by design.
+- Readers table re-checked against the merged code: #2222 changed only how the reconcile signals
+  a swept workspace row (`signalRecordedProcess`) and no reader's choice of rows. One reader the
+  table missed, `afx workspace recover`, goes through `getTerminalSessionsForWorkspace`, so it is
+  workspace only.
+- The reconcile now hands the Machine Manager only its own rows (`isMachineManagerSession`) and
+  keeps and logs a machine shell's until phase 2's module takes it. Its hook is renamed
+  `adoptMachineManagerSessions`, since it no longer gets every machine-scope row.
+- Tests: every reader `spec-2041-machine-scope-readers` covers now runs with a machine shell's
+  row too (husk sweep, per-workspace readers, the worktree prune, the machine-status memory
+  figure, workspace removal, `afx manager attach` with Tower down, canonicalization, whoami,
+  builder lookup, the reconcile). A Start with two machine shells' rows present (one dead, one
+  alive) leaves both untouched; against the old query that test fails, the rows deleted.
+  `workspaceShellpers` (machine-status) and `recordedMachineManagerSession` (manager) are
+  exported for those tests.
+- Database step is still 30: the Attention tab's step has not reached main.
+- The #2199 test's Machine Manager row said `type: 'shell'`, which only the old CHECK made
+  harmless; it says `'machine-manager'` now.
