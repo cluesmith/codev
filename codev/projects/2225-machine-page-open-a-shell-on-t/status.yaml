@@ -1,0 +1,48 @@
+id: '2225'
+title: machine-page-open-a-shell-on-t
+protocol: aspir
+phase: review
+plan_phases:
+  - id: machine_scope_rows
+    title: Machine-scope shell rows, told apart by every reader
+    status: complete
+  - id: shells_in_tower
+    title: 'Machine shells in Tower: open, list, reconnect, close'
+    status: complete
+  - id: left_pane_strip
+    title: The strip of terminals in the machine page's left pane
+    status: complete
+  - id: browser_proof_and_docs
+    title: Browser proof at both widths, documentation, CI runs
+    status: complete
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+    requested_at: '2026-12-11T19:21:39.590Z'
+    reviewers: 2 of 2 reviewers ran
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-11T15:20:00.425Z'
+updated_at: '2026-12-11T19:21:39.701Z'
+context_refreshes:
+  - boundary: enter:implement
+    at: '2026-12-11T15:49:32.278Z'
+    acknowledged_at: '2026-12-11T15:50:41.583Z'
+  - boundary: plan-phase:shells_in_tower
+    at: '2026-12-11T16:09:22.079Z'
+    acknowledged_at: '2026-12-11T16:10:09.065Z'
+  - boundary: plan-phase:left_pane_strip
+    at: '2026-12-11T16:55:27.320Z'
+    acknowledged_at: '2026-12-11T16:56:21.707Z'
+  - boundary: plan-phase:browser_proof_and_docs
+    at: '2026-12-11T17:26:39.759Z'
+    acknowledged_at: '2026-12-11T17:27:29.954Z'
+  - boundary: enter:review
+    at: '2026-12-11T19:01:12.916Z'
+    acknowledged_at: '2026-12-11T19:02:31.775Z'
+pr_ready_for_human: true

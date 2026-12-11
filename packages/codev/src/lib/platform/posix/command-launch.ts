@@ -8,6 +8,7 @@
 import { exec, execSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import os from 'node:os';
 import { promisify } from 'node:util';
 import { shellEscapeSingleQuote } from '../../shell-quote.js';
 import type { CommandLaunch } from '../command-launch.js';
@@ -129,4 +130,22 @@ export const posixCommandLaunch: CommandLaunch = Object.freeze<CommandLaunch>({
   workspaceShell() {
     return { command: process.env.SHELL || '/bin/bash', args: [] };
   },
+
+  machineShell() {
+    // Unlike `workspaceShell`, no `/bin/bash` guess: the account's own login shell, or a reason.
+    const command = process.env.SHELL || accountLoginShell();
+    if (!command) {
+      throw new Error('Tower has no $SHELL and the account has no login shell on record');
+    }
+    return { command, args: [] };
+  },
 });
+
+/** The account's login shell from the user database, or null when it records none. */
+function accountLoginShell(): string | null {
+  try {
+    return os.userInfo().shell || null;
+  } catch {
+    return null;
+  }
+}

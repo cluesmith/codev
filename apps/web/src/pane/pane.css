@@ -126,3 +126,141 @@
   color: var(--text-muted);
   text-align: center;
 }
+
+/*
+ * Spec 2225: the machine shells. The pane's region holds, top to bottom, the strip (with a machine
+ * shell), the pane's own lines, and the chosen entry's line and terminal (`__panel`).
+ */
+
+.codev-mm-pane__panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The strip: its entries scroll sideways when they do not fit; + Shell, outside them, always shows. */
+.codev-mm-pane__strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 12px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.codev-mm-pane__tabs {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.codev-mm-pane__tab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 8px 12px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.codev-mm-pane__tab:hover {
+  color: var(--text-primary);
+}
+
+.codev-mm-pane__tab[aria-selected='true'] {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent);
+}
+
+.codev-mm-pane__tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* A long name is cut with an ellipsis; its own line, when chosen, has room for more. */
+.codev-mm-pane__tab-name {
+  display: inline-block;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+/* The Machine Manager's state in a word, on its entry while a shell is chosen. */
+.codev-mm-pane__tab-state {
+  color: var(--status-waiting);
+  font-size: 12px;
+}
+
+/* + Shell: the workspace dashboard's control (.work-btn, from the shared stylesheet), and off while a shell opens. */
+.codev-mm-pane__new-shell {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.codev-mm-pane__new-shell:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/*
+ * In the Machine Manager's line, with no shell: + Shell follows the title and makes the line no
+ * taller. It reaches into the line's padding instead (4px of its 8), and the state gives up the
+ * width it takes, so the state stays beside the title at a phone's width.
+ */
+.codev-mm-pane__header--shell-button > .codev-mm-pane__new-shell {
+  margin-block: -4px;
+}
+
+.codev-mm-pane__header--shell-button > .codev-mm-pane__status {
+  flex-basis: 10em;
+}
+
+/* The pane's own lines under the strip: why + Shell failed, why the list could not be read. */
+.codev-mm-pane > .codev-mm-pane__error {
+  padding: 6px 12px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+/* A machine shell's line: its name, cut with an ellipsis when long, then Close. */
+.codev-mm-pane__title--shell {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codev-mm-pane__status[data-state='unreachable'] {
+  color: var(--status-waiting);
+}
+
+/* Close asks first, in the line: the question, Close and Cancel. */
+.codev-mm-pane__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.codev-mm-pane__confirm-question {
+  color: var(--text-primary);
+}
+
+.codev-mm-pane__button--danger {
+  border-color: var(--status-error);
+  color: var(--status-error);
+}

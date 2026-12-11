@@ -169,6 +169,11 @@ interface TerminalProps {
    * a tab shown again does. Default `false`.
    */
   covered?: boolean;
+  /**
+   * Put the cursor in this terminal once it opens (Spec 2225: a machine shell just opened from the
+   * machine page). Read when the terminal connects, as the other handlers are. Default `false`.
+   */
+  autoFocus?: boolean;
 }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'];
@@ -254,7 +259,7 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
  * Terminal component — renders an xterm.js instance connected to the
  * node-pty backend via WebSocket using the hybrid binary protocol.
  */
-export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true, covered = false }: TerminalProps) {
+export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true, covered = false, autoFocus = false }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -342,6 +347,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
 
     // Open terminal in the container
     term.open(containerRef.current);
+    if (autoFocus) term.focus();
 
     // Try WebGL renderer for performance, fall back to canvas on failure
     // or context loss (common Chrome/macOS GPU bug with Metal backend)

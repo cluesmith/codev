@@ -46,7 +46,7 @@ import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import { chosenLaunchOf, type ChosenLaunch } from '../utils/launch-profiles.js';
 import { DEFAULT_COLS, defaultSessionOptions } from '../../terminal/index.js';
 import type { SSEClient } from './tower-types.js';
-import { isWorkspaceSession } from './tower-types.js';
+import { isMachineShellSession, isWorkspaceSession } from './tower-types.js';
 import { parseJsonBody, BodyTooLargeError, refuseOversizedBody, isRequestAllowed, isAllowedOrigin, isAllowedHost, getExpectedKey, escapeHtml, decideForwardAuthorization, ideForwardSetCookie, PANE_ROUTE_PREFIX, PANE_FILES } from '../utils/server-utils.js';
 import {
   TOWER_KEY_HEADER,
@@ -62,6 +62,7 @@ import {
   PASTE_IMAGE_MAX_MB,
 } from '@cluesmith/codev-types';
 import type { RemoteSendAnswer, RemoteSendRefusal, SessionProcessNotEnded } from '@cluesmith/codev-types';
+import type { MachineShellRefusal, MachineShellRefusalCode, MachineShellResponse, MachineShellsResponse } from '@cluesmith/codev-types';
 import { isWindows } from '../../lib/platform.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { expandHomePath } from '../../lib/host-paths.js';
@@ -76,6 +77,7 @@ import {
   serveStaticFile,
   persistableCommand,
   logSessionIdentity,
+  uniqueShellLabel,
   MIME_TYPES,
 } from './tower-utils.js';
 import { PaneAssets, acceptsGzip, PANE_IMMUTABLE_CACHE } from './pane-assets.js';
@@ -255,6 +257,16 @@ import {
   updateTerminalLabel,
 } from './tower-terminals.js';
 import { getMachineManagerStatus, isMachineManagerTerminal, machineManagerAction } from './machine-manager.js';
+import {
+  MachineShellError,
+  closeMachineShell,
+  isMachineShellRow,
+  isMachineShellTerminal,
+  listMachineShells,
+  machineShellsReady,
+  openMachineShell,
+  renameMachineShell,
+} from './machine-shells.js';
 import { signInGate } from './sign-in-gate.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -390,6 +402,11 @@ const ROUTES: Record<string, RouteEntry> = {
   // Spec 2093: the machine's load over 24 h and the owner's usage, for the Overview. Machine scope
   // and behind the key, like `/api/machine`; its figures are on this read only, never on `/api/machine`.
   'GET /api/machine/usage': (_req, res, _url, ctx) => handleMachineUsage(res, ctx),
+  // Spec 2225: machine shells, opened from the machine page and belonging to no workspace. Behind
+  // the key like every non-public route, and not tunnel-blocked: through Codev Cloud they work, as
+  // the workspace shell route does. Not one of another Tower's reads.
+  'GET /api/machine-shells':  (_req, res, _url, ctx) => handleMachineShellList(res, ctx),
+  'POST /api/machine-shells': (_req, res, _url, ctx) => handleMachineShellOpen(res, ctx),
   // Issue #2126: the same routes under their names before 4.0.1, refused as renamed.
   ...Object.fromEntries(RETIRED_MACHINE_ROUTES.map(([retired, current]): [string, RouteEntry] => [
     retired,
@@ -720,7 +737,13 @@ export async function handleRequest(
     // Terminal-specific routes: /api/terminals/:id/* (Spec 0090 Phase 2)
     const terminalRouteMatch = url.pathname.match(/^\/api\/terminals\/([^/]+)(\/.*)?$/);
     if (terminalRouteMatch) {
-      return await handleTerminalRoutes(req, res, url, terminalRouteMatch);
+      return await handleTerminalRoutes(req, res, url, terminalRouteMatch, ctx);
+    }
+
+    // Spec 2225: DELETE /api/machine-shells/:id closes a machine shell.
+    const machineShellMatch = url.pathname.match(/^\/api\/machine-shells\/([^/]+)$/);
+    if (machineShellMatch && req.method === 'DELETE') {
+      return await handleMachineShellClose(res, ctx, machineShellMatch[1]);
     }
 
     // Cron task routes: /api/cron/tasks/:name/* (Spec 399)
@@ -1695,8 +1718,9 @@ async function handleTerminalCreate(
 function handleTerminalList(res: http.ServerResponse): void {
   const manager = getTerminalManager();
   // Spec 2041: the Machine Manager's terminal belongs to no workspace, so it is not listed with
-  // the workspace terminals.
-  const terminals = manager.listSessions().filter((session) => !isMachineManagerTerminal(session.id));
+  // the workspace terminals; nor, since Spec 2225, is a machine shell's.
+  const terminals = manager.listSessions()
+    .filter((session) => !isMachineManagerTerminal(session.id) && !isMachineShellTerminal(session.id));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ terminals }));
 }
@@ -1706,6 +1730,7 @@ async function handleTerminalRoutes(
   res: http.ServerResponse,
   url: URL,
   match: RegExpMatchArray,
+  ctx: RouteContext,
 ): Promise<void> {
   const [, terminalId, subpath] = match;
   const manager = getTerminalManager();
@@ -1730,6 +1755,11 @@ async function handleTerminalRoutes(
     if (!instancesReady()) {
       respondStartingUp(res);
       return;
+    }
+    // Spec 2225: a machine shell is closed exactly as `DELETE /api/machine-shells/<id>` closes it,
+    // with the same answers, so no route drops the record of a shell that is still running.
+    if (isMachineShellRow(terminalId)) {
+      return handleMachineShellClose(res, ctx, terminalId);
     }
     const { found, notEndedPid } = await stopTerminal(manager, terminalId, 'Terminal stop');
     if (!found) {
@@ -1949,6 +1979,16 @@ async function handleTerminalRoutes(
         return;
       }
 
+      // Spec 2225: a machine shell is renamed among machine shells, keeping its number.
+      if (isMachineShellSession(dbSession)) {
+        try {
+          sendJson(res, 200, { id: terminalId, name: await renameMachineShell(session.id, name) });
+        } catch (err) {
+          respondMachineShellRefusal(res, err, ctx);
+        }
+        return;
+      }
+
       if (dbSession.type !== 'shell' || !isWorkspaceSession(dbSession)) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Cannot rename builder/architect terminals' }));
@@ -1956,15 +1996,7 @@ async function handleTerminalRoutes(
       }
 
       // Dedup: check active shell labels in the same workspace, excluding current session
-      const otherLabels = new Set(getActiveShellLabels(dbSession.workspace_path, session.id));
-      let finalName = name;
-      if (otherLabels.has(name)) {
-        let suffix = 1;
-        while (otherLabels.has(`${name}-${suffix}`)) {
-          suffix++;
-        }
-        finalName = `${name}-${suffix}`;
-      }
+      const finalName = uniqueShellLabel(name, new Set(getActiveShellLabels(dbSession.workspace_path, session.id)));
 
       // Update SQLite and in-memory
       updateTerminalLabel(session.id, finalName);
@@ -2037,6 +2069,71 @@ function handleMachineUsage(res: http.ServerResponse, ctx: RouteContext): void {
   const report = readMachineUsage(towerMachineUsageSources(ctx.log));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
+}
+
+// ============================================================================
+// Machine shells (Spec 2225)
+// ============================================================================
+
+const MACHINE_SHELL_REFUSAL_STATUS: Record<MachineShellRefusalCode, number> = {
+  STARTING_UP: 503,
+  MAX_SESSIONS: 503,
+  SHELL_FAILED: 500,
+  NOT_FOUND: 404,
+  UNREACHABLE: 409,
+};
+
+/** Machine shells are not served until their module is wired, the terminals reconnected and the instances ready. */
+function machineShellsStartingUp(): boolean {
+  return !machineShellsReady() || !isStartupReconcileSettled() || !instancesReady();
+}
+
+/** Answer a machine-shell request that failed: its refusal, or `SHELL_FAILED` with the error. */
+function respondMachineShellRefusal(res: http.ServerResponse, err: unknown, ctx: RouteContext): void {
+  if (err instanceof MachineShellError) {
+    if (err.code === 'STARTING_UP') return respondStartingUp(res);
+    const refusal: MachineShellRefusal = { error: err.code, message: err.message };
+    sendJson(res, MACHINE_SHELL_REFUSAL_STATUS[err.code], { ...refusal });
+    return;
+  }
+  const message = (err as Error).message;
+  ctx.log('ERROR', `Machine shell request failed: ${message}`);
+  const refusal: MachineShellRefusal = { error: 'SHELL_FAILED', message };
+  sendJson(res, 500, { ...refusal });
+}
+
+/** `GET /api/machine-shells` (Spec 2225): every machine shell, by number. */
+async function handleMachineShellList(res: http.ServerResponse, ctx: RouteContext): Promise<void> {
+  if (machineShellsStartingUp()) return respondStartingUp(res);
+  try {
+    const body: MachineShellsResponse = { shells: await listMachineShells() };
+    sendJson(res, 200, { ...body });
+  } catch (err) {
+    respondMachineShellRefusal(res, err, ctx);
+  }
+}
+
+/** `POST /api/machine-shells` (Spec 2225): open a machine shell. */
+async function handleMachineShellOpen(res: http.ServerResponse, ctx: RouteContext): Promise<void> {
+  if (machineShellsStartingUp()) return respondStartingUp(res);
+  try {
+    const body: MachineShellResponse = { shell: await openMachineShell() };
+    sendJson(res, 201, { ...body });
+  } catch (err) {
+    respondMachineShellRefusal(res, err, ctx);
+  }
+}
+
+/** `DELETE /api/machine-shells/<id>` (Spec 2225), and `DELETE /api/terminals/<id>` for one: close it. */
+async function handleMachineShellClose(res: http.ServerResponse, ctx: RouteContext, id: string): Promise<void> {
+  if (machineShellsStartingUp()) return respondStartingUp(res);
+  try {
+    await closeMachineShell(id);
+    res.writeHead(204);
+    res.end();
+  } catch (err) {
+    respondMachineShellRefusal(res, err, ctx);
+  }
 }
 
 /** `GET /api/machine-manager` (Spec 2041): the Machine Manager's state, the shared `MachineManagerState`. */
@@ -4799,8 +4896,9 @@ async function handleWorkspaceShellCreate(
       try {
         const sessionId = crypto.randomUUID();
         // Strip Claude Code session markers so spawned Claude processes don't
-        // detect nesting and disable transcript saving (#1219).
-        const shellEnv = sanitizeAgentEnv(process.env);
+        // detect nesting and disable transcript saving (#1219). Spec 2225: told its Tower's
+        // port, as every other session is, so `afx` in it reaches this Tower.
+        const shellEnv = withTowerPort(sanitizeAgentEnv(process.env), ctx.port);
         // Inject session identity for afx rename (Spec 468)
         shellEnv['SHELLPER_SESSION_ID'] = sessionId;
         shellEnv['TOWER_PORT'] = String(ctx.port);
@@ -4868,7 +4966,7 @@ async function handleWorkspaceShellCreate(
         args: shellArgs,
         cwd: workspacePath,
         label: `Shell ${shellId.replace('shell-', '')}`,
-        env: sanitizeAgentEnv(process.env),
+        env: withTowerPort(sanitizeAgentEnv(process.env), ctx.port),
       });
 
       const entry = getWorkspaceTerminalsEntry(workspacePath);

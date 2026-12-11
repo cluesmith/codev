@@ -15,7 +15,9 @@
  * machine config, for the landing page's off, failed and not-ready states
  * (`machine-manager-off-tower.ts`). A third, on TOWER_TEST_PORT + 2, reads made-up quota from a fixture
  * home, its harness checks and agy against stubs, and calls a stub usage endpoint on TOWER_TEST_PORT
- * + 3 (`machine-manager-usage-tower.ts`, Spec 2093). Every Tower here reads its usage from a fixture
+ * + 3 (`machine-manager-usage-tower.ts`, Spec 2093). A fourth Tower, on TOWER_TEST_PORT + 4, is the machine
+ * shells suite's own, which it starts and restarts itself (`machine-shells-tower.ts`, Spec 2225); the
+ * teardown stops it if the suite did not. Every Tower here reads its usage from a fixture
  * home, never the real one (`usage-home-env.ts`). Workspace architects on any of them run a stub
  * (`helpers/architect-stub.mjs`), never a harness. A
  * shellper outlives its stopped Tower by design, so the teardown also ends this run's

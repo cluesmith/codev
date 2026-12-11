@@ -30,6 +30,15 @@ export {
 } from './machine-manager.js';
 
 export type {
+  MachineShellState,
+  MachineShell,
+  MachineShellsResponse,
+  MachineShellResponse,
+  MachineShellRefusalCode,
+  MachineShellRefusal,
+} from './machine-shells.js';
+
+export type {
   MachineStatus,
   MachineLoad,
   MachineMemory,

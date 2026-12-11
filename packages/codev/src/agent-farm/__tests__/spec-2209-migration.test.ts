@@ -14,6 +14,8 @@ import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js';
 
 const V30_LOG = '[info] Added the attention_thread table (Spec 2209)';
+/** v31 (Spec 2225) runs after it; on this database, which has no `terminal_sessions`, it only logs and marks. */
+const V31_LOG = '[info] terminal_sessions may hold a shell on the machine (Spec 2225)';
 
 let dir: string;
 let db: Database.Database;
@@ -51,8 +53,8 @@ afterEach(() => {
 });
 
 describe('Spec 2209 — migration v30 (attention_thread)', () => {
-  it('is the newest step', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(30);
+  it('is not the newest step: v31 (Spec 2225) follows it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(31);
   });
 
   it('walks a v29 database to v30: it adds the table empty and touches no other', () => {
@@ -60,7 +62,7 @@ describe('Spec 2209 — migration v30 (attention_thread)', () => {
     const before = tableNames();
     migrate();
 
-    expect(logs).toEqual([V30_LOG]);
+    expect(logs).toEqual([V30_LOG, V31_LOG]);
     expect(db.prepare('SELECT COUNT(*) AS n FROM _migrations WHERE version = 30').get()).toEqual({ n: 1 });
     expect(tableNames()).toEqual([...before, 'attention_thread'].sort());
     expect(db.prepare('SELECT * FROM attention_thread').all()).toEqual([]);

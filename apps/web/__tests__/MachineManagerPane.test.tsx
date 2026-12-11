@@ -21,7 +21,7 @@ vi.mock('../src/components/Terminal.js', () => ({
   },
 }));
 
-import { MachineManagerPane, paneSocketPath, describeMachineManager, startLabel } from '../src/pane/MachineManagerPane.js';
+import { MachineManagerPane, paneSocketPath, describeMachineManager, machineManagerStateWord, startLabel } from '../src/pane/MachineManagerPane.js';
 import { createMachineManagerStore, type MachineManagerStore } from '../src/pane/machineManagerStore.js';
 import { createMachineManagerPaneApi } from '../src/pane/paneApi.js';
 
@@ -340,5 +340,39 @@ describe('Spec 2041 — window.codevMachineManagerPane', () => {
     const host = document.createElement('div');
     act(() => { api.mount(host); });
     expect(() => api.mount(document.createElement('div'))).toThrow('already mounted');
+  });
+});
+
+describe("Spec 2225 — the Machine Manager's state in a word, and the pane's additions to its line", () => {
+  it.each([
+    ['starting', 'Starting'],
+    ['not-ready', 'Not ready'],
+    ['not-signed-in', 'Not started'],
+    ['stopped', 'Stopped'],
+    ['off', 'Off'],
+    ['failed', 'Failed'],
+  ] as const)('%s is "%s", the words its own line begins with', (state, word) => {
+    const value = machineManager(state);
+    expect(machineManagerStateWord(value)).toBe(word);
+    expect(describeMachineManager(value).startsWith(word)).toBe(true);
+  });
+
+  it('running, or not read yet: none', () => {
+    expect(machineManagerStateWord(machineManager('running'))).toBeNull();
+    expect(machineManagerStateWord(null)).toBeNull();
+  });
+
+  it('the line holds the pane\'s button after its title, and its notes last', () => {
+    const store = createMachineManagerStore();
+    store.set(machineManager('stopped'));
+    render(<MachineManagerPane store={store} shellButton={<button type="button">+ Shell</button>} notes={<p>a note</p>} />);
+    const line = document.querySelector('header')!;
+    expect(Array.from(line.children).map((child) => child.textContent)).toEqual([
+      'Machine Manager',
+      '+ Shell',
+      'Stopped: stopped on request; `afx manager start` starts it again.',
+      'Start',
+      'a note',
+    ]);
   });
 });
