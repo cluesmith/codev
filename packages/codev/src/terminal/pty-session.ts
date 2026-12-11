@@ -294,6 +294,26 @@ export function drawsInPlace(data: string): boolean {
   return up >= 2;
 }
 
+/** Complete sequences that change nothing on the screen or where the cursor is: a title or other OSC, colours, a bell, a mode. */
+const INERT_OUTPUT = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[\d;:]*m|\x1b\[\?[\d;]*[hl]|\x07/g;
+/** Modes that switch the screen, or move or save the cursor: not inert. */
+const SCREEN_MODE = /\x1b\[\?(?:[\d;]*;)?(?:3|6|47|69|1047|1048|1049)(?:;[\d;]*)?[hl]/;
+/** An escape sequence that a chunk ends in the middle of. */
+const UNFINISHED_ESCAPE = /\x1b(?:\[[\d;:?]*|\][^\x07\x1b]*)?$/;
+/** The longest unfinished sequence a pending clear holds back (a window title is far shorter). */
+const MAX_HELD_ESCAPE = 512;
+
+/**
+ * What output after a redraw's shrink is to the clear waiting for it (Issue #2210): the app drawing
+ * in place, output that changes nothing on the screen (it may come first, as a title does), or
+ * anything else.
+ */
+export function redrawAnswer(data: string): 'draws' | 'inert' | 'other' {
+  if (drawsInPlace(data)) return 'draws';
+  if (SCREEN_MODE.test(data)) return 'other';
+  return data.replace(INERT_OUTPUT, '') === '' ? 'inert' : 'other';
+}
+
 export class PtySession extends EventEmitter {
   readonly id: string;
   label: string;
@@ -361,8 +381,10 @@ export class PtySession extends EventEmitter {
   // Issue #2210: the redraw a window asked for, until it is done, and when the last one began.
   private viewerRedraw: Promise<ViewerRedrawOutcome> | null = null;
   private viewerRedrawAt = Number.NEGATIVE_INFINITY;
-  // Issue #2210: what a redraw writes just before the app's answer, if the app draws in place.
+  // Issue #2210: what a redraw writes just before the app's answer, if the app draws in place, and
+  // the start of an escape sequence held back meanwhile until the rest of it arrives.
   private clearBeforeAnswer: string | null = null;
+  private heldAnswer = '';
   private exitCode: number | undefined;
   private logFd: number | null = null;
   private logBytes: number = 0;
@@ -789,13 +811,42 @@ export class PtySession extends EventEmitter {
     // Note: shellper client is NOT disconnected — SessionManager owns that lifecycle
   }
 
-  private onPtyData(data: string): void {
-    // Issue #2210: the app's answer to a redraw: what it drew before goes first, for every window.
-    if (this.clearBeforeAnswer !== null) {
-      if (drawsInPlace(data)) data = this.clearBeforeAnswer + data;
-      this.clearBeforeAnswer = null;
-    }
+  private onPtyData(chunk: string): void {
+    const data = this.clearBeforeAnswer === null ? chunk : this.answerToRedraw(chunk);
+    if (data.length > 0) this.emitOutput(data);
+  }
 
+  /**
+   * Output while a redraw's clear waits (Issue #2210). The clear goes in front of the first output
+   * that draws in place, for every window; output that changes nothing on the screen passes and
+   * leaves it waiting, and anything else ends the wait. A chunk boundary has no meaning, so a
+   * sequence cut off at the end of a chunk is held back until the next one completes it.
+   */
+  private answerToRedraw(chunk: string): string {
+    const clear = this.clearBeforeAnswer!;
+    const data = this.heldAnswer + chunk;
+    this.heldAnswer = '';
+    const cut = UNFINISHED_ESCAPE.exec(data)?.[0] ?? '';
+    const head = data.slice(0, data.length - cut.length);
+    const answer = redrawAnswer(head);
+    if (answer === 'inert' && cut.length <= MAX_HELD_ESCAPE) {
+      this.heldAnswer = cut;
+      return head;
+    }
+    this.clearBeforeAnswer = null;
+    return answer === 'draws' ? clear + data : data;
+  }
+
+  /** The end of a redraw's wait: nothing more is cleared for, and output held back goes out. */
+  private endRedrawAnswer(): void {
+    this.clearBeforeAnswer = null;
+    const held = this.heldAnswer;
+    this.heldAnswer = '';
+    if (held.length > 0) this.emitOutput(held);
+  }
+
+  /** One piece of the app's output, to the ring, the mirror, the log and every window. */
+  private emitOutput(data: string): void {
     // Track last output activity for idle detection (Spec 467)
     this._lastDataAt = Date.now();
 
@@ -1169,7 +1220,7 @@ export class PtySession extends EventEmitter {
     try {
       return await this.restoreAfterWiggle(bytesBefore, timing, left);
     } finally {
-      this.clearBeforeAnswer = null;
+      this.endRedrawAnswer();
     }
   }
 

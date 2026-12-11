@@ -15,6 +15,7 @@ import {
   VIEWER_REDRAW_GAP_MS,
   VIEWER_REDRAW_INPUT_PAUSE_MS,
   drawsInPlace,
+  redrawAnswer,
   type RepaintNudgeTiming,
 } from '../pty-session.js';
 import type { IShellperClient } from '../shellper-client.js';
@@ -24,8 +25,8 @@ const FAST: RepaintNudgeTiming = { firstOutputMs: 60, quietMs: 15, maxMs: 400, r
 
 interface FakeClient extends IShellperClient {
   resizeCalls: string[];
-  /** The app's answer to each resize that changes its size, written on a later tick. */
-  answer: ((cols: number, rows: number) => string) | null;
+  /** The app's answer to each resize, written on a later tick; several chunks arrive one after another. */
+  answer: ((cols: number, rows: number) => string | string[]) | null;
 }
 
 function makeClient(cols: number, rows: number): FakeClient {
@@ -40,7 +41,10 @@ function makeClient(cols: number, rows: number): FakeClient {
   client.resize = (c: number, r: number) => {
     client.resizeCalls.push(`${c}x${r}`);
     const answer = client.answer;
-    if (answer) setTimeout(() => client.emit('data', Buffer.from(answer(c, r))), 5);
+    if (answer) {
+      const chunks = ([] as string[]).concat(answer(c, r));
+      chunks.forEach((chunk, i) => setTimeout(() => client.emit('data', Buffer.from(chunk)), 5 + i));
+    }
     return true;
   };
   return client;
@@ -106,6 +110,27 @@ describe('drawsInPlace (Issue #2210)', () => {
   });
 });
 
+describe('redrawAnswer (Issue #2210)', () => {
+  it('output that changes nothing on the screen leaves the clear waiting', () => {
+    expect(redrawAnswer('\x1b]0;a title\x07')).toBe('inert');
+    expect(redrawAnswer('\x1b]2;a title\x1b\\\x1b[0m\x07')).toBe('inert');
+    expect(redrawAnswer('\x1b[?2004h\x1b[?2026l')).toBe('inert');
+    expect(redrawAnswer('')).toBe('inert');
+  });
+
+  it('leaving a screen, origin mode and text are other output', () => {
+    expect(redrawAnswer('\x1b[?1049l')).toBe('other');
+    expect(redrawAnswer('\x1b[?6h')).toBe('other');
+    expect(redrawAnswer('\x1b[?25;1049l')).toBe('other');
+    expect(redrawAnswer('\x1b]0;t\x07text')).toBe('other');
+    expect(redrawAnswer('\r\x1b[K$ ')).toBe('other');
+  });
+
+  it('drawing in place wins whatever comes with it', () => {
+    expect(redrawAnswer('\x1b]0;t\x07\x1b[?2026h')).toBe('draws');
+  });
+});
+
 describe('PtySession.redrawForViewer clears before the app draws in place (Issue #2210)', () => {
   it('rows of an earlier frame go into the scrollback; the app\'s new frame is the screen, in the copy and every window', async () => {
     const { session, client, seen } = launched();
@@ -124,6 +149,40 @@ describe('PtySession.redrawForViewer clears before the app draws in place (Issue
     const clearAt = seen().indexOf('\x1b[2J');
     expect(clearAt).toBeGreaterThan(0);
     expect(seen().indexOf('frame B')).toBeGreaterThan(clearAt);
+  });
+
+  it('an answer whose first sequence is cut across two chunks is still cleared for, once', async () => {
+    const { session, client, seen } = launched();
+    client.emit('data', Buffer.from('left over\r\n' + inkFrame(['frame A'], 1)));
+    const frame = inkFrame(['frame B'], 1);
+    client.answer = () => [frame.slice(0, 4), frame.slice(4)];
+    expect(await session.redrawForViewer(FAST)).toBe('drew');
+    const after = await screenOf(session);
+    expect(after.screen.filter(Boolean)).toEqual(['frame B']);
+    expect(after.scrollback.filter(Boolean)).toEqual(['left over', 'frame A']);
+    expect(seen().split('\x1b[2J')).toHaveLength(2);
+    expect(seen()).toContain(frame);
+  });
+
+  it('a title the app sets first does not cost the clear', async () => {
+    const { session, client, seen } = launched();
+    client.emit('data', Buffer.from('left over\r\n' + inkFrame(['frame A'], 1)));
+    client.answer = () => ['\x1b]0;working\x07', inkFrame(['frame B'], 1)];
+    await session.redrawForViewer(FAST);
+    expect((await screenOf(session)).screen.filter(Boolean)).toEqual(['frame B']);
+    expect(seen()).toContain('\x1b]0;working\x07');
+  });
+
+  it('a sequence held back when nothing follows it goes out at the end of the redraw', async () => {
+    const { session, client, seen } = launched();
+    client.emit('data', Buffer.from('text\r\n'));
+    client.answer = (_cols, rows) => (rows === 5 ? '\x1b]0;unfinished' : []); // the shrink's answer only
+    await session.redrawForViewer(FAST);
+    expect(seen().endsWith('\x1b]0;unfinished')).toBe(true);
+    client.emit('data', Buffer.from('\x07more'));
+    await screenOf(session);
+    expect(seen().endsWith('\x1b]0;unfinished\x07more')).toBe(true);
+    expect(seen()).not.toContain('\x1b[2J');
   });
 
   it('the cursor stays where the app left it, so a frame drawn up from it lands where it was', async () => {
