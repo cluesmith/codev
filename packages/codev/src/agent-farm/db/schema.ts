@@ -506,7 +506,7 @@ CREATE TABLE IF NOT EXISTS cron_tasks (
 -- Issue #832 session_id). id is the architect's name ('main', siblings).
 -- imported_from (Spec 2104, migration v26): JSON {towerId, towerSlug, hostname, exportedAt}
 -- naming the Tower the row was imported from; NULL for a row that did not come by import.
--- profile, harness, command (Spec 2178, migration v28): the architect's launch record, what
+-- profile, harness, command (Spec 2178, migration v29): the architect's launch record, what
 -- every relaunch runs. profile is 'default', 'one-off' or a profile's name, and NULL for a row
 -- started before records (unrecorded); harness is NULL only for a default naming none; command
 -- is JSON, a string for a default and an array of words otherwise.

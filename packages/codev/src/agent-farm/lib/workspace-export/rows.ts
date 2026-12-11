@@ -8,10 +8,10 @@
  *
  * Export reads a database back to schema v17 (Codev 3.3.0), read-only, so a machine can be left
  * without restarting its Tower first. Checked column by column against the migration history:
- * every column read here exists at v17 and no migration from v17 to v28 changes its meaning,
+ * every column read here exists at v17 and no migration from v17 to v29 changes its meaning,
  * except three that later versions add: `known_workspaces.address_name` (v20; absent means none),
  * the `workspace_imports` table (v26; absent means the workspace is not a copy) and the
- * architect's launch record columns (v28, Spec 2178; absent means unrecorded). The columns are
+ * architect's launch record columns (v29, Spec 2178; absent means unrecorded). The columns are
  * checked again at runtime, and a missing one stops export, naming it.
  */
 
@@ -39,7 +39,7 @@ export interface ExportSchema {
   addressName: boolean;
   /** The `workspace_imports` table (v26). */
   workspaceImports: boolean;
-  /** The architect's launch record columns, `profile`, `harness` and `command` (v28, Spec 2178). */
+  /** The architect's launch record columns, `profile`, `harness` and `command` (v29, Spec 2178). */
   launchRecords: boolean;
 }
 
@@ -212,7 +212,7 @@ export class NotKnownWorkspaceError extends Error {
 
 /**
  * An architect row as stored: the columns that travel, and its launch record (Spec 2178), absent
- * for an unrecorded row or a database before v28.
+ * for an unrecorded row or a database before v29.
  */
 export type RawExportArchitect = Pick<ExportArchitect, 'id' | 'session_id' | 'cmd' | 'started_at'> & { launch?: StoredLaunch };
 

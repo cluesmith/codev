@@ -27,7 +27,7 @@ export interface DbArchitect {
   terminal_id: string | null;
   session_id: string | null;   // Issue #832: persisted agent conversation session id (agent-neutral)
   imported_from: string | null;   // Spec 2104: JSON ImportedFrom; null for a row that did not come by import
-  // Spec 2178 (v28): the launch record. `profile` NULL means unrecorded; `command` is JSON.
+  // Spec 2178 (v29): the launch record. `profile` NULL means unrecorded; `command` is JSON.
   profile: string | null;
   harness: string | null;
   command: string | null;
@@ -276,7 +276,7 @@ export function dbArchitectToArchitectState(row: DbArchitect): ArchitectState {
  * An architect row's launch record (Spec 2178), kept apart three ways: `profile` NULL is no record
  * (unrecorded, R6); a record Codev writes is `launch`; and a recorded row whose command or harness
  * cannot be read is `launch: { unreadable }`, which a start refuses rather than reading as unrecorded.
- * A row read from a table without the columns (a database before v28) is unrecorded.
+ * A row read from a table without the columns (a database before v29) is unrecorded.
  */
 function launchOfRow(row: DbArchitect): Pick<ArchitectState, 'launch'> {
   const launch = storedLaunchOf(row, `architect launch record of ${row.id} in ${row.workspace_path}`);
