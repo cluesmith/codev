@@ -290,3 +290,9 @@ PR #2232 opened. Codex and Claude both COMMENT; answers in the review's "PR Revi
   and machine-scope tests, 395 passed; `apps/web` 1713 passed; the whole Machine Manager browser
   config, 94 passed, 4 skipped (opt-in screenshot tests). Strays: none.
 - Dashboard-e2e and Windows dispatched on fc560f58e.
+- CI on fc560f58e: dashboard-e2e and Windows green; Tests and CLI green on 768e3bc02.
+- PR #2235 (issue 2234: the shellper queues output; a GAP frame) merged in clean at 2341eaaf9. Its
+  one API addition, the client's `gap` event, is handled in `PtySession`, which a machine shell's
+  terminal is. On the merge locally: build; unit 316 passed; the Tower e2e on a scratch Tower with
+  real session processes, 9 passed; the spec-2225 browser suite, 7 passed. Strays: none of mine
+  (two test Towers and a browser seen were another builder's live run, left alone).
