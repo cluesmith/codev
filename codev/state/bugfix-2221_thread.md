@@ -71,3 +71,14 @@
   shellper session id", ours too: a teardown sends SIGTERM then SIGCONT, and reading the process
   table (about 40 ms, blocking) before the second one let the shellper die unreaped, so the test
   still saw it. On POSIX one read now serves the test's own ids for half a second.
+
+## 2026-12-11 The guard caught a real one
+
+- In a full local run the guard failed `bugfix-1901-tower-start-unresponsive.test.ts`, which runs
+  the real `towerStop` against a stand-in on a port of its own. It was about to SIGTERM, then
+  SIGKILL, an unrelated application's process: `getProcessesOnPort` ran
+  `lsof -ti :PORT -sTCP:LISTEN`, and that state filter leaves UDP sockets in, so any process with
+  a UDP socket on the port was "listening". A browser's UDP sockets use the same range of ports as
+  the test's. Intermittent, so it passed in the earlier runs.
+- It is a product bug too: `afx tower stop` signals what that lookup returns. Fixed here, one
+  word (`tcp:PORT`), with a test on real sockets that fails without it.
