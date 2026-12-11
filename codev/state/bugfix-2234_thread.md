@@ -144,3 +144,14 @@ each clearing at the next full redraw. They chose B: re-arm for old shellpers.
 - The browser WebSocket's own silent drop past 1 MiB is filed as #2236, as the architect asked.
 
 The Windows run on `269cd9fa1` passed (before this part). It is re-run on the new head.
+
+CMAP round 3, on the old-shellper part:
+
+- **claude: APPROVE**: "compatibility, ordering and loop-freedom claims all check out against
+  the code." Two notes fixed in `4e33bb30d`:
+  - A composer read now resets the ask count, so a later hold's LIVENESS line cannot say Tower
+    asked about a screen the gate has since read whole.
+  - The Tower-only GAP is now tested: a terminal connection past the cap is told nothing.
+  Both were mutation-checked.
+- **codex: REQUEST_CHANGES**, only for the Windows run on the final head. That run was
+  re-dispatched on `4e33bb30d`.
