@@ -77,9 +77,10 @@ export const PEERS_SUITE = [
  * The Machine Manager page suites (Spec 2041, Spec 2045's Machine view and Spec 2093's Overview) start and stop a Machine Manager,
  * so they run only through `playwright.machine-manager.config.ts`, which starts a fresh Tower with a
  * stub Machine Manager and directories of its own. This config may reuse the live Tower, whose Machine
- * Manager is real.
+ * Manager is real. The machine shells suite (Spec 2225) opens shells on the machine and restarts a
+ * Tower of its own, so it runs there too.
  */
-export const MACHINE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts', '**/spec-2093-*.test.ts', '**/spec-2104-*.test.ts'];
+export const MACHINE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts', '**/spec-2093-*.test.ts', '**/spec-2104-*.test.ts', '**/spec-2225-machine-shells.test.ts'];
 
 /**
  * The conversation view's real-Tower suite (Spec 2136) writes records into its Towers' HOME and draws
