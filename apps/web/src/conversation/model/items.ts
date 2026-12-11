@@ -139,10 +139,13 @@ export interface InterruptedItem extends ItemBase {
   forToolUse: boolean;
 }
 
-/** "Shown only in the terminal": a block of the agent's message the page does not draw (R11.2). */
+/**
+ * "Shown only in the terminal": a block of the agent's message the page does not draw (R11.2), or a line
+ * of the record too large for Tower to read.
+ */
 export interface TerminalOnlyItem extends ItemBase {
   kind: 'terminal-only';
-  block: 'unknown' | 'image' | 'withheld';
+  block: 'unknown' | 'image' | 'withheld' | 'too-large';
 }
 
 /** A line waiting in Claude Code's queue (R8.10), drawn at the end of the conversation. */
@@ -409,8 +412,10 @@ class Builder {
         }
         case 'image':
         case 'withheld':
-        case 'unknown':
           this.items.push({ ...this.base(entry, blockId), kind: 'terminal-only', block: block.type });
+          return;
+        case 'unknown':
+          this.items.push({ ...this.base(entry, blockId), kind: 'terminal-only', block: block.reason ?? 'unknown' });
           return;
         default:
           // A tool result in an assistant message is not a shape Claude Code writes; shown as unknown.

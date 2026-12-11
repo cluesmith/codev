@@ -519,6 +519,21 @@ describe('what only the terminal has says so, with Open terminal (R4.4, R11.2)',
     expect(openTerminal).toHaveBeenCalledTimes(1);
   });
 
+  it('a line of the record too large for Tower to read, which has no time', () => {
+    // As Tower sends it (`tooLargeEntry`), between two entries that do have one.
+    const tooLarge: ConversationEntry = {
+      type: 'assistant', uuid: 'too-large-4096', timestamp: '',
+      message: { role: 'assistant', content: [{ type: 'unknown', reason: 'too-large' }] },
+    };
+    const { container } = draw([user([text('Before')]), tooLarge, user([text('After')])]);
+    const drawn = rows(container);
+    expect(drawn).toHaveLength(3);
+    expect(notes(drawn[1])).toEqual(['Too large to show here: shown only in the terminal.']);
+    expect(drawn[1].getAttribute('title')).toBeNull();
+    fireEvent.click(within(drawn[1]).getByRole('button', { name: 'Open terminal' }));
+    expect(openTerminal).toHaveBeenCalledTimes(1);
+  });
+
   it('a slash command\'s withheld output, and a summary with a withheld part keeps the rest', () => {
     const { container } = draw([
       user([text('<command-name>/status</command-name>')], { origin: { kind: 'human' } }),

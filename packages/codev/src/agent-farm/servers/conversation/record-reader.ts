@@ -12,6 +12,9 @@
  * - While it has followers the reader checks the file every `RECORD_POLL_MS`, parses complete lines
  *   only and keeps the rest; a file that shrinks or is replaced (device and inode, R3.5) raises
  *   `reset` and drops every follower, who start again from a window.
+ * - A line longer than `RECORD_LINE_MAX_BYTES` is stepped over, never held or parsed, and an entry the
+ *   page draws as "too large" stands in its place. Reading a line costs its own length, whichever way
+ *   it is read: its pieces are kept as they are and joined once.
  * - A cursor names the session, the file's identity and a byte offset on a line boundary (R3.6).
  * - Every file the reader opens is checked, after it is opened, to be the record R3.1 accepts (its
  *   path still resolving to itself inside `<Claude home>/projects`, and the same device and inode as
@@ -39,12 +42,19 @@ import {
   ConversationItemCounter,
   type ConversationEntry,
 } from '@cluesmith/codev-types';
-import { allowEntry, type DropReason } from './allowlist.js';
+import { allowEntry, tooLargeEntry, type DropReason } from './allowlist.js';
 import { conversationCounters, type ConversationCounters } from './counters.js';
 import { acceptReportedRecord } from './record-location.js';
 
-/** The size of each backward read of a window. */
+/** The size of each read of the record: of a window, backward, and of the tail's growth. */
 export const RECORD_CHUNK_BYTES = 256 * 1024;
+
+/**
+ * The longest line of the record that is read, in bytes (its newline not counted). A line is joined and
+ * parsed on Tower's one event loop, so without a bound one very long line would hold up everything
+ * Tower does. The longest seen while building was 1.1 MiB; the largest image Claude takes is 5 MB.
+ */
+export const RECORD_LINE_MAX_BYTES = 8 * 1024 * 1024;
 
 /** How often a followed record's size is checked (R3.3). */
 export const RECORD_POLL_MS = 150;
@@ -160,6 +170,7 @@ export type FollowResult =
 /** The limits a reader works to; each has the spec's value by default (tests shrink them). */
 export interface RecordReaderLimits {
   chunkBytes: number;
+  maxLineBytes: number;
   windowItems: number;
   windowBytes: number;
   followMaxRecordBytes: number;
@@ -169,6 +180,7 @@ export interface RecordReaderLimits {
 
 const DEFAULT_LIMITS: RecordReaderLimits = {
   chunkBytes: RECORD_CHUNK_BYTES,
+  maxLineBytes: RECORD_LINE_MAX_BYTES,
   windowItems: CONVERSATION_WINDOW_ITEMS,
   windowBytes: CONVERSATION_WINDOW_BYTES,
   followMaxRecordBytes: FOLLOW_MAX_RECORD_BYTES,
@@ -213,6 +225,11 @@ function lastLineBoundary(read: (start: number, end: number) => Buffer, size: nu
   return 0;
 }
 
+/** The place of the last newline in the first `upTo` bytes of `chunk`, or -1. */
+function lastNewline(chunk: Buffer, upTo: number): number {
+  return upTo === 0 ? -1 : chunk.lastIndexOf(NEWLINE, upTo - 1);
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -233,6 +250,12 @@ interface TakenLine {
   version?: string;
 }
 
+/** Lines read forward: their entries, and the newest misfit. */
+interface TakenLines {
+  entries: ConversationEntry[];
+  misfit?: RecordMisfit;
+}
+
 /**
  * Reads one session record. Made and shared through `RecordReaderRegistry`; a caller holds a lease
  * for as long as it needs the reader.
@@ -248,7 +271,8 @@ export class RecordReader {
   private tailOffset = 0;
   /** Bytes read so far: `tailOffset` and the start of a line still being written. */
   private readOffset = 0;
-  private pending: Buffer = Buffer.alloc(0);
+  /** The pieces of a line still being written, in order; none once it is past `maxLineBytes`. */
+  private pending: Buffer[] = [];
   private readonly followers = new Set<RecordListener>();
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
@@ -266,6 +290,11 @@ export class RecordReader {
   /** How many followers are joined to the tail. */
   get followerCount(): number {
     return this.followers.size;
+  }
+
+  /** The bytes kept of a line still being written: never more than `maxLineBytes`. */
+  get heldBytes(): number {
+    return this.pending.reduce((bytes, piece) => bytes + piece.length, 0);
   }
 
   /** The latest window of the record (R3.3). Throws when the record cannot be read. */
@@ -358,21 +387,39 @@ export class RecordReader {
       return;
     }
     if (size === this.readOffset) return;
-    const added = this.withRecord(fd => this.read(fd, this.readOffset, size));
-    if (added === null) return;
-    this.readOffset += added.length;
-    const data = this.pending.length === 0 ? added : Buffer.concat([this.pending, added]);
-    const lastNewline = data.lastIndexOf(NEWLINE);
-    if (lastNewline === -1) {
-      this.pending = data;
-      return;
+    const taken: TakenLines = { entries: [] };
+    try {
+      while (this.readOffset < size) {
+        const end = Math.min(size, this.readOffset + this.limits.chunkBytes);
+        const piece = this.withRecord(fd => this.read(fd, this.readOffset, end));
+        // Replaced, or cut short, since the look: the next poll resets for that.
+        if (piece === null || piece.length === 0) break;
+        this.takePiece(piece, taken);
+      }
+    } finally {
+      // What was taken is told even when a later read fails: the tail has moved past it.
+      if (taken.entries.length > 0) this.emit({ type: 'entries', entries: taken.entries, cursor: this.cursorAt(this.tailOffset) });
+      if (taken.misfit !== undefined) this.emit({ type: 'misfit', misfit: taken.misfit });
     }
-    const start = this.tailOffset;
-    this.tailOffset += lastNewline + 1;
-    this.pending = Buffer.from(data.subarray(lastNewline + 1));
-    const taken = this.takeLines(data.subarray(0, lastNewline + 1), start);
-    if (taken.entries.length > 0) this.emit({ type: 'entries', entries: taken.entries, cursor: this.cursorAt(this.tailOffset) });
-    if (taken.misfit !== undefined) this.emit({ type: 'misfit', misfit: taken.misfit });
+  }
+
+  /** The next bytes of the tail: take the lines that end in them, and keep the start of one that does not. */
+  private takePiece(piece: Buffer, taken: TakenLines): void {
+    const start = this.readOffset;
+    this.readOffset += piece.length;
+    let from = 0;
+    for (let newline = piece.indexOf(NEWLINE); newline !== -1; newline = piece.indexOf(NEWLINE, from)) {
+      const bytes = start + newline - this.tailOffset;
+      const last = piece.subarray(from, newline);
+      const line = bytes > this.limits.maxLineBytes ? null : this.pending.length === 0 ? last : Buffer.concat([...this.pending, last]);
+      this.pending = [];
+      this.gather(this.takeLine(line, this.tailOffset), taken);
+      this.tailOffset += bytes + 1;
+      from = newline + 1;
+    }
+    if (this.readOffset - this.tailOffset > this.limits.maxLineBytes) this.pending = [];
+    // A copy, so that a short start of a line does not keep the whole piece it came in.
+    else if (from < piece.length) this.pending.push(from === 0 ? piece : Buffer.from(piece.subarray(from)));
   }
 
   /** Stop: no more reads, followers dropped without a word, the file closed. */
@@ -438,8 +485,13 @@ export class RecordReader {
   /** Start the tail at the last complete line of a file `size` bytes long. */
   private position(fd: number, size: number): void {
     this.tailOffset = lastLineBoundary((start, end) => this.read(fd, start, end), size, this.limits.chunkBytes);
-    this.pending = this.read(fd, this.tailOffset, size);
-    this.readOffset = this.tailOffset + this.pending.length;
+    this.pending = [];
+    this.readOffset = size;
+    // Nothing is kept of a line being written there that is too large already.
+    if (size === this.tailOffset || size - this.tailOffset > this.limits.maxLineBytes) return;
+    const start = this.read(fd, this.tailOffset, size);
+    this.pending = [start];
+    this.readOffset = this.tailOffset + start.length;
   }
 
   /**
@@ -557,8 +609,9 @@ export class RecordReader {
     return cursor;
   }
 
-  /** Parse one complete line (without its newline) that starts at `offset`. */
-  private takeLine(line: Buffer, offset: number): TakenLine {
+  /** Parse one complete line (without its newline) that starts at `offset`; null is one past `maxLineBytes`. */
+  private takeLine(line: Buffer | null, offset: number): TakenLine {
+    if (line === null) return { entry: tooLargeEntry(`too-large-${offset}`) };
     let raw: unknown;
     try {
       raw = JSON.parse(line.toString('utf8'));
@@ -584,18 +637,22 @@ export class RecordReader {
   }
 
   /** The lines of `data` (whole lines, starting at file offset `start`), forward. */
-  private takeLines(data: Buffer, start: number): { entries: ConversationEntry[]; misfit?: RecordMisfit } {
-    const entries: ConversationEntry[] = [];
-    let misfit: RecordMisfit | undefined;
+  private takeLines(data: Buffer, start: number): TakenLines {
+    const taken: TakenLines = { entries: [] };
     let lineStart = 0;
     for (let newline = data.indexOf(NEWLINE); newline !== -1; newline = data.indexOf(NEWLINE, lineStart)) {
-      const taken = this.takeLine(data.subarray(lineStart, newline), start + lineStart);
-      if (taken.version !== undefined) this.version = taken.version;
-      if (taken.entry !== undefined) entries.push(taken.entry);
-      if (taken.misfit !== undefined) misfit = taken.misfit;
+      const line = newline - lineStart > this.limits.maxLineBytes ? null : data.subarray(lineStart, newline);
+      this.gather(this.takeLine(line, start + lineStart), taken);
       lineStart = newline + 1;
     }
-    return { entries, ...(misfit === undefined ? {} : { misfit }) };
+    return taken;
+  }
+
+  /** Add one line read forward to those taken with it: the newest so far. */
+  private gather(line: TakenLine, taken: TakenLines): void {
+    if (line.version !== undefined) this.version = line.version;
+    if (line.entry !== undefined) taken.entries.push(line.entry);
+    if (line.misfit !== undefined) taken.misfit = line.misfit;
   }
 
   /**
@@ -625,7 +682,7 @@ export class RecordReader {
       let misfit: RecordMisfit | undefined;
       let versionSeen = false;
 
-      const take = (line: Buffer, offset: number): void => {
+      const take = (line: Buffer | null, offset: number): void => {
         const taken = this.takeLine(line, offset);
         if (taken.version !== undefined && !versionSeen) {
           versionSeen = true;
@@ -646,8 +703,19 @@ export class RecordReader {
         earliest = offset;
       };
 
+      // The line being read: the offset it ends at (its newline's), and the pieces of it read so far, the
+      // latest in the file first; none once it is past `maxLineBytes`.
+      let lineEnd = end - 1;
+      let pieces: Buffer[] = [];
+      /** Take that line: it starts at `offset`, with `first`. The line before it is read next. */
+      const takeFrom = (first: Buffer, offset: number): void => {
+        const tooLarge = lineEnd - offset > this.limits.maxLineBytes;
+        take(tooLarge ? null : pieces.length === 0 ? first : Buffer.concat([first, ...pieces.reverse()]), offset);
+        pieces = [];
+        lineEnd = offset - 1;
+      };
+
       let position = end;
-      let carry: Buffer = Buffer.alloc(0);
       while (position > 0 && !full) {
         const start = Math.max(0, position - this.limits.chunkBytes);
         const chunk = Buffer.alloc(position - start);
@@ -655,23 +723,18 @@ export class RecordReader {
         const { bytesRead: n } = await handle.read(chunk, 0, chunk.length, start);
         if (n !== chunk.length) return null;
         bytesRead += n;
-        const data = carry.length === 0 ? chunk : Buffer.concat([chunk, carry]);
-        if (position === end && data[data.length - 1] !== NEWLINE) return null;
-        let lineEnd = data.length;
-        let newline = lineEnd >= 2 ? data.lastIndexOf(NEWLINE, lineEnd - 2) : -1;
-        while (newline !== -1 && !full) {
-          take(data.subarray(newline + 1, lineEnd - 1), start + newline + 1);
-          lineEnd = newline + 1;
-          newline = lineEnd >= 2 ? data.lastIndexOf(NEWLINE, lineEnd - 2) : -1;
+        if (position === end && chunk[n - 1] !== NEWLINE) return null;
+        // How much of the chunk lies before that line's end.
+        let upTo = Math.min(n, lineEnd - start);
+        for (let newline = lastNewline(chunk, upTo); newline !== -1 && !full; newline = lastNewline(chunk, upTo)) {
+          takeFrom(chunk.subarray(newline + 1, upTo), start + newline + 1);
+          upTo = newline;
         }
         if (full) break;
-        if (start === 0) {
-          if (lineEnd > 0) take(data.subarray(0, lineEnd - 1), 0);
-          position = 0;
-        } else {
-          carry = Buffer.from(data.subarray(0, lineEnd));
-          position = start;
-        }
+        if (start === 0) takeFrom(chunk.subarray(0, upTo), 0);
+        else if (lineEnd - start > this.limits.maxLineBytes) pieces = [];
+        else pieces.push(chunk.subarray(0, upTo));
+        position = start;
       }
 
       // Cursors name the file this read was checked against: the tail may have moved to another since.

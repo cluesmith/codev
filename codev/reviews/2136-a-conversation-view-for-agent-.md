@@ -1211,6 +1211,27 @@ The full answers are in `2136-review-iter2-rebuttals.md`.
     starting a Tower.
   - No product code changed, so SC1.28's scratch Tower stays on a05e8e32f, at the architect's word.
 
+#### The architect's integration review on de5553fe5 — REQUEST_CHANGES
+- **Concern**: the record reader's cost grows with the square of a line's length, reading backward, and
+  the tail reads a growth at once and keeps an unfinished line without bound, all on Tower's one event
+  loop. Nothing freezes today (the longest real line is about 1 MiB); a line of tens of MiB would
+  → **Addressed** in this PR:
+  - **Linear.** Both ways, a line's pieces are kept as they are and joined once, when its other end is
+    found. The tail's growth is read 256 KiB at a time, each read opening the record and closing it.
+  - **One cap:** `RECORD_LINE_MAX_BYTES`, 8 MiB. The longest line in this worktree's own records is
+    1.1 MiB, and the largest image Claude takes is 5 MB. Past it a line is not joined or parsed, nothing
+    of one still being written is kept, and an entry of its own stands in its place, in the window and
+    the tail alike: "Too large to show here: shown only in the terminal", with Open terminal. The entry
+    reuses the `unknown` block, with an additive `reason: 'too-large'`.
+  - **What that costs the person:** a line past the cap is not parsed, so Tower cannot tell what kind it
+    is. One the view would never have drawn (an API request's body, say) shows the item too.
+  - **Tests** count bytes copied, the largest buffer, the longest text parsed and the reads, never time.
+    All failed on the old reader, which copied 4.3 MB to read one 64 KiB line; ten deliberate breakages
+    of the new one are each caught. One thing they cannot see: that a window drops a line's pieces once
+    past the cap, rather than holding them to the line's start.
+  - **Measured once** (this Mac, a 32 MiB line): a window 1,302 ms before, 17 ms after; the tail meeting
+    it 256 KiB at a time, 882 ms before, 7 ms after. A 7 MiB line, under the cap: 68 ms, then 10 ms.
+
 ## Lessons Learned
 
 ### What Went Well

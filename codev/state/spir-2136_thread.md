@@ -1429,3 +1429,12 @@ The architect, 05:31 UTC: the size holder's builder is stopped at a usage limit,
 as it stands when its head is ready, with the covered-size logic and `onlyIfChanged` intact. 2213's side
 reconciles after, and R2.6's tests here are the guard. If 2213 lands first after all, the earlier plan holds.
 Main is merged at e35462b24 (#2201, the shellper census), no conflict.
+
+## 2026-12-11 06:25 UTC: the integration review on de5553fe5, one finding, fixed
+
+de5553fe5 was green throughout (Windows 48722719998: 14,501 tests; Dashboard E2E 48722723217: real Towers
+48, page scenarios 132 of 132, none retried). The architect's review of it: REQUEST_CHANGES, one finding,
+the record reader's cost on a very long line (quadratic backward, unbounded at the tail).
+- Fixed: linear both ways, and one cap of 8 MiB a line; past it the page shows a "too large" item.
+- The tests count bytes and reads, not time. They failed on the old reader first.
+- The scratch Tower stays up, on a05e8e32f's build, until the owner has ruled.

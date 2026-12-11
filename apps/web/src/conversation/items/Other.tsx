@@ -70,6 +70,7 @@ const TERMINAL_ONLY: Record<TerminalOnlyItem['block'], string> = {
   unknown: 'A part of the reply the view cannot draw: shown only in the terminal.',
   image: IMAGE_TEXT,
   withheld: WITHHELD_TEXT,
+  'too-large': 'Too large to show here: shown only in the terminal.',
 };
 
 export function TerminalOnlyView({ item }: { item: TerminalOnlyItem }) {

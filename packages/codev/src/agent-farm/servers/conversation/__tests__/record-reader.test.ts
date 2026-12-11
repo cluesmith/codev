@@ -236,6 +236,231 @@ describe('windows', () => {
   });
 });
 
+/**
+ * Lines as long as the cap and longer. The bounds here are counts, never times: the bytes copied from
+ * one buffer to another, the largest buffer made, the longest text parsed, and the reads.
+ */
+describe('a very long line', () => {
+  const CHUNK = 1024;
+  const CAP = 64 * 1024;
+  const LIMITS = { chunkBytes: CHUNK, maxLineBytes: CAP };
+  /** `entry` as a line of exactly `bytes` bytes, its newline not counted. */
+  const lineOf = (entry: object, bytes: number): string => {
+    const bare = JSON.stringify({ ...entry, pad: '' }).length;
+    return line({ ...entry, pad: 'q'.repeat(bytes - bare) });
+  };
+  const TOO_LARGE = { type: 'unknown', reason: 'too-large' };
+  const tooLarge = (offset: number) => ({ type: 'assistant', uuid: `too-large-${offset}`, timestamp: '', message: { role: 'assistant', content: [TOO_LARGE] } });
+
+  /** What is copied, made and parsed from here on. */
+  function meter(): { copied: number; largest: number; parsed: number } {
+    const seen = { copied: 0, largest: 0, parsed: 0 };
+    const concat = Buffer.concat.bind(Buffer);
+    const from = Buffer.from.bind(Buffer) as (...args: unknown[]) => Buffer;
+    const alloc = Buffer.alloc.bind(Buffer) as (...args: unknown[]) => Buffer;
+    const parse = JSON.parse.bind(JSON);
+    const made = (buffer: Buffer): Buffer => {
+      seen.largest = Math.max(seen.largest, buffer.length);
+      return buffer;
+    };
+    vi.spyOn(Buffer, 'concat').mockImplementation(((...args: Parameters<typeof concat>) => {
+      const joinedUp = concat(...args);
+      seen.copied += joinedUp.length;
+      return made(joinedUp);
+    }) as typeof Buffer.concat);
+    vi.spyOn(Buffer, 'from').mockImplementation(((...args: unknown[]) => {
+      if (args[0] instanceof Uint8Array) seen.copied += args[0].length;
+      return from(...args);
+    }) as typeof Buffer.from);
+    vi.spyOn(Buffer, 'alloc').mockImplementation(((...args: unknown[]) => made(alloc(...args))) as typeof Buffer.alloc);
+    vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) => {
+      seen.parsed = Math.max(seen.parsed, text.length);
+      return parse(text, reviver);
+    });
+    return seen;
+  }
+
+  it('the cap: a line of exactly it is read, and one a byte longer is said to be too large, whichever way it is read', async () => {
+    const before = line(prompt(1));
+    const atCap = lineOf(prompt(2), CAP);
+    writeFileSync(path, before);
+    const reader = readerFor(LIMITS);
+    const heard = recorder();
+    joined(reader.follow((await reader.window()).cursor, heard.listener));
+    appendFileSync(path, atCap + lineOf(prompt(3), CAP + 1) + line(prompt(4)));
+    reader.pollNow();
+    const expected = ['p-2', `too-large-${before.length + atCap.length}`, 'p-4'];
+    // Forward (the tail), backward (a window), and forward again (a catch-up): the same entries, so the
+    // page, which draws an entry it holds once, never draws one of these twice.
+    expect(heard.entries()).toEqual(expected);
+    const window = await reader.window();
+    expect(uuids(window.entries)).toEqual(['p-1', ...expected]);
+    expect(window.entries[2]).toEqual(tooLarge(before.length + atCap.length));
+    const caught = joined(reader.follow(encodeCursor({ ...decodeCursor(window.cursor)!, offset: before.length }), () => {}));
+    expect(uuids(caught.entries)).toEqual(expected);
+  });
+
+  it('backward, one just under the cap costs its own length: read once, joined once', async () => {
+    writeFileSync(path, lineOf(prompt(1), CAP - 1) + line(prompt(2)));
+    const size = statSync(path).size;
+    const reader = readerFor(LIMITS);
+    reader.pollNow();
+    const reads = conversationCounters.recordReads;
+    const seen = meter();
+    const window = await reader.window();
+    expect(uuids(window.entries)).toEqual(['p-1', 'p-2']);
+    expect(conversationCounters.recordReads - reads).toBe(Math.ceil(size / CHUNK));
+    expect(window.bytesRead).toBe(size);
+    expect(seen.copied).toBeLessThanOrEqual(CAP);
+  });
+
+  it('backward, one several times the cap is never joined or parsed, and the lines either side of it are read', async () => {
+    const before = line(prompt(1));
+    writeFileSync(path, before + lineOf(prompt(2), 5 * CAP) + line(prompt(3)));
+    const size = statSync(path).size;
+    const reader = readerFor(LIMITS);
+    reader.pollNow();
+    const reads = conversationCounters.recordReads;
+    const seen = meter();
+    const window = await reader.window();
+    expect(window.entries.map(entry => entry.uuid)).toEqual(['p-1', `too-large-${before.length}`, 'p-3']);
+    expect(conversationCounters.recordReads - reads).toBe(Math.ceil(size / CHUNK));
+    expect(seen.largest).toBeLessThanOrEqual(CHUNK);
+    expect(seen.copied).toBeLessThanOrEqual(CHUNK);
+    expect(seen.parsed).toBeLessThanOrEqual(CHUNK);
+    // Paging back meets it where it is.
+    const page = windowOf(await reader.before(window.cursor, 1));
+    expect(uuids(page.entries)).toEqual(['p-3']);
+    expect(uuids(windowOf(await reader.before(page.earliest, 1)).entries)).toEqual([`too-large-${before.length}`]);
+  });
+
+  it('forward, one just under the cap, written a piece at a time, costs its own length', async () => {
+    writeFileSync(path, line(prompt(0)));
+    const reader = readerFor(LIMITS);
+    const heard = recorder();
+    joined(reader.follow((await reader.window()).cursor, heard.listener));
+    const text = lineOf(prompt(1), CAP - 1);
+    const seen = meter();
+    for (let at = 0; at < text.length; at += 100) {
+      appendFileSync(path, text.slice(at, at + 100));
+      reader.pollNow();
+      if (at + 100 < text.length) expect(reader.heldBytes).toBe(at + 100);
+    }
+    expect(heard.entries()).toEqual(['p-1']);
+    expect(reader.heldBytes).toBe(0);
+    expect(seen.copied).toBeLessThanOrEqual(CAP);
+  });
+
+  it('forward, one several times the cap and still being written is stepped over: nothing of it kept, said once when it ends', async () => {
+    const before = line(prompt(0));
+    writeFileSync(path, before);
+    const reader = readerFor(LIMITS);
+    const heard = recorder();
+    joined(reader.follow((await reader.window()).cursor, heard.listener));
+    const text = lineOf(prompt(1), 5 * CAP);
+    const seen = meter();
+    for (let at = 0; at < text.length - 1; at += 500) {
+      appendFileSync(path, text.slice(at, Math.min(at + 500, text.length - 1)));
+      reader.pollNow();
+      expect(reader.heldBytes).toBeLessThanOrEqual(CAP);
+      if (at > CAP) expect(reader.heldBytes).toBe(0);
+    }
+    expect(heard.events).toEqual([]);
+    // It ends in the same write as the next line, which is read as any other.
+    appendFileSync(path, `\n${line(prompt(2))}`);
+    reader.pollNow();
+    expect(heard.events).toHaveLength(1);
+    expect(heard.entries()).toEqual([`too-large-${before.length}`, 'p-2']);
+    expect(seen.largest).toBeLessThanOrEqual(CHUNK);
+    expect(seen.copied).toBeLessThanOrEqual(CHUNK);
+    expect(seen.parsed).toBeLessThanOrEqual(CHUNK);
+    appendFileSync(path, line(prompt(3)));
+    reader.pollNow();
+    expect(heard.entries()).toEqual([`too-large-${before.length}`, 'p-2', 'p-3']);
+  });
+
+  it('forward, one found whole by a single poll is read in pieces, never at once', async () => {
+    const before = line(prompt(0));
+    writeFileSync(path, before);
+    const reader = readerFor(LIMITS);
+    const heard = recorder();
+    joined(reader.follow((await reader.window()).cursor, heard.listener));
+    const seen = meter();
+    appendFileSync(path, lineOf(prompt(1), 5 * CAP) + line(prompt(2)));
+    reader.pollNow();
+    expect(heard.entries()).toEqual([`too-large-${before.length}`, 'p-2']);
+    expect(heard.events).toHaveLength(1);
+    expect(seen.largest).toBeLessThanOrEqual(CHUNK);
+    expect(seen.copied).toBeLessThanOrEqual(CHUNK);
+  });
+
+  it('a growth read in pieces whose later piece cannot be read: what the earlier ones held is told, once', async () => {
+    writeFileSync(path, line(prompt(0)));
+    const reader = readerFor(LIMITS);
+    const heard = recorder();
+    joined(reader.follow((await reader.window()).cursor, heard.listener));
+    // Two whole lines in the first piece, the third ending in the second; the record goes before that one is read.
+    appendFileSync(path, line(prompt(1)) + line(prompt(2)) + lineOf(prompt(3), CHUNK) + line(prompt(4)));
+    let opens = 0;
+    const onOpen = (): void => {
+      opens += 1;
+      if (opens === 2) unlinkSync(path);
+      fsHooks.beforeOpen = onOpen;
+    };
+    fsHooks.beforeOpen = onOpen;
+    expect(() => reader.pollNow()).toThrow(/ENOENT/);
+    fsHooks.beforeOpen = null;
+    expect(opens).toBe(2);
+    expect(heard.entries()).toEqual(['p-1', 'p-2']);
+  });
+
+  it('a record opened while one is being written at its end holds nothing of it, and says it once it ends', async () => {
+    const before = line(prompt(0));
+    const text = lineOf(prompt(1), 5 * CAP);
+    writeFileSync(path, before + text.slice(0, 4 * CAP));
+    const reader = readerFor(LIMITS);
+    const heard = recorder();
+    const seen = meter();
+    const window = await reader.window();
+    expect(uuids(window.entries)).toEqual(['p-0']);
+    expect(reader.heldBytes).toBe(0);
+    joined(reader.follow(window.cursor, heard.listener));
+    appendFileSync(path, text.slice(4 * CAP) + line(prompt(2)));
+    reader.pollNow();
+    expect(heard.entries()).toEqual([`too-large-${before.length}`, 'p-2']);
+    expect(seen.largest).toBeLessThanOrEqual(CHUNK);
+    expect(seen.parsed).toBeLessThanOrEqual(CHUNK);
+  });
+
+  it('reads the same entries both ways, wherever lines and chunks end', async () => {
+    // Lines of every length around a small cap, an empty one, and one that is not JSON, met by chunks of every size.
+    const CAP_SMALL = 170;
+    let text = '';
+    const expected: string[] = [];
+    for (let n = 0; n < 40; n += 1) {
+      const bytes = 150 + ((n * 7) % 45);
+      const long = lineOf(prompt(n), bytes);
+      expected.push(bytes > CAP_SMALL ? `too-large-${text.length}` : `p-${n}`);
+      text += long;
+      if (n % 9 === 4) text += '\n';
+      if (n % 11 === 6) text += 'not json\n';
+    }
+    for (let chunkBytes = 1; chunkBytes <= 300; chunkBytes += chunkBytes < 20 ? 1 : 13) {
+      writeFileSync(path, '');
+      const reader = readerFor({ chunkBytes, maxLineBytes: CAP_SMALL });
+      const heard = recorder();
+      joined(reader.follow((await reader.window()).cursor, heard.listener));
+      for (let at = 0; at < text.length; at += 97) {
+        appendFileSync(path, text.slice(at, at + 97));
+        reader.pollNow();
+      }
+      expect(heard.entries()).toEqual(expected);
+      expect(uuids((await reader.window()).entries)).toEqual(expected);
+      reader.stop();
+    }
+  });
+});
+
 describe('lines', () => {
   it('skips a complete line that is not a JSON object, counted and logged once without its text', async () => {
     writeFileSync(path, lines(prompt(1)) + 'not json at all\n[1,2]\n42\n"a string"\n\n' + lines(prompt(2)));

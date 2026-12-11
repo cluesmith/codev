@@ -307,6 +307,17 @@ function attachmentEntry(raw: Raw): AllowResult {
 }
 
 /**
+ * The entry that stands for a line of the record too large to read (`RECORD_LINE_MAX_BYTES`). Nothing of
+ * the line is known but its place, so it has no time, and it is drawn as one thing only the terminal shows.
+ */
+export function tooLargeEntry(place: string): ConversationAssistantEntry {
+  return {
+    type: 'assistant', uuid: place, timestamp: '',
+    message: { role: 'assistant', content: [{ type: 'unknown', reason: 'too-large' }] },
+  };
+}
+
+/**
  * One record entry (a parsed line that is a JSON object) as it may leave Tower, or why it does not.
  * `place` is the uuid given to an entry the record gives none (a queue operation): the line's place
  * in the file, stable while the file's identity is.

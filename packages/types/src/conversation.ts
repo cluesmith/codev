@@ -66,9 +66,13 @@ export interface ConversationImageBlock {
   type: 'image';
 }
 
-/** A block of a type Tower does not pass (R11.2): the page shows "Shown only in the terminal". */
+/**
+ * A block of a type Tower does not pass (R11.2): the page shows "Shown only in the terminal". Or what
+ * stands for a line of the record too large for Tower to read, in an entry of its own (`too-large`).
+ */
 export interface ConversationUnknownBlock {
   type: 'unknown';
+  reason?: 'too-large';
 }
 
 /**
