@@ -48,7 +48,7 @@ const DEAD_PID = 2_147_483_000;
 /** A workspace that exists outside every temporary directory: the reconcile tries its shellpers. */
 const LIVE_WORKSPACE = process.cwd();
 const GONE_WORKSPACE = path.join(LIVE_WORKSPACE, 'no-such-workspace-2221');
-const TEMP_WORKSPACE = WINDOWS ? os.tmpdir() : '/tmp';
+const TEMP_WORKSPACE = os.tmpdir();
 
 let dir: string;
 let log: ReturnType<typeof vi.fn>;
