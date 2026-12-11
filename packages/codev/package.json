@@ -27,7 +27,7 @@
   ],
   "scripts": {
     "clean": "rm -rf dist",
-    "build": "pnpm --filter \"@cluesmith/codev^...\" build && pnpm clean && tsc && pnpm bundle-assets",
+    "build": "pnpm --filter \"@cluesmith/codev^...\" build && pnpm clean && tsc && pnpm bundle-assets && node ../../scripts/build-stamp.mjs write dist/build-stamp.json",
     "bundle-assets": "pnpm copy-dashboard && pnpm copy-skeleton && node ./scripts/copy-three.mjs && node ./scripts/build-ide-extension.mjs && node ./scripts/build-workspace-views.mjs",
     "copy-dashboard": "rm -rf dashboard-dist && cp -r ../../apps/web/dist dashboard-dist",
     "dev:dashboard": "cd ../../apps/web && pnpm dev",

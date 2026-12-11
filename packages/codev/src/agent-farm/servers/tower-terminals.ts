@@ -252,13 +252,12 @@ export function __resetStartupReconcileSettledForTest(): void {
   _startupReadyPromise = new Promise<void>((resolve) => { _resolveStartupReady = resolve; });
 }
 
-/** Tear down the terminal module */
-export function shutdownTerminals(): void {
-  if (terminalManager) {
-    terminalManager.shutdown();
-    terminalManager = null;
-  }
+/** Tear down the terminal module. Resolves once its local sessions' teardowns have signalled. */
+export function shutdownTerminals(): Promise<void> {
+  const done = terminalManager ? terminalManager.shutdown() : Promise.resolve();
+  terminalManager = null;
   _deps = null;
+  return done;
 }
 
 // ============================================================================
@@ -998,7 +997,7 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
       const fullReplay = replayData ?? Buffer.alloc(0);
       // Ring seed capped (client fallback payload, 1 MiB); mirror seeded with the
       // full replay so the snapshot serves the real screen (PIR #1354).
-      ptySession.attachShellper(client, capRingSeed(fullReplay, dbSession.id), dbSession.shellper_pid!, shellperSessId, fullReplay);
+      ptySession.attachShellper(client, capRingSeed(fullReplay, dbSession.id), dbSession.shellper_pid!, shellperSessId, { mirrorSeed: fullReplay, adopted: true });
       // Drain this session's seed parse before adopting the next (PIR #1354): the
       // parse runs in the emulator's own small time slices (never blocking serving),
       // and sequencing bounds the transient seed backlog to ONE session's replay
@@ -1412,7 +1411,7 @@ export async function getTerminalsForWorkspace(
             const shellperSessId = rowShellperSessionId(dbSession);
             // Capped ring seed, full mirror seed (PIR #1354) — single-session path,
             // so no cross-session parse sequencing is needed here.
-            ptySession.attachShellper(client, capRingSeed(replayData, dbSession.id), dbSession.shellper_pid!, shellperSessId, replayData);
+            ptySession.attachShellper(client, capRingSeed(replayData, dbSession.id), dbSession.shellper_pid!, shellperSessId, { mirrorSeed: replayData, adopted: true });
             // Gate on `restartOptions` (same rationale as the reconcile path above):
             // a retired-harness architect (#1338) resolves to `undefined`, so holding
             // clients for an auto-restart that was never configured would strand the

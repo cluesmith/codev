@@ -686,3 +686,13 @@ describe('write-guard settings unchanged', () => {
     );
   });
 });
+
+describe('Issue #2191: a screen id is Tower\'s own, never an agent\'s report', () => {
+  it('refuses a needs-input report that carries a screen id, whatever its kind', () => {
+    const base = { agent: { kind: 'builder', worktreePath: '/w' }, sessionId: 's', event: 'needs-input', at: 1 };
+    expect(parseLifecycleEvent({ ...base, needsInput: { kind: 'permission' } })).not.toBeNull();
+    for (const needsInput of [{ kind: 'permission', screen: 'dialog:account' }, { kind: 'dialog', screen: 'dialog:account' }]) {
+      expect(parseLifecycleEvent({ ...base, needsInput })).toBeNull();
+    }
+  });
+});

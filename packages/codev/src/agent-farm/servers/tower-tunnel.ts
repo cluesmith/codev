@@ -15,6 +15,10 @@ import {
   TunnelClient,
   TUNNEL_PROXY_HEADER,
   AUTH_RETRY_FAILED_MARKER,
+  RATE_LIMITED_FAILURE,
+  STABLE_CONNECTION_MS,
+  type TunnelDisplaced,
+  type TunnelFlapping,
   type TunnelState,
   type TunnelIdentity,
   type TunnelPeerOptions,
@@ -33,6 +37,7 @@ import {
   setTunnelSessionSource,
   shutdownPeerCloud,
   startPeerOutbox,
+  tunnelStableMs,
 } from '../peer/cloud-wiring.js';
 import type { PeerReadSources } from '../peer/reads.js';
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
@@ -74,6 +79,21 @@ export interface TunnelDeps {
 /** The reads a peer's read is built from, set by initTunnel() (a test Tower's delay included). */
 let peerReads: PeerReadSources | null = null;
 
+/**
+ * Issue #2193: the closes of clients this module let go (a reconnect, a config change, a
+ * deregistration) that the service has not answered yet. A Tower stopping waits for them too, each
+ * bounded by CLOSE_WAIT_MS, so a stop that overlaps a reconnect does not exit before the old
+ * connection's close frame is answered.
+ */
+const closesUnderWay = new Set<Promise<void>>();
+
+/** Disconnect a client on purpose without waiting here; `shutdownTunnel` waits for its close. */
+function retireClient(client: TunnelClient): void {
+  const closed = client.disconnect();
+  closesUnderWay.add(closed);
+  void closed.then(() => closesUnderWay.delete(closed));
+}
+
 function initializedPeerReads(): PeerReadSources {
   if (peerReads === null) throw new Error('Tunnel not initialized: no reads to answer a peer with');
   return peerReads;
@@ -114,13 +134,23 @@ let _getInstances: (() => Promise<InstanceStatus[]>) | null = null;
 // Internal functions
 // ============================================================================
 
+/** Issue #2193: a connect the module's shutdown overtook; it made no client and signed nothing in. */
+class TunnelShutDownError extends Error {
+  constructor() {
+    super('The tunnel was shut down before it connected');
+  }
+}
+
 /**
  * Gather current tower metadata (workspaces + terminals) for codevos.ai.
  */
 async function gatherMetadata(): Promise<TowerMetadata> {
   if (!_deps || !_getInstances) throw new Error('Tunnel not initialized');
+  const deps = _deps;
 
   const instances = await _getInstances();
+  // Issue #2193: the module was shut down (a Tower stopping) while the instances were read.
+  if (_deps !== deps) throw new TunnelShutDownError();
   const workspaces = instances.map((i) => ({
     path: i.workspacePath,
     name: i.workspaceName,
@@ -271,6 +301,105 @@ function logRelay(config: CloudConfig, identity: TunnelIdentity): void {
   }
 }
 
+/** What the words about the cloud connection are made from (issue #2180): a client's own reads. */
+export interface TunnelFacts {
+  state: TunnelState;
+  lastFailure: string | null;
+  flapping: TunnelFlapping | null;
+  displaced: TunnelDisplaced | null;
+  nextAttemptAt: number | null;
+}
+
+function tunnelFacts(client: TunnelClient): TunnelFacts {
+  return {
+    state: client.getState(),
+    lastFailure: client.getLastFailure(),
+    flapping: client.getFlapping(),
+    displaced: client.getDisplaced(),
+    nextAttemptAt: client.getNextAttemptAt(),
+  };
+}
+
+/** Where a second Tower on one registration comes from, and what to do (issue #2180). */
+const SECOND_TOWER_REMEDY =
+  'Two Towers usually come to share a registration through a copied state directory ' +
+  "(~/.agent-farm, or a CODEV_AGENT_FARM_DIR made from one). To end it, connect one of them afresh ('afx tower connect' there) " +
+  'so each has its own registration, or stop the other Tower.';
+
+/** Issue #2193: once the cause is gone, a person need not wait out the retry. */
+const TRY_NOW_REMEDY = "Once it is gone, try again at once: 'afx tower connect --retry', or Try now on this Tower's page.";
+
+/** A time of day on this machine's clock, `HH:MM`. */
+function clockTime(at: number): string {
+  const d = new Date(at);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function inWords(ms: number): string {
+  if (ms < 60_000) return `${Math.max(1, Math.ceil(ms / 1000))} s`;
+  return `${Math.round(ms / 60_000)} min`;
+}
+
+/**
+ * Issue #2180: what is wrong with the cloud connection, in words and with the remedy, or null
+ * when nothing is. One text for `afx tower status`, the dashboard and the Tower log.
+ */
+export function tunnelNotice(facts: TunnelFacts, now: number = Date.now()): string | null {
+  if (facts.state === 'displaced') {
+    const when = facts.nextAttemptAt === null
+      ? 'shortly'
+      : `at ${clockTime(facts.nextAttemptAt)} (in ${inWords(facts.nextAttemptAt - now)})`;
+    return `Another Tower signed in with this registration and took its place. This Tower tries again ${when}. ` +
+      'While another Tower uses the same registration, the two take turns holding it, swapping less and less often, ' +
+      `down to at most once an hour. ${SECOND_TOWER_REMEDY} ${TRY_NOW_REMEDY}`;
+  }
+  const next =
+    facts.state === 'connected' ? 'connected again for now'
+      : facts.state === 'connecting' || facts.nextAttemptAt === null ? 'signing in again now'
+        : `next attempt in ${inWords(facts.nextAttemptAt - now)}`;
+  if (facts.state !== 'connected' && facts.lastFailure === RATE_LIMITED_FAILURE) {
+    return `The service is refusing this Tower's sign-ins for now (rate limited); ${next}. It does so when another Tower holds this registration, or after too many sign-ins. ${SECOND_TOWER_REMEDY} ${TRY_NOW_REMEDY}`;
+  }
+  if (facts.flapping) {
+    const { closes, since } = facts.flapping;
+    return `The link is flapping: the service closed this Tower's connection within ${STABLE_CONNECTION_MS / 1000} s of sign-in ${closes} times in a row over ${inWords(now - since)}, so it retries on a growing back-off; ${next}. The likely cause is another Tower using this registration. ${SECOND_TOWER_REMEDY} ${TRY_NOW_REMEDY}`;
+  }
+  return null;
+}
+
+/** The connection as `GET status` and a retry's answer (issue #2193) both report it. */
+interface ConnectionReport {
+  state: TunnelState;
+  /** Why the connection is down, while it is (the client's last failure; already sanitized). */
+  lastFailure: string | null;
+  flapping: { closes: number; since: string } | null;
+  displaced: { since: string; tries: number } | null;
+  nextAttemptAt: string | null;
+  notice: string | null;
+}
+
+function connectionReport(client: TunnelClient): ConnectionReport {
+  const facts = tunnelFacts(client);
+  return {
+    state: facts.state,
+    lastFailure: facts.state === 'connected' ? null : facts.lastFailure,
+    flapping: facts.flapping ? { closes: facts.flapping.closes, since: new Date(facts.flapping.since).toISOString() } : null,
+    displaced: facts.displaced ? { since: new Date(facts.displaced.since).toISOString(), tries: facts.displaced.tries } : null,
+    nextAttemptAt: facts.nextAttemptAt ? new Date(facts.nextAttemptAt).toISOString() : null,
+    notice: tunnelNotice(facts),
+  };
+}
+
+/** How long a retry's answer waits for its attempt to end (issue #2193); one still signing in by then is reported `connecting`. */
+export const RETRY_ANSWER_WAIT_MS = 8_000;
+
+async function attemptEnded(client: TunnelClient): Promise<void> {
+  const deadline = Date.now() + RETRY_ANSWER_WAIT_MS;
+  while (client.getState() === 'connecting' && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 /**
  * Create or reconnect the tunnel client using the given config.
  * Sets up state change listeners and sends initial metadata.
@@ -278,9 +407,12 @@ function logRelay(config: CloudConfig, identity: TunnelIdentity): void {
 async function connectTunnel(config: CloudConfig): Promise<TunnelClient> {
   if (!_deps) throw new Error('Tunnel not initialized');
 
-  // Disconnect existing client if any
+  // Disconnect existing client if any. Issue #2193: its close frame is written now, before the new
+  // client is built; the close's answer is not awaited here. Awaiting it (up to CLOSE_WAIT_MS) would
+  // let the config watcher, which fires 500 ms after a registration's own connect and skips only a
+  // client already connected, start a second connectTunnel meanwhile, and leave two live clients.
   if (tunnelClient) {
-    tunnelClient.disconnect();
+    retireClient(tunnelClient);
   }
 
   // The switch as this client's last `auth` stated it, for the `auth_ok` that answers it.
@@ -290,6 +422,7 @@ async function connectTunnel(config: CloudConfig): Promise<TunnelClient> {
     apiKey: config.api_key,
     towerId: config.tower_id,
     localPort: _deps.port,
+    stableAfterMs: tunnelStableMs(),
     peer: {
       ...PEER_OPTIONS,
       remoteMessaging: () => {
@@ -315,6 +448,17 @@ async function connectTunnel(config: CloudConfig): Promise<TunnelClient> {
     }
     if (state === 'deregistered') {
       markDeregistered(config);
+    }
+    // Issue #2180. Read on a microtask: the client schedules its next attempt synchronously
+    // right after this transition, and the words name when it is.
+    if (state === 'displaced' || (state === 'disconnected' && prev === 'connected' && client.getFlapping())) {
+      queueMicrotask(() => {
+        const facts = tunnelFacts(client);
+        const notice = tunnelNotice(facts);
+        // The first displacement is an ERROR; a slow retry that ends displaced again, a WARN.
+        const level = state === 'displaced' && !facts.displaced?.tries ? 'ERROR' : 'WARN';
+        if (notice) _deps?.log(level, `Cloud connection: ${notice}`);
+      });
     }
   });
 
@@ -405,7 +549,7 @@ function startConfigWatcher(): void {
           if (config?.deregistered_at) {
             _deps?.log('INFO', 'Cloud config marks this tower deregistered, tunnel stays down');
             if (tunnelClient) {
-              tunnelClient.disconnect();
+              retireClient(tunnelClient);
               tunnelClient = null;
             }
           } else if (config) {
@@ -432,7 +576,7 @@ function startConfigWatcher(): void {
             // Config deleted or invalid
             _deps?.log('INFO', 'Cloud config removed or invalid, disconnecting tunnel');
             if (tunnelClient) {
-              tunnelClient.disconnect();
+              retireClient(tunnelClient);
               tunnelClient = null;
             }
           }
@@ -498,6 +642,8 @@ export async function initTunnel(
       deps.log('INFO', 'No cloud config found, operating in local-only mode');
     }
   } catch (err) {
+    // Issue #2193: shut down while connecting: nothing more to start.
+    if (err instanceof TunnelShutDownError) return;
     deps.log('WARN', `Failed to read cloud config: ${(err as Error).message}. Operating in local-only mode.`);
   }
 
@@ -515,20 +661,25 @@ export function getTunnelPeerSession(): TunnelPeerSession | null {
 }
 
 /**
- * Shut down the tunnel module. Disconnects client, stops watchers.
+ * Shut down the tunnel module. Disconnects client, stops watchers. The promise settles once the
+ * connection, and any an earlier reconnect let go, has closed with a close frame, or after the
+ * client's bound (issue #2193). Tower awaits it before it exits, so a quick restart does not sign
+ * in while the service still holds this connection.
  */
-export function shutdownTunnel(): void {
+export function shutdownTunnel(): Promise<void> {
   stopMetadataRefresh();
   stopConfigWatcher();
   shutdownPeerCloud();
   if (tunnelClient) {
     _deps?.log('INFO', 'Disconnecting tunnel...');
-    tunnelClient.disconnect();
+    retireClient(tunnelClient);
     tunnelClient = null;
   }
   _deps = null;
   _getInstances = null;
   peerReads = null;
+  // This client's close and any a reconnect left under way, together: still CLOSE_WAIT_MS at most.
+  return Promise.all([...closesUnderWay]).then(() => undefined);
 }
 
 
@@ -750,6 +901,20 @@ export async function handleTunnelEndpoint(
         res.end(JSON.stringify({ success: false, error: "This tower was deregistered from Codev Cloud. Run 'afx tower connect' or use the Connect button in the Tower UI to register it again." }));
         return;
       }
+      // Issue #2193: the Tower's own client for this registration tries again at once and keeps
+      // its waits (the slow curve's place, the rate limit's count); a new client would forget them.
+      // The answer is the attempt's outcome, as `GET status` reports it.
+      const own = tunnelClient;
+      if (own && tunnelRegistration && sameCredentials(tunnelRegistration, config)) {
+        // A person's try is the auth breaker's way out, as this route always was (#1372): it
+        // half-opens on its own only every AUTH_RETRY_INTERVAL_MS. Reset on the same client.
+        if (own.getState() === 'auth_failed') own.resetCircuitBreaker();
+        const tried = own.retryNow();
+        if (tried) await attemptEnded(own);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true, tried, ...connectionReport(own) }));
+        return;
+      }
       if (tunnelClient) tunnelClient.resetCircuitBreaker();
       const client = await connectTunnel(config);
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -800,7 +965,7 @@ export async function handleTunnelEndpoint(
 
     // Disconnect tunnel
     if (tunnelClient) {
-      tunnelClient.disconnect();
+      retireClient(tunnelClient);
       tunnelClient = null;
     }
 
@@ -852,16 +1017,22 @@ export async function handleTunnelEndpoint(
     // A deregistered registration (Issue #1871) has no tunnel, whatever a
     // leftover client says; its credentials stay on disk, so name it.
     const deregistered = Boolean(config?.deregistered_at);
-    const state = deregistered ? 'deregistered' : (tunnelClient?.getState() ?? 'disconnected');
     const uptime = deregistered ? null : (tunnelClient?.getUptime() ?? null);
+    const report = deregistered || !tunnelClient ? null : connectionReport(tunnelClient);
 
     const response: Record<string, unknown> = {
       registered: config !== null && !deregistered,
-      state,
+      state: deregistered ? 'deregistered' : (report?.state ?? 'disconnected'),
       uptime,
       hostname: os.hostname(),
-      // Why the connection is down, while it is (the client's last failure; already sanitized).
-      lastFailure: deregistered || state === 'connected' ? null : (tunnelClient?.getLastFailure() ?? null),
+      lastFailure: report?.lastFailure ?? null,
+      // Issue #2180: sign-ins closed in a row within a minute, and what is wrong in words.
+      flapping: report?.flapping ?? null,
+      // Issue #2180: since when another Tower's sign-in displaced this one, and its slow retries.
+      displaced: report?.displaced ?? null,
+      // When the client tries next, while it waits to.
+      nextAttemptAt: report?.nextAttemptAt ?? null,
+      notice: report?.notice ?? null,
       // Issue #2113: the reporting of the owner's time to Codev Cloud, while it is on.
       timeReporting: timeReportingStatus(),
     };

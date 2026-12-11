@@ -15,6 +15,7 @@
  *   is a 429 like any other;
  * - twenty sends at once go in acceptance order, never two in flight;
  * - an answer lost after R accepted, then the retry's `duplicate: true`;
+ * - a kept-alive connection closed under a call: made again at once, once (#2188);
  * - a restart resumes the queue in order;
  * - a message the outbox could not take (it had stopped, or its attempt failed in S) is
  *   stored and held: the sender is told so in words that say not to send it again, and it
@@ -22,7 +23,7 @@
  * - not registered: deregistered refuses with no call; a key C rejects refuses the same way.
  */
 
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi, onTestFailed } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -53,13 +54,14 @@ const T0 = Date.UTC(2026, 10, 21, 3, 34, 0, 0);
 const CODEV = '/work/codev';
 
 /**
- * Windows only: on the Windows runner this file runs about 75 times slower than on macOS
- * (145 s against 1.9 s); a 50-message backlog took about 16 s in one run there and passed its
- * former 30 s limit in another. The time is in SQLite commits: each message's transactions
- * at S and R wait on a sync to disk, and these test databases use SQLite's default rollback
- * journal (production's global.db is WAL). Measured per message on the runner: about 120 ms
- * in R's writes, 70 ms in S's outbox writes, 45 ms in the send, 5 ms in the stand-in's
- * loopback HTTP (phase 13). Each test there gets 120 s; POSIX keeps 30 s.
+ * Windows only: on the Windows runner this file runs far slower than on macOS, and the time is
+ * in SQLite commits: each message's transactions at S and R wait on a sync to disk. Under
+ * SQLite's default rollback journal that was, per message, about 120 ms in R's writes, 70 ms
+ * in S's outbox writes, 45 ms in the send and 5 ms in the stand-in's loopback HTTP (phase 13),
+ * and inside the full unit suite a 50-message backlog once ran past 120 s (#2069). The test
+ * databases are now journaled as production's global.db is (WAL): measured on windows-latest,
+ * the file alone took 13 to 18 s against 39 to 76 s, and inside the full suite a 50-message
+ * backlog case 3 to 27 s. Each test there gets 120 s; POSIX keeps 30 s.
  */
 const TEST_TIMEOUT = process.platform === 'win32' ? 120_000 : 30_000;
 if (process.platform === 'win32') vi.setConfig({ testTimeout: TEST_TIMEOUT });
@@ -108,6 +110,11 @@ class Pipeline {
     const dir = mkdtempSync(join(tmpdir(), `peer-pipeline-${name}-`));
     this.dirs.push(dir);
     const db = new Database(join(dir, 'global.db'));
+    // Journaled as production opens global.db (`db/index.ts`): WAL, a sync on every commit.
+    // Refused loudly, since the rollback journal is the slow path this file timed out on (#2069).
+    const mode = db.pragma('journal_mode = WAL', { simple: true });
+    if (mode !== 'wal') throw new Error(`peer-pipeline: the test database did not take WAL (journal_mode is ${String(mode)})`);
+    db.pragma('synchronous = FULL');
     db.exec(GLOBAL_SCHEMA);
     setSwitch(db, 'on', T0 - MINUTE);
     return db;
@@ -265,9 +272,14 @@ class Pipeline {
 let p: Pipeline | null = null;
 
 async function pipeline(limits: Partial<StandInLimits> = {}): Promise<Pipeline> {
-  p = new Pipeline(limits);
-  await p.start();
-  return p;
+  const made = new Pipeline(limits);
+  p = made;
+  // A failing case prints what S and R logged: a message held mid-drain names its reason there.
+  onTestFailed(() => {
+    console.log(`S and R logged, oldest first:\n${made.logs.join('\n')}`);
+  });
+  await made.start();
+  return made;
 }
 
 afterEach(async () => {
@@ -433,6 +445,160 @@ describe('an answer lost after R accepted', () => {
     await t.advance(5 * SECOND);
     expect(store.getOutbox(t.dbS, (first as { messageId: string }).messageId)).toMatchObject({ state: 'accepted', lastOutcome: 'held' });
     expect(t.rMail()).toMatchObject([{ status: 'held' }]);
+  });
+});
+
+// ===========================================================================
+// A kept-alive connection closed under a call (#2188)
+// ===========================================================================
+
+describe('a kept-alive connection closed under a call (#2188)', () => {
+  /**
+   * One message delivered, then a few turns of the event loop: fetch puts its connection back in
+   * its pool, and S's next call goes out on it. Each test checks the stand-in saw that call come on
+   * a reused connection, so a slip here fails loudly rather than testing nothing.
+   */
+  async function keptAlive(t: Pipeline): Promise<void> {
+    expect(await t.send('warm-up')).toMatchObject({ outcome: 'delivered' });
+    for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  /** The relay calls C saw for one request id: how each ended, and on what connection. */
+  function callsFor(t: Pipeline, requestId: string): Array<{ answer: string; status: number; reused: boolean }> {
+    return t.relay.calls
+      .filter((c) => c.route === 'relay' && c.requestId === requestId)
+      .map((c) => ({ answer: c.answer, status: c.status, reused: c.reusedConnection }));
+  }
+
+  const madeAgain = (t: Pipeline) => t.logs.filter((line) => line.includes('made again at once'));
+
+  /** S's record of the relay calls for one id, oldest first: each call's outcome, reason, and whether it was counted. */
+  function recordedFor(t: Pipeline, id: string): Array<[string, string | null, number]> {
+    return store
+      .listRecords(t.dbS)
+      .reverse()
+      .filter((r) => r.messageId === id || (r.aggregate && r.reason === 'rate-limited'))
+      .map((r) => [r.outcome, r.reason, r.count]);
+  }
+
+  it.each(['reset', 'close'] as const)('closed (%s) just as the call arrives: made again at once and delivered, never held', async (how) => {
+    const t = await pipeline();
+    await keptAlive(t);
+    t.relay.injectFault({ kind: 'drop-connection', how }, 1);
+    const result = await t.send('after the idle close');
+    expect(result).toMatchObject({ outcome: 'delivered' });
+    const id = (result as { messageId: string }).messageId;
+    expect(callsFor(t, id)).toEqual([
+      { answer: 'dropped', status: 0, reused: true },
+      { answer: 'receiver', status: 200, reused: expect.any(Boolean) },
+    ]);
+    expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'accepted', lastOutcome: 'delivered', attempts: 1 });
+    expect(t.rMail().map((m) => m.message)).toEqual(['warm-up', 'after the idle close']);
+    expect(madeAgain(t)).toEqual([
+      expect.stringMatching(
+        /^S INFO Peer: POST \/api\/peer\/relay: a kept-alive connection was dropped under the call before any answer \((ECONNRESET|UND_ERR_SOCKET)\); made again at once on (a new|another kept-alive) connection, which answered HTTP 200$/,
+      ),
+    ]);
+    expect(t.logs.filter((line) => line.includes('is held here'))).toEqual([]);
+    expect(recordedFor(t, id)).toEqual([
+      ['unavailable', 'connection-dropped', 1],
+      ['delivered', null, 1],
+    ]);
+  });
+
+  it('closed again under the repeat: one repeat only, then the normal hold; the back-off sends it with the same id', async () => {
+    const t = await pipeline();
+    await keptAlive(t);
+    t.relay.injectFault({ kind: 'drop-connection', on: 'any' }, 2);
+    const result = await t.send('dropped twice');
+    expect(result).toMatchObject({ outcome: 'held', where: 'this-tower', reason: 'cloud-unreachable' });
+    const id = (result as { messageId: string }).messageId;
+    expect(callsFor(t, id)).toEqual([
+      { answer: 'dropped', status: 0, reused: true },
+      { answer: 'dropped', status: 0, reused: expect.any(Boolean) },
+    ]);
+    expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'held', lastReason: 'cloud-unreachable', nextAttemptAt: t.clock.now + 5 * SECOND });
+    expect(madeAgain(t)).toEqual([expect.stringMatching(/, which failed too \((ECONNRESET|UND_ERR_SOCKET)\)$/)]);
+
+    await t.advance(5 * SECOND);
+    expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'accepted', lastOutcome: 'delivered' });
+    expect(callsFor(t, id).map((c) => c.answer)).toEqual(['dropped', 'dropped', 'receiver']);
+    expect(t.rMail().map((m) => m.message)).toEqual(['warm-up', 'dropped twice']);
+    expect(recordedFor(t, id)).toEqual([
+      ['unavailable', 'connection-dropped', 1],
+      ['unavailable', 'cloud-unreachable', 1],
+      ['delivered', null, 1],
+    ]);
+  });
+
+  it('R took the first call before its connection closed: the repeat is told duplicate: true, and the message is delivered once, not held', async () => {
+    const t = await pipeline();
+    await keptAlive(t);
+    t.relay.injectFault({ kind: 'drop-connection', taken: true }, 1);
+    const result = await t.send('taken before the close');
+    expect(result).toMatchObject({ outcome: 'delivered' });
+    const id = (result as { messageId: string }).messageId;
+    expect(callsFor(t, id)).toEqual([
+      { answer: 'dropped', status: 0, reused: true },
+      { answer: 'receiver', status: 200, reused: expect.any(Boolean) },
+    ]);
+    const [first, repeat] = t.relay.calls.filter((c) => c.route === 'relay' && c.requestId === id);
+    expect(JSON.parse(first.forward!.answer!.body.toString('utf8'))).toEqual({ v: 1, outcome: 'delivered' });
+    expect(JSON.parse(repeat.forward!.answer!.body.toString('utf8'))).toMatchObject({ outcome: 'delivered', duplicate: true });
+    expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'accepted', lastOutcome: 'delivered' });
+    expect(t.rMail().map((m) => m.message)).toEqual(['warm-up', 'taken before the close']);
+    expect(recordedFor(t, id)).toEqual([
+      ['unavailable', 'connection-dropped', 1],
+      ['delivered', null, 1],
+    ]);
+  });
+
+  it("the repeat is C's 429, as C counted the first call too: held, not refused, and sent after retryAfterSec with the same id", async () => {
+    // The warm-up and the first call are this minute's two; the repeat is over C's per-pair limit.
+    const t = await pipeline({ messagesPerPairPerMinute: 2 });
+    await keptAlive(t);
+    t.relay.injectFault({ kind: 'drop-connection', taken: true }, 1);
+    const result = await t.send('counted twice');
+    expect(result).toMatchObject({ outcome: 'held', where: 'this-tower', reason: 'rate-limited' });
+    const id = (result as { messageId: string }).messageId;
+    expect(callsFor(t, id).map((c) => [c.answer, c.status])).toEqual([
+      ['dropped', 0],
+      ['cloud', 429],
+    ]);
+    expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'held', lastReason: 'rate-limited', nextAttemptAt: T0 + MINUTE });
+    expect(t.rMail().map((m) => m.message)).toEqual(['warm-up', 'counted twice']);
+    expect(madeAgain(t)).toHaveLength(1);
+
+    await t.advance(T0 + MINUTE - t.clock.now);
+    expect(store.getOutbox(t.dbS, id)).toMatchObject({ state: 'accepted', lastOutcome: 'delivered' });
+    const calls = t.relay.calls.filter((c) => c.route === 'relay' && c.requestId === id);
+    expect(calls.map((c) => c.answer)).toEqual(['dropped', 'cloud', 'receiver']);
+    expect(JSON.parse(calls[2].forward!.answer!.body.toString('utf8'))).toMatchObject({ outcome: 'delivered', duplicate: true });
+    expect(t.rMail()).toHaveLength(2);
+    expect(madeAgain(t)).toHaveLength(1);
+    // The dropped call its own row; the repeat's 429 counted against the peer, not a row of its own.
+    expect(recordedFor(t, id)).toEqual([
+      ['unavailable', 'connection-dropped', 1],
+      ['refused', 'rate-limited', 1],
+      ['delivered', null, 1],
+    ]);
+  });
+
+  it('a query R answered before its connection closed: R answers the repeat too and stores nothing; S records two calls and acts on one answer', async () => {
+    const t = await pipeline();
+    await keptAlive(t);
+    t.relay.injectFault({ kind: 'drop-connection', taken: true }, 1);
+    expect(await t.sender.show('devvm')).toMatchObject({ outcome: 'answered', addresses: [{ address: 'afx://devvm/codev:architect:main' }] });
+    const queries = t.relay.calls.filter((c) => c.route === 'relay' && c.kind === 'query');
+    expect(queries.map((c) => c.answer)).toEqual(['dropped', 'receiver']);
+    expect(queries[1].requestId).toBe(queries[0].requestId);
+    expect(queries.map((c) => JSON.parse(c.forward!.answer!.body.toString('utf8')).outcome)).toEqual(['answered', 'answered']);
+    const recorded = store.listRecords(t.dbS).reverse().filter((r) => r.kind === 'query');
+    expect(recorded.map((r) => [r.outcome, r.reason, r.messageId, r.queryWhat, r.answerSize])).toEqual([
+      ['unavailable', 'connection-dropped', queries[0].requestId, 'addresses', null],
+      ['answered', null, queries[0].requestId, 'addresses', expect.any(Number)],
+    ]);
+    expect(t.rMail().map((m) => m.message)).toEqual(['warm-up']);
   });
 });
 

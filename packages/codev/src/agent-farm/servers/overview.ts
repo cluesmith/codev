@@ -31,6 +31,7 @@ import type {
   OverviewRecentlyClosed,
   OverviewData,
   IssueIdKind,
+  HeldAgentReason,
 } from '@cluesmith/codev-types';
 import Database from 'better-sqlite3';
 import { openDatabase } from '../../lib/sqlite.js';
@@ -39,8 +40,10 @@ import { countHeldForRelease, heldSummaryForWorkspace } from '../db/mailbox.js';
 import { countWaitingForPeer } from '../peer/surfaces.js';
 import { normalizeWorkspacePath } from './tower-utils.js';
 import { CANONICAL_KEY_SOURCE, ISSUE_KEY_SOURCE, canonicalIssueId, isIssueKey } from '../../lib/issue-id.js';
-import { resolveIssueIdKind, loadForgeConfig } from '../../lib/forge.js';
-import { LIST_TTL_MS, SEARCH_TTL_MS, USER_TTL_MS, INVALIDATE_DEBOUNCE_MS } from '../../lib/overview-budget.js';
+import { resolveIssueIdKind, loadForgeConfig, resolveForgeBackend } from '../../lib/forge.js';
+import { gateEnded, gatePrNumber, prStateFromLists, prStateWords, type PrState } from '../../lib/pr-state.js';
+import { RATE_LIMITED_REASON, readPrState } from '../../lib/pr-state-read.js';
+import { LIST_TTL_MS, SEARCH_TTL_MS, USER_TTL_MS, INVALIDATE_DEBOUNCE_MS, OPEN_PR_STATE_TTL_MS } from '../../lib/overview-budget.js';
 import { buildAgentName } from '../utils/agent-names.js';
 import { SharedBuilds } from './shared-builds.js';
 
@@ -59,6 +62,8 @@ interface ParsedStatus {
   gates: Record<string, string>;
   gateRequestedAt: Record<string, string>;
   gateApprovedAt: Record<string, string>;
+  /** Spec 1229 (contract 1): each gate's recorded `pr`, the PR it decides; absent for a legacy gate. */
+  gatePr: Record<string, number>;
   planPhases: PlanPhase[];
   startedAt: string;
   /**
@@ -102,6 +107,7 @@ export function parseStatusYaml(content: string): ParsedStatus {
     gates: {},
     gateRequestedAt: {},
     gateApprovedAt: {},
+    gatePr: {},
     planPhases: [],
     startedAt: '',
     prReadyForHuman: null,
@@ -192,6 +198,11 @@ export function parseStatusYaml(content: string): ParsedStatus {
         if (val !== 'null' && val !== '~') {
           result.gateApprovedAt[currentGate] = val;
         }
+      }
+
+      const gatePrMatch = line.match(/^\s{4}pr:\s*'?(\d+)'?\s*$/);
+      if (gatePrMatch && currentGate) {
+        result.gatePr[currentGate] = Number(gatePrMatch[1]);
       }
     }
 
@@ -393,18 +404,20 @@ function gateLabel(gate: string): string {
 }
 
 /**
- * Canonical name of the gate the builder is blocked on, or null. Known gates
- * are scanned first (preserving their priority order), then any other gate in
- * `status.yaml` order.
+ * Every gate that is pending with a `requested_at`, in blocking priority: known gates first
+ * (preserving their priority order), then any other gate in `status.yaml` order.
+ */
+function pendingRequestedGates(parsed: ParsedStatus): string[] {
+  const gates = new Set([...Object.keys(GATE_LABELS), ...Object.keys(parsed.gates)]);
+  return [...gates].filter(gate => parsed.gates[gate] === 'pending' && !!parsed.gateRequestedAt[gate]);
+}
+
+/**
+ * Canonical name of the gate the builder is blocked on, as the file alone says, or null: the
+ * first of `pendingRequestedGates`.
  */
 function findBlockedGate(parsed: ParsedStatus): string | null {
-  const gates = new Set([...Object.keys(GATE_LABELS), ...Object.keys(parsed.gates)]);
-  for (const gate of gates) {
-    if (parsed.gates[gate] === 'pending' && parsed.gateRequestedAt[gate]) {
-      return gate;
-    }
-  }
-  return null;
+  return pendingRequestedGates(parsed)[0] ?? null;
 }
 
 /** Human-readable label for the gate the builder is blocked on, or null. */
@@ -466,6 +479,11 @@ export function detectBlockedSince(parsed: ParsedStatus): string | null {
  * row — making the builder vanish. Once merged, it is no longer "a PR awaiting
  * human review": derivePrReady returns false, and the still-pending `pr` gate
  * surfaces the builder via the gate-row path instead.
+ *
+ * Spec 1229: this is the file-only first pass. Where the forge's word on the
+ * gate's PR is known, `applyGatePrOverlay` re-derives `prReady` (with
+ * `blocked`, `blockedGate` and `blockedSince`) from it: a `pr` gate whose PR
+ * merged or closed is not waiting, and is not a PR awaiting review.
  */
 export function derivePrReady(parsed: ParsedStatus): boolean {
   return parsed.gates['pr'] === 'pending' && !!parsed.gateRequestedAt['pr'] && !parsed.merged;
@@ -497,6 +515,104 @@ export function computeIdleMs(parsed: ParsedStatus): number {
   }
 
   return idle;
+}
+
+// =============================================================================
+// Gate PR overlay (Spec 1229)
+// =============================================================================
+
+/**
+ * What a reader knows of PR N's state: a state, or `undefined` when it holds no read of it (the
+ * builder is then shown as its file says).
+ */
+export type PrStateLookup = (n: number) => PrState | undefined;
+
+/** The PR a gate decides (contract 1): its recorded `pr`, else for the `pr` gate the last `pr_history` entry. */
+function gatePrOf(gate: string, parsed: ParsedStatus): number | null {
+  const recorded = parsed.gatePr[gate];
+  return gatePrNumber(
+    gate,
+    recorded === undefined ? undefined : { pr: recorded },
+    parsed.prNumber === null ? undefined : [{ pr_number: parsed.prNumber }],
+  );
+}
+
+/**
+ * The PRs whose state decides whether this file's gates are waiting: each pending, requested
+ * gate's PR. `afx status` reads these when Tower cannot judge them for it.
+ */
+export function waitingGatePrs(parsed: ParsedStatus): number[] {
+  const numbers = new Set<number>();
+  for (const gate of pendingRequestedGates(parsed)) {
+    const n = gatePrOf(gate, parsed);
+    if (n !== null) numbers.add(n);
+  }
+  return [...numbers];
+}
+
+/** Every PR the overlay looks up for this file: the waiting gates' PRs and the latest PR (`pr.state`). */
+export function overlayPrNumbers(parsed: ParsedStatus): number[] {
+  const numbers = new Set(waitingGatePrs(parsed));
+  if (parsed.prNumber !== null) numbers.add(parsed.prNumber);
+  return [...numbers];
+}
+
+/**
+ * The state that judges gate PR N: the forge's word when a read answered. When none answered
+ * (not read, or the read failed), an older porch's `--merged` record on the latest PR still
+ * counts (contract 12), as the merge of that PR: it ends the `pr` gate, the gate the merge decides,
+ * and no other gate, as no forge merge time is known to judge another by.
+ */
+function judgedState(gate: string, n: number, parsed: ParsedStatus, read: PrState | undefined): PrState | undefined {
+  if (read !== undefined && read.state !== 'not checked') return read;
+  // The `pr` gate ends at any merge time (`gateEnded`), so the record needs none.
+  if (gate === 'pr' && parsed.merged && parsed.prNumber === n) return { state: 'merged', mergedAt: '' };
+  return read;
+}
+
+/**
+ * Apply the forge's word on a builder's PRs to its row (contract 2). The gates are scanned in
+ * `findBlockedGate`'s order, and the first still waiting under `gateEnded` is the one the builder
+ * is blocked on; `prReady` is the `pr` gate still waiting. A gate whose PR read failed, or was not
+ * read, is waiting: nothing is hidden on missing evidence.
+ *
+ * Sets `blocked`, `blockedGate`, `blockedSince`, `prReady`, `gatePrNote` (the waiting gate's
+ * not-checked words, or with nothing waiting, `PR #N merged` / `closed` for the gate the PR
+ * ended), `prGatePr`, and the latest PR's `state`, `reason` and `merged`.
+ */
+export function applyGatePrOverlay(row: OverviewBuilder, parsed: ParsedStatus, lookup: PrStateLookup): void {
+  let waiting: string | null = null;
+  let waitingNote: string | null = null;
+  let endedNote: string | null = null;
+  let prGateWaiting = false;
+  for (const gate of pendingRequestedGates(parsed)) {
+    const n = gatePrOf(gate, parsed);
+    const read = n === null ? undefined : lookup(n);
+    const judged = n === null ? undefined : judgedState(gate, n, parsed, read);
+    if (n !== null && judged !== undefined && gateEnded(gate, parsed.gateRequestedAt[gate], judged)) {
+      endedNote ??= prStateWords(n, judged);
+      continue;
+    }
+    if (gate === 'pr') prGateWaiting = true;
+    if (waiting === null) {
+      waiting = gate;
+      if (n !== null && read?.state === 'not checked') waitingNote = prStateWords(n, read);
+    }
+  }
+  row.blocked = waiting === null ? null : gateLabel(waiting);
+  row.blockedGate = waiting;
+  row.blockedSince = waiting === null ? null : parsed.gateRequestedAt[waiting];
+  row.prReady = prGateWaiting;
+  row.gatePrNote = waiting === null ? endedNote : waitingNote;
+  row.prGatePr = gatePrOf('pr', parsed);
+  if (parsed.prNumber !== null) row.pr = latestPrField(parsed.prNumber, parsed.merged, lookup(parsed.prNumber));
+}
+
+/** The latest PR's field: the forge's state when read, its `merged` the forge's word when it answered. */
+function latestPrField(number: number, fileMerged: boolean, read: PrState | undefined): NonNullable<OverviewBuilder['pr']> {
+  if (read === undefined) return { number, merged: fileMerged };
+  if (read.state === 'not checked') return { number, merged: fileMerged, state: read.state, reason: read.reason };
+  return { number, merged: read.state === 'merged', state: read.state };
 }
 
 // =============================================================================
@@ -760,18 +876,25 @@ function issueIdKindFor(workspaceRoot: string): IssueIdKind | undefined {
  */
 export type UnreadableBuildersDir = 'empty' | 'throw';
 
+/** A discovered builder's row, and the porch file it was read from (null in soft mode). */
+export interface DiscoveredBuilder {
+  builder: OverviewBuilder;
+  parsed: ParsedStatus | null;
+}
+
 /**
- * Discover builders by scanning .builders/ directory and reading status.yaml.
+ * Discover builders by scanning .builders/ directory and reading status.yaml. The rows are the
+ * file-only first pass; their parsed files let a reader apply `applyGatePrOverlay`.
  */
-export function discoverBuilders(
+export function discoverBuildersWithStatus(
   workspaceRoot: string,
   stored: ReadonlyMap<string, StoredBuilderIdentity> = new Map(),
   ifUnreadable: UnreadableBuildersDir = 'empty',
-): OverviewBuilder[] {
+): DiscoveredBuilder[] {
   const buildersDir = path.join(workspaceRoot, '.builders');
   if (!fs.existsSync(buildersDir)) return [];
 
-  const builders: OverviewBuilder[] = [];
+  const builders: DiscoveredBuilder[] = [];
 
   let entries: fs.Dirent[];
   try {
@@ -798,7 +921,7 @@ export function discoverBuilders(
 
     if (!projectId) {
       // No ID extracted (task-*, worktree-*) → soft mode
-      builders.push({
+      builders.push({ parsed: null, builder: {
         id: entry.name,
         issueId: null,
         issueTitle: null,
@@ -821,7 +944,7 @@ export function discoverBuilders(
         area: UNCATEGORIZED_AREA,
         prReady: false,
         pr: null,
-      });
+      } });
       continue;
     }
 
@@ -856,7 +979,7 @@ export function discoverBuilders(
           let issueId: string | null = parsed.id || null;
           if (issueId) issueId = issueIdFromProjectId(issueId) ?? issueId;
 
-          builders.push({
+          builders.push({ parsed, builder: {
             id: parsed.id || entry.name,
             issueId,
             issueTitle: parsed.title || null,
@@ -883,7 +1006,7 @@ export function discoverBuilders(
             area: UNCATEGORIZED_AREA,
             prReady: derivePrReady(parsed),
             pr: parsed.prNumber === null ? null : { number: parsed.prNumber, merged: parsed.merged },
-          });
+          } });
           found = true;
           break;
         }
@@ -895,7 +1018,7 @@ export function discoverBuilders(
     if (!found) {
       // No matching project dir → soft mode, but extract issue ID from dir name
       const issueId = issueIdFromProjectId(projectId);
-      builders.push({
+      builders.push({ parsed: null, builder: {
         id: entry.name,
         issueId,
         issueTitle: null,
@@ -918,11 +1041,20 @@ export function discoverBuilders(
         area: UNCATEGORIZED_AREA,
         prReady: false,
         pr: null,
-      });
+      } });
     }
   }
 
   return builders;
+}
+
+/** Discover builders as rows only (`discoverBuildersWithStatus`'s file-only first pass). */
+export function discoverBuilders(
+  workspaceRoot: string,
+  stored: ReadonlyMap<string, StoredBuilderIdentity> = new Map(),
+  ifUnreadable: UnreadableBuildersDir = 'empty',
+): OverviewBuilder[] {
+  return discoverBuildersWithStatus(workspaceRoot, stored, ifUnreadable).map(found => found.builder);
 }
 
 /**
@@ -936,27 +1068,46 @@ export function discoverBuilders(
  * Issue #1118: builders live in the single shared global.db, scoped by workspace_path; it is read
  * read-only and scoped to this workspace. Spec 823: soft-mode builders (issue_number=null) also
  * take their spawnedByArchitect; each field is applied only where its row's value is non-null.
+ *
+ * Spec 1229: given `lookup`, the PR states the caller already holds, each row is judged by them
+ * (`applyGatePrOverlay`); without it the rows are the file-only first pass.
  */
 export function listWorkspaceBuilders(
   workspaceRoot: string,
   activeBuilderRoleIds?: Set<string>,
   ifUnreadable: UnreadableBuildersDir = 'empty',
+  lookup?: PrStateLookup,
 ): OverviewBuilder[] {
+  const found = listDiscoveredBuilders(workspaceRoot, activeBuilderRoleIds, ifUnreadable);
+  if (lookup) {
+    for (const { builder, parsed } of found) {
+      if (parsed) applyGatePrOverlay(builder, parsed, lookup);
+    }
+  }
+  return found.map(({ builder }) => builder);
+}
+
+/** `listWorkspaceBuilders` before any overlay, each row with its parsed file. */
+function listDiscoveredBuilders(
+  workspaceRoot: string,
+  activeBuilderRoleIds: Set<string> | undefined,
+  ifUnreadable: UnreadableBuildersDir,
+): DiscoveredBuilder[] {
   const stored = loadStoredBuilderIdentities(workspaceRoot);
-  let builders = discoverBuilders(workspaceRoot, stored, ifUnreadable);
+  let found = discoverBuildersWithStatus(workspaceRoot, stored, ifUnreadable);
   if (activeBuilderRoleIds) {
-    // roleId is precomputed by discoverBuilders — no regex per call.
-    builders = builders.filter(b => b.roleId !== null && activeBuilderRoleIds.has(b.roleId));
+    // roleId is precomputed by discovery — no regex per call.
+    found = found.filter(({ builder: b }) => b.roleId !== null && activeBuilderRoleIds.has(b.roleId));
   }
   for (const [worktree, row] of stored) {
-    const builder = builders.find(b => b.worktreePath === worktree);
+    const builder = found.find(({ builder: b }) => b.worktreePath === worktree)?.builder;
     if (!builder) continue;
     // Canonical spelling (#1740): a row written before spawn canonicalized keys
     // holds `eng-123`, which would fail to match the forge's `ENG-123`.
     if (row.issueNumber != null) builder.issueId = canonicalIssueId(String(row.issueNumber));
     if (row.spawnedByArchitect != null) builder.spawnedByArchitect = row.spawnedByArchitect;
   }
-  return builders;
+  return found;
 }
 
 // =============================================================================
@@ -1172,6 +1323,11 @@ export interface HeldForgeFacts {
   issueTitles: ReadonlyMap<string, string> | null;
   /** Open PRs' draft flags, by PR number, read as the overview reads them. */
   prDrafts: ReadonlyMap<number, boolean> | null;
+  /**
+   * Spec 1229: the PR states the cache holds: the open list and the recently-merged list it holds,
+   * then its PR-state cache (`pr-view` answers). A PR absent from the map is not known.
+   */
+  prStates: ReadonlyMap<number, PrState>;
 }
 
 /**
@@ -1179,10 +1335,10 @@ export interface HeldForgeFacts {
  * when neither does. Both cache modes are read, so a configuration change between modes never
  * hides a list the cache still holds.
  */
-function newestHeldList<T>(
+function newestHeldList<T, B>(
   own: CacheEntry<T[]> | undefined,
-  bundle: CacheEntry<OverviewBundleOpen> | undefined,
-  pick: (open: OverviewBundleOpen) => T[] | null,
+  bundle: CacheEntry<B> | undefined,
+  pick: (half: B) => T[] | null,
 ): T[] | null {
   const fromBundle = bundle?.data ? pick(bundle.data) : null;
   if (own?.data && fromBundle) return bundle!.fetchedAt > own.fetchedAt ? fromBundle : own.data;
@@ -1194,6 +1350,21 @@ function overviewBuildKey(workspaceRoot: string, activeBuilderRoleIds: Set<strin
   if (activeBuilderRoleIds === undefined) return `${workspaceRoot}\0*`;
   return `${workspaceRoot}\0${[...activeBuilderRoleIds].sort().join('\0')}`;
 }
+
+/**
+ * Spec 1229 (contract 3): one PR's state held by the overview's PR-state cache, until `expiresAt`
+ * (epoch ms; `Infinity` for the life of the process). `merged` is final, `closed` holds until the
+ * PR shows up in the open list again, an `open` answer from `pr-view` (a PR outside the open list)
+ * holds for `OPEN_PR_STATE_TTL_MS` unless the recently-merged list shows the merge first, and a
+ * failed read holds for `LIST_TTL_MS`.
+ */
+interface PrStateEntry {
+  state: PrState;
+  expiresAt: number;
+}
+
+/** Bound on one `pr-view` the overview makes for a builder's PR. */
+const OVERVIEW_PR_VIEW_TIMEOUT_MS = 10_000;
 
 /** A caller's own copy of a shared build: the top level and each builder row, which callers enrich. */
 function copyForCaller(data: OverviewData): OverviewData {
@@ -1209,6 +1380,10 @@ export class OverviewCache {
   private bundleOpenCache = new Map<string, CacheEntry<OverviewBundleOpen>>();
   private bundleRecentCache = new Map<string, CacheEntry<OverviewBundleRecent>>();
   private currentUserCache = new Map<string, CacheEntry<string>>();
+  /** Spec 1229: builders' PR states by workspace, then PR number; memory only (`PrStateEntry`). */
+  private prStateCache = new Map<string, Map<number, PrStateEntry>>();
+  /** Spec 1229: one `pr-view` in flight per `<workspace>:<PR>`. */
+  private prViewInflight = new Map<string, Promise<PrState>>();
   /** Single-flight per `<workspace>:<concept>`, plus `:<sections>` for the bundle (#1645). */
   private inflight = new Map<string, Promise<FetchOutcome<unknown>>>();
   /** Escalating failure window per `<workspace>:<budget>`. */
@@ -1278,8 +1453,10 @@ export class OverviewCache {
     const errors: { prs?: string; issues?: string } = {};
 
     // 1. Discover builders from .builders/ directory, filtered to live sessions,
-    // with the builders table's issue id and spawner applied.
-    const builders = listWorkspaceBuilders(workspaceRoot, activeBuilderRoleIds);
+    // with the builders table's issue id and spawner applied. Their gates are judged
+    // by their PRs' states once the lists are in (step 2b).
+    const discovered = listDiscoveredBuilders(workspaceRoot, activeBuilderRoleIds, 'empty');
+    const builders = discovered.map(({ builder }) => builder);
 
     // Spec 1313 Phase 7: workspace held-mail summary, folded into the overview so the
     // dashboard/VSCode indicator renders count + attention state straight off
@@ -1287,6 +1464,8 @@ export class OverviewCache {
     let heldCount = 0;
     let mailboxEscalated = false;
     const heldDetails: Record<string, string> = {};
+    // Issue #2189: why each agent's mail is held. Tower adds a no-live-pty hold's registry facts per request.
+    const heldReasons: Record<string, HeldAgentReason> = {};
     // Spec 1967: the two other kinds of held mail, each workspace-scoped as `heldCount` is.
     let heldForReleaseCount = 0;
     let waitingForPeerCount = 0;
@@ -1306,6 +1485,11 @@ export class OverviewCache {
             const builder = builders.find(b => b.roleId === agentCount.toAgent.toLowerCase());
             if (builder) builder.heldCount = agentCount.count;
             if (agentCount.latestDetail !== null) heldDetails[agentCount.toAgent.toLowerCase()] = agentCount.latestDetail;
+            heldReasons[agentCount.toAgent.toLowerCase()] = {
+              agent: agentCount.toAgent,
+              reason: agentCount.latestReason,
+              escalated: agentCount.escalated,
+            };
           }
           heldForReleaseCount = countHeldForRelease(db, normWs);
           waitingForPeerCount = countWaitingForPeer(db, normWs);
@@ -1345,6 +1529,14 @@ export class OverviewCache {
       ? 'rate-limited'
       : sections.some(o => o.data === null) ? 'unavailable' : 'ok';
     const forgeResetAt = rateLimited ? new Date(rateLimited.rateLimitedUntil as number).toISOString() : undefined;
+
+    // 2b. Spec 1229: judge each builder's gates by its PRs' states (contract 2), decided from
+    // the lists just fetched where they hold the PR, else the PR-state cache, else one `pr-view`.
+    const needed = new Set(discovered.flatMap(({ parsed }) => parsed ? overlayPrNumbers(parsed) : []));
+    const prStates = await this.resolvePrStates(workspaceRoot, needed, prs, mergedPRs);
+    for (const { builder, parsed } of discovered) {
+      if (parsed) applyGatePrOverlay(builder, parsed, n => prStates.get(n));
+    }
 
     // 3. Process PRs
     let pendingPRs: OverviewPR[] = [];
@@ -1477,7 +1669,7 @@ export class OverviewCache {
     // has no view of the live terminal sessions. `handleOverview` (tower-routes.ts)
     // injects the real architect list before serialization, with each builder's
     // `lastDataAt` and served state (`applyLiveAgentFacts`, live-agents.ts).
-    const result: OverviewData = { builders, pendingPRs, backlog, recentlyClosed, architects: [], heldCount, mailboxEscalated, heldDetails, heldForReleaseCount, waitingForPeerCount, queuedFeedback, feedbackMode, forgeStatus };
+    const result: OverviewData = { builders, pendingPRs, backlog, recentlyClosed, architects: [], heldCount, mailboxEscalated, heldDetails, heldReasons, heldForReleaseCount, waitingForPeerCount, queuedFeedback, feedbackMode, forgeStatus };
     if (forgeResetAt) {
       result.forgeResetAt = forgeResetAt;
     }
@@ -1507,13 +1699,125 @@ export class OverviewCache {
     const bundle = this.bundleOpenCache.get(workspaceRoot);
     const issues = newestHeldList(this.issueCache.get(workspaceRoot), bundle, open => open.issues);
     const prs = newestHeldList(this.prCache.get(workspaceRoot), bundle, open => open.prs);
+    const merged = newestHeldList(
+      this.mergedPRCache.get(workspaceRoot),
+      this.bundleRecentCache.get(workspaceRoot),
+      recent => recent.recentlyMerged,
+    );
+    // The order `resolvePrStates` consults them in: the open list, the merged list, the cache.
+    const prStates = new Map<number, PrState>();
+    const now = this.now();
+    for (const [n, entry] of this.prStateCache.get(workspaceRoot) ?? []) {
+      if (now < entry.expiresAt) prStates.set(n, entry.state);
+    }
+    for (const n of new Set([...(merged ?? []), ...(prs ?? [])].map(pr => pr.number))) {
+      const listed = prStateFromLists(n, prs, merged);
+      if (listed) prStates.set(n, listed);
+    }
     return {
       // As the overview's own title enrichment: an empty title is no title.
       issueTitles: issues === null
         ? null
         : new Map(issues.filter(issue => issue.title).map(issue => [String(issue.number), issue.title])),
       prDrafts: prs === null ? null : new Map(prs.map(pr => [pr.number, pr.isDraft ?? false])),
+      prStates,
     };
+  }
+
+  /**
+   * Spec 1229 (contract 3, S3): the states of builders' PRs `numbers`. The recently-merged list
+   * gives `merged` (it wins over the open list, which may predate the merge); the open list (`open`,
+   * as just fetched; null when it is not held) gives `open`; then the PR-state cache; only a PR none
+   * of them holds costs one `pr-view`. A `merged` answer, from the list or a read, is kept for the
+   * life of the process; a `closed` one until the PR is in the open list again; an `open` one from
+   * a read for `OPEN_PR_STATE_TTL_MS`.
+   */
+  private async resolvePrStates(
+    workspaceRoot: string,
+    numbers: Iterable<number>,
+    open: ReadonlyArray<{ number: number }> | null,
+    merged: ReadonlyArray<{ number: number; mergedAt?: string }> | null,
+  ): Promise<Map<number, PrState>> {
+    const cache = this.prStateCacheFor(workspaceRoot);
+    const states = new Map<number, PrState>();
+    const toRead: number[] = [];
+    const now = this.now();
+    for (const n of numbers) {
+      const listed = prStateFromLists(n, open, merged);
+      if (listed?.state === 'open') {
+        // Open again: a held `closed` answer no longer holds.
+        if (cache.get(n)?.state.state === 'closed') cache.delete(n);
+        states.set(n, listed);
+      } else if (listed?.state === 'merged') {
+        cache.set(n, { state: listed, expiresAt: Infinity });
+        states.set(n, listed);
+      } else {
+        const held = cache.get(n);
+        if (held && now < held.expiresAt) states.set(n, held.state);
+        else toRead.push(n);
+      }
+    }
+    const read = await Promise.all(toRead.map(n => this.readBuilderPr(workspaceRoot, n)));
+    toRead.forEach((n, i) => states.set(n, read[i]));
+    return states;
+  }
+
+  private prStateCacheFor(workspaceRoot: string): Map<number, PrStateEntry> {
+    let cache = this.prStateCache.get(workspaceRoot);
+    if (!cache) {
+      cache = new Map();
+      this.prStateCache.set(workspaceRoot, cache);
+    }
+    return cache;
+  }
+
+  /**
+   * One `pr-view` of PR `n`, single-flight per `<workspace>:<PR>`, on the backend's rate-limit
+   * budget: while that budget is suspended no read is made and the state is `not checked:
+   * rate-limited until <T>`; a rate-limited answer suspends it. The answer is held as
+   * `PrStateEntry` says. Never rejects.
+   */
+  private readBuilderPr(workspaceRoot: string, n: number): Promise<PrState> {
+    const key = `${workspaceRoot}:${n}`;
+    const existing = this.prViewInflight.get(key);
+    if (existing) return existing;
+    const cache = this.prStateCacheFor(workspaceRoot);
+    const backend = resolveForgeBackend('pr-view', { cwd: workspaceRoot });
+    if (backend === null) {
+      const disabled: PrState = { state: 'not checked', reason: 'pr-view disabled' };
+      cache.set(n, { state: disabled, expiresAt: this.now() + LIST_TTL_MS });
+      return Promise.resolve(disabled);
+    }
+    const budget = budgetKeyFor(backend, 'pr-view');
+    const suspendedUntil = this.limiter.resetAt(budget, this.now());
+    if (suspendedUntil !== null) {
+      return Promise.resolve({ state: 'not checked', reason: `rate-limited until ${new Date(suspendedUntil).toISOString()}` });
+    }
+    const dispatchedAt = this.now();
+    const flight = readPrState(n, {
+      workspaceRoot,
+      cwd: workspaceRoot,
+      timeoutMs: OVERVIEW_PR_VIEW_TIMEOUT_MS,
+      onForgeError: errorText => { this.limiter.noteFailure(budget, backend, workspaceRoot, errorText, this.now()); },
+    }).then((read): PrState => {
+      const now = this.now();
+      if (read.state === 'not checked') {
+        const until = read.reason === RATE_LIMITED_REASON ? this.limiter.resetAt(budget, now) : null;
+        const failed: PrState = until === null ? read : { state: 'not checked', reason: `rate-limited until ${new Date(until).toISOString()}` };
+        cache.set(n, { state: failed, expiresAt: now + LIST_TTL_MS });
+        return failed;
+      }
+      this.limiter.noteSuccess(budget, dispatchedAt);
+      // An open answer is the one that can go stale unseen: the PR may merge while Tower builds no
+      // overview for longer than the recently-merged window, so it is read again after its hold.
+      cache.set(n, { state: read, expiresAt: read.state === 'open' ? now + OPEN_PR_STATE_TTL_MS : Infinity });
+      return read;
+    }).finally(() => {
+      // Identity check: a settling flight must never unregister a newer one.
+      if (this.prViewInflight.get(key) === flight) this.prViewInflight.delete(key);
+    });
+    this.prViewInflight.set(key, flight);
+    return flight;
   }
 
   /**

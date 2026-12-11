@@ -26,21 +26,35 @@ import {
   bufferLines,
   classifyBuffer,
   composerRegionFingerprint,
+  describeScreenShape,
   type GateProfile,
   type GateVerdict,
 } from './render-gate.js';
-import { noProfileCauses, resolveAgentProfile, type ConfiguredAgentKind } from './gate-profiles.js';
+import { noProfileCauses, noProfileHold, resolveAgentProfile, type ConfiguredAgentKind } from './gate-profiles.js';
 import { sessionProfileSources, type SessionAgent } from './agent-profile.js';
 import { getGlobalDb } from '../db/index.js';
-import { getArchitectByName } from '../state.js';
+import { getArchitectByName, getBuilder } from '../state.js';
+import { resumeCommandFor } from '../lib/workspace-import/builder-notices.js';
 import { formatBuilderMessage } from '../utils/message-format.js';
-import { firstRunWords, formatVerdict, isUnverifiableVerdict } from '@cluesmith/codev-sdk/hold-verdict';
+import { workspaceKey } from '../utils/workspace-path.js';
+import {
+  dialogOfDetail,
+  firstRunWords,
+  formatVerdict,
+  isRecognisedScreen,
+  isUnverifiableVerdict,
+  isUnverifiedScreen,
+  noSessionHold,
+  recognisedScreenKeys,
+} from '@cluesmith/codev-sdk/hold-verdict';
+import { othersAtScreen, type OthersAtScreen, type ScreenPeer } from './recognised-screen.js';
 import {
   enqueue as enqueueMailbox,
   supersede as supersedeMailbox,
   dismissHeldWithKey,
   dismissHeldWithKeyPrefix,
   findHeldSenders,
+  noticedThisEpisode,
   NOTICE_SUPERSEDE_PREFIX,
   type HeldSender,
   type MailScope,
@@ -63,7 +77,7 @@ import {
   deliverAgentMailSerializedWithin,
   scopeLabel,
 } from './mailbox-delivery.js';
-import type { MailboxEscalationPayload } from '@cluesmith/codev-types';
+import type { HeldAgentReason, MailboxEscalationPayload, NoSessionFacts } from '@cluesmith/codev-types';
 
 /**
  * "Recent output" window for the liveness diagnostic (Spec 1313, Phase 7 — spec line
@@ -218,12 +232,28 @@ export function agentKindOf(scope: MailScope, toAgent: string): ConfiguredAgentK
  * called — which is what makes the composer fingerprint the delivery path takes immediately
  * afterwards (with no intervening await) the freshest reading of the composer available to it.
  * Issue #1664 retired the whole-screen `bytesWritten` TOCTOU this note used to name.
+ *
+ * Issue #2199: this is where the gate's verdict on the live mirror is produced (delivery, the
+ * sign-in screens and the Machine Manager's readiness all come here; `recognised-screen.ts` also
+ * runs the classifier, only to name a first-run screen for display). So it is also where the
+ * session learns that the gate has read a composer (a clean or a typed-text verdict), which
+ * spends its repaint nudge, and where an unverified-screen hold episode ends for the log.
  */
 export async function classifyAgentScreen(session: DeliverySession, profile: GateProfile): Promise<GateVerdict> {
   const screen = (session as PtySession).gateScreen;
-  if (!screen) return { clean: false, reason: 'busy', detail: 'no-composer-marker' };
-  const { term, cols, rows } = await screen.read();
-  return classifyBuffer(term, cols, rows, profile);
+  let verdict: GateVerdict;
+  if (screen) {
+    const { term, cols, rows } = await screen.read();
+    verdict = classifyBuffer(term, cols, rows, profile);
+  } else {
+    verdict = { clean: false, reason: 'busy', detail: 'no-composer-marker' };
+  }
+  const pty = session as PtySession;
+  if ((verdict.clean || verdict.detail === 'user-text') && typeof pty.noteComposerShown === 'function') {
+    pty.noteComposerShown();
+  }
+  if (!isUnverifiedScreen(verdict.detail)) repaintSkipLogged.delete(session);
+  return verdict;
 }
 
 /**
@@ -249,17 +279,46 @@ export function composerFingerprintForSession(session: DeliverySession, profile:
 }
 
 /**
+ * Sessions whose current unverified-screen hold episode has already logged why it was not nudged
+ * (Issue #2199). An episode ends when the gate reads anything but an unverified screen
+ * ({@link classifyAgentScreen}) or a nudge runs. An adoption is a new session object, so it
+ * starts afresh; the in-place reconnect keeps the session, its mirror and its episode.
+ */
+const repaintSkipLogged = new WeakSet<DeliverySession>();
+
+/**
  * The live binding for {@link DeliveryPorts.requestRepaint} (Issue #2164): run the session's
  * one-row resize wiggle and log what came of it. `PtySession.nudgeRepaint` itself decides
- * whether this session qualifies (adopted from a replay, silent since, not yet nudged), so a
- * call for any other session is a no-op that answers `false`.
+ * whether this session qualifies (adopted from a replay, no composer read on it since, not yet
+ * nudged), so a call for any other session changes nothing and answers `false`; that is logged
+ * with its reason once per hold episode (Issue #2199), so a hold that stays can be read from the
+ * log. The same entry carries a masked description of the screen copy the gate read
+ * ({@link describeScreenShape}: shape only, never text), naming which of `profile`'s anchors
+ * failed, so a hold nothing will redraw explains itself without anyone reading the screen.
  */
-export async function requestRepaintForSession(session: DeliverySession, log: LogFn): Promise<boolean> {
+export async function requestRepaintForSession(session: DeliverySession, log: LogFn, profile: GateProfile): Promise<boolean> {
   const pty = session as PtySession;
   if (typeof pty.nudgeRepaint !== 'function') return false;
   const outcome = await pty.nudgeRepaint();
-  // Nothing was changed: no attempt to report, and nothing new on the screen to read.
-  if (outcome === 'not-armed' || outcome === 'unavailable') return false;
+  // Nothing was changed: nothing new on the screen to read.
+  if (outcome === 'not-armed' || outcome === 'unavailable') {
+    if (!repaintSkipLogged.has(session)) {
+      repaintSkipLogged.add(session);
+      let shape = ['no screen copy: the session has drawn nothing'];
+      if (pty.gateScreen) {
+        const { term, cols, rows } = await pty.gateScreen.read();
+        shape = describeScreenShape(term, cols, rows, profile);
+      }
+      log(
+        'INFO',
+        `[inbox] terminal ${pty.id}: no composer on the screen copy the gate reads; did not ask the app ` +
+          `to redraw (${outcome}): ${pty.repaintNudgeSkipReason}. What the gate read (masked, shape only):\n` +
+          shape.map((line) => `  ${line}`).join('\n'),
+      );
+    }
+    return false;
+  }
+  repaintSkipLogged.delete(session);
   log(
     outcome === 'restore-failed' ? 'WARN' : 'INFO',
     `[inbox] terminal ${pty.id}: no composer on the screen copy Tower rebuilt at attach; asked the app to ` +
@@ -384,7 +443,7 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
     // Same mirror as `classify`, read synchronously so the in-lock precheck can use it too.
     composerFingerprint: (session, profile) => composerFingerprintForSession(session, profile),
     // Issue #2164: one redraw for an app Tower adopted from a replay that holds no current frame.
-    requestRepaint: (session) => requestRepaintForSession(session, log),
+    requestRepaint: (session, profile) => requestRepaintForSession(session, log, profile),
     // Issue #1365: the write edge takes the session's per-terminal submission lock as a
     // LEAF inside the per-agent serializer, so a gated delivery and a concurrent
     // `--interrupt`/`--escape` can no longer interleave. The precheck is the delivery
@@ -438,13 +497,29 @@ function noticeSupersedeKey(toAgent: string): string {
  * human was actively typing in. Prose that tells someone what to do to a live terminal is
  * behaviour, and gets tested like behaviour.
  */
-export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo & { workspacePath: string }): string {
+export function formatOwnerNoticeBody(
+  info: HeldOwnerNoticeInfo & { workspacePath: string; session?: NoSessionFacts; othersAtScreen?: OthersAtScreen },
+): string {
   const mins = Math.max(1, Math.round(info.ageMs / 60_000));
   const plural = info.heldCount === 1 ? 'message' : 'messages';
+  if (info.reason === 'no-live-pty') return noSessionNoticeBody(info, mins, plural);
   const confirmed = info.streak > 1 ? `, re-confirmed across ${info.streak} consecutive gate checks` : '';
   const head =
     `Message delivery is STUCK for builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}. ` +
     `${info.heldCount} ${plural} held ~${mins}m (${formatVerdict(info.reason, info.detail)}${confirmed}).`;
+
+  const dialog = dialogOfDetail(info.detail);
+  if (dialog !== null) {
+    // Issue #2146: the gate positively identified a Claude Code dialog that waits for a choice,
+    // and `head` names it. Enter or Esc there chooses for the person (on the account dialog, both
+    // end the session), so this names no key, no command that writes to the terminal, and no
+    // way to force one: Tower refuses them there, and the person chooses.
+    return (
+      `${head} Only a person can choose, in its terminal; delivery resumes by itself once they have. ` +
+      `${recognisedScreenKeys(info.detail)}${othersAtScreenWords(dialog === 'account', info.othersAtScreen)} ` +
+      `Remedy: open its terminal (the dashboard, or 'afx attach') and let the person choose there.`
+    );
+  }
 
   if (firstRunWords(info.detail) !== null) {
     // Spec 2104 (F1): the gate positively identified a harness first-run screen, and `head`
@@ -510,11 +585,7 @@ export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo & { workspacePat
     // at the terminal changes that — `afx interrupt` only ends the builder's turn — so this names
     // what does, for each of the two causes. The owner notice reaches builders only (architect
     // rows get none).
-    return (
-      `${head} Tower has no screen profile for the app in that terminal, so its screen is ` +
-      `never read and the held messages will never deliver on their own: ${noProfileCauses('builder')}. ` +
-      `'afx inbox' inspects the queue.`
-    );
+    return `${head} ${noProfileHold('builder')}. 'afx inbox' inspects the queue.`;
   }
   if (isUnverifiableVerdict(info.reason, info.detail)) {
     // The DEFECT class: the gate could not verify the composer at all, so nothing will clear
@@ -536,6 +607,137 @@ export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo & { workspacePat
 }
 
 /**
+ * Issue #2189: an overview's `heldReasons` with the facts Tower's registry holds that word each
+ * hold: a `no-live-pty` entry's session facts, a `no-profile` entry's agent kind. The owner notice
+ * words the same holds from the same facts. Applied on each request, as the live agent facts are,
+ * because the registry changes without the overview being rebuilt. Returns a new record and leaves
+ * `heldReasons` as it was, because the overview's nested objects are shared between callers and
+ * read-only (`OverviewCache.getOverview`).
+ */
+export function withHeldFacts(heldReasons: Record<string, HeldAgentReason>, workspacePath: string): Record<string, HeldAgentReason> {
+  return Object.fromEntries(
+    Object.entries(heldReasons).map(([key, held]): [string, HeldAgentReason] => {
+      if (held.reason === 'no-live-pty') return [key, { ...held, session: noSessionFacts(workspacePath, held.agent) }];
+      if (held.reason === 'no-profile') return [key, { ...held, agentKind: agentKindOf(workspacePath, held.agent) }];
+      return [key, held];
+    }),
+  );
+}
+
+/**
+ * {@link NoSessionFacts} for a recipient whose mail is held `no-live-pty` (Issue #2182). They come
+ * from the workspace registry and the builder row, the same lookup delivery used
+ * ({@link resolveLiveSessionForAgent}).
+ */
+function noSessionFacts(workspacePath: string, toAgent: string): NoSessionFacts {
+  const listed = workspaceTerminalFor(workspacePath, toAgent) !== undefined;
+  const entry = getWorkspaceTerminals().get(workspacePath);
+  const builder = getBuilder(toAgent, workspacePath);
+  if (builder !== null || entry?.builders.has(toAgent)) {
+    const issue = builder?.issueNumber;
+    return { kind: 'builder', listed, resume: resumeCommandFor(toAgent, issue != null ? String(issue) : null) };
+  }
+  return { kind: entry?.shells.has(toAgent) ? 'shell' : 'other', listed, resume: null };
+}
+
+/**
+ * The owner notice for mail held `no-live-pty` (Issue #2182). The builder has no running session,
+ * so nothing at a terminal delivers it, and `afx interrupt` (there is no session to interrupt) is
+ * never named. A stopped builder's hold is by design: said once, as held until it is resumed, and
+ * not as stuck. A builder whose listed session is not running was never stopped, so that is the
+ * stuck case, with the same remedy. A recipient that is not a builder (a shell) has no resume
+ * command: it is told what holds the mail, that nothing delivers it until it runs again, and where
+ * to read or dismiss it.
+ */
+function noSessionNoticeBody(
+  info: HeldOwnerNoticeInfo & { workspacePath: string; session?: NoSessionFacts },
+  mins: number,
+  plural: string,
+): string {
+  const session = info.session;
+  if (session === undefined) {
+    throw new Error(`owner notice about ${info.toAgent}: a no-live-pty hold needs its session facts`);
+  }
+  const held = `${info.heldCount} ${plural} held ~${mins}m (no-live-pty)`;
+  if (session.kind === 'builder' && session.resume === null) {
+    throw new Error(`owner notice about builder ${info.toAgent}: its session facts carry no resume command`);
+  }
+  // Issue #2189: the clauses come from the sdk, which `afx status` words the same hold with.
+  const words = noSessionHold(session);
+  if (session.kind !== 'builder') {
+    const who = session.kind === 'shell' ? `shell '${info.toAgent}'` : `'${info.toAgent}'`;
+    return (
+      `Messages for ${who} @ ${path.basename(info.workspacePath)} are ${words.state}. ${held}. ` +
+      `It is not a builder, so there is no resume command. ${words.remedy}.`
+    );
+  }
+  const where = `builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}`;
+  if (!words.stuck) {
+    return (
+      `Messages for ${where} are ${words.state}. ${held}. ` +
+      `Nothing is stuck: a stopped builder's messages are kept and delivered when it runs again, ` +
+      `and this is said once. ${words.remedy}. 'afx inbox' lists what is waiting.`
+    );
+  }
+  return (
+    `Message delivery is STUCK for ${where}. ${held}. ${words.state}. ` +
+    `${words.remedy}; 'afx inbox' inspects the queue.`
+  );
+}
+
+/**
+ * Who else shows the dialog now (Issue #2146), as a sentence for the owner notice: the agents of
+ * the same workspace by name, the rest of the machine as a count only. For the account dialog the
+ * cause is the machine's login, so it says so whenever others show it. Empty when not counted.
+ */
+function othersAtScreenWords(account: boolean, others: OthersAtScreen | undefined): string {
+  if (others === undefined) return '';
+  const { sameWorkspace, elsewhere } = others;
+  if (sameWorkspace.length === 0 && elsewhere === 0) return ' No other session on this machine shows it now.';
+  const parts: string[] = [];
+  if (sameWorkspace.length > 0) parts.push(`in this workspace, ${sameWorkspace.map((a) => `'${a}'`).join(', ')}`);
+  if (elsewhere > 0) parts.push(`${elsewhere} ${elsewhere === 1 ? 'session' : 'sessions'} in other workspaces or terminals`);
+  const cause = account
+    ? ": the cause is machine-wide (this machine's Claude Code login changed), and each needs a person's choice"
+    : '';
+  return ` Others on this machine show it too: ${parts.join('; ')}${cause}.`;
+}
+
+/**
+ * The live terminals of this machine, each with the workspace and agent it belongs to when it is a
+ * workspace's builder or architect (in the registry's key spelling), for {@link othersAtScreen}.
+ */
+function screenPeers(): ScreenPeer[] {
+  const owners = new Map<string, { workspacePath: string; agent: string }>();
+  for (const [workspacePath, entry] of getWorkspaceTerminals()) {
+    for (const [agent, terminalId] of [...entry.builders, ...entry.architects]) owners.set(terminalId, { workspacePath, agent });
+  }
+  const manager = getTerminalManager();
+  const peers: ScreenPeer[] = [];
+  for (const info of manager.listSessions()) {
+    const session = manager.getSession(info.id);
+    if (!session || session.status !== 'running') continue;
+    const owner = owners.get(info.id);
+    peers.push({
+      terminalId: info.id,
+      workspacePath: owner?.workspacePath ?? null,
+      agent: owner?.agent ?? null,
+      session,
+      ...(owner ? { sessionAgent: { kind: agentKindOf(owner.workspacePath, owner.agent), scope: owner.workspacePath } } : {}),
+    });
+  }
+  return peers;
+}
+
+/** Who else shows the dialog a starving builder's held mail waits at (Issue #2146); undefined for any other hold. */
+function othersAtStarvingScreen(workspacePath: string, toAgent: string, detail: string | null): OthersAtScreen | undefined {
+  if (!isRecognisedScreen(detail) || dialogOfDetail(detail) === null) return undefined;
+  const key = workspaceKey(workspacePath);
+  const self = getWorkspaceTerminals().get(key)?.builders.get(toAgent) ?? null;
+  return othersAtScreen(detail, screenPeers(), key, self);
+}
+
+/**
  * Raise a starvation notice to a starving agent's OWNER architect (Spec 1313 round 3, change
  * 3). Skips agents that are themselves architects — the alarm would land in the same starved
  * mailbox, and `afx status` covers that case. The recipient is the starving builder's spawning
@@ -545,7 +747,8 @@ export function formatOwnerNoticeBody(info: HeldOwnerNoticeInfo & { workspacePat
  * ONE coalesced (supersede-keyed), GATE-delivered mailbox row: visibility only, never a force
  * path. No-op when no architect can be resolved (nowhere to send).
  *
- * RETURNS `true` iff a notice row was enqueued; `false` on every no-op path (recipient is
+ * RETURNS `true` iff this episode has its notice: enqueued now, or already, by an earlier Tower
+ * lifetime (Issue #2182); `false` on every no-op path (recipient is
  * itself an architect / no architect resolvable / would notify the agent about itself). The
  * drainer arms its once-per-episode guard only on `true`, so a no-op retries next tick rather
  * than silently suppressing the alarm for the episode.
@@ -555,6 +758,13 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   if (info.workspacePath === null) return escalateHeldToSenders({ ...info, workspacePath: null }, log);
   // An architect-addressed row gets no notice (it would starve in the same mailbox).
   if (getArchitectByName(info.workspacePath, info.toAgent)) return false;
+  // Issue #2182: once per episode, across Tower restarts. The drainer's guard is in memory and
+  // starts empty on boot; the rows say whether this episode was already told (a notice since
+  // which the agent's mail has stayed held), so a restart (an install, say) does not tell it again.
+  if (noticedThisEpisode(getGlobalDb(), info.workspacePath, info.toAgent, info.workspacePath, noticeSupersedeKey(info.toAgent))) {
+    log('INFO', `[inbox] starvation notice about ${info.toAgent} @ ${path.basename(info.workspacePath)} already sent for this episode; not repeated`);
+    return true;
+  }
   // The owner is the architect `afx send architect` from the starving builder would reach:
   // its spawning architect, else `main`. A builder with neither (a legacy row, or an architect
   // that has gone, in a workspace with no `main`) has no architect of its own, and its own send
@@ -568,7 +778,13 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
     return false;
   }
   if (owner.agent === info.toAgent) return false; // defensive: never notify an agent about itself
-  const body = formatOwnerNoticeBody({ ...info, workspacePath: workspace });
+  const session = info.reason === 'no-live-pty' ? noSessionFacts(workspace, info.toAgent) : undefined;
+  const body = formatOwnerNoticeBody({
+    ...info,
+    workspacePath: workspace,
+    session,
+    othersAtScreen: othersAtStarvingScreen(workspace, info.toAgent, info.detail),
+  });
   supersedeMailbox(getGlobalDb(), info.workspacePath, noticeSupersedeKey(info.toAgent), {
     workspacePath: info.workspacePath,
     toAgent: owner.agent,
@@ -580,9 +796,17 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   broadcastHeldStateChange(info.workspacePath);
   // Deliver the notice promptly through the SAME gate (it holds if the architect is busy).
   void ensureDrainer().scheduleDrain(owner.workspacePath, owner.agent);
+  // A stopped builder's hold is by design (Issue #2182), and a recipient that is not a builder has
+  // nothing to resume: each is logged as what it is, not as starvation.
+  const kind =
+    session === undefined || (session.kind === 'builder' && session.listed)
+      ? 'STARVATION'
+      : session.kind === 'builder'
+        ? 'held-until-resumed'
+        : 'held-no-session';
   log(
-    'WARN',
-    `[inbox] STARVATION notice → ${owner.agent} about ${info.toAgent} @ ${path.basename(info.workspacePath)} ` +
+    kind === 'STARVATION' ? 'WARN' : 'INFO',
+    `[inbox] ${kind} notice → ${owner.agent} about ${info.toAgent} @ ${path.basename(info.workspacePath)} ` +
       `(${info.heldCount} held ~${Math.round(info.ageMs / 1000)}s, ${formatVerdict(info.reason, info.detail)}` +
       `${info.streak > 1 ? `, streak ${info.streak}` : ''})`,
   );
@@ -635,9 +859,10 @@ export function formatMachineManagerNoticeBody(
       'a person can look at its terminal with `afx manager attach`.'
     );
   }
-  if (firstRunWords(info.detail) !== null) {
+  if (isRecognisedScreen(info.detail)) {
     // Spec 2104 (F1): a first-run screen, named in `head`, while its state reads running (a
-    // relaunch Tower has not read yet). A person answers it; the sender only waits.
+    // relaunch Tower has not read yet); or a dialog (Issue #2146). A person answers it; the
+    // sender only waits.
     return `${head} A person answers that in its terminal (\`afx manager attach\`). ${after}`;
   }
   return `${head} Its prompt is in use; delivery resumes by itself when the line clears. ${after}`;
@@ -661,7 +886,8 @@ function senderNoticeRecipient(sender: HeldSender): { workspacePath: string; age
  * Raise the held-mail notice for a machine-scope agent, the Machine Manager (Spec 2041): it has no
  * owner architect, so each agent that sent it mail now stuck is told, once per episode, in its
  * own workspace, through the gate. A sender in no workspace has no one to tell, and the log
- * says so. Returns true if any notice was enqueued, as {@link escalateHeldToOwner} does.
+ * says so. Returns true if any sender has its notice, enqueued now or already by an earlier
+ * Tower lifetime (Issue #2182), as {@link escalateHeldToOwner} does.
  */
 function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null }, log: LogFn): boolean {
   const db = getGlobalDb();
@@ -669,17 +895,29 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
   const presence = machineManagerPresence();
   const note = presence === null ? null : machineManagerHoldNote(presence.state());
   let told = 0;
+  let enqueued = 0;
   for (const sender of findHeldSenders(db, null, info.toAgent, now)) {
     const to = senderNoticeRecipient(sender);
     if (to === null) {
       log('INFO', `[inbox] held-message notice for ${info.toAgent} skipped for sender ${sender.fromAgent ?? '?'}: it gave no workspace to reach it in`);
       continue;
     }
+    const key = `${machineScopeNoticeKeyPrefix(info.toAgent)}${to.agent}`;
+    // Issue #2182: a sender this episode already told (by an earlier Tower lifetime) is not told again.
+    // The episode is the Machine Manager's, not the sender's: a sender told once is not retold while
+    // the Manager's mail stays held, even if its own resolved and re-starved. Two senders that share
+    // a recipient (both fall back to the workspace architect) share this key, so the first one's
+    // counts stand for the episode.
+    if (noticedThisEpisode(db, null, info.toAgent, to.workspacePath, key)) {
+      told++;
+      log('INFO', `[inbox] held-message notice → ${to.agent} @ ${path.basename(to.workspacePath)} about ${info.toAgent} already sent for this episode; not repeated`);
+      continue;
+    }
     const body = formatMachineManagerNoticeBody(
       { reason: info.reason, detail: info.detail, streak: info.streak, heldCount: sender.count, ageMs: now - sender.stuckSince },
       note,
     );
-    supersedeMailbox(db, to.workspacePath, `${machineScopeNoticeKeyPrefix(info.toAgent)}${to.agent}`, {
+    supersedeMailbox(db, to.workspacePath, key, {
       workspacePath: to.workspacePath,
       toAgent: to.agent,
       body,
@@ -689,13 +927,14 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
     });
     void ensureDrainer().scheduleDrain(to.workspacePath, to.agent);
     told++;
+    enqueued++;
     log(
       'WARN',
       `[inbox] held-message notice → ${to.agent} @ ${path.basename(to.workspacePath)} about its messages to ${info.toAgent} ` +
         `(${sender.count} held, ${formatVerdict(info.reason, info.detail)}${note === null ? '' : `; ${presence?.state().state}`})`,
     );
   }
-  if (told > 0) broadcastHeldStateChange();
+  if (enqueued > 0) broadcastHeldStateChange();
   return told > 0;
 }
 

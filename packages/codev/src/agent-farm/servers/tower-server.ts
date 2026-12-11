@@ -13,7 +13,6 @@ import '../../lib/process-bootstrap.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import { WebSocketServer } from 'ws';
@@ -21,6 +20,7 @@ import { SessionManager, ORPHAN_SWEEP_TIMEOUT_MS } from '../../terminal/session-
 import type { SSEClient } from './tower-types.js';
 import { startRateLimitCleanup, persistableCommand, logSessionIdentity } from './tower-utils.js';
 import { sweepShellperHusks, resolveHuskGraceMs, livenessFromStartTimes } from './shellper-husk-sweep.js';
+import { towerSocketDir } from '../../terminal/shellper-cmdline.js';
 import { listProcessCensus, type ProcessCensusEntry } from './process-census.js';
 import {
   sweepSessionLogs,
@@ -71,7 +71,7 @@ import { shutdownDelayedSends } from './delayed-send.js';
 import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
 import { harnessSnapshot, refreshTowerHarness, startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
 import { initSignInGate, restartSignInScreens, shutdownSignInGate } from './sign-in-gate.js';
-import { signInScreenCandidates } from './sign-in-screens.js';
+import { signInScreenCandidates, towerBuilderHarnesses } from './sign-in-screens.js';
 import { startLoadHistory, stopLoadHistory } from './load-history.js';
 import { startOwnerInputRecorder, stopOwnerInputRecorder } from './owner-time.js';
 import { machineUnsentKeeping, startTimeReporter, stopTimeReporter } from './time-report.js';
@@ -97,7 +97,7 @@ import { validateHost, getExpectedKey, selectWsSubprotocol } from '../utils/serv
 import { version } from '../../version.js';
 import { isWindows } from '../../lib/platform.js';
 import { machineConfigFiles } from '../../lib/config.js';
-import { findRetiredRoleOverride, findRetiredSettings, retiredRoleMessage, retiredSettingsMessage } from '../../lib/retired-names.js';
+import { findRetiredRoleOverride, findRetiredSettings, retiredEnvIn, retiredEnvMessage, retiredRoleMessage, retiredSettingsMessage } from '../../lib/retired-names.js';
 import { WindowsJobHelper, getTowerJobHelper, setTowerJobHelper } from '../../lib/platform/windows/job-objects.js';
 import { sessionJobNamesToCheck, towerBootSessionWarning, towerSessionJobRefusal } from '../commands/windows/tower-lifecycle.js';
 
@@ -269,8 +269,10 @@ async function gracefulShutdown(signal: string): Promise<void> {
   // 5. Stop cron scheduler (Spec 399)
   shutdownCron();
 
-  // 6. Disconnect tunnel (Spec 0097 Phase 4 / Spec 0105 Phase 2)
-  shutdownTunnel();
+  // 6. Disconnect tunnel (Spec 0097 Phase 4 / Spec 0105 Phase 2). Awaited (issue #2193): the
+  // close frame and the service's answer, bounded by CLOSE_WAIT_MS, so a quick restart does not
+  // sign in while the service still holds this connection.
+  await shutdownTunnel();
 
   // 6b. Close per-workspace .codev/config(.local).json watchers.
   stopAllCodevConfigWatchers();
@@ -282,8 +284,10 @@ async function gracefulShutdown(signal: string): Promise<void> {
   // agent's does, and the next Tower reconnects it.
   shutdownMachineManager();
 
-  // 8. Tear down terminal module (Spec 0105 Phase 4) — shuts down terminal manager
-  shutdownTerminals();
+  // 8. Tear down terminal module (Spec 0105 Phase 4) — shuts down terminal manager. Awaited: a
+  // local session's teardown reads the process table before it signals (#1813), and the exit
+  // below would otherwise come first.
+  await shutdownTerminals();
 
   // 8b. Spec 1658 Phase 3b: stop the job helper. Session jobs carry no
   // kill-on-close, so this never touches a session.
@@ -505,7 +509,7 @@ agentStateStore.on(AGENT_STATE_CHANGED, announceAgentStateChange);
 // up the request handlers' dependencies ran *after* the bind. Requests landing
 // in that window were answered with whatever a half-wired Tower could produce:
 // `DELETE /api/terminals/:id` returned 404 for a terminal that plainly existed,
-// because `killTerminalWithShellper()` bails when `_deps` is null.
+// because the terminal kill (then `killTerminalWithShellper()`, now `stopTerminal()`) bails when `_deps` is null.
 //
 // So: bind immediately, but hold requests until `bootSequence()` finishes.
 // Readiness becomes deterministic instead of a function of how long the boot's
@@ -555,6 +559,12 @@ function whenBootComplete(timeoutMs: number): Promise<boolean> {
 const retiredSettings = findRetiredSettings(machineConfigFiles());
 if (retiredSettings.length > 0) {
   log('ERROR', retiredSettingsMessage(retiredSettings, 'Tower will not start'));
+  process.exit(1);
+}
+// The same for the Machine Manager's test switches under their old names (Issue #2147).
+const retiredEnv = retiredEnvIn(process.env);
+if (retiredEnv.length > 0) {
+  log('ERROR', retiredEnvMessage(retiredEnv, 'Tower will not start'));
   process.exit(1);
 }
 const retiredRole = findRetiredRoleOverride();
@@ -665,7 +675,7 @@ async function bootSequence(): Promise<void> {
   }
 
   // Initialize shellper session manager for persistent terminals
-  const socketDir = process.env.SHELLPER_SOCKET_DIR || path.join(homedir(), '.codev', 'run');
+  const socketDir = towerSocketDir();
   const shellperScript = path.join(__dirname, '..', '..', 'terminal', 'shellper-main.js');
   shellperManager = new SessionManager({
     socketDir,
@@ -971,7 +981,8 @@ async function bootSequence(): Promise<void> {
   initSignInGate({
     snapshot: harnessSnapshot,
     refreshHarness: refreshTowerHarness,
-    restartSignInScreens: (harness) => restartSignInScreens(harness, signInScreenCandidates(getTerminalManager(), signInShellperManager), log),
+    restartSignInScreens: (harness) =>
+      restartSignInScreens(harness, signInScreenCandidates(getTerminalManager(), signInShellperManager, towerBuilderHarnesses(() => getWorkspaceTerminals().values())), log),
     log,
   });
 

@@ -547,12 +547,14 @@ describe('OverviewCache mode selection from .codev/config.json (Spec 1647)', () 
 // already holds, in either mode, and never makes the cache fetch.
 describe('OverviewCache.peekForgeFacts (Spec 2045)', () => {
   const DRAFT = { ...PR, number: 9, isDraft: true };
+  const OPEN_STATE = { state: 'open' };
+  const MERGED_STATE = { state: 'merged', mergedAt: MERGED.mergedAt };
   const UNTITLED = { ...ISSUE, number: 43, title: '' };
 
   it('cold: nothing is known, and peeking dispatches no fetch', () => {
     const ws = workspace('a');
     const cache = new OverviewCache({ now });
-    expect(cache.peekForgeFacts(ws)).toEqual({ issueTitles: null, prDrafts: null });
+    expect(cache.peekForgeFacts(ws)).toEqual({ issueTitles: null, prDrafts: null, prStates: new Map() });
     expect(fake.calls).toEqual([]);
   });
 
@@ -566,6 +568,8 @@ describe('OverviewCache.peekForgeFacts (Spec 2045)', () => {
     expect(cache.peekForgeFacts(ws)).toEqual({
       issueTitles: new Map([['42', 'Widget is slow']]),
       prDrafts: new Map([[7, false], [9, true]]),
+      // Spec 1229: the open list's PRs, and the merged list's.
+      prStates: new Map([[7, OPEN_STATE], [9, OPEN_STATE], [8, MERGED_STATE]]),
     });
     expect(fake.calls).toHaveLength(calls);
   });
@@ -578,6 +582,7 @@ describe('OverviewCache.peekForgeFacts (Spec 2045)', () => {
     expect(cache.peekForgeFacts(ws)).toEqual({
       issueTitles: new Map([['42', 'Widget is slow']]),
       prDrafts: new Map([[9, true]]),
+      prStates: new Map([[9, OPEN_STATE], [8, MERGED_STATE]]),
     });
   });
 
@@ -588,8 +593,11 @@ describe('OverviewCache.peekForgeFacts (Spec 2045)', () => {
     const cache = new OverviewCache({ now });
     await cache.getOverview(failed);
     await cache.getOverview(nullSection);
-    expect(cache.peekForgeFacts(failed)).toEqual({ issueTitles: null, prDrafts: null });
-    expect(cache.peekForgeFacts(nullSection)).toEqual({ issueTitles: new Map([['42', 'Widget is slow']]), prDrafts: null });
+    // The recent half still holds the merged list: its PR states are known (Spec 1229).
+    expect(cache.peekForgeFacts(failed)).toEqual({ issueTitles: null, prDrafts: null, prStates: new Map([[8, MERGED_STATE]]) });
+    expect(cache.peekForgeFacts(nullSection)).toEqual({
+      issueTitles: new Map([['42', 'Widget is slow']]), prDrafts: null, prStates: new Map([[8, MERGED_STATE]]),
+    });
   });
 
   it('when both modes hold a list (the configuration changed between them), the newer one is read', async () => {

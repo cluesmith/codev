@@ -49,7 +49,7 @@
  * length of its count. Release and dismissal stay in the CLI, as dismissal always has.
  *
  * Presentational: it takes `loadMessages` / `loadWaitingForPeer` loaders rather than importing
- * `fetchInbox`, so it unit-tests in isolation with fake loaders, mirroring `CloudStatus`.
+ * `fetchInbox`, so it unit-tests in isolation with fake loaders.
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { HeldMessage, PeerOutboxMessage, PeerOutboxResponse } from '../lib/api.js';

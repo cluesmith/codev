@@ -93,7 +93,7 @@ Low-risk test fix. Corrects assertion in foo.test.ts.
 ---
 Architect review"
 
-afx send spir-42 "PR approved, please merge"
+afx send spir-42 "The human approved the PR. Run: porch approve 42 pr --a-human-explicitly-approved-this, then follow porch next"
 ```
 
 ### Medium Risk: New Feature (180 lines, 3 files, commands/)

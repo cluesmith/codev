@@ -7,7 +7,9 @@
  * `replay-complete` control frame, as a current Tower does; without it, it behaves like an older Tower
  * that never sends one. A record's `downUntil` refuses reconnects, as a connection reset does;
  * `delivered` and `writes` say when each data frame reached the Terminal, and when the Terminal wrote
- * into xterm.
+ * into xterm. Issue #2123: each connection's replay is the prompt and the line typed so far (as
+ * Tower's snapshot of a session with no newline yet), not the prompt alone; `window.__term` is the
+ * xterm opened last, so a test can read its rows.
  *
  * Spec 2136 (R2.6, SC1.3): `resizes` counts the resizes applied, as Tower counts a PTY's size changes:
  * every resize the Terminal sends, but one flagged `onlyIfChanged` at the size the terminal already has
@@ -111,7 +113,7 @@ export class FakePtySocket {
     setTimeout(() => {
       this.readyState = FakePtySocket.OPEN;
       this.onopen?.(new Event('open'));
-      this.echo('$ ');
+      this.echo(`$ ${this.record.line}`);
       if (sendsReplayComplete) {
         setTimeout(() => this.onmessage?.({ data: frame(FRAME_CONTROL, JSON.stringify({ type: 'replay-complete', payload: {} })) }), 0);
       }
@@ -185,6 +187,7 @@ export function installFakePty(options: { replayComplete?: boolean; writesTo?: s
   const open = XTerm.prototype.open;
   XTerm.prototype.open = function (this: XTerm, parent: HTMLElement) {
     terminals.push(this);
+    (window as unknown as { __term: XTerm }).__term = this;
     return open.call(this, parent);
   };
   if (options.writesTo !== undefined) {

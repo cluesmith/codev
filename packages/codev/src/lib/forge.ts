@@ -437,6 +437,8 @@ export async function executeForgeCommand(
 export interface ForgeCommandError {
   message: string;
   stderr: string;
+  /** What the command printed to stdout before it failed; absent when it never ran. */
+  stdout?: string;
   /** Process exit code; null when the command was disabled, timed out, or config failed to load. */
   exitCode: number | null;
   /** True when the command was killed for running past its time limit. */
@@ -480,12 +482,13 @@ export async function executeForgeCommandDetailed(
     return { data: parseOutput(stdout, options?.raw), error: null };
   } catch (err: unknown) {
     logDebug(concept, err);
-    const e = err as { message?: string; stderr?: string; code?: unknown; killed?: boolean };
+    const e = err as { message?: string; stdout?: unknown; stderr?: string; code?: unknown; killed?: boolean };
     return {
       data: null,
       error: {
         message: e?.message ?? String(err),
         stderr: typeof e?.stderr === 'string' ? e.stderr : '',
+        ...(typeof e?.stdout === 'string' ? { stdout: e.stdout } : {}),
         exitCode: typeof e?.code === 'number' ? e.code : null,
         // Node kills the child on timeout and on maxBuffer overflow; only the former is a timeout.
         timedOut: e?.killed === true && e?.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
@@ -584,7 +587,7 @@ const PATH_INPUTS: readonly string[] = ['CODEV_OUTPUT_DIR'];
  * Build environment variables from non-concept forge config keys.
  * E.g., `forge.linear-team: "ENG"` → `CODEV_LINEAR_TEAM=ENG`.
  */
-function buildForgeEnv(forgeConfig: ForgeConfig | null): Record<string, string> {
+export function buildForgeEnv(forgeConfig: ForgeConfig | null): Record<string, string> {
   if (!forgeConfig) return {};
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(forgeConfig)) {

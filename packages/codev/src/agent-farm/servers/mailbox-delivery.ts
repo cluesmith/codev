@@ -201,13 +201,15 @@ export interface DeliveryPorts {
   /**
    * Ask the app to redraw its screen once, for a screen the gate could not verify (Issue #2164).
    * The live binding shrinks the terminal by a row and restores it, at most once per Tower
-   * attach and only while the app has drawn nothing since Tower adopted it from the session
-   * process's replay; at any other time it does nothing. Resolves `true` when it changed the
-   * terminal's size (so the screen may now differ and is worth reading again), `false` when it
-   * did nothing. Writes no byte to the app's input. Optional so that test ports need not model
+   * attach and only while the gate has read no composer on the screen since Tower adopted the
+   * session from its process's replay (Issue #2199: output alone does not count); at any other
+   * time it does nothing, and says why in Tower's log once per hold, with a masked description
+   * of the screen read under `profile` (Issue #2199: which anchor failed, never text). Resolves `true` when it
+   * changed the terminal's size (so the screen may now differ and is worth reading again),
+   * `false` when it did nothing. Writes no byte to the app's input. Optional so that test ports need not model
    * it; a port without it never nudges.
    */
-  requestRepaint?(session: DeliverySession): Promise<boolean>;
+  requestRepaint?(session: DeliverySession, profile: GateProfile): Promise<boolean>;
   /**
    * Write a formatted message (text + Enter, unless `noEnter`) to the session as ONE
    * submission on the session's per-terminal lock, and report what actually happened.
@@ -276,7 +278,8 @@ export interface DeliveryPorts {
    * mailbox row — never a force path. OPTIONAL: unit fakes that don't exercise the notice omit
    * it, so the drainer calls it via `?.`.
    *
-   * RETURNS `true` iff a notice was actually enqueued; `false` on a no-op (recipient is itself
+   * RETURNS `true` iff this episode has its notice: enqueued now, or already by an earlier Tower
+   * lifetime (Issue #2182, read from the notice rows); `false` on a no-op (recipient is itself
    * an architect, or no architect is registered yet). The drainer only records the agent as
    * notified on `true` — a no-op must NOT arm the once-per-episode guard, or the alarm would be
    * suppressed for the whole episode even after an architect later registers (it retries each
@@ -982,7 +985,7 @@ export async function deliverAgentMail(
   // read the screen again and carry on as usual: deliver if it is clean, hold if not. The
   // TOCTOU samples are re-taken for the new read; nothing between them has been written.
   if (!verdict.clean && isUnverifiedScreen(verdict.detail) && ports.requestRepaint) {
-    if (await ports.requestRepaint(session)) {
+    if (await ports.requestRepaint(session, profile)) {
       tokenBefore = ringToken(session, profile);
       inputSeqBefore = session.inputSeq;
       verdict = await ports.classify(session, profile);
@@ -1511,8 +1514,9 @@ export class MailboxDrainer {
   // Spec 1313 round 3 (change 3): agents for which an owner starvation notice has already been
   // raised this Tower lifetime — so the notice fires ONCE per episode, not once per tick. An
   // entry is cleared when the agent's eligible held set drains (its starvation is over), which
-  // also fires `clearHeldOwnerNotice`. In-memory (like the streak map); after a restart a still-
-  // starving agent re-notifies once, and `supersede` keeps that to a single pending row.
+  // also fires `clearHeldOwnerNotice`. In-memory (like the streak map), so it starts empty after a
+  // restart; the binding then finds the notice row this episode already has and reports it sent
+  // without a second one (Issue #2182: each Tower restart used to re-notify a still-held episode).
   private readonly notifiedAgents = new Set<string>();
   // Spec 1313 Phase 5: agents with a fast-trigger drain already queued. A burst of
   // submit/quiescence signals for one agent coalesces onto the same pending promise
@@ -1837,9 +1841,9 @@ export class MailboxDrainer {
    * delayed rows (a scheduled send is not stuck) and NOTICE rows themselves (a notice can never
    * trigger a notice). The once-per-episode guard is {@link notifiedAgents}, armed ONLY after a
    * notice is actually enqueued (an `escalateHeldToOwner` that no-ops — no architect yet, or the
-   * recipient is itself an architect — leaves the guard unset and retries next tick);
-   * `escalateHeldToOwner` additionally coalesces via a supersede key, so even a post-restart
-   * re-notify stays a single pending row.
+   * recipient is itself an architect — leaves the guard unset and retries next tick). The guard
+   * is in memory, so `escalateHeldToOwner` also answers true, without enqueuing, for an episode an
+   * earlier Tower lifetime already told (Issue #2182).
    */
   private noticeOverdue(ports: DeliveryPorts, db: Database.Database): void {
     // No notice wiring (a unit fake without these ports) → nothing to do.

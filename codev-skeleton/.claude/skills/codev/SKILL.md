@@ -1,6 +1,6 @@
 ---
 name: codev
-description: Codev project management CLI — init, adopt, bootstrap-docs, update, doctor, and the read-only check commands (check pr, check deploy, check worktree). Check this skill before running any `codev` command (except `consult`, `porch`, or `afx` which have their own skills). Use when setting up new projects, adding codev to existing repos, updating framework files, diagnosing missing dependencies, checking whether a PR is ready to merge, whether merged PRs reached the deploy branch, or whether a builder worktree can be removed.
+description: Codev project management CLI — init, adopt, bootstrap-docs, update, doctor, the read-only check commands (check pr, check deploy, check worktree), and forge (one forge concept, run as porch runs it). Check this skill before running any `codev` command (except `consult`, `porch`, or `afx` which have their own skills). Use when setting up new projects, adding codev to existing repos, updating framework files, diagnosing missing dependencies, checking whether a PR is ready to merge, whether merged PRs reached the deploy branch, or whether a builder worktree can be removed.
 ---
 
 # codev - Project Management CLI
@@ -16,6 +16,7 @@ codev doctor                   Check system dependencies
 codev check pr <N>             Read-only: is PR N ready to recommend for merge
 codev check deploy <N>...      Read-only: did merged PRs reach the deploy branch
 codev check worktree <id|path> Read-only: would removing a builder worktree lose data
+codev forge <concept> [CODEV_NAME=value ...]  Run one forge concept as porch runs it
 ```
 
 ## codev init
@@ -91,6 +92,22 @@ codev check worktree .builders/spir-42 --json   # a path works too; --json for a
   `cleanup.keepIgnored`. A bad value is exit 2 naming the key and the file. `codev check --help`
   and `codev check <sub> --help` list the subcommands and options.
 
+## codev forge
+
+Runs one forge concept the way porch runs it: this workspace's forge configuration is read
+inside the command, never put on the line. The caller gives only its own inputs, each as
+`CODEV_NAME=value`. Porch's merge task prints `codev forge pr-merge CODEV_PR_NUMBER=<N>
+CODEV_PR_HEAD_SHA=<sha>`, and `porch repair --apply` prints a `codev forge pr-create` line: run
+them as printed.
+
+```bash
+codev forge pr-merge CODEV_PR_NUMBER=42 CODEV_PR_HEAD_SHA=<full sha>
+```
+
+- The concept's output and exit code pass through. Exit 2 means refused and nothing run: an
+  unknown concept, one the configuration disables, or an input name that is not `CODEV_*`.
+- It prints no environment and no configured value: a forge key may hold a token.
+
 ## Common mistakes
 
 - There is NO `codev tower` command — use `afx tower start/stop`
@@ -113,6 +130,17 @@ pnpm -w run local-install   # packs both packages, installs globally, restarts T
 `scripts/forge/**/*.sh` that `pnpm pack` strips, and restarts Tower last. Install runs while
 Tower is up; only the final restart causes downtime. **Do not stop Tower first**, and do not use
 `npm link` / `pnpm link` — it breaks global installs.
+
+It packs whatever `dist/` holds, so it first checks the build against the checkout (a stamp the
+build writes) and **refuses a stale build**, naming `pnpm build`: after a `git pull` without a
+build it would otherwise install the previous one under the same version string. Options, passed
+after `--` (`pnpm -w run local-install -- --prefix /tmp/codev-try`):
+
+- `--prefix <dir>`: install under `<dir>`, beside the installed Codev, and print the path of its
+  `codev`/`afx`. The Tower is not restarted (it does not run from `<dir>`) unless `--restart` is
+  also given. The uninstall-first step applies to that prefix only.
+- `--no-restart`: install without restarting the Tower.
+- `--allow-stale-build`: install a build that does not match the checkout, on purpose.
 
 **Native Windows:** pnpm runs `package.json` scripts through `cmd.exe`, which cannot run the
 `.sh` files that `build` and `local-install` invoke, so both fail with `'scripts' is not

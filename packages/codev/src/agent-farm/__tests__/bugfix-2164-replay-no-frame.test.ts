@@ -13,8 +13,9 @@
  * terminal in a browser (a viewer attach resizes the terminal, and the app redraws).
  *
  * The fix: when delivery meets a hold that cannot clear by itself, on a session Tower adopted from
- * the replay that has written nothing since, Tower changes the terminal's size by one row and back
- * (once per attach), then reads the screen again. These tests run the real pieces: a real session
+ * the replay whose screen the gate has read no composer on since (Issue #2199: output alone does
+ * not count), Tower changes the terminal's size by one row and back (once per attach), then reads
+ * the screen again. These tests run the real pieces: a real session
  * process on a real PTY, a stand-in full-screen app, Tower's adopt path, the real render gate and
  * the real delivery pass. The session process keeps a 200-line replay instead of 10,000 so a few
  * dozen redraws reproduce the eviction.
@@ -195,7 +196,7 @@ async function adoptAfterRestart(opts: { wrapped?: boolean; ignoreResize?: boole
     cwd: dir, env: {}, label: 'Architect', logDir: dir, diskLogEnabled: false,
   });
   // Tower's adopt path (tower-terminals.ts reconcile): ring seed and full-replay mirror seed.
-  session.attachShellper(client, replay, welcome.pid, 'shellper-kestrel', replay);
+  session.attachShellper(client, replay, welcome.pid, 'shellper-kestrel', { mirrorSeed: replay, adopted: true });
   return { session, client, resizes, replay, appPid: () => Number(fs.readFileSync(pidFile, 'utf-8')) };
 }
 
@@ -205,7 +206,7 @@ function ports(rig: Rig, writes: string[], withNudge: boolean): DeliveryPorts {
     resolveProfile: () => AGY_PROFILE,
     classify: (s, p) => classifyAgentScreen(s, p),
     composerFingerprint: (s, p) => composerFingerprintForSession(s, p),
-    ...(withNudge ? { requestRepaint: (s) => requestRepaintForSession(s, () => {}) } : {}),
+    ...(withNudge ? { requestRepaint: (s, p) => requestRepaintForSession(s, () => {}, p) } : {}),
     writeMessage: (_s, msg, _noEnter, precheck) => {
       const abort = precheck();
       if (abort) return { status: 'aborted', abort };
@@ -300,18 +301,20 @@ describe.skipIf(process.platform === 'win32')('#2164 an app adopted from a repla
     expect(writes).toEqual([]);
   }, 30_000);
 
-  it('a session that has drawn since Tower adopted it is never nudged', async () => {
+  it('a session that has drawn since Tower adopted it, but shown no composer, is nudged once and delivers', async () => {
     db = new Database(':memory:');
     db.exec(GLOBAL_SCHEMA);
     const rig = await adoptAfterRestart();
     const before = rig.session.bytesWritten;
     process.kill(rig.appPid(), 'SIGUSR1'); // the app draws a line of its own, after the adopt
     await until(() => rig.session.bytesWritten > before, 5_000, 'the app to draw after the adopt');
-    enqueue(db);
+    const row = enqueue(db);
+    const writes: string[] = [];
 
-    const outcome = await drain(ports(rig, [], true), db, 3);
-    expect(outcome.delivered).toEqual([]);
-    expect(rig.resizes).toEqual([]);
+    const outcome = await drain(ports(rig, writes, true), db, 8);
+    expect(outcome.delivered).toEqual([row.id]);
+    expect(writes).toHaveLength(1);
+    expect(rig.resizes).toEqual([{ cols: 80, rows: 23 }, { cols: 80, rows: 24 }]);
   }, 30_000);
 });
 

@@ -29,6 +29,7 @@ import {
   PEER_MAX_PAYLOAD_BYTES,
   PEER_RECEIVER_ANSWER_MS,
   PEER_STATEMENT_ID_MEMORY_MS,
+  RATE_LIMITED_FAILURE,
   type PeerRequestKind,
   type PeerStatement,
   type PeerSwitchState,
@@ -60,6 +61,11 @@ export interface TunnelClientOptions {
    * takes no relay, and answers every request at the entry point `not-verified`.
    */
   peer?: TunnelPeerOptions;
+  /**
+   * Issue #2180: how long a connection must last before the back-off and the flap record reset.
+   * Absent: {@link STABLE_CONNECTION_MS}. Only a test Tower sets its own (`AF_TEST_TUNNEL_STABLE_MS`).
+   */
+  stableAfterMs?: number;
   /** @deprecated Use serverUrl protocol (ws:// vs wss://) instead */
   tunnelPort?: number;
   /** @deprecated No longer needed — WebSocket handles TLS via wss:// */
@@ -164,8 +170,28 @@ export interface TunnelPeerOptions {
  * already connected in this client's lifetime, which means the tower was
  * deleted in the cloud or its key replaced. Unlike `auth_failed`, it never
  * half-opens.
+ *
+ * `displaced` (issue #2180): the service closed the current connection because another Tower
+ * signed in with this registration. Any retry takes the registration back from the Tower that
+ * holds it, so the client retries on a slow curve only (DISPLACED_RETRY_DELAYS_MS), and every
+ * failed attempt meanwhile stays `displaced`. A person tries at once with `retryNow()` (issue
+ * #2193: `afx tower connect --retry`, the page's Try now), which keeps the curve's place; a Tower
+ * restart makes a new client, which starts the curve over.
  */
-export type TunnelState = 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered';
+export type TunnelState = 'disconnected' | 'connecting' | 'connected' | 'auth_failed' | 'deregistered' | 'displaced';
+
+/** Since when this Tower is displaced, and its place on the slow curve: the slow retries made (issue #2180). */
+export interface TunnelDisplaced {
+  since: number;
+  tries: number;
+}
+
+/** Sign-ins closed in a row within STABLE_CONNECTION_MS (issue #2180). */
+export interface TunnelFlapping {
+  closes: number;
+  /** When the first of them signed in (epoch ms). */
+  since: number;
+}
 
 /** The identity the cloud confirms in `auth_ok` (Issue #1871). */
 export interface TunnelIdentity {
@@ -360,6 +386,72 @@ export const AUTH_RETRY_INTERVAL_MS = 15 * 60_000;
  * is a shared contract, not a free-form string — do not inline the literal.
  */
 export const AUTH_RETRY_FAILED_MARKER = 'half-open retry failed';
+
+/**
+ * How long a connection must last before it counts as good (issue #2180). Only then does the
+ * back-off counter reset, so a sign-in the service closes again within seconds climbs the
+ * normal curve to its cap instead of retrying every 2 to 3 s for ever. A minute outlasts one
+ * heartbeat round (PING_INTERVAL_MS + PONG_TIMEOUT_MS), so a connection that lives through it
+ * has carried traffic both ways.
+ */
+export const STABLE_CONNECTION_MS = 60_000;
+
+/** Sign-ins closed in a row within STABLE_CONNECTION_MS before the link counts as flapping: one is a blip. */
+export const FLAPPING_AFTER_CLOSES = 2;
+
+/**
+ * The close the service sends a connection it replaces (issue #2180): another connection has
+ * signed in with this Tower's id and key and now holds its place. Honoured only on the
+ * connection the client still considers current; a Tower that reconnects by itself after a
+ * blip displaces its own older session, and that close lands on a socket already given up.
+ */
+export const DISPLACED_CLOSE_CODE = 4409;
+export const DISPLACED_CLOSE_REASON = 'displaced';
+
+/**
+ * The slow curve a displaced Tower retries on (issue #2180): 15 minutes after the displacing
+ * close, then 30, then every 60, never the 1 to 60 s curve. A retry takes the registration back
+ * from the Tower holding it, so each costs at most one swap per interval; it exists because a
+ * Tower may be a machine whose owner's only way in is this link, and a park for ever there is a
+ * lock-out. A retry that is displaced again, refused, or fails stays on this curve. A connection
+ * that lasts STABLE_CONNECTION_MS ends the displaced state; the curve's position is kept until one
+ * holds DISPLACED_CURVE_HOLD_MS.
+ */
+export const DISPLACED_RETRY_DELAYS_MS = [15 * 60_000, 30 * 60_000, 60 * 60_000] as const;
+
+/**
+ * How long a connection must hold before a displaced Tower's place on the slow curve is forgotten
+ * (issue #2180): twice its longest step. Two live Towers on one registration each hold until the
+ * other's next try, up to the longest step plus its jitter; were the place forgotten at the stable
+ * minute (or at an hour), each would start over at 15 minutes and they would swap that often for
+ * ever. Kept this long, they settle at one swap an hour.
+ */
+export const DISPLACED_CURVE_HOLD_MS = 2 * DISPLACED_RETRY_DELAYS_MS[DISPLACED_RETRY_DELAYS_MS.length - 1];
+
+/** Up to a minute of jitter on each slow retry, so Towers displaced together do not all return at once. */
+export const DISPLACED_RETRY_JITTER_MS = 60_000;
+
+/** The delay before a displaced Tower's next try, given the tries already made since it was displaced. */
+export function displacedRetryDelay(triesMade: number, randomFn: () => number = Math.random): number {
+  const step = DISPLACED_RETRY_DELAYS_MS[Math.min(triesMade, DISPLACED_RETRY_DELAYS_MS.length - 1)];
+  return step + Math.floor(randomFn() * DISPLACED_RETRY_JITTER_MS);
+}
+
+/**
+ * The last failure while the service refuses sign-ins as rate limited: a shared contract with
+ * tower-tunnel.ts and the Overview's machine line, so it lives in codev-types (issue #2193).
+ */
+export { RATE_LIMITED_FAILURE };
+
+/** The close a deliberate disconnect sends (issue #2193): this Tower's connection is going away. */
+export const GOING_AWAY_CLOSE_CODE = 1001;
+export const GOING_AWAY_CLOSE_REASON = 'going away';
+
+/**
+ * How long a deliberate disconnect waits for the service to answer its close frame before it drops
+ * the socket (issue #2193). A stopping Tower waits this long at most for a service that does not answer.
+ */
+export const CLOSE_WAIT_MS = 1_500;
 
 /**
  * Calculate reconnection backoff with exponential increase and jitter.
@@ -771,7 +863,22 @@ export class TunnelClient {
   private h2Server: http2.Http2Server | null = null;
   private h2Session: http2.ServerHttp2Session | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When `reconnectTimer` fires (epoch ms); null while none is pending. */
+  private nextAttemptAt: number | null = null;
   private connectTimeout: ReturnType<typeof setTimeout> | null = null;
+  /** Pending while the current connection is younger than STABLE_CONNECTION_MS (issue #2180). */
+  private stableTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Connections in a row that ended before `stableTimer` fired, and when the first signed in. */
+  private flapCloses = 0;
+  private flapSince: number | null = null;
+  /** Set by a displacing close; while set, every attempt waits on the slow curve. See `getDisplaced`. */
+  private displacedSince: number | null = null;
+  /** Issue #2193: a deliberate disconnect's close still waiting for the service's answer. */
+  private closing: Promise<void> | null = null;
+  /** The place on the slow curve: kept past the displaced state, until a connection holds DISPLACED_CURVE_HOLD_MS. */
+  private displacedTries = 0;
+  /** Pending while a connection is younger than DISPLACED_CURVE_HOLD_MS and the curve has a place to forget. */
+  private curveHoldTimer: ReturnType<typeof setTimeout> | null = null;
   private consecutiveFailures = 0;
   private rateLimitCount = 0;
   private destroyed = false;
@@ -812,6 +919,30 @@ export class TunnelClient {
     return Date.now() - this.connectedAt;
   }
 
+  /**
+   * Whether the link is flapping (issue #2180): at least FLAPPING_AFTER_CLOSES connections in a
+   * row ended within STABLE_CONNECTION_MS of reaching `connected`. Clears once one lasts.
+   */
+  getFlapping(): TunnelFlapping | null {
+    if (this.flapCloses < FLAPPING_AFTER_CLOSES || this.flapSince === null) return null;
+    return { closes: this.flapCloses, since: this.flapSince };
+  }
+
+  /**
+   * Issue #2180: since when another Tower's sign-in displaced this one, and its place on the slow
+   * curve (the slow retries made, counted until a connection holds DISPLACED_CURVE_HOLD_MS); null
+   * once a connection has lasted STABLE_CONNECTION_MS, or never displaced.
+   */
+  getDisplaced(): TunnelDisplaced | null {
+    if (this.displacedSince === null) return null;
+    return { since: this.displacedSince, tries: this.displacedTries };
+  }
+
+  /** When the next connect attempt is due (epoch ms); null while none is scheduled. */
+  getNextAttemptAt(): number | null {
+    return this.nextAttemptAt;
+  }
+
   onStateChange(callback: StateChangeCallback): void {
     this.stateListeners.push(callback);
   }
@@ -826,9 +957,12 @@ export class TunnelClient {
    * reset, its half-open retry): it leaves the last failure in place.
    */
   private setState(newState: TunnelState, reason?: string, { failure = true }: { failure?: boolean } = {}): void {
+    // Issue #2180: once displaced, a failed attempt leaves the Tower displaced (the reason still
+    // says what failed), until a connection lasts or it is disconnected on purpose.
+    if (newState === 'disconnected' && failure && this.displacedSince !== null) newState = 'displaced';
     // The last failure stays until the tunnel is up again (or disconnected on purpose).
     if (newState === 'connected') this.lastFailure = null;
-    else if ((newState === 'disconnected' || newState === 'auth_failed') && reason && failure) this.lastFailure = reason;
+    else if ((newState === 'disconnected' || newState === 'auth_failed' || newState === 'displaced') && reason && failure) this.lastFailure = reason;
     if (this.state === newState) return;
     const prev = this.state;
     this.state = newState;
@@ -837,10 +971,22 @@ export class TunnelClient {
     if (newState === 'connected') {
       this.hasConnected = true;
       this.connectedAt = Date.now();
-      this.consecutiveFailures = 0;
-      this.rateLimitCount = 0;
       this.authFailureLogged = false;
-    } else if (newState === 'disconnected' || newState === 'auth_failed' || newState === 'deregistered') {
+      // The back-off counters reset only once this connection has lasted (issue #2180).
+      this.armStableTimer();
+      this.armCurveHoldTimer();
+    } else if (newState === 'disconnected' || newState === 'auth_failed' || newState === 'deregistered' || newState === 'displaced') {
+      if (prev === 'connected' && this.stableTimer !== null && !this.destroyed) {
+        this.flapCloses++;
+        this.flapSince ??= this.connectedAt;
+      } else if (prev === 'connecting') {
+        // An attempt that failed before signing in is another fault (the service unreachable,
+        // a refused sign-in), not a flap: the record says only what is happening now.
+        this.flapCloses = 0;
+        this.flapSince = null;
+      }
+      this.clearStableTimer();
+      this.clearCurveHoldTimer();
       this.connectedAt = null;
     }
     for (const listener of this.stateListeners) {
@@ -863,15 +1009,86 @@ export class TunnelClient {
   }
 
   /**
-   * Gracefully disconnect the tunnel.
+   * Issue #2193: try again at once, on a person's word. What the waits are made of is kept: a
+   * displaced Tower's place on the slow curve, the rate-limit count, the back-off. An attempt that
+   * fails is scheduled from them like any other, and a refusal counts toward them, so a try never
+   * shortens the wait the next refusal brings, nor loses the curve's place.
+   *
+   * Returns false, and does nothing, while connected or signing in, once disconnected on purpose
+   * or deregistered, and while the auth breaker holds (`resetCircuitBreaker` is its way out).
    */
-  disconnect(): void {
+  retryNow(): boolean {
+    if (this.destroyed || this.state === 'connecting' || this.state === 'connected' || this.state === 'auth_failed' || this.state === 'deregistered') {
+      return false;
+    }
+    this.clearReconnectTimer();
+    this.doConnect('trying again at once, on request');
+    return true;
+  }
+
+  /**
+   * Disconnect on purpose: the state is `disconnected` at once and no attempt follows. The socket
+   * is closed with a close frame (GOING_AWAY_CLOSE_CODE), so the service sees this connection end
+   * before a later sign-in with this registration (issue #2193). The promise settles once the
+   * service has answered the close, or after CLOSE_WAIT_MS, when the socket is dropped. It never
+   * rejects. Called again while that close is under way, it returns the same wait.
+   */
+  disconnect(): Promise<void> {
     this.destroyed = true;
     this.clearReconnectTimer();
     this.stopHeartbeat();
-    this.cleanup();
+    const closed = this.closeSocket();
+    // Disconnected on purpose: not a flap, not displaced, and no record of either for listeners.
+    this.flapCloses = 0;
+    this.flapSince = null;
+    this.displacedSince = null;
+    this.displacedTries = 0;
+    this.clearCurveHoldTimer();
     this.setState('disconnected', 'disconnect() called');
     this.lastFailure = null;
+    return closed;
+  }
+
+  /**
+   * Issue #2193: tear the connection down as cleanup() does, but end an open socket with a close
+   * frame and wait, bounded, for the service's answer. cleanup() destroys the h2 session while the
+   * socket is still open, so its GOAWAY is written before the close frame. The duplex over the
+   * socket is destroyed only once the socket has closed: `createWebSocketStream` terminates a
+   * socket that is not CLOSED when its duplex is destroyed, and the close frame would go with it.
+   */
+  private closeSocket(): Promise<void> {
+    const ws = this.ws;
+    const wsStream = this.wsStream;
+    if (ws === null || ws.readyState !== WebSocket.OPEN) {
+      this.cleanup();
+      // A close already under way is what a second disconnect() waits for, not nothing.
+      return this.closing ?? Promise.resolve();
+    }
+    // Detached first: cleanup() leaves this socket alone, and its late events are stale.
+    this.ws = null;
+    this.wsStream = null;
+    // A write refused while the socket closes ends the duplex; heard here, it is not thrown.
+    wsStream?.on('error', () => {});
+    this.cleanup();
+    const closing = new Promise<void>((resolve) => {
+      let settled = false;
+      const settle = (): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        wsStream?.destroy();
+        if (this.closing === closing) this.closing = null;
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        ws.terminate();
+        settle();
+      }, CLOSE_WAIT_MS);
+      ws.once('close', settle);
+      ws.close(GOING_AWAY_CLOSE_CODE, GOING_AWAY_CLOSE_REASON);
+    });
+    this.closing = closing;
+    return closing;
   }
 
   /**
@@ -920,6 +1137,60 @@ export class TunnelClient {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    this.nextAttemptAt = null;
+  }
+
+  /** Run `attempt` after `delay`, replacing any pending attempt, and say when (`getNextAttemptAt`). */
+  private setReconnectTimer(delay: number, attempt: () => void): void {
+    this.clearReconnectTimer();
+    this.nextAttemptAt = Date.now() + delay;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.nextAttemptAt = null;
+      attempt();
+    }, delay);
+  }
+
+  /**
+   * Issue #2180: a connection that reaches `connected` resets the back-off only after it has
+   * lasted STABLE_CONNECTION_MS. Reset at sign-in, a service that closes each connection a moment
+   * after it signs in held the Tower at `calculateBackoff(1)`, 2 to 3 s, for ever.
+   */
+  private armStableTimer(): void {
+    this.clearStableTimer();
+    this.stableTimer = setTimeout(() => {
+      this.stableTimer = null;
+      this.consecutiveFailures = 0;
+      this.rateLimitCount = 0;
+      this.flapCloses = 0;
+      this.flapSince = null;
+      // Displaced no longer; the slow curve's place is kept (armCurveHoldTimer).
+      this.displacedSince = null;
+    }, this.options.stableAfterMs ?? STABLE_CONNECTION_MS);
+  }
+
+  /** Issue #2180: forget the slow curve's place once a connection has held DISPLACED_CURVE_HOLD_MS. */
+  private armCurveHoldTimer(): void {
+    this.clearCurveHoldTimer();
+    if (this.displacedTries === 0) return;
+    this.curveHoldTimer = setTimeout(() => {
+      this.curveHoldTimer = null;
+      this.displacedTries = 0;
+    }, DISPLACED_CURVE_HOLD_MS);
+  }
+
+  private clearCurveHoldTimer(): void {
+    if (this.curveHoldTimer) {
+      clearTimeout(this.curveHoldTimer);
+      this.curveHoldTimer = null;
+    }
+  }
+
+  private clearStableTimer(): void {
+    if (this.stableTimer) {
+      clearTimeout(this.stableTimer);
+      this.stableTimer = null;
+    }
   }
 
   /**
@@ -934,20 +1205,39 @@ export class TunnelClient {
    * did); the error path's first retry moves ~1.5s → ~2.5s.
    */
   private scheduleReconnect(): void {
-    if (this.destroyed || this.isParked()) return;
-    this.clearReconnectTimer();
-    const delay = calculateBackoff(this.consecutiveFailures);
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
+    if (this.destroyed) return;
+    if (this.displacedSince !== null) {
+      this.scheduleDisplacedRetry();
+      return;
+    }
+    if (this.isParked()) return;
+    this.setReconnectTimer(calculateBackoff(this.consecutiveFailures), () => {
       if (!this.destroyed && !this.isParked()) {
         this.doConnect();
       }
-    }, delay);
+    });
   }
 
-  /** Auth parked the client: only the breaker's half-open (or nothing) may reconnect. */
+  /**
+   * Issue #2180: the next try of a displaced Tower, on the slow curve only. Every failed attempt
+   * while displaced comes here (through `scheduleReconnect`), so the curve never starts over
+   * until a connection lasts.
+   */
+  private scheduleDisplacedRetry(): void {
+    if (this.destroyed || this.displacedSince === null) return;
+    this.setReconnectTimer(displacedRetryDelay(this.displacedTries), () => {
+      if (this.destroyed || this.state === 'auth_failed' || this.state === 'deregistered') return;
+      this.displacedTries++;
+      this.doConnect(`retry ${this.displacedTries} after another Tower took this registration`);
+    });
+  }
+
+  /**
+   * Auth or displacement parked the client: only the breaker's half-open, a displaced Tower's
+   * slow retry (or nothing) may reconnect.
+   */
   private isParked(): boolean {
-    return this.state === 'auth_failed' || this.state === 'deregistered';
+    return this.state === 'auth_failed' || this.state === 'deregistered' || this.state === 'displaced';
   }
 
   private clearConnectTimeout(): void {
@@ -1049,8 +1339,8 @@ export class TunnelClient {
     }
   }
 
-  private doConnect(): void {
-    this.setState('connecting', 'connect attempt started');
+  private doConnect(reason = 'connect attempt started'): void {
+    this.setState('connecting', reason);
 
     // A synchronous throw anywhere in here — `new URL()` on a malformed
     // serverUrl, or the WebSocket constructor — would otherwise leave the
@@ -1119,6 +1409,16 @@ export class TunnelClient {
         // here closes it. Deferring this teardown (a timer, an await, a later event) reopens
         // it. bugfix-2161-tunnel-teardown.test.ts pins it.
         this.cleanup();
+        // Issue #2180: the service replaced this connection with another Tower's sign-in under
+        // the same registration. Reconnecting at once would displace that Tower in turn, so
+        // retry on the slow curve only. The stale guard above keeps a close on a socket already
+        // given up out of here.
+        if (code === DISPLACED_CLOSE_CODE && reasonBuf?.toString() === DISPLACED_CLOSE_REASON) {
+          this.displacedSince ??= Date.now();
+          this.setState('displaced', `another Tower signed in with this registration (code ${code}: ${DISPLACED_CLOSE_REASON})`);
+          this.scheduleDisplacedRetry();
+          return;
+        }
         this.consecutiveFailures++;
         this.setState('disconnected', `websocket closed (code ${code}${detail})`);
         this.scheduleReconnect();
@@ -1263,17 +1563,16 @@ export class TunnelClient {
     }
 
     // Transient errors: rate_limited, internal_error, etc.
-    this.setState('disconnected', `auth rejected: ${sanitizeRemoteDetail(reason)}`);
+    this.setState('disconnected', reason === 'rate_limited' ? RATE_LIMITED_FAILURE : `auth rejected: ${sanitizeRemoteDetail(reason)}`);
 
-    if (reason === 'rate_limited') {
+    // A displaced Tower's retry refused as rate limited stays on the slow curve (scheduleReconnect).
+    if (reason === 'rate_limited' && this.displacedSince === null) {
       this.rateLimitCount++;
       // First rate limit: 60s. Subsequent: 5 minutes (per spec).
       const delay = this.rateLimitCount <= 1 ? 60_000 : 300_000;
-      this.clearReconnectTimer();
-      this.reconnectTimer = setTimeout(() => {
-        this.reconnectTimer = null;
+      this.setReconnectTimer(delay, () => {
         if (!this.destroyed) this.doConnect();
-      }, delay);
+      });
     } else {
       this.scheduleReconnect();
     }
@@ -1286,13 +1585,11 @@ export class TunnelClient {
    */
   private scheduleAuthRetry(): void {
     if (this.destroyed) return;
-    this.clearReconnectTimer();
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
+    this.setReconnectTimer(AUTH_RETRY_INTERVAL_MS, () => {
       if (this.destroyed || this.state !== 'auth_failed') return;
       this.setState('disconnected', 'auth circuit breaker half-open, retrying', { failure: false });
       this.doConnect();
-    }, AUTH_RETRY_INTERVAL_MS);
+    });
   }
 
   private handleConnectionError(err: Error): void {

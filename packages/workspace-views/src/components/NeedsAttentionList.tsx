@@ -1,5 +1,5 @@
-import { deriveAttention } from '@cluesmith/codev-sdk/builder-helpers';
-import type { OverviewPR, OverviewBuilder, ArchitectState } from '@cluesmith/codev-types';
+import { deriveAttention, describeNeedsInput } from '@cluesmith/codev-sdk/builder-helpers';
+import type { OverviewPR, OverviewBuilder, ArchitectState, NeedsInputDetail } from '@cluesmith/codev-types';
 import { issueRef } from '../lib/issueIds.js';
 import { hostLinkClick } from '../lib/links.js';
 
@@ -18,6 +18,8 @@ interface AttentionItem {
   title: string;
   kind: string;
   kindClass: string;
+  /** The kind in full words, shown on hover (Issue #2146: what a dialog asks, and who answers). */
+  kindDetail?: string;
   waitingSince: string;
   url?: string;
 }
@@ -55,6 +57,39 @@ function timeAgo(dateStr: string): string {
   return `${days}d`;
 }
 
+/**
+ * Whether the builder's `pr` gate decides this PR (Spec 1229, contract 11): its `prGatePr` (the
+ * gate's recorded PR, else the last `pr_history` entry) names it, or is unknown — `null`, or
+ * absent from an older Tower — in which case the builder's PR is taken to be the linked one, as it
+ * was before PRs were tied to gates.
+ */
+function gateDecides(builder: OverviewBuilder, pr: OverviewPR): boolean {
+  return builder.prGatePr == null || String(builder.prGatePr) === pr.id;
+}
+
+/**
+ * When an open PR's row began waiting, or null when the PR waits on no human yet.
+ *
+ * - **Its builder's gate (#927).** A builder whose `pr` gate decides this PR is `prReady` exactly
+ *   when porch has asked a human about it: the row is aged from the gate request (`blockedSince`).
+ *   Until then (the PR still in CMAP review) it gets no row.
+ * - **No gate of its own.** A PR with no linked builder, or whose linked builders' `pr` gates all
+ *   decide other PRs (a follow-on PR, Spec 1229 contract 11 / S20), has no porch signal: it is
+ *   listed when GitHub says a review is outstanding, aged from the PR's own `createdAt`, never
+ *   from an earlier gate.
+ *
+ * The `?? pr.createdAt` on the gate branch is an unreachable type guard — a `prReady` builder
+ * always carries `blockedSince` (#927) — not the old gateless BUGFIX fallback.
+ */
+function prRowSince(pr: OverviewPR, linked: OverviewBuilder[]): string | null {
+  const deciding = linked.filter(b => gateDecides(b, pr));
+  if (deciding.length > 0) {
+    const ready = deciding.find(b => b.prReady);
+    return ready ? (ready.blockedSince ?? pr.createdAt) : null;
+  }
+  return pr.reviewStatus === 'REVIEW_REQUIRED' ? pr.createdAt : null;
+}
+
 export function buildItems(
   prs: OverviewPR[],
   builders: OverviewBuilder[],
@@ -65,45 +100,27 @@ export function buildItems(
 
   // A PR is waiting on a human exactly when its builder's `pr` gate is pending
   // (#927) — surfaced as the gate-authoritative `prReady` flag from the
-  // overview server. Build issueId → prReady / blockedSince lookups so the PR
-  // loop can match open PRs to their builder and measure waiting time from the
-  // `pr` gate's `requested_at` (carried on `blockedSince`).
-  const prReadySince = new Map<string, string>();
-  const prReadyIssueIds = new Set<string>();
-  const builderIssueIds = new Set<string>();
+  // overview server, aged from the `pr` gate's `requested_at` (carried on
+  // `blockedSince`). Group the builders by issue so the PR loop can match each
+  // open PR to the builders linked to it.
+  const buildersByIssue = new Map<string, OverviewBuilder[]>();
   for (const b of builders) {
-    if (b.issueId) {
-      builderIssueIds.add(b.issueId);
-      if (b.prReady) {
-        prReadyIssueIds.add(b.issueId);
-        if (b.blockedSince) prReadySince.set(b.issueId, b.blockedSince);
-      }
-    }
+    if (!b.issueId) continue;
+    const linked = buildersByIssue.get(b.issueId);
+    if (linked) linked.push(b);
+    else buildersByIssue.set(b.issueId, [b]);
   }
 
   // (A) PR rows: open PRs whose linked builder has a pending `pr` gate, plus
-  // unaffiliated/human-authored PRs with an outstanding GitHub review. A PR is
-  // surfaced ONLY as a PR row — never as a builder standing in for it. If a
-  // pr-ready builder's PR is absent from `prs` (cache miss / pagination /
+  // PRs with no porch gate of their own that have an outstanding GitHub review.
+  // A PR is surfaced ONLY as a PR row — never as a builder standing in for it.
+  // If a pr-ready builder's PR is absent from `prs` (cache miss / pagination /
   // merged), nothing is emitted here; the next refresh surfaces it once
   // `pendingPRs` includes the open PR.
   for (const pr of prs) {
-    const hasBuilder = pr.linkedIssue !== null && builderIssueIds.has(pr.linkedIssue);
-    const prReady = pr.linkedIssue !== null && prReadyIssueIds.has(pr.linkedIssue);
-    const readySince = prReady && pr.linkedIssue !== null ? prReadySince.get(pr.linkedIssue) : undefined;
-    // Human-authored / externally opened PRs have no porch signal to wait on —
-    // fall back to GitHub's reviewDecision and only surface when a review is
-    // actually outstanding.
-    const unaffiliatedNeedsReview = !hasBuilder && pr.reviewStatus === 'REVIEW_REQUIRED';
-    if (!prReady && !unaffiliatedNeedsReview) continue;
-
-    // Affiliated pr-gate PRs measure wait from the gate-requested time the
-    // builder carries on `blockedSince` (#927: gate-authoritative ⇒ a prReady
-    // builder always has it). Unaffiliated / human-authored PRs have no gate
-    // signal, so they use the PR's createdAt. The `?? pr.createdAt` on the
-    // affiliated branch is an unreachable type guard — NOT the old gateless
-    // BUGFIX fallback (a prReady builder without blockedSince can no longer occur).
-    const waitingSince = prReady ? (readySince ?? pr.createdAt) : pr.createdAt;
+    const linked = pr.linkedIssue === null ? [] : (buildersByIssue.get(pr.linkedIssue) ?? []);
+    const waitingSince = prRowSince(pr, linked);
+    if (waitingSince === null) continue;
     items.push({
       key: `pr-${pr.id}`,
       issueOrPR: `#${pr.id}`,
@@ -150,9 +167,18 @@ export function buildItems(
   return items;
 }
 
-/** The row kind and class for an agent's wait. */
-function agentKind(state: 'needs-input' | 'dead'): { kind: string; kindClass: string } {
+/**
+ * The row kind and class for an agent's wait. Issue #2146: an agent Tower reads at a dialog only a
+ * person answers says so, with the dialog's words on hover.
+ */
+function agentKind(
+  state: 'needs-input' | 'dead',
+  needsInput: NeedsInputDetail | undefined,
+): { kind: string; kindClass: string; kindDetail?: string } {
   if (state === 'dead') return { kind: 'Agent exited', kindClass: 'attention-kind--dead' };
+  if (needsInput?.kind === 'dialog') {
+    return { kind: 'At a dialog', kindClass: 'attention-kind--needs-input', kindDetail: describeNeedsInput(needsInput) };
+  }
   return { kind: 'Needs input', kindClass: 'attention-kind--needs-input' };
 }
 
@@ -177,7 +203,7 @@ function agentItems(builders: OverviewBuilder[], architects: ArchitectState[], n
       key: `agent-${wait.builderId}`,
       issueOrPR: wait.issueId ? issueRef(wait.issueId) : wait.builderId,
       title: wait.issueTitle || wait.builderId,
-      ...agentKind(wait.state),
+      ...agentKind(wait.state, builders.find((b) => b.id === wait.builderId)?.agentState?.needsInput),
       waitingSince: wait.since ?? fallbackSince,
     });
   }
@@ -186,7 +212,7 @@ function agentItems(builders: OverviewBuilder[], architects: ArchitectState[], n
       key: `architect-${architect.architect}`,
       issueOrPR: 'architect',
       title: architect.architect,
-      ...agentKind(architect.state),
+      ...agentKind(architect.state, architects.find((a) => a.name === architect.architect)?.agentState?.needsInput),
       waitingSince: architect.since ?? fallbackSince,
     });
   }
@@ -207,7 +233,7 @@ export function NeedsAttentionList({ prs, builders, architects = [], onOpenExter
           <>
             <span className="attention-row-id">{item.issueOrPR}</span>
             <span className="attention-row-title">{item.title}</span>
-            <span className={`attention-row-kind ${item.kindClass}`}>{item.kind}</span>
+            <span className={`attention-row-kind ${item.kindClass}`} title={item.kindDetail}>{item.kind}</span>
             <span className="attention-row-age">{timeAgo(item.waitingSince)}</span>
           </>
         );

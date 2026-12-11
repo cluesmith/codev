@@ -47,12 +47,12 @@
  */
 
 import type Database from 'better-sqlite3';
-import { PEER_MESSAGE_LIFETIME_MS } from '@cluesmith/codev-types';
+import { PEER_MESSAGE_LIFETIME_MS, type PeerOutcome } from '@cluesmith/codev-types';
 import { parseAddress } from '@cluesmith/codev-sdk/address';
 import { LISTING_HOLDING_INTERVAL_MS, UNREF_TIMERS, type CloudClient, type CloudTimers } from './cloud-client.js';
 import type { ClassifiedAnswer } from './contract.js';
 import { listingScope, type OwnRegistration, type PeerList } from './peer-list.js';
-import { recordOutbound } from './records.js';
+import { DROPPED_CALL, recordOutbound } from './records.js';
 import {
   getOutbox,
   listHeldOutbox,
@@ -172,14 +172,23 @@ type Decision =
  * The table, for a message. `fresh` is whether its sender still waits for this answer,
  * which is what decides a `rate-limited` refusal (C4). A `retryAfterSec` of 0 is waited as
  * one second, so a cloud that keeps answering 0 cannot spin the queue.
+ *
+ * `repeated`: the answer is to a call made again after a kept-alive connection dropped the
+ * first (#2188). That first call may have reached the recipient, so a refusal the recipient did
+ * not give itself (the cloud's, its `429` among them, which counts both calls) says only that the
+ * repeat was not taken, nothing of the message: it never ends the row. The row stays held, is
+ * sent again after `retryAfterSec` or the back-off with the same message id, and the recipient
+ * answers that call with the first's state if the first had arrived. The recipient's own answer
+ * is read as any other: it dedupes before it refuses.
  */
-export function decide(answer: ClassifiedAnswer, fresh: boolean): Decision {
+export function decide(answer: ClassifiedAnswer, fresh: boolean, repeated = false): Decision {
   switch (answer.outcome) {
     case 'delivered':
     case 'held':
       return { act: 'accept' };
     case 'refused': {
-      if (answer.reason !== 'rate-limited' || fresh) return { act: 'refuse' };
+      const firstMayHaveArrived = repeated && answer.decidedBy !== 'receiver';
+      if (!firstMayHaveArrived && (answer.reason !== 'rate-limited' || fresh)) return { act: 'refuse' };
       const after = answer.answer !== null && 'retryAfterSec' in answer.answer ? answer.answer.retryAfterSec : undefined;
       return { act: 'hold', waitMs: after === undefined ? null : Math.max(1, after) * 1000 };
     }
@@ -537,7 +546,9 @@ export class Outbox {
 
     const { answer } = call;
     const fresh = queue.waiters.has(row.messageId);
-    this.record(db, row, answer, startedAt);
+    // A call made again after its connection dropped (#2188) is two relay calls, two rows.
+    if (call.repeat !== undefined) this.record(db, row, DROPPED_CALL, startedAt);
+    this.record(db, row, answer, call.repeat?.at ?? startedAt);
 
     const after = this.deps.registration();
     if (before === null || after === null || listingScope(before) !== listingScope(after)) {
@@ -550,7 +561,7 @@ export class Outbox {
     if (run !== 'none') notePeerAnswer(db, row.peerTowerId, run, now);
     if (answer.reason === 'no-relay') this.deps.list.noteNoRelay();
 
-    const decision = decide(answer, fresh);
+    const decision = decide(answer, fresh, call.repeat !== undefined);
     if (decision.act === 'hold') {
       this.hold(queue, row, { outcome: answer.outcome, reason: answer.reason }, answer, now, decision.waitMs);
       return;
@@ -579,6 +590,8 @@ export class Outbox {
     now: number,
     waitMs: number | null,
   ): void {
+    // `attempts` counts the outbox's attempts: a call made again at once after its connection
+    // dropped (#2188) is one attempt here, though the record holds its two relay calls.
     const wait = waitMs ?? backoffDelayMs(row.attempts + 1, this.baseMs);
     recordOutboxAttempt(this.deps.db(), row.messageId, { ...noted, nextAttemptAt: now + wait }, now);
     const reason = noted.reason ?? noted.outcome;
@@ -587,8 +600,8 @@ export class Outbox {
     this.deps.onChanged?.();
   }
 
-  /** One relay call in the record. Its failure never changes what the answer does. */
-  private record(db: Database.Database, row: PeerOutboxRow, answer: ClassifiedAnswer, at: number): void {
+  /** One relay call in the record, with its answer's outcome and reason. Its failure never changes what the answer does. */
+  private record(db: Database.Database, row: PeerOutboxRow, answer: { outcome: PeerOutcome; reason: string | null }, at: number): void {
     try {
       recordOutbound(
         db,

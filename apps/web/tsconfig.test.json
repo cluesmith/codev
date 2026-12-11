@@ -1,0 +1,7 @@
+// Issue #2151: the tests, type-checked with the app's own settings, so a type error in a test
+// fails `check-types`. Separate from tsconfig.json so the app's build (`tsc -b`) does not
+// type-check them: a test's type error fails check-types, not the build.
+{
+  "extends": "./tsconfig.json",
+  "include": ["src", "__tests__", "vitest.config.ts"]
+}

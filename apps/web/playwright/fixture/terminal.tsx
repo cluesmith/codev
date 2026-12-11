@@ -9,12 +9,20 @@
  * - `window.__ptyDrop(ms)`: close the socket as a connection reset does, and refuse reconnects for `ms`.
  * - `__pty.delivered` and `__pty.writes`: when each data frame reached the Terminal, and when the
  *   Terminal wrote into xterm.
+ *
+ * Issue #2123 additions:
+ * - Each connection's replay is the screen so far, the prompt and the line typed (as Tower's snapshot
+ *   of a session with no newline yet), not the prompt alone.
+ * - `window.__term`: the xterm instance, so a test can read its rows.
  */
 import { createRoot } from 'react-dom/client';
 import { AgentPane } from '../../src/components/AgentPane.js';
 import { Terminal } from '../../src/components/Terminal.js';
 import { useConversationSetting } from '../../src/conversation/useConversationSetting.js';
 import { installFakePty, ptyDrop, ptyRecord, ptyWrite } from './fake-pty-socket.js';
+// The dashboard's styles (its variables and terminal.css), so a screenshot shows the pane's
+// notes and toolbar as the dashboard draws them (Issue #2149).
+import '../../src/index.css';
 
 /**
  * Spec 2136: the Playwright project `terminal-in-agent-pane` (playwright.config.ts) runs these suites,

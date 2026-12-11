@@ -36,6 +36,11 @@ export interface MockTunnelServerOptions {
   /** Disconnect after auth (before H2) */
   disconnectAfterAuth?: boolean;
   /**
+   * As the service does (issue #2180): a good sign-in closes every other open tunnel
+   * connection with 4409 `displaced`, so two clients on one registration displace each other.
+   */
+  displaceOnSignIn?: boolean;
+  /**
    * Offer per-message deflate on the WebSocket server (default off, matching
    * `ws`'s server default). Lets a test observe whether the tunnel client
    * negotiates compression on the shared tunnel (#1677).
@@ -218,6 +223,23 @@ export class MockTunnelServer {
     this.h2Sessions = [];
   }
 
+  /** Close every open tunnel connection with a close code and reason, as the service does (issue #2180). */
+  closeAll(code: number, reason: string): void {
+    for (const ws of this.wsConnections) {
+      if (ws.readyState === WebSocket.OPEN) ws.close(code, reason);
+    }
+  }
+
+  /**
+   * Stop reading every tunnel connection, as a service that hangs does (issue #2193): a close
+   * frame sent to it is never answered.
+   */
+  stopAnswering(): void {
+    for (const ws of this.wsConnections) {
+      (ws as unknown as { _socket: { pause(): void } })._socket.pause();
+    }
+  }
+
   /**
    * Change how later connections are answered, e.g. `{ acceptKey: 'none' }` to
    * reject every key as a cloud-side delete does, or a new `slug` for a rename.
@@ -232,6 +254,8 @@ export class MockTunnelServer {
   httpRequests: string[] = [];
   /** API keys presented in auth messages, oldest first, successful or not */
   authKeys: string[] = [];
+  /** Every tunnel connection's close as the stand-in saw it (1006: no close frame), oldest first (issue #2193). */
+  closes: Array<{ code: number; reason: string }> = [];
 
   /** Get the number of active H2 sessions */
   getActiveSessionCount(): number {
@@ -251,6 +275,7 @@ export class MockTunnelServer {
 
   private handleConnection(ws: WebSocket): void {
     this.wsConnections.push(ws);
+    ws.on('close', (code: number, reason: Buffer) => this.closes.push({ code, reason: reason.toString() }));
 
     // Wait for auth message
     const onMessage = (data: WebSocket.RawData) => {
@@ -299,6 +324,11 @@ export class MockTunnelServer {
     }
 
     // Auth success
+    if (this.options.displaceOnSignIn) {
+      for (const other of this.wsConnections) {
+        if (other !== ws && other.readyState === WebSocket.OPEN) other.close(4409, 'displaced');
+      }
+    }
     ws.send(JSON.stringify({
       type: 'auth_ok',
       towerId: this.options.towerId,

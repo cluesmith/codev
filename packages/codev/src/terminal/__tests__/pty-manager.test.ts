@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import http from 'node:http';
+import { spawn } from 'node:child_process';
 import { TerminalManager } from '../pty-manager.js';
 
 // Mock node-pty
@@ -33,6 +34,80 @@ describe('TerminalManager', () => {
 
   afterEach(() => {
     manager.shutdown();
+  });
+
+  // #1813: the POSIX teardown reads the process table before it signals. A stop that answers,
+  // or a Tower that exits, before that read is done would leave the session unsignalled.
+  describe.skipIf(process.platform === 'win32')('a stop and a shutdown wait for the teardown to signal (#1813)', () => {
+    /** A local session whose PTY pid is a real, detached `sleep`; `kill` records every signal. */
+    async function withSleeperSession(run: (id: string, pid: number, kill: ReturnType<typeof vi.spyOn>) => Promise<void>): Promise<void> {
+      const sleeper = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' });
+      const realPid = mockPty.pid;
+      mockPty.pid = sleeper.pid!;
+      const kill = vi.spyOn(process, 'kill');
+      try {
+        const info = await manager.createSession({});
+        await run(info.id, sleeper.pid!, kill);
+      } finally {
+        kill.mockRestore();
+        mockPty.pid = realPid;
+        try {
+          process.kill(-sleeper.pid!, 'SIGKILL');
+        } catch {
+          // Gone, as it should be
+        }
+      }
+    }
+
+    it("shutdown resolves only once each local session's tree has been signalled", async () => {
+      await withSleeperSession(async (_id, pid, kill) => {
+        await manager.shutdown();
+        expect(kill.mock.calls).toContainEqual([-pid, 'SIGTERM']);
+      });
+    });
+
+    it('killSession resolves only once the tree has been signalled', async () => {
+      await withSleeperSession(async (id, pid, kill) => {
+        expect(await manager.killSession(id)).toBe(true);
+        expect(manager.getSession(id)).toBeUndefined();
+        expect(kill.mock.calls).toContainEqual([-pid, 'SIGTERM']);
+      });
+    });
+
+    it('DELETE /api/terminals/:id answers only once the tree has been signalled', async () => {
+      await withSleeperSession(async (id, pid, kill) => {
+        const req = new http.IncomingMessage(null as any);
+        req.method = 'DELETE';
+        req.url = `/api/terminals/${id}`;
+        req.headers = { host: 'localhost:4200' };
+        let signalledWhenAnswered: boolean | null = null;
+        let status = 0;
+        const answered = new Promise<void>((resolve) => {
+          const res = {
+            writeHead(code: number) {
+              status = code;
+              return res;
+            },
+            end() {
+              signalledWhenAnswered = kill.mock.calls.some(([target, signal]) => target === -pid && signal === 'SIGTERM');
+              resolve();
+            },
+          } as any;
+          expect(manager.handleRequest(req, res)).toBe(true);
+        });
+        await answered;
+        expect(status).toBe(204);
+        expect(signalledWhenAnswered).toBe(true);
+      });
+    });
+
+    it('a shutdown right after a stop still waits for that stop to signal', async () => {
+      await withSleeperSession(async (id, pid, kill) => {
+        void manager.killSession(id);
+        await manager.shutdown();
+        expect(kill.mock.calls).toContainEqual([-pid, 'SIGTERM']);
+      });
+    });
   });
 
   it('resizes a session', async () => {

@@ -10,13 +10,16 @@
  *
  * - a volume under 10 GB free, or under 5% of its size: "Disk 4 GB free on /Volumes/x";
  * - Codev Cloud registered but disconnected: "Codev Cloud disconnected" (": auth failed" when the
- *   cloud refused its key);
+ *   cloud refused its key, ": rate limited" when the service refuses its sign-ins for now, ": another
+ *   Tower took this registration" when displaced); a flapping link: "Codev Cloud flapping: dropped 3
+ *   times", whatever the state, as the page header's amber dot shows it;
  * - the Peers panel's: "this Tower's tunnel is down", "this Tower's clock may be off".
  *
  * A figure that cannot be read says "not known" (muted, not a warning). A failed read keeps the
  * last reading and says it is the last one.
  */
 
+import { RATE_LIMITED_FAILURE } from '@cluesmith/codev-types';
 import type { MachineStatus, MachineVolume, TunnelStatus } from '@cluesmith/codev-types';
 
 const GB = 1024 ** 3;
@@ -53,7 +56,7 @@ export interface MachineLineInput {
   /** Why the latest read failed; null when it succeeded. */
   error: string | null;
   /** Codev Cloud's status as the page header reads it; null when the page has none (served through the cloud, or no tunnel). */
-  cloud: Pick<TunnelStatus, 'registered' | 'state'> | null;
+  cloud: Pick<TunnelStatus, 'registered' | 'state' | 'lastFailure' | 'flapping'> | null;
   /** The Peers panel's warnings; null when the panel has not read them (or is not shown). */
   peers: MachinePeerWarnings | null;
 }
@@ -119,17 +122,29 @@ function diskFigure(machine: MachineStatus): MachineFigure {
 
 /**
  * The states of a registered Tower's tunnel that warn. The others are silent here, as in the page
- * header: `connected` and `connecting` are well; `error` means the status itself could not be read
- * (the header shows nothing then either); `deregistered` arrives with `registered: false` and the
- * header's own Connect control.
+ * header: `connected` and `connecting` are well (unless the link flaps, below); `error` means the
+ * status itself could not be read (the header shows nothing then either); `deregistered` arrives
+ * with `registered: false` and the header's own Connect control.
  */
 const CLOUD_TROUBLE: Partial<Record<TunnelStatus['state'], string>> = {
   disconnected: 'Codev Cloud disconnected',
   auth_failed: 'Codev Cloud disconnected: auth failed',
+  displaced: 'Codev Cloud disconnected: another Tower took this registration',
 };
+
+/** The states a flap is told in, as the page header tells it (its own words for displaced and auth failed). */
+const FLAP_SHOWN: ReadonlySet<TunnelStatus['state']> = new Set(['disconnected', 'connecting', 'connected']);
 
 function cloudFigures(cloud: MachineLineInput['cloud']): MachineFigure[] {
   if (cloud === null || !cloud.registered) return [];
+  // Issue #2193: rate limited and flapping are not states of their own, so they fell through to
+  // plain "disconnected" (or to nothing). Rate limited first, as the Tower's notice puts it.
+  if (cloud.state === 'disconnected' && cloud.lastFailure === RATE_LIMITED_FAILURE) {
+    return [figure('cloud', 'Codev Cloud disconnected: rate limited', 'warning')];
+  }
+  if (cloud.flapping && FLAP_SHOWN.has(cloud.state)) {
+    return [figure('cloud', `Codev Cloud flapping: dropped ${cloud.flapping.closes} times`, 'warning')];
+  }
   const text = CLOUD_TROUBLE[cloud.state];
   return text === undefined ? [] : [figure('cloud', text, 'warning')];
 }

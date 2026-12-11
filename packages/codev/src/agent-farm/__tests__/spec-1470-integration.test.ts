@@ -20,11 +20,12 @@
  * re-declared, so this cannot drift into testing a differently-behaved double.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fsNode from 'node:fs';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
 import { next } from '../../commands/porch/next.js';
+import { setPrStateReaderForTests } from '../../lib/pr-state-read.js';
 import { beginSelfRefresh, runSelfRefresh } from '../commands/reset/self.js';
 import { STATE_FILE_NAME } from '../commands/reset/constants.js';
 import { nonceMarker, stateFilePath } from '../commands/reset/receipt.js';
@@ -69,6 +70,13 @@ const PLAN_PHASES = ['phase_a', 'phase_b'];
 beforeEach(() => {
   root = fsNode.mkdtempSync(path.join(tmpdir(), 'porch-1470-integ-'));
   fsNode.mkdirSync(path.join(root, 'codev'), { recursive: true });
+  // At the end of the run the PR the driver recorded has merged: the forge says so, and
+  // `porch next` then has nothing left to merge (Spec 1229, contract 7).
+  setPrStateReaderForTests(async () => ({ state: 'merged', mergedAt: '2026-01-03T00:00:00.000Z' }));
+});
+
+afterEach(() => {
+  setPrStateReaderForTests(null);
 });
 
 /** One completed refresh, performed by the real orchestrator against fakes. */
@@ -156,6 +164,13 @@ async function driveWithRefresh(
         // reading rather than an error.
         failure: result.failure ?? null,
       });
+      continue;
+    }
+
+    if (response.tasks?.some(t => t.subject === 'Before the merge: record the PR')) {
+      // What `porch done <id> --pr N --branch B` records (Spec 1229: no merge task without a PR).
+      state.pr_history = [{ phase: state.phase, pr_number: 1, branch: 'builder/spir-1', created_at: '2026-01-02T00:00:00.000Z' }];
+      writeState(root, state);
       continue;
     }
 

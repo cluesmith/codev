@@ -207,6 +207,37 @@ describe('tower-websocket', () => {
       expect(dataFrame!.subarray(1).toString('utf-8')).toBe('SNAPSHOT-BYTES');
     });
 
+    // #2123: replay-complete says whether the replay repaints the whole terminal, so a
+    // client holding a screen clears it first instead of writing the replay over it.
+    it('says on replay-complete whether the replay repaints the terminal (#2123)', async () => {
+      const repaintOf = (ws: ReturnType<typeof makeWs>) => ws.send.mock.calls
+        .map((call: unknown[]) => call[0] as Buffer)
+        .filter((buf: Buffer) => buf[0] === 0x00)
+        .map((buf: Buffer) => JSON.parse(buf.subarray(1).toString('utf-8')))
+        .find((msg: { type: string }) => msg.type === 'replay-complete').payload.repaint;
+
+      // A fresh attach answered with every ring line (no snapshot): a repaint.
+      const fresh = makeWs();
+      const freshSession = makeSession(5);
+      freshSession.attach.mockReturnValue(['line1', 'line2']);
+      await handleTerminalWebSocket(fresh, freshSession, makeReq());
+      expect(repaintOf(fresh)).toBe(true);
+
+      // A fresh attach answered with the snapshot: a repaint.
+      const snapshot = makeWs();
+      const snapshotSession = makeSession(7);
+      snapshotSession.replaySnapshot.mockResolvedValue({ ok: true, data: 'SNAPSHOT-BYTES', token: 0 });
+      await handleTerminalWebSocket(snapshot, snapshotSession, makeReq());
+      expect(repaintOf(snapshot)).toBe(true);
+
+      // A resume answered with the lines since: continues what the client shows.
+      const resumed = makeWs();
+      const resumedSession = makeSession(5);
+      resumedSession.attachResume.mockReturnValue(['line2']);
+      await handleTerminalWebSocket(resumed, resumedSession, makeReq({ 'x-session-resume': '42' }));
+      expect(repaintOf(resumed)).toBe(false);
+    });
+
     it('sends only replay-complete and seq when there are no replay lines (#2119)', async () => {
       const ws = makeWs();
       const session = makeSession();

@@ -100,7 +100,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     expect(run.args).toEqual(['--session-id', expect.any(String), '--append-system-prompt', role]);
     firstSessionId = run.args[1];
     expect(tower.identity()).toEqual({ session_id: firstSessionId, harness: 'claude' });
-    expect(tower.log()).toContain('Machine Manager running');
+    // Logged by the readiness watch once the harness's screen reads ready, after the session starts
+    // (#2069): waited for, not read at once.
+    await tower.waitUntil(() => tower.log().includes('Machine Manager running'), 20_000, "the Machine Manager's 'running' line");
   }, 60_000);
 
   it('test 6 and acceptance: nothing about the live Machine Manager is workspace-shaped', async () => {

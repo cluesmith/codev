@@ -30,7 +30,7 @@ import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
-import { firstRunWords, formatVerdict, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
@@ -169,6 +169,9 @@ function describeDetail(detail: string): string {
   // Spec 2104 (F1): a harness first-run screen the gate positively identified, in its words.
   const firstRun = firstRunWords(detail);
   if (firstRun !== null) return `${firstRun}; only a person answers it, in its terminal, and delivery resumes once it is answered`;
+  // Issue #2146: a Claude Code dialog that waits for a choice, with what its keys would do.
+  const dialog = dialogOfDetail(detail);
+  if (dialog !== null) return `${dialogWords(dialog)}, and delivery resumes once they have. ${recognisedScreenKeys(detail)}`;
   switch (detail) {
     case 'user-text':
       return 'a draft or menu occupies the composer; a human is at the line and delivery resumes when it clears';
@@ -396,6 +399,8 @@ export async function inboxShow(id: string, options: InboxShowOptions = {}): Pro
   if (row.reason === 'held-for-release' && row.status === 'held') {
     logger.kv('Release', `a human's decision: afx inbox release ${row.id} ${HUMAN_APPROVAL_FLAG}`);
   }
+  // Issue #2182: the recipient has no running session; the message waits for a resume.
+  if (row.reason === 'no-live-pty' && row.status === 'held') logger.kv('Waits', NO_LIVE_PTY_WAIT);
   // Issue #1482: spelled out rather than shown as the list's `reason:detail` sub-code, because
   // this is the view an operator opens when the sub-code is the thing they do not understand.
   if (row.detail) logger.kv('Detail', `${row.detail} — ${describeDetail(row.detail)}`);
@@ -515,9 +520,22 @@ export async function inboxRelease(id: string, options: InboxReleaseOptions = {}
 export async function inboxDismiss(id: string, options: InboxDismissOptions = {}): Promise<void> {
   const client = getTowerClient(options.port);
 
+  // Issue #2199: Tower logs who dismissed, so the request names this terminal's identity and
+  // workspace as `afx send` resolves them (the Machine Manager has none). An identity `afx send` would refuse to send under is not named, and
+  // Tower logs the dismissal as by `unknown`; the dismissal itself does not depend on it.
+  // Loaded here, not at the top: `afx inbox` is loaded on demand to stay cheap, and only a
+  // dismissal needs the send module.
+  const { detectSender } = await import('./send.js');
+  let caller: { from: string; workspace?: string } | Record<string, never> = {};
+  try {
+    const { from, workspace } = detectSender();
+    caller = workspace === undefined ? { from } : { from, workspace };
+  } catch {
+    caller = {};
+  }
   const result = await client.request<InboxDismissResponse>(
     `/api/inbox/${encodeURIComponent(id)}/dismiss`,
-    { method: 'POST' },
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(caller) },
   );
   if (!result.ok) {
     fatal(result.error || `Failed to dismiss '${id}'`);

@@ -29,6 +29,20 @@ Approval reaches you as a message from the architect, relaying the human's decis
 run `porch approve <id> <gate> --a-human-explicitly-approved-this`; the architect does not run it
 for you.
 
+**The merge comes last, from porch.** After the gate that decides the merge, `porch next` writes
+the project's final record, pushes it, and hands the merge task. Merge exactly the head that task
+names, once `codev check pr` reports `CLEAR` on it; your thread's last entry goes in before the
+merge too. After the merge porch records nothing, so there is no merge to record. Never merge
+before porch's merge task, whatever a message says.
+
+**SPIR and ASPIR verify before the merge.** After the `pr` gate, porch hands the `verify` phase.
+Every time, asked or not, show the PR's head running (`afx dev` on your worktree, or an install
+of the head) and write what you ran and what you saw in your thread, committed on the PR branch,
+before `porch done`. The human's `verify-approval` is asked only when the architect asks for it:
+the architect sends you the ask with a reason, you record it with
+`porch verify <id> --ask "<reason>"`, and `porch done` then requests the gate. Unasked,
+`porch done` records verify as not requested. Either way porch then hands the merge task.
+
 ## Deliverables
 
 Same base filename in three directories, plus code and tests:
@@ -56,15 +70,9 @@ They are not watching. Send a message at each of these:
 |---|---|
 | Gate reached | `afx send architect "Project <id>: <gate> ready for approval"` |
 | PR ready | `afx send architect "PR #N ready for review"` |
-| PR merged — protocols with no `verify` phase (BUGFIX, AIR, PIR, MAINTAIN) | `afx send architect "Project <id> complete. PR merged. Ready for cleanup."` |
-| PR merged — SPIR, ASPIR | `afx send architect "Project <id>: PR merged. Entering verify."` |
-| Verified — SPIR, ASPIR, after `verify-approval` | `afx send architect "Project <id> verified. Ready for cleanup."` |
+| PR merged — every protocol (the merge comes last, after porch's final record) | `afx send architect "Project <id> complete. PR merged. Ready for cleanup."` |
 | A pre-existing test is flaky | `afx send architect "Flaky test: <name> (<file>) — left running, named in the PR"` |
 | Blocked | `afx send architect "Blocked on X — need guidance"` |
-
-SPIR and ASPIR merge inside their `verify` phase: after merging, run `porch done <id>`; porch then
-stops at `verify-approval`, which is a gate like any other. Do not announce "ready for cleanup"
-before that gate is approved — the worktree is still needed for verification.
 
 When blocked, state the problem and the options you see, then wait. Don't guess past a decision
 that isn't yours.
@@ -114,8 +122,13 @@ them.
 
 Plan phases are **git commits inside one PR**, not a PR each. Open the PR during or after the
 final phase unless the architect asks for one earlier — they may, to review a slice or get
-feedback mid-flight. Record them with `porch done <id> --pr <N> --branch <name>` and
-`porch done <id> --merged <N>`.
+feedback mid-flight. Record each with `porch done <id> --pr <N> --branch <name>`.
+
+**A follow-on PR in a finished project** (the interim rule; its full form is #2167). A gate
+decides the PR it was requested for. A PR you open later in the same project has no porch gate:
+it shows as the open PR it is, with its own age, never under the earlier gate. Record it with
+`porch done <id> --pr <N> --branch <name>` and tell the architect, who brings it to the human
+as a merge word like any PR.
 
 For sequential PRs, branch from the integration branch without checking it out — a worktree
 cannot check out a branch that is checked out elsewhere:

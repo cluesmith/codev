@@ -354,8 +354,9 @@ describe('Mailbox repository (Spec 1313)', () => {
     // now=2000 (< due 100000): only the eligible row counts.
     const before = mailbox.heldSummaryForWorkspace(db, '/ws/a', 2000);
     expect(before.total).toBe(1);
-    // Spec 2104 (F1): `latestDetail` is the newest counted row's gate detail; none recorded here.
-    expect(before.byAgent).toEqual([{ toAgent: 'spir-1', count: 1, escalated: false, latestDetail: null }]);
+    // Spec 2104 (F1): `latestDetail` is the newest counted row's gate detail, and Issue #2189's
+    // `latestReason` its reason; none recorded here.
+    expect(before.byAgent).toEqual([{ toAgent: 'spir-1', count: 1, escalated: false, latestDetail: null, latestReason: null }]);
 
     // At/after its due time the scheduled row becomes eligible and is counted.
     expect(mailbox.heldSummaryForWorkspace(db, '/ws/a', 100000).total).toBe(2);

@@ -69,4 +69,4 @@ afx send architect "PR #<number> ready for review (implements issue #{{issue.num
 
 If you ran CMAP, include the verdicts: `CMAP: {{consult_verdicts}}`.
 
-Then run the `porch done` command porch gives you below: it fires the `pr` gate. Stop and wait — a CMAP APPROVE is not merge authorization. When the architect relays the human's approval, run `porch approve {{project_id}} pr --a-human-explicitly-approved-this` yourself, then follow the merge task from `porch next`. If you are blocked, `afx send architect` the specifics and wait instead of running `porch done`.
+Then run the `porch done` command porch gives you below: it fires the `pr` gate. Stop and wait — a CMAP APPROVE is not merge authorization. When the architect relays the human's approval, run `porch approve {{project_id}} pr --a-human-explicitly-approved-this` yourself, then follow the merge task from `porch next` (*Merge last* in the protocol): your thread's last entry goes in before it, and you merge exactly the head it names once `codev check pr` reports `CLEAR` on that head. If you are blocked, `afx send architect` the specifics and wait instead of running `porch done`.

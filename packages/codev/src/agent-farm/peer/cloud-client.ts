@@ -11,10 +11,15 @@
  * told the cloud is insecure, which the peer list reports as having no relay. Every call has
  * S's 20-second timeout, covering its answer's body as well as its status.
  *
+ * A call that a kept-alive connection drops under it is made once more at once, but only when
+ * it is known to be safe (#2188; see {@link CloudClient.call}).
+ *
  * Nothing here logs a key, a payload or an answer's body. Timers are injected, so the
  * timeout, the call budget and the report's retries are tested on a controlled clock.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { subscribe } from 'node:diagnostics_channel';
 import { PEER_MAX_ANSWER_BYTES, PEER_SENDER_CALL_TIMEOUT_MS, type PeerSwitchState } from '@cluesmith/codev-types';
 import {
   PEER_CLOUD_PATHS,
@@ -86,7 +91,13 @@ export type RelayRequest = RelayAsked & {
   payload: Uint8Array;
 };
 
-export type RelayCall = { called: false; reason: NoCallReason } | { called: true; answer: ClassifiedAnswer };
+/**
+ * `repeat`: the call was made a second time, at `repeat.at`, after a kept-alive connection dropped
+ * the first (#2188). `answer` is the repeat's. The first, made when the call started, has no answer
+ * and may have reached the receiving Tower. They are two attempts, and the caller records each
+ * (contract section 8). Absent: the call was made once.
+ */
+export type RelayCall = { called: false; reason: NoCallReason } | { called: true; answer: ClassifiedAnswer; repeat?: { at: number } };
 
 /** Why the listing is wanted, which sets how soon it may be called again (section 3). */
 export type ListingPurpose = 'on-demand' | 'holding';
@@ -109,6 +120,87 @@ export const UNREF_TIMERS: CloudTimers = {
   setTimeout: (callback, ms) => setTimeout(callback, ms).unref(),
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
+
+// ---------------------------------------------------------------------------
+// Which connection a call went out on (#2188)
+// ---------------------------------------------------------------------------
+
+/**
+ * What undici's diagnostics channels reported of one fetch. `created`: `undici:request:create`
+ * tied the fetch to an undici request. `sent`: `undici:client:sendHeaders` named the socket that
+ * request was written to, whether that socket had carried a request before, and how many bytes it
+ * had read by then. On a TLS socket `bytesRead` counts cleartext only, measured on Node 26: the
+ * handshake and a close_notify alert do not move it, and an answer's bytes do. So a count still
+ * the same at a failure means no byte of an answer arrived, over HTTP and over HTTPS.
+ */
+interface ConnectionSeen {
+  created: boolean;
+  sent: { reused: boolean; socket: Record<string, unknown>; bytesReadAtSend: number } | null;
+}
+
+/** The fetch being made in this async context, so the channels can tie its request to it. */
+const callConnection = new AsyncLocalStorage<ConnectionSeen>();
+const seenOfRequest = new WeakMap<object, ConnectionSeen>();
+/** Requests written to each socket since this module loaded; an older socket counts from 0, so it is never taken for reused. */
+const requestsOnSocket = new WeakMap<object, number>();
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+// Subscribed once, for the whole process: every fetch undici makes is counted on its socket,
+// whoever makes it, since a socket is shared by the pool and only a count of every request on it
+// tells a reused one. The cost is two WeakMap operations a request. A message of another shape
+// (another Node version) is ignored: the call is then not known to have gone out on a reused
+// socket, and is never repeated.
+subscribe('undici:request:create', (message) => {
+  const seen = callConnection.getStore();
+  if (seen === undefined || !isObject(message) || !isObject(message.request)) return;
+  seen.created = true;
+  seenOfRequest.set(message.request, seen);
+});
+subscribe('undici:client:sendHeaders', (message) => {
+  if (!isObject(message) || !isObject(message.socket) || typeof message.socket.bytesRead !== 'number') return;
+  const { request, socket } = message;
+  const before = requestsOnSocket.get(socket) ?? 0;
+  requestsOnSocket.set(socket, before + 1);
+  const seen = isObject(request) ? seenOfRequest.get(request) : undefined;
+  if (seen !== undefined) seen.sent = { reused: before > 0, socket, bytesReadAtSend: socket.bytesRead as number };
+});
+
+/** The far side closed the connection under the call: a TCP reset, or undici's "other side closed". */
+const DROPPED_CONNECTION_CODES: ReadonlySet<string> = new Set(['ECONNRESET', 'UND_ERR_SOCKET']);
+
+/** The code of a fetch that failed because its connection was dropped (fetch's `TypeError`, its `cause`), or `null`. */
+function droppedConnectionCode(err: unknown): string | null {
+  const code = isObject(err) && isObject(err.cause) ? err.cause.code : undefined;
+  return typeof code === 'string' && DROPPED_CONNECTION_CODES.has(code) ? code : null;
+}
+
+/**
+ * Why a call its connection dropped may not be made again, or `null` when it may: it went out on a
+ * socket that had carried a request before, and not one byte of an answer had arrived.
+ */
+function whyNotRepeated(seen: ConnectionSeen): string | null {
+  if (!seen.created) return "Node's fetch diagnostics (undici:request:create) did not report the call, so the connection it used is unknown";
+  if (seen.sent === null) return 'it was not seen going out on a connection (undici:client:sendHeaders)';
+  if (!seen.sent.reused) return 'it went out on a new connection';
+  const read = seen.sent.socket.bytesRead;
+  if (typeof read !== 'number') return "the connection's byte count could not be read";
+  if (read !== seen.sent.bytesReadAtSend) return `${read - seen.sent.bytesReadAtSend} bytes of an answer had arrived`;
+  return null;
+}
+
+function connectionName(seen: ConnectionSeen): string {
+  if (seen.sent === null) return 'a connection the diagnostics did not report';
+  return seen.sent.reused ? 'another kept-alive connection' : 'a new connection';
+}
+
+/** One call's result, and when it was made again if the result is a second attempt's (#2188). */
+interface CallOutcome {
+  result: RelayCallResult;
+  repeatedAt: number | null;
+}
 
 /** The URL of one of the cloud's peer routes, or why it may not be called. */
 function routeUrl(serverUrl: string, path: string): URL | 'insecure' {
@@ -178,6 +270,24 @@ export class CloudClient {
    * header and at most `cap + 1` bytes of the body. No answer within S's call timeout, a
    * connection error, or a body cut short is no answer at all. Redirects are not followed:
    * a 3xx is an answer like any other, and the key never goes anywhere else.
+   *
+   * **One repeat (#2188).** A kept-alive connection the far side has just closed fails a call
+   * written on it a moment later with a reset, and Node's fetch does not retry it. Such a call is
+   * made once more, at once, within the same timeout, but only when undici's diagnostics show it
+   * went out on a socket that had carried a request before and no byte of an answer had arrived
+   * ({@link whyNotRepeated}). A failure on a new connection, a timeout, an answer of any status, or
+   * diagnostics that are missing or of another shape: no repeat, as before. A repeat that fails
+   * too is no answer. Every dropped call is logged, repeated or not, and why.
+   *
+   * A repeat is safe for each route. The listing and the switch-state report are idempotent. A
+   * query stores nothing at the receiving Tower, and this Tower acts on the one answer it gets
+   * (a repeat the cloud refuses for rate refuses the query, as queries are never held, though the
+   * first may have been answered: nothing is lost, the human asks again).
+   * A message may have reached the receiving Tower before the reset: the cloud passes the payload
+   * on as given and has no replay check of its own, and the receiving Tower dedupes on (sending
+   * Tower, message id) and the payload's hash (contract section 5, step 9), answering a second
+   * arrival with the first's state and `duplicate: true`. That dedupe is what makes the repeat
+   * correct. What the repeat's answer means for the message is the outbox's (`repeat`).
    */
   private async call(
     method: 'GET' | 'POST' | 'PUT',
@@ -185,28 +295,69 @@ export class CloudClient {
     headers: Record<string, string>,
     body: Uint8Array | undefined,
     cap: number,
-  ): Promise<RelayCallResult> {
+  ): Promise<CallOutcome> {
     const controller = new AbortController();
     const timer = this.timers.setTimeout(() => controller.abort(), PEER_SENDER_CALL_TIMEOUT_MS);
+    const attempt = (seen: ConnectionSeen): Promise<Response> =>
+      callConnection.run(seen, () =>
+        this.fetch(target.url.href, {
+          method,
+          headers: { ...headers, authorization: `Bearer ${target.apiKey}` },
+          // A copy on an ArrayBuffer of its own, the one shape fetch's body type takes for bytes.
+          body: body === undefined ? undefined : new Uint8Array(body),
+          redirect: 'manual',
+          signal: controller.signal,
+        }),
+      );
+    const where = `${method} ${target.url.pathname}`;
+    let repeatedAt: number | null = null;
     try {
-      const response = await this.fetch(target.url.href, {
-        method,
-        headers: { ...headers, authorization: `Bearer ${target.apiKey}` },
-        // A copy on an ArrayBuffer of its own, the one shape fetch's body type takes for bytes.
-        body: body === undefined ? undefined : new Uint8Array(body),
-        redirect: 'manual',
-        signal: controller.signal,
-      });
+      let response: Response;
+      const first: ConnectionSeen = { created: false, sent: null };
+      try {
+        response = await attempt(first);
+      } catch (err) {
+        const code = droppedConnectionCode(err);
+        if (code === null || controller.signal.aborted) throw err;
+        const why = whyNotRepeated(first);
+        if (why !== null) {
+          this.options.log(first.created ? 'INFO' : 'WARN', `Peer: ${where}: the connection was dropped under the call (${code}); not made again: ${why}`);
+          throw err;
+        }
+        // One turn of the event loop first, so that another idle connection closed with this one
+        // has been dropped from the pool too. Then one attempt, never more. The call's time may run
+        // out during that turn: then it ends as the timeout it is, with no repeat made or reported.
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        if (controller.signal.aborted) {
+          this.options.log('INFO', `Peer: ${where}: the connection was dropped under the call (${code}); not made again: the call's time ran out`);
+          throw err;
+        }
+        repeatedAt = this.options.now();
+        const again: ConnectionSeen = { created: false, sent: null };
+        const logRepeat = (end: string) =>
+          this.options.log(
+            'INFO',
+            `Peer: ${where}: a kept-alive connection was dropped under the call before any answer (${code}); made again at once on ${connectionName(again)}, which ${end}`,
+          );
+        try {
+          response = await attempt(again);
+        } catch (repeatErr) {
+          logRepeat(`failed too (${droppedConnectionCode(repeatErr) ?? (controller.signal.aborted ? 'timed out' : 'no answer')})`);
+          throw repeatErr;
+        }
+        logRepeat(`answered HTTP ${response.status}`);
+      }
       const bytes = await readCapped(response, cap);
-      return {
+      const result: RelayCallResult = {
         answered: true,
         status: response.status,
         contentType: response.headers.get('content-type') ?? undefined,
         outcomeHeader: response.headers.get(PEER_HEADER.outcome) ?? undefined,
         body: bytes,
       };
+      return { result, repeatedAt };
     } catch {
-      return { answered: false };
+      return { result: { answered: false }, repeatedAt };
     } finally {
       this.timers.clearTimeout(timer);
     }
@@ -228,9 +379,10 @@ export class CloudClient {
     if (typeof target === 'string') return { called: false, reason: target };
     const headers = buildRelayRequestHeaders(request);
     const relayStated = this.options.relayStated();
-    const result = await this.call('POST', target, headers, request.payload, PEER_MAX_ANSWER_BYTES);
+    const { result, repeatedAt } = await this.call('POST', target, headers, request.payload, PEER_MAX_ANSWER_BYTES);
     const asked: RelayAsked = request.kind === 'query' ? { kind: 'query', expect: request.expect } : { kind: 'message' };
-    return { called: true, answer: classifyRelayAnswer(result, { ...asked, relayStated }) };
+    const answer = classifyRelayAnswer(result, { ...asked, relayStated });
+    return repeatedAt === null ? { called: true, answer } : { called: true, answer, repeat: { at: repeatedAt } };
   }
 
   // -------------------------------------------------------------------------
@@ -259,7 +411,7 @@ export class CloudClient {
     this.lastListingAt = now;
     this.lastListingFor = registration;
     const call = (async (): Promise<ListingCall> => {
-      const result = await this.call('GET', target, {}, undefined, MAX_LISTING_BYTES);
+      const { result } = await this.call('GET', target, {}, undefined, MAX_LISTING_BYTES);
       const answer = classifyListingAnswer(result, { relayStated: this.options.relayStated(), maxBytes: MAX_LISTING_BYTES });
       return { called: true, answer };
     })().finally(() => {
@@ -335,7 +487,7 @@ export class CloudClient {
       if (current()) this.pendingReport = null;
       return;
     }
-    const result = await this.call(
+    const { result } = await this.call(
       'PUT',
       target,
       { 'content-type': 'application/json' },

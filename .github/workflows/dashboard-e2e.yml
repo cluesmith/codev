@@ -64,10 +64,11 @@ jobs:
           SHELLPER_SOCKET_DIR: ${{ runner.temp }}/decisions-shellper
         run: pnpm exec playwright test --config playwright.decisions.config.ts --retries 3
 
-      # Spec 1967: the Peers panel suite and the held-count suite (#1313/#1450) run only through
-      # their own config, on a fresh Tower that shares nothing with those above: its own port, and
-      # a state, socket and home directory the config makes under the temp directory and removes.
-      - name: Run Peers panel and held-count tests
+      # Spec 1967: the Peers panel suite and the held-count suite (#1313/#1450), and Spec 1229's
+      # merged-gate suite, run only through their own config, on a fresh Tower that shares nothing
+      # with those above: its own port, and a state, socket and home directory the config makes
+      # under the temp directory and removes.
+      - name: Run Peers panel, held-count and merged-gate tests
         if: ${{ !cancelled() && steps.install-browsers.outcome == 'success' }}
         working-directory: packages/codev
         env:

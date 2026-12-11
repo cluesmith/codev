@@ -69,8 +69,8 @@ import xtermHeadless from '@xterm/headless';
 // Type-only: erased at compile time, so it adds no runtime import (the named
 // runtime binding is unavailable — see above); the .d.ts still provides the type.
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
-import { firstRunGateDetail, type FirstRunGateDetail } from '@cluesmith/codev-sdk/hold-verdict';
-import { recognizeFirstRunScreen } from './first-run-screens.js';
+import { dialogGateDetail, firstRunGateDetail, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
+import { recognizeDialog, recognizeFirstRunScreen } from './first-run-screens.js';
 
 const { Terminal } = xtermHeadless;
 
@@ -192,10 +192,11 @@ export interface GateVerdict {
    *
    * Spec 2104 (F1, #2047): on a not-clean screen of an app whose first-run screens are
    * recognized (Claude Code), a screen positively identified as its folder-trust question,
-   * onboarding, bypass-permissions warning or sign-in replaces the detail with that screen's
-   * ({@link FirstRunGateDetail}), so the hold names what the person has to answer.
+   * onboarding, bypass-permissions warning or sign-in replaces the detail with that screen's,
+   * so the hold names what the person has to answer. Issue #2146 adds its dialogs that wait for
+   * a choice (`dialog:account`, `dialog`): {@link RecognisedScreenDetail}.
    */
-  detail: 'no-composer-marker' | 'no-region-end' | 'user-text' | 'empty' | FirstRunGateDetail;
+  detail: 'no-composer-marker' | 'no-region-end' | 'user-text' | 'empty' | RecognisedScreenDetail;
 }
 
 /**
@@ -577,7 +578,7 @@ export function classifyBuffer(
     // frame), whose composer has no proven lower bound: hold rather than scan into the status
     // chrome below it, which would either miscount chrome as user text or, if it renders
     // empty/dim, return a false CLEAN. Never clean — the safe direction.
-    return { clean: false, reason: 'busy', detail: firstRunDetail(term, rows, profile) ?? located.detail };
+    return { clean: false, reason: 'busy', detail: recognisedScreenDetail(term, rows, profile.app) ?? located.detail };
   }
   const { top, markerRow, endRow, cursorRow, cursorCol } = located;
   let userCells = 0;
@@ -603,17 +604,123 @@ export function classifyBuffer(
 
   return userCells === 0
     ? { clean: true, detail: 'empty' }
-    : { clean: false, reason: 'busy', detail: firstRunDetail(term, rows, profile) ?? 'user-text' };
+    : { clean: false, reason: 'busy', detail: recognisedScreenDetail(term, rows, profile.app) ?? 'user-text' };
 }
 
 /**
- * The gate detail of a first-run screen on a not-clean viewport (Spec 2104 F1), or null when the
- * screen is not one {@link recognizeFirstRunScreen} knows for this app. Only ever consulted for a
- * verdict that is already not clean, so naming a screen can never turn a hold into a delivery.
+ * The gate detail of a screen only a person answers on the viewport, for `app` (the profile's app
+ * id): a first-run screen (Spec 2104 F1) or, failing that, a Claude Code dialog (Issue #2146); null
+ * when it is neither. {@link classifyBuffer} consults it only for a verdict that is already not
+ * clean, so naming a screen relabels a hold and can never turn a delivery into a hold, or a hold
+ * into a delivery.
  */
-function firstRunDetail(term: HeadlessTerminal, rows: number, profile: GateProfile): FirstRunGateDetail | null {
-  const screen = recognizeFirstRunScreen(profile.app, screenLines(term, rows).join('\n'));
-  return screen === null ? null : firstRunGateDetail(screen);
+export function recognisedScreenDetail(term: HeadlessTerminal, rows: number, app: string): RecognisedScreenDetail | null {
+  const text = screenLines(term, rows).join('\n');
+  const screen = recognizeFirstRunScreen(app, text);
+  if (screen !== null) return firstRunGateDetail(screen);
+  const dialog = recognizeDialog(app, text);
+  return dialog === null ? null : dialogGateDetail(dialog);
+}
+
+/** How many rows, up from the bottom of the viewport, {@link describeScreenShape} describes. */
+export const SHAPE_ROWS = 12;
+
+/** Rule-line characters, as the first glyph of a row (the rows that bound a composer). */
+const RULE_GLYPHS = new Set(['─', '━', '╌', '┄']);
+
+/** A cell's foreground and weight, as numbers and words: never its character. */
+function describeCellStyle(cell: BufferCell): string {
+  let fg: string;
+  if (cell.isFgRGB()) {
+    const v = cell.getFgColor();
+    fg = `rgb(${(v >> 16) & 0xff},${(v >> 8) & 0xff},${v & 0xff})`;
+  } else if (cell.isFgPalette()) {
+    fg = `palette ${cell.getFgColor()}`;
+  } else {
+    fg = 'default';
+  }
+  return `fg ${fg}${cell.isBold() ? ' bold' : ''}${cell.isDim() ? ' dim' : ''}`;
+}
+
+/**
+ * Issue #2199: a MASKED description of the screen the gate could not verify, so a hold that
+ * stays (`no-composer-marker`, `no-region-end`) can say which of the profile's anchors failed
+ * without anyone reading the screen. Shape only, never text: the terminal's size and buffer, the
+ * cursor, which rows carry this profile's marker text and which of its anchors each fails, and
+ * for the bottom {@link SHAPE_ROWS} rows each row's trimmed length, the CLASS of its first glyph
+ * (`marker`, `rule`, `other`; `blank` for an empty row) with that cell's column, colour and
+ * weight, and whether it is the cursor row or a region-end row. No character of any cell is
+ * copied; rows are numbered from 1 at the top of the viewport, like the terminal's own.
+ */
+export function describeScreenShape(term: HeadlessTerminal, cols: number, rows: number, profile: GateProfile): string[] {
+  const buf = term.buffer.active;
+  const top = buf.viewportY;
+  const lines = screenLines(term, rows);
+  const cursorRow = buf.baseY + buf.cursorY - top;
+  const cell = buf.getNullCell();
+
+  // The marker anchors, as `findMarkerRow` applies them, for one row whose text matches.
+  const anchorFailures = (i: number): string[] => {
+    const failed: string[] = [];
+    if (profile.markerRequiresCursorRow && i !== cursorRow) failed.push('not the cursor row');
+    if (profile.markerFg !== undefined) {
+      const line = buf.getLine(top + i);
+      if (line) line.getCell(0, cell);
+      if (!line || !fgMatches(cell, profile.markerFg)) failed.push(`marker cell ${line ? describeCellStyle(cell) : 'unreadable'} is not a measured marker colour`);
+    }
+    return failed;
+  };
+  const markerRows = lines.flatMap((l, i) => (profile.markerPattern.test(l) ? [i] : []));
+  const qualifying = markerRows.filter((i) => anchorFailures(i).length === 0);
+
+  const out: string[] = [
+    `${cols}x${rows}, ${buf.type} buffer, cursor at row ${cursorRow + 1} col ${buf.cursorX + 1}; profile ${profile.app}`,
+  ];
+  if (markerRows.length === 0) {
+    out.push(`no row starts with this profile's marker`);
+  } else {
+    const shown = markerRows.slice(-3).map((i) => {
+      const failed = anchorFailures(i);
+      return `row ${i + 1} ${failed.length === 0 ? 'passes every anchor' : `fails: ${failed.join('; ')}`}`;
+    });
+    const more = markerRows.length > 3 ? ` (the lowest 3 of ${markerRows.length})` : '';
+    out.push(`marker text on ${markerRows.length} row${markerRows.length === 1 ? '' : 's'}${more}: ${shown.join(', ')}`);
+  }
+  if (qualifying.length > 0) {
+    const markerRow = qualifying[qualifying.length - 1];
+    const ends = findRegionEnd(lines, markerRow, profile.regionEndPatterns) !== -1;
+    out.push(`composer marker on row ${markerRow + 1}; ${ends ? 'a region-end row is below it' : 'no region-end row below it'}`);
+  }
+
+  for (let i = Math.max(0, rows - SHAPE_ROWS); i < rows; i++) {
+    const flags: string[] = [];
+    if (i === cursorRow) flags.push('cursor');
+    const line = buf.getLine(top + i);
+    let firstCol = -1;
+    let glyph = '';
+    if (line) {
+      for (let col = 0; col < cols; col++) {
+        line.getCell(col, cell);
+        const ch = cell.getChars();
+        if (ch && !WHITESPACE.test(ch)) {
+          firstCol = col;
+          glyph = ch;
+          break;
+        }
+      }
+    }
+    if (firstCol === -1) {
+      out.push(`  row ${i + 1}: ${[...flags, 'blank'].join(', ')}`);
+      continue;
+    }
+    const kind = profile.markerPattern.test(glyph) || profile.markerPattern.test(`${glyph} `)
+      ? 'marker'
+      : RULE_GLYPHS.has(glyph) ? 'rule' : 'other';
+    flags.push(`length ${lines[i].length}`, `first glyph ${kind} at col ${firstCol + 1}, ${describeCellStyle(cell)}`);
+    if (profile.regionEndPatterns.some((p) => p.test(lines[i]))) flags.push('region end');
+    out.push(`  row ${i + 1}: ${flags.join(', ')}`);
+  }
+  return out;
 }
 
 /**

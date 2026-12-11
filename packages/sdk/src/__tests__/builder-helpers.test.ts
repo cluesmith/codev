@@ -12,7 +12,10 @@ import {
   compareAttention,
   deriveAttention,
   describeNeedsInput,
+  describePeerNeedsInput,
+  NEEDS_A_PERSON,
   formatAge,
+  isAtDialog,
   isIdleWaiting,
   IDLE_WAITING_THRESHOLD_MS,
 } from '../builder-helpers.js';
@@ -625,5 +628,48 @@ describe('describeNeedsInput (Spec 1595)', () => {
   it('copies markup in the summary verbatim for the caller to render as text', () => {
     const summary = '[click](command:workbench.action.terminal.sendSequence) **bold**';
     expect(describeNeedsInput({ kind: 'permission', tool: 'Bash', summary })).toBe(`at a permission prompt: Bash ${summary}`);
+  });
+  // Issue #2146: Tower's own detail for an agent at a dialog only a person answers.
+  it("reads a dialog as its summary, Tower's words for it", () => {
+    expect(describeNeedsInput({ kind: 'dialog', summary: 'waiting at a Claude Code dialog that asks for a choice' })).toBe(
+      'waiting at a Claude Code dialog that asks for a choice',
+    );
+    expect(describeNeedsInput({ kind: 'dialog' })).toBe('waiting at a dialog in its terminal');
+  });
+});
+
+describe('isAtDialog (Issue #2146)', () => {
+  const since = '2026-12-09T19:03:00.000Z';
+  const base: ServedAgentState = { state: 'needs-input', since, source: 'tower', alive: true, activity: null, activityAt: since, backgroundWork: false };
+
+  it('is true only for a needs-input whose detail is a dialog', () => {
+    expect(isAtDialog({ agentState: { ...base, needsInput: { kind: 'dialog', summary: 'x' } } })).toBe(true);
+    expect(isAtDialog({ agentState: { ...base, needsInput: { kind: 'permission' } } })).toBe(false);
+    expect(isAtDialog({ agentState: { ...base, state: 'idle', needsInput: { kind: 'dialog' } } })).toBe(false);
+    expect(isAtDialog({ agentState: null })).toBe(false);
+    expect(isAtDialog({})).toBe(false);
+  });
+});
+
+describe('describePeerNeedsInput (Issue #2191): the reader words what a read carries as identifiers', () => {
+  it("words a recognised screen's id as Tower words it locally", () => {
+    expect(describePeerNeedsInput({ kind: 'dialog', screen: 'dialog:account' })).toBe(
+      'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal',
+    );
+    expect(describePeerNeedsInput({ kind: 'dialog', screen: 'sign-in' })).toBe('waiting for you to sign in');
+  });
+
+  it('words a dialog whose id this reader does not know, or none, as needs a person', () => {
+    expect(NEEDS_A_PERSON).toBe('needs a person');
+    expect(describePeerNeedsInput({ kind: 'dialog', screen: 'dialog:from-a-later-codev' })).toBe(NEEDS_A_PERSON);
+    expect(describePeerNeedsInput({ kind: 'dialog', screen: null })).toBe(NEEDS_A_PERSON);
+    // No detail at all: an older Tower sends none, and an agent may report needs-input without one.
+    expect(describePeerNeedsInput(undefined)).toBe(NEEDS_A_PERSON);
+  });
+
+  it('words any other kind by its kind alone, as no detail arrives', () => {
+    expect(describePeerNeedsInput({ kind: 'permission', screen: null })).toBe('at a permission prompt');
+    expect(describePeerNeedsInput({ kind: 'question', screen: null })).toBe('asking a question');
+    expect(describePeerNeedsInput({ kind: 'other', screen: null })).toBe('needs input');
   });
 });
