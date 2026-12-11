@@ -1060,7 +1060,8 @@ describe('SessionManager', () => {
 
       const ended = await manager.killSession('shellper-2176');
 
-      expect(pidAlive(info.pid)).toBe(false);
+      // Ended, but it is this process's child, and its id answers until Node has reaped it.
+      await vi.waitFor(() => expect(pidAlive(info.pid)).toBe(false), { timeout: 5000 });
       expect(ended).toBe(true);
       expect(manager.holdsSession('terminal-2176')).toBe(false);
     }, 20000);

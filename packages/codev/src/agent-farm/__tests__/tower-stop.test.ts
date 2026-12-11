@@ -36,7 +36,7 @@ describe('getProcessesOnPort — LISTENer only (#991)', () => {
     expect(execSyncMock).toHaveBeenCalledTimes(1);
     const cmd = String(execSyncMock.mock.calls[0][0]);
     expect(cmd).toContain('-sTCP:LISTEN');
-    expect(cmd).toContain(':4100');
+    expect(cmd).toContain(' tcp:4100 ');
   });
 
   it('returns the listening server pids and nothing else', () => {

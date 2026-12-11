@@ -23,8 +23,9 @@ if (process.platform === 'win32') {
 export default defineConfig({
   test: {
     ...timeouts,
-    // Sandboxes the real agy binary and the user-global metrics DB (#1323).
-    setupFiles: ['./vitest-setup.ts'],
+    // Sandboxes the real agy binary and the user-global metrics DB (#1323), and lets no test
+    // signal a process it did not start (#2221).
+    setupFiles: ['./vitest-setup.ts', './vitest-signal-guard.ts'],
     pool: 'forks',
     maxWorkers: MAX_WORKERS,  // #1956; see vitest-workers.ts
     exclude: [
