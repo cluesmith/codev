@@ -61,3 +61,17 @@ Also fixed: `shellper-cleanup` and `shellper-husk-sweep` left their readiness pr
 running. Both now end it at teardown.
 
 Merged main at 34fdb6da4 (agent profiles), as the architect asked.
+
+## PR
+
+PR #2223. Porch's full check failed once on two unit tests timing out at 5 s
+(`forge-jira-preset`, `spec-2093-usage-route`; neither touched here), and passed on the rerun.
+
+Reviews: codex APPROVE, claude APPROVE. From claude's notes, the refused-key test now goes through
+`startTower()` (it failed to fail when the call was removed). Not taken: a longer wait for the
+listening line (15 s from spawn already bounded the bind), a cap on kept Tower output, a Windows
+guard (the Windows workflow never runs the Tower e2e group).
+
+Tower e2e group, counts: 4 runs before the `drawScreen` fix, 2 passed and 2 failed on the
+`peer-send` case only; 3 runs after it and after merging main, all passed (318 tests), nothing left
+running.
