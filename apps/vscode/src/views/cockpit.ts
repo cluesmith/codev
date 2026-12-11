@@ -36,6 +36,18 @@ export const COCKPIT_DECISIONS_CONTEXT = 'cockpit-decisions';
 /** The command this window's Decisions entry runs: open, or reveal, the Decisions panel. */
 export const OPEN_DECISIONS_COMMAND = 'codev.openDecisions';
 
+/**
+ * Spec 2209: what the Decisions entry says beside its label, and on its own line in the tooltip, for
+ * the overview's `attention`: absent from a Tower that serves none, null when the file cannot be read.
+ */
+export function attentionCount(attention: OverviewData['attention']): { description?: string; about?: string } {
+  if (attention === undefined) { return {}; }
+  if (attention === null) { return { description: 'not read', about: 'Its decisions file could not be read.' }; }
+  if (!attention.hasFile) { return { description: 'no file', about: 'It has no decisions file.' }; }
+  if (attention.waiting === 0) { return { about: 'Nothing is waiting on you.' }; }
+  return { description: String(attention.waiting), about: `${attention.waiting} waiting on you.` };
+}
+
 /** The id prefix of every architect and builder row under one workspace. */
 export function cockpitScope(path: string): string {
   return `ws:${path}|`;
@@ -505,16 +517,20 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, Ac
   }
 
   /**
-   * A workspace's Decisions entry. The overview says nothing about the decisions file, so the entry
-   * is under every active workspace and carries no count. This window's opens (or reveals) the
-   * Decisions panel without arranging anything, and a workspace with no file opens its empty state.
-   * Another workspace's (and, in a builder-worktree window, the parent's) navigates to its window.
+   * A workspace's Decisions entry, under every active workspace. Beside it, the overview's count of
+   * what waits on the owner (Spec 2209: the number the dashboard and the Tower page give), "no file"
+   * when the workspace has none, and "not read" when its file cannot be read; nothing when nothing
+   * waits, or from a Tower that serves no count. This window's opens (or reveals) the Decisions panel
+   * without arranging anything, and a workspace with no file opens its empty state. Another
+   * workspace's (and, in a builder-worktree window, the parent's) navigates to its window.
    */
   private decisionsRow(ws: LabelledEntry): vscode.TreeItem {
     const item = new vscode.TreeItem('Decisions', vscode.TreeItemCollapsibleState.None);
     item.id = COCKPIT_IDS.decisions(ws.entry.workspace.path);
     item.iconPath = new vscode.ThemeIcon('law');
-    const about = "This workspace's decisions file: the questions waiting for your ruling.";
+    const count = attentionCount(this.dataFor(ws)?.attention);
+    if (count.description !== undefined) { item.description = count.description; }
+    const about = `This workspace's decisions file: the questions waiting for your ruling.${count.about ? `\n${count.about}` : ''}`;
     if (this.actsHere(ws)) {
       item.contextValue = COCKPIT_DECISIONS_CONTEXT;
       item.tooltip = `${about}\nClick to open the Decisions panel.`;

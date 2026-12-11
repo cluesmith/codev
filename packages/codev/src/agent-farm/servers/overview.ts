@@ -1437,7 +1437,8 @@ export class OverviewCache {
    *
    * Each caller receives its own copy of the top-level object and of every builder row: those
    * are the only levels `handleOverview` writes (it assigns `builders[i].lastDataAt`,
-   * `builders[i].agentState` and `architects`). Nested arrays and objects are shared read-only.
+   * `builders[i].agentState`, `architects` and, Spec 2209, `attention`). Nested arrays and objects
+   * are shared read-only.
    */
   getOverview(workspaceRoot: string, activeBuilderRoleIds?: Set<string>): Promise<OverviewData> {
     const key = overviewBuildKey(workspaceRoot, activeBuilderRoleIds);

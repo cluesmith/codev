@@ -91,7 +91,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
       ]),
       decisionsWorkspace('beta', [item('review-7', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })]),
     ]));
-    expect(screen.getByRole('heading', { name: 'Decisions' }).parentElement).toHaveTextContent('Decisions· 2 open');
+    expect(screen.getByRole('heading', { name: 'Decisions' }).parentElement).toHaveTextContent('Decisions· 2 waiting');
     expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['beta › review-7', 'alpha › main-2']);
     const row = rowFor('alpha › main-2');
     expect(row).toHaveTextContent('Question main-2?');
@@ -119,6 +119,86 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(kind('alpha › main-3')).toHaveTextContent('Operational');
     expect(rowFor('alpha › main-3')).toHaveTextContent('main recommends approve');
     expect(kind('alpha › main-4')).toHaveTextContent('Unknown kind');
+  });
+
+  it('groups the rows by kind, each group under its heading and count, oldest first within it (Spec 2209)', () => {
+    renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [
+        item('main-1', { stamp: { raw: 'r', instant: ago(3 * HOUR) } }),
+        item('main-2', { kind: 'task', stamp: { raw: 'r', instant: ago(HOUR) } }),
+        item('main-3', { kind: 'operational', stamp: { raw: 'r', instant: ago(MIN) } }),
+      ]),
+      decisionsWorkspace('beta', [item('review-7', { kind: 'task', stamp: { raw: 'r', instant: ago(2 * HOUR) } })]),
+    ]));
+    const groups = [...document.querySelectorAll<HTMLElement>('.codev-machine-decisions__group')];
+    expect(groups.map((g) => [
+      g.querySelector('.codev-machine-decisions__group-heading')?.textContent,
+      [...g.querySelectorAll('.codev-machine-decision__ref')].map((ref) => ref.textContent),
+    ])).toEqual([
+      ['Operational1', ['alpha › main-3']],
+      ['Tasks2', ['beta › review-7', 'alpha › main-2']],
+      ['Decisions1', ['alpha › main-1']],
+    ]);
+    expect(screen.getByRole('group', { name: 'Tasks' })).toBe(groups[1]);
+    expect(screen.getByRole('heading', { name: 'Decisions', level: 2 }).parentElement).toHaveTextContent('Decisions· 4 waiting');
+  });
+
+  describe('the workspace menu (Spec 2209)', () => {
+    const twoWorkspaces = () => decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1', { stamp: { raw: 'r', instant: ago(HOUR) } }), item('main-2', { kind: 'task' })]),
+      decisionsWorkspace('beta', [item('review-7', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })]),
+    ]);
+    const menu = () => screen.queryByRole('combobox', { name: 'Workspace' });
+    const refs = () => rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent);
+    const choose = (value: string) => act(() => { fireEvent.change(menu()!, { target: { value } }); });
+
+    it('is offered when more than one workspace has something waiting, each with its count', () => {
+      renderPanel(twoWorkspaces());
+      expect([...menu()!.querySelectorAll('option')].map((o) => [o.textContent, o.getAttribute('value')])).toEqual([
+        ['All workspaces (3)', ''],
+        ['alpha (2)', ALPHA],
+        ['beta (1)', BETA],
+      ]);
+    });
+
+    it('is not offered with one workspace waiting', () => {
+      renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')]), decisionsWorkspace('beta', [])]));
+      expect(menu()).toBeNull();
+    });
+
+    it("narrows the list to the chosen workspace's rows; the heading still counts every one", () => {
+      renderPanel(twoWorkspaces());
+      choose(BETA);
+      expect(refs()).toEqual(['beta › review-7']);
+      expect(screen.getByRole('heading', { name: 'Decisions', level: 2 }).parentElement).toHaveTextContent('Decisions· 3 waiting');
+      choose('');
+      expect(refs()).toEqual(['alpha › main-2', 'beta › review-7', 'alpha › main-1']);
+    });
+
+    it('shows everything again once the chosen workspace has nothing left waiting', () => {
+      const { rerender, props } = renderPanel(twoWorkspaces());
+      choose(BETA);
+      const ruled = decisionsReport([
+        twoWorkspaces().workspaces[0],
+        decisionsWorkspace('beta', [item('review-7', { currentRuling: 'approve', writable: false })]),
+        decisionsWorkspace('gamma', [item('ops-1')]),
+      ]);
+      rerender(<DecisionsPanel {...props} snapshot={snapshot(ruled)} />);
+      expect(refs()).toEqual(['alpha › main-2', 'alpha › main-1', 'gamma › ops-1']);
+      expect((menu() as HTMLSelectElement).value).toBe('');
+    });
+
+    it('gives way to a row the Overview sends the person to', () => {
+      const { rerender, props } = renderPanel(twoWorkspaces());
+      choose(BETA);
+      expect(refs()).toEqual(['beta › review-7']);
+      // The Overview's key for alpha › main-1, as the list makes it.
+      const key = `decision:${JSON.stringify([ALPHA, 'main-1', 0])}`;
+      rerender(<DecisionsPanel {...props} reveal={{ key, seq: 1 }} />);
+      expect(refs()).toContain('alpha › main-1');
+      expect((menu() as HTMLSelectElement).value).toBe('');
+      expect(rowFor('alpha › main-1').dataset.expanded).toBe('true');
+    });
   });
 
   it('opens the only row when the list holds one item', () => {

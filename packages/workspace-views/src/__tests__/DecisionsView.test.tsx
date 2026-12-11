@@ -58,6 +58,16 @@ function showItems(...items: DecisionItem[]) {
   return showState({ status: 'ready', document: makeDocument({ items }) });
 }
 
+/** The kinds' groups, in order (the Ruled list, a `<details>`, is a group too). */
+function kindGroups(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('.decisions-group')];
+}
+
+/** A kind's group heading with its count ("Tasks2"); the cards inside carry headings of their own. */
+function groupHeading(group: HTMLElement): string | null {
+  return group.querySelector('.decisions-group-heading')?.textContent ?? null;
+}
+
 function card(question: string): HTMLElement {
   return screen.getByRole('article', { name: question });
 }
@@ -89,13 +99,13 @@ describe('DecisionsView shell', () => {
     expect(screen.getByText('Loading decisions…')).toBeInTheDocument();
   });
 
-  it('shows one card per open item in file order, plus the path and open count', () => {
+  it('shows one card per open item in file order, plus the path and the count of what waits', () => {
     showItems(
       makeItem('main-12', 'Merge the onboarding scan fix?'),
       makeItem('ops-3', 'Raise the e2e timeout · or split the suite?'),
     );
     expect(screen.getByText('codev/state/pending-decisions.md')).toBeInTheDocument();
-    expect(screen.getByText('2 open')).toBeInTheDocument();
+    expect(screen.getByText('2 waiting')).toBeInTheDocument();
     const cards = screen.getAllByRole('article');
     expect(cards.map(c => within(c).getByRole('heading').textContent)).toEqual([
       'Merge the onboarding scan fix?',
@@ -105,9 +115,43 @@ describe('DecisionsView shell', () => {
     expect(within(cards[1]).getByText('ops-3')).toBeInTheDocument();
   });
 
+  it('groups the items by kind: operational, tasks, decisions, information, then an unknown kind; each in file order (Spec 2209)', () => {
+    showItems(
+      makeItem('main-1', 'Older choice', { kind: 'decision' }),
+      makeItem('main-2', 'Read the results', { kind: 'information' }),
+      makeItem('main-3', 'Sign in', { kind: 'task' }),
+      makeItem('main-4', 'A ruled task', { kind: 'task', currentRuling: '`done`' }),
+      makeItem('main-5', 'From an older Tower'),
+      makeItem('main-6', 'Backups failing', { kind: 'operational' }),
+      makeItem('main-7', 'Weather', { kind: 'unknown', kindWritten: 'weather', writable: false }),
+    );
+    const groups = kindGroups();
+    expect(groups.map((g) => [
+      groupHeading(g),
+      within(g).getAllByRole('article').map((c) => within(c).getByText(/^main-/).textContent),
+    ])).toEqual([
+      ['Operational1', ['main-6']],
+      // A ruled item not yet closed stays in its group, and is not counted.
+      ['Tasks1', ['main-3', 'main-4']],
+      ['Decisions2', ['main-1', 'main-5']],
+      ['Information1', ['main-2']],
+      ['Unknown kind1', ['main-7']],
+    ]);
+    expect(screen.getByRole('group', { name: 'Tasks' })).toBe(groups[1]);
+    // The one count: every item with nothing under its word, of every kind.
+    expect(screen.getByText('6 waiting')).toBeInTheDocument();
+  });
+
+  it('shows no empty group, and no count on a group with nothing waiting', () => {
+    showItems(makeItem('main-1', 'Ruled, not yet closed', { kind: 'task', currentRuling: '`done`' }));
+    const groups = kindGroups();
+    expect(groups.map((g) => groupHeading(g))).toEqual(['Tasks']);
+    expect(screen.getByText('0 waiting')).toBeInTheDocument();
+  });
+
   it('says there are no open decisions for an empty ## Open', () => {
     showState({ status: 'ready', document: makeDocument() });
-    expect(screen.getByText('0 open')).toBeInTheDocument();
+    expect(screen.getByText('0 waiting')).toBeInTheDocument();
     expect(screen.getByText('No open decisions.')).toBeInTheDocument();
   });
 

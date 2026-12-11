@@ -550,6 +550,24 @@ export interface OverviewData {
   /** ISO instant the rate-limit suspension lifts; present only when `forgeStatus` is `rate-limited`. */
   forgeResetAt?: string;
   errors?: { prs?: string; issues?: string };
+  /**
+   * Spec 2209: what waits on the owner in the workspace's Decisions file, the one count every tab
+   * and the Cockpit give. Null when the file cannot be read, or whether there is one cannot be told.
+   * Absent from a Tower older than Spec 2209, and for a workspace that is not running, whose file is
+   * not read (Issue #2156).
+   */
+  attention?: OverviewAttention | null;
+}
+
+/** Spec 2209: a workspace's Decisions file, as the overview counts it. */
+export interface OverviewAttention {
+  /** Whether there is a Decisions file at the configured path. */
+  hasFile: boolean;
+  /**
+   * Its items under `## Open` with nothing written below their `**Your word:**` line, of every kind,
+   * an item with a fault included; 0 with no file.
+   */
+  waiting: number;
 }
 
 // --- Worktree config (GET /api/worktree-config) ---

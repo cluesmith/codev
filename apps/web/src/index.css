@@ -285,6 +285,14 @@ body {
   text-overflow: ellipsis;
 }
 
+/* Spec 2209: what waits on the owner, beside the Decisions tab's label. */
+.tab-count {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 /* Spec 2178 (R7): the profile an architect was started on, in its tab (several architects) or
    its terminal toolbar (one); the profile and its harness are in the title. */
 /* Spec 2178 (R7): a profile's name is the person's to choose; capped, it clips with an ellipsis and

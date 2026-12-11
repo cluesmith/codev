@@ -785,6 +785,27 @@ a.attention-row {
   gap: 10px;
 }
 
+/* Spec 2209 (D5): the items by kind, each group under its heading and the count of what waits in it. */
+.decisions-group + .decisions-group {
+  margin-top: 16px;
+}
+
+.decisions-group-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  font-weight: 600;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+.decisions-group-count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--codev-wv-fg-muted, #666666);
+}
+
 .decisions-card {
   background: var(--codev-wv-bg-secondary, #252525);
   border: 1px solid var(--codev-wv-border, #333333);

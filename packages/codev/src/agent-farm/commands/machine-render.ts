@@ -103,11 +103,12 @@ function harnessLine(h: MachineHarnessView): string {
 }
 
 /**
- * A workspace's open decisions (Spec 2045): the count, or why it is not known. None for a workspace
- * with no Decisions file, which is not an error.
+ * What waits on the owner in a workspace's Decisions file (Spec 2045; Spec 2209: the one count, items
+ * with nothing under their word): the count, or why it is not known. None for a workspace with no
+ * Decisions file, which is not an error.
  */
 function decisionsLine(w: MachineStatusView['workspaces'][number]): string | null {
-  if (w.openDecisions !== null) return `${w.openDecisions} open`;
+  if (w.openDecisions !== null) return `${w.openDecisions} waiting`;
   if (w.decisionsFile === false) return null;
   return orReason(null, w.decisionsReason);
 }
@@ -261,7 +262,10 @@ export function renderMachineAgents(read: PeerAgentsRead): string[] {
   return lines;
 }
 
-/** The `decisions` read as lines for a person: each workspace's open items, its question and its ruling. Pure. */
+/**
+ * The `decisions` read as lines for a person: each workspace's open items, its question and its
+ * ruling, under how many wait on the owner (Spec 2209: the count every other place gives). Pure.
+ */
 export function renderMachineDecisions(read: PeerDecisionsRead): string[] {
   const lines: string[] = ['Decisions'];
   if (read.workspaces.length === 0) lines.push('  no workspaces');
@@ -271,7 +275,8 @@ export function renderMachineDecisions(read: PeerDecisionsRead): string[] {
       lines.push(`  ${w.name}: ${w.path} (${why})`);
       continue;
     }
-    lines.push(`  ${w.name}: ${w.path} (${w.items.length === 0 ? 'nothing open' : `${w.items.length} open`})`);
+    const waiting = w.items.filter((item) => item.currentRuling === '').length;
+    lines.push(`  ${w.name}: ${w.path} (${waiting === 0 ? 'nothing waiting' : `${waiting} waiting`})`);
     for (const item of w.items) {
       lines.push(`    ${item.id}: ${item.question}`);
       const asked = item.askedAt === null ? '' : `, asked ${ago(item.askedAt)}`;

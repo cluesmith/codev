@@ -718,7 +718,34 @@ describe('the Decisions entry', () => {
     command: OPEN_WORKSPACE_COMMAND, title: 'Open Workspace', arguments: [{ path, active: true, name, isCurrent: false }],
   });
 
-  it('follows the architects under every active workspace, as a leaf with no count; none under a dormant one', async () => {
+  it("carries the overview's count of what waits beside its label, here and in another workspace (Spec 2209)", async () => {
+    const counted = (attention: OverviewData['attention']) => overview([], [architect('main')], { attention });
+    const w = world({
+      fleet: [
+        entry(wsRow(HERE, 'codev', true), counted({ hasFile: true, waiting: 5 })),
+        entry(wsRow(OTHER, 'marketmaker', true), counted({ hasFile: true, waiting: 2 })),
+      ],
+      here: counted({ hasFile: true, waiting: 5 }),
+    });
+    const here = (await decisionsOf(w.provider, 'codev')).row;
+    expect(here).toMatchObject({ label: 'Decisions', description: '5' });
+    expect(String(here.tooltip)).toContain('5 waiting on you.');
+    expect((await decisionsOf(w.provider, 'marketmaker')).row.description).toBe('2');
+  });
+
+  it.each([
+    ['no file', { hasFile: false, waiting: 0 }, 'no file', 'It has no decisions file.'],
+    ['a file that cannot be read', null, 'not read', 'Its decisions file could not be read.'],
+    ['nothing waiting', { hasFile: true, waiting: 0 }, undefined, 'Nothing is waiting on you.'],
+  ] as const)('says %s in words, never as a count of 0', async (_case, attention, description, about) => {
+    const data = overview([], [architect('main')], { attention });
+    const w = world({ fleet: [entry(wsRow(HERE, 'codev', true), data)], here: data });
+    const row = (await decisionsOf(w.provider, 'codev')).row;
+    expect(row.description).toBe(description);
+    expect(String(row.tooltip)).toContain(about);
+  });
+
+  it('follows the architects under every active workspace, as a leaf with no count from a Tower that serves none; none under a dormant one', async () => {
     const w = world({ fleet: fleet(), here: ONE });
     expect((await decisionsOf(w.provider, 'codev')).labels).toEqual(['MAIN (1)', 'REVIEWER (0)', 'Decisions']);
     expect((await decisionsOf(w.provider, 'marketmaker')).labels).toEqual(['MAIN (0)', 'Decisions']);

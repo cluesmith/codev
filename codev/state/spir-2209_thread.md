@@ -150,3 +150,43 @@ kind tests, and through the route in `decisions-routes.test.ts`, not in `decisio
 One fix: the Tower page's row decided "does this kind show a recommendation?" with its own check, and
 said "main recommends …" on an unknown kind, whose card shows no "Recommended". The row now uses the
 card's function, with a test for an unknown kind and for a kind newer than the page.
+
+## 2026-12-11 · step 4, groups and one count
+
+**One count.** An item waits while nothing is written under its word line, whatever its kind, a
+faulty item included. Every place now gives that number:
+
+- Tower's overview gains `attention: { hasFile, waiting }`, null when the file cannot be read, and
+  absent for a stopped workspace (its file is not read) and from an older Tower. It is added per
+  request, beside the live agents, from the same parse cache as the Tower page's reads, through a new
+  `readOne` that leaves the other workspaces' entries alone.
+- The dashboard's tab ("Decisions" with the number beside it, from that field), the workspace tab's
+  heading ("3 waiting"), the Tower page's tab and its Overview ("Decisions · 3 waiting"), the
+  workspace row ("3 waiting on you"), the Cockpit entry (the number, "no file", or "not read"; nothing
+  when nothing waits or the Tower is older), `afx machine` ("decisions: 3 waiting") and
+  `afx machine decisions` ("(3 waiting)").
+- That last one was a small bug: it printed "2 open" for a workspace with one item waiting and one
+  ruled but not yet closed. Fixed here.
+
+**Groups.** Operational, Tasks, Decisions, Information, and last "Unknown kind" (the spec does not
+place an item of a kind the page does not know; it goes in a group of its own at the end). One
+function in `workspace-views` groups both pages. A group's number is what waits in it; on the
+workspace's tab an item ruled but not yet closed stays in its group, uncounted. The groups are
+`role="group"`, not sections: a section named "Decisions" inside the Tower page's "Decisions" region
+would have been a second region of the same name.
+
+**The workspace menu** on the Tower page shows when two or more workspaces have something waiting. It
+is not remembered; a row the Overview sends the owner to clears it; a chosen workspace with nothing
+left shows everything again. The notes about unreadable files are never narrowed.
+
+**Timing.** On the built code, the overview's added work over 200 warm reads of a file with 20 open
+items and 400 ruled lines: median 0.08 ms, 95th percentile 0.13 ms; the first read after the file
+changes, 4.5 ms. The rest of the route is the same rehydrating read as before, which now hands back
+its terminals too. The plan's limit was 2 ms.
+
+**Caught in the browser.** At 360 px the longer chip ("2 waiting on you" in place of "2 decisions")
+pushed the Overview's Workspaces table 23 px past the page, which the existing 360 px test caught. At
+phone width the table's cells are now narrower and a figure column's heading may take two lines (its
+figures never do); measured after, the table fits with room for a two-digit count.
+
+The word "Decisions" on the tabs and headings stays until step 5.

@@ -18,12 +18,14 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { DECISIONS_API, type MachineDecisionsReport, type MachineDecisionsWorkspace, type MachineStatus } from '@cluesmith/codev-types';
 import { DecisionsParseCache, type DecisionsFileRead } from '../servers/decisions/parse-cache.js';
+import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
 import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 import { recordQuestion } from '../db/attention-thread.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import {
   readMachineDecisions,
   machineWorkspaceDecisions,
+  overviewAttention,
   unruledCount,
   withMachineThreads,
   type MachineDecisionsSources,
@@ -189,6 +191,67 @@ describe("Spec 2045 — the machine report's decisions fields", () => {
     expect(machineWorkspaceDecisions(read({ hasFile: true, filePath: 'x.md', reason: 'x.md could not be read: EACCES' }))).toEqual({
       decisionsFile: true, openDecisions: null, decisionsReason: 'x.md could not be read: EACCES',
     });
+  });
+});
+
+describe("Spec 2209 — the overview's attention: the one count", () => {
+  const read = (over: Partial<DecisionsFileRead>): DecisionsFileRead => ({ hasFile: null, filePath: null, open: null, reason: null, ...over });
+
+  it('a file: the items with nothing under their word, of every kind, a faulty one included', async () => {
+    const kinded = (id: string, kind: string, word: string, ruling = '') =>
+      `### ${id} · ${id}\n\n**Kind:** ${kind}\n\n**Your word:** ${word}\n${ruling ? `\n${ruling}\n` : ''}`;
+    const a = workspace('a', true, decisionsFile([
+      item('main-1'),
+      kinded('main-2', 'task', '`done` / `cannot`'),
+      kinded('main-3', 'information', '`seen`', 'seen'),
+      kinded('main-4', 'operational', '`seen`'),
+      kinded('main-5', 'weather', '`seen`'),
+      '### main-6 · No word line\n',
+    ]));
+    const fileRead = await new DecisionsParseCache().read(a.workspacePath);
+    expect(fileRead.open!.items.map((i) => i.problems.length > 0 || i.kind === 'unknown')).toEqual([false, false, false, false, true, true]);
+    expect(overviewAttention(fileRead)).toEqual({ hasFile: true, waiting: 5 });
+    // The Tower page's count of the same file is the same number.
+    expect(machineWorkspaceDecisions(fileRead).openDecisions).toBe(5);
+  });
+
+  it('no file: none waiting; cannot be told, or read: null, never 0', () => {
+    expect(overviewAttention(read({ hasFile: false, filePath: DEFAULT_DECISIONS_FILE }))).toEqual({ hasFile: false, waiting: 0 });
+    expect(overviewAttention(read({ hasFile: null, reason: 'not a local path' }))).toBeNull();
+    expect(overviewAttention(read({ hasFile: true, filePath: 'x.md', reason: 'x.md could not be read: EACCES' }))).toBeNull();
+  });
+
+  it("one workspace's read keeps the others' entries, and an unchanged file is not read again", async () => {
+    const a = workspace('a', true, decisionsFile([item('main-1')]));
+    const b = workspace('b', true, decisionsFile([item('main-2'), item('main-3')]));
+    const reads: string[] = [];
+    const cache = new DecisionsParseCache({
+      stat: (p) => fs.promises.stat(p, { bigint: true }),
+      readFile: (p) => { reads.push(p); return fs.promises.readFile(p); },
+      parse: (text, displayPath) => toDecisionsDocument(parseDecisions(text), displayPath),
+    });
+    await cache.readMany([a.workspacePath, b.workspacePath], [a.workspacePath, b.workspacePath]);
+    expect(reads).toHaveLength(2);
+
+    expect(overviewAttention(await cache.readOne(a.workspacePath))).toEqual({ hasFile: true, waiting: 1 });
+    expect(overviewAttention(await cache.readOne(b.workspacePath))).toEqual({ hasFile: true, waiting: 2 });
+    expect(reads).toHaveLength(2);
+
+    fs.writeFileSync(path.join(a.workspacePath, DEFAULT_DECISIONS_FILE), decisionsFile([item('main-1'), item('main-4'), item('main-5')]));
+    expect(overviewAttention(await cache.readOne(a.workspacePath))).toEqual({ hasFile: true, waiting: 3 });
+    expect(reads).toHaveLength(3);
+  });
+
+  it('a read that throws is null, with the reason the machine read gives', async () => {
+    const a = workspace('a', true, decisionsFile([item('main-1')]));
+    const cache = new DecisionsParseCache({
+      stat: (p) => fs.promises.stat(p, { bigint: true }),
+      readFile: (p) => fs.promises.readFile(p),
+      parse: () => { throw new Error('parser fell over'); },
+    });
+    const fileRead = await cache.readOne(a.workspacePath);
+    expect(fileRead.reason).toBe('the Decisions file could not be read: parser fell over');
+    expect(overviewAttention(fileRead)).toBeNull();
   });
 });
 

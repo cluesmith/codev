@@ -122,7 +122,7 @@ describe('Issue #2060: the Overview, Decisions block', () => {
   it('lists the oldest five, one line each, and says how many more', () => {
     const block = overviewDecisions(decisions(8), null, time);
     expect(OVERVIEW_DECISIONS_MAX).toBe(5);
-    expect(block.heading).toBe('Decisions · 8 open');
+    expect(block.heading).toBe('Decisions · 8 waiting');
     expect(block.lines.map((line) => line.ref)).toEqual(['alpha › main-1', 'alpha › main-2', 'alpha › main-3', 'alpha › main-4', 'alpha › main-5']);
     expect(block.lines[0]).toMatchObject({ title: 'Question 1?', age: '8 h' });
     expect(block.more).toBe('and 3 more');
@@ -130,14 +130,36 @@ describe('Issue #2060: the Overview, Decisions block', () => {
     expect(block.note).toBeNull();
   });
 
+  it("lists the list's first five in its order, by kind and then oldest first, each with its kind (Spec 2209)", () => {
+    const list = buildDecisionsList(decisionsReport([decisionsWorkspace('alpha', [
+      item('main-1', { stamp: { raw: 'a', instant: ago(5 * HOUR) } }),
+      item('main-2', { kind: 'information', stamp: { raw: 'b', instant: ago(4 * HOUR) } }),
+      item('main-3', { kind: 'task', stamp: { raw: 'c', instant: ago(3 * HOUR) } }),
+      // The newest, and operational: above every older item of another kind.
+      item('main-4', { kind: 'operational', stamp: { raw: 'd', instant: ago(MIN) } }),
+      item('main-5', { kind: 'task', stamp: { raw: 'e', instant: ago(6 * HOUR) } }),
+      item('main-6', { kind: 'weather' as never, stamp: { raw: 'f', instant: ago(7 * HOUR) } }),
+    ])]), NOW);
+    const block = overviewDecisions(list, null, time);
+    expect(block.heading).toBe('Decisions · 6 waiting');
+    expect(block.lines.map((line) => [line.ref, line.kind])).toEqual([
+      ['alpha › main-4', 'operational'],
+      ['alpha › main-5', 'task'],
+      ['alpha › main-3', 'task'],
+      ['alpha › main-1', 'decision'],
+      ['alpha › main-2', 'information'],
+    ]);
+    expect(block.more).toBe('and 1 more');
+  });
+
   it('says nothing more at five or fewer', () => {
-    expect(overviewDecisions(decisions(5), null, time)).toMatchObject({ heading: 'Decisions · 5 open', more: null });
+    expect(overviewDecisions(decisions(5), null, time)).toMatchObject({ heading: 'Decisions · 5 waiting', more: null });
     expect(overviewDecisions(decisions(5), null, time).lines).toHaveLength(5);
     expect(overviewDecisions(decisions(1), null, time).lines).toHaveLength(1);
   });
 
   it('is empty with none open, and reading before the first answer', () => {
-    expect(overviewDecisions(decisions(0), null, time)).toMatchObject({ heading: 'Decisions · 0 open', lines: [], more: null, empty: true, note: null });
+    expect(overviewDecisions(decisions(0), null, time)).toMatchObject({ heading: 'Decisions · 0 waiting', lines: [], more: null, empty: true, note: null });
     expect(overviewDecisions(null, null, time)).toMatchObject({
       heading: 'Decisions',
       empty: false,
@@ -188,7 +210,7 @@ describe('Spec 2093 R3: the Overview, Workspaces block', () => {
         path: '/Users/dev/codev',
         key: machineRowKey.workspace('/Users/dev/codev'),
         name: 'codev',
-        decisionsChip: '2 decisions',
+        decisionsChip: '2 waiting on you',
         askingChip: '1 asking',
         // main and review; air-2044, aspir-2045 and bugfix-1 (spir-9 finished, bugfix-2 exited).
         counts: { architects: 2, builders: 3, working: 2 },

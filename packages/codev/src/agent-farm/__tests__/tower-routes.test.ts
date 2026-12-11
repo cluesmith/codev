@@ -23,7 +23,7 @@ import { insertWorkspaceImport, setArchitectByName, upsertBuilder } from '../sta
 import { writeBuilderLaunchRecord } from '../utils/builder-launch-record.js';
 import type { LaunchRecord } from '../utils/launch-profiles.js';
 import { DECISIONS_TAB_SENDER } from '@cluesmith/codev-types';
-import type { AddressBookResponse, TerminalSizePayload } from '@cluesmith/codev-types';
+import type { AddressBookResponse, OverviewData, TerminalSizePayload } from '@cluesmith/codev-types';
 import type { RouteContext } from '../servers/tower-routes.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as mailbox from '../db/mailbox.js';
@@ -2736,6 +2736,67 @@ describe('tower-routes', () => {
 
       expect(statusCode()).toBe(200);
       expect(JSON.parse(body()).architects).toEqual([]);
+    });
+
+    describe('attention: what waits on the owner (Spec 2209)', () => {
+      let attentionDir: string;
+      let origHome: string | undefined;
+
+      beforeEach(() => {
+        attentionDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'overview-attention-')));
+        origHome = process.env.HOME;
+        process.env.HOME = path.join(attentionDir, 'home');
+      });
+
+      afterEach(() => {
+        process.env.HOME = origHome;
+        fs.rmSync(attentionDir, { recursive: true, force: true });
+      });
+
+      function attentionWorkspace(name: string, file: string | null): string {
+        const workspacePath = path.join(attentionDir, name);
+        const state = path.join(workspacePath, 'codev', 'state');
+        fs.mkdirSync(state, { recursive: true });
+        if (file !== null) fs.writeFileSync(path.join(state, 'pending-decisions.md'), file);
+        return workspacePath;
+      }
+
+      async function overviewOf(workspacePath: string) {
+        mockOverviewGetOverview.mockResolvedValueOnce({ builders: [], pendingPRs: [], backlog: [] });
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('GET', `/api/overview?workspace=${encodeURIComponent(workspacePath)}`), res, makeCtx());
+        expect(statusCode()).toBe(200);
+        return JSON.parse(body()) as OverviewData;
+      }
+
+      it('counts every kind with nothing under its word, a faulty item included; a ruled one is not counted', async () => {
+        const ws = attentionWorkspace('with-file', [
+          '# Decisions', '', '## Open', '',
+          '### main-1 · Ship it?', '', '**Your word:** `yes` / `no`', '',
+          '### main-2 · Sign in to codex', '', '**Kind:** task', '', '**Your word:** `done` / `cannot`', '',
+          '### main-3 · The nightly results', '', '**Kind:** information', '', '**Your word:** `seen`', '', 'seen', '',
+          '### main-4 · No word line here', '',
+          '## Ruled', '',
+        ].join('\n'));
+        expect((await overviewOf(ws)).attention).toEqual({ hasFile: true, waiting: 3 });
+      });
+
+      it('no file: hasFile false and 0 waiting', async () => {
+        expect((await overviewOf(attentionWorkspace('no-file', null))).attention).toEqual({ hasFile: false, waiting: 0 });
+      });
+
+      it('a file that cannot be read is null, never 0 waiting', async () => {
+        const ws = attentionWorkspace('unreadable', '# Decisions\n\n## Open\n');
+        fs.mkdirSync(path.join(ws, '.codev'));
+        fs.writeFileSync(path.join(ws, '.codev', 'config.json'), JSON.stringify({ dashboard: { decisionsFile: '../../escape.md' } }));
+        expect((await overviewOf(ws)).attention).toBeNull();
+      });
+
+      it('a stopped workspace carries none: its file is not read (Issue #2156)', async () => {
+        mockRehydratedTerminals.mockReturnValueOnce([]);
+        const overview = await overviewOf(attentionWorkspace('stopped', '# Decisions\n\n## Open\n\n### main-1 · Ship it?\n\n**Your word:** `yes`\n'));
+        expect('attention' in overview).toBe(false);
+      });
     });
   });
 

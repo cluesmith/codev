@@ -88,11 +88,18 @@ export class DecisionsParseCache {
     for (const workspacePath of this.entries.keys()) {
       if (!keep.has(workspacePath)) this.entries.delete(workspacePath);
     }
-    return Promise.all(workspacePaths.map((workspacePath) =>
-      this.read(workspacePath).catch((err: unknown) => {
-        this.entries.delete(workspacePath);
-        return cannotTell(`the Decisions file could not be read: ${message(err)}`);
-      })));
+    return Promise.all(workspacePaths.map((workspacePath) => this.readOne(workspacePath)));
+  }
+
+  /**
+   * One workspace's Decisions file, keeping every other entry (Spec 2209: the overview's count). A
+   * failure is the answer's reason, never a throw.
+   */
+  readOne(workspacePath: string): Promise<DecisionsFileRead> {
+    return this.read(workspacePath).catch((err: unknown) => {
+      this.entries.delete(workspacePath);
+      return cannotTell(`the Decisions file could not be read: ${message(err)}`);
+    });
   }
 
   /** One workspace's Decisions file: from the cache when its key is unchanged, else read and parsed. */

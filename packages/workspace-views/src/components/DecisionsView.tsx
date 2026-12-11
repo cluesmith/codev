@@ -6,6 +6,7 @@ import { DecisionCard, decisionCardDomId, decisionCardKeys } from './decisions/D
 import { DecisionsMarkdown } from './decisions/DecisionsMarkdown.js';
 import { DECISIONS_FILE_PROBLEM_TEXT } from './decisions/fileProblems.js';
 import { HeldDrafts } from './decisions/HeldDrafts.js';
+import { groupByKind, isWaiting } from './decisions/kinds.js';
 import { DecisionsHostProvider } from './decisions/HostContext.js';
 import { useRulingState } from './decisions/rulingState.js';
 import type { RulingHandlers, RulingState } from './decisions/rulingState.js';
@@ -27,24 +28,38 @@ interface DecisionsViewProps {
 }
 
 function DecisionsBody({ doc, ruling, handlers }: { doc: DecisionsDocument; ruling: RulingState; handlers: RulingHandlers }) {
+  // Keyed over the whole file, in its order, before grouping: a card's key and anchor do not depend on its group.
   const keys = decisionCardKeys(doc.items);
+  const groups = groupByKind(doc.items.map((item, index) => ({ item, ...keys[index] })), (entry) => entry.item);
   return (
     <>
       {doc.problems.map(problem => (
         <div key={problem} className="decisions-notice" role="status">{DECISIONS_FILE_PROBLEM_TEXT[problem]}</div>
       ))}
       {doc.items.length > 0 ? (
-        <div className="decisions-cards">
-          {doc.items.map((item, index) => (
-            <DecisionCard
-              key={keys[index].key}
-              item={item}
-              ruling={ruling}
-              handlers={handlers}
-              anchored={keys[index].anchored}
-            />
-          ))}
-        </div>
+        // Spec 2209 (D5): by kind, each group in the file's order. An item ruled but not yet closed stays in its group, uncounted.
+        groups.map((group) => {
+          const waiting = group.items.filter((entry) => isWaiting(entry.item)).length;
+          return (
+            <div key={group.kind} className="decisions-group" data-kind={group.kind} role="group" aria-label={group.heading}>
+              <h3 className="decisions-group-heading">
+                {group.heading}
+                {waiting > 0 && <span className="decisions-group-count">{waiting}</span>}
+              </h3>
+              <div className="decisions-cards">
+                {group.items.map((entry) => (
+                  <DecisionCard
+                    key={entry.key}
+                    item={entry.item}
+                    ruling={ruling}
+                    handlers={handlers}
+                    anchored={entry.anchored}
+                  />
+                ))}
+              </div>
+            </div>
+          );
+        })
       ) : (
         !doc.problems.includes('open-missing') && <div className="decisions-empty">No open decisions.</div>
       )}
@@ -99,7 +114,7 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
         <div className="decisions-content">
           <div className="decisions-header">
             <h2 className="decisions-title">Decisions</h2>
-            {doc && <span className="decisions-count">{doc.items.length} open</span>}
+            {doc && <span className="decisions-count">{doc.items.filter(isWaiting).length} waiting</span>}
           </div>
           {doc && <div className="decisions-path"><code>{doc.path}</code></div>}
           {state.status === 'loading' && <div className="decisions-loading">Loading decisions…</div>}

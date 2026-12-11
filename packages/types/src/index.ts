@@ -277,6 +277,7 @@ export {
   type OverviewRecentlyClosed,
   type ArchitectNotStarted,
   type OverviewData,
+  type OverviewAttention,
   type IssueIdKind,
   type HeldMessage,
   type HeldMailReason,

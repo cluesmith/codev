@@ -55,9 +55,10 @@ export function App() {
   // Spec 1313 Phase 8: workspace held-mail count for the header indicator. useOverview
   // is a self-contained SSE hook (shared EventSource) that refetches on overview-changed,
   // so heldCount / mailboxEscalated stay live without extra wiring. Spec 1967 adds the two
-  // counts of mail from and for other Towers, from the same overview.
+  // counts of mail from and for other Towers, from the same overview, and Spec 2209 the Decisions
+  // tab's number.
   const { data: overview } = useOverview();
-  const { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem } = useTabs(state);
+  const { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem } = useTabs(state, overview?.attention);
   // Spec 2136 (R2.3, R2.7): the conversation view's setting, read once per page load and kept current.
   const conversationSetting = useConversationSetting();
   const isMobile = useMediaQuery(`(max-width: ${MOBILE_BREAKPOINT}px)`);

@@ -7,9 +7,11 @@
  *   problem of its own is listed like any other; its card shows the problem.
  * - **Identity.** A workspace and an item id together: `main-14` repeats across workspaces. A
  *   repeated id inside one file (the parser's `duplicate-id`) is counted, as the tab's cards are.
- * - **Order.** Oldest stamp instant first; items with no instant after all dated ones. Ties, and
- *   the undated, by workspace name, then by place in the file, last first (the file is written
- *   newest first, so its last item is its oldest).
+ * - **Order** (Spec 2209, D5): by kind, in the groups' order (operational, tasks, decisions,
+ *   information, then a kind the page does not know), the workspace tab's own `groupByKind`. Within
+ *   a group, oldest stamp instant first; items with no instant after all dated ones. Ties, and the
+ *   undated, by workspace name, then by place in the file, last first (the file is written newest
+ *   first, so its last item is its oldest).
  * - **Notes.** A file that cannot be read gives one note with its reason, and no items. A
  *   file-level problem gives one note naming it (worded at render by the tab's own text), beside
  *   whatever items the parser still gives. A workspace with no file gives nothing.
@@ -17,6 +19,7 @@
 
 import type {
   DecisionItem,
+  DecisionKind,
   DecisionsDocument,
   DecisionsFileProblem,
   MachineDecisionsReport,
@@ -24,8 +27,8 @@ import type {
   MachineStatus,
 } from '@cluesmith/codev-types';
 import { formatAgeWords } from '@cluesmith/codev-sdk/builder-helpers';
-import { decisionKindOf, decisionKindRecommends } from '@cluesmith/codev-workspace-views';
-import type { DocumentGone } from '@cluesmith/codev-workspace-views';
+import { decisionKindOf, decisionKindRecommends, groupDecisionsByKind, isDecisionWaiting } from '@cluesmith/codev-workspace-views';
+import type { DecisionKindGroup, DocumentGone } from '@cluesmith/codev-workspace-views';
 import { compareText, compareWorkspaces } from './machineOrder.js';
 
 export interface MachineDecisionRow {
@@ -44,6 +47,8 @@ export interface MachineDecisionRow {
   age: string | null;
   /** Spec 2209: where its questions stand ("asked, waiting for web"); null when none was asked. */
   asked: string | null;
+  /** Spec 2209: its kind, `unknown` for one the page does not know: the group it is listed in. */
+  kind: DecisionKind | 'unknown';
 }
 
 export type MachineDecisionsNote =
@@ -51,7 +56,10 @@ export type MachineDecisionsNote =
   | { key: string; kind: 'unreadable'; workspacePath: string; workspaceName: string; reason: string };
 
 export interface MachineDecisionsList {
+  /** Every item waiting on the owner, in the list's order: `groups`' rows, one group after another. */
   rows: MachineDecisionRow[];
+  /** The rows by kind (Spec 2209), in the groups' order; an empty group is left out. */
+  groups: DecisionKindGroup<MachineDecisionRow>[];
   /** One muted line each, by workspace name. */
   notes: MachineDecisionsNote[];
 }
@@ -94,10 +102,11 @@ export function decisionAsked(item: Pick<DecisionItem, 'qa'>): string | null {
   return waiting.delivery === 'dismissed' ? `asked, ${to} did not get it` : `asked, waiting for ${to}`;
 }
 
-/** Whether an item is open: nothing written yet under its `**Your word:**` line. */
-export function isUnruled(item: Pick<DecisionItem, 'currentRuling'>): boolean {
-  return item.currentRuling === '';
-}
+/**
+ * Whether an item is open, waiting on the owner: nothing written yet under its `**Your word:**` line,
+ * whatever its kind. The workspace tab's own test (Spec 2209: one count everywhere).
+ */
+export const isUnruled: (item: Pick<DecisionItem, 'currentRuling'>) => boolean = isDecisionWaiting;
 
 function stampInstant(item: DecisionItem): number | null {
   const iso = item.stamp?.instant ?? null;
@@ -133,6 +142,7 @@ function workspaceRows(ws: MachineDecisionsWorkspace, now: number): MachineDecis
       recommendation: decisionRecommendation(item),
       age: instant === null ? null : formatAgeWords(new Date(instant).toISOString(), now),
       asked: decisionAsked(item),
+      kind: decisionKindOf(item),
     });
   });
   return rows;
@@ -153,10 +163,47 @@ function workspaceNotes(ws: MachineDecisionsWorkspace): MachineDecisionsNote[] {
 
 export function buildDecisionsList(report: MachineDecisionsReport, now: number): MachineDecisionsList {
   const byName = [...report.workspaces].sort(compareWorkspaces);
+  const groups = groupDecisionsByKind(byName.flatMap((ws) => workspaceRows(ws, now)).sort(compareRows), (row) => row.item);
   return {
-    rows: byName.flatMap((ws) => workspaceRows(ws, now)).sort(compareRows),
+    rows: groups.flatMap((group) => group.items),
+    groups,
     notes: byName.flatMap(workspaceNotes),
   };
+}
+
+/** One workspace in the list's menu (Spec 2209): its name, and how many of its items wait. */
+export interface DecisionsMenuWorkspace {
+  path: string;
+  name: string;
+  waiting: number;
+}
+
+/**
+ * The workspaces the list's menu offers, by name: those with something waiting. Empty when fewer
+ * than two have, since a menu of one would hide nothing.
+ */
+export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows'>): DecisionsMenuWorkspace[] {
+  const byPath = new Map<string, DecisionsMenuWorkspace>();
+  for (const row of list.rows) {
+    const entry = byPath.get(row.workspacePath);
+    if (entry) entry.waiting += 1;
+    else byPath.set(row.workspacePath, { path: row.workspacePath, name: row.workspaceName, waiting: 1 });
+  }
+  if (byPath.size < 2) return [];
+  return [...byPath.values()].sort((a, b) => compareText(a.name, b.name) || compareText(a.path, b.path));
+}
+
+/**
+ * The list as the menu narrows it: the chosen workspace's rows alone, each group with what is left
+ * in it, an emptied group left out. `null` chooses every workspace. The notes are not narrowed: each
+ * says a file could not be read, which a menu must not hide.
+ */
+export function narrowDecisionsList(list: MachineDecisionsList, workspacePath: string | null): MachineDecisionsList {
+  if (workspacePath === null) return list;
+  const groups = list.groups
+    .map((group) => ({ ...group, items: group.items.filter((row) => row.workspacePath === workspacePath) }))
+    .filter((group) => group.items.length > 0);
+  return { rows: groups.flatMap((group) => group.items), groups, notes: list.notes };
 }
 
 /** The rows open when the list is first shown: the first row when it is the only one, else none. */

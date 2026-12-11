@@ -228,7 +228,7 @@ import {
   startTimeLookupFor,
 } from './shellper-husk-sweep.js';
 import { fleetMemory, isTowerShellper, readMachineStatus, towerMachineStatusSources } from './machine-status.js';
-import { readMachineDecisions, towerMachineDecisionsSources, withMachineThreads } from './machine-decisions.js';
+import { readMachineDecisions, towerMachineDecisionsSources, towerWorkspaceAttention, withMachineThreads } from './machine-decisions.js';
 import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources } from './machine-agents.js';
 import { readMachineUsage, towerMachineUsageSources } from './machine-usage.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
@@ -247,7 +247,6 @@ import {
   deleteFileTabsForWorkspace,
   saveFileTab,
   deleteFileTab,
-  getRehydratedTerminalsEntry,
   getRehydratedWorkspace,
   isStartupReconcileSettled,
   whenStartupReconcileSettled,
@@ -2084,7 +2083,7 @@ async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverr
   // reading, matching what /api/state has always done. Without this the sidebar
   // diverges from the dashboard after any state-loss event (Tower restart with
   // non-shellper sessions, crashed builders, etc.).
-  const entry = await getRehydratedTerminalsEntry(workspaceRoot);
+  const { entry, terminals } = await getRehydratedWorkspace(workspaceRoot);
   const activeBuilderRoleIds = liveBuilderRoleIds(entry);
 
   const data = await overviewCache.getOverview(workspaceRoot, activeBuilderRoleIds);
@@ -2101,6 +2100,9 @@ async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverr
   // Issue #2189: for each no-live-pty hold, what the registry says about its recipient. The owner
   // notice words the same facts, and `afx status` takes its remedy from them.
   if (data.heldReasons !== undefined) data.heldReasons = withHeldFacts(data.heldReasons, workspaceRoot);
+  // Spec 2209: what waits on the owner, per request and beside the live facts, never in the shared
+  // build. Issue #2156: a stopped workspace's file is not read, so it carries none.
+  if (holdsTerminals(terminals)) data.attention = await towerWorkspaceAttention(workspaceRoot);
 
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(data));

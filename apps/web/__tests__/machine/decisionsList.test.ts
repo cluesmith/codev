@@ -8,7 +8,9 @@ import {
   buildDecisionsList,
   decisionAsked,
   decisionRecommendation,
+  decisionsMenu,
   initialDecisionExpansion,
+  narrowDecisionsList,
   openDecisionCounts,
   sameDecisionCounts,
   rulingInputs,
@@ -40,7 +42,7 @@ describe('membership', () => {
       decisionsWorkspace('codev', []),
       decisionsWorkspace('bare', [], { hasFile: false, open: null }),
     ]), NOW);
-    expect(list).toEqual({ rows: [], notes: [] });
+    expect(list).toEqual({ rows: [], groups: [], notes: [] });
   });
 });
 
@@ -80,6 +82,77 @@ describe('order', () => {
     ]), NOW);
     expect(list.rows.map((r) => `${r.workspaceName}/${r.item.id}`))
       .toEqual(['alpha/main-3', 'alpha/main-2', 'zeta/main-1', 'alpha/main-6', 'alpha/main-7']);
+  });
+});
+
+describe('order by kind (Spec 2209, D5)', () => {
+  it('groups by kind, operational first and an unknown kind last, oldest first within each, across workspaces', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('codev', [
+        stamped('main-1', 5 * HOUR),
+        stamped('main-2', 4 * HOUR, { kind: 'information' }),
+        // The newest item of all, and operational: it is listed above older items of every other kind.
+        stamped('main-3', MIN, { kind: 'operational' }),
+        stamped('main-4', 6 * HOUR, { kind: 'weather', kindWritten: 'weather', writable: false }),
+      ]),
+      decisionsWorkspace('shop-api', [
+        stamped('main-7', 2 * HOUR, { kind: 'task' }),
+        stamped('main-8', 9 * HOUR),
+        stamped('main-9', 3 * HOUR, { kind: 'task' }),
+      ]),
+    ]), NOW);
+    expect(list.groups.map((g) => [g.heading, g.items.map((r) => `${r.workspaceName} › ${r.item.id}`)])).toEqual([
+      ['Operational', ['codev › main-3']],
+      ['Tasks', ['shop-api › main-9', 'shop-api › main-7']],
+      ['Decisions', ['shop-api › main-8', 'codev › main-1']],
+      ['Information', ['codev › main-2']],
+      ['Unknown kind', ['codev › main-4']],
+    ]);
+    expect(list.rows).toEqual(list.groups.flatMap((g) => g.items));
+    expect(list.rows.map((r) => r.kind)).toEqual(['operational', 'task', 'task', 'decision', 'decision', 'information', 'unknown']);
+  });
+
+  it('leaves an empty group out, and counts a ruled item in none', () => {
+    const list = buildDecisionsList(decisionsReport([
+      decisionsWorkspace('codev', [stamped('main-1', HOUR), stamped('main-2', HOUR, { kind: 'task', currentRuling: '`done`', writable: false })]),
+    ]), NOW);
+    expect(list.groups.map((g) => [g.kind, g.items.length])).toEqual([['decision', 1]]);
+  });
+});
+
+describe('the workspace menu (Spec 2209, D5)', () => {
+  const report = () => decisionsReport([
+    decisionsWorkspace('shop-api', [stamped('main-1', HOUR, { kind: 'task' }), stamped('main-2', 2 * HOUR)]),
+    decisionsWorkspace('codev', [stamped('main-3', 3 * HOUR, { kind: 'operational' })]),
+    decisionsWorkspace('quiet', [stamped('main-4', HOUR, { currentRuling: 'approve', writable: false })]),
+  ]);
+
+  it('offers each workspace with something waiting, by name, with its count', () => {
+    expect(decisionsMenu(buildDecisionsList(report(), NOW))).toEqual([
+      { path: '/Users/dev/codev', name: 'codev', waiting: 1 },
+      { path: '/Users/dev/shop-api', name: 'shop-api', waiting: 2 },
+    ]);
+  });
+
+  it('is not offered when fewer than two workspaces have something waiting', () => {
+    expect(decisionsMenu(buildDecisionsList(decisionsReport([
+      decisionsWorkspace('codev', [stamped('main-1', HOUR), stamped('main-2', HOUR)]),
+      decisionsWorkspace('quiet', []),
+    ]), NOW))).toEqual([]);
+    expect(decisionsMenu(buildDecisionsList(decisionsReport([]), NOW))).toEqual([]);
+  });
+
+  it("narrows the rows and the groups to one workspace's, leaving the notes; none narrows nothing", () => {
+    const list = buildDecisionsList(decisionsReport([
+      ...report().workspaces,
+      decisionsWorkspace('broken', [], { open: null, reason: 'could not read it' }),
+    ]), NOW);
+    const narrowed = narrowDecisionsList(list, '/Users/dev/shop-api');
+    expect(narrowed.groups.map((g) => [g.heading, g.items.map((r) => r.item.id)])).toEqual([['Tasks', ['main-1']], ['Decisions', ['main-2']]]);
+    expect(narrowed.rows.map((r) => r.item.id)).toEqual(['main-1', 'main-2']);
+    expect(narrowed.notes).toEqual(list.notes);
+    expect(narrowed.notes).toHaveLength(1);
+    expect(narrowDecisionsList(list, null)).toBe(list);
   });
 });
 

@@ -9,7 +9,13 @@
  * laid over this Tower's own read alone ({@link withMachineThreads}), never over a peer's.
  */
 
-import { DECISIONS_API, type MachineDecisionsOpen, type MachineDecisionsReport, type MachineWorkspace } from '@cluesmith/codev-types';
+import {
+  DECISIONS_API,
+  type MachineDecisionsOpen,
+  type MachineDecisionsReport,
+  type MachineWorkspace,
+  type OverviewAttention,
+} from '@cluesmith/codev-types';
 import { DecisionsParseCache, type DecisionsFileRead } from './decisions/parse-cache.js';
 import { withThreads, type ThreadReader } from './decisions/thread.js';
 import { getInstances } from './tower-instances.js';
@@ -61,9 +67,22 @@ export function assertOneReadEach(reads: readonly DecisionsFileRead[], asked: nu
   }
 }
 
-/** Items still waiting on the person's word: those under `## Open` with nothing written below their `**Your word:**` line. */
+/**
+ * Items still waiting on the person's word: those under `## Open` with nothing written below their
+ * `**Your word:**` line, of every kind, an item with a fault included (Spec 2209: the one count).
+ */
 export function unruledCount(open: MachineDecisionsOpen): number {
   return open.items.filter((item) => item.currentRuling === '').length;
+}
+
+/**
+ * Spec 2209: the overview's `attention` for one workspace's read: the waiting count, 0 with no file,
+ * and null when the file cannot be read or whether there is one cannot be told, never a 0.
+ */
+export function overviewAttention(read: DecisionsFileRead): OverviewAttention | null {
+  if (read.open !== null) return { hasFile: true, waiting: unruledCount(read.open) };
+  if (read.hasFile === false) return { hasFile: false, waiting: 0 };
+  return null;
 }
 
 /** The machine report's decisions fields (R12) for one workspace's read. */
@@ -84,6 +103,14 @@ const towerDecisionsCache = new DecisionsParseCache();
  */
 export function towerRunningDecisions(runningPaths: readonly string[]): Promise<DecisionsFileRead[]> {
   return towerDecisionsCache.readMany(runningPaths, runningPaths);
+}
+
+/**
+ * Spec 2209: one running workspace's `attention`, for its overview, from the same parse cache as the
+ * machine reads: an unchanged file costs a stat, and is not read again.
+ */
+export async function towerWorkspaceAttention(workspacePath: string): Promise<OverviewAttention | null> {
+  return overviewAttention(await towerDecisionsCache.readOne(workspacePath));
 }
 
 /** Tower's workspaces and its parse cache, as the decisions read reads them. */

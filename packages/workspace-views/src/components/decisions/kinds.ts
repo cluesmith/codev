@@ -34,3 +34,39 @@ export function recommends(kind: DecisionKind | 'unknown'): boolean {
 
 /** The four, as the card names them when an item's kind is none of them. */
 export const KNOWN_KINDS = 'decision, task, information or operational';
+
+/**
+ * Spec 2209 (D5): the groups items fall into, in the order they are shown: what is wrong with the
+ * running system first, then what only the owner can do, then choices, then what is only to be
+ * read. An item of a kind the page does not know comes last, in a group of its own.
+ */
+const GROUPS: readonly { kind: DecisionKind | 'unknown'; heading: string }[] = [
+  { kind: 'operational', heading: 'Operational' },
+  { kind: 'task', heading: 'Tasks' },
+  { kind: 'decision', heading: 'Decisions' },
+  { kind: 'information', heading: 'Information' },
+  { kind: 'unknown', heading: 'Unknown kind' },
+];
+
+export interface KindGroup<T> {
+  kind: DecisionKind | 'unknown';
+  /** "Tasks". */
+  heading: string;
+  /** Its items, in the order given. */
+  items: T[];
+}
+
+/**
+ * `items` in their groups, in the groups' order, each keeping the order it was given in. An empty
+ * group is left out.
+ */
+export function groupByKind<T>(items: readonly T[], itemOf: (entry: T) => Pick<DecisionItem, 'kind'>): KindGroup<T>[] {
+  return GROUPS
+    .map(({ kind, heading }) => ({ kind, heading, items: items.filter((entry) => kindOf(itemOf(entry)) === kind) }))
+    .filter((group) => group.items.length > 0);
+}
+
+/** Whether an item waits on the owner: nothing written yet under its word line, whatever its kind (Spec 2209: the one count). */
+export function isWaiting(item: Pick<DecisionItem, 'currentRuling'>): boolean {
+  return item.currentRuling === '';
+}

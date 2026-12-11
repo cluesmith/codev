@@ -38,6 +38,7 @@
  *   so they stay local.
  */
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -77,6 +78,7 @@ import {
 test.describe.configure({ mode: 'serial' });
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../../../../');
+const AFX = path.resolve(import.meta.dirname, '../../../../bin/afx.js');
 const DECISIONS_FILE = 'codev/state/pending-decisions.md';
 const TOWER = 'machine-view-tower';
 /** The pane's script, bare or at its hashed URL (R19c): a glob would not match the query. */
@@ -115,13 +117,15 @@ interface FileItem {
   ago: number;
   question: string;
   body?: string;
+  /** Spec 2209: its `**Kind:**` line's kind; none, a decision. */
+  kind?: string;
 }
 
 /** A Decisions file holding `items` under `## Open`, newest first as the hub writes it. */
 function decisionsFile(items: FileItem[]): string {
   const open = [...items].sort((a, b) => a.ago - b.ago).map((item) => `### ${item.id} · ${stamp(item.ago)} · ${item.question}
 
-${item.body ?? `- **Problem:** ${item.question.toLowerCase()}`}
+${item.kind ? `**Kind:** ${item.kind}\n\n` : ''}${item.body ?? `- **Problem:** ${item.question.toLowerCase()}`}
 - **Recommendation (main):** approve.
 
 ${YOUR_WORD}
@@ -176,7 +180,7 @@ const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Comment'
 /** A card's questions and answers, one per entry (Spec 2209). */
 const threadEntries = (scope: Locator) => scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
 const hatch = (page: Page) => page.locator('#machine-hatch');
-/** One of the Overview's blocks, by the start of its heading ("Decisions · 3 open", "Workspaces · …", "Machine"). */
+/** One of the Overview's blocks, by the start of its heading ("Decisions · 3 waiting", "Workspaces · …", "Machine"). */
 const overviewBlock = (page: Page, heading: 'Decisions' | 'Harnesses' | 'Workspaces' | 'Machine') => panel(page, 'overview').getByRole('region', { name: new RegExp(`^${heading}\\b`) });
 /** A line of an Overview block, by its text. */
 const overviewLine = (block: Locator, text: string | RegExp) => block.getByRole('listitem').filter({ hasText: text }).getByRole('link');
@@ -542,15 +546,15 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await openTower(page);
     await showMachineViewTab(page, 'Decisions');
     await expect(decisionRefs(page)).toHaveText(['view-alpha › main-1', 'view-beta › main-1', 'view-alpha › main-2'], { timeout: 15_000 });
-    await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 3 open');
+    await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 3 waiting');
     await expect(machineViewTab(page, 'Decisions')).toHaveText('Decisions 3');
     for (const row of await decisionRows(page).all()) await expect(row).toContainText('main recommends approve');
     // Three rows: all start collapsed.
     await expect(decisionsSection(page).getByRole('article')).toHaveCount(0);
     // The workspaces' rows carry their counts.
     await showMachineViewTab(page, 'Workspaces');
-    await expect(workspaceRow(page, 'view-alpha')).toContainText('2 decisions');
-    await expect(workspaceRow(page, 'view-beta')).toContainText('1 decision');
+    await expect(workspaceRow(page, 'view-alpha')).toContainText('2 waiting on you');
+    await expect(workspaceRow(page, 'view-beta')).toContainText('1 waiting on you');
 
     // Beta's main-1 opens in place to the Decisions tab's own card and form.
     await showMachineViewTab(page, 'Decisions');
@@ -571,13 +575,13 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
 
     // It leaves the list without a reload; the file holds exactly the inserted lines.
     await expect(decisionRefs(page)).toHaveText(['view-alpha › main-1', 'view-alpha › main-2'], { timeout: 15_000 });
-    await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 2 open');
+    await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 2 waiting');
     expect(readDecisions(BETA)).toBe(withRuling(betaBefore, `### main-1 · `, `approve\n\n${text}\n`));
     expect(readDecisions(ALPHA)).toBe(alphaBefore);
     await expect(machineViewTab(page, 'Decisions')).toHaveText('Decisions 2');
     // Its workspace's row loses its chip.
     await showMachineViewTab(page, 'Workspaces');
-    await expect(workspaceRow(page, 'view-beta')).not.toContainText('decision');
+    await expect(workspaceRow(page, 'view-beta')).not.toContainText('waiting on you');
   });
 
   test("a refused ruling shows on the card and keeps the draft", async ({ page }) => {
@@ -914,7 +918,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
       'Stopped workspaces · 3',
     ]);
     await expect(treeRow(page, 'codev')).toContainText('2 architects · 8 builders');
-    await expect(treeRow(page, 'codev')).toContainText('2 decisions');
+    await expect(treeRow(page, 'codev')).toContainText('2 waiting on you');
     await expect(treeRow(page, 'docs-site')).toContainText('1 asking');
     await expect(treeRow(page, 'mobile-app')).toHaveAttribute('aria-expanded', 'false');
     await expect(treeRow(page, 'mobile-app')).toContainText('idle 2 d');
@@ -1236,7 +1240,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
       await openTower(page);
       // The page remembers the tab last shown (Machine, from the width before).
       await showMachineViewTab(page, 'Overview');
-      await expect(overviewBlock(page, 'Decisions')).toHaveAccessibleName('Decisions · 3 open', { timeout: 15_000 });
+      await expect(overviewBlock(page, 'Decisions')).toHaveAccessibleName('Decisions · 3 waiting', { timeout: 15_000 });
       await expect(overviewBlock(page, 'Workspaces')).toContainText('codev');
       await expect(overviewBlock(page, 'Machine')).toContainText('Machine details', { timeout: 15_000 });
       await shoot('overview', `overview-${width}.png`);
@@ -1340,10 +1344,10 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await expect(machineViewTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#machine-tabs [role="tab"]')).toHaveText(['Overview', 'Decisions 3', 'Workspaces 1 asking', 'Machine'], { timeout: 15_000 });
     // Spec 2093 R0: Machine, then Decisions, then Harnesses, then Workspaces.
-    await expect(panel(page, 'overview').getByRole('region')).toHaveText([/^Machine/, /^Decisions · 3 open/, /^Harnesses/, /^Workspaces · 4 running/]);
+    await expect(panel(page, 'overview').getByRole('region')).toHaveText([/^Machine/, /^Decisions · 3 waiting/, /^Harnesses/, /^Workspaces · 4 running/]);
 
     const decisions = overviewBlock(page, 'Decisions');
-    await expect(decisions).toHaveAccessibleName('Decisions · 3 open');
+    await expect(decisions).toHaveAccessibleName('Decisions · 3 waiting');
     await expect(decisions.getByRole('listitem')).toHaveCount(3);
     await expect(decisions.locator('.codev-machine-overview__ref')).toHaveText(['codev › review-7', 'shop-api › main-14', 'codev › main-96']);
     await expect(overviewLine(decisions, 'codev › review-7')).toContainText('Which of two caching designs for the overview read?');
@@ -1363,10 +1367,10 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
       // main and review; aspir-2045, air-2044, bugfix-2039, aspir-1990 and pir-1980 (under the
       // architect that is not running); main and air-2044 working. The finished spir-2010 and
       // bugfix-2001, and the exited aspir-2033, are left out.
-      /^codev.*2 decisions.*2 architects · 5 builders · 2 working18\.4M1 h 48 min$/,
+      /^codev.*2 waiting on you.*2 architects · 5 builders · 2 working18\.4M1 h 48 min$/,
       /^docs-site.*1 asking.*1 architect920K0 min$/,
       /^mobile-app.*1 architect00 min$/,
-      /^shop-api.*1 decision.*1 builder4\.1M36 min$/,
+      /^shop-api.*1 waiting on you.*1 builder4\.1M36 min$/,
     ], { timeout: 15_000 });
     await expect(table.locator('tfoot tr')).toHaveText(/^All23\.4M2 h 24 min$/);
     await expect(workspaces.locator('.codev-machine-overview__table-note')).toHaveText(
@@ -1401,7 +1405,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await page.setViewportSize({ width: 1280, height: 600 });
     await openTower(page);
     const decisions = overviewBlock(page, 'Decisions');
-    await expect(decisions).toHaveAccessibleName('Decisions · 8 open', { timeout: 15_000 });
+    await expect(decisions).toHaveAccessibleName('Decisions · 8 waiting', { timeout: 15_000 });
     await expect(decisions.locator('.codev-machine-overview__ref')).toHaveText([
       'shop-api › main-7', 'shop-api › main-6', 'shop-api › main-5', 'shop-api › main-4', 'shop-api › main-3',
     ]);
@@ -1508,7 +1512,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     // The decisions read (every 2 s on the Overview): none open, no number.
     fixture.decisions = { ...decisionsFixture(), workspaces: decisionsFixture().workspaces.map((ws) => ({ ...ws, open: { ...ws.open!, items: [] } })) };
     await expect(machineViewTab(page, 'Decisions')).toHaveText('Decisions', { timeout: 10_000 });
-    await expect(overviewBlock(page, 'Decisions')).toHaveAccessibleName('Decisions · 0 open');
+    await expect(overviewBlock(page, 'Decisions')).toHaveAccessibleName('Decisions · 0 waiting');
     await expect(overviewBlock(page, 'Decisions')).toContainText('No decisions are open.');
   });
 
@@ -1589,6 +1593,88 @@ test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () =>
       expect(readDecisions(ALPHA)).toBe(withRuling(file, `### ${id} · `, `check-first\n\n${draft}\n`));
     });
   }
+});
+
+test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
+  /** `afx machine decisions` against this run's Tower, with the page's key: what a person at the machine reads. */
+  async function afxMachineDecisions(page: Page): Promise<string> {
+    const key = await page.evaluate(() => localStorage.getItem('codev-tower-key') ?? '');
+    return execFileSync(process.execPath, [AFX, 'machine', 'decisions'], {
+      encoding: 'utf8',
+      env: { ...process.env, CODEV_TOWER_PORT: process.env.TOWER_TEST_PORT, CODEV_TOWER_KEY: key },
+    });
+  }
+
+  test('every place gives the same number: both tabs, the Overview, the workspace row, the overview the Cockpit reads, and afx machine decisions (S9)', async ({ page, context }) => {
+    writeDecisions(ALPHA, decisionsFile([
+      { id: 'main-31', ago: 3 * HOUR, question: 'Keep the cache warm overnight?' },
+      { id: 'main-32', ago: 2 * HOUR, question: 'Sign in to the forge again', kind: 'task' },
+      { id: 'main-33', ago: HOUR, question: 'The load test results', kind: 'information' },
+    ]));
+    // Ruled, not yet closed: listed in the file, counted nowhere.
+    writeDecisions(BETA, withRuling(
+      decisionsFile([{ id: 'main-34', ago: HOUR, question: 'Merge the beta fix?' }]),
+      '### main-34 · ',
+      'approve\n',
+    ));
+    await openTower(page);
+    await expect(machineViewTab(page, 'Decisions')).toHaveText('Decisions 3', { timeout: 15_000 });
+    await expect(overviewBlock(page, 'Decisions')).toHaveAccessibleName('Decisions · 3 waiting', { timeout: 15_000 });
+    await showMachineViewTab(page, 'Decisions');
+    await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 3 waiting');
+    await showMachineViewTab(page, 'Workspaces');
+    await expect(workspaceRow(page, 'view-alpha')).toContainText('3 waiting on you', { timeout: 15_000 });
+    await expect(workspaceRow(page, 'view-beta')).not.toContainText('waiting on you');
+
+    // The overview the Cockpit and the dashboard read.
+    for (const [workspace, attention] of [[ALPHA, { hasFile: true, waiting: 3 }], [BETA, { hasFile: true, waiting: 0 }]] as const) {
+      const overview = await keyedJson<{ attention?: unknown }>(page, `./workspace/${b64url(workspace)}/api/overview`);
+      expect(overview.json.attention).toEqual(attention);
+    }
+    const dashboard = await context.newPage();
+    await dashboard.goto(`/workspace/${b64url(ALPHA)}/`);
+    const decisionsTab = dashboard.getByRole('tab', { name: /^Decisions/ });
+    await expect(decisionsTab).toContainText('Decisions3', { timeout: 15_000 });
+    await expect(decisionsTab).toHaveAttribute('title', 'Decisions: 3 waiting on you');
+    await decisionsTab.click();
+    await expect(dashboard.locator('.decisions-count')).toHaveText('3 waiting');
+    await dashboard.close();
+
+    const printed = await afxMachineDecisions(page);
+    expect(printed).toContain(`  view-alpha: ${ALPHA} (3 waiting)`);
+    expect(printed).toContain(`  view-beta: ${BETA} (nothing waiting)`);
+  });
+
+  test('a new operational item comes above older items of other kinds; the workspace menu narrows the list, and a reload clears it (S10)', async ({ page }) => {
+    writeDecisions(ALPHA, decisionsFile([
+      { id: 'main-41', ago: 5 * HOUR, question: 'Keep the old export format?' },
+      { id: 'main-42', ago: 4 * HOUR, question: 'Approve the device code', kind: 'task' },
+    ]));
+    writeDecisions(BETA, decisionsFile([{ id: 'main-43', ago: 3 * HOUR, question: 'Read the weekly report', kind: 'information' }]));
+    await openTower(page);
+    await showMachineViewTab(page, 'Decisions');
+    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
+
+    // The newest item of all, and operational: it comes first, under its own heading.
+    writeDecisions(BETA, decisionsFile([
+      { id: 'main-43', ago: 3 * HOUR, question: 'Read the weekly report', kind: 'information' },
+      { id: 'main-44', ago: MIN, question: 'The nightly backup has failed twice', kind: 'operational' },
+    ]));
+    await expect(decisionRefs(page)).toHaveText(['view-beta › main-44', 'view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
+    await expect(decisionsSection(page).locator('.codev-machine-decisions__group-heading')).toHaveText(['Operational1', 'Tasks1', 'Decisions1', 'Information1']);
+
+    const menu = decisionsSection(page).getByRole('combobox', { name: 'Workspace' });
+    await menu.selectOption({ label: 'view-alpha (2)' });
+    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-42', 'view-alpha › main-41']);
+    // The tab and the heading still count everything waiting.
+    await expect(machineViewTab(page, 'Decisions')).toHaveText('Decisions 4');
+
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('codev-tower-key') !== null)).toBe(true);
+    await showMachineViewTab(page, 'Decisions');
+    await expect(decisionRefs(page)).toHaveText(['view-beta › main-44', 'view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
+    await expect(decisionsSection(page).getByRole('combobox', { name: 'Workspace' })).toHaveValue('');
+  });
 });
 
 /** Items asked about, as a Tower whose architects answer gives them: answered and waiting, answered, and held. */
