@@ -20,6 +20,8 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  CLAUDE_CLEAN,
+  drawCleanClaude,
   freeLoopbackPorts,
   makeWorkspace,
   runCli,
@@ -164,6 +166,26 @@ describe('Spec 1967 phase 2: two Towers against the stand-in relay', () => {
     // The other Tower was not touched.
     expect(relay.sessionsOpened(towers.b.towerId)).toBe(1);
   }, 120_000);
+
+  it('draws a screen intact on a program that has not put its terminal in raw mode yet (#2219)', async () => {
+    const created = await towers.b.json<{ id: string }>('POST', '/api/terminals', {
+      command: '/bin/sh',
+      args: ['-c', 'sleep 1; stty raw -echo; exec cat'],
+      cwd: towers.root,
+      cols: 80,
+      rows: 24,
+    });
+    expect(created.status).toBe(201);
+    const terminal = `/api/terminals/${created.body.id}`;
+    try {
+      await drawCleanClaude(towers.b, created.body.id);
+      const output = await towers.b.json<{ lines: string[] }>('GET', `${terminal}/output?lines=10000`);
+      // Trimmed: Tower does not report the newline the output ends with.
+      expect(output.body.lines.join('\n')).toContain(CLAUDE_CLEAN.trimEnd());
+    } finally {
+      await towers.b.json('DELETE', terminal);
+    }
+  }, 60_000);
 
   it('stops both Towers leaving no process, socket or directory behind', async () => {
     const report = await towers.stop();

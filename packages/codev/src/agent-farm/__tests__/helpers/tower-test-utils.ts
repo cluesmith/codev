@@ -6,15 +6,17 @@
 
 import { spawn, execFileSync, ChildProcess } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
-import net from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import Database from 'better-sqlite3';
 import { ensureLocalKey } from '@cluesmith/codev-core/auth';
-import { terminalWsProtocols } from '@cluesmith/codev-types';
+import { TOWER_KEY_HEADER, terminalWsProtocols } from '@cluesmith/codev-types';
 import { socketTempRoot } from './socket-temp-root.js';
 
 const TOWER_START_TIMEOUT = 15_000;
+/** Past the 20 s a Tower holds a request while it boots, after which it answers 503 itself. */
+const TOWER_KEY_CHECK_TIMEOUT = 30_000;
 
 /**
  * WebSocket subprotocols carrying the shared local key, for authenticated
@@ -100,31 +102,26 @@ export async function waitForPort(port: number, timeoutMs: number): Promise<bool
 }
 
 /**
- * Wait for a port to start listening, retrying as tightly as the event loop
- * allows.
- *
- * Issue #1261: waitForPort's 200ms cadence usually lands well after Tower's
- * boot sequence finishes, which is why the startup-window race stayed
- * invisible to the test suite. Tests that need to hit the instant of the bind
- * — before anything else has had a chance to run — use this instead.
+ * `count` distinct loopback ports the OS reports free: each is bound to port 0 and all are
+ * held open together before any is released, so one call never returns a port twice, and
+ * two test files starting at once never both probe the same fixed range (#2219). A port can
+ * still be taken in the moment before its Tower binds it; `startTower` then fails loudly.
  */
-export async function waitForPortImmediate(port: number, timeoutMs: number): Promise<boolean> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (await isPortListening(port)) return true;
+export async function freeLoopbackPorts(count: number): Promise<number[]> {
+  const servers: net.Server[] = [];
+  try {
+    for (let i = 0; i < count; i++) {
+      const server = net.createServer();
+      servers.push(server);
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => resolve());
+      });
+    }
+    return servers.map((server) => (server.address() as AddressInfo).port);
+  } finally {
+    await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
   }
-  return false;
-}
-
-/**
- * Find an available port starting from the given port
- */
-async function findAvailablePort(startPort: number): Promise<number> {
-  for (let port = startPort; port < startPort + 100; port++) {
-    const inUse = await isPortListening(port);
-    if (!inUse) return port;
-  }
-  throw new Error(`No available port found starting from ${startPort}`);
 }
 
 /**
@@ -189,28 +186,80 @@ function registerForCleanup(dir: string): void {
 
 export interface StartTowerOptions {
   /**
-   * Return the moment the port accepts a connection rather than on the next
-   * 200ms poll tick. Issue #1261 tests need to race the bind itself.
+   * Return once the Tower holds its port, without the key check: a booting Tower holds
+   * that request until it is ready, and Issue #1261 tests need to race the bind itself.
    */
   returnAtBind?: boolean;
   /**
    * Every chunk Tower writes, from its first, on either stream. A listener attached once this
-   * returns misses what Tower wrote while booting: stderr (every ERROR line) is already flowing
-   * into the start's own capture by then.
+   * returns misses what Tower wrote while booting: both are already flowing into the start's own
+   * capture by then.
    */
   onOutput?: (chunk: string) => void;
 }
 
+/** How a process ended, or `null` while it runs. */
+export function exitOf(proc: ChildProcess): string | null {
+  if (proc.signalCode !== null) return `signal ${proc.signalCode}`;
+  if (proc.exitCode !== null) return `code ${proc.exitCode}`;
+  return null;
+}
+
 /**
- * Start the tower server for testing.
+ * Until the Tower process says it holds `port`. Something answering there is no proof: a Tower
+ * that loses the bind to another process exits (Tower has no handler for EADDRINUSE), and what
+ * answers is the other process, often another test file's Tower (#2219). So this waits for the
+ * line this process prints once it holds the port (`tower-server.ts`), and throws, naming the
+ * port, if the process exits first or never prints it.
+ */
+async function boundByItsOwnProcess(proc: ChildProcess, port: number, output: () => string): Promise<void> {
+  const listening = new RegExp(`Tower server listening at http://\\S+:${port}(?!\\d)`);
+  const deadline = Date.now() + TOWER_START_TIMEOUT;
+  while (!listening.test(output())) {
+    const exit = exitOf(proc);
+    if (exit !== null) {
+      throw new Error(
+        `The Tower process started for port ${port} exited (${exit}) before it was listening; if anything answers on ` +
+          `port ${port}, it is not this test's Tower. Output: ${output().slice(-2_000)}`,
+      );
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `The Tower process started for port ${port} did not say it was listening there in ${TOWER_START_TIMEOUT} ms. ` +
+          `Output: ${output().slice(-2_000)}`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+/** Throws unless the Tower answering on `port` accepts `key`, the key of the Tower started there (#2219). */
+async function confirmTowerTakesKey(port: number, key: string): Promise<void> {
+  const res = await fetch(`http://127.0.0.1:${port}/api/terminals`, {
+    headers: { [TOWER_KEY_HEADER]: key },
+    signal: AbortSignal.timeout(TOWER_KEY_CHECK_TIMEOUT),
+  });
+  const body = await res.text();
+  if (res.status === 401) {
+    throw new Error(`The Tower answering on port ${port} refused the key of the Tower this test started there: it is another Tower`);
+  }
+  if (!res.ok) throw new Error(`The Tower started on port ${port} answered its own key with HTTP ${res.status}: ${body}`);
+}
+
+/**
+ * Start the tower server for testing, on a port the OS gives as free unless one is named.
  * Creates an isolated socket directory for shellper sessions (Spec 0116).
+ *
+ * Returns only once the Tower a test would reach is the one started here: its own process holds
+ * the port, and it accepts its own key (#2219). Anything else throws, saying which; nothing
+ * retries on another port, so a clash shows.
  */
 export async function startTower(
   port?: number,
   extraEnv?: Record<string, string>,
   opts?: StartTowerOptions,
 ): Promise<TowerHandle> {
-  const actualPort = port ?? (await findAvailablePort(14100));
+  const actualPort = port ?? (await freeLoopbackPorts(1))[0];
 
   // Spec 0116: Create isolated socket dir so tests don't pollute ~/.codev/run/
   // (under a root short enough for Unix sockets on POSIX; see socketTempRoot).
@@ -219,42 +268,33 @@ export async function startTower(
   // #1515: isolate the agent-farm dir too, not just the DB name and sockets.
   const agentFarmDir = createIsolatedAgentFarmDir();
 
+  const env = {
+    ...process.env,
+    NODE_ENV: 'test',
+    AF_TEST_DB: `test-${actualPort}.db`,
+    SHELLPER_SOCKET_DIR: socketDir,
+    CODEV_AGENT_FARM_DIR: agentFarmDir,
+    // Spec 2041: a test Tower never starts a real-harness Machine Manager. A test that wants one
+    // sets this to '' in `extraEnv` and gives a stub in CODEV_TOWER_MACHINE_MANAGER_COMMAND.
+    CODEV_TOWER_MACHINE_MANAGER: 'off',
+    ...extraEnv,
+  };
   const proc = spawn('node', [TOWER_SERVER_PATH, String(actualPort)], {
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: false,
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      AF_TEST_DB: `test-${actualPort}.db`,
-      SHELLPER_SOCKET_DIR: socketDir,
-      CODEV_AGENT_FARM_DIR: agentFarmDir,
-      // Spec 2041: a test Tower never starts a real-harness Machine Manager. A test that wants one
-      // sets this to '' in `extraEnv` and gives a stub in CODEV_TOWER_MACHINE_MANAGER_COMMAND.
-      CODEV_TOWER_MACHINE_MANAGER: 'off',
-      ...extraEnv,
-    },
+    env,
   });
 
-  // Capture output for debugging
-  let stderr = '';
-  proc.stderr?.on('data', (d) => (stderr += d.toString()));
-  const onOutput = opts?.onOutput;
-  if (onOutput) {
-    for (const stream of [proc.stdout, proc.stderr]) stream?.on('data', (d: Buffer) => onOutput(d.toString('utf8')));
+  let output = '';
+  for (const stream of [proc.stdout, proc.stderr]) {
+    stream?.on('data', (d: Buffer) => {
+      const chunk = d.toString('utf8');
+      output += chunk;
+      opts?.onOutput?.(chunk);
+    });
   }
 
-  // Wait for tower to start
-  const started = opts?.returnAtBind
-    ? await waitForPortImmediate(actualPort, TOWER_START_TIMEOUT)
-    : await waitForPort(actualPort, TOWER_START_TIMEOUT);
-  if (!started) {
-    proc.kill();
-    try { rmSync(socketDir, { recursive: true, force: true }); } catch { /* ignore */ }
-    removeIsolatedAgentFarmDir(agentFarmDir);
-    throw new Error(`Tower failed to start on port ${actualPort}. stderr: ${stderr}`);
-  }
-
-  return {
+  const handle: TowerHandle = {
     port: actualPort,
     process: proc,
     socketDir,
@@ -273,6 +313,17 @@ export async function startTower(
       removeIsolatedAgentFarmDir(agentFarmDir);
     },
   };
+
+  try {
+    await boundByItsOwnProcess(proc, actualPort, () => output);
+    if (!opts?.returnAtBind) {
+      await confirmTowerTakesKey(actualPort, readFileSync(join(env.CODEV_AGENT_FARM_DIR, 'local-key'), 'utf-8').trim());
+    }
+  } catch (err) {
+    await handle.stop();
+    throw err;
+  }
+  return handle;
 }
 
 /**
