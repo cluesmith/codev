@@ -6,8 +6,8 @@ A person writes named profiles (a command and its harness) into config once. The
 builder or an architect on one with `--profile <name>`, or on a one-off with `--cmd` and
 `--harness`. Every agent records what it was started on, and every relaunch runs that record,
 never current config. `afx status`, VS Code and the dashboard show each agent's profile. The work
-shipped in eight plan phases and one fix commit at review, which closes two gaps found by
-rereading the spec. The owner's done-when ran on stand-in programs on a scratch Tower; the owner
+shipped in eight plan phases and two fix commits at review: one from rereading the spec, one from
+the PR consultation. The owner's done-when ran on stand-in programs on a scratch Tower; the owner
 runs it with the real programs at verify.
 
 ## Spec Compliance
@@ -135,12 +135,14 @@ runs it with the real programs at verify.
      fix, a `default` with a custom `shell.builderHarness` and a script running `claude` would have
      lost refresh, and `env X=1 codex` would have lost mail delivery. A recorded profile still reads
      its record first. Eleven tests added, ten mutations each caught.
+- **PR consultation fix:** the points marked Addressed under *Review Phase* below that changed code.
+  A resume that names a profile is now checked after its worktree is found, instead of before
+  dispatch; nothing is created or changed before either point.
 
 ## Consultation Feedback
 
 Two lanes ran (this workspace's `porch.consultation` is codex and claude; there is no Gemini lane).
-Per-phase reviews were off, so there were no implement-phase consultations. The PR review follows
-this document.
+Per-phase reviews were off, so there were no implement-phase consultations.
 
 ### Specify Phase (Round 1)
 
@@ -180,6 +182,20 @@ this document.
 - **Concern**: where the record tier sits in `resolveAgentProfile`. → **Addressed**: after the running command and its #1475 guard.
 - **Concern**: where the `--architect-cmd` refusal reads the flag. → **Addressed**: `program.opts()`.
 - **Concern**: per-layer validation fails unrelated commands. → **N/A**: the `harness` block's existing fail-fast contract, stated.
+
+### Review Phase (PR, Round 1)
+
+#### Codex (REQUEST_CHANGES)
+- **Concern**: `afx spawn N --resume --profile` looks up a relative program from the workspace, not the resumed worktree where it runs. → **Addressed**: a resume's launch is resolved once its worktree is known, and looked up there.
+- **Concern**: `afx workspace start --profile` on a new directory adopts and registers it before checking the profile. → **Addressed**: the choice is checked first; a refusal leaves no adoption files and no row.
+
+#### Claude (APPROVE)
+- **Concern**: a fresh spawn looks up a relative program from the workspace, but the builder runs in its worktree. → **N/A**: the worktree does not exist yet, as the reviewer says; `resolveBuilderLaunch`'s comment now states it.
+- **Concern**: step h tells a one-off to fix "the profile's command". → **Addressed**: it names `--cmd`.
+- **Concern**: the status Profile column is 18 wide and a profile name may be 32 characters. → **Addressed**: the column is as wide as its longest profile.
+- **Concern**: the person's flag with no profile or `--cmd` is ignored without a word. → **N/A**: harmless, as the reviewer says; it changes nothing that starts.
+- **Concern**: `expandEnvVars` on a `--builder-cmd`; migration v28 against #2172; `unrecorded` shown for every older agent. → **N/A**: the documented deviation, the agreed renumber rule, and R6/R7 as written.
+- **Concern**: the test evidence names an older commit, and CI does not run the new e2e and Playwright suites. → **Addressed**: the suites were rerun by hand on the fix commit, which the PR names.
 
 ## Lessons Learned
 

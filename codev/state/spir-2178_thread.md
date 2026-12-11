@@ -319,3 +319,14 @@ and found three gaps, fixed in c83ac70b8 with eleven tests (ten mutations, each 
 
 Review file written; arch.md gains "Agent launch records and profiles" (cold; arch-critical is at
 its cap), five lessons to lessons-learned.md (cold).
+
+PR #2216 opened. The PR consultation: codex REQUEST_CHANGES (two points, both held), claude APPROVE.
+Fixed in 05953dcf7, with tests and five mutations each caught:
+
+- `afx spawn N --resume --profile` looked up a relative program from the workspace; a resume's
+  choice is now resolved once its worktree is known, and looked up there.
+- `afx workspace start --profile` adopted and registered a new directory before refusing a bad
+  profile; the choice is now checked first.
+- Two of claude's nits: step h's words for a one-off, and `afx status`'s Profile column width.
+
+Rerun on 05953dcf7: unit 15,085 passed, e2e 10/10, Playwright 4/4.
