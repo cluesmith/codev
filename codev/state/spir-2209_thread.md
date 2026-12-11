@@ -83,3 +83,22 @@ From the architect since the plan:
   main first keeps 30; the other takes 31 at its last merge of main. Settle it then and say which.
 - PR #2223 (test Towers' ports, issue #2219) is merged here, so a 401 or refused connection in a
   Tower e2e setup is now a real failure.
+
+## 2026-12-11 · step 1 passed porch's check; main merged again
+
+The first check failed four tests. Two pinned what had changed: the database step (29 to 30) and
+the time on a pasted entry (it now carries its instant). Two ran out their 5-second limit while the
+machine's load was 18 to 50 (`bugfix-1455-pr-create-concept`, gitea's 200-shaped answer;
+`forge-jira-preset`, auth-status). Both pass alone; they go in the PR as slow under load.
+
+Merged origin/main at 938f09887: the terminal-size work (PR #2213) and the fix that stops tests
+signalling processes they did not start (PR #2222). Main is still at database step 29, so this
+branch keeps 30. With PR #2222 in, the two test files I was told to leave out are safe to run.
+
+From the architect: message only at a gate, at a blocker that needs a word, or at completion; notes
+like these and flaky tests go in the PR body.
+
+Step 2 so far: the box and the thread on both pages and in VS Code (committed, unit tests pass); a
+held question says why in words ("main is not running"). The browser tests for it are written and
+committed, not yet run. Step 3's kinds are committed too, ahead of step 2's browser run, since the
+two touch different files.
