@@ -1,17 +1,32 @@
 id: '2225'
 title: machine-page-open-a-shell-on-t
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: machine_scope_rows
+    title: Machine-scope shell rows, told apart by every reader
+    status: in_progress
+  - id: shells_in_tower
+    title: 'Machine shells in Tower: open, list, reconnect, close'
+    status: pending
+  - id: left_pane_strip
+    title: The strip of terminals in the machine page's left pane
+    status: pending
+  - id: browser_proof_and_docs
+    title: Browser proof at both widths, documentation, CI runs
+    status: pending
+current_plan_phase: machine_scope_rows
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-11T15:20:00.425Z'
-updated_at: '2026-12-11T15:42:50.411Z'
+updated_at: '2026-12-11T15:49:32.507Z'
+context_refreshes:
+  - boundary: enter:implement
+    at: '2026-12-11T15:49:32.278Z'
