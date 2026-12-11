@@ -83,3 +83,46 @@ before touching `tower-terminals.ts`.
 - Database step is still 30: the Attention tab's step has not reached main.
 - The #2199 test's Machine Manager row said `type: 'shell'`, which only the old CHECK made
   harmless; it says `'machine-manager'` now.
+
+## Phase 2: machine shells in Tower (2026-12-11)
+
+Two commits, one plan phase (the deviation the state file recorded): the module, types and wiring;
+then the routes, with the adjacent `CODEV_TOWER_PORT` fix for workspace shells.
+
+- `servers/machine-shells.ts` holds every machine shell's terminal, session process and record under
+  one id, and runs open, close, rename and each reconnect one at a time.
+- A record goes only on the program's exit (the session manager's `session-exit`), a session process
+  provably gone or refusing its identity at reconnect, or a Close. A lost connection makes the shell
+  `unreachable` with the reason, retried at most every 30 seconds when listed; Tower stopping deletes
+  nothing.
+- Close on a connected shell goes through `stopTerminal` (whole tree); a shell Tower cannot connect
+  to is refused as UNREACHABLE, and Close signals no recorded pid. The one sentence saying so is
+  where Close chooses.
+- `DELETE /api/terminals/<id>` on a machine shell goes to the same Close, so no route drops the record
+  of a shell still running; `PATCH .../rename` renames among machine shells, keeping the number.
+- The terminal list and the list Codev Cloud is sent leave machine shells out; no read another Tower
+  makes names them (`PEER_READ_NAMES` unchanged).
+- Adjacent fix: a workspace shell was never told its Tower's port, so `afx` inside one on a Tower not
+  on 4100 reached the wrong Tower. Both ways it starts now set `CODEV_TOWER_PORT`.
+- Phase 1's reconcile test asserted the "Keeping N machine shell rows" log that this phase replaces;
+  it now asserts the hand-off to the machine shells, and that either owner's reconcile throwing
+  leaves the other its rows.
+- Tests for the three readers the plan marked "None; test" that need a machine shell in memory: the
+  session log sweep keeps an open shell's log (its id is among the terminals Tower holds); a machine
+  shell on claude's sign-in screen (claude run by hand in it) has no screen profile and is never
+  restarted; owner time counts a machine shell's input for no workspace.
+- End-to-end, on a scratch Tower with `/bin/sh` (9 tests): open, `pwd` is the home, the environment
+  printed by the shell; a second; nothing workspace-shaped, and the sources of another Tower's three
+  reads hold neither ids nor names; a Tower restart keeps both (same ids, processes, screens) and the
+  Machine Manager; restarting the Machine Manager leaves them; exit while running, exit while Tower is
+  stopped and a killed session process all leave no record; `afx rename` (the built CLI) inside one
+  reaches this Tower; Close ends a background child too, and a second Close is NOT_FOUND; no key, a
+  wrong key and a bad Host answer exactly as the workspace shell route does, and the tunnel's marker
+  with the key is accepted.
+- Deviation: the e2e does not reach the terminal limit. Tower's limit is fixed at 100 with no
+  override, so reaching it would start 100 shells on the machine. The limit's refusal is covered by
+  the module test (a real terminal manager at a small limit) and the route test (503, the sentence).
+- The e2e's first two runs failed on the test itself: `/bin/sh` here is bash, whose history expansion
+  read `!"` in the typed line as a history event. The line now ends with `$!`.
+- An exited shell's session process stays until the next start's orphan sweep, as every exited
+  shell's does (the session manager unlinks its socket; #905, #1198). Not changed here.

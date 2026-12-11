@@ -18,6 +18,7 @@ import { FakeSessionManager, fakeClient } from './helpers/spec-2225-fake-session
 import { isClaudeSessionMarker, ARCHITECT_WORKSPACE_ENV, BUILDER_WORKTREE_ENV, TOWER_PORT_ENV } from '../../lib/agent-env.js';
 import { MACHINE_MANAGER_ENV, RETIRED_MACHINE_MANAGER_ENV } from '../utils/machine-manager-identity.js';
 import { SHELLPER_CLOSE_GRACE_MS } from '../../terminal/pty-session.js';
+import { sweepSessionLogs } from '../servers/session-log-sweep.js';
 
 const holder = vi.hoisted(() => ({
   db: null as unknown as import('better-sqlite3').Database,
@@ -155,6 +156,23 @@ describe('Spec 2225 — opening a machine shell', () => {
     expect(await listMachineShells()).toEqual([shell]);
     expect(isMachineShellTerminal(shell.id)).toBe(true);
     expect(isMachineShellRow(shell.id)).toBe(true);
+  });
+
+  it("the session log sweep keeps an open shell's log: its id is among the terminals Tower holds", async () => {
+    const shell = await openMachineShell();
+    const logDir = path.join(root, 'logs');
+    fs.mkdirSync(logDir);
+    const aged = (Date.now() - 30 * 24 * 60 * 60_000) / 1000;
+    for (const name of [`${shell.id}.log`, 'gone-terminal.log']) {
+      fs.writeFileSync(path.join(logDir, name), 'x');
+      fs.utimesSync(path.join(logDir, name), aged, aged);
+    }
+
+    // As Tower's own sweep is called (`tower-server.ts`).
+    const result = sweepSessionLogs({ logDir, retentionMs: 24 * 60 * 60_000, activeSessionIds: holder.manager.listSessions().map((s) => s.id) });
+
+    expect(result).toMatchObject({ deleted: 1, skippedActive: 1 });
+    expect(fs.readdirSync(logDir)).toEqual([`${shell.id}.log`]);
   });
 
   it('numbers each new shell one past the highest listed, and reuses a number that has gone', async () => {
