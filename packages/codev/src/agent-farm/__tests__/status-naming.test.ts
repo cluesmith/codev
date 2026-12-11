@@ -233,12 +233,13 @@ describe('afx status — Spec 786 Phase 5 architect enumeration', () => {
       // The "Tower not running" note is emitted.
       const lines = mockLoggerInfo.mock.calls.map(c => String(c[0]));
       expect(lines.some(l => l.includes('Tower not running'))).toBe(true);
-      // Both architects listed with what they were started on (these rows carry no record). Spec
+      // Both architects listed; these rows carry no record, so no profile shows (Issue #2229). Spec
       // 2178 (R9): never the stored command, whose arguments may carry anything.
-      const mainLine = lines.find(l => l.includes('main') && l.includes('unrecorded'));
+      const mainLine = lines.find(l => l.includes('main') && l.includes('started='));
       expect(mainLine).toBeDefined();
-      const obLine = lines.find(l => l.includes('ob-refine') && l.includes('unrecorded'));
+      const obLine = lines.find(l => l.includes('ob-refine') && l.includes('started='));
       expect(obLine).toBeDefined();
+      expect(lines.some(l => l.includes('unrecorded'))).toBe(false);
       expect(lines.some(l => l.includes('--resume'))).toBe(false);
     });
 
