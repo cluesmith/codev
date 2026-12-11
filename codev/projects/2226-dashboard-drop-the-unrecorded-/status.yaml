@@ -1,0 +1,14 @@
+id: '2226'
+title: dashboard-drop-the-unrecorded-
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-11T15:27:03.682Z'
+updated_at: '2026-12-11T15:27:03.774Z'
