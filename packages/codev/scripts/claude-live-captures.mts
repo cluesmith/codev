@@ -65,6 +65,7 @@ import {
   type RecordedBlock,
   type StateEvent,
 } from './lib/claude-session.mts';
+import { findSensitive, planWords, replaceAccount, scrubFrames, tokens, type Sensitive } from './lib/capture-scrub.mts';
 
 const { Terminal } = xtermHeadless;
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -172,19 +173,6 @@ const log = (...parts: unknown[]) => console.log(`[${((Date.now() - t0) / 1000).
 
 // ---------------------------------------------------------------- the values never to save
 
-interface Sensitive {
-  /** Category → values (never printed). */
-  values: Map<string, string[]>;
-  /** Values replaced by placeholders before the scan: what Claude Code's start screen shows of the account. */
-  replaced: string[];
-}
-
-const STOPWORDS = new Set(['organization', 'organisation', 'personal', 'team', 'inc', 'llc', 'ltd', 'the', 'and', 'account']);
-
-function tokens(value: string): string[] {
-  return value.split(/[\s'’.,@]+/).filter(token => token.length >= 4 && !STOPWORDS.has(token.toLowerCase()));
-}
-
 function tryRun(command: string, args: string[], cwd?: string): string {
   try {
     return execFileSync(command, args, { encoding: 'utf8', cwd, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -230,66 +218,6 @@ function gatherSensitive(): Sensitive {
   }
   replaced.sort((a, b) => b.length - a.length);
   return { values, replaced };
-}
-
-const EMAIL_SHAPED = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*/;
-const HOME_PATH = /\/(?:Users|home)\//;
-
-/**
- * Between two words of a value: spaces, and any control sequences Claude Code draws between them (the
- * cursor-forward a serialized screen writes for a space, a colour change, a cursor move at a redraw).
- */
-const WORD_GAP = '(?:(?: |\\x1b\\[[0-9;?]*[A-Za-z])+)';
-const WORD_GAP_SPLIT = /((?: |\x1b\[[0-9;?]*[A-Za-z])+)/;
-
-/**
- * Spec 2141: what Claude Code says about the account's usage (the plan's limit, its reset time and time
- * zone, paying from usage credits): an account fact, replaced like the account's own values.
- */
-const USAGE_NOTICES: readonly RegExp[] = [
-  new RegExp(`(?:You[’']re${WORD_GAP}now${WORD_GAP}using|You${WORD_GAP}are${WORD_GAP}now${WORD_GAP}using|Now${WORD_GAP}using)${WORD_GAP}usage${WORD_GAP}credits`, 'g'),
-  new RegExp(`Your${WORD_GAP}(?:weekly|daily|session|\\d+-hour)${WORD_GAP}limit${WORD_GAP}resets(?:(?: |\\x1b\\[\\d*C)+[^\\s\\x1b·]+){0,2}`, 'g'),
-];
-/** Any trace of those notices, truncated ones included: a capture holding one is not saved. */
-const USAGE_WORDS = /usage cred|limit res|weekly limit|usage credits/i;
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/** Each word of a match replaced by as many `x` as it has characters; the gaps between them kept. */
-function placeholder(match: string): string {
-  return match.split(WORD_GAP_SPLIT).map((part, i) => (i % 2 === 1 ? part : 'x'.repeat([...part].length))).join('');
-}
-
-/**
- * Same-length placeholders for the account's values, and any of their truncations Claude Code ends
- * with `…`. A value's words may be separated by a space or, in a serialized screen, by a cursor-forward.
- */
-function replaceAccount(text: string, sensitive: Sensitive): string {
-  let out = text;
-  for (const notice of USAGE_NOTICES) out = out.replace(notice, placeholder);
-  for (const value of sensitive.replaced) {
-    const chars = [...value];
-    const pattern = (head: string) => head.split(' ').map(escapeRegExp).join(WORD_GAP);
-    out = out.replace(new RegExp(pattern(value), 'g'), placeholder);
-    for (let k = chars.length - 1; k >= 4; k -= 1) {
-      out = out.replace(new RegExp(`${pattern(chars.slice(0, k).join(''))}…`, 'g'), match => `${placeholder(match.slice(0, -1))}…`);
-    }
-  }
-  return out;
-}
-
-/** The categories found in `text` (never the values). */
-function findSensitive(text: string, sensitive: Sensitive): string[] {
-  const hits: string[] = [];
-  for (const [category, values] of sensitive.values) {
-    if (values.some(value => text.includes(value))) hits.push(category);
-  }
-  if (EMAIL_SHAPED.test(text)) hits.push('e-mail-shaped string');
-  if (USAGE_WORDS.test(text)) hits.push('a usage notice');
-  if (HOME_PATH.test(text)) hits.push('home-directory path');
-  return hits;
 }
 
 /** A screen for the console when the run stops: any row with something to keep private is hidden. */
@@ -493,15 +421,8 @@ function prepare(capture: Capture, sensitive: Sensitive, version: string | undef
   const prelude = replaceAccount(capture.prelude.snapshot, sensitive);
   // Replaced over the whole output, then cut back at the frames' own ends: a value can be split between
   // two frames. Every replacement keeps its text's length, so the cuts still fall where they did.
-  const whole = capture.frames.map(frame => frame.d).join('');
-  const replaced = replaceAccount(whole, sensitive);
-  if (replaced.length !== whole.length) throw new Error('a replacement changed the output\'s length; nothing saved');
-  let offset = 0;
-  const frames = capture.frames.map(frame => {
-    const d = replaced.slice(offset, offset + frame.d.length);
-    offset += frame.d.length;
-    return { t: at(frame.t), d };
-  });
+  const scrubbed = scrubFrames(capture.frames.map(frame => frame.d), sensitive);
+  const frames = capture.frames.map((frame, i) => ({ t: at(frame.t), d: scrubbed[i] }));
   const blocks = capture.blocks.map(block => ({ ...block, t: at(block.t), ...(block.text === undefined ? {} : { text: replaceAccount(block.text, sensitive) }) }));
   const lines = [
     JSON.stringify({ kind: 'header', format: 1, cols: scenario.cols, rows: scenario.rows }),
@@ -580,9 +501,7 @@ async function main(): Promise<void> {
         for (const row of rows) {
           const plan = /\b(?:Haiku|Sonnet|Opus|Fable)\b[^·]*·\s*(.+?)\s*$/.exec(row)?.[1];
           if (plan !== undefined && plan.length >= 3) {
-            // The plan's own words too (not "Claude", which is everywhere): a narrow redraw can wrap the
-            // plan's name over two rows (Spec 2141's 40-column captures).
-            const words = tokens(plan).filter(word => !/^claude$/i.test(word));
+            const words = planWords(plan);
             sensitive.replaced.push(plan, ...words);
             sensitive.replaced.sort((a, b) => b.length - a.length);
             sensitive.values.set('account', [...(sensitive.values.get('account') ?? []), plan, ...words]);

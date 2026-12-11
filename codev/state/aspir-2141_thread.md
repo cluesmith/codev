@@ -45,3 +45,20 @@
   as raw input. The new frames are dispatched outside that `try`, with a test.
 - Holding for the owner's word on the plan and the architect's word on phase 1's session. `porch done`
   for the plan waits for that word, so porch does not move to implement.
+
+## 2026-12-11: phase 1, the measurement (on the architect's word, while the plan is with the owner)
+
+- Script 1 (the measurement, `--dangerously-skip-permissions`) stopped at start-up on Claude Code's
+  bypass-permissions warning: the scratch run leaves the owner's user settings out, and those carry
+  `skipDangerousModePermissionPrompt`. No key sent. The architect's word: the same key in the scratch
+  workspace's own settings (done in `measure.mts`), not yet rerun.
+- Script 2 (five captures) ran its 5 turns but saved nothing: its privacy scan found the account's plan
+  name in a 40-column redraw of the start banner. The guard worked.
+- During it Claude Code showed "You're now using usage credits · Your weekly limit resets …": every
+  turn is paid from usage credits. Both scripts are held until the owner decides (decision main-236).
+- Fixed without running Claude Code: the scrubber is its own module (`scripts/lib/capture-scrub.mts`)
+  with tests over invented bytes. It replaces values across frame boundaries, across colour and cursor
+  sequences, a plan's words on their own, and the usage notices (time and zone included, also when cut
+  short with …). Anything it cannot replace is still found in the drawn rows, and nothing is saved.
+- Left behind: two folder-trust entries in `~/.claude.json` (`/private/tmp/c2136-14341/sample-project`,
+  `/private/tmp/c2136-14342/sample-project`), untouched.
