@@ -32,6 +32,7 @@ import {
   type ParsedFrame,
   type WelcomeMessage,
   type ExitMessage,
+  type GapMessage,
   type SpawnMessage,
 } from './shellper-protocol.js';
 
@@ -223,6 +224,9 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
   // in the REPLAY (snapshotted at HELLO) and the shellper never resends it.
   private heldData: Buffer[] | null = [];
   private heldBytes = 0;
+  // Issue #2234: output lost while DATA was held (a GAP frame, or the oldest held frames trimmed
+  // past the bound), emitted as one 'gap' after the held DATA is handed over.
+  private heldGap: GapMessage | null = null;
 
   constructor(
     private readonly socketPath: string,
@@ -246,8 +250,15 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
     held.push(payload);
     this.heldBytes += payload.length;
     while (this.heldBytes > HELD_DATA_MAX_BYTES) {
-      this.heldBytes -= held.shift()!.length;
+      const trimmed = held.shift()!;
+      this.heldBytes -= trimmed.length;
+      this.noteHeldGap({ droppedBytes: trimmed.length, droppedFrames: 1 });
     }
+  }
+
+  private noteHeldGap(gap: GapMessage): void {
+    const before = this.heldGap ?? { droppedBytes: 0, droppedFrames: 0 };
+    this.heldGap = { droppedBytes: before.droppedBytes + gap.droppedBytes, droppedFrames: before.droppedFrames + gap.droppedFrames };
   }
 
   private releaseHeldData(): void {
@@ -258,6 +269,9 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
     for (const payload of held) {
       this.emit('data', payload);
     }
+    const gap = this.heldGap;
+    this.heldGap = null;
+    if (gap) this.emit('gap', gap);
   }
 
   /**
@@ -574,6 +588,20 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
         } catch {
           this.safeEmitError(new Error('Invalid EXIT payload'));
         }
+        break;
+      }
+      case FrameType.GAP: {
+        // Issue #2234: the shellper dropped output to this connection before this frame. While DATA
+        // is held, it is told once that DATA is handed over: what a 'gap' changes for its listener
+        // does not depend on where in the output it fell.
+        let gap: GapMessage = { droppedBytes: 0, droppedFrames: 0 };
+        try {
+          gap = parseJsonPayload<GapMessage>(frame.payload);
+        } catch {
+          // The drop happened whatever the payload says: it is still a gap.
+        }
+        if (this.heldData !== null) this.noteHeldGap(gap);
+        else this.emit('gap', gap);
         break;
       }
       case FrameType.REPLAY:

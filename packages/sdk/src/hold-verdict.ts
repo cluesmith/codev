@@ -245,8 +245,14 @@ export function isUnverifiedScreen(detail: string | null | undefined): boolean {
  * `afx send` and `afx inbox`. Opening the terminal attaches a viewer, which resizes the
  * terminal, which makes the app redraw its whole screen; the gate then reads the redrawn
  * screen, and the message delivers if a clean prompt is showing.
+ *
+ * Issue #2234: a window that opens at the size the terminal already has changes no size, and so
+ * asks for no redraw unless Tower owes it one (Issue #2210). The dashboard's Refresh always asks
+ * the app to draw again, with no key, so it is named too.
  */
-export const REDRAW_REMEDY = "open the agent's terminal once (in the Tower dashboard or VS Code) so it redraws its screen";
+export const REDRAW_REMEDY =
+  "open the agent's terminal once (in the Tower dashboard or VS Code) so it redraws its screen; " +
+  "in the dashboard, Refresh in the terminal's toolbar asks it to redraw again";
 
 /**
  * Issue #2214: a hold on a screen the gate could not verify ({@link isUnverifiedScreen}) that has

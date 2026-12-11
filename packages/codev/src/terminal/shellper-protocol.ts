@@ -24,6 +24,12 @@ export const FrameType = {
   HELLO: 0x08,
   WELCOME: 0x09,
   SPAWN: 0x0a,
+  /**
+   * Issue #2234: shellper → Tower, output to this connection was dropped before this frame, so a
+   * screen built from the stream is missing part of what the app drew. An older Tower ignores it
+   * (unknown types are skipped).
+   */
+  GAP: 0x0b,
 } as const;
 
 export type FrameTypeValue = (typeof FrameType)[keyof typeof FrameType];
@@ -63,6 +69,12 @@ export interface SignalMessage {
 export interface ExitMessage {
   code: number | null;
   signal: string | null;
+}
+
+/** Issue #2234: what a GAP frame says about the output dropped before it. */
+export interface GapMessage {
+  droppedBytes: number;
+  droppedFrames: number;
 }
 
 export interface HelloMessage {
@@ -233,6 +245,11 @@ export function encodeHello(msg: HelloMessage): Buffer {
 /** Encode a WELCOME frame. */
 export function encodeWelcome(msg: WelcomeMessage): Buffer {
   return encodeFrame(FrameType.WELCOME, Buffer.from(JSON.stringify(msg)));
+}
+
+/** Encode a GAP frame (Issue #2234). */
+export function encodeGap(msg: GapMessage): Buffer {
+  return encodeFrame(FrameType.GAP, Buffer.from(JSON.stringify(msg)));
 }
 
 /** Encode a SPAWN frame. */
