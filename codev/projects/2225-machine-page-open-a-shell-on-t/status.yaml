@@ -1,0 +1,17 @@
+id: '2225'
+title: machine-page-open-a-shell-on-t
+protocol: aspir
+phase: specify
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-11T15:20:00.425Z'
+updated_at: '2026-12-11T15:20:00.775Z'
