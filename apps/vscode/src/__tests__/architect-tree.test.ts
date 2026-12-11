@@ -568,3 +568,90 @@ describe('ArchitectTreeBuilder: attention', () => {
     expect((await row()).description).toBe('3 held');
   });
 });
+
+describe('ArchitectTreeBuilder: an architect that has yet to start (Spec 2178)', () => {
+  const words = 'held until codex is signed in, on profile codex';
+  const waiting = overview(
+    [builder({ id: 'spir-30', spawnedByArchitect: 'main' }), builder({ id: 'spir-31', spawnedByArchitect: 'design' })],
+    [architect('main'), architect('web')],
+    { architectsNotStarted: [{ name: 'design', words }, { name: 'review', words }] },
+  );
+
+  it('has its own row, last: its name and what it waits for, opening nothing', async () => {
+    const roots = await actTree(waiting, '').getChildren();
+    expect(ids(roots)).toEqual(['builder-group:main', 'builder-group:design', 'builder-group:web', 'architect-not-started:review']);
+    const row = find(roots, 'architect-not-started:review');
+    expect(row).toMatchObject({ label: 'review', description: words, tooltip: `review: ${words}`, collapsibleState: 0 });
+    expect(row.command).toBeUndefined();
+    expect(viewItemMatchers().filter(m => m.matches(String(row.contextValue))).map(m => m.when)).toEqual([]);
+  });
+
+  it('one that owns builders says it on the row that holds them', async () => {
+    const roots = await actTree(waiting, '').getChildren();
+    const design = find(roots, 'builder-group:design');
+    expect(design.description).toBe(words);
+    expect(String(design.tooltip)).toMatch(new RegExp(`^design: ${words}`));
+  });
+
+  it('is not in the agent cycle, nor on the other axes, and a scoped row has a parent of none', async () => {
+    const tree = actTree(waiting, 'ws:/a|');
+    expect(tree.agentCycleOrder()).not.toContainEqual({ kind: 'architect', name: 'review' });
+    const row = find(await tree.getChildren(), 'ws:/a|architect-not-started:review');
+    expect(tree.getParent(row)).toBeUndefined();
+    expect(row).toMatchObject({ scope: 'ws:/a|' });
+  });
+
+  it('in another workspace opens that workspace, with a navigate-only contextValue', async () => {
+    const row = find(await navigateTree(waiting, 'ws:/b|').getChildren(), 'ws:/b|architect-not-started:review');
+    expect(row.contextValue).toBe(REMOTE_CONTEXT.architect);
+    expect(row.command).toEqual({ command: 'codev.tower.openWorkspace', title: 'Open Workspace', arguments: [TARGET] });
+  });
+});
+
+describe('ArchitectTreeBuilder: the profile on every row (Spec 2178 R7)', () => {
+  const launched = overview(
+    [
+      builder({ id: 'spir-20', spawnedByArchitect: 'main', profile: 'codex', harness: 'codex', launchUnreadable: null, heldCount: 2 }),
+      builder({ id: 'spir-21', spawnedByArchitect: 'main', profile: null, harness: null, launchUnreadable: null }),
+    ],
+    [
+      { ...architect('main'), profile: 'default', harness: 'claude', launchUnreadable: null },
+      { ...architect('web'), profile: 'agy', harness: 'agy', launchUnreadable: null },
+    ],
+    { heldCount: 2 },
+  );
+
+  it('shows each builder\'s profile name in its description, before its counts, and both in its tooltip', async () => {
+    const rows = await allRows(actTree(launched, '', { attention: true }));
+    const codex = find(rows, 'spir-20#0');
+    expect(codex.description).toBe('codex · 2 held');
+    expect(String(codex.tooltip)).toMatch(/\nProfile: codex · codex$/);
+    const older = find(rows, 'spir-21#0');
+    expect(older.description).toBe('unrecorded');
+    expect(String(older.tooltip)).toMatch(/\nProfile: unrecorded$/);
+  });
+
+  it('shows each architect header\'s profile name, and both in its tooltip', async () => {
+    const rows = await allRows(actTree(launched, ''));
+    const main = find(rows, 'builder-group:main');
+    expect(main.description).toBe('default');
+    expect(String(main.tooltip)).toMatch(/\nProfile: default · claude$/);
+    const web = find(rows, 'builder-group:web');
+    expect(web.description).toBe('agy');
+    expect(String(web.tooltip)).toBe('No builders\nProfile: agy · agy');
+  });
+
+  it('keeps the profile name before an architect\'s wait text', async () => {
+    const waiting = overview(launched.builders, [
+      { ...launched.architects[0], agentState: { state: 'needs-input', since: ago(5), source: 'harness', alive: true,
+        activity: 'needs-input', activityAt: ago(5), backgroundWork: false, needsInput: { kind: 'question' } } as never },
+    ]);
+    const rows = await allRows(actTree(waiting, '', { attention: true }));
+    expect(find(rows, 'builder-group:main').description).toMatch(/^default · \S/);
+  });
+
+  it('adds nothing on rows an older Tower served', async () => {
+    const rows = await allRows(actTree(ONE, ''));
+    expect(find(rows, 'builder-group:main').description).toBeUndefined();
+  });
+});

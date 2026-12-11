@@ -41,10 +41,12 @@ import { getProcessStartTime } from '../../terminal/session-manager.js';
 // ============================================================================
 
 const {
-  mockDbPrepare, mockDbRun, mockDbAll,
+  mockDbPrepare, mockDbRun, mockDbAll, mockArchitectRows,
   mockSaveFileTabToDb, mockDeleteFileTabFromDb, mockLoadFileTabsFromDb,
 } = vi.hoisted(() => ({
   mockDbPrepare: vi.fn(),
+  // Spec 2178: the workspace's architect rows, as state's getArchitects reads them.
+  mockArchitectRows: vi.fn((): unknown[] => []),
   mockDbRun: vi.fn(),
   mockDbAll: vi.fn(),
   mockSaveFileTabToDb: vi.fn(),
@@ -58,6 +60,16 @@ vi.mock('../db/index.js', () => ({
       mockDbPrepare(...args);
       return { run: mockDbRun, all: mockDbAll };
     },
+  }),
+  // Spec 2178: an architect's restart is re-baked from its row (its launch record), read through
+  // state's getDb. No row here, so it re-bakes on the workspace default; a read that throws would
+  // configure no auto-restart at all.
+  getDb: () => ({
+    prepare: (sql: string) => ({
+      get: () => undefined,
+      all: () => (sql.includes('FROM architect WHERE workspace_path') ? mockArchitectRows() : []),
+      run: () => ({ changes: 0 }),
+    }),
   }),
 }));
 
@@ -1587,6 +1599,38 @@ describe('tower-terminals', () => {
       expect(siblingEntry.architectName).toBe('ob-refine');
       expect(siblingEntry.label).toBe('ob-refine');
       expect(siblingEntry.pid).toBeGreaterThan(0);
+    });
+
+    it('Spec 2178 (R7): carries each architect\'s profile and harness, unrecorded, or unreadable, from one read', async () => {
+      const { wsPath } = setupWorkspaceWithArchitects(['main', 'review', 'older', 'old']);
+      const row = (id: string, launch: { profile: string | null; harness: string | null; command: string | null }) => ({
+        workspace_path: wsPath, id, cmd: 'claude', started_at: '2026-12-10T10:00:00.000Z', terminal_id: `term-${id}`,
+        session_id: null, imported_from: null, ...launch,
+      });
+      mockArchitectRows.mockReturnValue([
+        row('main', { profile: 'default', harness: 'claude', command: JSON.stringify('claude --secret') }),
+        row('review', { profile: 'agy', harness: 'agy', command: JSON.stringify(['/opt/agy', '--model', 'm1']) }),
+        row('older', { profile: null, harness: null, command: null }),
+        row('old', { profile: 'x', harness: 'claude', command: '{ not json' }),
+      ]);
+      try {
+        const { getTerminalsForWorkspace } = await import('../servers/tower-terminals.js');
+        const result = await getTerminalsForWorkspace(wsPath, 'http://example.test');
+        const fields = Object.fromEntries(result.terminals.filter(t => t.type === 'architect')
+          .map(t => [t.architectName, [t.profile, t.harness, t.launchUnreadable]]));
+        expect(fields.main).toEqual(['default', 'claude', null]);
+        expect(fields.review).toEqual(['agy', 'agy', null]);
+        expect(fields.older).toEqual([null, null, null]);
+        expect(fields.old[0]).toBeNull();
+        expect(fields.old[2]).toMatch(/^architect launch record of old in .*"command" is not JSON/);
+        // R9: the stored command is never served.
+        expect(JSON.stringify(result.terminals)).not.toContain('--model');
+        expect(JSON.stringify(result.terminals)).not.toContain('--secret');
+        expect(mockArchitectRows).toHaveBeenCalledTimes(1);
+      } finally {
+        mockArchitectRows.mockReset();
+        mockArchitectRows.mockReturnValue([]);
+      }
     });
 
     it('emits no architect entries when none are registered', async () => {

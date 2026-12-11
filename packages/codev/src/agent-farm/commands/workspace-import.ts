@@ -17,7 +17,7 @@
  *    `dryRun`, about the rows and the address name. Every refusal is reported at once.
  *    `--dry-run` stops here.
  * 4. Write: create missing parents, claim the workspace path (non-recursive mkdir), extract the
- *    workspace, claim each conversation folder (exclusive mkdir), extract the conversations,
+ *    workspace (and disown its default builders' launch records), claim each conversation folder (exclusive mkdir), extract the conversations,
  *    and only then post the rows (I5: files before rows).
  * 5. Report what it wrote and the next steps (I7). The trust offer (F2) is made here, once the
  *    import has succeeded, only on a terminal; otherwise it is kept for `afx workspace start`.
@@ -52,7 +52,8 @@ import { describeTowerPort, resolveTowerPort } from '../lib/tower-port.js';
 import { ArchiveRefusal } from '../lib/workspace-archive/entries.js';
 import { ArchiveReader, type ValidatedArchive, type ValidatedEntry } from '../lib/workspace-archive/reader.js';
 import { conversationFolderContentRefusal, conversationsRoot } from '../lib/workspace-export/conversations.js';
-import { harnessFromCommand } from '../lib/workspace-export/rows.js';
+import { architectHarnessOf, carriedLaunchRecord, harnessFromCommand } from '../lib/workspace-export/rows.js';
+import { disownDefaultBuilderRecords } from '../lib/workspace-import/builder-records.js';
 import { resumeCommandFor } from '../lib/workspace-import/builder-notices.js';
 import { notSupportedOnWindows } from '../lib/workspace-import/not-on-windows.js';
 import { importPathRefusals } from '../lib/workspace-import/protected-paths.js';
@@ -495,10 +496,15 @@ async function signInLines(harnesses: readonly CheckedHarness[], check: (name: C
   return lines;
 }
 
-/** The harnesses the workspace's agents run on, as far as Codev checks sign-in for them. */
+/**
+ * The harnesses the workspace's agents run on, as far as Codev checks sign-in for them. An
+ * architect's carried launch record names its harness (Spec 2178); otherwise its command does.
+ */
 function agentHarnesses(rows: WorkspaceRows | null, commands: WorkspaceCommands | null): CheckedHarness[] {
-  const cmds = [...(rows?.architect.map((a) => a.cmd) ?? []), ...(commands ? [commands.architect, commands.builder] : [])];
-  const names = new Set(cmds.map((c) => harnessFromCommand(c).name));
+  const names = new Set([
+    ...(rows?.architect.map((a) => architectHarnessOf({ cmd: a.cmd, launch: carriedLaunchRecord(a) }, harnessFromCommand).name) ?? []),
+    ...(commands ? [commands.architect, commands.builder] : []).map((c) => harnessFromCommand(c).name),
+  ]);
   return CHECKED_HARNESSES.filter((h) => names.has(h));
 }
 
@@ -618,6 +624,7 @@ async function writeImport(plan: Plan, reader: ArchiveReader, tower: ImportRecor
   try {
     claim(workspacePath);
     archiveSha256 = (await reader.extractPart('workspace', workspacePath)).archiveSha256;
+    disownDefaultBuilderRecords(workspacePath, plan.validated.entries);
     for (const folder of conversationFolders) claim(folder, 0o700);
     if (conversationFolders.length > 0) {
       archiveSha256 = (await reader.extractPart('conversations', projectsRoot, { claimed: plan.folderNames })).archiveSha256;

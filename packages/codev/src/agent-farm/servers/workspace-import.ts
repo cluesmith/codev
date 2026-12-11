@@ -324,14 +324,17 @@ function writeImport(db: Database.Database, input: WriteInput, deps: WorkspaceIm
       VALUES (?, ?, datetime('now'), ?)
     `).run(ws, known.name, known.address_name);
 
+    // Spec 2178: an architect on a profile or one-off carries its launch record; one from an older
+    // archive, or a default one, carries none and is written unrecorded (R6 on its first start).
     const insertArchitect = db.prepare(`
-      INSERT INTO architect (workspace_path, id, pid, port, cmd, started_at, terminal_id, session_id, imported_from)
-      VALUES (@ws, @id, 0, 0, @cmd, @startedAt, NULL, @sessionId, @importedFrom)
+      INSERT INTO architect (workspace_path, id, pid, port, cmd, started_at, terminal_id, session_id, imported_from, profile, harness, command)
+      VALUES (@ws, @id, 0, 0, @cmd, @startedAt, NULL, @sessionId, @importedFrom, @profile, @harness, @command)
     `);
     let architects = 0;
     for (const row of architect) {
       architects += insertArchitect.run({
         ws, id: row.id, cmd: row.cmd, startedAt: row.started_at, sessionId: row.session_id, importedFrom,
+        profile: row.profile ?? null, harness: row.harness ?? null, command: row.command ?? null,
       }).changes;
     }
 

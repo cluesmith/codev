@@ -13,6 +13,7 @@ import type { ArchitectState, OverviewBuilder } from '@cluesmith/codev-types';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
 import { NO_INPUT_BOX_SCREEN } from '@cluesmith/codev-sdk/hold-verdict';
 import { serveAgentState } from './agent-state/serve.js';
+import { architectLaunchFields } from './architect-launch.js';
 import { peekRecognisedScreen, withRecognisedScreen, type ServedScreen } from './recognised-screen.js';
 import { noInputBoxFor } from './mailbox-wiring.js';
 import type { PtySession } from '../../terminal/pty-session.js';
@@ -51,10 +52,14 @@ export function liveBuilderRoleIds(entry: WorkspaceTerminals): Set<string> {
  * `(workspace, name)` from the agent-state store and liveness, projected per
  * request) and its session's `lastDataAt`, for the sdk's staleness rule. Issue #2146: an agent
  * whose screen shows a dialog only a person answers is served `needs-input` with its words.
+ *
+ * Spec 2178 (R7): each also carries what it was started on (`profile`, `harness`, or why its record
+ * could not be read), from one read of the workspace's `architect` rows per call; never its command.
  */
 export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup, workspacePath: string): ArchitectState[] {
   const agentWorkspace = normalizeWorkspacePath(workspacePath);
   const architects: ArchitectState[] = [];
+  const launchOf = entry.architects.size > 0 ? architectLaunchFields(workspacePath) : null;
   for (const [architectName, terminalId] of entry.architects) {
     const session = manager.getSession(terminalId);
     if (!session) continue;
@@ -72,6 +77,7 @@ export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup
         session.lastDataAt,
       ),
       lastDataAt,
+      ...launchOf!(architectName),
     });
   }
   const mainIdx = architects.findIndex(a => a.name === 'main');
@@ -92,7 +98,7 @@ function servedScreen(
   agent: string,
   kind: 'architect' | 'builder',
 ): ServedScreen | null {
-  return peekRecognisedScreen(session, { kind, scope: workspace })
+  return peekRecognisedScreen(session, { kind, scope: workspace, name: agent })
     ?? (noInputBoxFor(workspace, agent, session) ? NO_INPUT_BOX_SCREEN : null);
 }
 

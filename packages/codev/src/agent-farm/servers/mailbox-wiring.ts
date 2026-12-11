@@ -273,7 +273,7 @@ export function noInputBoxFor(scope: MailScope, toAgent: string, session?: Deliv
   const live = session === undefined ? resolveLiveSessionForAgent(scope, toAgent) : session;
   const view = (live as PtySession | null)?.gateScreen?.peek();
   if (!live || !view) return false;
-  const profile = resolveProfileForSession(live, { kind: agentKindOf(scope, toAgent), scope });
+  const profile = resolveProfileForSession(live, { kind: agentKindOf(scope, toAgent), scope, name: toAgent });
   return profile !== null && isUnverifiedScreen(classifyBuffer(view.term, view.cols, view.rows, profile).detail);
 }
 
@@ -458,7 +458,7 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
   return {
     getSessionForAgent: (ws, agent) => resolveLiveSessionForAgent(ws, agent),
     resolveProfile: (session, scope, toAgent) =>
-      resolveProfileForSession(session, { kind: agentKindOf(scope, toAgent), scope }),
+      resolveProfileForSession(session, { kind: agentKindOf(scope, toAgent), scope, name: toAgent }),
     classify: (session, profile) => classifyAgentScreen(session, profile),
     // Issue #1664: the composer-stability signal that replaced whole-screen output quiescence.
     // Same mirror as `classify`, read synchronously so the in-lock precheck can use it too.
@@ -759,7 +759,7 @@ function screenPeers(): ScreenPeer[] {
       workspacePath: owner?.workspacePath ?? null,
       agent: owner?.agent ?? null,
       session,
-      ...(owner ? { sessionAgent: { kind: agentKindOf(owner.workspacePath, owner.agent), scope: owner.workspacePath } } : {}),
+      ...(owner ? { sessionAgent: { kind: agentKindOf(owner.workspacePath, owner.agent), scope: owner.workspacePath, name: owner.agent } } : {}),
     });
   }
   return peers;

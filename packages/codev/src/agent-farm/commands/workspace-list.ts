@@ -82,7 +82,8 @@ export function formatAddressBook(book: AddressBookResponse): string[] {
     }
     for (const agent of workspace.agents) {
       const address = agentLabel(agent).padEnd(addressWidth);
-      const liveness = agent.live ? 'live' : 'no live terminal';
+      // Spec 2178: an architect that has yet to start says what it waits for.
+      const liveness = agent.live ? 'live' : agent.notStarted !== undefined ? oneLine(agent.notStarted) : 'no live terminal';
       const note = agentNote(agent);
       lines.push(`${INDENT}${address}${GAP}${note === '' ? liveness : `${liveness.padEnd('no live terminal'.length)}${GAP}${note}`}`);
     }

@@ -93,6 +93,15 @@ describe('WorkView — loading and data', () => {
     expect(screen.getByText('Closed feature')).toBeInTheDocument();
   });
 
+  it('names each architect that has yet to start and what it waits for, and has no such section when none does (Spec 2178)', () => {
+    const { rerender } = show(fakeWorkHost({ overview: { data: makeOverview({ architectsNotStarted: [] }), error: null } }));
+    expect(screen.queryByRole('heading', { name: 'Architects Not Started' })).toBeNull();
+    const data = makeOverview({ architectsNotStarted: [{ name: 'review', words: 'held until codex is signed in, on profile codex' }] });
+    rerender(<WorkView host={fakeWorkHost({ overview: { data, error: null } })} />);
+    expect(screen.getByRole('heading', { name: 'Architects Not Started' })).toBeInTheDocument();
+    expect(screen.getByRole('listitem').textContent).toBe('review held until codex is signed in, on profile codex');
+  });
+
   it('shows the host\'s read error above the last overview it kept', () => {
     show(fakeWorkHost({ overview: { data: makeOverview(), error: 'Tower is not reachable' } }));
     expect(screen.getByText('Failed to load overview: Tower is not reachable')).toBeInTheDocument();

@@ -20,6 +20,7 @@ import type {
   AgentAddress,
 } from '@cluesmith/codev-types';
 import type { DiscoveryWorkspace } from '../peer/discovery.js';
+import { architectsNotStarted } from './architects-not-started.js';
 import { MACHINE_MANAGER_ADDRESS, tryFormatAddress } from '@cluesmith/codev-sdk/address';
 import { machineManagerPresence } from './machine-manager-presence.js';
 import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
@@ -119,7 +120,8 @@ function hasLiveTerminal(terminalId: string): boolean {
 }
 
 /**
- * One line of the book. `workspaceName` is the workspace's printable address name, or
+ * One line of the book. `notStarted` is what an architect that has yet to start waits for.
+ * `workspaceName` is the workspace's printable address name, or
  * null; `isCallersOwn` says whether the caller is in this workspace, where an address
  * needs no workspace in front.
  */
@@ -129,9 +131,11 @@ function agentEntry(
   workspaceName: string | null,
   isCallersOwn: boolean,
   caller: SenderContext,
+  notStarted: string | undefined,
 ): AddressBookAgent {
   const live = seat.terminalId !== undefined && hasLiveTerminal(seat.terminalId);
   const entry: AddressBookAgent = { kind: seat.kind, name: seat.name, address: null, live, sendable: false };
+  if (notStarted !== undefined) entry.notStarted = notStarted;
 
   // A workspace with no name is reached only from inside, where the short form will do.
   if (workspaceName === null && !isCallersOwn) return entry;
@@ -152,6 +156,23 @@ function agentEntry(
   }
   entry.sendable = reaches(text, seat, workspacePath, caller);
   return entry;
+}
+
+/** The lines of one running workspace; an architect that has yet to start says what it waits for (Spec 2178). */
+function agentEntries(
+  workspacePath: string,
+  terminals: WorkspaceTerminals,
+  workspaceName: string | null,
+  isCallersOwn: boolean,
+  caller: SenderContext,
+): AddressBookAgent[] {
+  const isRunning = (name: string): boolean => {
+    const terminalId = terminals.architects.get(name);
+    return terminalId !== undefined && hasLiveTerminal(terminalId);
+  };
+  const words = new Map(architectsNotStarted(workspacePath, isRunning).map((a) => [a.name, a.words]));
+  return seatsOf(workspacePath, terminals).map((seat) =>
+    agentEntry(seat, workspacePath, workspaceName, isCallersOwn, caller, seat.kind === 'architect' ? words.get(seat.name) : undefined));
 }
 
 /**
@@ -201,7 +222,7 @@ export function addressBook(from: SenderContext = {}): AddressBookResponse {
     const named = printableAddressName(listed.path, registered, running);
     const isCallersOwn = caller.workspace !== undefined && isSameWorkspace(listed.path, caller.workspace);
     const agents = listed.running
-      ? seatsOf(listed.path, listed.entry).map((seat) => agentEntry(seat, listed.path, named.name, isCallersOwn, caller))
+      ? agentEntries(listed.path, listed.entry, named.name, isCallersOwn, caller)
       : [];
     const workspace: AddressBookWorkspace = {
       path: listed.path,

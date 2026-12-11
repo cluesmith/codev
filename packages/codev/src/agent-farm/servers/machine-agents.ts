@@ -36,6 +36,7 @@ import type {
   MachineIdeAvailability,
 } from '@cluesmith/codev-types';
 import { workspaceKey } from '../utils/workspace-path.js';
+import { architectsNotStarted } from './architects-not-started.js';
 import { applyLiveAgentFacts, liveBuilderRoleIds, type SessionLookup } from './live-agents.js';
 import { listWorkspaceBuilders, type HeldForgeFacts, type OverviewCache } from './overview.js';
 import { SharedBuilds } from './shared-builds.js';
@@ -111,6 +112,8 @@ async function readWorkspaceAgents(sources: MachineAgentsSources, source: Machin
     }
     const live = applyLiveAgentFacts(builders, entry, sources.sessions(), root);
     workspace.architects = live.architects.map(architectRow);
+    const notStarted = architectsNotStarted(root, (name) => live.architects.some((a) => a.name === name));
+    if (notStarted.length > 0) workspace.architectsNotStarted = notStarted;
     workspace.builders = builders.map((builder) => builderRow(builder, live.builderTabIds, forge));
   } catch (err) {
     workspace.error = message(err);

@@ -11,10 +11,12 @@ afx <command> [options]
 ## Global Options
 
 ```
---architect-cmd <command>    Override architect command
+--architect-cmd <command>    Override architect command (`afx architect` only)
 --builder-cmd <command>      Override builder command
 --shell-cmd <command>        Override shell command
 ```
+
+To start one builder or architect on another command, use a profile (see [afx profiles](#afx-profiles)).
 
 ## Commands
 
@@ -34,10 +36,14 @@ afx workspace start [options]
 
 **Options:**
 - `--no-browser` - Skip opening browser after start
-
-To change the architect command, use the global `--architect-cmd <command>` option (`afx --architect-cmd "claude --model opus" workspace start`) or `shell.architect` in `.codev/config.json`.
+- `--profile <name>` - Start `main` on this profile, which it then keeps (see [afx profiles](#afx-profiles)). `main` must not be running. `--profile default` puts it back on `shell.architect`
+- `--cmd "<command>" --harness <name>` - Start `main` on a one-off command. Needs `--a-human-explicitly-approved-this`
+- `--a-human-explicitly-approved-this` - A person named this choice: needed for `--cmd`, and for a profile marked `"choose": "person"`
 - `-r, --remote <target>` - Start Agent Farm on remote machine (see below)
 - `--allow-insecure-remote` - Bind to 0.0.0.0 for remote access (deprecated)
+
+`shell.architect` in `.codev/config.json` is the command of an architect started for the first time
+without a profile. One that has been started keeps its own.
 
 **Description:**
 
@@ -60,11 +66,13 @@ afx workspace start --no-browser
 
 All workspaces share one Tower on port 4100; there are no per-project port blocks.
 
-**Sign-in.** An architect whose harness Codev identifies (from its command, or
-`shell.architectHarness`) is not started while that harness reports signed out: the output says
-`not signed in` with the sign-in command (`claude auth login`, `codex login`), and Tower starts it
-within a minute of the sign-in. A held start lives in Tower's memory, so after a Tower restart run
-`afx workspace start` again. An architect whose command names no harness Codev knows starts as
+**Sign-in.** Each architect is checked on the harness it runs (its profile's, or the one its command
+or `shell.architectHarness` names), and is not started while that harness reports signed out: the
+output says `not signed in` with the sign-in command (`claude auth login`, `codex login`), and Tower
+starts it within a minute of the sign-in. While `main` is held, its siblings are held with it. A held start lives in Tower's memory, so after a Tower restart run
+`afx workspace start` again. What it was told to start on (`--profile`, `--cmd`) is recorded at once,
+so that start runs the same command even if the profile was edited meanwhile; until then the architect
+is listed as `held until <harness> is signed in, on profile <name>`. An architect whose command names no harness Codev knows starts as
 before, and the output says its sign-in was not checked and which setting names its harness.
 
 **A copy** (imported with `afx workspace import`, not cut over) is labelled as one, with its cron
@@ -492,6 +500,9 @@ afx spawn [issue-number] --protocol <name> [options]
 - `--branch <name>` - Build on an existing remote branch instead of creating one (requires `--protocol`)
 - `--remote <name>` - Remote to fetch the `--branch` from (fork PRs)
 - `--no-role` - Skip loading role prompt
+- `--profile <name>` - Run the builder on this profile, which it then keeps (see [afx profiles](#afx-profiles)). With `--resume`, choose again. `--profile default` is `shell.builder`. Not with `--shell`
+- `--cmd "<command>" --harness <name>` - Run the builder on a one-off command. Needs `--a-human-explicitly-approved-this`. Not with `--shell`
+- `--a-human-explicitly-approved-this` - A person named this choice: needed for `--cmd`, and for a profile marked `"choose": "person"`
 - `--max-load <n>` - Read the one-minute load average first; at or above N, exit 75 with the load and the limit, creating nothing (no branch, worktree or registry row). Unsupported on native Windows, which reports no load average (exits 1).
 - `--wait <seconds>` - With `--max-load`: re-read every 15 seconds for up to this long, then spawn or exit 75
 
@@ -527,6 +538,9 @@ afx spawn --shell
 
 # Spawn with context files
 afx spawn 42 --protocol spir --files "src/auth.ts,tests/auth.test.ts"
+
+# Run the builder on a profile: another harness, model or mode
+afx spawn 42 --protocol air --profile codex
 ```
 
 **Common Errors:**
@@ -538,7 +552,7 @@ afx spawn 42 --protocol spir --files "src/auth.ts,tests/auth.test.ts"
 | "Builder already exists" | Worktree collision | Use `--resume` to resume, or `afx cleanup` first |
 | "The builder harness claude is signed out on this machine" | The builder's harness reports signed out | Run `claude auth login` (Codex: `codex login`), then spawn again |
 
-**Sign-in.** When Codev identifies the builder's harness (from its command, or
+**Sign-in.** When Codev identifies the builder's harness (from its profile, its command, or
 `shell.builderHarness`) and that harness reports signed out, spawn refuses before it creates
 anything, naming the sign-in command: a builder would stop at its sign-in screen. A builder command
 that names no harness Codev knows spawns as before, with a note that its sign-in was not checked.
@@ -547,6 +561,182 @@ that names no harness Codev knows spawns as before, with a note that its sign-in
 `afx spawn <issue> --resume` first warns that the builder's original may still be running on the
 source Tower and that two builders on one branch will conflict, then resumes it from its carried
 conversation.
+
+---
+
+### afx profiles
+
+List what this workspace can start a builder or an architect on.
+
+```bash
+afx profiles [--json]
+```
+
+A **profile** is a command with a name: another harness, another model, or another mode. A person
+writes it into config once; after that, one flag starts an agent on it, and the agent keeps it for
+life:
+
+```bash
+afx spawn 42 --protocol air --profile codex
+afx workspace add-architect --name review --profile opus
+```
+
+#### Defining profiles
+
+In the `profiles` block of a config file, one entry per name:
+
+```json
+{
+  "profiles": {
+    "codex":     { "command": "codex", "harness": "codex" },
+    "opus":      { "command": "claude --model opus", "harness": "claude", "for": ["architect"] },
+    "plan-only": { "command": "claude --permission-mode plan", "harness": "claude", "choose": "person" }
+  }
+}
+```
+
+| Key | Meaning |
+|-----|---------|
+| `command` (required) | The program and its arguments: a string, split at spaces, or an array of words (use the array when a word contains a space). |
+| `harness` (required) | What drives the program: `claude`, `codex`, or a name defined in the `harness` block (see the agy example below). It is never guessed from the command. |
+| `for` | `["builder"]`, `["architect"]`, or both. Left out, it means both. |
+| `choose` | `"anyone"` (the default): an architect may choose it without asking. `"person"`: it starts only with `--a-human-explicitly-approved-this`, given when the person named that choice. |
+
+- **The command is not a shell line.** Nothing in it is expanded, so write full paths (`~` is not
+  your home directory here), and a `$` or a backtick is refused. Put anything that needs a shell in
+  a wrapper script and name the script as the command.
+- **Never put a secret in a command.** It is copied into Codev's database, or into the builder's
+  worktree and launch script. When a launch needs a secret, or another account's environment, point
+  `command` at a wrapper script kept outside the repository:
+  `{ "command": "/opt/agents/claude-work", "harness": "claude" }`.
+- **A builder runs with nobody at its terminal**, so its command needs whatever flag you allow its
+  harness to work without asking, as your `shell.builder` has.
+- **Names** are lowercase letters, digits and hyphens, at most 32. `default` (the workspace's
+  `shell.architect` or `shell.builder`) and `one-off` are reserved.
+- **Where.** `~/.codev/config.json` for the machine, the project's `.codev/config.json` for the team,
+  `.codev/config.local.json` for one engineer. The later file wins: a profile there replaces the
+  same-named one whole, and `null` removes it. A malformed profile stops the config from loading,
+  and the error names the profile and its file.
+
+#### Choosing one
+
+The same flags work on `afx spawn` (every mode but `--shell`), `afx workspace add-architect`, and
+`afx workspace start` (for `main`, which must not be running):
+
+| Flag | What starts |
+|------|-------------|
+| `--profile <name>` | That profile. `--profile default` is the workspace's `shell.*` command. |
+| `--cmd "<command>" --harness <name>` | A one-off command, under the rules for a profile's `command`. Each flag needs the other, and both need the flag below. |
+| `--a-human-explicitly-approved-this` | Records that a person named this choice. Needed for `--cmd`, and for a profile marked `"choose": "person"`. An agent passes it only when the person named that choice. |
+
+In VS Code, *Spawn Builder* and *Add Architect* ask which profile to use when the workspace has one
+to offer.
+
+#### When a start is refused
+
+A start on a profile or a one-off never falls back to the default. Before anything is created, it is
+refused, saying what is missing, when:
+
+- no profile has that name, or it is not `for` this role, or the person's flag is missing;
+- the harness is unknown or retired, or cannot run that role;
+- Codev could not deliver messages to it: it can to claude, codex and agy. An OpenCode builder is
+  therefore still started through `shell.builder`, not a profile;
+- the program and the harness belong to different tools (command `codex`, harness `claude`);
+- the program is not installed;
+- for an architect, the running Tower is older than profiles, as it is right after an upgrade:
+  `afx tower stop && afx tower start`.
+
+`afx profiles` reports the same verdict for every profile, before you try one.
+
+#### It stays with the agent
+
+Every start records the agent's profile, command and harness, and every later start of that agent
+reads the record instead of config: a crash, a clean exit, a Tower restart,
+`afx workspace stop` and `start`, `afx spawn <n> --resume`, `afx workspace recover`. Editing or
+removing a profile, or changing `shell.architect` or `shell.builder`, does not change an agent that
+has a record. That includes `main`: when its record is no longer the workspace default,
+`afx workspace start` says so.
+
+To change what an agent runs:
+
+| Agent | Command |
+|-------|---------|
+| A builder | `afx spawn <n> --resume --profile <name>` |
+| `main` | `afx workspace stop` (it stops every agent of the workspace), then `afx workspace start --profile <name>` |
+| Another architect | `afx workspace remove-architect <a>`, then `afx workspace add-architect --name <a> --profile <name>` |
+
+A change of harness starts a new conversation, and the command says so.
+
+A workspace moved with `afx workspace export` and `import` carries the choice of each agent on a
+profile or a one-off. An agent on the default starts on the other machine's default.
+
+An agent started before profiles shows as `unrecorded` in `afx status`. It starts next on the
+workspace default, says so in one line, and is recorded from then on. `afx status` warns under an
+architect this would move to another program.
+
+#### The listing
+
+```
+Launch profiles
+  default: builder · claude · starts here
+    defined in: shell.builder from /srv/app/.codev/config.json
+  default: architect · claude · starts here
+    defined in: shell.architect from /srv/app/.codev/config.json
+  codex: builder, architect · codex · does not start here
+    defined in: /srv/app/.codev/config.json
+    As a builder: Profile "codex" runs "codex", which is not installed here (not found on PATH). …
+  plan-only: builder, architect · claude · starts here, needs the person's word
+    defined in: /home/ana/.codev/config.json
+```
+
+`--json` is an array of `{ name, for, harness, choose, definedIn, startsHere, why }`. `default` comes
+first, once per role; its `harness` is `null` when its command names none. `why` is the reason a
+profile does not start here, or a warning about the default, else `null`.
+
+#### Worked example: an architect on agy
+
+Codev has no built-in harness for agy (Google's Antigravity CLI), so the config also says how to
+drive it: a `harness.agy` block. Without that block the start is refused. **Every value below is an
+example**: the model id, the flags and the wording are yours to choose.
+
+```json
+{
+  "harness": {
+    "agy": {
+      "roleArgs": ["--prompt-interactive", "Your role is in ${ROLE_FILE}. Read it, then wait for instructions."],
+      "roleScriptFragment": ""
+    }
+  },
+  "profiles": {
+    "agy": {
+      "command": "agy --model <model-id> --dangerously-skip-permissions",
+      "harness": "agy",
+      "for": ["architect"]
+    }
+  }
+}
+```
+
+- `roleArgs` (required): the arguments, added after the command, that give an architect its role. agy
+  has no system-prompt flag, so the role goes in its first prompt. `${ROLE_FILE}` becomes the path of
+  the file holding the role, `${ROLE_CONTENT}` its whole text.
+- `roleScriptFragment` (required): the same for a builder, as shell text in its launch script. It is
+  empty here because the profile is for architects only.
+
+Leave both blocks in config: nothing uses them unless a start names the profile.
+
+```bash
+afx workspace add-architect --name design --profile agy
+```
+
+Codev cannot resume an agy conversation. Each time this architect restarts it is agy again, with a
+new conversation and its role given again. If the `harness.agy` block is removed, a new start is
+refused, and a running agy architect does not restart once it exits.
+
+**An agy architect started before profiles** (`unrecorded` in `afx status`) is untouched while its
+process runs. Once it exits, it does not come back as agy. To keep it on agy, add the profile above,
+then remove that architect and add it again with `--profile agy`. That starts a new conversation,
+and from then on it survives every restart.
 
 ---
 
@@ -567,8 +757,13 @@ afx status [options]
 **Description:**
 
 Displays the current state of Tower, the registered architects, and every
-builder. Each builder row shows what the builder is doing now:
+builder. Each architect's line ends with its profile and harness; each builder
+row shows its own, and what the builder is doing now:
 
+- **Profile** - the profile and harness it was started on (see
+  [afx profiles](#afx-profiles)): `default · claude` for the workspace's own
+  command, `unrecorded` for an agent started before profiles, `unreadable`
+  (with the reason under the row) when its record cannot be read
 - **Phase** - the porch phase, read from the builder's own worktree
   `status.yaml` (`—` when the worktree has no porch project)
 - **Gate** - the human gate it is waiting at, and for how long. A gate is
@@ -597,14 +792,14 @@ Agent Farm Status
     Terminals: 3
 
   Architects:
-    main      (pid=12345 terminal=sess-abc-123)
+    main (pid=12345 terminal=sess-abc-123)  default · claude
 
   Builders:
-    ID                    Owner           Type      Phase         Gate                  Last active
-    ──                    ─────           ────      ─────         ────                  ───────────
-    builder-spir-42       main            protocol  specify       spec-approval (2h)    5m ago
-    builder-air-43        main            protocol  complete      —                     stopped
-    builder-bugfix-44     main            bugfix    implement     —                     just now
+    ID                    Owner           Type      Profile             Phase         Gate                  Last active
+    ──                    ─────           ────      ───────             ─────         ────                  ───────────
+    builder-spir-42       main            protocol  default · claude    specify       spec-approval (2h)    5m ago
+    builder-air-43        main            protocol  codex · codex       complete      —                     stopped
+    builder-bugfix-44     main            bugfix    default · claude    implement     —                     just now
 
   Held messages: none
   Remote messaging: off · peers not listed yet · 0 held for release · 0 waiting for a peer
@@ -632,7 +827,9 @@ In `--json`, each builder keeps its existing fields (`status` and `phase` are
 the values recorded at spawn) and adds `porchPhase`, `gate` (`{name, since}`
 or null), `gatePrNote` (the PR-state words above, or null), `lastActivityAt`,
 `terminalLive`, and `activity` (null without `--activity`). Any field that
-could not be read is `null`.
+could not be read is `null`. Each architect and builder also carries `profile`
+and `harness` (both `null` when unrecorded), and `launchUnreadable`: why its
+launch record could not be read, else `null`.
 The top level also carries `holds` and `holdsError` (see `afx hold`).
 
 ---
@@ -2031,6 +2228,10 @@ Customize commands via `.codev/config.json` at the project root:
 }
 ```
 
+`shell.architect` and `shell.builder` are the workspace's defaults. To run one agent on another
+harness, model or mode, define a profile and start the agent with `--profile` (see
+[afx profiles](#afx-profiles)).
+
 ### Porch Gate Artifact Auto-Open
 
 When Porch requests a specification, plan, or review gate, it automatically
@@ -2060,13 +2261,6 @@ into each builder during spawn and `afx setup`. The builder receives a managed
 regular-file snapshot rather than a write-through symlink, so builder edits
 cannot change the main workspace's personal config. Running `afx setup` again
 refreshes the snapshot from the main workspace.
-
-Or override via CLI flags:
-
-```bash
-afx workspace start --architect-cmd "claude --model opus"
-afx spawn 42 --protocol spir --builder-cmd "claude --model haiku"
-```
 
 ### Inbox retention and escalation
 

@@ -2,7 +2,8 @@
  * Core types for Agent Farm
  */
 
-import type { ImportedFrom, SourceTower } from '@cluesmith/codev-types';
+import type { ImportedFrom, LaunchChoiceRequest, SourceTower } from '@cluesmith/codev-types';
+import type { StoredLaunch } from './utils/launch-profiles.js';
 
 export type BuilderType = 'spec' | 'task' | 'protocol' | 'shell' | 'worktree' | 'bugfix' | 'pir';
 
@@ -49,6 +50,10 @@ export interface ArchitectState {
   sessionId?: string;
   // Spec 2104: the Tower this row was imported from; absent for a local row.
   importedFrom?: ImportedFrom;
+  // Spec 2178: the launch record every relaunch runs; absent for an unrecorded row (R6), and
+  // `{ unreadable }` for a recorded one that cannot be read. Server-side only. A write without it,
+  // or with an unreadable one, leaves the stored record as it is.
+  launch?: StoredLaunch;
 }
 
 /**
@@ -96,6 +101,8 @@ export interface Config {
 
 export interface StartOptions {
   noBrowser?: boolean;  // Skip opening browser after start
+  /** Spec 2178 (R2): what to start `main` on (`--profile`, or `--cmd` with `--harness`). */
+  mainLaunch?: LaunchChoiceRequest;
 }
 
 export interface SpawnOptions {
@@ -130,6 +137,13 @@ export interface SpawnOptions {
   // Branch mode (Spec 609): use an existing remote branch
   branch?: string;        // --branch <name>: checkout existing remote branch instead of creating new one
   remote?: string;        // --remote <name>: specify which remote to fetch the branch from (for fork PRs)
+
+  // Launch choice (Spec 2178): what this builder runs, recorded in its worktree
+  profile?: string;       // --profile <name>: a profile's name, or `default`
+  cmd?: string;           // --cmd <command>: a one-off command (with --harness)
+  harness?: string;       // --harness <name>: the harness that drives --cmd
+  approved?: boolean;     // --a-human-explicitly-approved-this: a person named this choice (R3)
+  builderCmd?: string;    // the global --builder-cmd, a default run on another command
 
   // General options
   noRole?: boolean;

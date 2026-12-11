@@ -8,6 +8,7 @@
 import type { OverviewBuilder } from '@cluesmith/codev-types';
 import { agentAttentionState, describeNeedsInput, isIdleWaiting } from '@cluesmith/codev-sdk/builder-helpers';
 import { issueRef } from '../issue-id.js';
+import { withLaunchTooltip } from './launch-display.js';
 
 /**
  * Blocked-gate → codicon name. Keyed off the CANONICAL gate name
@@ -223,11 +224,11 @@ export function builderRowLabel(
  * The builder row's tooltip, a plain string (never a `MarkdownString`, so a
  * needs-input summary carrying Markdown or a `command:` link renders
  * literally, SC19): the protocol line, then the state phrase when the row is
- * not active.
+ * not active, then the profile it was started on (Spec 2178).
  */
 export function builderRowTooltip(b: OverviewBuilder, state: BuilderState): string {
   const base = `Protocol: ${b.protocol} | Mode: ${b.mode} | Progress: ${b.progress}%`;
   const text = stateText(b, state);
-  if (text === '') { return base; }
-  return `${base}\n${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+  if (text === '') { return withLaunchTooltip(b, base); }
+  return withLaunchTooltip(b, `${base}\n${text.charAt(0).toUpperCase()}${text.slice(1)}`);
 }

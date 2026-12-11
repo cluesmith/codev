@@ -181,6 +181,7 @@ function ArchitectItem({ ws, architect, ctx }: { ws: MachineWorkspaceNode; archi
                 : <span className="codev-machine-row__name codev-machine-muted">no architect</span>}
               {architect.name !== null && <span className="codev-machine-role">architect</span>}
               {architect.status && <StateText status={architect.status} />}
+              {architect.notStarted !== null && <span className="codev-machine-state codev-machine-muted">{architect.notStarted}</span>}
             </div>
           </Row>
         )}

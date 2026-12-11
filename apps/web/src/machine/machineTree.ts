@@ -150,8 +150,10 @@ export interface MachineArchitectNode {
   running: boolean;
   /** Its dashboard tab while it runs; null otherwise. */
   tabId: string | null;
-  /** Null for the "no architect" row. */
+  /** Null for the "no architect" row, and for one that has yet to start. */
   status: MachineAgentStatus | null;
+  /** What an architect that has yet to start waits for (Spec 2178); null for any other. */
+  notStarted: string | null;
   /** It has a terminal to open: running, and its agent has not exited. */
   hasTerminal: boolean;
   /** Its builders that are not finished, in R8a's order (`compareBuilders`). */
@@ -309,12 +311,13 @@ function architectNode(
   path: string,
   name: string | null,
   live: LiveArchitect | null,
+  notStarted: string | null,
   builders: MachineBuilderNode[],
   now: number,
 ): MachineArchitectNode {
   const status = live !== null
     ? agentStatus(live.reading, now)
-    : name === null ? null : STOPPED_ARCHITECT_STATUS;
+    : name === null || notStarted !== null ? null : STOPPED_ARCHITECT_STATUS;
   const orderFacts = (b: MachineBuilderNode) => ({ id: b.id, activity: b.status.activity, atGate: b.gate !== null });
   const active = builders.filter((b) => !b.finished).sort((a, b) => compareBuilders(orderFacts(a), orderFacts(b)));
   const finished = builders.filter((b) => b.finished).sort((a, b) => compareText(a.id, b.id));
@@ -325,6 +328,7 @@ function architectNode(
     running: live !== null,
     tabId: live?.row.tabId ?? null,
     status,
+    notStarted,
     hasTerminal: live !== null && status?.activity !== 'exited',
     builders: active,
     finished: finished.length === 0 ? null : {
@@ -338,7 +342,8 @@ function architectNode(
 /**
  * Each builder under the architect that spawned it (R7). No recorded owner: under `main`, or under
  * "no architect" when `main` is not running. A recorded owner that is not running: under a row for
- * that name, in the Stopped state.
+ * that name, in the Stopped state. An architect that has yet to start has a row too, saying what it
+ * waits for (Spec 2178).
  */
 function architectNodes(
   ws: MachineAgentsWorkspace,
@@ -348,6 +353,8 @@ function architectNodes(
 ): MachineArchitectNode[] {
   const owned = new Map<string | null, MachineBuilderNode[]>();
   for (const a of ws.architects) owned.set(a.name, []);
+  const notStarted = new Map((ws.architectsNotStarted ?? []).map((a) => [a.name, a.words]));
+  for (const name of notStarted.keys()) owned.set(name, []);
   ws.builders.forEach((row, index) => {
     const owner = row.spawnedByArchitect ?? (live.has('main') ? 'main' : null);
     const list = owned.get(owner);
@@ -356,7 +363,14 @@ function architectNodes(
   });
   return [...owned.entries()]
     .sort(([a], [b]) => compareArchitectNames(a, b))
-    .map(([name, list]) => architectNode(ws.path, name, name === null ? null : live.get(name) ?? null, list, now));
+    .map(([name, list]) => architectNode(
+      ws.path,
+      name,
+      name === null ? null : live.get(name) ?? null,
+      name === null ? null : notStarted.get(name) ?? null,
+      list,
+      now,
+    ));
 }
 
 function runningWorkspaceNode(ws: MachineAgentsWorkspace, decisions: number, now: number): MachineWorkspaceNode {
