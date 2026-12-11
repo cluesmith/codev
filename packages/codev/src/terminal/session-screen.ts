@@ -65,6 +65,17 @@ const { SerializeAddon } = xtermSerialize;
  */
 export const SCREEN_SCROLLBACK = 1000;
 
+/** xterm's parser state between sequences (`ParserState.GROUND`). */
+const PARSER_GROUND = 0;
+
+/** The two ways to clear the screen before a redraw (Issue #2210; {@link SessionScreen.clearSequence}). */
+export interface ScreenClear {
+  /** Push what the screen shows into the scrollback, then erase: for an app that redraws part. */
+  push: string;
+  /** Erase only: for an app that redraws its whole screen from the top. */
+  erase: string;
+}
+
 /** The live-buffer read handle the gate classifies (see {@link SessionScreen.read}). */
 export interface ScreenView {
   term: HeadlessTerminal;
@@ -306,6 +317,40 @@ export class SessionScreen {
   /** Whether {@link dispose} has run: the terminal is freed and its markers with it. */
   get isDisposed(): boolean {
     return this.disposed;
+  }
+
+  /**
+   * The bytes that clear the screen so the app's next drawing lands on nothing old (Issue #2210), in
+   * two forms: `push` moves what the screen shows up into the scrollback first, so an app that
+   * redraws only part of its screen does not take the rest with it; `erase` only erases, for an app
+   * that redraws its whole screen and would leave a copy of it in the scrollback. An alternate
+   * screen has no scrollback: both erase. The cursor stays where the app left it, since an app that
+   * draws in place moves from there. They are valid only until the app's next byte.
+   *
+   * `null` where writing them could break what the app is in the middle of, so the caller goes
+   * without: output not parsed yet, part of an escape sequence, a scrolling region or origin mode.
+   * The parser's and the region's state have no public API; a test pins the fields.
+   */
+  clearSequence(): ScreenClear | null {
+    if (this.disposed || this.hasUnparsedOutput) return null;
+    const core = (this.term as unknown as {
+      _core?: {
+        _inputHandler?: { _parser?: { currentState?: unknown } };
+        _bufferService?: { buffer?: { scrollTop?: unknown; scrollBottom?: unknown } };
+      };
+    })._core;
+    const region = core?._bufferService?.buffer;
+    if (core?._inputHandler?._parser?.currentState !== PARSER_GROUND) return null;
+    if (region?.scrollTop !== 0 || region.scrollBottom !== this._rows - 1 || this.term.modes.originMode) return null;
+    const buffer = this.term.buffer.active;
+    if (buffer.type === 'alternate') return { push: '\x1b[2J', erase: '\x1b[2J' };
+    let shown = this._rows;
+    while (shown > 0 && !buffer.getLine(buffer.baseY + shown - 1)?.translateToString(true)) shown -= 1;
+    // One empty row more than it shows: growing a terminal by a row (a redraw's restore) can take
+    // the newest row of the scrollback back onto the screen.
+    const away = `\x1b[${this._rows};1H${'\n'.repeat(shown > 0 ? shown + 1 : 0)}`;
+    const erase = `\x1b[2J\x1b[${buffer.cursorY + 1};${buffer.cursorX + 1}H`;
+    return { push: away + erase, erase };
   }
 
   /** Current mirror geometry (matches the live session). */

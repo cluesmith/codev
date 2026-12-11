@@ -50,10 +50,12 @@ export const FILE_VIEWER_SUITE = '**/bugfix-2055-viewers-through-prefix.test.ts'
 export const PASTE_LIMIT_SUITE = '**/bugfix-2161-paste-limit.test.ts';
 
 /**
- * The size-holder suite (Spec 2202) opens one terminal in windows of different sizes in a throwaway
- * workspace, so it runs through `playwright.decisions.config.ts` with the suites above.
+ * The size-holder suite (Spec 2202) and the Refresh suite (Issue #2210) open one terminal in windows
+ * of different sizes in a throwaway workspace, so they run through `playwright.decisions.config.ts`
+ * with the suites above.
  */
 export const SIZE_HOLDER_SUITE = '**/spec-2202-size-holder.test.ts';
+export const REFRESH_SUITE = '**/bugfix-2210-refresh.test.ts';
 
 /**
  * The Peers panel suite and the held-count suite (Spec 1967), the dialog-state suite (Issue
@@ -90,7 +92,7 @@ export const CONVERSATION_SUITE = '**/spec-2136-conversation.test.ts';
 
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, CONVERSATION_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, SIZE_HOLDER_SUITE, REFRESH_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, CONVERSATION_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',
