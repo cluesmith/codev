@@ -150,6 +150,7 @@ const shellper = (pid: number, cwd: string, ppid = 1): ProcessCensusEntry => {
     ppid,
     rssKb: 1,
     cmdline: isWindows ? windowsShellperCmdline(config) : `node /opt/codev/dist/terminal/shellper-main.js ${JSON.stringify(config)}`,
+    ...(isWindows ? {} : { program: 'node' }),
   };
 };
 

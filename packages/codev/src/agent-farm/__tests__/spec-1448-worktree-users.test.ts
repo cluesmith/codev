@@ -18,11 +18,12 @@ import {
   type TerminalsRead,
   type UsersInput,
 } from '../lib/worktree-users.js';
+import { posixProgram } from '../../terminal/__tests__/census-fixtures.js';
 
 const WT = '/ws/.builders/air-17';
 const SELF = 9999;
 
-const entry = (pid: number, ppid: number, cmdline: string): ProcessCensusEntry => ({ pid, ppid, rssKb: 1, cmdline });
+const entry = (pid: number, ppid: number, cmdline: string): ProcessCensusEntry => ({ pid, ppid, rssKb: 1, cmdline, program: posixProgram(cmdline) });
 const shellper = (pid: number, cwd: string, ppid = 1): ProcessCensusEntry =>
   entry(pid, ppid, `node /opt/codev/dist/terminal/shellper-main.js ${JSON.stringify({ command: 'claude', args: [], cwd, socketPath: `/s/shellper-${pid}.sock` })}`);
 const terminal = (id: string, pid: number, label: string): LiveTerminal => ({ id, pid, label });

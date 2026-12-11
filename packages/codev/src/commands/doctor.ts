@@ -56,6 +56,8 @@ import { getProcessesOnPort } from '../agent-farm/utils/port.js';
 import { hostPlatform, isWindows } from '../lib/platform.js';
 import { isHostPathAtOrUnder } from '../lib/host-paths.js';
 import { commandLaunch } from '../lib/platform/command-launch.js';
+import { isShellperProcess } from '../terminal/shellper-cmdline.js';
+import { processes } from '../lib/platform/processes.js';
 import { getWorktreeConfig } from '../agent-farm/utils/config.js';
 import { machineConfigFiles, type CodevConfig } from '../lib/config.js';
 import { retiredNameFindings } from '../lib/retired-names.js';
@@ -340,14 +342,20 @@ export function checkTowerEnv(
 /**
  * PIDs of the running shellper daemons — the processes that outlive Tower and
  * so can still be carrying markers after Tower itself has been restarted clean.
+ * A shellper by the script it runs, never a process whose command line only
+ * mentions it, or a program that does not run node (#2201). Read from the
+ * census (its table and its program read); a failed read lists none. POSIX
+ * only: doctor reads a process's environment with `ps eww` and never asks this
+ * on Windows, where it would list none (a Windows census entry has no program).
  */
-export function findShellperPids(): number[] {
-  const out = runCommand('pgrep', ['-f', 'shellper-main.js']);
-  if (!out) return [];
-  return out
-    .split('\n')
-    .map((line) => parseInt(line.trim(), 10))
-    .filter((pid) => !isNaN(pid));
+export async function findShellperPids(): Promise<number[]> {
+  let census;
+  try {
+    census = await processes().strictCensus(5000);
+  } catch {
+    return [];
+  }
+  return census.filter((entry) => isShellperProcess(entry, false)).map((entry) => entry.pid);
 }
 
 /**
@@ -1774,9 +1782,10 @@ export async function doctor(): Promise<number> {
     }
   } else {
     const towerPids = getProcessesOnPort(towerPort.tower.port);
+    const shellperPids = await findShellperPids();
     const towerEnv = checkTowerEnv(
       () => (towerPids.length > 0 ? readProcessEnv(towerPids[0]) : null),
-      () => findShellperPids()
+      () => shellperPids
         .map(readProcessEnv)
         .filter((e): e is Record<string, string> => e !== null),
     );

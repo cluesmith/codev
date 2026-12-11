@@ -12,6 +12,7 @@ import { sameWindowsPath } from '../../lib/platform/windows/host-paths.js';
 import { unquoteWindowsCommandLine } from '../../lib/platform/windows/command-line.js';
 import { windowsShellperCmdline } from './windows-cmdline-fixtures.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
+import { posixProcess } from './census-fixtures.js';
 
 const WIN_SOCKET_DIR = 'C:\\Users\\me\\.agent-farm\\run';
 
@@ -71,9 +72,9 @@ describe('isShellperInScope', () => {
   it('POSIX: matches the socketDir marker with a trailing separator only', () => {
     forceHostPlatform('linux');
     const line = 'node shellper-main.js {"socketPath":"/run/s.sock"}';
-    expect(isShellperInScope(line, '/run')).toBe(true);
-    expect(isShellperInScope(line, '/run/')).toBe(true);
-    expect(isShellperInScope('node shellper-main.js {"socketPath":"/run2/s.sock"}', '/run')).toBe(false);
+    expect(isShellperInScope(posixProcess(line), '/run')).toBe(true);
+    expect(isShellperInScope(posixProcess(line), '/run/')).toBe(true);
+    expect(isShellperInScope(posixProcess('node shellper-main.js {"socketPath":"/run2/s.sock"}'), '/run')).toBe(false);
   });
 
   // #2117 review: the force stop kills what this returns, so only the config's own socketPath
@@ -82,33 +83,33 @@ describe('isShellperInScope', () => {
     forceHostPlatform('linux');
     const config = (fields: Record<string, unknown>) =>
       `/usr/bin/node /opt/codev/dist/terminal/shellper-main.js ${JSON.stringify({ command: 'bash', args: [], cwd: '/w', env: {}, cols: 80, rows: 24, socketPath: '/towers/b/run/shellper-1.sock', ...fields })}`;
-    expect(isShellperInScope(config({}), '/towers/b/run')).toBe(true);
-    expect(isShellperInScope(config({ cwd: '/towers/a/run/' }), '/towers/a/run')).toBe(false);
-    expect(isShellperInScope(config({ args: ['/towers/a/run/x'] }), '/towers/a/run')).toBe(false);
-    expect(isShellperInScope(config({ env: { SHELLPER_SOCKET_DIR: '/towers/a/run/', socketPath: '/towers/a/run/s.sock' } }), '/towers/a/run')).toBe(false);
+    expect(isShellperInScope(posixProcess(config({})), '/towers/b/run')).toBe(true);
+    expect(isShellperInScope(posixProcess(config({ cwd: '/towers/a/run/' })), '/towers/a/run')).toBe(false);
+    expect(isShellperInScope(posixProcess(config({ args: ['/towers/a/run/x'] })), '/towers/a/run')).toBe(false);
+    expect(isShellperInScope(posixProcess(config({ env: { SHELLPER_SOCKET_DIR: '/towers/a/run/', socketPath: '/towers/a/run/s.sock' } })), '/towers/a/run')).toBe(false);
     // Only a socket directly in the directory: not one in a directory below it.
-    expect(isShellperInScope(config({ socketPath: '/towers/a/run/nested/s.sock' }), '/towers/a/run')).toBe(false);
+    expect(isShellperInScope(posixProcess(config({ socketPath: '/towers/a/run/nested/s.sock' })), '/towers/a/run')).toBe(false);
   });
 
   it('POSIX: a line whose config does not parse is not in scope', () => {
     forceHostPlatform('linux');
-    expect(isShellperInScope('node shellper-main.js {"socketPath":"/run/s.sock"', '/run')).toBe(false);
-    expect(isShellperInScope('node shellper-main.js --socket /run/s.sock', '/run')).toBe(false);
-    expect(shellperSocketPath('node -e "x={}" shellper-main.js {"socketPath":"/run/s.sock"}')).toBe('/run/s.sock');
+    expect(isShellperInScope(posixProcess('node shellper-main.js {"socketPath":"/run/s.sock"'), '/run')).toBe(false);
+    expect(isShellperInScope(posixProcess('node shellper-main.js --socket /run/s.sock'), '/run')).toBe(false);
+    expect(shellperSocketPath(posixProcess('node /opt/{x}/shellper-main.js {"socketPath":"/run/s.sock"}'))).toBe('/run/s.sock');
   });
 
   it('Windows: matches the decoded socketDir field, case-insensitively', () => {
     forceHostPlatform('win32');
     const line = windowsShellperCmdline({ socketPath: '\\\\.\\pipe\\codev-shellper-me-1', socketDir: WIN_SOCKET_DIR });
-    expect(isShellperInScope(line, WIN_SOCKET_DIR)).toBe(true);
-    expect(isShellperInScope(line, 'c:\\users\\ME\\.agent-farm\\run\\')).toBe(true);
+    expect(isShellperInScope({ cmdline: line }, WIN_SOCKET_DIR)).toBe(true);
+    expect(isShellperInScope({ cmdline: line }, 'c:\\users\\ME\\.agent-farm\\run\\')).toBe(true);
   });
 
   it('Windows: rejects another instance\'s directory, including a prefix', () => {
     forceHostPlatform('win32');
     const line = windowsShellperCmdline({ socketDir: `${WIN_SOCKET_DIR}2` });
-    expect(isShellperInScope(line, WIN_SOCKET_DIR)).toBe(false);
-    expect(isShellperInScope(windowsShellperCmdline({ cwd: 'C:\\ws' }), WIN_SOCKET_DIR)).toBe(false);
+    expect(isShellperInScope({ cmdline: line }, WIN_SOCKET_DIR)).toBe(false);
+    expect(isShellperInScope({ cmdline: windowsShellperCmdline({ cwd: 'C:\\ws' }) }, WIN_SOCKET_DIR)).toBe(false);
   });
 });
 

@@ -30,7 +30,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { lstat, rm, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { execFile } from 'node:child_process';
 import type { Builder, Config } from '../types.js';
 import { getConfig } from '../utils/config.js';
 import { logger } from '../utils/logger.js';
@@ -48,10 +47,9 @@ import { commandText } from '../lib/worktree-users.js';
 import { removeWorktreeDirectory } from '../lib/worktree-links.js';
 import { WindowsJobHelper, sessionJobName } from '../../lib/platform/windows/job-objects.js';
 import { listProcessCensus, type ProcessCensusEntry } from '../servers/process-census.js';
-import { SHELLPER_MARKER } from '../../terminal/shellper-cmdline.js';
+import { shellperConfigOf } from '../../terminal/shellper-cmdline.js';
 import { readJsonStringField } from '../../terminal/shellper-config-field.js';
 import { sameWindowsPath } from '../../lib/platform/windows/host-paths.js';
-import { unquoteWindowsCommandLine } from '../../lib/platform/windows/command-line.js';
 import { CheckCommandError, type CommandOptions } from '../../commands/check/report.js';
 import { NoOriginError } from '../../commands/check/roots.js';
 import { assessBranch, assessWorktreeLocal, type LocalAssessment } from '../../commands/check/worktree.js';
@@ -65,6 +63,7 @@ import {
   evaluateCleanup,
   ignoredReasons,
   NO_ORIGIN_REASON,
+  PROCESS_READ_LIMIT_MS,
   prReason,
   readCensus,
   readWorktreeUsers,
@@ -158,26 +157,19 @@ export async function stopShellperTrees(worktreePath: string, options: KillShell
   const wanted = options.only ? new Set(options.only.map((e) => e.pid)) : null;
   const stopped: StoppedTree[] = [];
   try {
-    const stdout = await new Promise<string>((resolve, reject) => {
-      // -ww prevents arg truncation on macOS/Linux. Every process's whole argv passes a megabyte
-      // on a busy machine, execFile's default limit, which failed the read (#1813): the census's limit.
-      // windows-console: posix-only (Windows returned above via killWindowsShellperProcesses)
-      execFile('ps', ['-ww', '-eo', 'pid,args'], { maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
-        if (err) { reject(err); return; }
-        resolve(out);
-      });
-    });
+    // The census, both of its reads (#2201): its argv table, then what each process runs. A failed read
+    // rejects, and is said below, never read as "no shellpers".
+    const census = await processes().strictCensus(PROCESS_READ_LIMIT_MS);
 
-    // Match shellper-main.js processes whose JSON config cwd is this worktree.
-    // The shellper is spawned with JSON as argv[2]: {"cwd":"/path/to/worktree",...}
-    const cwdPattern = `"cwd":"${worktreePath}"`;
+    // Match shellpers whose JSON config's cwd is this worktree, read from the config argument
+    // alone: a process whose command line only mentions the script, or the path, is not one, nor
+    // is a process that does not run node (#2201).
+    for (const entry of census) {
+      const config = shellperConfigOf(entry, false);
+      if (config === null || readJsonStringField(config, 'cwd') !== worktreePath) continue;
 
-    for (const line of stdout.split('\n')) {
-      if (!line.includes('shellper-main.js')) continue;
-      if (!line.includes(cwdPattern)) continue;
-
-      const pid = parseInt(line.trim(), 10);
-      if (isNaN(pid) || pid <= 0 || pid === process.pid) continue;
+      const pid = entry.pid;
+      if (pid <= 0 || pid === process.pid) continue;
       if (wanted && !wanted.has(pid)) continue;
 
       // Kill the shellper's tree: its process group (it was spawned detached), its PTY child,
@@ -234,14 +226,15 @@ async function killMatchingShellpers(
 ): Promise<StoppedTree[]> {
   const stopped: StoppedTree[] = [];
   for (const entry of census) {
-    if (entry.pid === process.pid || !entry.cmdline.includes(SHELLPER_MARKER)) continue;
+    if (entry.pid === process.pid) continue;
+    const config = shellperConfigOf(entry, true);
+    if (config === null) continue;
     if (only) {
       // The same process the verdict named: its pid, and its creation time when both have one.
       const named = only.find((o) => o.pid === entry.pid);
       if (!named) continue;
       if (named.creationTime !== undefined && entry.creationTime !== undefined && named.creationTime !== entry.creationTime) continue;
     }
-    const config = unquoteWindowsCommandLine(entry.cmdline);
     const cwd = readJsonStringField(config, 'cwd');
     if (cwd === null || !sameWindowsPath(cwd, worktreePath)) continue;
     // The session job (Spec 1658 Phase 3b) also ends descendants with no live

@@ -15,6 +15,7 @@ import {
 } from '../servers/shellper-husk-sweep.js';
 import type { ProcessCensusEntry } from '../servers/process-census.js';
 import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
+import { posixProgram } from '../../terminal/__tests__/census-fixtures.js';
 
 const SOCKET_DIR = '/Users/x/.codev/run';
 const OTHER_SOCKET_DIR = '/Users/x/.codev/run-e2e-test';
@@ -31,11 +32,12 @@ function shellperEntry(opts: {
     ppid: opts.ppid ?? 1,
     rssKb: opts.rssKb ?? 34816,
     cmdline: `/usr/bin/node /opt/codev/dist/terminal/shellper-main.js {"socketPath":"${dir}/s-${opts.pid}.sock"}`,
+    program: 'node',
   };
 }
 
 function otherEntry(pid: number, ppid: number, cmdline = '/bin/bash -c echo hi'): ProcessCensusEntry {
-  return { pid, ppid, rssKb: 512, cmdline };
+  return { pid, ppid, rssKb: 512, cmdline, program: posixProgram(cmdline) };
 }
 
 const ONE_HOUR = 60 * 60 * 1000;
