@@ -28,7 +28,7 @@ export interface DecisionsConnection {
 export const NOT_CONNECTED_MESSAGE = 'Not connected to Tower.';
 
 /** Appended to Tower's not-found message: how a workspace gets a decisions file. */
-export const DECISIONS_INIT_HINT = 'To start one, run afx decisions init in this workspace.';
+export const DECISIONS_INIT_HINT = 'To start one, run afx attention init in this workspace.';
 
 /**
  * The client's two fixed transport texts. Any other is a raw transport error, which can name Tower's

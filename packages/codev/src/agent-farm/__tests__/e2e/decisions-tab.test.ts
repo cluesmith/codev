@@ -40,7 +40,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 const TOWER_PORT = process.env.TOWER_TEST_PORT;
 if (!TOWER_PORT || TOWER_PORT === '4100') {
   throw new Error(
-    'TOWER_TEST_PORT must be set to a throwaway Tower port for the Decisions tab suite — it writes ' +
+    'TOWER_TEST_PORT must be set to a throwaway Tower port for the Attention tab suite — it writes ' +
       'files, so it refuses to default to (or run against) 4100, the live Tower. ' +
       'Run it against a throwaway server, e.g. TOWER_TEST_PORT=14100.',
   );
@@ -166,7 +166,7 @@ function editFile(file: string, change: (text: string) => string): string {
 
 async function openDecisions(page: Page, ws: Workspace): Promise<void> {
   await page.goto(ws.url);
-  const tab = page.getByRole('tab', { name: /Decisions/ });
+  const tab = page.getByRole('tab', { name: /Attention/ });
   await expect(tab).toBeVisible({ timeout: 15_000 });
   await tab.click();
   await expect(page.locator('.decisions-view .decisions-card').first()).toBeVisible({ timeout: 10_000 });
@@ -222,7 +222,7 @@ test.afterAll(async () => {
   expect(existsSync(repoDecisionsFile) ? readFileSync(repoDecisionsFile, 'utf8') : null).toBe(repoDecisionsBefore);
 });
 
-test.describe('Spec 1819: Decisions tab', () => {
+test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', () => {
   test('choose an option, comment, submit: the file holds exactly the inserted lines', async ({ page }) => {
     const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     const file = ws.path(DEFAULT_FILE);
@@ -478,7 +478,7 @@ test.describe('Spec 1819: Decisions tab', () => {
     ]);
     await opened.waitForURL(LINK_URL);
     expect(page.url()).toBe(dashboardUrl);
-    await expect(page.getByRole('tab', { name: /Decisions/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: /Attention/ })).toHaveAttribute('aria-selected', 'true');
   });
 
   test('the file deleted while the tab is open: not-found, and the unsent draft is held', async ({ page }) => {
@@ -496,7 +496,7 @@ test.describe('Spec 1819: Decisions tab', () => {
     await expect(held).toBeVisible();
     await expect(held.getByRole('note')).toHaveText('The decisions file is gone, so this draft was not sent.');
     await expect(held.locator('pre')).toHaveText('split\n\nsplit it.');
-    await expect(page.getByRole('tab', { name: /Decisions/ })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Attention/ })).toBeVisible();
   });
 
   test('a file tab open on the decisions file follows a ruling written by rename', async ({ page, request }) => {
@@ -544,7 +544,7 @@ test.describe('Spec 1819: Decisions tab', () => {
     expect(existsSync(ws.path(DEFAULT_FILE))).toBe(false);
   });
 
-  test('a workspace without the file has no Decisions tab', async ({ page, request }) => {
+  test('a workspace without the file has no Attention tab', async ({ page, request }) => {
     const ws = await makeWorkspace({ 'README.md': '# no decisions here\n' });
     const state = await request.get(`${ws.url}api/state`);
     expect(state.ok()).toBe(true);
@@ -555,12 +555,12 @@ test.describe('Spec 1819: Decisions tab', () => {
     // "<workspace> on <tower name> overview" on a Tower registered with a cloud name.
     await expect(page).toHaveTitle(new RegExp(`^${basename(ws.root)}( on .+)? overview$`), { timeout: 15_000 });
     await expect(page.getByRole('tab', { name: 'Work' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: /Decisions/ })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: /Attention/ })).toHaveCount(0);
     // The shell that started the workspace (Issue #2156) is a tab of its own, last.
     await expect(contentTabLabels(page)).toHaveText(['Work', 'Analytics', 'Shell 1']);
   });
 
-  test('the Decisions tab sits second, right after Work, ahead of Analytics and People (#1861, #2060)', async ({ page }) => {
+  test('the Attention tab sits second, right after Work, ahead of Analytics and People (#1861, #2060)', async ({ page }) => {
     const member = (name: string) => `---\nname: ${name}\ngithub: ${name.toLowerCase()}\n---\n`;
     const ws = await makeWorkspace({
       [DEFAULT_FILE]: FIXTURE,
@@ -568,24 +568,24 @@ test.describe('Spec 1819: Decisions tab', () => {
       'codev/team/people/grace.md': member('Grace'),
     });
     await page.goto(ws.url);
-    await expect(page.getByRole('tab', { name: /Decisions/ })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('tab', { name: /Attention/ })).toBeVisible({ timeout: 15_000 });
     // The shell that started the workspace (Issue #2156) is a tab of its own, last.
-    await expect(contentTabLabels(page)).toHaveText(['Work', 'Decisions', 'Analytics', 'People', 'Shell 1']);
+    await expect(contentTabLabels(page)).toHaveText(['Work', 'Attention', 'Analytics', 'People', 'Shell 1']);
     await screenshot(page, 'decisions-tab-order');
   });
 
-  test('afx decisions init turns the tab on in an open dashboard, without a reload (#1840)', async ({ page }) => {
+  test('afx attention init turns the tab on in an open dashboard, without a reload (#1840)', async ({ page }) => {
     const ws = await makeWorkspace({ 'codev/README.md': '# a workspace that has not used decisions\n' });
     await page.goto(ws.url);
     await expect(page.getByRole('tab', { name: 'Work' })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('tab', { name: /Decisions/ })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: /Attention/ })).toHaveCount(0);
     await page.evaluate(() => { (window as { loadedOnce?: boolean }).loadedOnce = true; });
 
-    const out = execFileSync(process.execPath, [AFX, 'decisions', 'init'], { cwd: ws.root, encoding: 'utf8' });
+    const out = execFileSync(process.execPath, [AFX, 'attention', 'init'], { cwd: ws.root, encoding: 'utf8' });
     expect(out).toContain(`Created ${DEFAULT_FILE}`);
-    expect(out).toContain('Tell your main architect: "Route every ask for my word through the decisions file."');
+    expect(out).toContain('Tell your main architect: "Route everything that needs my attention through the decisions file: decisions, tasks, things to see and problems."');
 
-    const tab = page.getByRole('tab', { name: /Decisions/ });
+    const tab = page.getByRole('tab', { name: /Attention/ });
     await expect(tab).toBeVisible({ timeout: 10_000 });
     expect(await page.evaluate(() => (window as { loadedOnce?: boolean }).loadedOnce)).toBe(true);
     await tab.click();
@@ -755,7 +755,7 @@ ${YOUR_WORD_IMAGES}
   });
 });
 
-test.describe('Spec 1819: Decisions tab at phone width', () => {
+test.describe('Spec 1819: Attention tab at phone width', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test('the tab is reachable and a submit writes the word', async ({ page }) => {

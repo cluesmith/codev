@@ -255,10 +255,10 @@ export interface CockpitRowRecord {
 }
 
 export const COCKPIT_ROW_RECORDS: readonly CockpitRowRecord[] = [
-  // Opens, or reveals, this window's Decisions panel; no layout change.
-  { row: "this window's Decisions entry", contextValue: 'cockpit-decisions', command: 'codev.openDecisions' },
+  // Opens, or reveals, this window's Attention panel; no layout change.
+  { row: "this window's Attention entry", contextValue: 'cockpit-decisions', command: 'codev.openDecisions' },
   // Navigate-only, like another workspace's architects and builders: it opens that workspace's window.
-  { row: "another workspace's Decisions entry", contextValue: 'cockpit-remote-decisions', command: 'codev.tower.openWorkspace' },
+  { row: "another workspace's Attention entry", contextValue: 'cockpit-remote-decisions', command: 'codev.tower.openWorkspace' },
 ];
 
 // ── The Cockpit's own menu entries (no source-view counterpart) ─────────────
@@ -272,7 +272,7 @@ export interface CockpitOwnEntryRecord {
 export const COCKPIT_OWN_ENTRY_RECORDS: readonly CockpitOwnEntryRecord[] = [
   {
     entry: title('codev.cockpit.arrange', `${VIEW} && !codev.isBuilderWorktree && codev.hasWorkspace`, 'navigation@0'),
-    purpose: 'Arrange Cockpit: the main architect | (Work over Decisions). Hidden where the split is not offered '
+    purpose: 'Arrange Cockpit: the main architect | (Work over Attention). Hidden where the split is not offered '
       + '(a builder-worktree or no-workspace window); its palette command says why there.',
   },
 ];

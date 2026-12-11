@@ -104,7 +104,7 @@ function DecisionsBlock({ list, problem, showReadProblems, onGo, onTab }: {
   return (
     <Block heading={model.heading} tab="decisions" onTab={onTab}>
       <Note note={model.note} show={showReadProblems} />
-      {model.empty && <p className="codev-machine-empty">No decisions are open.</p>}
+      {model.empty && <p className="codev-machine-empty">Nothing needs your attention.</p>}
       {model.lines.length > 0 && (
         <ul className="codev-machine-overview__lines">
           {model.lines.map((line) => (
@@ -334,7 +334,7 @@ export function OverviewView(props: OverviewViewProps) {
       <SectionBoundary name="machine line">
         <MachineBlock input={props.machine} usage={props.usage} showReadProblems={showReadProblems} onTab={onTab} />
       </SectionBoundary>
-      <SectionBoundary name="Decisions block">
+      <SectionBoundary name="Attention block">
         <DecisionsBlock list={props.decisions} problem={props.decisionsProblem} showReadProblems={showReadProblems} onGo={onGo} onTab={onTab} />
       </SectionBoundary>
       <SectionBoundary name="Harnesses block">

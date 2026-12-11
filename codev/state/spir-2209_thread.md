@@ -197,3 +197,50 @@ came back 500. Its mocks now carry them (a workspace with no terminals, so `atte
 there). In the same run, four unrelated files timed out under load and pass alone: `consult.test.ts`
 (the stub claude's `--version`), `forge-jira-preset.test.ts`, `spec-1229-pr-state.test.ts` and
 `bugfix-2137-git-argv-limit.test.ts`. They go in the PR's flaky list.
+
+## 2026-12-11 · step 5, the rename
+
+**What a person reads says Attention.** Both tabs' labels and headings, the Tower page's tab and its
+Overview block ("Attention · 3 waiting"), the links to an item ("Open main-14 in shop-api's Attention
+tab"), the empty state ("Nothing needs your attention."), the reading and failure notes ("Reading
+what waits on you…"), VS Code's Cockpit entry, its tooltip and click title, the panel's title,
+"Codev: Open Attention", the arrange notice, `afx machine` ("attention: 3 waiting") and
+`afx machine attention`'s heading, the commands' help and messages, Tower's log lines, and the
+heading of a newly created file ("# Attention: what waits on the owner — …"). `## Ruled` shows as
+"Closed" on the workspace's tab. The sentence `afx attention init` gives for the main architect now
+names all four kinds. The Work tab's "Needs Attention" list is now "Pull requests and builders"
+(choice 8), with `codev doctor`'s and the PR-gate audit's warnings that name it.
+
+**What a program reads keeps its name, and the old names work.** `afx attention` and
+`afx machine attention` are the commands; `decisions` is an alias of each (commander's `.alias`), so
+`afx decisions init`/`lint` and `afx machine decisions` are the same commands, with no notice. The
+file, its setting, the routes, the tab's id (`?tab=decisions&item=…` and the remembered tab), VS
+Code's ids (`codev.openDecisions`, `codev.decisions`, `cockpit-decisions`), the peer read and the
+`--read-decisions` grant are unchanged. "Decisions" stays as the decision kind's group heading, and
+"Decisions file" where it means the file.
+
+**The check (S11).** `spec-2209-names.test.ts` reads the sources of both pages, VS Code and the
+commands with the TypeScript parser, plus `tower.html`'s scripts and markup and the extension's
+manifest, and fails on any string, template text or JSX text that calls the tab Decisions or sends a
+person to an old command. One text is kept, with its reason (the decision kind's group heading). A
+mutation check (putting "Decisions" back on the Tower page's tab and the workspace tab's heading)
+failed it on both, at the right lines. The same file runs `afx decisions init`/`lint` and
+`afx machine decisions` through the CLI's parser and checks they call what the new names call, with
+the same options and nothing printed; the built-CLI suite checks the two print the same.
+
+Template and protocol doc section 4 changed together (a test pins them equal). The rest of the
+protocol doc, the roles and the skills are step 6.
+
+**Checked.** Unit suites: workspace-views 351, apps/web 1566 (1 skipped), apps/vscode 2224 (1
+skipped), and every changed codev test file; tsc clean in all four. Built CLI: old and new commands
+print the same (5 passed). Browser, on scratch Towers: the Attention tab suite (port 14101, its own
+folders) 48 passed, 1 skipped; the Machine Manager suites (port 14103) caught three tests still
+naming the tab, fixed, then 22 passed on those files and 34 passed, 2 skipped on
+`spec-2045-machine-view`. No processes left over.
+
+**The second set of screenshots** (16, at 390 × 844 and 1440 × 900) is in
+`tmp/2209-screenshots-step5/` in this worktree, not committed: the Tower page's Overview (ending below
+the Attention block, so no machine figures or sign-ins), its Attention tab with all four kinds,
+an item open with its questions and the Ask box, and the workspace's tab from its top (the "Attention
+4" tab, its heading, the operational and task cards) down to information and "Closed". The Tower
+page's tab row is on one line at 390, and an empty Ask box is one row.

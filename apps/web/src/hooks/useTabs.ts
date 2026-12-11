@@ -91,10 +91,10 @@ function buildTabs(state: DashboardState | null, showDecisions: boolean, attenti
     { id: 'work', type: 'work', label: 'Work', closable: false },
   ];
 
-  // Issue #1861: Decisions sits right after Work — pending rulings are the most
-  // time-sensitive thing on the dashboard.
+  // Issue #1861: the Attention tab (Decisions before Spec 2209) sits right after Work — what waits on
+  // the owner is the most time-sensitive thing on the dashboard. Its id stays `decisions`.
   if (showDecisions) {
-    const tab: Tab = { id: 'decisions', type: 'decisions', label: 'Decisions', closable: false };
+    const tab: Tab = { id: 'decisions', type: 'decisions', label: 'Attention', closable: false };
     // Spec 2209: the overview's one count, the same number the Tower page and the Cockpit give. None
     // when nothing waits, when the file cannot be read, and from a Tower that serves no count.
     const waiting = attention?.waiting ?? 0;

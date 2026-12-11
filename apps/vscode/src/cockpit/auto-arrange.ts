@@ -23,7 +23,7 @@ import * as vscode from 'vscode';
 export const AUTO_ARRANGE_NOTICE_KEY = 'codev.cockpit.autoArrangeNoticeShown';
 export const DONT_ARRANGE_AUTOMATICALLY = "Don't arrange automatically";
 export const AUTO_ARRANGE_NOTICE =
-  'Codev: The editor area was arranged for the Cockpit: the main architect on the left, Work and Decisions on the right. '
+  'Codev: The editor area was arranged for the Cockpit: the main architect on the left, Work and Attention on the right. '
   + 'This happens the first time the Cockpit is shown in a window. Codev: Arrange Cockpit arranges it again at any time.';
 
 export interface CockpitAutoArrangeOptions {

@@ -198,7 +198,7 @@ const tabButtons = () => [...document.querySelectorAll<HTMLButtonElement>('#mach
 describe('Issue #2060: the tabs are Overview, Decisions, Workspaces and Machine', () => {
   it('in that order, each with its panel, Overview shown by default', () => {
     tabsPage().initMachineTabs();
-    expect(tabButtons().map((b) => b.textContent)).toEqual(['Overview', 'Decisions', 'Workspaces', 'Machine']);
+    expect(tabButtons().map((b) => b.textContent)).toEqual(['Overview', 'Attention', 'Workspaces', 'Machine']);
     expect(tabButtons().map((b) => b.getAttribute('aria-controls'))).toEqual([
       'machine-tab-panel-overview', 'machine-tab-panel-decisions', 'machine-tab-panel-workspaces', 'machine-tab-panel-machine',
     ]);
@@ -234,18 +234,18 @@ describe('Issue #2060: the tabs are Overview, Decisions, Workspaces and Machine'
     const [, decisions, workspaces] = tabButtons();
     decisions.focus();
     page.showMachineTabCounts({ decisions: '3', workspaces: '2 asking' });
-    expect(decisions.textContent).toBe('Decisions 3');
+    expect(decisions.textContent).toBe('Attention 3');
     expect(workspaces.textContent).toBe('Workspaces 2 asking');
     expect(workspaces.querySelector('.machine-tab-count--asking')?.textContent).toBe('2 asking');
     expect(decisions.querySelector('.machine-tab-count--asking')).toBeNull();
     // The very same button, so a focused tab keeps its focus.
     expect(document.activeElement).toBe(decisions);
     page.showMachineTabCounts({ decisions: null, workspaces: '1 asking' });
-    expect(decisions.textContent).toBe('Decisions');
+    expect(decisions.textContent).toBe('Attention');
     expect(workspaces.textContent).toBe('Workspaces 1 asking');
     page.showMachineTabCounts({ decisions: '<b>', workspaces: '' });
     expect(decisions.querySelector('b')).toBeNull();
-    expect(decisions.textContent).toBe('Decisions <b>');
+    expect(decisions.textContent).toBe('Attention <b>');
     expect(workspaces.textContent).toBe('Workspaces');
   });
 });

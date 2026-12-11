@@ -317,12 +317,12 @@ describe('two workspaces with the same item id', () => {
     expect(screen.queryByRole('article', { name: 'Held draft for main-1 in shop api' })).not.toBeInTheDocument();
   });
 
-  it('points from a card still shown to its held draft at the top of the Decisions list, not the tab', () => {
+  it('points from a card still shown to its held draft at the top of the Attention list, not the tab', () => {
     showBoth();
     fireEvent.change(comment(card('codev', 'Merge PR 51?')), { target: { value: 'my draft' } });
     act(() => setters.get('codev')?.(openSection('v2', makeItem('main-1', 'Merge PR 51?', { currentRuling: 'approve', writable: false }))));
 
-    expect(within(card('codev', 'Merge PR 51?')).getByText(/^An unsent draft for this item is held at the top of the Decisions list\./))
+    expect(within(card('codev', 'Merge PR 51?')).getByText(/^An unsent draft for this item is held at the top of the Attention list\./))
       .toBeInTheDocument();
   });
 });

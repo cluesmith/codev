@@ -334,14 +334,14 @@ Waiting on you:
 
 ## 4. The file
 
-Create it with `afx decisions init`, which writes the template below to
+Create it with `afx attention init` (or `afx decisions init`), which writes the template below to
 `codev/state/pending-decisions.md`, or to the path `dashboard.decisionsFile` names, and never
-replaces a file that is already there. The Decisions tab appears once the file exists.
+replaces a file that is already there. The Attention tab appears once the file exists.
 
 ```markdown
-# Pending owner decisions — all architects (hub: main)
+# Attention: what waits on the owner — all architects (hub: main)
 
-Rule inline: one word on the line under an item's **Your word:** line, or in the Decisions tab.
+Rule inline: one word on the line under an item's **Your word:** line, or in the Attention tab.
 Newest first. Only main edits this file; architects send items with `afx send architect:main 'DECISION …'`.
 
 _Status: 0 open._

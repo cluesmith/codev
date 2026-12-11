@@ -94,9 +94,14 @@ describe('DecisionsView shell', () => {
     expect(mockUseDecisions).toHaveBeenCalledWith(false);
   });
 
+  it('is headed Attention (Spec 2209; the Decisions view before it)', () => {
+    showState({ status: 'ready', document: makeDocument() });
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(/^Attention$/);
+  });
+
   it('shows a loading message before the first read', () => {
     showState({ status: 'loading' });
-    expect(screen.getByText('Loading decisions…')).toBeInTheDocument();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
   });
 
   it('shows one card per open item in file order, plus the path and the count of what waits', () => {
@@ -149,16 +154,16 @@ describe('DecisionsView shell', () => {
     expect(screen.getByText('0 waiting')).toBeInTheDocument();
   });
 
-  it('says there are no open decisions for an empty ## Open', () => {
+  it('says nothing needs the owner\'s attention for an empty ## Open', () => {
     showState({ status: 'ready', document: makeDocument() });
     expect(screen.getByText('0 waiting')).toBeInTheDocument();
-    expect(screen.getByText('No open decisions.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
   });
 
   it('names a missing ## Open section instead of saying there is nothing open', () => {
     showState({ status: 'ready', document: makeDocument({ problems: ['open-missing'] }) });
     expect(screen.getByRole('status')).toHaveTextContent('This file has no ## Open section, so there is nothing to rule on.');
-    expect(screen.queryByText('No open decisions.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Nothing needs your attention.')).not.toBeInTheDocument();
   });
 
   it('names two ## Open sections, and still shows the items', () => {
@@ -185,7 +190,7 @@ describe('DecisionsView shell', () => {
     // A modifier a host can style as an empty state rather than a warning (VS Code does).
     expect(screen.getByRole('status')).toHaveClass('decisions-notice', 'decisions-notice--no-file');
     expect(screen.queryByRole('article')).not.toBeInTheDocument();
-    expect(screen.queryByText('Ruled')).not.toBeInTheDocument();
+    expect(screen.queryByText('Closed')).not.toBeInTheDocument();
   });
 
   it('shows an error before any document was read', () => {
@@ -373,7 +378,7 @@ describe('DecisionsView card content', () => {
   });
 });
 
-describe('DecisionsView ## Ruled', () => {
+describe('DecisionsView ## Ruled, shown as Closed (Spec 2209: not everything in it was ruled)', () => {
   it('renders the ruled section as markdown, collapsed by default', () => {
     showState({
       status: 'ready',
@@ -381,7 +386,7 @@ describe('DecisionsView ## Ruled', () => {
         ruledMarkdown: '- **main-10** · ruled `approve` 11:02 pm · relayed 11:03 pm: merged',
       }),
     });
-    const details = screen.getByText('Ruled').closest('details');
+    const details = screen.getByText('Closed').closest('details');
     expect(details).not.toBeNull();
     expect(details).not.toHaveAttribute('open');
     expect(within(details!).getByText('main-10').tagName).toBe('STRONG');
@@ -390,7 +395,7 @@ describe('DecisionsView ## Ruled', () => {
 
   it('says when nothing has been ruled', () => {
     showState({ status: 'ready', document: makeDocument() });
-    const details = screen.getByText('Ruled').closest('details')!;
+    const details = screen.getByText('Closed').closest('details')!;
     expect(within(details).getByText(/Nothing under/)).toHaveTextContent('Nothing under ## Ruled yet.');
   });
 });

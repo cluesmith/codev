@@ -172,7 +172,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     const { overview, panels } = renderView(reads, input);
     const headings = [...overview.querySelectorAll('.codev-machine-overview__block h2')].map((h) => h.textContent);
     // Spec 2093 R0: the owner's order, Machine first and Workspaces last.
-    expect(headings).toEqual(['Machine', 'Decisions · 1 waiting', 'Harnesses', 'Workspaces · 1 running']);
+    expect(headings).toEqual(['Machine', 'Attention · 1 waiting', 'Harnesses', 'Workspaces · 1 running']);
     expect(within(overview).getByRole('list', { name: 'The machine' })).toHaveTextContent('Disk 148 GB free');
     expect(overview.querySelector('.codev-machine-decisions, .codev-machine-workspaces, .codev-machine-footer')).toBeNull();
     expect(panels.decisions.querySelector('.codev-machine-decisions')).not.toBeNull();
@@ -233,7 +233,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
 
   it('a heading switches to its tab; nothing on Overview rules, starts, expands or filters', () => {
     const { host, overview } = renderView(machineReads());
-    act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Decisions · 1 waiting' })); });
+    act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Attention · 1 waiting' })); });
     act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Workspaces · 2 running' })); });
     expect(host.selectTab.mock.calls).toEqual([['decisions'], ['workspaces']]);
     expect(within(overview).queryByRole('textbox')).toBeNull();
@@ -249,7 +249,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Machine', '#machine-tab-panel-machine'],
       ['Machine details', '#machine-tab-panel-machine'],
-      ['Decisions · 1 waiting', '#machine-tab-panel-decisions'],
+      ['Attention · 1 waiting', '#machine-tab-panel-decisions'],
       ['alpha › main-1Question main-1?Decision1 h', '#machine-tab-panel-decisions'],
       ['Harnesses', '#machine-tab-panel-machine'],
       ['Workspaces · 2 running', '#machine-tab-panel-workspaces'],
@@ -425,7 +425,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
       expect(alerts).toHaveLength(1);
       expect(alerts[0]).toHaveTextContent(/^Tower cannot be reached: Tower could not be reached: Failed to fetch\. What is shown is as read at /);
     }
-    expect(screen.queryByText(/Could not read the open decisions/)).toBeNull();
+    expect(screen.queryByText(/Could not read what waits on you/)).toBeNull();
     expect(screen.queryByText(/latest read failed/)).toBeNull();
     // The last good tree stays, on Workspaces and on Overview.
     expect(within(panels.workspaces).getByRole('treegrid')).toBeInTheDocument();
@@ -433,8 +433,8 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     // With the stream up, the reads say their own lines instead, on each tab that shows them.
     act(() => { input.update({ streamConnected: true }); });
     expect(screen.queryByText(/^Tower cannot be reached/)).toBeNull();
-    expect(within(panels.decisions).getByText(/Could not read the open decisions: Tower could not be reached/)).toBeInTheDocument();
-    expect(within(overview).getByText(/Could not read the open decisions: Tower could not be reached/)).toBeInTheDocument();
+    expect(within(panels.decisions).getByText(/Could not read what waits on you: Tower could not be reached/)).toBeInTheDocument();
+    expect(within(overview).getByText(/Could not read what waits on you: Tower could not be reached/)).toBeInTheDocument();
     expect(within(panels.workspaces).getByText(/the latest read failed: Tower could not be reached/)).toBeInTheDocument();
     expect(within(overview).getByText(/the latest read failed: Tower could not be reached/)).toBeInTheDocument();
   });
@@ -514,7 +514,7 @@ describe('Spec 2093: the Machine block\'s charts', () => {
     });
     const { overview } = renderView(reads);
     expect(within(machineBlock(overview)).getByText("The load charts are not available on this Tower's version.")).toBeInTheDocument();
-    expect(within(overview).getByRole('link', { name: 'Decisions · 1 waiting' })).toBeInTheDocument();
+    expect(within(overview).getByRole('link', { name: 'Attention · 1 waiting' })).toBeInTheDocument();
     expect(within(overview).getByRole('table', { name: 'Workspaces' })).toBeInTheDocument();
   });
 

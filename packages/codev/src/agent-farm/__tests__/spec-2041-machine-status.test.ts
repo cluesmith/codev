@@ -560,7 +560,7 @@ describe('Spec 2041 — afx machine, for a person', () => {
       '  a (running): /ws/a',
       '    repository: https://github.com/org/a.git',
       '    agents: architect main',
-      '    decisions: 3 waiting',
+      '    attention: 3 waiting',
       '  b (stopped): /ws/b',
       '  c (running): /ws/c',
       '    repository: none (no origin remote)',

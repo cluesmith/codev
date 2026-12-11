@@ -61,10 +61,10 @@ function DecisionsBody({ doc, ruling, handlers }: { doc: DecisionsDocument; ruli
           );
         })
       ) : (
-        !doc.problems.includes('open-missing') && <div className="decisions-empty">No open decisions.</div>
+        !doc.problems.includes('open-missing') && <div className="decisions-empty">Nothing needs your attention.</div>
       )}
       <details className="decisions-ruled">
-        <summary>Ruled</summary>
+        <summary>Closed</summary>
         {doc.ruledMarkdown
           ? <DecisionsMarkdown source={doc.ruledMarkdown} />
           : <div className="decisions-ruled-empty">Nothing under <code>## Ruled</code> yet.</div>}
@@ -74,9 +74,10 @@ function DecisionsBody({ doc, ruling, handlers }: { doc: DecisionsDocument; ruli
 }
 
 /**
- * Spec 1819: the Decisions view — the workspace's pending-decisions file, read and ruled through
- * the host. A host keeps it mounted while it is hidden (the dashboard while its tab exists), so its
- * state — the drafts with it — survives being hidden.
+ * Spec 1819: the Attention view (the Decisions view before Spec 2209) — the workspace's
+ * pending-decisions file, read and ruled through the host. A host keeps it mounted while it is
+ * hidden (the dashboard while its tab exists), so its state — the drafts with it — survives being
+ * hidden.
  */
 export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }: DecisionsViewProps) {
   // Called through the host, so a class instance keeps its `this`.
@@ -113,11 +114,11 @@ export function DecisionsView({ host, isActive, focusItem, onFocusItemConsumed }
       <div className="decisions-view">
         <div className="decisions-content">
           <div className="decisions-header">
-            <h2 className="decisions-title">Decisions</h2>
+            <h2 className="decisions-title">Attention</h2>
             {doc && <span className="decisions-count">{doc.items.filter(isWaiting).length} waiting</span>}
           </div>
           {doc && <div className="decisions-path"><code>{doc.path}</code></div>}
-          {state.status === 'loading' && <div className="decisions-loading">Loading decisions…</div>}
+          {state.status === 'loading' && <div className="decisions-loading">Loading…</div>}
           {state.status === 'not-found' && <div className="decisions-notice decisions-notice--no-file" role="status">{state.message}</div>}
           {state.status === 'error' && (
             <div className="decisions-error" role="alert">

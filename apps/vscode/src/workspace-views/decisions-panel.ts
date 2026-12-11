@@ -33,9 +33,9 @@ export interface DecisionsPanelsOptions extends SinglePanelOptions {
   bridge: Pick<DecisionsBridge, 'read' | 'rule' | 'ask' | 'image'>;
 }
 
-const PANEL_TITLE = 'Decisions';
+const PANEL_TITLE = 'Attention';
 
-/** The window's one Decisions panel, and its serializer. */
+/** The window's one Attention panel, and its serializer. */
 export class DecisionsPanels extends SingleWebviewPanel {
   constructor(private readonly options: DecisionsPanelsOptions) {
     super({ viewType: DECISIONS_VIEW_TYPE, title: PANEL_TITLE, bundle: 'decisions' }, options);

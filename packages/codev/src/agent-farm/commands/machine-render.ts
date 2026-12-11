@@ -155,7 +155,7 @@ export function renderMachineStatus(machine: MachineStatusView): string[] {
     lines.push(`    repository: ${w.repository ?? noRepository}`);
     if (w.agents.length > 0) lines.push(`    agents: ${w.agents.map((a) => `${a.kind} ${a.name}`).join(', ')}`);
     const decisions = decisionsLine(w);
-    if (decisions !== null) lines.push(`    decisions: ${decisions}`);
+    if (decisions !== null) lines.push(`    attention: ${decisions}`);
   }
 
   lines.push('');
@@ -267,7 +267,7 @@ export function renderMachineAgents(read: PeerAgentsRead): string[] {
  * ruling, under how many wait on the owner (Spec 2209: the count every other place gives). Pure.
  */
 export function renderMachineDecisions(read: PeerDecisionsRead): string[] {
-  const lines: string[] = ['Decisions'];
+  const lines: string[] = ['Attention'];
   if (read.workspaces.length === 0) lines.push('  no workspaces');
   for (const w of read.workspaces) {
     if (w.items === null) {

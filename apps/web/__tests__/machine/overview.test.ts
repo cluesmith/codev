@@ -118,11 +118,11 @@ function tree(openDecisions: Map<string, number> = new Map()) {
   });
 }
 
-describe('Issue #2060: the Overview, Decisions block', () => {
+describe('Issue #2060: the Overview, Attention block', () => {
   it('lists the oldest five, one line each, and says how many more', () => {
     const block = overviewDecisions(decisions(8), null, time);
     expect(OVERVIEW_DECISIONS_MAX).toBe(5);
-    expect(block.heading).toBe('Decisions · 8 waiting');
+    expect(block.heading).toBe('Attention · 8 waiting');
     expect(block.lines.map((line) => line.ref)).toEqual(['alpha › main-1', 'alpha › main-2', 'alpha › main-3', 'alpha › main-4', 'alpha › main-5']);
     expect(block.lines[0]).toMatchObject({ title: 'Question 1?', age: '8 h' });
     expect(block.more).toBe('and 3 more');
@@ -141,7 +141,7 @@ describe('Issue #2060: the Overview, Decisions block', () => {
       item('main-6', { kind: 'weather' as never, stamp: { raw: 'f', instant: ago(7 * HOUR) } }),
     ])]), NOW);
     const block = overviewDecisions(list, null, time);
-    expect(block.heading).toBe('Decisions · 6 waiting');
+    expect(block.heading).toBe('Attention · 6 waiting');
     expect(block.lines.map((line) => [line.ref, line.kind])).toEqual([
       ['alpha › main-4', 'operational'],
       ['alpha › main-5', 'task'],
@@ -153,27 +153,27 @@ describe('Issue #2060: the Overview, Decisions block', () => {
   });
 
   it('says nothing more at five or fewer', () => {
-    expect(overviewDecisions(decisions(5), null, time)).toMatchObject({ heading: 'Decisions · 5 waiting', more: null });
+    expect(overviewDecisions(decisions(5), null, time)).toMatchObject({ heading: 'Attention · 5 waiting', more: null });
     expect(overviewDecisions(decisions(5), null, time).lines).toHaveLength(5);
     expect(overviewDecisions(decisions(1), null, time).lines).toHaveLength(1);
   });
 
   it('is empty with none open, and reading before the first answer', () => {
-    expect(overviewDecisions(decisions(0), null, time)).toMatchObject({ heading: 'Decisions · 0 waiting', lines: [], more: null, empty: true, note: null });
+    expect(overviewDecisions(decisions(0), null, time)).toMatchObject({ heading: 'Attention · 0 waiting', lines: [], more: null, empty: true, note: null });
     expect(overviewDecisions(null, null, time)).toMatchObject({
-      heading: 'Decisions',
+      heading: 'Attention',
       empty: false,
-      note: { text: 'Reading the open decisions…', alert: false },
+      note: { text: 'Reading what waits on you…', alert: false },
     });
   });
 
   it('a read that failed says so: never as an empty list', () => {
     const first: ReadProblem = { kind: 'first-failed', reason: 'Tower answered 500' };
     expect(overviewDecisions(null, first, time)).toMatchObject({
-      heading: 'Decisions',
+      heading: 'Attention',
       lines: [],
       empty: false,
-      note: { text: 'Could not read the open decisions: Tower answered 500', alert: true },
+      note: { text: 'Could not read what waits on you: Tower answered 500', alert: true },
     });
     const stale: ReadProblem = { kind: 'stale', readAt: NOW - MIN, reason: 'Tower answered 502' };
     const block = overviewDecisions(decisions(2), stale, time);

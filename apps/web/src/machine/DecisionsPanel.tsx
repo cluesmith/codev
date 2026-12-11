@@ -1,6 +1,7 @@
 /**
- * Spec 2045 (R2–R4): the Decisions tab's one list of every open decision on this Tower, each row
- * expanding in place to the Decisions tab's own card and ruling form.
+ * Spec 2045 (R2–R4): the Attention tab's one list of everything waiting on the owner on this Tower
+ * (the Decisions tab before Spec 2209), each row expanding in place to the workspace tab's own card
+ * and ruling form.
  *
  * - **By kind** (Spec 2209, D5): operational, tasks, decisions, information, each under its heading
  *   and count, oldest first within it; an empty group is not shown.
@@ -332,7 +333,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   return (
     <section className="codev-machine-decisions" aria-labelledby={headingId} ref={sectionRef}>
       <header className="codev-machine-decisions__header">
-        <h2 id={headingId} className="codev-machine-heading">Decisions</h2>
+        <h2 id={headingId} className="codev-machine-heading">Attention</h2>
         {view && <span className="codev-machine-decisions__count">· {view.rows.length} waiting</span>}
         <span className="codev-machine-muted codev-machine-decisions__about">everything waiting on you, by kind, oldest first</span>
       </header>
@@ -354,13 +355,13 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
       )}
       {showReadProblem && problem && (
         <p className="codev-machine-note" role={problem.kind === 'first-failed' ? 'alert' : 'status'}>
-          {readProblemText('the open decisions', problem, formatReadTime)}
+          {readProblemText('what waits on you', problem, formatReadTime)}
         </p>
       )}
-      {view === null && problem === null && showReadProblem && <p className="codev-machine-note">Reading the open decisions…</p>}
+      {view === null && problem === null && showReadProblem && <p className="codev-machine-note">Reading what waits on you…</p>}
       {byName.map(([path]) => <div key={path} className="codev-machine-decisions__held" ref={refFor(`held:${path}`)} />)}
       {view && view.notes.map((note) => <NoteLine key={note.key} note={note} />)}
-      {view && view.rows.length === 0 && <p className="codev-machine-empty">No decisions are open.</p>}
+      {view && view.rows.length === 0 && <p className="codev-machine-empty">Nothing needs your attention.</p>}
       {shown && shown.groups.map((group) => (
         <div key={group.kind} className="codev-machine-decisions__group" data-kind={group.kind} role="group" aria-label={group.heading}>
           <h3 className="codev-machine-decisions__group-heading">

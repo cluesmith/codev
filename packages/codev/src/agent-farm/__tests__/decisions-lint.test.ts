@@ -413,7 +413,7 @@ describe('the command: reading the file, the config and the word list', () => {
 
   it('fails, rather than reporting nothing to fix, when the decisions file or the config cannot be used', async () => {
     await expect(lintDecisionsFile({ workspaceRoot: workspace })).rejects.toThrow(
-      'codev/state/pending-decisions.md does not exist; create it with afx decisions init',
+      'codev/state/pending-decisions.md does not exist; create it with afx attention init',
     );
     write('.codev/config.json', JSON.stringify({ dashboard: { decisionsFile: '../outside.md' } }));
     fs.writeFileSync(path.join(tmpDir, 'outside.md'), '## Open\n');

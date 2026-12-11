@@ -315,7 +315,7 @@ describe('one renderer for afx machine, locally and with --tower', () => {
     expect(printed).toEqual([
       `Read from devvm at ${REMOTE.readAt}`,
       '',
-      'Decisions',
+      'Attention',
       '  a: /w/a (no Decisions file)',
       // Spec 2209: the one count, what waits on the owner; the ruled a-2 is listed, not counted.
       '  b: /w/b (1 waiting)',

@@ -38,7 +38,7 @@ describe('read', () => {
       getDecisions: async () => ({ kind: 'verdict', status: 404, verdict: { ok: false, code: 'not-found', message } }),
     });
     expect(await bridge.read()).toEqual({ kind: 'not-found', message: `${message} ${DECISIONS_INIT_HINT}` });
-    expect(DECISIONS_INIT_HINT).toContain('afx decisions init');
+    expect(DECISIONS_INIT_HINT).toContain('afx attention init');
   });
 
   it("shows any other refusal's message as an error", async () => {

@@ -57,11 +57,11 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
     expect(parsed.items).toEqual([]);
   });
 
-  it('the file skeleton is the template `afx decisions init` writes, and section 4 names the command above it (#1840)', () => {
+  it('the file skeleton is the template `afx attention init` writes, and section 4 names the command above it (#1840)', () => {
     expect(`${fileSkeleton}\n`).toBe(DECISIONS_FILE_TEMPLATE);
     const section4 = doc.slice(doc.indexOf('## 4. The file\n'));
-    expect(section4.indexOf('`afx decisions init`')).toBeGreaterThan(0);
-    expect(section4.indexOf('`afx decisions init`')).toBeLessThan(section4.indexOf('```markdown'));
+    expect(section4.indexOf('`afx attention init`')).toBeGreaterThan(0);
+    expect(section4.indexOf('`afx attention init`')).toBeLessThan(section4.indexOf('```markdown'));
   });
 
   it('the item template reads its id, question and options; the first option is recommended and each carries its description', () => {

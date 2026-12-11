@@ -284,7 +284,7 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
       {item.currentRuling && <CurrentRuling text={item.currentRuling} />}
       {heldDraft && (
         <div className="decisions-notice decisions-held-pointer" role="note">
-          An unsent {heldDraft.kind === 'question' ? 'question' : 'draft'} for this item is held at the top of the {scope === undefined ? 'tab' : 'Decisions list'}.{' '}
+          An unsent {heldDraft.kind === 'question' ? 'question' : 'draft'} for this item is held at the top of the {scope === undefined ? 'tab' : 'Attention list'}.{' '}
           <button type="button" className="decisions-link-btn" onClick={() => handlers.onShowHeld(heldDraft.key)}>
             Show it
           </button>

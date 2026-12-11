@@ -56,7 +56,7 @@ test('the Machine block draws the load and memory charts from the scratch Tower\
   // The read is the Overview's alone: another tab makes none.
   await showMachineViewTab(page, 'Workspaces');
   const before = usageReads(requests).length;
-  await showMachineViewTab(page, 'Decisions');
+  await showMachineViewTab(page, 'Attention');
   await showMachineViewTab(page, 'Machine');
   await page.waitForTimeout(1500);
   expect(usageReads(requests).length).toBe(before);
@@ -90,12 +90,12 @@ test.describe('test scenario 16: a usage read that fails', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
-  test("a Tower without the read says the charts are not available on its version; Decisions and Workspaces work", async ({ page }) => {
+  test("a Tower without the read says the charts are not available on its version; Attention and Workspaces work", async ({ page }) => {
     await page.route('**/api/machine/usage', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
     await openTower(page);
     await expect(machineBlock(page)).toContainText("The load charts are not available on this Tower's version.", { timeout: 15_000 });
     await expect(charts(page)).toHaveCount(0);
-    await expect(blockHeadings(page)).toHaveText(['Machine', /^Decisions · \d+ open$/, 'Harnesses', /^Workspaces( · \d+ running)?$/], { timeout: 15_000 });
+    await expect(blockHeadings(page)).toHaveText(['Machine', /^Attention · \d+ waiting$/, 'Harnesses', /^Workspaces( · \d+ running)?$/], { timeout: 15_000 });
     await expect(overview(page).getByRole('alert')).toHaveCount(0);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });

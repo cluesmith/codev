@@ -1563,7 +1563,7 @@ describe('tower-routes', () => {
           expect(body).toEqual({
             ok: false,
             code: 'workspace-stopped',
-            message: `${name()} is not running, so its decisions are not read. Start it to see them.`,
+            message: `${name()} is not running, so its Attention items are not read. Start it to see them.`,
           });
           expect(mockIsWorkspaceRunning).toHaveBeenCalledWith(workspace);
         });
@@ -1575,7 +1575,7 @@ describe('tower-routes', () => {
           expect(body).toEqual({
             ok: false,
             code: 'workspace-stopped',
-            message: `${name()} is not running, so its decisions are not read. Start it to see them.`,
+            message: `${name()} is not running, so its Attention items are not read. Start it to see them.`,
           });
         });
 
@@ -1587,7 +1587,7 @@ describe('tower-routes', () => {
           expect(body).toEqual({
             ok: false,
             code: 'workspace-stopped',
-            message: `${name()} is not running, so its decisions are not read and this ruling was not written. Start it, then send the ruling again.`,
+            message: `${name()} is not running, so its Attention items are not read and this ruling was not written. Start it, then send the ruling again.`,
           });
           expect(fs.readFileSync(decisionsFile, 'utf8')).toBe(FIXTURE);
         });
@@ -1600,7 +1600,7 @@ describe('tower-routes', () => {
           const { status, body } = await request(method, route);
           expect(mockParseJsonBody).not.toHaveBeenCalled();
           expect(status).toBe(409);
-          expect(body).toEqual({ ok: false, code: 'workspace-stopped', message: `${name()} is not running, so its decisions ${said}` });
+          expect(body).toEqual({ ok: false, code: 'workspace-stopped', message: `${name()} is not running, so its Attention items ${said}` });
         });
 
         it('the same workspace, running, answers config-error for the retired config file, as before', async () => {

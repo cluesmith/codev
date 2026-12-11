@@ -122,7 +122,7 @@ describe('App — the Decisions item deep link (R10)', () => {
     window.history.replaceState({}, '', `${BASE}?tab=decisions&item=main-3`);
     render(<App />);
 
-    expect(screen.getByRole('tab', { name: /Decisions/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /Attention/ })).toHaveAttribute('aria-selected', 'true');
     expect(window.location.search).toBe('');
     const target = await screen.findByRole('article', { name: 'Merge PR 51?' });
     await waitFor(() => expect(document.activeElement).toBe(target));
@@ -134,7 +134,7 @@ describe('App — the Decisions item deep link (R10)', () => {
     render(<App />);
 
     await screen.findByRole('article', { name: 'Merge PR 51?' });
-    expect(screen.getByRole('tab', { name: /Decisions/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /Attention/ })).toHaveAttribute('aria-selected', 'true');
     expect(scrolled).toEqual([]);
     expect(document.activeElement).toBe(document.body);
   });

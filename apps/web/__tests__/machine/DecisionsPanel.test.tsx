@@ -91,13 +91,13 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
       ]),
       decisionsWorkspace('beta', [item('review-7', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })]),
     ]));
-    expect(screen.getByRole('heading', { name: 'Decisions' }).parentElement).toHaveTextContent('Decisions· 2 waiting');
+    expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 2 waiting');
     expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['beta › review-7', 'alpha › main-2']);
     const row = rowFor('alpha › main-2');
     expect(row).toHaveTextContent('Question main-2?');
     expect(row).toHaveTextContent('main recommends approve');
     expect(row).toHaveTextContent('12 min');
-    const dashboard = within(row).getByRole('link', { name: 'Open main-2 in alpha\'s Decisions tab' });
+    const dashboard = within(row).getByRole('link', { name: 'Open main-2 in alpha\'s Attention tab' });
     expect(dashboard.getAttribute('href')).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/?tab=decisions&item=main-2`);
     expect(dashboard).toHaveAttribute('target', '_blank');
     expect(within(row).getByRole('button', { name: 'Open alpha in the Codev IDE' })).toBeInTheDocument();
@@ -140,7 +140,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
       ['Decisions1', ['alpha › main-1']],
     ]);
     expect(screen.getByRole('group', { name: 'Tasks' })).toBe(groups[1]);
-    expect(screen.getByRole('heading', { name: 'Decisions', level: 2 }).parentElement).toHaveTextContent('Decisions· 4 waiting');
+    expect(screen.getByRole('heading', { name: 'Attention', level: 2 }).parentElement).toHaveTextContent('Attention· 4 waiting');
   });
 
   describe('the workspace menu (Spec 2209)', () => {
@@ -170,7 +170,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
       renderPanel(twoWorkspaces());
       choose(BETA);
       expect(refs()).toEqual(['beta › review-7']);
-      expect(screen.getByRole('heading', { name: 'Decisions', level: 2 }).parentElement).toHaveTextContent('Decisions· 3 waiting');
+      expect(screen.getByRole('heading', { name: 'Attention', level: 2 }).parentElement).toHaveTextContent('Attention· 3 waiting');
       choose('');
       expect(refs()).toEqual(['alpha › main-2', 'beta › review-7', 'alpha › main-1']);
     });
@@ -237,9 +237,9 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(document.getElementById(`decisions-item:${encodeURIComponent(ALPHA)}:main-1`)).toHaveTextContent('Second main-1?');
   });
 
-  it('says "No decisions are open." when there are none', () => {
+  it('says "Nothing needs your attention." when nothing waits', () => {
     renderPanel(decisionsReport([decisionsWorkspace('alpha', [])]));
-    expect(screen.getByText('No decisions are open.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
   });
 
   it('rules through the workspace\'s own rule route, and the ruled item leaves the list at once', async () => {
@@ -361,7 +361,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const { rerender, props } = renderPanel(null, {
       snapshot: { data: null, readAt: null, failure: { kind: 'refused', reason: 'Tower answered 500', at: NOW } },
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not read the open decisions: Tower answered 500');
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not read what waits on you: Tower answered 500');
     const report = decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]);
     rerender(<DecisionsPanel {...props} snapshot={{ data: report, readAt: NOW - 60_000, failure: { kind: 'unreachable', reason: 'Tower did not answer within 10 s', at: NOW } }} />);
     expect(screen.getByRole('status')).toHaveTextContent(/^As read at .+; the latest read failed: Tower did not answer within 10 s$/);

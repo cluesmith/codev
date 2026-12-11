@@ -1,5 +1,6 @@
 /**
- * CLI Integration: `afx decisions lint` (Issue #2071), run from the built CLI.
+ * CLI Integration: `afx attention lint` (Issue #2071; `afx decisions lint` before Spec 2209, which
+ * still works), run from the built CLI.
  *
  * A hub chains posting behind it (`afx decisions lint item.md && <post>`), so the exit code
  * is the contract: 0 with nothing to fix, 1 with findings, 2 when the file cannot be read.
@@ -78,7 +79,7 @@ describe('afx decisions lint (CLI)', () => {
     const result = runAfx(['decisions', 'lint', 'item.md'], workspace, env.env);
     expect(result.status).toBe(0);
     expect(result.stdout.trim().split('\n')).toEqual([
-      'codev/resources/decision-words.md does not exist, so the words check did not run; afx decisions init writes a starter list',
+      'codev/resources/decision-words.md does not exist, so the words check did not run; afx attention init writes a starter list',
       'item.md: 0 to fix',
     ]);
   });
@@ -93,5 +94,23 @@ describe('afx decisions lint (CLI)', () => {
     const missing = runAfx(['decisions', 'lint', 'nope.md'], workspace, env.env);
     expect(missing.status).toBe(2);
     expect(missing.stderr).toContain('Cannot read nope.md');
+  });
+
+  // Spec 2209: `afx attention` is the command's name; `afx decisions` stays, printing the same.
+  it('afx attention init and lint print what afx decisions init and lint print, and the old names print no notice', () => {
+    const init = runAfx(['attention', 'init'], workspace, env.env);
+    expect(init.status).toBe(0);
+    expect(init.stdout).toContain('The Attention tab appears in the dashboard within a few seconds.');
+    const again = { attention: runAfx(['attention', 'init'], workspace, env.env), decisions: runAfx(['decisions', 'init'], workspace, env.env) };
+    expect(again.decisions.status).toBe(again.attention.status);
+    expect(again.decisions.stdout).toBe(again.attention.stdout);
+    expect(again.decisions.stderr).toBe(again.attention.stderr);
+
+    writeFileSync(join(workspace, 'item.md'), BAD);
+    const lint = { attention: runAfx(['attention', 'lint', 'item.md'], workspace, env.env), decisions: runAfx(['decisions', 'lint', 'item.md'], workspace, env.env) };
+    expect(lint.attention.status).toBe(1);
+    expect(lint.decisions.status).toBe(1);
+    expect(lint.decisions.stdout).toBe(lint.attention.stdout);
+    expect(lint.decisions.stderr).toBe(lint.attention.stderr);
   });
 });

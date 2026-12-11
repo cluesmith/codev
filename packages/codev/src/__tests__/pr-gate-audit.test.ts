@@ -126,7 +126,7 @@ describe('pr-gate-audit', () => {
       expect(msg).toContain('Protocol `bugfix`');
       expect(msg).toContain('local override at');
       expect(msg).toContain('no `pr` gate');
-      expect(msg).toContain('Needs Attention');
+      expect(msg).toContain('Pull requests and builders list');
       expect(msg).toContain('"gate": "pr"');
     });
   });

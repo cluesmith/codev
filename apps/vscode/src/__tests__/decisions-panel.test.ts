@@ -144,7 +144,7 @@ describe('opening the panel', () => {
     const { manager } = setup();
     manager.show();
     expect(createWebviewPanel).toHaveBeenCalledTimes(1);
-    expect(createWebviewPanel).toHaveBeenCalledWith('codev.decisions', 'Decisions', -1, {
+    expect(createWebviewPanel).toHaveBeenCalledWith('codev.decisions', 'Attention', -1, {
       enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [],
     });
     const { html } = panels[0].webview;
@@ -174,7 +174,7 @@ describe('opening the panel', () => {
     const empty = mkdtempSync(join(tmpdir(), 'codev-decisions-nobundle-'));
     try {
       const { manager, log } = setup({ extensionDir: empty });
-      expect(() => manager.show()).toThrow(`the Decisions panel cannot open: its bundle ${empty}/dist/webview/decisions.js could not be read`);
+      expect(() => manager.show()).toThrow(`the Attention panel cannot open: its bundle ${empty}/dist/webview/decisions.js could not be read`);
       expect(createWebviewPanel).not.toHaveBeenCalled();
       expect(manager.panel).toBeUndefined();
       expect(log).toHaveBeenCalledWith(expect.stringContaining(`${empty}/dist/webview/decisions.js`));
@@ -205,11 +205,11 @@ describe('opening the panel', () => {
     expect(manager.panel).toBe(panels[1]);
   });
 
-  it('says why, and opens nothing, where Decisions is not offered', () => {
-    const { manager } = setup({ reason: 'Codev: Decisions is not offered in a builder-worktree window.' });
+  it('says why, and opens nothing, where Attention is not offered', () => {
+    const { manager } = setup({ reason: 'Codev: Attention is not offered in a builder-worktree window.' });
     manager.show();
     expect(createWebviewPanel).not.toHaveBeenCalled();
-    expect(showInformationMessage).toHaveBeenCalledWith('Codev: Decisions is not offered in a builder-worktree window.');
+    expect(showInformationMessage).toHaveBeenCalledWith('Codev: Attention is not offered in a builder-worktree window.');
   });
 });
 
@@ -325,7 +325,7 @@ describe('restore after a window reload', () => {
     expect(restored.reveal).toHaveBeenCalledTimes(1);
   });
 
-  it('closes a second restored panel, and one restored where Decisions is not offered', async () => {
+  it('closes a second restored panel, and one restored where Attention is not offered', async () => {
     const { manager, reason } = setup();
     const first = new FakePanel();
     const second = new FakePanel();
@@ -335,7 +335,7 @@ describe('restore after a window reload', () => {
     expect(second.disposed).toBe(true);
 
     first.dispose();
-    reason.value = 'Codev: Decisions needs a Codev workspace, and this window has none.';
+    reason.value = 'Codev: Attention needs a Codev workspace, and this window has none.';
     const third = new FakePanel();
     await manager.deserializeWebviewPanel(third as never);
     expect(third.disposed).toBe(true);

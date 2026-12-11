@@ -548,7 +548,7 @@ describe('workspace rows', () => {
     w.here = ONE;
     w.fireOverview();
     const here = await w.provider.getChildren(await workspaceNode(w.provider, 'codev'));
-    expect(here.map(n => labelOf(w.provider, n))).toEqual(['MAIN (1)', 'REVIEWER (0)', 'Decisions']);
+    expect(here.map(n => labelOf(w.provider, n))).toEqual(['MAIN (1)', 'REVIEWER (0)', 'Attention']);
   });
 });
 
@@ -592,7 +592,7 @@ describe("this window's workspace: the Agents view's architect-axis rows", () =>
   it('folds a null owner into main, keeps a non-live owner, rolls up idle siblings and leaves a childless main a leaf', async () => {
     const w = world({ fleet: [entry(wsRow(HERE, 'codev', true), MANY)], here: MANY });
     const top = await w.provider.getChildren(await workspaceNode(w.provider, 'codev'));
-    expect(top.map(n => labelOf(w.provider, n))).toEqual(['MAIN (2)', 'GHOST (1)', 'WEB (2)', 'Idle Architects (2)', 'Decisions']);
+    expect(top.map(n => labelOf(w.provider, n))).toEqual(['MAIN (2)', 'GHOST (1)', 'WEB (2)', 'Idle Architects (2)', 'Attention']);
     const mainRows = await w.provider.getChildren(top[0]);
     expect(mainRows.map(n => (n as InstanceType<typeof BuilderTreeItem>).builderId)).toEqual(['spir-10', 'air-11']);
     expect(item(w.provider, top[1]).command).toEqual({ command: 'codev.openArchitectTerminal', title: 'Open Architect Terminal', arguments: ['ghost'] });
@@ -608,7 +608,7 @@ describe("this window's workspace: the Agents view's architect-axis rows", () =>
     const stale = overview([], [architect('main')]);
     const w = world({ fleet: [entry(wsRow(HERE, 'codev', true), stale)], here: ONE });
     const top = await w.provider.getChildren(await workspaceNode(w.provider, 'codev'));
-    expect(top.map(n => labelOf(w.provider, n))).toEqual(['MAIN (1)', 'REVIEWER (0)', 'Decisions']);
+    expect(top.map(n => labelOf(w.provider, n))).toEqual(['MAIN (1)', 'REVIEWER (0)', 'Attention']);
   });
 
   it('matches the window to its Tower row with isSameWorkspacePath (Windows drive-letter case)', async () => {
@@ -620,7 +620,7 @@ describe("this window's workspace: the Agents view's architect-axis rows", () =>
       expect(ws.description).toBe('current');
       expect(w.provider.actingScope()).toBe(cockpitScope('C:\\work\\codev'));
       const top = await w.provider.getChildren(await workspaceNode(w.provider, 'codev'));
-      expect(top.map(n => labelOf(w.provider, n))).toEqual(['MAIN (1)', 'REVIEWER (0)', 'Decisions']);
+      expect(top.map(n => labelOf(w.provider, n))).toEqual(['MAIN (1)', 'REVIEWER (0)', 'Attention']);
     } finally {
       Object.defineProperty(process, 'platform', platform);
     }
@@ -649,7 +649,7 @@ describe('other workspaces: state and navigate only', () => {
     expect(rows.map(r => r.label)).toEqual([
       'MAIN (2)', expect.stringContaining('#10'), expect.stringContaining('#11'), 'GHOST (1)', expect.stringContaining('#13'),
       'WEB (2)', expect.stringContaining('#14'), expect.stringContaining('#12'), 'Idle Architects (2)', 'DEMOS (0)', 'REVIEWER (0)',
-      'Decisions',
+      'Attention',
     ]);
     for (const row of rows) {
       expect(Object.values(REMOTE_CONTEXT)).toContain(row.contextValue);
@@ -701,9 +701,9 @@ describe('other workspaces: state and navigate only', () => {
   });
 });
 
-// ── The Decisions entry ───────────────────────────────────────────────────────
+// ── The Attention entry (the Decisions entry before Spec 2209) ────────────────
 
-describe('the Decisions entry', () => {
+describe('the Attention entry', () => {
   const OLD = '/work/old';
   const fleet = () => [
     entry(wsRow(HERE, 'codev', true), ONE),
@@ -728,7 +728,7 @@ describe('the Decisions entry', () => {
       here: counted({ hasFile: true, waiting: 5 }),
     });
     const here = (await decisionsOf(w.provider, 'codev')).row;
-    expect(here).toMatchObject({ label: 'Decisions', description: '5' });
+    expect(here).toMatchObject({ label: 'Attention', description: '5' });
     expect(String(here.tooltip)).toContain('5 waiting on you.');
     expect((await decisionsOf(w.provider, 'marketmaker')).row.description).toBe('2');
   });
@@ -747,11 +747,11 @@ describe('the Decisions entry', () => {
 
   it('follows the architects under every active workspace, as a leaf with no count from a Tower that serves none; none under a dormant one', async () => {
     const w = world({ fleet: fleet(), here: ONE });
-    expect((await decisionsOf(w.provider, 'codev')).labels).toEqual(['MAIN (1)', 'REVIEWER (0)', 'Decisions']);
-    expect((await decisionsOf(w.provider, 'marketmaker')).labels).toEqual(['MAIN (0)', 'Decisions']);
+    expect((await decisionsOf(w.provider, 'codev')).labels).toEqual(['MAIN (1)', 'REVIEWER (0)', 'Attention']);
+    expect((await decisionsOf(w.provider, 'marketmaker')).labels).toEqual(['MAIN (0)', 'Attention']);
     for (const label of ['codev', 'marketmaker']) {
       const { node, row } = await decisionsOf(w.provider, label);
-      expect(row).toMatchObject({ label: 'Decisions', collapsibleState: 0 });
+      expect(row).toMatchObject({ label: 'Attention', collapsibleState: 0 });
       expect(row.description).toBeUndefined();
       expect(row.iconPath).toMatchObject({ id: 'law' });
       expect(await w.provider.getChildren(node)).toEqual([]);
@@ -764,12 +764,12 @@ describe('the Decisions entry', () => {
     expect((await decisionsOf(w.provider, 'codev')).labels).toEqual(['Loading…']);
   });
 
-  it("under this window's workspace opens the Decisions panel; under another, opens that workspace's window", async () => {
+  it("under this window's workspace opens the Attention panel, under its old ids; under another, opens that workspace's window", async () => {
     const w = world({ fleet: fleet(), here: ONE });
     const here = (await decisionsOf(w.provider, 'codev')).row;
     expect(here.contextValue).toBe('cockpit-decisions');
-    expect(here.command).toEqual({ command: 'codev.openDecisions', title: 'Open Decisions' });
-    expect(String(here.tooltip)).toContain('Click to open the Decisions panel.');
+    expect(here.command).toEqual({ command: 'codev.openDecisions', title: 'Open Attention' });
+    expect(String(here.tooltip)).toContain('Click to open the Attention panel.');
 
     const there = (await decisionsOf(w.provider, 'marketmaker')).row;
     expect(there.contextValue).toBe(REMOTE_CONTEXT.decisions);

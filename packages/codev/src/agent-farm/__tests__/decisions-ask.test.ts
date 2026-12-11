@@ -383,10 +383,10 @@ describe('GET decisions/thread', () => {
 
 describe('a workspace that is not running', () => {
   it.each<[DecisionsRouteKind, string]>([
-    ['read', 'alpha is not running, so its decisions are not read. Start it to see them.'],
-    ['rule', 'alpha is not running, so its decisions are not read and this ruling was not written. Start it, then send the ruling again.'],
-    ['ask', 'alpha is not running, so its decisions are not read and this question was not sent. Start it, then ask again.'],
-    ['answer', 'alpha is not running, so its decisions are not read and this answer was not recorded. Start it, then answer again.'],
+    ['read', 'alpha is not running, so its Attention items are not read. Start it to see them.'],
+    ['rule', 'alpha is not running, so its Attention items are not read and this ruling was not written. Start it, then send the ruling again.'],
+    ['ask', 'alpha is not running, so its Attention items are not read and this question was not sent. Start it, then ask again.'],
+    ['answer', 'alpha is not running, so its Attention items are not read and this answer was not recorded. Start it, then answer again.'],
   ])('%s says what was not done', (route, message) => {
     const r = makeRes();
     handleDecisionsWorkspaceStopped(r.res, 'alpha', route);

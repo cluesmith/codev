@@ -1472,7 +1472,7 @@ SCRIPTS.dashboard = async (R, context, page) => {
   });
 
   await R.check('scenario 20: the dashboard Decisions tab renders', async () => {
-    await dashboardTab(page, 'Decisions');
+    await dashboardTab(page, 'Attention');
     await waitFor('two decision cards', async () => (await page.locator('.decisions-card').count()) === 2, 30_000);
     const image = card('main-1').locator('img[alt="Compact board"]');
     await waitFor('the workspace image to load as an object URL', async () => (await image.getAttribute('src'))?.startsWith('blob:'), 20_000);
@@ -1673,8 +1673,8 @@ SCRIPTS.decisions = async (R, context, page) => {
     const dormant = await subtree(cockpit, ['Tower', /^Dormant \(1\)$/]);
     const problems = [];
     for (const [name, children] of Object.entries(got)) {
-      if (children.at(-1) !== 'Decisions') problems.push(`${name}'s last child is "${children.at(-1)}"`);
-      if (children.filter((c) => c === 'Decisions').length !== 1) problems.push(`${name} has ${children.filter((c) => c === 'Decisions').length} Decisions entries`);
+      if (children.at(-1) !== 'Attention') problems.push(`${name}'s last child is "${children.at(-1)}"`);
+      if (children.filter((c) => c === 'Attention').length !== 1) problems.push(`${name} has ${children.filter((c) => c === 'Attention').length} Decisions entries`);
     }
     const delta = dormant.rows.find((r) => r.text === 'delta');
     if (!delta || delta.expanded !== null) problems.push('the dormant delta row is missing or expandable');
@@ -1683,16 +1683,16 @@ SCRIPTS.decisions = async (R, context, page) => {
   });
 
   await R.check("scenario 12: another workspace's Decisions entry opens that workspace's window", async () => {
-    const entry = await waitRow(cockpit, [...BETA, 'Decisions']);
+    const entry = await waitRow(cockpit, [...BETA, 'Attention']);
     const url = await nextPopup(R, context, () => entry.loc.click());
     if (!decodeURIComponent(new URL(url).searchParams.get('folder') ?? '').endsWith('/beta')) throw new Error(`opened ${url}`);
     return `beta's entry → ${url}`;
   });
 
   await R.check("scenario 12: this workspace's Decisions entry opens the panel, which renders the items", async () => {
-    const entry = await waitRow(cockpit, [...ALPHA, 'Decisions']);
+    const entry = await waitRow(cockpit, [...ALPHA, 'Attention']);
     await entry.loc.click();
-    await waitFor('the Decisions editor tab', async () => /^Decisions/.test(await activeEditorTab(page) ?? ''), 20_000);
+    await waitFor('the Decisions editor tab', async () => /^Attention/.test(await activeEditorTab(page) ?? ''), 20_000);
     frame = await decisionsFrame(page);
     await waitFor('three decision cards', async () => (await frame.locator('.decisions-card').count()) === 3, 30_000);
     const problems = [];
@@ -1704,7 +1704,7 @@ SCRIPTS.decisions = async (R, context, page) => {
     // Clicking the entry again reveals the same panel: still one Decisions tab.
     await entry.loc.click();
     await page.waitForTimeout(1000);
-    const tabs = (await editorTabs(page)).filter((t) => /^Decisions/.test(t ?? ''));
+    const tabs = (await editorTabs(page)).filter((t) => /^Attention/.test(t ?? ''));
     if (tabs.length !== 1) problems.push(`${tabs.length} Decisions tabs after a second click`);
     if (problems.length) throw new Error(problems.join('; '));
     return { detail: `tab "${await activeEditorTab(page)}"; ${count}; main-1 offers ${words.join(' / ')}; one tab after a second click`, shots: [await R.shot(page, 'panel')] };
@@ -1811,7 +1811,7 @@ SCRIPTS.decisions = async (R, context, page) => {
     await page.waitForTimeout(8000);
     const hidden = decisionsReads(R, t1).length;
     await runCommand(page, 'View: Close Editor');
-    await waitFor('the Decisions editor in front again', async () => /^Decisions/.test(await activeEditorTab(page) ?? ''), 10_000);
+    await waitFor('the Decisions editor in front again', async () => /^Attention/.test(await activeEditorTab(page) ?? ''), 10_000);
     const t2 = R.towerRequests().length;
     await waitFor('a read once shown again', async () => decisionsReads(R, t2).length > 0, 6000);
     if (shown < 2 || hidden !== 0) throw new Error(`reads: ${shown} in 6 s shown, ${hidden} in 8 s hidden`);
@@ -1918,7 +1918,7 @@ SCRIPTS.decisions = async (R, context, page) => {
     await page.waitForSelector('.monaco-workbench', { timeout: 240_000 });
     frame = await decisionsFrame(page, 120_000);
     await waitFor('the restored panel\'s cards', async () => (await frame.locator('.decisions-card').count()) === 3, 60_000);
-    const tabs = (await editorTabs(page)).filter((t) => /^Decisions/.test(t ?? ''));
+    const tabs = (await editorTabs(page)).filter((t) => /^Attention/.test(t ?? ''));
     if (tabs.length !== 1) throw new Error(`${tabs.length} Decisions tabs after the reload`);
     return { detail: 'one Decisions tab, its cards rendered', shots: [await R.shot(page, 'restored')] };
   });
@@ -1926,22 +1926,22 @@ SCRIPTS.decisions = async (R, context, page) => {
   await R.check('scenario 19: in a builder-worktree window, Open Decisions explains, and the entry navigates to the parent', async () => {
     const wt = fs.readdirSync(path.join(R.opts.fixtures, 'alpha', '.builders')).find((d) => d.includes('101'));
     await loadWorkbench(page, R.folderUrl('alpha', '.builders', wt));
-    await runCommand(page, 'Codev: Open Decisions');
+    await runCommand(page, 'Codev: Open Attention');
     const note = await waitForNotification(page, /not offered in a builder-worktree window/);
     const shot = await R.shot(page, 'worktree-explains');
     const wtCockpit = await openCockpit(page);
     await setExpanded(wtCockpit, ALPHA, true);
-    const entry = await waitRow(wtCockpit, [...ALPHA, 'Decisions']);
+    const entry = await waitRow(wtCockpit, [...ALPHA, 'Attention']);
     const url = await nextPopup(R, context, () => entry.loc.click());
     if (!decodeURIComponent(new URL(url).searchParams.get('folder') ?? '').endsWith('/alpha')) throw new Error(`the entry opened ${url}`);
-    if ((await editorTabs(page)).some((t) => /^Decisions/.test(t ?? ''))) throw new Error('a Decisions panel opened in the worktree window');
+    if ((await editorTabs(page)).some((t) => /^Attention/.test(t ?? ''))) throw new Error('a Decisions panel opened in the worktree window');
     return { detail: `"${note}"; entry → ${url}`, shots: [shot] };
   });
 
   await R.check('scenario 19: in a no-workspace window, Open Decisions explains', async () => {
     await loadWorkbench(page, R.url('ew=true'), { needCodev: false });
     await page.waitForTimeout(3000);
-    await runCommand(page, 'Codev: Open Decisions');
+    await runCommand(page, 'Codev: Open Attention');
     const note = await waitForNotification(page, /needs a Codev workspace/);
     return { detail: `"${note}"`, shots: [await R.shot(page, 'no-workspace-explains')] };
   });
@@ -1951,7 +1951,7 @@ SCRIPTS.decisions = async (R, context, page) => {
     const gammaCockpit = await openCockpit(page);
     await waitRow(gammaCockpit, GAMMA, 60_000);
     await setExpanded(gammaCockpit, GAMMA, true);
-    await (await waitRow(gammaCockpit, [...GAMMA, 'Decisions'])).loc.click();
+    await (await waitRow(gammaCockpit, [...GAMMA, 'Attention'])).loc.click();
     frame = await decisionsFrame(page);
     const status = frame.locator('.decisions-notice[role="status"]');
     await waitFor('the empty state', async () => (await status.count()) === 1, 20_000);
@@ -2283,8 +2283,8 @@ SCRIPTS.work = async (R, context, page) => {
     for (const spec of [ALPHA, BETA, GAMMA]) await setExpanded(cockpit, spec, true);
     // One group first (the builder terminal may have opened a second): merges, closes nothing.
     await runCommand(page, 'View: Single Column Editor Layout');
-    await (await waitRow(cockpit, [...ALPHA, 'Decisions'])).loc.click();
-    await waitFor('the Decisions editor tab', async () => /^Decisions/.test(await activeEditorTab(page) ?? ''), 20_000);
+    await (await waitRow(cockpit, [...ALPHA, 'Attention'])).loc.click();
+    await waitFor('the Decisions editor tab', async () => /^Attention/.test(await activeEditorTab(page) ?? ''), 20_000);
     await decisionsFrame(page);
     await runCommand(page, 'Codev: Open Work');
     await waitFor('the Work editor in front', async () => /^Work/.test(await activeEditorTab(page) ?? ''), 10_000);
@@ -2292,7 +2292,7 @@ SCRIPTS.work = async (R, context, page) => {
     await page.waitForTimeout(1500);
     // Each group's active tab, left to right.
     const groups = await page.locator('.editor-group-container').evaluateAll((els) => els.map((g) => g.querySelector('.tabs-container .tab.active')?.getAttribute('aria-label') ?? null));
-    if (groups.length !== 2 || !/^Decisions/.test(groups[0] ?? '') || !/^Work/.test(groups[1] ?? '')) throw new Error(`active tabs by group ${JSON.stringify(groups)}`);
+    if (groups.length !== 2 || !/^Attention/.test(groups[0] ?? '') || !/^Work/.test(groups[1] ?? '')) throw new Error(`active tabs by group ${JSON.stringify(groups)}`);
     frame = await workFrame(page);
     // In a half-width group the view fits.
     const fit = await workFit(frame);
@@ -2513,11 +2513,11 @@ function cockpitProblems(groups, { architect = true } = {}) {
   if (left.box.h < top.box.h + bottom.box.h - 8) problems.push('the left group is not full height');
   if (architect && !ARCHITECT_TAB.test(left.active ?? '')) problems.push(`left active "${left.active}"`);
   if (!/^Work/.test(top.active ?? '')) problems.push(`top-right active "${top.active}"`);
-  if (!/^Decisions/.test(bottom.active ?? '')) problems.push(`bottom-right active "${bottom.active}"`);
+  if (!/^Attention/.test(bottom.active ?? '')) problems.push(`bottom-right active "${bottom.active}"`);
   // One tab each (a restored tab not yet revived is replaced, never left beside the live panel), and
   // neither a preview tab, which the next file opened in its group would replace.
   const all = groups.flatMap((g) => g.tabs);
-  for (const name of ['Work', 'Decisions']) {
+  for (const name of ['Work', 'Attention']) {
     const tabs = all.filter((t) => new RegExp(`^${name},`).test(t));
     if (tabs.length !== 1) problems.push(`${tabs.length} ${name} tabs`);
     if (groups.some((g) => g.preview.some((t) => new RegExp(`^${name},`).test(t)))) problems.push(`${name} is a preview tab`);

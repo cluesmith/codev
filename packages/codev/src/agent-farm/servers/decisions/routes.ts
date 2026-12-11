@@ -1,4 +1,4 @@
-// Tower routes for the Decisions tab (Spec 1819).
+// Tower routes for the Attention tab (Spec 1819; the Decisions tab before Spec 2209).
 //
 //   GET  /workspace/<enc>/api/decisions             → the parsed decisions document
 //   POST /workspace/<enc>/api/decisions/rule        → write the owner's ruling into the file
@@ -117,7 +117,7 @@ function sendRefusal(res: http.ServerResponse, refused: Refusal): void {
 /** What a request to a decisions route asks for: the routes that read, and each that records something. */
 export type DecisionsRouteKind = 'read' | 'rule' | 'ask' | 'answer';
 
-/** Issue #2156: what a stopped workspace's answer says after "its decisions are not read". */
+/** Issue #2156: what a stopped workspace's answer says after "its Attention items are not read". */
 const WORKSPACE_STOPPED: Record<DecisionsRouteKind, string> = {
   read: '. Start it to see them.',
   rule: ' and this ruling was not written. Start it, then send the ruling again.',
@@ -131,7 +131,7 @@ const WORKSPACE_STOPPED: Record<DecisionsRouteKind, string> = {
  * was not, so the card keeps the draft for when the workspace is started.
  */
 export function handleDecisionsWorkspaceStopped(res: http.ServerResponse, workspaceName: string, route: DecisionsRouteKind): void {
-  sendRefusal(res, refusal('workspace-stopped', `${workspaceName} is not running, so its decisions are not read${WORKSPACE_STOPPED[route]}`));
+  sendRefusal(res, refusal('workspace-stopped', `${workspaceName} is not running, so its Attention items are not read${WORKSPACE_STOPPED[route]}`));
 }
 
 /** The configured decisions file, canonical and inside the workspace, or why not. */
@@ -283,7 +283,7 @@ export async function handleDecisionsImage(res: http.ServerResponse, workspacePa
  */
 function refuser(req: http.IncomingMessage, res: http.ServerResponse, log: DecisionsLog, what: 'ruling' | 'question' | 'answer') {
   return ({ tooLarge, ...refused }: Refusal & { tooLarge?: true }, id?: string): void => {
-    log('WARN', `Decisions ${what} refused${id ? ` for ${id}` : ''} (${refused.code}): ${refused.message}`);
+    log('WARN', `Attention ${what} refused${id ? ` for ${id}` : ''} (${refused.code}): ${refused.message}`);
     if (tooLarge) refuseOversizedBody(req, res, refused, DECISIONS_REFUSAL_STATUS[refused.code]);
     else sendRefusal(res, refused);
   };
@@ -331,13 +331,13 @@ export async function handleDecisionsRule(
   });
   if (!outcome.ok) return refuse(outcome, ruling.id);
 
-  log('INFO', `Decisions ruling written for ${ruling.id} into ${displayPath}`);
+  log('INFO', `Attention ruling written for ${ruling.id} into ${displayPath}`);
   send(res, 200, { ok: true, document: withThreads(toDecisionsDocument(parseDecisions(outcome.text), displayPath), threads) });
 
   try {
     await notify(rulingNotice(ruling));
   } catch (err) {
-    log('WARN', `Decisions ruling for ${ruling.id} was written, but the hub architect was not told: ${(err as Error).message}`);
+    log('WARN', `Attention ruling for ${ruling.id} was written, but the hub architect was not told: ${(err as Error).message}`);
   }
 }
 
@@ -423,13 +423,13 @@ export async function handleDecisionsAsk(
 
   const result = recordQuestion(threads.db, { ...press, to }, (number, messageId) => threads.saveMessage(to, messageOf(number), messageId));
   if (!result.recorded) return result.before === 'same' ? respond() : reused();
-  log('INFO', `Decisions question ${id} #${result.number} recorded for ${to}`);
+  log('INFO', `Attention question ${id} #${result.number} recorded for ${to}`);
   respond();
 
   try {
     await threads.deliverMessage(to, result.messageId);
   } catch (err) {
-    log('WARN', `Decisions question ${id} #${result.number} was recorded, but could not be offered to ${to}: ${(err as Error).message}`);
+    log('WARN', `Attention question ${id} #${result.number} was recorded, but could not be offered to ${to}: ${(err as Error).message}`);
   }
 }
 
@@ -459,7 +459,7 @@ export async function handleDecisionsAnswer(
 
   const outcome = recordAnswer(threads.db, { workspacePath: threads.workspacePath, itemId: id, number, from, text: answer });
   if (outcome === 'question-unknown') return refuse(refusal('question-unknown', `Item ${id} has no question #${number}, so ${lost}.`), id);
-  log('INFO', `Decisions answer to ${id} #${number} from ${from} ${outcome === 'already' ? 'was already recorded' : 'recorded'}`);
+  log('INFO', `Attention answer to ${id} #${number} from ${from} ${outcome === 'already' ? 'was already recorded' : 'recorded'}`);
   send(res, 200, { ok: true, document: withThreads(read.document, threads) });
 }
 

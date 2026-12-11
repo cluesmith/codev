@@ -367,11 +367,11 @@ export function overviewDecisions(list: MachineDecisionsList | null, problem: Re
   const rows = list?.rows ?? [];
   const shown = rows.slice(0, OVERVIEW_DECISIONS_MAX);
   return {
-    heading: list === null ? 'Decisions' : `Decisions · ${rows.length} waiting`,
+    heading: list === null ? 'Attention' : `Attention · ${rows.length} waiting`,
     lines: shown.map((row) => ({ key: row.key, ref: decisionRef(row), title: row.item.question, age: row.age, kind: row.kind })),
     more: rows.length > shown.length ? `and ${rows.length - shown.length} more` : null,
     empty: list !== null && rows.length === 0,
-    note: readNote(list !== null, problem, 'the open decisions', 'Reading the open decisions…', formatTime),
+    note: readNote(list !== null, problem, 'what waits on you', 'Reading what waits on you…', formatTime),
   };
 }
 
