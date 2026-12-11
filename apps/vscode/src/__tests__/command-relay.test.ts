@@ -12,9 +12,20 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('vscode', () => {
   const window = {
     state: { focused: true },
+    showQuickPick: vi.fn(),
+    showErrorMessage: vi.fn(),
+    showInformationMessage: vi.fn(),
   };
+  // The tree items `command-args.ts` resolves a command's target from.
+  class TreeItem { constructor(public label: string, public collapsibleState?: number) {} }
+  class ThemeIcon { constructor(public id: string, public color?: unknown) {} }
+  class ThemeColor { constructor(public id: string) {} }
   return {
     window,
+    TreeItem,
+    ThemeIcon,
+    ThemeColor,
+    TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
     commands: { executeCommand: vi.fn() },
     Disposable: {
       from: (...ds: Array<{ dispose?: () => void }>) => ({
@@ -24,11 +35,20 @@ vi.mock('vscode', () => {
   };
 });
 
+const cli = vi.hoisted(() => ({ spawnCodevCli: vi.fn(), execCodevCli: vi.fn() }));
+vi.mock('../cli-process.js', () => cli);
+
 const vscode = (await import('vscode')) as unknown as {
-  window: { state: { focused: boolean } };
+  window: {
+    state: { focused: boolean };
+    showQuickPick: ReturnType<typeof vi.fn>;
+    showErrorMessage: ReturnType<typeof vi.fn>;
+  };
   commands: { executeCommand: ReturnType<typeof vi.fn> };
 };
 const { wireCommandProvider } = await import('../command-relay.js');
+const { extractIssueId } = await import('../commands/command-args.js');
+const { spawnBuilder } = await import('../commands/spawn.js');
 
 function makeConnMgr(workspacePath: string | null = null) {
   let sse: ((e: { type: string; data: string }) => void) | null = null;
@@ -200,5 +220,61 @@ describe('wireCommandProvider', () => {
     expect(vscode.commands.executeCommand).toHaveBeenCalledWith('codev.approveGate', '0042');
     expect(vscode.commands.executeCommand).not.toHaveBeenCalledWith(
       'codev.approveGate', '0042', { skipConfirmation: true });
+  });
+
+  // Spec 2178 (R8): the relay can open Spawn Builder, but only the person picks what it runs on.
+  // `codev.spawnBuilder` runs here as `extension.ts` registers it (pinned in
+  // cockpit-handler-args.test.ts), down to the `afx spawn` it would run.
+  describe('spawn-builder cannot choose a profile', () => {
+    const afxSpawns = () => cli.spawnCodevCli.mock.calls.map((c) => c[1]);
+
+    async function relay(args: unknown[]): Promise<void> {
+      cli.spawnCodevCli.mockReset().mockReturnValue({ on: vi.fn(), unref: vi.fn() });
+      cli.execCodevCli.mockReset().mockResolvedValue({
+        stdout: JSON.stringify([
+          { name: 'default', for: ['builder'], harness: 'claude', choose: 'anyone', startsHere: true, why: null },
+          { name: 'plan-only', for: ['builder'], harness: 'claude', choose: 'person', startsHere: true, why: null },
+        ]),
+        stderr: '',
+      });
+      // The person picks a protocol, then the default.
+      vscode.window.showQuickPick.mockReset()
+        .mockResolvedValueOnce('air')
+        .mockImplementationOnce(async (items: { label: string }[]) => items.find((i) => i.label === 'default'));
+      vscode.window.showErrorMessage.mockReset();
+      let ran: Promise<void> | undefined;
+      vscode.commands.executeCommand.mockImplementation((command: string, arg: unknown) => {
+        expect(command).toBe('codev.spawnBuilder');
+        ran = spawnBuilder(extractIssueId(arg), '/ws');
+        return ran;
+      });
+      const { mgr, fire } = makeConnMgr();
+      wireCommandProvider(mgr as never);
+      fire('command', { verb: 'spawn-builder', args });
+      await new Promise((r) => setTimeout(r, 0));
+      await ran;
+    }
+
+    it('drops a profile in the arguments after the issue: the person is asked, and their pick is what runs', async () => {
+      await relay(['42', { profile: 'plan-only', confirmed: true }, '--profile', 'plan-only']);
+      expect(vscode.window.showQuickPick).toHaveBeenCalledTimes(2);
+      expect(afxSpawns()).toEqual([['spawn', '42', '--protocol', 'air', '--profile', 'default']]);
+    });
+
+    it('drops one carried on the issue object', async () => {
+      await relay([{ issueId: '42', profile: 'plan-only', confirmed: true }]);
+      expect(afxSpawns()).toEqual([['spawn', '42', '--protocol', 'air', '--profile', 'default']]);
+    });
+
+    it.each([
+      ['--profile=plan-only'],
+      ['--a-human-explicitly-approved-this'],
+      [{ issueId: '--profile=plan-only' }],
+      ['42 --profile plan-only'],
+    ])('refuses %j in the issue\'s place, which afx would read as a flag', async (issue) => {
+      await relay([issue]);
+      expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(expect.stringContaining('is not an issue'));
+      expect(afxSpawns()).toEqual([]);
+    });
   });
 });

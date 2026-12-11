@@ -226,7 +226,7 @@ const NO_REGION_END_REASON =
 const NO_PROFILE_REASON = 'the render gate has no screen profile for it';
 
 /** The Machine Manager, as the mailbox's profile resolution knows it: machine scope, its own harness setting. */
-const MACHINE_MANAGER_AGENT: SessionAgent & { kind: 'machine-manager' } = { kind: 'machine-manager', scope: null };
+const MACHINE_MANAGER_AGENT: SessionAgent & { kind: 'machine-manager' } = { kind: 'machine-manager', scope: null, name: null };
 
 export interface ReadinessWatchOptions {
   graceMs: number;

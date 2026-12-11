@@ -1,0 +1,91 @@
+id: '2178'
+title: named-agent-profiles-start-a-b
+protocol: spir
+phase: verified
+plan_phases:
+  - id: launch_profiles
+    title: Profiles in config, the launch resolver, and afx profiles
+    status: complete
+  - id: architect_record_storage
+    title: Architect launch record storage (migration, state, import/export)
+    status: complete
+  - id: architect_relaunch_from_record
+    title: Every Tower architect launch and relaunch runs from its record
+    status: complete
+  - id: architect_profile_choice
+    title: Starting an architect on a profile or one-off
+    status: complete
+  - id: builder_profiles
+    title: 'Builders on a profile: spawn, record, resume, refresh'
+    status: complete
+  - id: status_and_views
+    title: 'Showing each agent''s profile: afx status, overview, VS Code, dashboard'
+    status: complete
+  - id: page_profile_pick
+    title: VS Code Spawn Builder and Add Architect profile picks
+    status: complete
+  - id: docs_and_role
+    title: Docs, skill and architect role line in both trees
+    status: complete
+current_plan_phase: null
+gates:
+  spec-approval:
+    status: approved
+    requested_at: '2026-12-10T07:45:39.605Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-10T14:05:30.551Z'
+  plan-approval:
+    status: approved
+    requested_at: '2026-12-10T14:22:32.060Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-10T19:20:53.777Z'
+  pr:
+    status: approved
+    requested_at: '2026-12-11T07:27:36.126Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2216
+    approved_at: '2026-12-11T12:37:30.316Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-10T07:15:31.804Z'
+updated_at: '2026-12-11T12:42:36.468Z'
+context_refreshes:
+  - boundary: enter:plan
+    at: '2026-12-10T14:05:33.238Z'
+    acknowledged_at: '2026-12-10T14:06:21.245Z'
+  - boundary: plan-phase:architect_record_storage
+    at: '2026-12-10T19:42:59.529Z'
+    acknowledged_at: '2026-12-10T19:43:45.552Z'
+  - boundary: plan-phase:architect_relaunch_from_record
+    at: '2026-12-10T20:02:16.318Z'
+    acknowledged_at: '2026-12-10T20:02:22.455Z'
+  - boundary: plan-phase:architect_profile_choice
+    at: '2026-12-10T20:40:28.117Z'
+    acknowledged_at: '2026-12-10T20:41:24.542Z'
+  - boundary: plan-phase:builder_profiles
+    at: '2026-12-10T21:23:38.698Z'
+    acknowledged_at: '2026-12-10T21:24:51.924Z'
+  - boundary: plan-phase:status_and_views
+    at: '2026-12-10T22:25:11.349Z'
+    acknowledged_at: '2026-12-10T22:26:22.320Z'
+  - boundary: plan-phase:page_profile_pick
+    at: '2026-12-11T04:56:27.768Z'
+    acknowledged_at: '2026-12-11T04:57:31.858Z'
+  - boundary: plan-phase:docs_and_role
+    at: '2026-12-11T05:19:57.033Z'
+    acknowledged_at: '2026-12-11T05:20:43.946Z'
+  - boundary: enter:review
+    at: '2026-12-11T05:38:03.500Z'
+    acknowledged_at: '2026-12-11T05:38:58.257Z'
+pr_history:
+  - phase: review
+    pr_number: 2216
+    branch: builder/spir-2178
+    created_at: '2026-12-11T05:54:47.636Z'
+pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested

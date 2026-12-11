@@ -160,11 +160,12 @@ describe('afx status — live builder state (#1893)', () => {
 
   it('shows the worktree phase, pending gate with its age, and last terminal activity', async () => {
     await status({});
-    expect(header()).toEqual(['ID', 'Owner', 'Type', 'Phase', 'Gate', 'Last active']);
+    // Spec 2178 added the Profile column after Type; these worktrees carry no record.
+    expect(header()).toEqual(['ID', 'Owner', 'Type', 'Profile', 'Phase', 'Gate', 'Last active']);
     const byId = Object.fromEntries(rows().map((r) => [r[0], r]));
-    expect(byId['builder-spir-42'].slice(3)).toEqual(['specify', 'spec-approval (2h)', '5m ago']);
-    expect(byId['builder-spir-43'].slice(3)).toEqual(['complete', '—', 'stopped']);
-    expect(byId['builder-task-AbCd'].slice(3)).toEqual(['—', '—', 'just now']);
+    expect(byId['builder-spir-42'].slice(3)).toEqual(['unrecorded', 'specify', 'spec-approval (2h)', '5m ago']);
+    expect(byId['builder-spir-43'].slice(3)).toEqual(['unrecorded', 'complete', '—', 'stopped']);
+    expect(byId['builder-task-AbCd'].slice(3)).toEqual(['unrecorded', '—', '—', 'just now']);
     expect(mockGather).not.toHaveBeenCalled();
   });
 
@@ -172,15 +173,15 @@ describe('afx status — live builder state (#1893)', () => {
     mockIsRunning.mockResolvedValue(false);
     await status({});
     const byId = Object.fromEntries(rows().map((r) => [r[0], r]));
-    expect(byId['builder-spir-42'].slice(3)).toEqual(['specify', 'spec-approval (2h)', 'unknown']);
-    expect(byId['builder-spir-43'].slice(3)).toEqual(['complete', '—', 'unknown']);
+    expect(byId['builder-spir-42'].slice(4)).toEqual(['specify', 'spec-approval (2h)', 'unknown']);
+    expect(byId['builder-spir-43'].slice(4)).toEqual(['complete', '—', 'unknown']);
   });
 
   it('a live session with no output time reads unknown, not stopped', async () => {
     mockGetOverview.mockResolvedValue({ builders: [{ roleId: 'builder-spir-43', lastDataAt: null }], heldCount: 0 });
     await status({});
     const byId = Object.fromEntries(rows().map((r) => [r[0], r]));
-    expect(byId['builder-spir-43'][5]).toBe('unknown');
+    expect(byId['builder-spir-43'][6]).toBe('unknown');
     const payload = await runJson();
     const b43 = payload.builders.find((b: any) => b.id === 'builder-spir-43');
     expect(b43).toMatchObject({ terminalLive: true, lastActivityAt: null });

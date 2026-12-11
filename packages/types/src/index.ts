@@ -252,6 +252,7 @@ export {
 } from './canvas-command.js';
 
 export {
+  type AgentLaunchFields,
   type ArchitectState,
   type Builder,
   type UtilTerminal,
@@ -263,6 +264,7 @@ export {
   type OverviewPR,
   type OverviewBacklogItem,
   type OverviewRecentlyClosed,
+  type ArchitectNotStarted,
   type OverviewData,
   type IssueIdKind,
   type HeldMessage,
@@ -355,6 +357,8 @@ export {
   type TunnelStatus,
   RATE_LIMITED_FAILURE,
   type TowerVersionInfo,
+  type LaunchProfileListing,
+  type LaunchChoiceRequest,
   type SessionProcessNotEnded,
   TOWER_LIVENESS_ROUTE,
   type TowerLiveness,
@@ -389,6 +393,7 @@ export {
   IMPORT_RECORDS_MAX_BODY_BYTES,
   type WorkspaceRowKnown,
   type WorkspaceRowArchitect,
+  type WorkspaceRowLaunch,
   type WorkspaceRowBuilder,
   type WorkspaceRowCronTask,
   type WorkspaceRows,

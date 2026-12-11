@@ -6,6 +6,8 @@ import { getTowerAddress } from '../workspace-detector.js';
 import { resolveWorkspaceDevTarget, type DevTarget } from '../commands/dev-shared.js';
 import { loadWorktreeConfig, hasRunnableDevCommand, type ResolvedWorktreeConfig } from '../load-worktree-config.js';
 import { displayArchitectName } from './architect-display.js';
+import { withLaunchDescription, withLaunchTooltip } from './launch-display.js';
+import type { AgentLaunchFields } from '@cluesmith/codev-types';
 
 /**
  * The Tower dashboard URL of this window's workspace, or `null` with no workspace. Shared by the
@@ -310,6 +312,8 @@ export class WorkspaceProvider implements vscode.TreeDataProvider<vscode.TreeIte
     const client = this.connectionManager.getClient();
 
     let names: string[] = ['main'];
+    // Spec 2178 (R7): the launch fields Tower serves with each architect (none for the fallback).
+    const launchByName = new Map<string, AgentLaunchFields>();
     if (client && workspacePath) {
       try {
         const status = await client.getWorkspaceStatus(workspacePath);
@@ -317,6 +321,7 @@ export class WorkspaceProvider implements vscode.TreeDataProvider<vscode.TreeIte
           const archTerminals = status.terminals.filter(t => t.type === 'architect');
           if (archTerminals.length > 0) {
             names = archTerminals.map(t => t.architectName ?? t.label ?? 'main');
+            for (const t of archTerminals) { launchByName.set(t.architectName ?? t.label ?? 'main', t); }
           }
         }
       } catch {
@@ -325,6 +330,7 @@ export class WorkspaceProvider implements vscode.TreeDataProvider<vscode.TreeIte
     }
 
     return names.map(name => {
+      const launch = launchByName.get(name) ?? {};
       // Label is UPPERCASE (Issue 841 Gap 3); the raw lowercase `name` is the
       // canonical identifier. `item.id` carries it so `codev.removeArchitect`
       // can resolve the real name independent of the (uppercased) display
@@ -333,7 +339,9 @@ export class WorkspaceProvider implements vscode.TreeDataProvider<vscode.TreeIte
       const item = new vscode.TreeItem(displayArchitectName(name));
       item.id = `workspace-architect-${name}`;
       item.iconPath = new vscode.ThemeIcon('person');
-      item.tooltip = `Open the ${name} architect terminal`;
+      // Spec 2178 (R7): the profile it was started on, and the profile with its harness.
+      item.description = withLaunchDescription(launch);
+      item.tooltip = withLaunchTooltip(launch, `Open the ${name} architect terminal`);
       // Spec 786 Phase 6: contextValue gates the right-click context menu.
       // `main` is workspace-defining and undeletable; siblings get the
       // "Remove Architect" action via the package.json menus contribution.

@@ -28,6 +28,7 @@ import type { Config, ProtocolDefinition } from '../types.js';
 import { logger, fatal } from '../utils/logger.js';
 import { getBuilderHarness, getWorktreeConfig } from '../utils/config.js';
 import { type HarnessProvider } from '../utils/harness.js';
+import type { BuilderLaunch } from '../utils/builder-launch-record.js';
 import { shellEscapeSingleQuote } from '../../lib/shell-quote.js';
 import { resolveLifecycleReporterInjection } from '../utils/lifecycle-reporter.js';
 import { defaultSessionOptions } from '../../terminal/index.js';
@@ -1177,6 +1178,10 @@ export function builderScriptLaunch(scriptPath: string, workspaceRoot?: string):
  * from the one a prior spawn saved there: every resume does, unless that file
  * is missing (#2101). `resumeNotice` is given when a resume starts a fresh
  * conversation; it reaches that session ahead of the saved mission.
+ *
+ * Spec 2178: `builderLaunch` is what the builder runs (its recorded profile or
+ * the default): its provider and script command are used. Absent, `baseCmd` and
+ * the workspace's builder harness are, as before.
  */
 export async function startBuilderSession(
   config: Config,
@@ -1188,6 +1193,7 @@ export async function startBuilderSession(
   roleSource: string | null,
   resume?: { sessionId: string; scriptFragment: string },
   resumeNotice?: string,
+  builderLaunch?: BuilderLaunch,
 ): Promise<{ terminalId: string }> {
   logger.info('Creating terminal session...');
 
@@ -1221,8 +1227,8 @@ export async function startBuilderSession(
     promptFiles.unshift(noticeFile);
   }
 
-  const harness = getBuilderHarness(config.workspaceRoot);
-  const reporter = withLifecycleReporter(harness, baseCmd);
+  const harness = builderLaunch?.provider ?? getBuilderHarness(config.workspaceRoot);
+  const reporter = withLifecycleReporter(harness, builderLaunch?.scriptCommand ?? baseCmd);
   const launchCmd = reporter.command;
   let roleEnv: Record<string, string> = {};
   let roleFragment = '';
@@ -1326,16 +1332,18 @@ export async function startShellSession(
 }
 
 /**
- * Build a launch script for worktree mode (no initial prompt)
+ * Build a launch script for worktree mode (no initial prompt). `builderLaunch`,
+ * as for `startBuilderSession`, is what the builder runs (Spec 2178).
  */
 export function buildWorktreeLaunchScript(
   worktreePath: string,
   baseCmd: string,
   role: { content: string; source: string } | null,
   workspaceRoot?: string,
+  builderLaunch?: BuilderLaunch,
 ): string {
-  const harness = getBuilderHarness(workspaceRoot);
-  const reporter = withLifecycleReporter(harness, baseCmd);
+  const harness = builderLaunch?.provider ?? getBuilderHarness(workspaceRoot);
+  const reporter = withLifecycleReporter(harness, builderLaunch?.scriptCommand ?? baseCmd);
   const launchCmd = reporter.command;
   let roleEnv: Record<string, string> = {};
   let command = launchCmd;

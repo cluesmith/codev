@@ -209,7 +209,7 @@ describe('afx status — Spec 786 Phase 5 architect enumeration', () => {
       mockIsRunning.mockResolvedValue(false);
     });
 
-    it('lists all architects from state.db with name + cmd; notes "Tower not running"', async () => {
+    it('lists all architects from state.db with name + profile; notes "Tower not running"', async () => {
       mockLoadState.mockReturnValue({
         architect: { name: 'main', cmd: 'claude', startedAt: '2026-05-22T10:00:00Z', terminalId: 'term-1' },
         architects: [
@@ -233,11 +233,13 @@ describe('afx status — Spec 786 Phase 5 architect enumeration', () => {
       // The "Tower not running" note is emitted.
       const lines = mockLoggerInfo.mock.calls.map(c => String(c[0]));
       expect(lines.some(l => l.includes('Tower not running'))).toBe(true);
-      // Both architects listed with cmd.
-      const mainLine = lines.find(l => l.includes('main') && l.includes('claude'));
+      // Both architects listed with what they were started on (these rows carry no record). Spec
+      // 2178 (R9): never the stored command, whose arguments may carry anything.
+      const mainLine = lines.find(l => l.includes('main') && l.includes('unrecorded'));
       expect(mainLine).toBeDefined();
-      const obLine = lines.find(l => l.includes('ob-refine') && l.includes('claude --resume'));
+      const obLine = lines.find(l => l.includes('ob-refine') && l.includes('unrecorded'));
       expect(obLine).toBeDefined();
+      expect(lines.some(l => l.includes('--resume'))).toBe(false);
     });
 
     it('shows "none registered" when state.architects is empty', async () => {

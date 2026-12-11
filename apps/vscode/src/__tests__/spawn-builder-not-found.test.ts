@@ -17,7 +17,7 @@ const vscodeMock = vi.hoisted(() => ({
 }));
 vi.mock('vscode', () => vscodeMock);
 
-const cli = vi.hoisted(() => ({ spawnCodevCli: vi.fn() }));
+const cli = vi.hoisted(() => ({ spawnCodevCli: vi.fn(), execCodevCli: vi.fn() }));
 vi.mock('../cli-process.js', () => cli);
 
 import { spawnBuilder } from '../commands/spawn.js';
@@ -29,6 +29,11 @@ function fakeChild(): EventEmitter & { unref: () => void } {
 beforeEach(() => {
   vi.clearAllMocks();
   vscodeMock.window.showQuickPick.mockResolvedValue('pir');
+  // Spec 2178: no profile to pick, so nothing is asked about one.
+  cli.execCodevCli.mockResolvedValue({
+    stdout: JSON.stringify([{ name: 'default', for: ['builder'], harness: 'claude', choose: 'anyone', startsHere: true, why: null }]),
+    stderr: '',
+  });
 });
 
 describe('Spawn Builder when afx cannot start', () => {

@@ -93,6 +93,16 @@ describe('ConversationAgentDirectory', () => {
     expect(directory.lookup(WS, 't-gone-shell')).toEqual({ found: false });
   });
 
+  it('asks whose harness it is by the agent\'s name, which its launch record is kept under (Spec 2178)', () => {
+    const directory = new ConversationAgentDirectory(deps);
+    agentOf(directory, 't-main');
+    agentOf(directory, 't-builder');
+    expect(vi.mocked(deps.harnessOf).mock.calls.map(([, agent]) => agent)).toEqual([
+      { kind: 'architect', scope: WS, name: 'main' },
+      { kind: 'builder', scope: WS, name: 'SPIR-9' },
+    ]);
+  });
+
   it('remembers the harness for AGENT_MEMO_MS, then asks again', () => {
     const directory = new ConversationAgentDirectory(deps);
     agentOf(directory, 't-main');

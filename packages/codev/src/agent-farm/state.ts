@@ -29,6 +29,7 @@ import { normalizeWorkspacePath as canonicalize, workspaceKey } from './utils/wo
 import { hostPaths } from '../lib/platform/host-paths.js';
 import type { RegisteredWorkspace } from './utils/workspace-address.js';
 import { agentIdReservationError } from './utils/agent-names.js';
+import { isLaunchRecord, launchColumnsOf } from './utils/launch-profiles.js';
 
 /**
  * Derive a builder's owning workspace from its worktree path (Issue #1118).
@@ -166,18 +167,33 @@ export function setArchitectByName(workspacePath: string, name: string, architec
  * but the row is updated in place rather than deleted and re-inserted, so a column the caller
  * does not own survives: Spec 2104's `imported_from`, which a REPLACE would have wiped on every
  * session-id write.
+ *
+ * Spec 2178: the launch record is written only when `architect.launch` is a record, and then in
+ * this same statement, so a row and its record are written together or not at all. Without one,
+ * or with an unreadable one read back from the row, the stored record is left as it is.
  */
 function upsertArchitectRow(db: Database.Database, ws: string, name: string, architect: ArchitectState): void {
+  const launch = architect.launch !== undefined && isLaunchRecord(architect.launch)
+    ? launchColumnsOf(architect.launch)
+    : null;
+  const launchColumns = launch === null ? '' : ', profile, harness, command';
+  const launchValues = launch === null ? '' : ', @profile, @harness, @command';
+  const launchUpdates = launch === null
+    ? ''
+    : `,
+      profile = excluded.profile,
+      harness = excluded.harness,
+      command = excluded.command`;
   db.prepare(`
-    INSERT INTO architect (workspace_path, id, pid, port, cmd, started_at, terminal_id, session_id)
-    VALUES (@workspacePath, @name, 0, 0, @cmd, @startedAt, @terminalId, @sessionId)
+    INSERT INTO architect (workspace_path, id, pid, port, cmd, started_at, terminal_id, session_id${launchColumns})
+    VALUES (@workspacePath, @name, 0, 0, @cmd, @startedAt, @terminalId, @sessionId${launchValues})
     ON CONFLICT(workspace_path, id) DO UPDATE SET
       pid = excluded.pid,
       port = excluded.port,
       cmd = excluded.cmd,
       started_at = excluded.started_at,
       terminal_id = excluded.terminal_id,
-      session_id = excluded.session_id
+      session_id = excluded.session_id${launchUpdates}
   `).run({
     workspacePath: ws,
     name,
@@ -185,6 +201,7 @@ function upsertArchitectRow(db: Database.Database, ws: string, name: string, arc
     startedAt: architect.startedAt,
     terminalId: architect.terminalId ?? null,
     sessionId: architect.sessionId ?? null,
+    ...(launch ?? {}),
   });
 }
 
