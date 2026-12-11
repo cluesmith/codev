@@ -12,3 +12,7 @@
 - Found on the way: a workspace shell is not given `CODEV_TOWER_PORT`, so `afx` in one on a Tower off
   the default port talks to the default one. In the spec as an adjacent fix.
 - Spec written: shells live in the left pane beside the Machine Manager, in a strip with New shell.
+- The architect read the spec and changed two things: an ended shell goes from the list and its
+  record is deleted (no Remove, no "ended" entry); and the control is "+ Shell", as in a workspace's
+  dashboard, not "New shell". Both in the spec. So the risk moves: deleting a record on a lost
+  connection, or on Tower stopping, would lose a running shell. The spec says neither is an end.

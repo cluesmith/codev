@@ -40,35 +40,41 @@ they don't mean and open a shell there. On a machine with no workspace they can'
 ### What the person sees
 
 **The strip.** Across the top of the left pane: **Machine Manager**, then each machine shell by
-name, then a **New shell** button. Choosing an entry shows its terminal below. The entries scroll
-sideways when they don't fit; New shell always stays visible. An entry's name is cut with an
-ellipsis past about 16 characters. An ended shell's entry reads "Shell 2 (ended)". While a shell is
-chosen and the Machine Manager is not running, its entry says its state in a word or two (Starting,
-Not ready, Not signed in, Stopped, Off, Failed).
+name, then the control that opens one. Choosing an entry shows its terminal below. The entries
+scroll sideways when they don't fit; the control always stays visible. An entry's name is cut with
+an ellipsis past about 16 characters. While a shell is chosen and the Machine Manager is not
+running, its entry says its state in a word or two (Starting, Not ready, Not signed in, Stopped,
+Off, Failed).
 
-**New shell** opens a shell, chooses it and puts the cursor in it. The button is off while one is
-being opened. If it fails, a line under the strip says why, and nothing is listed.
+**+ Shell** opens a shell, chooses it and puts the cursor in it. It has the wording and look of the
+control a workspace's dashboard has for the same act, and its title and accessible name are "Open a
+shell on this machine". It is off while a shell is being opened. If that fails, a line under the
+strip says why, and nothing is listed.
 
 **Under the strip**, one line about the chosen terminal. The Machine Manager's is today's, unchanged.
-A machine shell's is its name and one control:
+A machine shell's:
 
 | The shell is | Its line and control | Below it |
 |---|---|---|
 | running | "Shell 1", **Close** | its terminal |
-| ended | "Shell 1 has ended.", **Remove** | nothing |
 | unreachable | "Shell 1: " and the reason, no control | nothing |
+| gone from the list while chosen | "Shell 1 has ended.", no control | nothing |
 
 **Close** asks in that line first, as Stop does on this page: "Close Shell 1? Anything running in it
 ends.", **Close** and **Cancel**, the focus on Cancel. Cancel, Escape, or the focus leaving puts the
-line back. **Remove** does not ask: there is nothing left to lose. After either, the entry to the
-left is chosen. If it fails, the line says why and the shell stays listed.
+line back. After closing, the entry to the left is chosen. If it fails, the line says why and the
+shell stays listed.
+
+**A shell that has ended goes from the list by itself**, at the next read, on every device. A page
+that had it chosen says "Shell 1 has ended." until the person chooses another entry or opens a
+shell; that line is the page's own, and a reload forgets it.
 
 **Phone width** (below 768 px): the same, inside the half that shows the Machine Manager. That half's
-button is renamed from "Machine Manager" to **Manager and shells**, so a person can tell where New
-shell is. The terminal there has the on-screen keys (Esc, Tab, Ctrl) every terminal has on a phone.
+button is renamed from "Machine Manager" to **Manager and shells**, so a person can tell where + Shell
+is. The terminal there has the on-screen keys (Esc, Tab, Ctrl) every terminal has on a phone.
 
 **Remembered.** The chosen entry is remembered per browser and chosen again after a reload. If it is
-no longer listed, the Machine Manager is chosen. Only the chosen terminal is connected, so one that
+no longer listed by then, the Machine Manager is chosen. Only the chosen terminal is connected, so one that
 is not on screen sends no size and takes none.
 
 **Independent of the Machine Manager.** Machine shells work whatever state it is in: off, failed or
@@ -85,8 +91,8 @@ waiting for a sign-in.
    session markers; a builder's, an architect's workspace's and the Machine Manager's marks), less
    `CODEV_ARCHITECT_NAME`. Added: `SHELLPER_SESSION_ID` (its id, which `afx rename` uses),
    `TOWER_PORT` and `CODEV_TOWER_PORT` (this Tower).
-4. **Name.** "Shell N": one more than the highest number among the machine shells listed, ended ones
-   included, else 1. A number that has gone from the list may be used again. `afx rename <name>`
+4. **Name.** "Shell N": one more than the highest number among the machine shells listed,
+   else 1. A number that has gone from the list may be used again. `afx rename <name>`
    inside the shell renames it, under the rules a workspace shell's name follows, unique among
    machine shells. Two opened at the same moment get different numbers: Tower opens and closes
    machine shells one at a time.
@@ -103,24 +109,25 @@ waiting for a sign-in.
 ### States
 
 - **running**: Tower holds its terminal.
-- **ended**: its process has exited, or is provably gone (no such process, or its number now belongs
-  to another). Stays listed, across Tower restarts too, until removed. Tower keeps no exit code and
-  no screen for it. After the machine itself restarts, every machine shell is ended.
 - **unreachable**: its process is alive but Tower could not connect to it. Tower tries again when the
-  list is read, at most once every 30 seconds, and it becomes running or ended. It can't be closed
+  list is read, at most once every 30 seconds, and it becomes running, or ends. It can't be closed
   meanwhile: Tower signals no process it has not identified. The reason given names the process, so a
   person can end it from another shell.
 
-What is stored: one row per machine shell, type `shell`, no workspace. An ended shell's row keeps its
-id, name and number, with its process and session columns emptied; that is how "ended" is recorded,
-and it means no reader can take an old process number for a live one.
+**Ended** is not a state but the end of the record: the shell's process has exited, or is provably
+gone (no such process, or its number now belongs to another). Its record is then deleted, whether
+that happened while Tower ran, while Tower was stopped (found at its next start), or with the
+machine (so after the machine restarts, the list is empty). Nothing else is an end: Tower stopping,
+or losing its connection to a shell that still runs, deletes nothing.
+
+What is stored: one row per machine shell, type `shell`, no workspace, deleted when it ends.
 
 ### Requests
 
 All under Tower's key and Host check, like every other route. Ids are Tower's.
 
 ```
-MachineShell = { id: string, name: string, state: "running" | "ended" | "unreachable", reason?: string }
+MachineShell = { id: string, name: string, state: "running" | "unreachable", reason?: string }
 ```
 
 `id` is also the terminal's id for the existing terminal connection, usable while `running`. `reason`
@@ -130,10 +137,10 @@ is present only for `unreachable`.
 |---|---|---|
 | `GET /api/machine-shells` | 200 `{ "shells": MachineShell[] }`, by number | 503 `STARTING_UP` |
 | `POST /api/machine-shells` (no body) | 201 `{ "shell": MachineShell }` | 503 `STARTING_UP`, 503 `MAX_SESSIONS`, 500 `SHELL_FAILED` |
-| `DELETE /api/machine-shells/<id>`: closes a running one, removes an ended one | 204 | 404 `NOT_FOUND`, 409 `UNREACHABLE`, 503 `STARTING_UP`, 500 `SHELL_FAILED` |
+| `DELETE /api/machine-shells/<id>`: closes it | 204 | 404 `NOT_FOUND`, 409 `UNREACHABLE`, 503 `STARTING_UP`, 500 `SHELL_FAILED` |
 
 A refusal's body is `{ "error": "<code>", "message": "<sentence shown to the person>" }`. An id that is
-not a machine shell's, the Machine Manager's included, is `NOT_FOUND`.
+not a listed machine shell's is `NOT_FOUND`: one that has ended, or the Machine Manager's.
 
 `PATCH /api/terminals/<id>/rename` and `DELETE /api/terminals/<id>` work on a machine shell as they do
 on a workspace shell. `GET /api/terminals` leaves machine shells out, as it does the Machine Manager,
@@ -150,10 +157,10 @@ a terminal's connection says it is gone. So a second device shows a new shell wi
 | The shell can't be started (no home directory, no session process) | "Could not open a shell: " and the reason. Nothing is listed or left running. |
 | Its record can't be saved | As above; what was started is ended. |
 | Close can't end its process | The reason; the shell stays listed. |
-| Already closed on another device | It goes from the list. No error. |
+| Already closed on another device | It goes from the list, as one that has ended. No error. |
 | Tower is stopped or restarting | The strip keeps the last list with "Could not read the shells: " and the reason; the terminal shows it is reconnecting, as it does today. Both recover by themselves. |
-| Tower is starting and has not reconnected its terminals yet | `STARTING_UP`: the page keeps the last list and reads again. Never shown as ended by mistake. |
-| The shell exits while Tower is stopped | Ended, once Tower is back. |
+| Tower is starting and has not reconnected its terminals yet | `STARTING_UP`: the page keeps the last list and reads again. Never taken for ended by mistake. |
+| The shell exits while Tower is stopped | It is gone from the list once Tower is back. |
 | Tower dies between starting a shell and recording it | It is a session process with no record, which Tower's existing startup sweep deals with. |
 | Background work a shell left behind after exiting on its own | Left running, as in any terminal. |
 
@@ -209,7 +216,7 @@ what a machine shell is, and hands every machine-scope row to its Machine Manage
 
 - The left pane shows one of those terminals as the Machine Manager. It may be one of their shells.
 - Every other machine shell, and the Machine Manager itself if a shell was taken in its place, is
-  ended, with whatever was running in it. Ended ones vanish from the records.
+  ended, with whatever was running in it.
 
 This happens only when a newer database is kept on a hand downgrade. Installs here put back the copy
 of the database taken before the upgrade, which has no machine shells in it. A person going back by
@@ -226,7 +233,7 @@ that is. The same line fixes both shells, and is in this work.
 - The Machine Manager opening shells by itself. VS Code. A shell on another machine.
 - **A command for it.** The issue allows one if small. Left out: a person at a command line already
   has a shell on the machine.
-- Renaming from the page; keeping an ended shell's last screen.
+- Renaming from the page; a machine's name in its shells' names.
 
 ### Where this differs from the issue, and why
 
@@ -237,26 +244,31 @@ that is. The same line fixes both shells, and is in this work.
    survive a restart.
 3. **Where Close asks.** The issue says "in the row". The strip holds only names, so the question is
    asked in the chosen shell's own line, in place, with no dialog.
+4. **Ended shells are not kept.** The issue says one shows as ended and can be removed. The architect
+   changed this: an ended shell has no screen or exit code worth listing, and a row of them to remove
+   one by one is clutter.
+5. **+ Shell, not New shell.** The architect changed this too, so that the two pages read alike.
 
 ## Success Criteria
 
 In a browser on a scratch Tower, at 390 × 844 and at desktop width, with screenshots:
 
-- [ ] New shell opens a terminal; `pwd` prints the home directory.
-- [ ] A second New shell opens Shell 2; after a reload both are listed and each shows its screen.
+- [ ] + Shell opens a terminal; `pwd` prints the home directory.
+- [ ] + Shell again opens Shell 2; after a reload both are listed and each shows its screen.
 - [ ] After a Tower restart both are running, with the same ids and their screens.
 - [ ] Close asks first; Cancel keeps it; Close ends its processes (checked by process, not by the
       page) and it goes from the list.
-- [ ] A shell that exits shows as ended, after a Tower restart too, and Remove takes it away.
+- [ ] A shell that exits goes from the list, one that exited while Tower was stopped included. A page
+      that had it chosen says so in one line.
 - [ ] All of the above behind a path prefix.
-- [ ] The page does not scroll sideways at 360 px with five shells listed, and New shell is visible.
+- [ ] The page does not scroll sideways at 360 px with five shells listed, and + Shell is visible.
 
 On any Tower:
 
 - [ ] Starting or restarting the Machine Manager or Tower ends no machine shell, and opening or
       closing a machine shell does not touch the Machine Manager.
 - [ ] The startup passes that drop stale rows leave a machine shell's row alone.
-- [ ] At the terminal limit, New shell gives the plain message and starts nothing.
+- [ ] At the terminal limit, + Shell gives the plain message and starts nothing.
 - [ ] Without the key, and with a Host that is not allowed, the three new requests are refused with
       the answer the workspace shell route gives.
 - [ ] No answer to another Tower's read, and nothing sent to Codev Cloud, holds a machine shell's id
@@ -310,16 +322,15 @@ dangerous direction to be wrong in.
 
 - **Critical**: none.
 - **Important**: none. (The step's number is settled at the merge.)
-- **Nice to know**: whether the owner wants a machine shell's name to say what machine it is on. Not
-  planned.
+- **Nice to know**: none.
 
 ## Test Scenarios
 
-1. **Readers**: each reader of the terminal records, given a machine shell's row, live and ended,
-   beside a Machine Manager's and a workspace's.
+1. **Readers**: each reader of the terminal records, given a machine shell's row beside a
+   Machine Manager's and a workspace's.
 2. **Startup**: live machine shells reconnect, keep their ids and are not swept; one whose process is
-   gone, or whose process number was reused, becomes ended with no signal sent; one that exited while
-   Tower was stopped becomes ended; one that can't be reached is kept.
+   gone, or whose process number was reused, goes with no signal sent; one that exited while Tower was
+   stopped goes; one that can't be reached is kept; Tower stopping deletes none.
 3. **Routes**: every row of the request table; two opens at once; close twice; `NOT_FOUND` for the
    Machine Manager's id; key and Host refusals compared with the workspace shell route's; through a
    path prefix.
