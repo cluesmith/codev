@@ -558,6 +558,26 @@ describe('Spec 2225 — the remembered entry', () => {
     expect(selectedTab()).toBe('Shell 2');
   });
 
+  it('before the first list, the Machine Manager\'s line with no terminal: only the chosen one is connected', () => {
+    const { shells } = renderPane({ shells: { shells: null }, remembered: 'id-2' });
+    expect(screen.getByRole('status').textContent).toBe('Running (claude).');
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    act(() => { shells.set({ shells: [shell(1), shell(2)] }); });
+    expect(terminalProps.map((props) => props.wsPath)).toEqual(['/ws/terminal/id-2']);
+  });
+
+  it('remembered but not listed: the Machine Manager\'s terminal once the list says so', () => {
+    const { shells } = renderPane({ shells: { shells: null }, remembered: 'id-9' });
+    act(() => { shells.set({ shells: [shell(1)] }); });
+    expect(screen.getByTestId('terminal').getAttribute('data-ws-path')).toBe('/ws/terminal/mm-term');
+  });
+
+  it('remembered, and the first read fails: the Machine Manager\'s terminal at once', () => {
+    const { shells } = renderPane({ shells: { shells: null }, remembered: 'id-2' });
+    act(() => { shells.set({ error: 'Tower is not answering' }); });
+    expect(screen.getByTestId('terminal').getAttribute('data-ws-path')).toBe('/ws/terminal/mm-term');
+  });
+
   it('one no longer listed: the Machine Manager, without a word', () => {
     const { shells } = renderPane({ shells: { shells: null }, remembered: 'id-9' });
     act(() => { shells.set({ shells: [shell(1)] }); });

@@ -196,6 +196,9 @@ export function MachinePane({ managerStore, shellsStore, storage, onShellsPresen
         store={managerStore}
         shellButton={hasShells ? undefined : shellButton}
         notes={hasShells ? endedLine : <>{errorLines}{endedLine}</>}
+        // A remembered shell, until the first list says whether it is there; a failed read shows the
+        // Machine Manager's terminal at once, as the page did before shells.
+        holdTerminal={current.kind === 'remembered' && readError === null}
       />
     );
   } else if (chosenShell !== null) {

@@ -134,9 +134,14 @@ export interface MachineManagerPaneProps {
   shellButton?: ReactNode;
   /** Spec 2225: the pane's own lines, under this one while there is no strip. */
   notes?: ReactNode;
+  /**
+   * Spec 2225: a shell is remembered and the list not read yet, so this line stands in for it: its
+   * terminal is not connected (only the chosen terminal is), nor dropped as soon as the list comes.
+   */
+  holdTerminal?: boolean;
 }
 
-export function MachineManagerPane({ store, shellButton, notes }: MachineManagerPaneProps) {
+export function MachineManagerPane({ store, shellButton, notes, holdTerminal = false }: MachineManagerPaneProps) {
   const state = useSyncExternalStore(store.subscribe, store.get);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -209,14 +214,14 @@ export function MachineManagerPane({ store, shellButton, notes }: MachineManager
         {notes}
       </header>
       <div className="codev-mm-pane__body">
-        {terminalId !== null ? (
+        {terminalId !== null ? (holdTerminal ? null : (
           <Terminal
             key={terminalId}
             wsPath={paneSocketPath(window.location.pathname, terminalId)}
             allowImagePaste={false}
             onPermanentClose={() => { void reread(); }}
           />
-        ) : (
+        )) : (
           <p className="codev-mm-pane__idle">{idleText(state)}</p>
         )}
       </div>
