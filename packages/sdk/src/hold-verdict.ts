@@ -200,6 +200,15 @@ export function formatVerdict(
 }
 
 /**
+ * Why a message to `agent` is held, for the person waiting on that agent (Spec 2209): an agent with
+ * no running session is named as one that is not running, and every other hold reads as the inbox
+ * lists it ({@link formatVerdict}).
+ */
+export function heldForAgentWords(agent: string, reason: string | null | undefined, detail: string | null | undefined): string {
+  return reason === 'no-live-pty' ? `${agent} is not running` : formatVerdict(reason, detail);
+}
+
+/**
  * Is this verdict one the classifier could not resolve (Issue #1482)?
  *
  * True for the defect class — `no-profile` (the app is unrecognized) and the two

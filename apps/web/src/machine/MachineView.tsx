@@ -212,7 +212,7 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
         <div className="codev-machine">
           {unreachableNote}
           <div className="codev-machine-body">
-            <SectionBoundary name="Decisions list">
+            <SectionBoundary name="Attention list">
               <DecisionsPanel
                 snapshot={state.decisions}
                 now={decisionsNow}

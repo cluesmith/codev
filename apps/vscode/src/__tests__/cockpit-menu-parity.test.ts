@@ -328,7 +328,7 @@ describe('every Workspace-view row click has a record', () => {
 describe("the Cockpit's own rows: recorded, and no menu attaches to them", () => {
   const OTHER = '/work/other';
 
-  it("each workspace's Decisions entry carries its recorded contextValue and click command", async () => {
+  it("each workspace's Attention entry carries its recorded contextValue and click command", async () => {
     const cockpit = cockpitWith({ other: OTHER });
     const [root] = await cockpit.getChildren();
     const rows = new Map<string, { contextValue?: string; command?: string }>();
@@ -350,7 +350,7 @@ describe("the Cockpit's own rows: recorded, and no menu attaches to them", () =>
     expect(hits).toEqual([]);
   });
 
-  it('the commands they run are contributed, and Open Decisions stays in the palette', () => {
+  it('the commands they run are contributed, and Open Attention stays in the palette', () => {
     const commands = (PKG.contributes.commands as Array<{ command: string }>).map(c => c.command);
     for (const { command } of COCKPIT_ROW_RECORDS) { expect(commands).toContain(command); }
     const palette = PKG.contributes.menus.commandPalette as Array<{ command: string; when?: string }>;

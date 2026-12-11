@@ -159,6 +159,21 @@ describe('Spec 2045 — the Decisions parse cache', () => {
     expect(deps.readFile).toHaveBeenCalledTimes(3);
   });
 
+  it.each([
+    ['question', '- **You asked (6:30 pm):** why?'],
+    ['answer', "- **Main's answer (6:30 pm):** because."],
+  ])("a time-only stamp on a %s alone has the file parsed on every read too (Spec 2209)", async (_kind, line) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-19T18:00:00.000Z'));
+    const root = workspace('a', file(item('main-3').replace('- **Context:**', `${line}\n- **Context:**`)));
+    const { deps, cache } = watched();
+
+    expect((await cache.read(root)).open!.items[0].qa[0]).toMatchObject({ instant: '2026-10-20T01:30:00.000Z', timeOnly: true });
+    vi.setSystemTime(new Date('2026-10-20T08:00:00.000Z'));
+    expect((await cache.read(root)).open!.items[0].qa[0]).toMatchObject({ instant: '2026-10-21T01:30:00.000Z', timeOnly: true });
+    expect(deps.parse).toHaveBeenCalledTimes(2);
+  });
+
   it('no file: none, at the configured path, and nothing read', async () => {
     const root = workspace('a', null);
     const { deps, cache } = watched();

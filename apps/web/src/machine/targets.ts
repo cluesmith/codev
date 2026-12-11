@@ -76,15 +76,15 @@ export function builderDashboardTarget(
   return agentDashboardTarget(ws, builder.id, builder.tabId, builder.hasTerminal);
 }
 
-/** The Decisions tab, scrolled to the item (R10); the tab alone for an item with no id. */
+/** The Attention tab, scrolled to the item (R10); the tab alone for an item with no id. Its id stays `decisions`. */
 export function decisionDashboardTarget(row: { workspacePath: string; workspaceName: string; itemId: string }): DashboardTarget {
   const base = dashboardBase(row.workspacePath);
   if (row.itemId === '') {
-    return { href: withQuery(base, { tab: 'decisions' }), label: `Open ${row.workspaceName}'s Decisions tab` };
+    return { href: withQuery(base, { tab: 'decisions' }), label: `Open ${row.workspaceName}'s Attention tab` };
   }
   return {
     href: withQuery(base, { tab: 'decisions', item: row.itemId }),
-    label: `Open ${row.itemId} in ${row.workspaceName}'s Decisions tab`,
+    label: `Open ${row.itemId} in ${row.workspaceName}'s Attention tab`,
   };
 }
 

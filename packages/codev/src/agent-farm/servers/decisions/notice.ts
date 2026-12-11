@@ -1,4 +1,4 @@
-// The hub architect's notice of a Decisions-tab ruling (#1828).
+// The hub architect's notice of a ruling from the Attention tab (#1828).
 //
 // Once a ruling is written, Tower tells the workspace's hub architect through the
 // mailbox, so the hub need not watch the file for it. The file stays the source of

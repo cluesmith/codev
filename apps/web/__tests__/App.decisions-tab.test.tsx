@@ -82,7 +82,7 @@ describe.each([
     mockUseBuilderStatus.mockReturnValue({ state: makeState({ decisionsEnabled: true }), refresh: vi.fn() });
     render(<App />);
 
-    const tab = screen.getByRole('tab', { name: /Decisions/ });
+    const tab = screen.getByRole('tab', { name: /Attention/ });
     const view = screen.getByTestId('decisions-view');
     expect(view.dataset.active).toBe('false');
     expect(view.parentElement).toHaveStyle({ display: 'none' });
@@ -102,7 +102,7 @@ describe.each([
     isMobile = mobile;
     mockUseBuilderStatus.mockReturnValue({ state: makeState({}), refresh: vi.fn() });
     render(<App />);
-    expect(screen.queryByRole('tab', { name: /Decisions/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Attention/ })).not.toBeInTheDocument();
     expect(screen.queryByTestId('decisions-view')).not.toBeInTheDocument();
   });
 });

@@ -121,7 +121,7 @@ export function formatPrGateWarning(w: PrGateWarning): string {
       : `resolved from ${w.source} at \`${w.displayPath}\``;
   return (
     `Protocol \`${w.protocol}\` (${where}) has no \`pr\` gate on its PR-creating phase. ` +
-    `Its PRs will not surface in Needs Attention (Codev ≥ 3.1.5). ` +
+    `Its PRs will not surface in the Work tab's Pull requests and builders list (Codev ≥ 3.1.5). ` +
     `Add \`"gate": "pr"\` to that phase, or remove the override to use the stock pr-gated protocol.`
   );
 }

@@ -62,9 +62,9 @@ describe('Spec 2045 Phase 6: the Machine view\'s section boundaries', () => {
     );
     const alerts = (element: HTMLElement) => within(element).queryAllByRole('alert').map((alert) => alert.textContent);
     expect(alerts(overview)).toEqual(['The Workspaces block could not be shown: the workspaces block broke']);
-    expect(alerts(panels.decisions)).toEqual(['The Decisions list could not be shown: the decisions broke']);
+    expect(alerts(panels.decisions)).toEqual(['The Attention list could not be shown: the decisions broke']);
     expect(alerts(panels.workspaces)).toEqual(['The workspace tree could not be shown: the tree broke']);
-    expect(within(overview).getByRole('heading', { name: 'Decisions' })).toBeInTheDocument();
+    expect(within(overview).getByRole('heading', { name: 'Attention' })).toBeInTheDocument();
     expect(within(overview).getByRole('link', { name: 'Machine details' })).toBeInTheDocument();
     expect(within(panels.workspaces).getByRole('list', { name: 'States' })).toBeInTheDocument();
     panels.decisions.remove();

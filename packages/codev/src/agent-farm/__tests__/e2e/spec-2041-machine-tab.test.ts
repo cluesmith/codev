@@ -197,7 +197,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
 
   test('the active tab survives a reload; Home or Site remembered from before a rename is Overview; malformed, unknown or unreadable storage falls back to Overview', async ({ page }) => {
     await openTower(page);
-    for (const [id, name] of [['machine', 'Machine'], ['workspaces', 'Workspaces'], ['decisions', 'Decisions']] as const) {
+    for (const [id, name] of [['machine', 'Machine'], ['workspaces', 'Workspaces'], ['decisions', 'Attention']] as const) {
       await page.getByRole('tab', { name: new RegExp(`^${name}\\b`) }).click();
       await page.reload();
       await expect(page.getByRole('tab', { name: new RegExp(`^${name}\\b`) }), id).toHaveAttribute('aria-selected', 'true');
@@ -246,7 +246,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     });
     const tabs = page.getByRole('tablist', { name: 'Tower' }).getByRole('tab');
     // Decisions and Workspaces may carry a count after their names.
-    await expect(tabs).toHaveText(['Overview', /^Decisions\b/, /^Workspaces\b/, 'Machine', 'Extra']);
+    await expect(tabs).toHaveText(['Overview', /^Attention\b/, /^Workspaces\b/, 'Machine', 'Extra']);
     await expect(tab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
 
     await tab(page, 'Extra').click();
@@ -268,7 +268,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
     // Remembered, it no longer exists after a reload: Overview.
     expect(await page.evaluate((key) => localStorage.getItem(key), TAB_KEY)).toBe('test-extra');
     await page.reload();
-    await expect(tabs).toHaveText(['Overview', /^Decisions\b/, /^Workspaces\b/, 'Machine']);
+    await expect(tabs).toHaveText(['Overview', /^Attention\b/, /^Workspaces\b/, 'Machine']);
     await expect(tab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -312,7 +312,7 @@ test.describe('Spec 2041 — the machine tabs', () => {
 
     // Moving among the Machine view's tabs (one tab before Issue #2060) reads nothing; the poll goes on
     // on its 10 s.
-    await page.getByRole('tab', { name: /^Decisions\b/ }).click();
+    await page.getByRole('tab', { name: /^Attention\b/ }).click();
     await tab(page, 'Overview').click();
     await page.getByRole('tab', { name: /^Workspaces\b/ }).click();
     await settle();

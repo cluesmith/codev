@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, cleanup } from '@testing-library/react';
-import type { DecisionsDocument } from '@cluesmith/codev-types';
+import type { DecisionItem, DecisionsDocument } from '@cluesmith/codev-types';
 import type { DecisionsFetchResult } from '../host.js';
 import { useDecisions, DECISIONS_POLL_MS } from '../hooks/useDecisions.js';
 
@@ -197,6 +197,19 @@ describe('useDecisions — race safety', () => {
     await advance(DECISIONS_POLL_MS * 3);
     expect(mockRead).toHaveBeenCalledTimes(4);
     expect(result.current.state).toBe(first);
+  });
+
+  it('shows a new answer on an item whose file has not changed (Spec 2209)', async () => {
+    const item = (qa: DecisionItem['qa']): DecisionItem => ({
+      id: 'main-1', stamp: null, question: 'Q?', bodyMarkdown: '', options: [], currentRuling: '', qa, fingerprint: 'the same', problems: [], writable: true,
+    });
+    const asked = { kind: 'asked' as const, number: 1, time: 't', markdown: 'Why?', answered: true };
+    mockRead.mockResolvedValueOnce({ kind: 'document', document: { ...makeDocument('v1'), items: [item([])] } });
+    mockRead.mockResolvedValue({ kind: 'document', document: { ...makeDocument('v2'), items: [item([asked, { kind: 'answer', number: 1, name: 'main', time: 't', markdown: 'Because.' }])] } });
+    const { result } = renderHook(() => useDecisions(read, true));
+    await flush();
+    await advance(DECISIONS_POLL_MS);
+    expect(result.current.state).toMatchObject({ status: 'ready', document: { items: [{ qa: [{ markdown: 'Why?' }, { markdown: 'Because.' }] }] } });
   });
 
   it('replaces the document when the version changes', async () => {

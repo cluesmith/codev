@@ -71,7 +71,7 @@ describe('DecisionsView with its polling hook and a class-based host', () => {
   it('does not read again as the owner types a comment', async () => {
     const host = new BridgeHost();
     await show(host);
-    const box = screen.getByRole('textbox', { name: 'Comment or question' });
+    const box = screen.getByRole('textbox', { name: 'Comment' });
     for (const text of ['M', 'Me', 'Mer', 'Merg', 'Merge']) fireEvent.change(box, { target: { value: text } });
     await act(async () => { await Promise.resolve(); });
     expect(host.reads).toBe(1);

@@ -172,9 +172,9 @@ export interface MachineWorkspaceNode {
   builderCount: number;
   /** "3 architects · 4 builders", "1 architect · no builders". */
   summary: string;
-  /** Its open decisions. */
+  /** What waits on the owner in its Decisions file (Spec 2209: the one count). */
   decisions: number;
-  /** "3 decisions"; null when it has none. */
+  /** "3 waiting on you"; null when nothing waits. */
   decisionsChip: string | null;
   /** Its agents asking. */
   asking: number;
@@ -403,7 +403,7 @@ function runningWorkspaceNode(ws: MachineAgentsWorkspace, decisions: number, now
     builderCount: ws.builders.length,
     summary: `${countOrNone(ws.architects.length, 'architect', 'architects')} · ${countOrNone(ws.builders.length, 'builder', 'builders')}`,
     decisions,
-    decisionsChip: decisions > 0 ? plural(decisions, 'decision', 'decisions') : null,
+    decisionsChip: decisions > 0 ? `${decisions} waiting on you` : null,
     asking,
     askingChip: askingChip(asking),
     working,

@@ -2,7 +2,7 @@
 /**
  * Spec 1963 scenarios 10 and 17 (webview side): the Work panel's UI, fed through its store as the
  * extension host's `work/overview` messages feed it.
- * - Loading until the first overview; then builders, Needs Attention, Backlog and Recently Closed;
+ * - Loading until the first overview; then builders, Pull requests and builders, Backlog and Recently Closed;
  *   the last overview stays under the not-connected notice, and with none yet the sections say
  *   they are loading under it.
  * - Every kept control is a message to the extension host: *Open*, *+ Shell*, *Refresh*, a
@@ -96,11 +96,11 @@ describe('what the Work panel shows', () => {
     expect(screen.getByText('Loading...')).toBeTruthy();
   });
 
-  it('renders builders, Needs Attention, Backlog and Recently Closed from the overview', () => {
+  it('renders builders, Pull requests and builders, Backlog and Recently Closed from the overview', () => {
     const { push, container } = mount();
     push({ type: 'work/overview', overview: { data: DATA, error: null } });
     expect(screen.getByRole('heading', { name: 'Work' })).toBeTruthy();
-    for (const section of ['Builders', 'Needs Attention', 'Backlog', 'Recently Closed']) {
+    for (const section of ['Builders', 'Pull requests and builders', 'Backlog', 'Recently Closed']) {
       expect(screen.getByRole('heading', { name: section })).toBeTruthy();
     }
     expect(screen.getByText('Cockpit layout')).toBeTruthy();
@@ -127,7 +127,7 @@ describe('what the Work panel shows', () => {
     expect(screen.getByText('Failed to load overview: Not connected to Tower.')).toBeTruthy();
     expect(screen.getAllByText('Loading...')).toHaveLength(3);
     expect(screen.queryByText('No active builders')).toBeNull();
-    expect(screen.queryByText('Nothing needs attention')).toBeNull();
+    expect(screen.queryByText('No pull requests or builders waiting')).toBeNull();
     expect(screen.queryByText('No open issues')).toBeNull();
   });
 

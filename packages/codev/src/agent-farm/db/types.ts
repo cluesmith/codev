@@ -187,6 +187,27 @@ export type MailboxGateDetail =
   | RecognisedScreenDetail;
 
 /**
+ * Database row type for the attention_thread table (Spec 2209): one question the owner asked on an
+ * item, or one answer to it. See ATTENTION_THREAD_SCHEMA.
+ */
+export interface DbAttentionThread {
+  id: number;
+  workspace_path: string;
+  item_id: string;
+  number: number;
+  kind: 'question' | 'answer';
+  /** The architect the question went to, or who answered. */
+  agent: string;
+  text: string;
+  /** Epoch ms. */
+  at: number;
+  /** A question's press of Ask; null for an answer. */
+  request_id: string | null;
+  /** The inbox message a question was sent as; null for an answer. */
+  message_id: string | null;
+}
+
+/**
  * Database row type for the mailbox table (Spec 1313).
  *
  * Rows address AGENTS (`to_agent` within `workspace_path`), not PTYs, so a

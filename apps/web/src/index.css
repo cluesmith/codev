@@ -285,6 +285,14 @@ body {
   text-overflow: ellipsis;
 }
 
+/* Spec 2209: what waits on the owner, beside the Decisions tab's label. */
+.tab-count {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 /* Spec 2178 (R7), Issue #2229: the program an architect was started on, as an icon, in its tab
    (several architects) or its terminal toolbar (one); the profile and its harness are in its title.
    The icon's shape and size are the shared `.launch-icon` (workspace-views/styles.css). */

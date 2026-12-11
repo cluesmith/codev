@@ -25,6 +25,7 @@ import { existsSync, readdirSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
+  ATTENTION_THREAD_SCHEMA,
   MAILBOX_COLUMNS,
   MAILBOX_INDEXES,
   OWNER_INPUT_BLOCKS_SCHEMA,
@@ -39,7 +40,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 29;
+export const GLOBAL_CURRENT_VERSION = 30;
 
 /**
  * The migration that gives an architect row its launch record (Spec 2178). A Tower whose
@@ -840,6 +841,18 @@ export function runGlobalMigrations(
       db.prepare('INSERT INTO _migrations (version) VALUES (29)').run();
     })();
     log('[info] Added the launch record columns to architect (Spec 2178)');
+  }
+
+  // Migration v30: the questions and answers on Attention items (Spec 2209). One new table from
+  // ATTENTION_THREAD_SCHEMA, the same text GLOBAL_SCHEMA embeds; no other table is touched. One
+  // transaction: a failure leaves neither the table nor the marker.
+  const v30 = db.prepare('SELECT version FROM _migrations WHERE version = 30').get();
+  if (!v30) {
+    db.transaction(() => {
+      db.exec(ATTENTION_THREAD_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (30)').run();
+    })();
+    log('[info] Added the attention_thread table (Spec 2209)');
   }
 }
 

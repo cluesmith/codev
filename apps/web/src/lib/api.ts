@@ -120,6 +120,7 @@ import type {
   HeldMessage,
   PeerOutboxResponse,
   DashboardState,
+  DecisionsAskRequest,
   DecisionsDocument,
   DecisionsRefusalCode,
   DecisionsRuleRequest,
@@ -223,16 +224,28 @@ export async function fetchDecisionImage(
   }
 }
 
+function postDecisions(endpoint: DecisionsEndpoint, path: string, request: object): Promise<DecisionRulingResult> {
+  return requestDecisions(endpoint, path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...endpoint.authHeaders() },
+    body: JSON.stringify(request),
+  });
+}
+
 /** Spec 1819: write the owner's ruling into the decisions file; success carries the re-parsed document. */
 export async function postDecisionRuling(
   request: DecisionsRuleRequest,
   endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
 ): Promise<DecisionRulingResult> {
-  return requestDecisions(endpoint, 'api/decisions/rule', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...endpoint.authHeaders() },
-    body: JSON.stringify(request),
-  });
+  return postDecisions(endpoint, 'api/decisions/rule', request);
+}
+
+/** Spec 2209: send the owner's question on an item to its architect; success carries the document with it. */
+export async function postDecisionQuestion(
+  request: DecisionsAskRequest,
+  endpoint: DecisionsEndpoint = DASHBOARD_DECISIONS,
+): Promise<DecisionRulingResult> {
+  return postDecisions(endpoint, 'api/decisions/ask', request);
 }
 
 export async function fetchOverview(): Promise<OverviewData> {

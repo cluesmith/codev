@@ -12,6 +12,7 @@
 import { useId } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { MachineUsageReport } from '@cluesmith/codev-types';
+import { decisionKindName } from '@cluesmith/codev-workspace-views';
 import type { MachineDecisionsList } from './decisionsList.js';
 import { harnessesView } from './harnesses.js';
 import type { HarnessesFormat, QuotaWindowView } from './harnesses.js';
@@ -103,14 +104,18 @@ function DecisionsBlock({ list, problem, showReadProblems, onGo, onTab }: {
   return (
     <Block heading={model.heading} tab="decisions" onTab={onTab}>
       <Note note={model.note} show={showReadProblems} />
-      {model.empty && <p className="codev-machine-empty">No decisions are open.</p>}
+      {model.empty && <p className="codev-machine-empty">Nothing needs your attention.</p>}
       {model.lines.length > 0 && (
         <ul className="codev-machine-overview__lines">
           {model.lines.map((line) => (
             <Line key={line.key} tab="decisions" onFollow={() => onGo({ tab: 'decisions', key: line.key })}>
               <span className="codev-machine-overview__ref">{line.ref}</span>
               <span className="codev-machine-overview__text">{line.title}</span>
-              {line.age && <span className="codev-machine-muted codev-machine-nowrap">{line.age}</span>}
+              {/* The kind and age together, one unit: never split across two lines (architect, 2026-12-11). */}
+              <span className="codev-machine-overview__meta">
+                <span className="codev-machine-decision__kind codev-machine-nowrap" data-kind={line.kind}>{decisionKindName(line.kind)}</span>
+                {line.age && <span className="codev-machine-muted codev-machine-nowrap">{line.age}</span>}
+              </span>
             </Line>
           ))}
           {model.more && (
@@ -332,7 +337,7 @@ export function OverviewView(props: OverviewViewProps) {
       <SectionBoundary name="machine line">
         <MachineBlock input={props.machine} usage={props.usage} showReadProblems={showReadProblems} onTab={onTab} />
       </SectionBoundary>
-      <SectionBoundary name="Decisions block">
+      <SectionBoundary name="Attention block">
         <DecisionsBlock list={props.decisions} problem={props.decisionsProblem} showReadProblems={showReadProblems} onGo={onGo} onTab={onTab} />
       </SectionBoundary>
       <SectionBoundary name="Harnesses block">
