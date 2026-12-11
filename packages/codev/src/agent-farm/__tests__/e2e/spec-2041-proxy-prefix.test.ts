@@ -132,11 +132,12 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
       await showMachineViewTab(page, 'Workspaces');
       await expect(workspaceRow(page, 'proxy-alpha')).toBeVisible({ timeout: 15_000 });
 
-      // The left pane: its state, and its terminal through the prefix, carrying the stub's output.
+      // The left pane: its state, and its terminal through the prefix, carrying the stub's output
+      // (`kind` names the window to Tower, Spec 2202).
       await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
       const terminalId = await machineManagerTerminalId(page);
       expect(terminalId).not.toBeNull();
-      await expect.poll(() => sockets.urls.slice(urlsBefore)).toContain(`${socketBase}ws/terminal/${terminalId}`);
+      await expect.poll(() => sockets.urls.slice(urlsBefore)).toContain(`${socketBase}ws/terminal/${terminalId}?kind=dashboard`);
       await expect.poll(() => sockets.frames.slice(framesBefore).join(''), { timeout: 15_000 }).toContain('stub machine manager');
 
       // The Machine tab's reading, through the prefix.
@@ -194,7 +195,7 @@ test.describe('Spec 2041 — the landing page under Codev Cloud\'s /t/<tower>/ p
     await expect(paneStatus(page)).toHaveText(LIVE, { timeout: 30_000 });
     const after = await machineManagerTerminalId(page);
     const socketBase = STAND_IN.base.replace(/^http:/, 'ws:');
-    await expect.poll(() => sockets.urls, { timeout: 15_000 }).toContain(`${socketBase}ws/terminal/${after}`);
+    await expect.poll(() => sockets.urls, { timeout: 15_000 }).toContain(`${socketBase}ws/terminal/${after}?kind=dashboard`);
 
     expect(sockets.urls.filter((url) => !underPrefix(url))).toEqual([]);
     expect(STAND_IN.refused).toEqual([]);

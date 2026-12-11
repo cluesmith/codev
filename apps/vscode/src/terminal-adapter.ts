@@ -1,6 +1,14 @@
 import * as vscode from 'vscode';
 import WebSocket from 'ws';
-import { FRAME_CONTROL, FRAME_DATA, terminalWsProtocols, type ControlMessage } from '@cluesmith/codev-types';
+import {
+  FRAME_CONTROL,
+  FRAME_DATA,
+  isTerminalSizePayload,
+  terminalWsProtocols,
+  type ControlMessage,
+  type TerminalSizePayload,
+  type TerminalTakeReason,
+} from '@cluesmith/codev-types';
 import { EscapeBuffer } from '@cluesmith/codev-sdk/escape-buffer';
 import { BackoffController, classifyUpgradeError } from '@cluesmith/codev-sdk/reconnect-policy';
 
@@ -37,6 +45,25 @@ const HEALTH_PROBE_TIMEOUT_MS = 2000;
  */
 export const RECONNECT_LINK_TEXT = 'Click here to reconnect';
 
+interface Size {
+  cols: number;
+  rows: number;
+}
+
+function sameSize(a: Size | null, b: Size | null): boolean {
+  return Boolean(a && b && a.cols === b.cols && a.rows === b.rows);
+}
+
+/**
+ * What the status bar says for a terminal this window does not size (Spec 2202): the real size,
+ * and the label of the window that holds it (`by`), or null when no window does.
+ */
+export interface TerminalSizeLine {
+  cols: number;
+  rows: number;
+  by: string | null;
+}
+
 /**
  * VS Code Pseudoterminal backed by a Tower WebSocket connection.
  *
@@ -46,8 +73,14 @@ export const RECONNECT_LINK_TEXT = 'Click here to reconnect';
 export class CodevPseudoterminal implements vscode.Pseudoterminal {
   private readonly writeEmitter = new vscode.EventEmitter<string>();
   private readonly closeEmitter = new vscode.EventEmitter<number | void>();
+  private readonly overrideEmitter = new vscode.EventEmitter<vscode.TerminalDimensions | undefined>();
+  private readonly sizeLineEmitter = new vscode.EventEmitter<void>();
   readonly onDidWrite = this.writeEmitter.event;
   readonly onDidClose = this.closeEmitter.event;
+  /** Draws the terminal at a size other than the panel's (Spec 2202): the real size, when it fits. */
+  readonly onDidOverrideDimensions = this.overrideEmitter.event;
+  /** Fires when {@link sizeLine} may have changed. */
+  readonly onDidChangeSizeLine = this.sizeLineEmitter.event;
 
   private ws: WebSocket | null = null;
   private decoder = new TextDecoder('utf-8', { fatal: false });
@@ -63,11 +96,27 @@ export class CodevPseudoterminal implements vscode.Pseudoterminal {
   // the web dashboard's flushInitialBuffer (Terminal.tsx).
   private replayHoldBuffer: string | null = null;
   private replayFlushTimer: ReturnType<typeof setTimeout> | null = null;
-  // Latest dimensions VSCode has told us about. Seeded from open()'s
-  // initialDimensions and refreshed on every setDimensions(). Re-sent after
-  // every WS auth so Tower's PTY isn't stuck at node-pty's 80×24 default
-  // until the user happens to manually resize the panel (Bugfix #737).
-  private lastDimensions: { cols: number; rows: number } | null = null;
+  // The panel's own size: what VS Code fits the terminal to. Seeded from open()'s
+  // initialDimensions and refreshed on every setDimensions() except VS Code reporting back
+  // the size this adapter told it to draw (Spec 2202). Re-sent after every WS auth so
+  // Tower's PTY isn't stuck at node-pty's 80×24 default until the user happens to
+  // manually resize the panel (Bugfix #737). It is the only size this window ever sends.
+  private lastDimensions: Size | null = null;
+
+  // Who sets the size (Spec 2202). One window holds a terminal's size, or none does; Tower
+  // says which in a `size` frame before every replay and on every change. Null until this
+  // connection's first `size` frame: a Tower that sends none predates holders, and this
+  // adapter behaves as it always has.
+  private size: TerminalSizePayload | null = null;
+  // The size VS Code is told to draw instead of fitting the panel (onDidOverrideDimensions),
+  // or null while it fits the panel. VS Code can draw a terminal smaller than its panel,
+  // never larger.
+  private override: Size | null = null;
+  // True from the replay flush's start until its last chunk is written: the replay is drawn
+  // at the size it was made at, so the override holds the real size meanwhile (rule 8).
+  private writingReplay = false;
+  // The status bar's last line, so a change is announced once.
+  private lastSizeLineKey = '';
   private queuedBytes = 0;
   private lastDropWarnAt = 0;
   private disposed = false;
@@ -155,6 +204,8 @@ export class CodevPseudoterminal implements vscode.Pseudoterminal {
     }
     this.writeEmitter.dispose();
     this.closeEmitter.dispose();
+    this.overrideEmitter.dispose();
+    this.sizeLineEmitter.dispose();
   }
 
   handleInput(data: string): void {
@@ -179,7 +230,14 @@ export class CodevPseudoterminal implements vscode.Pseudoterminal {
   }
 
   setDimensions(dimensions: vscode.TerminalDimensions): void {
-    this.lastDimensions = { cols: dimensions.columns, rows: dimensions.rows };
+    const reported = { cols: dimensions.columns, rows: dimensions.rows };
+    // While this adapter has VS Code draw another size (Spec 2202), VS Code reports that drawn
+    // size back. It is not the panel's, so it is neither kept nor sent: what a window tells
+    // Tower is always what its own space would fit, never the grid it is drawing.
+    if (sameSize(reported, this.override)) { return; }
+    this.lastDimensions = reported;
+    // The panel changed: the real size may now fit it, or no longer.
+    this.afterSizeChange();
     if (this.replayHoldBuffer !== null) {
       // Held window (#1052; supersedes #625's replay-only defer): keep the resize
       // pending so the PTY is sized at flush, and — if the settle flush is already
@@ -203,13 +261,22 @@ export class CodevPseudoterminal implements vscode.Pseudoterminal {
    * was reset.
    */
   private connectUrl(): string {
-    if (this.lastSeq <= 0) { return this.wsUrl; }
+    // `kind=vscode` says what this window is, so Tower can name it to the others ("VS Code";
+    // Spec 2202). An older Tower ignores it.
+    const params = ['kind=vscode'];
+    if (this.lastSeq > 0) { params.push(`resume=${this.lastSeq}`); }
     const sep = this.wsUrl.includes('?') ? '&' : '?';
-    return `${this.wsUrl}${sep}resume=${this.lastSeq}`;
+    return `${this.wsUrl}${sep}${params.join('&')}`;
   }
 
   private connect(): void {
     if (this.disposed) { return; }
+
+    // What the last connection's Tower said about the size no longer holds; this connection's
+    // first `size` frame (before its replay) says it again. The override stays until then, so
+    // the screen is not re-wrapped for a moment.
+    this.size = null;
+    this.noteSizeLine();
 
     const url = this.connectUrl();
     this.log('INFO', `Connecting to ${url}`);
@@ -455,6 +522,7 @@ export class CodevPseudoterminal implements vscode.Pseudoterminal {
     // buffer/timer don't leak into the next connection, which holds afresh.
     this.replayHoldBuffer = null;
     this.clearReplayFlush();
+    this.writingReplay = false;
     // Drop any pending repaint nudge from a prior connection; the next WS open
     // reschedules it.
     this.clearRepaintNudge();
@@ -563,6 +631,10 @@ export class CodevPseudoterminal implements vscode.Pseudoterminal {
       if (this.disposed || this.renderedSinceConnect || this.replayHoldBuffer !== null) {
         return;
       }
+      // Size nudges are the holder's (Spec 2202, rule 9): a window that does not hold the
+      // size got Tower's snapshot drawn at the real size, and Tower itself asks the app to
+      // redraw when it could not send one.
+      if (!this.holdsSize()) { return; }
       this.sendRepaintNudge();
     }, REPAINT_NUDGE_DELAY_MS);
   }
@@ -598,6 +670,8 @@ export class CodevPseudoterminal implements vscode.Pseudoterminal {
     if (this.disposed) { return; }
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) { return; }
     if (this.replaying) { return; }
+    // Only the window holding the size nudges it (Spec 2202, rule 9).
+    if (!this.holdsSize()) { return; }
     this.sendRepaintNudge();
   }
 
@@ -608,11 +682,16 @@ export class CodevPseudoterminal implements vscode.Pseudoterminal {
     }
   }
 
-  private writeChunked(text: string): void {
+  private writeChunked(text: string, done?: () => void): void {
     let offset = 0;
     const writeNext = (): void => {
-      if (this.disposed || offset >= text.length) {
+      if (this.disposed) {
         this.queuedBytes = 0;
+        return;
+      }
+      if (offset >= text.length) {
+        this.queuedBytes = 0;
+        done?.();
         return;
       }
       const chunk = text.substring(offset, offset + CHUNK_SIZE);
@@ -651,6 +730,10 @@ export class CodevPseudoterminal implements vscode.Pseudoterminal {
   private flushReplay(): void {
     const buffered = this.replayHoldBuffer ?? '';
     this.replayHoldBuffer = null;
+    if (this.size) {
+      this.flushReplayAtRealSize(buffered);
+      return;
+    }
     // Size the PTY to the settled dimensions before painting so the app's live
     // frame (and its SIGWINCH redraw) match the width the replay is written at.
     if (this.pendingResize) {
@@ -665,6 +748,108 @@ export class CodevPseudoterminal implements vscode.Pseudoterminal {
     }
   }
 
+  /**
+   * Paint the held replay with a Tower that says who holds the size (Spec 2202, rule 8): the
+   * replay was drawn at the real size, so it is written while VS Code draws that size (when it
+   * fits the panel), and only then does this window report its panel's size, which Tower applies
+   * if this window holds the size or nobody does.
+   */
+  private flushReplayAtRealSize(buffered: string): void {
+    this.pendingResize = null;
+    const socket = this.ws;
+    const report = (): void => {
+      // A write that outlived its connection reports nothing: the next connection replays afresh.
+      if (this.ws !== socket) { return; }
+      this.writingReplay = false;
+      this.afterSizeChange();
+      if (this.lastDimensions) {
+        this.sendResize(this.lastDimensions.cols, this.lastDimensions.rows);
+      }
+    };
+    if (buffered.length === 0) {
+      report();
+      return;
+    }
+    this.renderedSinceConnect = true;
+    this.writingReplay = true;
+    this.writeChunked(buffered, report);
+  }
+
+  /** Whether this window may send size nudges: it holds the size, or its Tower predates holders. */
+  private holdsSize(): boolean {
+    return this.size === null || this.size.holder === 'you';
+  }
+
+  /**
+   * The size VS Code should draw instead of fitting the panel (Spec 2202, rule 7): the real
+   * size when this window does not hold it, or while a replay drawn at that size is written
+   * (rule 8), provided it differs from the panel and fits inside it. A bigger real size cannot
+   * be shown (VS Code's limit): VS Code then wraps it, until the person takes the size.
+   */
+  private overrideFor(): Size | null {
+    const size = this.size;
+    const panel = this.lastDimensions;
+    if (!size || !panel) { return null; }
+    const replay = this.replayHoldBuffer !== null || this.writingReplay;
+    if (size.holder === 'you' && !replay) { return null; }
+    if (size.cols === panel.cols && size.rows === panel.rows) { return null; }
+    if (size.cols > panel.cols || size.rows > panel.rows) { return null; }
+    return { cols: size.cols, rows: size.rows };
+  }
+
+  /** Bring VS Code's drawn size and the status bar in line with Tower's size and the panel. */
+  private afterSizeChange(): void {
+    const want = this.overrideFor();
+    if (!sameSize(want, this.override) && (want !== null || this.override !== null)) {
+      this.override = want;
+      this.overrideEmitter.fire(want ? { columns: want.cols, rows: want.rows } : undefined);
+    }
+    this.noteSizeLine();
+  }
+
+  /** Announce a change of {@link sizeLine}, once. */
+  private noteSizeLine(): void {
+    const line = this.sizeLine();
+    const key = line ? `${line.cols}x${line.rows}:${line.by ?? ''}` : '';
+    if (key === this.lastSizeLineKey) { return; }
+    this.lastSizeLineKey = key;
+    this.sizeLineEmitter.fire();
+  }
+
+  /**
+   * What the status bar says for this terminal (Spec 2202): who sets its size, when this window
+   * does not and the real size differs from what its panel would fit; null otherwise.
+   */
+  sizeLine(): TerminalSizeLine | null {
+    const size = this.size;
+    const panel = this.lastDimensions;
+    if (!size || size.holder === 'you' || !panel) { return null; }
+    if (size.cols === panel.cols && size.rows === panel.rows) { return null; }
+    return { cols: size.cols, rows: size.rows, by: size.holder === 'other' ? size.by ?? 'another window' : null };
+  }
+
+  /**
+   * The person is using this window (Spec 2202, rule 2): take the terminal's size, at the
+   * panel's size. `focused` when the terminal became the active one or VS Code regained focus
+   * with it active; `asked` for the command. Typing needs nothing here: Tower sees it. A Tower
+   * that predates holders knows no `take` but applies every resize, so there the command sends
+   * the panel's size as a resize, and focus sends nothing, as before. A window already holding
+   * the size at its panel's size sends nothing unless asked.
+   */
+  takeSize(reason: TerminalTakeReason): void {
+    if (this.disposed || !this.ws || this.ws.readyState !== WebSocket.OPEN) { return; }
+    const size = this.size;
+    const panel = this.lastDimensions;
+    if (!panel) { return; }
+    if (!size) {
+      if (reason === 'asked') { this.sendResize(panel.cols, panel.rows); }
+      return;
+    }
+    if (reason !== 'asked' && size.holder === 'you' && sameSize(panel, size)) { return; }
+    // The panel's size, never the override's: Tower's answer then makes VS Code fit the panel again.
+    this.sendControl({ type: 'take', payload: { cols: panel.cols, rows: panel.rows, reason } });
+  }
+
   private handleControlMessage(msg: ControlMessage): void {
     switch (msg.type) {
       case 'seq':
@@ -676,12 +861,22 @@ export class CodevPseudoterminal implements vscode.Pseudoterminal {
         this.replaying = true;
         // Begin holding: subsequent data accumulates instead of painting (#1052).
         if (this.replayHoldBuffer === null) { this.replayHoldBuffer = ''; }
+        // The replay is written at the size it was drawn at (Spec 2202, rule 8).
+        this.afterSizeChange();
         break;
       case 'resume':
         this.replaying = false;
         // Replay fully received. Arm the debounced flush; setDimensions resets it
         // while the size is still moving, so the paint lands at the settled width.
         this.armReplayFlush();
+        break;
+      case 'size':
+        if (!isTerminalSizePayload(msg.payload)) {
+          this.log('WARN', `Ignored a size frame that is not a size: ${JSON.stringify(msg.payload)}`);
+          break;
+        }
+        this.size = { cols: msg.payload.cols, rows: msg.payload.rows, holder: msg.payload.holder, by: msg.payload.by };
+        this.afterSizeChange();
         break;
       case 'error':
         this.log('ERROR', `Server error: ${JSON.stringify(msg.payload)}`);

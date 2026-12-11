@@ -21,7 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Browser, BrowserContext, Locator, Page, WebSocket } from '@playwright/test';
-import type { ConversationEntry } from '@cluesmith/codev-types';
+import type { ConversationEntry, TerminalViewersReport } from '@cluesmith/codev-types';
 import type {
   AgentState,
   ConversationDriver,
@@ -115,6 +115,11 @@ export class TowerCalls {
 
   async terminal(terminalId: string): Promise<{ resizeCount: number; cols: number; rows: number }> {
     return this.json('GET', `/api/terminals/${encodeURIComponent(terminalId)}`);
+  }
+
+  /** The terminal's windows, what each fits, and which of them holds its size (Spec 2202). */
+  async viewers(terminalId: string): Promise<TerminalViewersReport> {
+    return this.json('GET', `/api/terminals/${encodeURIComponent(terminalId)}/viewers`);
   }
 
   async write(terminalId: string, data: string): Promise<void> {
@@ -515,6 +520,11 @@ export class TowerDriver implements ConversationDriver {
   /** Tower's view of the agent's terminal: its size, and how many times it was resized. */
   async terminalInfo(): Promise<{ resizeCount: number; cols: number; rows: number }> {
     return this.calls.terminal(this.terminalId);
+  }
+
+  /** The agent's terminal's windows, and which of them holds its size (Spec 2202). */
+  async terminalViewers(): Promise<TerminalViewersReport> {
+    return this.calls.viewers(this.terminalId);
   }
 
   /** For a failure's report: the agent's terminal as Tower holds it, and its served state. */

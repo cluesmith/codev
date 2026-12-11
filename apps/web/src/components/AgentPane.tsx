@@ -2,9 +2,10 @@
  * An architect's or builder's tab (Spec 2136, R2.1, R2.4–R2.7): its terminal, and for a Claude Code
  * agent while the setting is on, the conversation view as an overlay over the whole terminal area (the
  * terminal and, on a phone, its virtual keys). The terminal stays mounted and connected under the view,
- * so switching either way is immediate (R2.6). Under the view it imposes no size on the agent's
- * terminal; shown, it sends its size once, applied only if it differs (R2.6 as amended at review,
- * 2026-12-10). In Conversation mode the terminal is blurred and takes no keys.
+ * so switching either way is immediate (R2.6). Under the view it is a window nobody sees, which imposes
+ * no size on the agent's terminal; shown, it says once what it fits, and Tower applies that unless
+ * another window holds the size (Spec 2202). In Conversation mode the terminal is blurred and takes no
+ * keys.
  *
  * The per-tab choice is remembered per device under
  * `codev.conversationView.v1.tab:<tower path>|<workspace>|<tab id>` (R2.5). The view is loaded with
@@ -90,7 +91,7 @@ export function AgentPane({
   const conversation = offered && mode === 'conversation';
   // R2.6 as amended at review (2026-12-10): a terminal the view covers imposes no size, and nor does
   // one the view is about to cover, while the setting is first read; otherwise a page reading the
-  // conversation would size it once on arrival. Shown, the terminal sends its size once (`Terminal`).
+  // conversation would size it once on arrival. Shown, the terminal says once what it fits (`Terminal`).
   // It needs `harness` at the first render, which `/api/state` gives with the tab for an agent Tower has
   // identified. A tab whose harness Tower names only later (an agent just started) sizes its terminal
   // once when it mounts, as before; an unknown harness is not held, or a terminal Tower never identifies

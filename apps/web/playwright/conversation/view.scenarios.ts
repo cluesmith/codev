@@ -251,7 +251,7 @@ const perTabSwitch: PaneScenario = {
     expect(resizes).toBe(0);
 
     // To the terminal, from the view's header: the same screen and connection, it takes keys, and now
-    // shown it is sized at most once, to its pane, and only if that differs from the size it has.
+    // shown it is sized at most once, to its pane (no other window holds its size, Spec 2202).
     await architect.locator('.cv-header').getByRole('button', { name: 'Terminal', exact: true }).click();
     await expectTerminal(architect);
     expect(await driver.terminalScreen('architect')).toBe(screenBefore);

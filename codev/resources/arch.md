@@ -246,7 +246,7 @@ Shellpers are detached (`session-manager.ts`, `detached: true`) specifically so 
 
 #### Terminal reconnect/replay contract (#1047)
 
-When a WebSocket client attaches, Tower replays the ring buffer as a binary DATA frame **bracketed by `pause`/`resume` control frames** so the client can render the (potentially large) snapshot without counting it against its live-backpressure budget. Every attach then ends its replay, empty or not, with a `replay-complete` control frame (Issue #2119): the web dashboard paints the held replay when it arrives, keeping its 500 ms timer only as the fallback for an older Tower. Clients pass `?resume=<seq>` to request only the bytes after a sequence number (a *delta* reconnect) instead of the full buffer — the dominant cost saver when Tower is hosted remotely and reconnects are frequent. The ring-buffer `partial` (incomplete trailing line) is kept **whole and unbounded** so a full-screen TUI's alt-screen state replays faithfully; per-frame CPU is bounded instead by `pushData` scanning only the new chunk (not re-splitting the accumulated buffer). On the client side, a connecting terminal must **force a redraw** shortly after attach (a size-delta resize → SIGWINCH) — a full-screen TUI only repaints on a size *change*, and the connect-time resize can be a same-size no-op; both the web dashboard (`Terminal.tsx`) and the VSCode adapter (`terminal-adapter.ts`) do this. Under genuine *live* overload, clients **drop** ephemeral output (the app repaints) rather than reconnecting — reconnecting to relieve backpressure re-pulls the same payload and storms.
+When a WebSocket client attaches, Tower replays the ring buffer as a binary DATA frame **bracketed by `pause`/`resume` control frames** so the client can render the (potentially large) snapshot without counting it against its live-backpressure budget. Every attach then ends its replay, empty or not, with a `replay-complete` control frame (Issue #2119): the web dashboard paints the held replay when it arrives, keeping its 500 ms timer only as the fallback for an older Tower. Clients pass `?resume=<seq>` to request only the bytes after a sequence number (a *delta* reconnect) instead of the full buffer — the dominant cost saver when Tower is hosted remotely and reconnects are frequent. The ring-buffer `partial` (incomplete trailing line) is kept **whole and unbounded** so a full-screen TUI's alt-screen state replays faithfully; per-frame CPU is bounded instead by `pushData` scanning only the new chunk (not re-splitting the accumulated buffer). On the client side, the window that **holds the terminal's size** (Spec 2202, below) forces a redraw shortly after attach (a size-delta resize → SIGWINCH) — a full-screen TUI only repaints on a size *change*, and the connect-time resize can be a same-size no-op; both the web dashboard (`Terminal.tsx`) and the VSCode adapter (`terminal-adapter.ts`) do this, and only while holding. A window that does not hold the size sends no nudge: Tower's snapshot replay is drawn at the real size, and when Tower falls back to the raw ring it redraws the app itself (`PtySession.redrawForViewer()`, the #2164 wiggle without the gate's arm). Under genuine *live* overload, clients **drop** ephemeral output (the app repaints) rather than reconnecting — reconnecting to relieve backpressure re-pulls the same payload and storms.
 
 A client must also **render the replay at the *settled* terminal size, not the connect-time size (#1052)**. VSCode reports a freshly-opened terminal's dimensions in two steps (~120ms apart), so painting the bracketed replay immediately wraps the restored history at a transient width and strands a stale frame in the scrollback (a "ghost" status bar, visible on scroll). The VSCode adapter (`terminal-adapter.ts`) holds all output from `pause` and paints it once via a flush debounced on `setDimensions` (`REPLAY_SETTLE_MS`), so the frame lands at the final width — mirroring the web dashboard's `flushInitialBuffer` (`Terminal.tsx`). Note the lever asymmetry: a PTY-side SIGWINCH (the connect-time redraw above) repaints the app's *current frame* but cannot re-wrap xterm's existing *scrollback*, so wrong-width history must be prevented (render-once-at-settled-size), not patched after the fact.
 
@@ -414,7 +414,20 @@ As of Spec 0108, porch sends direct `afx send architect` notifications via `exec
 
 #### Initial Terminal Dimensions
 
-Shellper sessions are spawned with `cols: 80, rows: 24` (standard VT100 defaults) before the browser connects. The browser sends a RESIZE frame on WebSocket connect, and Terminal.tsx also force-sends a resize after replay buffer flush to ensure the shell redraws at the correct size.
+Shellper sessions are spawned with `cols: 80, rows: 24` (standard VT100 defaults) before the browser connects. The first window to report its fit takes the size (rule 3 below), and the holder's post-replay nudge makes the app redraw at it.
+
+#### One size, one holder (Spec 2202)
+
+A terminal has one PTY and therefore one size, but may be open in many windows (tabs, devices, the dashboard and VS Code, `afx attach`). **One window holds the size at a time, or none does**; only the holder's fit is applied. `SizeHolder` (`terminal/size-holder.ts`), one per `PtySession` (`session.sizes`), decides it and is the only path into `PtySession.resize()` for windows, so #1482's commit-on-success is untouched. The rules:
+
+1. A window's `resize {cols, rows}` (always the size its own space would fit, never the grid it draws) applies only if it holds the size or **nobody** does (it then holds it); otherwise it is recorded as that window's `wants`.
+2. A window takes the size when the person uses it: `take {cols, rows, reason}` (`focused` on click/tap/focus, `asked` on the *Use this window's size* button, the refresh button, VS Code's command), or **typing**, which Tower sees itself: a data frame with anything left after `stripTerminalReplies` and `stripMouseReports` (`isPersonInput`, signal only) makes its sender the holder at the size it last sent. Old clients therefore take it by typing too.
+3. A window nobody sees (a hidden pane, or a terminal the conversation view covers, which is `Terminal`'s one `covered` prop, Spec 2136 R2.6) sends nothing; it reports its fit when shown, which takes the size from nobody. A window attached without a snapshot is owed a redraw of the app (`PtySession.redrawForViewer`, a one-row resize and back); Tower holds it until that window first reports a size, so an unseen window never resizes the terminal, which would end the conversation view's live card on every page. The holder leaving (`left`) leaves nobody holding and the size unchanged.
+4. Tower sends every window `size {cols, rows, holder: 'you'|'other'|'none', by?}` before its replay and on every change; `by` is a label from a fixed list (`viewer-label.ts`), never raw User-Agent text.
+5. A window that does not hold the size draws the real size instead of re-wrapping: the dashboard shrinks the font (floor 8 px, then scrolls) or draws smaller sizes top-left, with a one-line notice (`SizeLine.tsx`); VS Code overrides its dimensions when the real size fits its panel (it cannot draw larger); `afx attach` cannot shrink and shows nothing. The dashboard and VS Code (when the real size fits its panel) write the replay at the real size before changing their own grid, so a replay drawn at another size is never re-wrapped.
+6. `afx attach` is not connected through Tower: it takes through `POST /api/terminals/:id/resize {viewer, kind: "attach"}` as holder `attach:<id>` (the colon keeps it apart from socket viewer ids), releases on a clean detach with `DELETE /api/terminals/:id/viewers/:viewer`, and an unreleased hold lapses 10 minutes after its last take (`lapsed`). A REST resize without `viewer` (the sdk, an older attach) sets the size and leaves nobody holding (`api`).
+
+Holders live in Tower's memory only; after a restart nobody holds, and the first window to report takes it. Every change is one log line, `[terminal-size] <id> 120x40 holder=dashboard "Chrome on macOS" (v3): typed`, and `GET /api/terminals/:id/viewers` reports the windows, each one's `wants`, the holder, and who set the size, how and when. A client of an older Tower sees no `size` frame before `replay-complete` and behaves as before (legacy mode). The #2164 repaint nudge is not a size event; windows are told nothing about it.
 
 #### Security
 
@@ -442,7 +455,9 @@ All terminal sessions are managed by the Terminal Manager (`packages/codev/src/t
 POST /api/terminals              # Create PTY session
 GET  /api/terminals              # List sessions
 DELETE /api/terminals/:id        # Kill session
-POST /api/terminals/:id/resize   # Resize (cols, rows) -> 200 applied | 409 RESIZE_DROPPED | 404
+POST /api/terminals/:id/resize   # Resize (cols, rows[, viewer, kind]) -> 200 applied | 409 RESIZE_DROPPED | 404 | 400
+GET  /api/terminals/:id/viewers  # Who holds the size, each window's wanted size (Spec 2202)
+DELETE /api/terminals/:id/viewers/:viewer  # afx attach releasing its hold (Spec 2202)
 PATCH /api/terminals/:id/rename  # Rename shell session (Spec 468)
 
 # WebSocket connection per terminal
@@ -450,7 +465,7 @@ ws://localhost:4100/ws/terminal/<session-id>
 ```
 
 **Hybrid WebSocket Protocol** (binary frames):
-- Frame prefix `0x00`: Control message (JSON: resize, ping/pong)
+- Frame prefix `0x00`: Control message (JSON: resize, take, size, ping/pong, …)
 - Frame prefix `0x01`: Data message (raw PTY bytes)
 
 **PTY Environment** (critical for Unicode rendering):
@@ -896,7 +911,9 @@ Clients may ignore unknown event types — older clients silently drop `builder-
 | `GET` | `/api/terminals` | List all PTY sessions |
 | `GET` | `/api/terminals/:id` | Get PTY session metadata |
 | `DELETE` | `/api/terminals/:id` | Kill PTY session |
-| `POST` | `/api/terminals/:id/resize` | Resize PTY session. **200** with the APPLIED dims; **409 `RESIZE_DROPPED`** when the session exists but the resize never reached its process (dims unchanged); **404** only for an unknown id (#1482) |
+| `POST` | `/api/terminals/:id/resize` | Resize PTY session. **200** with the APPLIED dims; **409 `RESIZE_DROPPED`** when the session exists but the resize never reached its process (dims unchanged); **404** only for an unknown id (#1482). With `viewer` + `kind: "attach"`, a take by `attach:<viewer>`; without, nobody holds afterwards; **400** for a bad size or viewer id (Spec 2202) |
+| `GET` | `/api/terminals/:id/viewers` | The size, its holder, who set it (how, when), and each connected window's wanted size (Spec 2202) |
+| `DELETE` | `/api/terminals/:id/viewers/:viewer` | `afx attach` releasing its hold; the size is unchanged (Spec 2202) |
 | `GET` | `/api/terminals/:id/output` | Get ring buffer output |
 | `WS` | `/ws/terminal/:id` | WebSocket terminal connection |
 

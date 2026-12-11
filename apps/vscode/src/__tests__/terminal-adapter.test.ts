@@ -64,7 +64,10 @@ vi.mock('@cluesmith/codev-sdk/escape-buffer', () => ({
   },
 }));
 
-vi.mock('@cluesmith/codev-types', () => ({
+vi.mock('@cluesmith/codev-types', async () => ({
+  // The real `size` frame check (Spec 2202), shared with the dashboard.
+  isTerminalSizePayload: (await vi.importActual<typeof import('@cluesmith/codev-types')>('@cluesmith/codev-types'))
+    .isTerminalSizePayload,
   FRAME_CONTROL: 0x00,
   FRAME_DATA: 0x01,
   terminalWsProtocols: (key: string | null | undefined) =>
@@ -86,6 +89,15 @@ function sendControl(
 ): void {
   const json = Buffer.from(JSON.stringify(msg), 'utf-8');
   socket.emit('message', Buffer.concat([Buffer.from([FRAME_CONTROL]), json]));
+}
+
+/** Extract the control frames of one type a fake socket has sent (Spec 2202: `take`). */
+function sentControls(socket: { sent: unknown[] }, type: string): Array<Record<string, unknown>> {
+  return (socket.sent as Buffer[])
+    .filter((b) => b[0] === FRAME_CONTROL)
+    .map((b) => JSON.parse(b.subarray(1).toString('utf-8')) as { type: string; payload: Record<string, unknown> })
+    .filter((m) => m.type === type)
+    .map((m) => m.payload);
 }
 
 /** Extract the resize control frames a fake socket has sent (#1047). */
@@ -806,3 +818,333 @@ describe('#1681 — exhausted-budget banner is worded honestly via the liveness 
   });
 });
 
+
+// ── Spec 2202: the size belongs to the window in use ────────────────────────
+
+type SizedPty = {
+  open(d: unknown): void;
+  close(): void;
+  reconnect(): void;
+  setDimensions(d: { columns: number; rows: number }): void;
+  takeSize(reason: 'focused' | 'asked'): void;
+  forceRepaint(): void;
+  sizeLine(): { cols: number; rows: number; by: string | null } | null;
+  onDidWrite(cb: (s: string) => void): void;
+  onDidOverrideDimensions(cb: (d: { columns: number; rows: number } | undefined) => void): void;
+  onDidChangeSizeLine(cb: () => void): void;
+};
+
+describe('Spec 2202 — VS Code takes the size when used and draws a smaller real size', () => {
+  /** An adapter whose panel is `cols`×`rows`, connected, recording overrides and line changes. */
+  function makeSized(cols: number, rows: number) {
+    const writes: string[] = [];
+    const overrides: Array<{ columns: number; rows: number } | undefined> = [];
+    let lineChanges = 0;
+    const pty = new (CodevPseudoterminal as unknown as new (
+      url: string, authKey: string | null, ch: unknown,
+    ) => SizedPty)('ws://localhost:4100/x', null, fakeOutputChannel());
+    pty.onDidWrite((t: string) => { if (t) { writes.push(t); } });
+    pty.onDidOverrideDimensions((d) => overrides.push(d));
+    pty.onDidChangeSizeLine(() => { lineChanges++; });
+    pty.open({ columns: cols, rows });
+    const socket = currentSocket();
+    socket.readyState = WebSocket.OPEN;
+    socket.emit('open');
+    return { pty, writes, overrides, socket, lineChanges: () => lineChanges };
+  }
+
+  function sizeFrame(
+    socket: { emit(e: string, ...a: unknown[]): void },
+    cols: number, rows: number, holder: 'you' | 'other' | 'none', by?: string,
+  ): void {
+    sendControl(socket, { type: 'size', payload: by ? { cols, rows, holder, by } : { cols, rows, holder } });
+  }
+
+  it('says it is VS Code on the WebSocket URL, beside a resume', () => {
+    const { socket } = makeSized(100, 40);
+    expect((socket as unknown as { url: string }).url).toBe('ws://localhost:4100/x?kind=vscode');
+
+    sendControl(socket, { type: 'seq', payload: { seq: 7 } });
+    socket.emit('close');
+    vi.advanceTimersByTime(1000);
+    expect((currentSocket() as unknown as { url: string }).url).toBe('ws://localhost:4100/x?kind=vscode&resume=7');
+  });
+
+  it('draws a smaller real size held by another window, with the status line naming it', () => {
+    const { pty, overrides, socket } = makeSized(100, 40);
+    sizeFrame(socket, 80, 30, 'other', 'Chrome on macOS');
+
+    expect(overrides).toEqual([{ columns: 80, rows: 30 }]);
+    expect(pty.sizeLine()).toEqual({ cols: 80, rows: 30, by: 'Chrome on macOS' });
+  });
+
+  it('cannot draw a bigger real size (VS Code\'s limit), but still shows the line', () => {
+    const { pty, overrides, socket } = makeSized(100, 40);
+    sizeFrame(socket, 177, 60, 'other', 'Chrome on macOS');
+
+    expect(overrides).toEqual([]);
+    expect(pty.sizeLine()).toEqual({ cols: 177, rows: 60, by: 'Chrome on macOS' });
+
+    // Taller but narrower does not fit either.
+    sizeFrame(socket, 90, 50, 'other', 'Chrome on macOS');
+    expect(overrides).toEqual([]);
+  });
+
+  it('shows no line and draws no override when the real size is this panel\'s', () => {
+    const { pty, overrides, socket } = makeSized(100, 40);
+    sizeFrame(socket, 100, 40, 'other', 'Chrome on macOS');
+
+    expect(overrides).toEqual([]);
+    expect(pty.sizeLine()).toBeNull();
+  });
+
+  it('names nobody when no window holds the size', () => {
+    const { pty, socket } = makeSized(100, 40);
+    sizeFrame(socket, 80, 30, 'none');
+
+    expect(pty.sizeLine()).toEqual({ cols: 80, rows: 30, by: null });
+  });
+
+  it('fits its panel again, with no line, once it holds the size', () => {
+    const { pty, overrides, socket, lineChanges } = makeSized(100, 40);
+    sizeFrame(socket, 80, 30, 'other', 'Chrome on macOS');
+    const changesBefore = lineChanges();
+
+    sizeFrame(socket, 100, 40, 'you');
+
+    expect(overrides).toEqual([{ columns: 80, rows: 30 }, undefined]);
+    expect(pty.sizeLine()).toBeNull();
+    expect(lineChanges()).toBe(changesBefore + 1);
+  });
+
+  it('never sends or keeps the drawn size VS Code reports back: only the panel\'s size', () => {
+    const { pty, socket } = makeSized(100, 40);
+    sizeFrame(socket, 80, 30, 'other', 'Chrome on macOS');
+    socket.sent.length = 0;
+
+    // VS Code reports the overridden grid back through setDimensions.
+    pty.setDimensions({ columns: 80, rows: 30 });
+    expect(sentResizes(socket)).toEqual([]);
+
+    // Taking the size sends the panel's size, not the drawn one.
+    pty.takeSize('asked');
+    expect(sentControls(socket, 'take')).toEqual([{ cols: 100, rows: 40, reason: 'asked' }]);
+  });
+
+  it('reports a real panel change, and stops drawing a real size the panel no longer fits', () => {
+    const { pty, overrides, socket } = makeSized(100, 40);
+    sizeFrame(socket, 80, 30, 'other', 'Chrome on macOS');
+    socket.sent.length = 0;
+
+    // While drawing 80x30, VS Code reports the smaller of the drawn size and the panel's.
+    pty.setDimensions({ columns: 70, rows: 30 });
+
+    expect(sentResizes(socket)).toEqual([{ cols: 70, rows: 30 }]);
+    expect(overrides).toEqual([{ columns: 80, rows: 30 }, undefined]);
+    expect(pty.sizeLine()).toEqual({ cols: 80, rows: 30, by: 'Chrome on macOS' });
+  });
+
+  it('takes the size when focused, unless it already holds it at the panel\'s size', () => {
+    const { pty, socket } = makeSized(100, 40);
+    sizeFrame(socket, 80, 30, 'other', 'Chrome on macOS');
+    socket.sent.length = 0;
+
+    pty.takeSize('focused');
+    expect(sentControls(socket, 'take')).toEqual([{ cols: 100, rows: 40, reason: 'focused' }]);
+
+    sizeFrame(socket, 100, 40, 'you');
+    socket.sent.length = 0;
+    pty.takeSize('focused');
+    expect(sentControls(socket, 'take')).toEqual([]);
+
+    // Asking always sends.
+    pty.takeSize('asked');
+    expect(sentControls(socket, 'take')).toEqual([{ cols: 100, rows: 40, reason: 'asked' }]);
+  });
+
+  it('sends no take while disconnected', () => {
+    const { pty, socket } = makeSized(100, 40);
+    sizeFrame(socket, 80, 30, 'other', 'Chrome on macOS');
+    socket.sent.length = 0;
+    socket.readyState = WebSocket.OPEN + 1;
+
+    pty.takeSize('asked');
+    expect(socket.sent).toEqual([]);
+  });
+
+  it('sends no size nudges when another window holds the size', () => {
+    const { pty, socket } = makeSized(100, 40);
+    sizeFrame(socket, 80, 30, 'other', 'Chrome on macOS');
+    socket.sent.length = 0;
+
+    vi.advanceTimersByTime(500); // the connect nudge (#1047)
+    sendData(socket, Buffer.from('drawn', 'utf-8'));
+    pty.forceRepaint(); // the refocus nudge (#1052)
+
+    expect(sentResizes(socket)).toEqual([]);
+  });
+
+  it('keeps both nudges when it holds the size', () => {
+    const { pty, socket } = makeSized(100, 40);
+    sizeFrame(socket, 100, 40, 'you');
+    socket.sent.length = 0;
+
+    vi.advanceTimersByTime(500);
+    expect(sentResizes(socket)).toEqual([{ cols: 100, rows: 39 }, { cols: 100, rows: 40 }]);
+
+    sendData(socket, Buffer.from('drawn', 'utf-8'));
+    socket.sent.length = 0;
+    pty.forceRepaint();
+    expect(sentResizes(socket)).toEqual([{ cols: 100, rows: 39 }, { cols: 100, rows: 40 }]);
+  });
+
+  it('writes the replay at the real size it was drawn at, then reports the panel (holding nothing)', () => {
+    const { writes, overrides, socket } = makeSized(100, 40);
+    sizeFrame(socket, 80, 30, 'other', 'Chrome on macOS'); // before the replay, as Tower sends it
+    writes.length = 0;
+    socket.sent.length = 0;
+
+    sendControl(socket, { type: 'pause', payload: {} });
+    sendData(socket, Buffer.from('FRAME', 'utf-8'));
+    sendControl(socket, { type: 'resume', payload: {} });
+    // The flush, then the write's end on the next turn (a fake immediate lands 1 ms later).
+    vi.advanceTimersByTime(REPLAY_SETTLE_MS_TEST + 1);
+
+    expect(writes.join('')).toBe('FRAME');
+    expect(overrides).toEqual([{ columns: 80, rows: 30 }]); // drawn at 80x30 throughout
+    expect(sentResizes(socket)).toEqual([{ cols: 100, rows: 40 }]); // the panel, recorded by Tower
+  });
+
+  it('writes the replay at the real size even when it holds the size, then fits its panel', () => {
+    const { pty, writes, overrides, socket } = makeSized(100, 40);
+    // Holding, but the real size is still an earlier, smaller one: the replay was drawn at it.
+    sizeFrame(socket, 80, 30, 'you');
+    expect(overrides).toEqual([]);
+    writes.length = 0;
+    socket.sent.length = 0;
+
+    sendControl(socket, { type: 'pause', payload: {} });
+    expect(overrides).toEqual([{ columns: 80, rows: 30 }]);
+    sendData(socket, Buffer.from('FRAME', 'utf-8'));
+    sendControl(socket, { type: 'resume', payload: {} });
+    // VS Code reports the drawn grid back mid-hold: no resize, no reset of the settle debounce.
+    pty.setDimensions({ columns: 80, rows: 30 });
+    expect(sentResizes(socket)).toEqual([]);
+
+    vi.advanceTimersByTime(REPLAY_SETTLE_MS_TEST + 1);
+
+    expect(writes.join('')).toBe('FRAME');
+    // Written at 80x30, then back to the panel, whose size this window then sets.
+    expect(overrides).toEqual([{ columns: 80, rows: 30 }, undefined]);
+    expect(sentResizes(socket)).toEqual([{ cols: 100, rows: 40 }]);
+  });
+
+  it('reports the panel only after the last chunk of a long replay is written', () => {
+    const { writes, overrides, socket } = makeSized(100, 40);
+    sizeFrame(socket, 80, 30, 'you');
+    sendControl(socket, { type: 'pause', payload: {} });
+    sendData(socket, Buffer.from('x'.repeat(40_000), 'utf-8')); // three 16 KB chunks
+    sendControl(socket, { type: 'resume', payload: {} });
+    writes.length = 0;
+    socket.sent.length = 0;
+
+    vi.advanceTimersByTime(REPLAY_SETTLE_MS_TEST - 1);
+    vi.advanceTimersToNextTimer(); // the flush: first chunk only
+    expect(writes.length).toBe(1);
+    expect(sentResizes(socket)).toEqual([]);
+    expect(overrides).toEqual([{ columns: 80, rows: 30 }]);
+
+    vi.runAllTimers();
+    expect(writes.join('').length).toBe(40_000);
+    expect(overrides).toEqual([{ columns: 80, rows: 30 }, undefined]);
+    expect(sentResizes(socket)).toEqual([{ cols: 100, rows: 40 }]);
+  });
+
+  it('a replay write that outlives its connection reports nothing on the next one', () => {
+    const { pty, socket } = makeSized(100, 40);
+    sizeFrame(socket, 80, 30, 'you');
+    sendControl(socket, { type: 'pause', payload: {} });
+    sendData(socket, Buffer.from('x'.repeat(40_000), 'utf-8'));
+    sendControl(socket, { type: 'resume', payload: {} });
+    vi.advanceTimersByTime(REPLAY_SETTLE_MS_TEST - 1);
+    vi.advanceTimersToNextTimer(); // the flush: first chunk only
+
+    pty.reconnect();
+    const next = currentSocket();
+    next.readyState = WebSocket.OPEN;
+    next.emit('open');
+    next.sent.length = 0;
+
+    vi.advanceTimersByTime(REPLAY_SETTLE_MS_TEST); // the old write's remaining chunks, not the nudge
+    expect(sentResizes(next)).toEqual([]);
+  });
+
+  it('ignores a size frame that is not a size', () => {
+    const { pty, overrides, socket } = makeSized(100, 40);
+    sendControl(socket, { type: 'size', payload: { cols: 80.5, rows: 30, holder: 'other' } });
+    sendControl(socket, { type: 'size', payload: { cols: 80, rows: 30, holder: 'someone' } });
+    sendControl(socket, { type: 'size', payload: { cols: 80, rows: 30, holder: 'other', by: 7 } });
+    sendControl(socket, { type: 'size', payload: { cols: 80, rows: 30, holder: 'other', by: 'x'.repeat(65) } });
+
+    expect(overrides).toEqual([]);
+    expect(pty.sizeLine()).toBeNull();
+    // Still a Tower without holders as far as this adapter knows: the nudge is today's.
+    socket.sent.length = 0;
+    vi.advanceTimersByTime(500);
+    expect(sentResizes(socket)).toEqual([{ cols: 100, rows: 39 }, { cols: 100, rows: 40 }]);
+  });
+
+  it('forgets who holds the size when the connection drops, until Tower says again', () => {
+    const { pty, socket, lineChanges } = makeSized(100, 40);
+    sizeFrame(socket, 80, 30, 'other', 'Chrome on macOS');
+    const before = lineChanges();
+
+    socket.emit('close');
+    vi.advanceTimersByTime(1000); // the scheduled reconnect
+
+    expect(pty.sizeLine()).toBeNull();
+    expect(lineChanges()).toBe(before + 1);
+    sizeFrame(currentSocket(), 80, 30, 'other', 'Chrome on macOS');
+    expect(pty.sizeLine()).toEqual({ cols: 80, rows: 30, by: 'Chrome on macOS' });
+  });
+
+  describe('with a Tower that predates holders (no size frame)', () => {
+    it('sends the panel\'s size on connect and after the replay, and nudges as before', () => {
+      const { writes, overrides, socket } = makeSized(100, 40);
+      expect(sentResizes(socket)).toEqual([{ cols: 100, rows: 40 }]);
+      socket.sent.length = 0;
+
+      sendControl(socket, { type: 'pause', payload: {} });
+      sendData(socket, Buffer.from('FRAME', 'utf-8'));
+      sendControl(socket, { type: 'resume', payload: {} });
+      vi.advanceTimersByTime(REPLAY_SETTLE_MS_TEST);
+
+      // As before: the size first, then the paint.
+      expect(writes.join('')).toBe('FRAME');
+      expect(sentResizes(socket)).toEqual([{ cols: 100, rows: 40 }]);
+      expect(overrides).toEqual([]);
+    });
+
+    it('focus sends nothing; the command sends the panel\'s size as a resize; no line', () => {
+      const { pty, socket } = makeSized(100, 40);
+      socket.sent.length = 0;
+
+      pty.takeSize('focused');
+      expect(socket.sent).toEqual([]);
+
+      pty.takeSize('asked');
+      expect(sentControls(socket, 'take')).toEqual([]);
+      expect(sentResizes(socket)).toEqual([{ cols: 100, rows: 40 }]);
+      expect(pty.sizeLine()).toBeNull();
+    });
+
+    it('nudges on refocus', () => {
+      const { pty, socket } = makeSized(100, 40);
+      sendData(socket, Buffer.from('drawn', 'utf-8'));
+      socket.sent.length = 0;
+
+      pty.forceRepaint();
+      expect(sentResizes(socket)).toEqual([{ cols: 100, rows: 39 }, { cols: 100, rows: 40 }]);
+    });
+  });
+});

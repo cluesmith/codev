@@ -24,7 +24,7 @@ export interface FixtureTab {
   pane: 'left' | 'right';
 }
 
-installFakePty();
+installFakePty({ replayComplete: true, sizes: true });
 
 const tabs = JSON.parse(new URLSearchParams(window.location.search).get('tabs') ?? '[]') as FixtureTab[];
 

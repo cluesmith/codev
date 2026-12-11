@@ -12,7 +12,7 @@ import chalk from 'chalk';
 import { getTowerClient } from '../lib/tower-client.js';
 import { logger } from '../utils/logger.js';
 import { getGlobalDb } from '../db/index.js';
-import { attachTargetForSession, attachTerminal, resizeThroughTower, type AttachableSessionRow } from './attach.js';
+import { attachTargetForSession, attachTerminal, attachViewerId, releaseThroughTower, resizeThroughTower, type AttachableSessionRow } from './attach.js';
 
 export interface ManagerOptions {
   /** Tower's port; absent, `CODEV_TOWER_PORT`, else 4100 (Spec 2041). */
@@ -164,8 +164,9 @@ function recordedMachineManagerSession(): { terminalId: string; row: AttachableS
 /**
  * `afx manager attach`: this terminal becomes a client of the Machine Manager's terminal, as
  * `afx attach` is of a builder's. Detaching (Ctrl-\) leaves it running. Its resizes go through
- * Tower, so Tower's reading of the screen follows this terminal's size. With Tower not running
- * it attaches to the recorded session directly, as `afx attach` does, and says so.
+ * Tower, so Tower's reading of the screen follows this terminal's size, and it holds that size
+ * while attached (Spec 2202). With Tower not running it attaches to the recorded session
+ * directly, as `afx attach` does, and says so.
  */
 export async function managerAttach(options: ManagerOptions = {}): Promise<void> {
   const client = getTowerClient(options.port);
@@ -192,5 +193,10 @@ export async function managerAttach(options: ManagerOptions = {}): Promise<void>
   if (!target) {
     throw new Error(`no shellper endpoint is recorded for the Machine Manager's terminal ${terminalId}`);
   }
-  await attachTerminal(target.endpoint, target.auth, { resize: resizeThroughTower(client, terminalId) });
+  // It holds the terminal's size while attached, and lets go of it when it detaches (Spec 2202).
+  const viewer = attachViewerId();
+  await attachTerminal(target.endpoint, target.auth, {
+    resize: resizeThroughTower(client, terminalId, viewer),
+    release: releaseThroughTower(client, terminalId, viewer),
+  });
 }
