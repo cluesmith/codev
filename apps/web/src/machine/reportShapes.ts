@@ -92,11 +92,14 @@ const isStamp = shape({
   unconvertedReason: optional(oneOf('unknown-zone', 'nonexistent-time', 'ambiguous-time')),
 });
 
+/** What both kinds of entry carry. A Tower older than questions (Spec 2209) gives no instant and no number. */
+const QA_ENTRY = { time: isString, instant: optional(isString), markdown: isString, number: optional(isNumber) };
+
 /** One entry of an item's questions and answers: what the person asked, or an architect's answer. */
 const isQaEntry: Check = (value) => isRecord(value) && (
   value.kind === 'asked'
-    ? shape({ time: isString, markdown: isString, answered: isBoolean })(value)
-    : value.kind === 'answer' && shape({ name: isString, time: isString, markdown: isString })(value)
+    ? shape({ ...QA_ENTRY, answered: isBoolean, to: optional(isString), delivery: optional(isString), deliveryReason: optional(isString) })(value)
+    : value.kind === 'answer' && shape({ ...QA_ENTRY, name: isString })(value)
 );
 
 const isDecisionItem = shape({
@@ -107,6 +110,7 @@ const isDecisionItem = shape({
   options: arrayOf(shape({ word: isString, description: isString, recommended: isBoolean })),
   currentRuling: isString,
   qa: arrayOf(isQaEntry),
+  questionTo: optional(nullOr(isString)),
   fingerprint: isString,
   problems: arrayOf(oneOf('id-missing', 'duplicate-id', 'your-word-missing', 'your-word-multiple')),
   writable: isBoolean,

@@ -98,7 +98,7 @@ describe('DecisionsView focusItem (R10)', () => {
     expect(card('Merge PR 51?')).toHaveAttribute('data-linked');
     expect(card('Raise the timeout?')).not.toHaveAttribute('data-linked');
 
-    within(card('Raise the timeout?')).getByRole('textbox', { name: 'Comment or question' }).focus();
+    within(card('Raise the timeout?')).getByRole('textbox', { name: 'Comment' }).focus();
     expect(card('Merge PR 51?')).not.toHaveAttribute('data-linked');
   });
 
@@ -144,7 +144,7 @@ describe('DecisionsView focusItem (R10)', () => {
 
   it('acts once on a target its host keeps passing: a later read does not pull focus back', () => {
     show(READY, 'main-3');
-    const box = within(card('Raise the timeout?')).getByRole('textbox', { name: 'Comment or question' });
+    const box = within(card('Raise the timeout?')).getByRole('textbox', { name: 'Comment' });
     box.focus();
     fireEvent.change(box, { target: { value: 'typing' } });
 

@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import {
   architectOfItemId,
   buildDecisionsList,
+  decisionAsked,
   decisionRecommendation,
   initialDecisionExpansion,
   openDecisionCounts,
@@ -101,6 +102,25 @@ describe('a row', () => {
     const [row] = buildDecisionsList(decisionsReport([decisionsWorkspace('codev', [unstamped('main-1')])]), NOW).rows;
     expect(row.age).toBeNull();
     expect(row.instant).toBeNull();
+  });
+});
+
+describe('where an item\'s questions stand (Spec 2209)', () => {
+  const asked = (answered: boolean, extra = {}) => ({ kind: 'asked' as const, time: 't', markdown: 'Why?', answered, to: 'web', number: 1, ...extra });
+  const answer = { kind: 'answer' as const, name: 'web', time: 't', markdown: 'Because.' };
+
+  it.each([
+    ['nothing asked', [], null],
+    ['an answer the hub wrote with no question', [answer], null],
+    ['a question waiting', [asked(false)], 'asked, waiting for web'],
+    ['a question not yet delivered', [asked(false, { delivery: 'held', deliveryReason: 'web is not running' })], 'asked, waiting for web'],
+    ['one answered, a second waiting', [asked(true), answer, asked(false, { to: 'main' })], 'asked, waiting for main'],
+    ['a first still waiting, a second answered', [asked(false), asked(true), answer], 'asked, waiting for web'],
+    ['every question answered', [asked(true), answer, asked(true), answer], 'answered'],
+    ['a message someone dismissed', [asked(false, { delivery: 'dismissed' })], 'asked, web did not get it'],
+    ['a question the hub pasted into the file', [asked(false, { to: undefined, number: undefined })], 'asked, waiting for an answer'],
+  ])('%s', (_what, qa, words) => {
+    expect(decisionAsked({ qa })).toBe(words);
   });
 });
 

@@ -93,7 +93,7 @@ function radio(question: string, word: string): HTMLInputElement {
 }
 
 function commentBox(question: string): HTMLTextAreaElement {
-  return within(card(question)).getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment or question' });
+  return within(card(question)).getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment' });
 }
 
 function submitButton(question: string): HTMLButtonElement {
@@ -144,7 +144,7 @@ describe('writable cards', () => {
     expect(radios.every(r => !(r as HTMLInputElement).checked)).toBe(true);
     expect(within(card(MERGE.question)).getByRole('group', { name: 'Your word' })).toBeInTheDocument();
     expect(commentBox(MERGE.question)).toHaveValue('');
-    expect(commentBox(MERGE.question).placeholder).toMatch(/question/);
+    expect(commentBox(MERGE.question).placeholder).not.toMatch(/question/);
     expect(submitButton(MERGE.question)).toBeDisabled();
   });
 

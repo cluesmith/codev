@@ -4,12 +4,13 @@ import type {
   DecisionItem,
   DecisionItemProblem,
   DecisionOption,
-  DecisionQaEntry,
   DecisionStamp,
 } from '@cluesmith/codev-types';
+import { AskForm } from './AskForm.js';
 import { DecisionsMarkdown } from './DecisionsMarkdown.js';
 import { draftText } from './rulingState.js';
 import type { Draft, RulingHandlers, RulingState } from './rulingState.js';
+import { Thread } from './Thread.js';
 
 const ITEM_PROBLEM_TEXT: Record<DecisionItemProblem, ReactNode> = {
   'id-missing': <>This heading has no id, so the tab cannot write a ruling for it.</>,
@@ -87,25 +88,6 @@ function Stamp({ stamp }: { stamp: DecisionStamp }) {
         Not converted: {UNCONVERTED_TEXT[stamp.unconvertedReason]}
       </span>
     </span>
-  );
-}
-
-function QaThread({ entries }: { entries: DecisionQaEntry[] }) {
-  return (
-    <ol className="decisions-thread" aria-label="Questions and answers">
-      {entries.map((entry, index) => (
-        <li key={index} className={`decisions-thread-entry decisions-thread-${entry.kind}`}>
-          <div className="decisions-thread-label">
-            <span className="decisions-thread-who">{entry.kind === 'asked' ? 'You asked' : `${entry.name}'s answer`}</span>
-            <span className="decisions-thread-time">{entry.time}</span>
-          </div>
-          <DecisionsMarkdown source={entry.markdown} />
-          {entry.kind === 'asked' && !entry.answered && (
-            <div className="decisions-thread-awaiting">Awaiting an answer</div>
-          )}
-        </li>
-      ))}
-    </ol>
   );
 }
 
@@ -188,14 +170,14 @@ function RulingForm({ item, draft, submitting, onEdit, onSubmit }: RulingFormPro
           {comment.trim() && ' Your comment is kept.'}
         </div>
       )}
-      <label htmlFor={commentId} className="decisions-section-label decisions-comment-label">Comment or question</label>
+      <label htmlFor={commentId} className="decisions-section-label decisions-comment-label">Comment</label>
       <textarea
         id={commentId}
         className="decisions-comment"
         rows={3}
         value={comment}
         readOnly={submitting}
-        placeholder="Anything to add to your word, or instead of one; or a question to have answered before you rule."
+        placeholder="Anything to add to your word, or instead of one."
         onChange={event => onEdit(item, { comment: event.target.value })}
       />
       {draft?.refusal && <div className="decisions-error" role="alert">{draft.refusal}</div>}
@@ -241,7 +223,8 @@ export interface DecisionCardProps {
 }
 
 /**
- * One open item: its body, questions and answers, and the ruling form while the tab can write to it.
+ * One open item: its body, its questions and answers with the box to ask another (Spec 2209), and the
+ * ruling form while the tab can write to it.
  * Rendered inside a `DecisionsHostProvider`. An anchored card can take focus from a script (a deep
  * link), not from Tab.
  */
@@ -266,7 +249,15 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
         <div key={problem} className="decisions-notice" role="note">{ITEM_PROBLEM_TEXT[problem]}</div>
       ))}
       {item.bodyMarkdown && <div className="decisions-card-body"><DecisionsMarkdown source={item.bodyMarkdown} /></div>}
-      {item.qa.length > 0 && <QaThread entries={item.qa} />}
+      {item.qa.length > 0 && <Thread entries={item.qa} />}
+      {handlers.question && item.currentRuling === '' && (
+        <AskForm
+          item={item}
+          draft={ruling.questions.get(item.id)}
+          asking={ruling.asking.has(item.id)}
+          handlers={handlers.question}
+        />
+      )}
       {item.writable ? (
         <RulingForm
           item={item}
@@ -281,7 +272,7 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
       {item.currentRuling && <CurrentRuling text={item.currentRuling} />}
       {heldDraft && (
         <div className="decisions-notice decisions-held-pointer" role="note">
-          An unsent draft for this item is held at the top of the {scope === undefined ? 'tab' : 'Decisions list'}.{' '}
+          An unsent {heldDraft.kind === 'question' ? 'question' : 'draft'} for this item is held at the top of the {scope === undefined ? 'tab' : 'Decisions list'}.{' '}
           <button type="button" className="decisions-link-btn" onClick={() => handlers.onShowHeld(heldDraft.key)}>
             Show it
           </button>

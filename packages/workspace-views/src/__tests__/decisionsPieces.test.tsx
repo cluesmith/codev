@@ -80,7 +80,7 @@ function card(scope: string, question: string): HTMLElement {
 }
 
 function comment(within_: HTMLElement): HTMLElement {
-  return within(within_).getByRole('textbox', { name: 'Comment or question' });
+  return within(within_).getByRole('textbox', { name: 'Comment' });
 }
 
 describe('a DecisionCard in another tree', () => {
@@ -143,10 +143,28 @@ describe('a DecisionCard in another tree', () => {
     expect((await screen.findByText('Image not loaded')).parentElement).toHaveAttribute('title', 'no such file');
   });
 
+  it('asks through its own host, keeping two workspaces\' questions on the same id apart (Spec 2209)', async () => {
+    const shown = makeItem('main-1', 'Q?', { questionTo: 'main' });
+    const asked = { ...shown, qa: [{ kind: 'asked' as const, number: 1, time: 't', markdown: 'Why?', answered: false, to: 'main', delivery: 'held' as const }] };
+    const codev = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>(async () => ({ kind: 'document', document: fullDocument('v2', asked) })) };
+    const shop = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
+    render(<><Workspace name="codev" host={codev} initial={openSection('v1', shown)} /><Workspace name="shop" host={shop} initial={openSection('v1', shown)} /></>);
+    const box = (scope: string) => within(card(scope, 'Q?')).getByRole('textbox', { name: 'Ask main' });
+    fireEvent.change(box('codev'), { target: { value: 'Why?' } });
+    fireEvent.change(box('shop'), { target: { value: 'How?' } });
+    await act(async () => { fireEvent.click(within(card('codev', 'Q?')).getByRole('button', { name: 'Ask' })); });
+
+    expect(codev.ask).toHaveBeenCalledExactlyOnceWith({ id: 'main-1', question: 'Why?', requestId: expect.any(String) });
+    expect(shop.ask).not.toHaveBeenCalled();
+    expect(within(card('codev', 'Q?')).getByText('Sending to main…')).toBeInTheDocument();
+    expect(box('codev')).toHaveValue('');
+    expect(box('shop')).toHaveValue('How?');
+  });
+
   it('refuses to render its markdown outside a DecisionsHostProvider', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), nextHeldKey: 0 };
+      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), questions: new Map(), asking: new Set<string>(), nextHeldKey: 0 };
       const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onShowHeld: vi.fn() };
       expect(() => render(
         <DecisionCard item={makeItem('main-1', 'Q?', { bodyMarkdown: 'text' })} ruling={ruling} handlers={handlers} />,
@@ -159,7 +177,7 @@ describe('a DecisionCard in another tree', () => {
   it('refuses, in words, to render its markdown where there is no DOM (#2155: a server render)', () => {
     vi.stubGlobal('DOMParser', undefined);
     try {
-      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), nextHeldKey: 0 };
+      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), questions: new Map(), asking: new Set<string>(), nextHeldKey: 0 };
       const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onShowHeld: vi.fn() };
       expect(() => renderToString(
         <DecisionsHostProvider host={fakeDecisionsHost()}>

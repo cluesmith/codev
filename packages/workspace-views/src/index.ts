@@ -33,6 +33,8 @@ export type {
   DraftEdit,
   HeldDraft,
   HeldReason,
+  QuestionDraft,
+  QuestionHandlers,
   RulingDocument,
   RulingHandlers,
   RulingState,

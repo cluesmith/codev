@@ -185,6 +185,49 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(document.getElementById(`decisions-item:${encodeURIComponent(BETA)}:main-1`)).not.toBeNull();
   });
 
+  it('asks through the workspace\'s own ask route, shows the question, and says where it stands on the closed row (Spec 2209)', async () => {
+    const question = { kind: 'asked' as const, number: 1, time: 't', instant: ago(MIN), markdown: 'Why now?', to: 'main', answered: false, delivery: 'delivered' as const };
+    const items = [item('main-1', { questionTo: 'main' }), item('main-2', { questionTo: 'main', stamp: { raw: 'r', instant: ago(2 * HOUR) } })];
+    const answered: DecisionsDocument = {
+      path: 'codev/state/pending-decisions.md', version: 'v2', problems: [], ruledMarkdown: '',
+      items: [{ ...items[0], qa: [question] }, items[1]],
+    };
+    fetchMock.mockImplementation(async () => jsonResponse(200, { ok: true, document: answered }));
+    const { onRuled, rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', items)]));
+    expand('alpha › main-1');
+    const row = () => rowFor('alpha › main-1');
+    act(() => { fireEvent.change(within(row()).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why now?' } }); });
+    act(() => { fireEvent.click(within(row()).getByRole('button', { name: 'Ask' })); });
+    await waitFor(() => expect(within(row()).getByText('Why now?')).toBeInTheDocument());
+    // The decisions are read again at once, so the question's own state follows.
+    expect(onRuled).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/api/decisions/ask`);
+    expect(Object.values(init.headers as Record<string, string>)).toContain('machine-test-key');
+    expect(JSON.parse(String(init.body))).toEqual({ id: 'main-1', question: 'Why now?', requestId: expect.any(String) });
+
+    // Open, the row shows the question itself; closed, where it stands.
+    expect(row()).not.toHaveTextContent('asked, waiting for main');
+    act(() => { fireEvent.click(within(row()).getByRole('button', { name: 'Hide alpha › main-1' })); });
+    expect(row()).toHaveTextContent('asked, waiting for main');
+    const withAnswer = item('main-1', { questionTo: 'main', qa: [{ ...question, answered: true }, { kind: 'answer', name: 'main', number: 1, time: 't', instant: ago(0), markdown: 'Because.' }] });
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [withAnswer, items[1]])]))} />);
+    expect(within(row()).getByText('answered')).toBeInTheDocument();
+    expect(rowFor('alpha › main-2')).not.toHaveTextContent('asked');
+  });
+
+  it('keeps a half-typed question while its row is closed, and holds it when its item goes (Spec 2209)', () => {
+    const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1', { questionTo: 'main' }), item('main-2')])]));
+    expand('alpha › main-1');
+    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why now?' } }); });
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Hide alpha › main-1' })); });
+    expand('alpha › main-1');
+    expect(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Ask main' })).toHaveValue('Why now?');
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-2')])]))} />);
+    const held = screen.getByRole('article', { name: 'Held question for main-1 in alpha' });
+    expect(within(held).getByText('Why now?')).toBeInTheDocument();
+  });
+
   it('holds a draft whose item was ruled elsewhere at the top of the list, named with its workspace, until discarded', () => {
     const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]));
     expand('alpha › main-1');

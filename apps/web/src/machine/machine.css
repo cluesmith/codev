@@ -611,8 +611,14 @@
   cursor: pointer;
 }
 
-.codev-machine .codev-machine-decision__main .codev-machine-muted {
+.codev-machine .codev-machine-decision__main .codev-machine-muted,
+.codev-machine .codev-machine-decision__answered {
   font-size: 12px;
+}
+
+/* Spec 2209: the item's question has its answer, which is there to read. */
+.codev-machine .codev-machine-decision__answered {
+  color: var(--machine-working);
 }
 
 .codev-machine .codev-machine-decision__body {

@@ -16,6 +16,7 @@ function bridgeWith(client: Partial<NonNullable<ReturnType<DecisionsConnection['
   const full = {
     getDecisions: vi.fn(async () => { throw new Error('unexpected getDecisions'); }),
     ruleDecision: vi.fn(async () => { throw new Error('unexpected ruleDecision'); }),
+    askDecision: vi.fn(async () => { throw new Error('unexpected askDecision'); }),
     getDecisionImage: vi.fn(async () => { throw new Error('unexpected getDecisionImage'); }),
     ...client,
   };
@@ -103,6 +104,35 @@ describe('rule', () => {
     const { bridge, client } = bridgeWith({}, () => 'reconnecting');
     expect(await bridge.rule(REQUEST)).toEqual({ kind: 'error', message: `${NOT_CONNECTED_MESSAGE} The ruling was not sent.` });
     expect(client.ruleDecision).not.toHaveBeenCalled();
+  });
+});
+
+describe('ask (Spec 2209)', () => {
+  const REQUEST = { id: 'D-1', question: 'Why?', requestId: 'r1' };
+
+  it('sends the question and returns the re-parsed document', async () => {
+    const askDecision = vi.fn(async () => ({ kind: 'verdict' as const, status: 200, verdict: { ok: true as const, document: DOC } }));
+    const { bridge } = bridgeWith({ askDecision });
+    expect(await bridge.ask(REQUEST)).toEqual({ kind: 'document', document: DOC });
+    expect(askDecision).toHaveBeenCalledWith(WS, REQUEST);
+  });
+
+  it('keeps a refusal structured, for the card', async () => {
+    const message = 'Item D-1 is closed, so the question was not sent.';
+    const { bridge } = bridgeWith({
+      askDecision: async () => ({ kind: 'verdict', status: 409, verdict: { ok: false, code: 'heading-missing', message } }),
+    });
+    expect(await bridge.ask(REQUEST)).toEqual({ kind: 'refused', code: 'heading-missing', message });
+  });
+
+  it('a transport failure, or a Tower that takes no questions, is an error on the card; while not connected nothing is sent', async () => {
+    expect(await bridgeWith({ askDecision: async () => ({ kind: 'unreachable', error: 'connect ECONNREFUSED 127.0.0.1:4100' }) }).bridge.ask(REQUEST))
+      .toEqual({ kind: 'error', message: `Could not reach Tower: ${TRANSPORT_FAILED}` });
+    expect(await bridgeWith({ askDecision: async () => ({ kind: 'unreadable', status: 404 }) }).bridge.ask(REQUEST))
+      .toEqual({ kind: 'error', message: 'Unexpected response from Tower (HTTP 404)' });
+    const { bridge, client } = bridgeWith({}, () => 'reconnecting');
+    expect(await bridge.ask(REQUEST)).toEqual({ kind: 'error', message: `${NOT_CONNECTED_MESSAGE} The question was not sent.` });
+    expect(client.askDecision).not.toHaveBeenCalled();
   });
 });
 

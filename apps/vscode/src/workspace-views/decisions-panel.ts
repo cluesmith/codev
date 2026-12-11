@@ -17,7 +17,9 @@ import type * as vscode from 'vscode';
 import { PanelSession, SingleWebviewPanel, type SinglePanelOptions } from './single-panel.js';
 import type { DecisionsBridge } from './decisions-bridge.js';
 import {
+  askRequestOf,
   DECISIONS_VIEW_TYPE,
+  isDecisionsAskMessage,
   isDecisionsImageMessage,
   isDecisionsReadMessage,
   isDecisionsRuleMessage,
@@ -28,7 +30,7 @@ import {
 } from './messages.js';
 
 export interface DecisionsPanelsOptions extends SinglePanelOptions {
-  bridge: Pick<DecisionsBridge, 'read' | 'rule' | 'image'>;
+  bridge: Pick<DecisionsBridge, 'read' | 'rule' | 'ask' | 'image'>;
 }
 
 const PANEL_TITLE = 'Decisions';
@@ -65,6 +67,9 @@ class DecisionsPanelSession extends PanelSession<DecisionsHostMessage> {
     } else if (isDecisionsRuleMessage(message)) {
       const result = await bridge.rule(ruleRequestOf(message));
       this.post({ type: 'decisions/rule-result', requestId: message.requestId, result });
+    } else if (isDecisionsAskMessage(message)) {
+      const result = await bridge.ask(askRequestOf(message));
+      this.post({ type: 'decisions/ask-result', requestId: message.requestId, result });
     } else if (isDecisionsImageMessage(message)) {
       const result = await bridge.image(message.path);
       this.post({ type: 'decisions/image-result', requestId: message.requestId, result });

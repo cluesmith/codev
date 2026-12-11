@@ -41,6 +41,8 @@ export interface MachineDecisionRow {
   recommendation: string | null;
   /** Its age in words ("12 min"); null with no instant. */
   age: string | null;
+  /** Spec 2209: where its questions stand ("asked, waiting for web"); null when none was asked. */
+  asked: string | null;
 }
 
 export type MachineDecisionsNote =
@@ -70,6 +72,20 @@ export function decisionRecommendation(item: Pick<DecisionItem, 'id' | 'options'
   const recommended = item.options.find((option) => option.recommended);
   if (architect === null || recommended === undefined) return null;
   return `${architect} recommends ${recommended.word}`;
+}
+
+/**
+ * Spec 2209: where an item's questions stand, for a row that does not show them: the latest one still
+ * unanswered, else "answered"; null when none was asked.
+ */
+export function decisionAsked(item: Pick<DecisionItem, 'qa'>): string | null {
+  const questions = item.qa.filter((entry) => entry.kind === 'asked');
+  if (questions.length === 0) return null;
+  const waiting = questions.filter((entry) => !entry.answered).at(-1);
+  if (waiting === undefined) return 'answered';
+  // A question the hub pasted into the file names nobody.
+  const to = waiting.to ?? 'an answer';
+  return waiting.delivery === 'dismissed' ? `asked, ${to} did not get it` : `asked, waiting for ${to}`;
 }
 
 /** Whether an item is open: nothing written yet under its `**Your word:**` line. */
@@ -110,6 +126,7 @@ function workspaceRows(ws: MachineDecisionsWorkspace, now: number): MachineDecis
       instant,
       recommendation: decisionRecommendation(item),
       age: instant === null ? null : formatAgeWords(new Date(instant).toISOString(), now),
+      asked: decisionAsked(item),
     });
   });
   return rows;

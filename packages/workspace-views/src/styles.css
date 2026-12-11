@@ -887,7 +887,8 @@ a.attention-row {
   color: var(--codev-wv-accent, #3b82f6);
 }
 
-.decisions-thread-time {
+.decisions-thread-time,
+.decisions-thread-dot {
   color: var(--codev-wv-fg-muted, #666666);
 }
 
@@ -895,6 +896,59 @@ a.attention-row {
   font-size: var(--codev-wv-font-size-xs, 11px);
   font-style: italic;
   color: var(--codev-wv-status-waiting, #eab308);
+  overflow-wrap: anywhere;
+}
+
+.decisions-thread-awaiting .decisions-thread-time {
+  color: inherit;
+}
+
+/* Spec 2209: the question box, above the ruling and apart from it. Its button is outlined, so that
+   Submit stays the card's one filled button. */
+.decisions-ask {
+  margin: 0 0 12px;
+}
+
+.decisions-ask-label {
+  display: block;
+}
+
+/* An architect's name as it is registered, inside a label written in capitals. */
+.decisions-ask-who {
+  text-transform: none;
+}
+
+.decisions-comment.decisions-ask-box {
+  min-height: 44px;
+}
+
+.decisions-ask .decisions-error {
+  margin: 6px 0 0;
+}
+
+.decisions-ask-btn {
+  padding: 4px 13px;
+  font-size: var(--codev-wv-font-size-md, 13px);
+  background: transparent;
+  color: var(--codev-wv-link, #60a5fa);
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.decisions-ask-btn:hover:not(:disabled) {
+  background: var(--codev-wv-bg-hover, #333333);
+}
+
+.decisions-ask-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.decisions-ask-none {
+  margin: 0 0 8px;
+  font-size: var(--codev-wv-font-size-sm, 12px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
 }
 
 .decisions-options {
@@ -1155,7 +1209,8 @@ a.attention-row {
     font-size: var(--codev-wv-font-size-xl, 16px);
   }
 
-  .decisions-submit-btn {
+  .decisions-submit-btn,
+  .decisions-ask-btn {
     padding: 8px 18px;
     font-size: var(--codev-wv-font-size-lg, 14px);
   }

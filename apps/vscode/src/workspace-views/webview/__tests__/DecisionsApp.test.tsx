@@ -13,7 +13,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { DecisionItem, DecisionsDocument } from '@cluesmith/codev-types';
+import type { DecisionItem, DecisionsAskRequest, DecisionsDocument } from '@cluesmith/codev-types';
 import type { DecisionsHostMessage, DecisionsWebviewMessage } from '../../messages.js';
 import { DecisionsApp, PanelStore } from '../DecisionsApp.js';
 import { WebviewDecisionsHost } from '../decisions-host.js';
@@ -49,6 +49,7 @@ const MERGE = item('main-12', 'Merge the onboarding scan fix?');
 function mount(answers: {
   read?: () => Answer;
   rule?: () => Answer;
+  ask?: (request: DecisionsAskRequest) => Answer;
   image?: (path: string) => Answer;
 } = {}) {
   const posted: DecisionsWebviewMessage[] = [];
@@ -60,6 +61,7 @@ function mount(answers: {
     };
     if (message.type === 'decisions/read' && answers.read) { answer(answers.read(), 'decisions/read-result'); }
     if (message.type === 'decisions/rule' && answers.rule) { answer(answers.rule(), 'decisions/rule-result'); }
+    if (message.type === 'decisions/ask' && answers.ask) { answer(answers.ask(message.request), 'decisions/ask-result'); }
     if (message.type === 'decisions/image' && answers.image) { answer(answers.image(message.path), 'decisions/image-result'); }
   };
   host = new WebviewDecisionsHost(message => { posted.push(message); reply(message); }, image => store.showImage(image));
@@ -111,6 +113,30 @@ describe('reading and polling', () => {
   });
 });
 
+describe('asking (Spec 2209)', () => {
+  it('posts the question, shows it waiting, and shows its answer at a later read', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const asked = { kind: 'asked' as const, number: 1, time: 't', instant: new Date().toISOString(), markdown: 'Why now?', to: 'main', answered: false, delivery: 'delivered' as const };
+    const answer = { kind: 'answer' as const, name: 'main', number: 1, time: 't', instant: new Date().toISOString(), markdown: 'Because it broke.' };
+    const shown = (qa: DecisionItem['qa']) => ({ ...MERGE, questionTo: 'main', qa });
+    let now = documentOf('v1', shown([]));
+    const app = mount({
+      read: () => ({ kind: 'document', document: now }),
+      ask: () => ({ kind: 'document', document: (now = documentOf('v2', shown([asked]))) }),
+    });
+    app.show();
+    const card = await screen.findByRole('article', { name: MERGE.question });
+    fireEvent.change(within(card).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why now?' } });
+    fireEvent.click(within(card).getByRole('button', { name: 'Ask' }));
+    expect(app.posted.at(-1)).toEqual({ type: 'decisions/ask', requestId: 1, request: { id: 'main-12', question: 'Why now?', requestId: expect.any(String) } });
+    expect(await within(card).findByText(/Waiting for main's answer/)).toBeTruthy();
+
+    now = documentOf('v3', shown([{ ...asked, answered: true }, answer]));
+    await act(async () => { vi.advanceTimersByTime(2000); });
+    expect(await within(card).findByText('Because it broke.')).toBeTruthy();
+  });
+});
+
 describe('ruling', () => {
   const choose = (word: string) => {
     const radio = within(screen.getByRole('article', { name: MERGE.question }))
@@ -118,7 +144,7 @@ describe('ruling', () => {
     fireEvent.click(radio);
   };
   const comment = (text: string) => fireEvent.change(
-    within(screen.getByRole('article', { name: MERGE.question })).getByRole('textbox', { name: 'Comment or question' }),
+    within(screen.getByRole('article', { name: MERGE.question })).getByRole('textbox', { name: 'Comment' }),
     { target: { value: text } },
   );
   const submit = () => fireEvent.click(within(screen.getByRole('article', { name: MERGE.question })).getByRole('button', { name: /^Submit/ }));
@@ -154,7 +180,7 @@ describe('ruling', () => {
     submit();
     const card = screen.getByRole('article', { name: MERGE.question });
     expect((await within(card).findByRole('alert')).textContent).toBe(message);
-    expect(within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment or question' }).value).toBe('needs tests');
+    expect(within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment' }).value).toBe('needs tests');
     expect(within(card).getAllByRole<HTMLInputElement>('radio').find(r => r.checked)?.value).toBe('rework');
   });
 });

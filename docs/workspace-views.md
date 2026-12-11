@@ -61,7 +61,9 @@ through a host object your page implements (`DecisionsViewHost`, `WorkViewHost`;
 - `DecisionCard` shows one item outside the view (a page listing items from several workspaces);
   render it inside a `DecisionsHostProvider` with its own `useRulingState` store per document.
 - A control renders only when the host provides its action, so a host without `openExternal`
-  shows links in items as inert text, and one without `showImage` does not enlarge images.
+  shows links in items as inert text, one without `showImage` does not enlarge images, and one
+  without `ask` shows no box to ask an item's architect a question (the questions and answers
+  already on it still show).
 
 **Content policy.** A workspace image reaches the view as a `Blob` from `host.image()`, and the view
 shows it through a `blob:` URL, or a `data:` URL for an SVG. A page with a Content-Security-Policy
@@ -103,6 +105,7 @@ declared in `@cluesmith/codev-types` and exported as types from `host.js`.
 |---|---|
 | `GET api/decisions` | `DecisionsReadResponse`: `{ ok: true, document }` or `{ ok: false, code, message }` |
 | `POST api/decisions/rule` with a `DecisionsRuleRequest` body | `DecisionsRuleResponse`: on success the document re-read from the file just written |
+| `POST api/decisions/ask` with a `DecisionsAskRequest` body | the same, the question on its item. The view makes the `requestId` and sends the same one again after a failure, so pass the body on as it is |
 | `GET api/decisions/image?path=<path as the item writes it>` | the image's bytes, or a refusal as JSON |
 
 **Refusal codes are an open set.** A Tower may answer a code your host does not know; show its

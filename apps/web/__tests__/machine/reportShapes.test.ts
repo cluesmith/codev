@@ -38,9 +38,16 @@ const fullDecisions = () => decisionsReport([
       qa: [
         { kind: 'asked', time: '11:02', markdown: 'Why B?', answered: true },
         { kind: 'answer', name: 'main', time: '11:05', markdown: 'Cheaper.' },
+        // What a Tower that takes questions (Spec 2209) adds.
+        {
+          kind: 'asked', number: 1, time: '2026-12-11 02:05 UTC', instant: '2026-12-11T02:05:11.000Z', markdown: 'And C?',
+          to: 'main', answered: true, delivery: 'held', deliveryReason: 'main is not running',
+        },
+        { kind: 'answer', name: 'main', number: 1, time: '2026-12-11 02:12 UTC', instant: '2026-12-11T02:12:00.000Z', markdown: 'No.' },
       ],
+      questionTo: 'main',
     }),
-    item('main-2', { stamp: null, currentRuling: 'approve', writable: false }),
+    item('main-2', { stamp: null, currentRuling: 'approve', writable: false, questionTo: null }),
     item('main-3', {
       stamp: { raw: '9:00 PST?', instant: null, unconvertedReason: 'unknown-zone' },
       problems: ['your-word-missing'],
@@ -112,6 +119,10 @@ describe('the decisions read', () => {
     ['a question with no answered flag', ['workspaces', 0, 'open', 'items', 0, 'qa', 0, 'answered'], 'yes'],
     ['an answer with no name', ['workspaces', 0, 'open', 'items', 0, 'qa', 1, 'name'], null],
     ['an answer with no time', ['workspaces', 0, 'open', 'items', 0, 'qa', 1, 'time'], 5],
+    ['a question whose number is not one', ['workspaces', 0, 'open', 'items', 0, 'qa', 2, 'number'], '1'],
+    ['a question whose instant is not text', ['workspaces', 0, 'open', 'items', 0, 'qa', 2, 'instant'], 5],
+    ['a question whose reason is not text', ['workspaces', 0, 'open', 'items', 0, 'qa', 2, 'deliveryReason'], { code: 'busy' }],
+    ['an item whose questions go to no name', ['workspaces', 0, 'open', 'items', 0, 'questionTo'], 5],
     ['an item problem of no known kind', ['workspaces', 0, 'open', 'items', 2, 'problems'], ['odd']],
     ['an unconverted stamp with no known reason', ['workspaces', 0, 'open', 'items', 2, 'stamp', 'unconvertedReason'], 'late'],
     ['a time-only flag that is not true', ['workspaces', 0, 'open', 'items', 3, 'stamp', 'timeOnly'], false],

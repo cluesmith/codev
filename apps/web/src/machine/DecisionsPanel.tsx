@@ -162,6 +162,8 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
 }) {
   const bodyId = useId();
   const ref = decisionRef(row);
+  // An open row shows its questions themselves.
+  const asked = expanded ? null : row.asked;
   const dashboard = decisionDashboardTarget({ workspacePath: row.workspacePath, workspaceName: row.workspaceName, itemId: row.item.id });
   return (
     <li className="codev-machine-decision" data-row-key={row.key} data-expanded={expanded ? 'true' : undefined}>
@@ -180,10 +182,11 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
           <a className="codev-machine-decision__ref" href={dashboard.href} {...NEW_TAB} title={dashboard.label}>{ref}</a>
           {/* The question opens the row too, for a pointer; the button before it is the control. */}
           <span className="codev-machine-decision__question" onClick={onToggle}>{row.item.question}</span>
-          {(row.recommendation || row.age) && (
+          {(row.recommendation || row.age || asked) && (
             <span className="codev-machine-decision__meta">
               {row.recommendation && <span className="codev-machine-muted codev-machine-nowrap">{row.recommendation}</span>}
               {row.age && <span className="codev-machine-muted codev-machine-nowrap">{row.age}</span>}
+              {asked && <span className={asked === 'answered' ? 'codev-machine-decision__answered' : 'codev-machine-muted'}>{asked}</span>}
             </span>
           )}
         </div>

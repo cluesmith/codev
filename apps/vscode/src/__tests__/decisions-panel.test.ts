@@ -116,6 +116,7 @@ function fakeBridge() {
   return {
     read: vi.fn(async () => ({ kind: 'document' as const, document: DOC })),
     rule: vi.fn(async () => ({ kind: 'document' as const, document: DOC })),
+    ask: vi.fn(async () => ({ kind: 'document' as const, document: DOC })),
     image: vi.fn(async () => ({ kind: 'image' as const, bytes: new Uint8Array([1, 2, 3]), contentType: 'image/png' })),
   };
 }
@@ -241,20 +242,23 @@ describe('visibility: the poll runs only while the panel is on screen', () => {
 });
 
 describe('requests from the webview', () => {
-  it('answers a read, a ruling and an image once each, echoing the request id', async () => {
+  it('answers a read, a ruling, a question and an image once each, echoing the request id', async () => {
     const { manager, bridge } = setup();
     manager.show();
     const panel = panels[0];
     await panel.send({ type: 'decisions/read', requestId: 4 });
     await panel.send({ type: 'decisions/rule', requestId: 5, request: { id: 'D-1', fingerprint: 'f', word: 'ship', extra: 'dropped' } });
     await panel.send({ type: 'decisions/image', requestId: 6, path: 'shots/a.png' });
+    await panel.send({ type: 'decisions/ask', requestId: 7, request: { id: 'D-1', question: 'Why?', requestId: 'r1', extra: 'dropped' } });
     expect(bridge.read).toHaveBeenCalledTimes(1);
     expect(bridge.rule).toHaveBeenCalledWith({ id: 'D-1', fingerprint: 'f', word: 'ship' });
     expect(bridge.image).toHaveBeenCalledWith('shots/a.png');
+    expect(bridge.ask).toHaveBeenCalledWith({ id: 'D-1', question: 'Why?', requestId: 'r1' });
     expect(panel.posted).toEqual([
       { type: 'decisions/read-result', requestId: 4, result: { kind: 'document', document: DOC } },
       { type: 'decisions/rule-result', requestId: 5, result: { kind: 'document', document: DOC } },
       { type: 'decisions/image-result', requestId: 6, result: { kind: 'image', bytes: new Uint8Array([1, 2, 3]), contentType: 'image/png' } },
+      { type: 'decisions/ask-result', requestId: 7, result: { kind: 'document', document: DOC } },
     ]);
   });
 
@@ -262,14 +266,15 @@ describe('requests from the webview', () => {
     const { manager, bridge, log } = setup();
     manager.show();
     for (const bad of [null, 'read', { type: 'decisions/read' }, { type: 'decisions/rule', requestId: 1, request: { id: '' } },
-      { type: 'decisions/image', requestId: 1, path: '' }, { type: 'decisions/delete', requestId: 1 }]) {
+      { type: 'decisions/ask', requestId: 1, request: { id: 'D-1' } }, { type: 'decisions/image', requestId: 1, path: '' }, { type: 'decisions/delete', requestId: 1 }]) {
       await panels[0].send(bad);
     }
     expect(bridge.read).not.toHaveBeenCalled();
     expect(bridge.rule).not.toHaveBeenCalled();
     expect(bridge.image).not.toHaveBeenCalled();
     expect(panels[0].posted).toEqual([]);
-    expect(log).toHaveBeenCalledTimes(6);
+    expect(bridge.ask).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledTimes(7);
   });
 
   it('opens http(s) links in the browser and refuses every other scheme', async () => {
@@ -355,13 +360,14 @@ describe('the Tower key, URL and port never reach the webview (scenario 22, stat
   const KEY = 'tower-key-1963-do-not-leak';
   const PORT = 18764;
 
-  it('across a read, a refusal, a ruling, an image and the document itself', async () => {
+  it('across a read, a refusal, a ruling, an image, a question and the document itself', async () => {
     const requests: Array<{ url: string; headers: Record<string, string> }> = [];
     const answers = [
       { status: 200, json: { ok: true, document: DOC } },
       { status: 409, json: { ok: false, code: 'item-changed', message: 'D-1 changed; nothing was written.' } },
       { status: 200, bytes: new Uint8Array([0x89, 0x50]), type: 'image/png' },
       { status: 404, json: { ok: false, code: 'not-found', message: 'There is no image at b.png.' } },
+      { status: 200, json: { ok: true, document: DOC } },
     ];
     const fetchFn = vi.fn(async (url: string, init: RequestInit) => {
       requests.push({ url, headers: init.headers as Record<string, string> });
@@ -387,16 +393,17 @@ describe('the Tower key, URL and port never reach the webview (scenario 22, stat
     await panel.send({ type: 'decisions/rule', requestId: 1, request: { id: 'D-1', fingerprint: 'f', word: 'ship' } });
     await panel.send({ type: 'decisions/image', requestId: 2, path: 'a.png' });
     await panel.send({ type: 'decisions/image', requestId: 3, path: 'b.png' });
+    await panel.send({ type: 'decisions/ask', requestId: 4, request: { id: 'D-1', question: 'Why?', requestId: 'r1' } });
 
     // The host did make keyed requests to Tower's port...
-    expect(requests).toHaveLength(4);
+    expect(requests).toHaveLength(5);
     for (const request of requests) {
       expect(request.url.startsWith(`http://localhost:${PORT}/workspace/`)).toBe(true);
       expect(request.headers['codev-tower-key']).toBe(KEY);
     }
     // ...and none of it reached the webview, in any message or in the document.
     expect(panel.posted.map(m => (m as { type: string }).type)).toEqual([
-      'visibility', 'decisions/read-result', 'decisions/rule-result', 'decisions/image-result', 'decisions/image-result',
+      'visibility', 'decisions/read-result', 'decisions/rule-result', 'decisions/image-result', 'decisions/image-result', 'decisions/ask-result',
     ]);
     const everything = JSON.stringify(panel.posted, (_k, v) => (v instanceof Uint8Array ? [...v] : v)) + panel.webview.html;
     for (const secret of [KEY, 'codev-tower-key', `localhost:${PORT}`, String(PORT), '/workspace/']) {

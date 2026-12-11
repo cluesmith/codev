@@ -234,9 +234,9 @@ describe('DecisionsView card content', () => {
     const thread = within(card('Q')).getByRole('list', { name: 'Questions and answers' });
     const entries = within(thread).getAllByRole('listitem');
     expect(entries.map(e => e.querySelector('.decisions-thread-label')?.textContent)).toEqual([
-      'You asked6:07 am',
-      "Onboarding's answer6:09 am",
-      'You asked6:20 am',
+      'You asked·6:07 am',
+      "Onboarding's answer·6:09 am",
+      'You asked·6:20 am',
     ]);
     expect(within(entries[1]).getByText('not').tagName).toBe('STRONG');
     expect(within(entries[0]).queryByText('Awaiting an answer')).not.toBeInTheDocument();
