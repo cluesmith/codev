@@ -77,3 +77,19 @@ three CLI commands. At the top of BUGFIX's guideline, but the fix is prescribed 
   real `afx send`, `inbox`, `status` and `machine agents`: the old words before the threshold, the
   panel words on each after it, the held message delivered by itself once the stand-in drew its
   input row, and the words gone. Nothing left running.
+
+## Architect's integration review: REQUEST_CHANGES (2026-12-11)
+
+- The finding holds: both picker captures in the gate's fixtures have a selected row that begins
+  with the marker's glyph, so the gate reads them `no-region-end`, and the fix answered only
+  `no-composer-marker`. My invented Claude picker had no such row, which hid it. (`codex-picker` is
+  a real capture; the fixtures' README says `claude-picker` is modelled on it.)
+- Ruling: change what the words claim. Tower cannot tell a panel from a picker, a changed look or an
+  app that exited to a shell, so the words must be true of all four.
+- Built: the detector (`showsAppWithoutInputRow`) is gone, and `render-gate.ts` is as on main. The
+  fact is now only "unverified for 10 passes in a row, for either reason, and unverified now"
+  (`noInputBoxFor`). Every name that said "panel open" says "no input box".
+- "Esc *usually* closes it": on some dialogs Esc cancels or exits, so the plain claim was not true
+  of all of them.
+- Consequence: a real change of look is now worded this way too, on every surface, where it was
+  "likely drifted" in the log alone; and it is raised for an idle app as well.
