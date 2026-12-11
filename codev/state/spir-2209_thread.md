@@ -23,3 +23,15 @@ Codex and Claude both asked for changes; all text-level, nearly all taken. The o
 design: a question is quoted line by line in the message so it cannot forge the message's frame; the
 hub's `QUESTION <id>:` notice keeps its form; the kind filter is cut (the groups do it); the claim
 that builders cannot answer is narrowed, since Tower cannot verify who sent an answer.
+
+## 2026-12-11 · spec approved; plan drafted
+
+The owner approved the spec in the Decisions tab (main-228), with all five recommended choices. Six
+steps; step 2 is the first that works end to end on a phone. Found while planning:
+
+- The decisions document's `version` is also the paging key for another Tower's read, so that read
+  keeps the plain parse; the threads are laid over only what the pages get.
+- `afx workspace remove` must remove threads too, or a new workspace at the same path shows old ones.
+- A test requires database step numbers to run without a gap, so ours is the next free on main.
+- The Tower page refuses a whole list holding a problem code it does not know, so an unknown kind
+  travels as `kind: 'unknown'`, not a new code.
