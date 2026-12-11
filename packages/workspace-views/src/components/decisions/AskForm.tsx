@@ -19,23 +19,27 @@ function noRecipientText(item: DecisionItem): string {
 }
 
 /**
- * The question box's height as its text needs (architect, 2026-12-11): one row when empty, so a card
- * on a phone is no taller than it must be, and growing as the owner types. Measured rather than left
- * to `field-sizing`, which not every phone's browser has.
+ * The question box's height as what it shows needs (architect, 2026-12-11): one row when empty, so a
+ * card on a phone is no taller than it must be, and growing as the owner types. Measured rather than
+ * left to `field-sizing`, which not every phone's browser has.
+ *
+ * Empty, it is as tall as its placeholder: one row wherever the hint fits on a line, and two rather
+ * than a hint cut off where a wider font wraps it (Chrome counts a placeholder's lines in
+ * `scrollHeight`). Measured again when the window's width changes, which changes the wrapping.
  */
 function useFitHeight(text: string, shown: boolean) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
-    // Empty, it is one row (`rows={1}`): its measured height would count the placeholder's wrapped lines.
-    if (text === '') {
-      box.style.removeProperty('height');
-      return;
-    }
-    box.style.height = 'auto';
-    const borders = box.offsetHeight - box.clientHeight;
-    box.style.height = `${box.scrollHeight + borders}px`;
+    const fit = (): void => {
+      box.style.height = 'auto';
+      const borders = box.offsetHeight - box.clientHeight;
+      box.style.height = `${box.scrollHeight + borders}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
   }, [text, shown]);
   return ref;
 }

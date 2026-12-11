@@ -174,6 +174,16 @@ run after this document.
 - **Concern**: A `**Kind:**` line with no kind is shown as an empty kind. → **Addressed**: the
   card and the lint say the line names no kind.
 
+### After round 1: the browser workflow
+
+`dashboard-e2e.yml`, dispatched on the branch, failed one test. On Linux Chromium, whose default
+font is wider, the empty Ask box's hint wrapped and was cut off in a one-row box. The empty box is
+now measured like a full one: one row wherever the hint fits (the Mac, phones' system fonts), two
+rather than a cut-off hint elsewhere. It is measured again when the window's width changes. The test
+now checks the one-row height only where the hint fits, and a new test widens the letters to force
+the wrap on any machine. Putting the old sizing back failed the new test at the assertion CI failed
+on.
+
 ## Lessons Learned
 
 ### What Went Well
@@ -198,7 +208,8 @@ run after this document.
 - **A strict reader on the Tower page.** It refuses a whole list holding a problem code it does
   not know, so an unknown kind travels as `kind: 'unknown'`, not as a new code.
 - **Chrome's textarea measurement.** An empty auto-growing box measured two rows because the
-  placeholder wrapped. Found in the first browser run.
+  placeholder wrapped. Found in the first browser run. The fix (keep an empty box one row) then
+  cut the hint off on Linux's wider font, which only the dispatched browser workflow showed.
 - **Load.** Several unrelated tests timed out under load during porch's full runs and passed alone
   (Flaky Tests below). Each full run took 8–9 minutes at a load of 15–50.
 

@@ -185,6 +185,19 @@ function threadEntries(scope: Locator): Locator {
   return scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
 }
 
+/** Whether a text box's placeholder fits on one line of the box, in the font the page gave it. */
+async function placeholderFitsOneLine(box: Locator): Promise<boolean> {
+  return box.evaluate((el) => {
+    const textarea = el as HTMLTextAreaElement;
+    const style = getComputedStyle(textarea);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = style.font;
+    context.letterSpacing = style.letterSpacing;
+    const room = textarea.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return context.measureText(textarea.placeholder).width <= room;
+  });
+}
+
 /** Whether anything on the page is wider than the screen. */
 async function scrollsSideways(page: Page): Promise<boolean> {
   return page.evaluate(() => [document.scrollingElement!, document.querySelector('.decisions-content')!].some((el) => el.scrollWidth > el.clientWidth));
@@ -442,9 +455,10 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
       const height = () => box.evaluate((el) => el.getBoundingClientRect().height);
       const lineHeight = await box.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.2);
       const empty = await height();
-      // One line and the box's padding and borders, and its placeholder needs no more.
-      expect(empty).toBeLessThan(1.5 * lineHeight + 16);
+      // The whole placeholder shows, never cut off, and where it fits on one line (this machine's
+      // fonts decide) the box is one line and its padding and borders.
       expect(await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+      if (await placeholderFitsOneLine(box)) expect(empty).toBeLessThan(1.5 * lineHeight + 16);
       expect(await height()).toBeLessThan(await comment(main).evaluate((el) => el.getBoundingClientRect().height));
 
       await box.fill('One.\nTwo.\nThree.\nFour.');
@@ -455,6 +469,22 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
 
       await box.fill('');
       expect(await height()).toBe(empty);
+    });
+  });
+
+  test('on a phone, an empty Ask box whose hint wraps grows to show it whole (Spec 2209)', async ({ page, request }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await withArchitect(request, async (ws) => {
+      await openDecisions(page, ws);
+      const box = card(page, QUESTION.main).getByRole('textbox', { name: 'Ask main' });
+      // Wider letters than any phone's, standing in for a font that wraps the hint (Linux CI's
+      // does). The box is measured again when the window's width changes.
+      await page.addStyleTag({ content: '.decisions-ask-box { letter-spacing: 4px; }' });
+      await page.setViewportSize({ width: 391, height: 844 });
+      expect(await placeholderFitsOneLine(box)).toBe(false);
+      const lineHeight = await box.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.2);
+      await expect.poll(() => box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+      expect(await box.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(1.5 * lineHeight);
     });
   });
 

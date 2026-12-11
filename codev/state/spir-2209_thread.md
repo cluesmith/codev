@@ -344,3 +344,25 @@ whichever PR reaches main second takes 31.
 - **The review document:** each criterion with the test that decides it, the deviations, both
   consultation rounds, and five lessons routed to the cold archive. Two gaps are named there: the VS
   Code cockpit harness was not run, and #1970 can close with this PR.
+
+## 2026-12-11 · PR #2233, round 1, and a browser failure on Linux
+
+Codex and Claude both asked for changes:
+- **Codex:** run the VS Code cockpit harness. Not run: its default mode downloads a VS Code server,
+  which needs the owner's word, and its checks do not ask a question yet. It goes to the architect
+  with the gate.
+- **Claude:** the harness still expected the Work heading "Needs Attention". Fixed, with two of its
+  notes: the message size is measured at the widest question number, and an empty `**Kind:**` line
+  says so on the card and in the lint. Two notes rebutted, two named as follow-ups (rebuttal file
+  `2209-review-iter1-rebuttals.md`).
+
+Every PR check passed, and so did Windows with the full suites (run 48861772709). The dispatched
+browser workflow (run 48861767993) failed one test: on Linux Chromium the empty Ask box's hint wraps
+and was cut off in a one-row box. An empty box is now as tall as its hint (one row wherever it fits),
+measured again when the width changes. A new test forces the wrap with wider letters, and failed on
+the old sizing at the assertion CI failed on. On scratch Towers, after a build:
+- the Attention tab suite: 52 passed;
+- `spec-2045-machine-view`: 32 passed, 4 skipped (screenshots);
+- workspace-views: 355 passed.
+
+No processes were left over.
