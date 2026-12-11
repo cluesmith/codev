@@ -7,8 +7,9 @@
  * (entries in the record, the agent's state, a live card, a dropped stream), never how.
  */
 
-import type { Browser, Locator, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import type { ConversationEntry, ConversationLiveEvent, ConversationStateEvent } from '@cluesmith/codev-types';
+import { pagePlace, STORAGE_PREFIX, tabKey } from '../../src/conversation/storage.js';
 
 /** The page's size, and whether it is used by touch (a phone). Set when the driver starts. */
 export interface Viewport {
@@ -92,6 +93,25 @@ export interface PaneTab {
   pane: 'left' | 'right';
   /** What a Claude Code agent's record holds. */
   entries?: readonly ConversationEntry[];
+  /** This device's person flipped the tab to its conversation before the page opened. */
+  flipped?: boolean;
+}
+
+/**
+ * A device whose person flipped these tabs (the dashboard's ids) to their conversations before the
+ * page at `url` opens: a tab shows its terminal until it is flipped (Issue #2226). What the person
+ * flips after that stands.
+ */
+export async function rememberFlipped(context: BrowserContext, url: string, tabIds: readonly string[]): Promise<void> {
+  if (tabIds.length === 0) return;
+  const { towerPath, workspace } = pagePlace(new URL(url).pathname);
+  await context.addInitScript(keys => {
+    try {
+      for (const key of keys) if (window.localStorage.getItem(key) === null) window.localStorage.setItem(key, 'conversation');
+    } catch {
+      // A page with no storage of its own (about:blank): nothing to remember there.
+    }
+  }, tabIds.map(id => STORAGE_PREFIX + tabKey(towerPath, workspace, id)));
 }
 
 /** Where the dashboard is served from: a Tower path (a Codev Cloud `/t/<name>`) and a workspace. */

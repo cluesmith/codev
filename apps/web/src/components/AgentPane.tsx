@@ -1,6 +1,6 @@
 /**
  * An architect's or builder's tab (Spec 2136, R2.1, R2.4–R2.7): its terminal, and for a Claude Code
- * agent while the setting is on, the conversation view as an overlay over the whole terminal area (the
+ * agent whose tab the person has flipped (Issue #2226), the conversation view as an overlay over the whole terminal area (the
  * terminal and, on a phone, its virtual keys). The terminal stays mounted and connected under the view,
  * so switching either way is immediate (R2.6). Under the view it is a window nobody sees, which imposes
  * no size on the agent's terminal; shown, it says once what it fits, and Tower applies that unless
@@ -13,7 +13,9 @@
  * mounted while the setting is on, so it keeps its scroll position.
  *
  * Every agent tab renders through this component, whatever its harness, so the terminal is never
- * remounted when Tower's identification of it arrives or changes; only a `claude` tab gets the control.
+ * remounted when Tower's identification of it arrives or changes; only a `claude` tab gets the
+ * Conversation control, the one icon that flips the tab (Issue #2226). It lies over both views, in one
+ * place, at the right end of the terminal's own controls.
  *
  * A session the view cannot read (R11.2) hands the tab to its terminal with a banner over the
  * terminal's top saying why, and "Try the conversation view again" (R10.6).
@@ -67,6 +69,12 @@ export function AgentPane({
     writeTabMode(place.towerPath, place.workspace, tabId, next);
   }, [place, tabId]);
 
+  // Turned off for every agent, every tab is its terminal again: the flip that turns it back on, on one
+  // tab, then changes no other (Issue #2226).
+  useEffect(() => {
+    if (setting.value === 'off' && mode === 'conversation') setMode('terminal');
+  }, [setting.value, mode, setMode]);
+
   // Handed back to the terminal by the view (not offered, or a record it cannot read); asked again when
   // the setting, the harness or the terminal changes, or the person asks.
   const [handedBack, setHandedBack] = useState<HandedBack | null>(null);
@@ -85,8 +93,14 @@ export function AgentPane({
     setHandedBack(null);
     setBannerShown(false);
   }, []);
+  // Asking for the conversation asks again for one the view handed back.
+  const switchTo = useCallback((next: TabMode) => {
+    if (next === 'conversation') tryAgain();
+    setMode(next);
+  }, [setMode, tryAgain]);
 
   const claude = harness === 'claude';
+  const control = claude && setting.status !== 'loading';
   const offered = claude && setting.value === 'on' && handedBack === null;
   const conversation = offered && mode === 'conversation';
   // R2.6 as amended at review (2026-12-10): a terminal the view covers imposes no size, and nor does
@@ -104,14 +118,11 @@ export function AgentPane({
     else if (!offered) setWanted(false);
   }, [conversation, offered]);
 
-  const turnOff = useMemo(() => ({
-    run: () => void setting.set('off'),
-    writing: setting.writing,
-    error: setting.error,
-  }), [setting]);
-
   return (
-    <div className="agent-pane" data-mode={conversation ? 'conversation' : 'terminal'}>
+    <div className={`agent-pane${control ? ' agent-pane-with-control' : ''}`} data-mode={conversation ? 'conversation' : 'terminal'}>
+      {control && (
+        <ConversationControl setting={setting} mode={mode} showing={conversation} onSwitch={switchTo} handedBack={handedBack} />
+      )}
       <div className={`agent-pane-terminal${conversation ? ' agent-pane-terminal-covered' : ''}`} inert={conversation}>
         <Terminal
           wsPath={wsPath}
@@ -121,15 +132,6 @@ export function AgentPane({
           persistent={persistent}
           toolbarExtra={toolbarExtra}
           onPermanentClose={onPermanentClose}
-          conversationControl={claude ? (
-            <ConversationControl
-              setting={setting}
-              mode={mode}
-              onSwitch={setMode}
-              handedBack={handedBack}
-              onTryAgain={tryAgain}
-            />
-          ) : undefined}
         />
       </div>
       {claude && bannerShown && handedBack === 'misfit' && (
@@ -142,10 +144,8 @@ export function AgentPane({
               terminalId={terminalId}
               pane={pane}
               shown={active && conversation}
-              mode={mode}
-              onSwitch={setMode}
+              onSwitch={switchTo}
               onHandedBack={onHandedBack}
-              turnOff={turnOff}
             />
           </Suspense>
         </div>

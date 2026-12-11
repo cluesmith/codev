@@ -233,8 +233,7 @@ const phone: Scenario = {
     await expect(rowsOf(page, 'tool').first().locator('.cv-body')).toBeVisible();
     await expectNoSidewaysScroll(page);
 
-    await expectReachable(page.getByRole('button', { name: 'Conversation', exact: true }));
-    await expectReachable(page.getByRole('button', { name: 'Terminal', exact: true }));
+    await expectReachable(page.getByRole('button', { name: 'Conversation view', exact: true }));
     await expectReachable(card(page, 'ask').getByRole('button', { name: 'Open terminal' }));
     await expectReachable(page.locator('.cv-list > article[data-kind="live"]').getByRole('button', { name: 'Open terminal' }));
     await expectTallButtons(page);
@@ -324,7 +323,7 @@ const misfit: PaneScenario = {
   async run(driver) {
     resetFixtures();
     await driver.setSetting('on');
-    await driver.openPage([{ id: 'builder', harness: 'claude', pane: 'right', entries: [prompt('The builder is asked')] }], HERE);
+    await driver.openPage([{ id: 'builder', harness: 'claude', pane: 'right', entries: [prompt('The builder is asked')], flipped: true }], HERE);
     const tab = driver.tab('builder');
     await expectConversation(tab);
     const resizes = await settledResizes(driver, 'builder');

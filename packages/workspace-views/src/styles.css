@@ -253,10 +253,6 @@
   padding: 0 4px;
 }
 
-.builder-profile--unrecorded {
-  opacity: 0.7;
-}
-
 .builder-profile--unreadable {
   color: var(--codev-wv-status-waiting, #eab308);
 }

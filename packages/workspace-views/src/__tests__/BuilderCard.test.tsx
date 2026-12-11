@@ -300,16 +300,23 @@ describe('BuilderCard — the profile it was started on (Spec 2178 R7)', () => {
     expect(tag?.className).toBe('builder-profile');
   });
 
-  it('shows (none named) for a default naming no harness', () => {
-    renderBuilder({ builder: makeBuilder({ profile: 'default', harness: null }) });
-    expect(document.querySelector('.builder-profile')?.getAttribute('title')).toBe('Profile: default · (none named)');
+  it('tags neither a builder on the default nor an unrecorded one: the cell\'s title says it (#2226)', () => {
+    for (const [launch, title] of [
+      [{ profile: 'default', harness: null }, 'Profile: default · (none named)'],
+      [{ profile: null, harness: null, launchUnreadable: null }, 'Profile: unrecorded'],
+    ] as const) {
+      renderBuilder({ builder: makeBuilder(launch) });
+      expect(document.querySelector('.builder-profile')).toBeNull();
+      const cell = document.querySelector('.builder-col-id');
+      expect(cell?.textContent).toBe('#823');
+      expect(cell?.getAttribute('title')).toBe(title);
+      cleanup();
+    }
   });
 
-  it('marks an unrecorded builder, and one whose record could not be read', () => {
-    renderBuilder({ builder: makeBuilder({ profile: null, harness: null, launchUnreadable: null }) });
-    const unrecorded = document.querySelector('.builder-profile');
-    expect(unrecorded?.textContent).toBe('unrecorded');
-    expect(unrecorded?.className).toBe('builder-profile builder-profile--unrecorded');
+  it('marks a one-off, and a builder whose record could not be read', () => {
+    renderBuilder({ builder: makeBuilder({ profile: 'one-off', harness: 'agy', launchUnreadable: null }) });
+    expect(document.querySelector('.builder-profile')?.textContent).toBe('one-off');
     cleanup();
 
     renderBuilder({ builder: makeBuilder({ profile: null, harness: null, launchUnreadable: '/w/.builder-launch.json: not JSON' }) });

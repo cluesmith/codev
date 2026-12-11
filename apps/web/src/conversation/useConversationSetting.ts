@@ -96,7 +96,8 @@ export class ConversationSettingStore {
     try {
       const held = await this.deps.write(value);
       this.learned += 1;
-      this.update({ value: held, status: 'ready', writing: false, error: null });
+      const error = held === value ? null : `Turning the conversation view ${value}: Tower kept it ${held}`;
+      this.update({ value: held, status: 'ready', writing: false, error });
       return held === value;
     } catch (err) {
       this.update({ writing: false, error: messageOf(err) });
