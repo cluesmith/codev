@@ -137,10 +137,10 @@ import {
 } from '../utils/message-format.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeMessageToSession, writeEscapeToSession, writeStrategyForApp } from './message-write.js';
-import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, withHeldFacts } from './mailbox-wiring.js';
+import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, panelOpenFor, withHeldFacts } from './mailbox-wiring.js';
 import { keysRefusedMessage, lockedScreen, submitUnlessRecognisedScreen } from './recognised-screen.js';
 import { warnIfMailWillBeHeld } from './agent-profile.js';
-import { deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
+import { agentKey, deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
 import { deliverCronMail, CRON_SENDER, type CronDeliveryResult } from './cron-delivery.js';
 import {
   enqueue as enqueueMailbox,
@@ -3499,6 +3499,8 @@ async function handleSend(
     mailboxId: row.id,
     bodyLength,
     ...recipientNoteFor(result.workspacePath),
+    // Issue #2214: a panel or dialog open in the recipient's app, beside the verdict it explains.
+    ...(stored ? panelOpenOf(stored) : {}),
   });
 }
 
@@ -3559,6 +3561,17 @@ export function handleInboxList(res: http.ServerResponse, url: URL, workspaceOve
       ? normalizeWorkspacePath(rawWorkspace)
       : (scoped ? '' : undefined);
   const rows = listHeldMailbox(getGlobalDb(), workspace);
+  // Issue #2214: whether each recipient's app has a panel or dialog open, read once per agent.
+  const panels = new Map<string, boolean>();
+  const panelOpenOnce = (scope: MailScope, toAgent: string): boolean => {
+    const key = agentKey(scope, toAgent);
+    let open = panels.get(key);
+    if (open === undefined) {
+      open = panelOpenFor(scope, toAgent);
+      panels.set(key, open);
+    }
+    return open;
+  };
   // Annotated, not inferred: `HeldMessage` is the shared contract this route owes its
   // clients, so a projection that drifts from it (a dropped field, or a `body` slipping in)
   // fails the server build rather than only surprising the dashboard at runtime.
@@ -3580,9 +3593,20 @@ export function handleInboxList(res: http.ServerResponse, url: URL, workspaceOve
     notBefore: r.not_before,
     // Spec 1967: mail from another Tower names its sender as its header does.
     ...remoteSenderOf(r),
+    ...panelOpenOf(r, panelOpenOnce),
   }));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(projected));
+}
+
+/**
+ * Issue #2214: `{ panelOpen: true }` for a held row whose `busy:no-composer-marker` is explained by
+ * a panel or dialog open in its recipient's app (`panelOpenFor`), else nothing: added only beside
+ * the verdict it explains, and never for a row that has left `held`.
+ */
+function panelOpenOf(row: DbMailbox, panelOpen: (scope: MailScope, toAgent: string) => boolean = panelOpenFor): { panelOpen?: true } {
+  if (row.status !== 'held' || reportedMailboxReason(row) !== 'busy' || reportedMailboxDetail(row) !== 'no-composer-marker') return {};
+  return panelOpen(row.workspace_path, row.to_agent) ? { panelOpen: true } : {};
 }
 
 /**
@@ -3811,6 +3835,7 @@ function handleInboxShow(
     // Spec 1967: for mail from another Tower, its sender's full address and its owner, and when a human released it.
     ...remoteSenderOf(row),
     releasedAt: row.released_at,
+    ...panelOpenOf(row),
   });
 }
 

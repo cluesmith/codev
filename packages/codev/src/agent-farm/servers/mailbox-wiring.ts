@@ -27,6 +27,7 @@ import {
   classifyBuffer,
   composerRegionFingerprint,
   describeScreenShape,
+  showsAppWithoutInputRow,
   type GateProfile,
   type GateVerdict,
 } from './render-gate.js';
@@ -45,6 +46,7 @@ import {
   isUnverifiableVerdict,
   isUnverifiedScreen,
   noSessionHold,
+  PANEL_OPEN_WORDS,
   recognisedScreenKeys,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import { othersAtScreen, type OthersAtScreen, type ScreenPeer } from './recognised-screen.js';
@@ -254,6 +256,23 @@ export async function classifyAgentScreen(session: DeliverySession, profile: Gat
   }
   if (!isUnverifiedScreen(verdict.detail)) repaintSkipLogged.delete(session);
   return verdict;
+}
+
+/**
+ * Issue #2214: is `toAgent`'s mail held because a panel or dialog is open in its app? True when its
+ * held mail has been `no-composer-marker` for the liveness threshold of passes, and the screen
+ * copy the gate reads shows the app's own drawing with no input row
+ * ({@link showsAppWithoutInputRow}). Read live from the mirror as parsed so far, never stored, so
+ * it ends when the app draws its input row again or the hold ends. False with no session, mirror,
+ * profile or drainer, and while output is still unparsed. Tower names no panel and sends no key.
+ */
+export function panelOpenFor(scope: MailScope, toAgent: string, session?: DeliverySession | null): boolean {
+  if (drainer?.heldPastLivenessThreshold(scope, toAgent) !== true) return false;
+  const live = session === undefined ? resolveLiveSessionForAgent(scope, toAgent) : session;
+  const view = (live as PtySession | null)?.gateScreen?.peek();
+  if (!live || !view) return false;
+  const profile = resolveProfileForSession(live, { kind: agentKindOf(scope, toAgent), scope });
+  return profile !== null && showsAppWithoutInputRow(view.term, view.rows, profile);
 }
 
 /**
@@ -498,7 +517,13 @@ function noticeSupersedeKey(toAgent: string): string {
  * behaviour, and gets tested like behaviour.
  */
 export function formatOwnerNoticeBody(
-  info: HeldOwnerNoticeInfo & { workspacePath: string; session?: NoSessionFacts; othersAtScreen?: OthersAtScreen },
+  info: HeldOwnerNoticeInfo & {
+    workspacePath: string;
+    session?: NoSessionFacts;
+    othersAtScreen?: OthersAtScreen;
+    /** Issue #2214: a panel or dialog is open in the app ({@link panelOpenFor}). */
+    panelOpen?: boolean;
+  },
 ): string {
   const mins = Math.max(1, Math.round(info.ageMs / 60_000));
   const plural = info.heldCount === 1 ? 'message' : 'messages';
@@ -580,6 +605,12 @@ export function formatOwnerNoticeBody(
       `keeps touching that terminal, not the composer.`
     );
   }
+  if (info.panelOpen === true) {
+    // Issue #2214: the app shows its own drawing with no input row, so a panel or dialog of its own
+    // is open. Esc closes it, and only a person presses it: this names no command that writes to
+    // that terminal, and no interrupt, which would end the builder's turn and leave the panel open.
+    return `${head} Its screen shows the app with no input row: ${PANEL_OPEN_WORDS}. 'afx inbox' inspects the queue.`;
+  }
   if (info.reason === 'no-profile') {
     // Issue #2083: no profile matches the app, so the gate never reads its screen at all. Nothing
     // at the terminal changes that — `afx interrupt` only ends the builder's turn — so this names
@@ -608,7 +639,8 @@ export function formatOwnerNoticeBody(
 
 /**
  * Issue #2189: an overview's `heldReasons` with the facts Tower's registry holds that word each
- * hold: a `no-live-pty` entry's session facts, a `no-profile` entry's agent kind. The owner notice
+ * hold: a `no-live-pty` entry's session facts, a `no-profile` entry's agent kind, and (Issue #2214)
+ * a `busy` entry's `panelOpen` when a panel or dialog is open in its app. The owner notice
  * words the same holds from the same facts. Applied on each request, as the live agent facts are,
  * because the registry changes without the overview being rebuilt. Returns a new record and leaves
  * `heldReasons` as it was, because the overview's nested objects are shared between callers and
@@ -619,6 +651,8 @@ export function withHeldFacts(heldReasons: Record<string, HeldAgentReason>, work
     Object.entries(heldReasons).map(([key, held]): [string, HeldAgentReason] => {
       if (held.reason === 'no-live-pty') return [key, { ...held, session: noSessionFacts(workspacePath, held.agent) }];
       if (held.reason === 'no-profile') return [key, { ...held, agentKind: agentKindOf(workspacePath, held.agent) }];
+      // Issue #2214: a panel or dialog open in the app, read live as the owner notice reads it.
+      if (held.reason === 'busy' && panelOpenFor(workspacePath, held.agent)) return [key, { ...held, panelOpen: true }];
       return [key, held];
     }),
   );
@@ -784,6 +818,8 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
     workspacePath: workspace,
     session,
     othersAtScreen: othersAtStarvingScreen(workspace, info.toAgent, info.detail),
+    // Only beside the verdict the notice prints for it, so it never contradicts its own head.
+    panelOpen: info.detail === 'no-composer-marker' && panelOpenFor(workspace, info.toAgent),
   });
   supersedeMailbox(getGlobalDb(), info.workspacePath, noticeSupersedeKey(info.toAgent), {
     workspacePath: info.workspacePath,
@@ -833,7 +869,7 @@ export function machineScopeNoticeKeyPrefix(toAgent: string): string {
  * agent to run: a person answers its prompt, or starts it.
  */
 export function formatMachineManagerNoticeBody(
-  info: Pick<HeldOwnerNoticeInfo, 'reason' | 'detail' | 'streak'> & { heldCount: number; ageMs: number },
+  info: Pick<HeldOwnerNoticeInfo, 'reason' | 'detail' | 'streak'> & { heldCount: number; ageMs: number; panelOpen?: boolean },
   note: string | null,
 ): string {
   const mins = Math.max(1, Math.round(info.ageMs / 60_000));
@@ -844,6 +880,8 @@ export function formatMachineManagerNoticeBody(
     `(${formatVerdict(info.reason, info.detail)}${confirmed}).`;
   const after = 'Nothing needs resending: held messages are delivered by themselves once they can be. `afx manager status` shows its state.';
   if (note !== null) return `${head} ${note} ${after}`;
+  // Issue #2214: a panel or dialog open in its app; a person closes it (`afx manager attach`).
+  if (info.panelOpen === true) return `${head} Its screen shows the app with no input row: ${PANEL_OPEN_WORDS}. ${after}`;
   if (info.reason === 'no-profile') {
     // Issue #2083: attaching to its terminal cannot clear this; name what does, as the builder
     // owner notice does.
@@ -894,6 +932,7 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
   const now = Date.now();
   const presence = machineManagerPresence();
   const note = presence === null ? null : machineManagerHoldNote(presence.state());
+  const panelOpen = info.detail === 'no-composer-marker' && panelOpenFor(null, info.toAgent);
   let told = 0;
   let enqueued = 0;
   for (const sender of findHeldSenders(db, null, info.toAgent, now)) {
@@ -914,7 +953,7 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
       continue;
     }
     const body = formatMachineManagerNoticeBody(
-      { reason: info.reason, detail: info.detail, streak: info.streak, heldCount: sender.count, ageMs: now - sender.stuckSince },
+      { reason: info.reason, detail: info.detail, streak: info.streak, heldCount: sender.count, ageMs: now - sender.stuckSince, panelOpen },
       note,
     );
     supersedeMailbox(db, to.workspacePath, key, {
@@ -1038,12 +1077,16 @@ function broadcastEscalation(info: EscalationInfo): void {
  * body-of-message), so it is immediately visible in the dashboard's notification surface
  * without any new event type or client wiring. An idle unknown session raises nothing here —
  * its held row is still discoverable in `afx inbox`, per the metadata-only visibility model.
+ *
+ * Issue #2214: a panel or dialog open in the app ({@link panelOpenFor}) is raised whether or not
+ * the app is producing: an idle app with a panel open holds its mail until a person closes it.
  */
 function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
   const session = resolveLiveSessionForAgent(info.workspacePath, info.toAgent);
+  const panelOpen = info.detail === 'no-composer-marker' && panelOpenFor(info.workspacePath, info.toAgent, session);
   const hasRecentOutput = session != null && Date.now() - session.lastDataAt <= LIVENESS_RECENT_OUTPUT_MS;
-  if (!hasRecentOutput) return; // dormant unknown session → no loud alarm (still in `afx inbox`)
-  const warning = formatLivenessWarning(info);
+  if (!hasRecentOutput && !panelOpen) return; // dormant unknown session → no loud alarm (still in `afx inbox`)
+  const warning = formatLivenessWarning({ ...info, panelOpen });
   log('WARN', warning.log);
   mailboxBroadcaster?.({ type: 'notification', title: warning.title, body: warning.body, ...workspaceOf(info.workspacePath) });
 }
@@ -1057,10 +1100,21 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
  * has drifted, as agy 1.5.x's switch to 24-bit colour did. The warning used to say `no-profile`
  * and "unrecognized app" for both, which sent the reader looking for a missing profile when the
  * profile was there and only out of date.
+ *
+ * Issue #2214: a third case reaches it, a panel or dialog open in the app (`panelOpen`), worded as
+ * that and not as a drift. It may be raised for an idle app, so it does not claim recent output.
  */
-export function formatLivenessWarning(info: LivenessInfo): { log: string; title: string; body: string } {
+export function formatLivenessWarning(info: LivenessInfo & { panelOpen?: boolean }): { log: string; title: string; body: string } {
   const where = `${info.toAgent} @ ${scopeLabel(info.workspacePath)}`;
-  const held = `[inbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks with recent output — `;
+  const checks = `[inbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks`;
+  if (info.panelOpen === true) {
+    return {
+      log: `${checks}; its screen shows the app with no input row: ${PANEL_OPEN_WORDS}`,
+      title: 'Message held: a panel is open in the app',
+      body: `${where}: its screen shows the app with no input row: ${PANEL_OPEN_WORDS}.`,
+    };
+  }
+  const held = `${checks} with recent output — `;
   if (info.reason === 'no-profile') {
     // Issue #2083: the causes are an agent started through a wrapper script, whose command names
     // no harness (its kind's harness setting fixes it), or a harness with no profile (nothing does).

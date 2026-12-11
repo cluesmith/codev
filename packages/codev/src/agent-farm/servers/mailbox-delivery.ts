@@ -1511,6 +1511,8 @@ export class MailboxDrainer {
   private readonly escalationMs: number;
   private readonly ownerNoticeMs: number;
   private readonly notCleanStreak = new Map<string, number>();
+  /** Consecutive passes held `no-composer-marker` (Issue #2214); see {@link heldPastLivenessThreshold}. */
+  private readonly noInputRowStreak = new Map<string, number>();
   // Spec 1313 round 3 (change 3): agents for which an owner starvation notice has already been
   // raised this Tower lifetime — so the notice fires ONCE per episode, not once per tick. An
   // entry is cleared when the agent's eligible held set drains (its starvation is over), which
@@ -1590,6 +1592,7 @@ export class MailboxDrainer {
     // there was NOT harmless.)
     this.verdictMemo.clear();
     this.notCleanStreak.clear();
+    this.noInputRowStreak.clear();
     this.scheduledDrains.clear();
     this.notifiedAgents.clear();
     // Issue #1473: the input re-drain timers are real pending timers, not just map entries, so
@@ -1604,6 +1607,16 @@ export class MailboxDrainer {
   /** Per-agent consecutive not-clean count (liveness telemetry; Phase 7 reads this). */
   get streaks(): ReadonlyMap<string, number> {
     return this.notCleanStreak;
+  }
+
+  /**
+   * Has this agent's mail been held `busy:no-composer-marker` for the liveness threshold, on
+   * consecutive passes (Issue #2214)? Short of it, a screen without an input row is an app caught
+   * mid-redraw. Other holds do not count towards it: a person's draft held for ten passes says
+   * nothing about the one torn frame after it.
+   */
+  heldPastLivenessThreshold(scope: MailScope, toAgent: string): boolean {
+    return (this.noInputRowStreak.get(agentKey(scope, toAgent)) ?? 0) >= LIVENESS_STREAK_THRESHOLD;
   }
 
   /** Agents with a pending input re-drain timer (Issue #1473; test/observability). */
@@ -1745,6 +1758,10 @@ export class MailboxDrainer {
       // otherwise leak for the life of the process. Bounds the memo to |held agents|.
       for (const key of this.verdictMemo.keys()) {
         if (!agents.has(key)) this.verdictMemo.delete(key);
+      }
+      // As is the panel streak (Issue #2214): mail dismissed unread leaves no pass to clear it.
+      for (const key of this.noInputRowStreak.keys()) {
+        if (!agents.has(key)) this.noInputRowStreak.delete(key);
       }
       for (const [key, { workspacePath, toAgent }] of agents) {
         if (this.generation !== gen) return; // stop() ran mid-tick → bail before more work
@@ -1898,10 +1915,15 @@ export class MailboxDrainer {
   private recordStreak(key: string, outcome: DeliveryOutcome): void {
     if (outcome.delivered.length > 0 || outcome.reason === null) {
       this.notCleanStreak.delete(key);
+      this.noInputRowStreak.delete(key);
       return;
     }
-    const next = (this.notCleanStreak.get(key) ?? 0) + 1;
-    this.notCleanStreak.set(key, next);
+    const notClean = (this.notCleanStreak.get(key) ?? 0) + 1;
+    this.notCleanStreak.set(key, notClean);
+    const noInputRow = outcome.reason === 'busy' && outcome.detail === 'no-composer-marker';
+    const next = noInputRow ? (this.noInputRowStreak.get(key) ?? 0) + 1 : notClean;
+    if (noInputRow) this.noInputRowStreak.set(key, next);
+    else this.noInputRowStreak.delete(key);
     // Liveness telemetry (Spec 1313, Phase 7 — spec line 91; extended in the render-gate
     // hardening): a sustained streak that the gate CANNOT verify means the mail will
     // NEVER deliver on its own — surface it instead of holding silently. Two such classes:
@@ -1912,6 +1934,8 @@ export class MailboxDrainer {
     //     composer; this is the liveness net that replaced the removed over-ceiling hold).
     // Scoped to those on purpose: a `busy`/`user-text` streak is a human legitimately at the
     // line (Constraint 1 — must not false-alarm), and `no-live-pty` is no session at all.
+    // A `no-composer-marker` hold counts its own passes (Issue #2214), so a panel opened under a
+    // message already held on a draft is reported too.
     // Reported once at the crossing (not per tick); the threshold filters transient boot/
     // relaunch screens. The pure module only reports the crossing — the live binding
     // ({@link DeliveryPorts.onLiveness}) applies the spec's "with recent output" gate and

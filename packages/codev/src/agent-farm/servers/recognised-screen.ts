@@ -14,9 +14,11 @@
 import type { ServedAgentState } from '@cluesmith/codev-types';
 import {
   isRecognisedScreen,
+  panelOpenScreenWords,
   recognisedScreenKeys,
   recognisedScreenWords,
   type RecognisedScreenDetail,
+  type PANEL_OPEN_SCREEN,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import type { PtySession } from '../../terminal/pty-session.js';
 import type { ScreenView } from '../../terminal/session-screen.js';
@@ -111,6 +113,12 @@ export async function submitUnlessRecognisedScreen(
 }
 
 /**
+ * A screen an agent is served as waiting at: one only a person answers, or (Issue #2214) a panel or
+ * dialog open in its app while its mail is held for it, which a person closes.
+ */
+export type ServedScreen = RecognisedScreenDetail | typeof PANEL_OPEN_SCREEN;
+
+/**
  * The served state of an agent whose screen shows `detail`: `needs-input`, with the screen's words
  * as a `dialog` detail, since `drawnAt`: the session's last output, which a screen waiting for a
  * person is (its draw), or now when unknown. Unchanged when it shows none, and for a dead agent,
@@ -118,7 +126,7 @@ export async function submitUnlessRecognisedScreen(
  */
 export function withRecognisedScreen(
   served: ServedAgentState | null,
-  detail: RecognisedScreenDetail | null,
+  detail: ServedScreen | null,
   drawnAt: number = Date.now(),
 ): ServedAgentState | null {
   if (detail === null || served?.state === 'dead') return served;
@@ -131,7 +139,7 @@ export function withRecognisedScreen(
     activityAt: served?.activityAt ?? null,
     backgroundWork: served?.backgroundWork ?? false,
     // Issue #2191: `screen` is the id a read from another Tower carries in place of the words.
-    needsInput: { kind: 'dialog', summary: recognisedScreenWords(detail) ?? undefined, screen: detail },
+    needsInput: { kind: 'dialog', summary: recognisedScreenWords(detail) ?? panelOpenScreenWords(detail) ?? undefined, screen: detail },
   };
 }
 

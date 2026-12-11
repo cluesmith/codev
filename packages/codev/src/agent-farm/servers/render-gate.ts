@@ -617,6 +617,27 @@ export function recognisedScreenDetail(term: HeadlessTerminal, rows: number, app
   return dialog === null ? null : dialogGateDetail(dialog);
 }
 
+/**
+ * Issue #2214: does the screen show the app's own drawing with no input row on it? True when the
+ * gate finds no composer marker, the screen is no recognised screen, the viewport is not blank,
+ * and no row is where an input row would be: no row carries this profile's marker text on the
+ * cursor row (for a profile anchored on it) or anywhere (for one that is not). That is what an
+ * app shows while a panel or dialog of its own replaces its input row (#2199's masked record of
+ * agy's task list). A marker row on the cursor row that fails only the marker's colour or weight
+ * is an input row the profile no longer reads (agy 1.5's re-theme, #2015), so it is not this.
+ * Names no panel: no panel is recognised by its look.
+ */
+export function showsAppWithoutInputRow(term: HeadlessTerminal, rows: number, profile: GateProfile): boolean {
+  const located = locateComposerRegion(term, rows, profile);
+  if (isLocated(located) || located.detail !== 'no-composer-marker') return false;
+  if (recognisedScreenDetail(term, rows, profile.app) !== null) return false;
+  const lines = screenLines(term, rows);
+  if (lines.every((line) => line.trim() === '')) return false;
+  const buf = term.buffer.active;
+  const cursorRow = buf.baseY + buf.cursorY - buf.viewportY;
+  return !lines.some((line, i) => profile.markerPattern.test(line) && (!profile.markerRequiresCursorRow || i === cursorRow));
+}
+
 /** How many rows, up from the bottom of the viewport, {@link describeScreenShape} describes. */
 export const SHAPE_ROWS = 12;
 

@@ -1687,6 +1687,11 @@ export class TowerClient {
      * or failed. The hold's `reason` is unchanged. Absent otherwise, and from older Towers.
      */
     recipientNote?: string;
+    /**
+     * Issue #2214: on a `busy:no-composer-marker` hold, true when a panel or dialog is open in the
+     * recipient's app (the sdk's `PANEL_OPEN_WORDS`). Absent otherwise, and from older Towers.
+     */
+    panelOpen?: true;
   }> {
     const body = JSON.stringify({
       to,
@@ -1731,6 +1736,7 @@ export class TowerClient {
       unverifiedCause?: 'no-echo' | 'input-raced';
       remote?: RemoteSendAnswer;
       recipientNote?: string;
+      panelOpen?: boolean;
     }>(
       '/api/send',
       { method: 'POST', body },
@@ -1769,6 +1775,7 @@ export class TowerClient {
       verified: result.data!.verified,
       unverifiedCause: result.data!.unverifiedCause,
       ...(typeof result.data!.recipientNote === 'string' ? { recipientNote: result.data!.recipientNote } : {}),
+      ...(result.data!.panelOpen === true ? { panelOpen: true as const } : {}),
       ...(remote === undefined ? {} : { remote }),
     };
   }
