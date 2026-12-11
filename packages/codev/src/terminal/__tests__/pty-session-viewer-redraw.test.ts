@@ -1,0 +1,282 @@
+/**
+ * Issue #2210 on a real PtySession: a window's redraw (Refresh, or a window opening on a picture that
+ * cannot be the app's) clears what the screen shows into the scrollback just before the app draws in
+ * place again, in Tower's screen copy and every window alike; it never runs while a person types, nor
+ * twice within a few seconds; and a screen Tower rebuilt from a replay is known as one until the app
+ * has drawn at a new size.
+ */
+
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { EventEmitter } from 'node:events';
+import os from 'node:os';
+import {
+  PtySession,
+  REPAINT_NUDGE_TIMING,
+  VIEWER_REDRAW_GAP_MS,
+  VIEWER_REDRAW_INPUT_PAUSE_MS,
+  drawsInPlace,
+  type RepaintNudgeTiming,
+} from '../pty-session.js';
+import type { IShellperClient } from '../shellper-client.js';
+import { SessionScreen } from '../session-screen.js';
+
+const FAST: RepaintNudgeTiming = { firstOutputMs: 60, quietMs: 15, maxMs: 400, restoreRetryMs: [10, 10, 10] };
+
+interface FakeClient extends IShellperClient {
+  resizeCalls: string[];
+  /** The app's answer to each resize that changes its size, written on a later tick. */
+  answer: ((cols: number, rows: number) => string) | null;
+}
+
+function makeClient(cols: number, rows: number): FakeClient {
+  const client = new EventEmitter() as unknown as FakeClient;
+  client.resizeCalls = [];
+  client.answer = null;
+  Object.defineProperty(client, 'lastDataAt', { get: () => 0 });
+  Object.defineProperty(client, 'connected', { get: () => true });
+  Object.defineProperty(client, 'welcomeCols', { get: () => cols });
+  Object.defineProperty(client, 'welcomeRows', { get: () => rows });
+  client.write = () => true;
+  client.resize = (c: number, r: number) => {
+    client.resizeCalls.push(`${c}x${r}`);
+    const answer = client.answer;
+    if (answer) setTimeout(() => client.emit('data', Buffer.from(answer(c, r))), 5);
+    return true;
+  };
+  return client;
+}
+
+function makeSession(cols = 40, rows = 6, clock?: () => number): PtySession {
+  return new PtySession({
+    id: 'sess-redraw', command: '', args: [], cols, rows, clock,
+    cwd: os.tmpdir(), env: {}, label: 'test', logDir: os.tmpdir(), diskLogEnabled: false,
+  });
+}
+
+/** A session Tower launched, with a window attached; `seen` is everything the window was sent. */
+function launched(cols = 40, rows = 6, clock?: () => number): { session: PtySession; client: FakeClient; seen: () => string } {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  const session = makeSession(cols, rows, clock);
+  const client = makeClient(cols, rows);
+  session.attachShellper(client, Buffer.alloc(0), 1);
+  let sent = '';
+  session.addClient({ send: (data) => { sent += String(data); } });
+  return { session, client, seen: () => sent };
+}
+
+/** The screen copy's rows: the scrollback, then the screen. */
+async function screenOf(session: PtySession): Promise<{ scrollback: string[]; screen: string[] }> {
+  const { term } = await session.gateScreen!.read();
+  const buffer = term.buffer.active;
+  const line = (i: number) => buffer.getLine(i)?.translateToString(true) ?? '';
+  return {
+    scrollback: Array.from({ length: buffer.baseY }, (_, i) => line(i)),
+    screen: Array.from({ length: term.rows }, (_, i) => line(buffer.baseY + i)),
+  };
+}
+
+/**
+ * Ink's way: hide the cursor (every render), erase the lines drawn last time, bottom up, then draw the
+ * frame (newlines as the PTY sends them).
+ */
+const inkFrame = (lines: string[], drawnBefore: number) =>
+  '\x1b[?25l' + '\x1b[2K\x1b[1A'.repeat(drawnBefore - 1) + '\x1b[2K\x1b[G' + lines.join('\r\n');
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('drawsInPlace (Issue #2210)', () => {
+  it('names the output of an app drawing over what it drew before', () => {
+    expect(drawsInPlace(inkFrame(['a', 'b'], 3))).toBe(true);
+    expect(drawsInPlace('\x1b[?2026h frame')).toBe(true);
+    expect(drawsInPlace('\x1b[?25l\x1b[2K')).toBe(true);
+    expect(drawsInPlace('\x1b[?1049h')).toBe(true);
+    expect(drawsInPlace('\x1b[5;1Hpanel')).toBe(true);
+    expect(drawsInPlace('\x1b[2J')).toBe(true);
+    expect(drawsInPlace('\x1b[2A')).toBe(true);
+  });
+
+  it('does not name a shell redrawing its prompt, or plain output', () => {
+    expect(drawsInPlace('\r\x1b[K$ ')).toBe(false);
+    expect(drawsInPlace('\x1b[1A\r\x1b[J~/ws\r\n$ ')).toBe(false);
+    expect(drawsInPlace('a line of output\r\n')).toBe(false);
+    expect(drawsInPlace('\x1b[32mgreen\x1b[0m')).toBe(false);
+  });
+});
+
+describe('PtySession.redrawForViewer clears before the app draws in place (Issue #2210)', () => {
+  it('rows of an earlier frame go into the scrollback; the app\'s new frame is the screen, in the copy and every window', async () => {
+    const { session, client, seen } = launched();
+    // A narrowing left the top of an older frame above the app's current one.
+    client.emit('data', Buffer.from('left over 1\r\nleft over 2\r\n' + inkFrame(['frame A', '> ready'], 1)));
+    expect((await screenOf(session)).screen.slice(0, 4)).toEqual(['left over 1', 'left over 2', 'frame A', '> ready']);
+
+    client.answer = () => inkFrame(['frame B', '> ready'], 2);
+    expect(await session.redrawForViewer(FAST)).toBe('drew');
+    expect(client.resizeCalls).toEqual(['40x5', '40x6']);
+
+    const after = await screenOf(session);
+    expect(after.screen.filter(Boolean)).toEqual(['frame B', '> ready']);
+    expect(after.scrollback.filter(Boolean)).toEqual(['left over 1', 'left over 2', 'frame A', '> ready']);
+    // The window was sent the same bytes: the clear, then the app's answer.
+    const clearAt = seen().indexOf('\x1b[2J');
+    expect(clearAt).toBeGreaterThan(0);
+    expect(seen().indexOf('frame B')).toBeGreaterThan(clearAt);
+  });
+
+  it('the cursor stays where the app left it, so a frame drawn up from it lands where it was', async () => {
+    const { session, client } = launched();
+    client.emit('data', Buffer.from('one\r\ntwo\r\nthree'));
+    const before = (await session.gateScreen!.read()).term.buffer.active;
+    const at = { x: before.cursorX, y: before.cursorY };
+    client.answer = () => '\x1b[?25l';
+    await session.redrawForViewer(FAST);
+    const after = (await session.gateScreen!.read()).term.buffer.active;
+    expect({ x: after.cursorX, y: after.cursorY }).toEqual(at);
+  });
+
+  it('on the alternate screen the screen is erased, with no scrollback to fill', async () => {
+    const { session, client } = launched();
+    client.emit('data', Buffer.from('\x1b[?1049h\x1b[1;1Hstale row\x1b[4;1Hpanel'));
+    client.answer = () => '\x1b[4;1Hpanel again';
+    await session.redrawForViewer(FAST);
+    const { screen } = await screenOf(session);
+    expect(screen.filter(Boolean)).toEqual(['panel again']);
+  });
+
+  it('an answer that does not draw in place clears nothing: a shell keeps its screen', async () => {
+    const { session, client, seen } = launched();
+    client.emit('data', Buffer.from('$ ls\r\nfile-a  file-b\r\n$ '));
+    client.answer = () => '\r\x1b[K$ ';
+    await session.redrawForViewer(FAST);
+    expect(seen()).not.toContain('\x1b[2J');
+    expect((await screenOf(session)).screen.slice(0, 3)).toEqual(['$ ls', 'file-a  file-b', '$ ']);
+  });
+
+  it('an app that answers nothing keeps its screen, and its next output is not cleared for', async () => {
+    const { session, client, seen } = launched();
+    client.emit('data', Buffer.from('keep me\r\n'));
+    expect(await session.redrawForViewer(FAST)).toBe('silent');
+    client.emit('data', Buffer.from(inkFrame(['later'], 2)));
+    await screenOf(session);
+    expect(seen()).not.toContain('\x1b[2J');
+  });
+
+  it('clears nothing while the app is in the middle of an escape sequence', async () => {
+    const { session, client, seen } = launched();
+    client.emit('data', Buffer.from('text\x1b[3'));
+    client.answer = () => '1m' + inkFrame(['frame'], 2);
+    await session.redrawForViewer(FAST);
+    expect(seen()).not.toContain('\x1b[2J');
+  });
+
+  it('clears nothing inside a scrolling region', async () => {
+    const { session, client, seen } = launched();
+    client.emit('data', Buffer.from('\x1b[2;5rregion'));
+    client.answer = () => inkFrame(['frame'], 2);
+    await session.redrawForViewer(FAST);
+    expect(seen()).not.toContain('\x1b[2J');
+  });
+});
+
+describe('PtySession.requestRedraw bounds (Issue #2210)', () => {
+  it('waits until nobody has typed for a moment, then runs once for every request made meanwhile', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { session, client } = launched(40, 6, () => Date.now());
+    session.write('typing');
+    const first = session.requestRedraw();
+    const second = session.requestRedraw();
+    expect(second).toBe(first);
+    await vi.advanceTimersByTimeAsync(VIEWER_REDRAW_INPUT_PAUSE_MS - 100);
+    expect(client.resizeCalls).toEqual([]);
+    session.write('more'); // still typing: it waits again
+    await vi.advanceTimersByTimeAsync(VIEWER_REDRAW_INPUT_PAUSE_MS - 100);
+    expect(client.resizeCalls).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(client.resizeCalls).toEqual(['40x5']);
+    await vi.advanceTimersByTimeAsync(REPAINT_NUDGE_TIMING.maxMs);
+    expect(await first).toBe('silent');
+    expect(client.resizeCalls).toEqual(['40x5', '40x6']);
+  });
+
+  it('runs at most once in a few seconds; a later request waits for its turn', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { session, client } = launched(40, 6, () => Date.now());
+    client.answer = () => 'drawn';
+    const first = session.requestRedraw();
+    await vi.advanceTimersByTimeAsync(REPAINT_NUDGE_TIMING.maxMs);
+    expect(await first).toBe('drew');
+    expect(client.resizeCalls).toHaveLength(2);
+
+    const next = session.requestRedraw();
+    await vi.advanceTimersByTimeAsync(VIEWER_REDRAW_GAP_MS - REPAINT_NUDGE_TIMING.maxMs - 100);
+    expect(client.resizeCalls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(200 + REPAINT_NUDGE_TIMING.maxMs);
+    expect(await next).toBe('drew');
+    expect(client.resizeCalls).toHaveLength(4);
+  });
+
+  it('a delivery\'s own write is not a person typing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { session, client } = launched(40, 6, () => Date.now());
+    session.write('a message', 'delivery');
+    void session.requestRedraw();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(client.resizeCalls).toEqual(['40x5']);
+    await vi.advanceTimersByTimeAsync(REPAINT_NUDGE_TIMING.maxMs);
+  });
+});
+
+describe('PtySession.screenRebuilt (Issue #2210)', () => {
+  it('a session Tower adopted from a replay is rebuilt until the app draws at a new size', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const session = makeSession(40, 6);
+    const client = makeClient(40, 6);
+    const seed = Buffer.from('old frames\r\n');
+    session.attachShellper(client, seed, 1, 'id', { mirrorSeed: seed, adopted: true });
+    expect(session.screenRebuilt).toBe(true);
+    session.resize(40, 5);
+    expect(session.screenRebuilt).toBe(false);
+  });
+
+  it('a session Tower launched, or adopted with nothing to replay, is not', () => {
+    const fresh = makeSession();
+    fresh.attachShellper(makeClient(80, 24), Buffer.from('booting\r\n'), 1);
+    expect(fresh.screenRebuilt).toBe(false);
+    const empty = makeSession();
+    empty.attachShellper(makeClient(80, 24), Buffer.alloc(0), 1, 'id', { adopted: true });
+    expect(empty.screenRebuilt).toBe(false);
+  });
+});
+
+describe('SessionScreen.clearSequence (Issue #2210)', () => {
+  async function screenWith(data: string): Promise<SessionScreen> {
+    const screen = new SessionScreen(40, 6);
+    screen.feed(data);
+    await screen.read();
+    return screen;
+  }
+
+  it('reads the parser\'s and the scrolling region\'s state, which xterm keeps private', async () => {
+    // Between sequences, with the whole screen as the region: a sequence. These fields moving in an
+    // xterm upgrade would make every answer null, and Refresh would stop clearing.
+    expect(await (await screenWith('text')).clearSequence()).toMatch(/\x1b\[2J/);
+    expect((await screenWith('text\x1b[3')).clearSequence()).toBeNull();
+    expect((await screenWith('\x1b[2;5r')).clearSequence()).toBeNull();
+    expect((await screenWith('\x1b[?6h')).clearSequence()).toBeNull();
+  });
+
+  it('none while output is not parsed yet', () => {
+    const screen = new SessionScreen(40, 6);
+    screen.feed('text');
+    expect(screen.clearSequence()).toBeNull();
+  });
+
+  it('an empty screen is erased without pushing blank rows into the scrollback', async () => {
+    const screen = await screenWith('');
+    expect(screen.clearSequence()).toBe('\x1b[6;1H\x1b[2J\x1b[1;1H');
+  });
+});

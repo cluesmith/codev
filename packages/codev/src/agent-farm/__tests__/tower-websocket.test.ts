@@ -85,7 +85,8 @@ function makeSession(seq = 0): any {
     // Spec 2202: the real size holder over a fake process size.
     cols: 80,
     rows: 24,
-    redrawForViewer: vi.fn(async () => 'drew'),
+    requestRedraw: vi.fn(async () => 'drew'),
+    screenRebuilt: false,
     pendingSize: null,
   };
   session.resize = vi.fn((cols: number, rows: number) => {
@@ -643,9 +644,9 @@ describe('tower-websocket', () => {
         const ws = makeWs();
         const attached = handleTerminalWebSocket(ws, session, makeReq({}, '/?kind=dashboard'));
         resize(ws, 80, 24); // a seen window says it as its socket opens, before the replay is computed
-        expect(session.redrawForViewer).not.toHaveBeenCalled();
+        expect(session.requestRedraw).not.toHaveBeenCalled();
         await attached;
-        expect(session.redrawForViewer).toHaveBeenCalledTimes(1);
+        expect(session.requestRedraw).toHaveBeenCalledTimes(1);
         expect(controlFrames(ws).map((f) => f.type)).toContain('replay-complete');
       });
 
@@ -654,23 +655,23 @@ describe('tower-websocket', () => {
         const ws = await open(session);
         ws.emit('message', encodeDataFrame('\x1b[?1;2c')); // the terminal's own reply is not a size
         ws.emit('message', encodeControlFrame({ type: 'resize', payload: { cols: 0, rows: 24 } })); // nor is this
-        expect(session.redrawForViewer).not.toHaveBeenCalled();
+        expect(session.requestRedraw).not.toHaveBeenCalled();
         resize(ws, 80, 24);
-        expect(session.redrawForViewer).toHaveBeenCalledTimes(1);
+        expect(session.requestRedraw).toHaveBeenCalledTimes(1);
         resize(ws, 80, 24);
         resize(ws, 90, 30);
-        expect(session.redrawForViewer).toHaveBeenCalledTimes(1);
+        expect(session.requestRedraw).toHaveBeenCalledTimes(1);
       });
 
       it('asks for a window shown while another holds the size, which its own size does not change', async () => {
         const session = fallbackSession();
         const holder = await open(session);
         resize(holder, 177, 60);
-        session.redrawForViewer.mockClear();
+        session.requestRedraw.mockClear();
         const ws = await open(session);
         resize(ws, 87, 30);
         expect(session.cols).toBe(177);
-        expect(session.redrawForViewer).toHaveBeenCalledTimes(1);
+        expect(session.requestRedraw).toHaveBeenCalledTimes(1);
       });
 
       it('does not ask when the window\'s own size changes the terminal, which redraws the app already', async () => {
@@ -679,14 +680,55 @@ describe('tower-websocket', () => {
         resize(ws, 120, 40);
         expect(session.resize).toHaveBeenCalledTimes(1);
         resize(ws, 120, 40);
-        expect(session.redrawForViewer).not.toHaveBeenCalled();
+        expect(session.requestRedraw).not.toHaveBeenCalled();
       });
 
       it('a window that closes before it is ever seen never asks', async () => {
         const session = fallbackSession();
         const ws = await open(session);
         ws.emit('close');
-        expect(session.redrawForViewer).not.toHaveBeenCalled();
+        expect(session.requestRedraw).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('Refresh: a redraw frame (Issue #2210)', () => {
+      it('asks the session for a redraw from any window, and changes no size and no holder', async () => {
+        const session = makeSession();
+        const holder = await open(session);
+        resize(holder, 177, 60);
+        const other = await open(session);
+        resize(other, 87, 30);
+        const before = session.sizes.viewersReport();
+        session.resize.mockClear();
+        other.emit('message', encodeControlFrame({ type: 'redraw', payload: {} }));
+        holder.emit('message', encodeControlFrame({ type: 'redraw', payload: {} }));
+        expect(session.requestRedraw).toHaveBeenCalledTimes(2);
+        expect(session.resize).not.toHaveBeenCalled();
+        expect(session.sizes.viewersReport()).toEqual(before);
+        expect(session.handleUserInput).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('a snapshot of a screen Tower rebuilt from a replay (Issue #2210)', () => {
+      it('asks for a redraw once the window says what it fits', async () => {
+        const session = makeSession();
+        session.screenRebuilt = true;
+        session.replaySnapshot.mockResolvedValue({ ok: true, data: 'S', token: 0 });
+        const ws = await open(session);
+        expect(session.requestRedraw).not.toHaveBeenCalled();
+        resize(ws, 80, 24);
+        resize(ws, 80, 24);
+        expect(session.requestRedraw).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not ask when the app has drawn since (another window\'s redraw, or a resize)', async () => {
+        const session = makeSession();
+        session.screenRebuilt = true;
+        session.replaySnapshot.mockResolvedValue({ ok: true, data: 'S', token: 0 });
+        const ws = await open(session);
+        session.screenRebuilt = false;
+        resize(ws, 80, 24);
+        expect(session.requestRedraw).not.toHaveBeenCalled();
       });
     });
 
@@ -694,18 +736,18 @@ describe('tower-websocket', () => {
       const snapshot = makeSession();
       snapshot.replaySnapshot.mockResolvedValue({ ok: true, data: 'S', token: 0 });
       await open(snapshot);
-      expect(snapshot.redrawForViewer).not.toHaveBeenCalled();
+      expect(snapshot.requestRedraw).not.toHaveBeenCalled();
 
       const neverDrew = makeSession();
       await open(neverDrew);
-      expect(neverDrew.redrawForViewer).not.toHaveBeenCalled();
+      expect(neverDrew.requestRedraw).not.toHaveBeenCalled();
 
       const resumed = makeSession();
       resumed.screenBufferType = 'normal';
       resumed.attachResume.mockReturnValue(['line2']);
       await open(resumed, '/?kind=dashboard&resume=3');
       expect(resumed.attachResume).toHaveBeenCalledWith(expect.anything(), 3);
-      expect(resumed.redrawForViewer).not.toHaveBeenCalled();
+      expect(resumed.requestRedraw).not.toHaveBeenCalled();
     });
   });
 
