@@ -1,7 +1,7 @@
 id: bugfix-2214
 title: a-message-held-because-a-panel
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-10T23:56:13.771Z'
-updated_at: '2026-12-11T11:04:23.608Z'
+updated_at: '2026-12-11T11:04:31.356Z'
 pr_history:
   - phase: pr
     pr_number: 2215
