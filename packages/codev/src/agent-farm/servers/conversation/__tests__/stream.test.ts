@@ -645,6 +645,46 @@ describe('frames in one tick', () => {
     expect(stream.raw.match(/^:$/gm)!.length).toBeLessThan(stream.raw.match(/^data: /gm)!.length);
     stream.close();
   });
+
+  it('the comment comes the whole nudge time after the last frame, however late in a burst that frame is', async () => {
+    const NUDGE = 200;
+    let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
+    serve(buildDeps({
+      nudgeMs: NUDGE,
+      live: {
+        attach: (_agent, send) => {
+          sink = send;
+          return { recorded: () => {}, ready: () => {}, detach: () => {} };
+        },
+      },
+    }));
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await waitUntil(() => stream.raw.endsWith('\n\n:\n\n'), 2000)).toBe(true);
+
+    // What Tower writes from here, and when.
+    const writes: { at: number; comment: boolean }[] = [];
+    const response = responses[responses.length - 1];
+    const write = response.write.bind(response) as (chunk: string) => boolean;
+    response.write = ((chunk: string) => {
+      writes.push({ at: performance.now(), comment: chunk === ':\n\n' });
+      return write(chunk);
+    }) as typeof response.write;
+
+    sink!({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+    await new Promise(resolve => setTimeout(resolve, NUDGE - 50));
+    sink!({ type: 'live-end', id: 'card-2', reason: 'recorded' });
+    expect(await waitUntil(() => writes.at(-1)!.comment, 2000)).toBe(true);
+
+    expect(writes.filter(each => !each.comment)).toHaveLength(2);
+    writes.forEach((each, n) => {
+      // A timer may be a millisecond early by this clock.
+      if (each.comment) expect(each.at - writes[n - 1].at).toBeGreaterThanOrEqual(NUDGE - 2);
+    });
+    stream.close();
+  });
 });
 
 describe('the session', () => {

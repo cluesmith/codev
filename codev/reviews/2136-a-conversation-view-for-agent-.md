@@ -376,8 +376,8 @@ control.
   macOS). A `live-end` written right behind its 7 KB entry reached the page only with the next 15 s ping,
   and a `state` written 3 ms after a `live` event never arrived in 4 of 10 runs. The page's own
   `reader.read()` never saw the bytes, so the page cannot fix it. Tower's fix has two parts. First, every
-  frame of one tick goes out as one corked write. Second, an SSE comment follows at most 50 ms after a
-  burst. Node 26 sends a corked response's last chunk before the corked data, so `end()` uncorks fully
+  frame of one tick goes out as one corked write. Second, an SSE comment follows 50 ms after the last
+  frame (at first, after the first of a burst: see "Found by a WebKit retry"). Node 26 sends a corked response's last chunk before the corked data, so `end()` uncorks fully
   first. Each part has a test that fails without it. Reports of iPhones receiving small SSE events late
   suggest Safari does the same; I have not verified that in Safari itself.
 - **`X-Accel-Buffering: no` and `Cache-Control: no-cache, no-transform`** on the conversation stream and
@@ -692,8 +692,25 @@ One thing Git could not flag: `Terminal` now registers an OSC handler, which the
 `Terminal.covered.test.tsx`, new on this branch, did not have. Its seven tests failed until it did.
 
 PR #2213 (Spec 2202, one window holds a terminal's size) rewrites the sizing that R2.6's amendment uses,
-and was not merged yet. When it is, a covered terminal becomes a window that is not seen and takes no
-size, and `onlyIfChanged` goes: agreed with the architect, for a merge after it lands.
+and was not merged yet. This branch does not wait for it (the architect's word, 2026-12-11): its
+covered-size logic and `onlyIfChanged` stay. Whichever merges second reconciles them, so that a covered
+terminal is a window that does not take the size; R2.6's tests here are the guard for that merge.
+
+### Found by a WebKit retry (2026-12-11, at the `pr` gate)
+
+On 338ffe8bc's dispatched Dashboard E2E run (48717123114), "SC1.13 the swap keeps the paragraph…" (phone,
+WebKit) failed once, its card not drawn in 5 s, and passed on retry. It was a fault in Tower, not the test.
+- **Cause.** The comment that frees what WebKit holds was timed from a burst's first frame, so it could
+  follow a later frame by a millisecond or two, and then be held along with it. The page got that frame
+  with the next one, or the 15 s ping.
+- **Measured** in Playwright's WebKit 26.4 on macOS, with a small server of Tower's own rule. A comment
+  right behind a frame: 218 of 1,200 frames held. 50 ms behind: 0 of 1,200. Tower's rule, with two frames
+  48 or 49 ms after the first: 56 of 1,200 held; with the wait restarted by every frame, 0 of 2,400 (those
+  and two other timings).
+- **Fix.** Each frame restarts the wait, in `stream.ts` and in the stub Tower. A test times the comment
+  from the last frame; before the fix it read 49 ms where 200 was set.
+- **Not shown:** that this is what the CI run hit. It kept no trace, and here, before the fix, the test
+  passed 40 of 40 repeats (160 of 160 with the three beside it). It is the one cause found that fits.
 
 ### Not done from the plan
 

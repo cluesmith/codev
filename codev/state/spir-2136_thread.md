@@ -1378,7 +1378,7 @@ staging is removed by the owner or the cloud's architect.
 
 ## 2026-12-11 00:05 UTC: merge of main (428a542dd), and PR 2213 (the terminal size holder)
 
-Merged main locally as 427b14bca. Three conflicts:
+Merged main locally as 8c78e05de. Three conflicts:
 - pty-session.ts: my resizeCount counter beside main's repaint-nudge fields.
 - Terminal.tsx: my conversationControl prop beside main's clipboard note. PR 2205's removed select hint
   stays removed.
@@ -1409,3 +1409,16 @@ Playwright 89 of 89; both type checks clean; no stray spawn-helpers.
   Tower. `dashboard-e2e.yml` builds the branch itself, so it is dispatched on the pushed head instead.
 - `dist/build-stamp.json` came to main with this merge, so the contract check now refuses a build older
   than the checkout, as the architect asked for once the stamp was there.
+
+## 2026-12-11 05:30 UTC: a WebKit retry was a real fault in Tower
+
+338ffe8bc is pushed: every PR check green, Windows 48717120057 passed (14,424), Dashboard E2E 48717123114
+passed. But two of its tests passed only on retry. `spec-823-builder-attribution` N=3 is main's known one
+(route.fetch). The other was mine: SC1.13 in WebKit, the card not drawn in 5 s.
+- The cause found: Tower's 50 ms comment for WebKit was timed from a burst's first frame, so it could land
+  right behind a later frame and be held with it. Reproduced with a small server of the same rule, fixed by
+  restarting the wait on every frame, in Tower and the stub. Numbers in the review.
+- My first repro held nothing, and proved nothing: it had no positive control. The control (no comment at
+  all) showed the hold needs two writes almost together, which gave the test that answered it.
+- The head changes, so the checks and the Windows run are done again. The scratch Tower keeps a05e8e32f's
+  build, so it still has the fault: on an iPhone or Safari a piece of the page may come up to 15 s late.

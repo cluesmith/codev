@@ -113,8 +113,8 @@ const nudges = new Map<ServerResponse, ReturnType<typeof setTimeout>>();
 
 /**
  * As Tower writes a stream (Spec 2136 plan phase 8): every frame of one tick in one network write
- * (uncorked before the response ends), and a comment soon after, since WebKit holds the newest bytes of
- * a fetched stream until more arrive.
+ * (uncorked before the response ends), and a comment `NUDGE_MS` after the last, since WebKit holds the
+ * newest bytes of a fetched stream until more arrive.
  */
 function send(res: ServerResponse, event: ConversationStreamEvent): void {
   if (res.writableCorked === 0) {
@@ -122,7 +122,10 @@ function send(res: ServerResponse, event: ConversationStreamEvent): void {
     process.nextTick(() => uncork(res));
   }
   res.write(`data: ${JSON.stringify(event)}\n\n`);
-  if (!nudges.has(res)) {
+  const nudge = nudges.get(res);
+  if (nudge !== undefined) {
+    nudge.refresh();
+  } else {
     nudges.set(res, setTimeout(() => {
       nudges.delete(res);
       if (!res.writableEnded && !res.destroyed) res.write(':\n\n');

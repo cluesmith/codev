@@ -88,9 +88,10 @@ export const CONVERSATION_STREAM_QUEUE_BYTES = 1024 * 1024;
 export const CONVERSATION_PING_MS = 15_000;
 
 /**
- * How soon after a write a stream sends an SSE comment (`:`), which the page ignores. WebKit holds the
- * newest bytes of a fetched stream until more arrive (seen holding a frame until the next ping, 15 s);
- * the comment is the "more" (Spec 2136 plan phase 8).
+ * How long after its last frame a stream sends an SSE comment (`:`), which the page ignores. WebKit holds
+ * the newest bytes of a fetched stream until more arrive (seen holding a frame until the next ping, 15 s);
+ * the comment is the "more" (Spec 2136 plan phase 8). Counted from the last frame, so each one restarts
+ * it: a comment written right behind a frame can be held along with it, and frees nothing.
  */
 export const CONVERSATION_NUDGE_MS = 50;
 
@@ -587,7 +588,7 @@ class ConversationStream {
   /**
    * Every frame written in one tick leaves in one network write (Node joins them into one HTTP chunk
    * while the response is corked), so an entry and the end of the card it replaces reach the page
-   * together; and a comment follows soon after, for WebKit (`CONVERSATION_NUDGE_MS`).
+   * together; and a comment follows the last of them, for WebKit (`CONVERSATION_NUDGE_MS`).
    */
   private write(event: ConversationStreamEvent): void {
     if (this.closed || this.res.writableEnded || this.res.destroyed) return;
@@ -600,7 +601,9 @@ class ConversationStream {
     const frame = eventFrame(event);
     if (this.windowing !== null) this.windowing += Buffer.byteLength(frame);
     this.res.write(frame);
-    if (this.nudgeTimer === null) {
+    if (this.nudgeTimer !== null) {
+      this.nudgeTimer.refresh();
+    } else {
       this.nudgeTimer = setTimeout(() => {
         this.nudgeTimer = null;
         if (!this.closed && !this.res.writableEnded && !this.res.destroyed && !this.overQueued()) this.res.write(':\n\n');
