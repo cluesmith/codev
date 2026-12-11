@@ -11,17 +11,17 @@ plan_phases:
     status: complete
   - id: kinds
     title: Four kinds
-    status: in_progress
+    status: complete
   - id: groups_counts
     title: Groups and one count
-    status: pending
+    status: in_progress
   - id: rename
     title: The rename
     status: pending
   - id: instructions
     title: The instructions, in both trees
     status: pending
-current_plan_phase: kinds
+current_plan_phase: groups_counts
 gates:
   spec-approval:
     status: approved
@@ -38,11 +38,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T22:40:07.897Z'
-updated_at: '2026-12-11T17:14:03.860Z'
+updated_at: '2026-12-11T17:14:10.807Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-11T11:36:50.515Z'
@@ -56,3 +56,5 @@ context_refreshes:
   - boundary: plan-phase:kinds
     at: '2026-12-11T16:54:19.357Z'
     acknowledged_at: '2026-12-11T16:55:29.026Z'
+  - boundary: plan-phase:groups_counts
+    at: '2026-12-11T17:14:10.697Z'
