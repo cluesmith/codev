@@ -234,7 +234,7 @@ async function boundByItsOwnProcess(proc: ChildProcess, port: number, output: ()
 }
 
 /** Throws unless the Tower answering on `port` accepts `key`, the key of the Tower started there (#2219). */
-export async function confirmTowerTakesKey(port: number, key: string): Promise<void> {
+async function confirmTowerTakesKey(port: number, key: string): Promise<void> {
   const res = await fetch(`http://127.0.0.1:${port}/api/terminals`, {
     headers: { [TOWER_KEY_HEADER]: key },
     signal: AbortSignal.timeout(TOWER_KEY_CHECK_TIMEOUT),

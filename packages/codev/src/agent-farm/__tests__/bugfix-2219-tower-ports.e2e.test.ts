@@ -16,7 +16,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { TOWER_KEY_HEADER } from '@cluesmith/codev-types';
-import { confirmTowerTakesKey, startTower, type TowerHandle } from './helpers/tower-test-utils.js';
+import { startTower, type TowerHandle } from './helpers/tower-test-utils.js';
 
 const towers: TowerHandle[] = [];
 const dirs: string[] = [];
@@ -70,12 +70,13 @@ describe('test Towers never share a port (#2219)', () => {
     expect(await statusWith(first.port, first.key)).toBe(200);
   }, 120_000);
 
-  it('a Tower that refuses the key is named as another Tower', async () => {
-    const { port, key } = await startKeyedTower();
-
-    await expect(confirmTowerTakesKey(port, key)).resolves.toBeUndefined();
-    await expect(confirmTowerTakesKey(port, randomBytes(32).toString('hex'))).rejects.toThrow(
-      `The Tower answering on port ${port} refused the key of the Tower this test started there: it is another Tower`,
+  it('a Tower that refuses the key of the one started fails the start, saying so', async () => {
+    // CODEV_TOWER_KEY outranks the key file, so this Tower answers as another test's would.
+    const start = startTower(undefined, { CODEV_TOWER_KEY: randomBytes(32).toString('hex') });
+    // Should it start after all, teardown stops it.
+    start.then((tower) => towers.push(tower), () => {});
+    await expect(start).rejects.toThrow(
+      /The Tower answering on port \d+ refused the key of the Tower this test started there: it is another Tower/,
     );
   }, 120_000);
 });
