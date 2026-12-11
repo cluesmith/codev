@@ -68,16 +68,16 @@ async function architectRows(terminals: Terminal[] | null) {
 }
 
 describe('Workspace view Architects: the profile on every row (Spec 2178 R7)', () => {
-  it('shows each architect\'s profile name, and both values in its tooltip', async () => {
+  it('shows each architect\'s profile name when it is out of the ordinary (#2226), and both values in its tooltip', async () => {
     const rows = await architectRows([
       architectTerminal('main', { profile: 'default', harness: 'claude', launchUnreadable: null }),
       architectTerminal('review', { profile: 'agy', harness: 'agy', launchUnreadable: null }),
       architectTerminal('old', { profile: null, harness: null, launchUnreadable: null }),
     ]);
     expect(rows.map(r => [r.label, r.description, r.tooltip])).toEqual([
-      ['MAIN', 'default', 'Open the main architect terminal\nProfile: default · claude'],
+      ['MAIN', undefined, 'Open the main architect terminal\nProfile: default · claude'],
       ['REVIEW', 'agy', 'Open the review architect terminal\nProfile: agy · agy'],
-      ['OLD', 'unrecorded', 'Open the old architect terminal\nProfile: unrecorded'],
+      ['OLD', undefined, 'Open the old architect terminal\nProfile: unrecorded'],
     ]);
   });
 

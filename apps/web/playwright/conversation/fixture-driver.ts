@@ -6,16 +6,17 @@
 
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import type { ConversationEntry, ConversationStreamEvent } from '@cluesmith/codev-types';
-import type {
-  AgentState,
-  ConversationDriver,
-  LiveCapture,
-  PaneDriver,
-  PaneTab,
-  Place,
-  StreamCounts,
-  TerminalTraffic,
-  Viewport,
+import {
+  rememberFlipped,
+  type AgentState,
+  type ConversationDriver,
+  type LiveCapture,
+  type PaneDriver,
+  type PaneTab,
+  type Place,
+  type StreamCounts,
+  type TerminalTraffic,
+  type Viewport,
 } from './driver.js';
 
 const ORIGIN = 'http://localhost:5197';
@@ -243,13 +244,19 @@ export class FixturePaneDriver implements PaneDriver {
     for (const tab of this.tabs) {
       if (tab.harness === 'claude') await stub(this.page, 'PUT', `__stub/conversation/${tab.terminalId}`, { entries: tab.entries ?? [] });
     }
+    const flipped = this.tabs.filter(tab => tab.flipped === true).map(tab => tab.id);
+    await rememberFlipped(this.context, `${ORIGIN}${this.pageAt(place ?? this.place)}`, flipped);
     await this.visit(place ?? this.place);
+  }
+
+  private pageAt(place: Place): string {
+    return `${BASE}t/${place.tower}/workspace/${place.workspace}/conversation-pane.html`;
   }
 
   async visit(place: Place): Promise<void> {
     this.place = place;
     const config = this.tabs.map(({ id, terminalId, harness, kind, pane }) => ({ id, terminalId, harness, kind: kind ?? 'agent', pane }));
-    await this.page.goto(`${BASE}t/${place.tower}/workspace/${place.workspace}/conversation-pane.html?tabs=${encodeURIComponent(JSON.stringify(config))}`);
+    await this.page.goto(`${this.pageAt(place)}?tabs=${encodeURIComponent(JSON.stringify(config))}`);
     await this.waitForTerminals();
   }
 

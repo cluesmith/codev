@@ -16,22 +16,16 @@
   color: var(--text-primary);
 }
 
+/* Issue #2226: the tab's Conversation control lies over the right end (`.conversation-control`). */
 .cv-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  min-height: 58px;
+  padding: 6px 59px 6px 12px;
   border-bottom: 1px solid var(--border-color);
   background: var(--bg-secondary);
-}
-
-.cv-switch {
-  display: flex;
-}
-
-.cv-switch .cv-control + .cv-control {
-  border-left: 0;
 }
 
 .cv-stream-status {
@@ -50,22 +44,11 @@
   border-bottom: 0;
 }
 
-.cv-menu-note,
-.cv-menu-row {
+.cv-menu-note {
   margin: 0;
   padding: 0 12px 8px;
-}
-
-.cv-menu-note {
   color: var(--text-secondary);
   font-size: 12px;
-}
-
-.cv-menu-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 
 .cv-menu-error {

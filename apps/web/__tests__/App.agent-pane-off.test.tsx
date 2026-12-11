@@ -6,8 +6,8 @@
  * With the setting off, and on a non-Claude tab with it on, each terminal mounts once (also when Tower's
  * identification of the harness arrives after the first state), gets the props a bare Terminal gets
  * from App (the shell tab's, the unchanged path: the same handlers, the same values), and no element
- * of the view is in the page. The one addition by design: a Claude Code tab's terminal carries the
- * Conversation control (R2.4, with the setting off as well as on). The terminal's size and resize
+ * of the view is in the page. The one addition by design: a Claude Code tab carries the Conversation
+ * control, over its terminal (R2.4, with the setting off as well as on). The terminal's size and resize
  * count are the browser scenario's (`view.scenarios.ts`).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,7 +19,6 @@ interface TerminalProps {
   persistent?: boolean;
   toolbarExtra?: unknown;
   onPermanentClose?: unknown;
-  conversationControl?: unknown;
 }
 
 const hoisted = vi.hoisted(() => {
@@ -95,7 +94,7 @@ vi.mock('../src/components/Terminal.js', async () => {
       useEffect(() => {
         hoisted.mounts.set(props.wsPath, (hoisted.mounts.get(props.wsPath) ?? 0) + 1);
       }, []);
-      return <div data-testid={`terminal-${props.wsPath}`}>{props.conversationControl as React.ReactNode}</div>;
+      return <div data-testid={`terminal-${props.wsPath}`} />;
     },
   };
 });
@@ -122,6 +121,7 @@ vi.mock('../src/components/TabBar.js', () => ({
 }));
 
 const { App } = await import('../src/components/App.js');
+const { writeTabMode } = await import('../src/conversation/storage.js');
 
 const ARCHITECT = '/ws/terminal/arch-1';
 const CLAUDE_BUILDER = '/ws/terminal/term-b1';
@@ -142,13 +142,12 @@ function given(props: TerminalProps): Record<string, unknown> {
 
 /**
  * Each terminal's props compared with the shell tab's, which App gives a bare Terminal as it always has.
- * `before`: props App gave this terminal before as well (the architect's collapse buttons, Spec 761);
- * `added`: props it gains now.
+ * `before`: props App gave this terminal before as well (the architect's collapse buttons, Spec 761).
  */
-function expectSamePropsAsBare(wsPath: string, { before = [], added = [] }: { before?: string[]; added?: string[] } = {}): void {
+function expectSamePropsAsBare(wsPath: string, { before = [] }: { before?: string[] } = {}): void {
   const bare = given(propsOf(SHELL));
   const props = given(propsOf(wsPath));
-  expect(Object.keys(props).sort()).toEqual([...Object.keys(bare), ...before, ...added].sort());
+  expect(Object.keys(props).sort()).toEqual([...Object.keys(bare), ...before].sort());
   expect(props.onFileOpen).toBe(bare.onFileOpen);
   expect(props.onPermanentClose).toBe(bare.onPermanentClose);
   expect(props.wsPath).toBe(wsPath);
@@ -185,17 +184,32 @@ describe('off means today for the agent terminals', () => {
 
     for (const path of ALL) expect(hoisted.mounts.get(path), path).toBe(1);
     expectSamePropsAsBare(CODEX_BUILDER);
-    // A Claude Code tab carries the control (R2.4, with the setting off as well): the one addition.
-    expectSamePropsAsBare(ARCHITECT, { before: ['toolbarExtra'], added: ['conversationControl'] });
-    expectSamePropsAsBare(CLAUDE_BUILDER, { added: ['conversationControl'] });
+    // A Claude Code tab carries the control (R2.4, with the setting off as well), outside its terminal.
+    expectSamePropsAsBare(ARCHITECT, { before: ['toolbarExtra'] });
+    expectSamePropsAsBare(CLAUDE_BUILDER);
     expectNoView();
     expect(hoisted.viewLoads.count).toBe(0);
   });
 
-  it('with the setting on: a non-Claude tab\'s terminal is untouched while the Claude Code tabs get the view', async () => {
+  // Issue #2226: turning it on, anywhere, shows no tab's conversation; flipping that tab does.
+  it('with the setting turned on and no tab flipped: every terminal as it was, with the bare props, and no view anywhere', async () => {
     stateStore.set(dashboardState(true));
     await openEveryTab();
     act(() => settingStore.set('on'));
+    await act(async () => {});
+    for (const path of ALL) expect(hoisted.mounts.get(path), path).toBe(1);
+    expectSamePropsAsBare(ARCHITECT, { before: ['toolbarExtra'] });
+    expectSamePropsAsBare(CLAUDE_BUILDER);
+    expectSamePropsAsBare(CODEX_BUILDER);
+    expectNoView();
+    expect(hoisted.viewLoads.count).toBe(0);
+  });
+
+  it('with the setting on: a non-Claude tab\'s terminal is untouched while the Claude Code tabs flipped get the view', async () => {
+    for (const tab of ['architect', 'B1', 'B2']) writeTabMode('', '', tab, 'conversation');
+    stateStore.set(dashboardState(true));
+    settingStore.set('on');
+    await openEveryTab();
     await waitFor(() => expect(screen.getByTestId('view-term-b1')).toBeTruthy());
     expect(screen.getByTestId('view-arch-1')).toBeTruthy();
 

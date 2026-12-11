@@ -6,15 +6,17 @@
  * For the driver: `window.__cvHeld()` is the uuids of the entries the page holds, and
  * `body[data-cv-entries]` how many; `body[data-cv-record-found]` whether the session's record has been
  * found (`true`, `false`, or absent before Tower said); `body[data-cv-open-terminal]` counts the switches to the terminal
- * (Open terminal, or the header's switch: this page has no terminal to switch to);
+ * (Open terminal, or the Conversation control: this page has no terminal to switch to);
  * `body[data-cv-handed-back]` is why the view gave the tab back, if it did.
  */
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../src/index.css';
+import { ConversationControl } from '../../src/components/ConversationControl.js';
 import ConversationView from '../../src/conversation/ConversationView.js';
 import { conversationStreams } from '../../src/conversation/streams.js';
 import type { TabMode } from '../../src/conversation/storage.js';
+import type { ConversationSetting } from '../../src/conversation/useConversationSetting.js';
 
 const id = new URLSearchParams(window.location.search).get('id') ?? '';
 
@@ -27,7 +29,7 @@ function onHandedBack(reason: string): void {
   document.body.dataset.cvHandedBack = reason;
 }
 
-const turnOff = { run: () => {}, writing: false, error: null };
+const setting: ConversationSetting = { value: 'on', status: 'ready', writing: false, error: null, set: async () => true, retry: () => {} };
 
 function FixtureView() {
   useEffect(() => {
@@ -50,15 +52,14 @@ function FixtureView() {
   }, []);
 
   return (
-    <main className="cv-fixture" style={{ height: '100vh' }}>
+    <main className="cv-fixture agent-pane" style={{ height: '100vh' }}>
+      <ConversationControl setting={setting} mode="conversation" showing onSwitch={onSwitch} handedBack={null} />
       <ConversationView
         terminalId={id}
         pane="right"
         shown
-        mode="conversation"
         onSwitch={onSwitch}
         onHandedBack={onHandedBack}
-        turnOff={turnOff}
       />
     </main>
   );
