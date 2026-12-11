@@ -35,3 +35,9 @@ steps; step 2 is the first that works end to end on a phone. Found while plannin
 - A test requires database step numbers to run without a gap, so ours is the next free on main.
 - The Tower page refuses a whole list holding a problem code it does not know, so an unknown kind
   travels as `kind: 'unknown'`, not a new code.
+
+## 2026-12-11 · plan: review round 1 (the only one)
+
+Codex asked for changes, Claude commented; every point taken. Codex was right that removing threads
+with their workspace contradicts the approved spec, so it left the steps and is a question for the
+gate.

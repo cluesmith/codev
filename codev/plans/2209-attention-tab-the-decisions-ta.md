@@ -40,19 +40,27 @@ write path for rulings do not learn about threads.
 }
 ```
 
-## For the architect's eye
+## One question for the gate
 
-Four places where the plan adds to the spec:
+**Should removing a workspace also remove its questions and answers?** The spec says nothing removes
+them, so this plan does not. But `afx workspace remove` deletes Tower's other records of a workspace,
+and a new one made at the same path starts again at `main-1`: its first item would then show the old
+one's questions.
 
-1. **Removing a workspace removes its threads.** The spec says nothing removes one. But
-   `afx workspace remove` already deletes Tower's other records of a workspace, and a new workspace
-   at the same path starts again at `main-1`: without this, its first item would show the old one's
-   questions.
-2. **One more refusal, `unknown-kind`**, for a word given to an item whose kind is not one of the
+| Answer | What happens | Cost |
+|---|---|---|
+| **Yes (recommended)** | Removing a workspace removes its threads too | One line and one test in step 1; the old threads are gone, as its other records are |
+| No | Threads stay, as the spec says | A workspace remade at the same path shows old questions on new items that share an id |
+
+With no answer, I build what the spec says.
+
+## Three small additions to the spec
+
+1. **One more refusal, `unknown-kind`**, for a word given to an item whose kind is not one of the
    four.
-3. **Each recorded question also carries `to`**, the architect it went to. The page says "Waiting for
+2. **Each recorded question also carries `to`**, the architect it went to. The page says "Waiting for
    web's answer", and after web is removed the item's own `questionTo` would name someone else.
-4. **One more route**, `GET …/api/decisions/thread?id=`, which `afx attention show` needs for an item
+3. **One more route**, `GET …/api/decisions/thread?id=`, which `afx attention show` needs for an item
    that has left `## Open`.
 
 ## Common to every step
@@ -75,7 +83,8 @@ Four places where the plan adds to the spec:
 #### Objective
 
 Tower records a question, sends it through the inbox, accepts the answer and serves both. It can be
-used from the command line when this step is done.
+used from the command line when this step is done. Two commits: the table and the thread module,
+then the routes, the message and the commands.
 
 #### Files to Create / Modify
 
@@ -85,13 +94,12 @@ used from the command line when this step is done.
 | `db/attention-thread.ts` (new) | Every read and write of that table |
 | `db/canonicalize-workspace-paths.ts` | The table joins those whose workspace path is respelled on Windows |
 | `db/mailbox.ts` | The comment on who may call `enqueue` inside a transaction |
-| `servers/workspace-removal.ts`, `lib/workspace-removal-contract.ts` | Removing a workspace removes its threads |
 | `servers/decisions/thread.ts` (new) | Who a question goes to; the message; laying threads over a document |
 | `servers/decisions/routes.ts` | Ask, answer and thread handlers; the overlay on every document returned |
 | `servers/decisions/parse.ts` | A pasted question's time, converted as a heading's time is |
 | `servers/tower-routes.ts` | The three routes; the notice function split into save and deliver |
 | `servers/machine-decisions.ts` | The overlay for the Tower page's read |
-| `utils/message-format.ts` | The header "USER via Attention tab"; quoting a question |
+| `utils/message-format.ts`, `packages/types/src/messaging.ts` | The header "USER via Attention tab", for questions and rulings alike, since one function writes both; quoting a question |
 | `commands/attention.ts` (new), `cli.ts` | `afx attention answer` and `show` |
 | `packages/types/src/api.ts`, `index.ts` | The new fields, requests and refusals |
 | `packages/sdk/src/tower-client.ts` | The three calls |
@@ -113,7 +121,11 @@ used from the command line when this step is done.
 - **The message's copy of the question** has control characters removed, so it cannot break out of the
   paste, and `> ` before each line. The recorded text keeps the owner's words exactly.
 - **The overlay never changes the cached parse.** Tower hands the same parsed object to several
-  readers, so the overlay builds new items.
+  readers, so the overlay builds new items. It copies each item's `fingerprint` as it is: that is
+  the hash of the item's text in the file, and a ruling half typed is checked against it.
+- **What became of a question's message** comes from its inbox row: delivered, held, dismissed, or
+  gone after 30 days. A question is never sent with the key that lets a newer message replace it, so
+  the inbox's fourth state, `superseded`, cannot occur; it would read as dismissed.
 - **Another Tower's read keeps the plain parse.** It sends nothing new, and its paging compares the
   file's version, which must not move because an answer arrived.
 - **The answer command** takes its name from the terminal. It refuses in a builder's, in the Machine
@@ -134,11 +146,11 @@ used from the command line when this step is done.
 | Test file | Covers |
 |---|---|
 | `attention-thread.test.ts` (new) | Numbers under repeated and concurrent asks; a repeated request id and a repeated answer; when saving the message fails, no question is left; records survive reopening the database |
-| `decisions-ask.test.ts` (new) | Every refusal; a repeated request id before and after the item closes, and with other text; who gets the question (the id's architect, the hub, nobody); the file's bytes unchanged; the document's version moves on a question, an answer and a delivery; a message's own header, closing line and control characters inside a question |
+| `decisions-ask.test.ts` (new) | Every refusal; a repeated request id before and after the item closes, and with other text; who gets the question (the id's architect, the hub, nobody); the file's bytes unchanged; the document's version moves on a question, an answer and a delivery; a message's own header, closing line and control characters inside a question; an inbox row cleared out after 30 days |
 | `decisions-parse.test.ts` | Pasted questions' times |
-| `tower-routes.test.ts` | Each route; a stopped workspace; a message held while its architect is away |
+| `tower-routes.test.ts`, `decisions-notice.test.ts` | Each route; a stopped workspace; a message held while its architect is away; the new header |
 | `spec-2209-migration.test.ts` (new), `peer-storage-migration.test.ts`, `issue-2126-migration-v25.test.ts` | The database step, on an old and a new database; the two existing files pin the list of steps |
-| `spec-1658-workspace-path-canonical.test.ts`, `spec-2041-purge-route.test.ts` | Windows paths; removing a workspace |
+| `spec-1658-workspace-path-canonical.test.ts` | Windows paths |
 | `machine-decisions.test.ts`, `peer-reads.test.ts` | The Tower page gets threads; another Tower does not |
 | `packages/sdk/src/__tests__/tower-client.decisions.test.ts` | The three calls |
 | `attention-cli.test.ts` (new) | Who may answer from which terminal; `show` for an open and a closed item |
@@ -165,7 +177,8 @@ first step that works end to end on a phone.**
 | `…/src/components/decisions/rulingState.ts`, `HeldDrafts.tsx` | A typed question is kept as a typed ruling is, and held when its item goes |
 | `…/src/styles.css` | The new parts, at phone width too |
 | `apps/web/src/lib/api.ts`, `decisionsHost.ts` | Sending a question |
-| `apps/web/src/machine/DecisionsPanel.tsx`, `decisionsList.ts`, `machine.css` | The box on the Tower page; "asked, waiting for web" or "answered" on a closed row |
+| `apps/web/src/machine/DecisionsPanel.tsx`, `decisionsList.ts`, `machine.css` | The box on the Tower page; "asked, waiting for web" or "answered" on an open item's collapsed row |
+| `packages/sdk/src/hold-verdict.ts` | Why a question has not arrived, in words |
 | `apps/vscode/src/workspace-views/messages.ts`, `decisions-panel.ts`, `decisions-bridge.ts`, `webview/decisions-host.ts` | The panel sends a question through the extension |
 
 #### How it works
@@ -173,8 +186,9 @@ first step that works end to end on a phone.**
 - **A request id belongs to the text.** It is made at the first press of Ask and reused on a retry;
   editing the text after a failure makes a new one. It comes from `crypto.getRandomValues`, because
   `crypto.randomUUID` does not exist on a page opened over plain HTTP, as a phone may.
-- **The held reason** is worded by the function the held-messages list uses, except that no running
-  terminal reads "web is not running". Before the inbox has tried, it reads "Sending to web…".
+- **Why a question has not arrived** is worded in `hold-verdict.ts`, where every surface's wording of
+  a held message lives. No running terminal reads "web is not running"; every other reason reads as
+  the held-messages list words it. Before the inbox has tried, the page says "Sending to web…".
 - **No box, with the reason**, when Tower says nobody can be asked: the id is missing or shared, or
   no architect is registered.
 
@@ -194,9 +208,9 @@ first step that works end to end on a phone.**
 
 | Test file | Covers |
 |---|---|
-| `packages/workspace-views/src/__tests__/DecisionsView.ask.test.tsx` (new) | Each state in the spec's table; two questions answered out of order; a retry's request id; an answer arriving during a half-typed ruling; a held question; no `ask` or no `questionTo`, no box; scripts and raw tags in both texts |
+| `packages/workspace-views/src/__tests__/DecisionsView.ask.test.tsx` (new) | Each state in the spec's table; two questions answered out of order; a retry's request id; an answer arriving during a half-typed ruling; a held question; no `ask` or no `questionTo`, no box; scripts and raw tags in both texts; the times of recorded and pasted entries in the viewer's zone, under two zones |
 | `…/useDecisions.test.ts`, `decisionsPieces.test.tsx` | A new answer shows although the file is unchanged |
-| `apps/web/__tests__/createDecisionsHost.test.ts`, `machine/` list tests | The request; the closed row's words |
+| `apps/web/__tests__/createDecisionsHost.test.ts`, `machine/` list tests | The request; a collapsed row's words |
 | `apps/vscode/src/__tests__/decisions-bridge.test.ts`, `decisions-panel.test.ts`, `workspace-views-messages.test.ts`; `webview/__tests__/decisions-host.test.ts` | The panel's path |
 | `e2e/decisions-tab.test.ts`, `e2e/spec-2045-machine-view.test.ts` | S1, S3, S4 in a browser at both widths on each page; a dropped connection, then a retry: one question. Nothing on the page is wider than the screen |
 
@@ -226,7 +240,8 @@ says.
 
 - **An unknown kind is not a new problem code.** The Tower page accepts only the problem codes it
   knows, so a page left open across an upgrade would refuse the whole list. The item carries
-  `kind: 'unknown'` and what was written, and is not writable.
+  `kind: 'unknown'` and what was written, and is not writable. A page from before this change shows
+  such an item with no form and no reason.
 - **No "Recommended" on a task or information**, on the card or the row: their words are not a
   choice.
 
@@ -290,7 +305,8 @@ Items are grouped by kind, and every place that gives a number gives the same on
 #### Acceptance Criteria
 
 - [ ] S9, S10
-- [ ] The middle time of 200 overview reads with a decisions file rises by no more than 2 ms
+- [ ] The middle time of 200 overview reads with a decisions file rises by no more than 2 ms: measured
+  once and reported in the PR, not a test, since a loaded machine would fail it
 - [ ] Build and tests pass
 
 #### Test Plan
@@ -300,7 +316,7 @@ Items are grouped by kind, and every place that gives a number gives the same on
 | `apps/web/__tests__/machine/` list and overview tests | Order, groups, menu, counts |
 | `packages/workspace-views/src/__tests__/DecisionsView.test.tsx` | Groups on the workspace's tab |
 | `machine-decisions.test.ts`, `tower-routes.test.ts` | `attention`: a file, none, unreadable, a stopped workspace; an unchanged file is not read again |
-| `apps/web/__tests__/useTabs.decisions.test.ts`, `TabBar.test.tsx` | "Attention 5", and no number at none (the label's new word comes in step 5) |
+| `apps/web/__tests__/useTabs.decisions.test.ts`, `TabBar.test.tsx` | "Decisions 5", and no number at none; step 5 changes the word |
 | `apps/vscode/src/__tests__/cockpit-provider.test.ts` | A number, "no file", and an older Tower |
 | `machine-commands.test.ts` | Local and another Tower's counts |
 | `e2e/spec-2045-machine-view.test.ts` | S9 and S10 in a browser |
@@ -347,7 +363,7 @@ the name of one kind, and of its group, stays.
 
 | Test file | Covers |
 |---|---|
-| `packages/codev/src/__tests__/spec-2209-names.test.ts` (new) | Reads the sources of the pages, VS Code and the commands with the TypeScript parser, plus `tower.html` and the extension's `package.json`, and fails on any person-read text calling the tab Decisions. What remains is on a list, each with its reason |
+| `packages/codev/src/__tests__/spec-2209-names.test.ts` (new) | Reads the sources of the pages, VS Code and the commands with the TypeScript parser, plus `tower.html` and the extension's `package.json`, and fails on any person-read text calling the tab Decisions. It reads text and labels, not comments. What remains is on a list, each with its reason |
 | `attention-cli.test.ts`, `decisions-init.test.ts`, `packages/codev/src/__tests__/cli/decisions-lint.e2e.test.ts` | Old and new commands print the same |
 | `apps/vscode/src/__tests__/contributes-cockpit.test.ts`, `cockpit-*.test.ts` | New titles, old ids |
 | `apps/web/__tests__/App.decisions-deep-link.test.tsx`, `useTabs.*.test.ts` | Old links and the remembered tab |
@@ -367,7 +383,7 @@ answer a question.
 
 | File | Change |
 |---|---|
-| `codev/resources/decision-protocol.md`, and its twin in `codev-skeleton/` | The kinds, their life, one example of each; questions; `CLEARED`; no secrets through the tab |
+| `codev/resources/decision-protocol.md`, and its twin in `codev-skeleton/` | The kinds, their life, one example of each; the message that opens each (`DECISION`, `TASK`, `INFORMATION`, `OPERATIONAL`); `CLEARED` and `WITHDRAWN`; questions; no secrets through the tab |
 | `codev/resources/commands/agent-farm.md`, and its counterpart | The commands |
 | `codev/roles/architect.md`, and its twin | Answering a question; raising each kind |
 | `.claude/` and `.codex/` `skills/afx/SKILL.md`, here and in `codev-skeleton/` | The commands |
@@ -430,7 +446,7 @@ takes its words. `spec-2209-names.test.ts` reads these documents too.
 | `main` moves under the branch: it gained 36,000 lines today, some in files named here | High | Medium | Merge at step 1 and before the PR |
 | A thread leaks to another Tower, or an answer breaks its paging | Low | High | That read keeps the plain parse; `peer-reads.test.ts` checks both |
 | The overlay changes the shared parse, and a later read shows a thread twice | Low | Medium | It builds new items; a test reads twice |
-| Many existing tests name the tab | High | Low | All in step 5, which changes nothing else |
+| Many existing tests name the tab | High | Low | All in step 5, which changes nothing else, but for the message header's, in step 1 |
 | The stand-in architect's screen does not satisfy the gate | Low | Medium | Its harness already passes the same gate in `send-integration.e2e.test.ts` |
 
 ## Documentation Updates
