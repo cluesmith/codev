@@ -392,6 +392,8 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
 
     logs.length = 0;
     await draw(() => `\x1b[H\x1b[2J${closed}`);
+    // Gone as soon as the input box is drawn, before any pass meets it.
+    expectNoWords();
     await passUntilDelivered(held);
     expectNoWords();
   }, 30_000);
@@ -447,11 +449,13 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
     expectWordsEverywhere(held);
   }, 30_000);
 
-  it('passes that looked at no screen (no-profile) do not count towards "for a while"', async () => {
+  it.each([false, true])('passes that looked at no screen (no-profile) do not count towards "for a while" (an idle app: %s)', async (idle) => {
     await standIn('agy', panelFrame(COLS, ROWS));
     // An app no profile matches, until Tower is told which it is.
     const command = vi.spyOn(session, 'command', 'get').mockReturnValue('no-such-app');
     const held = enqueue('second');
+    // The stand-in has been idle since it was attached, until it draws.
+    if (!idle) await draw(panelFrame);
     for (let i = 0; i < 9; i++) await pass();
     expect(mailbox.getById(getGlobalDb(), held)).toMatchObject({ reason: 'no-profile' });
     command.mockRestore();
@@ -460,13 +464,13 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
       expect(mailbox.getById(getGlobalDb(), held)).toMatchObject({ reason: 'busy', detail: 'no-composer-marker' });
       expectNoWords();
     }
-    // The alarm counts all ten passes Tower could not verify, as before, and claims no more.
-    expect(logs.filter((line) => line.includes('LIVENESS'))).toEqual([
-      expect.stringContaining('Tower could not verify its screen on 10 consecutive checks, the last busy:no-composer-marker'),
-    ]);
+    // The alarm counts all ten passes Tower could not verify, as before, for an app with recent
+    // output, as before, and claims no more.
+    const alarms = idle ? [] : [expect.stringContaining('Tower could not verify its screen on 10 consecutive checks, the last busy:no-composer-marker')];
+    expect(logs.filter((line) => line.includes('LIVENESS'))).toEqual(alarms);
     await pass();
     expectWordsServed(held);
-    expect(logs.filter((line) => line.includes('LIVENESS'))).toHaveLength(1);
+    expect(logs.filter((line) => line.includes('LIVENESS'))).toEqual(alarms);
   }, 30_000);
 
   it('mail dismissed while the panel is open takes the words with it', async () => {
