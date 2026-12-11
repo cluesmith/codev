@@ -27,3 +27,10 @@ terminal as the default for every tab.
   show the terminal.
 - apps/web vitest needs `NODE_OPTIONS=--no-experimental-webstorage` on Node 26 (native webstorage
   shadows jsdom's localStorage). Environment only; CI's Node is unaffected.
+- PR #2228. The first dashboard-e2e.yml run failed only on the new one-icon scenario in Firefox at
+  phone width: Playwright's Firefox holds no finger down, and its mouse under touch emulation started
+  no press. The scenario now sends a held finger's pointer events there; Chromium keeps a real touch.
+  The second run was green. A pre-existing flake, spec-823 builder attribution (a route callback
+  still fetching when the page closes), passed on retry and is named in the PR body.
+- 18:04 UTC: the owner approved the pr gate (ruling main-237), relayed by architect main. Merging
+  with --merge once porch's merge task names the head and checks are green.
