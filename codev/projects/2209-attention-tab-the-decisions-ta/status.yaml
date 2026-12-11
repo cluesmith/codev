@@ -1,9 +1,27 @@
 id: '2209'
 title: attention-tab-the-decisions-ta
 protocol: spir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: threads_tower
+    title: Questions and answers, in Tower
+    status: in_progress
+  - id: threads_pages
+    title: Questions and answers, on the pages
+    status: pending
+  - id: kinds
+    title: Four kinds
+    status: pending
+  - id: groups_counts
+    title: Groups and one count
+    status: pending
+  - id: rename
+    title: The rename
+    status: pending
+  - id: instructions
+    title: The instructions, in both trees
+    status: pending
+current_plan_phase: threads_tower
 gates:
   spec-approval:
     status: approved
@@ -20,12 +38,14 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T22:40:07.897Z'
-updated_at: '2026-12-11T15:08:35.517Z'
+updated_at: '2026-12-11T15:08:37.999Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-11T11:36:50.515Z'
     acknowledged_at: '2026-12-11T11:36:57.634Z'
+  - boundary: enter:implement
+    at: '2026-12-11T15:08:37.903Z'
