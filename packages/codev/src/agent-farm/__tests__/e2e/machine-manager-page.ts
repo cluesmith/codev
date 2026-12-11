@@ -93,10 +93,10 @@ export async function openTower(page: Page, url = '/'): Promise<void> {
 }
 
 /** The Tower page's tabs (Issue #2060): the Machine view's three, and Machine. */
-export type MachineTabName = 'Overview' | 'Decisions' | 'Workspaces' | 'Machine';
+export type MachineTabName = 'Overview' | 'Attention' | 'Workspaces' | 'Machine';
 
 /**
- * A tab of the Tower page, by its label (which may carry a count after it: `Decisions 3`,
+ * A tab of the Tower page, by its label (which may carry a count after it: `Attention 3`,
  * `Workspaces 1 asking`).
  */
 export function machineViewTab(page: Page, name: MachineTabName): Locator {

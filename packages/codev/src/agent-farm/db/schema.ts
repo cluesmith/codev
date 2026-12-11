@@ -455,6 +455,35 @@ CREATE TABLE IF NOT EXISTS owner_settings (
 `;
 
 /**
+ * Spec 2209: the questions the owner asked on Attention items, and the answers. Rows are only ever
+ * added; removing a workspace removes its own. `number` counts an item's questions from 1, and an
+ * answer carries its question's. `agent` is the architect the question went to, or who answered.
+ * `request_id` is the press of Ask that made the question, and `message_id` the inbox message it
+ * was sent as, which the inbox forgets 30 days after it is settled. `at` is epoch ms. The unique
+ * indexes hold the three rules: one entry per answer (question, architect and text), one question
+ * per number, one question per press. Created by GLOBAL_SCHEMA and migration v30.
+ */
+export const ATTENTION_THREAD_SCHEMA = `
+CREATE TABLE IF NOT EXISTS attention_thread (
+  id INTEGER PRIMARY KEY,
+  workspace_path TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('question', 'answer')),
+  agent TEXT NOT NULL,
+  text TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  request_id TEXT,
+  message_id TEXT,
+  CHECK ((kind = 'question') = (request_id IS NOT NULL)),
+  CHECK ((kind = 'question') = (message_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attention_thread_entry ON attention_thread(workspace_path, item_id, number, kind, agent, text);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attention_thread_question ON attention_thread(workspace_path, item_id, number) WHERE kind = 'question';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attention_thread_request ON attention_thread(workspace_path, request_id) WHERE request_id IS NOT NULL;
+`;
+
+/**
  * Global registry schema (global.db)
  * Stores terminal sessions and migrations across all workspaces
  */
@@ -617,4 +646,5 @@ ${MAILBOX_INDEXES}
 ${PEER_SCHEMA}
 ${OWNER_INPUT_BLOCKS_SCHEMA}
 ${WORKSPACE_IMPORTS_SCHEMA}
-${OWNER_SETTINGS_SCHEMA}`;
+${OWNER_SETTINGS_SCHEMA}
+${ATTENTION_THREAD_SCHEMA}`;

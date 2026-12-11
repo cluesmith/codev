@@ -1,13 +1,14 @@
 /**
- * `afx decisions init` (Issue #1840) — the one command that turns on the dashboard's
- * Decisions tab: it creates the decisions file from its template.
+ * `afx attention init` (Issue #1840; `afx decisions init` before Spec 2209, which still works) — the
+ * one command that turns on the dashboard's Attention tab: it creates the decisions file from its
+ * template.
  *
  * The target is `--path`, else `dashboard.decisionsFile`, else the default, relative to
  * the workspace root and held to the tab's own rule: it must resolve, symlinks followed,
  * inside the workspace. An existing file is never replaced — it holds the owner's rulings.
- * Init also writes the starter word list `afx decisions lint` reads, when none exists.
+ * Init also writes the starter word list `afx attention lint` reads, when none exists.
  *
- * `afx decisions lint` (Issue #2071) — checks decision items before the hub posts them,
+ * `afx attention lint` (Issue #2071; also `afx decisions lint`) — checks items before the hub posts them,
  * with the checks of `servers/decisions/lint.ts`.
  */
 
@@ -24,7 +25,7 @@ import { DECISION_WORDS_TEMPLATE, DECISIONS_FILE_TEMPLATE } from '../servers/dec
 import { getConfig } from '../utils/config.js';
 import { logger } from '../utils/logger.js';
 
-export const ARCHITECT_INSTRUCTION = 'Route every ask for my word through the decisions file.';
+export const ARCHITECT_INSTRUCTION = 'Route everything that needs my attention through the decisions file: decisions, tasks, things to see and problems.';
 
 export interface DecisionsInitOptions {
   /** The file to create, relative to the workspace root. */
@@ -52,10 +53,10 @@ export async function createDecisionsFile(options: DecisionsInitOptions = {}): P
   const configured = await resolveDecisionsPath(workspaceRoot, configuredDecisionsPath(workspaceRoot, { fresh: true }));
   const target = options.path === undefined ? configured : await resolveDecisionsPath(workspaceRoot, options.path);
   if (!target.inside) {
-    throw new Error(`${target.displayPath} resolves outside the workspace (${target.canonicalPath}); the Decisions tab refuses it`);
+    throw new Error(`${target.displayPath} resolves outside the workspace (${target.canonicalPath}); the Attention tab refuses it`);
   }
   if (!configured.inside) {
-    throw new Error(`dashboard.decisionsFile (${configured.displayPath}) resolves outside the workspace; the Decisions tab refuses it`);
+    throw new Error(`dashboard.decisionsFile (${configured.displayPath}) resolves outside the workspace; the Attention tab refuses it`);
   }
 
   await fsp.mkdir(path.dirname(target.canonicalPath), { recursive: true });
@@ -91,7 +92,7 @@ export async function createWordList(workspaceRoot: string): Promise<string | nu
 
 async function initWordList(workspaceRoot: string): Promise<void> {
   const created = await createWordList(workspaceRoot);
-  if (created) logger.success(`Created ${created}, the words afx decisions lint flags; add a row when the owner flags a word`);
+  if (created) logger.success(`Created ${created}, the words afx attention lint flags; add a row when the owner flags a word`);
 }
 
 export async function decisionsInit(options: DecisionsInitOptions = {}): Promise<void> {
@@ -110,11 +111,11 @@ export async function decisionsInit(options: DecisionsInitOptions = {}): Promise
   logger.success(`Created ${displayPath}`);
   await initWordList(options.workspaceRoot ?? getConfig().workspaceRoot);
   if (displayPath === configuredPath) {
-    logger.info('The Decisions tab appears in the dashboard within a few seconds.');
+    logger.info('The Attention tab appears in the dashboard within a few seconds.');
   } else {
     const setting = JSON.stringify({ dashboard: { decisionsFile: displayPath } });
     logger.info(
-      `The Decisions tab reads ${configuredPath}. Set ${setting} in .codev/config.json, ` +
+      `The Attention tab reads ${configuredPath}. Set ${setting} in .codev/config.json, ` +
         'and the tab appears within a few seconds.',
     );
   }
@@ -154,8 +155,8 @@ export async function lintDecisionsFile(options: DecisionsLintOptions = {}): Pro
   } else {
     const resolved = await resolveDecisionsPath(workspaceRoot, configured);
     display = resolved.displayPath;
-    if (!resolved.inside) throw new Error(`${display} resolves outside the workspace; the Decisions tab refuses it`);
-    if (!resolved.exists) throw new Error(`${display} does not exist; create it with afx decisions init, or name a file of items`);
+    if (!resolved.inside) throw new Error(`${display} resolves outside the workspace; the Attention tab refuses it`);
+    if (!resolved.exists) throw new Error(`${display} does not exist; create it with afx attention init, or name a file of items`);
     filePath = resolved.canonicalPath;
   }
   let text: string;
@@ -176,7 +177,7 @@ export async function lintDecisionsFile(options: DecisionsLintOptions = {}): Pro
   });
 
   const lines = findings.map(finding => `${display}:${finding.line}: ${finding.message}`);
-  if (!words) lines.push(`${DECISION_WORDS_FILE} does not exist, so the words check did not run; afx decisions init writes a starter list`);
+  if (!words) lines.push(`${DECISION_WORDS_FILE} does not exist, so the words check did not run; afx attention init writes a starter list`);
   lines.push(`${display}: ${findings.length} to fix`);
   return { lines, toFix: findings.length };
 }

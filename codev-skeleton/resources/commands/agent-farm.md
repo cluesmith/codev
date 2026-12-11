@@ -261,8 +261,8 @@ builder worktrees, and a summary of the files git ignores, which are not counted
 everything that blocks it. With `--yes`, every check runs again (an earlier dry run is never
 trusted), the tree is deleted, and then Tower removes its records: the registry entry (the
 workspace is no longer listed), architect and builder records, terminal-session rows, file tabs, cron
-state and peer grants. Messages still held for its agents are dismissed (kept as history, never
-delivered). Messages its agents sent that have not left yet are cancelled the same way, since no
+state, peer grants, and the questions and answers on its Attention items (Spec 2209). Messages
+still held for its agents are dismissed (kept as history, never delivered). Messages its agents sent that have not left yet are cancelled the same way, since no
 sender is left to answer: messages waiting for another Tower, and delayed sends not yet due.
 The dry run counts it. A message whose relay to another Tower is under way at that moment is
 left to its answer and named; `afx inbox dismiss <id>` ends it if it stays held. Tower checks
@@ -922,8 +922,10 @@ How this machine stands, in one call (Spec 2041).
 afx machine [--json] [-p <port>]
 afx machine --tower <tower> [--workspace <name>] [--json]
 afx machine agents [--tower <tower>] [--workspace <name>] [--json]
-afx machine decisions [--tower <tower>] [--workspace <name>] [--json]
+afx machine attention [--tower <tower>] [--workspace <name>] [--json]
 ```
+
+`afx machine decisions` is the same command as `afx machine attention`, under its old name.
 
 **Description:**
 
@@ -942,12 +944,14 @@ Prints Tower's machine status (`GET /api/machine`, which `--json` prints as is):
 - a stopped workspace is listed (path, name, stopped) so it can be started, and nothing of it is
   read (#2156): in JSON its `repository`, `repositoryReason`, `decisionsFile`, `openDecisions` and
   `decisionsReason` are all null, and the text prints no repository or decisions line for it;
-- each running workspace's open decisions (Spec 2045): the unruled items under `## Open` in its
-  Decisions file (`dashboard.decisionsFile`, default `codev/state/pending-decisions.md`), as the
-  dashboard's Decisions tab parses it, printed as `decisions: N open`. In JSON: `decisionsFile` (whether the
-  file is there), `openDecisions` (the count) and `decisionsReason` (why either is null). A
-  workspace with no Decisions file prints no decisions line; one whose file cannot be read prints
-  the reason;
+- each running workspace's Attention items (Spec 2045; Spec 2209): how many items under `## Open`
+  in its decisions file (`dashboard.decisionsFile`, default `codev/state/pending-decisions.md`)
+  wait on the owner, that is, have nothing written under their word line, whatever their kind,
+  as the dashboard's Attention tab parses it, printed as `attention: N waiting`. It is the same
+  count as the Attention tab's, the Tower page's and the VS Code Cockpit's. In JSON:
+  `decisionsFile` (whether the file is there), `openDecisions` (the count) and `decisionsReason`
+  (why either is null). A workspace with no decisions file prints no attention line; one whose
+  file cannot be read prints the reason;
 - the installed Codev version;
 - each harness (claude, codex, opencode, gemini): installed, and signed in, from `codev doctor`'s
   checks; in JSON, `plan` is Claude's plan. Gemini (`agy`) is signed in by the last `agy usage`
@@ -966,15 +970,15 @@ filled one by one from Tower's own records:
 |---|---|---|
 | `afx machine --tower <tower>` | The machine report's figures: Codev version, load and CPUs, memory and RSS by workspace, volumes, each workspace with its architects and builders (never shells), harnesses installed and signed in, the Machine Manager's state | `read` |
 | `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, progress, the gate it waits at and since when, its spawner, its PR number). The builders waiting at a gate are listed first, under "Waiting at a gate". Next, under "Needs a person", come the agents at `needs-input`, with what each waits on: a recognised dialog's words, that Tower finds no input box in its terminal, or its kind. These words are written by the reader from identifiers. No screen text crosses, and `--json` adds them as `needsInput.words` | `read` |
-| `afx machine decisions` | Each workspace's open decisions: id, question, the owner's word (empty while waiting) and when it was asked | `read-decisions` |
+| `afx machine attention` | Each workspace's Attention items, with how many wait on the owner: id, title, the owner's word (empty while waiting) and when it was asked. No kinds and no questions or answers: what another Tower sends is unchanged | `read-decisions` |
 
 Never read, by any of them: terminal contents, transcripts, message bodies, file contents other
-than a decision's question and ruling, issue and plan titles, and any reason or error text Tower
+than an item's title and word, issue and plan titles, and any reason or error text Tower
 wrote. Every value is bounded (a path to 1 024 bytes, a name to 256, a question to 1 000 code
 points), and a workspace whose path is longer is counted in `unlisted` instead of listed.
 
 - Without `--tower` the reads are this Tower's own, from the same projection it answers a peer
-  from: `afx machine agents` and `afx machine decisions` print what another Tower would receive.
+  from: `afx machine agents` and `afx machine attention` print what another Tower would receive.
   `afx machine --json` is unchanged (the full report); `afx machine --workspace <name>` prints the
   narrowed machine read in the read's shape.
 - `--tower <tower>` names one of your Towers as `afx peer show` takes it; this Tower's own name
@@ -998,8 +1002,8 @@ points), and a workspace whose path is longer is counted in `unlisted` instead o
 The landing page's Machine view reads the same report for the Overview's machine line, and three
 machine-scope reads beside it (the Overview draws its blocks from all four): `GET /api/machine/agents`
 (every workspace with its architects and builders, as the workspace overview knows them, for the
-Workspaces tab's tree), `GET /api/machine/decisions` (each running workspace's Decisions file, for the
-Decisions tab's list), and `GET /api/machine/usage` (the machine's load and memory in use over the last
+Workspaces tab's tree), `GET /api/machine/decisions` (each running workspace's decisions file, with
+the questions and answers Tower keeps, for the Attention tab's list), and `GET /api/machine/usage` (the machine's load and memory in use over the last
 24 hours, for the Overview's Machine charts: Tower samples them every minute from its start and keeps
 them in memory only, so a restart starts them again; each harness's quota, for the Overview's
 Harnesses block; and each workspace's tokens and the owner's time in it, for the Overview's table).
@@ -1640,40 +1644,68 @@ puts it in its attention state) and waiting for a peer.
 
 ---
 
-### afx decisions init
+### afx attention init
 
-Turn on the dashboard's Decisions tab (Issue #1840).
+Turn on the dashboard's Attention tab (Issue #1840).
 
 ```bash
-afx decisions init [--path <file>]
+afx attention init [--path <file>]
 ```
 
 **Options:**
 - `--path <file>` - File to create, relative to the workspace root (default: `dashboard.decisionsFile`, else `codev/state/pending-decisions.md`)
 
-Creates the decisions file from its template and prints the sentence to tell the main architect. It never replaces an existing file, and refuses a path outside the workspace. See [Decisions tab](#decisions-tab).
+Creates the decisions file from its template and prints the sentence to tell the main architect. It never replaces an existing file, and refuses a path outside the workspace. See [Attention tab](#attention-tab). `afx decisions init` is the same command, under its old name.
 
-It also writes the starter word list for [`afx decisions lint`](#afx-decisions-lint), `codev/resources/decision-words.md`, whenever none exists, including in a workspace whose decisions file is already there (init still refuses that file). An existing list is never replaced.
+It also writes the starter word list for [`afx attention lint`](#afx-attention-lint), `codev/resources/decision-words.md`, whenever none exists, including in a workspace whose decisions file is already there (init still refuses that file). An existing list is never replaced.
 
 ---
 
-### afx decisions lint
+### afx attention lint
 
-Check decision items before the hub posts them (Issue #2071).
+Check Attention items before the hub posts them (Issue #2071). `afx decisions lint` is the same command, under its old name.
 
 ```bash
-afx decisions lint [<file>]
-afx decisions lint item.md && <post>   # posts only a clean item
+afx attention lint [<file>]
+afx attention lint item.md && <post>   # posts only a clean item
 ```
 
-`<file>` holds one or more items (`###` headings), such as an item an architect wrote before sending it to the hub. Without it, the open items of the workspace's decisions file are checked (the file `afx decisions init` creates and the tab reads). A `<file>` with a `## Open` heading is read as a decisions file too. Read-only: it prints one line per finding, `<file>:<line>: <what is wrong>; <what to write instead>`, then `<file>: N to fix`, and exits 0 when N is 0, 1 when N is above 0, and 2 when the file (or the config, or the word list) cannot be read.
+`<file>` holds one or more items (`###` headings), such as an item an architect wrote before sending it to the hub. Without it, the open items of the workspace's decisions file are checked (the file `afx attention init` creates and the tab reads). A `<file>` with a `## Open` heading is read as a decisions file too. Read-only: it prints one line per finding, `<file>:<line>: <what is wrong>; <what to write instead>`, then `<file>: N to fix`, and exits 0 when N is 0, 1 when N is above 0, and 2 when the file (or the config, or the word list) cannot be read.
 
 It checks:
 
-- **What the tab reads,** through the tab's own parser: every problem the parser reports; a heading with an id, a stamp and a question; exactly one `**Your word:**` line with at least two options, each described (on the word line or under `**Options:**`). In an item file the word line is the item's last non-blank line; in the decisions file, text under it is the owner's ruling and is not a finding.
-- **The item's shape:** the first bullet's label is `Impact`; a `Recommendation` bullet names exactly one option in backticks, the first on the word line; three or more options need a markdown table; no text between an option's backticked word and its ` = ` (the tab would not read the description).
+- **What the tab reads,** through the tab's own parser: every problem the parser reports; a heading with an id, a stamp and a question; exactly one `**Your word:**` line, each option described (on the word line or under `**Options:**`). In an item file the word line is the item's last non-blank line; in the decisions file, text under it is the owner's ruling and is not a finding.
+- **The kind** (Spec 2209): a `**Kind:**` line counts only as the first line under the heading, and one anywhere else is reported; a kind that is not `decision`, `task`, `information` or `operational` is reported, since the tab gives that item no word.
+- **The words, by kind:** a decision has at least two options; a task's words are exactly `done` then `cannot`; an information item's is exactly `seen`; an operational item has one or more.
+- **The item's shape:** the first bullet's label is `Impact`; a `Recommendation` bullet names exactly one option in backticks, the first on the word line, on a decision, and on an operational item with two or more options (a task and an information item need none); three or more options on a decision or an operational item need a markdown table; no text between an option's backticked word and its ` = ` (the tab would not read the description).
 - **Words,** from `codev/resources/decision-words.md`: a table `| Do not write | Write instead |`. An entry is a word or phrase, matched on word boundaries whatever its case, or a regular expression written `/…/`, also matched whatever its case. Nothing inside code spans, code blocks, link targets, URLs or the owner's own `**You asked` lines is matched. The list is the project's own and grows when the owner flags a word. Without it, one line says the words check did not run, and it is not counted.
 - **Links:** a relative or `/`-rooted path, in a link or an image, must exist inside the workspace (symlinks followed); it is read as the tab reads it, relative to the decisions file's folder or from the workspace root. A forge link to a file (`/blob/` or `/tree/`) must name a commit, not a branch. No network requests are made in this version: a link is never fetched.
+
+---
+
+### afx attention answer
+
+Answer the owner's question on an Attention item (Spec 2209). Run it from an architect's terminal.
+
+```bash
+afx attention answer <id> <number> [<answer>] [--file <path>]
+afx attention answer web-4 1 --file answer.md
+afx attention answer web-4 1 'No. A refresh that fails still signs the user out and says why.'
+```
+
+The owner's question reaches the architect the item's id names as a message, `QUESTION <id> #<n>: <title>` with the owner's words quoted after `> `, ending with this command. Give the answer once: in quotes after the question's number, or in a file with `--file`. Tower records it, and the owner sees it under the question at the tab's next read; the decisions file is not touched. Answering the same question again adds a correction, shown after the first answer. Refused, saying why: from any terminal but an architect's, a question number the item does not have, an empty answer or one over 10,000 characters, an item that has left `## Open`, and a workspace that is not running. A Tower older than questions says so.
+
+---
+
+### afx attention show
+
+Print an item's questions and answers, whether or not it is still open (Spec 2209).
+
+```bash
+afx attention show <id>
+```
+
+Prints the item's id and whether it is open, then each question in order, with who it went to, when, and whether it is waiting, not yet delivered (with the inbox's reason) or dismissed, and each answer under its question. Questions the hub pasted into the item's text come first. Run it from the workspace.
 
 ---
 
@@ -2007,11 +2039,11 @@ and forwards at the `/ide/` prefix. One server serves any folder. These commands
 local-only `/api/ide` endpoint, so Tower must be running.
 
 **Opening the IDE locally:** on the Tower page (`http://localhost:4100/`), every workspace,
-architect and builder row of the Workspaces tab, and every row of the Decisions tab, has a **Codev IDE** icon, enabled once an IDE
+architect and builder row of the Workspaces tab, and every row of the Attention tab, has a **Codev IDE** icon, enabled once an IDE
 server is recorded (`afx ide start`) and otherwise shown disabled with the reason as its tooltip.
 It opens the workbench, with the Codev sidebar, in a new tab at
 `http://localhost:4100/ide/?folder=<absolute path>`: the workspace for a workspace, architect or
-Decisions row, and the builder's worktree for a builder row. A workspace's dashboard has the same
+Attention row, and the builder's worktree for a builder row. A workspace's dashboard has the same
 **Open IDE** link. No Codev Cloud session or hand-built URL is needed. The icon (or link) sets a
 browser-session cookie scoped to `/ide`, so after the first click that browser can also open or
 reload `http://localhost:4100/ide/?folder=<absolute path>` directly. A browser that has not used
@@ -2314,13 +2346,15 @@ Each limit is a whole number of at least 1; a value that is not is reported, nam
 `afx peer limits` shows the limits in force, and Codev Cloud's, which cannot be changed from a
 Tower.
 
-### Decisions tab
+### Attention tab
 
-Turn the tab on with `afx decisions init`. It creates the decisions file from its template, prints where it went, and gives the one sentence to tell the main architect: "Route every ask for my word through the decisions file." It refuses a file that already exists, because that file holds the owner's rulings, and a path outside the workspace. `--path <file>` creates another file, relative to the workspace root; the tab shows it once `dashboard.decisionsFile` names it.
+Turn the tab on with `afx attention init`. It creates the decisions file from its template, prints where it went, and gives the one sentence to tell the main architect: "Route everything that needs my attention through the decisions file: decisions, tasks, things to see and problems." It refuses a file that already exists, because that file holds the owner's rulings, and a path outside the workspace. `--path <file>` creates another file, relative to the workspace root; the tab shows it once `dashboard.decisionsFile` names it.
 
-When a workspace has a pending-decisions file, the dashboard shows a **Decisions** tab (Spec 1819). The tab is a view of that file. Each item under `## Open` becomes a card with a click box per option (the first option, the recommended one, is marked) and a comment box. Submitting writes the chosen word, then the comment, on the lines right after the item's `**Your word:**` line, exactly as the owner would type them, and changes nothing else. `## Ruled` is shown below as a collapsed, read-only list. An image in an item's markdown shows inline: a relative path is read from the decisions file's directory (keep the files in `decision-assets/` beside it), a `/`-rooted one from the workspace root, and only PNG, JPEG, GIF, WebP and SVG files up to 10 MB inside the workspace are shown; any other image appears as its alt text and path, marked not loaded. The file is the only state. While the tab is open it re-reads the file every 2 seconds, so edits made elsewhere appear without a reload, and an unsent draft survives them.
+When a workspace has a pending-decisions file, the dashboard shows an **Attention** tab (Spec 1819; the Decisions tab before Spec 2209), with the number of items waiting on the owner beside its name. The tab is a view of that file. Each item under `## Open` is one of four kinds, named by a `**Kind:**` line under its heading: a **decision** to make, a **task** only the owner can do, **information** to see, or an **operational** problem with the running system; an item without the line is a decision. The items are grouped by kind (Operational, Tasks, Decisions, Information), each becoming a card with a click box per word (on a decision, the first, the recommended one, is marked) and a comment box. Submitting writes the chosen word, then the comment, on the lines right after the item's `**Your word:**` line, exactly as the owner would type them, and changes nothing else. `## Ruled` is shown below as a collapsed, read-only list under the label "Closed". An image in an item's markdown shows inline: a relative path is read from the decisions file's directory (keep the files in `decision-assets/` beside it), a `/`-rooted one from the workspace root, and only PNG, JPEG, GIF, WebP and SVG files up to 10 MB inside the workspace are shown; any other image appears as its alt text and path, marked not loaded. While the tab is open it re-reads the file every 2 seconds, so edits made elsewhere appear without a reload, and an unsent draft survives them.
 
-The file's format and the process around it are in [`decision-protocol.md`](../decision-protocol.md): one hub architect, `main`, is the only agent that edits the file, other architects send it their items, and the hub relays each ruling. The tab reads exactly the item format that document describes.
+**Questions.** Above its word, every open item has a box to ask the architect that owns it, named by the item's id ("Ask web" on `web-4`), or the hub when no architect of that name is registered. The question goes through the inbox and its gate, under a `[USER via Attention tab]` header, as `QUESTION <id> #<n>: <title>` with the owner's words quoted after `> ` and the command that answers it, [`afx attention answer`](#afx-attention-answer). Asking never touches the file or the ruling being written below it, and can be done any number of times. Each question shows on the item with its state (waiting for the answer, not yet delivered and why, or dismissed) and, once answered, its answers. The file is not the only state: Tower keeps the questions and answers in its database, under the workspace and the item's id, and they survive a restart and a rewrite of the item. [`afx attention show`](#afx-attention-show) prints them, also once the item has closed.
+
+The file's format and the process around it are in [`decision-protocol.md`](../decision-protocol.md): one hub architect, `main`, is the only agent that edits the file, other architects send it their items, and the hub relays each word. The tab reads exactly the item format that document describes.
 
 The file is `codev/state/pending-decisions.md` unless `dashboard.decisionsFile` names another:
 
@@ -2338,7 +2372,7 @@ The file is `codev/state/pending-decisions.md` unless `dashboard.decisionsFile` 
 
 The tab appears once the file exists (within about 5 seconds of a change to the setting), and then stays for the page session: if the file is deleted while the tab is open, the tab says so and keeps any unsent draft. A reload of a workspace without the file shows no tab. A submit is refused, with a message on the card and the draft kept, when the item has changed or been ruled since the tab showed it. Tower applies one write to a file at a time and replaces the file atomically (a temporary file renamed over it).
 
-After each ruling is written, Tower tells the workspace's hub architect, the one named `main`, in one message delivered like an `afx send architect`: `RULED <id>: <word>`, or `QUESTION <id>:` for a comment-only submit, with the comment on the lines after it, under a `[USER via Decisions tab]` header. Like any message it waits for a clear prompt, and it waits for `main` to come back if `main` is not running. A workspace with no architect named `main` gets no notice: Tower logs a warning naming the workspace and does not pick another architect. A failed send is logged and leaves the ruling as written: the file is still the source of truth, and a ruling typed into the file by hand reaches the hub only when it scans the file.
+After each ruling is written, Tower tells the workspace's hub architect, the one named `main`, in one message delivered like an `afx send architect`: `RULED <id>: <word>`, or `QUESTION <id>:` for a comment-only submit, with the comment on the lines after it, under a `[USER via Attention tab]` header. Like any message it waits for a clear prompt, and it waits for `main` to come back if `main` is not running. A workspace with no architect named `main` gets no notice: Tower logs a warning naming the workspace and does not pick another architect. A failed send is logged and leaves the ruling as written: the file is still the source of truth for every word, and a ruling typed into the file by hand reaches the hub only when it scans the file.
 
 ### Porch check overrides
 

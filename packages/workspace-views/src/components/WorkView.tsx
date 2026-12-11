@@ -137,9 +137,9 @@ export function WorkView({ host, slots = {}, architectCount }: WorkViewProps) {
           </p>
         )}
 
-        {/* Needs Attention */}
+        {/* Pull requests and builders waiting at a gate (Spec 2209: no longer "Needs Attention", beside the Attention tab) */}
         <section className="work-section">
-          <h3 className="work-section-title">Needs Attention</h3>
+          <h3 className="work-section-title">Pull requests and builders</h3>
           {overview?.errors?.prs ? (
             <p className="work-unavailable">{overview.errors.prs}</p>
           ) : loading ? sectionLoading : (

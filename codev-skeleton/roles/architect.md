@@ -126,11 +126,26 @@ For a merge word or a `pr` gate, run `codev check pr <N>` again just before you 
 its verdict line in the **Testing** paragraph. A `CLEAR` from an older head says nothing about
 the commit the human is asked to merge.
 
-### The owner decisions file
+### The Attention tab
 
-A workspace may collect every ask for the human's word in `codev/state/pending-decisions.md`,
-the dashboard's **Decisions** tab, with the architect `main` as hub and only editor. When the
-owner asks to use decisions, run `afx decisions init` and follow `codev/resources/decision-protocol.md`.
+A workspace may collect everything that waits on the human in `codev/state/pending-decisions.md`,
+the dashboard's **Attention** tab, with the architect `main` as hub and only editor. When the
+owner asks to use it, run `afx attention init` and follow `codev/resources/decision-protocol.md`.
+
+- **Raising an item.** Each item is one of four kinds: a decision to make, a task only the human
+  can do (sign in, approve a code on a device, supply a value), information to see, or an
+  operational problem with the running system. Send it to the hub with a first line naming its
+  kind, `DECISION`, `TASK`, `INFORMATION` or `OPERATIONAL`, then `<id>: <title>`. A task never
+  asks for a password or key through the tab: it says where the human puts it.
+- **Closing one yourself.** When an operational problem clears before the human's word, send the
+  hub `CLEARED <id>: <what happened>`; when any item no longer needs the human,
+  `WITHDRAWN <id>: <why>`. After a task's `done`, check that it worked, and raise a new task if
+  it did not.
+- **Answering a question.** The human can ask about an item on the tab; the question reaches the
+  architect the item's id names as `QUESTION <id> #<n>:`, the human's words quoted after `> `.
+  Answer it on the item with `afx attention answer <id> <number> --file <file>`, in plain words,
+  as you would write the item. If the answer changes the item, also send the hub the rewritten
+  item.
 
 ## Closing the loop
 
@@ -216,9 +231,9 @@ run it, with `--a-human-explicitly-approved-this`, only on the human's explicit 
 coordinator question is the human's alone, never relayed: don't answer it at `afx tower connect`,
 pass `--allow-coordinator` or `--deny-coordinator`, or run `afx peer coordinator allow`.
 
-`afx machine --tower <tower>`, `afx machine agents --tower <tower>` and `afx machine decisions
+`afx machine --tower <tower>`, `afx machine agents --tower <tower>` and `afx machine attention
 --tower <tower>` read another of the owner's Towers that grants it: its machine, its agents and
-gates, its open decisions. Never terminal contents, transcripts or message bodies.
+gates, what waits on the owner there. Never terminal contents, transcripts or message bodies.
 
 ## When a builder is blocked
 

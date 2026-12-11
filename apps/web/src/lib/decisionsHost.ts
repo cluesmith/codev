@@ -6,7 +6,7 @@
  */
 
 import type { DecisionsViewHost } from '@cluesmith/codev-workspace-views';
-import { fetchDecisionImage, fetchDecisions, getAuthHeaders, postDecisionRuling } from './api.js';
+import { fetchDecisionImage, fetchDecisions, getAuthHeaders, postDecisionQuestion, postDecisionRuling } from './api.js';
 import type { DecisionsEndpoint } from './api.js';
 import { getApiBase } from './constants.js';
 
@@ -53,6 +53,7 @@ export function createDecisionsHost(baseUrl: string, authHeaders: () => Record<s
   return {
     read: () => fetchDecisions(endpoint),
     rule: request => postDecisionRuling(request, endpoint),
+    ask: request => postDecisionQuestion(request, endpoint),
     image: (path, signal) => fetchDecisionImage(path, signal, endpoint),
     openExternal: openInNewTab,
     showImage: openFullSize,

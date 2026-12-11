@@ -1,7 +1,7 @@
 /**
- * The Decisions view's host inside the VS Code webview (Spec 1963): every read, ruling and image is
- * a message to the extension host, which makes the Tower call and posts the result back. Nothing
- * here contacts Tower or anywhere else; the webview's CSP has no `connect-src`.
+ * The Decisions view's host inside the VS Code webview (Spec 1963): every read, ruling, question and
+ * image is a message to the extension host, which makes the Tower call and posts the result back.
+ * Nothing here contacts Tower or anywhere else; the webview's CSP has no `connect-src`.
  *
  * - Each request carries a `requestId`; its reply resolves the request's promise. A reply for no
  *   pending request (a duplicate, or one for an image the view stopped waiting for) is ignored.
@@ -14,7 +14,7 @@
  * One instance per webview, passed to the view on every render: the view keys image loads on it.
  */
 
-import type { DecisionsRuleRequest } from '@cluesmith/codev-types';
+import type { DecisionsAskRequest, DecisionsRuleRequest } from '@cluesmith/codev-types';
 import type {
   DecisionImageResult,
   DecisionRulingResult,
@@ -39,7 +39,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-const REPLY_TYPES: ReadonlySet<string> = new Set(['decisions/read-result', 'decisions/rule-result', 'decisions/image-result']);
+const REPLY_TYPES: ReadonlySet<string> = new Set([
+  'decisions/read-result', 'decisions/rule-result', 'decisions/ask-result', 'decisions/image-result',
+]);
 
 /** A reply from the host, by its shape. The result inside is the host's, which the view renders. */
 function isReply(message: unknown): message is Reply {
@@ -84,6 +86,13 @@ export class WebviewDecisionsHost implements DecisionsViewHost {
     return this.request<DecisionRulingResult>(
       requestId => ({ type: 'decisions/rule', requestId, request }),
       reply => (reply.type === 'decisions/rule-result' ? reply.result : { kind: 'error', message: mismatch(reply) }),
+    );
+  }
+
+  ask(request: DecisionsAskRequest): Promise<DecisionRulingResult> {
+    return this.request<DecisionRulingResult>(
+      requestId => ({ type: 'decisions/ask', requestId, request }),
+      reply => (reply.type === 'decisions/ask-result' ? reply.result : { kind: 'error', message: mismatch(reply) }),
     );
   }
 

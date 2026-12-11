@@ -58,6 +58,16 @@ function showItems(...items: DecisionItem[]) {
   return showState({ status: 'ready', document: makeDocument({ items }) });
 }
 
+/** The kinds' groups, in order (the Ruled list, a `<details>`, is a group too). */
+function kindGroups(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('.decisions-group')];
+}
+
+/** A kind's group heading with its count ("Tasks2"); the cards inside carry headings of their own. */
+function groupHeading(group: HTMLElement): string | null {
+  return group.querySelector('.decisions-group-heading')?.textContent ?? null;
+}
+
 function card(question: string): HTMLElement {
   return screen.getByRole('article', { name: question });
 }
@@ -84,18 +94,23 @@ describe('DecisionsView shell', () => {
     expect(mockUseDecisions).toHaveBeenCalledWith(false);
   });
 
-  it('shows a loading message before the first read', () => {
-    showState({ status: 'loading' });
-    expect(screen.getByText('Loading decisions…')).toBeInTheDocument();
+  it('is headed Attention (Spec 2209; the Decisions view before it)', () => {
+    showState({ status: 'ready', document: makeDocument() });
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(/^Attention$/);
   });
 
-  it('shows one card per open item in file order, plus the path and open count', () => {
+  it('shows a loading message before the first read', () => {
+    showState({ status: 'loading' });
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+  });
+
+  it('shows one card per open item in file order, plus the path and the count of what waits', () => {
     showItems(
       makeItem('main-12', 'Merge the onboarding scan fix?'),
       makeItem('ops-3', 'Raise the e2e timeout · or split the suite?'),
     );
     expect(screen.getByText('codev/state/pending-decisions.md')).toBeInTheDocument();
-    expect(screen.getByText('2 open')).toBeInTheDocument();
+    expect(screen.getByText('2 waiting')).toBeInTheDocument();
     const cards = screen.getAllByRole('article');
     expect(cards.map(c => within(c).getByRole('heading').textContent)).toEqual([
       'Merge the onboarding scan fix?',
@@ -105,16 +120,50 @@ describe('DecisionsView shell', () => {
     expect(within(cards[1]).getByText('ops-3')).toBeInTheDocument();
   });
 
-  it('says there are no open decisions for an empty ## Open', () => {
+  it('groups the items by kind: operational, tasks, decisions, information, then an unknown kind; each in file order (Spec 2209)', () => {
+    showItems(
+      makeItem('main-1', 'Older choice', { kind: 'decision' }),
+      makeItem('main-2', 'Read the results', { kind: 'information' }),
+      makeItem('main-3', 'Sign in', { kind: 'task' }),
+      makeItem('main-4', 'A ruled task', { kind: 'task', currentRuling: '`done`' }),
+      makeItem('main-5', 'From an older Tower'),
+      makeItem('main-6', 'Backups failing', { kind: 'operational' }),
+      makeItem('main-7', 'Weather', { kind: 'unknown', kindWritten: 'weather', writable: false }),
+    );
+    const groups = kindGroups();
+    expect(groups.map((g) => [
+      groupHeading(g),
+      within(g).getAllByRole('article').map((c) => within(c).getByText(/^main-/).textContent),
+    ])).toEqual([
+      ['Operational1', ['main-6']],
+      // A ruled item not yet closed stays in its group, and is not counted.
+      ['Tasks1', ['main-3', 'main-4']],
+      ['Decisions2', ['main-1', 'main-5']],
+      ['Information1', ['main-2']],
+      ['Unknown kind1', ['main-7']],
+    ]);
+    expect(screen.getByRole('group', { name: 'Tasks' })).toBe(groups[1]);
+    // The one count: every item with nothing under its word, of every kind.
+    expect(screen.getByText('6 waiting')).toBeInTheDocument();
+  });
+
+  it('shows no empty group, and no count on a group with nothing waiting', () => {
+    showItems(makeItem('main-1', 'Ruled, not yet closed', { kind: 'task', currentRuling: '`done`' }));
+    const groups = kindGroups();
+    expect(groups.map((g) => groupHeading(g))).toEqual(['Tasks']);
+    expect(screen.getByText('0 waiting')).toBeInTheDocument();
+  });
+
+  it('says nothing needs the owner\'s attention for an empty ## Open', () => {
     showState({ status: 'ready', document: makeDocument() });
-    expect(screen.getByText('0 open')).toBeInTheDocument();
-    expect(screen.getByText('No open decisions.')).toBeInTheDocument();
+    expect(screen.getByText('0 waiting')).toBeInTheDocument();
+    expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
   });
 
   it('names a missing ## Open section instead of saying there is nothing open', () => {
     showState({ status: 'ready', document: makeDocument({ problems: ['open-missing'] }) });
     expect(screen.getByRole('status')).toHaveTextContent('This file has no ## Open section, so there is nothing to rule on.');
-    expect(screen.queryByText('No open decisions.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Nothing needs your attention.')).not.toBeInTheDocument();
   });
 
   it('names two ## Open sections, and still shows the items', () => {
@@ -141,7 +190,7 @@ describe('DecisionsView shell', () => {
     // A modifier a host can style as an empty state rather than a warning (VS Code does).
     expect(screen.getByRole('status')).toHaveClass('decisions-notice', 'decisions-notice--no-file');
     expect(screen.queryByRole('article')).not.toBeInTheDocument();
-    expect(screen.queryByText('Ruled')).not.toBeInTheDocument();
+    expect(screen.queryByText('Closed')).not.toBeInTheDocument();
   });
 
   it('shows an error before any document was read', () => {
@@ -234,9 +283,9 @@ describe('DecisionsView card content', () => {
     const thread = within(card('Q')).getByRole('list', { name: 'Questions and answers' });
     const entries = within(thread).getAllByRole('listitem');
     expect(entries.map(e => e.querySelector('.decisions-thread-label')?.textContent)).toEqual([
-      'You asked6:07 am',
-      "Onboarding's answer6:09 am",
-      'You asked6:20 am',
+      'You asked·6:07 am',
+      "Onboarding's answer·6:09 am",
+      'You asked·6:20 am',
     ]);
     expect(within(entries[1]).getByText('not').tagName).toBe('STRONG');
     expect(within(entries[0]).queryByText('Awaiting an answer')).not.toBeInTheDocument();
@@ -329,7 +378,7 @@ describe('DecisionsView card content', () => {
   });
 });
 
-describe('DecisionsView ## Ruled', () => {
+describe('DecisionsView ## Ruled, shown as Closed (Spec 2209: not everything in it was ruled)', () => {
   it('renders the ruled section as markdown, collapsed by default', () => {
     showState({
       status: 'ready',
@@ -337,7 +386,7 @@ describe('DecisionsView ## Ruled', () => {
         ruledMarkdown: '- **main-10** · ruled `approve` 11:02 pm · relayed 11:03 pm: merged',
       }),
     });
-    const details = screen.getByText('Ruled').closest('details');
+    const details = screen.getByText('Closed').closest('details');
     expect(details).not.toBeNull();
     expect(details).not.toHaveAttribute('open');
     expect(within(details!).getByText('main-10').tagName).toBe('STRONG');
@@ -346,7 +395,7 @@ describe('DecisionsView ## Ruled', () => {
 
   it('says when nothing has been ruled', () => {
     showState({ status: 'ready', document: makeDocument() });
-    const details = screen.getByText('Ruled').closest('details')!;
+    const details = screen.getByText('Closed').closest('details')!;
     expect(within(details).getByText(/Nothing under/)).toHaveTextContent('Nothing under ## Ruled yet.');
   });
 });

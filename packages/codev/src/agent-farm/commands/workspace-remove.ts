@@ -1002,7 +1002,8 @@ export async function workspaceRemove(options: WorkspaceRemoveOptions, deps: Wor
   logger.info(
     `Tower's records removed: registry ${p.registry}, architects ${p.architects}, builders ${p.builders}, terminal sessions ${p.terminalSessions}, `
     + `file tabs ${p.fileTabs}, cron tasks ${p.cronTasks}, peer grants ${p.peerGrants}`
-    + `${p.importRecords ? `, import record ${p.importRecords}` : ''}; held messages dismissed ${p.heldMailDismissed}.`,
+    + `${p.importRecords ? `, import record ${p.importRecords}` : ''}`
+    + `${p.threadEntries ? `, questions and answers ${p.threadEntries}` : ''}; held messages dismissed ${p.heldMailDismissed}.`,
   );
   if (p.cancelled !== undefined) {
     const c = p.cancelled;

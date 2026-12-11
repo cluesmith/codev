@@ -99,6 +99,8 @@ export interface EnqueueInput {
    * time so the delay is durable across a Tower restart.
    */
   notBefore?: number | null;
+  /** The row's id, when the caller recorded it beforehand (Spec 2209); one is made otherwise. */
+  id?: string;
 }
 
 const INSERT_SQL = `
@@ -117,7 +119,7 @@ const INSERT_SQL = `
 
 function buildRow(input: EnqueueInput, now: number): DbMailbox {
   return {
-    id: randomUUID(),
+    id: input.id ?? randomUUID(),
     workspace_path: input.workspacePath,
     to_agent: input.toAgent,
     terminal_id: input.terminalId ?? null,
@@ -176,8 +178,9 @@ let localEnqueueObserver: ((event: LocalEnqueueEvent) => void) | null = null;
  * row is written; null to stop. Every accepted local message passes through `enqueue` exactly once
  * and a refused one never does, so this is where the owner's messages through a UI are counted. An
  * observer that throws is logged and never refuses or loses the message. (The callers inside a
- * transaction are {@link supersede}, cron's, and workspace import's first messages (Spec 2104);
- * neither sender is ever counted, so a rollback leaves nothing counted that was not kept.)
+ * transaction are {@link supersede}, cron's, and workspace import's first messages (Spec 2104),
+ * whose senders are never counted, and an Attention question (Spec 2209), which is the owner's and
+ * is counted: it calls this last, so nothing after it can roll back what was counted.)
  */
 export function setLocalEnqueueObserver(observer: ((event: LocalEnqueueEvent) => void) | null): void {
   localEnqueueObserver = observer;

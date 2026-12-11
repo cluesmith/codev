@@ -14,7 +14,7 @@ import { encodeWorkspacePath } from '@cluesmith/codev-sdk/workspace';
 import { DecisionsPanel } from '../../src/machine/DecisionsPanel.js';
 import type { DecisionsPanelProps } from '../../src/machine/DecisionsPanel.js';
 import type { ReadSnapshot } from '../../src/machine/machineReads.js';
-import { ago, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW } from './fixtures.js';
+import { ago, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, option } from './fixtures.js';
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -91,18 +91,116 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
       ]),
       decisionsWorkspace('beta', [item('review-7', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })]),
     ]));
-    expect(screen.getByRole('heading', { name: 'Decisions' }).parentElement).toHaveTextContent('Decisions· 2 open');
+    expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 2 waiting');
     expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['beta › review-7', 'alpha › main-2']);
     const row = rowFor('alpha › main-2');
     expect(row).toHaveTextContent('Question main-2?');
     expect(row).toHaveTextContent('main recommends approve');
     expect(row).toHaveTextContent('12 min');
-    const dashboard = within(row).getByRole('link', { name: 'Open main-2 in alpha\'s Decisions tab' });
+    const dashboard = within(row).getByRole('link', { name: 'Open main-2 in alpha\'s Attention tab' });
     expect(dashboard.getAttribute('href')).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/?tab=decisions&item=main-2`);
     expect(dashboard).toHaveAttribute('target', '_blank');
     expect(within(row).getByRole('button', { name: 'Open alpha in the Codev IDE' })).toBeInTheDocument();
     // Collapsed: more than one item.
     expect(row.querySelector('.decisions-card')).toBeNull();
+  });
+
+  it('puts each row under its kind\'s heading, a decision where Tower gives none, says the kind once there and not on the row, and credits no recommendation on a task (Spec 2209)', () => {
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', [
+      item('main-1'),
+      item('main-2', { kind: 'task', options: [option('done', true), option('cannot')] }),
+      item('main-3', { kind: 'operational' }),
+      item('main-4', { kind: 'unknown', kindWritten: 'urgent', writable: false }),
+    ])]));
+    const groupOf = (ref: string) => rowFor(ref).closest('[role="group"]')?.getAttribute('aria-label');
+    expect(groupOf('alpha › main-1')).toBe('Decisions');
+    expect(groupOf('alpha › main-2')).toBe('Tasks');
+    expect(groupOf('alpha › main-3')).toBe('Operational');
+    expect(groupOf('alpha › main-4')).toBe('Unknown kind');
+    // Said once, by the heading (architect, 2026-12-11).
+    expect(document.querySelector('.codev-machine-decisions__group .codev-machine-decision__kind')).toBeNull();
+    expect(rowFor('alpha › main-2')).not.toHaveTextContent('recommends');
+    expect(rowFor('alpha › main-3')).toHaveTextContent('main recommends approve');
+  });
+
+  it('groups the rows by kind, each group under its heading and count, oldest first within it (Spec 2209)', () => {
+    renderPanel(decisionsReport([
+      decisionsWorkspace('alpha', [
+        item('main-1', { stamp: { raw: 'r', instant: ago(3 * HOUR) } }),
+        item('main-2', { kind: 'task', stamp: { raw: 'r', instant: ago(HOUR) } }),
+        item('main-3', { kind: 'operational', stamp: { raw: 'r', instant: ago(MIN) } }),
+      ]),
+      decisionsWorkspace('beta', [item('review-7', { kind: 'task', stamp: { raw: 'r', instant: ago(2 * HOUR) } })]),
+    ]));
+    const groups = [...document.querySelectorAll<HTMLElement>('.codev-machine-decisions__group')];
+    expect(groups.map((g) => [
+      g.querySelector('.codev-machine-decisions__group-heading')?.textContent,
+      [...g.querySelectorAll('.codev-machine-decision__ref')].map((ref) => ref.textContent),
+    ])).toEqual([
+      ['Operational1', ['alpha › main-3']],
+      ['Tasks2', ['beta › review-7', 'alpha › main-2']],
+      ['Decisions1', ['alpha › main-1']],
+    ]);
+    expect(screen.getByRole('group', { name: 'Tasks' })).toBe(groups[1]);
+    expect(screen.getByRole('heading', { name: 'Attention', level: 2 }).parentElement).toHaveTextContent('Attention· 4 waiting');
+  });
+
+  describe('the workspace menu (Spec 2209)', () => {
+    const twoWorkspaces = () => decisionsReport([
+      decisionsWorkspace('alpha', [item('main-1', { stamp: { raw: 'r', instant: ago(HOUR) } }), item('main-2', { kind: 'task' })]),
+      decisionsWorkspace('beta', [item('review-7', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })]),
+    ]);
+    const menu = () => screen.queryByRole('combobox', { name: 'Workspace' });
+    const refs = () => rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent);
+    const choose = (value: string) => act(() => { fireEvent.change(menu()!, { target: { value } }); });
+
+    it('is offered when more than one workspace has something waiting, each with its count', () => {
+      renderPanel(twoWorkspaces());
+      expect([...menu()!.querySelectorAll('option')].map((o) => [o.textContent, o.getAttribute('value')])).toEqual([
+        ['All workspaces (3)', ''],
+        ['alpha (2)', ALPHA],
+        ['beta (1)', BETA],
+      ]);
+    });
+
+    it('is not offered with one workspace waiting', () => {
+      renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')]), decisionsWorkspace('beta', [])]));
+      expect(menu()).toBeNull();
+    });
+
+    it("narrows the list to the chosen workspace's rows; the heading still counts every one", () => {
+      renderPanel(twoWorkspaces());
+      choose(BETA);
+      expect(refs()).toEqual(['beta › review-7']);
+      expect(screen.getByRole('heading', { name: 'Attention', level: 2 }).parentElement).toHaveTextContent('Attention· 3 waiting');
+      choose('');
+      expect(refs()).toEqual(['alpha › main-2', 'beta › review-7', 'alpha › main-1']);
+    });
+
+    it('shows everything again once the chosen workspace has nothing left waiting', () => {
+      const { rerender, props } = renderPanel(twoWorkspaces());
+      choose(BETA);
+      const ruled = decisionsReport([
+        twoWorkspaces().workspaces[0],
+        decisionsWorkspace('beta', [item('review-7', { currentRuling: 'approve', writable: false })]),
+        decisionsWorkspace('gamma', [item('ops-1')]),
+      ]);
+      rerender(<DecisionsPanel {...props} snapshot={snapshot(ruled)} />);
+      expect(refs()).toEqual(['alpha › main-2', 'alpha › main-1', 'gamma › ops-1']);
+      expect((menu() as HTMLSelectElement).value).toBe('');
+    });
+
+    it('gives way to a row the Overview sends the person to', () => {
+      const { rerender, props } = renderPanel(twoWorkspaces());
+      choose(BETA);
+      expect(refs()).toEqual(['beta › review-7']);
+      // The Overview's key for alpha › main-1, as the list makes it.
+      const key = `decision:${JSON.stringify([ALPHA, 'main-1', 0])}`;
+      rerender(<DecisionsPanel {...props} reveal={{ key, seq: 1 }} />);
+      expect(refs()).toContain('alpha › main-1');
+      expect((menu() as HTMLSelectElement).value).toBe('');
+      expect(rowFor('alpha › main-1').dataset.expanded).toBe('true');
+    });
   });
 
   it('opens the only row when the list holds one item', () => {
@@ -141,9 +239,9 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(document.getElementById(`decisions-item:${encodeURIComponent(ALPHA)}:main-1`)).toHaveTextContent('Second main-1?');
   });
 
-  it('says "No decisions are open." when there are none', () => {
+  it('says "Nothing needs your attention." when nothing waits', () => {
     renderPanel(decisionsReport([decisionsWorkspace('alpha', [])]));
-    expect(screen.getByText('No decisions are open.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
   });
 
   it('rules through the workspace\'s own rule route, and the ruled item leaves the list at once', async () => {
@@ -185,6 +283,49 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(document.getElementById(`decisions-item:${encodeURIComponent(BETA)}:main-1`)).not.toBeNull();
   });
 
+  it('asks through the workspace\'s own ask route, shows the question, and says where it stands on the closed row (Spec 2209)', async () => {
+    const question = { kind: 'asked' as const, number: 1, time: 't', instant: ago(MIN), markdown: 'Why now?', to: 'main', answered: false, delivery: 'delivered' as const };
+    const items = [item('main-1', { questionTo: 'main' }), item('main-2', { questionTo: 'main', stamp: { raw: 'r', instant: ago(2 * HOUR) } })];
+    const answered: DecisionsDocument = {
+      path: 'codev/state/pending-decisions.md', version: 'v2', problems: [], ruledMarkdown: '',
+      items: [{ ...items[0], qa: [question] }, items[1]],
+    };
+    fetchMock.mockImplementation(async () => jsonResponse(200, { ok: true, document: answered }));
+    const { onRuled, rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', items)]));
+    expand('alpha › main-1');
+    const row = () => rowFor('alpha › main-1');
+    act(() => { fireEvent.change(within(row()).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why now?' } }); });
+    act(() => { fireEvent.click(within(row()).getByRole('button', { name: 'Ask' })); });
+    await waitFor(() => expect(within(row()).getByText('Why now?')).toBeInTheDocument());
+    // The decisions are read again at once, so the question's own state follows.
+    expect(onRuled).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/api/decisions/ask`);
+    expect(Object.values(init.headers as Record<string, string>)).toContain('machine-test-key');
+    expect(JSON.parse(String(init.body))).toEqual({ id: 'main-1', question: 'Why now?', requestId: expect.any(String) });
+
+    // Open, the row shows the question itself; closed, where it stands.
+    expect(row()).not.toHaveTextContent('asked, waiting for main');
+    act(() => { fireEvent.click(within(row()).getByRole('button', { name: 'Hide alpha › main-1' })); });
+    expect(row()).toHaveTextContent('asked, waiting for main');
+    const withAnswer = item('main-1', { questionTo: 'main', qa: [{ ...question, answered: true }, { kind: 'answer', name: 'main', number: 1, time: 't', instant: ago(0), markdown: 'Because.' }] });
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [withAnswer, items[1]])]))} />);
+    expect(within(row()).getByText('answered')).toBeInTheDocument();
+    expect(rowFor('alpha › main-2')).not.toHaveTextContent('asked');
+  });
+
+  it('keeps a half-typed question while its row is closed, and holds it when its item goes (Spec 2209)', () => {
+    const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1', { questionTo: 'main' }), item('main-2')])]));
+    expand('alpha › main-1');
+    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why now?' } }); });
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Hide alpha › main-1' })); });
+    expand('alpha › main-1');
+    expect(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Ask main' })).toHaveValue('Why now?');
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-2')])]))} />);
+    const held = screen.getByRole('article', { name: 'Held question for main-1 in alpha' });
+    expect(within(held).getByText('Why now?')).toBeInTheDocument();
+  });
+
   it('holds a draft whose item was ruled elsewhere at the top of the list, named with its workspace, until discarded', () => {
     const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]));
     expand('alpha › main-1');
@@ -222,7 +363,7 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     const { rerender, props } = renderPanel(null, {
       snapshot: { data: null, readAt: null, failure: { kind: 'refused', reason: 'Tower answered 500', at: NOW } },
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not read the open decisions: Tower answered 500');
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not read what waits on you: Tower answered 500');
     const report = decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]);
     rerender(<DecisionsPanel {...props} snapshot={{ data: report, readAt: NOW - 60_000, failure: { kind: 'unreachable', reason: 'Tower did not answer within 10 s', at: NOW } }} />);
     expect(screen.getByRole('status')).toHaveTextContent(/^As read at .+; the latest read failed: Tower did not answer within 10 s$/);

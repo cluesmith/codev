@@ -88,7 +88,17 @@ import { getWorktreeConfig, getActivityHooks, getResolvedCommands } from '../uti
 import { windowsShellRequest } from '../../lib/platform/windows/git-bash-launch.js';
 import { commandLaunch } from '../../lib/platform/command-launch.js';
 import { ensureCodevConfigWatcher } from './codev-config-watcher.js';
-import { handleDecisionsGet, handleDecisionsImage, handleDecisionsRule, handleDecisionsWorkspaceStopped } from './decisions/routes.js';
+import {
+  handleDecisionsAnswer,
+  handleDecisionsAsk,
+  handleDecisionsGet,
+  handleDecisionsImage,
+  handleDecisionsRule,
+  handleDecisionsThread,
+  handleDecisionsWorkspaceStopped,
+  type DecisionsRouteKind,
+} from './decisions/routes.js';
+import type { ThreadPorts, ThreadReader } from './decisions/thread.js';
 import { decisionsFilePresent } from './decisions/file.js';
 import { hasTeam, loadTeamMembers, loadMessages, type TeamMember, type TeamMessage } from '../../lib/team.js';
 import { fetchTeamGitHubData, type TeamMemberGitHubData } from '../../lib/team-github.js';
@@ -130,7 +140,7 @@ import {
   formatCrossWorkspaceMessage,
   formatMachineManagerMessage,
   formatUserViaVsCodeMessage,
-  formatUserViaDecisionsTabMessage,
+  formatUserViaAttentionTabMessage,
   isSafeSenderId,
   messageLimitError,
   messageTooLargeError,
@@ -218,7 +228,7 @@ import {
   startTimeLookupFor,
 } from './shellper-husk-sweep.js';
 import { fleetMemory, isTowerShellper, readMachineStatus, towerMachineStatusSources } from './machine-status.js';
-import { readMachineDecisions, towerMachineDecisionsSources } from './machine-decisions.js';
+import { readMachineDecisions, towerMachineDecisionsSources, towerWorkspaceAttention, withMachineThreads } from './machine-decisions.js';
 import { SharedMachineAgentsRead, machineAgentsReport, towerMachineAgentsSources } from './machine-agents.js';
 import { readMachineUsage, towerMachineUsageSources } from './machine-usage.js';
 import { REMOVE_RECORDS_ROUTE, handleRemoveRecords, towerWorkspaceRemovalDeps } from './workspace-removal.js';
@@ -237,7 +247,6 @@ import {
   deleteFileTabsForWorkspace,
   saveFileTab,
   deleteFileTab,
-  getRehydratedTerminalsEntry,
   getRehydratedWorkspace,
   isStartupReconcileSettled,
   whenStartupReconcileSettled,
@@ -268,6 +277,8 @@ export function towerPeerReadSources(shellperSocketDir: () => string | null): Pe
   return {
     machine: () => readMachineStatus(towerMachineStatusSources(shellperSocketDir)),
     agents: () => machineAgentsRead.read(),
+    // Plain: another Tower is sent no questions or answers (Spec 2209), which would also move the
+    // file's version its paging compares.
     decisions: () => readMachineDecisions(towerMachineDecisionsSources()),
     workspaceNamed: (name) => resolveRemoteWorkspace(name),
   };
@@ -1996,10 +2007,11 @@ async function handleMachineStatus(res: http.ServerResponse, ctx: RouteContext):
 
 /**
  * `GET /api/machine/decisions` (Spec 2045): each running workspace's Decisions file, the shared
- * `MachineDecisionsReport`. A file that has not changed since the last read is only stat'ed.
+ * `MachineDecisionsReport`, with the questions and answers on its items (Spec 2209). A file that
+ * has not changed since the last read is only stat'ed.
  */
 async function handleMachineDecisions(res: http.ServerResponse): Promise<void> {
-  const report = await readMachineDecisions(towerMachineDecisionsSources());
+  const report = withMachineThreads(await readMachineDecisions(towerMachineDecisionsSources()), decisionsThreadReader);
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(report));
 }
@@ -2071,7 +2083,7 @@ async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverr
   // reading, matching what /api/state has always done. Without this the sidebar
   // diverges from the dashboard after any state-loss event (Tower restart with
   // non-shellper sessions, crashed builders, etc.).
-  const entry = await getRehydratedTerminalsEntry(workspaceRoot);
+  const { entry, terminals } = await getRehydratedWorkspace(workspaceRoot);
   const activeBuilderRoleIds = liveBuilderRoleIds(entry);
 
   const data = await overviewCache.getOverview(workspaceRoot, activeBuilderRoleIds);
@@ -2088,6 +2100,9 @@ async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverr
   // Issue #2189: for each no-live-pty hold, what the registry says about its recipient. The owner
   // notice words the same facts, and `afx status` takes its remedy from them.
   if (data.heldReasons !== undefined) data.heldReasons = withHeldFacts(data.heldReasons, workspaceRoot);
+  // Spec 2209: what waits on the owner, per request and beside the live facts, never in the shared
+  // build. Issue #2156: a stopped workspace's file is not read, so it carries none.
+  if (holdsTerminals(terminals)) data.attention = await towerWorkspaceAttention(workspaceRoot);
 
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(data));
@@ -2618,8 +2633,8 @@ function formatMessageForTarget(
   // #1494: a human's approval relayed by the VS Code extension gets its own
   // header, so the architect can tell it from a peer-architect instruction.
   if (isArchitectTarget && from === VSCODE_USER_SENDER) return formatUserViaVsCodeMessage(toAgent, message, undefined, raw);
-  // #1828: likewise the owner's ruling relayed by the Decisions tab — never a builder frame.
-  if (isArchitectTarget && from === DECISIONS_TAB_SENDER) return formatUserViaDecisionsTabMessage(toAgent, message, raw);
+  // #1828, Spec 2209: likewise the owner's ruling or question from the Attention tab — never a builder frame.
+  if (isArchitectTarget && from === DECISIONS_TAB_SENDER) return formatUserViaAttentionTabMessage(toAgent, message, raw);
   if (isArchitectTarget && from) return formatBuilderMessage(from, toAgent, message, undefined, raw); // builder → architect
   // any → builder: thread the sender so an `architect:<name>` origin is named in the
   // header (issue #1478) instead of collapsing to a bare `ARCHITECT INSTRUCTION`.
@@ -2701,28 +2716,17 @@ export async function deliverCronMessage(
 }
 
 /**
- * Tell a workspace's hub architect about a ruling the owner just wrote from the
- * Decisions tab (#1828). The hub is the architect registered as `main` and no other:
- * the registry's "first registered" order is by name (#1633), so a workspace without
- * `main` gets no notice rather than a guess, and a `main` that is offline holds it
- * (`no-live-pty`). One mailbox row is persisted, then offered to the same gated delivery
- * `handleSend` uses; a busy line holds it for the backstop. Throws, persisting nothing,
- * when `main` is not registered or the notice is over the send limit.
+ * Save a message the owner sent an architect from the Attention tab: a mailbox row, to be offered
+ * to its recipient by {@link deliverTabMessage}. Synchronous, so a caller can save it in a
+ * transaction of its own.
  */
-async function notifyHubOfRuling(workspacePath: string, message: string, log: RouteContext['log']): Promise<void> {
-  const tooLarge = messageLimitError(message);
-  if (tooLarge) throw new Error(tooLarge);
-  const toAgent = DEFAULT_ARCHITECT_NAME;
-  if (!getArchitectByName(workspacePath, toAgent)) {
-    throw new Error(`no architect named '${toAgent}' is registered in workspace ${workspacePath}`);
-  }
-
-  const db = getGlobalDb();
-  const row = enqueueMailbox(db, {
+function saveTabMessage(workspacePath: string, toAgent: string, message: string, id?: string): DbMailbox {
+  return enqueueMailbox(getGlobalDb(), {
+    ...(id !== undefined && { id }),
     workspacePath,
     toAgent,
     body: message,
-    // Tower's own notice to this workspace's `main`: no sending agent, and the same workspace.
+    // Tower's own message to an architect of this workspace: no sending agent, and the same workspace.
     formattedMessage: formatMessageForTarget(
       { workspacePath, agent: toAgent, isArchitect: true },
       { id: DECISIONS_TAB_SENDER, workspace: workspacePath },
@@ -2732,17 +2736,63 @@ async function notifyHubOfRuling(workspacePath: string, message: string, log: Ro
     fromAgent: DECISIONS_TAB_SENDER,
     fromWorkspace: workspacePath,
   });
+}
+
+/**
+ * Offer a saved message to the same gated delivery `handleSend` uses; a busy line holds it for the
+ * backstop, and an offline architect holds it (`no-live-pty`).
+ */
+async function deliverTabMessage(workspacePath: string, toAgent: string, id: string, log: RouteContext['log']): Promise<void> {
+  const db = getGlobalDb();
   const ports = makeDeliveryPorts(log);
   ports.onHeldStateChange(workspacePath);
   try {
     const outcome = await deliverAgentMailSerialized(ports, db, workspacePath, toAgent);
     getMailboxDrainer().noteOutcome(workspacePath, toAgent, outcome);
   } catch (err) {
-    log('ERROR', `Decisions notice delivery errored for ${toAgent} (row ${row.id.slice(0, 8)}... stays held): ${(err as Error).message}`);
+    log('ERROR', `Attention tab message delivery errored for ${toAgent} (row ${id.slice(0, 8)}... stays held): ${(err as Error).message}`);
   }
-  const stored = getMailboxById(db, row.id);
+  const stored = getMailboxById(db, id);
   const fate = stored?.status === 'delivered' ? 'delivered' : `held (${stored?.reason ?? 'unknown'})`;
-  log('INFO', `Decisions notice ${fate} → ${toAgent} @ ${path.basename(workspacePath)} (message id ${row.id.slice(0, 8)}...)`);
+  log('INFO', `Attention tab message ${fate} → ${toAgent} @ ${path.basename(workspacePath)} (message id ${id.slice(0, 8)}...)`);
+}
+
+/** Spec 2209: a workspace's questions and answers, and the architects who may be asked. */
+function decisionsThreadReader(workspacePath: string): ThreadReader {
+  return {
+    db: getGlobalDb(),
+    workspacePath: normalizeWorkspacePath(workspacePath),
+    architects: () => getArchitects(workspacePath).map((architect) => architect.name),
+  };
+}
+
+/** Spec 2209: the same, and the inbox a question is sent through. */
+function decisionsThreadPorts(workspacePath: string, log: RouteContext['log']): ThreadPorts {
+  const reader = decisionsThreadReader(workspacePath);
+  return {
+    ...reader,
+    saveMessage: (to, message, messageId) => { saveTabMessage(reader.workspacePath, to, message, messageId); },
+    deliverMessage: (to, messageId) => deliverTabMessage(reader.workspacePath, to, messageId, log),
+  };
+}
+
+/**
+ * Tell a workspace's hub architect about a ruling the owner just wrote from the
+ * Attention tab (#1828). The hub is the architect registered as `main` and no other:
+ * the registry's "first registered" order is by name (#1633), so a workspace without
+ * `main` gets no notice rather than a guess. Throws, persisting nothing, when `main`
+ * is not registered or the notice is over the send limit.
+ */
+async function notifyHubOfRuling(workspacePath: string, message: string, log: RouteContext['log']): Promise<void> {
+  const tooLarge = messageLimitError(message);
+  if (tooLarge) throw new Error(tooLarge);
+  const toAgent = DEFAULT_ARCHITECT_NAME;
+  if (!getArchitectByName(workspacePath, toAgent)) {
+    throw new Error(`no architect named '${toAgent}' is registered in workspace ${workspacePath}`);
+  }
+
+  const row = saveTabMessage(workspacePath, toAgent, message);
+  await deliverTabMessage(workspacePath, toAgent, row.id, log);
 }
 
 /**
@@ -4173,6 +4223,16 @@ function serveDashboardIndex(dashboardPath: string, res: http.ServerResponse): b
 // Workspace-scoped route handler
 // ============================================================================
 
+/** The decisions routes under a workspace's base, by method and path, and what each asks for. */
+const DECISIONS_ROUTES: Readonly<Record<string, DecisionsRouteKind | undefined>> = {
+  'GET decisions': 'read',
+  'GET decisions/image': 'read',
+  'GET decisions/thread': 'read',
+  'POST decisions/rule': 'rule',
+  'POST decisions/ask': 'ask',
+  'POST decisions/answer': 'answer',
+};
+
 async function handleWorkspaceRoutes(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -4382,28 +4442,37 @@ async function handleWorkspaceRoutes(
       return handleWorkspaceTeam(res, workspacePath);
     }
 
-    // GET /api/decisions, POST /api/decisions/rule — the Decisions tab (Spec 1819).
-    // The file is the configured one; neither route takes a path from the request.
-    // Issue #2156: nothing of a stopped workspace is read, so all three decisions routes refuse
+    // GET /api/decisions, POST /api/decisions/rule — the Attention tab (Spec 1819) — and the
+    // questions on its items (Spec 2209): POST /api/decisions/ask and /answer, GET /api/decisions/thread.
+    // The file is the configured one; none of these takes a path from the request.
+    // Issue #2156: nothing of a stopped workspace is read, so every decisions route refuses
     // one before its config is loaded.
-    const decisionsRoute = req.method === 'GET' && (apiPath === 'decisions' || apiPath === 'decisions/image') ? 'read'
-      : req.method === 'POST' && apiPath === 'decisions/rule' ? 'rule'
-      : null;
-    if (decisionsRoute !== null) {
+    const decisionsRoute = DECISIONS_ROUTES[`${req.method} ${apiPath}`];
+    if (decisionsRoute !== undefined) {
       if (!instancesReady()) return respondStartingUp(res);
       if (!(await isWorkspaceRunning(workspacePath))) {
         return handleDecisionsWorkspaceStopped(res, getWorkspaceName(workspacePath), decisionsRoute);
       }
     }
     if (req.method === 'GET' && apiPath === 'decisions') {
-      return handleDecisionsGet(res, workspacePath);
+      return handleDecisionsGet(res, workspacePath, decisionsThreadReader(workspacePath));
     }
     // GET /api/decisions/image?path= — an image an item references (#1938), contained by the route.
     if (req.method === 'GET' && apiPath === 'decisions/image') {
       return handleDecisionsImage(res, workspacePath, url.searchParams.get('path'));
     }
     if (req.method === 'POST' && apiPath === 'decisions/rule') {
-      return handleDecisionsRule(req, res, workspacePath, ctx.log, message => notifyHubOfRuling(workspacePath, message, ctx.log));
+      const notify = (message: string) => notifyHubOfRuling(workspacePath, message, ctx.log);
+      return handleDecisionsRule(req, res, workspacePath, ctx.log, notify, decisionsThreadReader(workspacePath));
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/ask') {
+      return handleDecisionsAsk(req, res, workspacePath, ctx.log, decisionsThreadPorts(workspacePath, ctx.log));
+    }
+    if (req.method === 'POST' && apiPath === 'decisions/answer') {
+      return handleDecisionsAnswer(req, res, workspacePath, ctx.log, decisionsThreadReader(workspacePath));
+    }
+    if (req.method === 'GET' && apiPath === 'decisions/thread') {
+      return handleDecisionsThread(res, workspacePath, url.searchParams.get('id'), decisionsThreadReader(workspacePath));
     }
 
     // GET /api/annotate/:tabId/* — Serve rich annotator template and sub-APIs

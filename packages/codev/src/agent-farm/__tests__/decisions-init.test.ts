@@ -109,9 +109,11 @@ describe('afx decisions init', () => {
     await decisionsInit({ workspaceRoot: workspace });
     const printed = log.mock.calls.map(call => call.join(' ')).join('\n');
     expect(printed).toContain(`Created ${DEFAULT_DECISIONS_FILE}`);
-    expect(printed).toContain('The Decisions tab appears in the dashboard within a few seconds.');
+    expect(printed).toContain('The Attention tab appears in the dashboard within a few seconds.');
     expect(printed).toContain(`Tell your main architect: "${ARCHITECT_INSTRUCTION}"`);
-    expect(ARCHITECT_INSTRUCTION).toBe('Route every ask for my word through the decisions file.');
+    expect(ARCHITECT_INSTRUCTION).toBe(
+      'Route everything that needs my attention through the decisions file: decisions, tasks, things to see and problems.',
+    );
   });
 
   it('a --path the tab does not read says which setting shows it', async () => {
@@ -120,7 +122,7 @@ describe('afx decisions init', () => {
     const printed = log.mock.calls.map(call => call.join(' ')).join('\n');
     expect(printed).toContain('Created owner.md');
     expect(printed).toContain(
-      `The Decisions tab reads ${DEFAULT_DECISIONS_FILE}. Set {"dashboard":{"decisionsFile":"owner.md"}} in .codev/config.json`,
+      `The Attention tab reads ${DEFAULT_DECISIONS_FILE}. Set {"dashboard":{"decisionsFile":"owner.md"}} in .codev/config.json`,
     );
     expect(printed).not.toContain('appears in the dashboard within a few seconds');
   });

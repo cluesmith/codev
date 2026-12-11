@@ -23,6 +23,7 @@ import {
   firstRunScreenWords,
   firstRunWords,
   formatVerdict,
+  heldForAgentWords,
   HELD_FOR_RELEASE,
   isFirstRunScreen,
   isUnverifiableVerdict,
@@ -69,6 +70,15 @@ describe('formatVerdict (Issue #1482)', () => {
 
   it('treats an empty-string detail as absent', () => {
     expect(formatVerdict('busy', '')).toBe('busy');
+  });
+});
+
+describe('heldForAgentWords (Spec 2209)', () => {
+  it('says an agent with no session is not running, and words every other hold as the inbox does', () => {
+    expect(heldForAgentWords('web', 'no-live-pty', null)).toBe('web is not running');
+    expect(heldForAgentWords('web', 'busy', 'user-text')).toBe('busy:user-text');
+    expect(heldForAgentWords('web', 'busy', 'sign-in')).toBe('waiting for you to sign in');
+    expect(heldForAgentWords('web', null, null)).toBe('held');
   });
 });
 

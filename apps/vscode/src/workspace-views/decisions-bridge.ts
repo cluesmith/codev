@@ -1,5 +1,5 @@
 /**
- * The Decisions panel's Tower calls (Spec 1963): read, rule and image, made by the extension host
+ * The Decisions panel's Tower calls (Spec 1963): read, rule, ask and image, made by the extension host
  * with this window's Tower connection, and turned into the results the shared Decisions view shows.
  * The mapping is the dashboard's (`apps/web/src/lib/api.ts`), so a card shows the same text in both:
  * - a refusal keeps Tower's `code` and `message`;
@@ -11,8 +11,8 @@
  * No `vscode` import.
  */
 
-import type { DecisionsRuleRequest } from '@cluesmith/codev-types';
-import type { DecisionImageRouteResult, TowerClient } from '@cluesmith/codev-sdk/tower-client';
+import type { DecisionsAskRequest, DecisionsReadResponse, DecisionsRuleRequest } from '@cluesmith/codev-types';
+import type { DecisionImageRouteResult, DecisionsRouteResult, TowerClient } from '@cluesmith/codev-sdk/tower-client';
 import type { DecisionRulingResult, DecisionsFetchResult } from '@cluesmith/codev-workspace-views/host';
 import type { ConnectionState } from '../connection-manager.js';
 import type { DecisionsImagePayload } from './messages.js';
@@ -20,7 +20,7 @@ import type { DecisionsImagePayload } from './messages.js';
 /** What the bridge needs of this window's connection (`ConnectionManager`). */
 export interface DecisionsConnection {
   getState(): ConnectionState;
-  getClient(): Pick<TowerClient, 'getDecisions' | 'ruleDecision' | 'getDecisionImage'> | null;
+  getClient(): Pick<TowerClient, 'getDecisions' | 'ruleDecision' | 'askDecision' | 'getDecisionImage'> | null;
   /** The workspace whose decisions file the panel shows. */
   getWorkspacePath(): string | null;
 }
@@ -28,7 +28,7 @@ export interface DecisionsConnection {
 export const NOT_CONNECTED_MESSAGE = 'Not connected to Tower.';
 
 /** Appended to Tower's not-found message: how a workspace gets a decisions file. */
-export const DECISIONS_INIT_HINT = 'To start one, run afx decisions init in this workspace.';
+export const DECISIONS_INIT_HINT = 'To start one, run afx attention init in this workspace.';
 
 /**
  * The client's two fixed transport texts. Any other is a raw transport error, which can name Tower's
@@ -40,6 +40,14 @@ export const TRANSPORT_FAILED = 'the connection failed';
 function unanswered(result: { kind: 'unreachable'; error: string } | { kind: 'unreadable'; status: number }): string {
   if (result.kind === 'unreadable') { return `Unexpected response from Tower (HTTP ${result.status})`; }
   return `Could not reach Tower: ${SHOWN_TRANSPORT_ERRORS.has(result.error) ? result.error : TRANSPORT_FAILED}`;
+}
+
+/** A ruling's or a question's outcome, as the card shows it. */
+function written(result: DecisionsRouteResult<DecisionsReadResponse>): DecisionRulingResult {
+  if (result.kind !== 'verdict') { return { kind: 'error', message: unanswered(result) }; }
+  const { verdict } = result;
+  if (verdict.ok) { return { kind: 'document', document: verdict.document }; }
+  return { kind: 'refused', code: verdict.code, message: verdict.message };
 }
 
 export class DecisionsBridge {
@@ -68,11 +76,13 @@ export class DecisionsBridge {
   async rule(request: DecisionsRuleRequest): Promise<DecisionRulingResult> {
     const target = this.target();
     if (!target) { return { kind: 'error', message: `${NOT_CONNECTED_MESSAGE} The ruling was not sent.` }; }
-    const result = await target.client.ruleDecision(target.workspacePath, request);
-    if (result.kind !== 'verdict') { return { kind: 'error', message: unanswered(result) }; }
-    const { verdict } = result;
-    if (verdict.ok) { return { kind: 'document', document: verdict.document }; }
-    return { kind: 'refused', code: verdict.code, message: verdict.message };
+    return written(await target.client.ruleDecision(target.workspacePath, request));
+  }
+
+  async ask(request: DecisionsAskRequest): Promise<DecisionRulingResult> {
+    const target = this.target();
+    if (!target) { return { kind: 'error', message: `${NOT_CONNECTED_MESSAGE} The question was not sent.` }; }
+    return written(await target.client.askDecision(target.workspacePath, request));
   }
 
   async image(imagePath: string): Promise<DecisionsImagePayload> {

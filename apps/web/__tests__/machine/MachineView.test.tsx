@@ -172,8 +172,12 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     const { overview, panels } = renderView(reads, input);
     const headings = [...overview.querySelectorAll('.codev-machine-overview__block h2')].map((h) => h.textContent);
     // Spec 2093 R0: the owner's order, Machine first and Workspaces last.
-    expect(headings).toEqual(['Machine', 'Decisions · 1 open', 'Harnesses', 'Workspaces · 1 running']);
+    expect(headings).toEqual(['Machine', 'Attention · 1 waiting', 'Harnesses', 'Workspaces · 1 running']);
     expect(within(overview).getByRole('list', { name: 'The machine' })).toHaveTextContent('Disk 148 GB free');
+    // An Overview line, not grouped, keeps its kind, with its age, as one unit (architect, 2026-12-11).
+    const meta = overview.querySelector('.codev-machine-overview__line .codev-machine-overview__meta');
+    expect(meta?.querySelector('.codev-machine-decision__kind')).toHaveTextContent('Decision');
+    expect(overview.querySelector('.codev-machine-overview__line > .codev-machine-decision__kind')).toBeNull();
     expect(overview.querySelector('.codev-machine-decisions, .codev-machine-workspaces, .codev-machine-footer')).toBeNull();
     expect(panels.decisions.querySelector('.codev-machine-decisions')).not.toBeNull();
     const order = [...panels.workspaces.querySelectorAll('.codev-machine-workspaces, .codev-machine-footer')].map((el) => el.className);
@@ -233,7 +237,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
 
   it('a heading switches to its tab; nothing on Overview rules, starts, expands or filters', () => {
     const { host, overview } = renderView(machineReads());
-    act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Decisions · 1 open' })); });
+    act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Attention · 1 waiting' })); });
     act(() => { fireEvent.click(within(overview).getByRole('link', { name: 'Workspaces · 2 running' })); });
     expect(host.selectTab.mock.calls).toEqual([['decisions'], ['workspaces']]);
     expect(within(overview).queryByRole('textbox')).toBeNull();
@@ -249,12 +253,12 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Machine', '#machine-tab-panel-machine'],
       ['Machine details', '#machine-tab-panel-machine'],
-      ['Decisions · 1 open', '#machine-tab-panel-decisions'],
-      ['alpha › main-1Question main-1?1 h', '#machine-tab-panel-decisions'],
+      ['Attention · 1 waiting', '#machine-tab-panel-decisions'],
+      ['alpha › main-1Question main-1?Decision1 h', '#machine-tab-panel-decisions'],
       ['Harnesses', '#machine-tab-panel-machine'],
       ['Workspaces · 2 running', '#machine-tab-panel-workspaces'],
       ['alpha › mainat a permission prompt: Bash npm test · 2 min', '#machine-tab-panel-workspaces'],
-      ['alpha1 decision1 asking', '#machine-tab-panel-workspaces'],
+      ['alpha1 waiting on you1 asking', '#machine-tab-panel-workspaces'],
       ['beta', '#machine-tab-panel-workspaces'],
     ]);
     for (const link of links) expect(link.tabIndex).toBe(0);
@@ -302,7 +306,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     const rows = within(table).getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
     // No usage read has answered: the tokens and the time say so, "All" included.
     expect(rows).toEqual([
-      ['alpha1 decision1 asking', '1 architect', 'reading…', 'reading…'],
+      ['alpha1 waiting on you1 asking', '1 architect', 'reading…', 'reading…'],
       ['beta', '1 architect', 'reading…', 'reading…'],
       ['All', '', 'reading…', 'reading…'],
     ]);
@@ -339,7 +343,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     const table = within(overview).getByRole('table', { name: 'Workspaces' });
     const rows = within(table).getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent));
     expect(rows).toEqual([
-      ['alpha1 decision1 asking', '1 architect', '18.4M', '1 h 48 min'],
+      ['alpha1 waiting on you1 asking', '1 architect', '18.4M', '1 h 48 min'],
       ['beta', '1 architect', '0', '0 min'],
       ['gamma', 'stopped', '0', '12 min'],
       ['Not in a workspace', '', '400K', '6 min'],
@@ -425,7 +429,7 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
       expect(alerts).toHaveLength(1);
       expect(alerts[0]).toHaveTextContent(/^Tower cannot be reached: Tower could not be reached: Failed to fetch\. What is shown is as read at /);
     }
-    expect(screen.queryByText(/Could not read the open decisions/)).toBeNull();
+    expect(screen.queryByText(/Could not read what waits on you/)).toBeNull();
     expect(screen.queryByText(/latest read failed/)).toBeNull();
     // The last good tree stays, on Workspaces and on Overview.
     expect(within(panels.workspaces).getByRole('treegrid')).toBeInTheDocument();
@@ -433,8 +437,8 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     // With the stream up, the reads say their own lines instead, on each tab that shows them.
     act(() => { input.update({ streamConnected: true }); });
     expect(screen.queryByText(/^Tower cannot be reached/)).toBeNull();
-    expect(within(panels.decisions).getByText(/Could not read the open decisions: Tower could not be reached/)).toBeInTheDocument();
-    expect(within(overview).getByText(/Could not read the open decisions: Tower could not be reached/)).toBeInTheDocument();
+    expect(within(panels.decisions).getByText(/Could not read what waits on you: Tower could not be reached/)).toBeInTheDocument();
+    expect(within(overview).getByText(/Could not read what waits on you: Tower could not be reached/)).toBeInTheDocument();
     expect(within(panels.workspaces).getByText(/the latest read failed: Tower could not be reached/)).toBeInTheDocument();
     expect(within(overview).getByText(/the latest read failed: Tower could not be reached/)).toBeInTheDocument();
   });
@@ -514,7 +518,7 @@ describe('Spec 2093: the Machine block\'s charts', () => {
     });
     const { overview } = renderView(reads);
     expect(within(machineBlock(overview)).getByText("The load charts are not available on this Tower's version.")).toBeInTheDocument();
-    expect(within(overview).getByRole('link', { name: 'Decisions · 1 open' })).toBeInTheDocument();
+    expect(within(overview).getByRole('link', { name: 'Attention · 1 waiting' })).toBeInTheDocument();
     expect(within(overview).getByRole('table', { name: 'Workspaces' })).toBeInTheDocument();
   });
 

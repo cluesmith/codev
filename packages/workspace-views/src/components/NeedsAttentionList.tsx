@@ -227,7 +227,7 @@ export function NeedsAttentionList({ prs, builders, architects = [], onOpenExter
   const items = buildItems(prs, builders, architects);
 
   if (items.length === 0) {
-    return <p className="work-empty">Nothing needs attention</p>;
+    return <p className="work-empty">No pull requests or builders waiting</p>;
   }
 
   return (

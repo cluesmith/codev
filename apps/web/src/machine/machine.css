@@ -565,6 +565,37 @@
   list-style: none;
 }
 
+/* Spec 2209 (D5): the workspace menu, under the heading, when more than one workspace has something waiting. */
+.codev-machine .codev-machine-decisions__menu {
+  display: flex;
+  padding: 0 12px 9px;
+}
+
+/* Spec 2209 (D5): the items by kind, each group under its heading and count. */
+.codev-machine .codev-machine-decisions__group-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 12px;
+  border-top: 1px solid var(--machine-border-decisions);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: var(--machine-fg-muted);
+}
+
+.codev-machine .codev-machine-decisions__group[data-kind='operational'] .codev-machine-decisions__group-heading,
+.codev-machine .codev-machine-decisions__group[data-kind='unknown'] .codev-machine-decisions__group-heading {
+  color: var(--machine-attention);
+}
+
+.codev-machine .codev-machine-decisions__group-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
 .codev-machine .codev-machine-decision {
   border-top: 1px solid var(--machine-border-decisions);
 }
@@ -611,8 +642,28 @@
   cursor: pointer;
 }
 
-.codev-machine .codev-machine-decision__main .codev-machine-muted {
+.codev-machine .codev-machine-decision__main .codev-machine-muted,
+.codev-machine .codev-machine-decision__answered {
   font-size: 12px;
+}
+
+/* Spec 2209: the item's kind, on an Overview line (a grouped row has its group's heading); an
+   operational one, or one unknown, stands out. */
+.codev-machine .codev-machine-decision__kind {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--machine-fg-muted);
+}
+
+.codev-machine .codev-machine-decision__kind[data-kind='operational'],
+.codev-machine .codev-machine-decision__kind[data-kind='unknown'] {
+  color: var(--machine-attention);
+}
+
+/* Spec 2209: the item's question has its answer, which is there to read. */
+.codev-machine .codev-machine-decision__answered {
+  color: var(--machine-working);
 }
 
 .codev-machine .codev-machine-decision__body {
@@ -918,6 +969,13 @@
   overflow-wrap: anywhere;
 }
 
+/* An Overview line's kind and age, kept together. */
+.codev-machine .codev-machine-overview__meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
 .codev-machine .codev-machine-overview__name {
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -1053,6 +1111,18 @@
 /* --- Narrow widths (R21): rows wrap, icons stay on the right, nothing scrolls sideways ------- */
 
 @media (max-width: 600px) {
+  /* Spec 2209: at phone width the Workspaces table keeps within the page with "3 waiting on you" in a
+     row: narrower cells, and a figure column's heading may take two lines (its figures never do). */
+  .codev-machine .codev-machine-overview__table th,
+  .codev-machine .codev-machine-overview__table td {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .codev-machine .codev-machine-overview__table thead .codev-machine-overview__figure {
+    white-space: normal;
+  }
+
   .codev-machine {
     --machine-indent: 14px;
   }
@@ -1090,6 +1160,14 @@
 
   .codev-machine .codev-machine-decision__row {
     padding-left: 6px;
+  }
+
+  /* At phone width every row's details, and every Overview line's kind and age, take a line of
+     their own under the question, at its left: alike, however short (architect, 2026-12-11). */
+  .codev-machine .codev-machine-decision__meta,
+  .codev-machine .codev-machine-overview__meta {
+    flex-basis: 100%;
+    margin-left: 0;
   }
 
   .codev-machine .codev-machine-decision__body {

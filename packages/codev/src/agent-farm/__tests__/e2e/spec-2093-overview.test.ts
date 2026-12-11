@@ -51,7 +51,7 @@ test.describe.configure({ mode: 'serial' });
 const NAMES = ['spec2093-alpha', 'spec2093-beta'];
 let MADE: Workspaces | undefined;
 
-const TABS: MachineTabName[] = ['Overview', 'Decisions', 'Workspaces', 'Machine'];
+const TABS: MachineTabName[] = ['Overview', 'Attention', 'Workspaces', 'Machine'];
 
 const overview = (page: Page) => page.locator('#machine-tab-panel-overview');
 const workspacesBlock = (page: Page) => overview(page).getByRole('region', { name: /^Workspaces\b/ });
@@ -79,12 +79,13 @@ test.afterAll(async ({ browser }) => {
   }
 });
 
-test('the four tabs are Overview, Decisions, Workspaces and Machine, and no tab shows "team"', async ({ page }) => {
+test('the four tabs are Overview, Attention, Workspaces and Machine, and no tab shows "team"', async ({ page }) => {
   await openTower(page);
-  await expect(page.locator('#machine-tabs [role="tab"]')).toHaveText(['Overview', /^Decisions\b/, /^Workspaces\b/, 'Machine']);
+  await expect(page.locator('#machine-tabs [role="tab"]')).toHaveText(['Overview', /^Attention\b/, /^Workspaces\b/, 'Machine']);
   for (const tab of TABS) {
     await showMachineViewTab(page, tab);
-    const panel = page.locator(`#machine-tab-panel-${tab.toLowerCase()}`);
+    // The Attention tab keeps its old id (Spec 2209).
+    const panel = page.locator(`#machine-tab-panel-${tab === 'Attention' ? 'decisions' : tab.toLowerCase()}`);
     await expect(panel).toBeVisible();
     // Wait for the tab's own content before reading what it shows.
     if (tab === 'Workspaces') await expect(workspaceRow(page, NAMES[0])).toBeVisible({ timeout: 15_000 });
@@ -95,11 +96,11 @@ test('the four tabs are Overview, Decisions, Workspaces and Machine, and no tab 
   }
 });
 
-test("the Overview's blocks are Machine, Decisions, Harnesses, Workspaces, and the Workspaces heading counts only those running", async ({ page }) => {
+test("the Overview's blocks are Machine, Attention, Harnesses, Workspaces, and the Workspaces heading counts only those running", async ({ page }) => {
   await openTower(page);
   await expect(machineViewTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
   const regions = overview(page).getByRole('region');
-  await expect(regions).toHaveText([/^Machine/, /^Decisions/, /^Harnesses/, /^Workspaces · \d+ running/], { timeout: 15_000 });
+  await expect(regions).toHaveText([/^Machine/, /^Attention/, /^Harnesses/, /^Workspaces · \d+ running/], { timeout: 15_000 });
   await expect(workspacesBlock(page).getByRole('heading')).not.toContainText(/stopped/i);
   await expect(workspaceTable(page).getByRole('columnheader')).toHaveText(['Workspace', 'Agents', 'Tokens · 24 h', 'Your time']);
 });
@@ -234,7 +235,7 @@ test("the table's Tokens and Your time columns: each workspace's figures, one no
     await screenshot(page, 'spec-2093-overview');
     const blocks: Array<[string, Locator]> = [
       ['machine', overview(page).getByRole('region', { name: 'Machine', exact: true })],
-      ['decisions', overview(page).getByRole('region', { name: /^Decisions\b/ })],
+      ['decisions', overview(page).getByRole('region', { name: /^Attention\b/ })],
       ['harnesses', overview(page).getByRole('region', { name: 'Harnesses' })],
       ['workspaces', workspacesBlock(page)],
     ];

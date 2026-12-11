@@ -85,12 +85,12 @@ describe('existing containers, views and menus are unchanged', () => {
   });
 });
 
-describe('the Decisions panel (Phase 7)', () => {
+describe('the Attention panel (Phase 7; the Decisions panel before Spec 2209, whose ids it keeps)', () => {
   const commands = PKG.contributes.commands as Array<{ command: string; title: string; icon?: string }>;
 
-  it('declares Codev: Open Decisions, and keeps it in the command palette', () => {
+  it('declares Codev: Open Attention under the old id, and keeps it in the command palette', () => {
     expect(commands.find(c => c.command === 'codev.openDecisions')).toEqual({
-      command: 'codev.openDecisions', title: 'Codev: Open Decisions', icon: '$(law)',
+      command: 'codev.openDecisions', title: 'Codev: Open Attention', icon: '$(law)',
     });
     expect((menus.commandPalette ?? []).some(m => m.command === 'codev.openDecisions')).toBe(false);
   });
@@ -136,7 +136,7 @@ describe('the Work panel (Phase 8)', () => {
     expect(EXT_SRC).toMatch(/registerWebviewPanelSerializer\(WORK_VIEW_TYPE, workPanels\)/);
   });
 
-  it("decides availability from the window's folders, as Decisions does", () => {
+  it("decides availability from the window's folders, as Attention does", () => {
     const wiring = EXT_SRC.slice(EXT_SRC.indexOf('new WorkPanels({'), EXT_SRC.indexOf('registerWebviewPanelSerializer(WORK_VIEW_TYPE'));
     expect(wiring).toMatch(/unavailableReason: \(\) => workspaceViewUnavailableReason\('Work', \{/);
     expect(wiring).toMatch(/workspacePath: detectWorkspacePath\(\),/);
@@ -177,7 +177,7 @@ describe('Arrange Cockpit (Phase 9)', () => {
     expect(EXT_SRC).toMatch(/if \(quiet\) \{ outputChannel\?\.appendLine\(/);
   });
 
-  it("opens the architect with the editor-area override, and offers arranging where Work and Decisions are", () => {
+  it("opens the architect with the editor-area override, and offers arranging where Work and Attention are", () => {
     const wiring = EXT_SRC.slice(EXT_SRC.indexOf('const arrangeUnavailableReason'), EXT_SRC.indexOf('context.subscriptions.push(cockpitAutoArrange)'));
     expect(wiring).toMatch(/workspaceViewUnavailableReason\('Arrange Cockpit', \{/);
     expect(wiring).toMatch(/workspacePath: detectWorkspacePath\(\),/);

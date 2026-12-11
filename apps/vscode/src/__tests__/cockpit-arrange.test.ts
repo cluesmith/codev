@@ -277,7 +277,7 @@ const MAIN: ResolvableArchitect = { name: 'main', terminalId: 't-main' };
 function setup(opts: { roster?: ResolvableArchitect[] | undefined; reason?: string | null } = {}) {
   const roster = 'roster' in opts ? opts.roster : [MAIN];
   const work = new FakeCockpitPanel('Work');
-  const decisions = new FakeCockpitPanel('Decisions');
+  const decisions = new FakeCockpitPanel('Attention');
   const terminals = new Map<string, FakeTerminal>();
   const log: string[] = [];
   const openArchitect = vi.fn(async (_terminalId: string, name: string) => {
@@ -329,7 +329,7 @@ afterEach(() => {
 });
 
 describe('Arrange Cockpit: the layout', () => {
-  it('a fresh window: main | (Work over Decisions), each the active tab in its group, the architect focused', async () => {
+  it('a fresh window: main | (Work over Attention), each the active tab in its group, the architect focused', async () => {
     const { deps, openArchitect } = setup();
 
     await expect(arrangeCockpit(deps)).resolves.toBe(true);
@@ -338,7 +338,7 @@ describe('Arrange Cockpit: the layout', () => {
       groups: [
         { tabs: ['Codev: Architect'], active: 'Codev: Architect' },
         { tabs: ['Work'], active: 'Work' },
-        { tabs: ['Decisions'], active: 'Decisions' },
+        { tabs: ['Attention'], active: 'Attention' },
       ],
       panel: [],
     });
@@ -348,7 +348,7 @@ describe('Arrange Cockpit: the layout', () => {
     expect(showErrorMessage).not.toHaveBeenCalled();
   });
 
-  it('keeps every editor across five groups, dirty and untitled included; the extra groups merge under Decisions', async () => {
+  it('keeps every editor across five groups, dirty and untitled included; the extra groups merge under Attention', async () => {
     const { deps } = setup();
     area.open(text('a.ts'), 1);
     area.open(text('b.ts', true), 2);
@@ -364,7 +364,7 @@ describe('Arrange Cockpit: the layout', () => {
       { tabs: ['a.ts', 'Codev: Architect'], active: 'Codev: Architect' },
       { tabs: ['b.ts', 'Work'], active: 'Work' },
       // The merged editors land behind Decisions, which is revealed over them.
-      { tabs: ['c.ts', 'Decisions', 'Untitled-1', 'e.ts'], active: 'Decisions' },
+      { tabs: ['c.ts', 'Attention', 'Untitled-1', 'e.ts'], active: 'Attention' },
     ]);
   });
 
@@ -386,7 +386,7 @@ describe('Arrange Cockpit: the layout', () => {
     expect(executeCommand).not.toHaveBeenCalledWith('workbench.action.moveEditorToFirstGroup');
   });
 
-  it('reuses open panels in the wrong groups: Decisions left of Work ends Work over Decisions', async () => {
+  it('reuses open panels in the wrong groups: Attention left of Work ends Work over Attention', async () => {
     const { deps, work, decisions } = setup();
     area.open(text('a.ts'), 1);
     decisions.openIn(2);
@@ -397,7 +397,7 @@ describe('Arrange Cockpit: the layout', () => {
     expect(area.snapshot().groups).toEqual([
       { tabs: ['a.ts', 'Codev: Architect'], active: 'Codev: Architect' },
       { tabs: ['Work'], active: 'Work' },
-      { tabs: ['Decisions'], active: 'Decisions' },
+      { tabs: ['Attention'], active: 'Attention' },
     ]);
     expect([work.created, decisions.created]).toEqual([1, 1]);
   });
@@ -449,7 +449,7 @@ describe('Arrange Cockpit: the layout', () => {
     expect(area.snapshot().groups).toEqual([
       { tabs: ['a.ts', 'Codev: Architect'], active: 'Codev: Architect' },
       { tabs: ['Work'], active: 'Work' },
-      { tabs: ['Decisions'], active: 'Decisions' },
+      { tabs: ['Attention'], active: 'Attention' },
     ]);
   });
 
@@ -467,7 +467,7 @@ describe('Arrange Cockpit: the layout', () => {
       groups: [
         { tabs: ['a.ts', 'Codev: Architect'], active: 'Codev: Architect' },
         { tabs: ['b.ts', 'Work'], active: 'Work' },
-        { tabs: ['Decisions'], active: 'Decisions' },
+        { tabs: ['Attention'], active: 'Attention' },
       ],
       panel: [],
     });
@@ -537,7 +537,7 @@ describe('Arrange Cockpit: the architect', () => {
     expect(area.snapshot().groups).toEqual([
       { tabs: ['a.ts'], active: 'a.ts' },
       { tabs: ['Work'], active: 'Work' },
-      { tabs: ['Decisions'], active: 'Decisions' },
+      { tabs: ['Attention'], active: 'Attention' },
     ]);
   });
 
@@ -547,7 +547,7 @@ describe('Arrange Cockpit: the architect', () => {
     await expect(arrangeCockpit(deps)).resolves.toBe(true);
 
     expect(openArchitect).not.toHaveBeenCalled();
-    expect(area.snapshot().groups.map(group => group.tabs)).toEqual([[], ['Work'], ['Decisions']]);
+    expect(area.snapshot().groups.map(group => group.tabs)).toEqual([[], ['Work'], ['Attention']]);
   });
 
   it('with no architect and only the Cockpit panels on the left, an empty left group keeps the left column', async () => {
@@ -561,7 +561,7 @@ describe('Arrange Cockpit: the architect', () => {
     expect(area.snapshot().groups).toEqual([
       { tabs: [], active: null },
       { tabs: ['Work'], active: 'Work' },
-      { tabs: ['Decisions'], active: 'Decisions' },
+      { tabs: ['Attention'], active: 'Attention' },
     ]);
   });
 
@@ -576,7 +576,7 @@ describe('Arrange Cockpit: the architect', () => {
     expect(area.snapshot().groups).toEqual([
       { tabs: [], active: null },
       { tabs: ['Work'], active: 'Work' },
-      { tabs: ['Decisions'], active: 'Decisions' },
+      { tabs: ['Attention'], active: 'Attention' },
     ]);
   });
 
@@ -588,7 +588,7 @@ describe('Arrange Cockpit: the architect', () => {
     await arrangeCockpit(deps);
 
     expect(executeCommand).not.toHaveBeenCalledWith('workbench.action.newGroupLeft');
-    expect(area.snapshot().groups.map(group => group.tabs)).toEqual([['a.ts'], ['Work'], ['Decisions']]);
+    expect(area.snapshot().groups.map(group => group.tabs)).toEqual([['a.ts'], ['Work'], ['Attention']]);
   });
 });
 
@@ -636,7 +636,7 @@ describe('Arrange Cockpit: where it is not offered, and failures', () => {
     await vi.advanceTimersByTimeAsync(6000);
 
     await expect(result).resolves.toBe(false);
-    expect(showErrorMessage).toHaveBeenCalledWith('Codev: Arrange Cockpit stopped: timed out waiting for Decisions to be kept open.');
+    expect(showErrorMessage).toHaveBeenCalledWith('Codev: Arrange Cockpit stopped: timed out waiting for Attention to be kept open.');
   });
 
   it('CockpitArranger: a call made while one is running joins it', async () => {

@@ -268,9 +268,9 @@ describe('workspace rows (R5)', () => {
       architects: [architect('main', { agentState: served('needs-input') })],
       builders: [builder('a-1', { agentState: served('needs-input') })],
     })], { codev: 3 }));
-    expect(ws).toMatchObject({ decisions: 3, decisionsChip: '3 decisions', asking: 2, askingChip: '2 asking' });
+    expect(ws).toMatchObject({ decisions: 3, decisionsChip: '3 waiting on you', asking: 2, askingChip: '2 asking' });
     const quiet = only(tree([workspace('codev')], { codev: 1 }));
-    expect(quiet).toMatchObject({ decisionsChip: '1 decision', askingChip: null });
+    expect(quiet).toMatchObject({ decisionsChip: '1 waiting on you', askingChip: null });
   });
 
   it('leaves folded (finished) builders out of its asking, working and activity figures', () => {
@@ -318,7 +318,7 @@ describe('workspace rows (R5)', () => {
     expect(t.running.map((w) => w.name)).toEqual(['app2', 'app10', 'busy', 'Kiosk', 'quiet', 'ruling']);
     // The rows still say what used to move them.
     const row = (name: string) => t.running.find((w) => w.name === name)!;
-    expect(row('ruling').decisionsChip).toBe('1 decision');
+    expect(row('ruling').decisionsChip).toBe('1 waiting on you');
     expect(row('Kiosk').askingChip).toBe('1 asking');
     expect(row('busy').working).toBe(true);
   });

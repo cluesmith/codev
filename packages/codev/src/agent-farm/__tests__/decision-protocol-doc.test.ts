@@ -1,10 +1,12 @@
 /**
- * Issue #1826 — the owner decisions process ships with the Decisions tab.
+ * Issue #1826 — the owner's process ships with the Attention tab (the Decisions tab before Spec 2209).
  *
  * `resources/decision-protocol.md` is the canonical description of the file the tab
- * parses, so its examples run through the tab's own parser, splice and notice: a format
- * change on either side that the other does not follow fails here. The twin and link
- * checks are the standing "grep both trees" lesson, executed.
+ * parses, so its examples run through the tab's own parser, lint, splice and notice, and its
+ * question message through what Tower sends: a format change on either side that the other
+ * does not follow fails here. The twin and link checks are the standing "grep both trees"
+ * lesson, executed; Spec 2209 (S17) adds that the command reference, the architect's role, the
+ * `afx` skill and the architecture notes describe the four kinds and the questions.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -14,7 +16,10 @@ import { parseDecisions } from '../servers/decisions/parse.js';
 import { spliceRuling } from '../servers/decisions/splice.js';
 import { rulingNotice } from '../servers/decisions/notice.js';
 import { resolveStamp } from '../servers/decisions/stamp.js';
-import { DECISIONS_FILE_TEMPLATE } from '../servers/decisions/template.js';
+import { DECISIONS_FILE_TEMPLATE, DECISION_WORDS_TEMPLATE } from '../servers/decisions/template.js';
+import { lintDecisions, parseWordList } from '../servers/decisions/lint.js';
+import { questionMessage } from '../servers/decisions/thread.js';
+import { formatUserViaAttentionTabMessage } from '../utils/message-format.js';
 
 const REPO = resolve(import.meta.dirname, '../../../../..');
 // LF-normalized: the block and section patterns below are LF, and a CRLF checkout
@@ -42,8 +47,15 @@ const example = block('### web-4');
 const choice = block('### ops-3');
 const qaPair = block('**You asked');
 const zoned = block('### web-6');
+const task = block('### web-9');
+const information = block('### ops-8');
+const operational = block('### ops-7 ');
+const cleared = block('→ CLEARED');
 /** Every example item: each block with a word line (the zoned block shows headings only). */
 const itemBlocks = blocks.filter(b => /^\*\*Your word:\*\*/m.test(b));
+/** The example items that are decisions, and one of each other kind (section 2a). */
+const decisionBlocks = [template, example, choice];
+const kindBlocks = [task, information, operational];
 
 /** The file skeleton with `item` posted at the top of `## Open`. */
 const posted = (item: string) => fileSkeleton.replace('## Open\n', `## Open\n\n${item}\n`);
@@ -57,11 +69,11 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
     expect(parsed.items).toEqual([]);
   });
 
-  it('the file skeleton is the template `afx decisions init` writes, and section 4 names the command above it (#1840)', () => {
+  it('the file skeleton is the template `afx attention init` writes, and section 4 names the command above it (#1840)', () => {
     expect(`${fileSkeleton}\n`).toBe(DECISIONS_FILE_TEMPLATE);
     const section4 = doc.slice(doc.indexOf('## 4. The file\n'));
-    expect(section4.indexOf('`afx decisions init`')).toBeGreaterThan(0);
-    expect(section4.indexOf('`afx decisions init`')).toBeLessThan(section4.indexOf('```markdown'));
+    expect(section4.indexOf('`afx attention init`')).toBeGreaterThan(0);
+    expect(section4.indexOf('`afx attention init`')).toBeLessThan(section4.indexOf('```markdown'));
   });
 
   it('the item template reads its id, question and options; the first option is recommended and each carries its description', () => {
@@ -77,32 +89,39 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
   });
 
   it('every example item parses with no problems and yields its options with descriptions (#2070)', () => {
-    // The template and both worked examples.
-    expect(itemBlocks).toEqual([template, example, choice]);
+    // The template, both decisions, and one item of each other kind.
+    expect(itemBlocks).toEqual([...decisionBlocks, ...kindBlocks]);
     for (const b of itemBlocks) {
       const parsed = parseDecisions(posted(b));
       expect(parsed.problems).toEqual([]);
       expect(parsed.items).toHaveLength(1);
       const [item] = parsed.items;
       expect(item).toMatchObject({ problems: [], writable: true, currentRuling: '' });
-      expect(item.options.length, item.id).toBeGreaterThanOrEqual(2);
+      expect(item.options.length, item.id).toBeGreaterThanOrEqual(item.kind === 'decision' ? 2 : 1);
       for (const option of item.options) expect(option.description, `${item.id} ${option.word}`).not.toBe('');
       // Every description is on the word line, not borrowed from a body **Options:** entry.
       expect(b).not.toContain('**Options:**');
     }
   });
 
-  it("every example item has section 2's shape: Impact, Context, the hub's check, one recommendation, pinned links, the word line last (#2070)", () => {
+  it("every example item has section 2's shape: Impact, Context, the hub's check, a recommendation where its kind needs one, pinned links, the word line last (#2070)", () => {
     for (const b of itemBlocks) {
       const lines = b.split('\n');
       const labels = lines.filter(line => line.startsWith('- **')).map(line => /^- \*\*([^*]+?):\*\*/.exec(line)?.[1]);
+      const [item] = parseDecisions(posted(b)).items;
       expect(labels.slice(0, 2)).toEqual(['Impact', 'Context']);
-      expect(labels.slice(-3)).toEqual(["Hub's check", expect.stringMatching(/^Recommendation \(.+\)$/), 'Links']);
+      // Section 2a: a task and an information item have no recommendation, nor has an operational item with one action.
+      if (item.kind === 'decision' || (item.kind === 'operational' && item.options.length >= 2)) {
+        expect(labels.slice(-3), item.id).toEqual(["Hub's check", expect.stringMatching(/^Recommendation \(.+\)$/), 'Links']);
+      } else {
+        expect(labels.slice(-2), item.id).toEqual(["Hub's check", 'Links']);
+        expect(labels, item.id).not.toContainEqual(expect.stringMatching(/^Recommendation/));
+      }
       expect(lines.at(-1)).toBe(wordLineOf(b));
       expect(lines.at(-2)).toBe('');
       expect(wordLineOf(b)).not.toMatch(/recommended\)/i);
     }
-    for (const b of [example, choice]) {
+    for (const b of [example, choice, operational]) {
       const [item] = parseDecisions(posted(b)).items;
       const recommendation = b.split('\n').find(line => line.startsWith('- **Recommendation ('))!;
       // Exactly one option in backticks, and it is the first on the word line.
@@ -118,6 +137,9 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
     const restsOn: [string, string[]][] = [
       [example, ['pull/412/commits/3f2c1ab', 'blob/3f2c1ab/codev/specs/412-session-expiry.md', 'actions/runs/7351', 'actions/runs/7352']],
       [choice, ['blob/9e41d0c/ops/backup-usage.csv', 'blob/9e41d0c/ops/restore-log.csv', 'blob/9e41d0c/ops/backup-price.md', 'blob/9e41d0c/ops/backup.yaml']],
+      [task, ['actions/runs/7360']],
+      [information, ['blob/b7d20e4/ops/load-test-search.md', 'actions/runs/7375']],
+      [operational, ['actions/runs/7381', 'actions/runs/7389', 'blob/c41e9a2/ops/backup.yaml']],
     ];
     for (const [b, artifacts] of restsOn) {
       expect(urlsIn(linksOf(b))).toEqual(artifacts.map(artifact => REPO_URL + artifact));
@@ -172,7 +194,7 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
   });
 
   it("the chat example's Waiting on you list gives each worked example's words, the recommended one first (3e)", () => {
-    const chat = doc.match(/^```text\n([\s\S]*?)^```$/m)?.[1] ?? '';
+    const chat = [...doc.matchAll(/^```text\n([\s\S]*?)^```$/gm)].map(m => m[1]).find(b => b.includes('Waiting on you:\n')) ?? '';
     const waiting = chat.slice(chat.indexOf('Waiting on you:\n'));
     for (const b of [example, choice]) {
       const [item] = parseDecisions(posted(b)).items;
@@ -187,7 +209,7 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
     expect(doc).toContain("afx send architect:main 'DECISION <name>-<n>: <question>\n<path to the file holding the item>'");
     expect(doc).toContain("afx send architect:main 'DECISION <name>-<n>: <question>\n<the item, exactly as it should appear>'");
     // Section 3 step 1: check, then lint, then post.
-    expect(prose).toMatch(/1\. \*\*Check\.\*\* Before posting.*`afx decisions lint <file>`.*posts only when the lint reports nothing to fix\. 2\. \*\*Post\.\*\*/);
+    expect(prose).toMatch(/1\. \*\*Check\.\*\* Before posting.*`afx attention lint <file>`.*posts only when the lint reports nothing to fix\..*2\. \*\*Post\.\*\*/);
     // 3d and 3e.
     expect(prose).toContain('"Earlier you were told X. That was mine and it was wrong; this replaces it."');
     expect(prose).toContain('A departure from something the owner approved is named as one');
@@ -253,11 +275,13 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
     const [item] = parseDecisions(answered).items;
     expect(item).toMatchObject({ problems: [], writable: true, currentRuling: '' });
     expect(item.qa).toEqual([
-      { kind: 'asked', time: '02:05 UTC', markdown: `"${question}"`, answered: true },
+      { kind: 'asked', time: '02:05 UTC', instant: expect.stringMatching(/T02:05:00\.000Z$/), timeOnly: true, markdown: `"${question}"`, answered: true },
       {
         kind: 'answer',
         name: 'Web',
         time: '02:12 UTC',
+        instant: expect.stringMatching(/T02:12:00\.000Z$/),
+        timeOnly: true,
         markdown:
           'No. A refresh that fails still signs the user out and says why.\n' +
           'Main checked the test that forces a failed refresh: it signs out and shows the message.',
@@ -342,23 +366,156 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
   });
 });
 
+describe('decision-protocol.md — the four kinds and the questions (Spec 2209, S17)', () => {
+  const prose = doc.replace(/\s+/g, ' ');
+  const WORDS = parseWordList(DECISION_WORDS_TEMPLATE);
+
+  it('has one example of each kind, and each reads as its kind', () => {
+    const kinds = itemBlocks.map(b => parseDecisions(posted(b)).items[0].kind);
+    expect(kinds).toEqual(['decision', 'decision', 'decision', 'task', 'information', 'operational']);
+    // A decision needs no kind line; the other three start with theirs, as the first line under the heading.
+    for (const b of decisionBlocks) expect(b).not.toContain('**Kind:**');
+    for (const [b, kind] of [[task, 'task'], [information, 'information'], [operational, 'operational']] as const) {
+      expect(b.split('\n')[2]).toBe(`**Kind:** ${kind}`);
+    }
+  });
+
+  it('each kind example passes the lint, with the starter word list and no relative link', () => {
+    for (const b of [...decisionBlocks.slice(1), ...kindBlocks]) {
+      const findings = lintDecisions(b, { target: 'items', words: WORDS, linkTarget: () => 'missing' });
+      expect(findings, b.split('\n')[0]).toEqual([]);
+    }
+  });
+
+  it("each kind takes its words: a task's done, an information item's seen, an operational item's action, and the hub is told", () => {
+    const words: [string, string[]][] = [[task, ['done', 'cannot']], [information, ['seen']], [operational, ['retry', 'wait']]];
+    for (const [b, expected] of words) {
+      const text = posted(b);
+      const [item] = parseDecisions(text).items;
+      expect(item.options.map(o => o.word)).toEqual(expected);
+      const request = { id: item.id, word: expected[0], fingerprint: item.fingerprint };
+      const result = spliceRuling(text, request);
+      expect(result.ok, item.id).toBe(true);
+      if (!result.ok) continue;
+      expect(parseDecisions(result.text).items[0]).toMatchObject({ currentRuling: expected[0], writable: false });
+      expect(rulingNotice(request)).toBe(`RULED ${item.id}: ${expected[0]}`);
+    }
+  });
+
+  it("section 2a's word table is the lint's: a task's other words, an information item's, and a recommendation on a task are each reported or not", () => {
+    const lintOf = (b: string) => lintDecisions(b, { target: 'items', words: WORDS, linkTarget: () => 'missing' }).map(f => f.message);
+    expect(lintOf(task.replace('`cannot` =', '`later` ='))).toContainEqual(expect.stringContaining("a task's words are `done` then `cannot`"));
+    expect(lintOf(information.replace('`seen` = close it', '`seen` = close it / `more` = ask for more'))).toContainEqual(
+      expect.stringContaining("an information item's one word is `seen`"),
+    );
+    // An operational item with two actions needs its recommendation; a decision's table rule holds for it too.
+    expect(lintOf(operational.replace(/^- \*\*Recommendation.*\n/m, ''))).toContainEqual(expect.stringContaining('no **Recommendation:** bullet'));
+    for (const row of ['| Decision | Two or more options | Required, names the first | Required |', '| Task | Exactly `done`, then `cannot` | Not needed | n/a |',
+      '| Information | Exactly `seen` | Not needed | n/a |', '| Operational | One or more actions, or `seen` | Required when there are two or more | Required |']) {
+      expect(doc).toContain(row);
+    }
+  });
+
+  it('a kind line anywhere but first is text, an unknown kind takes no word, and no kind line is a decision', () => {
+    const late = parseDecisions(posted(task.replace('**Kind:** task\n\n', '').replace('- **Context:**', '**Kind:** task\n- **Context:**')));
+    expect(late.items[0].kind).toBe('decision');
+    const unknown = parseDecisions(posted(task.replace('**Kind:** task', '**Kind:** chore'))).items[0];
+    expect(unknown).toMatchObject({ kind: 'unknown', writable: false });
+    expect(prose).toContain('An item without one is a decision, so a file written before kinds reads as it always did.');
+    expect(prose).toContain('A kind line anywhere else is ordinary text, and the lint says so.');
+  });
+
+  it("the tab's groups, their order and the word labels are the page's own", () => {
+    const kindsSource = read('packages/workspace-views/src/components/decisions/kinds.ts');
+    const headings = [...kindsSource.matchAll(/\{ kind: '(\w+)', heading: '([^']+)' \}/g)].map(m => m[2]).filter(h => h !== 'Unknown kind');
+    expect(prose).toContain(`in this order: ${headings.join(', ')}, each group`);
+    for (const [, label] of kindsSource.matchAll(/wordLabel: '([^']+)'/g)) expect(prose).toContain(`"${label}"`);
+    expect(prose).toContain('under the label "Closed"');
+  });
+
+  it('a task never asks for a secret through the tab, and says so in the words the page shows', () => {
+    const shown = /<p className="decisions-no-secrets">([^<]+)<\/p>/.exec(read('packages/workspace-views/src/components/decisions/AskForm.tsx'))?.[1];
+    expect(shown).toBe('Do not type a password or key here.');
+    expect(prose).toContain(`**A task never asks for a secret through the tab.**`);
+    expect(prose).toContain(`"${shown}"`);
+    expect(task).toContain('type nothing from it here');
+  });
+
+  it('the message that opens an item starts with its kind, and two more close one: CLEARED and WITHDRAWN', () => {
+    expect(prose).toContain('The first line is `<KIND> <name>-<n>: <title>`. `<KIND>` is the item\'s kind (section 2a): `DECISION`, `TASK`, `INFORMATION` or `OPERATIONAL`.');
+    expect(prose).toContain('`CLEARED <id>: <what happened>`');
+    expect(prose).toContain('`WITHDRAWN <id>: <why>`');
+    expect(prose).toContain('``- **<id>** · <title> → CLEARED <time> UTC: <what happened>``');
+    expect(prose).toContain('``- **<id>** · <title> → WITHDRAWN <time> UTC: <why>``');
+    // The example record is that form, for the operational example.
+    const [item] = parseDecisions(posted(operational)).items;
+    expect(cleared).toMatch(new RegExp(`^- \\*\\*${item.id}\\*\\* · ${item.question.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} → CLEARED \\d{2}:\\d{2} UTC: \\S`));
+    // A task's done is checked by the architect, and a failure raises a new task.
+    expect(prose).toContain("On a task's `done`, the architect first checks that the task worked; if it did not, it raises a new task");
+  });
+
+  it("the question message in 3c is what Tower sends the item's architect, header and all", () => {
+    const message = doc.match(/^```text\n(### \[USER via Attention tab[\s\S]*?)^```$/m)?.[1].trimEnd();
+    expect(message).toBeDefined();
+    const time = /\| (\S+)\] ###/.exec(message!)?.[1];
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(time!));
+      const [item] = parseDecisions(posted(example)).items;
+      const body = questionMessage({ id: item.id, number: 1, title: item.question, text: 'Could retry hide a real sign-out from the user?' });
+      expect(message).toBe(formatUserViaAttentionTabMessage('web', body));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the answer commands in 3c are the one the message gives, with a file or in quotes", () => {
+    const command = /^Answer it on the item, in plain words: (.*) --file <file>$/m.exec(doc)?.[1];
+    expect(command).toBe('afx attention answer web-4 1');
+    expect(doc).toContain(`${command} --file answer.md\n`);
+    expect(doc).toContain(`${command} 'No. A refresh that fails`);
+    expect(prose).toContain('`afx attention show <id>` still prints the item\'s questions and answers, open or closed.');
+    expect(prose).toContain('A question or an answer holds at most 10,000 characters');
+  });
+});
+
 describe('decision-protocol.md — reaches both trees and is linked where adopters look', () => {
   it('the instance copy is byte-identical to the skeleton', () => {
     expect(read('codev/resources/decision-protocol.md')).toBe(doc);
   });
 
   for (const tree of ['codev', 'codev-skeleton']) {
-    it(`${tree}: the Decisions tab section of agent-farm.md links the doc, and the link resolves`, () => {
+    it(`${tree}: the Attention tab section of agent-farm.md links the doc, and the link resolves`, () => {
       const rel = `${tree}/resources/commands/agent-farm.md`;
-      const section = read(rel).match(/^### Decisions tab\n[\s\S]*?(?=^### )/m)?.[0] ?? '';
+      const section = read(rel).match(/^### Attention tab\n[\s\S]*?(?=^### )/m)?.[0] ?? '';
       expect(section).toContain('](../decision-protocol.md)');
-      expect(section.split('\n\n')[1]).toMatch(/^Turn the tab on with `afx decisions init`\./);
+      expect(section.split('\n\n')[1]).toMatch(/^Turn the tab on with `afx attention init`\./);
       expect(existsSync(resolve(REPO, dirname(rel), '../decision-protocol.md'))).toBe(true);
+    });
+
+    it(`${tree}: agent-farm.md describes the four kinds, the questions and the commands that answer them (S17)`, () => {
+      const reference = read(`${tree}/resources/commands/agent-farm.md`);
+      const section = reference.match(/^### Attention tab\n[\s\S]*?(?=^### )/m)?.[0] ?? '';
+      for (const kind of ['decision', 'task', 'information', 'operational']) expect(section).toContain(`**${kind}**`);
+      expect(section).toContain('`QUESTION <id> #<n>: <title>`');
+      expect(section).not.toContain('The file is the only state');
+      for (const heading of ['### afx attention init', '### afx attention lint', '### afx attention answer', '### afx attention show']) {
+        expect(reference, heading).toContain(`\n${heading}\n`);
+      }
+      expect(reference).toContain('afx attention answer <id> <number> [<answer>] [--file <path>]');
+      expect(reference).toContain('afx machine attention [--tower <tower>] [--workspace <name>] [--json]');
     });
 
     it(`${tree}: the architect role points at the doc`, () => {
       expect(read(`${tree}/roles/architect.md`)).toContain('`codev/resources/decision-protocol.md`');
-      expect(read(`${tree}/roles/architect.md`)).toContain('run `afx decisions init` and follow `codev/resources/decision-protocol.md`');
+      expect(read(`${tree}/roles/architect.md`)).toContain('run `afx attention init` and follow `codev/resources/decision-protocol.md`');
+    });
+
+    it(`${tree}: the architect role raises each kind and answers a question on the item (S17)`, () => {
+      const role = read(`${tree}/roles/architect.md`).replace(/\s+/g, ' ');
+      expect(role).toContain('`DECISION`, `TASK`, `INFORMATION` or `OPERATIONAL`');
+      expect(role).toContain('`CLEARED <id>: <what happened>`');
+      expect(role).toContain('`afx attention answer <id> <number> --file <file>`');
     });
 
     it(`${tree}: the architect role leads a decision with its impact, not the old fixed labels (#2070)`, () => {
@@ -367,6 +524,21 @@ describe('decision-protocol.md — reaches both trees and is linked where adopte
       expect(role).toMatch(/lead with its \*\*Impact\*\*/);
     });
   }
+
+  it('the afx skill gives the Attention commands, the same in all four copies (S17)', () => {
+    const copies = ['.claude/skills/afx/SKILL.md', '.codex/skills/afx/SKILL.md', 'codev-skeleton/.claude/skills/afx/SKILL.md', 'codev-skeleton/.codex/skills/afx/SKILL.md'].map(read);
+    for (const copy of copies.slice(1)) expect(copy).toBe(copies[0]);
+    for (const command of ['afx attention init', 'afx attention lint [file]', 'afx attention answer <id> <n>', 'afx attention show <id>', 'afx machine attention [--tower <tower>]']) {
+      expect(copies[0], command).toContain(command);
+    }
+    expect(copies[0]).toContain('decision, task, information or operational');
+  });
+
+  it('the architecture notes say where the questions live: the file is no longer the only state (S17)', () => {
+    const arch = read('codev/resources/arch.md');
+    expect(arch).not.toContain('The file is the only state');
+    expect(arch).toContain('`attention_thread`');
+  });
 
   it("the doc's own link to agent-farm.md resolves", () => {
     expect(doc).toContain('](commands/agent-farm.md)');

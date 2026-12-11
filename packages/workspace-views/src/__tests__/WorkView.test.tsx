@@ -111,7 +111,7 @@ describe('WorkView — loading and data', () => {
   it('renders its sections empty before the first overview arrives', () => {
     show(fakeWorkHost({ overview: { data: null, error: null } }));
     expect(screen.getByText('No active builders')).toBeInTheDocument();
-    expect(screen.getByText('Nothing needs attention')).toBeInTheDocument();
+    expect(screen.getByText('No pull requests or builders waiting')).toBeInTheDocument();
   });
 
   it('shows each section loading under an error that came before any overview, never empty', () => {
@@ -120,11 +120,11 @@ describe('WorkView — loading and data', () => {
     show(fakeWorkHost({ overview: { data: null, error: 'Not connected to Tower.' } }));
     expect(screen.getByText('Failed to load overview: Not connected to Tower.')).toBeInTheDocument();
     expect(screen.getAllByText('Loading...')).toHaveLength(3);
-    for (const section of ['Builders', 'Needs Attention', 'Backlog']) {
+    for (const section of ['Builders', 'Pull requests and builders', 'Backlog']) {
       expect(screen.getByRole('heading', { name: section })).toBeInTheDocument();
     }
     expect(screen.queryByText('No active builders')).not.toBeInTheDocument();
-    expect(screen.queryByText('Nothing needs attention')).not.toBeInTheDocument();
+    expect(screen.queryByText('No pull requests or builders waiting')).not.toBeInTheDocument();
     expect(screen.queryByText('No open issues')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -236,7 +236,7 @@ describe('WorkView — the attribution count (Spec 823)', () => {
 describe('WorkView — issue and PR links', () => {
   const data = makeOverview({ pendingPRs: [PR] });
   const LINKS: Array<[string, string]> = [
-    ['Needs Attention row', 'https://example.com/pull/301'],
+    ['Pull requests and builders row', 'https://example.com/pull/301'],
     ['Backlog row', 'https://example.com/issues/401'],
     ['Recently Closed row', 'https://example.com/issues/399'],
     ['Recently Closed PR', 'https://example.com/pull/398'],
@@ -244,7 +244,7 @@ describe('WorkView — issue and PR links', () => {
 
   function link(which: string): HTMLAnchorElement {
     switch (which) {
-      case 'Needs Attention row': return screen.getByText('A human-authored change').closest('a')!;
+      case 'Pull requests and builders row': return screen.getByText('A human-authored change').closest('a')!;
       case 'Backlog row': return screen.getByText('Backlog feature').closest('a')!;
       case 'Recently Closed row': return screen.getByText('Closed feature').closest('a')!;
       default: return screen.getByRole('link', { name: 'PR' }) as HTMLAnchorElement;
