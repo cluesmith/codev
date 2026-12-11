@@ -27,6 +27,7 @@ import { launchFieldsOf, unrecordedArchitectNotice } from '../utils/launch-profi
 import { builderLaunchFields } from '../utils/builder-launch-record.js';
 import { isRecognisedScreen, noSessionHold, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
+import { stripVTControlCharacters } from 'node:util';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
 import { renderRemoteMessagingLine } from './peer-status.js';
@@ -411,7 +412,9 @@ function renderBuilders(
   }
 
   logger.info('Builders:');
-  const widths = showHeld ? [20, 14, 8, 18, 12, 20, 12, 6] : [20, 14, 8, 18, 12, 20, 12];
+  // A profile's name is the person's own, up to 32 characters: the column is as wide as its longest.
+  const profiles = visible.map((b) => stripVTControlCharacters(launchCell(views.get(b.id)!.launch)).length);
+  const widths = [20, 14, 8, Math.max(18, ...profiles), 12, 20, 12, ...(showHeld ? [6] : [])];
   const header = ['ID', 'Owner', 'Type', 'Profile', 'Phase', 'Gate', 'Last active'];
   const rule = ['──', '─────', '────', '───────', '─────', '────', '───────────'];
   if (showHeld) { header.push('Held'); rule.push('────'); }

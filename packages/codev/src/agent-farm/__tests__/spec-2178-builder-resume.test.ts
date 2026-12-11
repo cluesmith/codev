@@ -19,7 +19,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeSpawnWorkspace, type SpawnWorkspace } from './helpers/spawn-profile-workspace.js';
 
@@ -291,6 +291,34 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 R5/R6 — afx spawn --r
   it('--resume --profile that cannot start is refused before anything changes', async () => {
     spawnedWorktree(codexRecord());
     await expectResumeRefused({ profile: 'nope' }, 'No profile named "nope"');
+  });
+
+  it('--resume --profile onto a signed-out harness is refused before anything changes', async () => {
+    spawnedWorktree({ profile: 'default', command: 'claude', harness: 'claude' });
+    holder.signedIn = { codex: false };
+    await expectResumeRefused({ profile: 'codex' }, 'The builder harness codex is signed out on this machine');
+    expect(holder.checks).toEqual(['codex']);
+  });
+
+  it.each([
+    ['--profile', { profile: 'local' }],
+    ['--cmd', { cmd: './tools/codex', harness: 'codex', approved: true }],
+  ])('R4h: --resume %s on a relative program looks in the worktree, where it runs, not the workspace', async (_flag, choice) => {
+    work.writeConfig({ profiles: { local: { command: ['./tools/codex'], harness: 'codex' } } });
+    spawnedWorktree(codexRecord());
+    const program = (dir: string) => {
+      mkdirSync(join(dir, 'tools'));
+      writeFileSync(join(dir, 'tools', 'codex'), '#!/bin/sh\nexit 1\n');
+      chmodSync(join(dir, 'tools', 'codex'), 0o755);
+    };
+
+    program(work.ws);
+    await expectResumeRefused(choice, 'which is not installed here');
+
+    program(work.inWorktree(DIR, '.'));
+    await resume(choice);
+    expect(recordNow()).toMatchObject({ command: ['./tools/codex'], harness: 'codex' });
+    expect(holder.terminals).toHaveLength(1);
   });
 
   it('an unrecorded worktree moved onto another harness than the default starts fresh', async () => {

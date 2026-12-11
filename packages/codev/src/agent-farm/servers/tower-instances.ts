@@ -665,6 +665,17 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
     return { success: false, error: realPathRefusal };
   }
 
+  // Spec 2178 (R3, R4): a launch chosen for main that cannot start is refused before the directory
+  // is adopted or registered. It is resolved again below, when main starts.
+  if (opts.mainLaunch) {
+    try {
+      architectLaunchFor(workspaceKey(fs.realpathSync(workspacePath)), DEFAULT_ARCHITECT_NAME, { mode: 'start', choice: opts.mainLaunch });
+    } catch (err) {
+      _deps.log('ERROR', (err as Error).message);
+      return { success: false, error: (err as Error).message };
+    }
+  }
+
   // Auto-adopt non-codev directories
   const codevDir = path.join(workspacePath, 'codev');
   let adopted = false;

@@ -165,6 +165,19 @@ afterEach(() => {
   work.cleanup();
 });
 
+describe.skipIf(process.platform === 'win32')('Spec 2178 R4h — a fresh spawn on a relative program', () => {
+  it('looks in the workspace, as the worktree does not exist yet', async () => {
+    work.writeConfig({ profiles: { local: { command: ['./tools/codex'], harness: 'codex' } } });
+    const options: SpawnOptions = { task: 'x', profile: 'local', noRole: true };
+    await expectRefused(options, 'which is not installed here');
+
+    mkdirSync(join(work.ws, 'tools'));
+    writeFileSync(join(work.ws, 'tools', 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    await spawn(options);
+    expect(record(onlyWorktree('task-'))).toMatchObject({ command: ['./tools/codex'] });
+  });
+});
+
 describe.skipIf(process.platform === 'win32')('Spec 2178 — afx spawn --profile in every worktree mode', () => {
   const codexRecord = () => ({ version: 1, profile: 'codex', command: [work.bin('codex'), '-m', 'm2'], harness: 'codex' });
 

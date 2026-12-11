@@ -169,6 +169,19 @@ describe('afx status: the Profile column (Spec 2178 R7)', () => {
     expect(infoLines()).toContain(`  ↳ launch record unreadable: ${brokenRecord}: not JSON`);
   });
 
+  it('is as wide as the longest profile, so the columns after it stay in line', async () => {
+    const widthOf = () => new Set(mockLoggerRow.mock.calls.map((c: any[]) => (c[1] as number[])[3]));
+    const long = { ...CODEX, profile: 'a-profile-name-of-thirty-two-chr' };
+    writeBuilderLaunchRecord(path.join(workspace, '.builders', 'spir-1'), long);
+    await status({});
+    expect(widthOf()).toEqual(new Set([`${long.profile} · codex`.length]));
+
+    mockLoggerRow.mockClear();
+    writeBuilderLaunchRecord(path.join(workspace, '.builders', 'spir-1'), DEFAULT_CLAUDE);
+    await status({});
+    expect(widthOf()).toEqual(new Set(['default · (none named)'.length]));
+  });
+
   it('shows each architect\'s profile and harness on its line', async () => {
     await status({});
     const lines = infoLines();

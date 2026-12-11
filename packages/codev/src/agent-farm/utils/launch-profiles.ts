@@ -595,7 +595,8 @@ export function resolveLaunchChoice(
     return { ok: false, step: 'd', message: `${capitalize(label)} names harness "${harnessName}": ${(err as Error).message}` };
   }
 
-  const refusal = launchRefusal(role, { command, harnessName, provider, label }, "fix the profile's \"command\"", options);
+  const otherwise = profile ? 'fix the profile\'s "command"' : 'name another program in --cmd';
+  const refusal = launchRefusal(role, { command, harnessName, provider, label }, otherwise, options);
   if (refusal) return { ok: false, ...refusal };
 
   const record: LaunchRecord = {

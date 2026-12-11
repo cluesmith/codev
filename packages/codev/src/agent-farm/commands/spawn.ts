@@ -399,6 +399,12 @@ const WORKTREE_ISSUE_SEGMENT = new RegExp(`^([a-z]+)-(\\d+|${ISSUE_KEY_SOURCE})(
 type NamedBuilderLaunch = { chosen: ChosenLaunch } | { builderCmd: string };
 
 /**
+ * What a handler starts its builder on: a fresh spawn's launch, resolved before anything was
+ * created; or what a resume names (undefined when it names none), resolved once its worktree is known.
+ */
+type RequestedLaunch = { fresh: BuilderLaunch } | { resume: NamedBuilderLaunch | undefined };
+
+/**
  * The launch `options` name, or undefined when they name none. Exits, naming the flags, on a
  * combination that cannot be honoured: a choosing flag with `--shell` (it has no worktree to record
  * the choice in), `--builder-cmd` with `--profile` or `--cmd`, and whatever `launchRequestOf` refuses.
@@ -426,10 +432,12 @@ function namedBuilderLaunch(options: SpawnOptions): NamedBuilderLaunch | undefin
 /**
  * Resolve the launch a spawn names, or a fresh spawn's default, before anything is created (R3,
  * R4): a profile or one-off that cannot start exits with R4's message, naming what is missing; it
- * never falls back to the default. The program is looked up on this CLI's `PATH` (R4h). A retired
- * default harness throws, as the default always has (#1338).
+ * never falls back to the default. The program is looked up on this CLI's `PATH`, or, given as a
+ * relative path, from `runFrom` (R4h): a resumed builder's worktree, or the workspace for a fresh
+ * one, whose worktree does not exist yet. A retired default harness throws, as the default always
+ * has (#1338).
  */
-function resolveBuilderLaunch(workspaceRoot: string, named: NamedBuilderLaunch | undefined): BuilderLaunch {
+function resolveBuilderLaunch(workspaceRoot: string, named: NamedBuilderLaunch | undefined, runFrom: string): BuilderLaunch {
   const config = loadConfig(workspaceRoot);
   if (named && 'builderCmd' in named) {
     const record = defaultLaunchRecord('builder', config, named.builderCmd);
@@ -439,7 +447,7 @@ function resolveBuilderLaunch(workspaceRoot: string, named: NamedBuilderLaunch |
   const resolution = resolveLaunchChoice('builder', chosen.choice, config, {
     approved: chosen.approved,
     configFiles: configLayerFiles(workspaceRoot),
-    runFrom: workspaceRoot,
+    runFrom,
   });
   if (!resolution.ok) fatal(resolution.message);
   return builderLaunchOf(resolution.record, resolution.provider);
@@ -452,32 +460,35 @@ function rechooseBuilderWords(options: SpawnOptions): string {
 
 /**
  * The launch builder `builderId` in `worktreePath` runs at this spawn (R5, R6), and whether its
- * conversation starts fresh. A fresh spawn runs `named`, resolved before dispatch. A resume runs the
+ * conversation starts fresh. A fresh spawn runs what was resolved before dispatch. A resume runs the
  * worktree's record, never current config:
- * - a launch named on the command line replaces the record (R5); on another harness than the
- *   builder ran, the conversation cannot follow, so the resume starts a fresh one and says so;
+ * - a launch named on the command line is checked (R3, R4) and replaces the record (R5); on another
+ *   harness than the builder ran, the conversation cannot follow, so the resume starts a fresh one
+ *   and says so;
  * - no record (an older worktree, R6): the workspace default, said in one line, then recorded;
  * - a record that cannot be read refuses, naming the file and how to choose again;
  * - a record whose harness config no longer defines refuses (a retired one throws, as at spawn), as
  *   does a profile or one-off that cannot start here (R4: its program is gone).
- * The record's harness is checked for sign-in here; a named launch was checked before dispatch.
+ * A resume's harness is checked for sign-in here; a fresh spawn's was before dispatch.
  */
 async function builderLaunchFor(
   worktreePath: string,
   builderId: string,
   options: SpawnOptions,
   workspaceRoot: string,
-  named: BuilderLaunch | undefined,
+  requested: RequestedLaunch,
 ): Promise<{ launch: BuilderLaunch; freshConversation: boolean }> {
-  if (!options.resume) {
-    logger.kv('Launch', describeLaunch(named!.record));
-    return { launch: named!, freshConversation: false };
+  if ('fresh' in requested) {
+    logger.kv('Launch', describeLaunch(requested.fresh.record));
+    return { launch: requested.fresh, freshConversation: false };
   }
   const read = readBuilderLaunchRecord(worktreePath);
   const config = loadConfig(workspaceRoot);
   const who = `Builder ${builderId}`;
 
-  if (named) {
+  if (requested.resume) {
+    const named = resolveBuilderLaunch(workspaceRoot, requested.resume, worktreePath);
+    await refuseIfBuilderSignedOut(workspaceRoot, named.record);
     logger.kv('Launch', describeLaunch(named.record));
     const after = runsOnHarness(named.record);
     if ('unreadable' in read) {
@@ -525,7 +536,7 @@ async function builderLaunchFor(
 /**
  * Spawn builder for a spec (SPIR, ASPIR, AIR, and other non-bugfix protocols)
  */
-async function spawnSpec(options: SpawnOptions, config: Config, named: BuilderLaunch | undefined): Promise<void> {
+async function spawnSpec(options: SpawnOptions, config: Config, requested: RequestedLaunch): Promise<void> {
   const issueNumber = options.issueNumber!;
   const projectId = String(issueNumber);
   const strippedId = stripLeadingZeros(projectId);
@@ -608,7 +619,7 @@ async function spawnSpec(options: SpawnOptions, config: Config, named: BuilderLa
     validateResumeWorktree(worktreePath);
     warnIfResumingImportedBuilder(config.workspaceRoot, builderId);
   }
-  const { launch, freshConversation } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, named);
+  const { launch, freshConversation } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, requested);
   const resume = freshConversation ? undefined : discoverResumeSession(worktreePath, options.resume, launch.provider);
   const writesPrompt = writesBuilderPrompt(options, worktreePath, resume);
 
@@ -739,7 +750,7 @@ export const TASK_REPLY_CHANNEL =
 /**
  * Spawn builder for an ad-hoc task
  */
-async function spawnTask(options: SpawnOptions, config: Config, named: BuilderLaunch | undefined): Promise<void> {
+async function spawnTask(options: SpawnOptions, config: Config, requested: RequestedLaunch): Promise<void> {
   const taskText = options.task!;
   const shortId = generateShortId();
   const builderId = buildAgentName('task', shortId);
@@ -764,7 +775,7 @@ async function spawnTask(options: SpawnOptions, config: Config, named: BuilderLa
   } else {
     await createWorktree(config, branchName, worktreePath);
   }
-  const { launch } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, named);
+  const { launch } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, requested);
 
   let taskDescription = taskText;
   if (options.files && options.files.length > 0) {
@@ -820,7 +831,7 @@ async function spawnTask(options: SpawnOptions, config: Config, named: BuilderLa
 /**
  * Spawn builder to run a protocol (no issue number)
  */
-async function spawnProtocol(options: SpawnOptions, config: Config, named: BuilderLaunch | undefined): Promise<void> {
+async function spawnProtocol(options: SpawnOptions, config: Config, requested: RequestedLaunch): Promise<void> {
   const protocolName = options.protocol!;
   validateProtocol(config, protocolName);
 
@@ -843,7 +854,7 @@ async function spawnProtocol(options: SpawnOptions, config: Config, named: Build
   } else {
     await createWorktree(config, branchName, worktreePath);
   }
-  const { launch } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, named);
+  const { launch } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, requested);
 
   const protocolDef = loadProtocol(config, protocolName);
   const mode = resolveMode(options, protocolDef);
@@ -905,7 +916,7 @@ async function spawnShell(options: SpawnOptions, config: Config): Promise<void> 
 /**
  * Spawn a worktree session (has worktree/branch, but no initial prompt)
  */
-async function spawnWorktree(options: SpawnOptions, config: Config, named: BuilderLaunch | undefined): Promise<void> {
+async function spawnWorktree(options: SpawnOptions, config: Config, requested: RequestedLaunch): Promise<void> {
   const shortId = generateShortId();
   const builderId = `worktree-${shortId}`;
   const branchName = `builder/worktree-${shortId}`;
@@ -923,7 +934,7 @@ async function spawnWorktree(options: SpawnOptions, config: Config, named: Build
   } else {
     await createWorktree(config, branchName, worktreePath);
   }
-  const { launch } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, named);
+  const { launch } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, requested);
 
   const role = options.noRole ? null : loadRolePrompt(config, 'builder');
 
@@ -971,7 +982,7 @@ async function spawnIssueDrivenBuilder(
   options: SpawnOptions,
   config: Config,
   prefix: 'bugfix' | 'pir',
-  named: BuilderLaunch | undefined,
+  requested: RequestedLaunch,
 ): Promise<void> {
   const protocolLabel = prefix === 'pir' ? 'PIR' : 'Bugfix';
   const issueNumber = options.issueNumber!;
@@ -1028,7 +1039,7 @@ async function spawnIssueDrivenBuilder(
     validateResumeWorktree(worktreePath);
     warnIfResumingImportedBuilder(config.workspaceRoot, builderId);
   }
-  const { launch, freshConversation } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, named);
+  const { launch, freshConversation } = await builderLaunchFor(worktreePath, builderId, options, config.workspaceRoot, requested);
   const resume = freshConversation ? undefined : discoverResumeSession(worktreePath, options.resume, launch.provider);
   const writesPrompt = writesBuilderPrompt(options, worktreePath, resume);
 
@@ -1137,13 +1148,13 @@ async function spawnIssueDrivenBuilder(
 }
 
 /** Spawn a BUGFIX builder via the shared issue-driven helper. */
-async function spawnBugfix(options: SpawnOptions, config: Config, named: BuilderLaunch | undefined): Promise<void> {
-  return spawnIssueDrivenBuilder(options, config, 'bugfix', named);
+async function spawnBugfix(options: SpawnOptions, config: Config, requested: RequestedLaunch): Promise<void> {
+  return spawnIssueDrivenBuilder(options, config, 'bugfix', requested);
 }
 
 /** Spawn a PIR builder via the shared issue-driven helper. */
-async function spawnPir(options: SpawnOptions, config: Config, named: BuilderLaunch | undefined): Promise<void> {
-  return spawnIssueDrivenBuilder(options, config, 'pir', named);
+async function spawnPir(options: SpawnOptions, config: Config, requested: RequestedLaunch): Promise<void> {
+  return spawnIssueDrivenBuilder(options, config, 'pir', requested);
 }
 
 // =============================================================================
@@ -1247,7 +1258,9 @@ export async function spawn(options: SpawnOptions): Promise<void> {
 
   // Everything below runs BEFORE dispatch, for every mode: worktree modes create worktree, porch
   // and db state, so a refusal placed below dispatch would orphan a half-built worktree.
-  let launch: BuilderLaunch | undefined;
+  // A resume creates nothing before its handler has found its worktree, so what it names, or its
+  // worktree's record, is read and refused there.
+  let launch: RequestedLaunch = { resume: named };
   if (mode === 'shell') {
     // `--shell` has no worktree, so nothing is chosen or recorded: it runs the default command via
     // `startShellSession` and persists a shell row, so a retired `gemini` shell.builder would launch
@@ -1259,12 +1272,12 @@ export async function spawn(options: SpawnOptions): Promise<void> {
       config.workspaceRoot,
       defaultLaunchRecord('builder', loadConfig(config.workspaceRoot), options.builderCmd),
     );
-  } else if (named || !options.resume) {
+  } else if (!options.resume) {
     // Spec 2178 (R3, R4): what this builder runs, resolved and refused before anything exists; a
     // retired default harness throws here (#1338). Then Spec 2104 S3 on that launch's own harness.
-    // A resume that names no launch runs its worktree's record, read and checked by its handler.
-    launch = resolveBuilderLaunch(config.workspaceRoot, named);
-    await refuseIfBuilderSignedOut(config.workspaceRoot, launch.record);
+    const fresh = resolveBuilderLaunch(config.workspaceRoot, named, config.workspaceRoot);
+    await refuseIfBuilderSignedOut(config.workspaceRoot, fresh.record);
+    launch = { fresh };
   }
 
   const handlers: Record<BuilderType, () => Promise<void>> = {

@@ -127,6 +127,13 @@ describe('Spec 2178 R4: each refusal, with its own message', () => {
     if (!onPath.ok) expect(onPath.message).toContain('"codex", which is not installed here (not found on PATH)');
     const atPath = resolve('builder', profile('codex'), config({ codex: { command: '/nowhere/codex', harness: 'codex' } }), { findProgram: missing });
     if (!atPath.ok) expect(atPath.message).toContain('no executable file at that path');
+    if (!atPath.ok) expect(atPath.message).toContain('Install it, or fix the profile\'s "command".');
+  });
+
+  it('h: a one-off has no profile to fix, so the remedy is --cmd', () => {
+    const r = resolve('builder', { kind: 'one-off', command: ['codex'], harness: 'codex' }, config(), { approved: true, findProgram: missing });
+    expect(r).toMatchObject({ ok: false, step: 'h' });
+    if (!r.ok) expect(r.message).toContain('Install it, or name another program in --cmd.');
   });
 
   it('checks in order: a profile failing both b and h reports b', () => {

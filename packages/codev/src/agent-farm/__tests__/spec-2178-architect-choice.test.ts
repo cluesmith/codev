@@ -121,6 +121,24 @@ function startTower(opts: { mainRunning?: boolean } = {}) {
   return { entry, createSession, started };
 }
 
+/**
+ * A directory Tower has never started, with the workspace's profiles but no `codev/`. `npx`, which
+ * the start adopts it with, is a stand-in that only makes the directory: the real one is never run.
+ */
+function newDirectory(): { fresh: string; adopted: () => boolean; registered: () => boolean } {
+  fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\nmkdir codev\n', { mode: 0o755 });
+  process.env.PATH = `${bin}${path.delimiter}${savedEnv.PATH}`;
+  const dir = path.join(root, 'new');
+  fs.mkdirSync(path.join(dir, '.codev'), { recursive: true });
+  fs.copyFileSync(path.join(workspace, '.codev', 'config.json'), path.join(dir, '.codev', 'config.json'));
+  const fresh = workspaceKey(fs.realpathSync(dir));
+  return {
+    fresh,
+    adopted: () => fs.existsSync(path.join(dir, 'codev')),
+    registered: () => holder.db.prepare('SELECT 1 FROM known_workspaces WHERE workspace_path = ?').get(fresh) !== undefined,
+  };
+}
+
 function writeClaudeConversation(sessionId: string): void {
   const dir = path.join(home, '.claude', 'projects', encodeClaudeProjectDir(workspace));
   fs.mkdirSync(dir, { recursive: true });
@@ -145,7 +163,7 @@ beforeEach(() => {
   CLAUDE = standIn('claude');
   CODEX = standIn('codex');
   AGY = standIn('agy');
-  for (const key of ['HOME', 'TOWER_ARCHITECT_CMD', 'CODEV_SKIP_RESUME']) savedEnv[key] = process.env[key];
+  for (const key of ['HOME', 'PATH', 'TOWER_ARCHITECT_CMD', 'CODEV_SKIP_RESUME']) savedEnv[key] = process.env[key];
   process.env.HOME = home;
   delete process.env.TOWER_ARCHITECT_CMD;
   delete process.env.CODEV_SKIP_RESUME;
@@ -229,6 +247,23 @@ describe("R4: each refusal at Tower leaves no architect row, terminal or hold", 
     expect(getArchitectByName(workspace, 'main')).toBeNull();
     expect(createSession).not.toHaveBeenCalled();
     expect(signInGate()!.heldStarts(workspace)).toEqual([]);
+  });
+
+  it.each(CASES)('workspace start on a new directory neither registers nor adopts it, %s', async (_step, choice, message) => {
+    const { fresh, adopted, registered } = newDirectory();
+    startTower();
+    const result = await launchInstance(fresh, { mainLaunch: choice() });
+    expect(result.error).toMatch(message);
+    expect(adopted()).toBe(false);
+    expect(registered()).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('a start on a profile that can run does register and adopt a new directory', async () => {
+    const { fresh, adopted, registered } = newDirectory();
+    startTower();
+    expect(await launchInstance(fresh, { mainLaunch: profile('codex') })).toMatchObject({ success: true, adopted: true });
+    expect(adopted()).toBe(true);
+    expect(registered()).toBe(true);
   });
 
   it('R3: a choose: person profile and a one-off start with the flag', async () => {
