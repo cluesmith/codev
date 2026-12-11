@@ -253,3 +253,16 @@ caught. The live-card half of that test comes with the merge of 2172.
 Also ruled: uncovering while another window holds the size only reports (a change to what R2.6's
 amendment promised; main names it to the owner); a covered holder keeps holding; `onlyIfChanged`
 goes; `resizeCount` stays, since the viewers report does not show a shrink-and-restore redraw.
+
+## 2026-12-11 — merged main with the conversation view (PR 2172), and made the sizing one mechanism
+main gave the word at 11:40 UTC; merge is bb9081f6d. Five conflicts, as predicted. `covered` is one
+prop meaning "a window nobody sees"; `onlyIfChanged` is gone; `resizeCount` stays. 2172's fixture
+socket now speaks the holder protocol, since in legacy mode the page would resend its size each time
+it is shown. Its real-Tower R2.6 test ends on the viewers report instead of a resize. The live-card
+half of the deferred-redraw test is in: without the deferral the card's text stops on every page.
+The page puts no focus in the terminal when switched to Terminal, so switching takes nothing.
+2172's three new packages came from the local pnpm store (`pnpm install --offline`): no download.
+Run on the merge: build; 2203 codev terminal/Tower/attach/conversation tests; the web suite (1520); VS
+Code (2142); page tests in Chromium (89); the size-holder suite on a scratch Tower; R2.6, SC1.3 and
+"Off means today" on real scratch Towers. All pass. Three browsers and the full real-Tower suites
+run in dashboard-e2e.yml on the branch.

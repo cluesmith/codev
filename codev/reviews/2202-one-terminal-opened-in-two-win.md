@@ -193,6 +193,37 @@ and the PR round below.
   uncovered, it reports its fit once (an older Tower is sent the grid once). Three tests,
   mutation-checked four ways.
 
+### Fitting PR 2172 (Spec 2136, the conversation view) and this work together
+
+PR 2172 merged first (67fc70567), with sizing of its own: `Terminal` had a `covered` prop, and Tower
+a `resize` flagged `onlyIfChanged`. The architect ruled on 2026-12-11 that the two become one
+mechanism, this one.
+
+- **One `covered` prop.** A covered terminal is a window nobody sees: it sends no size and takes
+  none, to a Tower with holders and to an older one. `onlyIfChanged` is gone from the page, Tower,
+  the types and the fixture. No older Tower needs it: it ignores the flag, and a resize to the size
+  a terminal already has raises no SIGWINCH.
+- **Tower's redraw waits for a window to be seen.** On the raw-ring fallback Tower redraws the app
+  by changing the size and back, for any window attaching. Under Spec 2136 a resize ends the live
+  card on every page, which R2.6 says a covered page never causes, and Tower cannot know a terminal
+  is covered. Now the redraw is owed to the window and runs when it first reports a size, which an
+  unseen window does not do. A size that changes the terminal is itself the redraw. Tested on a real
+  `PtySession` with a real live card: three overtaken snapshot attempts, no resize, the card goes on;
+  shown, one redraw. With the redraw made immediate again, the card's text stops and the test fails.
+- **A change to what R2.6's amendment promised** (accepted by the architect, named to the owner).
+  Switching a page to Terminal while another window holds the size no longer resizes it: the page
+  draws the held size, with the line and button, until it is used. The page puts no focus in the
+  terminal on switching, so switching is not a take. Spec 2136's real-Tower test now ends with the
+  viewers report (the second page says what it fits, the first still holds), then uses the second page.
+- **A covered window that holds the size keeps holding it**, as a hidden tab does (accepted).
+- `resizeCount` stays: the viewers report does not show a shrink-and-restore redraw.
+- SC1.3's "resized at most once when shown" does not hold in one rare case: a page that attached
+  without a snapshot then also gets the redraw above, which counts as a shrink and a restore.
+- The page fixture's fake socket now speaks this protocol (`size`, `take`), so Spec 2136's page
+  scenarios run as with a current Tower. A covered terminal there is drawn at Tower's size, so its
+  buffer ends with a different number of empty rows once shown; the fixture's screen reading drops
+  those rows.
+
 ### Implement Phases
 
 No per-phase consultation (review trial). Each new behaviour was mutation-checked by hand
@@ -289,6 +320,4 @@ Neither failed in Phase 4's porch run.
   `PtySession.redrawForViewer()`.
 - VS Code by hand: whether VS Code echoes an override through `setDimensions`; the status-bar
   item and command in a real IDE. Needs someone who runs the IDE.
-- PR 2172 (Spec 2136, conversation view): pass `covered` to `Terminal` while its view lies over
-  the terminal.
 - `afx attach` under SIGHUP (terminal window closed): could release on SIGHUP instead of lapsing.
