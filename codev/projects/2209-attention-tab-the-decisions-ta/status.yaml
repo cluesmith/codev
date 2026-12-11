@@ -17,11 +17,11 @@ plan_phases:
     status: complete
   - id: rename
     title: The rename
-    status: in_progress
+    status: complete
   - id: instructions
     title: The instructions, in both trees
-    status: pending
-current_plan_phase: rename
+    status: in_progress
+current_plan_phase: instructions
 gates:
   spec-approval:
     status: approved
@@ -38,11 +38,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T22:40:07.897Z'
-updated_at: '2026-12-11T19:13:53.215Z'
+updated_at: '2026-12-11T19:13:59.402Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-11T11:36:50.515Z'
@@ -62,3 +62,5 @@ context_refreshes:
   - boundary: plan-phase:rename
     at: '2026-12-11T17:59:01.165Z'
     acknowledged_at: '2026-12-11T18:00:00.064Z'
+  - boundary: plan-phase:instructions
+    at: '2026-12-11T19:13:59.298Z'
