@@ -114,7 +114,9 @@ export async function submitUnlessRecognisedScreen(
 
 /**
  * A screen an agent is served as waiting at: one only a person answers, or (Issue #2214) a panel or
- * dialog open in its app while its mail is held for it, which a person closes.
+ * dialog open in its app while its mail is held for it, which a person closes. Both are served as a
+ * `dialog`, so for a builder at a porch gate both come before the gate where one state is shown
+ * (Issue #2146): the gate's answer reaches the builder as a message, and no message does until then.
  */
 export type ServedScreen = RecognisedScreenDetail | typeof PANEL_OPEN_SCREEN;
 

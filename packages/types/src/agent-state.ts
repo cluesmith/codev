@@ -35,7 +35,7 @@ export interface NeedsInputDetail {
   /**
    * Issue #2191: for a `dialog`, the id of the screen Tower recognised. The id is a gate detail
    * from the fixed set the sdk words (`dialog:account`, `dialog`, `first-run:folder-trust`, …,
-   * `sign-in`). Tower's own, like `dialog`, and never reported by an agent. It is what a read from
+   * `sign-in`), or `panel-open` (Issue #2214): a panel or dialog open in the app. Tower's own, like `dialog`, and never reported by an agent. It is what a read from
    * another Tower carries in place of the words.
    */
   screen?: string;

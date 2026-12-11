@@ -163,7 +163,7 @@ export interface PeerNeedsInput {
   kind: NeedsInputDetail['kind'];
   /**
    * For a `dialog`: the id of the screen Tower recognised, from the fixed set it knows
-   * (`dialog:account`, `first-run:folder-trust`, …); null for any other kind, or a screen with no
+   * (`dialog:account`, `first-run:folder-trust`, …) or `panel-open` (Issue #2214); null for any other kind, or a screen with no
    * known id. The sdk's `describePeerNeedsInput` words it; an id the reader does not know reads
    * as "needs a person".
    */
