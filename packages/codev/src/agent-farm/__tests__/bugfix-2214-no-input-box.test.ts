@@ -331,7 +331,7 @@ describe('the live path: a stand-in agent whose input box goes, then comes back'
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  // The four things it may be, which Tower cannot tell apart, and what the gate calls each.
+  // The kinds of screen it may be, which Tower cannot tell apart, and what the gate calls each.
   const MAY_BE: Array<[what: string, command: string, screen: (cols: number, rows: number) => string, detail: string]> = [
     ["a panel with no marker (agy's task list)", 'agy', panelFrame, 'no-composer-marker'],
     ['a picker whose selected row begins with the marker (claude)', 'claude', () => capture('claude-picker.busy.txt'), 'no-region-end'],
