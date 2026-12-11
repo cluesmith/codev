@@ -101,6 +101,16 @@ describe('Spec 786 Phase 6 — extension.ts architect commands', () => {
     expect(addBlock).toMatch(/add-architect/);
   });
 
+  it('codev.addArchitect asks for the profile after the name, and sends it as the person (Spec 2178 R8)', () => {
+    const addBlock = (EXT_SRC.split("regCli('codev.addArchitect'")[1] ?? '')
+      .split("regCli('codev.removeArchitect'")[0] ?? '';
+    expect(addBlock).toMatch(/const pick = await pickProfile\('architect', workspacePath\);\s*if \(pick\.kind === 'stop'\) \{ return; \}/);
+    expect(addBlock.indexOf('pickProfile(')).toBeGreaterThan(addBlock.indexOf('showInputBox('));
+    expect(addBlock.indexOf('pickProfile(')).toBeLessThan(addBlock.indexOf('client.sendMessage('));
+    expect(addBlock).toMatch(/addArchitectRequestMessage\(trimmed, pick\.choice\)/);
+    expect(addBlock).toMatch(/from: VSCODE_USER_SENDER/);
+  });
+
   it('codev.addArchitect imports its helpers from the pure module (single source)', () => {
     expect(EXT_SRC).toMatch(
       /import \{ validateArchitectName \} from ['"]@cluesmith\/codev-sdk\/architect-name['"]/

@@ -20,6 +20,8 @@ import { setGitBashForTests } from '../../lib/platform/windows/git-bash-launch.j
 import { getWorkspaceTerminals } from '../servers/tower-terminals.js';
 import type { DbMailbox } from '../db/types.js';
 import { insertWorkspaceImport, setArchitectByName, upsertBuilder } from '../state.js';
+import { writeBuilderLaunchRecord } from '../utils/builder-launch-record.js';
+import type { LaunchRecord } from '../utils/launch-profiles.js';
 import { DECISIONS_TAB_SENDER } from '@cluesmith/codev-types';
 import type { AddressBookResponse } from '@cluesmith/codev-types';
 import type { RouteContext } from '../servers/tower-routes.js';
@@ -1145,6 +1147,19 @@ describe('tower-routes', () => {
       expect(ctx.addSseClient).toHaveBeenCalledTimes(1);
       expect(res.writeHead).toHaveBeenCalledWith(200, expect.objectContaining({
         'Content-Type': 'text/event-stream',
+      }));
+    });
+
+    it('asks a proxy between Tower and the browser neither to compress nor to hold the stream', async () => {
+      const ctx = makeCtx();
+      const req = makeReq('GET', '/api/events');
+      const { res } = makeRes();
+
+      await handleRequest(req, res, ctx);
+
+      expect(res.writeHead).toHaveBeenCalledWith(200, expect.objectContaining({
+        'Cache-Control': 'no-cache, no-transform',
+        'X-Accel-Buffering': 'no',
       }));
     });
 
@@ -5688,6 +5703,196 @@ describe('tower-routes', () => {
       const { res } = makeRes();
       await handleRequest(makeReq('POST', '/api/terminals'), res, makeCtx());
       expect(createSession.mock.calls[0][0]).toMatchObject({ command: '/bin/sh', args: ['-lc', 'pnpm dev'] });
+    });
+  });
+
+  // Spec 2178 (R5): the harness an agent's launch record names identifies it wherever Tower reads
+  // its screen or names its harness, when the command it runs does not. Each agent here runs through
+  // a wrapper script, and the workspace's config names a harness the recorded ones do not run.
+  describe('an agent on a profile that starts through a wrapper (Spec 2178)', () => {
+    const WRAPPER = '/opt/agents/start-agent.sh';
+    let root: string;
+    let ws: string;
+    let count = 0;
+    let sessions: Map<string, Record<string, unknown>>;
+    let architects: Map<string, string>;
+    let builders: Map<string, string>;
+
+    beforeEach(() => {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2178-routes-'));
+      ws = workspaceKey(fs.realpathSync(root));
+      sessions = new Map();
+      architects = new Map();
+      builders = new Map();
+      const entry = { architects, builders, shells: new Map(), fileTabs: new Map() };
+      vi.mocked(getWorkspaceTerminals).mockImplementation(() => new Map([[ws, entry]]) as any);
+      mockGetRehydratedTerminalsEntry.mockResolvedValue(entry);
+      mockGetTerminalManager.mockReturnValue({ getSession: (id: string) => sessions.get(id), listSessions: () => [] });
+      mockIsSessionPersistent.mockReturnValue(false);
+    });
+
+    afterEach(() => {
+      vi.mocked(getWorkspaceTerminals).mockImplementation(() => new Map());
+      mockGetRehydratedTerminalsEntry.mockImplementation(async () => ({
+        architects: new Map(), builders: new Map(), shells: new Map(), fileTabs: new Map(),
+      }));
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    function configure(harness: string): void {
+      fs.mkdirSync(path.join(root, '.codev'), { recursive: true });
+      fs.writeFileSync(path.join(root, '.codev', 'config.json'), JSON.stringify({ shell: { architectHarness: harness, builderHarness: harness } }));
+    }
+
+    function session(command: string, cwd: string, more: Record<string, unknown> = {}): string {
+      const id = `term-2178-${++count}`;
+      sessions.set(id, {
+        id, command, launchArgs: [], cwd, pid: 1234, status: 'running', writable: true, isUserIdle: () => true, composing: false,
+        lastDataAt: Date.parse('2026-12-11T10:00:00Z'), ...more,
+      });
+      return id;
+    }
+
+    /** A live architect running `command`, recorded on `launch` (none: started before records). */
+    function architect(name: string, launch?: LaunchRecord, command = WRAPPER, more: Record<string, unknown> = {}): void {
+      setArchitectByName(ws, name, { name, cmd: 'x', startedAt: '2026-12-11T09:00:00.000Z', ...(launch ? { launch } : {}) });
+      architects.set(name, session(command, ws, more));
+    }
+
+    /** A live builder, recorded on `launch` in its worktree. */
+    function builder(name: string, launch: LaunchRecord): void {
+      const worktree = path.join(root, '.builders', name);
+      fs.mkdirSync(worktree, { recursive: true });
+      writeBuilderLaunchRecord(worktree, launch);
+      builders.set(name, session('/bin/bash', worktree));
+    }
+
+    const on = (harness: string, profile = `${harness}-work`): LaunchRecord => ({ profile, command: [WRAPPER], harness });
+
+    async function get(url: string): Promise<any> {
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(makeReq('GET', url), res, makeCtx());
+      expect(statusCode()).toBe(200);
+      return JSON.parse(body());
+    }
+    const state = () => get(`/workspace/${Buffer.from(ws).toString('base64url')}/api/state`);
+
+    describe('GET /api/state', () => {
+      it.each(['claude', 'codex'])('names each agent\'s harness (what the conversation view is offered by) from its record, with config naming %s', async (configured) => {
+        configure(configured);
+        architect('main', on('claude'));
+        architect('review', on('codex'));
+        architect('unrecorded');
+        builder('builder-spir-1', on('claude'));
+        builder('builder-spir-2', on('codex'));
+
+        const parsed = await state();
+        expect(parsed.architects.map((a: any) => [a.name, a.harness])).toEqual([
+          ['main', 'claude'],
+          ['review', 'codex'],
+          // With no record, config answers as it did.
+          ['unrecorded', configured],
+        ]);
+        expect(parsed.builders.map((b: any) => [b.id, b.harness])).toEqual([
+          ['builder-spir-1', 'claude'],
+          ['builder-spir-2', 'codex'],
+        ]);
+      });
+
+      it('serves the recorded harness apart from the one Tower sees running, where the two differ', async () => {
+        configure('opencode');
+        // A custom harness: recorded by its name, with no screen Tower knows.
+        architect('main', { profile: 'bot', command: ['/opt/agents/bot'], harness: 'my-harness' }, '/opt/agents/bot');
+        // A default whose command names no harness, running one.
+        architect('plain', { profile: 'default', command: './bin/wrapper', harness: null }, 'claude');
+        architect('unrecorded', undefined, 'codex');
+
+        const parsed = await state();
+        expect(parsed.architects.map((a: any) => [a.name, a.profile, a.launchHarness, a.harness])).toEqual([
+          ['main', 'bot', 'my-harness', null],
+          ['plain', 'default', null, 'claude'],
+          ['unrecorded', null, null, 'codex'],
+        ]);
+        expect(parsed.architect).toEqual(parsed.architects[0]);
+      });
+
+      it('the overview serves the recorded harness as `harness`, as before', async () => {
+        configure('opencode');
+        architect('main', { profile: 'bot', command: ['/opt/agents/bot'], harness: 'my-harness' }, '/opt/agents/bot');
+        const { architects: [main] } = await get(`/api/overview?workspace=${encodeURIComponent(ws)}`);
+        expect(main).toMatchObject({ name: 'main', profile: 'bot', harness: 'my-harness' });
+        expect(main).not.toHaveProperty('launchHarness');
+      });
+    });
+
+    describe('at a dialog only a person answers (Issue #2146)', () => {
+      const write = vi.fn((_data: string) => true);
+
+      async function atDialog(name: string, launch: LaunchRecord): Promise<void> {
+        const gateScreen = new SessionScreen(98, 46);
+        gateScreen.feed(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'dialogs', 'claude-account-dialog-98x46.txt'), 'utf8'));
+        await gateScreen.read();
+        architect(name, launch, WRAPPER, { gateScreen, write });
+      }
+
+      async function send(options: Record<string, unknown>) {
+        mockParseJsonBody.mockResolvedValue({ to: 'architect:review', message: 'urgent', workspace: ws, options });
+        mockResolveTarget.mockReturnValue({ terminalId: architects.get('review'), workspacePath: ws, agent: 'review' });
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+        return { status: statusCode(), parsed: JSON.parse(body()) };
+      }
+
+      afterEach(() => {
+        shutdownDelayedSends();
+        resetSubmissionChains();
+        vi.useRealTimers();
+      });
+
+      it('is served as waiting at it', async () => {
+        configure('codex');
+        await atDialog('review', on('claude'));
+        const { architects: [review] } = await get(`/api/overview?workspace=${encodeURIComponent(ws)}`);
+        expect(review.agentState).toMatchObject({ state: 'needs-input', needsInput: { kind: 'dialog', screen: 'dialog:account' } });
+      });
+
+      it.each([['an ESC', { escape: true }], ['an interrupt', { interrupt: true }]])('is sent no key by %s', async (_what, options) => {
+        configure('codex');
+        await atDialog('review', on('claude'));
+        const { status, parsed } = await send(options);
+        expect(status).toBe(409);
+        expect(parsed.error).toBe('DIALOG_SHOWING');
+        expect(write).not.toHaveBeenCalled();
+      });
+
+      /** A scheduled interrupt's ^C, run past its due time. */
+      async function scheduledInterrupt(): Promise<void> {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        const { parsed } = await send({ interrupt: true, deliverAfter: 5 });
+        expect(parsed.scheduled).toBe(true);
+        await vi.advanceTimersByTimeAsync(5000);
+        vi.useRealTimers();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+
+      it('is sent no ^C by a scheduled interrupt', async () => {
+        configure('codex');
+        await atDialog('review', on('claude'));
+        await scheduledInterrupt();
+        expect(write).not.toHaveBeenCalled();
+      });
+
+      it('the same screen of one recorded on another harness is not that dialog: its keys are sent', async () => {
+        configure('claude');
+        await atDialog('review', on('codex'));
+        const { architects: [review] } = await get(`/api/overview?workspace=${encodeURIComponent(ws)}`);
+        expect(review.agentState?.needsInput?.kind).not.toBe('dialog');
+        expect((await send({ escape: true })).status).toBe(200);
+        expect(write.mock.calls[0][0]).toBe('\x1b');
+        write.mockClear();
+        await scheduledInterrupt();
+        expect(write.mock.calls.map(([data]) => data)).toContain('\x03');
+      });
     });
   });
 });

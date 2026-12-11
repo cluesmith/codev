@@ -1,0 +1,1489 @@
+/**
+ * Spec 2136, phase 3: the conversation stream and the entries route (R3, R13.1, R13.2), in process.
+ *
+ * The routes are served by a local HTTP server and read with `fetch`, as the page reads them, over
+ * the real agent-state store, setting store and record reader, with records invented and written to
+ * a temporary Claude home. Only Tower's terminal table is a stub (`ConversationAgentDirectory`'s
+ * deps). Covers each `hello`, the order of the first events, the tail, state, session following,
+ * reconnecting by cursor (also while the record grows), reset on truncation and replacement, misfit
+ * (and its one warning, without text), an unreadable record, the setting turned off mid-stream,
+ * ping, the stream cap, a page that stops reading (the queue's bound), SC1.1's counters with the
+ * setting off, and SC1.5 over the wire.
+ */
+
+import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import net, { type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type {
+  ConversationEntriesEvent,
+  ConversationEntriesPage,
+  ConversationLiveEndEvent,
+  ConversationLiveEvent,
+  ConversationStreamEvent,
+} from '@cluesmith/codev-types';
+import { GLOBAL_SCHEMA } from '../../../db/schema.js';
+import { encodeClaudeProjectDir } from '../../../utils/claude-session-discovery.js';
+import { AGENT_LIFECYCLE_EVENT, AGENT_STATE_CHANGED, AgentStateStore } from '../../agent-state/store.js';
+import type { WorkspaceTerminals } from '../../tower-types.js';
+import { ConversationAgentDirectory, AGENT_MEMO_MS } from '../agents.js';
+import { LiveCards } from '../live/tracker.js';
+import { COLS, ROWS, draw, turnScreen } from '../live/__tests__/screens.js';
+import { SessionScreen } from '../../../../terminal/session-screen.js';
+import { createConversationCounters, type ConversationCounters } from '../counters.js';
+import { handleConversationEntries } from '../entries-route.js';
+import { encodeCursor, RecordReaderRegistry } from '../record-reader.js';
+import { ConversationViewSettingStore } from '../setting.js';
+import { CONVERSATION_STREAM_QUEUE_BYTES, ConversationStreams, RECORD_UNREADABLE, type ConversationDeps } from '../stream.js';
+import { LIVE_TEXT_CAP_BYTES } from '../live/hold.js';
+
+const WS = '/work/project';
+const OTHER_WS = '/work/other';
+const VERSION = '2.1.340';
+const SESSION = '5e55a0b1-2136-4c3d-9e8f-000000000001';
+const SESSION_2 = '5e55a0b1-2136-4c3d-9e8f-000000000002';
+const BUILDER_SESSION = '5e55a0b1-2136-4c3d-9e8f-0000000000b1';
+const BUILDER_SESSION_2 = '5e55a0b1-2136-4c3d-9e8f-0000000000b2';
+const MARKER_SESSION = 'f1e2d3c4-2136-4a5b-8c7d-0000000005c1';
+const BUILDER_CWD = `${WS}/.builders/spir-9`;
+
+const at = '2026-12-09T00:00:00.000Z';
+const prompt = (n: number | string) => ({ type: 'user', uuid: `p-${n}`, timestamp: at, version: VERSION, message: { role: 'user', content: `Prompt ${n}` } });
+const reply = (n: number | string) => ({ type: 'assistant', uuid: `r-${n}`, timestamp: at, version: VERSION, message: { id: `msg_${n}`, role: 'assistant', content: [{ type: 'text', text: `Reply ${n}` }] } });
+/** A conversation entry that does not fit (its content is neither text nor blocks), carrying text that must never be logged. */
+const misshapen = (n: number) => ({ type: 'user', uuid: `bad-${n}`, timestamp: at, version: VERSION, message: { role: 'user', content: { secret: `XMISFIT-${n}` } } });
+const lines = (...entries: object[]) => entries.map(entry => `${JSON.stringify(entry)}\n`).join('');
+/** Symbolic links need privileges on Windows. */
+const links = process.platform === 'win32' ? it.skip : it;
+
+let dir: string;
+let home: string;
+let logs: string[];
+let db: Database.Database;
+let setting: ConversationViewSettingStore;
+let store: AgentStateStore;
+let counters: ConversationCounters;
+let registry: RecordReaderRegistry;
+let deps: ConversationDeps;
+let streams: ConversationStreams;
+let server: http.Server;
+let base: string;
+let clock: number;
+let directoryNow: number;
+let files: Map<string, string>;
+let opened: Stream[];
+/** Each stream's response, as Tower writes it. */
+let responses: http.ServerResponse[];
+
+/** The terminal table: each workspace's terminals, and each terminal's session and harness. */
+const terminals: Record<string, WorkspaceTerminals> = {};
+const sessions = new Map<string, { command: string; launchArgs: string[]; cwd: string; harness: string | null }>();
+
+function projectDir(cwd: string): string {
+  return join(home, 'projects', encodeClaudeProjectDir(cwd));
+}
+
+function recordPath(sessionId: string, cwd: string = WS): string {
+  return join(projectDir(cwd), `${sessionId}.jsonl`);
+}
+
+function writeRecord(sessionId: string, text: string, cwd: string = WS): string {
+  mkdirSync(projectDir(cwd), { recursive: true });
+  const path = recordPath(sessionId, cwd);
+  writeFileSync(path, text);
+  return path;
+}
+
+/** A lifecycle report for an architect, with a hook time after every earlier one. */
+function report(name: string, sessionId: string, event: 'session-started' | 'turn-started' | 'turn-ended', record?: string): void {
+  clock += 1;
+  store.apply(WS, name, {
+    agent: { kind: 'architect', workspacePath: WS, name },
+    sessionId,
+    event,
+    at: clock,
+    ...(record === undefined ? {} : { record }),
+  });
+}
+
+function buildDeps(overrides: Partial<ConversationDeps> = {}): ConversationDeps {
+  const directory = new ConversationAgentDirectory({
+    entryOf: workspacePath => terminals[workspacePath],
+    workspaces: () => Object.keys(terminals),
+    sessionOf: terminalId => sessions.get(terminalId),
+    harnessOf: session => (session as unknown as { harness: string | null }).harness,
+    architectSessionId: () => null,
+    readFile: path => {
+      const text = files.get(path);
+      if (text === undefined) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      return text;
+    },
+    normalizeWorkspace: path => path,
+    now: () => directoryNow,
+  });
+  return {
+    setting,
+    agents: directory,
+    store,
+    registry,
+    claudeHome: home,
+    counters,
+    log: (level, message) => logs.push(`${level} ${message}`),
+    pingMs: 60_000,
+    sessionCheckMs: 50,
+    ...overrides,
+  };
+}
+
+/** Wait for `condition`, checking every 10 ms, at most `timeoutMs`. */
+async function waitUntil(condition: () => boolean, timeoutMs = 2000): Promise<boolean> {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (condition()) return true;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  return condition();
+}
+
+function serve(made: ConversationDeps): void {
+  deps = made;
+  streams?.stop();
+  streams = new ConversationStreams(deps);
+}
+
+beforeEach(async () => {
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'spec-2136-stream-')));
+  home = join(dir, 'claude-home');
+  mkdirSync(join(home, 'projects'), { recursive: true });
+  logs = [];
+  opened = [];
+  responses = [];
+  files = new Map();
+  clock = Date.now();
+  directoryNow = 1_000_000;
+  db = new Database(':memory:');
+  db.exec(GLOBAL_SCHEMA);
+  setting = new ConversationViewSettingStore(() => db);
+  setting.set('on');
+  store = new AgentStateStore();
+  counters = createConversationCounters();
+  registry = new RecordReaderRegistry({
+    log: (level, message) => logs.push(`${level} ${message}`),
+    claudeHome: home,
+    counters,
+    limits: { pollMs: 20, idleStopMs: 100 },
+  });
+
+  terminals[WS] = {
+    architects: new Map([['main', 't-main'], ['architect-2', 't-arch2']]),
+    builders: new Map([['SPIR-9', 't-builder'], ['codex-1', 't-codex']]),
+    shells: new Map([['shell-1', 't-shell']]),
+    fileTabs: new Map(),
+  };
+  terminals[OTHER_WS] = {
+    architects: new Map([['main', 't-other-main']]),
+    builders: new Map(),
+    shells: new Map(),
+    fileTabs: new Map(),
+  };
+  sessions.clear();
+  sessions.set('t-main', { command: 'claude', launchArgs: [], cwd: WS, harness: 'claude' });
+  sessions.set('t-arch2', { command: 'claude', launchArgs: [], cwd: WS, harness: 'claude' });
+  sessions.set('t-builder', { command: '', launchArgs: [], cwd: BUILDER_CWD, harness: 'claude' });
+  sessions.set('t-codex', { command: 'codex', launchArgs: [], cwd: `${WS}/.builders/codex-1`, harness: 'codex' });
+  sessions.set('t-shell', { command: 'bash', launchArgs: [], cwd: WS, harness: null });
+  sessions.set('t-other-main', { command: 'claude', launchArgs: [], cwd: OTHER_WS, harness: 'claude' });
+
+  serve(buildDeps());
+  server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const match = url.pathname.match(/^\/(a|b)\/conversation\/([^/]+)\/(stream|entries)$/);
+    if (match === null) {
+      res.writeHead(404).end();
+      return;
+    }
+    const workspacePath = match[1] === 'a' ? WS : OTHER_WS;
+    if (match[3] === 'stream') {
+      responses.push(res);
+      void streams.handle(req, res, workspacePath, match[2], url);
+    }
+    else void handleConversationEntries(req, res, deps, workspacePath, match[2], url);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterEach(async () => {
+  for (const stream of opened) stream.close();
+  streams.stop();
+  registry.stopAll();
+  server.closeAllConnections();
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// --- reading a stream as the page does ---
+
+interface Stream {
+  status: number;
+  contentType: string | null;
+  events: ConversationStreamEvent[];
+  /** Every byte received. */
+  raw: string;
+  ended: boolean;
+  /** The next event not yet taken, waiting up to `timeoutMs` for it. */
+  next(timeoutMs?: number): Promise<ConversationStreamEvent>;
+  /** Take events until one matches; returns it. */
+  until(match: (event: ConversationStreamEvent) => boolean, timeoutMs?: number): Promise<ConversationStreamEvent>;
+  /** Wait for the stream to end. */
+  end(timeoutMs?: number): Promise<void>;
+  close(): void;
+}
+
+async function openStream(path: string): Promise<Stream> {
+  const controller = new AbortController();
+  const res = await fetch(`${base}${path}`, { signal: controller.signal });
+  let taken = 0;
+  let wake: (() => void) | null = null;
+  const stream: Stream = {
+    status: res.status,
+    contentType: res.headers.get('content-type'),
+    events: [],
+    raw: '',
+    ended: false,
+    async next(timeoutMs = 3000) {
+      const deadline = Date.now() + timeoutMs;
+      while (taken >= stream.events.length) {
+        if (stream.ended) throw new Error(`stream ended; events: ${JSON.stringify(stream.events.map(e => e.type))}`);
+        const left = deadline - Date.now();
+        if (left <= 0) throw new Error(`no event within ${timeoutMs} ms; events: ${JSON.stringify(stream.events.map(e => e.type))}`);
+        await new Promise<void>(resolve => {
+          wake = resolve;
+          setTimeout(resolve, Math.min(left, 50));
+        });
+      }
+      return stream.events[taken++];
+    },
+    async until(match, timeoutMs = 3000) {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const event = await stream.next(Math.max(1, deadline - Date.now()));
+        if (match(event)) return event;
+      }
+    },
+    async end(timeoutMs = 3000) {
+      const deadline = Date.now() + timeoutMs;
+      while (!stream.ended) {
+        if (Date.now() > deadline) throw new Error('stream did not end');
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+    },
+    close: () => controller.abort(),
+  };
+  opened.push(stream);
+  if (res.body === null) {
+    stream.ended = true;
+    return stream;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  void (async () => {
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const text = decoder.decode(value, { stream: true });
+        stream.raw += text;
+        buffer += text;
+        let split = buffer.indexOf('\n\n');
+        while (split !== -1) {
+          const frame = buffer.slice(0, split);
+          buffer = buffer.slice(split + 2);
+          const data = frame.split('\n').find(line => line.startsWith('data: '));
+          if (data !== undefined) stream.events.push(JSON.parse(data.slice('data: '.length)) as ConversationStreamEvent);
+          split = buffer.indexOf('\n\n');
+        }
+        (wake as (() => void) | null)?.();
+      }
+    } catch {
+      // aborted
+    } finally {
+      stream.ended = true;
+    }
+  })();
+  return stream;
+}
+
+const streamPath = (terminalId: string, after?: string, workspace: 'a' | 'b' = 'a') =>
+  `/${workspace}/conversation/${terminalId}/stream${after === undefined ? '' : `?after=${encodeURIComponent(after)}`}`;
+
+async function page(terminalId: string, query: string, workspace: 'a' | 'b' = 'a'): Promise<{ status: number; body: unknown; raw: string }> {
+  const res = await fetch(`${base}/${workspace}/conversation/${terminalId}/entries${query}`);
+  const raw = await res.text();
+  return { status: res.status, body: raw === '' ? undefined : JSON.parse(raw), raw };
+}
+
+function uuids(event: ConversationStreamEvent | ConversationEntriesPage): string[] {
+  return 'entries' in event ? event.entries.map(entry => entry.uuid) : [];
+}
+
+function isEntries(event: ConversationStreamEvent): event is ConversationEntriesEvent {
+  return event.type === 'entries';
+}
+
+/** The first events of a stream of a supported agent: hello, session, and (with a record) its window. */
+async function firstEvents(stream: Stream): Promise<{ hello: ConversationStreamEvent; session: ConversationStreamEvent; window?: ConversationEntriesEvent }> {
+  const hello = await stream.next();
+  const session = await stream.next();
+  if (session.type !== 'session' || !session.recordFound) return { hello, session };
+  const window = await stream.next();
+  if (!isEntries(window)) throw new Error(`expected a window, got ${window.type}`);
+  return { hello, session, window };
+}
+
+// --- the tests ---
+
+describe('hello', () => {
+  it('with the setting off says setting-off and ends, and Tower does no view work (SC1.1)', async () => {
+    setting.set('off');
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    report('main', SESSION, 'turn-started', recordPath(SESSION));
+
+    const stream = await openStream(streamPath('t-main'));
+    expect(stream.status).toBe(200);
+    expect(stream.contentType).toBe('text/event-stream');
+    expect(await stream.next()).toEqual({ type: 'hello', protocol: 1, supported: false, reason: 'setting-off', verified: false });
+    await stream.end();
+    expect(stream.events).toHaveLength(1);
+
+    const earlier = await page('t-main', `?before=${encodeCursor({ sessionId: SESSION, identity: { dev: 1n, ino: 1n }, offset: 0 })}`);
+    expect(earlier.status).toBe(403);
+
+    expect(counters).toEqual(createConversationCounters());
+    expect(registry.size).toBe(0);
+  });
+
+  it('for a shell says not-an-agent and ends', async () => {
+    const stream = await openStream(streamPath('t-shell'));
+    expect(await stream.next()).toEqual({ type: 'hello', protocol: 1, supported: false, reason: 'not-an-agent', verified: false });
+    await stream.end();
+    expect(counters.streamsOpened).toBe(0);
+  });
+
+  it('for an agent on another harness says not-claude-code, naming the agent, and ends', async () => {
+    const stream = await openStream(streamPath('t-codex'));
+    expect(await stream.next()).toEqual({
+      type: 'hello', protocol: 1, supported: false, reason: 'not-claude-code', agent: { kind: 'builder', id: 'codex-1' }, verified: false,
+    });
+    await stream.end();
+  });
+
+  it('is a 404 for a terminal of another workspace, or none', async () => {
+    expect((await openStream(streamPath('t-other-main'))).status).toBe(404);
+    expect((await openStream(streamPath('t-main', undefined, 'b'))).status).toBe(404);
+    expect((await openStream(streamPath('t-nothing'))).status).toBe(404);
+  });
+
+  it('for a Claude Code agent names it, its version and whether the contract check passed it', async () => {
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const unverified = await openStream(streamPath('t-main'));
+    expect(await unverified.next()).toEqual({
+      type: 'hello', protocol: 1, supported: true, agent: { kind: 'architect', id: 'main' }, verified: false, version: VERSION,
+    });
+
+    serve(buildDeps({ isVerified: version => version === VERSION }));
+    const verified = await openStream(streamPath('t-main'));
+    expect(await verified.next()).toMatchObject({ type: 'hello', supported: true, verified: true, version: VERSION });
+  });
+});
+
+describe('the first events, and the tail', () => {
+  it('sends hello, session, the latest window, then state, then new entries as they are written', async () => {
+    writeRecord(SESSION, lines(prompt(1), reply(1), prompt(2), reply(2)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+
+    const stream = await openStream(streamPath('t-main'));
+    const { hello, session, window } = await firstEvents(stream);
+    expect(hello.type).toBe('hello');
+    expect(session).toEqual({ type: 'session', sessionId: SESSION, recordFound: true, verified: false, version: VERSION });
+    expect(window).toMatchObject({ type: 'entries', sessionId: SESSION, initial: true, hasEarlier: false });
+    expect(uuids(window!)).toEqual(['p-1', 'r-1', 'p-2', 'r-2']);
+    expect(typeof window!.cursor).toBe('string');
+    expect(typeof window!.earliest).toBe('string');
+    expect(await stream.next()).toEqual({ type: 'state', activity: 'idle', since: clock, turnStart: null, needsInput: null });
+    expect(counters.streamsOpened).toBe(1);
+
+    appendFileSync(recordPath(SESSION), lines(prompt(3)));
+    const tail = await stream.until(isEntries);
+    expect(tail).toMatchObject({ type: 'entries', sessionId: SESSION, initial: false, hasEarlier: false });
+    expect(uuids(tail)).toEqual(['p-3']);
+    expect((tail as ConversationEntriesEvent).cursor).not.toBe(window!.cursor);
+  });
+
+  it('a line written in two parts is sent once it is whole', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    const whole = lines(prompt(2));
+    appendFileSync(recordPath(SESSION), whole.slice(0, 20));
+    await new Promise(resolve => setTimeout(resolve, 150));
+    expect(stream.events.filter(isEntries)).toHaveLength(1);
+    appendFileSync(recordPath(SESSION), whole.slice(20));
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-2']);
+  });
+
+  it('sends state whenever the agent\'s stored activity changes, and not when nothing served moved', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await stream.next()).toMatchObject({ type: 'state', activity: 'idle' });
+
+    report('main', SESSION, 'turn-started');
+    const working = clock;
+    expect(await stream.until(event => event.type === 'state')).toEqual({ type: 'state', activity: 'working', since: working, turnStart: working, needsInput: null });
+    clock += 1;
+    store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'needs-input', at: clock, needsInput: { kind: 'permission', tool: 'Bash', summary: 'ls' } });
+    expect(await stream.until(event => event.type === 'state')).toEqual({
+      type: 'state', activity: 'needs-input', since: clock, turnStart: working, needsInput: { kind: 'permission', tool: 'Bash', summary: 'ls' },
+    });
+    // A tool call while already working moves only the report time: no state event.
+    report('main', SESSION, 'turn-started');
+    const resumed = clock;
+    clock += 1;
+    store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'tool-activity', at: clock });
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'working', since: resumed });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    // idle at connect, working, needs-input, working again; the tool call added none.
+    expect(stream.events.filter(event => event.type === 'state').map(event => (event as { activity: string }).activity))
+      .toEqual(['idle', 'working', 'needs-input', 'working']);
+  });
+
+  it('carries the turn\'s start through a needs-input episode, and drops it when the turn ends (R7.1)', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await stream.next()).toMatchObject({ type: 'state', activity: 'idle', turnStart: null });
+
+    report('main', SESSION, 'turn-started');
+    const turn = clock;
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'working', since: turn, turnStart: turn });
+    clock += 1;
+    store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'needs-input', at: clock, needsInput: { kind: 'permission', tool: 'Bash', summary: 'ls' } });
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'needs-input', turnStart: turn });
+    // Answered: working again from a new time, in the same turn.
+    clock += 1;
+    const again = clock;
+    store.apply(WS, 'main', { agent: { kind: 'architect', workspacePath: WS, name: 'main' }, sessionId: SESSION, event: 'tool-activity', at: clock });
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'working', since: again, turnStart: turn });
+    clock += 1;
+    report('main', SESSION, 'turn-ended');
+    expect(await stream.until(event => event.type === 'state')).toMatchObject({ activity: 'idle', turnStart: null });
+  });
+
+  it('pings', async () => {
+    serve(buildDeps({ pingMs: 40 }));
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    expect(await stream.until(event => event.type === 'ping', 1000)).toEqual({ type: 'ping' });
+  });
+
+  it('a reply recorded while no page was open is never sent as a card to the page that opens next (R6.8)', async () => {
+    const screen = new SessionScreen(COLS, ROWS);
+    const live = new LiveCards({
+      setting, store, counters, extraction: true, readMs: 50,
+      agents: {
+        findByStateKey: () => {
+          const lookup = deps.agents.lookup(WS, 't-main');
+          return lookup.found ? lookup.agent : null;
+        },
+      },
+      screenOf: () => screen,
+      log: (level, message) => logs.push(`${level} ${message}`),
+    });
+    try {
+      serve(buildDeps({ live }));
+      writeRecord(SESSION, lines(prompt(1)));
+      report('main', SESSION, 'session-started', recordPath(SESSION));
+      draw(screen, turnScreen(['✻ Pondering…']));
+      report('main', SESSION, 'turn-started');
+      const a = await openStream(streamPath('t-main'));
+      await firstEvents(a);
+      draw(screen, turnScreen(['⏺ The sea covers most of the planet and holds most of its', '  water. Its surface moves with tides, currents and waves.']));
+      const card = await a.until(event => event.type === 'live' && event.mode === 'text') as ConversationLiveEvent;
+      a.close();
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const recorded = {
+        type: 'assistant', uuid: 'r-live', timestamp: new Date().toISOString(), version: VERSION,
+        message: { id: 'msg_live', role: 'assistant', content: [{ type: 'text', text: 'The sea covers most of the planet and holds most of its water. Its surface moves with tides, currents and waves.' }] },
+      };
+      appendFileSync(recordPath(SESSION), lines(recorded));
+      const b = await openStream(streamPath('t-main'));
+      const { window } = await firstEvents(b);
+      expect(uuids(window!)).toContain('r-live');
+      await new Promise(resolve => setTimeout(resolve, 400));
+      expect(b.events.some(event => (event.type === 'live' || event.type === 'live-end') && event.id === card.id)).toBe(false);
+    } finally {
+      live.stop();
+    }
+  });
+
+  it('carries the live card: the window shown to the cards first, open cards after it, every entry sent, and a detach on close (R6)', async () => {
+    const card: ConversationStreamEvent = { type: 'live', id: 'card-1', mode: 'fallback', activity: 'writing', elapsedMs: 1200 };
+    const shown: string[][] = [];
+    let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
+    let detached = 0;
+    serve(buildDeps({
+      live: {
+        attach: (agent, send) => {
+          expect(agent).toMatchObject({ kind: 'architect', id: 'main', terminalId: 't-main' });
+          sink = send;
+          return {
+            recorded: (entries, window) => shown.push([...entries.map(entry => entry.uuid), `window:${window}`]),
+            // The open cards are sent once the window is out.
+            ready: () => {
+              expect(shown).toEqual([['p-1', 'r-1', 'window:true']]);
+              send(card as ConversationLiveEvent);
+            },
+            detach: () => { detached += 1; },
+          };
+        },
+      },
+    }));
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    expect(uuids(window!)).toEqual(['p-1', 'r-1']);
+    // The card sent at attach comes after the window, never before it.
+    expect(await stream.next()).toEqual(card);
+    expect(shown).toEqual([['p-1', 'r-1', 'window:true']]);
+    appendFileSync(recordPath(SESSION), lines(reply(2)));
+    await stream.until(isEntries);
+    expect(shown).toEqual([['p-1', 'r-1', 'window:true'], ['r-2', 'window:false']]);
+    (sink as unknown as (event: ConversationLiveEndEvent) => void)({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+    expect(await stream.until(event => event.type === 'live-end')).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+    stream.close();
+    expect(await waitUntil(() => detached === 1)).toBe(true);
+  });
+});
+
+describe('the response head', () => {
+  it('asks a proxy between Tower and the browser neither to compress nor to hold the stream', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const controller = new AbortController();
+    const res = await fetch(`${base}${streamPath('t-main')}`, { signal: controller.signal });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/event-stream');
+    expect(res.headers.get('cache-control')).toBe('no-cache, no-transform');
+    expect(res.headers.get('x-accel-buffering')).toBe('no');
+    controller.abort();
+  });
+});
+
+describe('frames in one tick', () => {
+  it('a card\'s end written as its entry goes out leaves in the same network write as the entry (WebKit holds a small frame sent right behind a large one)', async () => {
+    let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
+    const corkedAtEnd: number[] = [];
+    serve(buildDeps({
+      live: {
+        attach: (_agent, send) => {
+          sink = send;
+          return {
+            // As the screen mirror does: the card the entry replaces ends at once, in the same tick.
+            recorded: (entries, window) => {
+              if (window || !entries.some(entry => entry.uuid === 'r-2')) return;
+              corkedAtEnd.push(responses[responses.length - 1].writableCorked);
+              sink?.({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+            },
+            ready: () => {},
+            detach: () => {},
+          };
+        },
+      },
+    }));
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    appendFileSync(recordPath(SESSION), lines(reply(2)));
+    const entries = await stream.until(isEntries);
+    expect(uuids(entries)).toEqual(['r-2']);
+    expect(await stream.next()).toEqual({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+    // The entry had not left when the card's end was written: the two go out together.
+    expect(corkedAtEnd).toHaveLength(1);
+    expect(corkedAtEnd[0]).toBeGreaterThan(0);
+    // And the response is uncorked once the tick is over, so a later frame is not held.
+    expect(await waitUntil(() => responses[responses.length - 1].writableCorked === 0)).toBe(true);
+    stream.close();
+  });
+
+  it('a comment follows each burst of frames within the nudge time, for WebKit, which holds the newest bytes until more arrive', async () => {
+    serve(buildDeps({ nudgeMs: 30 }));
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    const endsWithComment = () => stream.raw.endsWith('\n\n:\n\n');
+    expect(await waitUntil(endsWithComment, 1000)).toBe(true);
+    // A later burst is followed by its own comment.
+    appendFileSync(recordPath(SESSION), lines(reply(2)));
+    await stream.until(isEntries);
+    expect(await waitUntil(endsWithComment, 1000)).toBe(true);
+    // A comment per burst, not per frame.
+    expect(stream.raw.match(/^:$/gm)!.length).toBeLessThan(stream.raw.match(/^data: /gm)!.length);
+    stream.close();
+  });
+
+  it('the comment comes the whole nudge time after the last frame, however late in a burst that frame is', async () => {
+    const NUDGE = 200;
+    let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
+    serve(buildDeps({
+      nudgeMs: NUDGE,
+      live: {
+        attach: (_agent, send) => {
+          sink = send;
+          return { recorded: () => {}, ready: () => {}, detach: () => {} };
+        },
+      },
+    }));
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await waitUntil(() => stream.raw.endsWith('\n\n:\n\n'), 2000)).toBe(true);
+
+    // What Tower writes from here, and when.
+    const writes: { at: number; comment: boolean }[] = [];
+    const response = responses[responses.length - 1];
+    const write = response.write.bind(response) as (chunk: string) => boolean;
+    response.write = ((chunk: string) => {
+      writes.push({ at: performance.now(), comment: chunk === ':\n\n' });
+      return write(chunk);
+    }) as typeof response.write;
+
+    sink!({ type: 'live-end', id: 'card-1', reason: 'recorded' });
+    await new Promise(resolve => setTimeout(resolve, NUDGE - 50));
+    sink!({ type: 'live-end', id: 'card-2', reason: 'recorded' });
+    expect(await waitUntil(() => writes.at(-1)!.comment, 2000)).toBe(true);
+
+    expect(writes.filter(each => !each.comment)).toHaveLength(2);
+    writes.forEach((each, n) => {
+      // A timer may be a millisecond early by this clock.
+      if (each.comment) expect(each.at - writes[n - 1].at).toBeGreaterThanOrEqual(NUDGE - 2);
+    });
+    stream.close();
+  });
+});
+
+describe('the session', () => {
+  it('without a record says so, looks every check, and sends the window once the record is written (R3.9)', async () => {
+    report('architect-2', SESSION_2, 'session-started');
+    const stream = await openStream(streamPath('t-arch2'));
+    const hello = await stream.next();
+    expect(hello).toEqual({ type: 'hello', protocol: 1, supported: true, agent: { kind: 'architect', id: 'architect-2' }, verified: false });
+    expect(await stream.next()).toEqual({ type: 'session', sessionId: SESSION_2, recordFound: false });
+    expect(await stream.next()).toMatchObject({ type: 'state', activity: 'idle' });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(stream.events.filter(event => event.type === 'session')).toHaveLength(1);
+
+    writeRecord(SESSION_2, lines(prompt(1)));
+    expect(await stream.until(event => event.type === 'session')).toEqual({
+      type: 'session', sessionId: SESSION_2, recordFound: true, verified: false, version: VERSION,
+    });
+    const window = await stream.next();
+    expect(window).toMatchObject({ type: 'entries', initial: true });
+    expect(uuids(window)).toEqual(['p-1']);
+  });
+
+  it('with no session known at all says so', async () => {
+    const stream = await openStream(streamPath('t-main'));
+    await stream.next();
+    expect(await stream.next()).toEqual({ type: 'session', sessionId: null, recordFound: false });
+  });
+
+  it('follows a new session within 2 s of its session-started report (R3.2, SC1.9\'s mechanism)', async () => {
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+
+    writeRecord(SESSION_2, lines(prompt('new')));
+    const started = Date.now();
+    report('main', SESSION_2, 'session-started', recordPath(SESSION_2));
+    expect(await stream.until(event => event.type === 'session', 2000)).toMatchObject({ type: 'session', sessionId: SESSION_2, recordFound: true });
+    const window = await stream.until(isEntries, 2000);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(window).toMatchObject({ sessionId: SESSION_2, initial: true });
+    expect(uuids(window)).toEqual(['p-new']);
+
+    // The old session's record is no longer followed.
+    appendFileSync(recordPath(SESSION), lines(prompt('old')));
+    appendFileSync(recordPath(SESSION_2), lines(prompt('next')));
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-next']);
+    expect(stream.events.flatMap(event => (isEntries(event) ? uuids(event) : []))).not.toContain('p-old');
+  });
+
+  it('follows a builder\'s launch session when no report names one, and a changed launch session', async () => {
+    files.set(join(BUILDER_CWD, '.builder-session-id'), `${BUILDER_SESSION}\n`);
+    writeRecord(BUILDER_SESSION, lines(prompt('b1')), BUILDER_CWD);
+    const stream = await openStream(streamPath('t-builder'));
+    const { hello, session, window } = await firstEvents(stream);
+    expect(hello).toMatchObject({ agent: { kind: 'builder', id: 'SPIR-9' } });
+    expect(session).toMatchObject({ sessionId: BUILDER_SESSION, recordFound: true });
+    expect(uuids(window!)).toEqual(['p-b1']);
+
+    writeRecord(BUILDER_SESSION_2, lines(prompt('b2')), BUILDER_CWD);
+    files.set(join(BUILDER_CWD, '.builder-session-id'), BUILDER_SESSION_2);
+    // Remembered for AGENT_MEMO_MS: not seen until then.
+    await new Promise(resolve => setTimeout(resolve, 150));
+    expect(stream.events.filter(event => event.type === 'session')).toHaveLength(1);
+    directoryNow += AGENT_MEMO_MS + 1;
+    expect(await stream.until(event => event.type === 'session')).toMatchObject({ sessionId: BUILDER_SESSION_2, recordFound: true });
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-b2']);
+  });
+
+  it('ignores and counts a reported record outside Claude Code\'s projects, and finds the record where resume looks (SC1.17)', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    const outside = join(dir, 'elsewhere');
+    mkdirSync(outside);
+    writeFileSync(join(outside, `${SESSION}.jsonl`), lines(prompt('outside')));
+    report('main', SESSION, 'session-started', join(outside, `${SESSION}.jsonl`));
+
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    expect(uuids(window!)).toEqual(['p-1']);
+    expect(counters.recordsRejected.get('outside-projects')).toBe(1);
+  });
+
+  it('ends a stream whose terminal goes', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    terminals[WS].architects.delete('main');
+    await stream.end();
+    expect(streams.size).toBe(0);
+  });
+});
+
+describe('reconnecting by cursor (R3.7, SC1.22\'s Tower half)', () => {
+  it('sends exactly the entries after the cursor, then the tail', async () => {
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const first = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(first);
+    first.close();
+
+    appendFileSync(recordPath(SESSION), lines(prompt(2), reply(2)));
+    const again = await openStream(streamPath('t-main', window!.cursor));
+    expect(await again.next()).toMatchObject({ type: 'hello', supported: true });
+    expect(await again.next()).toMatchObject({ type: 'session', sessionId: SESSION, recordFound: true });
+    const caughtUp = await again.next();
+    expect(caughtUp).toMatchObject({ type: 'entries', initial: false });
+    expect(uuids(caughtUp)).toEqual(['p-2', 'r-2']);
+    expect(again.events.some(event => event.type === 'reset')).toBe(false);
+
+    appendFileSync(recordPath(SESSION), lines(prompt(3)));
+    expect(uuids(await again.until(isEntries))).toEqual(['p-3']);
+  });
+
+  it('loses nothing and sends nothing twice while entries are being appended', async () => {
+    writeRecord(SESSION, lines(prompt(0)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const total = 60;
+    let written = 0;
+    const appender = setInterval(() => {
+      if (written >= total) return;
+      written += 1;
+      appendFileSync(recordPath(SESSION), lines(prompt(written)));
+    }, 3);
+    try {
+      const first = await openStream(streamPath('t-main'));
+      const { window } = await firstEvents(first);
+      await new Promise(resolve => setTimeout(resolve, 40));
+      first.close();
+      const seen = first.events.filter(isEntries);
+      const cursor = seen.length > 0 ? seen[seen.length - 1].cursor : window!.cursor;
+      const before = seen.flatMap(uuids);
+
+      const again = await openStream(streamPath('t-main', cursor));
+      const deadline = Date.now() + 5000;
+      const after = (): string[] => again.events.filter(isEntries).flatMap(uuids);
+      while ((written < total || !after().includes(`p-${total}`)) && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      const all = [...before, ...after()];
+      expect(all).toEqual(Array.from({ length: total + 1 }, (_, n) => `p-${n}`));
+      expect(again.events.some(event => event.type === 'reset')).toBe(false);
+    } finally {
+      clearInterval(appender);
+    }
+  });
+
+  it('a cursor for another session, or not a cursor at all, gets reset and a new window', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    for (const after of [encodeCursor({ sessionId: SESSION_2, identity: { dev: 1n, ino: 2n }, offset: 0 }), 'not-a-cursor']) {
+      const stream = await openStream(streamPath('t-main', after));
+      await stream.next();
+      expect(await stream.next()).toMatchObject({ type: 'session', sessionId: SESSION });
+      expect(await stream.next()).toEqual({ type: 'reset', sessionId: SESSION, reason: 'cursor-stale' });
+      const window = await stream.next();
+      expect(window).toMatchObject({ type: 'entries', initial: true });
+      expect(uuids(window)).toEqual(['p-1']);
+      stream.close();
+    }
+  });
+});
+
+describe('a record that shrinks or is replaced (R3.5, SC1.17)', () => {
+  it('truncated: reset and a new window with no item twice', async () => {
+    writeRecord(SESSION, lines(prompt(1), reply(1), prompt(2), reply(2)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+
+    writeFileSync(recordPath(SESSION), lines(prompt(1)));
+    expect(await stream.until(event => event.type === 'reset')).toEqual({ type: 'reset', sessionId: SESSION, reason: 'shrunk' });
+    const window = await stream.next();
+    expect(window).toMatchObject({ type: 'entries', initial: true });
+    expect(uuids(window)).toEqual(['p-1']);
+
+    appendFileSync(recordPath(SESSION), lines(prompt(5)));
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-5']);
+  });
+
+  it('replaced: reset and the new file\'s window', async () => {
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+
+    const fresh = join(projectDir(WS), 'fresh.tmp');
+    writeFileSync(fresh, lines(prompt('a'), reply('a'), prompt('b')));
+    renameSync(fresh, recordPath(SESSION));
+    expect(await stream.until(event => event.type === 'reset')).toEqual({ type: 'reset', sessionId: SESSION, reason: 'replaced' });
+    const window = await stream.next();
+    expect(uuids(window)).toEqual(['p-a', 'r-a', 'p-b']);
+    expect(new Set(uuids(window)).size).toBe(3);
+  });
+
+  links('replaced by a link leading outside: misfit record-unreadable, a warning, and the end', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+
+    const outside = join(dir, 'outside.jsonl');
+    writeFileSync(outside, lines(prompt('XOUTSIDE')));
+    rmSync(recordPath(SESSION));
+    symlinkSync(outside, recordPath(SESSION));
+    expect(await stream.until(event => event.type === 'misfit')).toEqual({ type: 'misfit', reason: RECORD_UNREADABLE, version: VERSION });
+    await stream.end();
+    expect(stream.raw).not.toContain('XOUTSIDE');
+    expect(logs.some(line => line.startsWith('WARN conversation: cannot follow session'))).toBe(true);
+    expect(streams.size).toBe(0);
+  });
+});
+
+describe('misfits (R11.2, SC1.17)', () => {
+  it('a misshapen entry gives misfit, and Tower logs one warning for it, without its text', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+
+    appendFileSync(recordPath(SESSION), lines(misshapen(1), prompt(2)));
+    const misfit = await stream.until(event => event.type === 'misfit');
+    expect(misfit).toMatchObject({ type: 'misfit', version: VERSION });
+    appendFileSync(recordPath(SESSION), lines(misshapen(2)));
+    await stream.until(event => event.type === 'misfit');
+
+    const warnings = logs.filter(line => line.includes('does not fit'));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(VERSION);
+    expect(logs.join('\n')).not.toContain('XMISFIT');
+    expect(stream.raw).not.toContain('XMISFIT');
+    expect(stream.events.filter(isEntries).flatMap(uuids)).toContain('p-2');
+  });
+
+  it('a misfit inside the first window follows it', async () => {
+    writeRecord(SESSION, lines(prompt(1), misshapen(1), prompt(2)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    expect(uuids(window!)).toEqual(['p-1', 'p-2']);
+    expect(await stream.next()).toMatchObject({ type: 'misfit', version: VERSION });
+  });
+});
+
+describe('the setting turned off mid-stream', () => {
+  it('ends every open stream with hello setting-off', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    report('architect-2', SESSION_2, 'session-started');
+    const one = await openStream(streamPath('t-main'));
+    const two = await openStream(streamPath('t-arch2'));
+    await firstEvents(one);
+    await firstEvents(two);
+
+    setting.set('off');
+    for (const stream of [one, two]) {
+      expect(await stream.until(event => event.type === 'hello')).toEqual({ type: 'hello', protocol: 1, supported: false, reason: 'setting-off', verified: false });
+      await stream.end();
+    }
+    expect(streams.size).toBe(0);
+  });
+});
+
+describe('the stream cap', () => {
+  it('refuses a stream past the cap with 503, before any event', async () => {
+    serve(buildDeps({ streamCap: 2 }));
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    await firstEvents(await openStream(streamPath('t-main')));
+    await firstEvents(await openStream(streamPath('t-main')));
+    const refused = await openStream(streamPath('t-main'));
+    expect(refused.status).toBe(503);
+    expect(streams.size).toBe(2);
+    // Both streams share one reader.
+    expect(registry.size).toBe(1);
+  });
+});
+
+describe('a page that stops reading (CONVERSATION_STREAM_QUEUE_BYTES)', () => {
+  /**
+   * A page that sends its request, reads the opening (up to its `state`), then reads nothing more: a
+   * raw socket, paused, as a frozen tab or a half-open tunnel leaves Tower's side.
+   */
+  async function stalledPage(
+    path: string,
+    readUntil: (received: string) => boolean = received => received.includes('"type":"state"'),
+  ): Promise<{ socket: net.Socket; opening: string }> {
+    const socket = net.connect((server.address() as AddressInfo).port, '127.0.0.1');
+    socket.on('error', () => {});
+    let opening = '';
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`no opening: ${opening.slice(0, 300)}`)), 10_000);
+      socket.on('data', (chunk: Buffer) => {
+        opening += chunk.toString('utf8');
+        if (readUntil(opening)) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: localhost\r\n\r\n`);
+    });
+    socket.pause();
+    return { socket, opening };
+  }
+
+  /** The largest live card, its text at the cap, numbered so each differs. */
+  const largestCard = (n: number): ConversationLiveEvent => ({
+    type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: n * 500,
+    text: `${String(n).padStart(6, '0')} ${'w'.repeat(LIVE_TEXT_CAP_BYTES - 8)}`,
+  });
+
+  it('is ended once its page leaves 1 MiB unread: never queued past that, logged once, its place under the cap released, and back by cursor with the card whole and nothing twice', async ({ task }) => {
+    let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
+    let latest: ConversationLiveEvent | null = null;
+    serve(buildDeps({
+      streamCap: 1,
+      live: {
+        attach: (_agent, send) => {
+          sink = event => {
+            if (event.type === 'live') latest = event;
+            send(event);
+          };
+          // As the live cards do: a stream that joins is sent the open card whole.
+          return { recorded: () => {}, ready: () => { if (latest !== null) send(latest); }, detach: () => {} };
+        },
+      },
+    }));
+    writeRecord(SESSION, lines(prompt(1), reply(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const page = await stalledPage(streamPath('t-main'));
+    const cursor = /"cursor":"([^"]+)"/.exec(page.opening)![1];
+    const res = responses[0];
+
+    // What Tower holds queued for the page: before each tick's first write, and its most after any write.
+    const beforeTick: number[] = [];
+    let most = 0;
+    const write = res.write.bind(res) as (...args: unknown[]) => boolean;
+    (res as unknown as { write: (...args: unknown[]) => boolean }).write = (...args: unknown[]) => {
+      if (res.writableCorked === 0) beforeTick.push(res.writableLength);
+      const written = write(...args);
+      most = Math.max(most, res.writableLength);
+      return written;
+    };
+
+    // While the page reads nothing, a reply is recorded and the largest card is sent, tick after tick.
+    appendFileSync(recordPath(SESSION), lines(reply(2)));
+    expect(await waitUntil(() => beforeTick.length > 0)).toBe(true);
+    let sent = 0;
+    while (!res.destroyed && sent < 2000) {
+      sink!(largestCard(sent));
+      sent += 1;
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    expect(res.destroyed).toBe(true);
+
+    // Ended once, with its numbers and no text: the page read its opening, so the bound is 1 MiB.
+    const ended = logs.filter(line => line.includes('ended a stream'));
+    expect(ended).toHaveLength(1);
+    const [, queued, bound, allowance] = /left (\d+) bytes unread, past (\d+) \(1 MiB, plus (\d+) for a window still queued\)/.exec(ended[0])!.map(Number);
+    expect(ended[0]).not.toMatch(/www|Prompt|Reply/);
+    expect(allowance).toBe(0);
+    expect(bound).toBe(CONVERSATION_STREAM_QUEUE_BYTES);
+    expect(queued).toBeGreaterThan(bound);
+    // Never queued past the bound before a tick's writes, and never more than one card past it after.
+    const cardFrame = Buffer.byteLength(`data: ${JSON.stringify(largestCard(sent))}\n\n`);
+    expect(Math.max(...beforeTick)).toBeLessThanOrEqual(bound);
+    expect(most).toBeLessThanOrEqual(bound + cardFrame);
+    expect(counters.streamsEndedUnread).toBe(1);
+    // For the review's costs, in the JSON report: what it took to end it here.
+    (task.meta as Record<string, unknown>).streamEndedUnread = { platform: process.platform, queued, bound, most, cards: sent, cardFrame };
+
+    // Its place under the cap (1 here) is released, and its reader's lease with it.
+    expect(streams.size).toBe(0);
+    page.socket.destroy();
+
+    // The page reconnects by cursor: the reply recorded meanwhile once, then the card whole, the latest.
+    const back = await openStream(streamPath('t-main', cursor));
+    expect(back.status).toBe(200);
+    expect((await back.next()).type).toBe('hello');
+    expect((await back.next()).type).toBe('session');
+    expect(uuids(await back.next())).toEqual(['r-2']);
+    expect(await back.next()).toEqual(latest);
+    expect((await back.next()).type).toBe('state');
+    expect(back.events.filter(isEntries).flatMap(uuids)).toEqual(['r-2']);
+    back.close();
+  });
+
+  /** A record whose window is one reply of `mib` MiB (reply text is not cut, and an entry is never split). */
+  function bigWindow(mib: number): void {
+    const big = { ...reply(1), message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'r'.repeat(mib * 1024 * 1024) }] } };
+    writeRecord(SESSION, lines(prompt(1), big));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+  }
+
+  /** The live cards' sink of the stream the test opens. */
+  function cardSink(): { send: (event: ConversationLiveEvent) => void } {
+    const holder = { send: (_event: ConversationLiveEvent) => { throw new Error('no stream attached'); } };
+    serve(buildDeps({ live: { attach: (_agent, send) => { holder.send = send; return { recorded: () => {}, ready: () => {}, detach: () => {} }; } } }));
+    return holder;
+  }
+
+  /** Send the largest card tick after tick until Tower ends the stream; how many were sent. */
+  async function cardsUntilEnded(sink: { send: (event: ConversationLiveEvent) => void }, res: http.ServerResponse): Promise<number> {
+    let sent = 0;
+    while (!res.destroyed && sent < 2000) {
+      sink.send(largestCard(sent));
+      sent += 1;
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    return sent;
+  }
+
+  /** The numbers in Tower's one line for the stream it ended. */
+  function endedNumbers(): { queued: number; bound: number; allowance: number } {
+    const ended = logs.filter(line => line.includes('ended a stream'));
+    expect(ended).toHaveLength(1);
+    const [, queued, bound, allowance] = /left (\d+) bytes unread, past (\d+) \(1 MiB, plus (\d+) for a window still queued\)/.exec(ended[0])!.map(Number);
+    return { queued, bound, allowance };
+  }
+
+  // The architect's second integration review: the window's allowance must not outlive the window.
+  it('a page that read a large window and stops later is ended at 1 MiB, not at the window plus 1 MiB', async ({ task }) => {
+    const sink = cardSink();
+    bigWindow(4);
+    // The page reads its whole opening, the 4 MiB window included, then nothing.
+    const page = await stalledPage(streamPath('t-main'));
+    const res = responses[0];
+    const cards = await cardsUntilEnded(sink, res);
+    expect(res.destroyed).toBe(true);
+    const { queued, bound, allowance } = endedNumbers();
+    expect(allowance).toBe(0);
+    expect(bound).toBe(CONVERSATION_STREAM_QUEUE_BYTES);
+    expect(queued).toBeGreaterThan(bound);
+    expect(queued).toBeLessThanOrEqual(bound + Buffer.byteLength(`data: ${JSON.stringify(largestCard(cards))}\n\n`));
+    (task.meta as Record<string, unknown>).streamEndedAfterWindow = { platform: process.platform, queued, bound, cards };
+    page.socket.destroy();
+  });
+
+  it('a page that stops in the middle of a large window is not ended for the window alone; what it leaves unread beyond the window is held to 1 MiB', async ({ task }) => {
+    const sink = cardSink();
+    bigWindow(6);
+    // The page reads the start of its opening, 64 KiB, then nothing.
+    const page = await stalledPage(streamPath('t-main'), received => received.length >= 64 * 1024);
+    const res = responses[0];
+    // Where the rest of the window waits is the platform's: on macOS and Linux most of it stays in
+    // Tower's queue, the case the allowance is for. On Windows Tower's queue was seen holding none of
+    // it past 1 MiB (run 48483732072), so there is nothing to allow for; the numbers go to the report.
+    const windowQueued = await waitUntil(() => res.writableLength > CONVERSATION_STREAM_QUEUE_BYTES, 1000);
+    const queuedAfterWindow = res.writableLength;
+    if (process.platform !== 'win32') expect(windowQueued).toBe(true);
+    // Small writes on top of the window: the stream stays.
+    for (let n = 0; n < 50; n += 1) {
+      sink.send({ type: 'live', id: 'card-1', mode: 'text', activity: 'writing', elapsedMs: n * 500, text: `A short line ${n}.` });
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(res.destroyed).toBe(false);
+    expect(logs.filter(line => line.includes('ended a stream'))).toEqual([]);
+    // 1 MiB more on top of the window ends it.
+    const cards = await cardsUntilEnded(sink, res);
+    expect(res.destroyed).toBe(true);
+    const { queued, bound, allowance } = endedNumbers();
+    // The window's allowance while the window is in the queue; none once it is not.
+    if (windowQueued) expect(allowance).toBeGreaterThan(6 * 1024 * 1024);
+    else expect(allowance).toBe(0);
+    expect(bound).toBe(CONVERSATION_STREAM_QUEUE_BYTES + allowance);
+    expect(queued).toBeGreaterThan(bound);
+    (task.meta as Record<string, unknown>).streamStalledInWindow = {
+      platform: process.platform, received: page.opening.length, windowQueued, queuedAfterWindow, cards, queued, bound, allowance,
+    };
+    page.socket.destroy();
+  });
+
+  it('a page that reads keeps its stream however much is sent, and a window passing the bound is sent whole', async () => {
+    let sink: ((event: ConversationLiveEvent | ConversationLiveEndEvent) => void) | null = null;
+    serve(buildDeps({ live: { attach: (_agent, send) => { sink = send; return { recorded: () => {}, ready: () => {}, detach: () => {} }; } } }));
+    // A window of 2 MiB: one reply of 2 MiB (reply text is not cut, and an entry is never split).
+    const big = { ...reply(1), message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'r'.repeat(2 * 1024 * 1024) }] } };
+    writeRecord(SESSION, lines(prompt(1), big));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    expect(uuids(window!)).toContain('r-1');
+    // 4 MiB of the largest card, 200 a second (a hundred times a card's pace), to a page that reads.
+    for (let n = 0; n < 64; n += 1) {
+      sink!(largestCard(n));
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    await stream.until(event => event.type === 'live' && event.elapsedMs === 63 * 500, 5000);
+    expect(logs.filter(line => line.includes('ended a stream'))).toEqual([]);
+    expect(counters.streamsEndedUnread).toBe(0);
+    stream.close();
+  });
+});
+
+describe('the entries route (R13.2)', () => {
+  function longRecord(count: number): void {
+    const entries: object[] = [];
+    for (let n = 1; n <= count; n += 1) entries.push(prompt(n), reply(n));
+    writeRecord(SESSION, lines(...entries));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+  }
+
+  it('pages back from the window to the start, oldest first, with nothing twice', async () => {
+    longRecord(400);
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    expect(window!.hasEarlier).toBe(true);
+    let collected = uuids(window!);
+    let cursor = window!.earliest!;
+    for (let pages = 0; pages < 10; pages += 1) {
+      const { status, body } = await page('t-main', `?before=${encodeURIComponent(cursor)}&limit=150`);
+      expect(status).toBe(200);
+      const got = body as ConversationEntriesPage;
+      collected = [...uuids(got), ...collected];
+      cursor = got.cursor;
+      if (!got.hasEarlier) break;
+    }
+    const expected: string[] = [];
+    for (let n = 1; n <= 400; n += 1) expected.push(`p-${n}`, `r-${n}`);
+    expect(collected).toEqual(expected);
+  });
+
+  it('honours limit, and refuses a bad one or a missing cursor with 400', async () => {
+    longRecord(10);
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    const { body } = await page('t-main', `?before=${encodeURIComponent(window!.cursor)}&limit=3`);
+    expect(uuids(body as ConversationEntriesPage)).toEqual(['r-9', 'p-10', 'r-10']);
+    expect((body as ConversationEntriesPage).hasEarlier).toBe(true);
+    for (const limit of ['0', '301', 'abc', '-1', '2.5']) {
+      expect((await page('t-main', `?before=${encodeURIComponent(window!.cursor)}&limit=${limit}`)).status).toBe(400);
+    }
+    expect((await page('t-main', '')).status).toBe(400);
+    expect((await page('t-main', '?before=garbage')).status).toBe(400);
+  });
+
+  it('answers 409 for a cursor of another session or file, or no longer on a line boundary', async () => {
+    longRecord(5);
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    const other = encodeCursor({ sessionId: SESSION_2, identity: { dev: 1n, ino: 2n }, offset: 0 });
+    expect(await page('t-main', `?before=${encodeURIComponent(other)}`)).toMatchObject({ status: 409, body: { error: 'CURSOR_STALE' } });
+    const decoded = JSON.parse(Buffer.from(window!.cursor, 'base64url').toString('utf8')) as { d: string; i: string; o: number };
+    const otherFile = encodeCursor({ sessionId: SESSION, identity: { dev: BigInt(decoded.d), ino: BigInt(decoded.i) + 1n }, offset: decoded.o });
+    expect((await page('t-main', `?before=${encodeURIComponent(otherFile)}`)).status).toBe(409);
+    const midLine = encodeCursor({ sessionId: SESSION, identity: { dev: BigInt(decoded.d), ino: BigInt(decoded.i) }, offset: 5 });
+    expect((await page('t-main', `?before=${encodeURIComponent(midLine)}`)).status).toBe(409);
+  });
+
+  it('reports a misfit beside the page', async () => {
+    const older: object[] = [prompt(1), misshapen(1)];
+    for (let n = 2; n <= 400; n += 1) older.push(prompt(n));
+    writeRecord(SESSION, lines(...older));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    const { body } = await page('t-main', `?before=${encodeURIComponent(window!.earliest!)}`);
+    expect((body as ConversationEntriesPage).misfit).toEqual({ reason: expect.any(String), version: VERSION });
+    expect(uuids(body as ConversationEntriesPage)).toContain('p-1');
+  });
+
+  it('is a 404 for a shell, another harness, or another workspace\'s terminal', async () => {
+    const cursor = encodeURIComponent(encodeCursor({ sessionId: SESSION, identity: { dev: 1n, ino: 1n }, offset: 0 }));
+    expect(await page('t-shell', `?before=${cursor}`)).toMatchObject({ status: 404, body: { error: 'NOT_AN_AGENT' } });
+    expect(await page('t-codex', `?before=${cursor}`)).toMatchObject({ status: 404, body: { error: 'NOT_CLAUDE_CODE' } });
+    expect(await page('t-other-main', `?before=${cursor}`)).toMatchObject({ status: 404, body: { error: 'NOT_FOUND' } });
+  });
+});
+
+describe('nothing beyond the allowlist leaves Tower (SC1.5 over the wire)', () => {
+  it('the marker record, streamed and paged in full, sends no dropped marker and every kept one', async () => {
+    const fixture = join(__dirname, 'fixtures', 'marker-record.jsonl');
+    mkdirSync(projectDir(WS), { recursive: true });
+    copyFileSync(fixture, recordPath(MARKER_SESSION));
+    report('main', MARKER_SESSION, 'session-started', recordPath(MARKER_SESSION));
+
+    const stream = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(stream);
+    let sent = stream.raw;
+    let cursor = window!.earliest!;
+    let hasEarlier = window!.hasEarlier;
+    while (hasEarlier) {
+      const { status, body, raw } = await page('t-main', `?before=${encodeURIComponent(cursor)}`);
+      expect(status).toBe(200);
+      sent += raw;
+      cursor = (body as ConversationEntriesPage).cursor;
+      hasEarlier = (body as ConversationEntriesPage).hasEarlier;
+    }
+    const text = readFileSync(fixture, 'utf8');
+    expect(text).toContain('XDROP-');
+    expect(sent.match(/XDROP-[A-Za-z0-9_-]*/g)).toBeNull();
+    const kept = new Set(text.match(/XKEEP-[A-Za-z0-9_-]+/g));
+    expect(kept.size).toBeGreaterThan(0);
+    for (const marker of kept) expect(sent).toContain(marker);
+  });
+});
+
+// --- error paths a real record cannot be made to take on cue: a reader that fails as told ---
+
+/** A registry whose one reader fails as `fail` says, for the paths below. */
+function failingRegistry(fail: { window?: Error; before?: Error; resetAfterJoin?: boolean }): RecordReaderRegistry {
+  let listener: ((event: { type: 'reset'; reason: 'replaced' }) => void) | null = null;
+  let windows = 0;
+  const reader = {
+    version: VERSION,
+    async window() {
+      windows += 1;
+      if (fail.window !== undefined && (!fail.resetAfterJoin || windows > 1)) throw fail.window;
+      return { entries: [], earliest: 'e', cursor: 'c', hasEarlier: false, bytesRead: 0 };
+    },
+    follow(_cursor: string, heard: typeof listener) {
+      listener = heard;
+      if (fail.resetAfterJoin) setTimeout(() => listener?.({ type: 'reset', reason: 'replaced' }), 20);
+      return { joined: { entries: [], cursor: 'c', leave: () => { listener = null; } } };
+    },
+    async before() {
+      if (fail.before !== undefined) throw fail.before;
+      return { refused: 'stale' as const };
+    },
+  };
+  return {
+    size: 1,
+    acquire: () => ({ reader, release: () => {} }),
+    stopAll: () => {},
+  } as unknown as RecordReaderRegistry;
+}
+
+const gone = (): Error => Object.assign(new Error('gone'), { code: 'ENOENT' });
+const denied = (): Error => Object.assign(new Error('denied XSECRET'), { code: 'EACCES' });
+
+describe('error paths', () => {
+  it('the stream answers 405 to anything but GET', async () => {
+    const res = await fetch(`${base}${streamPath('t-main')}`, { method: 'POST' });
+    expect(res.status).toBe(405);
+    expect(res.headers.get('allow')).toBe('GET');
+  });
+
+  it('the entries route answers 405 to anything but GET', async () => {
+    const res = await fetch(`${base}/a/conversation/t-main/entries?before=x`, { method: 'DELETE' });
+    expect(res.status).toBe(405);
+  });
+
+  it('an agent that cannot be identified is a 500 on both routes, logged without text', async () => {
+    serve(buildDeps({
+      agents: { lookup: () => { throw Object.assign(new Error('XSECRET'), { code: 'EIO' }); } },
+    }));
+    expect((await openStream(streamPath('t-main'))).status).toBe(500);
+    expect(await page('t-main', '?before=x')).toMatchObject({ status: 500, body: { error: 'AGENT_UNREADABLE' } });
+    expect(logs.filter(line => line.includes('cannot identify the agent'))).toHaveLength(2);
+    expect(logs.join('\n')).not.toContain('XSECRET');
+  });
+
+  it('a launch session that cannot be read ends the stream with hello and misfit record-unreadable', async () => {
+    const directory = deps.agents as ConversationAgentDirectory;
+    serve(buildDeps({
+      agents: {
+        lookup: (workspacePath, terminalId) => {
+          const found = directory.lookup(workspacePath, terminalId);
+          if (!found.found || found.agent === null) return found;
+          return { found: true, agent: { ...found.agent, launchSessionId: () => { throw denied(); } } };
+        },
+      },
+    }));
+    const stream = await openStream(streamPath('t-main'));
+    expect(await stream.next()).toMatchObject({ type: 'hello', supported: true, agent: { kind: 'architect', id: 'main' } });
+    expect(await stream.next()).toEqual({ type: 'misfit', reason: RECORD_UNREADABLE, version: 'unknown' });
+    await stream.end();
+    expect(logs.some(line => line.includes('cannot follow session (none) of architect main (EACCES)'))).toBe(true);
+    expect(logs.join('\n')).not.toContain('XSECRET');
+  });
+
+  it('a record gone between finding and reading it is no record yet, on the stream', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    serve(buildDeps({ registry: failingRegistry({ window: gone() }) }));
+    const stream = await openStream(streamPath('t-main'));
+    await stream.next();
+    expect(await stream.next()).toEqual({ type: 'session', sessionId: SESSION, recordFound: false });
+  });
+
+  it('a record gone while it is read again after a replacement is announced as no record', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    serve(buildDeps({ registry: failingRegistry({ window: gone(), resetAfterJoin: true }) }));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await stream.until(event => event.type === 'session')).toEqual({ type: 'session', sessionId: SESSION, recordFound: false });
+    expect(stream.events.some(event => event.type === 'reset')).toBe(false);
+  });
+
+  it('a record that cannot be read when read again after a replacement ends the stream with misfit', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    serve(buildDeps({ registry: failingRegistry({ window: denied(), resetAfterJoin: true }) }));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    expect(await stream.until(event => event.type === 'misfit')).toEqual({ type: 'misfit', reason: RECORD_UNREADABLE, version: VERSION });
+    await stream.end();
+  });
+
+  it('the entries route answers 409 while the session has no record', async () => {
+    report('architect-2', SESSION_2, 'session-started');
+    const cursor = encodeURIComponent(encodeCursor({ sessionId: SESSION_2, identity: { dev: 1n, ino: 1n }, offset: 0 }));
+    expect(await page('t-arch2', `?before=${cursor}`)).toMatchObject({ status: 409, body: { error: 'CURSOR_STALE' } });
+  });
+
+  it('the entries route answers 409 for a record gone before it was read, and 500 for one that cannot be read', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const cursor = encodeURIComponent(encodeCursor({ sessionId: SESSION, identity: { dev: 1n, ino: 1n }, offset: 0 }));
+    serve(buildDeps({ registry: failingRegistry({ before: gone() }) }));
+    expect(await page('t-main', `?before=${cursor}`)).toMatchObject({ status: 409, body: { error: 'CURSOR_STALE' } });
+    serve(buildDeps({ registry: failingRegistry({ before: denied() }) }));
+    expect(await page('t-main', `?before=${cursor}`)).toMatchObject({ status: 500, body: { error: 'RECORD_UNREADABLE' } });
+    expect(logs.some(line => line.includes(`cannot read the record of session ${SESSION} for architect main (EACCES)`))).toBe(true);
+    expect(logs.join('\n')).not.toContain('XSECRET');
+  });
+
+  it('a session switch forgets the old session\'s version', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    let broken = false;
+    const directory = deps.agents;
+    serve(buildDeps({
+      agents: { lookup: (workspacePath, terminalId) => { if (broken) throw denied(); return directory.lookup(workspacePath, terminalId); } },
+    }));
+    const stream = await openStream(streamPath('t-main'));
+    const { hello } = await firstEvents(stream);
+    expect(hello).toMatchObject({ version: VERSION });
+    report('main', SESSION_2, 'session-started');
+    expect(await stream.until(event => event.type === 'session')).toEqual({ type: 'session', sessionId: SESSION_2, recordFound: false });
+    broken = true;
+    expect(await stream.until(event => event.type === 'misfit')).toEqual({ type: 'misfit', reason: RECORD_UNREADABLE, version: 'unknown' });
+  });
+});
+
+describe('a record that cannot be checked while it is followed (review, phase 3)', () => {
+  it('removed: session recordFound false, and found again with a new window when it returns (R3.9)', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    rmSync(recordPath(SESSION));
+    expect(await stream.until(event => event.type === 'session')).toEqual({ type: 'session', sessionId: SESSION, recordFound: false });
+
+    writeRecord(SESSION, lines(prompt(2)));
+    const found = await stream.until(event => event.type === 'session' && event.recordFound);
+    expect(found).toMatchObject({ sessionId: SESSION, version: VERSION });
+    const window = await stream.until(isEntries);
+    expect(window).toMatchObject({ initial: true });
+    expect(uuids(window)).toEqual(['p-2']);
+    appendFileSync(recordPath(SESSION), lines(prompt(3)));
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-3']);
+    expect(stream.events.some(event => event.type === 'misfit')).toBe(false);
+  });
+
+  const locked = process.platform === 'win32' || process.getuid?.() === 0 ? it.skip : it;
+  locked('no longer readable: misfit record-unreadable with the version, a warning without text, and the end', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const stream = await openStream(streamPath('t-main'));
+    await firstEvents(stream);
+    chmodSync(projectDir(WS), 0o000);
+    try {
+      expect(await stream.until(event => event.type === 'misfit')).toEqual({ type: 'misfit', reason: RECORD_UNREADABLE, version: VERSION });
+      await stream.end();
+    } finally {
+      chmodSync(projectDir(WS), 0o755);
+    }
+    expect(logs.some(line => line.includes(`cannot follow session ${SESSION} of architect main (EACCES)`))).toBe(true);
+    expect(streams.size).toBe(0);
+  });
+
+  it('a reconnect served by a new reader still names the record\'s version', async () => {
+    serve(buildDeps({ isVerified: version => version === VERSION }));
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const first = await openStream(streamPath('t-main'));
+    const { window } = await firstEvents(first);
+    first.close();
+    // The reader stops once no lease holds it; the reconnect gets a new one.
+    expect(await waitUntil(() => registry.size === 0)).toBe(true);
+    const again = await openStream(streamPath('t-main', window!.cursor));
+    expect(await again.next()).toMatchObject({ type: 'hello', verified: true, version: VERSION });
+    expect(await again.next()).toMatchObject({ type: 'session', sessionId: SESSION, recordFound: true, verified: true, version: VERSION });
+  });
+
+  it('holds one listener pair on the store however many streams are open', async () => {
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const before = [store.listenerCount(AGENT_STATE_CHANGED), store.listenerCount(AGENT_LIFECYCLE_EVENT)];
+    const many = await Promise.all(Array.from({ length: 12 }, () => openStream(streamPath('t-main'))));
+    for (const stream of many) await firstEvents(stream);
+    expect([store.listenerCount(AGENT_STATE_CHANGED), store.listenerCount(AGENT_LIFECYCLE_EVENT)]).toEqual(before);
+    // And each still hears its agent: a turn's start reaches all twelve.
+    report('main', SESSION, 'turn-started');
+    for (const stream of many) expect(await stream.until(event => event.type === 'state' && event.activity === 'working')).toBeTruthy();
+    streams.stop();
+    expect([store.listenerCount(AGENT_STATE_CHANGED), store.listenerCount(AGENT_LIFECYCLE_EVENT)]).toEqual([before[0] - 1, before[1] - 1]);
+  });
+});

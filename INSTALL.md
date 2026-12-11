@@ -439,10 +439,18 @@ Create `codev/config.json` to customize commands:
 }
 ```
 
-Override via CLI:
+To run one builder or architect on another harness, model or mode, name the command as a profile
+in the same file:
+```json
+{
+  "profiles": {
+    "opus": { "command": "claude --model opus", "harness": "claude" }
+  }
+}
+```
 ```bash
-afx workspace start --architect-cmd "claude --model opus"
-afx spawn 3 --protocol spir --builder-cmd "claude"
+afx spawn 3 --protocol spir --profile opus
+afx workspace add-architect --name review --profile opus
 ```
 
 ### Quick Start

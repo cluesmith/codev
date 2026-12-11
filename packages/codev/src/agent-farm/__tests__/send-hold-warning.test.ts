@@ -44,6 +44,7 @@ vi.mock('../utils/logger.js', () => ({
   fatal: vi.fn((msg: string) => { throw new Error(`FATAL: ${msg}`); }),
 }));
 
+import { NO_INPUT_BOX_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 import { send } from '../commands/send.js';
 import { logger } from '../utils/logger.js';
 
@@ -110,6 +111,15 @@ describe('afx send — the unverifiable-hold warning (Issue #1482)', () => {
       expect(warnings()).toContain("open the agent's terminal once");
     }
   );
+
+  it('says no input box was found for a while, and what to do, in place of that warning (Issue #2214)', async () => {
+    sendMessageMock.mockResolvedValue({ ...held('busy', 'no-composer-marker'), noInputBox: true });
+    await send({ builder: 'pir-1482-target', message: 'hello' });
+    expect(output()).toContain('(busy:no-composer-marker)');
+    expect(warnings()).toContain(NO_INPUT_BOX_WORDS);
+    expect(warnings()).not.toContain('could not verify');
+    expect(warnings()).not.toContain('will not clear by itself');
+  });
 
   it('DOES warn for an unrecognized app (no-profile), which has no detail', async () => {
     // The other member of the defect class, reached via the reason rather than the detail.

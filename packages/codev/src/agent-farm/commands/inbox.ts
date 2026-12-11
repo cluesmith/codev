@@ -30,7 +30,7 @@ import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
-import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, NO_INPUT_BOX_WORDS, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
@@ -62,6 +62,8 @@ interface InboxRow {
   /** Spec 1967: for mail from another Tower, its sender as its header names it; absent from an older Tower. */
   remoteSender?: string | null;
   remoteOwnerEmail?: string | null;
+  /** Issue #2214: Tower has found no input box on the recipient's screen for a while; absent otherwise, and from an older Tower. */
+  noInputBox?: true;
 }
 
 interface InboxListOptions {
@@ -110,6 +112,8 @@ interface InboxMessage {
   remoteSender?: string | null;
   remoteOwnerEmail?: string | null;
   releasedAt?: number | null;
+  /** Issue #2214: Tower has found no input box on the recipient's screen for a while; absent otherwise, and from an older Tower. */
+  noInputBox?: true;
 }
 
 /** `GET /api/inbox/:id` for a message for another Tower (Spec 1967), in any state. */
@@ -249,6 +253,9 @@ function renderWaitingForLocalAgent(rows: readonly InboxRow[], now: number): voi
       widths,
     );
   });
+  // Issue #2214: once per agent whose screen has shown no input box for a while, what holds its mail and what to do.
+  const noInputBoxAgents = [...new Set(rows.filter((row) => row.noInputBox === true).map((row) => row.toAgent))];
+  for (const agent of noInputBoxAgents) logger.info(`${agent}: ${NO_INPUT_BOX_WORDS}.`);
 }
 
 /** Group 2: mail from another Tower held for a human's release, with the two commands that end the hold. */
@@ -403,7 +410,8 @@ export async function inboxShow(id: string, options: InboxShowOptions = {}): Pro
   if (row.reason === 'no-live-pty' && row.status === 'held') logger.kv('Waits', NO_LIVE_PTY_WAIT);
   // Issue #1482: spelled out rather than shown as the list's `reason:detail` sub-code, because
   // this is the view an operator opens when the sub-code is the thing they do not understand.
-  if (row.detail) logger.kv('Detail', `${row.detail} — ${describeDetail(row.detail)}`);
+  // Issue #2214: the same words here once the gate has found no input box for a while.
+  if (row.detail) logger.kv('Detail', `${row.detail} — ${row.noInputBox === true ? NO_INPUT_BOX_WORDS : describeDetail(row.detail)}`);
   logger.kv('From → To', `${from} → ${row.toAgent}`);
   if (row.remoteOwnerEmail) logger.kv('Owner', row.remoteOwnerEmail);
   logger.kv('Workspace', row.workspacePath ?? MACHINE_SCOPE_LABEL);
@@ -520,9 +528,22 @@ export async function inboxRelease(id: string, options: InboxReleaseOptions = {}
 export async function inboxDismiss(id: string, options: InboxDismissOptions = {}): Promise<void> {
   const client = getTowerClient(options.port);
 
+  // Issue #2199: Tower logs who dismissed, so the request names this terminal's identity and
+  // workspace as `afx send` resolves them (the Machine Manager has none). An identity `afx send` would refuse to send under is not named, and
+  // Tower logs the dismissal as by `unknown`; the dismissal itself does not depend on it.
+  // Loaded here, not at the top: `afx inbox` is loaded on demand to stay cheap, and only a
+  // dismissal needs the send module.
+  const { detectSender } = await import('./send.js');
+  let caller: { from: string; workspace?: string } | Record<string, never> = {};
+  try {
+    const { from, workspace } = detectSender();
+    caller = workspace === undefined ? { from } : { from, workspace };
+  } catch {
+    caller = {};
+  }
   const result = await client.request<InboxDismissResponse>(
     `/api/inbox/${encodeURIComponent(id)}/dismiss`,
-    { method: 'POST' },
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(caller) },
   );
   if (!result.ok) {
     fatal(result.error || `Failed to dismiss '${id}'`);

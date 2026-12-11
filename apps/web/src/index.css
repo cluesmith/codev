@@ -36,6 +36,25 @@
   --codev-wv-status-waiting: var(--status-waiting);
   --codev-wv-status-error: var(--status-error);
   --codev-wv-status-implementing: var(--status-implementing);
+
+  /* Spec 2136: the conversation view's three looks (R5.12) and the text colours it adds, each
+     meeting 4.5:1 with --text-primary and --text-secondary on every look. The agent's text sits on
+     the page itself. */
+  --conversation-prompt-bg: #1f3047;
+  --conversation-prompt-edge: #3b82f6;
+  --conversation-agent-bg: var(--bg-primary);
+  --conversation-message-bg: #2d2340;
+  --conversation-message-edge: #a78bfa;
+  --conversation-error-bg: #3a1f1f;
+  --conversation-error-text: #f87171;
+  --conversation-link: #60a5fa;
+  --conversation-diff-added: #86efac;
+  --conversation-diff-removed: #fca5a5;
+  /* A card for something Claude Code is asking in the terminal (R9.9), and the state line's
+     "Needs you" (R7.1). */
+  --conversation-ask-bg: #2e2714;
+  --conversation-ask-edge: #f59e0b;
+  --conversation-ask-text: #fbbf24;
 }
 
 * {
@@ -264,6 +283,39 @@ body {
   max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Spec 2178 (R7): the profile an architect was started on, in its tab (several architects) or
+   its terminal toolbar (one); the profile and its harness are in the title. */
+/* Spec 2178 (R7): a profile's name is the person's to choose; capped, it clips with an ellipsis and
+   the full name is in the title. */
+.tab-profile,
+.architect-profile {
+  display: inline-block;
+  max-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  font-size: 11px;
+  color: var(--text-secondary);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.architect-profile {
+  align-self: center;
+}
+
+.tab-profile--unrecorded,
+.architect-profile--unrecorded {
+  opacity: 0.7;
+}
+
+.tab-profile--unreadable,
+.architect-profile--unreadable {
+  color: var(--status-waiting, #eab308);
 }
 
 .tab-close {

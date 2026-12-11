@@ -28,6 +28,7 @@ import {
   MAILBOX_COLUMNS,
   MAILBOX_INDEXES,
   OWNER_INPUT_BLOCKS_SCHEMA,
+  OWNER_SETTINGS_SCHEMA,
   PEER_COORDINATOR_CHANGES_SCHEMA,
   PEER_GRANTS_COLUMNS,
   PEER_SCHEMA,
@@ -38,7 +39,14 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 27;
+export const GLOBAL_CURRENT_VERSION = 29;
+
+/**
+ * The migration that gives an architect row its launch record (Spec 2178). A Tower whose
+ * `GLOBAL_CURRENT_VERSION` is at least this has the code that starts an architect on a profile,
+ * so the CLI reads the liveness route's `schemaVersion` against it before asking for one (R11).
+ */
+export const AGENT_LAUNCH_SCHEMA_VERSION = 29;
 
 export interface GlobalMigrationOptions {
   /**
@@ -798,7 +806,45 @@ export function runGlobalMigrations(
     })();
     log("[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)");
   }
+
+  // Migration v28: the owner's settings (Spec 2136). One new table from OWNER_SETTINGS_SCHEMA, the
+  // same text GLOBAL_SCHEMA embeds; no other table is touched, and no row is written (no row means
+  // each setting's default). One transaction: a failure leaves neither the table nor the marker.
+  const v28 = db.prepare('SELECT version FROM _migrations WHERE version = 28').get();
+  if (!v28) {
+    db.transaction(() => {
+      db.exec(OWNER_SETTINGS_SCHEMA);
+      db.prepare('INSERT INTO _migrations (version) VALUES (28)').run();
+    })();
+    log('[info] Added the owner_settings table (Spec 2136)');
+  }
+
+  // Migration v29: an architect's launch record (Spec 2178). Nullable profile, harness and command
+  // columns on `architect`, NULL for every row that exists: such a row is unrecorded, starts on the
+  // workspace default and gets its record at that start (R6). Each ADD COLUMN is gated on
+  // pragma_table_info, as v26's are, so moving this step to another number is safe; its number must
+  // still be its own (peer-storage-migration.test.ts fails when two steps record one). One
+  // transaction: a failure leaves neither a column nor the marker.
+  const v29 = db.prepare('SELECT version FROM _migrations WHERE version = 29').get();
+  if (!v29) {
+    db.transaction(() => {
+      const columns = (db.prepare('SELECT name FROM pragma_table_info(?)').all('architect') as Array<{ name: string }>)
+        .map((c) => c.name);
+      // An empty column list means there is no table to extend (a partial database, such as the
+      // per-migration test harness builds).
+      if (columns.length > 0) {
+        for (const name of V29_ARCHITECT_LAUNCH_COLUMNS) {
+          if (!columns.includes(name)) db.exec(`ALTER TABLE architect ADD COLUMN ${name} TEXT`);
+        }
+      }
+      db.prepare('INSERT INTO _migrations (version) VALUES (29)').run();
+    })();
+    log('[info] Added the launch record columns to architect (Spec 2178)');
+  }
 }
+
+/** The columns migration v29 adds to `architect`, in order. GLOBAL_SCHEMA declares the same, last. */
+const V29_ARCHITECT_LAUNCH_COLUMNS: readonly string[] = ['profile', 'harness', 'command'];
 
 /**
  * Rebuild `table` with `columns` (migrations v22, v25 and v27): create the new shape under a temporary

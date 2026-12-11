@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { buildItems } from '../components/NeedsAttentionList.js';
+import { cleanup, render, screen } from '@testing-library/react';
+import { NO_INPUT_BOX_WORDS } from '@cluesmith/codev-sdk/builder-helpers';
+import { buildItems, NeedsAttentionList } from '../components/NeedsAttentionList.js';
 import type { OverviewPR, OverviewBuilder, ArchitectState } from '@cluesmith/codev-types';
 import type { ServedAgentState } from '@cluesmith/codev-types';
 
@@ -416,6 +418,29 @@ describe('NeedsAttentionList buildItems — agent rows (Spec 1595)', () => {
     const blockedSince = new Date(NOW - 60 * 60_000).toISOString();
     const builders = [makeBuilder({ id: 'b-1', blocked: 'plan review', blockedGate: 'plan-approval', blockedSince, agentState: atDialog() })];
     expect(buildItems([], builders, [], NOW).map(i => [i.key, i.kind])).toEqual([['gate-b-1', 'plan review'], ['agent-b-1', 'At a dialog']]);
+  });
+
+  // Issue #2214: served as a dialog is, but it may be a changed look, or an app that exited to a shell.
+  it('claims no dialog for an agent in whose terminal no input box is found: its own label, what to do on hover, and its place beside a gate', () => {
+    const agentState: ServedAgentState = { ...served('needs-input'), source: 'tower', needsInput: { kind: 'dialog', screen: 'no-input-box', summary: 'no input box found' } };
+    const blockedSince = new Date(NOW - 60 * 60_000).toISOString();
+    const builders = [
+      makeBuilder({ id: 'b-1', issueId: '1', issueTitle: 'one', lastDataAt: fresh, agentState }),
+      makeBuilder({ id: 'b-2', issueId: '2', issueTitle: 'two', blocked: 'plan review', blockedGate: 'plan-approval', blockedSince, agentState }),
+    ];
+    const architects = [{ ...architect('main', 'needs-input'), agentState }];
+    const items = buildItems([], builders, architects, NOW);
+    expect(items.map(i => [i.key, i.kind, i.kindDetail])).toEqual([
+      ['gate-b-2', 'plan review', undefined],
+      ['agent-b-1', 'No input box found', NO_INPUT_BOX_WORDS],
+      ['agent-b-2', 'No input box found', NO_INPUT_BOX_WORDS],
+      ['architect-main', 'No input box found', NO_INPUT_BOX_WORDS],
+    ]);
+
+    render(<NeedsAttentionList prs={[]} builders={builders} architects={architects} />);
+    expect(screen.getAllByText('No input box found').map(el => el.getAttribute('title'))).toEqual([NO_INPUT_BOX_WORDS, NO_INPUT_BOX_WORDS, NO_INPUT_BOX_WORDS]);
+    expect(screen.queryByText('At a dialog')).toBeNull();
+    cleanup();
   });
 });
 

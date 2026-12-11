@@ -15,6 +15,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { HeldAgentReason } from '@cluesmith/codev-types';
+import { NO_INPUT_BOX_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 
 const mockLoadState = vi.fn();
 const mockGetOverview = vi.fn();
@@ -171,6 +172,16 @@ describe('Issue #2189 — afx status takes the held-mail remedy from the hold\'s
       '  Messages have been held past their escalation age — a stuck composer may be starving delivery.',
       '  Inspect: afx inbox   ·   clear a stuck composer: afx interrupt <id>',
     ]);
+  });
+
+  it('no input box found for a while: says so and what to do; no interrupt (#2214)', async () => {
+    mockGetOverview.mockResolvedValue(
+      overviewWith({ agent: 'bugfix-9', reason: 'busy', escalated: true, noInputBox: true }, 'no-composer-marker'),
+    );
+    await status();
+
+    expect(summary()).toEqual([`  bugfix-9: ${NO_INPUT_BOX_WORDS}. 'afx inbox' lists them.`]);
+    expect(printed().join('\n')).not.toContain('interrupt');
   });
 
   it('a dialog only a person answers keeps what #2146 gives it, with no interrupt', async () => {

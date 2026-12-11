@@ -51,7 +51,8 @@ export const PASTE_LIMIT_SUITE = '**/bugfix-2161-paste-limit.test.ts';
 
 /**
  * The Peers panel suite and the held-count suite (Spec 1967), the dialog-state suite (Issue
- * #2146), the merged-gate suite (Spec 1229) and the Try now suite (Issue #2193) run only through
+ * #2146), the merged-gate suite (Spec 1229), the Try now suite (Issue #2193) and the profile-labels
+ * suite (Spec 2178) run only through
  * `playwright.peers.config.ts`, which starts a fresh Tower on a throwaway port with directories of
  * its own. Each route-mocks what it asserts, but the page comes from whatever Tower serves it, and
  * this config may reuse the live one on port 4100. The nightly `dashboard-e2e.yml` runs them in a
@@ -63,6 +64,7 @@ export const PEERS_SUITE = [
   '**/bugfix-2146-dialog-state.test.ts',
   '**/spec-1229-merged-gate.test.ts',
   '**/bugfix-2193-try-now.test.ts',
+  '**/spec-2178-profile-labels.test.ts',
 ];
 
 /**
@@ -73,9 +75,16 @@ export const PEERS_SUITE = [
  */
 export const MACHINE_MANAGER_SUITE = ['**/spec-2041-*.test.ts', '**/spec-2045-*.test.ts', '**/spec-2093-*.test.ts', '**/spec-2104-*.test.ts'];
 
+/**
+ * The conversation view's real-Tower suite (Spec 2136) writes records into its Towers' HOME and draws
+ * into their terminals, so it runs only through `playwright.conversation.config.ts`, which starts two
+ * fresh Towers with directories of their own.
+ */
+export const CONVERSATION_SUITE = '**/spec-2136-conversation.test.ts';
+
 export default defineConfig({
   testDir: './src/agent-farm/__tests__/e2e',
-  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE],
+  testIgnore: [DECISIONS_SUITE, WORKSPACE_SVG_SUITE, FILE_VIEWER_SUITE, PASTE_LIMIT_SUITE, ...PEERS_SUITE, ...MACHINE_MANAGER_SUITE, CONVERSATION_SUITE],
   timeout: 60_000,
   retries: 0,
   globalSetup: './src/agent-farm/__tests__/e2e/global-setup.ts',

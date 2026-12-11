@@ -273,6 +273,11 @@ describe('builderRowLabel over a served state (Spec 1595)', () => {
     expect(builderRowLabel(b, 'needs-input', NOW, '')).toBe('#794 x asking a question [3m]');
   });
 
+  it('no input box found in its terminal reads as that, in one short line, and as no dialog (Issue #2214)', () => {
+    const b = builder({ issueId: '794', issueTitle: 'x', agentState: served('needs-input', { needsInput: { kind: 'dialog', screen: 'no-input-box' } }) });
+    expect(builderRowLabel(b, 'needs-input', NOW, '')).toBe('#794 x no input box found in its terminal for a while; look there, and press Esc if a panel is open [3m]');
+  });
+
   it('a served idle reads "turn ended"; a dead agent reads "agent exited"', () => {
     expect(builderRowLabel(builder({ issueId: '1', issueTitle: 'x', agentState: served('idle') }), 'idle', NOW, '')).toBe('#1 x turn ended [3m]');
     expect(builderRowLabel(builder({ issueId: '1', issueTitle: 'x', agentState: served('dead') }), 'dead', NOW, '')).toBe('#1 x agent exited [3m]');
@@ -299,5 +304,25 @@ describe('builderRowTooltip (Spec 1595)', () => {
 
   it('names a dead agent', () => {
     expect(builderRowTooltip(builder({ agentState: served('dead') }), 'dead')).toContain('\nAgent exited');
+  });
+});
+
+describe('builderRowTooltip: the profile line (Spec 2178 R7)', () => {
+  const base = 'Protocol: pir | Mode: strict | Progress: 0%';
+
+  it('ends with the profile and its harness, after the state phrase', () => {
+    const b = builder({ profile: 'codex', harness: 'codex', launchUnreadable: null, blocked: 'plan review' });
+    expect(builderRowTooltip(b, 'blocked')).toBe(`${base}\nBlocked on plan review\nProfile: codex · codex`);
+  });
+
+  it('names an unrecorded builder, and one whose record could not be read', () => {
+    expect(builderRowTooltip(builder({ profile: null, harness: null }), 'active')).toBe(`${base}\nProfile: unrecorded`);
+    const unreadable = builder({ profile: null, harness: null, launchUnreadable: '/w/.builder-launch.json: not JSON' });
+    expect(builderRowTooltip(unreadable, 'active'))
+      .toBe(`${base}\nProfile: launch record unreadable: /w/.builder-launch.json: not JSON`);
+  });
+
+  it('adds nothing for a builder served by an older Tower', () => {
+    expect(builderRowTooltip(builder({}), 'active')).toBe(base);
   });
 });

@@ -20,18 +20,21 @@ import {
 import { noProfileHold } from '../servers/gate-profiles.js';
 import { readPrStates } from '../../lib/pr-state-read.js';
 import { gatherBuilderActivity, type BuilderActivity } from '../lib/builder-activity.js';
-import type { Builder } from '../types.js';
-import type { OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
-import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
-import { isRecognisedScreen, noSessionHold, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
+import type { ArchitectState, Builder } from '../types.js';
+import type { AgentLaunchFields, OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
+import { formatAge, launchLabel } from '@cluesmith/codev-sdk/builder-helpers';
+import { launchFieldsOf, launchNotStarted, notStartedWords, unrecordedArchitectNotice } from '../utils/launch-profiles.js';
+import { builderLaunchFields } from '../utils/builder-launch-record.js';
+import { isRecognisedScreen, noInputBoxScreenWords, noSessionHold, NO_INPUT_BOX_WORDS, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
+import { stripVTControlCharacters } from 'node:util';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
 import { renderRemoteMessagingLine } from './peer-status.js';
 import { renderMachineManagerUnderTower } from './manager.js';
 import { printable, readHolds, type HoldsRead } from '../lib/worktree-hold.js';
 import { comparablePath } from '../lib/builder-scaffold.js';
-import { formatCopyNotice, type HeldStart, type MachineManagerState, type SignInNotChecked } from '@cluesmith/codev-types';
+import { formatCopyNotice, type ArchitectNotStarted, type HeldStart, type MachineManagerState, type SignInNotChecked } from '@cluesmith/codev-types';
 import chalk from 'chalk';
 
 /**
@@ -130,6 +133,8 @@ interface BuilderLiveView {
   waiting: string | null;
   /** Session and process activity; null unless `--activity`. */
   activity: BuilderActivity | null;
+  /** Spec 2178 (R7): what it was started on, read from its worktree's record. */
+  launch: Required<AgentLaunchFields>;
 }
 
 /**
@@ -208,6 +213,7 @@ async function buildLiveViews(
       heldCount: live?.heldCount ?? 0,
       waiting: screenWaiting(live?.agentState) ?? heldScreenWaiting(overview, builder.id),
       activity: activity?.get(builder.id) ?? null,
+      launch: builderLaunchFields(builder.worktree),
     });
   }
   return views;
@@ -224,17 +230,74 @@ function heldScreenWaiting(overview: OverviewData | null, agent: string): string
 
 /**
  * Issue #2146: the words for the dialog or first-run screen Tower reads on an agent's screen now,
- * from its served state, mail or no mail; null when it shows none.
+ * from its served state, mail or no mail; null when it shows none. Issue #2214: the full words when
+ * Tower finds no input box on it, of which the served state carries a short line.
  */
 function screenWaiting(agentState: ServedAgentState | null | undefined): string | null {
   const detail = agentState?.needsInput;
-  return detail?.kind === 'dialog' ? (detail.summary ?? null) : null;
+  return detail?.kind === 'dialog' ? (noInputBoxScreenWords(detail.screen) ?? detail.summary ?? null) : null;
 }
 
 /** Issue #2146: the words for what architect `name` waits at, from its served state, else its held mail. */
 function architectWaiting(overview: OverviewData | null, name: string): string | null {
   const served = overview?.architects?.find((a) => (a.name ?? 'main') === name)?.agentState;
   return screenWaiting(served) ?? heldScreenWaiting(overview, name);
+}
+
+/** Spec 2178 (R7): one architect as `afx status` prints it: its Profile cell, and the lines under it. */
+interface ArchitectLaunchLines {
+  cell: string;
+  notes: string[];
+}
+
+/**
+ * Spec 2178 (R6, R7): how to print each architect's launch, by name, from the rows `afx status`
+ * already read (`loadState`). One with no row is unrecorded. An unrecorded one started on another
+ * program than the workspace default says it will not come back on it.
+ */
+function architectLaunchLines(architects: ArchitectState[], workspacePath: string): (name: string) => ArchitectLaunchLines {
+  const byName = new Map(architects.map((a) => [a.name ?? 'main', a]));
+  return (name) => {
+    const row = byName.get(name);
+    const fields = launchFieldsOf(row?.launch);
+    const notes = [launchNote(fields), row && !row.launch ? unrecordedNote(name, row.cmd, workspacePath) : null];
+    return { cell: launchCell(fields), notes: notes.filter((note): note is string => note !== null) };
+  };
+}
+
+/** Spec 2178: what an architect that has yet to start waits for, from its row alone (Tower is not there to ask); null for one that has. */
+function notStartedOnRecord(architect: ArchitectState): string | null {
+  const waits = launchNotStarted(architect);
+  return waits === null ? null : notStartedWords(waits);
+}
+
+/** R6's notice for an unrecorded architect, or why the workspace default could not be read for it. */
+function unrecordedNote(name: string, command: string, workspacePath: string): string | null {
+  let config: ReturnType<typeof loadConfig>;
+  try {
+    config = loadConfig(workspacePath);
+  } catch (err) {
+    return `could not tell whether it comes back as it is once it exits: config could not be read (${(err as Error).message})`;
+  }
+  return unrecordedArchitectNotice(name, command, config);
+}
+
+/**
+ * The Profile cell (R7): `<profile> · <harness>`, `unrecorded` for an older agent, or `unreadable`
+ * for a record that could not be read (its reason goes on a line of its own, `launchNote`). Never
+ * the command (R9).
+ */
+function launchCell(fields: AgentLaunchFields): string {
+  const label = launchLabel(fields)!;
+  if (label.kind === 'unreadable') return chalk.yellow(label.name);
+  if (label.kind === 'unrecorded') return chalk.gray(label.name);
+  return label.full;
+}
+
+/** The line under an agent whose launch record could not be read, saying why; null otherwise. */
+function launchNote(fields: AgentLaunchFields): string | null {
+  const label = launchLabel(fields)!;
+  return label.kind === 'unreadable' ? label.full : null;
 }
 
 /** `"6m ago"` / `"just now"` for an ISO time; `"unknown"` when it cannot be read. */
@@ -276,7 +339,8 @@ function gateCell(porch: PorchState): string {
  * screen is ever read, so no interrupt delivers it. A screen only a person answers keeps #2146's lines, and any other hold (a stuck
  * composer) keeps the interrupt line, each judged by its own agent's newest held row, both when
  * both are held. A Tower older than #2189 serves no reasons, so every escalated hold is read as
- * before.
+ * before. Issue #2214: a hold Tower serves as `noInputBox` gets its own line, in the sdk's words,
+ * and no interrupt line.
  */
 function renderMailboxSummary(heldCount: number, escalated: boolean, overview: OverviewData | null): void {
   if (heldCount === 0) {
@@ -304,6 +368,12 @@ function renderMailboxSummary(heldCount: number, escalated: boolean, overview: O
     if (r.agentKind === undefined) throw new Error(`Tower served a no-profile hold for ${printable(r.agent)} without its agent kind`);
     logger.info(`  ${chalk.cyan(printable(r.agent))}: ${noProfileHold(r.agentKind)}. 'afx inbox' lists them.`);
   }
+  // Issue #2214: no input box on its screen for a while, so a person looks at it. An interrupt
+  // would end the agent's turn and leave an open panel open, so none is offered.
+  const noInputBox = held.filter(([, r]) => r.noInputBox === true);
+  for (const [, r] of noInputBox) {
+    logger.info(`  ${chalk.cyan(printable(r.agent))}: ${NO_INPUT_BOX_WORDS}. 'afx inbox' lists them.`);
+  }
   // The other escalated holds, each by its own agent's newest detail: at a screen, or not (a stuck
   // composer); both lines when both kinds are held. A Tower older than #2189 serves no reasons, so
   // every escalated hold is read as before, at a screen if any agent's newest held row is.
@@ -313,7 +383,7 @@ function renderMailboxSummary(heldCount: number, escalated: boolean, overview: O
     atScreen = Object.values(details).some((detail) => isRecognisedScreen(detail));
     stuck = !atScreen;
   } else {
-    const others = held.filter(([, r]) => r.reason !== 'no-live-pty' && r.reason !== 'no-profile');
+    const others = held.filter(([, r]) => r.reason !== 'no-live-pty' && r.reason !== 'no-profile' && r.noInputBox !== true);
     atScreen = others.some(([key]) => isRecognisedScreen(details[key]));
     stuck = others.some(([key]) => !isRecognisedScreen(details[key]));
   }
@@ -356,9 +426,11 @@ function renderBuilders(
   }
 
   logger.info('Builders:');
-  const widths = showHeld ? [20, 14, 8, 12, 20, 12, 6] : [20, 14, 8, 12, 20, 12];
-  const header = ['ID', 'Owner', 'Type', 'Phase', 'Gate', 'Last active'];
-  const rule = ['──', '─────', '────', '─────', '────', '───────────'];
+  // A profile's name is the person's own, up to 32 characters: the column is as wide as its longest.
+  const profiles = visible.map((b) => stripVTControlCharacters(launchCell(views.get(b.id)!.launch)).length);
+  const widths = [20, 14, 8, Math.max(18, ...profiles), 12, 20, 12, ...(showHeld ? [6] : [])];
+  const header = ['ID', 'Owner', 'Type', 'Profile', 'Phase', 'Gate', 'Last active'];
+  const rule = ['──', '─────', '────', '───────', '─────', '────', '───────────'];
   if (showHeld) { header.push('Held'); rule.push('────'); }
   logger.row(header, widths);
   logger.row(rule, widths);
@@ -373,6 +445,7 @@ function renderBuilders(
       builder.id,
       ownerCell,
       typeColor(builder.type || 'spec'),
+      launchCell(view.launch),
       view.porch.phase ?? chalk.gray('—'),
       gateCell(view.porch),
       lastActivityCell(view.terminal),
@@ -383,6 +456,8 @@ function renderBuilders(
     }
     logger.row(cells, widths);
     if (view.waiting) logger.info(`  ${chalk.yellow(`↳ ${view.waiting}`)}`);
+    const note = launchNote(view.launch);
+    if (note) logger.info(`  ${chalk.yellow(`↳ ${printable(note)}`)}`);
   }
 }
 
@@ -489,7 +564,7 @@ function emitStatusJson(params: {
   // must still emit `"name": null` so the machine-readable contract is stable
   // for tooling — `JSON.stringify` would otherwise drop an `undefined` key.
   workspace: { path: string; name: string | null; active: boolean };
-  architects: Array<{ name: string }>;
+  architects: ArchitectState[];
   // Spec 2104 (F1): each architect's first-run screen words (by name lowercased), from the overview.
   overview: OverviewData | null;
   ownerFilter: string | undefined;
@@ -504,6 +579,9 @@ function emitStatusJson(params: {
   // Spec 2104 (S1): architects held back because their harness reports signed out; null when
   // Tower is down or predates it.
   heldForSignIn: HeldStart[] | null;
+  // Spec 2178: architects that have yet to start, as Tower says; null when Tower is down, predates
+  // it, or does not know the workspace, and the rows then say.
+  architectsNotStarted: ArchitectNotStarted[] | null;
   // Spec 2104 (S1): architects started without a sign-in check (their command names no known
   // harness); null when Tower is down or predates it.
   signInNotChecked: SignInNotChecked[] | null;
@@ -514,7 +592,7 @@ function emitStatusJson(params: {
   holds: HoldJson[] | null;
   holdsError: string | null;
 }): void {
-  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, machineManager, heldForSignIn, signInNotChecked, holds, holdsError } = params;
+  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, machineManager, heldForSignIn, architectsNotStarted, signInNotChecked, holds, holdsError } = params;
 
   const payload = {
     // `running: false` covers both a Tower that is down and one that took the connection but did
@@ -531,7 +609,16 @@ function emitStatusJson(params: {
     heldForSignIn,
     signInNotChecked,
     ownerFilter: ownerFilter ?? null,
-    architects: architects.map((a) => ({ name: a.name ?? 'main', waiting: architectWaiting(overview, a.name ?? 'main') })),
+    // Spec 2178 (R7): `profile` and `harness` (null when unrecorded), and `launchUnreadable`.
+    architects: architects.map((a) => ({
+      name: a.name ?? 'main',
+      waiting: architectWaiting(overview, a.name ?? 'main'),
+      // Spec 2178: what one that has yet to start waits for; null for one that has started.
+      notStarted: architectsNotStarted === null
+        ? notStartedOnRecord(a)
+        : architectsNotStarted.find((n) => n.name === (a.name ?? 'main'))?.words ?? null,
+      ...launchFieldsOf(a.launch),
+    })),
     builders: visible.map((b) => ({
       id: b.id,
       name: b.name,
@@ -566,6 +653,8 @@ function liveJson(view: BuilderLiveView) {
     terminalLive: view.terminal.live,
     waiting: view.waiting,
     activity: view.activity,
+    // Spec 2178 (R7): `profile` and `harness` (null when unrecorded), and `launchUnreadable`.
+    ...view.launch,
   };
 }
 
@@ -624,6 +713,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       unregisteredShellperCount: null,
     };
     let heldForSignIn: HeldStart[] | null = null;
+    let architectsNotStarted: ArchitectNotStarted[] | null = null;
     let signInNotChecked: SignInNotChecked[] | null = null;
     if (towerRunning) {
       const ws = await client.getWorkspaceStatus(workspacePath);
@@ -631,6 +721,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
         workspaceName = ws.name;
         workspaceActive = ws.active;
         heldForSignIn = ws.heldForSignIn ?? null;
+        architectsNotStarted = ws.architectsNotStarted ?? null;
         signInNotChecked = ws.signInNotChecked ?? null;
       }
       const health = await client.getHealth();
@@ -653,6 +744,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       mailbox: mailboxSummary,
       machineManager,
       heldForSignIn,
+      architectsNotStarted,
       signInNotChecked,
       holds: holdsJson(holds, builders),
       holdsError: holds.ok ? null : holds.reason,
@@ -714,6 +806,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
         if (architectTerminals.length > 0) {
           logger.blank();
           logger.info('Architects:');
+          const launchOf = architectLaunchLines(architects, workspacePath);
           for (const term of architectTerminals) {
             const name = term.architectName || term.label;
             const pid = term.pid ? `pid=${term.pid}` : 'pid=?';
@@ -724,7 +817,9 @@ export async function status(options: StatusOptions = {}): Promise<void> {
             // that haven't shipped the Phase 5 extension yet.
             const termIdValue = term.terminalId ?? term.id;
             const termId = ` terminal=${termIdValue}`;
-            logger.info(`  ${chalk.cyan(name)} (${pid}${port}${termId})`);
+            const launch = launchOf(term.architectName || 'main');
+            logger.info(`  ${chalk.cyan(name)} (${pid}${port}${termId})  ${launch.cell}`);
+            for (const note of launch.notes) logger.info(`    ${chalk.yellow(`↳ ${printable(note)}`)}`);
             // Spec 2104 (F1): the first-run screen its held mail waits on, by name.
             const waiting = architectWaiting(overview, term.architectName || 'main');
             if (waiting) logger.info(`    ${chalk.yellow(`↳ ${waiting}`)}`);
@@ -742,12 +837,24 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       }
 
       // Spec 2104 (S1): architects Tower holds back because their harness reports signed out.
+      // Spec 2178: with those that have yet to start on their launch, each saying what it waits for.
       const heldArchitects = workspaceStatus.heldForSignIn ?? [];
-      if (heldArchitects.length > 0) {
+      const notStarted = workspaceStatus.architectsNotStarted ?? [];
+      if (heldArchitects.length > 0 || notStarted.length > 0) {
         logger.blank();
         logger.info('Architects not started:');
         for (const held of heldArchitects) {
-          logger.info(`  ${chalk.cyan(printable(held.agent))}  ${chalk.yellow(held.words)}`);
+          const launch = notStarted.find((a) => a.name === held.agent);
+          if (!launch) {
+            logger.info(`  ${chalk.cyan(printable(held.agent))}  ${chalk.yellow(held.words)}`);
+            continue;
+          }
+          logger.info(`  ${chalk.cyan(printable(held.agent))}  ${chalk.yellow(launch.words)}`);
+          logger.info(`    ${chalk.yellow(`↳ ${held.words}`)}`);
+        }
+        for (const architect of notStarted) {
+          if (heldArchitects.some((h) => h.agent === architect.name)) continue;
+          logger.info(`  ${chalk.cyan(printable(architect.name))}  ${chalk.yellow(architect.words)}`);
         }
       }
 
@@ -807,15 +914,20 @@ export async function status(options: StatusOptions = {}): Promise<void> {
   // Fall back to local state for legacy display.
   // Spec 786 Phase 5: enumerate ALL architects from state.db. PID and port
   // are not available without Tower (the architect table persists pid=0,
-  // port=0 — see state.ts:79, :103), so the fallback shows name + cmd only.
+  // port=0 — see state.ts:79, :103), so the fallback shows name + profile only. Spec 2178 (R9):
+  // the profile and harness, never the command, whose arguments may carry anything.
   // Bugfix #826: scoped by workspace_path. (state/architects/builders are
   // loaded once up front — see top of status().)
 
   if (architects.length > 0) {
     logger.kv('Architects', chalk.green(`${architects.length} registered`));
     logger.info(`  (Tower not running — PID/port not available)`);
+    const launchOf = architectLaunchLines(architects, workspacePath);
     for (const a of architects) {
-      logger.info(`  ${chalk.cyan(a.name ?? 'main')}: cmd=${a.cmd} started=${a.startedAt}`);
+      const launch = launchOf(a.name ?? 'main');
+      const notStarted = notStartedOnRecord(a);
+      logger.info(`  ${chalk.cyan(a.name ?? 'main')}: ${launch.cell} ${notStarted ? chalk.yellow(notStarted) : `started=${a.startedAt}`}`);
+      for (const note of launch.notes) logger.info(`    ${chalk.yellow(`↳ ${printable(note)}`)}`);
     }
   } else {
     logger.kv('Architects', chalk.gray('none registered'));

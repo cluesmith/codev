@@ -11,7 +11,7 @@ import path from 'node:path';
 import { AGENT_FARM_DIR, encodeWorkspacePath } from '../lib/tower-client.js';
 import type { TerminalType } from '@cluesmith/codev-sdk/tower-client';
 import { isBuilderWorktreePath } from '@cluesmith/codev-sdk/builder-worktree';
-import { loadConfig } from '../../lib/config.js';
+import { architectLaunchFields, architectLaunchFor } from './architect-launch.js';
 import { sanitizeAgentEnv, withTowerPort, ARCHITECT_WORKSPACE_ENV } from '../../lib/agent-env.js';
 import { getGlobalDb } from '../db/index.js';
 import {
@@ -851,23 +851,11 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
     // Build restart options for architect sessions (synchronous, no I/O)
     let restartOptions: ReconnectRestartOptions | undefined;
     if (dbSession.type === 'architect') {
-      // Spec 1313: resolve with the SAME precedence as fresh launch
-      // (TOWER_ARCHITECT_CMD env override > config > 'claude'). restartOptions.command
-      // is now also the legacy-row identity heal, so omitting the env tier would heal
-      // a `TOWER_ARCHITECT_CMD=agy` architect (with no matching config) to the wrong
-      // profile — and agy would then never deliver. It also keeps auto-restart itself
-      // consistent with how the session was originally launched.
-      let architectCmd = process.env.TOWER_ARCHITECT_CMD || '';
-      if (!architectCmd) {
-        architectCmd = 'claude';
-        try {
-          const config = loadConfig(workspacePath);
-          const shellArchitect = config.shell?.architect;
-          if (typeof shellArchitect === 'string') architectCmd = shellArchitect;
-          else if (Array.isArray(shellArchitect)) architectCmd = shellArchitect.join(' ');
-        } catch { /* use default */ }
-      }
-      const cmdParts = architectCmd.split(/\s+/);
+      // Spec 2178 (R5): the restart is re-baked from the architect's row, its launch record,
+      // never from current config, resolved by the same `architectLaunchFor` every fresh launch
+      // uses (so `TOWER_ARCHITECT_CMD` still stands in for a default's command, as Spec 1313
+      // needs for the legacy-row identity heal: restartOptions.command doubles as it). A record
+      // that cannot run configures no auto-restart.
       // Spec 1595: Tower's port, for the restarted agent's lifecycle reporter.
       const cleanEnv = withTowerPort(sanitizeAgentEnv(process.env), _deps.towerPort);
       // Spec 786 Phase 2: preserve architect identity across shellper auto-
@@ -890,7 +878,7 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
       restartOptions = buildArchitectReconnectRestartOptions({
         workspacePath,
         architectName,
-        cmdParts,
+        launch: () => architectLaunchFor(workspacePath, architectName, { mode: 'relaunch' }),
         cleanEnv,
         includeFreshLaunch: true,
         log: _deps.log,
@@ -997,7 +985,7 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
       const fullReplay = replayData ?? Buffer.alloc(0);
       // Ring seed capped (client fallback payload, 1 MiB); mirror seeded with the
       // full replay so the snapshot serves the real screen (PIR #1354).
-      ptySession.attachShellper(client, capRingSeed(fullReplay, dbSession.id), dbSession.shellper_pid!, shellperSessId, fullReplay);
+      ptySession.attachShellper(client, capRingSeed(fullReplay, dbSession.id), dbSession.shellper_pid!, shellperSessId, { mirrorSeed: fullReplay, adopted: true });
       // Drain this session's seed parse before adopting the next (PIR #1354): the
       // parse runs in the emulator's own small time slices (never blocking serving),
       // and sequencing bounds the transient seed backlog to ONE session's replay
@@ -1341,20 +1329,8 @@ export async function getTerminalsForWorkspace(
         // Restore auto-restart for architect sessions (same as startup reconciliation)
         let restartOptions: ReconnectRestartOptions | undefined;
         if (dbSession.type === 'architect') {
-          // Spec 1313: same precedence as fresh launch (env override > config >
-          // 'claude') — restartOptions.command doubles as the legacy-row identity
-          // heal, so the env tier must be honored here too (see reconcile path).
-          let architectCmd = process.env.TOWER_ARCHITECT_CMD || '';
-          if (!architectCmd) {
-            architectCmd = 'claude';
-            try {
-              const config = loadConfig(dbSession.workspace_path);
-              const shellArchitect = config.shell?.architect;
-              if (typeof shellArchitect === 'string') architectCmd = shellArchitect;
-              else if (Array.isArray(shellArchitect)) architectCmd = shellArchitect.join(' ');
-            } catch { /* use default */ }
-          }
-          const cmdParts = architectCmd.split(/\s+/);
+          // Spec 2178 (R5): re-baked from the architect's launch record, as on the
+          // reconcile path above (which also explains the Spec 1313 identity heal).
           const cleanEnv = withTowerPort(sanitizeAgentEnv(process.env), _deps?.towerPort);
           // Spec 786 Phase 2: preserve architect identity across shellper auto-
           // restart (see matching block in reconcileTerminalSessionsInner above).
@@ -1370,7 +1346,7 @@ export async function getTerminalsForWorkspace(
           restartOptions = buildArchitectReconnectRestartOptions({
             workspacePath: dbSession.workspace_path,
             architectName,
-            cmdParts,
+            launch: () => architectLaunchFor(dbSession.workspace_path, architectName, { mode: 'relaunch' }),
             cleanEnv,
             includeFreshLaunch: false,
             log: _deps.log,
@@ -1411,7 +1387,7 @@ export async function getTerminalsForWorkspace(
             const shellperSessId = rowShellperSessionId(dbSession);
             // Capped ring seed, full mirror seed (PIR #1354) — single-session path,
             // so no cross-session parse sequencing is needed here.
-            ptySession.attachShellper(client, capRingSeed(replayData, dbSession.id), dbSession.shellper_pid!, shellperSessId, replayData);
+            ptySession.attachShellper(client, capRingSeed(replayData, dbSession.id), dbSession.shellper_pid!, shellperSessId, { mirrorSeed: replayData, adopted: true });
             // Gate on `restartOptions` (same rationale as the reconcile path above):
             // a retired-harness architect (#1338) resolves to `undefined`, so holding
             // clients for an auto-restart that was never configured would strand the
@@ -1585,6 +1561,8 @@ export async function getTerminalsForWorkspace(
     if (b === 'main') return 1;
     return 0;
   });
+  // Spec 2178 (R7): what each was started on, from one read of the workspace's architect rows.
+  const launchOf = architectNames.length > 0 ? architectLaunchFields(workspacePath) : null;
   for (const architectName of architectNames) {
     const terminalId = freshEntry.architects.get(architectName)!;
     const session = manager.getSession(terminalId);
@@ -1605,6 +1583,7 @@ export async function getTerminalsForWorkspace(
       // id per Spec 761). Surfaced so `afx status` can show terminal-attach-
       // ready identifiers.
       terminalId,
+      ...launchOf!(architectName),
     });
   }
 

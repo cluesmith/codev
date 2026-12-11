@@ -20,8 +20,8 @@ import { listProcessCensus } from '../servers/process-census.js';
 
 const isWindows = process.platform === 'win32';
 
-function shellper(pid: number, socketPath: string): { pid: number; cmdline: string } {
-  return { pid, cmdline: `node /x/dist/terminal/shellper-main.js ${JSON.stringify({ cwd: '/w', socketPath })}` };
+function shellper(pid: number, socketPath: string): { pid: number; cmdline: string; program: string } {
+  return { pid, cmdline: `node /x/dist/terminal/shellper-main.js ${JSON.stringify({ cwd: '/w', socketPath })}`, program: 'node' };
 }
 
 describe('bugfix #2117: a force stop picks only its own Tower\'s shellpers', () => {
@@ -30,10 +30,14 @@ describe('bugfix #2117: a force stop picks only its own Tower\'s shellpers', () 
       shellper(10, '/scratch/a/run/shellper-1.sock'),
       shellper(11, '/scratch/b/run/shellper-2.sock'),
       shellper(12, '/scratch/a/run2/shellper-3.sock'), // `/run` must not match `/run2`
-      { pid: 13, cmdline: 'node something-else.js' },
+      { pid: 13, cmdline: 'node something-else.js', program: 'node' },
       shellper(14, '/scratch/a/run/shellper-self.sock'),
+      // #2201: a shellper's line whose program was not read is in neither list, and named.
+      { ...shellper(15, '/scratch/a/run/shellper-4.sock'), program: undefined },
+      // #2201: unread too, but its socket is another Tower's (another user's): not this one's to name.
+      { ...shellper(16, '/scratch/b/run/shellper-5.sock'), program: undefined },
     ];
-    expect(shellpersOfTower(table, '/scratch/a/run', 14)).toEqual({ ours: [10], others: [11, 12] });
+    expect(shellpersOfTower(table, '/scratch/a/run', 14)).toEqual({ ours: [10], others: [11, 12], unread: [15] });
   });
 
   it('the socket directory is SHELLPER_SOCKET_DIR, else ~/.codev/run (the rule Tower starts with)', () => {
@@ -50,10 +54,16 @@ describe('bugfix #2117: a force stop picks only its own Tower\'s shellpers', () 
       if (root) fs.rmSync(root, { recursive: true, force: true });
     });
 
-    /** A process whose command line reads like a shellper of the Tower using `socketDir`. */
+    /**
+     * A process whose command line reads like a shellper of the Tower using `socketDir`: the
+     * runtime running a stand-in script named as the shellper's entry script (#2201: a shellper by
+     * the script it runs), with its config.
+     */
     function standIn(socketDir: string): ChildProcess {
+      const script = path.join(root, 'shellper-main.js');
+      fs.writeFileSync(script, 'setInterval(() => {}, 1e6);\n');
       const config = JSON.stringify({ cwd: root, socketPath: path.join(socketDir, 'shellper-standin.sock') });
-      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e6)', 'shellper-main.js', config], { stdio: 'ignore' });
+      const child = spawn(process.execPath, [script, config], { stdio: 'ignore' });
       started.push(child);
       return child;
     }

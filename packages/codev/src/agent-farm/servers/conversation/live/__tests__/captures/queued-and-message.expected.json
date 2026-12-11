@@ -1,0 +1,49 @@
+{
+  "name": "queued-and-message",
+  "claudeCode": "2.1.340",
+  "model": "haiku",
+  "cols": 110,
+  "rows": 40,
+  "prompt": "Do not use any tools. Write about 700 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how bread dough rises.",
+  "queuedLine": "When you are done, reply with only the word done.",
+  "message": "A note from a teammate: no reply is needed.",
+  "enterAt": 408,
+  "endAt": 13812,
+  "states": [
+    {
+      "t": 526,
+      "activity": "working"
+    },
+    {
+      "t": 8730,
+      "activity": "idle"
+    }
+  ],
+  "blocks": [
+    {
+      "t": 680,
+      "kind": "prompt",
+      "text": "Do not use any tools. Write about 700 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how bread dough rises."
+    },
+    {
+      "t": 8713,
+      "kind": "text",
+      "text": "Bread dough rises because of a partnership between yeast and gluten, two very different things that work together in a mixture of flour, water, salt and a small amount of sugar. Flour is mostly starch, but its proteins, chiefly glutenin and gliadin, are what give dough its structure. When flour meets water and is kneaded, those proteins hydrate and link into a stretchy, elastic network. This network is the thing that will eventually hold the gas that makes bread light. Without it, the carbon dioxide produced during fermentation would simply escape, and the loaf would stay flat and dense.\n\nThe yeast is the engine. Commercial baker's yeast is a single-celled fungus, Saccharomyces cerevisiae, that is dormant as a dry granule until it is rehydrated. Once it is wet and warm, it wakes up and starts to eat the sugars in the flour. Flour contains some sugar already, and the enzyme amylase breaks down damaged starch into simpler sugars that the yeast can use. Salt matters here too, though it works in the opposite direction. It slows fermentation a little, which gives flavor time to develop, and it also tightens the gluten network, making the dough stronger and easier to handle.\n\nAs the yeast consumes sugar, it produces two things: carbon dioxide and ethanol. The carbon dioxide is what raises the bread. It forms tiny bubbles that are trapped within the gluten network, and each bubble pushes outward against the surrounding dough. The ethanol mostly evaporates during baking, but while the dough is rising it contributes to the flavor. This is why a well-fermented loaf smells faintly of beer or wine, even though no alcohol remains in the finished bread.\n\nThe whole process is governed by temperature. Yeast works fastest at roughly 25 to 30 degrees Celsius, and activity slows considerably in a cold kitchen or a refrigerator. A bowl of dough left on a warm counter may double in an hour or two, while the same dough kept cold may take a day to achieve the same rise. Bakers often use this to their advantage, retarding dough overnight in the fridge to develop a more complex flavor, since the yeast keeps working slowly even at low temperatures and organic acids accumulate in the dough.\n\nTime is the other variable. During the first rise, called bulk fermentation, the dough grows steadily as gas accumulates. Experienced bakers watch the dough rather than the clock, looking for a particular volume increase, a surface that is domed and slightly bubbly, and a texture that feels airy and jiggles gently when the bowl is moved. Over-proofing is a real risk. If fermentation runs too long, the gluten network weakens as its bonds are broken down by acids and enzymes, and the dough can no longer hold its gas. It may collapse when touched or during baking, leaving a sour, slack loaf.\n\nKneading and folding during the rise also play a role. Stretching the dough aligns the gluten strands and redistributes the yeast and sugars, which helps the fermentation proceed evenly. Many recipes call for a few rounds of stretch-and-fold at intervals during bulk fermentation, a technique that builds strength without the aggressive kneading that can tear the network.\n\nFinally, the rise continues in the oven. In the first minutes of baking, the yeast experiences a final burst of activity before it dies at around 60 degrees Celsius. The gas expands as the oven heats it, a phenomenon called oven spring, and the water in the dough turns to steam that adds to the lift. Meanwhile, the outer crust sets and browns, locking in the shape the dough has achieved. The result is a loaf that is the product of biology, chemistry and physics working together, with the baker's judgment deciding when each stage is complete."
+    },
+    {
+      "t": 8713,
+      "kind": "prompt",
+      "text": "When you are done, reply with only the word done."
+    },
+    {
+      "t": 8713,
+      "kind": "prompt",
+      "text": "### [ARCHITECT INSTRUCTION → main | 2026-12-09T08:05:47.596Z] ###\nA note from a teammate: no reply is needed.\n###############################"
+    },
+    {
+      "t": 9618,
+      "kind": "text",
+      "text": "done"
+    }
+  ]
+}

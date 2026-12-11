@@ -146,19 +146,25 @@ export function verifySessionOwnership(
  * when there is none. Claude keys the store dir by its process cwd, which the
  * OS may report in physical (symlink-resolved) form — e.g. /tmp/ws vs
  * /private/tmp/ws on macOS — so both encodings of the directory are tried.
+ *
+ * `claudeDir` is Claude Code's own directory (`CLAUDE_CONFIG_DIR` when set),
+ * used in place of `<homeDir>/.claude` (Spec 2136's record lookup); without
+ * it the lookup is as resume has always made it.
  */
 export function findSessionFile(
   absolutePath: string,
   sessionId: string,
-  opts?: { homeDir?: string },
+  opts?: { homeDir?: string; claudeDir?: string },
 ): string | null {
-  const home = opts?.homeDir ?? homedir();
+  const projects = opts?.claudeDir !== undefined
+    ? join(opts.claudeDir, 'projects')
+    : join(opts?.homeDir ?? homedir(), '.claude', 'projects');
   const candidateDirs = new Set([
     encodeClaudeProjectDir(absolutePath),
     encodeClaudeProjectDir(realpathOrSelf(absolutePath)),
   ]);
   for (const dir of candidateDirs) {
-    const file = join(home, '.claude', 'projects', dir, `${sessionId}${JSONL_EXT}`);
+    const file = join(projects, dir, `${sessionId}${JSONL_EXT}`);
     if (existsSync(file)) return file;
   }
   return null;

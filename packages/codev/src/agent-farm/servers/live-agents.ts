@@ -11,9 +11,12 @@
 
 import type { ArchitectState, OverviewBuilder } from '@cluesmith/codev-types';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
-import type { RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
+import { NO_INPUT_BOX_SCREEN } from '@cluesmith/codev-sdk/hold-verdict';
 import { serveAgentState } from './agent-state/serve.js';
-import { peekRecognisedScreen, withRecognisedScreen } from './recognised-screen.js';
+import { architectLaunchFields } from './architect-launch.js';
+import { peekRecognisedScreen, withRecognisedScreen, type ServedScreen } from './recognised-screen.js';
+import { noInputBoxFor } from './mailbox-wiring.js';
+import type { PtySession } from '../../terminal/pty-session.js';
 import { isSessionPersistent } from './tower-terminals.js';
 import type { WorkspaceTerminals } from './tower-types.js';
 import { normalizeWorkspacePath } from './tower-utils.js';
@@ -49,10 +52,14 @@ export function liveBuilderRoleIds(entry: WorkspaceTerminals): Set<string> {
  * `(workspace, name)` from the agent-state store and liveness, projected per
  * request) and its session's `lastDataAt`, for the sdk's staleness rule. Issue #2146: an agent
  * whose screen shows a dialog only a person answers is served `needs-input` with its words.
+ *
+ * Spec 2178 (R7): each also carries what it was started on (`profile`, `harness`, or why its record
+ * could not be read), from one read of the workspace's `architect` rows per call; never its command.
  */
 export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup, workspacePath: string): ArchitectState[] {
   const agentWorkspace = normalizeWorkspacePath(workspacePath);
   const architects: ArchitectState[] = [];
+  const launchOf = entry.architects.size > 0 ? architectLaunchFields(workspacePath) : null;
   for (const [architectName, terminalId] of entry.architects) {
     const session = manager.getSession(terminalId);
     if (!session) continue;
@@ -66,10 +73,11 @@ export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup
       persistent: isSessionPersistent(terminalId, session),
       agentState: withRecognisedScreen(
         serveAgentState(agentWorkspace, architectName, { blocked: false, blockedSince: null, phase: '' }),
-        peekRecognisedScreen(session, { kind: 'architect', scope: agentWorkspace }),
+        servedScreen(session, agentWorkspace, architectName, 'architect'),
         session.lastDataAt,
       ),
       lastDataAt,
+      ...launchOf!(architectName),
     });
   }
   const mainIdx = architects.findIndex(a => a.name === 'main');
@@ -78,6 +86,20 @@ export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup
     architects.unshift(mainEntry);
   }
   return architects;
+}
+
+/**
+ * The screen an agent is served as waiting at: a screen only a person answers (Issue #2146), else
+ * (Issue #2214) one Tower has found no input box on for a while, holding its mail (`noInputBoxFor`).
+ */
+function servedScreen(
+  session: PtySession,
+  workspace: string,
+  agent: string,
+  kind: 'architect' | 'builder',
+): ServedScreen | null {
+  return peekRecognisedScreen(session, { kind, scope: workspace, name: agent })
+    ?? (noInputBoxFor(workspace, agent, session) ? NO_INPUT_BOX_SCREEN : null);
 }
 
 /** What `applyLiveAgentFacts` found beside the facts it wrote onto the builders. */
@@ -120,7 +142,7 @@ export function applyLiveAgentFacts(
 ): LiveAgentFacts {
   const agentWorkspace = normalizeWorkspacePath(workspaceRoot);
   const builderTabIds = new Map<string, string>();
-  const screens = new Map<string, { screen: RecognisedScreenDetail; drawnAt: number }>();
+  const screens = new Map<string, { screen: ServedScreen; drawnAt: number }>();
   for (const [builderId, terminalId] of entry.builders) {
     const ptySession = manager.getSession(terminalId);
     if (!ptySession) { continue; }
@@ -128,7 +150,7 @@ export function applyLiveAgentFacts(
     if (!builder) { continue; }
     builder.lastDataAt = new Date(ptySession.lastDataAt).toISOString();
     builderTabIds.set(builder.roleId!, builderId);
-    const screen = peekRecognisedScreen(ptySession, { kind: 'builder', scope: agentWorkspace });
+    const screen = servedScreen(ptySession, agentWorkspace, builderId, 'builder');
     if (screen !== null) screens.set(builder.roleId!, { screen, drawnAt: ptySession.lastDataAt });
   }
 

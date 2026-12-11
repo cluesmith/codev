@@ -1,0 +1,101 @@
+id: '2136'
+title: a-conversation-view-for-agent-
+protocol: spir
+phase: verified
+plan_phases:
+  - id: setting_and_wire
+    title: The setting, the wire types and the reporter's record field
+    status: complete
+  - id: record_reader
+    title: Reading the record through the allowlist
+    status: complete
+  - id: conversation_stream
+    title: The conversation stream and paging routes
+    status: complete
+  - id: live_card
+    title: The live card from Tower's screen mirror
+    status: complete
+  - id: page_model
+    title: The conversation's item model
+    status: complete
+  - id: page_drawing
+    title: 'Drawing the conversation: markdown, renderers, one column'
+    status: complete
+  - id: page_stream_and_switch
+    title: The setting, the switch and the stream in the dashboard
+    status: complete
+  - id: page_live_and_cards
+    title: The live card, the swap and the cards in the page
+    status: complete
+  - id: prefix_e2e_and_contract
+    title: End to end through the prefix, and the release contract check
+    status: complete
+current_plan_phase: null
+gates:
+  spec-approval:
+    status: approved
+    requested_at: '2026-12-09T02:37:07.190Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-09T03:23:45.900Z'
+  plan-approval:
+    status: approved
+    requested_at: '2026-12-09T03:56:24.645Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-09T04:24:41.677Z'
+  pr:
+    status: approved
+    requested_at: '2026-12-10T03:57:08.309Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-11T10:49:16.543Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-09T01:54:47.182Z'
+updated_at: '2026-12-11T11:05:16.326Z'
+context_refreshes:
+  - boundary: enter:plan
+    at: '2026-12-09T03:23:48.491Z'
+    acknowledged_at: '2026-12-09T03:24:52.367Z'
+  - boundary: plan-phase:record_reader
+    at: '2026-12-09T05:35:47.216Z'
+    acknowledged_at: '2026-12-09T05:35:54.062Z'
+  - boundary: plan-phase:conversation_stream
+    at: '2026-12-09T06:38:58.211Z'
+    acknowledged_at: '2026-12-09T06:39:55.297Z'
+  - boundary: plan-phase:live_card
+    at: '2026-12-09T07:45:34.331Z'
+    acknowledged_at: '2026-12-09T07:46:49.580Z'
+  - boundary: plan-phase:page_model
+    at: '2026-12-09T09:45:17.304Z'
+    acknowledged_at: '2026-12-09T09:47:08.389Z'
+  - boundary: plan-phase:page_drawing
+    at: '2026-12-09T10:35:49.940Z'
+    acknowledged_at: '2026-12-09T10:37:11.255Z'
+  - boundary: plan-phase:page_stream_and_switch
+    at: '2026-12-09T12:16:03.345Z'
+    acknowledged_at: '2026-12-09T12:18:17.682Z'
+  - boundary: plan-phase:page_live_and_cards
+    at: '2026-12-09T13:55:18.932Z'
+    acknowledged_at: '2026-12-09T13:56:16.279Z'
+  - boundary: plan-phase:prefix_e2e_and_contract
+    at: '2026-12-09T15:52:49.190Z'
+    acknowledged_at: '2026-12-09T15:54:24.298Z'
+  - boundary: enter:review
+    at: '2026-12-10T01:17:14.266Z'
+    acknowledged_at: '2026-12-10T01:18:24.081Z'
+force_advanced:
+  phase: page_drawing
+  iteration: 3
+  max_iterations: 3
+  rebuttal_file: 2136-page_drawing-iter3-rebuttals.md
+  at: '2026-12-09T12:16:00.607Z'
+pr_history:
+  - phase: review
+    pr_number: 2172
+    branch: builder/spir-2136
+    created_at: '2026-12-10T03:42:04.265Z'
+pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested

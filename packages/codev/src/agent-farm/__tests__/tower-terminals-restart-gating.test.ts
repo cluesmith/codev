@@ -194,3 +194,46 @@ describe('Issue #1338 — restartOnExit gated on restartOptions (consumer path)'
     });
   });
 });
+
+// Issue #2199: an adoption arms the #2164 repaint nudge because the caller says it is one, not
+// because a separate mirror seed happened to be passed. Both of tower-terminals' adoption paths
+// say so, even for an empty replay (a session that never drew).
+describe('Issue #2199 — every adoption of a running session arms the repaint nudge', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    shutdownTerminals();
+    getWorkspaceTerminals().clear();
+    __resetStartupReconcileSettledForTest();
+    mockDbPrepare.mockReturnValue({ run: mockDbRun, all: mockDbAll });
+    vi.spyOn(fs, 'existsSync').mockImplementation((p: fs.PathLike) => String(p) === WS);
+    mockBuildRestartOptions.mockReturnValue(LIVE_RESTART_OPTIONS);
+    initTerminals(makeDeps({ shellperManager: { reconnectSession: vi.fn(async () => makeReconnectClient()) } as any }));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    shutdownTerminals();
+    getWorkspaceTerminals().clear();
+  });
+
+  function row(id: string) {
+    return {
+      id, workspace_path: WS, type: 'architect', role_id: 'main', pid: 5000,
+      shellper_socket: `/var/run/shellper-${id}.sock`, shellper_pid: 6000, shellper_start_time: 1,
+      cwd: WS, created_at: '2026-01-01T00:00:00.000Z',
+    };
+  }
+
+  it.each([
+    ['the startup reconcile', 'arch-2199-rec', () => reconcileTerminalSessions()],
+    ['the on-the-fly reconnect', 'arch-2199-otf', () => getTerminalsForWorkspace(WS, 'http://example.test')],
+  ] as const)('%s', async (_path, id, adopt) => {
+    mockDbAll.mockReturnValue([row(id)]);
+    try {
+      await adopt();
+      expect(getTerminalManager().getSession(id)!.repaintNudgeArmed).toBe(true);
+    } finally {
+      fs.rmSync(path.join(os.homedir(), '.agent-farm', 'logs', `${id}.log`), { force: true });
+    }
+  });
+});

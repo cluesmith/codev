@@ -441,6 +441,20 @@ CREATE TABLE IF NOT EXISTS workspace_imports (
 `;
 
 /**
+ * Spec 2136 (R2.3): settings that belong to Tower's owner rather than to a workspace, one row per key.
+ * The conversation view's setting is the first (`conversation-view`, `on` or `off`); no row means the
+ * setting's default. Never mirrored into a workspace's `.codev/config.json` or `~/.codev/config.json`.
+ * Created by GLOBAL_SCHEMA and migration v28.
+ */
+export const OWNER_SETTINGS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS owner_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+`;
+
+/**
  * Global registry schema (global.db)
  * Stores terminal sessions and migrations across all workspaces
  */
@@ -506,6 +520,10 @@ CREATE TABLE IF NOT EXISTS cron_tasks (
 -- Issue #832 session_id). id is the architect's name ('main', siblings).
 -- imported_from (Spec 2104, migration v26): JSON {towerId, towerSlug, hostname, exportedAt}
 -- naming the Tower the row was imported from; NULL for a row that did not come by import.
+-- profile, harness, command (Spec 2178, migration v29): the architect's launch record, what
+-- every relaunch runs. profile is 'default', 'one-off' or a profile's name, and NULL for a row
+-- started before records (unrecorded); harness is NULL only for a default naming none; command
+-- is JSON, a string for a default and an array of words otherwise.
 CREATE TABLE IF NOT EXISTS architect (
   workspace_path TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -516,6 +534,9 @@ CREATE TABLE IF NOT EXISTS architect (
   terminal_id TEXT,
   session_id TEXT,
   imported_from TEXT,
+  profile TEXT,
+  harness TEXT,
+  command TEXT,
   PRIMARY KEY (workspace_path, id)
 );
 
@@ -595,4 +616,5 @@ ${MAILBOX_INDEXES}
 
 ${PEER_SCHEMA}
 ${OWNER_INPUT_BLOCKS_SCHEMA}
-${WORKSPACE_IMPORTS_SCHEMA}`;
+${WORKSPACE_IMPORTS_SCHEMA}
+${OWNER_SETTINGS_SCHEMA}`;

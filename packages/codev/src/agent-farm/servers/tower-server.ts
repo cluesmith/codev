@@ -66,6 +66,7 @@ import {
 } from './tower-websocket.js';
 import { handleRequest, deliverCronMessage, dropSharedBuilds, towerPeerReadSources } from './tower-routes.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
+import { startConversationLive, stopConversationView } from './conversation/tower.js';
 import { shutdownDelayedSends } from './delayed-send.js';
 import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
 import { harnessSnapshot, refreshTowerHarness, startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
@@ -234,6 +235,8 @@ async function gracefulShutdown(signal: string): Promise<void> {
   if (terminalPartialMonitorInterval) clearInterval(terminalPartialMonitorInterval);
   if (sessionLogSweepInterval) clearInterval(sessionLogSweepInterval);
   stopAgentLiveness();
+  // Spec 2136: end the conversation streams and stop their record readers.
+  stopConversationView();
   clearInterval(sseHeartbeatInterval);
   // Spec 2041: the harness checks' refresh timer.
   stopHarnessRefresher();
@@ -806,6 +809,10 @@ async function bootSequence(): Promise<void> {
     getKnownWorkspacePaths,
     adoptMachineScopeSessions: adoptMachineManagerSessions,
   });
+
+  // Spec 2136: the conversation view's live cards, listening for turn starts from now on (they do
+  // nothing while the view's setting is off).
+  startConversationLive(log);
 
   // Issue #1047 observability: periodically report terminal ring-buffer
   // partial sizes so a no-newline TUI stream (the freeze trigger) is visible

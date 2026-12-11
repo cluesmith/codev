@@ -88,6 +88,21 @@ describe('owner fallback (R7)', () => {
     expect(ghost.builders.map((b) => b.id)).toEqual(['aspir-7']);
   });
 
+  it('gives an architect that has yet to start a row saying what it waits for, neither stopped nor running (Spec 2178)', () => {
+    const words = 'held until codex is signed in, on profile codex';
+    const ws = only(tree([workspace('codev', {
+      architects: [architect('main')],
+      architectsNotStarted: [{ name: 'review', words }],
+      builders: [builder('air-1'), builder('aspir-7', { spawnedByArchitect: 'review' })],
+    })]));
+    expect(ws.architects.map((a) => [a.name, a.notStarted])).toEqual([['main', null], ['review', words]]);
+    const review = architectNamed(ws, 'review');
+    expect(review).toMatchObject({ running: false, status: null, hasTerminal: false, tabId: null });
+    expect(review.builders.map((b) => b.id)).toEqual(['aspir-7']);
+    // It is not counted among the workspace's running architects.
+    expect(ws.summary).toBe('1 architect · 2 builders');
+  });
+
   it('orders architect rows main first, then by name, "no architect" last', () => {
     const ws = only(tree([workspace('codev', {
       architects: [architect('review'), architect('main'), architect('ide')],
@@ -125,6 +140,11 @@ describe('state mapping (R8)', () => {
     const words = 'waiting at a Claude Code dialog: it asks which account this session continues under; a person must choose in its terminal';
     const atDialog = statusOf(served('needs-input', { since: ago(4 * MIN), source: 'tower', needsInput: { kind: 'dialog', summary: words } }), ago(4 * MIN));
     expect(atDialog).toMatchObject({ glyph: 'asking', word: 'Asking', ask: words, text: `Asking · ${words} · 4 min` });
+  });
+
+  it('words an agent in whose terminal no input box is found as that, and as no dialog (Issue #2214)', () => {
+    const none = statusOf(served('needs-input', { source: 'tower', needsInput: { kind: 'dialog', screen: 'no-input-box' } }), null);
+    expect(none.ask).toBe('no input box found in its terminal for a while; look there, and press Esc if a panel is open');
   });
 
   it('reads a stale working as idle', () => {

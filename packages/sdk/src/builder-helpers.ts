@@ -1,5 +1,8 @@
-import type { ArchitectState, NeedsInputDetail, OverviewBuilder, OverviewData, PeerNeedsInput, ServedAgentState } from '@cluesmith/codev-types';
-import { recognisedScreenWords } from './hold-verdict.js';
+import type { AgentLaunchFields, ArchitectState, NeedsInputDetail, OverviewBuilder, OverviewData, PeerNeedsInput, ServedAgentState } from '@cluesmith/codev-types';
+import { NO_INPUT_BOX_SCREEN, NO_INPUT_BOX_SUMMARY, noInputBoxScreenWords, recognisedScreenWords } from './hold-verdict.js';
+
+// For the workspace view, which imports only this module of the sdk.
+export { NO_INPUT_BOX_LABEL, NO_INPUT_BOX_WORDS } from './hold-verdict.js';
 
 /**
  * Threshold (ms) for treating a builder as "idle, likely waiting on input".
@@ -117,12 +120,13 @@ export function isIdleWaiting(b: OverviewBuilder, now: number = Date.now()): boo
 /**
  * Spec 1595: the phrase every surface shows for what a `needs-input` agent is waiting on, so the
  * extension and the dashboard word it identically: `at a permission prompt: <tool> <summary>`,
- * `asking a question`, a dialog's words (Issue #2146), or `needs input` when the detail is absent
- * or of another kind. The tool and summary are copied verbatim; callers render the result as plain
+ * `asking a question`, a dialog's words (Issue #2146), that no input box was found (Issue #2214), or
+ * `needs input` when the detail is absent or of another kind. The tool and summary are copied verbatim; callers render the result as plain
  * text, never as markup (SC19).
  */
 export function describeNeedsInput(detail: NeedsInputDetail | undefined): string {
   if (detail === undefined) { return 'needs input'; }
+  if (foundNoInputBox(detail)) { return NO_INPUT_BOX_SUMMARY; }
   // Issue #2146: Tower read a dialog on the agent's screen; its words are the summary.
   if (detail.kind === 'dialog') { return detail.summary || 'waiting at a dialog in its terminal'; }
   if (detail.kind === 'question') { return 'asking a question'; }
@@ -130,6 +134,15 @@ export function describeNeedsInput(detail: NeedsInputDetail | undefined): string
   const subject = [detail.tool, detail.summary].filter((part): part is string => !!part).join(' ');
   if (subject === '') { return 'at a permission prompt'; }
   return `at a permission prompt: ${subject}`;
+}
+
+/**
+ * Issue #2214: whether a detail says that Tower has found no input box in the agent's terminal for a
+ * while. It is of the `dialog` kind, because an older Tower refuses a read carrying a kind it does
+ * not know, but it may be no dialog at all, so a surface that names the wait asks this first.
+ */
+export function foundNoInputBox(detail: NeedsInputDetail | undefined): boolean {
+  return detail?.kind === 'dialog' && detail.screen === NO_INPUT_BOX_SCREEN;
 }
 
 /** Issue #2191: what a reader says for an agent at a screen whose id it does not know. */
@@ -146,17 +159,47 @@ export const NEEDS_A_PERSON = 'needs a person';
  */
 export function describePeerNeedsInput(needsInput: PeerNeedsInput | undefined): string {
   if (needsInput === undefined) return NEEDS_A_PERSON;
-  if (needsInput.kind === 'dialog') { return recognisedScreenWords(needsInput.screen) ?? NEEDS_A_PERSON; }
+  if (needsInput.kind === 'dialog') {
+    return recognisedScreenWords(needsInput.screen) ?? noInputBoxScreenWords(needsInput.screen) ?? NEEDS_A_PERSON;
+  }
   return describeNeedsInput({ kind: needsInput.kind });
 }
 
 /**
- * Issue #2146: whether Tower reads the agent at a dialog only a person answers (a served
- * `needs-input` whose detail is Tower's `dialog`). Such an agent is stopped whatever its porch gate
- * says, so surfaces show the dialog even beside a gate.
+ * Issue #2146: whether Tower reads the agent at a dialog only a person answers, or (Issue #2214) has
+ * found no input box in its terminal for a while: a served `needs-input` whose detail is Tower's
+ * `dialog`. Such an agent is stopped whatever its porch gate says, so surfaces show it even beside a
+ * gate. To name which, see {@link foundNoInputBox}.
  */
 export function isAtDialog(agent: { agentState?: ServedAgentState | null }): boolean {
   return agent.agentState?.state === 'needs-input' && agent.agentState.needsInput?.kind === 'dialog';
+}
+
+/**
+ * Spec 2178 (R7): how every surface (`afx status`, VS Code, the web dashboard) shows what an agent
+ * was started on. `name` is what a row shows; `full` is what a tooltip and `afx status` show.
+ */
+export interface LaunchLabel {
+  /** `recorded` for a record, `unrecorded` for an older agent (R6), `unreadable` for a record that could not be read. */
+  kind: 'recorded' | 'unrecorded' | 'unreadable';
+  /** The profile's name, `unrecorded`, or `unreadable`. */
+  name: string;
+  /** `<profile> · <harness>` (`(none named)` for a `default` naming none), `unrecorded`, or why it could not be read. */
+  full: string;
+}
+
+/**
+ * An agent's {@link LaunchLabel}, from the launch fields Tower serves with it. Null when they are
+ * absent (a Tower that predates them), so a surface shows nothing it did not show before. An
+ * unreadable record is said to be one, never shown as unrecorded.
+ */
+export function launchLabel(agent: AgentLaunchFields): LaunchLabel | null {
+  if (typeof agent.launchUnreadable === 'string') {
+    return { kind: 'unreadable', name: 'unreadable', full: `launch record unreadable: ${agent.launchUnreadable}` };
+  }
+  if (agent.profile === undefined) return null;
+  if (agent.profile === null) return { kind: 'unrecorded', name: 'unrecorded', full: 'unrecorded' };
+  return { kind: 'recorded', name: agent.profile, full: `${agent.profile} · ${agent.harness ?? '(none named)'}` };
 }
 
 /** The classifier states that mean "the human's move". */

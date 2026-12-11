@@ -18,7 +18,6 @@ import { spawn as cpSpawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { execFile } from 'node:child_process';
 import { defaultSessionOptions } from './index.js';
 import { sanitizeAgentEnv, withPtyTerminalType } from '../lib/agent-env.js';
 import type { Readable } from 'node:stream';
@@ -44,9 +43,8 @@ import { killSessionTree, waitForTreeExit, TreeTableUnreadableError, type TreeSn
 import { getTowerJobHelper, sessionJobName, type JobAssignOutcome, type WindowsJobHelper } from '../lib/platform/windows/job-objects.js';
 import { listProcessCensus } from '../agent-farm/servers/process-census.js';
 import { WINDOWS_CENSUS_TIMEOUT_MS } from '../lib/platform/windows/process-census.js';
-import { SHELLPER_MARKER, isShellperInScope } from './shellper-cmdline.js';
+import { isShellperInScope, isUnreadShellperInScope, shellperConfigOf, shellperSocketPath } from './shellper-cmdline.js';
 import { readJsonStringField } from './shellper-config-field.js';
-import { unquoteWindowsCommandLine } from '../lib/platform/windows/command-line.js';
 import { isDeliberateExit, type ExitMessage } from './shellper-protocol.js';
 import { DEFER_PTY_DEADLINE_MS } from './shellper-process.js';
 
@@ -103,7 +101,8 @@ export interface CrashLoopFallback {
  * respawning the retired command.
  */
 export interface FreshLaunch {
-  next: () => { args: string[]; env?: Record<string, string> } | { stop: true } | null;
+  /** `reason`, when given, is what the pane is told instead of the retired-harness words. */
+  next: () => { args: string[]; env?: Record<string, string> } | { stop: true; reason?: string } | null;
 }
 
 /**
@@ -116,10 +115,13 @@ export interface FreshLaunch {
  * known only at exit time, so the caller decides then. This layer stays
  * agnostic of what the args mean.
  *
- * Returning null means "relaunch with the args as they stand".
+ * Returning null means "relaunch with the args as they stand". Returning
+ * `{ stop: true, reason }` means "do NOT relaunch — end the session instead"
+ * (Spec 2178: the agent's recorded harness can no longer run, and running its
+ * command on another harness would be the fail-open case #1338 closed).
  */
 export interface CrashRelaunch {
-  next: () => { args: string[]; env?: Record<string, string> } | null;
+  next: () => { args: string[]; env?: Record<string, string> } | { stop: true; reason: string } | null;
   /**
    * Spec 2104 S1 (#2102): asked on a failing exit that will relaunch, after `next`. A function
    * returned holds the relaunch back: nothing is scheduled, `session-relaunch-held` is emitted with
@@ -1216,48 +1218,36 @@ export class SessionManager extends EventEmitter {
   /**
    * Find shellper-main.js processes belonging to THIS Tower instance.
    *
-   * Uses `ps -ww -eo pid,args` and filters for lines containing both
-   * "shellper-main.js" and this instance's socketDir. Returns PID and
-   * socketPath (extracted from the JSON config argument) for each match.
+   * Reads the census (its argv table, then what each process runs) and keeps the shellpers (by what they run, #2201) whose socket is in
+   * this instance's socketDir. Returns PID and socketPath (from the config
+   * argument) for each match. A process with a shellper's line whose program
+   * could not be read is named in the log and left alone.
    *
    * The socketPath is used by killOrphanedShellpers() to probe the socket
    * before killing — if the socket is responsive, the process is spared.
    *
-   * Bugfix #1685: `ps` can hang on a flooded/wedged process table, so it is
-   * bounded by `timeoutMs` (execFile kills the child on overrun); a timed-out or
-   * failed scan resolves to `[]` and is non-fatal.
+   * Bugfix #1685: `ps` can hang on a flooded/wedged process table, so each
+   * read is bounded by `timeoutMs` (execFile kills the child on overrun); a
+   * timed-out or failed scan resolves to `[]` and is non-fatal.
    */
   private findShellperProcesses(timeoutMs = ORPHAN_SWEEP_TIMEOUT_MS): Promise<Array<{ pid: number; socketPath?: string; creationTime?: number; jobName?: string }>> {
     if (isWindows()) return this.findWindowsShellperProcesses();
-    return new Promise((resolve) => {
-      // -ww prevents arg truncation on macOS/Linux. `timeout: 0` disables the
-      // execFile timeout, so floor it at 1ms to keep the bound meaningful.
-      // windows-console: posix-only (Windows returned above)
-      execFile('ps', ['-ww', '-eo', 'pid,args'], { timeout: Math.max(1, timeoutMs) }, (err, stdout) => {
-        if (err || !stdout.trim()) {
-          resolve([]);
-          return;
+    // `timeout: 0` disables execFile's timeout, so floor it at 1ms to keep the bound meaningful.
+    return processes().strictCensus(Math.max(1, timeoutMs)).then((census) => {
+      const results: Array<{ pid: number; socketPath?: string }> = [];
+      // A shellper of this instance by what the process runs, with its socket directly in this
+      // socketDir (`/run` never matches `/run2`). A process whose command line only mentions the
+      // script or the directory is not one, nor is one that does not run node (#2201).
+      for (const entry of census) {
+        if (isUnreadShellperInScope(entry, this.config.socketDir)) {
+          this.log(`Orphan scan: pid ${entry.pid} has a shellper's command line but what it runs could not be read; left running`);
+          continue;
         }
-        const results: Array<{ pid: number; socketPath?: string }> = [];
-        // Use socketDir + separator to prevent prefix overlaps (e.g. /run matching /run2)
-        let scopeMarker = this.config.socketDir;
-        if (!scopeMarker.endsWith(path.sep)) {
-          scopeMarker += path.sep;
-        }
-        for (const line of stdout.trim().split('\n')) {
-          if (line.includes('shellper-main.js') && line.includes(scopeMarker)) {
-            const pid = parseInt(line.trim(), 10);
-            if (!isNaN(pid) && pid > 0) {
-              // Extract socketPath from the JSON config argument visible in ps output.
-              // shellper-main.js receives JSON as argv[2]: {"socketPath":"/path/to/sock",...}
-              const socketMatch = line.match(/"socketPath"\s*:\s*"([^"]+)"/);
-              results.push({ pid, socketPath: socketMatch?.[1] });
-            }
-          }
-        }
-        resolve(results);
-      });
-    });
+        if (!isShellperInScope(entry, this.config.socketDir)) continue;
+        results.push({ pid: entry.pid, socketPath: shellperSocketPath(entry) ?? undefined });
+      }
+      return results;
+    }, () => []);
   }
 
   /**
@@ -1270,9 +1260,8 @@ export class SessionManager extends EventEmitter {
   private async findWindowsShellperProcesses(): Promise<Array<{ pid: number; socketPath?: string; creationTime?: number; jobName?: string }>> {
     const results: Array<{ pid: number; socketPath?: string; creationTime?: number; jobName?: string }> = [];
     for (const entry of await listProcessCensus()) {
-      if (!entry.cmdline.includes(SHELLPER_MARKER)) continue;
-      if (!isShellperInScope(entry.cmdline, this.config.socketDir)) continue;
-      const config = unquoteWindowsCommandLine(entry.cmdline);
+      const config = shellperConfigOf(entry, true);
+      if (config === null || !isShellperInScope(entry, this.config.socketDir)) continue;
       const socketPath = readJsonStringField(config, 'socketPath');
       const shellperSessionId = readJsonStringField(config, 'sessionId');
       const found: { pid: number; socketPath?: string; creationTime?: number; jobName?: string } = {
@@ -1576,9 +1565,9 @@ export class SessionManager extends EventEmitter {
           // binary, so rerunning it would be fail-open. Fail closed: do not respawn.
           // End the session and surface the reason in the pane (session-gave-up →
           // PtySession.notice), the same visible-teardown UX as the fast-exit valve.
-          const reason =
-            `Not relaunching '${session.options.command}' after a clean exit: its harness has been ` +
-            `retired. Reconfigure the architect to a supported harness and respawn.`;
+          const reason = fresh.reason ??
+            (`Not relaunching '${session.options.command}' after a clean exit: its harness has been ` +
+            `retired. Reconfigure the architect to a supported harness and respawn.`);
           this.log(`Session ${sessionId} not rerun (harness retired): ${reason}`);
           this.emit('session-gave-up', sessionId, reason);
           this.removeDeadSession(sessionId);
@@ -1612,7 +1601,15 @@ export class SessionManager extends EventEmitter {
       // same exit replaces them, and not on the exit that gives up below, which
       // relaunches nothing.
       if (session.restartCount < (session.options.maxRestarts ?? 50)) {
-        this.applyCrashRelaunch(session, sessionId);
+        const stopped = this.applyCrashRelaunch(session, sessionId);
+        if (stopped !== null) {
+          // Spec 2178: the caller says this session cannot be relaunched (its recorded
+          // harness is gone). End it with the reason in the pane, as the clean-exit stop does.
+          this.log(`Session ${sessionId} not relaunched after a failing exit: ${stopped}`);
+          this.emit('session-gave-up', sessionId, stopped);
+          this.removeDeadSession(sessionId);
+          return;
+        }
       }
 
       // Issue #1149: a fast-failing process (e.g. an unresumable `--resume`
@@ -1728,21 +1725,24 @@ export class SessionManager extends EventEmitter {
    * Issue #2066: swap the session's launch options to what the caller's
    * `crashRelaunch` returns for this failing exit; null keeps them. A throw is
    * logged and keeps them too: it runs inside the exit handler, where an
-   * escaped error would skip the respawn altogether.
+   * escaped error would skip the respawn altogether. Returns the reason when
+   * the caller says not to relaunch at all (Spec 2178), else null.
    */
-  private applyCrashRelaunch(session: ManagedSession, sessionId: string): void {
+  private applyCrashRelaunch(session: ManagedSession, sessionId: string): string | null {
     const relaunch = session.options.crashRelaunch;
-    if (!relaunch) return;
+    if (!relaunch) return null;
     let next: ReturnType<CrashRelaunch['next']>;
     try {
       next = relaunch.next();
     } catch (err) {
       this.log(`Session ${sessionId} crash relaunch failed: ${(err as Error).message}; relaunching with the current args`);
-      return;
+      return null;
     }
-    if (!next) return;
+    if (!next) return null;
+    if ('stop' in next) return next.reason;
     session.options.args = next.args;
     if (next.env) session.options.env = next.env;
+    return null;
   }
 
   /**

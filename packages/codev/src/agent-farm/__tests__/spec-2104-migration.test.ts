@@ -97,8 +97,8 @@ afterEach(() => {
 });
 
 describe('Spec 2104 — migration v26 (workspace_imports, imported_from)', () => {
-  it('is not the newest step: v27 (Spec 2125) follows it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(27);
+  it('is not the newest step: v27 (Spec 2125), v28 (Spec 2136) and v29 (Spec 2178) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(29);
   });
 
   it('walks a v25 database to v26, adding the table and the columns and keeping every row', () => {
@@ -129,7 +129,8 @@ describe('Spec 2104 — migration v26 (workspace_imports, imported_from)', () =>
         'workspace_path', 'source', 'exported_at', 'imported_at', 'archive_sha256',
         'conversation_folders', 'trust_offer', 'trust_answered_at', 'cutover_at',
       ]);
-      expect(columnNames(fresh, 'architect').at(-1)).toBe('imported_from');
+      // v29 (Spec 2178) adds the launch record after it.
+      expect(columnNames(fresh, 'architect').at(-4)).toBe('imported_from');
       expect(columnNames(fresh, 'builders').at(-1)).toBe('imported_from');
     } finally {
       fresh.close();

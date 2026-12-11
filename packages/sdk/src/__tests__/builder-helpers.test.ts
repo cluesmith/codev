@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import type { ArchitectState, OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
+import type { ArchitectState, NeedsInputDetail, OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
 import {
   agentAttentionState,
   architectAttentionState,
@@ -14,11 +14,15 @@ import {
   describeNeedsInput,
   describePeerNeedsInput,
   NEEDS_A_PERSON,
+  NO_INPUT_BOX_LABEL,
+  foundNoInputBox,
   formatAge,
   isAtDialog,
   isIdleWaiting,
   IDLE_WAITING_THRESHOLD_MS,
+  launchLabel,
 } from '../builder-helpers.js';
+import { NO_INPUT_BOX_SCREEN, NO_INPUT_BOX_SUMMARY } from '../hold-verdict.js';
 import type { AttentionSummary } from '../builder-helpers.js';
 
 const NOW = Date.parse('2026-08-25T12:00:00Z');
@@ -651,6 +655,26 @@ describe('isAtDialog (Issue #2146)', () => {
   });
 });
 
+describe('an agent in whose terminal Tower finds no input box (Issue #2214)', () => {
+  const detail: NeedsInputDetail = { kind: 'dialog', screen: NO_INPUT_BOX_SCREEN };
+
+  it('is told apart from a dialog, and is named as no dialog, with or without its summary', () => {
+    expect(foundNoInputBox(detail)).toBe(true);
+    expect(foundNoInputBox({ kind: 'dialog', screen: 'dialog:account' })).toBe(false);
+    expect(foundNoInputBox({ kind: 'dialog' })).toBe(false);
+    expect(foundNoInputBox(undefined)).toBe(false);
+    expect(describeNeedsInput(detail)).toBe(NO_INPUT_BOX_SUMMARY);
+    expect(describeNeedsInput({ ...detail, summary: NO_INPUT_BOX_SUMMARY })).toBe(NO_INPUT_BOX_SUMMARY);
+    expect(`${NO_INPUT_BOX_LABEL} ${NO_INPUT_BOX_SUMMARY}`).not.toMatch(/dialog/);
+  });
+
+  it('is shown beside a porch gate, as a dialog is', () => {
+    const since = '2026-12-09T19:03:00.000Z';
+    const agentState: ServedAgentState = { state: 'needs-input', since, source: 'tower', alive: true, activity: null, activityAt: since, backgroundWork: false, needsInput: detail };
+    expect(isAtDialog({ agentState })).toBe(true);
+  });
+});
+
 describe('describePeerNeedsInput (Issue #2191): the reader words what a read carries as identifiers', () => {
   it("words a recognised screen's id as Tower words it locally", () => {
     expect(describePeerNeedsInput({ kind: 'dialog', screen: 'dialog:account' })).toBe(
@@ -671,5 +695,37 @@ describe('describePeerNeedsInput (Issue #2191): the reader words what a read car
     expect(describePeerNeedsInput({ kind: 'permission', screen: null })).toBe('at a permission prompt');
     expect(describePeerNeedsInput({ kind: 'question', screen: null })).toBe('asking a question');
     expect(describePeerNeedsInput({ kind: 'other', screen: null })).toBe('needs input');
+  });
+});
+
+describe('launchLabel (Spec 2178 R7)', () => {
+  it('names a profile, and the profile with its harness in full', () => {
+    expect(launchLabel({ profile: 'codex', harness: 'codex', launchUnreadable: null }))
+      .toEqual({ kind: 'recorded', name: 'codex', full: 'codex · codex' });
+    expect(launchLabel({ profile: 'one-off', harness: 'agy' }))
+      .toEqual({ kind: 'recorded', name: 'one-off', full: 'one-off · agy' });
+  });
+
+  it('says (none named) for a default whose command names no harness', () => {
+    expect(launchLabel({ profile: 'default', harness: 'claude' })?.full).toBe('default · claude');
+    expect(launchLabel({ profile: 'default', harness: null })?.full).toBe('default · (none named)');
+  });
+
+  it('calls an agent with no record unrecorded', () => {
+    expect(launchLabel({ profile: null, harness: null, launchUnreadable: null }))
+      .toEqual({ kind: 'unrecorded', name: 'unrecorded', full: 'unrecorded' });
+  });
+
+  it('says a record that could not be read is unreadable, never unrecorded', () => {
+    const label = launchLabel({ profile: null, harness: null, launchUnreadable: '/w/.builder-launch.json: not JSON' });
+    expect(label).toEqual({
+      kind: 'unreadable',
+      name: 'unreadable',
+      full: 'launch record unreadable: /w/.builder-launch.json: not JSON',
+    });
+  });
+
+  it('is null for an agent served by a Tower that predates the fields', () => {
+    expect(launchLabel({})).toBeNull();
   });
 });

@@ -75,6 +75,20 @@ gh run list --workflow windows.yml --limit 1
 
 **Stop if**: Any Windows job failed. Fix issues before proceeding.
 
+**Check the conversation view against Claude Code (Spec 2136).** The view reads Claude Code's records and screen, which change with its releases. Run the contract check with the Claude Code installed on the release machine. It runs a few `haiku` turns on a scratch Tower (its own HOME, state, sockets and port, never 4100) and prints pass or fail per item. It runs the build (the reader and the Tower), so build the commit being released first; without a build, or with one older than the checkout, it stops with a line saying so:
+
+```bash
+pnpm install                 # at the repo root: a fresh checkout has no node_modules
+cd packages/codev
+pnpm build                   # builds the packages it depends on, then codev
+claude --version
+pnpm claude-contract-check
+```
+
+Keep the `contract-report.md` it writes with the release's evidence. When every item passes, the script adds the version to `src/agent-farm/servers/conversation/claude-contract-versions.ts` (unless it is there already): commit that change with the release, and the view's "Not yet checked against Claude Code <version>" note goes away for that version.
+
+**Stop if**: Any item failed. The view would misread that Claude Code version: fix the reader (or the check, if Claude Code changed on purpose) before proceeding.
+
 ### 4. Update Version and Tag
 
 **Normal releases — use lockstep bump.** Run `pnpm bump-version` from the repo root to set every version-aligned package (`@cluesmith/codev`, `@cluesmith/codev-core`, `@cluesmith/codev-sdk`, `@cluesmith/codev-types`, `@cluesmith/codev-artifact-canvas`, the VS Code extension, and the Stream Deck plugin) to the same version in one shot. This keeps every workspace package on the same version, preventing the class of drift bug where a release ships pointing at outdated internal dependencies and end users hit runtime API mismatches. (`@cluesmith/codev-artifact-canvas` is version-aligned for consistency but is consumed by hosts via `workspace:*` and bundled by them — **not independently npm-published in v1** per spec-945, so it appears in the bump/commit steps below but not in the `pnpm publish` step.)

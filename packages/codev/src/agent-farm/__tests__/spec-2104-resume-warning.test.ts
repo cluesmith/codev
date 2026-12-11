@@ -28,12 +28,16 @@ vi.mock('../db/index.js', () => {
   return { getDb: db, getGlobalDb: db, closeDb: () => {}, closeGlobalDb: () => {} };
 });
 
-// A conversation to resume, so the resume does not need the forge (#2101).
-vi.mock('../utils/index.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../utils/index.js')>();
+// A conversation to resume, so the resume does not need the forge (#2101). A resume's harness is
+// resolved from the worktree's launch record (Spec 2178) through `resolveHarness`, so the fake sits there.
+vi.mock('../utils/harness.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/harness.js')>();
   return {
     ...actual,
-    getBuilderHarness: () => ({ buildResume: () => ({ sessionId: '21040000-0000-4000-8000-000000000009', args: [], scriptFragment: '--resume 2104' }) }),
+    resolveHarness: (...args: Parameters<typeof actual.resolveHarness>) => ({
+      ...actual.resolveHarness(...args),
+      buildResume: () => ({ sessionId: '21040000-0000-4000-8000-000000000009', args: [], scriptFragment: '--resume 2104' }),
+    }),
   };
 });
 

@@ -107,6 +107,22 @@ describe('useTabs — architect tabs (Spec 761)', () => {
     expect(archTabs.map(t => t.closable)).toEqual([false, true, true]);
   });
 
+  it('reads the recorded harness for the profile label and the running one for the conversation view (Spec 2178, Spec 2136)', () => {
+    const state = makeState({
+      architects: [
+        // A custom harness Tower cannot identify, and a default naming none that runs Claude Code.
+        { ...archEntry('main'), profile: 'bot', launchHarness: 'my-harness', harness: null },
+        { ...archEntry('review'), profile: 'default', launchHarness: null, harness: 'claude' },
+      ],
+    });
+    const { result } = renderHook(() => useTabs(state));
+    const archTabs = result.current.tabs.filter((t) => t.type === 'architect');
+    expect(archTabs.map((t) => [t.launch?.full, t.harness])).toEqual([
+      ['bot · my-harness', null],
+      ['default · (none named)', 'claude'],
+    ]);
+  });
+
   it('falls back to label "Architect" when state.architect (scalar shim) provides only one architect (Spec 786 #764)', () => {
     // The N=1 detection counts the resolved `architects` array length, so the
     // scalar-shim fallback at N=1 still triggers the 'Architect' label.

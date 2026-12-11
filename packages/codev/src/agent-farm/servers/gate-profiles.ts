@@ -49,7 +49,9 @@ const COMPOSER_MARKER = /^[❯›]/;
  * to liveness telemetry (mailbox-delivery `recordStreak`), but broaden this list ONLY
  * from a real capture — a too-loose pattern that matches draft content is a false-clean.
  */
-const REGION_END_PATTERNS = [/^[─━╌┄]{5,}/, /^\s{2,}(gpt|high:|~\/)/];
+/** The composer's rule, the first of {@link REGION_END_PATTERNS}; the live card's contract names it (Spec 2136). */
+export const COMPOSER_RULE_PATTERN = /^[─━╌┄]{5,}/;
+const REGION_END_PATTERNS = [COMPOSER_RULE_PATTERN, /^\s{2,}(gpt|high:|~\/)/];
 
 /**
  * claude's composer marker: the `❯`/`›` family, OR the bare ASCII `>` claude draws in its place
@@ -278,6 +280,11 @@ export interface AgentProfileSources {
   /** The running command — authoritative (PIR #1475). */
   command: string;
   args?: string[];
+  /**
+   * Spec 2178 (R5): the harness the agent's launch record names, or null (no record, or one whose
+   * command names no harness). Read only when the running command identifies no harness.
+   */
+  recordedHarness?: () => string | null;
   /** The harness the agent's launch script (`.builder-start.sh`) runs, or null. */
   scriptHarness: () => string | null;
   /** The harness the owner's config names for this kind of agent, or null. */
@@ -285,9 +292,12 @@ export interface AgentProfileSources {
 }
 
 /**
- * The classifier profile for an agent: its running command, then the harness its launch script
- * runs, then — only when neither identifies a harness — the harness the owner's config names
- * for that kind of agent (Issue #2083). That last tier is what an agent started through a
+ * The classifier profile for an agent: its running command, then the harness its launch record
+ * names (Spec 2178), then the harness its launch script runs, then — only when none of those
+ * identifies a harness — the harness the owner's config names for that kind of agent (Issue #2083).
+ * The record comes after the running command, and after the guard below, so a command that names
+ * a harness with no screen profile (opencode) is never overridden by a record (PIR #1475); and
+ * before config, which no longer says what a recorded agent runs. That last tier is what an agent started through a
  * wrapper script (`./start-agent.sh claude`) resolves by: the launch side already trusts the
  * same setting. A command that names a harness, with or without a profile, is never overridden
  * by the launch script or by config (PIR #1475: the running command is authoritative). A wrong
@@ -298,6 +308,8 @@ export function resolveAgentProfile(sources: AgentProfileSources): GateProfile |
   const direct = resolveProfile({ command: sources.command, args: sources.args });
   if (direct) return direct;
   if (detectHarnessFromCommand(sources.command)) return null;
+  const recorded = sources.recordedHarness?.() ?? null;
+  if (recorded) return resolveProfile({ command: recorded });
   const scripted = sources.scriptHarness();
   if (scripted) return resolveProfile({ command: scripted });
   const configured = sources.configuredHarness();
@@ -328,10 +340,14 @@ export function heldMailNotice(
   // The launch script is a file read: read it once for both questions.
   let script: string | null | undefined;
   const scriptHarness = (): string | null => (script === undefined ? (script = sources.scriptHarness()) : script);
-  const once = { ...sources, scriptHarness };
+  // The launch record is a database read: read it once for both questions too.
+  let recorded: string | null | undefined;
+  const recordedHarness = (): string | null =>
+    (recorded === undefined ? (recorded = sources.recordedHarness?.() ?? null) : recorded);
+  const once = { ...sources, recordedHarness, scriptHarness };
   if (resolveAgentProfile(once)) return null;
   const held = `Messages to ${who} will be held (no-profile)`;
-  const identified = detectHarnessFromCommand(sources.command) ?? scriptHarness();
+  const identified = detectHarnessFromCommand(sources.command) ?? recordedHarness() ?? scriptHarness();
   if (identified) {
     return `${held}: Tower has no screen profile for ${identified} (only ${PROFILED_HARNESSES}), ` +
       "so it cannot tell when its prompt is ready. No setting changes that; 'afx inbox' lists the held messages.";

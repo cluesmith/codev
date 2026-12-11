@@ -20,7 +20,31 @@ export const MAX_REQUEST_BODY_BYTES = 1_048_576;
 
 // --- Dashboard State (GET /workspace/:path/api/state) ---
 
-export interface ArchitectState {
+/**
+ * Spec 2178 (R7): what an agent was started on, as Tower serves it with each architect and builder.
+ * Only the profile's name and its harness, never its command (R9).
+ *
+ * | Agent | `profile` | `harness` | `launchUnreadable` |
+ * |---|---|---|---|
+ * | Unrecorded (an older row or worktree, R6) | null | null | absent or null |
+ * | `default` naming a harness | `default` | its name | absent or null |
+ * | `default` naming none | `default` | null | absent or null |
+ * | A profile or a one-off | its name, or `one-off` | its name | absent or null |
+ * | A record that could not be read | null | null | why |
+ *
+ * All three absent: a Tower that predates them. A reader tells an unreadable record from an
+ * unrecorded agent by `launchUnreadable`, never by `profile` alone.
+ */
+export interface AgentLaunchFields {
+  /** The profile it was started on: `default`, `one-off` or a profile's name; null when unrecorded or unreadable. */
+  profile?: string | null;
+  /** The harness that drives it; null when unrecorded or unreadable, or for a `default` whose command names none. */
+  harness?: string | null;
+  /** Why its launch record could not be read; absent or null when it was read (or there is none). */
+  launchUnreadable?: string | null;
+}
+
+export interface ArchitectState extends AgentLaunchFields {
   /**
    * The architect's stable name (Spec 755). For single-architect workspaces this is
    * `'main'`. For sibling-architect workspaces, additional architects are
@@ -43,6 +67,21 @@ export interface ArchitectState {
    * `OverviewBuilder.lastDataAt`'s `null`.
    */
   lastDataAt?: string | null;
+  /**
+   * Spec 2136 (R2.1): the harness Tower identifies this agent as running (`claude`, `codex` or
+   * `agy`; `null` when it identifies none or cannot identify it now), by the mailbox's own
+   * identification. Served whether the conversation view's setting is on or off (R2.4: with it off,
+   * "Turn on" is offered only on Claude Code tabs).
+   *
+   * That is `/api/state`'s. On the overview's architects it is `AgentLaunchFields.harness`, the one
+   * the launch record names (Spec 2178, R7).
+   */
+  harness?: string | null;
+  /**
+   * Spec 2178 (R7): the harness the launch record names, on `/api/state` only, where `harness` is the
+   * identified one. The two differ for a custom harness, which Tower cannot identify.
+   */
+  launchHarness?: string | null;
 }
 
 export interface Builder {
@@ -66,6 +105,8 @@ export interface Builder {
    * users which builders are affected before they confirm the removal.
    */
   spawnedByArchitect?: string | null;
+  /** Spec 2136 (R2.1): as `ArchitectState.harness`. */
+  harness?: string | null;
 }
 
 export interface UtilTerminal {
@@ -153,7 +194,8 @@ export interface SessionProcessNotEnded {
 
 // --- Terminal Entry (returned by tower routes) ---
 
-export interface TerminalEntry {
+/** Spec 2178 (R7): an `architect` entry also carries its launch fields (`AgentLaunchFields`). */
+export interface TerminalEntry extends AgentLaunchFields {
   type: 'architect' | 'builder' | 'shell' | 'file';
   id: string;
   label: string;
@@ -196,7 +238,8 @@ export interface PlanPhase {
   status: string;
 }
 
-export interface OverviewBuilder {
+/** Spec 2178 (R7): each builder carries its launch fields (`AgentLaunchFields`), read from its worktree. */
+export interface OverviewBuilder extends AgentLaunchFields {
   id: string;
   issueId: string | null;
   issueTitle: string | null;
@@ -389,6 +432,17 @@ export interface OverviewRecentlyClosed {
   reviewPath?: string;
 }
 
+/**
+ * Spec 2178: an architect on record that is not running because it has yet to start on the launch
+ * it was given: it is held until its harness signs in, or waits for `afx workspace start`.
+ */
+export interface ArchitectNotStarted {
+  /** The architect's name (`main`, `review`, …). */
+  name: string;
+  /** For a person: `held until codex is signed in, on profile codex`. */
+  words: string;
+}
+
 /** The shape of a workspace's issue ids: bare numbers, or tracker keys like `ENG-123`. */
 export type IssueIdKind = 'number' | 'key';
 
@@ -409,6 +463,8 @@ export interface OverviewData {
    * the overview cache without a second fetch.
    */
   architects: ArchitectState[];
+  /** Spec 2178: its architects that have yet to start, none of them in `architects`. Absent when there are none. */
+  architectsNotStarted?: ArchitectNotStarted[];
   /**
    * Spec 1313: count of currently-*held* mailbox rows across this workspace (all
    * recipient agents — builders and architects). Drives the dashboard/VSCode
@@ -917,6 +973,8 @@ export interface AddressBookAgent {
   address: string | null;
   /** Does it have a live terminal now? Mail to one that does not is held for it. */
   live: boolean;
+  /** Spec 2178: for an architect that has yet to start, what it waits for (`ArchitectNotStarted.words`). */
+  notStarted?: string;
   /**
    * Does `afx send <address>`, run by this caller now, reach this agent? Tower answers by
    * resolving the address as the caller, the way the send route does. Always `false` when
@@ -1708,6 +1766,46 @@ export interface TowerVersionInfo {
   startedAt: string;
 }
 
+// --- Launch profiles (Spec 2178) ---
+
+/**
+ * One entry of `afx profiles --json`: what a workspace can start a builder or an architect on.
+ * `default` (the workspace's `shell.*` command) comes first, once per role; then each profile.
+ */
+export interface LaunchProfileListing {
+  /** The profile's name, or `default`. */
+  name: string;
+  /** The roles it can start. */
+  for: Array<'builder' | 'architect'>;
+  /** The harness it names; null for a `default` whose command names none. */
+  harness: string | null;
+  /** `person` when starting on it needs `--a-human-explicitly-approved-this`. */
+  choose: 'anyone' | 'person';
+  /** The config file it came from; for `default`, the `shell.*` settings and their files. */
+  definedIn: string;
+  /** Whether a start on it would pass Codev's checks here (on this CLI's PATH). */
+  startsHere: boolean;
+  /** The refusal when it would not start; for `default`, a held-mail notice it would print, else null. */
+  why: string | null;
+}
+
+/**
+ * What a start asks Tower to run an architect on (Spec 2178 R2): a profile by name (`default` for
+ * the workspace's `shell.*` command), or a one-off command with the harness that drives it. Sent as
+ * `launch` to `POST /api/workspaces/:path/architects` and as `mainLaunch` to `POST
+ * /api/workspaces/:path/activate`. Tower checks it (R3, R4) before anything is created.
+ */
+export interface LaunchChoiceRequest {
+  /** A profile's name, or `default`. Not with `command`. */
+  profile?: string;
+  /** A one-off's program and its arguments, as argv. Needs `harness`. */
+  command?: string[];
+  /** The harness that drives a one-off. Only with `command`. */
+  harness?: string;
+  /** R3: `--a-human-explicitly-approved-this` was given (a person named this choice). */
+  approved?: boolean;
+}
+
 // --- Tower liveness (GET /health/live) ---
 
 /** The route CLI commands probe to tell a busy Tower from one that is not running (#1977). */
@@ -1783,6 +1881,12 @@ export interface HeldAgentReason {
    * Manager's mail, which is machine scope.
    */
   agentKind?: 'architect' | 'builder' | 'machine-manager' | null;
+  /**
+   * Issue #2214: true when Tower has found no input box on the recipient's screen for the liveness
+   * threshold, and finds none now (the sdk's `NO_INPUT_BOX_WORDS`). Read live per request; absent
+   * otherwise, and from an older Tower.
+   */
+  noInputBox?: true;
 }
 
 /**
@@ -1856,6 +1960,12 @@ export interface HeldMessage {
   remoteSender?: string | null;
   /** Spec 1967: for mail from another Tower, the sending Tower's owner, when its statement named one. */
   remoteOwnerEmail?: string | null;
+  /**
+   * Issue #2214: true when Tower has found no input box on the recipient's screen for a while (as
+   * `HeldAgentReason.noInputBox`); `detail` still reads `no-composer-marker` or `no-region-end`.
+   * Absent otherwise, and from an older Tower.
+   */
+  noInputBox?: true;
 }
 
 /** Body of `POST /api/inbox/:id/release` (Spec 1967): refused unless `humanApproved` is `true`. */

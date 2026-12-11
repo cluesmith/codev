@@ -42,7 +42,9 @@ const EVENT_NAMES: ReadonlySet<string> = new Set<AgentLifecycleEventName>([
 ]);
 /** The kinds an agent may report. `dialog` is not one: Tower reads it off the screen (Issue #2146). */
 const NEEDS_INPUT_KINDS: ReadonlySet<string> = new Set<NeedsInputDetail['kind']>(['permission', 'question', 'other']);
-const EVENT_KEYS: ReadonlySet<string> = new Set(['agent', 'sessionId', 'event', 'at', 'needsInput', 'backgroundWork']);
+const EVENT_KEYS: ReadonlySet<string> = new Set(['agent', 'sessionId', 'event', 'at', 'needsInput', 'backgroundWork', 'record']);
+/** The events that may carry the session's record (Spec 2136, R3.1). */
+const RECORD_EVENTS: ReadonlySet<string> = new Set<AgentLifecycleEventName>(['session-started', 'turn-started']);
 const BUILDER_KEYS: ReadonlySet<string> = new Set(['kind', 'worktreePath']);
 const ARCHITECT_KEYS: ReadonlySet<string> = new Set(['kind', 'workspacePath', 'name']);
 const DETAIL_KEYS: ReadonlySet<string> = new Set(['kind', 'tool', 'summary']);
@@ -107,7 +109,8 @@ function parseDetail(value: unknown): NeedsInputDetail | null {
 /**
  * Validate a parsed body against the `AgentLifecycleEvent` contract, or `null`.
  * Strict: unknown keys anywhere are rejected, `needsInput` is accepted only on a
- * `needs-input` event and `backgroundWork` only on `turn-ended`.
+ * `needs-input` event, `backgroundWork` only on `turn-ended`, and `record` (an absolute
+ * path, Spec 2136) only on `session-started` and `turn-started`.
  */
 export function parseLifecycleEvent(value: unknown): AgentLifecycleEvent | null {
   if (!isRecord(value) || !hasOnlyKeys(value, EVENT_KEYS)) return null;
@@ -132,6 +135,10 @@ export function parseLifecycleEvent(value: unknown): AgentLifecycleEvent | null 
   if (value.backgroundWork !== undefined) {
     if (event.event !== 'turn-ended' || typeof value.backgroundWork !== 'boolean') return null;
     event.backgroundWork = value.backgroundWork;
+  }
+  if (value.record !== undefined) {
+    if (!RECORD_EVENTS.has(event.event) || !isAbsolutePath(value.record)) return null;
+    event.record = value.record;
   }
   return event;
 }

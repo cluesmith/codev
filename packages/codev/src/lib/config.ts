@@ -18,6 +18,7 @@ import { homedir } from 'node:os';
 import { getFrameworkCacheDir as _getFrameworkCacheDir } from './skeleton.js';
 import { defaultInteractiveShell } from './platform.js';
 import { validateCustomHarnessConfig } from '../agent-farm/utils/harness.js';
+import { mergeProfilesLayer, validateProfilesLayer } from '../agent-farm/utils/launch-profiles.js';
 import { PEER_MIN_RETENTION_DAYS } from '../agent-farm/peer/store.js';
 import { findRetiredSettings, retiredSettingsMessage } from './retired-names.js';
 import {
@@ -91,6 +92,13 @@ export interface CodevConfig {
     roleScriptFragment: string;
     roleScriptEnv?: Record<string, string>;
   }>;
+  /**
+   * Launch profiles (Spec 2178): a name mapped to `{ command, harness, for?, choose? }`, chosen with
+   * `--profile <name>`. Each layer is validated as it is read, so an error names the file; a name in
+   * a higher layer replaces the lower entry whole, and `null` removes it (`mergeConfigLayer`).
+   * Validated shape: `LaunchProfile` in `agent-farm/utils/launch-profiles.ts`.
+   */
+  profiles?: Record<string, unknown>;
   porch?: {
     autoOpenArtifacts?: boolean;
     checks?: Record<string, CheckOverride>;
@@ -397,7 +405,18 @@ function mergeConfigLayer(base: CodevConfig, layer: Record<string, unknown>): Co
   if (isPlainObject(base.forge) && isPlainObject(layer.forge)) {
     merged.forge = { ...base.forge, ...layer.forge } as CodevConfig['forge'];
   }
+  // Spec 2178: a profile is replaced whole, never merged key by key, and `null` removes one.
+  if (isPlainObject(layer.profiles)) {
+    merged.profiles = mergeProfilesLayer(base.profiles, layer.profiles);
+  }
   return merged;
+}
+
+/** Read one config layer, validating what is checked per file (Spec 2178: `profiles`, so an error names the file). */
+function readConfigLayer(filePath: string): Record<string, unknown> | null {
+  const layer = readJsonFile(filePath);
+  if (layer) validateProfilesLayer(layer.profiles, filePath);
+  return layer;
 }
 
 // ---------------------------------------------------------------------------
@@ -494,7 +513,7 @@ export function loadConfig(workspaceRoot: string): CodevConfig {
   // Layer 4: project config (also checks for legacy af-config.json)
   const projectPath = resolveProjectConfigPath(workspaceRoot);
   if (projectPath) {
-    const projectConfig = readJsonFile(projectPath);
+    const projectConfig = readConfigLayer(projectPath);
     if (projectConfig) {
       merged = mergeConfigLayer(merged, projectConfig);
     }
@@ -503,7 +522,7 @@ export function loadConfig(workspaceRoot: string): CodevConfig {
   // Layer 5: project-local override (gitignored, per-engineer).
   const localPath = resolveLocalConfigPath(workspaceRoot);
   if (localPath) {
-    const localConfig = readJsonFile(localPath);
+    const localConfig = readConfigLayer(localPath);
     if (localConfig) {
       merged = mergeConfigLayer(merged, localConfig);
     }
@@ -544,7 +563,7 @@ function loadMachineLayers(): CodevConfig {
   const cacheDir = _getFrameworkCacheDir();
   if (cacheDir) {
     const cacheConfigPath = resolve(cacheDir, 'config.json');
-    const cacheConfig = readJsonFile(cacheConfigPath);
+    const cacheConfig = readConfigLayer(cacheConfigPath);
     if (cacheConfig) {
       merged = mergeConfigLayer(merged, cacheConfig);
     }
@@ -552,7 +571,7 @@ function loadMachineLayers(): CodevConfig {
 
   // Layer 3: global config
   const globalPath = resolve(homedir(), '.codev', 'config.json');
-  const globalConfig = readJsonFile(globalPath);
+  const globalConfig = readConfigLayer(globalPath);
   if (globalConfig) {
     merged = mergeConfigLayer(merged, globalConfig);
   }
@@ -645,17 +664,8 @@ function validateMachineManagerConfig(config: CodevConfig): void {
  * the key (i.e. it came from a hardcoded default), in which case there is nothing for a user to fix.
  */
 export function findConfigSource(workspaceRoot: string, keyPath: string[]): string | null {
-  const cacheDir = _getFrameworkCacheDir();
-  const layers: string[] = [];
-  if (cacheDir) layers.push(resolve(cacheDir, 'config.json'));
-  layers.push(resolve(homedir(), '.codev', 'config.json'));
-  const projectPath = resolveProjectConfigPath(workspaceRoot);
-  if (projectPath) layers.push(projectPath);
-  const localPath = resolveLocalConfigPath(workspaceRoot);
-  if (localPath) layers.push(localPath);
-
   let found: string | null = null;
-  for (const layer of layers) {
+  for (const layer of configLayerFiles(workspaceRoot)) {
     let parsed: Record<string, unknown> | null;
     try {
       parsed = readJsonFile(layer);
@@ -676,6 +686,20 @@ export function findConfigSource(workspaceRoot: string, keyPath: string[]): stri
     if (defined) found = layer; // later layers win, matching merge precedence
   }
   return found;
+}
+
+/**
+ * The config files {@link loadConfig} reads for a workspace, lowest precedence first: the framework
+ * cache's, the user's global file, the project's and the per-engineer local file. The project and
+ * local files are listed only when present; the first two are where they would be.
+ */
+export function configLayerFiles(workspaceRoot: string): string[] {
+  const layers = machineConfigFiles();
+  const projectPath = resolveProjectConfigPath(workspaceRoot);
+  if (projectPath) layers.push(projectPath);
+  const localPath = resolveLocalConfigPath(workspaceRoot);
+  if (localPath) layers.push(localPath);
+  return layers;
 }
 
 /** The peer settings Tower uses, after {@link resolvePeerSettings} has checked them. */

@@ -290,7 +290,7 @@ describe('Spec 1951 — pathspec filters', () => {
 
 describe.skipIf(isWindows)('Spec 1951 — every git call the plumbing makes is read-only (stub PATH recorder)', () => {
   it('records the fetch and the reads, with no violation', async () => {
-    const stubs = createStubBin(path.join(fx.root, 'stub-bin'));
+    const stubs = await createStubBin(path.join(fx.root, 'stub-bin'));
     const sha = pushFromElsewhere('feature', { 'f.txt': 'f\n' });
     const restore = stubs.install();
     try {
@@ -308,7 +308,7 @@ describe.skipIf(isWindows)('Spec 1951 — every git call the plumbing makes is r
   });
 
   it('the stub catches a write made outside the runner', async () => {
-    const stubs = createStubBin(path.join(fx.root, 'stub-bin'));
+    const stubs = await createStubBin(path.join(fx.root, 'stub-bin'));
     const restore = stubs.install();
     try {
       spawnSync('git', ['update-ref', 'refs/heads/x', 'HEAD'], { cwd: fx.main, env: { ...process.env, ...fx.env } });

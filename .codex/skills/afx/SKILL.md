@@ -37,6 +37,10 @@ afx spawn [number] [options]
 | `--branch <name>` | Build on an existing remote branch instead of creating one. **Requires `--protocol`.** |
 | `--remote <name>` | Remote to fetch the `--branch` from (fork PRs) |
 | `--no-role` | Skip loading role prompt |
+| `--profile <name>` | Run the builder on this profile, which it then keeps (see `afx profiles`). `default` is `shell.builder`. With `--resume`, choose again. Not with `--shell`. |
+| `--cmd <command>` | Run the builder on a one-off command. **Requires `--harness` and the person's flag, next.** Not with `--shell`. |
+| `--harness <name>` | The harness that drives `--cmd`. |
+| `--a-human-explicitly-approved-this` | A person named this choice. Needed for `--cmd` and for a profile marked `"choose": "person"`; **never pass it on your own initiative.** |
 | `--max-load <n>` | Refuse while the one-minute load average is ≥ N: exit 75, nothing created. Unsupported on native Windows (exits 1). |
 | `--wait <seconds>` | With `--max-load`: re-check every 15s for up to this long, then spawn or exit 75 |
 
@@ -55,6 +59,7 @@ afx spawn 42 --resume                  # Resume existing builder
 afx spawn --task "fix the flaky test"  # Ad-hoc task (no issue)
 afx spawn 42 --protocol spir --force   # Skip dirty-worktree check
 afx spawn 42 --protocol air --max-load 18 --wait 300   # Wait up to 5 min for load < 18
+afx spawn 42 --protocol air --profile codex            # On a profile: another harness, model or mode
 ```
 
 **Pre-spawn checklist:**
@@ -62,11 +67,94 @@ afx spawn 42 --protocol air --max-load 18 --wait 300   # Wait up to 5 min for lo
 2. Commit specs/plans first — builders branch from HEAD and can't see uncommitted files
 3. `--protocol` is required for numbered spawns
 
-When the builder's harness is one Codev identifies (its command, or `shell.builderHarness`) and it
-reports signed out, spawn refuses before creating anything and names the sign-in command
+When the builder's harness is one Codev identifies (its profile, its command, or
+`shell.builderHarness`) and it reports signed out, spawn refuses before creating anything and names the sign-in command
 (`claude auth login`). A command that names no known harness spawns, with a note that its sign-in
 was not checked. In an imported workspace that is still a copy, `afx spawn <issue> --resume` of a
 builder that came by import first warns that its original may still run on the source Tower.
+
+## afx profiles
+
+A **profile** is a command with a name, written into config once: another harness, model or mode for
+one builder or one architect, chosen in one flag and kept by that agent for life.
+
+```bash
+afx profiles                    # What this workspace can start an agent on, and why one would not start
+afx profiles --json             # The same, as an array of { name, for, harness, choose, definedIn, startsHere, why }
+afx spawn 42 --protocol air --profile codex
+afx workspace add-architect --name review --profile opus
+afx workspace start --profile opus          # main's profile; main must not be running
+```
+
+```json
+{
+  "profiles": {
+    "codex":     { "command": "codex", "harness": "codex" },
+    "opus":      { "command": "claude --model opus", "harness": "claude", "for": ["architect"] },
+    "plan-only": { "command": "claude --permission-mode plan", "harness": "claude", "choose": "person" }
+  }
+}
+```
+
+- `command` (required): the program and its arguments, as a string split at spaces or an array of
+  words. It is not a shell line: nothing is expanded (write full paths, not `~`), and a `$` or a
+  backtick is refused. Use a wrapper script for anything that needs a shell.
+- `harness` (required): `claude`, `codex`, or a name defined in the config's `harness` block (the agy
+  example below). It is never guessed from the command.
+- `for`: `["builder"]`, `["architect"]` or both (the default). `choose`: `"anyone"` (the default), or
+  `"person"`, which starts only with `--a-human-explicitly-approved-this`.
+- **Never put a secret in a command**: it is copied into Codev's database, or into the builder's
+  worktree and launch script. Name a wrapper script kept outside the repository instead.
+- Read from `~/.codev/config.json`, then `.codev/config.json`, then `.codev/config.local.json`. A later
+  file's profile replaces the same-named one whole; `null` removes it.
+
+**A one-off** takes `--cmd "<command>" --harness <name>` in place of `--profile`, with
+`--a-human-explicitly-approved-this`. Pass that flag only when the person named that choice.
+
+**It stays with the agent.** A crash, a Tower restart, a workspace stop and start, and `--resume` all
+bring back what the agent was started on, whatever config says by then. To change it: for a builder,
+`afx spawn <n> --resume --profile <name>`; for `main`, `afx workspace stop`, then
+`afx workspace start --profile <name>`; for another architect, remove it and add it again with
+`--profile`. A change of harness starts a new conversation. `--profile default` returns to the
+workspace's `shell.*` command.
+
+**A profile that cannot start is refused, never replaced by the default**: unknown name, wrong role,
+missing flag, a harness that is unknown or that Codev cannot deliver messages to (it can to claude,
+codex and agy), a program that belongs to another harness, or one that is not installed.
+
+**Example: an architect on agy.** Codev has no built-in harness for agy, so the config also says how to
+drive it, in a `harness.agy` block; without one the start is refused. Every value here is an example:
+
+```json
+{
+  "harness": {
+    "agy": {
+      "roleArgs": ["--prompt-interactive", "Your role is in ${ROLE_FILE}. Read it, then wait for instructions."],
+      "roleScriptFragment": ""
+    }
+  },
+  "profiles": {
+    "agy": {
+      "command": "agy --model <model-id> --dangerously-skip-permissions",
+      "harness": "agy",
+      "for": ["architect"]
+    }
+  }
+}
+```
+
+```bash
+afx workspace add-architect --name design --profile agy
+```
+
+Both blocks stay in config. `roleArgs` gives an architect its role (`${ROLE_FILE}` is the role file's
+path, `${ROLE_CONTENT}` its text); `roleScriptFragment` is the same for a builder, as shell text.
+Codev cannot resume an agy conversation, so each restart is agy again with a new conversation and its
+role given again.
+
+An agy architect started before profiles is untouched while its process runs; once it exits it does not
+come back as agy. To keep it, add the profile, then remove that architect and add it again with
+`--profile agy`: that starts a new conversation, and from then on it survives every restart.
 
 ## afx send
 
@@ -416,6 +504,8 @@ afx status --json               # Machine-readable (add --activity for the activ
 
 A `Remote messaging` line gives the switch, peers online, and this workspace's messages held for
 release and waiting for a peer. Each builder row shows its live porch **Phase** and the **Gate** it waits at with its age (read from the builder's own worktree `status.yaml`), and **Last active** — time since its terminal last printed (`stopped` = no live session). A field that cannot be read shows `unknown`.
+Every architect and builder shows its **Profile** and harness (`codex · codex`), or `unrecorded` when
+it was started before profiles; `--json` carries `profile` and `harness`.
 A `Holds:` section lists every held worktree under `.builders/` (with or without a builder row);
 owner filters never hide it, and no section means no holds.
 
@@ -571,7 +661,8 @@ There is NO `afx ide restart` and NO `afx ide upgrade`. To upgrade, run `afx ide
 ```bash
 afx workspace start             # Start workspace for current project
 afx workspace stop              # Stop workspace processes (takes -p, --port)
-afx workspace add-architect --name <name>   # Add a named sibling architect terminal
+afx workspace start --profile <name>        # The same, with main on a profile (see afx profiles)
+afx workspace add-architect --name <name>   # Add a named sibling architect terminal (takes --profile too)
 afx workspace remove-architect <name>       # Remove a sibling architect (cannot remove main)
 afx workspace recover           # Revive builders whose shellper died (e.g. after reboot)
 afx workspace list [--json]     # Every workspace on this Tower and its agents, as addresses
@@ -676,7 +767,8 @@ afx workspace add-architect --name <name>
 afx send architect:<name> "/arch-init <name>"
 ```
 
-Builder-to-architect affinity survives the death (builders keep their Owner), so a
+If it ran on a profile, name it again (`--profile <name>`): an architect that has exited for good has
+lost its record. Builder-to-architect affinity survives the death (builders keep their Owner), so a
 same-name re-add restores routing with no worktree impact and no builder disruption.
 `afx workspace recover` revives builders only, not architects.
 

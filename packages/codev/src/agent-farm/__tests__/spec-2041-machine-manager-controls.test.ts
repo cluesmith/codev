@@ -47,6 +47,7 @@ vi.mock('../servers/tower-terminals.js', async (importOriginal) => {
 
 const {
   initMachineManager,
+  adoptMachineManagerSessions,
   shutdownMachineManager,
   startMachineManager,
   machineManagerAction,
@@ -538,5 +539,32 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
 
     expect(result).toMatchObject({ changed: false, machineManager: { state: 'failed', terminalId: null, harness: 'claude' } });
     expect(result.machineManager.reason).toContain('was not found on PATH');
+  });
+});
+
+// Issue #2199: Tower adopting a Machine Manager that outlived it attaches it as an adoption, so
+// its #2164 repaint nudge is armed like a workspace agent's: the caller says so, with the full
+// replay as the mirror seed.
+describe('Issue #2199 — the Machine Manager adoption arms the repaint nudge', () => {
+  it('attaches the reconnected session as an adoption, with the full replay as the mirror seed', async () => {
+    const replay = Buffer.from('the Machine Manager screen, replayed');
+    shellper.reconnectSession.mockResolvedValue({ waitForReplay: async () => replay });
+    holder.manager.createSessionRaw.mockImplementation((opts: { id?: string }) => {
+      const pty = newPty(opts.id ?? 'mm-unnamed');
+      ptys.push(pty);
+      return { id: pty.id };
+    });
+
+    await adoptMachineManagerSessions([{
+      id: 'mm-adopted-2199', workspace_path: null, type: 'shell', role_id: null, pid: 1, label: 'Machine Manager',
+      shellper_socket: '/var/run/codev/mm-2199.sock', shellper_pid: 424_242, shellper_start_time: 1,
+      shellper_session_id: 's', shellper_secret: 'k', cwd: null, command: '/usr/local/bin/claude',
+      created_at: '2026-12-10T00:00:00.000Z',
+    } as never]);
+
+    const pty = ptys.find((p) => p.id === 'mm-adopted-2199');
+    expect(pty).toBeDefined();
+    expect(pty!.attachShellper).toHaveBeenCalledTimes(1);
+    expect(pty!.attachShellper.mock.calls[0][4]).toEqual({ mirrorSeed: replay, adopted: true });
   });
 });

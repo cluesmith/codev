@@ -26,6 +26,7 @@ import {
   bufferLines,
   classifyBuffer,
   composerRegionFingerprint,
+  describeScreenShape,
   type GateProfile,
   type GateVerdict,
 } from './render-gate.js';
@@ -42,7 +43,9 @@ import {
   formatVerdict,
   isRecognisedScreen,
   isUnverifiableVerdict,
+  isUnverifiedScreen,
   noSessionHold,
+  NO_INPUT_BOX_WORDS,
   recognisedScreenKeys,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import { othersAtScreen, type OthersAtScreen, type ScreenPeer } from './recognised-screen.js';
@@ -82,7 +85,8 @@ import type { HeldAgentReason, MailboxEscalationPayload, NoSessionFacts } from '
  * 91). A classifier-stuck streak only raises the loud log/broadcast when the session emitted
  * output within this window: that distinguishes a genuinely broken/unknown classifier on
  * a LIVE, producing app (worth alarming) from a dormant unknown session (still visible in
- * `afx inbox`, but no loud alarm). Sized well above the streak's own duration
+ * `afx inbox`, but no loud alarm). Not asked of a recognized app whose screen has shown no input
+ * box throughout (Issue #2214): that app is idle by nature. Sized well above the streak's own duration
  * (threshold × backstop interval ≈ 15s) so an actively-failing app comfortably qualifies.
  */
 const LIVENESS_RECENT_OUTPUT_MS = 30_000;
@@ -230,12 +234,47 @@ export function agentKindOf(scope: MailScope, toAgent: string): ConfiguredAgentK
  * called — which is what makes the composer fingerprint the delivery path takes immediately
  * afterwards (with no intervening await) the freshest reading of the composer available to it.
  * Issue #1664 retired the whole-screen `bytesWritten` TOCTOU this note used to name.
+ *
+ * Issue #2199: this is where the gate's verdict on the live mirror is produced (delivery, the
+ * sign-in screens and the Machine Manager's readiness all come here; `recognised-screen.ts` also
+ * runs the classifier, only to name a first-run screen for display). So it is also where the
+ * session learns that the gate has read a composer (a clean or a typed-text verdict), which
+ * spends its repaint nudge, and where an unverified-screen hold episode ends for the log.
  */
 export async function classifyAgentScreen(session: DeliverySession, profile: GateProfile): Promise<GateVerdict> {
   const screen = (session as PtySession).gateScreen;
-  if (!screen) return { clean: false, reason: 'busy', detail: 'no-composer-marker' };
-  const { term, cols, rows } = await screen.read();
-  return classifyBuffer(term, cols, rows, profile);
+  let verdict: GateVerdict;
+  if (screen) {
+    const { term, cols, rows } = await screen.read();
+    verdict = classifyBuffer(term, cols, rows, profile);
+  } else {
+    verdict = { clean: false, reason: 'busy', detail: 'no-composer-marker' };
+  }
+  const pty = session as PtySession;
+  if ((verdict.clean || verdict.detail === 'user-text') && typeof pty.noteComposerShown === 'function') {
+    pty.noteComposerShown();
+  }
+  if (!isUnverifiedScreen(verdict.detail)) repaintSkipLogged.delete(session);
+  return verdict;
+}
+
+/**
+ * Issue #2214: has Tower found no input box on `toAgent`'s screen for a while? True when its held
+ * mail has met a screen the gate cannot verify for the liveness threshold of passes, and the screen
+ * copy still classifies so (`no-composer-marker` / `no-region-end`). Read live from the mirror as
+ * parsed so far, never stored, so it ends when the app draws its input box again or the hold ends.
+ * False with no session, mirror, profile or drainer, and while output is still unparsed.
+ *
+ * It says no more than that: an open panel, a picker, an app whose look has changed and one that
+ * exited to a shell all read this way, and Tower does not guess which (`NO_INPUT_BOX_WORDS`).
+ */
+export function noInputBoxFor(scope: MailScope, toAgent: string, session?: DeliverySession | null): boolean {
+  if (drainer?.noInputBoxPastThreshold(scope, toAgent) !== true) return false;
+  const live = session === undefined ? resolveLiveSessionForAgent(scope, toAgent) : session;
+  const view = (live as PtySession | null)?.gateScreen?.peek();
+  if (!live || !view) return false;
+  const profile = resolveProfileForSession(live, { kind: agentKindOf(scope, toAgent), scope, name: toAgent });
+  return profile !== null && isUnverifiedScreen(classifyBuffer(view.term, view.cols, view.rows, profile).detail);
 }
 
 /**
@@ -261,17 +300,46 @@ export function composerFingerprintForSession(session: DeliverySession, profile:
 }
 
 /**
+ * Sessions whose current unverified-screen hold episode has already logged why it was not nudged
+ * (Issue #2199). An episode ends when the gate reads anything but an unverified screen
+ * ({@link classifyAgentScreen}) or a nudge runs. An adoption is a new session object, so it
+ * starts afresh; the in-place reconnect keeps the session, its mirror and its episode.
+ */
+const repaintSkipLogged = new WeakSet<DeliverySession>();
+
+/**
  * The live binding for {@link DeliveryPorts.requestRepaint} (Issue #2164): run the session's
  * one-row resize wiggle and log what came of it. `PtySession.nudgeRepaint` itself decides
- * whether this session qualifies (adopted from a replay, silent since, not yet nudged), so a
- * call for any other session is a no-op that answers `false`.
+ * whether this session qualifies (adopted from a replay, no composer read on it since, not yet
+ * nudged), so a call for any other session changes nothing and answers `false`; that is logged
+ * with its reason once per hold episode (Issue #2199), so a hold that stays can be read from the
+ * log. The same entry carries a masked description of the screen copy the gate read
+ * ({@link describeScreenShape}: shape only, never text), naming which of `profile`'s anchors
+ * failed, so a hold nothing will redraw explains itself without anyone reading the screen.
  */
-export async function requestRepaintForSession(session: DeliverySession, log: LogFn): Promise<boolean> {
+export async function requestRepaintForSession(session: DeliverySession, log: LogFn, profile: GateProfile): Promise<boolean> {
   const pty = session as PtySession;
   if (typeof pty.nudgeRepaint !== 'function') return false;
   const outcome = await pty.nudgeRepaint();
-  // Nothing was changed: no attempt to report, and nothing new on the screen to read.
-  if (outcome === 'not-armed' || outcome === 'unavailable') return false;
+  // Nothing was changed: nothing new on the screen to read.
+  if (outcome === 'not-armed' || outcome === 'unavailable') {
+    if (!repaintSkipLogged.has(session)) {
+      repaintSkipLogged.add(session);
+      let shape = ['no screen copy: the session has drawn nothing'];
+      if (pty.gateScreen) {
+        const { term, cols, rows } = await pty.gateScreen.read();
+        shape = describeScreenShape(term, cols, rows, profile);
+      }
+      log(
+        'INFO',
+        `[inbox] terminal ${pty.id}: no composer on the screen copy the gate reads; did not ask the app ` +
+          `to redraw (${outcome}): ${pty.repaintNudgeSkipReason}. What the gate read (masked, shape only):\n` +
+          shape.map((line) => `  ${line}`).join('\n'),
+      );
+    }
+    return false;
+  }
+  repaintSkipLogged.delete(session);
   log(
     outcome === 'restore-failed' ? 'WARN' : 'INFO',
     `[inbox] terminal ${pty.id}: no composer on the screen copy Tower rebuilt at attach; asked the app to ` +
@@ -390,13 +458,13 @@ export function makeDeliveryPorts(log: LogFn): DeliveryPorts {
   return {
     getSessionForAgent: (ws, agent) => resolveLiveSessionForAgent(ws, agent),
     resolveProfile: (session, scope, toAgent) =>
-      resolveProfileForSession(session, { kind: agentKindOf(scope, toAgent), scope }),
+      resolveProfileForSession(session, { kind: agentKindOf(scope, toAgent), scope, name: toAgent }),
     classify: (session, profile) => classifyAgentScreen(session, profile),
     // Issue #1664: the composer-stability signal that replaced whole-screen output quiescence.
     // Same mirror as `classify`, read synchronously so the in-lock precheck can use it too.
     composerFingerprint: (session, profile) => composerFingerprintForSession(session, profile),
     // Issue #2164: one redraw for an app Tower adopted from a replay that holds no current frame.
-    requestRepaint: (session) => requestRepaintForSession(session, log),
+    requestRepaint: (session, profile) => requestRepaintForSession(session, log, profile),
     // Issue #1365: the write edge takes the session's per-terminal submission lock as a
     // LEAF inside the per-agent serializer, so a gated delivery and a concurrent
     // `--interrupt`/`--escape` can no longer interleave. The precheck is the delivery
@@ -451,7 +519,13 @@ function noticeSupersedeKey(toAgent: string): string {
  * behaviour, and gets tested like behaviour.
  */
 export function formatOwnerNoticeBody(
-  info: HeldOwnerNoticeInfo & { workspacePath: string; session?: NoSessionFacts; othersAtScreen?: OthersAtScreen },
+  info: HeldOwnerNoticeInfo & {
+    workspacePath: string;
+    session?: NoSessionFacts;
+    othersAtScreen?: OthersAtScreen;
+    /** Issue #2214: no input box on its screen for a while ({@link noInputBoxFor}). */
+    noInputBox?: boolean;
+  },
 ): string {
   const mins = Math.max(1, Math.round(info.ageMs / 60_000));
   const plural = info.heldCount === 1 ? 'message' : 'messages';
@@ -533,6 +607,12 @@ export function formatOwnerNoticeBody(
       `keeps touching that terminal, not the composer.`
     );
   }
+  if (info.noInputBox === true) {
+    // Issue #2214: what Tower knows of that screen, and what a person does about each thing it may
+    // be. It names no command that writes to that terminal, and no interrupt, which would end the
+    // builder's turn and leave an open panel open.
+    return `${head} ${NO_INPUT_BOX_WORDS}. 'afx inbox' inspects the queue.`;
+  }
   if (info.reason === 'no-profile') {
     // Issue #2083: no profile matches the app, so the gate never reads its screen at all. Nothing
     // at the terminal changes that — `afx interrupt` only ends the builder's turn — so this names
@@ -561,7 +641,8 @@ export function formatOwnerNoticeBody(
 
 /**
  * Issue #2189: an overview's `heldReasons` with the facts Tower's registry holds that word each
- * hold: a `no-live-pty` entry's session facts, a `no-profile` entry's agent kind. The owner notice
+ * hold: a `no-live-pty` entry's session facts, a `no-profile` entry's agent kind, and (Issue #2214)
+ * a `busy` entry's `noInputBox` when its screen has shown no input box for a while. The owner notice
  * words the same holds from the same facts. Applied on each request, as the live agent facts are,
  * because the registry changes without the overview being rebuilt. Returns a new record and leaves
  * `heldReasons` as it was, because the overview's nested objects are shared between callers and
@@ -572,6 +653,8 @@ export function withHeldFacts(heldReasons: Record<string, HeldAgentReason>, work
     Object.entries(heldReasons).map(([key, held]): [string, HeldAgentReason] => {
       if (held.reason === 'no-live-pty') return [key, { ...held, session: noSessionFacts(workspacePath, held.agent) }];
       if (held.reason === 'no-profile') return [key, { ...held, agentKind: agentKindOf(workspacePath, held.agent) }];
+      // Issue #2214: no input box on its screen for a while, read live as the owner notice reads it.
+      if (held.reason === 'busy' && noInputBoxFor(workspacePath, held.agent)) return [key, { ...held, noInputBox: true }];
       return [key, held];
     }),
   );
@@ -676,7 +759,7 @@ function screenPeers(): ScreenPeer[] {
       workspacePath: owner?.workspacePath ?? null,
       agent: owner?.agent ?? null,
       session,
-      ...(owner ? { sessionAgent: { kind: agentKindOf(owner.workspacePath, owner.agent), scope: owner.workspacePath } } : {}),
+      ...(owner ? { sessionAgent: { kind: agentKindOf(owner.workspacePath, owner.agent), scope: owner.workspacePath, name: owner.agent } } : {}),
     });
   }
   return peers;
@@ -737,6 +820,8 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
     workspacePath: workspace,
     session,
     othersAtScreen: othersAtStarvingScreen(workspace, info.toAgent, info.detail),
+    // Only beside the verdict the notice prints for it, so it never contradicts its own head.
+    noInputBox: isUnverifiedScreen(info.detail) && noInputBoxFor(workspace, info.toAgent),
   });
   supersedeMailbox(getGlobalDb(), info.workspacePath, noticeSupersedeKey(info.toAgent), {
     workspacePath: info.workspacePath,
@@ -786,7 +871,7 @@ export function machineScopeNoticeKeyPrefix(toAgent: string): string {
  * agent to run: a person answers its prompt, or starts it.
  */
 export function formatMachineManagerNoticeBody(
-  info: Pick<HeldOwnerNoticeInfo, 'reason' | 'detail' | 'streak'> & { heldCount: number; ageMs: number },
+  info: Pick<HeldOwnerNoticeInfo, 'reason' | 'detail' | 'streak'> & { heldCount: number; ageMs: number; noInputBox?: boolean },
   note: string | null,
 ): string {
   const mins = Math.max(1, Math.round(info.ageMs / 60_000));
@@ -797,6 +882,8 @@ export function formatMachineManagerNoticeBody(
     `(${formatVerdict(info.reason, info.detail)}${confirmed}).`;
   const after = 'Nothing needs resending: held messages are delivered by themselves once they can be. `afx manager status` shows its state.';
   if (note !== null) return `${head} ${note} ${after}`;
+  // Issue #2214: no input box on its screen for a while; a person looks (`afx manager attach`).
+  if (info.noInputBox === true) return `${head} ${NO_INPUT_BOX_WORDS}; \`afx manager attach\` shows it here. ${after}`;
   if (info.reason === 'no-profile') {
     // Issue #2083: attaching to its terminal cannot clear this; name what does, as the builder
     // owner notice does.
@@ -847,6 +934,7 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
   const now = Date.now();
   const presence = machineManagerPresence();
   const note = presence === null ? null : machineManagerHoldNote(presence.state());
+  const noInputBox = isUnverifiedScreen(info.detail) && noInputBoxFor(null, info.toAgent);
   let told = 0;
   let enqueued = 0;
   for (const sender of findHeldSenders(db, null, info.toAgent, now)) {
@@ -867,7 +955,7 @@ function escalateHeldToSenders(info: HeldOwnerNoticeInfo & { workspacePath: null
       continue;
     }
     const body = formatMachineManagerNoticeBody(
-      { reason: info.reason, detail: info.detail, streak: info.streak, heldCount: sender.count, ageMs: now - sender.stuckSince },
+      { reason: info.reason, detail: info.detail, streak: info.streak, heldCount: sender.count, ageMs: now - sender.stuckSince, noInputBox },
       note,
     );
     supersedeMailbox(db, to.workspacePath, key, {
@@ -991,11 +1079,15 @@ function broadcastEscalation(info: EscalationInfo): void {
  * body-of-message), so it is immediately visible in the dashboard's notification surface
  * without any new event type or client wiring. An idle unknown session raises nothing here —
  * its held row is still discoverable in `afx inbox`, per the metadata-only visibility model.
+ *
+ * Issue #2214: a recognized app whose screen has shown no input box for that long is raised whether
+ * or not it is producing: an idle app with a panel open holds its mail until a person closes it.
  */
 function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
   const session = resolveLiveSessionForAgent(info.workspacePath, info.toAgent);
-  const hasRecentOutput = session != null && Date.now() - session.lastDataAt <= LIVENESS_RECENT_OUTPUT_MS;
-  if (!hasRecentOutput) return; // dormant unknown session → no loud alarm (still in `afx inbox`)
+  if (session === null) return; // it ended since the pass that crossed: there is no screen to speak of
+  const hasRecentOutput = Date.now() - session.lastDataAt <= LIVENESS_RECENT_OUTPUT_MS;
+  if (!hasRecentOutput && info.noInputBox !== true) return; // dormant unknown session → no loud alarm (still in `afx inbox`)
   const warning = formatLivenessWarning(info);
   log('WARN', warning.log);
   mailboxBroadcaster?.({ type: 'notification', title: warning.title, body: warning.body, ...workspaceOf(info.workspacePath) });
@@ -1004,35 +1096,44 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
 /**
  * The liveness warning's wording, chosen by the verdict that crossed the threshold (Issue #2015).
  *
- * Two different defects reach this one alarm. `no-profile` means no classifier profile matches
- * the app: an unrecognized app. `busy:no-composer-marker` / `busy:no-region-end` means a profile
- * DID match, but the composer it describes is not on the screen: a recognized app whose profile
- * has drifted, as agy 1.5.x's switch to 24-bit colour did. The warning used to say `no-profile`
- * and "unrecognized app" for both, which sent the reader looking for a missing profile when the
- * profile was there and only out of date.
+ * Two different holds reach this one alarm. `no-profile` means no classifier profile matches the
+ * app: an unrecognized app. `busy:no-composer-marker` / `busy:no-region-end` means a profile DID
+ * match, but no input box it describes is on the screen. The warning used to say `no-profile` and
+ * "unrecognized app" for both, which sent the reader looking for a missing profile.
+ *
+ * Issue #2214: the second used to be called a drifted profile, which is only one of the things it
+ * may be, so it is worded as every other surface words it. It may be raised for an idle app, so it
+ * does not claim recent output. When some of the run's checks were `no-profile`, which looks at no
+ * screen, "for a while" is not true yet, so it says only that the screen could not be verified.
  */
 export function formatLivenessWarning(info: LivenessInfo): { log: string; title: string; body: string } {
   const where = `${info.toAgent} @ ${scopeLabel(info.workspacePath)}`;
-  const held = `[inbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks with recent output — `;
+  const held = `[inbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks`;
   if (info.reason === 'no-profile') {
     // Issue #2083: the causes are an agent started through a wrapper script, whose command names
     // no harness (its kind's harness setting fixes it), or a harness with no profile (nothing does).
     const kind = agentKindOf(info.workspacePath, info.toAgent);
     const fix = kind ? noProfileCauses(kind) : 'check for a TUI update';
     return {
-      log: `${held}unrecognized app; its messages will not deliver until a classifier profile matches (${fix})`,
+      log: `${held} with recent output — unrecognized app; its messages will not deliver until a classifier profile matches (${fix})`,
       title: 'Message delivery blocked (unrecognized app)',
       body: `${where} — its screen never classifies as a ready prompt, so held messages will not deliver. ${fix[0].toUpperCase()}${fix.slice(1)}.`,
     };
   }
-  const missing =
-    info.detail === 'no-region-end'
-      ? 'its composer has no rule or status line beneath it'
-      : 'its composer was not found on screen';
+  if (info.noInputBox !== true) {
+    const unverified =
+      `Tower could not verify its screen on ${info.streak} consecutive checks, ` +
+      `the last ${formatVerdict(info.reason, info.detail)}; 'afx inbox' lists its messages`;
+    return {
+      log: `[inbox] LIVENESS: ${where}: ${unverified}`,
+      title: 'Messages held: screen not verified',
+      body: `${where}: ${unverified}.`,
+    };
+  }
   return {
-    log: `${held}recognized app, but ${missing}; its classifier profile has likely drifted (check for a TUI update)`,
-    title: 'Message delivery blocked (composer not found)',
-    body: `${where} — the app is recognized, but ${missing}, so held messages will not deliver. Its classifier profile has likely drifted after a TUI update.`,
+    log: `${held}: ${NO_INPUT_BOX_WORDS}`,
+    title: 'Messages held: no input box found',
+    body: `${where}: ${NO_INPUT_BOX_WORDS}.`,
   };
 }
 

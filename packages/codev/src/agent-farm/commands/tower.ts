@@ -504,10 +504,13 @@ export async function towerStop(options: TowerStopOptions = {}): Promise<void> {
     // Collect this Tower's shellpers and their descendants (claude, bash, etc.);
     // another Tower's are left alone and named.
     const socketDir = towerSocketDir();
-    const { ours, others } = shellpersOfTower(await listProcessCensus(), socketDir);
+    const { ours, others, unread } = shellpersOfTower(await listProcessCensus(), socketDir);
     for (const pid of ours) collectDescendants(pid);
     if (others.length > 0) {
       logger.info(`Left ${others.length} shellper(s) of another Tower running (socket not in ${socketDir}): ${others.join(', ')}`);
+    }
+    if (unread.length > 0) {
+      logger.warn(`Left ${unread.length} process(es) with a shellper's command line running: what they run could not be read: ${unread.join(', ')}`);
     }
 
     // Kill leaves first (reverse order: deepest descendants → root)

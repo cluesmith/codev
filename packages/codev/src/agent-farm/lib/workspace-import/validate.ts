@@ -18,6 +18,7 @@ import type {
   WorkspaceRowBuilder,
   WorkspaceRowCronTask,
   WorkspaceRowKnown,
+  WorkspaceRowLaunch,
   WorkspaceRows,
   WorkspaceRowsTable,
 } from '@cluesmith/codev-types';
@@ -27,7 +28,10 @@ import { agentIdReservationError, parseAddress } from '../../utils/agent-names.j
 import { encodeClaudeProjectDir } from '../../utils/claude-session-discovery.js';
 import { validateProposedName } from '../../utils/workspace-address.js';
 import { printable, UNPRINTABLE_CHAR } from '../unprintable.js';
-import { EXPORT_COLUMNS, harnessFromCommand, type ArchitectHarness } from '../workspace-export/rows.js';
+import {
+  architectHarnessOf, carriedLaunchRecord, EXPORT_COLUMNS, harnessFromCommand, LAUNCH_COLUMNS, type ArchitectHarness,
+} from '../workspace-export/rows.js';
+import { isLaunchRecord, isProfileName, storedLaunchOf } from '../../utils/launch-profiles.js';
 import { isPlainPosixPath, worktreeInsideWorkspace } from './containment.js';
 
 type RowsPart = keyof WorkspaceRows;
@@ -46,11 +50,12 @@ type ColumnType = 'text' | 'nullable-text' | 'flag';
 
 /**
  * Each carried column's type, per the schema. Keyed by the row types, so a column added to one
- * without the other does not compile; a test holds these keys to {@link EXPORT_COLUMNS}.
+ * without the other does not compile; a test holds these keys to {@link EXPORT_COLUMNS}. An
+ * architect's launch record columns (Spec 2178) are optional and checked on their own.
  */
 export const COLUMN_TYPES: {
   known_workspaces: Record<keyof WorkspaceRowKnown, ColumnType>;
-  architect: Record<keyof WorkspaceRowArchitect, ColumnType>;
+  architect: Record<Exclude<keyof WorkspaceRowArchitect, keyof WorkspaceRowLaunch>, ColumnType>;
   builders: Record<keyof WorkspaceRowBuilder, ColumnType>;
   cron_tasks: Record<keyof WorkspaceRowCronTask, ColumnType>;
 } = {
@@ -202,9 +207,11 @@ function checkColumns(
   }
   const columns: readonly string[] = EXPORT_COLUMNS[part];
   const types = COLUMN_TYPES[part] as Record<string, ColumnType>;
+  // Spec 2178: an architect row may carry its launch record's columns, each text when present.
+  const optional: readonly string[] = part === 'architect' ? LAUNCH_COLUMNS : [];
   let usable = true;
   for (const key of Object.keys(row)) {
-    if (!columns.includes(key)) {
+    if (!columns.includes(key) && !optional.includes(key)) {
       refusals.add(part, label, 'unknown-column', `has the column "${shown(key, 64)}", which import does not carry`);
       usable = false;
     }
@@ -237,8 +244,55 @@ function checkColumns(
       usable = false;
     }
   }
+  for (const column of optional) {
+    if (!Object.prototype.hasOwnProperty.call(row, column)) continue;
+    const value = row[column];
+    if (typeof value !== 'string') {
+      refusals.add(part, label, 'type', `"${column}" must be text`);
+      usable = false;
+      continue;
+    }
+    const bytes = Buffer.byteLength(value, 'utf8');
+    if (bytes > MAX_TEXT_BYTES) {
+      refusals.add(part, label, 'size', `"${column}" is ${bytes} bytes; the most allowed is ${MAX_TEXT_BYTES}`);
+      usable = false;
+    }
+  }
   return usable;
 }
+
+/**
+ * Why an architect row's launch record (Spec 2178) cannot be imported, or null when it can, or
+ * when the row carries none. The three columns travel together; the record is one Codev writes
+ * (`command` the JSON of its words); and it is a profile's or a one-off's, never a default's,
+ * which export never carries (a default means the new machine's default). Its profile and harness
+ * names are printed, so each is held to a printable rule.
+ */
+function launchRecordRefusal(row: Record<string, unknown>): string | null {
+  const present = LAUNCH_COLUMNS.filter((c) => Object.prototype.hasOwnProperty.call(row, c));
+  if (present.length === 0) return null;
+  if (present.length !== LAUNCH_COLUMNS.length) {
+    return `carries ${present.map((c) => `"${c}"`).join(', ')} without the rest of the launch record (${LAUNCH_COLUMNS.join(', ')} travel together)`;
+  }
+  const profile = row.profile as string;
+  if (profile === 'default') {
+    return 'carries a default launch record, which export never writes: a default architect starts on this machine\'s default';
+  }
+  if (profile !== 'one-off' && !isProfileName(profile)) {
+    return `"profile" ${shown(profile, 64)} is neither one-off nor a profile name (lowercase letters, digits and hyphens, at most 32)`;
+  }
+  const harness = row.harness as string;
+  if (harness !== harness.trim() || UNPRINTABLE_CHAR.test(harness)) {
+    return `"harness" ${shown(harness, 64)} has spaces at its ends or control characters`;
+  }
+  const stored = storedLaunchOf(
+    { profile, harness, command: row.command as string },
+    'the launch record',
+  );
+  return stored !== undefined && !isLaunchRecord(stored) ? stored.unreadable : null;
+}
+
+
 
 /** The address grammar's reading of a builder id: alone, it must read back as itself. */
 function builderIdRefusal(id: string): string | null {
@@ -350,6 +404,8 @@ export function validateRows(
     if (row.session_id !== null && !isCanonicalUuid(row.session_id)) {
       refusals.add('architect', label, 'session-id', `"session_id" ${shown(row.session_id as string, 64)} is not a UUID`);
     }
+    const launchWhy = launchRecordRefusal(row);
+    if (launchWhy !== null) refusals.add('architect', label, 'launch-record', launchWhy);
     if (architectIds.has(id)) refusals.add('architect', label, 'duplicate', `another architect row has the id ${shown(id, 64)}`);
     architectIds.add(id);
   });
@@ -412,7 +468,7 @@ function applyCarried(
       architects.push(row);
       continue;
     }
-    const harness = harnessOf(row.cmd);
+    const harness = architectHarnessOf({ cmd: row.cmd, launch: carriedLaunchRecord(row) }, harnessOf);
     const isMain = row.id === DEFAULT_ARCHITECT_NAME;
     const why = row.session_id === null
       ? 'it has no stored session'

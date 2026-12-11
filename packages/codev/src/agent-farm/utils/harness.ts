@@ -78,6 +78,13 @@ export interface HarnessProvider {
   interactiveLaunchBlocker?(flags: string[]): string | undefined;
 
   /**
+   * The roles this harness can run (Spec 2178 R4e), which a start on a launch profile checks before
+   * anything is created. Absent means both. OpenCode is builder-only: its role injection is a file
+   * in an ephemeral worktree.
+   */
+  serves?: readonly ('builder' | 'architect')[];
+
+  /**
    * Optional: files to write in the worktree before launching the agent.
    * Used by harnesses that rely on file-based configuration (e.g., OpenCode
    * uses opencode.json's instructions field for role injection; Claude uses it
@@ -354,6 +361,7 @@ export const OPENCODE_HARNESS: HarnessProvider = {
     );
   },
   buildScriptRoleInjection: () => ({ fragment: '', env: {} }),
+  serves: ['builder'],
   getWorktreeFiles: () => opencodeRoleFiles('.builder-role.md'),
   buildDirectoryRoleFiles: (roleFileName) => opencodeRoleFiles(roleFileName),
 };

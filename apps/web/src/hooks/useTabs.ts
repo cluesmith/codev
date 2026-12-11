@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { launchLabel, type LaunchLabel } from '@cluesmith/codev-sdk/builder-helpers';
 import type { DashboardState, ArchitectState } from '../lib/api.js';
 
 export interface Tab {
@@ -19,6 +20,16 @@ export interface Tab {
    * to parse it out of the `id` string.
    */
   architectName?: string;
+  /**
+   * Spec 2178 (R7): what the architect was started on (when type === 'architect'); null from a
+   * Tower that serves no launch fields.
+   */
+  launch?: LaunchLabel | null;
+  /**
+   * Spec 2136 (R2.1): the harness Tower identifies an architect's or builder's agent as running
+   * (`claude`, `codex`, `agy`), or null/absent; the conversation view is offered only for `claude`.
+   */
+  harness?: string | null;
 }
 
 /**
@@ -62,6 +73,9 @@ function buildArchitectTabs(state: DashboardState | null): Tab[] {
       terminalId: a.terminalId,
       persistent: a.persistent,
       architectName: name,
+      // Not `a.harness`: on this route that is the harness Tower sees running (Spec 2136).
+      launch: launchLabel({ ...a, harness: a.launchHarness }),
+      harness: a.harness,
     };
   });
 }
@@ -94,6 +108,7 @@ function buildTabs(state: DashboardState | null, showDecisions: boolean): Tab[] 
       projectId: builder.id,
       terminalId: builder.terminalId,
       persistent: builder.persistent,
+      harness: builder.harness,
     });
   }
 

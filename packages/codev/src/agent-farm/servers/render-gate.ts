@@ -394,12 +394,12 @@ function isFirstInputCell(line: BufferLine, row: number, col: number, markerRow:
  * Where the composer is on a rendered screen, or why it could not be found. The failure arm
  * carries the classifier's own detail, so {@link classifyBuffer} does not have to re-derive it.
  */
-type LocatedRegion =
+export type LocatedRegion =
   | { lines: string[]; top: number; markerRow: number; endRow: number; cursorRow: number; cursorCol: number }
   | { detail: 'no-composer-marker' | 'no-region-end' };
 
 /** Narrows {@link LocatedRegion} to the located case. */
-function isLocated(r: LocatedRegion): r is Extract<LocatedRegion, { markerRow: number }> {
+export function isLocated(r: LocatedRegion): r is Extract<LocatedRegion, { markerRow: number }> {
   return 'markerRow' in r;
 }
 
@@ -411,8 +411,13 @@ function isLocated(r: LocatedRegion): r is Extract<LocatedRegion, { markerRow: n
  * the delivery path's stability signal, and a fingerprint computed over a different span than
  * the one the classifier judged would be a stability claim about the wrong rows — the sort of
  * divergence the render gate's whole design exists to make impossible.
+ *
+ * Exported for the conversation view's live card (Spec 2136, R6.3), which finds the input box this
+ * way when a turn starts and marks the turn's prompt above it; the gate's own use of it is unchanged.
+ * `lines`, `markerRow`, `endRow` and `cursorRow` index the viewport (from `top`, the buffer's
+ * `viewportY`).
  */
-function locateComposerRegion(term: HeadlessTerminal, rows: number, profile: GateProfile): LocatedRegion {
+export function locateComposerRegion(term: HeadlessTerminal, rows: number, profile: GateProfile): LocatedRegion {
   const buf = term.buffer.active;
   const lines = screenLines(term, rows);
   const top = buf.viewportY;
@@ -615,6 +620,107 @@ export function recognisedScreenDetail(term: HeadlessTerminal, rows: number, app
   if (screen !== null) return firstRunGateDetail(screen);
   const dialog = recognizeDialog(app, text);
   return dialog === null ? null : dialogGateDetail(dialog);
+}
+
+/** How many rows, up from the bottom of the viewport, {@link describeScreenShape} describes. */
+export const SHAPE_ROWS = 12;
+
+/** Rule-line characters, as the first glyph of a row (the rows that bound a composer). */
+const RULE_GLYPHS = new Set(['─', '━', '╌', '┄']);
+
+/** A cell's foreground and weight, as numbers and words: never its character. */
+function describeCellStyle(cell: BufferCell): string {
+  let fg: string;
+  if (cell.isFgRGB()) {
+    const v = cell.getFgColor();
+    fg = `rgb(${(v >> 16) & 0xff},${(v >> 8) & 0xff},${v & 0xff})`;
+  } else if (cell.isFgPalette()) {
+    fg = `palette ${cell.getFgColor()}`;
+  } else {
+    fg = 'default';
+  }
+  return `fg ${fg}${cell.isBold() ? ' bold' : ''}${cell.isDim() ? ' dim' : ''}`;
+}
+
+/**
+ * Issue #2199: a MASKED description of the screen the gate could not verify, so a hold that
+ * stays (`no-composer-marker`, `no-region-end`) can say which of the profile's anchors failed
+ * without anyone reading the screen. Shape only, never text: the terminal's size and buffer, the
+ * cursor, which rows carry this profile's marker text and which of its anchors each fails, and
+ * for the bottom {@link SHAPE_ROWS} rows each row's trimmed length, the CLASS of its first glyph
+ * (`marker`, `rule`, `other`; `blank` for an empty row) with that cell's column, colour and
+ * weight, and whether it is the cursor row or a region-end row. No character of any cell is
+ * copied; rows are numbered from 1 at the top of the viewport, like the terminal's own.
+ */
+export function describeScreenShape(term: HeadlessTerminal, cols: number, rows: number, profile: GateProfile): string[] {
+  const buf = term.buffer.active;
+  const top = buf.viewportY;
+  const lines = screenLines(term, rows);
+  const cursorRow = buf.baseY + buf.cursorY - top;
+  const cell = buf.getNullCell();
+
+  // The marker anchors, as `findMarkerRow` applies them, for one row whose text matches.
+  const anchorFailures = (i: number): string[] => {
+    const failed: string[] = [];
+    if (profile.markerRequiresCursorRow && i !== cursorRow) failed.push('not the cursor row');
+    if (profile.markerFg !== undefined) {
+      const line = buf.getLine(top + i);
+      if (line) line.getCell(0, cell);
+      if (!line || !fgMatches(cell, profile.markerFg)) failed.push(`marker cell ${line ? describeCellStyle(cell) : 'unreadable'} is not a measured marker colour`);
+    }
+    return failed;
+  };
+  const markerRows = lines.flatMap((l, i) => (profile.markerPattern.test(l) ? [i] : []));
+  const qualifying = markerRows.filter((i) => anchorFailures(i).length === 0);
+
+  const out: string[] = [
+    `${cols}x${rows}, ${buf.type} buffer, cursor at row ${cursorRow + 1} col ${buf.cursorX + 1}; profile ${profile.app}`,
+  ];
+  if (markerRows.length === 0) {
+    out.push(`no row starts with this profile's marker`);
+  } else {
+    const shown = markerRows.slice(-3).map((i) => {
+      const failed = anchorFailures(i);
+      return `row ${i + 1} ${failed.length === 0 ? 'passes every anchor' : `fails: ${failed.join('; ')}`}`;
+    });
+    const more = markerRows.length > 3 ? ` (the lowest 3 of ${markerRows.length})` : '';
+    out.push(`marker text on ${markerRows.length} row${markerRows.length === 1 ? '' : 's'}${more}: ${shown.join(', ')}`);
+  }
+  if (qualifying.length > 0) {
+    const markerRow = qualifying[qualifying.length - 1];
+    const ends = findRegionEnd(lines, markerRow, profile.regionEndPatterns) !== -1;
+    out.push(`composer marker on row ${markerRow + 1}; ${ends ? 'a region-end row is below it' : 'no region-end row below it'}`);
+  }
+
+  for (let i = Math.max(0, rows - SHAPE_ROWS); i < rows; i++) {
+    const flags: string[] = [];
+    if (i === cursorRow) flags.push('cursor');
+    const line = buf.getLine(top + i);
+    let firstCol = -1;
+    let glyph = '';
+    if (line) {
+      for (let col = 0; col < cols; col++) {
+        line.getCell(col, cell);
+        const ch = cell.getChars();
+        if (ch && !WHITESPACE.test(ch)) {
+          firstCol = col;
+          glyph = ch;
+          break;
+        }
+      }
+    }
+    if (firstCol === -1) {
+      out.push(`  row ${i + 1}: ${[...flags, 'blank'].join(', ')}`);
+      continue;
+    }
+    const kind = profile.markerPattern.test(glyph) || profile.markerPattern.test(`${glyph} `)
+      ? 'marker'
+      : RULE_GLYPHS.has(glyph) ? 'rule' : 'other';
+    flags.push(`length ${lines[i].length}`, `first glyph ${kind} at col ${firstCol + 1}, ${describeCellStyle(cell)}`);
+    if (profile.regionEndPatterns.some((p) => p.test(lines[i]))) flags.push('region end');
+    out.push(`  row ${i + 1}: ${flags.join(', ')}`);
+  }
+  return out;
 }
 
 /**

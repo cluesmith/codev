@@ -6,6 +6,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
+import { NO_INPUT_BOX_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 
 const mockRequest = vi.hoisted(() => vi.fn());
 
@@ -39,6 +40,10 @@ const CURRENT_WS = '/home/user/project';
 const mockGetConfig = vi.hoisted(() => vi.fn());
 vi.mock('../utils/config.js', () => ({ getConfig: mockGetConfig }));
 
+// Issue #2199: dismiss names this terminal's identity as `afx send` resolves it.
+const mockDetectSender = vi.hoisted(() => vi.fn());
+vi.mock('../commands/send.js', () => ({ detectSender: mockDetectSender }));
+
 import { inboxList, inboxShow, inboxDismiss } from '../commands/inbox.js';
 
 /** Spec 1967: `afx inbox` also asks for mail waiting for a peer; none, unless a test says so. */
@@ -49,6 +54,7 @@ beforeEach(() => {
   mockRequest.mockReset();
   mockRequest.mockResolvedValue(NO_PEER_MAIL);
   mockGetConfig.mockReturnValue({ workspaceRoot: CURRENT_WS });
+  mockDetectSender.mockReturnValue({ from: 'architect:main', workspace: CURRENT_WS });
 });
 
 /** One held row as GET /api/inbox returns it (metadata only — never a body). */
@@ -124,6 +130,25 @@ describe('inboxList', () => {
       (c) => Array.isArray(c[0]) && (c[0] as string[]).includes('busy!'),
     );
     expect(dataRow).toBeDefined();
+  });
+
+  it('says once, per agent, that no input box was found in its terminal, beside the unchanged reason (Issue #2214)', async () => {
+    mockRequest.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [
+        row({ detail: 'no-composer-marker', noInputBox: true }),
+        row({ id: 'ffffffff-0000-0000-0000-000000000000', detail: 'no-composer-marker', noInputBox: true }),
+        row({ id: 'eeeeeeee-0000-0000-0000-000000000000', toAgent: 'spir-2', detail: 'no-composer-marker' }),
+      ],
+    });
+
+    await inboxList();
+
+    // The table's REASON column cuts this one sub-code at 20 characters; it is the machine's word, unchanged.
+    expect(mockLogger.row.mock.calls.filter((c) => (c[0] as string[]).includes('busy:no-composer-ma…'))).toHaveLength(3);
+    const said = mockLogger.info.mock.calls.map((c) => String(c[0])).filter((line) => line.includes(NO_INPUT_BOX_WORDS));
+    expect(said).toEqual([`spir-1: ${NO_INPUT_BOX_WORDS}.`]);
   });
 
   it('warns, and lists the rest, when Tower is older than this CLI and has no mail waiting for a peer to list', async () => {
@@ -291,6 +316,21 @@ describe('inboxShow', () => {
     logSpy.mockRestore();
   });
 
+  it('words the detail as no input box found when Tower says so, and as before when it does not (Issue #2214)', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockResolvedValue({ ok: true, status: 200, data: fullRow({ detail: 'no-composer-marker', noInputBox: true }) });
+    await inboxShow('abcdef01-2345-6789-abcd-ef0123456789');
+    expect(mockLogger.kv).toHaveBeenCalledWith('Detail', `no-composer-marker — ${NO_INPUT_BOX_WORDS}`);
+
+    mockLogger.kv.mockClear();
+    mockRequest.mockResolvedValue({ ok: true, status: 200, data: fullRow({ detail: 'no-composer-marker' }) });
+    await inboxShow('abcdef01-2345-6789-abcd-ef0123456789');
+    const detail = mockLogger.kv.mock.calls.find((c) => c[0] === 'Detail')?.[1] as string;
+    expect(detail.startsWith('no-composer-marker — ')).toBe(true);
+    expect(detail).not.toContain(NO_INPUT_BOX_WORDS);
+    logSpy.mockRestore();
+  });
+
   it('marks an escalated row and shows fromWorkspace when present', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     mockRequest.mockResolvedValue({
@@ -390,7 +430,7 @@ describe('inboxDismiss', () => {
 
     await inboxDismiss('abc123');
 
-    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/abc123/dismiss', { method: 'POST' });
+    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/abc123/dismiss', expect.objectContaining({ method: 'POST' }));
     expect(mockLogger.success).toHaveBeenCalledWith('Dismissed held message abc123');
   });
 
@@ -399,7 +439,39 @@ describe('inboxDismiss', () => {
 
     await inboxDismiss('a b/c');
 
-    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/a%20b%2Fc/dismiss', { method: 'POST' });
+    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/a%20b%2Fc/dismiss', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('names who is dismissing and from which workspace, as afx send would name the sender (#2199)', async () => {
+    mockRequest.mockResolvedValue({ ok: true, status: 200, data: { ok: true } });
+    mockDetectSender.mockReturnValue({ from: 'spir-42', workspace: CURRENT_WS });
+
+    await inboxDismiss('abc123');
+
+    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/abc123/dismiss', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: 'spir-42', workspace: CURRENT_WS }),
+    });
+  });
+
+  it('the Machine Manager names itself with no workspace (#2199)', async () => {
+    mockRequest.mockResolvedValue({ ok: true, status: 200, data: { ok: true } });
+    mockDetectSender.mockReturnValue({ from: 'manager', workspace: undefined });
+
+    await inboxDismiss('abc123');
+
+    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/abc123/dismiss', expect.objectContaining({ body: JSON.stringify({ from: 'manager' }) }));
+  });
+
+  it('an identity afx send would refuse is not named, and the dismissal still goes (#2199)', async () => {
+    mockRequest.mockResolvedValue({ ok: true, status: 200, data: { ok: true } });
+    mockDetectSender.mockImplementation(() => { throw new Error('Refusing to send: both set'); });
+
+    await inboxDismiss('abc123');
+
+    expect(mockRequest).toHaveBeenCalledWith('/api/inbox/abc123/dismiss', expect.objectContaining({ body: '{}' }));
+    expect(mockLogger.success).toHaveBeenCalledWith('Dismissed held message abc123');
   });
 
   it('calls fatal when the id names no held row (404)', async () => {

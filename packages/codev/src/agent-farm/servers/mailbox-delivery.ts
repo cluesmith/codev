@@ -201,13 +201,15 @@ export interface DeliveryPorts {
   /**
    * Ask the app to redraw its screen once, for a screen the gate could not verify (Issue #2164).
    * The live binding shrinks the terminal by a row and restores it, at most once per Tower
-   * attach and only while the app has drawn nothing since Tower adopted it from the session
-   * process's replay; at any other time it does nothing. Resolves `true` when it changed the
-   * terminal's size (so the screen may now differ and is worth reading again), `false` when it
-   * did nothing. Writes no byte to the app's input. Optional so that test ports need not model
+   * attach and only while the gate has read no composer on the screen since Tower adopted the
+   * session from its process's replay (Issue #2199: output alone does not count); at any other
+   * time it does nothing, and says why in Tower's log once per hold, with a masked description
+   * of the screen read under `profile` (Issue #2199: which anchor failed, never text). Resolves `true` when it
+   * changed the terminal's size (so the screen may now differ and is worth reading again),
+   * `false` when it did nothing. Writes no byte to the app's input. Optional so that test ports need not model
    * it; a port without it never nudges.
    */
-  requestRepaint?(session: DeliverySession): Promise<boolean>;
+  requestRepaint?(session: DeliverySession, profile: GateProfile): Promise<boolean>;
   /**
    * Write a formatted message (text + Enter, unless `noEnter`) to the session as ONE
    * submission on the session's per-terminal lock, and report what actually happened.
@@ -408,6 +410,11 @@ export interface LivenessInfo {
    */
   reason: MailboxReason | null;
   detail?: DeliveryDetail;
+  /**
+   * Set when every one of those checks found no input box on a recognized app's screen (Issue
+   * #2214), and so not when some of them were `no-profile`, which looked at no screen.
+   */
+  noInputBox?: true;
 }
 
 /**
@@ -983,7 +990,7 @@ export async function deliverAgentMail(
   // read the screen again and carry on as usual: deliver if it is clean, hold if not. The
   // TOCTOU samples are re-taken for the new read; nothing between them has been written.
   if (!verdict.clean && isUnverifiedScreen(verdict.detail) && ports.requestRepaint) {
-    if (await ports.requestRepaint(session)) {
+    if (await ports.requestRepaint(session, profile)) {
       tokenBefore = ringToken(session, profile);
       inputSeqBefore = session.inputSeq;
       verdict = await ports.classify(session, profile);
@@ -1509,6 +1516,12 @@ export class MailboxDrainer {
   private readonly escalationMs: number;
   private readonly ownerNoticeMs: number;
   private readonly notCleanStreak = new Map<string, number>();
+  /**
+   * Each agent's unbroken run of passes the gate could not verify ({@link isClassifierStuck}), which
+   * the liveness alarm counts, and how many of the latest of them found no input box on its screen
+   * ({@link isUnverifiedScreen}; Issue #2214, see {@link noInputBoxPastThreshold}).
+   */
+  private readonly unverifiedRuns = new Map<string, { passes: number; noInputBox: number }>();
   // Spec 1313 round 3 (change 3): agents for which an owner starvation notice has already been
   // raised this Tower lifetime — so the notice fires ONCE per episode, not once per tick. An
   // entry is cleared when the agent's eligible held set drains (its starvation is over), which
@@ -1588,6 +1601,7 @@ export class MailboxDrainer {
     // there was NOT harmless.)
     this.verdictMemo.clear();
     this.notCleanStreak.clear();
+    this.unverifiedRuns.clear();
     this.scheduledDrains.clear();
     this.notifiedAgents.clear();
     // Issue #1473: the input re-drain timers are real pending timers, not just map entries, so
@@ -1602,6 +1616,16 @@ export class MailboxDrainer {
   /** Per-agent consecutive not-clean count (liveness telemetry; Phase 7 reads this). */
   get streaks(): ReadonlyMap<string, number> {
     return this.notCleanStreak;
+  }
+
+  /**
+   * Has the gate found no input box on this agent's screen for the liveness threshold of consecutive
+   * passes (Issue #2214)? Short of it, a screen without one is an app caught mid-redraw. Only those
+   * passes count: ten held on a person's draft, or on an app no profile matches, say nothing about
+   * the one torn frame after them.
+   */
+  noInputBoxPastThreshold(scope: MailScope, toAgent: string): boolean {
+    return (this.unverifiedRuns.get(agentKey(scope, toAgent))?.noInputBox ?? 0) >= LIVENESS_STREAK_THRESHOLD;
   }
 
   /** Agents with a pending input re-drain timer (Issue #1473; test/observability). */
@@ -1743,6 +1767,10 @@ export class MailboxDrainer {
       // otherwise leak for the life of the process. Bounds the memo to |held agents|.
       for (const key of this.verdictMemo.keys()) {
         if (!agents.has(key)) this.verdictMemo.delete(key);
+      }
+      // As is the unverified run (Issue #2214): mail dismissed unread leaves no pass to clear it.
+      for (const key of this.unverifiedRuns.keys()) {
+        if (!agents.has(key)) this.unverifiedRuns.delete(key);
       }
       for (const [key, { workspacePath, toAgent }] of agents) {
         if (this.generation !== gen) return; // stop() ran mid-tick → bail before more work
@@ -1896,10 +1924,10 @@ export class MailboxDrainer {
   private recordStreak(key: string, outcome: DeliveryOutcome): void {
     if (outcome.delivered.length > 0 || outcome.reason === null) {
       this.notCleanStreak.delete(key);
+      this.unverifiedRuns.delete(key);
       return;
     }
-    const next = (this.notCleanStreak.get(key) ?? 0) + 1;
-    this.notCleanStreak.set(key, next);
+    this.notCleanStreak.set(key, (this.notCleanStreak.get(key) ?? 0) + 1);
     // Liveness telemetry (Spec 1313, Phase 7 — spec line 91; extended in the render-gate
     // hardening): a sustained streak that the gate CANNOT verify means the mail will
     // NEVER deliver on its own — surface it instead of holding silently. Two such classes:
@@ -1910,13 +1938,29 @@ export class MailboxDrainer {
     //     composer; this is the liveness net that replaced the removed over-ceiling hold).
     // Scoped to those on purpose: a `busy`/`user-text` streak is a human legitimately at the
     // line (Constraint 1 — must not false-alarm), and `no-live-pty` is no session at all.
+    // Only passes of those classes count (Issue #2214): a message already held on a draft when the
+    // screen became unreadable is reported once that has lasted.
     // Reported once at the crossing (not per tick); the threshold filters transient boot/
     // relaunch screens. The pure module only reports the crossing — the live binding
     // ({@link DeliveryPorts.onLiveness}) applies the spec's "with recent output" gate and
     // does the loud log + broadcast, so an idle unknown session does not false-alarm.
-    if (isClassifierStuck(outcome.reason, outcome.detail) && next === LIVENESS_STREAK_THRESHOLD) {
+    if (!isClassifierStuck(outcome.reason, outcome.detail)) {
+      this.unverifiedRuns.delete(key);
+      return;
+    }
+    const before = this.unverifiedRuns.get(key) ?? { passes: 0, noInputBox: 0 };
+    const run = { passes: before.passes + 1, noInputBox: isUnverifiedScreen(outcome.detail) ? before.noInputBox + 1 : 0 };
+    this.unverifiedRuns.set(key, run);
+    if (run.passes === LIVENESS_STREAK_THRESHOLD) {
       const { scope, toAgent } = splitAgentKey(key);
-      this.ports?.onLiveness({ workspacePath: scope, toAgent, streak: next, reason: outcome.reason, detail: outcome.detail });
+      this.ports?.onLiveness({
+        workspacePath: scope,
+        toAgent,
+        streak: run.passes,
+        reason: outcome.reason,
+        detail: outcome.detail,
+        ...(run.noInputBox >= LIVENESS_STREAK_THRESHOLD ? { noInputBox: true as const } : {}),
+      });
     }
   }
 

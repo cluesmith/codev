@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse } from '@cluesmith/codev-types';
+import type { ArchitectNotStarted, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -216,7 +216,8 @@ export interface TowerWorkspaceStatus {
   path: string;
   name: string;
   active: boolean;
-  terminals: Array<{
+  /** Spec 2178 (R7): an `architect` entry also carries its launch fields; absent from an older Tower. */
+  terminals: Array<AgentLaunchFields & {
     type: TerminalType;
     id: string;
     label: string;
@@ -259,6 +260,11 @@ export interface TowerWorkspaceStatus {
    * one per architect. Absent from a Tower that predates it.
    */
   heldForSignIn?: HeldStart[];
+  /**
+   * Spec 2178: its architects that have yet to start on their launch, and what each waits for.
+   * Absent from a Tower that predates it.
+   */
+  architectsNotStarted?: ArchitectNotStarted[];
   /**
    * Spec 2104 (S1): its architects Tower started without a sign-in check, because their command
    * names no harness Codev knows. Absent from a Tower that predates it.
@@ -881,20 +887,30 @@ export class TowerClient {
    * answer, null when there is none, absent from a Tower that predates it.
    * `held` (Spec 2104 S1): the architects Tower did not start because their harness reports signed
    * out, one per architect; absent from a Tower that predates it.
+   * `launchNotices` (Spec 2178): one line per architect started on the workspace default because its
+   * row had no launch record (R6), started on another harness than it last ran, not started because
+   * its recorded launch cannot run, or `main` not on the current default (R5); absent from a Tower
+   * that predates it.
+   *
+   * `mainLaunch` (Spec 2178 R2) is what to start `main` on. A Tower that predates profiles ignores
+   * it, so the caller confirms the Tower supports them first (R11, `getLiveness`).
    */
   async activateWorkspace(
-    workspacePath: string
+    workspacePath: string,
+    opts: { mainLaunch?: LaunchChoiceRequest } = {},
   ): Promise<{
     ok: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null; pendingTrustOffer?: string[] | null; held?: HeldStart[];
-    signInNotChecked?: SignInNotChecked[];
+    signInNotChecked?: SignInNotChecked[]; launchNotices?: string[];
   }> {
     const encoded = encodeWorkspacePath(workspacePath);
     const result = await this.request<{
       success: boolean; adopted?: boolean; error?: string; mailNotices?: string[]; copyOf?: WorkspaceCopyOf | null; pendingTrustOffer?: string[] | null; held?: HeldStart[];
-      signInNotChecked?: SignInNotChecked[];
+      signInNotChecked?: SignInNotChecked[]; launchNotices?: string[];
     }>(
       `/api/workspaces/${encoded}/activate`,
-      { method: 'POST' }
+      opts.mainLaunch
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mainLaunch: opts.mainLaunch }) }
+        : { method: 'POST' },
     );
 
     if (!result.ok) {
@@ -910,6 +926,7 @@ export class TowerClient {
       pendingTrustOffer: result.data?.pendingTrustOffer,
       held: result.data?.held,
       signInNotChecked: result.data?.signInNotChecked,
+      launchNotices: result.data?.launchNotices,
     };
   }
 
@@ -920,18 +937,28 @@ export class TowerClient {
    * (smallest unused integer ≥ 2). With `name`, the value is validated against
    * `[a-z][a-z0-9-]*` (max 64 chars) and rejected with a 4xx if the name is
    * already in use or malformed.
+   *
+   * `launch` (Spec 2178 R2) is what to start it on. A Tower that predates profiles ignores it, so
+   * the caller confirms the Tower supports them first (R11, `getLiveness`).
    */
   async addArchitect(
     workspacePath: string,
     name?: string,
-  ): Promise<{ ok: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string; held?: HeldStart; signInNotChecked?: SignInNotChecked }> {
+    launch?: LaunchChoiceRequest,
+  ): Promise<{
+    ok: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string; held?: HeldStart; signInNotChecked?: SignInNotChecked;
+    launchNotice?: string;
+  }> {
     const encoded = encodeWorkspacePath(workspacePath);
     // Spec 755: distinguish `undefined` (auto-number) from `""` (server
     // must reject as invalid). Truthiness check would swallow the empty
     // string and silently auto-number — wrong. Send the name iff it was
     // explicitly supplied.
-    const body = name === undefined ? {} : { name };
-    const result = await this.request<{ success: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string; held?: HeldStart; signInNotChecked?: SignInNotChecked }>(
+    const body = { ...(name === undefined ? {} : { name }), ...(launch ? { launch } : {}) };
+    const result = await this.request<{
+      success: boolean; name?: string; terminalId?: string; error?: string; mailNotice?: string; held?: HeldStart; signInNotChecked?: SignInNotChecked;
+      launchNotice?: string;
+    }>(
       `/api/workspaces/${encoded}/architects`,
       {
         method: 'POST',
@@ -955,6 +982,8 @@ export class TowerClient {
       held: result.data?.held,
       // Spec 2104 (S1): set when Tower started it without a sign-in check (no known harness).
       signInNotChecked: result.data?.signInNotChecked,
+      // Spec 2178: set when it started with no record before (R6), or on a fresh conversation (R5).
+      launchNotice: result.data?.launchNotice,
     };
   }
 
@@ -1687,6 +1716,12 @@ export class TowerClient {
      * or failed. The hold's `reason` is unchanged. Absent otherwise, and from older Towers.
      */
     recipientNote?: string;
+    /**
+     * Issue #2214: on a `busy:no-composer-marker` or `busy:no-region-end` hold, true when Tower has
+     * found no input box on the recipient's screen for the liveness threshold (the sdk's
+     * `NO_INPUT_BOX_WORDS`). Absent otherwise, and from older Towers.
+     */
+    noInputBox?: true;
   }> {
     const body = JSON.stringify({
       to,
@@ -1731,6 +1766,7 @@ export class TowerClient {
       unverifiedCause?: 'no-echo' | 'input-raced';
       remote?: RemoteSendAnswer;
       recipientNote?: string;
+      noInputBox?: boolean;
     }>(
       '/api/send',
       { method: 'POST', body },
@@ -1769,6 +1805,7 @@ export class TowerClient {
       verified: result.data!.verified,
       unverifiedCause: result.data!.unverifiedCause,
       ...(typeof result.data!.recipientNote === 'string' ? { recipientNote: result.data!.recipientNote } : {}),
+      ...(result.data!.noInputBox === true ? { noInputBox: true as const } : {}),
       ...(remote === undefined ? {} : { remote }),
     };
   }

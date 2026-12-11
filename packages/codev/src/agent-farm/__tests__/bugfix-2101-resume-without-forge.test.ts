@@ -38,10 +38,15 @@ const holder = vi.hoisted(() => ({
   rows: [] as Array<{ name: string; type: string }>,
 }));
 
-// Which conversation the builder harness finds for the worktree.
-vi.mock('../utils/index.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../utils/index.js')>();
-  return { ...actual, getBuilderHarness: () => ({ buildResume: () => holder.session }) };
+// Which conversation the builder harness finds for the worktree. Spec 2178: a resume's harness is
+// resolved from the worktree's launch record (here none, so the default), through `resolveHarness`.
+vi.mock('../utils/harness.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/harness.js')>();
+  return {
+    ...actual,
+    resolveHarness: (...args: Parameters<typeof actual.resolveHarness>) =>
+      ({ ...actual.resolveHarness(...args), buildResume: () => holder.session }),
+  };
 });
 
 // Tower: the terminal the launch script would run in.
