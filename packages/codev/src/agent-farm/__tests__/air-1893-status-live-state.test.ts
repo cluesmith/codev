@@ -160,12 +160,12 @@ describe('afx status — live builder state (#1893)', () => {
 
   it('shows the worktree phase, pending gate with its age, and last terminal activity', async () => {
     await status({});
-    // Spec 2178 added the Profile column after Type; these worktrees carry no record.
+    // Spec 2178 added the Profile column after Type; these worktrees carry no record, so it is empty (#2229).
     expect(header()).toEqual(['ID', 'Owner', 'Type', 'Profile', 'Phase', 'Gate', 'Last active']);
     const byId = Object.fromEntries(rows().map((r) => [r[0], r]));
-    expect(byId['builder-spir-42'].slice(3)).toEqual(['unrecorded', 'specify', 'spec-approval (2h)', '5m ago']);
-    expect(byId['builder-spir-43'].slice(3)).toEqual(['unrecorded', 'complete', '—', 'stopped']);
-    expect(byId['builder-task-AbCd'].slice(3)).toEqual(['unrecorded', '—', '—', 'just now']);
+    expect(byId['builder-spir-42'].slice(3)).toEqual(['', 'specify', 'spec-approval (2h)', '5m ago']);
+    expect(byId['builder-spir-43'].slice(3)).toEqual(['', 'complete', '—', 'stopped']);
+    expect(byId['builder-task-AbCd'].slice(3)).toEqual(['', '—', '—', 'just now']);
     expect(mockGather).not.toHaveBeenCalled();
   });
 
