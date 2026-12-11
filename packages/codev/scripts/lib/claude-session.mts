@@ -240,6 +240,19 @@ export function composerEmpty(session: ClaudeSession): boolean {
   return classifyBuffer(term, cols, rows, CLAUDE_PROFILE).clean;
 }
 
+/**
+ * A dialog's footer (2.1.345: "↑/↓ to navigate · enter to select · esc to cancel", "Esc to cancel · Tab to
+ * amend", "enter to confirm · esc to exit"). A screen showing one is never mistaken for a composer holding
+ * text, whatever the classifier says of the rows a selection arrow (❯) marks.
+ */
+export const DIALOG_FOOTER = /esc to cancel|enter to select|enter to confirm|esc to exit/i;
+
+/** Claude Code's input box holds typed text, and no dialog is on the screen: the only screen to clear. */
+export function composerHoldsText(session: ClaudeSession): boolean {
+  const { term, cols, rows } = session.screen;
+  return classifyBuffer(term, cols, rows, CLAUDE_PROFILE).detail === 'user-text' && !DIALOG_FOOTER.test(joined(session.screen.view()));
+}
+
 export function working(rows: string[]): boolean {
   return /esc to interrupt/i.test(joined(rows.slice(-12)));
 }

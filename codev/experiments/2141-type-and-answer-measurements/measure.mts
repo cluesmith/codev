@@ -15,7 +15,7 @@
  * fixture, `ls src`); nothing outside it, nothing on the network.
  *
  * Usage, from packages/codev after `pnpm build`:
- *   pnpm exec tsx ../../codev/experiments/2141-type-and-answer-measurements/measure.mts --port 14341
+ *   pnpm exec tsx ../../codev/experiments/2141-type-and-answer-measurements/measure.mts --port 14341 [--skip bash,edit]
  */
 
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,12 +25,15 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LIB = resolve(HERE, '../../../packages/codev');
 const { checkModelKeyUnchanged, readModelKey, startScratchClaudeTower } = await import(`${LIB}/scripts/lib/scratch-claude-tower.mts`);
-const { ClaudeSession, Stopped, composerEmpty, idle, joined, sleep, startUp, waitForArchitect, working } = await import(`${LIB}/scripts/lib/claude-session.mts`);
+const { ClaudeSession, DIALOG_FOOTER, Stopped, composerEmpty, composerHoldsText, idle, joined, sleep, startUp, waitForArchitect, working } = await import(`${LIB}/scripts/lib/claude-session.mts`);
 const { encodeClaudeProjectDir } = await import(`${LIB}/dist/agent-farm/utils/claude-session-discovery.js`);
 
 const portAt = process.argv.indexOf('--port');
 if (portAt === -1) throw new Error('--port is required');
 const PORT = Number(process.argv[portAt + 1]);
+/** Turns already measured in an earlier run, not run again (`--skip bash,edit`). */
+const skipAt = process.argv.indexOf('--skip');
+const SKIP = new Set(skipAt === -1 ? [] : process.argv[skipAt + 1].split(','));
 const MODEL = 'haiku';
 
 const t0 = Date.now();
@@ -44,8 +47,9 @@ const PASTE = (text: string) => `\x1b[200~${text.replace(/\n/g, '\r')}\x1b[201~`
 /** A dialog one of the turns below asks for: what names it on the screen. */
 const DIALOGS: ReadonlyArray<readonly [string, RegExp]> = [
   ['permission', /Do you want to/],
-  ['plan', /Would you like to proceed\?/],
-  ['question', /Enter to select/],
+  ['plan', /would you like to proceed\?/i],
+  // 2.1.345's footer is "↑/↓ to navigate · enter to select · esc to cancel" (lower case).
+  ['question', /enter to select/i],
 ];
 const dialogOn = (rows: string[]): string | null => DIALOGS.find(([, words]) => words.test(joined(rows)))?.[0] ?? null;
 
@@ -72,10 +76,6 @@ function screenKind(rows: string[]): string {
 
 const HOOK = { type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/probe-hook.cjs"', timeout: 60 };
 const projectSettings = {
-  // The owner's own user settings carry this, which is why his agents never see Claude Code's
-  // bypass-permissions warning; the scratch run leaves user settings out, so the scratch workspace's own
-  // settings carry it instead. No key is ever sent to that warning: if it shows, the run stops.
-  skipDangerousModePermissionPrompt: true,
   permissions: { ask: ['Bash(ls:*)'] },
   hooks: Object.fromEntries(['PermissionRequest', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop'].map(name => [name, [{ matcher: '*', hooks: [HOOK] }]])),
 };
@@ -86,6 +86,11 @@ const tower = await startScratchClaudeTower({
   model: MODEL,
   thinking: false,
   skipPermissions: true,
+  // The owner's own user settings carry this, which is why his agents never see Claude Code's
+  // bypass-permissions warning; the scratch run leaves user settings out. Claude Code does not take it from
+  // the scratch workspace's own settings (measured 2026-12-11), so it goes in the settings file Tower passes
+  // with --settings, for this run only. No key is ever sent to that warning: if it shows, the run stops.
+  flagSettings: { skipDangerousModePermissionPrompt: true },
   projectSettings,
   files: { 'probe-hook.cjs': readFileSync(join(HERE, 'probe-hook.cjs')) },
   log,
@@ -146,6 +151,7 @@ async function turn(name: string, prompt: string, options: Turn = {}): Promise<{
     const rows = await s.settled();
     if (working(rows)) started = true;
     const seen = dialogOn(rows);
+    if (seen === null && DIALOG_FOOTER.test(joined(rows))) throw new Stopped(`${name}: a dialog this run does not know; no key sent`);
     if (seen !== null) {
       dialog ??= seen;
       if (options.escapeDialog && !escaped) {
@@ -164,6 +170,7 @@ async function turn(name: string, prompt: string, options: Turn = {}): Promise<{
 
 /** A turn that may ask: what Claude Code showed, and which hooks ran. */
 async function ask(name: string, prompt: string, escapeDialog = true): Promise<void> {
+  if (SKIP.has(name)) return;
   const from = hooks().length;
   const { dialog } = await turn(name, prompt, { escapeDialog });
   const ran = hooks().slice(from);
@@ -182,7 +189,9 @@ async function clearBox(): Promise<{ presses: number }> {
   await sleep(500);
   while (!composerEmpty(s) && presses < 12) {
     const rows = await s.settled();
-    if (dialogOn(rows) !== null) throw new Stopped('clearing the box: a dialog is on screen');
+    if (dialogOn(rows) !== null || DIALOG_FOOTER.test(joined(rows))) throw new Stopped('clearing the box: a dialog is on screen; no key sent');
+    // Keys go only to a box seen holding typed text: anything else is a screen this run does not know.
+    if (!composerHoldsText(s)) throw new Stopped('clearing the box: the screen is not a box holding text; no key sent');
     refuseIfPersonOnly(rows, 'clearing the box');
     s.send(presses === 0 ? '\x15' : '\x7f\x15');
     presses += 1;
@@ -198,6 +207,7 @@ const replyRows = (rows: string[]) => rows.filter(row => /^ {2}[a-z]/i.test(row)
 
 /** Esc during a turn: what the screen, Tower's state and the record show after it. */
 async function stop(name: string, prompt: string, when: 'early' | 'text', extra: { queue?: string; paste?: boolean } = {}): Promise<void> {
+  if (SKIP.has(name)) return;
   const s = session!;
   const hooksFrom = hooks().length;
   let escAt = 0;
@@ -259,6 +269,7 @@ async function stop(name: string, prompt: string, when: 'early' | 'text', extra:
 
 /** A line written the way a candidate framing writes it: how Claude Code recorded it. */
 async function line(name: string, marker: string, text: string, write: (s: InstanceType<typeof ClaudeSession>) => Promise<void> | void, enterDelayMs: number): Promise<void> {
+  if (SKIP.has(name)) return;
   await turn(name, text, { write, enterDelayMs });
   await sleep(1000);
   result(name, { bytes: Buffer.byteLength(text), recorded: recordedAs(marker), boxEmpty: composerEmpty(session!) });

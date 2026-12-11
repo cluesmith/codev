@@ -52,8 +52,10 @@ import {
 import {
   ClaudeSession,
   Stopped,
+  DIALOG_FOOTER,
   composerEmpty,
   composerHolds,
+  composerHoldsText,
   idle,
   joined,
   permissionDialog,
@@ -381,7 +383,9 @@ async function runTurn(driver: ClaudeSession, tower: ScratchClaudeTower, scenari
     if (!composerEmpty(driver)) {
       box.push({ t: Date.now(), box: 'text', after: 'Esc' });
       for (let presses = 0; presses < 12 && !composerEmpty(driver); presses += 1) {
-        if (/Do you want to/.test(joined(await driver.settled()))) throw new Stopped(`${scenario.name}: a dialog while clearing the box`);
+        const seen = joined(await driver.settled());
+        if (/Do you want to/.test(seen) || DIALOG_FOOTER.test(seen)) throw new Stopped(`${scenario.name}: a dialog while clearing the box; no key sent`);
+        if (!composerHoldsText(driver)) throw new Stopped(`${scenario.name}: the screen is not a box holding text; no key sent`);
         driver.send(presses === 0 ? '\x15' : '\x7f\x15');
         await sleep(300);
         await driver.settled();

@@ -45,6 +45,13 @@ export interface ScratchClaudeTowerOptions {
    * measurement of which asks still reach the PermissionRequest hook), in place of `--permission-mode default`.
    */
   skipPermissions?: boolean;
+  /**
+   * Keys merged into the settings file Tower passes Claude Code with `--settings` (the lifecycle
+   * reporter's, which lives in this run's own state directory), just before Claude Code starts: for this
+   * run only. Spec 2141: `skipDangerousModePermissionPrompt`, which Claude Code does not take from a
+   * project's own settings. A `--settings` path outside the run folder stops the launch.
+   */
+  flagSettings?: Record<string, unknown>;
   /** More environment for Tower (test switches); never its state or socket directory, which stay the run folder's. */
   towerEnv?: Record<string, string>;
   /** More of the scratch workspace's own `.claude/settings.json` (hooks, permissions), merged over the defaults. */
@@ -189,9 +196,30 @@ export async function startScratchClaudeTower(options: ScratchClaudeTowerOptions
   const home = realHome();
   const user = userInfo().username;
   const wrapper = join(runDir, 'bin', 'cc');
+  const flagLines: string[] = [];
+  if (options.flagSettings !== undefined) {
+    const extra = join(runDir, 'claude-flag-settings.json');
+    writeFileSync(extra, `${JSON.stringify(options.flagSettings, null, 2)}\n`);
+    const merge = 'const fs=require("fs");const [f,e]=process.argv.slice(1);const s=JSON.parse(fs.readFileSync(f,"utf8"));Object.assign(s,JSON.parse(fs.readFileSync(e,"utf8")));fs.writeFileSync(f,JSON.stringify(s,null,2)+"\\n");';
+    flagLines.push(
+      '# Spec 2141: keys for this run only, merged into the --settings file Tower passes (in this run folder).',
+      'set -e',
+      'args=("$@"); merged=0',
+      'for ((i = 0; i < ${#args[@]}; i++)); do',
+      '  if [ "${args[$i]}" = "--settings" ]; then',
+      '    f="${args[$((i + 1))]}"',
+      `    case "$f" in ${shellQuote(runDir)}/*) ;; *) echo "refusing: --settings outside the run folder" >&2; exit 1 ;; esac`,
+      `    ${shellQuote(process.execPath)} -e ${shellQuote(merge)} "$f" ${shellQuote(extra)}`,
+      '    merged=1',
+      '  fi',
+      'done',
+      `if [ "$merged" = 0 ]; then set -- --settings ${shellQuote(extra)} "$@"; fi`,
+    );
+  }
   writeFileSync(wrapper, [
     '#!/usr/bin/env bash',
     '# Spec 2136: the person\'s own Claude Code, on their own HOME, in a scratch workspace.',
+    ...flagLines,
     `export HOME=${shellQuote(home)} USER=${shellQuote(user)} LOGNAME=${shellQuote(user)}`,
     'export DISABLE_AUTOUPDATER=1',
     `exec env -u CLAUDE_CONFIG_DIR ${shellQuote(claudeBinary())} --model ${model} ${options.skipPermissions ? '--dangerously-skip-permissions' : '--permission-mode default'} \\`,
