@@ -144,9 +144,10 @@ function machineManagerSessionRow(terminalId: string): AttachableSessionRow | un
 
 /**
  * The Machine Manager's recorded session, read without Tower: its shellper outlives Tower, as every
- * agent's does. More than one is a state only Tower can reconcile, so it is refused.
+ * agent's does. More than one is a state only Tower can reconcile, so it is refused. Asked for by
+ * type: a machine shell's row has no workspace either (Spec 2225).
  */
-function recordedMachineManagerSession(): { terminalId: string; row: AttachableSessionRow } {
+export function recordedMachineManagerSession(): { terminalId: string; row: AttachableSessionRow } {
   const rows = getGlobalDb().prepare(`
     SELECT id, shellper_socket, shellper_pid, shellper_session_id, shellper_secret FROM terminal_sessions
     WHERE workspace_path IS NULL AND type = 'machine-manager'

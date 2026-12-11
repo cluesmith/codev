@@ -1,8 +1,7 @@
 /**
- * Spec 2041, test 6 (data half): with a machine-scope row present (the Machine Manager's terminal
- * and its mail), every reader that walks whole tables still sees only workspaces. Nothing creates
- * such rows until phase 3; this pins that, once one exists, no reader lists it as a workspace,
- * crashes on it, or kills it.
+ * Spec 2041, test 6 (data half): with machine-scope rows present (the Machine Manager's terminal
+ * and its mail, and since Spec 2225 a shell on the machine), every reader that walks whole tables
+ * still sees only workspaces: none lists one as a workspace, crashes on it, or kills it.
  *
  * Runs against a real global.db file (GLOBAL_SCHEMA), so the assertions are on rows Tower writes.
  */
@@ -51,12 +50,24 @@ const mailbox = await import('../db/mailbox.js');
 const { broadcastForRow } = await import('../servers/mailbox-delivery.js');
 const { remoteMailAllowed } = await import('../peer/receiver.js');
 const { computeRegisteredShellperPids } = await import('../servers/shellper-husk-sweep.js');
+const { getActiveShellLabels, deleteWorkspaceTerminalSessions, pruneBuilderWorktreeWorkspaces } = await import('../servers/tower-terminals.js');
+const { workspaceShellpers } = await import('../servers/machine-status.js');
+const { workspaceRemains, purgeWorkspaceRecords } = await import('../servers/workspace-removal.js');
+const { recordedMachineManagerSession } = await import('../commands/manager.js');
 
 /** A pid that is certainly not running. */
 const DEAD_PID = 2_147_483_000;
 /** The Machine Manager's shellper stands in as this test process: alive, and never to be signaled. */
 const MM_SHELLPER_PID = process.pid;
 const MM_TERMINAL = 'mm-terminal';
+/**
+ * A shell on the machine (Spec 2225). Its shellper stands in as this test's parent process: alive,
+ * not this test's, and never to be signaled.
+ */
+const MACHINE_SHELL = 'machine-shell-1';
+const MACHINE_SHELL_SHELLPER_PID = process.ppid;
+/** Every machine-scope row, as `insertMachineScopeRows` writes them. */
+const MACHINE_SCOPE_IDS = [MACHINE_SHELL, MM_TERMINAL];
 
 let tmpRoot: string;
 let workspace: string;
@@ -67,6 +78,10 @@ function insertMachineScopeRows(): void {
     `INSERT INTO terminal_sessions (id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time, cwd)
      VALUES (?, NULL, 'machine-manager', 'manager', ?, ?, ?, 1, ?)`,
   ).run(MM_TERMINAL, MM_SHELLPER_PID, path.join(tmpRoot, 'shellper-mm.sock'), MM_SHELLPER_PID, path.join(tmpRoot, 'site-manager'));
+  holder.db.prepare(
+    `INSERT INTO terminal_sessions (id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time, cwd, label)
+     VALUES (?, NULL, 'shell', NULL, ?, ?, ?, 1, ?, 'Shell 1')`,
+  ).run(MACHINE_SHELL, MACHINE_SHELL_SHELLPER_PID, path.join(tmpRoot, 'shellper-machine-shell.sock'), MACHINE_SHELL_SHELLPER_PID, path.join(tmpRoot, 'home'));
   mailbox.enqueue(holder.db, {
     workspacePath: null as unknown as string, // machine scope: phase 5 gives enqueue a typed way in
     toAgent: 'manager',
@@ -85,6 +100,18 @@ function insertWorkspace(): void {
     .run(workspace, path.basename(workspace));
   holder.db.prepare("INSERT INTO terminal_sessions (id, workspace_path, type, role_id) VALUES ('ws-arch', ?, 'architect', 'main')")
     .run(workspace);
+}
+
+/** A workspace shell beside the workspace's architect, with a shellper the machine shell's is not. */
+function insertWorkspaceShell(): void {
+  holder.db.prepare(
+    "INSERT INTO terminal_sessions (id, workspace_path, type, shellper_pid, shellper_start_time, label) VALUES ('ws-shell', ?, 'shell', ?, 1, 'Shell 2')",
+  ).run(workspace, DEAD_PID);
+}
+
+/** The machine-scope rows as they are now, every column. */
+function machineScopeRows(): unknown[] {
+  return holder.db.prepare('SELECT * FROM terminal_sessions WHERE workspace_path IS NULL ORDER BY id').all();
 }
 
 function instanceDeps() {
@@ -178,21 +205,93 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
 
     expect(findBuilderById('manager')).toBeNull();
     expect(findBuilderById(MM_TERMINAL)).toBeNull();
+    expect(findBuilderById(MACHINE_SHELL)).toBeNull();
   });
 
-  it("keeps the Machine Manager's shellper in the husk sweep's registered set, so it is never reaped", async () => {
+  it("keeps the Machine Manager's and a machine shell's shellpers in the husk sweep's registered set, so neither is reaped", async () => {
     insertMachineScopeRows();
 
     const registered = await computeRegisteredShellperPids(holder.db, async () => 1);
 
     expect([...registered]).toContain(MM_SHELLPER_PID);
+    expect([...registered]).toContain(MACHINE_SHELL_SHELLPER_PID);
   });
 
   it('never hands a machine-scope row to a per-workspace session reader', () => {
     insertWorkspace();
+    insertWorkspaceShell();
     insertMachineScopeRows();
 
-    expect(getTerminalSessionsForWorkspace(workspace).map((r) => r.id)).toEqual(['ws-arch']);
+    expect(getTerminalSessionsForWorkspace(workspace).map((r) => r.id).sort()).toEqual(['ws-arch', 'ws-shell']);
+    // A machine shell's name is never taken as one of the workspace's shell names.
+    expect(getActiveShellLabels(workspace)).toEqual(['Shell 2']);
+    expect(getActiveShellLabels(workspace, 'ws-shell')).toEqual([]);
+  });
+
+  it("deleting a workspace's terminal records leaves every machine-scope row", () => {
+    insertWorkspace();
+    insertWorkspaceShell();
+    insertMachineScopeRows();
+    const before = machineScopeRows();
+
+    deleteWorkspaceTerminalSessions(workspace);
+
+    expect(holder.db.prepare('SELECT COUNT(*) AS n FROM terminal_sessions WHERE workspace_path IS NOT NULL').get()).toEqual({ n: 0 });
+    expect(machineScopeRows()).toEqual(before);
+  });
+
+  it("the builder-worktree prune takes a worktree's rows and leaves every machine-scope row", () => {
+    insertMachineScopeRows();
+    const worktree = path.join(workspace, '.builders', 'spir-1');
+    holder.db.prepare("INSERT INTO terminal_sessions (id, workspace_path, type, role_id) VALUES ('wt-arch', ?, 'architect', 'main')")
+      .run(worktree);
+    const before = machineScopeRows();
+
+    const result = pruneBuilderWorktreeWorkspaces();
+
+    expect(result).toMatchObject({ pruned: 1, live: [] });
+    expect(holder.db.prepare('SELECT id FROM terminal_sessions ORDER BY id').all().map((r) => (r as { id: string }).id)).toEqual(MACHINE_SCOPE_IDS);
+    expect(machineScopeRows()).toEqual(before);
+  });
+
+  it("counts a machine shell's shellper in no workspace's memory", () => {
+    insertWorkspace();
+    insertWorkspaceShell();
+    insertMachineScopeRows();
+
+    expect(workspaceShellpers()).toEqual(new Map([[DEAD_PID, workspace]]));
+  });
+
+  it("a workspace's removal neither names nor purges a machine-scope row", async () => {
+    insertWorkspace();
+    insertMachineScopeRows();
+    const before = machineScopeRows();
+    const deps = {
+      db: () => holder.db,
+      knownWorkspaces: () => [workspace],
+      lookupName: () => { throw new Error('not asked'); },
+      liveTerminals: () => [],
+      towerShellpers: async () => [],
+      exists: () => false,
+      now: () => 1_000,
+      peerOutbox: { heldFrom: () => [], dismiss: () => 'not-held' as const },
+    };
+
+    const remains = await workspaceRemains(workspace, deps);
+    const purged = purgeWorkspaceRecords(holder.db, workspace, 1_000);
+
+    expect(remains).toEqual(['terminal-session record for architect main (terminal ws-arch, under ' + workspace + ')']);
+    expect(purged.terminalSessions).toBe(1);
+    expect(machineScopeRows()).toEqual(before);
+  });
+
+  it("afx manager attach, with Tower not running, finds the Machine Manager's session and never a machine shell's", () => {
+    insertMachineScopeRows();
+
+    expect(recordedMachineManagerSession().terminalId).toBe(MM_TERMINAL);
+
+    holder.db.prepare('DELETE FROM terminal_sessions WHERE id = ?').run(MM_TERMINAL);
+    expect(() => recordedMachineManagerSession()).toThrow(/no Machine Manager session is recorded/);
   });
 
   it('canonicalizes workspace paths without touching or choking on machine scope', () => {
@@ -206,14 +305,17 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
     });
 
     expect(report.moved).toEqual([{ from: workspace, to: workspace.toUpperCase() }]);
-    const mm = holder.db.prepare('SELECT workspace_path FROM terminal_sessions WHERE id = ?').get(MM_TERMINAL) as { workspace_path: string | null };
-    expect(mm.workspace_path).toBeNull();
+    for (const id of MACHINE_SCOPE_IDS) {
+      const row = holder.db.prepare('SELECT workspace_path FROM terminal_sessions WHERE id = ?').get(id) as { workspace_path: string | null };
+      expect(row.workspace_path).toBeNull();
+    }
     const mail = holder.db.prepare("SELECT workspace_path FROM mailbox WHERE to_agent = 'manager'").get() as { workspace_path: string | null };
     expect(mail.workspace_path).toBeNull();
   });
 
-  it('startup reconcile leaves the machine row in place, its shellper unsignaled, and registers no workspace for it', async () => {
+  it('startup reconcile leaves the machine-scope rows in place, their shellpers unsignaled, and registers no workspace for them', async () => {
     insertMachineScopeRows();
+    const before = machineScopeRows();
     // A workspace row whose directory is gone and whose shellper is dead: the reconcile still
     // judges real workspaces as before, so this one is swept.
     holder.db.prepare(
@@ -227,7 +329,7 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
       signals.push([pid, signal]);
       // Liveness probes pass through; no real signal is sent to the test process.
       if (signal === 0) return realKill(pid, 0);
-      if (pid === MM_SHELLPER_PID) return true;
+      if (pid === MM_SHELLPER_PID || pid === MACHINE_SHELL_SHELLPER_PID) return true;
       return realKill(pid, signal);
     }) as typeof process.kill);
     const reconnectSession = vi.fn(async () => null);
@@ -241,10 +343,13 @@ describe('Spec 2041 — whole-table readers with a machine-scope row present', (
 
     await reconcileTerminalSessions();
 
-    const left = holder.db.prepare('SELECT id, workspace_path FROM terminal_sessions ORDER BY id').all();
-    expect(left).toEqual([{ id: MM_TERMINAL, workspace_path: null }]);
-    expect(signals.filter(([pid, signal]) => pid === MM_SHELLPER_PID && signal !== 0)).toEqual([]);
-    expect(reconnectSession.mock.calls.map((call) => (call as unknown[])[0])).not.toContain(MM_TERMINAL);
+    const left = holder.db.prepare('SELECT id FROM terminal_sessions ORDER BY id').all();
+    expect(left).toEqual(MACHINE_SCOPE_IDS.map((id) => ({ id })));
+    expect(machineScopeRows()).toEqual(before);
+    expect(signals.filter(([pid, signal]) => (pid === MM_SHELLPER_PID || pid === MACHINE_SHELL_SHELLPER_PID) && signal !== 0)).toEqual([]);
+    const reconnected = reconnectSession.mock.calls.map((call) => (call as unknown[])[0]);
+    expect(reconnected).not.toContain(MM_TERMINAL);
+    expect(reconnected).not.toContain(MACHINE_SHELL);
     expect(registerKnownWorkspace).not.toHaveBeenCalled();
     expect(holder.db.prepare('SELECT COUNT(*) AS n FROM known_workspaces').get()).toEqual({ n: 0 });
     expect([...getWorkspaceTerminals().keys()]).toEqual([]);

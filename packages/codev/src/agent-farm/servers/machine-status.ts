@@ -317,8 +317,11 @@ export async function readMachineStatus(sources: MachineStatusSources): Promise<
   };
 }
 
-/** The shellper pid of each workspace terminal Tower has a record of. */
-function workspaceShellpers(): Map<number, string> {
+/**
+ * The shellper pid of each workspace terminal Tower has a record of. A machine-scope terminal (the
+ * Machine Manager, a machine shell) is in no workspace's figure, only the machine's.
+ */
+export function workspaceShellpers(): Map<number, string> {
   const rows = getGlobalDb()
     .prepare('SELECT shellper_pid, workspace_path FROM terminal_sessions WHERE shellper_pid IS NOT NULL AND workspace_path IS NOT NULL')
     .all() as Array<{ shellper_pid: number; workspace_path: string }>;

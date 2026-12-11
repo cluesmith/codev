@@ -125,7 +125,7 @@ function current(): FakePty {
 }
 
 function mmRows(): Array<{ id: string }> {
-  return holder.db.prepare('SELECT id FROM terminal_sessions WHERE workspace_path IS NULL').all() as Array<{ id: string }>;
+  return holder.db.prepare("SELECT id FROM terminal_sessions WHERE workspace_path IS NULL AND type = 'machine-manager'").all() as Array<{ id: string }>;
 }
 
 function writeMachineConfig(config: unknown): void {
@@ -532,6 +532,33 @@ describe('Spec 2041 — start, stop and restart (test 4b)', () => {
     expect(shellper.createSession).not.toHaveBeenCalled();
   });
 
+  it("Spec 2225: a start with machine shells' rows present neither adopts, ends nor deletes them", async () => {
+    // One shell whose shellper is gone and one whose shellper is alive (this test's parent, never
+    // signaled): before Spec 2225 the first row was deleted as a dead Machine Manager, and the
+    // second made the start fail as one "alive but Tower could not reconnect".
+    const insert = holder.db.prepare(
+      `INSERT INTO terminal_sessions (id, workspace_path, type, pid, shellper_socket, shellper_pid, shellper_start_time, cwd, label)
+       VALUES (?, NULL, 'shell', ?, ?, ?, 1, ?, ?)`,
+    );
+    insert.run('machine-shell-dead', 2_147_483_000, '/var/run/codev/machine-shell-dead.sock', 2_147_483_000, path.join(root, 'home'), 'Shell 1');
+    insert.run('machine-shell-alive', process.ppid, '/var/run/codev/machine-shell-alive.sock', process.ppid, path.join(root, 'home'), 'Shell 2');
+    const shellRows = () => holder.db.prepare("SELECT * FROM terminal_sessions WHERE type = 'shell' ORDER BY id").all();
+    const before = shellRows();
+
+    const result = await machineManagerAction('start');
+
+    // A new Machine Manager, starting: not a failed start.
+    expect(result).toMatchObject({ changed: true, machineManager: { state: 'starting' } });
+    expect(result.machineManager.reason ?? '').not.toContain('could not reconnect');
+    expect(shellper.createSession).toHaveBeenCalledTimes(1);
+    expect(mmRows()).toHaveLength(1);
+    expect(shellRows()).toEqual(before);
+    const touched = [...shellper.reconnectSession.mock.calls, ...shellper.killSession.mock.calls].map((call) => (call as unknown[])[0]);
+    expect(touched).not.toContain('machine-shell-dead');
+    expect(touched).not.toContain('machine-shell-alive');
+    expect(holder.manager.createSessionRaw.mock.calls.map((call) => (call[0] as { id?: string } | undefined)?.id)).not.toContain('machine-shell-alive');
+  });
+
   it('a start that cannot run its command fails, saying why', async () => {
     process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = path.join(root, 'no-such-dir', 'claude');
 
@@ -556,7 +583,7 @@ describe('Issue #2199 — the Machine Manager adoption arms the repaint nudge', 
     });
 
     await adoptMachineManagerSessions([{
-      id: 'mm-adopted-2199', workspace_path: null, type: 'shell', role_id: null, pid: 1, label: 'Machine Manager',
+      id: 'mm-adopted-2199', workspace_path: null, type: 'machine-manager', role_id: null, pid: 1, label: 'Machine Manager',
       shellper_socket: '/var/run/codev/mm-2199.sock', shellper_pid: 424_242, shellper_start_time: 1,
       shellper_session_id: 's', shellper_secret: 'k', cwd: null, command: '/usr/local/bin/claude',
       created_at: '2026-12-10T00:00:00.000Z',
