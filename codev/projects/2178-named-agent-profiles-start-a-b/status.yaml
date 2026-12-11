@@ -1,7 +1,7 @@
 id: '2178'
 title: named-agent-profiles-start-a-b
 protocol: spir
-phase: implement
+phase: review
 plan_phases:
   - id: launch_profiles
     title: Profiles in config, the launch resolver, and afx profiles
@@ -26,8 +26,8 @@ plan_phases:
     status: complete
   - id: docs_and_role
     title: Docs, skill and architect role line in both trees
-    status: in_progress
-current_plan_phase: docs_and_role
+    status: complete
+current_plan_phase: null
 gates:
   spec-approval:
     status: approved
@@ -44,11 +44,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T07:15:31.804Z'
-updated_at: '2026-12-11T05:37:55.741Z'
+updated_at: '2026-12-11T05:38:03.677Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T14:05:33.238Z'
@@ -74,3 +74,5 @@ context_refreshes:
   - boundary: plan-phase:docs_and_role
     at: '2026-12-11T05:19:57.033Z'
     acknowledged_at: '2026-12-11T05:20:43.946Z'
+  - boundary: enter:review
+    at: '2026-12-11T05:38:03.500Z'
