@@ -112,7 +112,7 @@ function terminalAlive(db: Database.Database, terminalId: string | null, opts: C
   if (row.shellper_pid !== null && row.shellper_pid !== undefined && row.shellper_pid > 0) {
     return opts.isAlive(row.shellper_pid, row.shellper_start_time ?? null);
   }
-  // No shellper: the PTY child's pid, which carries no recorded start time.
+  // No shellper: the PTY child's pid, judged on whether it exists.
   if (row.pid === null || row.pid === undefined || row.pid <= 0) return false;
   return opts.isAlive(row.pid, null);
 }
