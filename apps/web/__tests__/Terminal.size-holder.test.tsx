@@ -40,6 +40,13 @@ vi.mock('@xterm/xterm', () => {
         clear: vi.fn(),
         dimensions: {
           css: {
+            // As the DOM renderer says it: the grid's width, rounded, over its columns.
+            get cell() {
+              const ratio = term.options.fontSize / 13;
+              return { width: Math.round(CELL.width * ratio * term.cols) / term.cols, height: CELL.height * ratio };
+            },
+          },
+          device: {
             get cell() {
               const ratio = term.options.fontSize / 13;
               return { width: CELL.width * ratio, height: CELL.height * ratio };
@@ -97,8 +104,10 @@ vi.mock('@xterm/xterm', () => {
 vi.mock('@xterm/addon-fit', () => ({
   FitAddon: class {
     fit = vi.fn(() => {
-      const ratio = term.options.fontSize / 13;
-      term.resize(Math.max(2, Math.floor(pane.width / (CELL.width * ratio))), Math.max(1, Math.floor(pane.height / (CELL.height * ratio))));
+      // As the real addon: from the cell the renderer reports, which it rounds by the grid drawn.
+      const cell = (term as unknown as { _core: { _renderService: { dimensions: { css: { cell: { width: number; height: number } } } } } })
+        ._core._renderService.dimensions.css.cell;
+      term.resize(Math.max(2, Math.floor(pane.width / cell.width)), Math.max(1, Math.floor(pane.height / cell.height)));
     });
     dispose = vi.fn();
   },
@@ -168,6 +177,15 @@ function sentSizes(ws: MockSocket): Array<{ type: string; payload: Record<string
     .filter((msg) => msg.type === 'resize' || msg.type === 'take');
 }
 
+/** Control frames this window sent other than its heartbeat, decoded. */
+function sentControls(ws: MockSocket): Array<{ type: string; payload: Record<string, unknown> }> {
+  return ws.send.mock.calls
+    .map((call) => new Uint8Array(call[0] as ArrayBuffer))
+    .filter((bytes) => bytes[0] === FRAME_CONTROL)
+    .map((bytes) => JSON.parse(new TextDecoder().decode(bytes.subarray(1))))
+    .filter((msg) => msg.type !== 'ping');
+}
+
 /** The size line's words as read on screen, or null when no line shows. */
 function lineText(): string | null {
   return document.querySelector('.terminal-size-line-text')?.textContent ?? null;
@@ -187,6 +205,7 @@ function connect(ws: MockSocket, size: Record<string, unknown> | null, replay = 
 
 beforeEach(() => {
   sockets = [];
+  CELL.width = 8;
   pane.width = 700;
   pane.height = 450;
   pane.visible = true;
@@ -312,9 +331,39 @@ describe('Terminal with size holders (Spec 2202)', () => {
     act(() => { fireEvent.pointerDown(screen.getByRole('button', { name: "Use this window's size" })); });
     expect(sentSizes(ws)).toEqual([{ type: 'take', payload: { cols: 87, rows: 30, reason: 'asked' } }]);
 
+  });
+
+  it('Refresh asks Tower for a redraw, and sends no size, whether or not this window holds it (Issue #2210)', () => {
+    render(<Terminal wsPath="/ws/terminal/t" />);
+    const ws = sockets[0];
+    connect(ws, { cols: 177, rows: 60, holder: 'other', by: 'Chrome on macOS' });
     ws.send.mockClear();
     act(() => { fireEvent.pointerDown(screen.getByRole('button', { name: 'Refresh terminal' })); });
-    expect(sentSizes(ws)).toEqual([{ type: 'take', payload: { cols: 87, rows: 30, reason: 'asked' } }]);
+    expect(sentControls(ws)).toEqual([{ type: 'redraw', payload: {} }]);
+    expect(term.cols).toBe(177);
+
+    deliver(ws, control('size', { cols: 87, rows: 30, holder: 'you' }));
+    ws.send.mockClear();
+    act(() => { fireEvent.pointerDown(screen.getByRole('button', { name: 'Refresh terminal' })); });
+    expect(sentControls(ws)).toEqual([{ type: 'redraw', payload: {} }]);
+  });
+
+  it('taking the size back from another window sends one size, the one it then keeps (Issue #2210)', () => {
+    // A cell 7.9725 px wide: the renderer reports it as the grid's rounded width over its columns,
+    // so this pane measures 164 columns while 100 are drawn and 165 while 164 are.
+    CELL.width = 7.9725;
+    pane.width = 1315;
+    render(<Terminal wsPath="/ws/terminal/t" />);
+    const ws = sockets[0];
+    connect(ws, { cols: 100, rows: 24, holder: 'other', by: 'afx attach' });
+    expect(term.cols).toBe(100);
+    ws.send.mockClear();
+    act(() => { document.querySelector('.terminal-container')!.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+    expect(sentSizes(ws)).toEqual([{ type: 'take', payload: { cols: 164, rows: 30, reason: 'focused' } }]);
+    deliver(ws, control('size', { cols: 164, rows: 30, holder: 'you' }));
+    act(() => { resizeObserverCallback?.(); vi.advanceTimersByTime(500); });
+    expect(term.cols).toBe(164);
+    expect(sentSizes(ws)).toHaveLength(1);
   });
 
   it('the browser window coming back takes the size only when the terminal has the focus', () => {

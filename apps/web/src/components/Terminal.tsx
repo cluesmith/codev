@@ -31,8 +31,8 @@ import {
 import { SizeLine, type SizeLineState } from './SizeLine.js';
 
 /**
- * Floating controls overlay for terminal windows — refresh (re-fit + resize)
- * and scroll-to-bottom buttons. Uses onPointerDown+preventDefault to avoid
+ * Floating controls overlay for terminal windows — refresh (the program draws its
+ * screen again) and scroll-to-bottom buttons. Uses onPointerDown+preventDefault to avoid
  * stealing focus from xterm (same pattern as VirtualKeyboard).
  * Spec 0364.
  */
@@ -53,9 +53,6 @@ function TerminalControls({
 }) {
   const handleRefresh = (e: React.PointerEvent) => {
     e.preventDefault();
-    // Full terminal refresh: clear xterm buffer and reconnect with full
-    // replay from shellper's ring buffer. This fixes corrupted display
-    // that SIGWINCH alone can't recover from.
     onReconnect();
   };
 
@@ -523,10 +520,16 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       seen: false,
     };
 
+    /**
+     * One cell as the renderer draws it, from its device pixels. Not `dimensions.css.cell`, which the
+     * DOM renderer rounds by the grid drawn (its whole width, over its columns): the same pane would
+     * measure one column more or fewer after the grid changed (Issue #2210).
+     */
     const renderCell = (): Cell | null => {
-      const cell = (term as unknown as { _core?: { _renderService?: { dimensions?: { css?: { cell?: Cell } } } } })
-        ._core?._renderService?.dimensions?.css?.cell;
-      return cell && cell.width > 0 && cell.height > 0 ? { width: cell.width, height: cell.height } : null;
+      const cell = (term as unknown as { _core?: { _renderService?: { dimensions?: { device?: { cell?: Cell } } } } })
+        ._core?._renderService?.dimensions?.device?.cell;
+      const dpr = window.devicePixelRatio || 1;
+      return cell && cell.width > 0 && cell.height > 0 ? { width: cell.width / dpr, height: cell.height / dpr } : null;
     };
     const baseCell = (): Cell | null => {
       if (term.options.fontSize === BASE_FONT_SIZE) sizing.baseCell = renderCell() ?? sizing.baseCell;
@@ -643,7 +646,11 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       if (fitsOwnPane()) {
         setFont(BASE_FONT_SIZE);
         setScroll(false, false);
-        fitAddon.fit();
+        // With a Tower that says the size, the grid is the fit this window reports, measured once:
+        // the fit addon's may be a column off it (see `renderCell`).
+        const fit = sizing.mode === 'new' ? paneFit() : null;
+        if (!fit) fitAddon.fit();
+        else if (!sameSize(fit, { cols: term.cols, rows: term.rows })) term.resize(fit.cols, fit.rows);
       } else {
         drawRealSize(sizing.size!);
       }
@@ -1131,8 +1138,9 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     window.addEventListener('focus', onWindowFocus);
 
     // Refresh button. Two modes depending on socket state:
-    // - Live socket → re-fit to the container and SIGWINCH so the running
-    //   program redraws at the correct width. Preserves all scroll history.
+    // - Live socket → ask Tower to make the program draw its screen again (Issue #2210), from any
+    //   window: it takes no size, and what the screen showed stays in the scroll history. A Tower
+    //   that predates size holders is sent this window's size instead, as before.
     // - Dropped / given-up socket → a true reconnect from a fresh backoff
     //   budget (#961). Without this, a web terminal that exhausted its 6
     //   retries could only recover via a full page reload (the recovery
@@ -1141,8 +1149,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       const ws = wsRef.current;
       if (ws?.readyState === WebSocket.OPEN) {
         if (sizing.mode === 'new') {
-          // The button asks for this window's size (Spec 2202); Tower's answer re-lays it out.
-          takeSize('asked', true);
+          sendControl(ws, 'redraw', {});
           return;
         }
         if (fitRef.current) {
