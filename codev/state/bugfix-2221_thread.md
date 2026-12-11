@@ -1,0 +1,21 @@
+# bugfix-2221: reconcile signals a recorded process id without checking what it is
+
+## 2026-12-11 Investigate
+
+- First act, on the architect's order: `tower-terminals.test.ts` now replaces `process.kill` for
+  the whole file, so no run sends a real signal. Nothing was run before that commit.
+- Root cause as the issue says: three sites in `servers/tower-terminals.ts` read a process id from
+  `terminal_sessions` and SIGTERM it on `processExists` alone: the two Phase 1 skip paths
+  (workspace gone, temporary workspace) and the Phase 2 stale-row branch.
+- Found beside it: a row a skip path handled (and deleted) is judged again by Phase 2, because
+  the sweep walks the list read at the start. It is counted twice, and a shellper still dying is
+  reported as "leaving row untouched" though its row is gone. Phase 2 must pass over those rows.
+- The other signals in `servers/` and `terminal/`: none sends to an id straight from the database.
+  `SessionManager` kills only sessions it created or reconnected to (start time checked, or the
+  authenticated WELCOME on Windows); the husk and orphan sweeps, the architect reap and the
+  sign-in restart take ids from a live process table; `ide-server.ts` signals whoever listens on
+  a recorded port (a port, from a file, not a database id).
+- Plan: one function, `signalRecordedProcess`. A shellper: the census says the pid runs a shellper
+  (`shellperConfigOf`, #2201) for the row's own socket, and its start time matches where recorded.
+  A plain pid: its start time matches when the row was written. Guard in the unit setup replacing
+  `process.kill`: refuses and fails the test for any id outside the test's own process tree.
