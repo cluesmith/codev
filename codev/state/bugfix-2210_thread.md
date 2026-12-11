@@ -76,3 +76,47 @@ Restart path by hand on a scratch Tower: before the fix to the flag, no redraw; 
   overall deadline on the typing pause. The issue says the redraw never comes during a person's
   typing, so Refresh waits for the pause however long it is.
 - After both: browser suite 44 passed; restart check by hand still redraws once (`outcome=drew`).
+
+## 2026-12-11 pr gate: the architect's check with a real Claude Code
+
+The architect asked, before recommending the PR: does a program that redraws only its live region
+come back nearly empty after Refresh, the reply one scroll up? The stand-in redraws a whole frame;
+Claude Code might not. Checked with Claude Code 2.1.345 (`--model haiku`) on scratch Towers through
+the repository's helper, the architect's word on each step.
+
+- **Claude Code redraws the whole screen.** Its answer to the shrink and restore is a home, an erase
+  of every row, and the whole frame drawn again. So after the clear, everything that was on screen is
+  on screen again: idle with a conversation above the box, 30 of 30 rows still shown; the
+  narrowed-then-widened case, 29 of 29, the leftover fragments gone. The concern does not hold for
+  this version.
+- **The cost, before the change below: one copy of the screen per Refresh in the scroll history.**
+  The clear pushed the shown rows up before the program redrew them; four Refreshes, four extra
+  copies of each row.
+- **After a scratch Tower restart** (run folder under home: Tower kills a temp workspace's sessions on
+  restart rather than reconnecting them), the first window opened gets the redraw
+  (`outcome=drew`); Claude Code's header and box stay on screen. Only the start-up screen was above
+  the box in this run: resuming the earlier session could not be done in another folder.
+- Not seen: a Refresh while Claude Code works (it needs a model turn; dropped by the architect).
+- Learned on the way: Claude Code 2.1.345's bash mode (`! cmd`) sends the output to the model (one
+  Haiku turn, the only one used); `/release-notes` opens a dialog; `--resume` with Tower's
+  `--session-id` needs `--fork-session`; the conversation stream is off on a scratch Tower.
+
+## 2026-12-11 pr gate: a whole-screen redraw is erased, not pushed
+
+The architect asked for the change I offered: every terminal the owner has is Claude Code, and the
+push bought nothing there but a duplicate per Refresh and per first window after a restart.
+
+- `howItRedraws` reads the app's answer in order: the cursor sent home or the screen erased before
+  any move up or text is a whole redraw (Claude Code), and the clear only erases; a move up or text
+  first is a partial one (Ink's bottom-up erase, the stand-in), and the screen is pushed first, as
+  before. Titles, colours, modes, moves down or along a row and row erases settle nothing.
+- An answer that has not settled it yet is held back, like the cut escape before it: at most 512
+  bytes, or until the redraw ends; either way it is then pushed, the old behaviour.
+- `SessionScreen.clearSequence` returns both forms, `{ push, erase }`.
+
+Checked: unit tests over bytes in Claude Code's shape (made up, not the recorded ones), cut before
+the home and inside a private sequence; three redraws leave the scrollback as it was; the Ink-style
+answer still pushes. Each of the 10 new lines fails a test when taken out. Browser stand-in suite 44
+passed. The same real Claude Code check (resumed with `--fork-session`, no model turn, record
+checked before any key): cases 1, 3, 4, scroll history unchanged after the first window's redraw and
+three Refreshes (9 → 9, 31 → 31, 0 → 0), the screen as before, case 3 clean. Turns used in total: 1.

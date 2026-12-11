@@ -1,9 +1,10 @@
 /**
  * Issue #2210 on a real PtySession: a window's redraw (Refresh, or a window opening on a picture that
- * cannot be the app's) clears what the screen shows into the scrollback just before the app draws in
- * place again, in Tower's screen copy and every window alike; it never runs while a person types, nor
- * twice within a few seconds; and a screen Tower rebuilt from a replay is known as one until the app
- * has drawn at a new size.
+ * cannot be the app's) clears the screen just before the app draws in place again, in Tower's screen
+ * copy and every window alike: erased, when the app redraws its whole screen from the top, and pushed
+ * into the scrollback first when it redraws only part; it never runs while a person types, nor twice
+ * within a few seconds; and a screen Tower rebuilt from a replay is known as one until the app has
+ * drawn at a new size.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -15,6 +16,7 @@ import {
   VIEWER_REDRAW_GAP_MS,
   VIEWER_REDRAW_INPUT_PAUSE_MS,
   drawsInPlace,
+  howItRedraws,
   redrawAnswer,
   type RepaintNudgeTiming,
 } from '../pty-session.js';
@@ -86,6 +88,15 @@ async function screenOf(session: PtySession): Promise<{ scrollback: string[]; sc
 const inkFrame = (lines: string[], drawnBefore: number) =>
   '\x1b[?25l' + '\x1b[2K\x1b[1A'.repeat(drawnBefore - 1) + '\x1b[2K\x1b[G' + lines.join('\r\n');
 
+/**
+ * The shape of Claude Code's answer to a resize (bytes made up here): hide the cursor, a move along
+ * and down the row it was on, then home, and every row erased and drawn again, top to bottom, never
+ * scrolling.
+ */
+const wholeFrame = (lines: string[], rows: number) =>
+  '\x1b[?25l\x1b[2D\x1b[1B\x1b[H' +
+  Array.from({ length: rows }, (_, i) => `\x1b[2K${lines[i] ?? ''}`).join('\x1b[1B\r');
+
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -131,6 +142,29 @@ describe('redrawAnswer (Issue #2210)', () => {
 
   it('drawing in place wins whatever comes with it', () => {
     expect(redrawAnswer('\x1b]0;t\x07\x1b[?2026h')).toBe('draws');
+  });
+});
+
+describe('howItRedraws (Issue #2210)', () => {
+  it('an app that sends the cursor home or erases the screen before it moves up or writes redraws all of it', () => {
+    expect(howItRedraws(wholeFrame(['frame'], 6))).toBe('whole');
+    expect(howItRedraws('\x1b]0;a title\x07\x1b[?2026h\x1b[38;5;1m\x1b[>4;2m\x1b[1;1Hframe')).toBe('whole');
+    expect(howItRedraws('\x1b[2J\x1b[3J\x1b[Hframe')).toBe('whole');
+    expect(howItRedraws('\r\x1b[K\x1b[;Hframe')).toBe('whole');
+  });
+
+  it('an app that moves up or writes first redraws part, and so does one that places a row or switches screen', () => {
+    expect(howItRedraws(inkFrame(['frame'], 3))).toBe('part');
+    expect(howItRedraws('frame\x1b[H')).toBe('part');
+    expect(howItRedraws('\r\nframe')).toBe('part');
+    expect(howItRedraws('\x1b[5;1Hpanel')).toBe('part');
+    expect(howItRedraws('\x1b[1;5Hpanel')).toBe('part');
+    expect(howItRedraws('\x1b[?1049h\x1b[H')).toBe('part');
+  });
+
+  it('output that settles neither leaves it open', () => {
+    expect(howItRedraws('\x1b[?25l\x1b[2D\x1b[4B')).toBe('undecided');
+    expect(howItRedraws('')).toBe('undecided');
   });
 });
 
@@ -197,6 +231,58 @@ describe('PtySession.redrawForViewer clears before the app draws in place (Issue
     await session.redrawForViewer(FAST);
     const after = (await session.gateScreen!.read()).term.buffer.active;
     expect({ x: after.cursorX, y: after.cursorY }).toEqual(at);
+  });
+
+  it('an app that redraws its whole screen from the top gets the screen erased, and no copy of it goes into the scrollback', async () => {
+    const { session, client, seen } = launched();
+    client.emit('data', Buffer.from('earlier output\r\n'.repeat(8) + wholeFrame(['frame A', '> ready'], 6)));
+    const before = await screenOf(session);
+    client.answer = () => wholeFrame(['frame B', '> ready'], 6);
+    for (let i = 0; i < 3; i += 1) expect(await session.redrawForViewer(FAST)).toBe('drew');
+    const after = await screenOf(session);
+    expect(after.screen.filter(Boolean)).toEqual(['frame B', '> ready']);
+    expect(after.scrollback).toEqual(before.scrollback);
+    expect(seen().split('\x1b[2J')).toHaveLength(4);
+  });
+
+  it('a whole redraw cut across chunks before its home arrives still gets the erase, not the push', async () => {
+    const { session, client, seen } = launched();
+    client.emit('data', Buffer.from('earlier output\r\n'.repeat(8) + wholeFrame(['frame A'], 6)));
+    const before = await screenOf(session);
+    const frame = wholeFrame(['frame B'], 6);
+    const home = frame.indexOf('\x1b[H');
+    client.answer = () => [frame.slice(0, home - 4), frame.slice(home - 4, home + 1), frame.slice(home + 1)];
+    expect(await session.redrawForViewer(FAST)).toBe('drew');
+    const after = await screenOf(session);
+    expect(after.screen.filter(Boolean)).toEqual(['frame B']);
+    expect(after.scrollback).toEqual(before.scrollback);
+    expect(seen()).toContain(frame);
+  });
+
+  it('a whole redraw cut inside a sequence with a private marker still gets the erase', async () => {
+    const { session, client } = launched();
+    client.emit('data', Buffer.from('earlier output\r\n'.repeat(8) + wholeFrame(['frame A'], 6)));
+    const before = await screenOf(session);
+    client.answer = () => ['\x1b[?25l\x1b[>4;', '2m' + wholeFrame(['frame B'], 6)];
+    await session.redrawForViewer(FAST);
+    expect((await screenOf(session)).scrollback).toEqual(before.scrollback);
+  });
+
+  it('an answer that draws in place but never shows how is pushed, at the end of the redraw', async () => {
+    const { session, client, seen } = launched();
+    client.emit('data', Buffer.from('left over\r\n'));
+    client.answer = (_cols, rows) => (rows === 5 ? '\x1b[?25l\x1b[1B' : []);
+    await session.redrawForViewer(FAST);
+    expect(seen().endsWith('\x1b[2J\x1b[2;1H\x1b[?25l\x1b[1B')).toBe(true);
+    expect((await screenOf(session)).scrollback.filter(Boolean)).toEqual(['left over']);
+  });
+
+  it('an answer that shows nothing for longer than the hold is pushed at once', async () => {
+    const { session, client } = launched();
+    client.emit('data', Buffer.from('left over\r\n'));
+    client.answer = () => ['\x1b[?25l' + '\x1b[1B'.repeat(150), '\x1b[Hframe'];
+    await session.redrawForViewer(FAST);
+    expect((await screenOf(session)).scrollback.filter(Boolean)).toEqual(['left over']);
   });
 
   it('on the alternate screen the screen is erased, with no scrollback to fill', async () => {
@@ -328,7 +414,7 @@ describe('SessionScreen.clearSequence (Issue #2210)', () => {
   it('reads the parser\'s and the scrolling region\'s state, which xterm keeps private', async () => {
     // Between sequences, with the whole screen as the region: a sequence. These fields moving in an
     // xterm upgrade would make every answer null, and Refresh would stop clearing.
-    expect(await (await screenWith('text')).clearSequence()).toMatch(/\x1b\[2J/);
+    expect((await screenWith('text')).clearSequence()?.push).toMatch(/\x1b\[2J/);
     expect((await screenWith('text\x1b[3')).clearSequence()).toBeNull();
     expect((await screenWith('\x1b[2;5r')).clearSequence()).toBeNull();
     expect((await screenWith('\x1b[?6h')).clearSequence()).toBeNull();
@@ -342,6 +428,16 @@ describe('SessionScreen.clearSequence (Issue #2210)', () => {
 
   it('an empty screen is erased without pushing blank rows into the scrollback', async () => {
     const screen = await screenWith('');
-    expect(screen.clearSequence()).toBe('\x1b[6;1H\x1b[2J\x1b[1;1H');
+    expect(screen.clearSequence()).toEqual({ push: '\x1b[6;1H\x1b[2J\x1b[1;1H', erase: '\x1b[2J\x1b[1;1H' });
+  });
+
+  it('the push sends the rows shown up first; the erase only erases, the cursor kept', async () => {
+    const screen = await screenWith('one\r\ntwo');
+    expect(screen.clearSequence()).toEqual({ push: '\x1b[6;1H\n\n\n\x1b[2J\x1b[2;4H', erase: '\x1b[2J\x1b[2;4H' });
+  });
+
+  it('an alternate screen, with no scrollback, is erased either way', async () => {
+    const screen = await screenWith('\x1b[?1049hpanel');
+    expect(screen.clearSequence()).toEqual({ push: '\x1b[2J', erase: '\x1b[2J' });
   });
 });

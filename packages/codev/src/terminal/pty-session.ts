@@ -8,7 +8,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import type { IPty } from 'node-pty';
 import { RingBuffer } from './ring-buffer.js';
-import { SessionScreen } from './session-screen.js';
+import { SessionScreen, type ScreenClear } from './session-screen.js';
 import { stripTerminalReplies, terminalReplyMatches, escapeBytes } from './terminal-replies.js';
 
 /**
@@ -299,9 +299,33 @@ const INERT_OUTPUT = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[\d;:]*m|\x1b\[\?[
 /** Modes that switch the screen, or move or save the cursor: not inert. */
 const SCREEN_MODE = /\x1b\[\?(?:[\d;]*;)?(?:3|6|47|69|1047|1048|1049)(?:;[\d;]*)?[hl]/;
 /** An escape sequence that a chunk ends in the middle of. */
-const UNFINISHED_ESCAPE = /\x1b(?:\[[\d;:?]*|\][^\x07\x1b]*)?$/;
-/** The longest unfinished sequence a pending clear holds back (a window title is far shorter). */
+const UNFINISHED_ESCAPE = /\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*)?$/;
+/** The longest output a pending clear holds back (a window title, or the start of an answer, is far shorter). */
 const MAX_HELD_ESCAPE = 512;
+
+/** One piece of output: a whole escape sequence or a single character. */
+const OUTPUT_TOKEN = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[\s\S]?|[^\x1b]/g;
+/** The cursor sent home, or the screen erased: a redraw from the top. */
+const FROM_THE_TOP = /^\x1b\[(?:1?(?:;1?)?[Hf]|2J)$/;
+/**
+ * Output that settles nothing yet: what changes nothing on the screen (a title, colours, a bell, a
+ * mode), a move down or along the row, a return, an erase of the row.
+ */
+const NOT_YET = /^(?:\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[<=>?]?[\d;:]*m|\x1b\[\?[\d;]*[hl]|\x1b\[\d*[BCDGK]|\r|\x07)$/;
+
+/**
+ * How an app that draws in place redraws (Issue #2210): its whole screen, when it sends the cursor
+ * home or erases the screen before it moves up or writes anything (Claude Code's answer to a
+ * resize); part of it, when it moves up or writes first (Ink's way: erase the lines it drew, from
+ * the bottom up); not known yet, when the output so far settles neither.
+ */
+export function howItRedraws(data: string): 'whole' | 'part' | 'undecided' {
+  for (const [token] of data.matchAll(OUTPUT_TOKEN)) {
+    if (FROM_THE_TOP.test(token)) return 'whole';
+    if (!NOT_YET.test(token) || SCREEN_MODE.test(token)) return 'part';
+  }
+  return 'undecided';
+}
 
 /**
  * What output after a redraw's shrink is to the clear waiting for it (Issue #2210): the app drawing
@@ -382,8 +406,9 @@ export class PtySession extends EventEmitter {
   private viewerRedraw: Promise<ViewerRedrawOutcome> | null = null;
   private viewerRedrawAt = Number.NEGATIVE_INFINITY;
   // Issue #2210: what a redraw writes just before the app's answer, if the app draws in place, and
-  // the start of an escape sequence held back meanwhile until the rest of it arrives.
-  private clearBeforeAnswer: string | null = null;
+  // output held back meanwhile: the start of an escape sequence until the rest of it arrives, or the
+  // start of an answer until it shows whether the app redraws its whole screen.
+  private clearBeforeAnswer: ScreenClear | null = null;
   private heldAnswer = '';
   private exitCode: number | undefined;
   private logFd: number | null = null;
@@ -819,8 +844,11 @@ export class PtySession extends EventEmitter {
   /**
    * Output while a redraw's clear waits (Issue #2210). The clear goes in front of the first output
    * that draws in place, for every window; output that changes nothing on the screen passes and
-   * leaves it waiting, and anything else ends the wait. A chunk boundary has no meaning, so a
-   * sequence cut off at the end of a chunk is held back until the next one completes it.
+   * leaves it waiting, and anything else ends the wait. An app that redraws its whole screen gets
+   * the erase, an app that redraws part of it the push, so the rows it does not redraw are kept in
+   * the scrollback ({@link howItRedraws}). A chunk boundary has no meaning: a sequence cut off at the
+   * end of a chunk, or an answer that has not yet shown which it is, is held back until the next
+   * chunk settles it.
    */
   private answerToRedraw(chunk: string): string {
     const clear = this.clearBeforeAnswer!;
@@ -833,16 +861,30 @@ export class PtySession extends EventEmitter {
       this.heldAnswer = cut;
       return head;
     }
+    if (answer !== 'draws') {
+      this.clearBeforeAnswer = null;
+      return data;
+    }
+    const how = howItRedraws(head);
+    if (how === 'undecided' && data.length <= MAX_HELD_ESCAPE) {
+      this.heldAnswer = data;
+      return '';
+    }
     this.clearBeforeAnswer = null;
-    return answer === 'draws' ? clear + data : data;
+    return (how === 'whole' ? clear.erase : clear.push) + data;
   }
 
-  /** The end of a redraw's wait: nothing more is cleared for, and output held back goes out. */
+  /**
+   * The end of a redraw's wait: nothing more is cleared for, and output held back goes out, after
+   * the push if it was an answer that drew in place but never showed how.
+   */
   private endRedrawAnswer(): void {
+    const clear = this.clearBeforeAnswer;
     this.clearBeforeAnswer = null;
     const held = this.heldAnswer;
     this.heldAnswer = '';
-    if (held.length > 0) this.emitOutput(held);
+    if (held.length === 0) return;
+    this.emitOutput(clear && drawsInPlace(held) ? clear.push + held : held);
   }
 
   /** One piece of the app's output, to the ring, the mirror, the log and every window. */
@@ -1200,10 +1242,11 @@ export class PtySession extends EventEmitter {
    * {@link nudgeRepaint}, but not the render gate's: it neither needs nor spends that arm.
    *
    * An app that draws in place leaves whatever it does not draw over (Issue #2210): after a
-   * narrowing, rows of its last frame that the terminal wrapped into more than it erases. So what
-   * the screen shows goes into the scrollback first ({@link SessionScreen.clearSequence}), in the
-   * mirror and every window alike, just before the app's first output after the shrink. An app
-   * that answers nothing, or does not draw in place, keeps its screen. The bytes are worked out at
+   * narrowing, rows of its last frame that the terminal wrapped into more than it erases. So the
+   * screen is cleared ({@link SessionScreen.clearSequence}), in the mirror and every window alike,
+   * just before the app's first output after the shrink: erased, when the app redraws its whole
+   * screen from the top, and otherwise pushed into the scrollback first, so the rows it does not
+   * redraw are kept there. An app that answers nothing, or does not draw in place, keeps its screen. The bytes are worked out at
    * the size before the shrink and land one row shorter: the move to the bottom row stops at the
    * new bottom row, where the app's own cursor is too, and at most one more empty row goes up.
    */
