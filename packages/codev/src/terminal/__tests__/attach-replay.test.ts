@@ -116,6 +116,14 @@ describe('attachWithReplay (PIR #1354)', () => {
     expect(logs).toEqual(['INFO replay-snapshot-fallback session=route-idle reason=no-mirror bytesWritten=0']);
   });
 
+  it('no-mirror on a session that has drawn (mirror torn down) is a fallback Tower must redraw for (Spec 2202)', async () => {
+    const { session, feed } = makeSession();
+    feed('history\r\n');
+    vi.spyOn(session, 'replaySnapshot').mockResolvedValue({ ok: false, reason: 'no-mirror' });
+    const replay = await attachWithReplay(session, nullClient, null, undefined);
+    expect(replay).toMatchObject({ kind: 'lines', fallback: true });
+  });
+
   it('serialize-error falls back to the raw ring replay with a WARN detection line', async () => {
     const { session, feed } = makeSession();
     feed('recoverable content\n');

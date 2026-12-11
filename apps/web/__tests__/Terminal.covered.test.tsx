@@ -2,8 +2,9 @@
  * Spec 2136 (R2.6 as amended at review, 2026-12-10): a terminal the conversation view covers imposes no
  * size. It stays connected, but sends Tower no `resize`, so a phone reading the conversation never
  * reshapes the terminal for every other page, and is not refitted as its pane changes. Uncovered, it
- * fits its pane and sends its size once, flagged `onlyIfChanged`. A terminal never covered sends its
- * size, and is fitted, as it always has.
+ * fits its pane and sends its size once. A terminal never covered sends its size, and is fitted, as it
+ * always has. Here Tower is one that predates size holders; `Terminal.size-holder.test.tsx` has the
+ * same for a Tower that says who holds the size (Spec 2202).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
@@ -42,6 +43,7 @@ vi.mock('@xterm/xterm', () => {
     attachCustomKeyEventHandler = vi.fn();
     scrollToBottom = vi.fn();
     resize = vi.fn();
+    options = {};
     cols = 48;
     rows = 51;
     buffer = { active: { type: 'normal' } };
@@ -160,13 +162,13 @@ describe('a terminal the conversation view covers (Spec 2136, R2.6 as amended)',
     expect(resizes()).toEqual([]);
   });
 
-  it('uncovered: fits its pane and sends its size once, flagged onlyIfChanged; covered again, nothing', () => {
+  it('uncovered: fits its pane and sends its size once; covered again, nothing', () => {
     const { rerender } = render(<Terminal wsPath="/ws/terminal/t" covered />);
     open();
     mockFitFn.mockClear();
     rerender(<Terminal wsPath="/ws/terminal/t" covered={false} />);
     expect(mockFitFn).toHaveBeenCalledTimes(1);
-    expect(resizes()).toEqual([{ cols: 48, rows: 51, onlyIfChanged: true }]);
+    expect(resizes()).toEqual([{ cols: 48, rows: 51 }]);
 
     rerender(<Terminal wsPath="/ws/terminal/t" covered />);
     resizeHandler?.({ cols: 100, rows: 30 });
@@ -221,6 +223,6 @@ describe('a terminal the conversation view covers (Spec 2136, R2.6 as amended)',
 
     rerender(<Terminal wsPath="/ws/terminal/t" covered={false} />);
     expect(mockFitFn).toHaveBeenCalledTimes(1);
-    expect(resizes()).toEqual([{ cols: 48, rows: 51, onlyIfChanged: true }]);
+    expect(resizes()).toEqual([{ cols: 48, rows: 51 }]);
   });
 });
