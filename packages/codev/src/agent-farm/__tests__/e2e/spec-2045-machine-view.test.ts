@@ -29,6 +29,9 @@
  *   at its row (a decision open and in view; an agent or a workspace open, in view and focused),
  *   clearing a filter that hides the target and leaving the remembered expansion as it was; the tab labels carry the counts
  *   and drop them on a live update; the decisions read runs on Overview and Decisions only.
+ * - **Questions and answers (Spec 2209).** The owner asks on an item from its row, at both widths and
+ *   under the prefix stand-in, and the answer appears there; a closed row says where a question
+ *   stands. The architect is the stub, so the test answers for it.
  * - **Screenshots** of the four tabs at 1440, 1024, 700 and 360 px, and of the open Add form and a row
  *   asking to stop at 1440 and 360 px (#2061), only when
  *   `CODEV_2045_SCREENSHOTS` names a folder outside the repository. They show this machine's paths,
@@ -42,6 +45,7 @@ import zlib from 'node:zlib';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type {
   DecisionItem,
+  DecisionQaEntry,
   ServedAgentState,
   MachineAgentsReport,
   MachineAgentsWorkspace,
@@ -168,7 +172,9 @@ const decisionRefs = (page: Page) => decisionsSection(page).locator('.codev-mach
 /** A Decisions row by its `workspace › id`. */
 const decisionRow = (page: Page, ref: string) => decisionRows(page).filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
 const card = (scope: Locator, question: string) => scope.getByRole('article', { name: question, exact: true });
-const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Comment or question' });
+const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Comment', exact: true });
+/** A card's questions and answers, one per entry (Spec 2209). */
+const threadEntries = (scope: Locator) => scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
 const hatch = (page: Page) => page.locator('#machine-hatch');
 /** One of the Overview's blocks, by the start of its heading ("Decisions · 3 open", "Workspaces · …", "Machine"). */
 const overviewBlock = (page: Page, heading: 'Decisions' | 'Harnesses' | 'Workspaces' | 'Machine') => panel(page, 'overview').getByRole('region', { name: new RegExp(`^${heading}\\b`) });
@@ -1532,7 +1538,152 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
 // Under Codev Cloud's policy (the prefix stand-in)
 // ---------------------------------------------------------------------------
 
+/** Answer question `number` on item `id` of `workspace`, as its architect `main` does with `afx attention answer`. */
+async function answerQuestion(page: Page, workspace: string, id: string, number: number, answer: string): Promise<void> {
+  const res = await keyedJson<{ ok: boolean; message?: string }>(page, `./workspace/${b64url(workspace)}/api/decisions/answer`, { id, number, answer, from: 'main' });
+  expect(res.json.ok, res.json.message).toBe(true);
+}
+
+test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () => {
+  for (const [where, id, viewport] of [['a phone', 'main-21', { width: 390, height: 844 }], ['a desktop', 'main-22', { width: 1440, height: 900 }]] as const) {
+    test(`on ${where}: ask twice, see both answered out of order beside a half-typed ruling, and rule (S1, S3, S4)`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      const file = decisionsFile([{ id, ago: HOUR, question: 'Keep the page when a session expires?' }, { id: `${id}0`, ago: 2 * HOUR, question: 'Another item?' }]);
+      writeDecisions(ALPHA, file);
+      writeDecisions(BETA, decisionsFile([]));
+      await openTower(page);
+      await showMachineViewTab(page, 'Decisions');
+      const ref = `view-alpha › ${id}`;
+      const row = decisionsSection(page).locator('li.codev-machine-decision').filter({ has: page.getByRole('link', { name: ref, exact: true }) });
+      await expect(row).toBeVisible({ timeout: 15_000 });
+      await row.getByRole('button', { name: `Show ${ref}`, exact: true }).click();
+      const itemCard = card(row, 'Keep the page when a session expires?');
+      const draft = 'look at the drafts first.';
+      await itemCard.getByRole('radio', { name: /^check-first/ }).check();
+      await comment(itemCard).fill(draft);
+
+      for (const question of ['Could it hide a sign-out?', 'What does it cost?']) {
+        await itemCard.getByRole('textbox', { name: 'Ask main' }).fill(question);
+        await itemCard.getByRole('button', { name: 'Ask', exact: true }).click();
+        await expect(threadEntries(itemCard).filter({ hasText: question })).toBeVisible();
+      }
+      // Closed, the row says where the question stands.
+      await row.getByRole('button', { name: `Hide ${ref}`, exact: true }).click();
+      await expect(row).toContainText('asked, waiting for main');
+      await answerQuestion(page, ALPHA, id, 2, 'Nothing.');
+      await answerQuestion(page, ALPHA, id, 1, 'No: it asks **first**.');
+      await expect(row.getByText('answered', { exact: true })).toBeVisible({ timeout: 10_000 });
+
+      await row.getByRole('button', { name: `Show ${ref}`, exact: true }).click();
+      await expect(threadEntries(itemCard)).toContainText(['Could it hide a sign-out?', 'No: it asks first.', 'What does it cost?', 'Nothing.']);
+      expect(await panel(page, 'decisions').evaluate((el) => [document.scrollingElement!, el].some((e) => e.scrollWidth > e.clientWidth))).toBe(false);
+      await expect(itemCard.getByRole('radio', { name: /^check-first/ })).toBeChecked();
+      await expect(comment(itemCard)).toHaveValue(draft);
+      expect(readDecisions(ALPHA)).toBe(file);
+      await itemCard.getByRole('button', { name: 'Submit' }).click();
+      await expect(decisionRefs(page)).toHaveText([`view-alpha › ${id}0`], { timeout: 15_000 });
+      expect(readDecisions(ALPHA)).toBe(withRuling(file, `### ${id} · `, `check-first\n\n${draft}\n`));
+    });
+  }
+});
+
+/** Items asked about, as a Tower whose architects answer gives them: answered and waiting, answered, and held. */
+function askedItems(): DecisionItem[] {
+  const asked = (number: number, ago: number, markdown: string, extra: Partial<Extract<DecisionQaEntry, { kind: 'asked' }>> = {}): DecisionQaEntry => (
+    { kind: 'asked', number, time: stamp(ago), instant: iso(ago), markdown, to: 'web', answered: false, delivery: 'delivered', ...extra }
+  );
+  const answer = (number: number, ago: number, markdown: string): DecisionQaEntry => (
+    { kind: 'answer', number, name: 'web', time: stamp(ago), instant: iso(ago), markdown }
+  );
+  return [
+    {
+      ...item('web-4', 2 * HOUR, 'Keep the page when a session expires mid-edit, so nobody loses a draft?',
+        '- **Impact:** a person whose session runs out keeps what they typed.\n- **Recommendation (web):** `approve`.'),
+      questionTo: 'web',
+      qa: [
+        asked(1, 11 * MIN, 'Could retry hide a real sign-out from the user?', { answered: true }),
+        answer(1, 4 * MIN, 'No. It retries once, then shows the sign-in page.'),
+        asked(2, MIN, 'What happens to a draft if the second try fails?'),
+      ],
+    },
+    {
+      ...item('web-5', HOUR, 'Use the shorter sign-in page?', '- **Impact:** one screen instead of two.'),
+      questionTo: 'web',
+      qa: [asked(1, 20 * MIN, 'Does it still show the help link?', { answered: true }), answer(1, 15 * MIN, 'Yes, under the button.')],
+    },
+    {
+      ...item('ops-2', 30 * MIN, 'Move the nightly report to 6 am?', '- **Impact:** it is there before the day starts.'),
+      questionTo: 'ops',
+      qa: [asked(1, 2 * MIN, 'Who reads it before 8?', { to: 'ops', delivery: 'held', deliveryReason: 'ops is not running' })],
+    },
+  ];
+}
+
+/** Only with `CODEV_2209_SCREENSHOTS`, the folder to put them in. */
+test.describe('Spec 2209 — screenshots of items asked about, from fixed reports', () => {
+  const folder = process.env.CODEV_2209_SCREENSHOTS;
+  const SIZES = [[390, 844], [1440, 900]] as const;
+  const shoot = async (page: Page, name: string) => {
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(folder!, name) });
+  };
+  test.skip(!folder, 'Set CODEV_2209_SCREENSHOTS to a folder to take them.');
+
+  test('on the Tower page', async ({ page, context }) => {
+    await serveFixture(page, context, { agents: agentsFixture(), decisions: { generatedAt: new Date().toISOString(), workspaces: [decisionsWorkspace('codev', askedItems())] } });
+    for (const [width, height] of SIZES) {
+      await page.setViewportSize({ width, height });
+      await openTower(page);
+      await showMachineViewTab(page, 'Decisions');
+      const row = decisionRow(page, 'codev › web-4');
+      await row.getByRole('button', { name: 'Show codev › web-4' }).click();
+      await row.getByRole('textbox', { name: 'Ask web' }).fill('And on a phone?');
+      await shoot(page, `tower-page-${width}-item.png`);
+      await row.getByRole('list', { name: 'Questions and answers' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shoot(page, `tower-page-${width}-questions.png`);
+      await row.getByRole('button', { name: 'Hide codev › web-4' }).click();
+      await shoot(page, `tower-page-${width}-rows.png`);
+    }
+  });
+
+  test("on a workspace's own tab", async ({ page }) => {
+    writeDecisions(ALPHA, decisionsFile([]));
+    await page.route('**/api/decisions', (route) => route.fulfill({
+      json: { ok: true, document: { path: DECISIONS_FILE, version: 'v1', items: askedItems(), ruledMarkdown: '', problems: [] } },
+    }));
+    for (const [width, height] of SIZES) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/workspace/${b64url(ALPHA)}/?tab=decisions`);
+      await expect(page.getByRole('article', { name: 'Use the shorter sign-in page?' })).toBeVisible({ timeout: 15_000 });
+      await shoot(page, `workspace-tab-${width}-item.png`);
+      await page.getByRole('article', { name: 'Use the shorter sign-in page?' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shoot(page, `workspace-tab-${width}-questions.png`);
+    }
+  });
+});
+
 test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
+  test('a question asked on an item goes under the prefix, and its answer shows there (Spec 2209)', async ({ page }) => {
+    writeDecisions(BETA, decisionsFile([]));
+    writeDecisions(ALPHA, decisionsFile([{ id: 'main-23', ago: HOUR, question: 'Ask through the cloud?' }]));
+    await recordViolations(page);
+    await openTower(page, STAND_IN.base);
+    await showMachineViewTab(page, 'Decisions');
+    const itemCard = card(decisionRow(page, 'view-alpha › main-23'), 'Ask through the cloud?');
+    await expect(itemCard).toBeVisible({ timeout: 15_000 });
+    await itemCard.getByRole('textbox', { name: 'Ask main' }).fill('Does this reach you?');
+    const [asked] = await Promise.all([
+      page.waitForRequest((r) => r.url() === `${STAND_IN.base}workspace/${b64url(ALPHA)}/api/decisions/ask` && r.method() === 'POST'),
+      itemCard.getByRole('button', { name: 'Ask', exact: true }).click(),
+    ]);
+    expect((await asked.response())!.status()).toBe(200);
+    await expect(threadEntries(itemCard)).toContainText(['Does this reach you?']);
+    await answerQuestion(page, ALPHA, 'main-23', 1, 'It does.');
+    await expect(threadEntries(itemCard)).toContainText(['Does this reach you?', 'It does.'], { timeout: 10_000 });
+    expect(STAND_IN.refused).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+  });
+
   test('Add and Stop work through the prefix: each posts under it, and the tree follows (#2061)', async ({ page }) => {
     await recordViolations(page);
     await openTower(page, STAND_IN.base);

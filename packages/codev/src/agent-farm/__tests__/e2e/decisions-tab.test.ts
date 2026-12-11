@@ -5,7 +5,8 @@
  * The tab is a view of a workspace's pending-decisions file that writes the owner's word back
  * into it. These tests drive the owner's path (choose, comment, submit; ask a question and
  * get the answer; follow a link; rule from a phone) and the file changing under the tab (main
- * editing it, the file disappearing), and check the bytes on disk after every write.
+ * editing it, the file disappearing), and check the bytes on disk after every write. Asking on an
+ * item (Spec 2209) goes to a stub architect, never a harness, and the test answers for it.
  *
  * Isolation — this suite WRITES files, so it must never reach anything real:
  *   - It refuses to run without an explicit TOWER_TEST_PORT, and refuses 4100 (the live Tower);
@@ -13,7 +14,7 @@
  *   - Every workspace is a throwaway `mkdtemp` directory outside the repo, driven through
  *     `/workspace/<base64url(path)>/`, and removed afterwards. Nothing is written under the repo.
  *     Tower serves decisions only for a running workspace (Issue #2156), so each one is started
- *     with a plain shell (no harness), closed before its folder is removed.
+ *     with a plain shell, or a stub architect (no harness), closed before its folder is removed.
  *   - It runs only through `playwright.decisions.config.ts`, which drops the default config's
  *     global setup (that setup activates the repository workspace and starts a shell in it),
  *     and refuses to start a Tower without its own state dir and shellper socket dir.
@@ -29,7 +30,8 @@
 
 import { test, expect } from './tower-auth.js';
 import { closeWorkspaceShells, startWorkspace } from './workspace-shells.js';
-import type { Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import type { DecisionsReadResponse } from '@cluesmith/codev-types';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,6 +49,7 @@ const TOWER_URL = `http://localhost:${TOWER_PORT}`;
 const REPO_ROOT = resolve(import.meta.dirname, '../../../../../../');
 const DEFAULT_FILE = 'codev/state/pending-decisions.md';
 const AFX = resolve(import.meta.dirname, '../../../../bin/afx.js');
+const STUB_ARCHITECT = resolve(import.meta.dirname, '../helpers/architect-stub.mjs');
 
 const QUESTION = {
   main: 'Merge the onboarding scan fix?',
@@ -105,11 +108,8 @@ interface Workspace {
 
 const workspaces: string[] = [];
 
-/**
- * A throwaway workspace in the OS temp dir holding `files` (workspace-relative path → content),
- * started with a shell: Tower serves decisions only for a running workspace (Issue #2156).
- */
-async function makeWorkspace(files: Record<string, string>): Promise<Workspace> {
+/** A throwaway workspace in the OS temp dir holding `files` (workspace-relative path → content), not running. */
+function makeFolder(files: Record<string, string>): Workspace {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'decisions-e2e-')));
   workspaces.push(root);
   if (!relative(REPO_ROOT, root).startsWith('..')) {
@@ -119,13 +119,33 @@ async function makeWorkspace(files: Record<string, string>): Promise<Workspace> 
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), content);
   }
-  const ws: Workspace = {
+  return {
     root,
     url: `${TOWER_URL}/workspace/${Buffer.from(root).toString('base64url')}/`,
     path: (rel) => join(root, rel),
   };
+}
+
+/** One started with a shell: Tower serves decisions only for a running workspace (Issue #2156). */
+async function makeWorkspace(files: Record<string, string>): Promise<Workspace> {
+  const ws = makeFolder(files);
   await startWorkspace(ws.url);
   return ws;
+}
+
+/** Run `body` in a workspace whose architect, `main`, is a stub: there is someone to ask (Spec 2209). */
+async function withArchitect(request: APIRequestContext, body: (ws: Workspace) => Promise<void>): Promise<void> {
+  const ws = makeFolder({
+    [DEFAULT_FILE]: FIXTURE,
+    '.codev/config.json': JSON.stringify({ shell: { architect: `${process.execPath} ${STUB_ARCHITECT}` } }),
+  });
+  const launched = await request.post(`${TOWER_URL}/api/launch`, { data: { workspacePath: ws.root } });
+  expect(await launched.json()).toMatchObject({ success: true });
+  try {
+    await body(ws);
+  } finally {
+    await request.post(`${TOWER_URL}/api/stop`, { data: { workspacePath: ws.root } });
+  }
 }
 
 /** `text` with `inserted` on the lines after `yourWordLine` — exactly what the tab writes. */
@@ -157,7 +177,17 @@ function card(page: Page, question: string): Locator {
 }
 
 function comment(scope: Locator): Locator {
-  return scope.getByRole('textbox', { name: 'Comment or question' });
+  return scope.getByRole('textbox', { name: 'Comment', exact: true });
+}
+
+/** A card's questions and answers, one per entry. */
+function threadEntries(scope: Locator): Locator {
+  return scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
+}
+
+/** Whether anything on the page is wider than the screen. */
+async function scrollsSideways(page: Page): Promise<boolean> {
+  return page.evaluate(() => [document.scrollingElement!, document.querySelector('.decisions-content')!].some((el) => el.scrollWidth > el.clientWidth));
 }
 
 /** The labels of the right-pane tabs, in strip order. */
@@ -278,6 +308,134 @@ test.describe('Spec 1819: Decisions tab', () => {
     await web.getByRole('button', { name: 'Submit' }).click();
     await expect(rulingText(web)).toHaveText('keep');
     expect(readFileSync(file, 'utf8')).toBe(withRuling(beforeWord, YOUR_WORD.web, 'keep\n'));
+  });
+
+  for (const [width, viewport] of [['a phone', { width: 390, height: 844 }], ['a desktop', { width: 1440, height: 900 }]] as const) {
+    test(`on ${width}: ask twice, see both answered out of order beside a half-typed ruling, and rule (Spec 2209 S1, S3, S4)`, async ({ page, request }) => {
+      await page.setViewportSize(viewport);
+      await withArchitect(request, async (ws) => {
+        const file = ws.path(DEFAULT_FILE);
+        const answer = async (number: number, text: string) => {
+          const res = await request.post(`${ws.url}api/decisions/answer`, { data: { id: 'main-12', number, answer: text, from: 'main' } });
+          expect(res.ok(), await res.text()).toBe(true);
+        };
+        await openDecisions(page, ws);
+        await page.evaluate(() => { (window as { loadedOnce?: boolean }).loadedOnce = true; });
+
+        const main = card(page, QUESTION.main);
+        const draft = 'send it back with a test.';
+        await main.getByRole('radio', { name: /^rework/ }).check();
+        await comment(main).fill(draft);
+        for (const question of ['What did the scan miss?', 'Can it wait a day?']) {
+          await main.getByRole('textbox', { name: 'Ask main' }).fill(question);
+          await main.getByRole('button', { name: 'Ask', exact: true }).click();
+          await expect(threadEntries(main).filter({ hasText: question })).toBeVisible();
+        }
+        await expect(threadEntries(main)).toHaveCount(2);
+        // The stub draws no prompt the inbox knows, so it holds the message, and the card says so.
+        for (const entry of await threadEntries(main).all()) await expect(entry).toContainText(/Sending to main…|Not yet with main: /);
+
+        await answer(2, 'Not safely.');
+        await expect(threadEntries(main)).toContainText(['What did the scan miss?', 'Can it wait a day?', 'Not safely.'], { timeout: 10_000 });
+        await expect(threadEntries(main).nth(1)).not.toContainText('main');
+        await expect(threadEntries(main).nth(0)).toContainText('main');
+        await answer(1, 'Accounts connected **later**.');
+        await expect(threadEntries(main)).toContainText(
+          ['What did the scan miss?', 'Accounts connected later.', 'Can it wait a day?', 'Not safely.'], { timeout: 10_000 },
+        );
+        await expect(main.locator('.decisions-thread-awaiting')).toHaveCount(0);
+        expect(await scrollsSideways(page)).toBe(false);
+        await screenshot(page, `decisions-answered-${viewport.width}`);
+
+        // The ruling is as it was left, nothing was reloaded, and the file holds the word and no more.
+        expect(await page.evaluate(() => (window as { loadedOnce?: boolean }).loadedOnce)).toBe(true);
+        await expect(main.getByRole('radio', { name: /^rework/ })).toBeChecked();
+        await expect(comment(main)).toHaveValue(draft);
+        expect(readFileSync(file, 'utf8')).toBe(FIXTURE);
+        await main.getByRole('button', { name: 'Submit' }).click();
+        await expect(rulingText(main)).toHaveText(`rework\n\n${draft}`);
+        expect(readFileSync(file, 'utf8')).toBe(withRuling(FIXTURE, YOUR_WORD.main, `rework\n\n${draft}\n`));
+        await expect(main.getByRole('textbox')).toHaveCount(0);
+        await expect(threadEntries(main)).toHaveCount(4);
+      });
+    });
+  }
+
+  test('one item of each kind names its kind and its label, and takes its word (Spec 2209 S5)', async ({ page }) => {
+    const KINDS = [
+      { id: 'ops-7', kind: 'operational', question: 'The nightly backup has failed twice', label: 'Your word',
+        words: '**Your word:** `retry` = run it again now / `wait` = leave it until tonight', word: /^retry/, written: 'retry' },
+      { id: 'web-8', kind: 'task', question: 'Sign in to the forge on the Mac', label: 'When it is done',
+        words: '**Your word:** `done` = you are signed in / `cannot` = say why in the comment', word: /^done/, written: 'done' },
+      { id: 'main-13', kind: 'decision', question: 'Merge the cache fix?', label: 'Your word',
+        words: '**Your word:** `approve` = merge it / `hold` = not yet', word: /^approve/, written: 'approve' },
+      { id: 'web-9', kind: 'information', question: 'The cache results are in', label: 'When you have read it',
+        words: '**Your word:** `seen` = close it', word: /^seen/, written: 'seen' },
+    ] as const;
+    const text = `# Pending owner decisions\n\n_Zone: UTC_\n\n## Open\n\n${KINDS.map((k) =>
+      `### ${k.id} · 2026-12-11 16:40 UTC · ${k.question}\n\n**Kind:** ${k.kind}\n\n- **Impact:** what the owner sees.\n\n${k.words}\n`).join('\n')}\n## Ruled\n`;
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: text });
+    const file = ws.path(DEFAULT_FILE);
+    await openDecisions(page, ws);
+    let expected = text;
+    for (const k of KINDS) {
+      const itemCard = card(page, k.question);
+      await expect(itemCard.locator('.decisions-kind')).toHaveText(k.kind, { ignoreCase: true });
+      await expect(itemCard.getByRole('group', { name: k.label })).toBeVisible();
+      await expect(itemCard.getByText('Recommended')).toHaveCount(k.kind === 'task' || k.kind === 'information' ? 0 : 1);
+      await expect(itemCard.getByText('Do not type a password or key here.')).toHaveCount(k.kind === 'task' ? 1 : 0);
+      await itemCard.getByRole('radio', { name: k.word }).check();
+      await itemCard.getByRole('button', { name: 'Submit' }).click();
+      await expect(rulingText(itemCard)).toHaveText(k.written);
+      expected = withRuling(expected, k.words, `${k.written}\n`);
+      expect(readFileSync(file, 'utf8')).toBe(expected);
+    }
+  });
+
+  test('an item of a kind the tab does not know says so, and takes no word (Spec 2209 S7)', async ({ page }) => {
+    const text = FIXTURE.replace(`${QUESTION.main}\n\n`, `${QUESTION.main}\n\n**Kind:** urgent\n\n`);
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: text });
+    await openDecisions(page, ws);
+    const main = card(page, QUESTION.main);
+    await expect(main.locator('.decisions-kind')).toHaveText('Unknown kind', { ignoreCase: true });
+    await expect(main.getByRole('note').filter({ hasText: 'is not one the tab knows' })).toContainText('urgent');
+    await expect(main.getByRole('radio')).toHaveCount(0);
+    await expect(main.getByRole('button', { name: 'Submit' })).toHaveCount(0);
+    expect(readFileSync(ws.path(DEFAULT_FILE), 'utf8')).toBe(text);
+  });
+
+  test('a connection dropped while asking: the question stays in its box, and asking again records it once (Spec 2209)', async ({ page, request }) => {
+    await withArchitect(request, async (ws) => {
+      await openDecisions(page, ws);
+      const main = card(page, QUESTION.main);
+      const box = main.getByRole('textbox', { name: 'Ask main' });
+      const question = 'Was it recorded?';
+      // Tower records the question, and its answer to the page is lost.
+      await page.route('**/api/decisions/ask', async (route) => {
+        await route.fetch();
+        await route.abort();
+      }, { times: 1 });
+      await box.fill(question);
+      await main.getByRole('button', { name: 'Ask', exact: true }).click();
+      await expect(main.getByRole('alert')).toContainText('Could not reach Tower');
+      await expect(box).toHaveValue(question);
+
+      await main.getByRole('button', { name: 'Ask', exact: true }).click();
+      await expect(box).toHaveValue('');
+      await expect(main.getByRole('alert')).toHaveCount(0);
+      await expect(threadEntries(main)).toHaveCount(1);
+      const read = await (await request.get(`${ws.url}api/decisions`)).json() as Extract<DecisionsReadResponse, { ok: true }>;
+      expect(read.document.items.find((item) => item.id === 'main-12')!.qa).toMatchObject([{ kind: 'asked', number: 1, markdown: question }]);
+    });
+  });
+
+  test('where no architect is registered, a card says there is nobody to ask (Spec 2209)', async ({ page }) => {
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
+    await openDecisions(page, ws);
+    const main = card(page, QUESTION.main);
+    await expect(main).toContainText('No architect is registered in this workspace, so there is nobody to ask.');
+    await expect(main.getByRole('button', { name: 'Ask', exact: true })).toHaveCount(0);
+    await expect(main.getByRole('textbox')).toHaveCount(1);
   });
 
   test('a link opens a new page and leaves the dashboard where it was', async ({ page, context }) => {
