@@ -1860,9 +1860,10 @@ afx db query "SQL"             # Run SQL query
 afx db reset                   # Reset state database
 afx db stats                   # Show database statistics
 
-# Command overrides
-afx workspace start --architect-cmd "claude --model opus"
-afx spawn 3 --protocol spir --builder-cmd "claude --model sonnet"
+# One agent on another command (launch profiles, Spec 2178)
+afx profiles                   # What this workspace can start an agent on
+afx workspace add-architect --name review --profile opus
+afx spawn 3 --protocol spir --profile codex
 ```
 
 #### Configuration (`.codev/config.json`)

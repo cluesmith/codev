@@ -285,3 +285,18 @@ is confirmed in a modal naming its harness; only that adds the person's flag.
 Fixture change: `spawn-builder-not-found` mocks `execCodevCli` (the list has only the default).
 Verified: the extension's unit suite (2171), a real `afx profiles --json` from a scratch workspace read
 by the pick's own reader, and 17 mutations, each caught. Not run in a real VS Code window.
+
+## Phase 8 (docs_and_role), 2026-12-10
+
+The docs, in both trees: an `afx profiles` section in `resources/commands/agent-farm.md` (defining,
+choosing, refusals, what sticks, the listing, the worked agy example), the same material shorter in
+the four copies of the `afx` skill, the architect role's line on the person's flag, and the
+`--architect-cmd` examples (agent-farm.md, INSTALL.md, arch.md) replaced, since `workspace start` and
+`add-architect` now refuse it. Skill hashes regenerated.
+
+- The agy block is an example with invented values, as the architect ruled, and says so. Its
+  `--prompt-interactive` is a flag in agy's own help text; nothing was launched.
+- The skill carries the whole agy example rather than pointing at agent-farm.md: adopters do not have
+  that file on disk (#1910's rule).
+- `spec-2178-docs.test.ts`: every profile example in the shipped docs is resolved by the code a start
+  runs, so no doc can show one that is refused. Four mutations, each caught, with a passing control.
