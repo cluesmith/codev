@@ -85,7 +85,8 @@ import type { HeldAgentReason, MailboxEscalationPayload, NoSessionFacts } from '
  * 91). A classifier-stuck streak only raises the loud log/broadcast when the session emitted
  * output within this window: that distinguishes a genuinely broken/unknown classifier on
  * a LIVE, producing app (worth alarming) from a dormant unknown session (still visible in
- * `afx inbox`, but no loud alarm). Sized well above the streak's own duration
+ * `afx inbox`, but no loud alarm). Not asked of a recognized app whose screen has shown no input
+ * box throughout (Issue #2214): that app is idle by nature. Sized well above the streak's own duration
  * (threshold × backstop interval ≈ 15s) so an actively-failing app comfortably qualifies.
  */
 const LIVENESS_RECENT_OUTPUT_MS = 30_000;
@@ -1086,7 +1087,7 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
   const session = resolveLiveSessionForAgent(info.workspacePath, info.toAgent);
   if (session === null) return; // it ended since the pass that crossed: there is no screen to speak of
   const hasRecentOutput = Date.now() - session.lastDataAt <= LIVENESS_RECENT_OUTPUT_MS;
-  if (!hasRecentOutput && !isUnverifiedScreen(info.detail)) return; // dormant unknown session → no loud alarm (still in `afx inbox`)
+  if (!hasRecentOutput && info.noInputBox !== true) return; // dormant unknown session → no loud alarm (still in `afx inbox`)
   const warning = formatLivenessWarning(info);
   log('WARN', warning.log);
   mailboxBroadcaster?.({ type: 'notification', title: warning.title, body: warning.body, ...workspaceOf(info.workspacePath) });
