@@ -158,6 +158,13 @@ export interface TerminalDeps {
    * #341 orphan sweep. Absent, the rows are left as they are.
    */
   adoptMachineManagerSessions?: (rows: DbTerminalSession[]) => Promise<void>;
+  /**
+   * Spec 2225: the startup reconcile's machine shell branch. Given the machine shells' persisted
+   * rows, which the workspace passes below never judge, it reconnects each whose session process
+   * answers and deletes the row of one provably gone, signalling nothing. Runs inside the
+   * reconcile, so before the #341 orphan sweep. Absent, the rows are left as they are.
+   */
+  adoptMachineShells?: (rows: DbTerminalSession[]) => Promise<void>;
 }
 
 // ============================================================================
@@ -440,6 +447,30 @@ export function saveMachineManagerSession(row: {
   `).run(row.terminalId, row.pid, row.shellperSocket, row.shellperPid, row.shellperStartTime, row.cwd, row.command,
     row.shellperAuth?.sessionId ?? null, row.shellperAuth?.secret ?? null);
   _deps?.log('INFO', `Saved the Machine Manager's terminal session to SQLite: ${row.terminalId}`);
+}
+
+/**
+ * Spec 2225: save a machine shell's terminal session, in machine scope (NULL workspace, type
+ * `shell`), its number as the role (`shell-<n>`) and its name as the label. Its terminal id,
+ * its session process's id and the row's key are one id. Throws on failure: the caller decides.
+ */
+export function saveMachineShellSession(row: {
+  terminalId: string;
+  number: number;
+  name: string;
+  shellperSocket: string;
+  shellperPid: number;
+  shellperStartTime: number;
+  cwd: string;
+  command: string | null;
+  shellperAuth: ShellperRowAuth | null;
+}): void {
+  getGlobalDb().prepare(`
+    INSERT OR REPLACE INTO terminal_sessions (id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time, label, cwd, command, shellper_session_id, shellper_secret)
+    VALUES (?, NULL, 'shell', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(row.terminalId, `shell-${row.number}`, row.shellperPid, row.shellperSocket, row.shellperPid, row.shellperStartTime,
+    row.name, row.cwd, row.command, row.shellperAuth?.sessionId ?? null, row.shellperAuth?.secret ?? null);
+  _deps?.log('INFO', `Saved machine shell ${row.name}'s terminal session to SQLite: ${row.terminalId}`);
 }
 
 /**
@@ -847,8 +878,16 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
       }
     }
   }
+  // Its own try/catch, so one kind's failure does not skip the other.
   if (machineShellRows.length > 0) {
-    _deps.log('INFO', `Keeping ${machineShellRows.length} machine shell session row(s): ${machineShellRows.map((row) => row.id).join(', ')}`);
+    _deps.log('INFO', `Leaving ${machineShellRows.length} machine shell session row(s) to the machine shells`);
+    if (_deps.adoptMachineShells) {
+      try {
+        await _deps.adoptMachineShells(machineShellRows);
+      } catch (err) {
+        _deps.log('ERROR', `Machine shell reconcile failed: ${(err as Error).message}`);
+      }
+    }
   }
 
   const shellperSessions = allDbSessions.filter(s => s.shellper_socket !== null);

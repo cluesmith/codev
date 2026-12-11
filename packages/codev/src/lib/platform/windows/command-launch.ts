@@ -147,4 +147,9 @@ export const windowsCommandLaunch: CommandLaunch = Object.freeze<CommandLaunch>(
     // Git Bash, never System32's WSL launcher).
     return windowsInteractiveShell(configuredShell(), workspacePath);
   },
+
+  machineShell(configuredShell) {
+    // The same choice with no workspace: Git Bash, when chosen, is found from the machine's settings.
+    return windowsInteractiveShell(configuredShell());
+  },
 });

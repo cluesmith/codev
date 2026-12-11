@@ -10,7 +10,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const childProcess = vi.hoisted(() => ({
@@ -155,6 +155,35 @@ describe('POSIX implementation: the pre-refactor calls, verbatim', () => {
     expect(profile.baseEnv.SHELL).toBe('/bin/zsh');
     expect(profile.baseEnv.TERM).toBe('xterm-256color');
   });
+
+  describe('machineShell (Spec 2225)', () => {
+    let savedShell: string | undefined;
+    beforeEach(() => { savedShell = process.env.SHELL; });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      if (savedShell === undefined) delete process.env.SHELL;
+      else process.env.SHELL = savedShell;
+    });
+
+    it('runs $SHELL with no arguments and never reads the configured shell', () => {
+      process.env.SHELL = '/bin/zsh';
+      const configured = vi.fn(() => 'fish');
+      expect(posixCommandLaunch.machineShell(configured)).toEqual({ command: '/bin/zsh', args: [] });
+      expect(configured).not.toHaveBeenCalled();
+    });
+
+    it('with no $SHELL, the account\'s login shell', () => {
+      delete process.env.SHELL;
+      vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'u', uid: 1, gid: 1, shell: '/usr/bin/fish', homedir: '/h' });
+      expect(posixCommandLaunch.machineShell(() => 'bash')).toEqual({ command: '/usr/bin/fish', args: [] });
+    });
+
+    it('with neither, an error that says so, never a guessed /bin/bash', () => {
+      delete process.env.SHELL;
+      vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'u', uid: 1, gid: 1, shell: null, homedir: '/h' });
+      expect(() => posixCommandLaunch.machineShell(() => 'bash')).toThrow('Tower has no $SHELL and the account has no login shell on record');
+    });
+  });
 });
 
 describe('Windows implementation: Git Bash and the shim resolver', () => {
@@ -234,5 +263,13 @@ describe('Windows implementation: Git Bash and the shim resolver', () => {
     const shell = windowsCommandLaunch.workspaceShell('C:\\w', configured);
     expect(configured).toHaveBeenCalledOnce();
     expect(shell.command.toLowerCase()).toContain('powershell.exe');
+  });
+
+  it('machineShell reads the machine\'s configured shell, with no workspace (Spec 2225)', () => {
+    const configured = vi.fn(() => 'powershell');
+    const shell = windowsCommandLaunch.machineShell(configured);
+    expect(configured).toHaveBeenCalledOnce();
+    expect(shell.command.toLowerCase()).toContain('powershell.exe');
+    expect(windowsCommandLaunch.machineShell(() => 'bash')).toEqual({ command: GIT_BASH.path, args: ['-i'] });
   });
 });

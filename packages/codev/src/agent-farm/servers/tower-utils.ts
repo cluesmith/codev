@@ -967,3 +967,15 @@ export function logSessionIdentity(
       `source=${source}, row=${rowCommand ?? 'null'}`,
   );
 }
+
+/**
+ * The name a shell rename gives (Spec 468; machine shells too since Spec 2225): `requested`, or
+ * when another shell of the same scope already has it, `requested-1`, `requested-2`, … the first
+ * one free. `taken` is the other shells' names, the renamed one's own left out.
+ */
+export function uniqueShellLabel(requested: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(requested)) return requested;
+  let suffix = 1;
+  while (taken.has(`${requested}-${suffix}`)) suffix++;
+  return `${requested}-${suffix}`;
+}
