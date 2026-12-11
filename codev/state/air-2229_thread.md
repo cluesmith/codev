@@ -23,3 +23,17 @@ Decisions:
   and the row's icon slot is its state. Same `launchTag` rule, so no drift in which rows are tagged.
 - `afx status`: an unrecorded agent's Profile cell is empty; the architect lines drop the gap.
   Docs in both trees (agent-farm.md, the afx skill) say "nothing" instead of `unrecorded`.
+
+Verification so far:
+- e2e `spec-2178-profile-labels` (peers config: fresh Tower on its own port, its own state,
+  socket and home folders, removed at teardown): rewritten for icons, 9/9 pass. It adds one case per
+  program at 390×844 and 1440×900, which takes the screenshots the architect asked for. A phone's
+  architect terminal has no toolbar extras (as since Spec 2178), so the phone has no toolbar icon;
+  its builder rows carry the icons.
+- Observed, not changed: at 390 px the builder table is wider than the screen with no tag at all
+  (the Open button is clipped). Pre-existing; which column a phone drops is a layout call.
+- The local web suite: 173 terminal/storage tests fail under this machine's Node, whose built-in
+  `localStorage` shadows jsdom's; with `--no-experimental-webstorage` all 1555 pass. Not this change.
+- porch's tests check caught the afx skill edit: regenerated `shipped-skill-hashes.ts`.
+- porch checks passed (build, codev tests). Merged origin/main (#2227) at the architect's ask:
+  clean, no conflict with this work.
