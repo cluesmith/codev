@@ -8,10 +8,10 @@ plan_phases:
     status: complete
   - id: threads_pages
     title: Questions and answers, on the pages
-    status: in_progress
+    status: complete
   - id: kinds
     title: Four kinds
-    status: pending
+    status: in_progress
   - id: groups_counts
     title: Groups and one count
     status: pending
@@ -21,7 +21,7 @@ plan_phases:
   - id: instructions
     title: The instructions, in both trees
     status: pending
-current_plan_phase: threads_pages
+current_plan_phase: kinds
 gates:
   spec-approval:
     status: approved
@@ -38,11 +38,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T22:40:07.897Z'
-updated_at: '2026-12-11T16:54:11.367Z'
+updated_at: '2026-12-11T16:54:19.468Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-11T11:36:50.515Z'
@@ -53,3 +53,5 @@ context_refreshes:
   - boundary: plan-phase:threads_pages
     at: '2026-12-11T16:07:00.646Z'
     acknowledged_at: '2026-12-11T16:09:10.407Z'
+  - boundary: plan-phase:kinds
+    at: '2026-12-11T16:54:19.357Z'
