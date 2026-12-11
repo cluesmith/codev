@@ -872,7 +872,7 @@ async function computeFleetHealthFields(
     // The same fleet figure machine status reports (Spec 2041), from one shared definition.
     const { shellperPids: inScopePids, fleetRssKb } = fleetMemory(
       census,
-      (cmdline) => isTowerShellper(cmdline, shellperManager.socketDir),
+      (entry) => isTowerShellper(entry, shellperManager.socketDir),
       new Map(),
     );
 

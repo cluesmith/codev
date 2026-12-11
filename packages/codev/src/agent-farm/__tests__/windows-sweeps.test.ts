@@ -8,7 +8,7 @@
  *   match escaped-backslash Windows command lines.
  */
 
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach, onTestFinished } from 'vitest';
 import Database from 'better-sqlite3';
 import type { ProcessCensusEntry } from '../servers/process-census.js';
 import { windowsShellperCmdline } from '../../terminal/__tests__/windows-cmdline-fixtures.js';
@@ -27,7 +27,7 @@ vi.mock('../../lib/process-tree.js', async (importOriginal) => {
 });
 
 const { sweepShellperHusks, findHuskShellpers } = await import('../servers/shellper-husk-sweep.js');
-const { listProcessEntries, findOwnArchitectShellpers, reconcileArchitectSessionHolder } = await import(
+const { listProcessEntries, findOwnArchitectShellpers, reconcileArchitectSessionHolder, classifyArchitectSessionHolder } = await import(
   '../servers/architect-session-holder.js'
 );
 const { killShellperProcesses } = await import('../commands/cleanup.js');
@@ -144,11 +144,36 @@ describe('husk sweep on Windows', () => {
 });
 
 describe('architect session-holder on Windows', () => {
-  it('lists the census with argv quoting removed, so JSON needles match', async () => {
+  it('lists the census as it reports it: the raw command line, split exactly by the identity (#2201)', async () => {
     censusMock.list.mockResolvedValue([shellper(100)]);
     const [entry] = await listProcessEntries();
-    expect(entry.cmdline).toContain(`"--session-id","${SID}"`);
-    expect(entry.cmdline).toContain('"cwd":"C:\\\\Users\\\\me\\\\src\\\\repo"');
+    expect(entry.cmdline).toBe(shellper(100).cmdline);
+  });
+
+  it('the session needles still match the JSON config, its quoting undone where they search', async () => {
+    censusMock.list.mockResolvedValue([shellper(100)]);
+    const entries = await listProcessEntries();
+    expect(classifyArchitectSessionHolder({ sessionId: SID, identity: { workspacePath: WS, architectName: 'main' }, list: () => entries }))
+      .toEqual({ reclaimable: [100], foreign: false });
+  });
+
+  it('a reclaim ends the session job too: the job name is read from the raw command line (#2201)', async () => {
+    censusMock.list.mockResolvedValue([shellper(100)]);
+    // No `reap` seam: this is the real reap, which after its kill polls the pid with signal 0 until
+    // it is gone, for up to 5 s. Pid 100 is invented, so the test answers the poll: alive until the
+    // kill, gone after. Left to the host, a real process with that pid holds the poll to its end.
+    const probe = vi.spyOn(process, 'kill').mockImplementation(() => {
+      if (treeMock.kill.mock.calls.length === 0) return true;
+      throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+    });
+    onTestFinished(() => probe.mockRestore());
+    const result = await reconcileArchitectSessionHolder({ sessionId: SID, identity: { workspacePath: WS, architectName: 'main' } });
+    expect(result).toEqual({ foreignHolder: false, reclaimedPids: [100] });
+    expect(treeMock.kill).toHaveBeenCalledTimes(1);
+    expect(treeMock.kill).toHaveBeenCalledWith(100, expect.objectContaining({ jobName: 'Local\\codev-session-s-100' }));
+    // The pid was only ever probed, never signalled.
+    expect(probe.mock.calls.length).toBeGreaterThan(0);
+    expect(probe.mock.calls.every(([pid, signal]) => pid === 100 && signal === 0)).toBe(true);
   });
 
   it('finds our own shellper by decoded cwd and architect name', async () => {

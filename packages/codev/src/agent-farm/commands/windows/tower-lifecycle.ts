@@ -55,7 +55,7 @@ import { defaultLockFile, readTowerOwner, releaseTowerOwnerIfMine, resolveProbeH
 import { getProcessesOnPort } from '../../utils/port.js';
 import { killSessionTree, type KillSessionTreeOptions, type KillSessionTreeResult } from '../../../lib/process-tree.js';
 import { listProcessCensus, type ProcessCensusEntry } from '../../servers/process-census.js';
-import { SHELLPER_MARKER, shellperTeardownIdentities, shellpersOfTower } from '../../../terminal/shellper-cmdline.js';
+import { isShellperProcess, shellperTeardownIdentities, shellpersOfTower } from '../../../terminal/shellper-cmdline.js';
 
 const CIM_LAUNCH_TIMEOUT_MS = 30_000;
 
@@ -105,7 +105,7 @@ export function sessionJobNamesToCheck(env: NodeJS.ProcessEnv, census: ProcessCe
   const marker = env[SHELLPER_SESSION_ENV];
   if (typeof marker === 'string' && marker !== '') names.add(sessionJobName(marker));
   for (const entry of census) {
-    if (entry.pid === pid || !entry.cmdline.includes(SHELLPER_MARKER)) continue;
+    if (entry.pid === pid || !isShellperProcess(entry)) continue;
     const name = shellperTransport().sessionJobName(entry.cmdline);
     if (name !== null) names.add(name);
   }
