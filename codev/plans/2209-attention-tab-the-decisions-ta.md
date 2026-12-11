@@ -196,7 +196,8 @@ first step that works end to end on a phone.**
 
 - [ ] Everything in the table above
 - [ ] Tests for this phase
-- [ ] Screenshots at 390 × 844 and at desktop width, sent to the architect
+- [ ] Screenshots at 390 × 844 and at desktop width, as files whose paths go to the architect. They
+  show only the pages: no machine path, load or person's name. The same goes for step 5's
 
 #### Acceptance Criteria
 
@@ -210,9 +211,10 @@ first step that works end to end on a phone.**
 |---|---|
 | `packages/workspace-views/src/__tests__/DecisionsView.ask.test.tsx` (new) | Each state in the spec's table; two questions answered out of order; a retry's request id; an answer arriving during a half-typed ruling; a held question; no `ask` or no `questionTo`, no box; scripts and raw tags in both texts; the times of recorded and pasted entries in the viewer's zone, under two zones |
 | `…/useDecisions.test.ts`, `decisionsPieces.test.tsx` | A new answer shows although the file is unchanged |
-| `apps/web/__tests__/createDecisionsHost.test.ts`, `machine/` list tests | The request; a collapsed row's words |
+| `apps/web/__tests__/createDecisionsHost.test.ts`, `machine/` list tests | The request, built from the page's own path as a ruling's is; a collapsed row's words |
 | `apps/vscode/src/__tests__/decisions-bridge.test.ts`, `decisions-panel.test.ts`, `workspace-views-messages.test.ts`; `webview/__tests__/decisions-host.test.ts` | The panel's path |
 | `e2e/decisions-tab.test.ts`, `e2e/spec-2045-machine-view.test.ts` | S1, S3, S4 in a browser at both widths on each page; a dropped connection, then a retry: one question. Nothing on the page is wider than the screen |
+| `e2e/spec-2045-machine-view.test.ts`, its part under Codev Cloud's path prefix, beside the ruling's test | A question asked from the Tower page is sent under the prefix, and its thread, which comes with the page's read of the items, shows there |
 
 ---
 
