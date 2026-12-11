@@ -140,8 +140,11 @@ interface WorkspaceState {
 /** Tower answers at most this many activations a minute from one client (`tower-utils.ts`). */
 const ACTIVATION_WINDOW_MS = 60_000;
 
-/** A workspace on the Tower: activated, its config naming the stubs. */
-class Workspace {
+/**
+ * A workspace on the Tower: activated, its config naming the stubs (its architects' command, when
+ * given, in place of the echo stub: Spec 2141's stand-in `claude`).
+ */
+export class Workspace {
   readonly enc: string;
   private constructor(readonly calls: TowerCalls, readonly path: string) {
     this.enc = encodeWorkspace(path);
@@ -151,14 +154,14 @@ class Workspace {
    * A new workspace, its folder named for the scenario's label and unique in the run (a worker started
    * again after a failure makes its own), activated: a refusal for activating too often is waited out.
    */
-  static async make(calls: TowerCalls, label: string): Promise<Workspace> {
+  static async make(calls: TowerCalls, label: string, architect?: string): Promise<Workspace> {
     mkdirSync(calls.site.root, { recursive: true });
     const dir = mkdtempSync(path.join(calls.site.root, `${label}-`));
     mkdirSync(path.join(dir, 'codev'), { recursive: true });
     mkdirSync(path.join(dir, '.codev'), { recursive: true });
     const claude = stubFor(calls.site, 'claude');
     writeFileSync(path.join(dir, '.codev', 'config.json'), JSON.stringify({
-      shell: { architect: claude, architectHarness: 'claude', builder: claude, builderHarness: 'claude', shell: 'bash' },
+      shell: { architect: architect ?? claude, architectHarness: 'claude', builder: claude, builderHarness: 'claude', shell: 'bash' },
     }));
     execFileSync('git', ['init', '-q'], { cwd: dir });
     const workspace = new Workspace(calls, realpathSync(dir));
@@ -213,7 +216,7 @@ class Workspace {
 }
 
 /** A Claude Code agent's session: its record, and its reports (architects only; a builder's comes from `.builder-session-id`). */
-class Session {
+export class Session {
   private lastAt = 0;
   readonly record: RecordFile;
 
@@ -272,7 +275,7 @@ export function outsideIn(context: BrowserContext): string[] {
  * A browser context as the scenarios' fixture drivers make one, recording content-policy violations,
  * switches to the terminal, and any request outside the stand-in's prefix.
  */
-async function newContext(browser: Browser, viewport: Viewport, site: ConversationSite): Promise<BrowserContext> {
+export async function newContext(browser: Browser, viewport: Viewport, site: ConversationSite): Promise<BrowserContext> {
   const prefix = new URL(site.standIn.base);
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
@@ -317,7 +320,7 @@ export async function violationsIn(context: BrowserContext): Promise<string[]> {
 }
 
 /** On a phone the dashboard shows one tab at a time: show the one labelled `label`. */
-async function showLabelledTab(page: Page, label: string): Promise<void> {
+export async function showLabelledTab(page: Page, label: string): Promise<void> {
   await page.getByRole('tab').filter({ has: page.locator('.tab-label').getByText(label, { exact: true }) }).click();
 }
 
@@ -670,7 +673,34 @@ interface OpenedTab extends PaneTab {
 class PaneWorld {
   readonly workspaces = new Map<string, { workspace: Workspace; tabs: OpenedTab[] }>();
   readonly drivers: TowerPaneDriver[] = [];
-  constructor(readonly calls: TowerCalls) {}
+  /** `architect`: the command the workspaces' architects run, in place of the echo stub. */
+  constructor(readonly calls: TowerCalls, readonly architect?: string) {}
+}
+
+/** What a page's sockets to one terminal carried (Spec 2141's frames included), counted per page load. */
+interface SocketRecord {
+  connections: number;
+  /** Data frames: the keys typed into the terminal. */
+  frames: string[];
+  received: number;
+  /** Every control frame's type, in order. */
+  controls: string[];
+  /** The text of every `line`, and every `key`'s key, in order. */
+  lines: string[];
+  keys: string[];
+  /** When each `line-result` arrived (`Date.now()`), by its line's id. */
+  answeredAt: Map<number, number>;
+}
+
+/** A control frame's message (`0x00` then JSON), or null for anything else. */
+function controlOf(payload: string | Buffer): { type?: unknown; payload?: Record<string, unknown> } | null {
+  const bytes = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;
+  if (bytes[0] !== 0x00) return null;
+  try {
+    return JSON.parse(bytes.subarray(1).toString('utf8')) as { type?: unknown; payload?: Record<string, unknown> };
+  } catch {
+    return null;
+  }
 }
 
 /** The dashboard of one workspace on a real Tower, its tabs the scenario's. */
@@ -680,7 +710,7 @@ export class TowerPaneDriver implements PaneDriver {
   private seen: string[] = [];
   private streamsOpen = 0;
   private streamsOpened = 0;
-  private readonly sockets = new Map<string, { connections: number; frames: string[]; received: number }>();
+  private readonly sockets = new Map<string, SocketRecord>();
 
   private constructor(
     private readonly world: PaneWorld,
@@ -710,13 +740,27 @@ export class TowerPaneDriver implements PaneDriver {
     });
   }
 
-  static async create(browser: Browser, viewport: Viewport, site: ConversationSite): Promise<TowerPaneDriver> {
-    return TowerPaneDriver.inWorld(browser, viewport, new PaneWorld(new TowerCalls(site)));
+  /** `options.architect`: the command its workspaces' architects run, in place of the echo stub. */
+  static async create(browser: Browser, viewport: Viewport, site: ConversationSite, options: { architect?: string } = {}): Promise<TowerPaneDriver> {
+    return TowerPaneDriver.inWorld(browser, viewport, new PaneWorld(new TowerCalls(site), options.architect));
   }
 
   private static async inWorld(browser: Browser, viewport: Viewport, world: PaneWorld): Promise<TowerPaneDriver> {
     const context = await newContext(browser, viewport, world.calls.site);
     return new TowerPaneDriver(world, context, await context.newPage(), viewport, browser);
+  }
+
+  /** A second window of this device: a new page in the same context, on the same tabs and place. */
+  async anotherWindow(): Promise<TowerPaneDriver> {
+    const other = new TowerPaneDriver(this.world, this.context, await this.context.newPage(), this.viewport, this.browser);
+    other.tabs = this.tabs;
+    await other.visit(this.place);
+    return other;
+  }
+
+  /** Tower's calls, with its key. */
+  get calls(): TowerCalls {
+    return this.world.calls;
   }
 
   /** Every page of every device of this scenario: for the content-policy check. */
@@ -800,7 +844,26 @@ export class TowerPaneDriver implements PaneDriver {
       size: { cols: info.cols, rows: info.rows },
       frames: [...(socket?.frames ?? [])],
       connections: socket?.connections ?? 0,
+      controls: [...(socket?.controls ?? [])],
     };
+  }
+
+  /** What this page load's sockets to a tab's terminal carried: its lines, keys and when each line's result came (Spec 2141). */
+  socketRecord(id: string): { lines: string[]; keys: string[]; answeredAt: Map<number, number> } {
+    const socket = this.sockets.get(this.tabOf(id).terminalId);
+    return { lines: [...(socket?.lines ?? [])], keys: [...(socket?.keys ?? [])], answeredAt: new Map(socket?.answeredAt ?? []) };
+  }
+
+  /** A tab's terminal id on Tower. */
+  terminalIdOf(id: string): string {
+    return this.tabOf(id).terminalId;
+  }
+
+  /** The workspace a tab of this page is in. */
+  workspaceOf(id: string): Workspace {
+    const tab = this.tabOf(id);
+    for (const { workspace, tabs } of this.world.workspaces.values()) if (tabs.some(candidate => candidate.terminalId === tab.terminalId)) return workspace;
+    throw new Error(`tab ${id} is in no workspace of this scenario`);
   }
 
   /** What Tower holds of the terminal's output: the screen the page's terminal draws. */
@@ -809,8 +872,9 @@ export class TowerPaneDriver implements PaneDriver {
     return output.lines.join('\n');
   }
 
-  async anotherDevice(tabs: readonly PaneTab[], place: Place): Promise<PaneDriver> {
-    const other = await TowerPaneDriver.inWorld(this.browser, this.viewport, this.world);
+  /** `viewport`: the other device's size, when not this one's (Spec 2141's SC2.17: a desktop beside a phone). */
+  async anotherDevice(tabs: readonly PaneTab[], place: Place, viewport: Viewport = this.viewport): Promise<TowerPaneDriver> {
+    const other = await TowerPaneDriver.inWorld(this.browser, viewport, this.world);
     await other.openPage(tabs, place);
     return other;
   }
@@ -830,7 +894,7 @@ export class TowerPaneDriver implements PaneDriver {
   private async make(tabs: readonly PaneTab[], name: string): Promise<OpenedTab[]> {
     let opened = this.world.workspaces.get(name);
     if (opened === undefined) {
-      opened = { workspace: await Workspace.make(this.world.calls, `pane-${name}`), tabs: [] };
+      opened = { workspace: await Workspace.make(this.world.calls, `pane-${name}`, this.world.architect), tabs: [] };
       this.world.workspaces.set(name, opened);
     }
     const { workspace } = opened;
@@ -927,16 +991,23 @@ export class TowerPaneDriver implements PaneDriver {
     const match = /\/ws\/terminal\/([^/?]+)/.exec(new URL(socket.url()).pathname);
     if (match === null) return;
     const terminalId = decodeURIComponent(match[1]);
-    const record = this.sockets.get(terminalId) ?? { connections: 0, frames: [], received: 0 };
+    const record: SocketRecord = this.sockets.get(terminalId) ?? { connections: 0, frames: [], received: 0, controls: [], lines: [], keys: [], answeredAt: new Map() };
     record.connections += 1;
     this.sockets.set(terminalId, record);
-    socket.on('framereceived', () => {
+    socket.on('framereceived', ({ payload }) => {
       record.received += 1;
+      const control = controlOf(payload);
+      if (control?.type === 'line-result' && typeof control.payload?.id === 'number') record.answeredAt.set(control.payload.id, Date.now());
     });
     socket.on('framesent', ({ payload }) => {
       const bytes = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;
-      // A data frame: 0x01 then the keys; 0x00 is a control frame (a resize).
+      // A data frame: 0x01 then the keys; 0x00 is a control frame (a resize, a line, a key).
       if (bytes[0] === 0x01) record.frames.push(bytes.subarray(1).toString('utf8'));
+      const control = controlOf(bytes);
+      if (control === null || typeof control.type !== 'string') return;
+      record.controls.push(control.type);
+      if (control.type === 'line' && typeof control.payload?.text === 'string') record.lines.push(control.payload.text);
+      if (control.type === 'key' && typeof control.payload?.key === 'string') record.keys.push(control.payload.key);
     });
   }
 
@@ -946,7 +1017,7 @@ export class TowerPaneDriver implements PaneDriver {
     return tab;
   }
 
-  private sessionOf(id: string): Session {
+  sessionOf(id: string): Session {
     const session = this.tabOf(id).session;
     if (session === null) throw new Error(`tab ${id} has no Claude Code record`);
     return session;

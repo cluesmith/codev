@@ -6,7 +6,11 @@
  * What it does, and why each part:
  *
  * - A request under `/t/<tower>/` goes to the Tower with the prefix taken off, as the cloud's
- *   tunnel delivers it; so does a WebSocket upgrade (the terminal sockets), piped both ways.
+ *   tunnel delivers it; so does a WebSocket upgrade (the terminal sockets). The browser's side is
+ *   piped as it comes; Tower's is passed on frame by frame, so a test can act on the network as the
+ *   cloud's path could (Spec 2141, plan phase 9): delay Tower's frames to a socket in order
+ *   (`delaySockets`), hold them until a drop, reset a socket and refuse its reconnects for a while
+ *   (`dropSockets`), or close it with a code after the last whole frame (`closeSockets`).
  * - Anything else is refused with 404 and recorded: a path outside the prefix (an absolute URL
  *   in the page escapes it) and any path under `/__tower/`, which the cloud refuses (spec,
  *   Constraints).
@@ -117,6 +121,26 @@ export interface PrefixStandIn {
   stallAll(path?: RegExp): { stalled: number; resume(): void };
   /** Bytes of answers' bodies sent to the browser so far, over HTTP and WebSockets (SC1.8's budget). */
   bytesSent(): number;
+  /**
+   * Spec 2141: Tower's frames on every WebSocket whose path matches `path`, open now or opened later,
+   * reach the browser `ms` later, in order (the delay proxy of Spec 2136's SC2.5, SC2.6 and SC2.16):
+   * one-way delay, the browser's frames to Tower untouched. `Infinity` holds them until a drop. `0`
+   * ends the delay; frames already waiting keep their place in front of later ones.
+   */
+  delaySockets(path: RegExp, ms: number): void;
+  /**
+   * Spec 2141: drop every WebSocket whose path matches `path`, as a network failure does (both sides
+   * destroyed, no close frame: the browser sees 1006, a blip it retries), and for `refuseMs` after drop
+   * a new upgrade matching it the same way. Frames held for those sockets are lost, and a hold set for
+   * `path` ends. Resolves with how many were dropped.
+   */
+  dropSockets(path: RegExp, refuseMs?: number): number;
+  /**
+   * Spec 2141: close every WebSocket whose path matches `path` with close code `code`, sent to the
+   * browser after Tower's last whole frame, as Tower closes one (4404: the session is gone). Frames
+   * still waiting are lost. Resolves with how many were closed.
+   */
+  closeSockets(path: RegExp, code: number): number;
   close(): Promise<void>;
 }
 
@@ -138,6 +162,75 @@ export interface PrefixStandInOptions {
   csp?: string;
 }
 
+/**
+ * Tower's side of a WebSocket, cut into what may be passed on whole: its HTTP answer's head, then each
+ * frame (RFC 6455 §5.2). A delayed or closed socket is only ever held or ended between two of them, so
+ * the browser never reads a frame cut short. An answer that is not `101` is passed on as it comes.
+ */
+class TowerFrames {
+  private head = true;
+  private raw = false;
+  private buffer: Buffer = Buffer.alloc(0);
+
+  push(chunk: Buffer): Buffer[] {
+    if (this.raw) return [chunk];
+    this.buffer = this.buffer.length === 0 ? chunk : Buffer.concat([this.buffer, chunk]);
+    const units: Buffer[] = [];
+    if (this.head) {
+      const end = this.buffer.indexOf('\r\n\r\n');
+      if (end === -1) return units;
+      const head = this.buffer.subarray(0, end + 4);
+      units.push(head);
+      this.buffer = this.buffer.subarray(end + 4);
+      this.head = false;
+      if (!/^HTTP\/1\.1 101 /.test(head.toString('latin1'))) {
+        this.raw = true;
+        if (this.buffer.length > 0) units.push(this.buffer);
+        this.buffer = Buffer.alloc(0);
+        return units;
+      }
+    }
+    for (;;) {
+      if (this.buffer.length < 2) break;
+      const short = this.buffer[1] & 0x7f;
+      let offset = 2;
+      let length = short;
+      if (short === 126) {
+        if (this.buffer.length < 4) break;
+        length = this.buffer.readUInt16BE(2);
+        offset = 4;
+      } else if (short === 127) {
+        if (this.buffer.length < 10) break;
+        length = Number(this.buffer.readBigUInt64BE(2));
+        offset = 10;
+      }
+      if ((this.buffer[1] & 0x80) !== 0) offset += 4;
+      if (this.buffer.length < offset + length) break;
+      units.push(this.buffer.subarray(0, offset + length));
+      this.buffer = this.buffer.subarray(offset + length);
+    }
+    return units;
+  }
+}
+
+/** One WebSocket the stand-in carries, and what it does with Tower's frames on the way to the browser. */
+interface CarriedSocket {
+  path: string;
+  client: net.Socket;
+  upstream: net.Socket;
+  delayMs: number;
+  /** When the last frame passed on, or due to be, leaves: later frames never overtake it. */
+  lastDue: number;
+  /** Frames held while the delay is `Infinity`. */
+  held: Buffer[];
+  ended: boolean;
+}
+
+/** A close frame from server to browser (RFC 6455 §5.5.1): unmasked, the code and no reason. */
+function closeFrame(code: number): Buffer {
+  return Buffer.from([0x88, 0x02, (code >> 8) & 0xff, code & 0xff]);
+}
+
 /** Start the stand-in on a free loopback port. */
 export async function startPrefixStandIn(options: PrefixStandInOptions): Promise<PrefixStandIn> {
   const prefix = `/t/${options.tower}`;
@@ -152,6 +245,51 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
   let sent = 0;
   /** While a drop lasts: the paths it refuses, until when. */
   let refusing: { path: RegExp; until: number } | null = null;
+  /** The WebSockets being carried, and the delays set for their paths (by the pattern's source). */
+  const carried = new Set<CarriedSocket>();
+  const delays = new Map<string, { path: RegExp; ms: number }>();
+  /** While a socket drop lasts: the upgrade paths it refuses, until when. */
+  let refusingSockets: { path: RegExp; until: number } | null = null;
+
+  /** The delay set for a socket's path: the last one set whose pattern matches it. */
+  const delayFor = (path: string): number => {
+    let ms = 0;
+    for (const rule of delays.values()) if (rule.path.test(path)) ms = rule.ms;
+    return ms;
+  };
+
+  /** Pass one of Tower's frames on to the browser, as late as the socket's delay says, in order. */
+  const passOn = (socket: CarriedSocket, unit: Buffer): void => {
+    if (socket.ended) return;
+    if (socket.delayMs === Infinity) {
+      socket.held.push(unit);
+      return;
+    }
+    const now = Date.now();
+    const due = Math.max(now + socket.delayMs, socket.lastDue);
+    socket.lastDue = due;
+    const write = () => {
+      if (socket.ended || socket.client.destroyed) return;
+      sent += unit.length;
+      socket.client.write(unit);
+    };
+    if (due <= now) write();
+    else setTimeout(write, due - now);
+  };
+
+  const setDelay = (socket: CarriedSocket, ms: number): void => {
+    socket.delayMs = ms;
+    if (ms === Infinity) return;
+    const held = socket.held;
+    socket.held = [];
+    for (const unit of held) passOn(socket, unit);
+  };
+
+  const endSocket = (socket: CarriedSocket): void => {
+    socket.ended = true;
+    socket.held = [];
+    carried.delete(socket);
+  };
 
   /** The Tower's path for a browser path, or null when the cloud would refuse it. */
   const towerPath = (path: string): string | null => {
@@ -244,6 +382,11 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       client.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       return;
     }
+    // A socket drop still lasting: this upgrade fails as the network does, with no answer.
+    if (refusingSockets !== null && Date.now() < refusingSockets.until && refusingSockets.path.test(path)) {
+      client.destroy();
+      return;
+    }
     const upstream = net.connect(options.towerPort, '127.0.0.1', () => {
       const lines = [`${req.method ?? 'GET'} ${target} HTTP/1.1`];
       for (let i = 0; i < req.rawHeaders.length; i += 2) {
@@ -254,8 +397,23 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       if (options.tunnelMarker) lines.push(`${TUNNEL_MARKER}: 1`);
       upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
       if (head.length > 0) upstream.write(head);
-      upstream.on('data', (chunk: Buffer) => { sent += chunk.length; });
-      upstream.pipe(client);
+      // Tower's frames go through the socket's delay, whole; the browser's go straight on.
+      const socket: CarriedSocket = { path, client, upstream, delayMs: delayFor(path), lastDue: 0, held: [], ended: false };
+      carried.add(socket);
+      const frames = new TowerFrames();
+      upstream.on('data', (chunk: Buffer) => {
+        for (const unit of frames.push(chunk)) passOn(socket, unit);
+      });
+      upstream.on('end', () => {
+        if (socket.ended) return;
+        // Tower ended it: after the frames still on their way, as the network would.
+        const after = Math.max(0, socket.lastDue - Date.now());
+        setTimeout(() => {
+          endSocket(socket);
+          client.end();
+        }, socket.delayMs === Infinity ? 0 : after);
+      });
+      client.on('close', () => endSocket(socket));
       client.pipe(upstream);
     });
     sockets.add(upstream);
@@ -304,6 +462,37 @@ export async function startPrefixStandIn(options: PrefixStandInOptions): Promise
       };
     },
     bytesSent: () => sent,
+    delaySockets: (path: RegExp, ms: number) => {
+      if (!(ms >= 0)) throw new Error(`a delay is 0 ms or more, or Infinity: not ${ms}`);
+      if (ms === 0) delays.delete(path.source);
+      else delays.set(path.source, { path, ms });
+      for (const socket of carried) if (path.test(socket.path)) setDelay(socket, delayFor(socket.path));
+    },
+    dropSockets: (path: RegExp, refuseMs = 0) => {
+      let dropped = 0;
+      for (const socket of [...carried]) {
+        if (!path.test(socket.path)) continue;
+        endSocket(socket);
+        socket.client.destroy();
+        socket.upstream.destroy();
+        dropped += 1;
+      }
+      for (const [source, rule] of delays) if (rule.ms === Infinity && rule.path.source === path.source) delays.delete(source);
+      refusingSockets = refuseMs > 0 ? { path, until: Date.now() + refuseMs } : null;
+      return dropped;
+    },
+    closeSockets: (path: RegExp, code: number) => {
+      let closed = 0;
+      for (const socket of [...carried]) {
+        if (!path.test(socket.path)) continue;
+        endSocket(socket);
+        // Every frame written so far was whole: the close frame starts a frame of its own.
+        socket.client.end(closeFrame(code));
+        socket.upstream.destroy();
+        closed += 1;
+      }
+      return closed;
+    },
     close: () => new Promise<void>((resolve) => {
       for (const socket of sockets) socket.destroy();
       server.close(() => resolve());

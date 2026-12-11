@@ -1,0 +1,520 @@
+/**
+ * Spec 2141, plan phase 9: typing and Stop end to end on a real Tower, through the Codev Cloud prefix
+ * stand-in. Run only by `playwright.conversation.config.ts`, on its scratch Tower, beside step 1's suite.
+ *
+ * SC2.15: every scenario of the box (apps/web's `playwright/conversation/input.scenarios.ts`) and of its
+ * channel (`channel.scenarios.ts`), run against the stub Tower on every PR, runs again here with the
+ * real-Tower drivers (`conversation-input-driver.ts`, step 1's `TowerPaneDriver`), the page served under
+ * `/t/<tower>/`. The agent is the stand-in `claude` (`claude-stand-in.ts`): Tower decides every line and
+ * key from its screen. Every test ends with step 1's checks (`expectClean`).
+ *
+ * With them, what only a real Tower shows: SC2.17 whole (a desktop window holds the size, a phone types,
+ * stops and clears), SC2.5 whole (the proxy's reset drop), SC2.4 whole (Tower's log and database searched
+ * for the lines), and on the stand-in's screen: Tower's refusals of a line and of a key (C1–C4, detail 5),
+ * Press Enter (C4, R8.11), the hand-back and the served state after a Stop (SC2.8 and SC2.9's automated
+ * halves, R7.5), control characters (SC2.22) and the terminals that take no line (SC2.25, detail 6).
+ * SC2.6's measurement runs with `CONVERSATION_EVIDENCE=<dir>`.
+ */
+
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { expect, test, type Browser, type Locator } from '@playwright/test';
+import WebSocket from 'ws';
+import { prompt, resetFixtures, assistant, text } from '../../../../../../apps/web/__tests__/conversation/fixtures.js';
+import { DESKTOP, PHONE, type InputScenario, type Place, type Viewport } from '../../../../../../apps/web/playwright/conversation/driver.js';
+import { inputScenarios } from '../../../../../../apps/web/playwright/conversation/input.scenarios.js';
+import { channelScenarios } from '../../../../../../apps/web/playwright/conversation/channel.scenarios.js';
+import type { PaneScenario } from '../../../../../../apps/web/playwright/conversation/view.scenarios.js';
+import { peersDirs } from './peers-isolation.js';
+import { CONVERSATION_RUN_ROOT } from './conversation-teardown.js';
+import { conversationTowers, type ConversationTower } from './conversation-towers.js';
+import { expectClean, mark, siteFor, type Mark } from './conversation-suite.js';
+import { STAND_IN_TOWERS, TowerPaneDriver, type ConversationSite } from './conversation-tower-driver.js';
+import { INPUT_TABS, TowerInputDriver } from './conversation-input-driver.js';
+
+let MAIN: ConversationSite;
+let TOWER: ConversationTower;
+
+test.beforeAll(async () => {
+  const { dirs } = peersDirs(process.env, CONVERSATION_RUN_ROOT);
+  TOWER = conversationTowers(dirs, Number(process.env.TOWER_TEST_PORT)).main;
+  MAIN = await siteFor(TOWER);
+});
+
+test.afterAll(async () => {
+  await MAIN?.standIn.close();
+});
+
+let from: Mark | null = null;
+
+test.beforeEach(() => {
+  from = mark(MAIN);
+});
+
+test.afterEach(async ({}, testInfo) => {
+  if (testInfo.status === testInfo.expectedStatus || from === null) return;
+  const requests = testInfo.outputPath('stand-in-requests.json');
+  writeFileSync(requests, JSON.stringify(MAIN.standIn.requests.slice(from.requests), null, 1));
+  await testInfo.attach('stand-in requests', { path: requests, contentType: 'application/json' });
+  const log = testInfo.outputPath('tower.log');
+  writeFileSync(log, readFileSync(TOWER.logFile, 'utf-8').split('\n').slice(-300).join('\n'));
+  await testInfo.attach('tower log', { path: log, contentType: 'text/plain' });
+});
+
+/** One test on the box over a real Tower: the driver closed, and the checks of SC2.15 passed. */
+async function runInput(browser: Browser, viewport: Viewport, run: (driver: TowerInputDriver) => Promise<void>): Promise<void> {
+  const before = mark(MAIN);
+  const driver = await TowerInputDriver.create(browser, viewport, MAIN);
+  try {
+    await run(driver);
+    await expectClean(MAIN, before, driver.contexts);
+  } catch (err) {
+    writeFileSync(test.info().outputPath('agent.txt'), await driver.diagnostics());
+    throw err;
+  } finally {
+    await driver.close();
+  }
+}
+
+async function runPane(browser: Browser, scenario: PaneScenario, viewport: Viewport): Promise<void> {
+  const before = mark(MAIN);
+  const driver = await TowerPaneDriver.create(browser, viewport, MAIN);
+  try {
+    await scenario.run(driver);
+    await expectClean(MAIN, before, driver.contexts);
+  } finally {
+    await driver.closeAll();
+  }
+}
+
+/**
+ * Scenarios the stub Tower runs and a real Tower cannot, by the start of their names: each scripts a
+ * Tower answer that the stand-in's screen does not give at that point, or a Tower that is not this one.
+ * Each still runs on every PR against the stub Tower, and what a real Tower does instead is tested below.
+ */
+const FIXTURE_ONLY: ReadonlyArray<[string, string]> = [
+  ['R8.8: every refused result says why',
+    'It scripts every status in turn, `not-writable`, `dropped`, `interrupted` and `rejected` among them, which no screen gives a line '
+    + 'from the page. The ones a screen gives (`busy`, `composer-busy`, `not-ready`) are checked on the stand-in below ("C1, detail 8…").'],
+  ['SC2.5 (page half): against a Tower without support', 'An older Tower: this one takes lines.'],
+  ['The box: no serious or critical axe violations',
+    'Its notice comes from a scripted `composer-busy` right after a line written on the same screen. The axe check is of the page, the '
+    + 'same against either Tower; the refusal is checked on the stand-in below.'],
+  ['C3: the served state still says working 4 s after a Stop',
+    'It needs the served state to stay working 4 s after a Stop (#2128). On a real Tower the interrupt watch (R7.5) ends the turn from '
+    + 'the stand-in\'s interrupt row within a second (below: "SC2.8, SC2.9…").'],
+  ['Detail 5: a Stop refused says why',
+    'It scripts four refusals for four presses on one screen. On a real Tower each comes from its own screen (below: "Detail 5…").'],
+  ['R8.11, SC2.24: a line Claude Code has not taken',
+    'It scripts Press Enter refused and then written on one screen. On a real Tower each comes from its own screen (below: "R8.11, C4…").'],
+];
+
+function fixtureOnly(name: string): string | undefined {
+  return FIXTURE_ONLY.find(([start]) => name.startsWith(start))?.[1];
+}
+
+test('the stub-only list names scenarios that exist, one each', () => {
+  for (const [start] of FIXTURE_ONLY) expect(inputScenarios.filter(scenario => scenario.name.startsWith(start)).map(scenario => scenario.name), start).toHaveLength(1);
+});
+
+test.describe('SC2.15: every scenario of the box through the prefix, on a real Tower', () => {
+  for (const scenario of inputScenarios) {
+    for (const viewport of scenario.viewports ?? [DESKTOP]) {
+      test(`${scenario.name} (${viewport.name})`, async ({ browser, browserName }) => {
+        const only = fixtureOnly(scenario.name);
+        test.skip(only !== undefined, `Run on the stub Tower only: ${only}`);
+        test.skip(scenario.browsers !== undefined && !scenario.browsers.includes(browserName), `Only in ${scenario.browsers?.join(', ')}`);
+        await runInput(browser, viewport, driver => (scenario as InputScenario).run(driver));
+      });
+    }
+  }
+  for (const scenario of channelScenarios) {
+    test(`${scenario.name} (${DESKTOP.name})`, async ({ browser }) => {
+      await runPane(browser, scenario, DESKTOP);
+    });
+  }
+});
+
+// --- What only a real Tower shows ---
+
+const HERE: Place = { tower: STAND_IN_TOWERS.main, workspace: 'w1' };
+
+function session() {
+  resetFixtures();
+  return [prompt('Look at the failing test'), assistant('m1', [text('It fails because the fixture is stale.')])];
+}
+
+function idle() {
+  return { activity: 'idle', since: Date.now(), turnStart: null, needsInput: null } as const;
+}
+
+function working() {
+  return { activity: 'working', since: Date.now(), turnStart: Date.now(), needsInput: null } as const;
+}
+
+/** Send what is in the box as the person would: a tap on Send on a phone, Enter on a desktop. */
+async function sendIt(driver: TowerInputDriver): Promise<void> {
+  if (driver.viewport.touch) await driver.sendButton.tap();
+  else await driver.box.press('Enter');
+}
+
+async function press(driver: TowerInputDriver, target: Locator): Promise<void> {
+  if (driver.viewport.touch) await target.tap();
+  else await target.click();
+}
+
+/** Until the stand-in's state says `wanted`. */
+async function standInSays<T>(driver: TowerInputDriver, read: (state: ReturnType<TowerInputDriver['standInState']>) => T, wanted: T): Promise<void> {
+  await expect.poll(() => read(driver.standInState())).toEqual(wanted);
+}
+
+test.describe('the real-Tower criteria', () => {
+  test('SC2.17: a desktop window holds the terminal\'s size; a phone sends lines, stops and clears from the view: the size and who holds it never change', async ({ browser }) => {
+    await runInput(browser, PHONE, async driver => {
+      const entries = session();
+      await driver.open(entries);
+      // The desktop shows the agent's terminal, and types into it: it holds the size (Spec 2202).
+      const desktop = await driver.pane.anotherDevice(TowerInputDriver.tabs(entries).map(tab => ({ ...tab, flipped: false })), HERE, DESKTOP);
+      await desktop.showTab(INPUT_TABS.view);
+      await desktop.tab(INPUT_TABS.view).locator('.xterm').click();
+      const viewers = () => driver.calls.viewers(driver.terminalId);
+      await expect.poll(async () => (await viewers()).viewers.filter(viewer => viewer.holds).length).toBe(1);
+      const settled = async () => {
+        let last = -1;
+        for (;;) {
+          const { resizeCount, cols, rows } = await driver.calls.terminal(driver.terminalId);
+          if (resizeCount === last) return { resizeCount, cols, rows };
+          last = resizeCount;
+          await driver.page.waitForTimeout(600);
+        }
+      };
+      const before = { size: await settled(), holder: (await viewers()).holder?.id };
+      expect(before.holder).toBeDefined();
+
+      // From the phone: a line at idle, one while the agent works, a Stop that hands a line back, Clear it,
+      // and a Stop after output.
+      await driver.setState(idle());
+      await driver.box.fill('first from the phone');
+      await sendIt(driver);
+      await expect(driver.view.locator('.cv-list > article', { hasText: 'first from the phone' }).locator('.cv-sent-word')).toHaveText('Sent');
+      await driver.setState(working());
+      await press(driver, driver.stopButton);
+      const notice = driver.view.locator('.cv-input-notice');
+      await expect(notice).toContainText("Claude Code's input box holds your stopped line.");
+      await press(driver, notice.getByRole('button', { name: 'Clear it' }));
+      await standInSays(driver, state => state.box, '');
+      await driver.setState(idle());
+      await driver.setState(working());
+      await driver.box.fill('queued from the phone');
+      await sendIt(driver);
+      await standInSays(driver, state => state.taken.map(taken => taken.text), ['first from the phone', 'queued from the phone']);
+      await press(driver, driver.stopButton);
+      await standInSays(driver, state => state.keys.filter(key => key.key === 'escape').length, 2);
+
+      expect({ size: await settled(), holder: (await viewers()).holder?.id }).toEqual(before);
+      await desktop.close();
+    });
+  });
+
+  test('SC2.5 (whole): through the proxy\'s reset drop every key typed stays in the box, the draft survives a reload, and nothing reaches the terminal until a fresh Enter', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      await driver.open(session());
+      await driver.setState(idle());
+      // The terminal's connection is reset, and refused for 4 s.
+      await driver.dropConnection(4_000);
+      const typed = 'typed while the connection was down';
+      await driver.box.pressSequentially(typed, { delay: 20 });
+      await expect(driver.box).toHaveValue(typed);
+      await driver.reload();
+      await expect(driver.box).toHaveValue(typed);
+      await driver.page.waitForTimeout(800);
+      expect(await driver.sentLines()).toEqual([]);
+      expect(driver.standInState().taken).toEqual([]);
+      expect(driver.standInState().box).toBe('');
+      await driver.box.press('Enter');
+      await standInSays(driver, state => state.taken.map(taken => taken.text), [typed]);
+      expect(await driver.sentLines()).toEqual([typed]);
+    });
+  });
+
+  test('SC2.4 (whole): the lines sent are in neither Tower\'s log nor its database', async ({ browser }) => {
+    const marker = `invented-marker-${Date.now().toString(36)}`;
+    await runInput(browser, DESKTOP, async driver => {
+      await driver.open(session());
+      await driver.setState(idle());
+      const lines = [`a short line ${marker}`, `a line with a tab\tand ${marker}`, `${'a long line, typed in pieces. '.repeat(40)}${marker}`];
+      await driver.box.fill(lines[0]);
+      await sendIt(driver);
+      await driver.setState(working());
+      for (const line of lines.slice(1)) {
+        await driver.box.fill(line);
+        await sendIt(driver);
+      }
+      await standInSays(driver, state => state.taken.map(taken => taken.text), lines);
+    });
+    // Tower's own files: its log, and its database with its journal. The terminal's output (what Claude
+    // Code draws of what it took, as of any key typed at it) is in neither.
+    const files = [TOWER.logFile, ...readdirSync(TOWER.dirs.agentFarm).filter(name => name.startsWith('global.db')).map(name => path.join(TOWER.dirs.agentFarm, name))];
+    expect(files.filter(file => statSync(file).isFile()).length).toBeGreaterThanOrEqual(2);
+    for (const file of files) expect(readFileSync(file).includes(marker), file).toBe(false);
+  });
+
+  test('C1, detail 8, detail 5: a line is refused busy on a screen that never settles, composer-busy over text typed at the terminal and not-ready under a dialog, writing nothing; Clear it on a box emptied meanwhile says so', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      await driver.open(session());
+      await driver.setState(idle());
+      const notice = driver.view.locator('.cv-input-notice');
+      const refused = async (line: string, says: RegExp) => {
+        await driver.box.fill(line);
+        await sendIt(driver);
+        await expect(notice).toContainText(says);
+        await expect(driver.box).toHaveValue(line);
+        await driver.box.fill('');
+      };
+
+      // A screen whose frames never finish: no settled reading within a second.
+      await driver.command({ op: 'unsettled', ms: 2_500 });
+      await refused('while it draws', /terminal was busy/);
+      await driver.page.waitForTimeout(1_500);
+
+      // Someone typing at the terminal: the line never merges with their text.
+      await driver.typeAtTerminal('someone else typing');
+      await standInSays(driver, state => state.box, 'someone else typing');
+      await refused('onto their text', /input box holds text/);
+      expect(driver.standInState().box).toBe('someone else typing');
+      // Emptied at the terminal before Clear it is pressed: Tower writes nothing, and says why.
+      await driver.typeAtTerminal('\x15');
+      await standInSays(driver, state => state.box, '');
+      await press(driver, notice.getByRole('button', { name: 'Clear it' }));
+      await expect(notice).toContainText("Claude Code's input box is already empty");
+
+      // A dialog: no box on screen.
+      await driver.command({ op: 'dialog', kind: 'permission' });
+      await refused('under a dialog', /showing something in the terminal/);
+      await driver.command({ op: 'close-dialog' });
+
+      expect(driver.standInState().taken).toEqual([]);
+      expect(driver.standInState().keys.map(key => key.key)).toEqual(['ctrl-u']);
+      // Afterwards a line goes.
+      await driver.box.fill('now it goes');
+      await sendIt(driver);
+      await standInSays(driver, state => state.taken.map(taken => taken.text), ['now it goes']);
+    });
+  });
+
+  test('Detail 5: Stop\'s refusals, each from its own screen (C2–C4): the account dialog, a screen not working, text in the box, a screen that never settles; no Esc reaches the stand-in', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      await driver.open(session());
+      await driver.setState(working());
+      const notice = driver.view.locator('.cv-input-notice');
+      const stopRefused = async (says: string, openTerminal: number) => {
+        await press(driver, driver.stopButton);
+        await expect(notice).toContainText(says);
+        await expect(notice.getByRole('button', { name: 'Open terminal' })).toHaveCount(openTerminal);
+        await expect(driver.stopButton).toBeEnabled();
+      };
+
+      // C2: the account dialog, which Esc would end.
+      await driver.command({ op: 'dialog', kind: 'account' });
+      await stopRefused('Not stopped: Claude Code is showing something in the terminal.', 1);
+      await driver.command({ op: 'close-dialog' });
+      // C3: the served state says working, the screen does not.
+      await driver.command({ op: 'end' });
+      await stopRefused('Not stopped: Claude Code is not working.', 0);
+      // Text in the box: the screen cannot say whether Esc would stop a turn.
+      await driver.command({ op: 'begin', prompt: 'An invented prompt' });
+      await driver.typeAtTerminal('a draft at the terminal');
+      await standInSays(driver, state => state.box, 'a draft at the terminal');
+      await stopRefused("Not stopped: Claude Code's input box holds text", 1);
+      await driver.typeAtTerminal('\x15');
+      // No settled reading.
+      await driver.command({ op: 'unsettled', ms: 2_500 });
+      await stopRefused('Not stopped: try again.', 0);
+
+      expect(await driver.sentKeys()).toEqual(['escape', 'escape', 'escape', 'escape']);
+      expect(driver.standInState().keys.filter(key => key.key === 'escape')).toEqual([]);
+    });
+  });
+
+  test('R8.11, C4: a line whose Enter was lost stays in Claude Code\'s box; after 3 s the page offers Press Enter, which Tower writes only while the box holds that line', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      await driver.open(session());
+      await driver.setState(idle());
+      await driver.command({ op: 'lose-enter' });
+      await driver.box.fill('press it for me');
+      await sendIt(driver);
+      const row = driver.view.locator('.cv-list > article', { hasText: 'press it for me' });
+      await expect(row.locator('.cv-sent-word')).toHaveText('Sent');
+      await standInSays(driver, state => state.box, 'press it for me');
+      await expect(row.locator('.cv-sent-word')).toHaveText('Claude Code has not taken this line yet', { timeout: 5_000 });
+      const pressEnter = row.getByRole('button', { name: 'Press Enter in the terminal' });
+
+      // The box holds something else: refused, nothing written.
+      await driver.typeAtTerminal('\x15something else');
+      await standInSays(driver, state => state.box, 'something else');
+      await press(driver, pressEnter);
+      const notice = driver.view.locator('.cv-input-notice');
+      await expect(notice).toContainText("Not pressed: Claude Code's input box does not hold this line.");
+      expect(driver.standInState().taken).toEqual([]);
+
+      // The line again: pressed, and taken.
+      await driver.typeAtTerminal('\x15press it for me');
+      await standInSays(driver, state => state.box, 'press it for me');
+      await press(driver, pressEnter);
+      await standInSays(driver, state => state.taken.map(taken => taken.text), ['press it for me']);
+      await driver.append([prompt('press it for me')]);
+      await expect(row.locator('.cv-sent-word')).toHaveText('Sent');
+      expect(await driver.sentKeys()).toEqual(['enter', 'enter']);
+    });
+  });
+
+  test('SC2.8, SC2.9 (automated halves): Stop before output hands the line back and the state leaves working within 2 s; Stop after output draws the interrupt row and the state leaves working within 2 s', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      await driver.open(session());
+      await driver.setState(idle());
+      const state = driver.view.locator('.cv-state-line');
+      const notice = driver.view.locator('.cv-input-notice');
+
+      // Before output: the stand-in took the line as its turn's prompt, and nothing is drawn under it yet.
+      await driver.box.fill('a line to stop');
+      await sendIt(driver);
+      await standInSays(driver, standIn => standIn.turn?.prompt, 'a line to stop');
+      await driver.setState(working());
+      await expect(state).toHaveAttribute('data-state', 'working');
+      let stoppedAt = Date.now();
+      await press(driver, driver.stopButton);
+      await expect(state).toHaveAttribute('data-state', 'idle', { timeout: 2_000 });
+      expect(Date.now() - stoppedAt).toBeLessThanOrEqual(2_000);
+      await expect(notice).toContainText("Claude Code's input box holds your stopped line.");
+      await expect(driver.box).toHaveValue('a line to stop');
+      expect(driver.standInState().box).toBe('a line to stop');
+      await press(driver, notice.getByRole('button', { name: 'Clear it' }));
+      await standInSays(driver, standIn => standIn.box, '');
+
+      // After output: the interrupt row.
+      await driver.setState(idle());
+      await driver.setState(working());
+      await expect(state).toHaveAttribute('data-state', 'working');
+      stoppedAt = Date.now();
+      await press(driver, driver.stopButton);
+      await expect(state).toHaveAttribute('data-state', 'idle', { timeout: 2_000 });
+      expect(Date.now() - stoppedAt).toBeLessThanOrEqual(2_000);
+      await standInSays(driver, standIn => standIn.turn, null);
+      await expect(notice).toHaveCount(0);
+      expect(driver.standInState().keys.filter(key => key.key === 'escape').map(key => key.on)).toEqual(['turn', 'turn']);
+    });
+  });
+
+  test('SC2.22, SC2.25 (detail 3, detail 6): control characters never act as keys; a line of them alone is not sent, and Tower rejects it; a codex agent\'s terminal and a shell take no line and no key', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      await driver.open(session());
+      await driver.setState(idle());
+      await driver.box.fill('one\x1btwo\x03three\tfour');
+      await sendIt(driver);
+      const row = driver.view.locator('.cv-list > article', { hasText: 'onetwothree' });
+      await expect(row).toContainText('2 control characters removed');
+      // Written as a paste, for its tab: the tab arrives inside the paste, and no Esc or Ctrl+C acts.
+      await standInSays(driver, state => state.taken.map(taken => taken.text), ['onetwothree\tfour']);
+      expect(driver.standInState().pastes).toEqual(['onetwothree\tfour']);
+      expect(driver.standInState().keys.map(key => key.key)).toEqual(['enter']);
+      expect(driver.standInState().strays).toEqual([]);
+
+      // Control characters alone: the page sends nothing.
+      await driver.box.fill('\x1b\x03');
+      await sendIt(driver);
+      await driver.page.waitForTimeout(500);
+      expect(await driver.sentLines()).toEqual(['onetwothree\tfour']);
+
+      // Tower's half, on its own socket: rejected, nothing written. Then a codex agent's terminal and a shell.
+      const workspace = driver.pane.workspaceOf(INPUT_TABS.view);
+      const shell = await driver.calls.json<{ terminalId?: string; id: string }>('POST', `/workspace/${workspace.enc}/api/tabs/shell`, {});
+      const shellTerminal = shell.terminalId ?? (await workspace.state()).utils?.find(util => util.id === shell.id)?.terminalId ?? '';
+      expect(shellTerminal).not.toBe('');
+      expect(await lineAndKey(driver.calls.site, driver.terminalId, '\x1b\x03', false)).toEqual({ line: 'rejected', key: null });
+      for (const terminalId of [driver.pane.terminalIdOf(INPUT_TABS.codex), shellTerminal]) {
+        expect(await lineAndKey(driver.calls.site, terminalId, 'hello', true), terminalId).toEqual({ line: 'rejected', key: 'rejected' });
+      }
+      expect(driver.standInState().keys.map(key => key.key)).toEqual(['enter']);
+      expect(driver.standInState().taken).toHaveLength(1);
+    });
+  });
+
+  test('SC2.6 (evidence): key to paint in the box, at 0 and 300 ms of added one-way delay', async ({ browser }) => {
+    const dir = process.env.CONVERSATION_EVIDENCE;
+    test.skip(dir === undefined || dir === '', 'CONVERSATION_EVIDENCE=<dir> measures it and writes the numbers there');
+    await runInput(browser, DESKTOP, async driver => {
+      await driver.open(session());
+      await driver.setState(idle());
+      const results: Record<string, { keys: number; median: number; p95: number }> = {};
+      for (const delay of [0, 300]) {
+        await driver.script({ resultDelayMs: delay });
+        // A line awaiting its result while the person types the next.
+        await driver.box.fill(`a line at ${delay} ms`);
+        await sendIt(driver);
+        await driver.page.evaluate(() => {
+          const box = document.querySelector<HTMLTextAreaElement>('.cv-view textarea')!;
+          const times: number[] = [];
+          (window as unknown as { __keyToPaint: number[] }).__keyToPaint = times;
+          let down = 0;
+          box.addEventListener('keydown', event => { down = event.timeStamp; });
+          box.addEventListener('input', () => {
+            const at = down;
+            requestAnimationFrame(() => requestAnimationFrame(now => times.push(now - at)));
+          });
+        });
+        await driver.box.pressSequentially('the quick brown fox jumps over the lazy dog '.repeat(5), { delay: 40 });
+        const times = (await driver.page.evaluate(() => (window as unknown as { __keyToPaint: number[] }).__keyToPaint)).sort((a, b) => a - b);
+        const at = (q: number) => times[Math.min(times.length - 1, Math.floor(q * times.length))];
+        results[`${delay} ms`] = { keys: times.length, median: Math.round(at(0.5) * 10) / 10, p95: Math.round(at(0.95) * 10) / 10 };
+        await driver.box.fill('');
+      }
+      writeFileSync(path.join(dir!, 'sc2.6-key-to-paint.json'), `${JSON.stringify({ method: 'headless Chromium, real key events; keydown to the second animation frame after input', results }, null, 1)}\n`);
+      for (const result of Object.values(results)) {
+        expect(result.median).toBeLessThanOrEqual(34);
+        expect(result.p95).toBeLessThanOrEqual(50);
+      }
+    });
+  });
+});
+
+/**
+ * A `line`, and with `withKey` a `key` (Stop), sent to a terminal on a socket of the test's own,
+ * straight to Tower with its key: what Tower answers each (`key` null when none was sent).
+ */
+async function lineAndKey(site: ConversationSite, terminalId: string, line: string, withKey: boolean): Promise<{ line: string; key: string | null }> {
+  const socket = new WebSocket(`${site.url.replace(/^http/, 'ws')}/ws/terminal/${encodeURIComponent(terminalId)}`, ['codev.tower.v1', `codev-key.${site.key}`]);
+  socket.binaryType = 'nodebuffer';
+  await new Promise<void>((resolve, reject) => {
+    socket.once('open', () => resolve());
+    socket.once('error', reject);
+  });
+  const answers: Array<{ type: string; payload: { id: number; status: string } }> = [];
+  socket.on('message', (raw: Buffer) => {
+    if (raw[0] !== 0) return;
+    try {
+      const message = JSON.parse(raw.subarray(1).toString('utf8')) as { type: string; payload: { id: number; status: string } };
+      if (message.type === 'line-result' || message.type === 'key-result') answers.push(message);
+    } catch {
+      // Not a control message the test reads.
+    }
+  });
+  const send = (type: string, payload: object) => socket.send(Buffer.concat([Buffer.from([0]), Buffer.from(JSON.stringify({ type, payload }))]));
+  const answer = async (type: string): Promise<string | null> => {
+    const deadline = Date.now() + 3_000;
+    for (;;) {
+      const found = answers.find(candidate => candidate.type === type);
+      if (found !== undefined) return found.payload.status;
+      if (Date.now() > deadline) return null;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  };
+  try {
+    send('line-hello', {});
+    send('line', { id: 1, text: line });
+    const lineStatus = await answer('line-result');
+    if (withKey) send('key', { id: 1, key: 'escape' });
+    return { line: lineStatus ?? 'unanswered', key: withKey ? (await answer('key-result')) ?? 'unanswered' : null };
+  } finally {
+    socket.close();
+  }
+}

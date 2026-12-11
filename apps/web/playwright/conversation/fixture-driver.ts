@@ -20,6 +20,7 @@ import {
   type TerminalTraffic,
   type Viewport,
 } from './driver.js';
+import { breakStorage, coverBottom, deviceStorage, hideAndShow, putDeviceStorage } from './device.js';
 
 const ORIGIN = 'http://localhost:5197';
 const BASE = '/playwright/fixture/';
@@ -446,46 +447,15 @@ export class FixtureInputDriver implements InputDriver {
   }
 
   async deviceStorage(): Promise<{ [key: string]: string }> {
-    return await this.page.evaluate(() => {
-      const items: { [key: string]: string } = {};
-      for (let index = 0; index < window.localStorage.length; index += 1) {
-        const key = window.localStorage.key(index)!;
-        items[key] = window.localStorage.getItem(key)!;
-      }
-      return items;
-    });
+    return await deviceStorage(this.page);
   }
 
   async putDeviceStorage(items: { [key: string]: string }): Promise<void> {
-    await this.page.evaluate(entries => {
-      for (const [key, value] of Object.entries(entries)) window.localStorage.setItem(key, value);
-    }, items);
+    await putDeviceStorage(this.page, items);
   }
 
   async breakStorage(how: 'full' | 'refused'): Promise<void> {
-    if (how === 'refused') {
-      await this.page.evaluate(() => {
-        const refuse = () => {
-          throw new DOMException('The person blocked this site\'s data', 'SecurityError');
-        };
-        Storage.prototype.getItem = refuse;
-        Storage.prototype.setItem = refuse;
-        Storage.prototype.removeItem = refuse;
-      });
-      return;
-    }
-    // Real storage, filled: the biggest values it takes, then smaller, down to one character.
-    await this.page.evaluate(() => {
-      let index = 0;
-      for (let size = 1 << 20; size >= 1;) {
-        try {
-          window.localStorage.setItem(`filler-${index}`, 'x'.repeat(size));
-          index += 1;
-        } catch {
-          size = Math.floor(size / 2);
-        }
-      }
-    });
+    await breakStorage(this.page, how);
   }
 
   otherTab(which: 'claude' | 'codex'): Locator {
@@ -549,25 +519,11 @@ export class FixtureInputDriver implements InputDriver {
   }
 
   async hideAndShow(): Promise<void> {
-    await this.page.evaluate(() => {
-      const set = (hidden: boolean) => {
-        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
-        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
-        document.dispatchEvent(new Event('visibilitychange'));
-      };
-      set(true);
-      set(false);
-    });
+    await hideAndShow(this.page);
   }
 
   async coverBottom(px: number): Promise<void> {
-    await this.page.evaluate(covered => {
-      const viewport = window.visualViewport;
-      if (!viewport) throw new Error('this browser has no visualViewport');
-      Object.defineProperty(viewport, 'height', { configurable: true, get: () => window.innerHeight - covered });
-      Object.defineProperty(viewport, 'offsetTop', { configurable: true, get: () => 0 });
-      viewport.dispatchEvent(new Event('resize'));
-    }, px);
+    await coverBottom(this.page, px);
   }
 
   async close(): Promise<void> {

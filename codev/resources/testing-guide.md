@@ -93,10 +93,27 @@ TOWER_TEST_PORT=14104 npx playwright test --config playwright.conversation.confi
 CONVERSATION_SCREENSHOTS=/tmp/cv-shots TOWER_TEST_PORT=14104 npx playwright test --config playwright.conversation.config.ts -g SC1.26
 ```
 
+Spec 2141's box (typing and Stop) has its scenarios in `input.scenarios.ts` and `channel.scenarios.ts`,
+run the same two ways: against the stub Tower on every PR (`playwright/conversation-input.spec.ts`), and
+nightly through the prefix stand-in on the main scratch Tower (`e2e/spec-2141-input.test.ts`, driver in
+`e2e/conversation-input-driver.ts`). There the agent is a stand-in `claude` (`e2e/claude-stand-in.ts`, run
+by tsx) that draws Claude Code's screen with step 1's `ClaudeScreen`, takes keys as Claude Code does
+(typed text, a bracketed paste and its placeholder, LF as a new line, Enter, Esc with the interrupt row or
+the hand-back, Ctrl+U), and is told what to draw through a commands file; Tower decides every line and
+key from that screen. The stand-in proxy delays, resets and closes the terminal's socket for the network
+scenarios (`delaySockets`, `dropSockets`, `closeSockets`). A scenario that scripts a Tower answer no screen
+gives is listed, with its reason, in the suite's `FIXTURE_ONLY`; the real refusals have tests of their
+own there. `CONVERSATION_EVIDENCE=<dir>` adds SC2.6's key-to-paint measurement:
+
+```bash
+TOWER_TEST_PORT=14104 npx playwright test --config playwright.conversation.config.ts spec-2141-input
+```
+
 Neither runs Claude Code. What the view relies on in Claude Code's records and screen is checked
 against the real thing by `pnpm claude-contract-check` (packages/codev, after `pnpm build`), which runs a few `haiku`
-turns on a scratch Tower with the person's own sign-in. The RELEASE protocol runs it before each
-release; `--evidence` adds the review's timing measurements.
+turns on a scratch Tower with the person's own sign-in; since Spec 2141 it also sends lines and keys
+through the page's own frames (detail 11's framing, Stop and the hand-back, the safe menu commands). The
+RELEASE protocol runs it before each release; `--evidence` adds the review's timing measurements.
 
 ## Tower/Agent Farm Regression Prevention
 

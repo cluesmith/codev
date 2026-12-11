@@ -396,3 +396,95 @@ R10.2), and the two clear actions behind View options (D2).
   menuCommand 3); the input spec 43/43 in Chromium (9 new scenarios, phone and desktop where they say);
   the full Playwright suite 136 passed. Mutations: without the `pagehide` flush the reload scenario
   fails; without dropping the oldest records before the retry the storage-full scenario fails.
+
+## Phase 9: real_tower_and_contract (2026-12-11)
+
+Every scenario of the box on a real scratch Tower through the Codev Cloud prefix stand-in (SC2.15), the
+criteria only a real Tower shows, the contract check's input items, and the docs.
+
+- New: `e2e/claude-stand-in.ts` (a program named `claude` that draws with step 1's `ClaudeScreen` and
+  takes keys as Claude Code does: typed text, a bracketed paste and its placeholder over 800 characters,
+  LF as a new line, Enter at idle begins a turn and mid-turn queues, Esc with the interrupt row after
+  output or the hand-back before it, Ctrl+U, Backspace; told what to draw through a commands file, its
+  state written after each draw), `e2e/conversation-input-driver.ts` (`TowerInputDriver`, and
+  `standInCommand`, the wrapper script that runs the stand-in under tsx), `e2e/spec-2141-input.test.ts`,
+  `e2e/conversation-suite.ts` (step 1's `siteFor`, `mark` and `expectClean`, moved so both suites share
+  them), `apps/web/playwright/conversation/device.ts` (the device methods, moved out of the fixture
+  driver so both input drivers share them).
+- The prefix stand-in now passes Tower's side of a WebSocket frame by frame, so a test can delay
+  Tower's frames to a socket in order (or hold them until a drop), reset a socket and refuse its
+  reconnects for a while, or close it with 4404 after the last whole frame. The browser's side is
+  piped as before. `TowerPaneDriver` gained `anotherWindow`, a second device of another size, the
+  socket record of lines, keys and results, and an architect command of the suite's choosing.
+- **Deviations from the plan:** the stand-in is `.ts` run by tsx, not `.mjs` (it draws with the TS
+  `ClaudeScreen`, one drawer); it writes no record and posts no reports: the driver does both, as step 1's
+  drivers do, so a scenario's own record entries are not written twice. The input driver has its own file.
+- `ClaudeScreen` changes for step 1 too: the box draws its text; the idle mode line says "? for shortcuts"
+  where it said "esc to interrupt" (Claude Code 2.1.345's, from the captures); while the box holds text
+  there is no status line and the mode line is bare, mid-turn too (measured in phase 1: with text in its
+  box Claude Code draws no sign of working; Tower's Stop relies on it, and the first run caught the
+  stand-in drawing a working screen over text). Step 1's suite passes with them.
+- Stub-only scenarios, each with its reason in the suite's `FIXTURE_ONLY` (and a test that each name
+  exists, once): every refusal in turn (`not-writable`, `dropped`, `interrupted`, `rejected` come from no
+  screen; the screen's `busy`, `composer-busy`, `not-ready` have a real test); a Tower without support;
+  the axe check (its notice comes from a scripted `composer-busy`); the served state still working 4 s
+  after a Stop (on a real Tower the interrupt watch ends the turn within a second); four Stop refusals on
+  one screen and Press Enter refused then written on one screen (each has a real test from its own
+  screen). Everything else runs as written.
+- Real-Tower-only tests: SC2.17 (a desktop window holds the size while a phone sends, stops and clears;
+  size, resize count and holder unchanged); SC2.5 whole (reset drop with reconnects refused 4 s, typing
+  kept, reload keeps the draft, nothing reaches the stand-in until a fresh Enter); SC2.4 whole (a marker
+  in three lines, a short one at idle, then mid-turn one with a tab (a paste) and a long one typed in
+  pieces, found in neither Tower's log nor `global.db` and its journal); line refusals from the screen (busy on frames that never finish, composer-busy over text typed
+  at the terminal, not-ready under a permission dialog; Clear it on a box emptied meanwhile says so);
+  Stop's refusals from four screens with no Esc reaching the stand-in; Press Enter after a lost Enter
+  (refused on other text, written on the line); Stop before and after output with the served state idle
+  within 2 s; control characters (a tab line arrives as one paste, no Esc or Ctrl+C acts; Tower rejects a
+  control-only line and any line or key to a codex terminal or a shell, on a socket of the test's own).
+  SC2.6's key-to-paint runs with `CONVERSATION_EVIDENCE=<dir>`.
+- Adjacent fixes in step 1's tests, found by running them beside step 2: three locators of the view's
+  "Reply complete" announcer matched the box's "Stopping…" region too (now the `aria-live` one, as the
+  cards scenario already had); the keyboard-reach check counted disabled controls (Send with nothing
+  typed, Stop at idle), which take no focus by design; the R2.6 test's driver is typed as the real
+  Tower's (it was `ConversationDriver`, a type error Playwright does not check). The focus scenario now
+  hides the view with the other Claude Code tab, which shares its pane in both drivers (a real dashboard
+  puts the codex builder in the other pane).
+- Contract check (`claude-contract-check.mts`, helpers in `lib/claude-session.mts`): after `/clear`, on the
+  new record, lines and keys through the page's own frames: `input-ready`; a short line, one of six lines
+  (~1,100 bytes), one ending `@slow.sh`, and one over 4,700 bytes, each recorded as detail 11 says
+  (SC2.27); whole frames at idle; a Stop at idle refused; a line mid-turn enqueued and taken; the working
+  screen; Stop during text (interrupt row, marker, served idle within 2 s); Stop before output, twice
+  (hand-back; then Tower leaving it 3 s, a line refused `composer-busy`, Clear it; then Press Enter and the
+  line taken); a paste's placeholder (`PASTE_PLACEHOLDER`), Press Enter refused on it, Clear it; the safe
+  menu commands opened and closed with Esc (never `/model`, `/login`, `/logout`; one that opens no menu
+  here is reported, not failed: the list errs safe). `--evidence` adds SC2.7, SC2.8 and SC2.9 through
+  the page in a headless Chromium on the scratch Tower.
+- Docs: arch.md (typing and Stop under the conversation view), testing-guide.md (the suite, the stand-in,
+  the contract check's new part).
+
+### Contract check, first run on real Claude Code (2026-12-11, the architect's word)
+
+One run, Haiku by the command line, scratch Tower with its own run folder, Claude Code 2.1.346. It
+stopped partway, at 280 s, and was not repeated without a new word.
+- Screens: the session reached the empty composer directly; no limit, account, sign-in, update or credit
+  screen at any point; the folder-trust question did not appear (the scratch path was already trusted
+  from an earlier step 1 run on that port). Model key `fable` before and after.
+- Step 1's items all passed. Step 2's, 13 of 14 passed: input-ready; a short line, six lines (998
+  bytes, recorded as typed), `@slow.sh` (whole), a 5,370-byte paste (inside `<pasted_content>`); whole
+  frames at idle; Stop at idle refused not-working; a line mid-turn enqueued and taken; the working
+  screen; Stop during text (interrupt row, marker, served idle 756 ms); Stop before output (hand-back,
+  `composerBusy` and `handedBack`, served idle 756 ms, first attempt); the stopped line left in the box
+  3 s, a line refused `composer-busy`, Clear it emptied the box; a second hand-back, Press Enter
+  written and the line taken.
+- Failed, the check's own input: the placeholder item pasted about 950 characters, which Claude Code
+  draws as text. Tower pastes only lines over 4,700 bytes; the item now pastes 64 rows, over that.
+- Stopped at the menu commands: `/config` opens a settings panel below the echo `❯ /config`, and the
+  check read the echo as the box still holding the command, so it saw no menu, sent no key, and timed out
+  waiting for the idle screen. The menu is now identified by its footer below the echo (checked on the
+  saved screen). The guard words were also too broad: the panel lists "Continue automatically at usage
+  limit" as a setting; they are now a dialog's phrases.
+- Not reached: the other menu commands, step 1's evidence timings, the page evidence (SC2.7-SC2.9).
+- Cost: 26 Haiku replies, about 2 cents at API rates. 2.1.346 not added to the versions file (no full
+  pass). Afterwards: scratch Tower and session stopped, run folder removed, no strays.
+- The architect gave word for a second run, once, adding: Esc is the only key in a settings panel, sent
+  only once its footer identifies it; and the owner's settings files are compared before and after.

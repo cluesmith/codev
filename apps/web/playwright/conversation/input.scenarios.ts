@@ -366,8 +366,9 @@ const focusRule: InputScenario = {
     if (driver.viewport.touch && driver.page.context().browser()?.browserType().name() !== 'firefox') expect(fine).toBe(false);
     if (fine) await expect(driver.box).toBeFocused();
     else await expect(driver.box).not.toBeFocused();
-    // Opened again from the tab list: the same.
-    await driver.showTab('codex');
+    // Opened again from the tab list, after another tab of the same pane: the same. (The Claude Code
+    // tab shares the view's pane in both drivers; a real dashboard puts the codex builder in the other.)
+    await driver.showTab('claude');
     await driver.showTab('view');
     if (fine) await expect(driver.box).toBeFocused();
     else await expect(driver.box).not.toBeFocused();

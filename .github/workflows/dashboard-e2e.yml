@@ -86,9 +86,10 @@ jobs:
           TOWER_TEST_PORT: '14103'
         run: pnpm exec playwright test --config playwright.machine-manager.config.ts --retries 3
 
-      # Spec 2136: the conversation view on real Towers, through the Codev Cloud prefix stand-in. Its
-      # config starts two fresh Towers (this port, and the next with live extraction off), each with
-      # the state, socket and home directories it makes and removes; every agent is an echo stub.
+      # Specs 2136 and 2141: the conversation view, and its box, on real Towers, through the Codev
+      # Cloud prefix stand-in. Its config starts two fresh Towers (this port, and the next with live
+      # extraction off), each with the state, socket and home directories it makes and removes; every
+      # agent is an echo stub, or for the box's suite a stand-in `claude` that takes keys.
       - name: Run conversation view tests on real Towers
         if: ${{ !cancelled() && steps.install-browsers.outcome == 'success' }}
         working-directory: packages/codev

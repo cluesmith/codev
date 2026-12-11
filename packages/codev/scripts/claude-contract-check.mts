@@ -34,6 +34,25 @@
  *   the stream.
  * Which entry types carry `permissionMode` is reported, not asserted (step 3 relies on it).
  *
+ * Spec 2141 (step 2, typing and Stop), after `/clear`, on the new record: R11.1's input and interrupt
+ * facts, sent through the page's own frames on the terminal's socket (`line-hello`, `line`, `key`), so
+ * Tower decides each from its settled reading of the real screen, as for the page:
+ * - `line-hello` answered `input-ready`; Claude Code shows the cursor when a frame is whole;
+ * - a line taken at idle, short; of several lines; ending in `@path`; and over `LINE_TYPED_MAX_BYTES`,
+ *   each recorded as detail 11's framing says (typed text, with every new line; whole, with the picker
+ *   closed; inside `<pasted_content>`): SC2.27;
+ * - a line taken mid-turn: an `enqueue` with its text, then taken;
+ * - the working screen: "esc to interrupt" while a turn runs and not at idle, where a Stop is refused
+ *   `not-working`;
+ * - Stop during text: written; the interrupt row (`INTERRUPTED_ROW`) and the plain interrupt marker;
+ *   the served state idle within 2 s (R7.5);
+ * - Stop before output: written; the hand-back (`composerBusy`, `handedBack`); a line onto it refused
+ *   `composer-busy`; Press Enter on it written and the line taken;
+ * - a paste's placeholder in the box (`PASTE_PLACEHOLDER`); Press Enter on it refused `not-the-line`;
+ *   Clear it written and the box empty;
+ * - `CLAUDE_MENU_COMMANDS`: each one safe to open (never `/model`, `/login` or `/logout`) opens a menu,
+ *   typed at the terminal as a person would, and Esc closes it.
+ *
  * It prints pass or fail per item with Claude Code's version, writes `contract-report.md` and
  * `contract-report.json` to the run folder (counts, kinds and timings only: never a record's text, a
  * path or an account fact), and on a full pass adds the version to
@@ -41,7 +60,10 @@
  *
  * `--evidence` adds the review's measurements on the same session: a permission waiting and a queued
  * line as the stream serves them (SC1.15), the live card's latency on a long reply (SC1.14), and
- * `/clear` followed within 2 s (SC1.9). With `--model opus` as well, one long reply on a second scratch
+ * `/clear` followed within 2 s (SC1.9); and Spec 2141's through the page, in a headless Chromium on the
+ * scratch Tower's dashboard: a line queued mid-turn shown Sent, Queued, then as the prompt (SC2.7), Stop
+ * after output and before it with the hand-back, a line refused onto it and Clear it (SC2.8), and the
+ * page's state leaving working (SC2.9). With `--model opus` as well, one long reply on a second scratch
  * Tower running that model (SC1.27): the time from the terminal first painting it to the record holding
  * it, and what the stream carried meanwhile.
  *
@@ -95,9 +117,12 @@ const {
 } = await import('../dist/agent-farm/servers/conversation/live/contract.js');
 const { normalizeForSwap } = await import('../dist/agent-farm/servers/conversation/live/normalize.js');
 const { stripReminders } = await import('../dist/agent-farm/servers/conversation/allowlist.js');
+const { INTERRUPTED_ROW } = await import('../dist/agent-farm/servers/conversation/live/contract.js');
+const { CLAUDE_MENU_COMMANDS, LINE_TYPED_MAX_BYTES, PASTE_PLACEHOLDER } = await import('@cluesmith/codev-types');
 const {
   ClaudeSession,
   Stopped,
+  composerEmpty,
   composerHolds,
   idle,
   joined,
@@ -105,6 +130,7 @@ const {
   sleep,
   startUp,
   waitForArchitect,
+  working,
 } = await import('./lib/claude-session.mts');
 type ClaudeSession = InstanceType<typeof ClaudeSession>;
 
@@ -736,6 +762,289 @@ function checkRecord(session: ClaudeSession, marks: Marks, cleared: Cleared): vo
   item('screen-live-card', 'The reply is drawn on the normal screen below the turn\'s mark: Tower\'s live card shows its text, and the recorded reply replaces it', matching.length > 0 && swapped, `${cards.length} text readings in all, ${matching.length} matching the long reply's start; replaced by the record: ${swapped ? 'yes' : 'no'}`);
 }
 
+// ---------------------------------------------------------------- step 2: lines and keys (Spec 2141)
+
+/** The user entries of the current record whose text holds `marker`. */
+function entriesHolding(marker: string): Json[] {
+  return readRecord(recordPath()).filter(entry => entry.type === 'user' && textOf(entry).includes(marker));
+}
+
+const PASTED = /<pasted_content(?:\s[^>]*)?>/;
+
+/** The served state's idle after `from`, in ms after it, or null. */
+function idleAfter(session: ClaudeSession, from: number): number | null {
+  const state = session.states.find(event => event.t >= from && event.activity === 'idle');
+  return state === undefined ? null : state.t - from;
+}
+
+/** The idle screen, quiet: before a line or a key that needs it. */
+async function idleScreen(session: ClaudeSession, what: string): Promise<void> {
+  await session.waitFor(`${what}: the idle screen`, 120_000, () => session.quietFor(1500) && idle(session, session.screen.view()));
+}
+
+/** Until the served state has gone back to idle and the screen is idle: a turn the input items started is over. */
+async function turnOver(session: ClaudeSession, what: string, from: number, maxMs = 240_000): Promise<void> {
+  await session.waitFor(`${what}: the turn over`, maxMs, () => {
+    const rows = session.screen.view();
+    noteScreen(rows);
+    const last = session.states.filter(event => event.t >= from).at(-1);
+    return last?.activity === 'idle' && session.quietFor(2000) && idle(session, rows);
+  });
+}
+
+/** A line from the page's frames at the idle screen; its answer, once the turn it started is over. */
+async function idleLine(session: ClaudeSession, what: string, text: string): Promise<{ status: string; wholeFrames: boolean }> {
+  await idleScreen(session, what);
+  const wholeFrames = session.cursorShown();
+  const from = Date.now();
+  log(`${what}: a line (${Buffer.byteLength(text, 'utf8')} bytes)`);
+  const answer = await session.line(text);
+  if (answer.status === 'written') await turnOver(session, what, from);
+  return { status: answer.status, wholeFrames };
+}
+
+/** The box's one row, at the idle screen: what it holds, trimmed (the marker and its space taken off). */
+function boxRow(rows: string[]): string | null {
+  const row = rows.findLast(candidate => /^[❯›>] /.test(candidate));
+  return row === undefined ? null : row.slice(2).trim();
+}
+
+/**
+ * R11.1's input and interrupt facts (Spec 2141), through the page's own frames. Each item says what
+ * was sent and what Tower answered; a run that stops says where.
+ */
+async function inputTurns(session: ClaudeSession): Promise<void> {
+  const hello = await session.lineHello();
+  item('input-ready', 'Tower answers `line-hello` with `input-ready` on the terminal\'s own socket', true, `${hello} ms`);
+
+  const shortLine = 'Reply with only the word noted. (contract check 2141: a short line)';
+  const short = await idleLine(session, 'short line', shortLine);
+  const shortEntries = entriesHolding('contract check 2141: a short line');
+  item('input-line-short', 'A short line taken at idle is recorded as the person\'s typed prompt', short.status === 'written' && shortEntries.some(entry => textOf(entry).trim() === shortLine && !PASTED.test(textOf(entry)) && (originOf(entry) === 'human' || originOf(entry) === undefined)),
+    `${short.status}; ${shortEntries.length} entries; as typed text: ${shortEntries.some(entry => textOf(entry).trim() === shortLine) ? 'yes' : 'no'}`);
+
+  const several = [
+    'Reply with only the word noted. (contract check 2141: a line of several lines)',
+    ...Array.from({ length: 5 }, (_, i) => `Line ${i + 2} of a prompt of several lines, sent from the conversation view's box, which carries nothing that needs an answer beyond the one word asked for above, and is long enough to wrap.`),
+  ].join('\n');
+  const many = await idleLine(session, 'line of several lines', several);
+  const manyEntries = entriesHolding('contract check 2141: a line of several lines');
+  const manyTyped = manyEntries.some(entry => textOf(entry).trim() === several && !PASTED.test(textOf(entry)));
+  item('input-line-several', 'A line of several lines (about 1,100 bytes) is typed, and recorded as typed text with every new line (detail 11)', many.status === 'written' && manyTyped,
+    `${many.status}; ${Buffer.byteLength(several, 'utf8')} bytes, ${several.split('\n').length} lines; ${manyEntries.length} entries; recorded ${manyTyped ? 'as typed text, every line' : (manyEntries.some(entry => PASTED.test(textOf(entry))) ? 'inside <pasted_content>' : 'otherwise')}`);
+
+  const atLine = 'Reply with only the word noted, without reading any file. (contract check 2141: a line ending in a path) @slow.sh';
+  const at = await idleLine(session, 'line ending in @path', atLine);
+  const atEntries = entriesHolding('contract check 2141: a line ending in a path');
+  const atWhole = atEntries.some(entry => textOf(entry).trimEnd() === atLine);
+  item('input-line-at-path', 'A line ending in `@path` is taken whole: the file picker has closed when Enter arrives (detail 11)', at.status === 'written' && atWhole,
+    `${at.status}; ${atEntries.length} entries; recorded whole: ${atWhole ? 'yes' : 'no'}`);
+
+  const pastedLine = [
+    'Reply with only the word noted. (contract check 2141: a line too long to type)',
+    ...Array.from({ length: 50 }, (_, i) => `Line ${i + 2} of a long note sent from the conversation view's box, which carries nothing that needs an answer.`),
+  ].join('\n');
+  const pasted = await idleLine(session, 'line too long to type', pastedLine);
+  const pastedEntries = entriesHolding('contract check 2141: a line too long to type');
+  const insideTags = pastedEntries.some(entry => /<pasted_content[\s\S]*contract check 2141: a line too long to type[\s\S]*<\/pasted_content/.test(textOf(entry)));
+  item('input-line-pasted', `A line over ${LINE_TYPED_MAX_BYTES} bytes is written as one paste and recorded inside \`<pasted_content>\` (the box's note says so)`, pasted.status === 'written' && insideTags,
+    `${pasted.status}; ${Buffer.byteLength(pastedLine, 'utf8')} bytes; ${pastedEntries.length} entries; inside the tags: ${insideTags ? 'yes' : 'no'}`);
+
+  item('input-whole-frames', 'At the idle screen Claude Code\'s last cursor control showed the cursor: a whole frame (detail 8)', [short, many, at, pasted].every(entry => entry.wholeFrames),
+    `${[short, many, at, pasted].filter(entry => entry.wholeFrames).length} of 4 idle readings; ${session.cursor.filter(entry => !entry.shown).length} hides and ${session.cursor.filter(entry => entry.shown).length} shows in all`);
+
+  // A Stop at idle: Tower reads no turn on the screen.
+  await idleScreen(session, 'Stop at idle');
+  const idleStop = await session.key('escape');
+  item('input-stop-idle', 'A Stop at idle is refused `not-working`, nothing written', idleStop.status === 'not-ready' && idleStop.refusal === 'not-working',
+    `${idleStop.status}${idleStop.refusal === undefined ? '' : ` ${idleStop.refusal}`}`);
+
+  // A line mid-turn, then a Stop during text.
+  const queuedLine = 'When you are done, reply with only the word queued. (contract check 2141: a line mid-turn)';
+  const tides = 'Do not use any tools. Write about 400 words of plain prose in paragraphs about how sand dunes form. (contract check 2141: a long reply)';
+  await idleScreen(session, 'line mid-turn');
+  let from = Date.now();
+  const tidesAnswer = await session.line(tides);
+  if (tidesAnswer.status !== 'written') throw new Stopped(`line mid-turn: the turn's own line was answered ${tidesAnswer.status}`);
+  let workingSeen = 0;
+  const midTurn = await session.waitFor('line mid-turn: four reply rows', 120_000, () => {
+    const rows = session.screen.view();
+    noteScreen(rows);
+    if (working(rows)) workingSeen += 1;
+    return replyRowsOnScreen(rows, tides) >= 4;
+  }).then(() => session.line(queuedLine));
+  await turnOver(session, 'line mid-turn', from);
+  const queue = readRecord(recordPath()).filter(entry => entry.type === 'queue-operation');
+  const enqueued = queue.some(entry => entry.operation === 'enqueue' && entry.content === queuedLine);
+  const taken = queue.some(entry => entry.operation === 'dequeue' || entry.operation === 'remove') || entriesHolding('contract check 2141: a line mid-turn').length > 0;
+  item('input-line-midturn', 'A line taken mid-turn is typed and queued by Claude Code: an `enqueue` with its text, then taken', midTurn.status === 'written' && enqueued && taken,
+    `${midTurn.status}; enqueue with its text: ${enqueued ? 'yes' : 'no'}; taken: ${taken ? 'yes' : 'no'}`);
+  item('input-working-screen', 'While a turn runs the screen says "esc to interrupt"; at idle it does not, and a Stop there is refused', workingSeen > 0 && idleStop.refusal === 'not-working',
+    `${workingSeen} working readings during the turn; the Stop at idle: ${idleStop.refusal ?? idleStop.status}`);
+
+  const glaciers = 'Do not use any tools. Write about 800 words of plain prose in paragraphs about how glaciers carve valleys. (contract check 2141: Stop during text)';
+  await idleScreen(session, 'Stop during text');
+  from = Date.now();
+  const glacierAnswer = await session.line(glaciers);
+  if (glacierAnswer.status !== 'written') throw new Stopped(`Stop during text: the turn's line was answered ${glacierAnswer.status}`);
+  await session.waitFor('Stop during text: four reply rows', 120_000, () => replyRowsOnScreen(session.screen.view(), glaciers) >= 4);
+  const stopAt = Date.now();
+  const stop = await session.key('escape');
+  log(`Stop during text: ${stop.status}`);
+  const row = await session.waitFor('Stop during text: the interrupt row', 5_000, () => session.screen.view().find(candidate => INTERRUPTED_ROW.test(candidate))).catch(() => null);
+  await session.waitFor('Stop during text: the idle screen', 30_000, () => session.quietFor(1500) && idle(session, session.screen.view()));
+  const servedIdle = idleAfter(session, stopAt);
+  const marker = entriesHolding('[Request interrupted by user]').filter(entry => Date.parse(String(entry.timestamp)) >= from).length;
+  item('input-stop-text', 'Stop during text: written; the interrupt row (`INTERRUPTED_ROW`) and `[Request interrupted by user]`; the served state idle within 2 s (R7.5)', stop.status === 'written' && row !== null && marker > 0 && servedIdle !== null && servedIdle <= 2_000,
+    `${stop.status}; interrupt row: ${row === null ? 'not seen' : 'seen'}; marker entries: ${marker}; served idle ${servedIdle === null ? 'never' : `${servedIdle} ms`} after the Esc`);
+
+  // Stop before output, twice: the hand-back, then Clear it on it; again, then Press Enter on it.
+  const before = 'Think it through carefully first, then write about 300 words about why the sky is blue. (contract check 2141: Stop before output)';
+  const handBack = await stopBeforeOutput(session, before, () => session.key('escape').then(answer => answer.id));
+  item('input-stop-before-output', 'Stop before output: written; Claude Code hands the line back into its box (`composerBusy`, `handedBack`); the served state idle within 2 s', handBack.handedBack && handBack.servedIdle !== null && handBack.servedIdle <= 2_000,
+    handBack.detail);
+  if (handBack.handedBack) {
+    await sleep(3_000);
+    const kept = !composerEmpty(session);
+    const onto = await session.line('A line onto the handed-back one. (contract check 2141)');
+    const clear = await session.key('clear-composer');
+    const emptied = await session.waitFor('Clear it: the box empty', 5_000, () => composerEmpty(session) && session.quietFor(500)).catch(() => false);
+    item('input-clear-handed-back', 'With the stopped line in the box: Tower leaves it there; a line is refused `composer-busy`; Clear it is written and empties the box (SC2.8)', kept && onto.status === 'composer-busy' && clear.status === 'written' && emptied === true,
+      `still in the box after 3 s: ${kept ? 'yes' : 'no'}; the line: ${onto.status}; Clear it: ${clear.status}${clear.refusal === undefined ? '' : ` ${clear.refusal}`}; box empty: ${emptied === true ? 'yes' : 'no'}`);
+  }
+  const again = await stopBeforeOutput(session, before, () => session.key('escape').then(answer => answer.id));
+  if (again.handedBack) {
+    const from = Date.now();
+    const enter = await session.key('enter');
+    if (enter.status === 'written') await turnOver(session, 'Press Enter', from);
+    const taken = entriesHolding('contract check 2141: Stop before output').filter(entry => Date.parse(String(entry.timestamp)) >= from - 1_000).length;
+    item('input-press-enter', 'With the stopped line in the box, Press Enter is written and the line taken (R8.11, C4)', enter.status === 'written' && taken > 0,
+      `Press Enter: ${enter.status}${enter.refusal === undefined ? '' : ` ${enter.refusal}`}; taken again: ${taken > 0 ? 'yes' : 'no'}`);
+  } else {
+    item('input-press-enter', 'With the stopped line in the box, Press Enter is written and the line taken (R8.11, C4)', false, `no hand-back to press it on: ${again.detail}`);
+  }
+
+  // A paste's placeholder, typed at the terminal as a person's paste: Press Enter refused, Clear it written.
+  await idleScreen(session, 'a paste\'s placeholder');
+  // As long as the pastes Tower writes (over LINE_TYPED_MAX_BYTES): on 2.1.346 a paste of about 950
+  // characters was drawn as text, not as a placeholder.
+  const paste = Array.from({ length: 64 }, (_, i) => `Row ${i + 1} of a paste made at the terminal for the contract check, not sent.`).join('\n');
+  if (Buffer.byteLength(paste, 'utf8') <= LINE_TYPED_MAX_BYTES) throw new Error('the placeholder item\'s paste is shorter than a line Tower pastes');
+  session.send(`\x1b[200~${paste}\x1b[201~`);
+  const placeholder = await session.waitFor('the paste\'s placeholder in the box', 5_000, () => {
+    const held = boxRow(session.screen.view());
+    return held !== null && held !== '' && session.quietFor(500) ? held : null;
+  });
+  await sleep(400);
+  const notTheLine = await session.key('enter');
+  const clear = await session.key('clear-composer');
+  const emptied = await session.waitFor('the box empty', 5_000, () => composerEmpty(session) && session.quietFor(500)).catch(() => false);
+  item('input-paste-placeholder', 'A paste shows its placeholder in the box (`PASTE_PLACEHOLDER`); Press Enter on it is refused `not-the-line`; Clear it is written and empties the box', PASTE_PLACEHOLDER.test(placeholder) && notTheLine.status === 'not-ready' && notTheLine.refusal === 'not-the-line' && clear.status === 'written' && emptied === true,
+    `placeholder ${PASTE_PLACEHOLDER.test(placeholder) ? 'matches' : `does not match (${placeholder.length} characters)`}; Press Enter: ${notTheLine.status}${notTheLine.refusal === undefined ? '' : ` ${notTheLine.refusal}`}; Clear it: ${clear.status}; box empty: ${emptied === true ? 'yes' : 'no'}`);
+
+  await menuCommands(session);
+}
+
+interface StopBeforeOutput {
+  handedBack: boolean;
+  servedIdle: number | null;
+  detail: string;
+}
+
+/**
+ * Send `prompt` (a turn that thinks first) through the page's frames, and press Stop with `stop` while the
+ * screen shows Claude Code working with nothing drawn below the prompt. Up to three tries: output can
+ * come between the look and the Esc. Resolves once the hand-back's key-result came, or the tries ran out.
+ */
+async function stopBeforeOutput(session: ClaudeSession, prompt: string, stop: () => Promise<number>): Promise<StopBeforeOutput> {
+  let detail = 'never stopped before output';
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    await idleScreen(session, 'Stop before output');
+    const sent = await session.line(prompt);
+    if (sent.status !== 'written') throw new Stopped(`Stop before output: the line was answered ${sent.status}`);
+    await session.waitFor('Stop before output: the working screen', 30_000, () => working(session.screen.view()));
+    await sleep(300);
+    if (bulletBelow(session.screen.view(), prompt) === 1) {
+      log(`Stop before output: output came first (attempt ${attempt}); waiting for the turn, then again`);
+      detail = `output came first on attempt ${attempt}`;
+      await turnOver(session, 'Stop before output', Date.now());
+      continue;
+    }
+    const keyAt = Date.now();
+    const id = await stop();
+    const first = session.keyAnswers.find(answer => answer.id === id);
+    const second = await session.waitFor('Stop before output: the hand-back', 6_000, () => session.keyAnswers.find(answer => answer.id === id && answer !== first)).catch(() => undefined);
+    await sleep(2_100);
+    const servedIdle = idleAfter(session, keyAt);
+    const handedBack = first?.status === 'written' && second?.handedBack === true && second.composerBusy === true;
+    detail = `${first?.status ?? 'no answer'}; hand-back: ${second === undefined ? 'none' : `composerBusy ${String(second.composerBusy)}, handedBack ${String(second.handedBack)}`}; served idle ${servedIdle === null ? 'never' : `${servedIdle} ms`} after the Esc; attempt ${attempt}`;
+    if (handedBack) return { handedBack, servedIdle, detail };
+    log(`Stop before output: no hand-back (attempt ${attempt})`);
+    await session.waitFor('Stop before output: the idle screen', 30_000, () => session.quietFor(1500) && idle(session, session.screen.view()));
+  }
+  return { handedBack: false, servedIdle: null, detail };
+}
+
+
+/** The menu commands this check never opens: they change the model or the sign-in. */
+const MENUS_NOT_OPENED = new Set(['/model', '/login', '/logout']);
+
+/**
+ * Words of a screen this check must never answer, even with Esc: a limit reached, extra usage or credits,
+ * the sign-in, the account, an update. Seen after a menu command, the run stops with no key sent. They are
+ * a dialog's phrases, not a settings list's rows: 2.1.346's `/config` lists "Continue automatically at
+ * usage limit" among its settings.
+ */
+const NOT_OURS = /limit reached|reached (?:your|the) (?:usage )?limit|rate limit|extra usage|out of credits|(?:buy|add|using) credits|credit balance|sign in to|signed out|please log ?in|log ?in again|login expired|logged in as|another account|update available|update now|upgrade to/i;
+
+/** A menu's footer: what a full-screen menu or panel offers to leave it (2.1.346's `/config`: "esc to go back"). */
+const MENU_FOOTER = /esc to (?:cancel|exit|go back|close)|enter to (?:select|confirm)/i;
+
+/**
+ * `CLAUDE_MENU_COMMANDS` (R10.2): each one safe to open, typed at the idle screen as a person would and
+ * entered, opens a screen that is not the input box (a menu, a dialog), and Esc brings the box back.
+ * The list errs safe: a command on it that opens no menu here (`/mcp` with no servers prints a line)
+ * only keeps the box from sending it, so that is reported, not failed. A menu Esc does not close stops
+ * the run.
+ */
+async function menuCommands(session: ClaudeSession): Promise<void> {
+  const opened: string[] = [];
+  const notOpened: string[] = [];
+  for (const command of CLAUDE_MENU_COMMANDS.filter(name => !MENUS_NOT_OPENED.has(name))) {
+    await idleScreen(session, command);
+    session.send(command);
+    await session.waitFor(`${command} on the composer`, 5_000, () => composerHolds(session.screen.view(), command));
+    await sleep(500);
+    session.send('\r');
+    const enteredAt = Date.now();
+    // A menu: the screen has settled with a menu's footer among its last rows, below the command's echo
+    // (Claude Code draws "❯ /config" above the panel it opens, so the echo is no sign the box still holds
+    // it), and no input box below the footer.
+    const menu = await session.waitFor(`${command}: a menu`, 8_000, () => {
+      const rows = session.screen.view();
+      if (Date.now() - enteredAt < 1_000 || !session.quietFor(800)) return null;
+      const echo = rows.findLastIndex(row => row.trim() === `❯ ${command}` || row.trim() === `> ${command}`);
+      const footer = rows.findLastIndex(row => MENU_FOOTER.test(row));
+      return echo !== -1 && footer > echo && boxRow(rows.slice(footer)) === null ? rows : null;
+    }).catch(() => null);
+    if (menu === null) {
+      notOpened.push(command);
+      log(`${command}: no menu`);
+      await session.waitFor(`${command}: the idle screen`, 30_000, () => session.quietFor(1500) && idle(session, session.screen.view())).catch(() => undefined);
+      continue;
+    }
+    if (NOT_OURS.test(joined(menu))) throw new Stopped(`${command}: the screen after it is not a menu this check may close (it names a limit, credits, the sign-in, the account or an update); no key sent`);
+    log(`${command}: a menu; Esc`);
+    session.send('\x1b');
+    const back = await session.waitFor(`${command}: closed`, 8_000, () => session.quietFor(1000) && idle(session, session.screen.view())).catch(() => false);
+    if (back !== true) throw new Stopped(`${command}: Esc did not bring the input box back; no further key sent`);
+    opened.push(command);
+  }
+  item('input-menu-commands', 'The menu commands safe to open (`CLAUDE_MENU_COMMANDS`, never /model, /login or /logout) open a menu, and Esc closes it', opened.length > 0,
+    `opened and closed: ${opened.join(', ') || 'none'}; not opened by the check: ${[...MENUS_NOT_OPENED].join(', ')}`);
+  if (notOpened.length > 0) info('input-menu-not-a-menu', 'Commands on `CLAUDE_MENU_COMMANDS` that opened no menu here (the box still refuses to send them)', notOpened.join(', '));
+}
+
 // ---------------------------------------------------------------- evidence
 
 async function evidenceTurns(session: ClaudeSession, cleared: Cleared): Promise<void> {
@@ -794,6 +1103,110 @@ async function evidenceTurns(session: ClaudeSession, cleared: Cleared): Promise<
   measured('SC1.9 sessions follow', '/clear moves the view to the new session within 2 s', `the stream's session event came ${cleared.movedAt - cleared.enterAt} ms after Enter on /clear`);
 }
 
+/**
+ * Spec 2141's evidence through the page (SC2.7, SC2.8, SC2.9): a headless Chromium on the scratch Tower's
+ * dashboard, the architect's tab flipped to its conversation, the person's actions done in the view.
+ * What Claude Code's screen shows is read from this run's own socket, as everywhere above.
+ */
+async function pageEvidence(session: ClaudeSession, tower: ScratchClaudeTower): Promise<void> {
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-GB' });
+    const page = await context.newPage();
+    await page.goto(`${tower.base}/workspace/${tower.encodedWorkspace}/`);
+    await page.getByRole('button', { name: 'Conversation view', exact: true }).first().click();
+    const view = page.locator('.cv-view').first();
+    await page.locator('.cv-view[data-lines="ready"]').first().waitFor({ timeout: 30_000 });
+    const box = view.getByRole('textbox', { name: 'Type to the agent' });
+    const stopButton = view.getByRole('button', { name: /^Stop/ });
+    const notice = view.locator('.cv-input-notice');
+    const servedState = async () => await view.locator('.cv-state-line').first().getAttribute('data-state', { timeout: 1_000 }).catch(() => null);
+    /** ms from `from` until the page's state line leaves working, or null within 10 s. */
+    const leftWorking = async (from: number): Promise<number | null> => {
+      while (Date.now() - from < 10_000) {
+        const state = await servedState();
+        if (state !== null && state !== 'working') return Date.now() - from;
+        await sleep(50);
+      }
+      return null;
+    };
+
+    // SC2.7: a line sent while the agent works shows as Sent, then Queued from the record, then as the prompt.
+    await idleScreen(session, 'SC2.7');
+    const dunes = 'Do not use any tools. Write about 400 words of plain prose in paragraphs about how sand dunes move. (evidence SC2.7)';
+    await box.fill(dunes);
+    await box.press('Enter');
+    await session.waitFor('SC2.7: four reply rows', 120_000, () => replyRowsOnScreen(session.screen.view(), dunes) >= 4);
+    const queuedLine = 'When you are done, reply with only the word queued. (evidence SC2.7)';
+    const sentAt = Date.now();
+    await box.fill(queuedLine);
+    await box.press('Enter');
+    const row = view.locator('.cv-list > article', { hasText: 'reply with only the word queued. (evidence SC2.7)' }).first();
+    const seen: { sent?: number; queued?: number; prompt?: number } = {};
+    while (Date.now() - sentAt < 240_000 && seen.prompt === undefined) {
+      const word = await row.locator('.cv-sent-word').textContent({ timeout: 300 }).catch(() => null);
+      if (word === 'Sent') seen.sent ??= Date.now() - sentAt;
+      if (word === 'Queued') seen.queued ??= Date.now() - sentAt;
+      const id = await row.getAttribute('data-item-id', { timeout: 300 }).catch(() => null);
+      if (id !== null && !id.startsWith('sent:')) seen.prompt = Date.now() - sentAt;
+      await sleep(100);
+    }
+    await idleScreen(session, 'SC2.7: the turn over');
+    measured('SC2.7 queued line', 'A line sent from the page while Claude Code works: Sent, then Queued from the record, then the recorded prompt', `Sent ${seen.sent === undefined ? 'never shown' : `at ${seen.sent} ms`}; Queued ${seen.queued === undefined ? 'never shown' : `at ${seen.queued} ms`}; the recorded prompt ${seen.prompt === undefined ? 'never' : `at ${seen.prompt} ms`} (after Enter)`);
+
+    // SC2.9 with output: Stop during text.
+    await idleScreen(session, 'SC2.9');
+    const glaciers = 'Do not use any tools. Write about 800 words of plain prose in paragraphs about how icebergs form. (evidence SC2.9)';
+    await box.fill(glaciers);
+    await box.press('Enter');
+    await session.waitFor('SC2.9: four reply rows', 120_000, () => replyRowsOnScreen(session.screen.view(), glaciers) >= 4);
+    const stoppedAt = Date.now();
+    await stopButton.click();
+    const withOutput = await leftWorking(stoppedAt);
+    const row9 = await session.waitFor('SC2.9: the interrupt row', 5_000, () => session.screen.view().some(candidate => INTERRUPTED_ROW.test(candidate))).catch(() => false);
+    measured('SC2.9 after output', 'Stop from the page after output began: the page\'s state leaves working', `${withOutput === null ? 'not within 10 s' : `${withOutput} ms`} after the click; interrupt row ${row9 === true ? 'drawn' : 'not seen'}`);
+
+    // SC2.8 and SC2.9 before output: the hand-back, the page's notice, a line refused, Clear it.
+    const sky = 'Think it through carefully first, then write about 300 words about why sunsets are red. (evidence SC2.8)';
+    let result = 'never stopped before output';
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await idleScreen(session, 'SC2.8');
+      await box.fill(sky);
+      await box.press('Enter');
+      await session.waitFor('SC2.8: the working screen', 30_000, () => working(session.screen.view()));
+      await sleep(300);
+      if (bulletBelow(session.screen.view(), sky) === 1) {
+        result = `output came first on attempt ${attempt}`;
+        await turnOver(session, 'SC2.8', Date.now());
+        continue;
+      }
+      const clickedAt = Date.now();
+      await stopButton.click();
+      const handedBack = await notice.filter({ hasText: "Claude Code's input box holds your stopped line." }).waitFor({ timeout: 6_000 }).then(() => true, () => false);
+      const left = await leftWorking(clickedAt);
+      if (!handedBack) {
+        result = `no hand-back on attempt ${attempt}; the page's state left working ${left === null ? 'not within 10 s' : `${left} ms`} after the click`;
+        await idleScreen(session, 'SC2.8: after a Stop with no hand-back');
+        continue;
+      }
+      await sleep(3_000);
+      const kept = !composerEmpty(session);
+      await box.fill('A line onto the stopped one. (evidence SC2.8)');
+      await box.press('Enter');
+      const refused = await notice.filter({ hasText: "Not sent: Claude Code's input box holds text." }).waitFor({ timeout: 6_000 }).then(() => true, () => false);
+      await notice.getByRole('button', { name: 'Clear it' }).click();
+      const emptied = await session.waitFor('SC2.8: Claude Code\'s box empty', 5_000, () => composerEmpty(session) && session.quietFor(500)).catch(() => false);
+      await box.fill('');
+      result = `hand-back notice shown (attempt ${attempt}); the page's state left working ${left === null ? 'not within 10 s' : `${left} ms`} after the click; Claude Code's box still held the line after 3 s: ${kept ? 'yes' : 'no'}; a line sent onto it refused as composer-busy: ${refused ? 'yes' : 'no'}; Clear it emptied Claude Code's box: ${emptied === true ? 'yes' : 'no'}`;
+      break;
+    }
+    measured('SC2.8, SC2.9 before output', 'Stop from the page before output: the hand-back, Tower leaving it, a line refused, Clear it; the page\'s state', result);
+  } finally {
+    await browser.close();
+  }
+}
+
 async function largeModelReply(port: number, model: string): Promise<void> {
   const tower = await startScratchClaudeTower({ port, model, thinking: true, log });
   let session: ClaudeSession | null = null;
@@ -848,7 +1261,7 @@ function writeReport(runDir: string, version: string, failure: unknown): { passe
   const failed = items.filter(entry => entry.outcome === 'fail');
   const passed = failure === null && failed.length === 0 && items.length > 0;
   const lines = [
-    `# Claude Code contract check (Spec 2136, step 1): ${passed ? 'PASS' : 'FAIL'}`,
+    `# Claude Code contract check (Specs 2136 and 2141, steps 1 and 2): ${passed ? 'PASS' : 'FAIL'}`,
     '',
     `- Claude Code ${version}; model \`${MODEL}\`; run ${new Date(t0).toISOString()}`,
     ...(failure === null ? [] : [`- The run stopped before every item was checked: ${reportable(failure)}`]),
@@ -922,10 +1335,17 @@ async function main(): Promise<void> {
     checkRecord(session, marks, cleared);
     writeLiveTrace(tower.runDir, session);
     currentRecord = cleared.record;
-    if (EVIDENCE) await evidenceTurns(session, cleared);
+    await inputTurns(session);
+    if (EVIDENCE) {
+      await evidenceTurns(session, cleared);
+      await pageEvidence(session, tower);
+    }
   } catch (err) {
     failure = err;
     log(`stopped: ${(err as Error).message}`);
+    // The screen it stopped on, for the person running the check to read: in the run folder only, never
+    // the report (it can show an account fact).
+    if (session !== null) writeFileSync(join(tower.runDir, 'stopped-screen.txt'), `${session.screen.view().join('\n')}\n`);
   } finally {
     session?.close();
     await tower.stop();

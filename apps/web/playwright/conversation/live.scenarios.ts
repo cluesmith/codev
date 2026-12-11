@@ -147,7 +147,7 @@ const fallbackNeverRecorded: Scenario = {
     // Tower ends a card 5 s after its turn.
     await expect(liveCard(page)).toHaveCount(0, { timeout: 10_000 });
     await expect(page.getByText('From the terminal: Claude Code did not record this reply')).toHaveCount(0);
-    await expect(page.locator('.cv-view [role="status"].cv-sr-only')).not.toHaveText('Reply complete');
+    await expect(page.locator('.cv-view [role="status"][aria-live="polite"].cv-sr-only')).not.toHaveText('Reply complete');
   },
 };
 
@@ -269,7 +269,7 @@ const swapAcrossDrop: Scenario = {
     // Recorded while away: the reconnect brings the reply, and the card is not sent again.
     await driver.recordReply([assistant('reply-1', [text(REPLY)])]);
     await expect(liveCard(page)).toHaveCount(0);
-    await expect(page.locator('.cv-view [role="status"].cv-sr-only')).toHaveText('Reply complete');
+    await expect(page.locator('.cv-view [role="status"][aria-live="polite"].cv-sr-only')).toHaveText('Reply complete');
     const formatted = rowsOf(page, 'text').locator('.cv-md p', { hasText: 'Paragraph 6 begins here' });
     expect(Math.abs((await topInScroller(formatted)) - before)).toBeLessThanOrEqual(line);
   },
@@ -300,7 +300,7 @@ const frozenAcrossDrop: Scenario = {
       await expect(liveCard(view).locator('.cv-live-line')).toHaveText(['A reply the record never gets.']);
       expect((await kinds(view)).slice(-2)).toEqual(['live', 'prompt']);
       // Not a swap: nothing is announced.
-      await expect(view.locator('.cv-view [role="status"].cv-sr-only')).not.toHaveText('Reply complete');
+      await expect(view.locator('.cv-view [role="status"][aria-live="polite"].cv-sr-only')).not.toHaveText('Reply complete');
       if (view !== page) await view.close();
     }
   },
