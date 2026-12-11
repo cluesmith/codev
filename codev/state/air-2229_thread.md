@@ -51,3 +51,10 @@ record, the workspace default included; unrecorded still shows nothing.
 - Tests and the e2e suite updated (default tabs as wide as a named profile's on the same program;
   unrecorded as narrow as an older Tower's); screenshots regenerated with default agents in tabs,
   toolbar and builder rows, at 390×844 and 1440×900. 9/9 e2e, all unit suites pass.
+
+## 2026-12-11 — gate approved
+
+Head 4b13134: 12 checks green, codev check pr CLEAR, dashboard-e2e.yml success (run 48880750791).
+The architect looked at the screenshots and kept both calls (hexagon for a default naming no
+harness; no `default` word in the VS Code tree), and relayed the go the owner's word covers
+(RULED main-241: every). `porch approve 2229 pr` run; merge follows porch's merge task.
