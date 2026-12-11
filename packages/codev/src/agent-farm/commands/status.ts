@@ -23,7 +23,7 @@ import { gatherBuilderActivity, type BuilderActivity } from '../lib/builder-acti
 import type { Builder } from '../types.js';
 import type { OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
 import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
-import { isRecognisedScreen, noSessionHold, NO_INPUT_BOX_WORDS, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
+import { isRecognisedScreen, noInputBoxScreenWords, noSessionHold, NO_INPUT_BOX_WORDS, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../../lib/config.js';
@@ -224,11 +224,12 @@ function heldScreenWaiting(overview: OverviewData | null, agent: string): string
 
 /**
  * Issue #2146: the words for the dialog or first-run screen Tower reads on an agent's screen now,
- * from its served state, mail or no mail; null when it shows none.
+ * from its served state, mail or no mail; null when it shows none. Issue #2214: the full words when
+ * Tower finds no input box on it, of which the served state carries a short line.
  */
 function screenWaiting(agentState: ServedAgentState | null | undefined): string | null {
   const detail = agentState?.needsInput;
-  return detail?.kind === 'dialog' ? (detail.summary ?? null) : null;
+  return detail?.kind === 'dialog' ? (noInputBoxScreenWords(detail.screen) ?? detail.summary ?? null) : null;
 }
 
 /** Issue #2146: the words for what architect `name` waits at, from its served state, else its held mail. */

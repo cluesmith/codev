@@ -14,11 +14,11 @@
 import type { ServedAgentState } from '@cluesmith/codev-types';
 import {
   isRecognisedScreen,
-  noInputBoxScreenWords,
+  NO_INPUT_BOX_SCREEN,
+  NO_INPUT_BOX_SUMMARY,
   recognisedScreenKeys,
   recognisedScreenWords,
   type RecognisedScreenDetail,
-  type NO_INPUT_BOX_SCREEN,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import type { PtySession } from '../../terminal/pty-session.js';
 import type { ScreenView } from '../../terminal/session-screen.js';
@@ -132,6 +132,7 @@ export function withRecognisedScreen(
   drawnAt: number = Date.now(),
 ): ServedAgentState | null {
   if (detail === null || served?.state === 'dead') return served;
+  const summary = detail === NO_INPUT_BOX_SCREEN ? NO_INPUT_BOX_SUMMARY : recognisedScreenWords(detail);
   return {
     state: 'needs-input',
     since: new Date(Number.isFinite(drawnAt) ? drawnAt : Date.now()).toISOString(),
@@ -141,7 +142,7 @@ export function withRecognisedScreen(
     activityAt: served?.activityAt ?? null,
     backgroundWork: served?.backgroundWork ?? false,
     // Issue #2191: `screen` is the id a read from another Tower carries in place of the words.
-    needsInput: { kind: 'dialog', summary: recognisedScreenWords(detail) ?? noInputBoxScreenWords(detail) ?? undefined, screen: detail },
+    needsInput: { kind: 'dialog', summary: summary ?? undefined, screen: detail },
   };
 }
 

@@ -268,7 +268,7 @@ export async function classifyAgentScreen(session: DeliverySession, profile: Gat
  * exited to a shell all read this way, and Tower does not guess which (`NO_INPUT_BOX_WORDS`).
  */
 export function noInputBoxFor(scope: MailScope, toAgent: string, session?: DeliverySession | null): boolean {
-  if (drainer?.heldPastLivenessThreshold(scope, toAgent) !== true) return false;
+  if (drainer?.noInputBoxPastThreshold(scope, toAgent) !== true) return false;
   const live = session === undefined ? resolveLiveSessionForAgent(scope, toAgent) : session;
   const view = (live as PtySession | null)?.gateScreen?.peek();
   if (!live || !view) return false;
@@ -1102,7 +1102,8 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
  *
  * Issue #2214: the second used to be called a drifted profile, which is only one of the things it
  * may be, so it is worded as every other surface words it. It may be raised for an idle app, so it
- * does not claim recent output.
+ * does not claim recent output. When some of the run's checks were `no-profile`, which looks at no
+ * screen, "for a while" is not true yet, so it says only that the screen could not be verified.
  */
 export function formatLivenessWarning(info: LivenessInfo): { log: string; title: string; body: string } {
   const where = `${info.toAgent} @ ${scopeLabel(info.workspacePath)}`;
@@ -1116,6 +1117,16 @@ export function formatLivenessWarning(info: LivenessInfo): { log: string; title:
       log: `${held} with recent output — unrecognized app; its messages will not deliver until a classifier profile matches (${fix})`,
       title: 'Message delivery blocked (unrecognized app)',
       body: `${where} — its screen never classifies as a ready prompt, so held messages will not deliver. ${fix[0].toUpperCase()}${fix.slice(1)}.`,
+    };
+  }
+  if (info.noInputBox !== true) {
+    const unverified =
+      `Tower could not verify its screen on ${info.streak} consecutive checks, ` +
+      `the last ${formatVerdict(info.reason, info.detail)}; 'afx inbox' lists its messages`;
+    return {
+      log: `[inbox] LIVENESS: ${where}: ${unverified}`,
+      title: 'Messages held: screen not verified',
+      body: `${where}: ${unverified}.`,
     };
   }
   return {

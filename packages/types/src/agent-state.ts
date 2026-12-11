@@ -27,7 +27,8 @@ export type AgentActivity = 'working' | 'needs-input' | 'idle';
 export interface NeedsInputDetail {
   /**
    * `dialog` is Tower's own, never reported by an agent (Issue #2146): the agent's screen shows a
-   * dialog or first-run screen only a person answers, and `summary` is its words.
+   * dialog or first-run screen only a person answers, and `summary` is its words. With the `screen`
+   * `no-input-box` it claims no dialog (Issue #2214).
    */
   kind: 'permission' | 'question' | 'other' | 'dialog';
   tool?: string;

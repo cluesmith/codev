@@ -410,6 +410,11 @@ export interface LivenessInfo {
    */
   reason: MailboxReason | null;
   detail?: DeliveryDetail;
+  /**
+   * Set when every one of those checks found no input box on a recognized app's screen (Issue
+   * #2214), and so not when some of them were `no-profile`, which looked at no screen.
+   */
+  noInputBox?: true;
 }
 
 /**
@@ -1512,10 +1517,11 @@ export class MailboxDrainer {
   private readonly ownerNoticeMs: number;
   private readonly notCleanStreak = new Map<string, number>();
   /**
-   * Each agent's unbroken run of passes the gate could not verify ({@link isClassifierStuck};
-   * Issue #2214, see {@link heldPastLivenessThreshold}).
+   * Each agent's unbroken run of passes the gate could not verify ({@link isClassifierStuck}), which
+   * the liveness alarm counts, and how many of the latest of them found no input box on its screen
+   * ({@link isUnverifiedScreen}; Issue #2214, see {@link noInputBoxPastThreshold}).
    */
-  private readonly unverifiedRuns = new Map<string, number>();
+  private readonly unverifiedRuns = new Map<string, { passes: number; noInputBox: number }>();
   // Spec 1313 round 3 (change 3): agents for which an owner starvation notice has already been
   // raised this Tower lifetime — so the notice fires ONCE per episode, not once per tick. An
   // entry is cleared when the agent's eligible held set drains (its starvation is over), which
@@ -1613,13 +1619,13 @@ export class MailboxDrainer {
   }
 
   /**
-   * Has the gate failed to verify this agent's screen for the liveness threshold of consecutive
-   * passes (Issue #2214)? Short of it, a screen without an input box is an app caught mid-redraw.
-   * Other holds do not count towards it: a person's draft held for ten passes says nothing about
-   * the one torn frame after it.
+   * Has the gate found no input box on this agent's screen for the liveness threshold of consecutive
+   * passes (Issue #2214)? Short of it, a screen without one is an app caught mid-redraw. Only those
+   * passes count: ten held on a person's draft, or on an app no profile matches, say nothing about
+   * the one torn frame after them.
    */
-  heldPastLivenessThreshold(scope: MailScope, toAgent: string): boolean {
-    return (this.unverifiedRuns.get(agentKey(scope, toAgent)) ?? 0) >= LIVENESS_STREAK_THRESHOLD;
+  noInputBoxPastThreshold(scope: MailScope, toAgent: string): boolean {
+    return (this.unverifiedRuns.get(agentKey(scope, toAgent))?.noInputBox ?? 0) >= LIVENESS_STREAK_THRESHOLD;
   }
 
   /** Agents with a pending input re-drain timer (Issue #1473; test/observability). */
@@ -1942,11 +1948,19 @@ export class MailboxDrainer {
       this.unverifiedRuns.delete(key);
       return;
     }
-    const run = (this.unverifiedRuns.get(key) ?? 0) + 1;
+    const before = this.unverifiedRuns.get(key) ?? { passes: 0, noInputBox: 0 };
+    const run = { passes: before.passes + 1, noInputBox: isUnverifiedScreen(outcome.detail) ? before.noInputBox + 1 : 0 };
     this.unverifiedRuns.set(key, run);
-    if (run === LIVENESS_STREAK_THRESHOLD) {
+    if (run.passes === LIVENESS_STREAK_THRESHOLD) {
       const { scope, toAgent } = splitAgentKey(key);
-      this.ports?.onLiveness({ workspacePath: scope, toAgent, streak: run, reason: outcome.reason, detail: outcome.detail });
+      this.ports?.onLiveness({
+        workspacePath: scope,
+        toAgent,
+        streak: run.passes,
+        reason: outcome.reason,
+        detail: outcome.detail,
+        ...(run.noInputBox >= LIVENESS_STREAK_THRESHOLD ? { noInputBox: true as const } : {}),
+      });
     }
   }
 

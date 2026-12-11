@@ -268,6 +268,15 @@ export const NO_INPUT_BOX_WORDS =
  */
 export const NO_INPUT_BOX_SCREEN = 'no-input-box';
 
+/** The short name of that hold, where a surface names a wait in a few words. It claims no dialog. */
+export const NO_INPUT_BOX_LABEL = 'No input box found';
+
+/**
+ * The one line a served `needs-input` carries for it (`NeedsInputDetail.summary`, at most 200
+ * characters). A surface with room for {@link NO_INPUT_BOX_WORDS} words the screen id instead.
+ */
+export const NO_INPUT_BOX_SUMMARY = 'no input box found in its terminal for a while; look there, and press Esc if a panel is open';
+
 /** {@link NO_INPUT_BOX_WORDS} for {@link NO_INPUT_BOX_SCREEN}, else null. */
 export function noInputBoxScreenWords(screen: string | null | undefined): string | null {
   return screen === NO_INPUT_BOX_SCREEN ? NO_INPUT_BOX_WORDS : null;
