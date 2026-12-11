@@ -59,6 +59,8 @@ async function identifyShellper(row: DbTerminalSession, pid: number): Promise<Id
   const isShellper = row.shellper_socket !== null && isShellperOnSocket(running, row.shellper_socket);
   const recorded = row.shellper_start_time;
   if (recorded === null) {
+    // The program and the socket are enough without a start time: the socket is named by this
+    // session's own random id, so only this session's shellper runs the program on it.
     return isShellper ? { outcome: 'identified' } : { outcome: 'unconfirmed', reason: NOT_ITS_SHELLPER };
   }
   // Read last, so it is as close to the signal as it can be.
