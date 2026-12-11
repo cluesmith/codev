@@ -1,7 +1,7 @@
 id: '2229'
 title: launch-tags-a-program-icon-in-
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-11T18:15:21.954Z'
-updated_at: '2026-12-11T21:57:53.941Z'
+updated_at: '2026-12-11T21:58:05.146Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
