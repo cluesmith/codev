@@ -27,9 +27,11 @@ import {
   FrameType,
   PROTOCOL_VERSION,
   ALLOWED_SIGNALS,
+  HEADER_SIZE,
   REPLAY_PAYLOAD_MAX,
   createFrameParser,
   encodeData,
+  encodeGap,
   encodeWelcome,
   encodeExit,
   encodeReplay,
@@ -86,8 +88,22 @@ export const PRE_AUTH_TIMEOUT_MS = 10_000;
 interface ConnectionEntry {
   socket: net.Socket;
   clientType: 'tower' | 'terminal';
+  /** Over {@link MAX_QUEUED_OUTPUT_BYTES}: output to it is dropped until its queue drains (Issue #2234). */
   paused: boolean;
+  /** Output dropped since it paused, told to a Tower connection in a GAP frame once it drains. */
+  dropped?: { bytes: number; frames: number };
 }
+
+/**
+ * The most output a connection may have queued before frames to it are dropped (Issue #2234):
+ * room for the largest replay sent on connect ({@link REPLAY_PAYLOAD_MAX}) and as much again.
+ * `socket.write()` returning false only means more than the stream's high-water mark (64 KiB on
+ * Node 22 and later) is queued, which a full-screen redraw is, however fast the client reads:
+ * dropping there lost the end of the frame (the app's input box) for good once the app went idle.
+ * Past this cap the client has stopped reading, and memory, not the screen, is what needs
+ * protecting.
+ */
+export const MAX_QUEUED_OUTPUT_BYTES = 2 * REPLAY_PAYLOAD_MAX;
 
 // --- ShellperProcess ---
 
@@ -262,8 +278,13 @@ export class ShellperProcess extends EventEmitter {
   }
 
   /**
-   * Broadcast a frame to all connected clients.
-   * Connections under backpressure have frames dropped until drained.
+   * Broadcast a frame to all connected clients, in order and whole (Issue #2234). A frame is
+   * queued whatever `socket.write()` returns; only a connection with more than
+   * {@link MAX_QUEUED_OUTPUT_BYTES} queued has DATA frames dropped, until its queue drains. A Tower
+   * connection is then sent a GAP frame, so Tower knows its copy of the screen is missing output;
+   * a terminal connection (`afx attach`) is not, since a person watching it can redraw it.
+   * Any other frame (EXIT) is never dropped: losing it would leave the client believing a process
+   * that has ended still runs. The connection is never cut for it (Bugfix #313).
    */
   private broadcast(frame: Buffer): void {
     for (const [id, entry] of this.connections) {
@@ -271,21 +292,31 @@ export class ShellperProcess extends EventEmitter {
         this.connections.delete(id);
         continue;
       }
-      if (entry.paused) {
-        // Connection under backpressure — drop frame.
-        // Terminal output is ephemeral; the client will recover
-        // when subsequent frames arrive after drain.
+      if (entry.paused && frame[0] === FrameType.DATA) {
+        entry.dropped!.bytes += frame.length - HEADER_SIZE;
+        entry.dropped!.frames += 1;
         continue;
       }
-      const ok = entry.socket.write(frame);
-      if (ok === false) {
-        // Socket buffer above highWaterMark — pause this connection.
-        // Data was still queued, but we stop writing until drained.
+      if (entry.paused) {
+        entry.socket.write(frame);
+        continue;
+      }
+      entry.socket.write(frame);
+      if (entry.socket.writableLength > MAX_QUEUED_OUTPUT_BYTES) {
         entry.paused = true;
-        this.log(`Connection ${id} backpressure — pausing writes`);
+        entry.dropped = { bytes: 0, frames: 0 };
+        this.log(
+          `Connection ${id} has ${entry.socket.writableLength} bytes of output queued, over the cap of ` +
+            `${MAX_QUEUED_OUTPUT_BYTES}: dropping output to it until it drains`,
+        );
         entry.socket.once('drain', () => {
-          if (this.connections.has(id)) {
-            entry.paused = false;
+          if (!this.connections.has(id)) return;
+          const dropped = entry.dropped!;
+          entry.paused = false;
+          entry.dropped = undefined;
+          this.log(`Connection ${id} drained; dropped ${dropped.bytes} bytes of output in ${dropped.frames} frames`);
+          if (dropped.frames > 0 && entry.clientType === 'tower') {
+            entry.socket.write(encodeGap({ droppedBytes: dropped.bytes, droppedFrames: dropped.frames }));
           }
         });
       }
@@ -506,6 +537,8 @@ export class ShellperProcess extends EventEmitter {
       // #1215: this build always sends REPLAY below, even when empty —
       // advertise that guarantee so the client can skip its full wait.
       alwaysSendsReplay: true,
+      // Issue #2234: output to Tower is queued, and a drop past the cap is reported in a GAP frame.
+      reportsGaps: true,
       // PIR #1475: the authoritative app identity. Omitted entirely before the
       // first spawn, so the peer sees the same shape an older shellper sends and
       // falls back to its persisted command rather than adopting a half-identity.

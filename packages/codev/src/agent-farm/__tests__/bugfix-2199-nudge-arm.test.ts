@@ -311,7 +311,7 @@ describe.skipIf(process.platform === 'win32')('#2199 a held message on an adopte
     expect(rig.session.inputSeq).toBe(0); // no byte reached the app's input
   }, 30_000);
 
-  it('a session streaming without a composer gets one nudge, not one per pass', async () => {
+  it('a session streaming without a composer gets one nudge, not one per pass; the second waits its time (#2234)', async () => {
     db = new Database(':memory:');
     db.exec(GLOBAL_SCHEMA);
     const rig = await adoptAfterRestart({ mirrorSeed: true, streamForever: true, ignoreResize: true });
@@ -325,7 +325,7 @@ describe.skipIf(process.platform === 'win32')('#2199 a held message on an adopte
     // One line for the nudge, then one for the hold that stays, not one per pass.
     expect(logs).toHaveLength(2);
     expect(logs[0]).toMatch(ASKED);
-    expect(logs[1]).toMatch(/did not ask the app to redraw \(not-armed\): it was already nudged once/);
+    expect(logs[1]).toMatch(/did not ask the app to redraw \(not-armed\): it was asked to redraw once and the gate still reads no composer; it is asked once more \d+ s from now/);
   }, 30_000);
 
   it('a session that has shown a composer since the attach is not nudged, and the log says why once', async () => {
@@ -347,7 +347,7 @@ describe.skipIf(process.platform === 'win32')('#2199 a held message on an adopte
     expect(writes).toHaveLength(1);
     expect(logs.map(firstLine)).toEqual([
       '[inbox] terminal term-heron: no composer on the screen copy the gate reads; did not ask the app to redraw ' +
-        '(not-armed): the gate has read a composer on its screen copy since Tower adopted it. ' +
+        '(not-armed): the gate has read a composer on its screen copy since Tower adopted it or was told output was dropped. ' +
         'What the gate read (masked, shape only):',
     ]);
     // Delivery handed the port the profile it classified with, so the entry names agy's anchors.
@@ -377,6 +377,9 @@ function fakeClient(): FakeClient {
   Object.defineProperty(emitter, 'connected', { get: () => true });
   Object.defineProperty(emitter, 'welcomeCols', { get: () => null });
   Object.defineProperty(emitter, 'welcomeRows', { get: () => null });
+  // A session process that reports dropped output (Issue #2234), as the real one above does; one
+  // that does not re-arms on a lost composer, tested in bugfix-2234-cut-output.test.ts.
+  Object.defineProperty(emitter, 'reportsGaps', { get: () => true });
   emitter.write = () => true;
   emitter.resize = (cols: number, rows: number) => {
     emitter.resizeCalls.push({ cols, rows });
@@ -492,7 +495,7 @@ describe('#2199 the repaint nudge arm', () => {
     expect(await session.nudgeRepaint(FAST)).toBe('silent');
     expect(session.repaintNudgeSkipReason).toBeNull();
     expect(await session.nudgeRepaint(FAST)).toBe('not-armed');
-    expect(session.repaintNudgeSkipReason).toBe('it was already nudged once since Tower adopted it');
+    expect(session.repaintNudgeSkipReason).toMatch(/^it was asked to redraw once and the gate still reads no composer; it is asked once more \d+ s from now$/);
   });
 });
 
@@ -524,7 +527,7 @@ describe('#2199 a hold that is not nudged is logged once per hold episode', () =
       expect(await ask()).toBe(false);
     }
     expect(logs).toHaveLength(2);
-    expect(firstLine(logs[1])).toMatch(/\(not-armed\): the gate has read a composer on its screen copy since Tower adopted it\. What the gate read/);
+    expect(firstLine(logs[1])).toMatch(/\(not-armed\): the gate has read a composer on its screen copy since Tower adopted it or was told output was dropped\. What the gate read/);
     session.detachShellper();
   });
 });
