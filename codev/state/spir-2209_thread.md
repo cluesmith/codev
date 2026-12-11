@@ -41,3 +41,12 @@ steps; step 2 is the first that works end to end on a phone. Found while plannin
 Codex asked for changes, Claude commented; every point taken. Codex was right that removing threads
 with their workspace contradicts the approved spec, so it left the steps and is a question for the
 gate.
+
+## 2026-12-11 · waiting at plan-approval (decision main-230); a test hazard
+
+Until the fix for issue #2221 (a unit test that signals real processes) is on main and merged here:
+`packages/codev/src/agent-farm/__tests__/tower-terminals.test.ts` sends a real SIGTERM to whichever
+of process ids 1000-1007 exist. Never run that file by itself, and exclude it from any unit run I
+start myself: `--exclude='**/tower-terminals.test.ts'`. Porch's own check is the exception. In CI, a
+Unit Tests job that dies there with "Worker exited unexpectedly" and no failing test may be re-run
+once, named in the PR. Not ours to fix in this PR.
