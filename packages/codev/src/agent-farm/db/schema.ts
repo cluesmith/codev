@@ -300,11 +300,11 @@ ${PEER_COORDINATOR_CHANGES_SCHEMA}`;
 
 /**
  * Spec 2041: the columns of `terminal_sessions` and `mailbox`, shared by GLOBAL_SCHEMA and
- * migration v22's table rebuilds (and v25's of `terminal_sessions`, Issue #2126), so a fresh install
- * and an upgraded one cannot diverge.
+ * migration v22's table rebuilds (and v25's and v30's of `terminal_sessions`, Issue #2126 and
+ * Spec 2225), so a fresh install and an upgraded one cannot diverge.
  * A NULL `workspace_path` is machine scope: the row belongs to the machine, not to a workspace.
- * The table CHECKs tie machine scope to the Machine Manager, so a NULL row can never be
- * anything else.
+ * The table CHECKs say what may be in machine scope: mail, only to the Machine Manager; a terminal,
+ * the Machine Manager's (which is always there) or a machine shell's (type `shell`, Spec 2225).
  */
 export const TERMINAL_SESSIONS_COLUMNS = `
   id TEXT PRIMARY KEY,                    -- terminal UUID from PtyManager
@@ -322,11 +322,13 @@ export const TERMINAL_SESSIONS_COLUMNS = `
   shellper_session_id TEXT,               -- id the shellper was created with (Spec 1658)
   shellper_secret TEXT,                   -- per-session pipe secret; Windows only, else NULL (Spec 1658)
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  -- Spec 2041: the Machine Manager is the only machine-scope terminal, and it is always one.
-  CHECK ((type = 'machine-manager') = (workspace_path IS NULL))
+  -- Machine scope is the Machine Manager (Spec 2041) or a machine shell (Spec 2225); the Machine
+  -- Manager is always in it.
+  CHECK ((workspace_path IS NULL AND type IN ('machine-manager', 'shell'))
+    OR (workspace_path IS NOT NULL AND type <> 'machine-manager'))
 `;
 
-/** The indexes on `terminal_sessions`, created by GLOBAL_SCHEMA and again after v22's and v25's rebuilds. */
+/** The indexes on `terminal_sessions`, created by GLOBAL_SCHEMA and again after v22's, v25's and v30's rebuilds. */
 export const TERMINAL_SESSIONS_INDEXES = `
 CREATE INDEX IF NOT EXISTS idx_terminal_sessions_workspace ON terminal_sessions(workspace_path);
 CREATE INDEX IF NOT EXISTS idx_terminal_sessions_type ON terminal_sessions(type);

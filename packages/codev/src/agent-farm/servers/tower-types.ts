@@ -125,7 +125,7 @@ export interface ShellperRowAuth {
  */
 export interface DbTerminalSession {
   id: string;
-  /** NULL is machine scope: the Machine Manager's terminal (Spec 2041). */
+  /** NULL is machine scope: the Machine Manager's terminal (Spec 2041), or a machine shell's (Spec 2225). */
   workspace_path: string | null;
   type: TerminalType;
   role_id: string | null;
@@ -147,9 +147,20 @@ export interface DbTerminalSession {
 export type DbWorkspaceTerminalSession = DbTerminalSession & { workspace_path: string };
 
 /**
- * Spec 2041: whether a row belongs to a workspace. A NULL `workspace_path` is machine scope,
- * the Machine Manager's terminal, which no workspace-keyed code path may treat as a workspace.
+ * Spec 2041: whether a row belongs to a workspace. A NULL `workspace_path` is machine scope, the
+ * Machine Manager's terminal or a machine shell's (Spec 2225), which no workspace-keyed code path may
+ * treat as a workspace.
  */
 export function isWorkspaceSession(row: DbTerminalSession): row is DbWorkspaceTerminalSession {
   return row.workspace_path !== null;
+}
+
+/** Whether a row is the Machine Manager's terminal (Spec 2041). */
+export function isMachineManagerSession(row: DbTerminalSession): boolean {
+  return row.workspace_path === null && row.type === 'machine-manager';
+}
+
+/** Whether a row is a shell on the machine: a shell of no workspace (Spec 2225). */
+export function isMachineShellSession(row: DbTerminalSession): boolean {
+  return row.workspace_path === null && row.type === 'shell';
 }

@@ -316,8 +316,8 @@ describe('migration v21 on a database at today\'s schema', () => {
     // The chain runs on past v21: v22 (Spec 2041) rebuilds mailbox, carrying every row; v23
     // (Spec 2093) adds a table and v24 (Issue #2113) a column to it, v25 (Issue #2126) rebuilds
     // terminal_sessions, v26 (Spec 2104) adds a table and two columns elsewhere, v27 (Spec 2125)
-    // extends the peer tables v21 made, v28 (Spec 2136) adds a table, and v29 (Spec 2178) adds
-    // columns to architect, all leaving mailbox alone.
+    // extends the peer tables v21 made, v28 (Spec 2136) adds a table, v29 (Spec 2178) adds
+    // columns to architect, and v30 (Spec 2225) rebuilds terminal_sessions, all leaving mailbox alone.
     expect(logs).toEqual([
       '[info] Added Tower-to-Tower messaging storage (Spec 1967)',
       '[info] Added machine scope to terminal_sessions and the inbox table, and the machine_manager table (Spec 2041)',
@@ -328,6 +328,7 @@ describe('migration v21 on a database at today\'s schema', () => {
       "[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)",
       '[info] Added the owner_settings table (Spec 2136)',
       '[info] Added the launch record columns to architect (Spec 2178)',
+      '[info] terminal_sessions may hold a shell on the machine (Spec 2225)',
     ]);
     expect(markers(db)).toContain(21);
     const after = db.prepare('SELECT * FROM mailbox ORDER BY id').all() as Array<Record<string, unknown>>;
@@ -544,11 +545,12 @@ describe('migration v27 on a database a Codev 4.0.0 install made', () => {
     // v20's database gets v27's shape from v21's PEER_SCHEMA; v27 finds it all present.
     const { db, dir } = atV20();
     const logs = migrate(db, dir);
-    // v27 logs its step, and v28 (Spec 2136) and v29 (Spec 2178) then run after it.
-    expect(logs.slice(-3)).toEqual([
+    // v27 logs its step, and v28 (Spec 2136), v29 (Spec 2178) and v30 (Spec 2225) then run after it.
+    expect(logs.slice(-4)).toEqual([
       "[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)",
       '[info] Added the owner_settings table (Spec 2136)',
       '[info] Added the launch record columns to architect (Spec 2178)',
+      '[info] terminal_sessions may hold a shell on the machine (Spec 2225)',
     ]);
     expect(markers(db)).toContain(27);
     expect(columnNames(db, 'peer_grants').filter((c) => c === 'subject')).toHaveLength(1);
