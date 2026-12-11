@@ -1,0 +1,257 @@
+# Review: A shell on the machine, opened from Tower's machine page
+
+## Summary
+
+Tower's machine page can now open shells on the machine that belong to no workspace. **+ Shell**
+in the left pane opens one in the home directory. Shells are listed in a strip beside the Machine
+Manager, survive a Tower restart and a reload, and close after a question in their own line. The work
+took four plan phases in one branch:
+
+1. the records: a database step lets a shell have no workspace, and every reader of the terminal
+   records tells it from the Machine Manager;
+2. Tower: a module that opens, lists, reconnects, renames and closes machine shells, and its routes;
+3. the page: the strip;
+4. the proof: the issue's "done when" in a browser at both widths and through a path prefix.
+
+## Spec Compliance
+
+In a browser on a scratch Tower (`e2e/spec-2225-machine-shells.test.ts`, run by the Machine Manager
+Playwright config, so dashboard-e2e.yml runs it), at 390 × 844 and 1280 × 800:
+
+- [x] With no shell: no strip, the phone's button is "Machine Manager", and + Shell is the only
+      addition. With a short state every other part of the page has the same box with and without
+      it. With a long state at desktop width only the state's own wrapping changes (Phase 4; the
+      criterion narrowed, see Deviations).
+- [x] The strip and "Manager and shells" come with the first shell and go with the last (Phases 3, 4).
+- [x] + Shell opens a terminal, puts the cursor in it, and `pwd` prints the home directory (Phases 2–4).
+- [x] A second + Shell opens Shell 2. After a reload both are listed and each replays its screen (Phases 2–4).
+- [x] After a Tower restart both are running, with the same ids and their screens. The page recovers
+      by itself (Phases 2, 4; e2e checks the processes).
+- [x] Close asks first; Cancel, Escape and the focus leaving keep the shell. Close ends the shell, a
+      background `sleep` it started and its session process, checked by pid. The entry to its left
+      is chosen (Phases 2–4).
+- [x] A shell that exits goes from the list, including one that exited while Tower was stopped (e2e).
+      A page that had it chosen says "Shell N has ended.". When the last shell exits at once, the
+      Machine Manager is shown at once with that line until a click (Phases 2–4).
+- [x] The entry chosen before a reload is chosen after it, else the Machine Manager. Only the chosen
+      terminal's socket opens (Phases 3, 4; `paneChoice.test.ts`).
+- [x] All of the above behind Codev Cloud's `/t/<tower>/` prefix stand-in: every request and socket
+      is under the prefix, none is refused, and there is no CSP violation. Run at 390 × 844; desktop
+      width was not repeated through the prefix (Phase 4).
+- [x] At 360 px with five shells, the page does not scroll sideways, + Shell is fully in view, the
+      strip scrolls inside itself, and a long name is cut with an ellipsis (Phase 4).
+
+On any Tower:
+
+- [x] Starting or restarting the Machine Manager or Tower ends no machine shell, and machine shells
+      leave the Machine Manager alone. Covered by the e2e and by `spec-2041-machine-manager-controls`:
+      a Start with a dead and a live machine shell's row leaves both, and against the old query that
+      test fails (Phases 1, 2).
+- [x] The startup passes that drop stale rows ("workspace no longer exists", "temporary") leave a
+      machine shell's row alone (`spec-2041-machine-scope-readers`, Phase 1).
+- [x] At the terminal limit, + Shell gives the plain message and starts nothing. The module test uses
+      a real terminal manager at a small limit, and the route test checks the 503 and its sentence.
+      Not reached end to end (Phase 2; see Deviations).
+- [x] Without the key, with a wrong key, and with a Host Tower does not accept, the three new requests
+      get exactly the workspace shell route's answer (e2e, Phase 2).
+- [x] No source behind another Tower's reads, nothing sent to Codev Cloud, and `GET /api/terminals`
+      holds a machine shell's id or name (e2e, `tower-tunnel.test.ts`, `peer-path-cases.test.ts`, Phase 2).
+- [x] `afx rename` inside a machine shell renames it through that Tower, keeping its number; a name
+      another machine shell has gets "-1" (e2e with the built CLI; module test, Phase 2).
+- [x] `DELETE /api/terminals/<id>` on a machine shell goes to the same Close, and keeps the record
+      of one that can't be ended (routes test, Phase 2).
+- [x] A workspace shell is told its Tower's port, `CODEV_TOWER_PORT` (routes test, Phase 2; the
+      adjacent fix).
+- [x] A machine shell's environment has none of the removed variables and all the added ones
+      (module test; e2e prints the shell's environment, Phase 2).
+- [x] The database step keeps every row of every type byte for byte, and the indexes and other schema
+      objects. A failed step leaves the old table, and a second run does nothing
+      (`spec-2225-migration-v30.test.ts`, Phase 1). Still to do: the spec's risk table has the
+      architect run the step on a copy of a real database.
+- [ ] The Windows workflow and the dashboard workflow pass on the branch: dispatched on the PR's
+      head. The runs are linked in the PR. The earlier Windows run on the phase 3 head passed its
+      native Windows test.
+
+## Deviations from Plan
+
+- **Phase 1.** The plan held. The Machine Manager's reconcile hook is renamed
+  `adoptMachineManagerSessions`, since it no longer gets every machine-scope row.
+  `workspaceShellpers` and `recordedMachineManagerSession` are exported for tests. The #2199 test's
+  Machine Manager row said `type: 'shell'`, which only the old CHECK made harmless; it now says
+  `'machine-manager'`.
+- **Phase 2.** Done as two commits in one phase (the module, then the routes) rather than the two
+  phases a plan reviewer proposed, so the phase numbering the architect uses stayed. The e2e does not
+  reach the terminal limit: Tower's limit is a fixed 100 with no override, so reaching it would start
+  100 shells on the machine. Unit and route tests cover it instead.
+- **Phase 3.** Changes not in the plan's file list:
+  - an `autoFocus` prop on the shared `Terminal` (default off, its own test), so + Shell puts the
+    cursor in the new shell;
+  - Close's question uses React Aria buttons, as Stop's does: Safari does not focus a clicked button,
+    so a plain button would have cancelled the question on a phone;
+  - the pane records a shell closed here, so a close is never shown as "has ended".
+- **Phase 4.**
+  - *A product fix the browser found* (aa44fe5fa): after a reload with a shell remembered, the pane
+    mounted the Machine Manager's terminal until the first list came, then dropped it. That opened a
+    socket for nothing, against "only the chosen terminal is connected". About one desktop run in
+    three, xterm 5.5 also threw on the disposed terminal's pending `syncScrollArea`. The Machine
+    Manager's line now stands in, with no terminal, until the list answers.
+  - *The spec's "+ Shell line no taller" narrowed.* With a long Machine Manager state at desktop
+    width, + Shell takes about 75 px of the state's width and the line grows. No plain CSS keeps
+    + Shell in the line and the line never taller. The architect accepted the recommendation:
+    "no taller while the state fits beside it; a long state may wrap a line or two more at desktop
+    width". The suite asserts equality for a short state and, for a long one, that only the state's
+    own wrapping changes. The desktop long-state screenshot is in the PR.
+  - *A Windows unit test corrected* (d0658e3af): on Windows a machine shell runs the machine
+    config's shell (PowerShell by default), not `$SHELL`.
+  - Main merged twice in this phase: PR #2228 (one conflict in `Terminal.tsx` props, both sides
+    kept) and PR #2227 (clean). No migration came from main, so the database step stays **30**.
+
+## Consultation Feedback
+
+Two reviewers: `.codev/config.json` narrows `porch.consultation` to Codex and Claude, so Gemini was
+not run. ASPIR's default gives one spec round, one plan round and no review per plan phase. The PR
+round follows `porch done` and is recorded below when it has run.
+
+### Specify Phase (Round 1)
+
+#### Codex (REQUEST_CHANGES)
+- **Concern**: `DELETE /api/terminals/<id>` deletes the record even when the process outlived the
+  kill, which conflicts with the machine shell's close. → **Addressed**: that route does exactly what
+  the machine shell's close does, with a criterion that it keeps the record of one that can't be ended.
+- **Concern**: Numbering and order after a rename are undefined. → **Addressed**: a shell keeps its
+  number (stored as the role) whatever its name, the list is ordered by it, and renames run one at a time.
+- **Concern**: Cut the workspace-shell `CODEV_TOWER_PORT` fix. → **Rebutted**: the architect accepted
+  it; it is one line, and without it `afx` in a scratch Tower's shell talks to the live Tower.
+
+#### Claude (COMMENT)
+- **Concern**: Rename, deletion by the existing route, the adjacent fix and the remembered entry have
+  no success criterion. → **Addressed**: each has one.
+- **Concern**: The home directory is not pinned. → **Addressed**: the account Tower runs as (`$HOME`,
+  `USERPROFILE`), not the Machine Manager's directory.
+- **Concern**: Numbering after a rename. → **Addressed**, as Codex's second point.
+- **Concern**: The limit must be checked before anything starts. → **Addressed**: said in the spec.
+- **Concern**: + Shell's accessible name "Open a shell on this machine" breaks Label in Name. →
+  **Addressed** after the architect's ruling at plan time: no `aria-label`, so the accessible name is
+  "+ Shell"; the sentence is its `title`.
+- **Concern**: "Not signed in" in the strip against "Not started" in the pane. → **Addressed**: the
+  strip uses the words the Machine Manager's line begins with.
+- **Concern**: 201 where the workspace route gives 200. → **N/A**: deliberate.
+- **Cuts offered**: the 30-second retry spacing is kept, with the reason (Tower holds a lost
+  connection's terminal 30 seconds), and the 16-character ellipsis figure is dropped.
+
+### Plan Phase (Round 1)
+
+#### Codex (COMMENT)
+- **Concern**: Run renames one at a time with opens and closes, and test it. → **Addressed**: the
+  module serialises all of them, and there are tests for concurrent renames and interleavings.
+- **Concern**: Wire `onPermanentClose` to a re-read, and test that the "has ended" line clears on a
+  click or key. → **Addressed** in phase 3, with tests.
+- **Concern**: The dependencies on PRs #2222 and #2213 are understated. → **Addressed**: phase 1
+  names #2222. #2213 was already merged into the branch.
+- **Concern**: The `sqlite_master` assertion and the bundle sizes go beyond the spec. → **Rebutted**:
+  the architect asked for the indexes and triggers to be tested intact, and the sizes are the cost
+  measurement the plan checklist asks for.
+
+#### Claude (COMMENT)
+- **Concern**: Phase 1's "Dependencies: None". → **Addressed**: it names #2222 and what happens if
+  that PR is late.
+- **Concern**: Invariant 12 and `arch-critical.md` would be false from phase 1. → **Addressed**: both
+  edits moved into phase 1.
+- **Concern**: The read "when a terminal's connection says it is gone" is missing. → **Addressed**.
+- **Concern**: Four sentences with no test. → **Addressed**: each is named in `MachinePane.test.tsx`.
+- **Concern**: POSIX `machineShell` differs from `workspaceShell()`. → **Addressed**: the plan says so
+  and why; `workspaceShell()` is unchanged.
+- **Concern**: What the adjacent fix's fallback branch gains. → **Addressed**: `CODEV_TOWER_PORT`
+  only.
+- **Concern**: Split phase 2. → **Addressed** as two commits, not two phases.
+- **Concern**: A third copy of the reconnect. → **Addressed**: modelled on `adoptSessions`, carrying
+  `capRingSeed` and `{ mirrorSeed, adopted: true }`. Nothing is extracted, because the copies differ
+  where the risk is.
+- **Concern**: A wrong citation for the -1 `exit`. → **Addressed**: it is `pty-session.ts:603-608`.
+  The deliberate difference from the Machine Manager's `watchExit` is noted.
+- **Concern**: The strip entry while the Machine Manager runs or is unread. → **Addressed**: it shows
+  no word.
+
+Both plan lanes warned that the tree changed during their run. This builder was the writer, starting
+phase 1's database step; neither reviewer wrote anything.
+
+## Lessons Learned
+
+### What Went Well
+
+- Listing every reader of `terminal_sessions` in the plan, each with what it does with the new row,
+  found the two readers that would have done harm. The startup reconcile and the Machine Manager's
+  own lookup both took any machine-scope row as the Machine Manager's, so a machine shell would have
+  been adopted as the Machine Manager, or ended, at the next Tower start. A test against the old
+  query fails, which proves the test reaches the hazard.
+- Deciding up front which event deletes a record. The session manager's `session-exit` fires only
+  when the program exits. The terminal's `exit` also fires on a long-lost connection. With that
+  rule, losing a running shell's row became a rule to test rather than a judgement made in each
+  code path.
+- The browser suite on a Tower it restarts itself found a product bug no unit test could: a terminal
+  mounted for a transient state, then disposed.
+
+### Challenges Encountered
+
+- **A spec sentence CSS could not keep.** "The line is no taller" held for a short state but not a
+  long one at desktop width. It was measured, the numbers went to the architect, and the spec was
+  narrowed to what CSS can hold, instead of placing + Shell by script.
+- **A test helper that sliced text by a byte count.** `startShellsTower` read the log's size in bytes
+  and sliced characters. Tower's `→` and `—` moved the offset forward on every restart until it
+  skipped the "listening" line. It now slices bytes, and a failed test keeps the Tower's log.
+- **`/bin/sh` is bash on macOS.** History expansion read `!"` in a typed line as a history event,
+  and the first e2e runs failed on the test itself.
+- **Node 26 here, Node 22 in CI.** `apps/web`'s vitest needs `--no-experimental-webstorage`
+  locally. This is already in lessons-learned.
+
+### What Would Be Done Differently
+
+- Keep the scratch Tower's log on any failure from the first run of an e2e suite. The one
+  unexplained failure in about forty restarts (Shell 1's record gone after a restart) left no log,
+  because the run folder was removed at teardown.
+
+### Methodology Improvements
+
+- A plan that adds a kind of row to a shared table should carry the per-reader table this plan did.
+  Both plan reviewers verified it line by line, and it is what made "a reader missed" a low risk.
+
+## Architecture Updates
+
+- Routed: **hot** — `arch-critical.md`'s state fact now says a NULL `workspace_path` is the Machine
+  Manager *or a machine shell*, and that readers branch on its type too (phase 1). The fact was
+  edited in place, so the cap is unchanged and nothing was demoted.
+- Routed: **cold** — `arch.md` Invariant 12 (the new CHECK); "The Machine Manager and Machine Scope"
+  gains a **Machine shells** paragraph (program, directory, environment, one id, which events delete
+  a record, the routes, the readers) and the reconcile's hand-off by type; the "Landing page"
+  paragraph's left pane.
+
+## Lessons Learned Updates
+
+- Routed: **cold** — Testing — a test helper that measures a log in bytes must slice it in bytes;
+  Tower's log lines carry multi-byte characters.
+- Routed: **cold** — Architecture — choose the event that deletes a persistent session's record
+  deliberately: a terminal's `exit` also means "connection lost", and only `session-exit` means the
+  program ended.
+- Routed: **cold** — UI/UX — while the choice is still being read, mount no terminal; a transient
+  default opens a socket for nothing and can trip xterm's disposal.
+- No hot-tier change: these are subsystem-narrow, and the hot tier already carries the cross-cutting
+  rule (machine scope readers branch on type).
+
+## Flaky Tests
+
+- `packages/codev/src/agent-farm/__tests__/spec-1448-hold.test.ts`, "a worktree list that fails
+  after the change is reported, for hold and unhold": timed out at 5 s once, during the phase 4 unit
+  run while the machine was heavily loaded. It passed twice alone. Pre-existing, nothing of this
+  change; left running.
+- Not a flaky test, but unexplained: once in about forty restarts by the browser suite (a phone
+  run, before the phase 4 fixes), Shell 1's record was gone after the suite's Tower restart. Shell 2's
+  was kept. It has not recurred. Reading the code, nothing deletes a machine shell's row at a graceful
+  stop. The suite now keeps the Tower's log on any failure.
+
+## Follow-up Items
+
+- The architect runs step 30 on a copy of a real `global.db` (the spec's risk table).
+- An exited machine shell's session process stays until the next start's orphan sweep, as every
+  exited shell's does (#905, #1198). Not changed here.
+- Renaming from the page, a command to open or attach to a machine shell, and the Machine Manager
+  opening shells itself are all out of scope by the spec.
