@@ -22,3 +22,20 @@ caller outside its own unit test.
 Reproduced, 3 of 3 runs: `bugfix-2161-body-refusal`, `spec-2104-import-route` and
 `spec-2136-setting` (all `startTower()` with no port) started together. Every run had the exact
 `opening a shell: 401`; two of them failed all three files.
+
+## Fix
+
+`startTower()` now:
+- with no port, takes one the OS gives (`freeLoopbackPorts`, moved here from `two-towers.ts`);
+- waits for the "listening" line of the process it started, and fails at once, naming the port, if
+  that process exits first. It used to return when anything answered, or wait out 15 s;
+- sends one keyed request and fails if it is refused. Tests that race the bind (`returnAtBind`)
+  skip this step, because a booting Tower holds that request.
+
+The two-Tower harness drops its own copy of the wait. `waitForPortImmediate` had no caller left.
+
+The stdout wait also fixes a second entry on the flaky list: `issue-2126-retired-names` read Tower's
+boot output as soon as the port opened. Its line is printed before the listening line on the same
+stream, so it has arrived by the time `startTower()` returns.
+
+Without the fix the new test file fails 3 of 3 (four Towers started at once all got 14100).
