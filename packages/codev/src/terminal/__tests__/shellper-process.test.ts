@@ -117,6 +117,23 @@ async function connectAndHandshake(sockPath: string): Promise<{ socket: net.Sock
   });
 }
 
+/**
+ * Make `socket.writableLength` read as `over()` says: past the shellper's cap, or the real value
+ * (Issue #2234). The real getter is found by walking the prototype chain, so a change in where Node
+ * defines it fails here, by name, rather than as a TypeError in a test.
+ */
+function fakeQueuedLength(socket: net.Socket, over: () => boolean): void {
+  let proto: object | null = Object.getPrototypeOf(socket);
+  let real: PropertyDescriptor | undefined;
+  while (proto && !(real = Object.getOwnPropertyDescriptor(proto, 'writableLength'))) proto = Object.getPrototypeOf(proto);
+  if (!real?.get) throw new Error('net.Socket has no writableLength getter on its prototype chain');
+  const get = real.get;
+  Object.defineProperty(socket, 'writableLength', {
+    configurable: true,
+    get: () => (over() ? MAX_QUEUED_OUTPUT_BYTES + 1 : get.call(socket)),
+  });
+}
+
 /** Collect frames from a parser with a timeout. */
 function collectFramesFor(
   parser: ReturnType<typeof createFrameParser>,
@@ -1345,11 +1362,7 @@ describe('ShellperProcess', () => {
       const connections = (shellper as any).connections as Map<string, { socket: net.Socket; clientType: string; paused: boolean }>;
       const [[towerId, tower]] = [...connections];
       let over = true;
-      const realLength = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Object.getPrototypeOf(tower.socket)), 'writableLength');
-      Object.defineProperty(tower.socket, 'writableLength', {
-        configurable: true,
-        get: () => (over ? MAX_QUEUED_OUTPUT_BYTES + 1 : realLength!.get!.call(tower.socket)),
-      });
+      fakeQueuedLength(tower.socket, () => over);
 
       mockPty.simulateData('kept');
       expect(tower.paused).toBe(true);
@@ -1384,7 +1397,7 @@ describe('ShellperProcess', () => {
 
       const connections = (shellper as any).connections as Map<string, { socket: net.Socket; paused: boolean }>;
       const [[, tower]] = [...connections];
-      Object.defineProperty(tower.socket, 'writableLength', { configurable: true, get: () => MAX_QUEUED_OUTPUT_BYTES + 1 });
+      fakeQueuedLength(tower.socket, () => true);
 
       mockPty.simulateData('kept');
       expect(tower.paused).toBe(true);

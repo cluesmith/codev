@@ -233,8 +233,9 @@ export function isUnverifiableVerdict(
  *
  * Issue #2164: after a Tower restart the screen copy the gate reads is rebuilt from the session
  * process's replay, and an idle full-screen app whose current frame is older than that replay
- * leaves the copy with no composer. Tower asks such an app to redraw once (a resize wiggle);
- * when that does not bring the composer back, {@link REDRAW_REMEDY} is what a person does.
+ * leaves the copy with no composer. Tower asks such an app to redraw (a resize wiggle), and once
+ * more 10 s later if the first answer left no composer (Issue #2234); when that does not bring the
+ * composer back, {@link REDRAW_REMEDY} is what a person does.
  */
 export function isUnverifiedScreen(detail: string | null | undefined): boolean {
   return detail === 'no-region-end' || detail === 'no-composer-marker';

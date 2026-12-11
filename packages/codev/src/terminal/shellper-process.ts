@@ -281,7 +281,8 @@ export class ShellperProcess extends EventEmitter {
    * Broadcast a frame to all connected clients, in order and whole (Issue #2234). A frame is
    * queued whatever `socket.write()` returns; only a connection with more than
    * {@link MAX_QUEUED_OUTPUT_BYTES} queued has DATA frames dropped, until its queue drains. A Tower
-   * connection is then sent a GAP frame, so Tower knows its copy of the screen is missing output.
+   * connection is then sent a GAP frame, so Tower knows its copy of the screen is missing output;
+   * a terminal connection (`afx attach`) is not, since a person watching it can redraw it.
    * Any other frame (EXIT) is never dropped: losing it would leave the client believing a process
    * that has ended still runs. The connection is never cut for it (Bugfix #313).
    */

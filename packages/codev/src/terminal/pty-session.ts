@@ -1198,8 +1198,8 @@ export class PtySession extends EventEmitter {
    * one's answer can be cut on its way to Tower), and only while the gate has read no composer on
    * the mirror since Tower adopted the session from its process's replay or the session process
    * said it dropped output; otherwise `'not-armed'`. Output does not spend the arm (Issue #2199):
-   * an idle app that ticks a status line, a title or its cursor writes bytes without ever redrawing its prompt row, and
-   * the mirror stays as composer-less as the replay left it. The caller asks only for a hold on a
+   * an idle app that ticks a status line, a title or its cursor writes bytes without ever
+   * redrawing its prompt row, and the mirror stays as composer-less as the replay left it. The caller asks only for a hold on a
    * screen the gate could not verify, so a session that keeps streaming without a composer gets
    * these two nudges, not one per delivery pass.
    *

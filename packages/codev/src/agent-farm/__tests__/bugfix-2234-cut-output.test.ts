@@ -128,11 +128,14 @@ describe('#2234 a GAP from the session process marks Tower\'s copy as possibly c
     // Tower stops reading long enough for the shellper's queue to pass its cap: output is dropped.
     const [[, tower]] = [...((shellper as unknown as { connections: Map<string, { socket: net.Socket }> }).connections)];
     let over = true;
-    const proto = Object.getPrototypeOf(Object.getPrototypeOf(tower.socket));
-    const realLength = Object.getOwnPropertyDescriptor(proto, 'writableLength')!;
+    let proto: object | null = Object.getPrototypeOf(tower.socket);
+    let real: PropertyDescriptor | undefined;
+    while (proto && !(real = Object.getOwnPropertyDescriptor(proto, 'writableLength'))) proto = Object.getPrototypeOf(proto);
+    if (!real?.get) throw new Error('net.Socket has no writableLength getter on its prototype chain');
+    const realLength = real.get;
     Object.defineProperty(tower.socket, 'writableLength', {
       configurable: true,
-      get: () => (over ? MAX_QUEUED_OUTPUT_BYTES + 1 : realLength.get!.call(tower.socket)),
+      get: () => (over ? MAX_QUEUED_OUTPUT_BYTES + 1 : realLength.call(tower.socket)),
     });
     pty.simulateData(agyFrame().slice(0, 200));
     pty.simulateData(agyFrame().slice(200)); // dropped: the composer never reaches Tower

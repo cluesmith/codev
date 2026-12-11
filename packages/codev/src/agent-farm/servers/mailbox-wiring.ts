@@ -313,9 +313,10 @@ const repaintSkipLogged = new WeakSet<DeliverySession>();
  * whether this session qualifies (adopted from a replay or told output was dropped, no composer
  * read on it since, not yet asked twice; Issue #2234), so a call for any other session changes
  * nothing and answers `false`; that is logged with its reason once per hold episode (Issue
- * #2199), so a hold that stays can be read from the log. The same entry carries a masked description of the screen copy the gate read
- * ({@link describeScreenShape}: shape only, never text), naming which of `profile`'s anchors
- * failed, so a hold nothing will redraw explains itself without anyone reading the screen.
+ * #2199), so a hold that stays can be read from the log. The same entry carries a masked
+ * description of the screen copy the gate read ({@link describeScreenShape}: shape only, never
+ * text), naming which of `profile`'s anchors failed, so a hold nothing will redraw explains itself
+ * without anyone reading the screen.
  */
 export async function requestRepaintForSession(session: DeliverySession, log: LogFn, profile: GateProfile): Promise<boolean> {
   const pty = session as PtySession;

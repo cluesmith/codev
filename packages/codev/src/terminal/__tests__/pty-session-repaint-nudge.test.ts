@@ -6,8 +6,8 @@
  * the mirror with no composer, and its mail is held for good. `PtySession.nudgeRepaint` changes
  * the terminal's size by one row and back so the app redraws. These tests pin its contract:
  *   - armed only by an attach that adopts a running session, never by a fresh spawn;
- *   - kept through output, spent by a composer the gate has read (Issue #2199) or by one nudge
- *     (once per attach);
+ *   - kept through output, spent by a composer the gate has read (Issue #2199) or by its nudges
+ *     (two per attach, the second after a delay: Issue #2234);
  *   - the restore waits for the app's first output after the shrink, and ends at the requested
  *     size, with the mirror following both resizes (#1482's applied-geometry rule);
  *   - a failed restore is retried over seconds, each attempt logged, then a warning naming the
@@ -122,13 +122,16 @@ describe('PtySession.nudgeRepaint arming (Issue #2164)', () => {
     expect(session.repaintNudgeArmed).toBe(true);
   });
 
-  it('runs once per attach, and a later adopt arms it again', async () => {
+  it('runs twice per attach at most (Issue #2234), and a later adopt arms it again', async () => {
     const session = makeSession();
     const client = makeFakeClient();
     adopt(session, client);
-    expect(await session.nudgeRepaint(FAST)).toBe('silent');
-    expect(await session.nudgeRepaint(FAST)).toBe('not-armed');
-    expect(client.resizeCalls).toHaveLength(2);
+    const noWait = { ...FAST, retryAfterMs: 0 };
+    expect(await session.nudgeRepaint(noWait)).toBe('silent');
+    expect(await session.nudgeRepaint(noWait)).toBe('silent');
+    expect(await session.nudgeRepaint(noWait)).toBe('not-armed');
+    expect(session.repaintNudgeSkipReason).toBe('it was already asked to redraw twice since Tower adopted it');
+    expect(client.resizeCalls).toHaveLength(4);
 
     adopt(session, client);
     expect(session.repaintNudgeArmed).toBe(true);
