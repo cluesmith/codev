@@ -13,12 +13,19 @@
  * refusals (detail 5), the hand-back with Clear it (R7.3, SC2.8's automated half), a line refused while
  * Claude Code's box holds text, "not taken yet" with Press Enter in the terminal and not when a turn
  * started (R8.11, SC2.24), and SC2.28 while stopping.
+ *
+ * Plan phase 8, against real browser storage (SC2.2, SC2.14, SC2.1's history rows): Up and Down from the
+ * first and last line, a draft across a reload, two windows on one tab, the never-kept rules, storage
+ * full and refused, each clear action leaving every other key alone, `/model` held and `/model haiku`
+ * sent, and the `/` and `@` hint.
  */
 
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { ConversationEntry } from '@cluesmith/codev-types';
 import { assistant, prompt, queue, resetFixtures, text } from '../../__tests__/conversation/fixtures.js';
+import { INPUT_STORAGE_PREFIX, inputKey, type InputRecord } from '../../src/conversation/input/history.js';
+import { pagePlace } from '../../src/conversation/storage.js';
 import { DESKTOP, PHONE, type InputDriver, type InputScenario } from './driver.js';
 
 const BOTH = [DESKTOP, PHONE] as const;
@@ -607,6 +614,293 @@ const notTakenYet: InputScenario = {
   },
 };
 
+// Plan phase 8: history, drafts and the menu guard.
+
+/** This device's typing records (R8.3), by key. */
+async function typingRecords(driver: InputDriver): Promise<{ [key: string]: InputRecord }> {
+  const items = await driver.deviceStorage();
+  return Object.fromEntries(Object.entries(items).filter(([key]) => key.startsWith(INPUT_STORAGE_PREFIX)).map(([key, value]) => [key, JSON.parse(value) as InputRecord]));
+}
+
+/** The key another tab of this page's Tower and workspace keeps its typing under. */
+function otherTabKey(driver: InputDriver, tabId: string): string {
+  const { towerPath, workspace } = pagePlace(new URL(driver.page.url()).pathname);
+  return inputKey(towerPath, workspace, tabId);
+}
+
+/** Type and send a line, and wait until the page has drawn it as sent. */
+async function sendLine(driver: InputDriver, line: string): Promise<void> {
+  await driver.box.fill(line);
+  await sendIt(driver);
+  await expect(driver.box).toHaveValue('');
+}
+
+/** The tab's own element, whose `data-mode` says whether it shows its conversation or its terminal. */
+function paneOf(driver: InputDriver): Locator {
+  return driver.view.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " agent-pane ")][1]');
+}
+
+const NOT_KEEPING = 'This browser is not keeping your typing history.';
+const MENU_HINT = 'Menus for / and @ open in the terminal. A command or path typed in full works here.';
+
+const historyKeys: InputScenario = {
+  name: 'SC2.1, SC2.2: Up and Down walk the lines sent, from the first and the last line of the box, ending at the draft; Esc goes back to the draft',
+  async run(driver) {
+    await driver.open(session());
+    await sendLine(driver, 'first line');
+    await sendLine(driver, 'second line');
+
+    // A draft of two lines, the caret at its end: Up on the last line moves the caret, then walks.
+    await driver.box.fill('draft one\ndraft two');
+    await driver.box.press('ArrowUp');
+    await expect(driver.box).toHaveValue('draft one\ndraft two');
+    await driver.box.press('ArrowUp');
+    await expect(driver.box).toHaveValue('second line');
+    await driver.box.press('ArrowUp');
+    await expect(driver.box).toHaveValue('first line');
+    await driver.box.press('ArrowUp');
+    await expect(driver.box).toHaveValue('first line');
+    await driver.box.press('ArrowDown');
+    await expect(driver.box).toHaveValue('second line');
+    await driver.box.press('ArrowDown');
+    await expect(driver.box).toHaveValue('draft one\ndraft two');
+
+    // Esc while walking: straight back to the draft.
+    await driver.box.fill('short draft');
+    await driver.box.press('ArrowUp');
+    await driver.box.press('ArrowUp');
+    await expect(driver.box).toHaveValue('first line');
+    await driver.box.press('Escape');
+    await expect(driver.box).toHaveValue('short draft');
+    expect(await settledLines(driver)).toEqual(['first line', 'second line']);
+  },
+};
+
+const draftAcrossReload: InputScenario = {
+  name: 'SC2.2: the draft and the history survive a reload, kept per tab in the record R8.3 describes; a draft typed just before the reload is kept too',
+  async run(driver) {
+    await driver.open(session());
+    await sendLine(driver, 'kept line');
+    // Reloaded at once, before the debounce: the page going away saves it.
+    await driver.box.fill('half a thought');
+    await driver.reload();
+    await expect(driver.box).toHaveValue('half a thought');
+    await driver.box.press('ArrowUp');
+    await expect(driver.box).toHaveValue('kept line');
+    await driver.box.press('ArrowDown');
+    await expect(driver.box).toHaveValue('half a thought');
+
+    const records = Object.values(await typingRecords(driver));
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ v: 1, history: [{ text: 'kept line' }], draft: { text: 'half a thought' } });
+    // Sent: the draft is gone, after a reload too.
+    await sendIt(driver);
+    await driver.reload();
+    await expect(driver.box).toHaveValue('');
+  },
+};
+
+const twoWindows: InputScenario = {
+  name: 'SC2.2: two windows on one tab share its history; neither loses the other\'s lines, and a walk reads it fresh',
+  async run(driver) {
+    await driver.open(session());
+    const second = await driver.anotherWindow();
+    await sendLine(driver, 'from the first window');
+    await sendLine(second, 'from the second window');
+    await sendLine(driver, 'first window again');
+    for (const window of [driver, second]) {
+      await window.box.press('ArrowUp');
+      await expect(window.box).toHaveValue('first window again');
+      await window.box.press('ArrowUp');
+      await expect(window.box).toHaveValue('from the second window');
+      await window.box.press('ArrowUp');
+      await expect(window.box).toHaveValue('from the first window');
+    }
+    const records = Object.values(await typingRecords(driver));
+    expect(records.map(record => record.history.map(entry => entry.text))).toEqual([['from the first window', 'from the second window', 'first window again']]);
+  },
+};
+
+const neverKeptLines: InputScenario = {
+  name: 'SC2.2, R8.4: a line shaped like a credential, or starting with a space, is walked until the reload but never stored; nor is such a draft',
+  async run(driver) {
+    await driver.open(session());
+    const secret = `export ANTHROPIC_API_KEY=${['s', 'k-ant-', 'x'.repeat(30)].join('')}`;
+    await sendLine(driver, 'an ordinary line');
+    await sendLine(driver, secret);
+    await sendLine(driver, ' a line starting with a space');
+    await driver.box.press('ArrowUp');
+    await expect(driver.box).toHaveValue(' a line starting with a space');
+    await driver.box.press('ArrowUp');
+    await expect(driver.box).toHaveValue(secret);
+    await driver.box.press('ArrowUp');
+    await expect(driver.box).toHaveValue('an ordinary line');
+    await driver.box.press('Escape');
+
+    await driver.box.fill('password: hunter22');
+    await driver.page.waitForTimeout(800);
+    const stored = JSON.stringify(await driver.deviceStorage());
+    expect(stored).not.toContain('k-ant-');
+    expect(stored).not.toContain('hunter22');
+    expect(stored).not.toContain('a line starting with a space');
+
+    await driver.reload();
+    await expect(driver.box).toHaveValue('');
+    await driver.box.press('ArrowUp');
+    await expect(driver.box).toHaveValue('an ordinary line');
+    await driver.box.press('ArrowUp');
+    await expect(driver.box).toHaveValue('an ordinary line');
+  },
+};
+
+const clearActions: InputScenario = {
+  name: 'SC2.2, D2: View options says what is never kept and holds both clear actions; each touches only this feature\'s keys',
+  viewports: BOTH,
+  async run(driver) {
+    await driver.open(session());
+    const otherTab = otherTabKey(driver, 'another-tab');
+    const otherRecord = JSON.stringify({ v: 1, w: Date.now(), history: [{ t: Date.now(), text: 'another tab\'s line' }], draft: null });
+    await driver.putDeviceStorage({ [otherTab]: otherRecord, 'codev.conversationView.v1.hideMessages': 'false', 'somebody.else': 'keep me' });
+    await sendLine(driver, 'a line to forget');
+    await driver.box.fill('a draft to forget');
+
+    const options = driver.view.getByRole('button', { name: 'View options' });
+    await pressIt(driver, options);
+    const typing = driver.view.getByRole('group', { name: 'Typing history' });
+    await expect(typing).toContainText('not a guarantee');
+    await expectNoSeriousAxeViolations(driver.page);
+    await pressIt(driver, typing.getByRole('button', { name: 'Clear this tab\'s history and draft' }));
+    await expect(typing.getByRole('status')).toHaveText('This tab\'s typing history and draft are cleared.');
+    await expect(driver.box).toHaveValue('');
+    let items = await driver.deviceStorage();
+    expect(Object.keys(items).filter(key => key.startsWith(INPUT_STORAGE_PREFIX))).toEqual([otherTab]);
+    expect(items[otherTab]).toBe(otherRecord);
+    expect(items['somebody.else']).toBe('keep me');
+    expect(items['codev.conversationView.v1.hideMessages']).toBe('false');
+
+    await driver.reload();
+    await expect(driver.box).toHaveValue('');
+    if (!driver.viewport.touch) {
+      await driver.box.press('ArrowUp');
+      await expect(driver.box).toHaveValue('');
+    }
+
+    await sendLine(driver, 'one more line');
+    await pressIt(driver, driver.view.getByRole('button', { name: 'View options' }));
+    await pressIt(driver, typing.getByRole('button', { name: 'Clear all typing history on this device' }));
+    await expect(typing.getByRole('status')).toHaveText('All typing history on this device is cleared.');
+    items = await driver.deviceStorage();
+    expect(Object.keys(items).filter(key => key.startsWith(INPUT_STORAGE_PREFIX))).toEqual([]);
+    expect(items['somebody.else']).toBe('keep me');
+    expect(items['codev.conversationView.v1.hideMessages']).toBe('false');
+  },
+};
+
+const storageFull: InputScenario = {
+  name: 'SC2.2: storage full: the records written longest ago are dropped and the write tried once more; still full, the box works from memory and says so once',
+  async run(driver) {
+    await driver.open(session());
+    await sendLine(driver, 'kept before');
+    const otherTab = otherTabKey(driver, 'long-ago');
+    await driver.putDeviceStorage({ [otherTab]: JSON.stringify({ v: 1, w: 1, history: [{ t: Date.now(), text: 'o'.repeat(6_000) }], draft: null }) });
+    await driver.breakStorage('full');
+
+    // The oldest record makes room: kept, and nothing said.
+    await sendLine(driver, 'needs room');
+    await driver.page.waitForTimeout(600);
+    let records = await typingRecords(driver);
+    expect(Object.keys(records)).not.toContain(otherTab);
+    expect(Object.values(records).flatMap(record => record.history.map(entry => entry.text))).toEqual(['kept before', 'needs room']);
+    await expect(driver.view.getByText(NOT_KEEPING)).toHaveCount(0);
+
+    // No room left to make: from memory, said once.
+    const big = 'y'.repeat(7_000);
+    await sendLine(driver, big);
+    await expect(driver.view.getByText(NOT_KEEPING)).toBeVisible();
+    await driver.view.getByText(NOT_KEEPING).locator('..').getByRole('button', { name: 'Dismiss' }).click();
+    await sendLine(driver, 'after');
+    await driver.page.waitForTimeout(600);
+    await expect(driver.view.getByText(NOT_KEEPING)).toHaveCount(0);
+    records = await typingRecords(driver);
+    expect(Object.values(records).flatMap(record => record.history.map(entry => entry.text))).toEqual(['kept before', 'needs room']);
+
+    for (const expected of ['after', big, 'needs room', 'kept before']) {
+      await driver.box.press('ArrowUp');
+      await expect(driver.box).toHaveValue(expected);
+    }
+    expect(await settledLines(driver)).toEqual(['kept before', 'needs room', big, 'after']);
+  },
+};
+
+const storageRefused: InputScenario = {
+  name: 'SC2.2: storage refused: the box still sends, works from memory, says so once, and walks the lines kept before',
+  async run(driver) {
+    await driver.open(session());
+    await sendLine(driver, 'kept');
+    await driver.breakStorage('refused');
+    await sendLine(driver, 'not kept');
+    await expect(driver.view.getByText(NOT_KEEPING)).toBeVisible();
+    await driver.view.getByText(NOT_KEEPING).locator('..').getByRole('button', { name: 'Dismiss' }).click();
+    await sendLine(driver, 'again');
+    await driver.page.waitForTimeout(600);
+    await expect(driver.view.getByText(NOT_KEEPING)).toHaveCount(0);
+    for (const expected of ['again', 'not kept', 'kept']) {
+      await driver.box.press('ArrowUp');
+      await expect(driver.box).toHaveValue(expected);
+    }
+    expect(await settledLines(driver)).toEqual(['kept', 'not kept', 'again']);
+  },
+};
+
+const menuGuard: InputScenario = {
+  name: 'SC2.14, R10.2: a bare /model is not sent and offers Open terminal, which switches the tab and types nothing; /model haiku is sent',
+  viewports: BOTH,
+  async run(driver) {
+    await driver.open(session());
+    await driver.setState(IDLE);
+    await sendLine(driver, '/model haiku');
+    await driver.box.fill('/model');
+    await sendIt(driver);
+    const notice = driver.view.locator('.cv-input-notice');
+    await expect(notice).toContainText('This opens a menu in the terminal.');
+    await expect(driver.box).toHaveValue('/model');
+    expect(await settledLines(driver)).toEqual(['/model haiku']);
+
+    const before = await driver.traffic();
+    await pressIt(driver, notice.getByRole('button', { name: 'Open terminal' }));
+    await expect(paneOf(driver)).toHaveAttribute('data-mode', 'terminal');
+    await driver.page.waitForTimeout(400);
+    const after = await driver.traffic();
+    expect(after.frames).toEqual(before.frames);
+    expect(await settledLines(driver)).toEqual(['/model haiku']);
+  },
+};
+
+const menuHint: InputScenario = {
+  name: 'SC2.14, R10.1: / or @ as the box\'s first character shows one line saying their menus open in the terminal, with Open terminal; the box\'s row does not move',
+  viewports: BOTH,
+  async run(driver) {
+    await driver.open(session());
+    const hint = driver.view.getByText(MENU_HINT);
+    const row = await rowShapes(driver);
+    for (const [typed, shown] of [['/', true], ['/clear', true], ['', false], ['@src/app.ts', true], ['look at @src/app.ts', false], [' /model', false]] as const) {
+      await driver.box.fill(typed);
+      if (shown) {
+        await expect(hint).toBeVisible();
+        expect(await rowShapes(driver)).toEqual(row);
+      } else {
+        await expect(hint).toHaveCount(0);
+      }
+    }
+    await driver.box.fill('@');
+    await expectNoSeriousAxeViolations(driver.page);
+    const before = await driver.traffic();
+    await pressIt(driver, hint.locator('..').getByRole('button', { name: 'Open terminal' }));
+    await expect(paneOf(driver)).toHaveAttribute('data-mode', 'terminal');
+    expect((await driver.traffic()).frames).toEqual(before.frames);
+  },
+};
+
 export const inputScenarios: readonly InputScenario[] = [
   headline,
   sentWithin,
@@ -625,4 +919,13 @@ export const inputScenarios: readonly InputScenario[] = [
   stopRefused,
   handBack,
   notTakenYet,
+  historyKeys,
+  draftAcrossReload,
+  twoWindows,
+  neverKeptLines,
+  clearActions,
+  storageFull,
+  storageRefused,
+  menuGuard,
+  menuHint,
 ];

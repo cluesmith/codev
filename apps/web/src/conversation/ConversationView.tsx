@@ -17,13 +17,16 @@
  * the box that sends on it (`input/InputBox.tsx`). Each line sent is drawn as the person's prompt until
  * the record shows it (`input/pending.ts`, D3). `data-lines` on the view says whether its Tower takes
  * lines. The view pads its bottom by what the on-screen keyboard covers of it, so the box stays in view.
+ * The box's history and draft are kept per tab on the device (`input/history.ts`); "View options" holds
+ * the two clear actions and says what is never kept (R8.4), so the header gains no control (D2).
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { lineIsPasted } from '@cluesmith/codev-types';
 import type { TerminalLink } from '../components/terminalLink.js';
 import { BoxPromptsContext } from './input/boxPrompts.js';
-import { InputBox, type InputBoxHandle } from './input/InputBox.js';
+import { TypingHistory, inputKey } from './input/history.js';
+import { InputBox, type ClearScope, type InputBoxHandle } from './input/InputBox.js';
 import { LineChannel, type LineChannelSnapshot, type PageLine } from './input/lineChannel.js';
 import {
   NOT_TAKEN_AFTER_MS,
@@ -44,7 +47,7 @@ import { ScrollKeeper } from './ScrollKeeper.js';
 import { StateLine } from './StateLine.js';
 import { useNow } from './useNow.js';
 import { conversationStreams, type ConversationFeed, type FeedSnapshot, type PaneId } from './streams.js';
-import type { TabMode } from './storage.js';
+import { pagePlace, type TabMode } from './storage.js';
 import { useConversationPrefs } from './usePrefs.js';
 import './conversation.css';
 
@@ -62,6 +65,8 @@ export const ANNOUNCE_CLEAR_MS = 3_000;
 
 export interface ConversationViewProps {
   terminalId: string;
+  /** The dashboard's id for the tab: the box's history and draft are kept under it (R8.3). */
+  tabId: string;
   pane: PaneId;
   /** The tab is in view in its pane, in Conversation mode: its stream is wanted. */
   shown: boolean;
@@ -101,10 +106,14 @@ export function versionNote(snapshot: Pick<FeedSnapshot, 'version' | 'verified'>
   return `Not yet checked against Claude Code ${snapshot.version}`;
 }
 
-export default function ConversationView({ terminalId, pane, shown, onSwitch, onHandedBack, link }: ConversationViewProps) {
+export default function ConversationView({ terminalId, tabId, pane, shown, onSwitch, onHandedBack, link }: ConversationViewProps) {
   const streams = conversationStreams();
   const [feed, setFeed] = useState<ConversationFeed | null>(null);
   const lines = useLineChannel(link);
+  const history = useMemo(() => {
+    const { towerPath, workspace } = pagePlace(window.location.pathname);
+    return new TypingHistory(inputKey(towerPath, workspace, tabId));
+  }, [tabId]);
 
   useEffect(() => {
     const held = streams.acquire(terminalId);
@@ -136,6 +145,7 @@ export default function ConversationView({ terminalId, pane, shown, onSwitch, on
       onSwitch={onSwitch}
       channel={lines.channel}
       lines={lines.snapshot}
+      history={history}
     />
   );
 }
@@ -264,9 +274,10 @@ interface FeedViewProps {
   onSwitch(mode: TabMode): void;
   channel: LineChannel | null;
   lines: LineChannelSnapshot | null;
+  history: TypingHistory;
 }
 
-function FeedView({ feed, snapshot, shown, onSwitch, channel, lines }: FeedViewProps) {
+function FeedView({ feed, snapshot, shown, onSwitch, channel, lines, history }: FeedViewProps) {
   const prefs = useConversationPrefs();
   const model = useMemo(() => buildConversation(snapshot.entries), [snapshot.entries]);
   const own = useSentLines(channel, lines, snapshot, model);
@@ -321,6 +332,7 @@ function FeedView({ feed, snapshot, shown, onSwitch, channel, lines }: FeedViewP
         <div className="cv-menu" id={menuId} role="region" aria-label="View options">
           <ConversationControls prefs={prefs} />
           {note !== null && <p className="cv-menu-note">{note}</p>}
+          {channel !== null && lines !== null && <TypingControls clear={scope => box.current?.clearTyping(scope)} />}
         </div>
       )}
       <div className="cv-view-body">
@@ -366,9 +378,40 @@ function FeedView({ feed, snapshot, shown, onSwitch, channel, lines }: FeedViewP
           onSent={own.noteSent}
           seen={own.seenKeys}
           openTerminal={openTerminal}
+          history={history}
         />
       )}
       <div className="cv-sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
+    </div>
+  );
+}
+
+/** What the clear actions say once done. */
+const CLEARED: Record<ClearScope, string> = {
+  tab: "This tab's typing history and draft are cleared.",
+  all: 'All typing history on this device is cleared.',
+};
+
+/**
+ * The menu's typing history (R8.4): what is never kept, and the two clear actions, which touch only
+ * this feature's keys on this device.
+ */
+function TypingControls({ clear }: { clear(scope: ClearScope): void }) {
+  const [cleared, setCleared] = useState<ClearScope | null>(null);
+  const press = (scope: ClearScope) => {
+    clear(scope);
+    setCleared(scope);
+  };
+  return (
+    <div className="cv-menu-typing" role="group" aria-label="Typing history">
+      <p className="cv-menu-note">
+        Lines you send, and your draft, are kept on this device for ↑ and ↓. Text starting with a space,
+        or shaped like a password, key or token, is not kept: a guard against common shapes, not a
+        guarantee.
+      </p>
+      <button type="button" className="cv-control" onClick={() => press('tab')}>Clear this tab's history and draft</button>
+      <button type="button" className="cv-control" onClick={() => press('all')}>Clear all typing history on this device</button>
+      <span className="cv-menu-note" role="status">{cleared === null ? '' : CLEARED[cleared]}</span>
     </div>
   );
 }

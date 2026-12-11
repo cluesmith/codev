@@ -208,8 +208,6 @@ export class FixturePaneDriver implements PaneDriver {
   private tabs: OpenedTab[] = [];
   private place: Place = { tower: 'one', workspace: 'w1' };
   private seen: string[] = [];
-  /** This device's own prefix for its agents' terminal ids. */
-  private readonly own = unique();
 
   private constructor(
     private readonly context: BrowserContext,
@@ -217,6 +215,8 @@ export class FixturePaneDriver implements PaneDriver {
     readonly viewport: Viewport,
     private readonly tower: string,
     private readonly browser: Browser,
+    /** This device's own prefix for its agents' terminal ids. */
+    private readonly own: string = unique(),
   ) {
     page.on('request', request => {
       const url = new URL(request.url());
@@ -330,6 +330,14 @@ export class FixturePaneDriver implements PaneDriver {
     return screen;
   }
 
+  /** The same tabs in a second window of this device (its storage shared), on the same place. */
+  async anotherWindow(): Promise<FixturePaneDriver> {
+    const other = new FixturePaneDriver(this.context, await this.context.newPage(), this.viewport, this.tower, this.browser, this.own);
+    other.tabs = this.tabs;
+    await other.visit(this.place);
+    return other;
+  }
+
   async anotherDevice(tabs: readonly PaneTab[], place: Place): Promise<PaneDriver> {
     const other = await FixturePaneDriver.create(this.browser, this.viewport, this.tower);
     await other.openPage(tabs, place);
@@ -380,6 +388,12 @@ export class FixtureInputDriver implements InputDriver {
     return new FixtureInputDriver(await FixturePaneDriver.create(browser, viewport));
   }
 
+  /** Until the view is drawn and, unless its Tower is too old, its box can send. */
+  private async ready(takesLines = true): Promise<void> {
+    await this.view.waitFor();
+    if (takesLines) await this.page.locator('.cv-view[data-lines="ready"]').waitFor();
+  }
+
   get page(): Page {
     return this.pane.page;
   }
@@ -417,8 +431,61 @@ export class FixtureInputDriver implements InputDriver {
       { id: INPUT_TABS.claude, harness: 'claude', pane: 'left', entries: [] },
       { id: INPUT_TABS.codex, harness: 'codex', pane: 'left' },
     ]);
-    await this.view.waitFor();
-    if (script?.takesLines !== false) await this.page.locator('.cv-view[data-lines="ready"]').waitFor();
+    await this.ready(script?.takesLines !== false);
+  }
+
+  async reload(): Promise<void> {
+    await this.pane.reload();
+    await this.ready();
+  }
+
+  async anotherWindow(): Promise<InputDriver> {
+    const other = new FixtureInputDriver(await this.pane.anotherWindow());
+    await other.ready();
+    return other;
+  }
+
+  async deviceStorage(): Promise<{ [key: string]: string }> {
+    return await this.page.evaluate(() => {
+      const items: { [key: string]: string } = {};
+      for (let index = 0; index < window.localStorage.length; index += 1) {
+        const key = window.localStorage.key(index)!;
+        items[key] = window.localStorage.getItem(key)!;
+      }
+      return items;
+    });
+  }
+
+  async putDeviceStorage(items: { [key: string]: string }): Promise<void> {
+    await this.page.evaluate(entries => {
+      for (const [key, value] of Object.entries(entries)) window.localStorage.setItem(key, value);
+    }, items);
+  }
+
+  async breakStorage(how: 'full' | 'refused'): Promise<void> {
+    if (how === 'refused') {
+      await this.page.evaluate(() => {
+        const refuse = () => {
+          throw new DOMException('The person blocked this site\'s data', 'SecurityError');
+        };
+        Storage.prototype.getItem = refuse;
+        Storage.prototype.setItem = refuse;
+        Storage.prototype.removeItem = refuse;
+      });
+      return;
+    }
+    // Real storage, filled: the biggest values it takes, then smaller, down to one character.
+    await this.page.evaluate(() => {
+      let index = 0;
+      for (let size = 1 << 20; size >= 1;) {
+        try {
+          window.localStorage.setItem(`filler-${index}`, 'x'.repeat(size));
+          index += 1;
+        } catch {
+          size = Math.floor(size / 2);
+        }
+      }
+    });
   }
 
   otherTab(which: 'claude' | 'codex'): Locator {

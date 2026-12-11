@@ -152,6 +152,7 @@ export function AgentPane({
           <Suspense fallback={<div className="agent-pane-loading" role="status">Loading the conversation…</div>}>
             <ConversationView
               terminalId={terminalId}
+              tabId={tabId}
               pane={pane}
               shown={active && conversation}
               onSwitch={switchTo}

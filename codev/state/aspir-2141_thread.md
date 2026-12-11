@@ -358,3 +358,41 @@ screen, never a timer.
 - Tests: interrupt-watch (26), store (+13), composer readAboveBox (6), line channel (2), socket (2),
   tracker (1), routes (2 new, 3 extended). Build and the full unit suite green before the needs-input
   extension (691 files, 16305 tests); after it, the affected suites 28 files, 1240 tests.
+
+## Phase 8: history_and_guards (2026-12-11)
+
+History and draft kept on the device (R8.3, R8.4), the menu guard and the `/` and `@` hint (R10.1,
+R10.2), and the two clear actions behind View options (D2).
+
+- New: `apps/web/src/conversation/input/history.ts` (the record, caps, expiry, the 512 KiB total, the
+  retry after dropping the oldest records, memory after that), `neverKept.ts` (R8.4's table, one named row
+  per shape). `packages/types`: `CLAUDE_MENU_COMMANDS` (the spec's nine, for phase 9's contract check) and
+  `menuCommand`. `AgentPane` passes the tab id to the view; the view keeps one `TypingHistory` per tab.
+- Decisions:
+  - Sizes are a string's `length` (UTF-16 code units), the 8,000-character entry cap included; a record's
+    size counts its key. A record over 64 KiB loses its oldest entries first, its draft last.
+  - Every write reads the record fresh (two windows on one tab), and also sweeps every record for
+    expiry and the 512 KiB total. A walk reads the record when it starts and keeps that list until it
+    ends. Storage that stops answering mid-visit: the walk keeps what was last read.
+  - A refused write is retried once after dropping the records written longest ago, as many as free the
+    record's own size. Then the box works from memory for the page's life and says "This browser is not
+    keeping your typing history." once per box, as its own dismissible note, not in the notice slot (a
+    refused line's notice would hide it).
+  - The draft is saved 400 ms after it stops changing, and at once when the page goes away (`pagehide`)
+    or the box unmounts. A draft that becomes credential-shaped removes the kept one.
+  - The never-kept prefix rule ("at the start or after anything but a letter, digit, `_` or `-`") applies
+    to every row, as written: `db_password=…` is not caught. A leading space means the character ' '.
+  - The menu guard reads the line trimmed and case-blind (` /Model ` is held); with arguments it is sent.
+  - **Deviation from R10.1's wording:** the `/` and `@` hint is drawn above the box's row, beside the
+    paste note, not under the box. Under it, the box would move up as its first character is typed. The
+    row stays put (tested).
+  - Clear this tab's history and draft also empties the box (the draft is the box's text). Clear all
+    also forgets the in-memory lines of every box in the page; other tabs' boxes keep the text they show.
+  - The menu's sentence: lines and draft are kept on this device; text starting with a space or shaped
+    like a password, key or token is not kept: "a guard against common shapes, not a guarantee".
+- Test strings for the credential shapes are joined at run time so no line of a test file looks like a
+  credential to a secret scanner.
+- Checked: tsc (app and tests); apps/web vitest 105 files, 1704 tests (new: history 27, neverKept 26,
+  menuCommand 3); the input spec 43/43 in Chromium (9 new scenarios, phone and desktop where they say);
+  the full Playwright suite 136 passed. Mutations: without the `pagehide` flush the reload scenario
+  fails; without dropping the oldest records before the retry the storage-full scenario fails.

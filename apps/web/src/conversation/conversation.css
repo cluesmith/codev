@@ -569,6 +569,33 @@
   font-size: 12px;
 }
 
+/* A note with its one action (R10.1's hint, R8.3's "not keeping"): the action at the line's end. */
+.cv-input-note-with-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cv-input-note-with-action > span {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+
+/* The menu's typing history section (R8.4): the sentence, then the two clear actions. */
+.cv-menu-typing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 8px;
+}
+
+.cv-menu-typing .cv-menu-note {
+  flex: 1 1 100%;
+  padding: 0;
+}
+
 /* A line the page sent, drawn as the person's prompt (D3): its small word. */
 .cv-sent-word {
   margin: 2px 0 0;

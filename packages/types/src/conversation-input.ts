@@ -151,3 +151,30 @@ export function cleanLine(text: string): CleanedLine | null {
   });
   return cleaned.trim() === '' ? null : { text: cleaned, removed };
 }
+
+/**
+ * Claude Code's commands that, typed bare, open a menu or a full-screen screen in the terminal (Spec
+ * 2136 R10.2): the box does not send one and offers Open terminal instead; the same command with
+ * arguments (`/model haiku`) is sent. Part of the contract for the Claude Code version it was checked
+ * against (R11.1): the release contract check reads this list.
+ */
+export const CLAUDE_MENU_COMMANDS: readonly string[] = [
+  '/model',
+  '/config',
+  '/resume',
+  '/permissions',
+  '/mcp',
+  '/agents',
+  '/hooks',
+  '/login',
+  '/logout',
+];
+
+/**
+ * The menu command this line is, bare (R10.2), or null. White space around it and its letters' case do
+ * not change it: `/model` and ` /Model ` are both the menu; `/model haiku` is not.
+ */
+export function menuCommand(text: string): string | null {
+  const bare = text.trim().toLowerCase();
+  return CLAUDE_MENU_COMMANDS.find(command => command === bare) ?? null;
+}

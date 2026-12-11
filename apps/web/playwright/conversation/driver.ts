@@ -241,6 +241,19 @@ export interface InputDriver {
   hideAndShow(): Promise<void>;
   /** The on-screen keyboard covers this much of the page's bottom (the visual viewport shrinks). */
   coverBottom(px: number): Promise<void>;
+  /** Reload the page; the device's storage stays. Resolves once the box can send again. */
+  reload(): Promise<void>;
+  /** A second window of this device on the same tab; resolves once its box can send. */
+  anotherWindow(): Promise<InputDriver>;
+  /** Every key and value in this device's storage for the dashboard's origin. */
+  deviceStorage(): Promise<{ [key: string]: string }>;
+  /** Keys written into this device's storage by something else: another feature, another tab. */
+  putDeviceStorage(items: { [key: string]: string }): Promise<void>;
+  /**
+   * This device's storage stops keeping anything new: `full` (every unit the browser will take, taken
+   * by other keys) or `refused` (every access throws, as where the person blocked site data).
+   */
+  breakStorage(how: 'full' | 'refused'): Promise<void>;
   close(): Promise<void>;
 }
 

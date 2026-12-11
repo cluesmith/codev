@@ -25,15 +25,21 @@
  * - **Focus** (R8.1): a tab opened in Conversation mode on a device whose primary pointer is fine puts
  *   focus in the box, unless the focus is on a control of the tab's own (its switch, Issue #2226); on a
  *   touch device it does not (it would raise the keyboard on every tab switch).
- * - **History** (kept in memory here): Up and Down walk the lines sent, ending at the draft; Esc goes
- *   back to the draft.
+ * - **History and draft** (R8.3, R8.4; plan phase 8), kept on the device by `history.ts`: Up and Down
+ *   walk the lines sent, ending at the draft; Esc goes back to the draft. The draft is saved as it
+ *   changes (debounced, and at once when the page goes away) and is in the box when the tab opens again.
+ *   Storage that fails says so once ("This browser is not keeping your typing history").
+ * - **What stays in the terminal** (R10.1, R10.2): `/` or `@` as the box's first character shows one
+ *   line saying their menus open in the terminal, with Open terminal; a bare command that opens a menu
+ *   (`CLAUDE_MENU_COMMANDS`) is not sent, and the notice offers Open terminal. With arguments it is sent.
  *
  * Text is 16 px: Safari zooms the page into a smaller box. `enterkeyhint="send"` labels the phone's
  * return key.
  */
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react';
-import { STOP_WATCH_MS, cleanLine, lineIsPasted } from '@cluesmith/codev-types';
+import { STOP_WATCH_MS, cleanLine, lineIsPasted, menuCommand } from '@cluesmith/codev-types';
+import type { TypingHistory } from './history.js';
 import { InputNotice } from './InputNotice.js';
 import { boxKeyAction, caretLines } from './keys.js';
 import type { HandBack, LineChannel, LineChannelSnapshot } from './lineChannel.js';
@@ -43,9 +49,28 @@ import { SendButton, StopButton } from './StopButton.js';
 /** The rows the box grows to before it scrolls (R8.1). */
 export const BOX_MAX_ROWS = 6;
 
-/** What the view's list asks of the box: Press Enter for a line Claude Code has not taken (R8.11). */
+/** How long the box's text must stand still before it is saved as the draft (R8.3). */
+export const DRAFT_SAVE_MS = 400;
+
+/** R8.3: what the box says, once, when storage fails. */
+export const NOT_KEEPING_TEXT = 'This browser is not keeping your typing history.';
+
+/** R10.1: the line under `/` or `@` as the box's first character. */
+export const MENU_HINT_TEXT = 'Menus for / and @ open in the terminal. A command or path typed in full works here.';
+
+/** R10.2: a bare command that opens a menu is not sent. */
+const MENU_NOTICE: BoxNotice = { text: 'This opens a menu in the terminal.', openTerminal: true };
+
+/** Which typing history a clear action empties (R8.4): this tab's, or every tab's on this device. */
+export type ClearScope = 'tab' | 'all';
+
+/**
+ * What the view asks of the box: Press Enter for a line Claude Code has not taken (R8.11), and the
+ * menu's clear actions (R8.4), which also empty the box's draft and history walk.
+ */
 export interface InputBoxHandle {
   pressEnter(): void;
+  clearTyping(scope: ClearScope): void;
 }
 
 export interface InputBoxProps {
@@ -60,6 +85,8 @@ export interface InputBoxProps {
   /** The keys of lines the record has shown: a notice about them goes (detail 1). */
   seen: ReadonlySet<number>;
   openTerminal(): void;
+  /** This tab's history and draft (R8.3). */
+  history: TypingHistory;
   ref?: Ref<InputBoxHandle>;
 }
 
@@ -68,9 +95,12 @@ interface ShownNotice extends BoxNotice {
   unknownKeys: number[];
 }
 
-export function InputBox({ channel, lines, working, shown, onSent, seen, openTerminal, ref }: InputBoxProps) {
-  const [value, setValueState] = useState('');
+export function InputBox({ channel, lines, working, shown, onSent, seen, openTerminal, history, ref }: InputBoxProps) {
+  // The tab's draft, when it is opened again (R8.3).
+  const [value, setValueState] = useState(() => history.draft());
   const [notice, setNotice] = useState<ShownNotice | null>(null);
+  /** Storage failed: the box works from memory, and says so (once: `TypingHistory` tells it once). */
+  const [notKeeping, setNotKeeping] = useState(false);
   const [stopping, setStopping] = useState(false);
   /** Clear it or Press Enter is in flight: the notice's buttons take no press. */
   const [pressing, setPressing] = useState(false);
@@ -79,11 +109,14 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
   const live = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
   // Read by handlers and effects between renders.
-  const valueNow = useRef('');
-  const history = useRef<string[]>([]);
-  /** The history entry in the box, or null for the draft. */
+  const valueNow = useRef(value);
+  /** The entries being walked, read when the walk began (two windows may add to them meanwhile). */
+  const walked = useRef<string[]>([]);
+  /** The entry of `walked` in the box, or null for the draft. */
   const walk = useRef<number | null>(null);
+  /** The draft, while an entry of the history is in the box. */
   const draft = useRef('');
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handled = useRef(new Set<number>());
 
   const setValue = useCallback((next: string) => {
@@ -91,9 +124,36 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
     setValueState(next);
   }, []);
 
+  /** A line into the history: kept on the device unless R8.4 forbids it, walked in memory either way. */
   const remember = useCallback((text: string) => {
-    if (history.current.at(-1) !== text) history.current.push(text);
-  }, []);
+    if (history.add(text) && live.current) setNotKeeping(true);
+  }, [history]);
+
+  useEffect(() => history.attach(), [history]);
+
+  /** Save the draft now: the box's text, or the draft set aside while walking the history. */
+  const saveDraft = useCallback(() => {
+    if (draftTimer.current !== null) clearTimeout(draftTimer.current);
+    draftTimer.current = null;
+    const text = walk.current === null ? valueNow.current : draft.current;
+    if (history.saveDraft(text) && live.current) setNotKeeping(true);
+  }, [history]);
+
+  // Saved as it changes (debounced), and at once when the page goes away or the box does.
+  useEffect(() => {
+    if (draftTimer.current !== null) clearTimeout(draftTimer.current);
+    draftTimer.current = setTimeout(saveDraft, DRAFT_SAVE_MS);
+  }, [value, saveDraft]);
+  useEffect(() => {
+    const flush = () => {
+      if (draftTimer.current !== null) saveDraft();
+    };
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [saveDraft]);
 
   useEffect(() => {
     live.current = true;
@@ -160,7 +220,18 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
     });
   }, [channel, pressing, show]);
 
-  useImperativeHandle(ref, () => ({ pressEnter: () => pressFromNotice('enter') }), [pressFromNotice]);
+  const clearTyping = useCallback((scope: ClearScope) => {
+    if (scope === 'all') history.clearAllTabs();
+    else history.clear();
+    walk.current = null;
+    walked.current = [];
+    draft.current = '';
+    if (draftTimer.current !== null) clearTimeout(draftTimer.current);
+    draftTimer.current = null;
+    setValue('');
+  }, [history, setValue]);
+
+  useImperativeHandle(ref, () => ({ pressEnter: () => pressFromNotice('enter'), clearTyping }), [pressFromNotice, clearTyping]);
 
   // Grow to six rows, then scroll.
   useLayoutEffect(() => {
@@ -236,42 +307,50 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
   const send = useCallback(() => {
     const text = valueNow.current;
     if (text.trim() === '') return;
+    // R10.2: the menu would open in the terminal, where the page cannot see it. The text stays.
+    if (menuCommand(text) !== null) {
+      show(MENU_NOTICE);
+      return;
+    }
     const result = channel.send(text);
     if (!result.sent) {
       show(refusedNotice(result.reason));
       return;
     }
     onSent(result.key);
-    remember(text);
     walk.current = null;
     draft.current = '';
     setValue('');
     setNotice(null);
-  }, [channel, onSent, remember, setValue, show]);
+    remember(text);
+    saveDraft();
+  }, [channel, onSent, remember, saveDraft, setValue, show]);
 
   const walkHistory = useCallback((step: -1 | 1): boolean => {
-    const entries = history.current;
     if (step === -1) {
-      if (entries.length === 0 || walk.current === 0) return false;
+      if (walk.current === 0) return false;
       if (walk.current === null) {
+        const entries = history.entries();
+        if (entries.length === 0) return false;
+        walked.current = entries;
         draft.current = valueNow.current;
         walk.current = entries.length - 1;
       } else {
         walk.current -= 1;
       }
-      setValue(entries[walk.current]!);
+      setValue(walked.current[walk.current]!);
       return true;
     }
     if (walk.current === null) return false;
     walk.current += 1;
-    if (walk.current >= entries.length) {
+    if (walk.current >= walked.current.length) {
       walk.current = null;
       setValue(draft.current);
     } else {
-      setValue(entries[walk.current]!);
+      setValue(walked.current[walk.current]!);
     }
     return true;
-  }, [setValue]);
+  }, [history, setValue]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const element = event.currentTarget;
@@ -325,6 +404,7 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
     return cleaned !== null && lineIsPasted(cleaned.text);
   }, [value]);
   const empty = value.trim() === '';
+  const menuHint = value.startsWith('/') || value.startsWith('@');
 
   return (
     <div className="cv-input">
@@ -336,6 +416,18 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
           pressing={pressing}
           dismiss={() => setNotice(null)}
         />
+      )}
+      {notKeeping && (
+        <p className="cv-input-note cv-input-note-with-action" role="status">
+          <span>{NOT_KEEPING_TEXT}</span>
+          <button type="button" className="cv-control" aria-label="Dismiss" onClick={() => setNotKeeping(false)}>×</button>
+        </p>
+      )}
+      {menuHint && (
+        <p className="cv-input-note cv-input-note-with-action cv-input-hint">
+          <span>{MENU_HINT_TEXT}</span>
+          <button type="button" className="cv-control" onClick={openTerminal}>Open terminal</button>
+        </p>
       )}
       {pasted && <p className="cv-input-note">Reaches Claude Code as pasted text</p>}
       <div className="cv-input-row">
