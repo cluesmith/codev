@@ -222,7 +222,7 @@ describe('POSIX golden: handshake bytes unchanged', () => {
     });
     cleanups.push(() => socket.destroy());
     expect(Object.keys(welcome).sort()).toEqual(
-      ['alwaysSendsReplay', 'args', 'cols', 'command', 'lastDataAt', 'pid', 'rows', 'startTime', 'version'].sort(),
+      ['alwaysSendsReplay', 'args', 'cols', 'command', 'lastDataAt', 'pid', 'reportsGaps', 'rows', 'startTime', 'version'].sort(),
     );
   });
 

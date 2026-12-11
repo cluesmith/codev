@@ -14,7 +14,8 @@
  *
  * The fix: when delivery meets a hold that cannot clear by itself, on a session Tower adopted from
  * the replay whose screen the gate has read no composer on since (Issue #2199: output alone does
- * not count), Tower changes the terminal's size by one row and back (once per attach), then reads
+ * not count), Tower changes the terminal's size by one row and back (at most twice per attach,
+ * Issue #2234), then reads
  * the screen again. These tests run the real pieces: a real session
  * process on a real PTY, a stand-in full-screen app, Tower's adopt path, the real render gate and
  * the real delivery pass. The session process keeps a 200-line replay instead of 10,000 so a few
