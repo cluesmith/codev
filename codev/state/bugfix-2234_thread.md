@@ -166,3 +166,13 @@ CMAP round 3, on the old-shellper part:
   probes). The runs on earlier heads were cancelled as each merge moved the head.
 - CMAP round 4, codex on that head: **APPROVE**, key issues none. Final: claude APPROVE, codex
   APPROVE.
+
+## 2026-12-11 approved, merging
+
+The owner approved PR #2235 through the Attention tab (RULED main-245, 23:37 UTC: approve and
+merge), relayed by the architect. I ran `porch approve bugfix-2234 pr
+--a-human-explicitly-approved-this`, and porch completed the protocol. Merging with a merge
+commit, bound to the head porch names, after `codev check pr` reports CLEAR.
+
+Left for after the merge, not in this PR: #2236 (the browser WebSocket's silent drop past
+1 MiB). Agents running now keep their old shellper until their session is restarted.
