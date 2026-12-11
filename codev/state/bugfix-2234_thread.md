@@ -115,3 +115,32 @@ suites, 989 passed; sdk hold-verdict, 27 passed.
 - **codex, round 2 on the new head: REQUEST_CHANGES**, only for the Windows run link ("no
   substantive correctness, security, or regression-test defect"). The first Windows run was on
   the head before the EXIT fix, so it was cancelled and re-dispatched on the final head.
+
+## 2026-12-11 old shellpers (architect's choice B)
+
+The architect asked what a session started before the fix gets under the new Tower. The answer
+was: only the two asks after a Tower restart. A cut in the middle of a session (a reply
+streaming over an input box the gate had read) got no ask, because the arm was spent and an old
+shellper sends no GAP. That is most likely the repeated pattern on the issue: many holds a day,
+each clearing at the next full redraw. They chose B: re-arm for old shellpers.
+
+- New shellpers say `reportsGaps: true` on WELCOME. `ShellperClient.reportsGaps` reads it, and
+  it is false for an old one.
+- In `nudgeRepaint`, an arm at `composer-shown` on a shellper that does not report gaps re-arms
+  with cause `composer-lost`. The caller asks only for a held message on an unverified screen,
+  so this runs only when a message waits and a composer the gate read is gone.
+- No loop: only `noteComposerShown` (the gate reading a composer) moves the arm back to
+  `composer-shown`, now from `nudged` too. An ask whose own answer is cut leaves the arm at
+  `nudged`, and nothing re-arms it.
+- The ask's log line ends `Why: …` and names the cause: `adopted`, `gap` or `composer-lost`.
+- Tests: two asks per composer read and lost, none per failed ask over five later passes, two
+  more after a new read; none for a shellper that reports gaps; the pattern on the issue
+  delivered with the cause in the log; the flag through the real WELCOME. Six mutations each
+  fail a test. The WELCOME golden key set in `shellper-windows-transport.test.ts` gained
+  `reportsGaps`.
+- Refresh on an old session can be cut as well: same wiggle, same old `broadcast()`, and since
+  #2227 both copies are cleared before the answer. Nothing Tower does can stop an old shellper
+  dropping, so the PR says so, and that restarting the session is the lasting remedy.
+- The browser WebSocket's own silent drop past 1 MiB is filed as #2236, as the architect asked.
+
+The Windows run on `269cd9fa1` passed (before this part). It is re-run on the new head.
