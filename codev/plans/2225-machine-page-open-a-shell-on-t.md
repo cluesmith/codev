@@ -128,7 +128,9 @@ for `listSessions()` (the terminals in Tower's memory). "No change" rows were re
 - `servers/tower-types.ts`: `isMachineManagerSession`, `isMachineShellSession`, beside
   `isWorkspaceSession`.
 - `servers/tower-terminals.ts`: the reconcile passes the Machine Manager only its own rows. A machine
-  shell's row is kept and logged until phase 2 takes it.
+  shell's row is kept and logged until phase 2 takes it. Edited only after main is merged with
+  PR #2222, which rewrites this file's sweeps; the line numbers above are from before it, and the
+  table is checked against the new code then.
 - `servers/machine-manager.ts`: `persistedMachineManagerRows` asks for the type.
 - Tests, below. The six that assert the newest step's number: `spec-2041-migration-v22`,
   `spec-2093-migration-v23`, `issue-2126-migration-v25`, `spec-2104-migration`,
@@ -216,6 +218,8 @@ How each thing happens:
 - **List**: a row whose terminal is in memory and running is `running`. Any other is tried again, at
   most once every 30 seconds, then is `unreachable`. While Tower still holds a lost connection's
   terminal it is not tried: the terminal manager drops that id 30 seconds after, whoever holds it.
+- **Signals**: only by `stopTerminal`, or PR #2222's `signalRecordedProcess` once merged. The module
+  itself signals nothing.
 - **Close**: `stopTerminal`; if its process outlived the kill, an error naming it, and the row stays.
   A row with no terminal in memory is tried once; still not reached, `UNREACHABLE`.
 
@@ -272,9 +276,10 @@ The spec's "What the person sees".
 
 #### Files to Create / Modify
 
-- `apps/web/src/pane/MachinePane.tsx` (new): the pane's root, now what `mount` renders. The strip
-  (`role="tablist"`, arrow keys, Home and End, as the page's right-hand tabs), **+ Shell**, the chosen
-  terminal. The region's name becomes "Machine Manager and shells".
+- `apps/web/src/pane/MachinePane.tsx` (new): the pane's root, now what `mount` renders. With no shell:
+  the Machine Manager as today, with **+ Shell** in its line, fitted without making the line taller or
+  wrapping it at 390 px. With one or more: the strip (`role="tablist"`, arrow keys, Home and End, as the
+  page's right-hand tabs), **+ Shell**, the chosen terminal.
 - `apps/web/src/pane/MachineShellView.tsx` (new): a shell's line, its Close question, its terminal.
 - `apps/web/src/pane/machineShellsStore.ts` (new): the list; reads on mounting, every 5 seconds while the
   page is visible, after an action; one read at a time; keeps the last list on a failure.
@@ -282,13 +287,12 @@ The spec's "What the person sees".
   changes. A pure function, so every case is a unit test. Remembered in the browser as
   `codev-tower-terminal`.
 - `apps/web/src/pane/MachineManagerPane.tsx`: its header and terminal, no longer the region itself;
-  a function for its state in a word or two. `paneApi.tsx`: mounts the root. `pane.css`: the strip;
+  a function for its state in a word or two. `paneApi.tsx`: mounts the root, and tells the page
+  whether there is a machine shell (a callback given to `mount`). `pane.css`: the strip;
   **+ Shell** takes the declarations of `.work-btn` (`packages/workspace-views/src/styles.css:87`), which
   this bundle already carries, so it uses the class itself.
-- `packages/codev/templates/tower.html`: the phone switch's button reads "Manager and shells"; the divider's
-  accessible name.
-- Tests that press that button by its old name: `__tests__/e2e/spec-2041-two-pane.test.ts`,
-  `spec-2041-machine-tab.test.ts`, `spec-2104-first-run-pane.test.ts`, and any other the search finds.
+- `packages/codev/templates/tower.html`: the phone switch's button reads "Manager and shells" while there is
+  a machine shell, "Machine Manager" otherwise. No existing test that presses it changes.
 
 Only the chosen terminal is mounted, so an unchosen one is a window that has left, which the size rule
 (Spec 2202, now on main) already handles.
@@ -306,11 +310,13 @@ Only the chosen terminal is mounted, so an unchosen one is a window that has lef
 
 #### Test Plan
 
-- `apps/web/__tests__/MachinePane.test.tsx`: the strip's order and marks; opening, chosen and focused;
+- `apps/web/__tests__/MachinePane.test.tsx`: no shell, no strip, one button; the strip with the first
+  shell, gone with the last, closed or ended, here or elsewhere; what `mount`'s callback is told; the
+  strip's order and marks; opening, chosen and focused;
   opening refused; Close asks, Cancel, Escape and blur put it back, Close closes and chooses the left
   entry; closing refused; a shell that goes while chosen says so until another entry is chosen; an
-  unreachable shell; the Machine Manager off or failed; URLs relative under a prefix; the accessible
-  name and title of **+ Shell**; keyboard use of the strip.
+  unreachable shell; the Machine Manager off or failed; URLs relative under a prefix; **+ Shell**'s
+  accessible name, its title and no `aria-label`; keyboard use of the strip.
 - `apps/web/__tests__/machineShellsStore.test.ts`: the reading rules; `STARTING_UP`; a late answer.
 - `apps/web/__tests__/paneChoice.test.ts`: remembered, gone before the first read, gone later, closed here.
 - `apps/web/__tests__/MachineManagerPane.test.tsx`: still passes, changed only where the region moved.
@@ -344,7 +350,7 @@ The issue's "done when", done by a browser, and written down.
 
 - [ ] The suite, passing locally and in dashboard-e2e.yml on the branch
 - [ ] The Windows workflow on the branch (`suites=true`)
-- [ ] Screenshots at 390 × 844 and at desktop width
+- [ ] Screenshots at 390 × 844 and at desktop width: no shells, and two
 
 #### Acceptance Criteria
 
@@ -356,6 +362,8 @@ At 390 × 844 and at 1280 × 800, in one run of the suite each:
 
 | Success criterion | Test |
 |---|---|
+| No shells: no strip, only + Shell added | Playwright: every visible element's box with + Shell and with it hidden are equal; the pane's buttons are exactly today's and it |
+| The strip and the phone's button name come with the first shell and go with the last | Playwright |
 | + Shell, `pwd` is the home directory | Playwright |
 | Second shell; reload; both listed with their screens | Playwright |
 | Tower restart; both running, same ids, screens | Playwright; e2e for the processes |
@@ -388,7 +396,7 @@ left from this worktree is ended once and named in the thread.
 | A row is deleted for a shell that still runs | Medium | High: the person loses it | Only `session-exit`, a process provably gone, or a refused identity deletes one; a test per case |
 | A reader missed | Low | High | The table above; the e2e restarts Tower and the Machine Manager with shells open |
 | The step number clashes | High | Low | Settled at the last merge of main; the number is in three places (the step, the constant, the tests) |
-| Phase checks run the two unit tests main's hazards name (issue #2221) | High until PR #2222 merges | Low: they can fail | Told to the architect before phase 1; main is merged when it lands |
+| PR #2222 rewrites the reconcile this edits, and the unit tests it fixes run in the phase checks | High | Medium | Its merge comes first: before that file is edited, and before phase 1 is marked done |
 | Five shells and + Shell don't fit 360 px | Low | Low | The strip scrolls inside itself; tested |
 | Playwright can't run here | Low | Medium | It runs in dashboard-e2e.yml on the branch |
 

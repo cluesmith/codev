@@ -35,3 +35,14 @@ own lookup both take every row with no workspace as the Machine Manager's. Start
 shell as the Machine Manager.
 
 Holding for the architect's word before the plan's review round.
+
+## The architect's word on the plan: go on (2026-12-11)
+
+Changes: "+ Shell" has no `aria-label`; with no machine shell there is no strip, only "+ Shell" in the
+Machine Manager's line, and the phone's button keeps its name; `signalRecordedProcess` (PR #2222) is
+the only way a shell's process may be signalled; main is merged with that PR before
+`tower-terminals.ts` is touched and before phase 1 is marked done.
+
+One case that left open: the last shell ends by itself while chosen. With no strip there is nothing to
+choose, so the Machine Manager is shown at once, with "Shell 1 has ended." until the person clicks or
+types in the pane.

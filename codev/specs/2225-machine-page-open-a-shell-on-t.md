@@ -39,19 +39,25 @@ they don't mean and open a shell there. On a machine with no workspace they can'
 
 ### What the person sees
 
-**The strip.** Across the top of the left pane: **Machine Manager**, then each machine shell by
-name, then the control that opens one. Choosing an entry shows its terminal below. The entries
+**With no machine shell**, the left pane is as it is today plus one control, **+ Shell**, in the line
+that says the Machine Manager's state. The line is no taller and the terminal no smaller. The
+phone's button keeps its name, **Machine Manager**.
+
+**The strip** appears with the first shell and goes when the last one ends. Across the top of the
+left pane: **Machine Manager**, then each machine shell by name, then **+ Shell**, which has moved
+here from the Machine Manager's line. Choosing an entry shows its terminal below. The entries
 scroll sideways when they don't fit; the control always stays visible. A long name is cut
 with an ellipsis. While a shell is chosen and the Machine Manager is not running, its entry says its
 state in the words its own line begins with (Starting, Not ready, Not started, Stopped, Off, Failed).
 
 **+ Shell** opens a shell, chooses it and puts the cursor in it. It has the wording and look of the
-control a workspace's dashboard has for the same act, and its title and accessible name are "Open a
-shell on this machine". It is off while a shell is being opened. If that fails, a line under the
-strip says why, and nothing is listed.
+control a workspace's dashboard has for the same act. Its title is "Open a shell on this machine"; it
+has no `aria-label`, so its accessible name is what is seen. It is off while a shell is being opened.
+If that fails, a line under the strip (or under the Machine Manager's line, with no strip) says why, and
+nothing is listed.
 
 **Under the strip**, one line about the chosen terminal. The Machine Manager's is today's, unchanged.
-A machine shell's:
+A machine shell's, whose strip is by definition there:
 
 | The shell is | Its line and control | Below it |
 |---|---|---|
@@ -66,11 +72,13 @@ shell stays listed.
 
 **A shell that has ended goes from the list by itself**, at the next read, on every device. A page
 that had it chosen says "Shell 1 has ended." until the person chooses another entry or opens a
-shell; that line is the page's own, and a reload forgets it.
+shell; that line is the page's own, and a reload forgets it. If it was the last shell, the strip has
+gone and only the Machine Manager is left to choose: it is shown at once, with "Shell 1 has ended."
+under its line until the person clicks or types in the pane. Without it, a shell that exits at once
+(a broken startup file) would look as if + Shell had done nothing.
 
-**Phone width** (below 768 px): the same, inside the half that shows the Machine Manager. That half's
-button is renamed from "Machine Manager" to **Manager and shells**, so a person can tell where + Shell
-is. The terminal there has the on-screen keys (Esc, Tab, Ctrl) every terminal has on a phone.
+**Phone width** (below 768 px): the same, inside the half that shows the Machine Manager. While there
+is a machine shell that half's button is named **Manager and shells**. The terminal there has the on-screen keys (Esc, Tab, Ctrl) every terminal has on a phone.
 
 **Remembered.** The chosen entry is remembered per browser and chosen again after a reload. If it is
 no longer listed by then, the Machine Manager is chosen. Only the chosen terminal is connected, so one that
@@ -165,7 +173,7 @@ a terminal's connection says it is gone. So a second device shows a new shell wi
 | Its record can't be saved | As above; what was started is ended. |
 | Close can't end its process | The reason; the shell stays listed. |
 | Already closed on another device | It goes from the list, as one that has ended. No error. |
-| Tower is stopped or restarting | The strip keeps the last list with "Could not read the shells: " and the reason; the terminal shows it is reconnecting, as it does today. Both recover by themselves. |
+| Tower is stopped or restarting | The page keeps the last list. With a strip, or when the list has never been read, it says "Could not read the shells: " and the reason; known to have no shell, it says nothing more than today. The terminal shows it is reconnecting, as it does today. Both recover by themselves. |
 | Tower is starting and has not reconnected its terminals yet | `STARTING_UP`: the page keeps the last list and reads again. Never taken for ended by mistake. |
 | The shell exits while Tower is stopped | It is gone from the list once Tower is back. |
 | Tower dies between starting a shell and recording it | It is a session process with no record, which Tower's existing startup sweep deals with. |
@@ -255,11 +263,17 @@ that is. The same line fixes both shells, and is in this work.
    changed this: an ended shell has no screen or exit code worth listing, and a row of them to remove
    one by one is clutter.
 5. **+ Shell, not New shell.** The architect changed this too, so that the two pages read alike.
+6. **No strip until there is a shell.** The issue says "a strip naming what is there". The architect
+   changed this: with no shell it would name one thing and tell the person nothing.
 
 ## Success Criteria
 
-In a browser on a scratch Tower, at 390 × 844 and at desktop width, with screenshots:
+In a browser on a scratch Tower, at 390 × 844 and at desktop width, with screenshots of no shells and
+of two:
 
+- [ ] With no shell there is no strip, the phone's button is "Machine Manager", and nothing but
+      + Shell was added: every other part of the page is where it would be without it, at the same size.
+- [ ] The strip and "Manager and shells" appear with the first shell and go with the last.
 - [ ] + Shell opens a terminal; `pwd` prints the home directory.
 - [ ] + Shell again opens Shell 2; after a reload both are listed and each shows its screen.
 - [ ] After a Tower restart both are running, with the same ids and their screens.
