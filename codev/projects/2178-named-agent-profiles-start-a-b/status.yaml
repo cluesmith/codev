@@ -1,7 +1,7 @@
 id: '2178'
 title: named-agent-profiles-start-a-b
 protocol: spir
-phase: verify
+phase: verified
 plan_phases:
   - id: launch_profiles
     title: Profiles in config, the launch resolver, and afx profiles
@@ -52,7 +52,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T07:15:31.804Z'
-updated_at: '2026-12-11T12:37:35.884Z'
+updated_at: '2026-12-11T12:42:36.468Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T14:05:33.238Z'
@@ -87,3 +87,5 @@ pr_history:
     branch: builder/spir-2178
     created_at: '2026-12-11T05:54:47.636Z'
 pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested
