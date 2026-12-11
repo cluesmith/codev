@@ -1365,3 +1365,13 @@ it alone imports are a lazy chunk. The setting client, the per-tab mode store, t
 switch load eagerly (checked against AgentPane.tsx's and App.tsx's imports). The PR body is corrected.
 arch.md made the same claim: corrected in the worktree, uncommitted, so the head stays 8c95b9d57. The PR
 stays at its gate until the owner's look (main-199).
+
+## 2026-12-10 14:25 UTC: staging, on the owner's word (main-199: staging)
+
+The scratch Tower on 4871, and only it, is connected to the cloud's staging site by the short-code flow,
+under `env -i` with the scratch HOME, CODEV_AGENT_FARM_DIR and SHELLPER_SOCKET_DIR, `--service` set to
+staging, `-p 4871`, and stdin from /dev/null, so the command can ask nothing: every question keeps its
+refusing default, with no peer switch and no grants. The first code lapsed unapproved and registered
+nothing; the owner approved the second at 20:50 UTC, and `afx tower status -p 4871` shows it connected.
+Next, on the architect's word: `afx tower disconnect -p 4871`, then stop the scratch Tower. Its row on
+staging is removed by the owner or the cloud's architect.
