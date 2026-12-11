@@ -315,7 +315,7 @@ export async function status(
   console.log('');
   console.log(header(`PROJECT: ${state.id} - ${state.title}`));
   console.log(`  PROTOCOL: ${state.protocol}`);
-  console.log(`  PHASE: ${state.phase} (${phaseConfig?.name || 'unknown'})`);
+  console.log(`  PHASE: ${state.phase} (${phaseConfig?.name || (isTerminalPhase(state.phase) ? 'complete' : 'unknown')})`);
   const verify = verifyLine(state, protocol);
   if (verify !== null) console.log(`  verify: ${verify}`);
   const stepReview = planStepReviewShape(workspaceRoot, state, protocol);
@@ -392,7 +392,9 @@ export async function status(
     }
   }
 
-  {
+  // A finished file can still carry an unsettled plan phase (older records); there is no phase
+  // to complete, so no CURRENT line and no banner naming porch done (#2206).
+  if (!isTerminalPhase(state.phase)) {
     const currentPlanPhase = getCurrentPlanPhase(state.plan_phases);
     if (currentPlanPhase) {
       console.log('');
@@ -1423,6 +1425,12 @@ export async function init(
 function getInstructions(state: ProjectState, protocol: Protocol): string {
   const phase = state.phase;
 
+  if (isTerminalPhase(phase)) {
+    return `  The ${state.protocol} protocol is complete: no phase work is left.\n\n` +
+      `  For the record of how it ended, run: porch next ${state.id}\n` +
+      `  (while its PR is open, that is also where the merge task comes from)`;
+  }
+
   if (isPhased(protocol, phase) && state.plan_phases.length > 0) {
     const current = getCurrentPlanPhase(state.plan_phases);
     if (current) {
@@ -1435,6 +1443,11 @@ function getInstructions(state: ProjectState, protocol: Protocol): string {
 }
 
 function getNextAction(state: ProjectState, protocol: Protocol, prRead: StatusPrRead): string {
+  if (isTerminalPhase(state.phase)) {
+    return `Nothing is left to do in the protocol. Run: porch next ${state.id} for how it ended ` +
+      `(or the merge task, while its PR is open).`;
+  }
+
   const checks = getPhaseChecks(protocol, state.phase);
 
   const { read } = prRead;
