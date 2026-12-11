@@ -51,7 +51,7 @@ import {
 } from '../utils/architect-name.js';
 import { RetiredHarnessError } from '../utils/harness.js';
 import type { IdentifiedHarness } from '../utils/config.js';
-import { LaunchHarnessGoneError, type ChosenLaunch } from '../utils/launch-profiles.js';
+import { heldBeforeFirstStart, LaunchHarnessGoneError, type ChosenLaunch } from '../utils/launch-profiles.js';
 import {
   architectLaunchFor,
   ArchitectLaunchRefusedError,
@@ -549,10 +549,41 @@ function isLaunchRefusal(err: unknown): err is Error {
 type ArchitectsSignIn =
   /** Held back: their harness reports signed out. */
   | { held: HeldStart[] }
+  /** Not held and not started: what was chosen for `main` could not be recorded. */
+  | { refused: string }
   /** Started without a check: their command names no harness Codev knows. */
   | { notChecked: SignInNotChecked[] }
   /** Started: signed in, not known, or no gate. */
   | null;
+
+/**
+ * Spec 2178 (R2, R5): write what was chosen for architect `name` (`--profile`, `--cmd`) to its row
+ * as its start is held for sign-in. The hold itself is in Tower's memory, so without this a Tower
+ * restart or an ordinary start would run the earlier record, and an edit of the profile meanwhile
+ * would run something nobody chose or approved.
+ *
+ * The row has no terminal, and keeps its conversation only when the chosen launch can resume it: one
+ * of another harness, or one that is gone, is cleared in this same write. Returns the refusal when
+ * the row cannot be written; the start is then not held, so a choice is never dropped quietly.
+ */
+function recordHeldChoice(workspacePath: string, resolvedPath: string, name: string, launch: ArchitectLaunch): string | null {
+  try {
+    const row = getArchitectByName(resolvedPath, name);
+    const keepsConversation = row?.sessionId !== undefined && !launch.freshConversation
+      && siblingRegistrationIsLive(workspacePath, row.sessionId, { launch: launch.spec });
+    setArchitectByName(resolvedPath, name, {
+      name,
+      cmd: launch.argv.join(' '),
+      startedAt: row?.startedAt ?? new Date().toISOString(),
+      ...(keepsConversation ? { sessionId: row.sessionId } : {}),
+      ...(launch.store ? { launch: launch.store } : {}),
+    });
+    return null;
+  } catch (err) {
+    return `Architect '${name}' was not started: ${launch.spec.record.harness} is not signed in, and the launch chosen for it `
+      + `could not be recorded (${(err as Error).message}). Nothing is waiting to start; sign in, then start it again.`;
+  }
+}
 
 /**
  * Spec 2104 S1 (#2102): hold the workspace's architects (`main` and its persisted siblings) back
@@ -560,12 +591,15 @@ type ArchitectsSignIn =
  * architect whose command names no harness Codev knows is not held: its start goes ahead with a
  * not-checked note for `main` (each sibling gets its own as it starts). Null when they may start,
  * which also forgets an earlier hold or note of them.
+ *
+ * Spec 2178: `chosen` is whether `mainLaunch` was chosen for this start; a hold then records it on
+ * `main`'s row first, and the released launch, like any other, starts what that row records.
  */
 async function checkArchitectsSignIn(
   workspacePath: string,
   resolvedPath: string,
   mainLaunch: ArchitectLaunch,
-  choice: ChosenLaunch | undefined,
+  chosen: boolean,
 ): Promise<ArchitectsSignIn> {
   const gate = signInGate();
   if (!gate) return null;
@@ -588,6 +622,10 @@ async function checkArchitectsSignIn(
     gate.release(key);
     return null;
   }
+  if (chosen) {
+    const refused = recordHeldChoice(workspacePath, resolvedPath, DEFAULT_ARCHITECT_NAME, mainLaunch);
+    if (refused !== null) return { refused };
+  }
   const agents = [DEFAULT_ARCHITECT_NAME];
   try {
     for (const a of getArchitects(resolvedPath)) if (a.name !== DEFAULT_ARCHITECT_NAME) agents.push(a.name);
@@ -600,9 +638,9 @@ async function checkArchitectsSignIn(
       harness,
       agents,
       workspacePath: resolvedPath,
-      // Spec 2178: a start released after sign-in runs what was chosen for main, checked again.
+      // Spec 2178: it starts what main's row records by then, checked again (R4).
       start: async () => {
-        const result = await launchInstance(workspacePath, choice ? { mainLaunch: choice } : {});
+        const result = await launchInstance(workspacePath);
         if (!result.success) _deps?.log('ERROR', `Starting the held architects of ${workspacePath} failed: ${result.error}`);
       },
     }),
@@ -744,8 +782,17 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
       }
 
       // Spec 2104 S1 (#2102): not started while their harness reports signed out.
-      const signIn = await checkArchitectsSignIn(workspacePath, resolvedPath, mainLaunch, opts.mainLaunch);
-      if (signIn && 'held' in signIn) return { success: true, adopted, workspacePath: resolvedPath, held: signIn.held };
+      const signIn = await checkArchitectsSignIn(workspacePath, resolvedPath, mainLaunch, opts.mainLaunch !== undefined);
+      if (signIn && 'refused' in signIn) {
+        _deps.log('ERROR', signIn.refused);
+        return { success: false, error: signIn.refused, adopted };
+      }
+      if (signIn && 'held' in signIn) {
+        // Spec 2178 (R5): a choice on another harness gave up the conversation as it was recorded.
+        const fresh = mainLaunch.freshConversation;
+        if (fresh) _deps.log('INFO', fresh);
+        return { success: true, adopted, workspacePath: resolvedPath, held: signIn.held, ...(fresh ? { launchNotices: [fresh] } : {}) };
+      }
       if (signIn) signInNotChecked.push(...signIn.notChecked);
 
       const manager = _deps.getTerminalManager();
@@ -1120,6 +1167,8 @@ function persistedSiblingIsLive(workspacePath: string, resolvedPath: string, sib
   // its real reason instead of being misattributed to the generic
   // "no resumable session" line below.
   const log = _deps!.log;
+  // Spec 2178: one that has never run has neither of #1150's signs, and is not dead.
+  if (heldBeforeFirstStart(sibling)) return true;
   if (sibling.launch === undefined) {
     return siblingRegistrationIsLive(workspacePath, sibling.sessionId ?? null, { log });
   }
@@ -1358,7 +1407,7 @@ export interface AddArchitectResult {
  *
  * `choice` (Spec 2178 R2, `afx workspace add-architect --profile`/`--cmd`) is what to start it on;
  * without one it runs its row's record, else the workspace default. A choice is checked (R3, R4)
- * before any terminal, row or hold, and a start held for sign-in keeps it.
+ * before any terminal, row or hold, and a start held for sign-in records it on the architect's row.
  */
 export async function addArchitect(
   workspacePath: string,
@@ -1459,19 +1508,28 @@ export async function addArchitect(
         words: signInNotCheckedWords(identified.command, ARCHITECT_HARNESS_SETTING),
       });
     } else if ((await gate.mayStart(harness, `architect '${name}' of ${workspacePath}`)) === 'no') {
-      const chosen = name;
+      const heldName = name;
+      if (choice) {
+        const refused = recordHeldChoice(workspacePath, resolvedPath, heldName, launch);
+        if (refused !== null) {
+          _deps.log('ERROR', refused);
+          return { success: false, error: refused };
+        }
+      }
       const [held] = gate.holdBack({
         key,
         harness,
-        agents: [chosen],
+        agents: [heldName],
         workspacePath: resolvedPath,
-        // Spec 2178: a start released after sign-in runs what was chosen for it, checked again.
+        // Spec 2178: it starts what its row records by then, checked again (R4).
         start: async () => {
-          const result = await addArchitect(workspacePath, chosen, choice);
-          if (!result.success) _deps?.log('ERROR', `Starting held architect '${chosen}' of ${workspacePath} failed: ${result.error}`);
+          const result = await addArchitect(workspacePath, heldName);
+          if (!result.success) _deps?.log('ERROR', `Starting held architect '${heldName}' of ${workspacePath} failed: ${result.error}`);
         },
       });
-      return { success: true, name, held };
+      // Spec 2178 (R5): a choice on another harness gave up the conversation as it was recorded.
+      if (launch.freshConversation) _deps.log('INFO', launch.freshConversation);
+      return { success: true, name, held, ...(launch.freshConversation ? { launchNotice: launch.freshConversation } : {}) };
     } else {
       gate.release(key);
     }
@@ -1785,7 +1843,14 @@ export async function removeArchitect(
     _deps.log('INFO', `Architect '${name}' of ${workspacePath}: its start, held for sign-in, is cancelled by its removal`);
   }
   if (!entry || entry.architects.size === 0) {
-    if (releasedHeld) return { success: true };
+    // Spec 2178: one chosen but never started has a row and nothing running, so it goes now.
+    let neverRan = false;
+    try {
+      const row = getArchitectByName(resolvedPath, name);
+      neverRan = row !== null && heldBeforeFirstStart(row);
+    } catch { /* registry unreadable: fall through to not-running */ }
+    if (neverRan) setArchitectByName(resolvedPath, name, null);
+    if (releasedHeld || neverRan) return { success: true };
     return {
       success: false,
       error: `Workspace '${workspacePath}' is not running. Start it with 'afx workspace start' first.`,

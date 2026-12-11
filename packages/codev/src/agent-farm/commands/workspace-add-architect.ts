@@ -83,7 +83,9 @@ export async function workspaceAddArchitect(
   // Spec 2104 (S1): not started because its harness reports signed out; Tower starts it later.
   if (result.held) {
     logger.warn(`Architect '${result.name}' not started: ${result.held.words}.`);
-    logger.info('Tower keeps it waiting while it runs; after a Tower restart, add it again.');
+    // Spec 2178: a chosen launch is on record, so a workspace start finds it; without one, nothing is.
+    logger.info(`Tower keeps it waiting while it runs; after a Tower restart, ${options.launch ? 'run `afx workspace start`' : 'add it again'}.`);
+    if (result.launchNotice) logger.info(result.launchNotice);
     return;
   }
   logger.success(`Started architect '${result.name}' (terminal ${result.terminalId}).`);

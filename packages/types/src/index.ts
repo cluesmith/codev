@@ -218,6 +218,7 @@ export {
   type OverviewPR,
   type OverviewBacklogItem,
   type OverviewRecentlyClosed,
+  type ArchitectNotStarted,
   type OverviewData,
   type IssueIdKind,
   type HeldMessage,

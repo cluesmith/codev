@@ -126,7 +126,7 @@ describe('Spec 2104 F1 — `afx status` names the first-run screen an agent wait
     await status({ json: true });
     const payload = JSON.parse(String(logSpy.mock.calls[0][0]));
     // Spec 2178: each architect also carries its launch fields; these rows have no record.
-    const unrecorded = { profile: null, harness: null, launchUnreadable: null };
+    const unrecorded = { notStarted: null, profile: null, harness: null, launchUnreadable: null };
     expect(payload.architects).toEqual([
       { name: 'main', waiting: SIGN_IN_WORDS, ...unrecorded },
       { name: 'review', waiting: null, ...unrecorded },

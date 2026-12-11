@@ -70,7 +70,9 @@ All workspaces share one Tower on port 4100; there are no per-project port block
 or `shell.architectHarness` names), and is not started while that harness reports signed out: the
 output says `not signed in` with the sign-in command (`claude auth login`, `codex login`), and Tower
 starts it within a minute of the sign-in. While `main` is held, its siblings are held with it. A held start lives in Tower's memory, so after a Tower restart run
-`afx workspace start` again. An architect whose command names no harness Codev knows starts as
+`afx workspace start` again. What it was told to start on (`--profile`, `--cmd`) is recorded at once,
+so that start runs the same command even if the profile was edited meanwhile; until then the architect
+is listed as `held until <harness> is signed in, on profile <name>`. An architect whose command names no harness Codev knows starts as
 before, and the output says its sign-in was not checked and which setting names its harness.
 
 **A copy** (imported with `afx workspace import`, not cut over) is labelled as one, with its cron

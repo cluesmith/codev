@@ -11,7 +11,8 @@
  *   exits 1 with nothing on stdout, so a sign-in or quota check reads it as not checked.
  * - Otherwise it draws the program's empty composer, so the mailbox's render gate sees an empty
  *   prompt (agy's as its screen profile reads it: a palette-12 `>` with the cursor on its row,
- *   between rule lines), and reads its terminal raw, without echo.
+ *   between rule lines; claude's: a `❯` with a dim placeholder, between rule lines), and reads its
+ *   terminal raw, without echo.
  * - Each submitted line (ended by Enter) is appended to `<state dir>/input.jsonl` as
  *   `{ name, architect, text }`, and the composer is drawn again, empty.
  * - A line `/exit-clean` exits 0 and a line `/crash` exits 1, which drive Tower's clean-exit rerun
@@ -57,6 +58,11 @@ function drawComposer() {
       + `${GRAY}? for shortcuts${RESET}`
       + '\x1b[4;3H',
     );
+    return;
+  }
+  if (name === 'claude') {
+    // Rows: 1 banner, 2 rule, 3 composer, 4 rule. The cursor rests on row 3, col 3.
+    process.stdout.write(`\x1b[2J\x1b[H${name} stand-in\r\n${RULE}\r\n❯ \x1b[2mTry "hello"\x1b[22m\r\n${RULE}\x1b[3;3H`);
     return;
   }
   process.stdout.write(`\x1b[2J\x1b[H${name} stand-in\r\n> `);

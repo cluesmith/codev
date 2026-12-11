@@ -93,7 +93,7 @@ function builderRow(id: string, worktreeName: string, record?: LaunchRecord | st
 }
 
 function architectRow(name: string, launch?: LaunchRecord | { unreadable: string }, cmd = 'claude --secret-flag') {
-  return { name, cmd, startedAt: '2026-12-10T10:00:00.000Z', ...(launch ? { launch } : {}) };
+  return { name, cmd, startedAt: '2026-12-10T10:00:00.000Z', terminalId: `term-${name}`, ...(launch ? { launch } : {}) };
 }
 
 function architectTerminal(name: string) {
@@ -270,6 +270,66 @@ describe('afx status: an unrecorded architect the workspace default would not br
     expect(underArchitect('older')).toBe(
       '    ↳ could not tell whether it comes back as it is once it exits: config could not be read (config.json: not JSON)',
     );
+  });
+});
+
+describe('afx status: an architect that has yet to start on its launch (Spec 2178)', () => {
+  const HELD = 'held until codex is signed in, on profile codex-high';
+  const WAITS = 'not started yet, on profile codex-high: run `afx workspace start`';
+  const SIGN_IN = 'not signed in: run codex login on this machine';
+  /** `review`, as a held start leaves its row: a record, and no terminal. */
+  const review = () => ({ ...architectRow('review', CODEX), terminalId: undefined });
+  const main = () => architectRow('main', DEFAULT_CLAUDE);
+
+  function tower(extra: Record<string, unknown>) {
+    mockLoadState.mockReturnValue({ architects: [main(), review()], builders: [], utils: [], annotations: [] });
+    mockGetWorkspaceStatus.mockResolvedValue({ name: 'ws', active: true, terminals: [architectTerminal('main')], ...extra });
+  }
+  const heldForSignIn = [{ agent: 'review', harness: 'codex', since: '2026-12-10T10:00:00.000Z', words: SIGN_IN }];
+  /** The lines of the "Architects not started:" section. */
+  const section = () => {
+    const lines = infoLines();
+    const start = lines.indexOf('Architects not started:');
+    return start < 0 ? [] : lines.slice(start + 1).filter((l) => l.includes('review') || l.includes('not signed in'));
+  };
+
+  it('held: says until when and on what, then how to sign in, once', async () => {
+    tower({ heldForSignIn, architectsNotStarted: [{ name: 'review', words: HELD }] });
+    await status({});
+    expect(section()).toEqual([`  review  ${HELD}`, `    ↳ ${SIGN_IN}`]);
+    expect(infoLines().filter((l) => /\breview\b/.test(l))).toHaveLength(1);
+  });
+
+  it('not held, as after a Tower restart: says the command that starts it', async () => {
+    tower({ heldForSignIn: [], architectsNotStarted: [{ name: 'review', words: WAITS }] });
+    await status({});
+    expect(section()).toEqual([`  review  ${WAITS}`]);
+  });
+
+  it('a held start with nothing recorded keeps its own line', async () => {
+    tower({ heldForSignIn, architectsNotStarted: [] });
+    await status({});
+    expect(section()).toEqual([`  review  ${SIGN_IN}`]);
+  });
+
+  it('with Tower down, the row says it has not started, never a start time', async () => {
+    tower({});
+    mockIsRunning.mockResolvedValue(false);
+    await status({});
+    expect(infoLines()).toContain(`  review: codex-high · codex ${WAITS}`);
+    expect(infoLines()).toContain('  main: default · claude started=2026-12-10T10:00:00.000Z');
+  });
+
+  it.each([
+    ['Tower says', true, { architectsNotStarted: [{ name: 'review', words: HELD }] }, HELD],
+    ['Tower says none waits', true, { architectsNotStarted: [] }, null],
+    ['an older Tower says nothing: the row does', true, {}, WAITS],
+    ['Tower is down: the row does', false, {}, WAITS],
+  ])('--json carries it as `notStarted`, null on one that has started: %s', async (_, running, extra, words) => {
+    tower(extra);
+    mockIsRunning.mockResolvedValue(running);
+    const payload = await runJson();
+    expect(payload.architects.map((a: any) => [a.name, a.notStarted])).toEqual([['main', null], ['review', words]]);
   });
 });
 

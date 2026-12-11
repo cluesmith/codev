@@ -10,6 +10,7 @@
  *     an unrecorded and an unreadable architect say so;
  *   - builder cards: a profile tag after the id, the profile and its harness in its title; an
  *     unrecorded builder says so; a builder an older Tower served carries no tag;
+ *   - an architect that has yet to start: what it waits for in the Work view, and no tab;
  *   - a long profile name clips with an ellipsis (the full name in the title), in a tab and on a
  *     card, and at a normal dashboard width the titles lose no more than the capped tag.
  *
@@ -85,7 +86,7 @@ const BUILDERS = [
   builder('83', {}),
 ];
 
-async function show(page: Page, architects: ReturnType<typeof architect>[], builders: unknown[] = BUILDERS): Promise<void> {
+async function show(page: Page, architects: ReturnType<typeof architect>[], builders: unknown[] = BUILDERS, extra: Record<string, unknown> = {}): Promise<void> {
   const state = JSON.stringify({
     architect: architects[0] ?? null,
     architects,
@@ -106,6 +107,7 @@ async function show(page: Page, architects: ReturnType<typeof architect>[], buil
     mailboxEscalated: false,
     queuedFeedback: {},
     feedbackMode: 'forward',
+    ...extra,
   });
   await page.route('**/api/state', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: state }));
   await page.route('**/api/overview', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: overview }));
@@ -138,6 +140,26 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
     await expect(cardOf(page, '83').locator('.builder-col-id')).toHaveText('#83');
 
     await page.screenshot({ path: screenshotPath('one-architect'), fullPage: true });
+  });
+
+  test('an architect held for sign-in: what it waits for in the Work view, above the builders, and no tab', async ({ page }) => {
+    const words = 'held until codex is signed in, on profile codex-high';
+    await show(
+      page,
+      [architect('main', { profile: 'default', harness: 'claude', launchUnreadable: null })],
+      BUILDERS,
+      { architectsNotStarted: [{ name: 'review', words }] },
+    );
+    const line = page.locator('.architects-not-started li');
+    await expect(line).toHaveText(`review ${words}`);
+    await expect(line).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Architects Not Started' })).toBeVisible();
+    const box = (await line.boundingBox())!;
+    const firstCard = (await page.locator('.builder-row').first().boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(firstCard.y);
+    await expect(page.getByLabel('Architect tabs')).toHaveCount(0);
+
+    await page.screenshot({ path: screenshotPath('architect-held'), fullPage: true });
   });
 
   test('several architects: each tab carries its profile, and both values in its title', async ({ page }) => {

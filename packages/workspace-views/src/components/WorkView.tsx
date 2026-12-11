@@ -83,6 +83,20 @@ export function WorkView({ host, slots = {}, architectCount }: WorkViewProps) {
 
         {slots.tip}
 
+        {/* Spec 2178: architects that have yet to start on their launch, and what each waits for */}
+        {overview?.architectsNotStarted && overview.architectsNotStarted.length > 0 && (
+          <section className="work-section">
+            <h3 className="work-section-title">Architects Not Started</h3>
+            <ul className="architects-not-started">
+              {overview.architectsNotStarted.map(architect => (
+                <li key={architect.name}>
+                  <span className="architects-not-started-name">{architect.name}</span> {architect.words}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {/* Active Builders */}
         <section className="work-section">
           <h3 className="work-section-title">Builders</h3>

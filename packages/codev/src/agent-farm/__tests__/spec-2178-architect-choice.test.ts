@@ -3,7 +3,8 @@
  *
  * `addArchitect` (`afx workspace add-architect --profile`/`--cmd`) and `launchInstance`
  * (`afx workspace start --profile`/`--cmd`) take the choice, check it by R3 and R4 before any
- * terminal, row or hold, and record it with the row. A start held for sign-in keeps the choice; a
+ * terminal, row or hold, and record it with the row. A start held for sign-in records it as it is
+ * held, so a release, an ordinary start and a Tower restart all start that; a
  * choice on another harness than the row last ran starts a fresh conversation and says so; a choice
  * for a running `main` is refused; `main` started from a record that is not the current default
  * says how to switch it.
@@ -31,7 +32,8 @@ vi.mock('../db/index.js', async (importOriginal) => {
 
 const { initSignInGate, shutdownSignInGate, signInGate } = await import('../servers/sign-in-gate.js');
 const { HarnessRefresher } = await import('../servers/machine-status.js');
-const { initInstances, shutdownInstances, launchInstance, addArchitect } = await import('../servers/tower-instances.js');
+const { initInstances, shutdownInstances, launchInstance, addArchitect, removeArchitect } = await import('../servers/tower-instances.js');
+const { architectsNotStarted } = await import('../servers/architects-not-started.js');
 const { getArchitectByName, setArchitectByName } = await import('../state.js');
 const { workspaceKey } = await import('../utils/workspace-path.js');
 const { encodeClaudeProjectDir } = await import('../utils/claude-session-discovery.js');
@@ -275,34 +277,315 @@ describe("R4: each refusal at Tower leaves no architect row, terminal or hold", 
   });
 });
 
-describe('a start held for sign-in keeps its choice', () => {
-  it('add-architect on codex while codex is signed out: held, then started on codex once it signs in', async () => {
-    const signedIn: Partial<Record<MachineHarnessName, boolean>> = { claude: true, codex: false };
+/** Tower goes and comes back: a new gate with nothing held, and only global.db kept. */
+function restartTower(signedIn: Partial<Record<MachineHarnessName, boolean>>, opts: { mainRunning?: boolean }) {
+  shutdownInstances();
+  shutdownSignInGate();
+  gateWith(signedIn);
+  return startTower(opts);
+}
+
+/** The workspace's profiles with `changes` over them: a person editing the file while a start is held. */
+function editProfiles(changes: Record<string, unknown>): void {
+  const config = profilesConfig();
+  writeConfig({ ...config, profiles: { ...(config.profiles as Record<string, unknown>), ...changes } });
+}
+
+// `main` by `workspace start`; a sibling with no row yet by `add-architect`, with `main` running.
+describe.each([
+  { name: 'main', mainRunning: false },
+  { name: 'review', mainRunning: true },
+])("a start of '$name' held for sign-in keeps what was chosen for it", ({ name, mainRunning }) => {
+  let signedIn: Partial<Record<MachineHarnessName, boolean>>;
+  let codexRecord: LaunchRecord;
+
+  /** Start it on `choice`: what `workspace start --profile` or `add-architect --profile` does. */
+  const choose = (choice: ChosenLaunch) =>
+    name === 'main' ? launchInstance(workspace, { mainLaunch: choice }) : addArchitect(workspace, name, choice);
+  /** What an ordinary `afx workspace start` does. */
+  const activate = () => launchInstance(workspace);
+  const row = () => getArchitectByName(workspace, name);
+  const heldNow = () => signInGate()!.heldStarts(workspace).map((h) => [h.agent, h.harness]);
+
+  beforeEach(() => {
+    signedIn = { claude: true, codex: false };
+    codexRecord = { profile: 'codex', command: [CODEX], harness: 'codex' };
     gateWith(signedIn);
-    const { started } = startTower({ mainRunning: true });
-    const result = await addArchitect(workspace, 'review', profile('codex'));
-    expect(result).toMatchObject({ success: true, held: expect.objectContaining({ agent: 'review', harness: 'codex' }) });
+  });
+
+  it('held, then released: the choice is on its row at once, and it starts on that', async () => {
+    const { started } = startTower({ mainRunning });
+    expect((await choose(profile('codex'))).success).toBe(true);
+    expect(heldNow()).toEqual([[name, 'codex']]);
     expect(started()).toEqual([]);
-    expect(getArchitectByName(workspace, 'review')).toBeNull();
+    expect(row()).toMatchObject({ launch: codexRecord });
+    expect(row()!.terminalId).toBeUndefined();
+    expect(row()!.sessionId).toBeUndefined();
 
     signedIn.codex = true;
     await signInGate()!.recheck();
-    expect(started()).toEqual([expect.objectContaining({ name: 'review', command: CODEX })]);
-    expect(getArchitectByName(workspace, 'review')?.launch).toEqual({ profile: 'codex', command: [CODEX], harness: 'codex' });
+    expect(started()).toEqual([expect.objectContaining({ name, command: CODEX })]);
+    expect(row()).toMatchObject({ launch: codexRecord, terminalId: expect.any(String) });
   });
 
-  it('workspace start --profile codex while codex is signed out: main is held, then started on codex', async () => {
-    const signedIn: Partial<Record<MachineHarnessName, boolean>> = { claude: true, codex: false };
+  it('held, Tower restarted, then signed in: an ordinary start is held on the choice, then starts it', async () => {
+    startTower({ mainRunning });
+    await choose(profile('codex'));
+    const { started } = restartTower(signedIn, { mainRunning });
+    expect(heldNow()).toEqual([]);
+
+    await activate();
+    expect(heldNow()).toEqual([[name, 'codex']]);
+    expect(started()).toEqual([]);
+    signedIn.codex = true;
+    await signInGate()!.recheck();
+    expect(started()).toEqual([expect.objectContaining({ name, command: CODEX })]);
+  });
+
+  it('held, Tower restarted and signed in before the ordinary start: it starts on the choice at once', async () => {
+    startTower({ mainRunning });
+    await choose(profile('codex'));
+    const { started } = restartTower({ claude: true, codex: true }, { mainRunning });
+    expect((await activate()).success).toBe(true);
+    expect(started()).toEqual([expect.objectContaining({ name, command: CODEX })]);
+    expect(row()).toMatchObject({ launch: codexRecord });
+  });
+
+  it('a sibling on claude, which #1150 would prune, and main alike come back after a Tower restart', async () => {
+    signedIn.claude = false;
+    startTower({ mainRunning });
+    await choose(profile('opus'));
+    const { started } = restartTower({ claude: true }, { mainRunning });
+    expect((await activate()).success).toBe(true);
+    expect(started()).toEqual([expect.objectContaining({ name, command: CLAUDE, args: expect.arrayContaining(['--model', 'opus']) })]);
+  });
+
+  it('held, then an ordinary activation: still held on the choice, and started on it once', async () => {
+    const { started } = startTower({ mainRunning });
+    await choose(profile('codex'));
+    await activate();
+    expect(heldNow()).toEqual([[name, 'codex']]);
+
+    signedIn.codex = true;
+    await signInGate()!.recheck();
+    expect(started()).toEqual([expect.objectContaining({ name, command: CODEX })]);
+  });
+
+  it('the profile edited while held: the command chosen then is what starts', async () => {
+    const { started } = startTower({ mainRunning });
+    await choose(profile('codex'));
+    editProfiles({ codex: { command: [CLAUDE, '--model', 'opus'], harness: 'claude' } });
+    signedIn.codex = true;
+    await signInGate()!.recheck();
+    expect(started()).toEqual([expect.objectContaining({ name, command: CODEX })]);
+    expect(row()).toMatchObject({ launch: codexRecord });
+  });
+
+  it('the profile removed while held: the command chosen then is what starts', async () => {
+    const { started } = startTower({ mainRunning });
+    await choose(profile('codex'));
+    writeConfig({ harness: { agy: AGY_BLOCK } });
+    signedIn.codex = true;
+    await signInGate()!.recheck();
+    expect(started()).toEqual([expect.objectContaining({ name, command: CODEX })]);
+  });
+
+  it('a chosen default keeps the default of then: editing shell.architect while held changes nothing', async () => {
+    signedIn.claude = false;
+    const { started } = startTower({ mainRunning });
+    await choose({ choice: { kind: 'default' }, approved: false });
+    writeConfig({ ...profilesConfig(), shell: { architect: CODEX, architectHarness: 'codex' } });
+    signedIn.claude = true;
+    await signInGate()!.recheck();
+    expect(started()).toEqual([expect.objectContaining({ name, command: 'claude' })]);
+  });
+
+  it('its program removed while held: nothing starts in its place, and every start says why', async () => {
+    const { started } = startTower({ mainRunning });
+    await choose(profile('codex'));
+    fs.rmSync(CODEX, { force: true });
+    signedIn.codex = true;
+    await signInGate()!.recheck();
+    expect(started()).toEqual([]);
+    const refusal = new RegExp(`Architect '${name}' cannot start as it was started before.*runs "codex", which is not installed here`, 's');
+    expect(log).toHaveBeenCalledWith('ERROR', expect.stringMatching(refusal));
+
+    const result = await activate();
+    expect(started()).toEqual([]);
+    expect(name === 'main' ? result.error : result.launchNotices?.join('\n')).toMatch(refusal);
+    expect(row()).toMatchObject({ launch: codexRecord });
+  });
+
+  it('a "choose": "person" profile edited while held: the old approval never starts the new command', async () => {
+    signedIn.claude = false;
+    const approved: LaunchRecord = { profile: 'plan-only', command: [CLAUDE, '--permission-mode', 'plan'], harness: 'claude' };
+    const { started } = startTower({ mainRunning });
+    await choose(profile('plan-only', true));
+    expect(row()).toMatchObject({ launch: approved });
+    editProfiles({ 'plan-only': { command: [CLAUDE, '--permission-mode', 'acceptEdits'], harness: 'claude', choose: 'person' } });
+
+    await activate();
+    signedIn.claude = true;
+    await signInGate()!.recheck();
+    expect(started()).toHaveLength(1);
+    expect(started()[0]).toMatchObject({ name, command: CLAUDE });
+    expect(started()[0].args.slice(0, 2)).toEqual(['--permission-mode', 'plan']);
+    expect(started()[0].args).not.toContain('acceptEdits');
+    expect(row()).toMatchObject({ launch: approved });
+  });
+
+  it('a choice that cannot be recorded refuses the start, saying so, and holds nothing', async () => {
+    holder.db.exec("CREATE TRIGGER full BEFORE INSERT ON architect BEGIN SELECT RAISE(ABORT, 'disk is full'); END");
+    const { started } = startTower({ mainRunning });
+    const result = await choose(profile('codex'));
+    expect(result.success).toBe(false);
+    expect(result.error).toBe(
+      `Architect '${name}' was not started: codex is not signed in, and the launch chosen for it could not be recorded `
+      + '(disk is full). Nothing is waiting to start; sign in, then start it again.',
+    );
+    expect(heldNow()).toEqual([]);
+    signedIn.codex = true;
+    await signInGate()!.recheck();
+    expect(started()).toEqual([]);
+  });
+});
+
+describe('a start held for sign-in: what its row keeps, and for how long', () => {
+  it("main moved to another harness: its conversation is given up as it is held, and the start says so then", async () => {
+    recordArchitect('main', { profile: 'default', command: 'claude', harness: 'claude' }, 'conv-main');
+    writeClaudeConversation('conv-main');
+    const signedIn = { claude: true, codex: false };
     gateWith(signedIn);
     const { started } = startTower();
     const result = await launchInstance(workspace, { mainLaunch: profile('codex') });
-    expect(result.held).toEqual([expect.objectContaining({ agent: 'main', harness: 'codex' })]);
-    expect(started()).toEqual([]);
+    expect(result.launchNotices).toEqual([
+      "Architect 'main' moves from harness claude to codex: a conversation cannot move between harnesses, so it starts a fresh one; the earlier one is still in claude's own records.",
+    ]);
+    expect(getArchitectByName(workspace, 'main')!.sessionId).toBeUndefined();
+    signedIn.codex = true;
+    await signInGate()!.recheck();
+    expect(started()[0].args).not.toContain('conv-main');
+  });
+
+  it('main kept on its harness keeps its conversation, and resumes it once signed in', async () => {
+    recordArchitect('main', { profile: 'default', command: 'claude', harness: 'claude' }, 'conv-main');
+    writeClaudeConversation('conv-main');
+    const signedIn = { claude: false };
+    gateWith(signedIn);
+    const { started } = startTower();
+    const result = await launchInstance(workspace, { mainLaunch: profile('opus') });
+    expect(result.launchNotices).toBeUndefined();
+    expect(getArchitectByName(workspace, 'main')).toMatchObject({ sessionId: 'conv-main', launch: { profile: 'opus' } });
+    signedIn.claude = true;
+    await signInGate()!.recheck();
+    expect(started()[0].args.slice(0, 4)).toEqual(['--model', 'opus', '--resume', 'conv-main']);
+  });
+
+  it('a second choice while held replaces the first; a refused one leaves it', async () => {
+    const signedIn = { claude: false, codex: false };
+    gateWith(signedIn);
+    const { started } = startTower();
+    await launchInstance(workspace, { mainLaunch: profile('codex') });
+    expect((await launchInstance(workspace, { mainLaunch: profile('missing') })).success).toBe(false);
+    expect(getArchitectByName(workspace, 'main')?.launch).toMatchObject({ profile: 'codex' });
+    const second = await launchInstance(workspace, { mainLaunch: profile('opus') });
+    expect(getArchitectByName(workspace, 'main')?.launch).toMatchObject({ profile: 'opus' });
+    // It never ran on codex, so there is no conversation to say it left there.
+    expect(second.launchNotices).toBeUndefined();
 
     signedIn.codex = true;
     await signInGate()!.recheck();
-    expect(started()).toEqual([expect.objectContaining({ name: 'main', command: CODEX })]);
-    expect(getArchitectByName(workspace, 'main')?.launch).toEqual({ profile: 'codex', command: [CODEX], harness: 'codex' });
+    expect(started()).toEqual([]);
+    signedIn.claude = true;
+    await signInGate()!.recheck();
+    expect(started()).toEqual([expect.objectContaining({ name: 'main', command: CLAUDE })]);
+  });
+
+  it('an ordinary start held for sign-in records nothing: nothing was chosen', async () => {
+    gateWith({ claude: false });
+    startTower();
+    expect((await launchInstance(workspace)).held).toHaveLength(1);
+    expect(getArchitectByName(workspace, 'main')).toBeNull();
+  });
+
+  it('a workspace start still prunes a dead sibling: one with a record that has run, one with none, one imported', async () => {
+    const opus: LaunchRecord = { profile: 'opus', command: [CLAUDE, '--model', 'opus'], harness: 'claude' };
+    const base = { cmd: 'claude', startedAt: new Date().toISOString() };
+    // Neither a terminal session nor a conversation that exists, which is what #1150 calls dead.
+    setArchitectByName(workspace, 'had-terminal', { ...base, name: 'had-terminal', launch: opus, terminalId: 'term-gone' });
+    setArchitectByName(workspace, 'had-conversation', { ...base, name: 'had-conversation', launch: opus, sessionId: 'conv-gone' });
+    setArchitectByName(workspace, 'no-record', { ...base, name: 'no-record' });
+    setArchitectByName(workspace, 'imported', { ...base, name: 'imported', launch: opus });
+    holder.db.prepare("UPDATE architect SET imported_from = ? WHERE id = 'imported'").run(
+      JSON.stringify({ towerId: null, towerSlug: null, hostname: 'other.example.invalid', exportedAt: '2026-12-10T00:00:00.000Z' }),
+    );
+    setArchitectByName(workspace, 'held', { ...base, name: 'held', launch: opus });
+    const { started } = startTower({ mainRunning: true });
+    await launchInstance(workspace);
+    expect(started().map((s) => s.name)).toEqual(['held']);
+    const names = holder.db.prepare('SELECT id FROM architect ORDER BY id').all().map((r) => (r as { id: string }).id);
+    expect(names).toEqual(['held']);
+  });
+
+  it('reads as held while it is, as not started after a Tower restart, and as neither once it runs', async () => {
+    const signedIn = { claude: false, codex: false };
+    gateWith(signedIn);
+    const { entry } = startTower({ mainRunning: true });
+    const listed = (e = entry) => architectsNotStarted(workspace, (name) => e.architects.has(name));
+    await addArchitect(workspace, 'review', profile('codex'));
+    await addArchitect(workspace, 'design', oneOff([CLAUDE, '--x'], 'claude', true));
+    await addArchitect(workspace, 'plain', { choice: { kind: 'default' }, approved: false });
+    // Held with nothing chosen: there is no record to say anything of.
+    await addArchitect(workspace, 'unchosen');
+    expect(listed()).toEqual([
+      { name: 'review', words: 'held until codex is signed in, on profile codex' },
+      { name: 'design', words: 'held until claude is signed in, on a one-off command' },
+      { name: 'plain', words: 'held until claude is signed in, on the workspace default' },
+    ]);
+
+    const restarted = restartTower({ claude: false, codex: true }, { mainRunning: true });
+    expect(listed(restarted.entry).find((a) => a.name === 'review')).toEqual(
+      { name: 'review', words: 'not started yet, on profile codex: run `afx workspace start`' },
+    );
+    await addArchitect(workspace, 'review');
+    expect(listed(restarted.entry).map((a) => a.name)).toEqual(['design', 'plain']);
+  });
+
+  it('an architect on record that has started, or whose record cannot be read, is not listed as waiting to start', () => {
+    const codex: LaunchRecord = { profile: 'codex', command: [CODEX], harness: 'codex' };
+    const base = { cmd: 'codex', startedAt: new Date().toISOString() };
+    setArchitectByName(workspace, 'ran', { ...base, name: 'ran', launch: codex, terminalId: 'term-gone' });
+    setArchitectByName(workspace, 'no-record', { ...base, name: 'no-record' });
+    setArchitectByName(workspace, 'broken', { ...base, name: 'broken', launch: codex });
+    holder.db.prepare("UPDATE architect SET command = 'not json' WHERE id = 'broken'").run();
+    expect(architectsNotStarted(workspace, () => false)).toEqual([]);
+    holder.db.exec('DROP TABLE architect');
+    expect(architectsNotStarted(workspace, () => false)).toEqual([]);
+  });
+
+  it('remove-architect takes a held sibling off, its row and its start', async () => {
+    const signedIn = { claude: true, codex: false };
+    gateWith(signedIn);
+    const { started } = startTower({ mainRunning: true });
+    await addArchitect(workspace, 'review', profile('codex'));
+    expect(await removeArchitect(workspace, 'review')).toEqual({ success: true });
+    expect(getArchitectByName(workspace, 'review')).toBeNull();
+    signedIn.codex = true;
+    await signInGate()!.recheck();
+    await launchInstance(workspace);
+    expect(started()).toEqual([]);
+  });
+
+  it('remove-architect takes it off with the workspace stopped too; a sibling that has run still needs it running', async () => {
+    gateWith({ claude: true, codex: false });
+    startTower({ mainRunning: true });
+    await addArchitect(workspace, 'review', profile('codex'));
+    setArchitectByName(workspace, 'ran', { name: 'ran', cmd: 'codex', startedAt: new Date().toISOString(), terminalId: 'term-gone', launch: { profile: 'codex', command: [CODEX], harness: 'codex' } });
+    restartTower({ claude: true, codex: false }, {});
+    expect(await removeArchitect(workspace, 'review')).toEqual({ success: true });
+    expect(getArchitectByName(workspace, 'review')).toBeNull();
+    expect((await removeArchitect(workspace, 'ran')).error).toMatch(/is not running/);
+    expect(getArchitectByName(workspace, 'ran')).not.toBeNull();
   });
 });
 
@@ -347,7 +630,7 @@ describe("main's record: a running main is refused, a stopped one is replaced", 
     expect(row?.sessionId).not.toBe('conv-main');
     expect(row?.launch).toEqual({ profile: 'codex', command: [CODEX], harness: 'codex' });
     expect(result.launchNotices).toEqual([
-      "Architect 'main' moves from harness claude to codex: a conversation cannot move between harnesses, so it starts a fresh one.",
+      "Architect 'main' moves from harness claude to codex: a conversation cannot move between harnesses, so it starts a fresh one; the earlier one is still in claude's own records.",
     ]);
   });
 

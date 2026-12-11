@@ -1,12 +1,12 @@
 import * as vscode from 'vscode';
 import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { OverviewBuilder, OverviewData } from '@cluesmith/codev-types';
+import type { ArchitectNotStarted, OverviewBuilder, OverviewData } from '@cluesmith/codev-types';
 import { UNCATEGORIZED_AREA } from '@cluesmith/codev-sdk/constants';
 import { deriveAttention, type AttentionSummary } from '@cluesmith/codev-sdk/builder-helpers';
 import { builderWithWorktree, type OverviewBuilderWithWorktree } from '../builder-lookup.js';
 import { readBuildersFileViewAsTree } from '../builders-config.js';
-import { BuilderGroupTreeItem, BuilderTreeItem, IdleArchitectsGroupTreeItem } from './builder-tree-item.js';
+import { ArchitectNotStartedTreeItem, BuilderGroupTreeItem, BuilderTreeItem, IdleArchitectsGroupTreeItem } from './builder-tree-item.js';
 import { BuilderFileTreeItem } from './builder-file-tree-item.js';
 import { BuilderFolderTreeItem } from './builder-folder-tree-item.js';
 import { buildFilePathTree, findParentNode, type FilePathNode } from './file-path-tree.js';
@@ -454,7 +454,24 @@ export class ArchitectTreeBuilder {
         rows.push(this.makeGroupRow(g, now, true));
       }
     }
+    // Spec 2178: last, the architects that have yet to start. One that owns builders has its row
+    // above, which says what it waits for.
+    for (const architect of this.options.getData()?.architectsNotStarted ?? []) {
+      if (!groups.some(g => g.key === architect.name)) { rows.push(this.makeNotStartedRow(architect)); }
+    }
     return rows;
+  }
+
+  /** The row of an architect that has yet to start and has no builders (Spec 2178). */
+  private makeNotStartedRow(architect: ArchitectNotStarted): ArchitectNotStartedTreeItem {
+    const row = new ArchitectNotStartedTreeItem(architect.name, architect.words, this.scope);
+    if (this.options.mode === 'navigate') {
+      const target = this.options.target();
+      row.contextValue = REMOTE_CONTEXT.architect;
+      row.tooltip = navigateTooltip(String(row.tooltip), target);
+      row.command = openWorkspaceCommand(target);
+    }
+    return row;
   }
 
   /**
@@ -614,11 +631,19 @@ export class ArchitectTreeBuilder {
 
   /**
    * Spec 2178 (R7): an architect row shows the profile it was started on (its description) and the
-   * profile with its harness (its tooltip), from the overview's architect of that name.
+   * profile with its harness (its tooltip), from the overview's architect of that name. One that
+   * has yet to start, and owns builders, shows what it waits for instead.
    */
   private applyArchitectLaunch(row: BuilderGroupTreeItem, architectName: string): void {
-    const architect = this.options.getData()?.architects?.find(a => a.name === architectName);
-    if (!architect) { return; }
+    const data = this.options.getData();
+    const architect = data?.architects?.find(a => a.name === architectName);
+    if (!architect) {
+      const notStarted = data?.architectsNotStarted?.find(a => a.name === architectName);
+      if (!notStarted) { return; }
+      row.description = notStarted.words;
+      row.tooltip = `${notStarted.name}: ${notStarted.words}\n${String(row.tooltip ?? '')}`;
+      return;
+    }
     row.description = withLaunchDescription(architect);
     row.tooltip = withLaunchTooltip(architect, String(row.tooltip ?? ''));
   }

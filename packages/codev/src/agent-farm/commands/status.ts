@@ -23,7 +23,7 @@ import { gatherBuilderActivity, type BuilderActivity } from '../lib/builder-acti
 import type { ArchitectState, Builder } from '../types.js';
 import type { AgentLaunchFields, OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
 import { formatAge, launchLabel } from '@cluesmith/codev-sdk/builder-helpers';
-import { launchFieldsOf, unrecordedArchitectNotice } from '../utils/launch-profiles.js';
+import { launchFieldsOf, launchNotStarted, notStartedWords, unrecordedArchitectNotice } from '../utils/launch-profiles.js';
 import { builderLaunchFields } from '../utils/builder-launch-record.js';
 import { isRecognisedScreen, noSessionHold, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
@@ -34,7 +34,7 @@ import { renderRemoteMessagingLine } from './peer-status.js';
 import { renderMachineManagerUnderTower } from './manager.js';
 import { printable, readHolds, type HoldsRead } from '../lib/worktree-hold.js';
 import { comparablePath } from '../lib/builder-scaffold.js';
-import { formatCopyNotice, type HeldStart, type MachineManagerState, type SignInNotChecked } from '@cluesmith/codev-types';
+import { formatCopyNotice, type ArchitectNotStarted, type HeldStart, type MachineManagerState, type SignInNotChecked } from '@cluesmith/codev-types';
 import chalk from 'chalk';
 
 /**
@@ -262,6 +262,12 @@ function architectLaunchLines(architects: ArchitectState[], workspacePath: strin
     const notes = [launchNote(fields), row && !row.launch ? unrecordedNote(name, row.cmd, workspacePath) : null];
     return { cell: launchCell(fields), notes: notes.filter((note): note is string => note !== null) };
   };
+}
+
+/** Spec 2178: what an architect that has yet to start waits for, from its row alone (Tower is not there to ask); null for one that has. */
+function notStartedOnRecord(architect: ArchitectState): string | null {
+  const waits = launchNotStarted(architect);
+  return waits === null ? null : notStartedWords(waits);
 }
 
 /** R6's notice for an unrecorded architect, or why the workspace default could not be read for it. */
@@ -565,6 +571,9 @@ function emitStatusJson(params: {
   // Spec 2104 (S1): architects held back because their harness reports signed out; null when
   // Tower is down or predates it.
   heldForSignIn: HeldStart[] | null;
+  // Spec 2178: architects that have yet to start, as Tower says; null when Tower is down, predates
+  // it, or does not know the workspace, and the rows then say.
+  architectsNotStarted: ArchitectNotStarted[] | null;
   // Spec 2104 (S1): architects started without a sign-in check (their command names no known
   // harness); null when Tower is down or predates it.
   signInNotChecked: SignInNotChecked[] | null;
@@ -575,7 +584,7 @@ function emitStatusJson(params: {
   holds: HoldJson[] | null;
   holdsError: string | null;
 }): void {
-  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, machineManager, heldForSignIn, signInNotChecked, holds, holdsError } = params;
+  const { tower, workspace, architects, overview, visible, views, ownerFilter, fleet, mailbox, machineManager, heldForSignIn, architectsNotStarted, signInNotChecked, holds, holdsError } = params;
 
   const payload = {
     // `running: false` covers both a Tower that is down and one that took the connection but did
@@ -596,6 +605,10 @@ function emitStatusJson(params: {
     architects: architects.map((a) => ({
       name: a.name ?? 'main',
       waiting: architectWaiting(overview, a.name ?? 'main'),
+      // Spec 2178: what one that has yet to start waits for; null for one that has started.
+      notStarted: architectsNotStarted === null
+        ? notStartedOnRecord(a)
+        : architectsNotStarted.find((n) => n.name === (a.name ?? 'main'))?.words ?? null,
       ...launchFieldsOf(a.launch),
     })),
     builders: visible.map((b) => ({
@@ -692,6 +705,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       unregisteredShellperCount: null,
     };
     let heldForSignIn: HeldStart[] | null = null;
+    let architectsNotStarted: ArchitectNotStarted[] | null = null;
     let signInNotChecked: SignInNotChecked[] | null = null;
     if (towerRunning) {
       const ws = await client.getWorkspaceStatus(workspacePath);
@@ -699,6 +713,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
         workspaceName = ws.name;
         workspaceActive = ws.active;
         heldForSignIn = ws.heldForSignIn ?? null;
+        architectsNotStarted = ws.architectsNotStarted ?? null;
         signInNotChecked = ws.signInNotChecked ?? null;
       }
       const health = await client.getHealth();
@@ -721,6 +736,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       mailbox: mailboxSummary,
       machineManager,
       heldForSignIn,
+      architectsNotStarted,
       signInNotChecked,
       holds: holdsJson(holds, builders),
       holdsError: holds.ok ? null : holds.reason,
@@ -813,12 +829,24 @@ export async function status(options: StatusOptions = {}): Promise<void> {
       }
 
       // Spec 2104 (S1): architects Tower holds back because their harness reports signed out.
+      // Spec 2178: with those that have yet to start on their launch, each saying what it waits for.
       const heldArchitects = workspaceStatus.heldForSignIn ?? [];
-      if (heldArchitects.length > 0) {
+      const notStarted = workspaceStatus.architectsNotStarted ?? [];
+      if (heldArchitects.length > 0 || notStarted.length > 0) {
         logger.blank();
         logger.info('Architects not started:');
         for (const held of heldArchitects) {
-          logger.info(`  ${chalk.cyan(printable(held.agent))}  ${chalk.yellow(held.words)}`);
+          const launch = notStarted.find((a) => a.name === held.agent);
+          if (!launch) {
+            logger.info(`  ${chalk.cyan(printable(held.agent))}  ${chalk.yellow(held.words)}`);
+            continue;
+          }
+          logger.info(`  ${chalk.cyan(printable(held.agent))}  ${chalk.yellow(launch.words)}`);
+          logger.info(`    ${chalk.yellow(`↳ ${held.words}`)}`);
+        }
+        for (const architect of notStarted) {
+          if (heldArchitects.some((h) => h.agent === architect.name)) continue;
+          logger.info(`  ${chalk.cyan(printable(architect.name))}  ${chalk.yellow(architect.words)}`);
         }
       }
 
@@ -889,7 +917,8 @@ export async function status(options: StatusOptions = {}): Promise<void> {
     const launchOf = architectLaunchLines(architects, workspacePath);
     for (const a of architects) {
       const launch = launchOf(a.name ?? 'main');
-      logger.info(`  ${chalk.cyan(a.name ?? 'main')}: ${launch.cell} started=${a.startedAt}`);
+      const notStarted = notStartedOnRecord(a);
+      logger.info(`  ${chalk.cyan(a.name ?? 'main')}: ${launch.cell} ${notStarted ? chalk.yellow(notStarted) : `started=${a.startedAt}`}`);
       for (const note of launch.notes) logger.info(`    ${chalk.yellow(`↳ ${printable(note)}`)}`);
     }
   } else {

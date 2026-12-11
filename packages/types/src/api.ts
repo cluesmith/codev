@@ -415,6 +415,17 @@ export interface OverviewRecentlyClosed {
   reviewPath?: string;
 }
 
+/**
+ * Spec 2178: an architect on record that is not running because it has yet to start on the launch
+ * it was given: it is held until its harness signs in, or waits for `afx workspace start`.
+ */
+export interface ArchitectNotStarted {
+  /** The architect's name (`main`, `review`, …). */
+  name: string;
+  /** For a person: `held until codex is signed in, on profile codex`. */
+  words: string;
+}
+
 /** The shape of a workspace's issue ids: bare numbers, or tracker keys like `ENG-123`. */
 export type IssueIdKind = 'number' | 'key';
 
@@ -435,6 +446,8 @@ export interface OverviewData {
    * the overview cache without a second fetch.
    */
   architects: ArchitectState[];
+  /** Spec 2178: its architects that have yet to start, none of them in `architects`. Absent when there are none. */
+  architectsNotStarted?: ArchitectNotStarted[];
   /**
    * Spec 1313: count of currently-*held* mailbox rows across this workspace (all
    * recipient agents — builders and architects). Drives the dashboard/VSCode
@@ -943,6 +956,8 @@ export interface AddressBookAgent {
   address: string | null;
   /** Does it have a live terminal now? Mail to one that does not is held for it. */
   live: boolean;
+  /** Spec 2178: for an architect that has yet to start, what it waits for (`ArchitectNotStarted.words`). */
+  notStarted?: string;
   /**
    * Does `afx send <address>`, run by this caller now, reach this agent? Tower answers by
    * resolving the address as the caller, the way the send route does. Always `false` when

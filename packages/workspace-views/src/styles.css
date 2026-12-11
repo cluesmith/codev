@@ -134,6 +134,24 @@
   padding: 8px 0;
 }
 
+.architects-not-started {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--codev-wv-font-size-lg, 14px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+  overflow-wrap: anywhere;
+}
+
+.architects-not-started li {
+  padding: 4px 0;
+}
+
+.architects-not-started-name {
+  color: var(--codev-wv-fg, #e0e0e0);
+  font-weight: 600;
+}
+
 .work-unavailable {
   color: var(--codev-wv-status-waiting, #eab308);
   font-size: var(--codev-wv-font-size-lg, 14px);

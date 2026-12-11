@@ -34,7 +34,7 @@ const {
   mockGetWorkspaceTerminals: vi.fn<() => Map<string, WorkspaceTerminals>>(),
   mockGetSession: vi.fn<(id: string) => { writable: boolean; status: 'running' | 'exited' } | undefined>(),
   mockGetBuilders: vi.fn<(ws?: string) => Builder[]>(),
-  mockGetArchitects: vi.fn<(ws: string) => Array<{ name: string }>>(),
+  mockGetArchitects: vi.fn<(ws: string) => Array<{ name: string; launch?: unknown; terminalId?: string }>>(),
   mockGetArchitectByName: vi.fn<(ws: string, name: string) => { name: string } | null>(),
   mockLookupBuilderSpawningArchitect: vi.fn<(id: string, ws?: string) => string | null | undefined>(),
   mockGetRegisteredWorkspaces: vi.fn<() => Array<{ workspacePath: string; explicitName: string | null }>>(),
@@ -169,6 +169,23 @@ describe('Spec 1940 phase 5 — the address book', () => {
         'codev-cloud:architect:tunnel | no terminal | sendable',
         'codev-cloud:builder-spir-7 | live | sendable',
         'codev-cloud:shell-7 | live | sendable',
+      ]);
+    });
+
+    it('says what an architect that has yet to start waits for, and of nothing else (Spec 2178)', () => {
+      const launch = { profile: 'codex', command: ['/bin/codex'], harness: 'codex' };
+      mockGetArchitects.mockImplementation((ws) => (ws !== CLOUD ? [] : [
+        { name: 'main', launch, terminalId: 'term-main' },
+        { name: 'review', launch },
+        { name: 'ran', launch, terminalId: 'term-ran' },
+        { name: 'tunnel', launch },
+      ]));
+      // `review` has a live terminal, so it has started whatever its row says.
+      expect(workspaceAt(CLOUD).agents.filter((a) => a.kind === 'architect').map((a) => [a.name, a.live, a.notStarted])).toEqual([
+        ['main', true, undefined],
+        ['review', true, undefined],
+        ['ran', false, undefined],
+        ['tunnel', false, 'not started yet, on profile codex: run `afx workspace start`'],
       ]);
     });
 

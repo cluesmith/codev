@@ -188,6 +188,7 @@ import { OverviewCache } from './overview.js';
 import { handleAgentLifecycle } from './agent-state/route.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
+import { architectsNotStarted } from './architects-not-started.js';
 import { applyLiveAgentFacts, liveArchitects, liveBuilderRoleIds } from './live-agents.js';
 import {
   fetchIssue,
@@ -1424,6 +1425,11 @@ async function handleWorkspaceAction(
         copyOf: workspaceCopyOf(instance.workspacePath),
         // Spec 2104 (S1): architects held back because their harness reports signed out.
         heldForSignIn: signInGate()?.heldStarts(instance.workspacePath) ?? [],
+        // Spec 2178: architects that have yet to start on their launch, and what each waits for.
+        architectsNotStarted: architectsNotStarted(
+          instance.workspacePath,
+          (name) => instance.terminals.some((t) => t.type === 'architect' && t.architectName === name),
+        ),
         // Spec 2104 (S1): architects started without a sign-in check (no known harness).
         signInNotChecked: signInGate()?.notCheckedStarts(instance.workspacePath) ?? [],
       })
@@ -1997,7 +2003,11 @@ async function handleOverview(res: http.ServerResponse, url: URL, workspaceOverr
   // live architects, main-first, for the VSCode Agents tree's architect tier and
   // attribution badge): the same code the dashboard-state handler and the machine's
   // agents read run (`live-agents.ts`).
-  data.architects = applyLiveAgentFacts(data.builders, entry, getTerminalManager(), workspaceRoot).architects;
+  const { architects } = applyLiveAgentFacts(data.builders, entry, getTerminalManager(), workspaceRoot);
+  data.architects = architects;
+  // Spec 2178: an architect that has yet to start is not in that list; say what it waits for.
+  const notStarted = architectsNotStarted(workspaceRoot, (name) => architects.some((a) => a.name === name));
+  data.architectsNotStarted = notStarted.length > 0 ? notStarted : undefined;
   // Issue #2189: for each no-live-pty hold, what the registry says about its recipient. The owner
   // notice words the same facts, and `afx status` takes its remedy from them.
   if (data.heldReasons !== undefined) data.heldReasons = withHeldFacts(data.heldReasons, workspaceRoot);

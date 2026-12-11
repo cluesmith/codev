@@ -17,6 +17,7 @@ import { basename, resolve } from 'node:path';
 import type { AgentLaunchFields } from '@cluesmith/codev-types';
 import type { CodevConfig } from '../../lib/config.js';
 import { findOnHostPath } from '../../lib/host-executable.js';
+import type { ArchitectState } from '../types.js';
 import { resolveProfile } from '../servers/gate-profiles.js';
 import { DEFAULT_ARCHITECT_NAME } from './architect-name.js';
 import { expandEnvVars } from './config.js';
@@ -412,6 +413,41 @@ export function launchFieldsOf(stored: StoredLaunch | undefined): Required<Agent
 export function describeLaunch(record: LaunchRecord): string {
   const harness = record.harness ?? '(none named)';
   return `${record.profile} · ${harness} (${basename(programOf(record.command))})`;
+}
+
+/** What an architect that has not started yet is recorded on, for the words below. */
+function onLaunch(record: LaunchRecord): string {
+  if (record.profile === 'default') return 'on the workspace default';
+  if (record.profile === 'one-off') return 'on a one-off command';
+  return `on profile ${record.profile}`;
+}
+
+/**
+ * The launch an architect's row waits to start on: a record and no terminal, as a start held for
+ * sign-in leaves it. Null for one that has started on its record. An imported row (Spec 2104) is
+ * null too, since it cannot say what it had on the machine it came from.
+ */
+export function launchNotStarted(architect: Pick<ArchitectState, 'launch' | 'terminalId' | 'importedFrom'>): LaunchRecord | null {
+  const { launch, terminalId, importedFrom } = architect;
+  return launch !== undefined && isLaunchRecord(launch) && !terminalId && importedFrom === undefined ? launch : null;
+}
+
+/**
+ * Whether an architect's row was written by a start held for sign-in that has never run on its
+ * record: no terminal, and no conversation to go back to.
+ */
+export function heldBeforeFirstStart(architect: ArchitectState): boolean {
+  return launchNotStarted(architect) !== null && !architect.sessionId;
+}
+
+/** An architect Tower holds until `harness` signs in, as every list of architects words it. */
+export function heldLaunchWords(record: LaunchRecord, harness: string): string {
+  return `held until ${harness} is signed in, ${onLaunch(record)}`;
+}
+
+/** An architect with a record that nothing is going to start by itself, as every list words it. */
+export function notStartedWords(record: LaunchRecord): string {
+  return `not started yet, ${onLaunch(record)}: run \`afx workspace start\``;
 }
 
 /** How a person puts architect `name` on another launch (R5), for a refusal or a notice to name. */

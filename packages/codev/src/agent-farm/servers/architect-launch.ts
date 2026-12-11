@@ -25,6 +25,7 @@ import {
   commandText,
   defaultLaunchRecord,
   describeLaunch,
+  heldBeforeFirstStart,
   isLaunchRecord,
   launchFieldsOf,
   rechooseSteps,
@@ -185,7 +186,8 @@ export function architectLaunchFor(
     ...(row !== null && stored === undefined && !opts.choice
       ? { notice: `${who} had no launch record (it was started before profiles, or on another machine): it starts on the workspace default, ${describeLaunch(record)}, and keeps it from now on.` }
       : {}),
-    ...(opts.choice && row !== null ? freshConversationOf(who, recorded, unreadable, record, config) : {}),
+    // An architect held before its first start has no conversation for another choice to leave behind.
+    ...(opts.choice && row !== null && !heldBeforeFirstStart(row) ? freshConversationOf(who, recorded, unreadable, record, config) : {}),
     ...(!opts.choice && opts.mode === 'start' && name === DEFAULT_ARCHITECT_NAME && recorded
       ? notDefaultOf(who, recorded, defaultLaunchRecord('architect', config))
       : {}),
@@ -210,7 +212,7 @@ function freshConversationOf(
   }
   const previous = runsOnHarness(recorded ?? defaultLaunchRecord('architect', config));
   if (previous === next) return {};
-  return { freshConversation: `${who} moves from harness ${previous} to ${next}: a conversation cannot move between harnesses, so it starts a fresh one.` };
+  return { freshConversation: `${who} moves from harness ${previous} to ${next}: a conversation cannot move between harnesses, so it starts a fresh one; the earlier one is still in ${previous}'s own records.` };
 }
 
 /** R5: `main`'s line when its record is not the current workspace default, naming how to switch. */
