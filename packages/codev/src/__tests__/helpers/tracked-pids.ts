@@ -5,14 +5,18 @@
  * Windows reuses pids quickly, and test files run in parallel, so a pid that
  * exited during the test may belong to another file's process by `afterAll`.
  * `killSurvivors` kills a pid only when the process holding it was created
- * no later than the recording, give or take `CLOCK_SLACK_MS` for skew between
- * the census clock and `Date.now()`. A reused pid's process is created after
- * the original exited, which in these tests is always well past that slack.
+ * between the start of the test file (`trackedPids()`) and the recording, give
+ * or take `CLOCK_SLACK_MS` for skew between the census clock and `Date.now()`.
+ * A reused pid's process is created after the original exited, which in these
+ * tests is always well past that slack; one older than the file was never the
+ * test's. That is this helper's own proof, so its kill goes past the unit
+ * suite's signal guard (#2221), which cannot see whose an orphan was.
  */
 
 import { listProcessCensus } from '../../agent-farm/servers/process-census.js';
+import { signalIdentified } from './signal-guard.js';
 
-/** How far a census creation time may sit after the recording and still be the same process. */
+/** How far a census creation time may sit outside that interval and still be the same process. */
 const CLOCK_SLACK_MS = 1000;
 
 export interface TrackedPids {
@@ -21,6 +25,7 @@ export interface TrackedPids {
 }
 
 export function trackedPids(): TrackedPids {
+  const since = Date.now();
   const recorded = new Map<number, number>();
   return {
     push(...pids: number[]) {
@@ -40,9 +45,9 @@ export function trackedPids(): TrackedPids {
       const created = new Map(census.map((entry) => [entry.pid, entry.creationTime]));
       for (const [pid, at] of recorded) {
         const creationTime = created.get(pid);
-        if (creationTime === undefined || creationTime > at + CLOCK_SLACK_MS) continue;
+        if (creationTime === undefined || creationTime < since - CLOCK_SLACK_MS || creationTime > at + CLOCK_SLACK_MS) continue;
         try {
-          process.kill(pid, 'SIGKILL');
+          signalIdentified(pid, 'SIGKILL');
         } catch {
           // Already gone
         }

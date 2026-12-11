@@ -105,11 +105,9 @@ async function ended(child: ChildProcess): Promise<void> {
   if (child.exitCode === null && child.signalCode === null) await once(child, 'exit');
 }
 
-/** Waits for the child with `pid` to end, and says what ended it. */
-async function endOf(pid: number): Promise<NodeJS.Signals | null> {
-  const child = children.find((c) => c.pid === pid)!;
-  await ended(child);
-  return child.signalCode;
+/** Waits for the child with `pid` to end. None ends by itself, and Windows does not say a signal ended one. */
+async function endOf(pid: number): Promise<void> {
+  await ended(children.find((c) => c.pid === pid)!);
 }
 
 /** When the process started, as the process table says: a spawn can return seconds after that on a loaded machine. */
@@ -202,7 +200,7 @@ describe('reconcile signals only the process a stale row recorded (#2221)', { ti
       await reconcileTerminalSessions();
 
       expect(signals).toEqual([[pid, 'SIGTERM']]);
-      expect(await endOf(pid)).toBe('SIGTERM');
+      await endOf(pid);
       expect(rowIds()).toEqual([]);
       // Dealt with once: the sweep does not judge the row again.
       expect(logged('INFO').join('\n')).toContain('1 killed, 1 stale rows cleaned, 0 unconfirmed');
@@ -261,7 +259,7 @@ describe('reconcile signals only the process a stale row recorded (#2221)', { ti
       await reconcileTerminalSessions();
 
       expect(signals).toEqual([[pid, 'SIGTERM']]);
-      expect(await endOf(pid)).toBe('SIGTERM');
+      await endOf(pid);
       expect(rowIds()).toEqual([]);
       expect(logged('INFO').join('\n')).toContain(`Killing orphaned process: PID ${pid}`);
     });

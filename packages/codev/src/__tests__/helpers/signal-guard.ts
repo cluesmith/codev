@@ -117,6 +117,8 @@ interface GuardState {
   /** Kept between reads, so a process whose parent has since exited stays the test's. */
   own: OwnProcesses;
   refused: string[];
+  /** The real `process.kill`. */
+  osKill: typeof process.kill;
 }
 
 function killError(code: 'EPERM' | 'ESRCH'): NodeJS.ErrnoException {
@@ -139,9 +141,9 @@ export function installSignalGuard(): GuardState {
   const installed = g[STATE_KEY] as GuardState | undefined;
   if (installed) return installed;
 
-  const state: GuardState = { own: new Map(), refused: [] };
-  g[STATE_KEY] = state;
   const osKill = process.kill.bind(process);
+  const state: GuardState = { own: new Map(), refused: [], osKill };
+  g[STATE_KEY] = state;
 
   const owner = (target: number): Owner => {
     const table = readTable(); // Read for every signal: what an id named at the last one proves nothing now.
@@ -166,6 +168,16 @@ export function installSignalGuard(): GuardState {
     throw killError('EPERM');
   }) as typeof process.kill;
   return state;
+}
+
+/**
+ * Signal a process the caller has itself identified as one the test started, past the guard. Only
+ * for `tracked-pids.ts`, which stops Windows orphans: their parent has exited before any read of
+ * the process table, so nothing in it says they are the test's.
+ */
+export function signalIdentified(pid: number, signal: NodeJS.Signals): void {
+  const state = (globalThis as Record<string, unknown>)[STATE_KEY] as GuardState | undefined;
+  (state?.osKill ?? process.kill)(pid, signal);
 }
 
 /** Throw for every signal refused since the last call; called after each test and each file. */
