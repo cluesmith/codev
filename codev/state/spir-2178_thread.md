@@ -259,3 +259,29 @@ restart, unrecorded; a crash after that restart brings it back on the workspace 
 stop and start prunes its row (no conversation id, issue 1150's rule). All three are what main does
 today. Reported to the architect with the question whether R6 stands. There is no built-in agy harness
 for launching, so an agy profile always needs a `harness.agy` block.
+
+## Phase 7 (page_profile_pick), 2026-12-10
+
+First, the line promised to the architect on R6: `afx status` (Tower up or down) prints, under an unrecorded
+architect started on another program than the workspace default, that once it exits it does not come
+back on it, with the steps to keep it and that they start a new conversation. One on the default's
+program gets no line; config that cannot be read says so. Programs only, never arguments (R9).
+
+VS Code *Spawn Builder* asks for a profile after the protocol, and *Add Architect* after the name, from
+`afx profiles --json` run in the window's workspace. No pick when only the default starts there.
+`commands/profile-choice.ts` is the vscode-free half, `profile-pick.ts` asks. A `choose: person` profile
+is confirmed in a modal naming its harness; only that adds the person's flag.
+
+- The relay could choose a profile after all, on main's code too once `--profile` exists: its
+  `spawn-builder` argument went straight into `afx spawn <value>`, so `--profile=x` was read as a flag
+  (protocol mode, profile x). Spawn Builder now refuses anything that is not an issue number or key.
+  `command-relay.ts` is unchanged; the test drives the relay down to the `afx spawn` arguments.
+- A list that cannot be read (config that does not load, `afx` missing or hung) says why and starts
+  nothing; it is never taken for "only the default".
+- Add Architect's request now goes to `main` as the person (`[USER via VS Code]`, as Approve's does).
+  It went with no sender, framed as an architect's instruction, under which "the person confirmed this
+  choice" is a claim `main` has no reason to act on.
+
+Fixture change: `spawn-builder-not-found` mocks `execCodevCli` (the list has only the default).
+Verified: the extension's unit suite (2171), a real `afx profiles --json` from a scratch workspace read
+by the pick's own reader, and 17 mutations, each caught. Not run in a real VS Code window.

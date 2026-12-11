@@ -1,15 +1,22 @@
 import * as vscode from 'vscode';
 import { spawnCodevCli } from '../cli-process.js';
+import { isIssueId } from '../issue-id.js';
+import { profileArgs } from './profile-choice.js';
+import { pickProfile } from './profile-pick.js';
 
 /**
  * Codev: Spawn Builder.
  *
  * Two entry points:
- *  - No arg (command palette): full flow — issue input → protocol → optional branch.
+ *  - No arg (command palette): full flow — issue input → protocol → profile → optional branch.
  *  - `issueArg` provided (Backlog row-click / context menu): the issue is
- *    already known, so jump straight to the protocol pick and spawn. The
- *    branch prompt is skipped too — starting work on a backlog issue means
- *    a fresh branch.
+ *    already known, so jump straight to the protocol pick, then the profile,
+ *    and spawn. The branch prompt is skipped too — starting work on a backlog
+ *    issue means a fresh branch.
+ *
+ * The profile (Spec 2178) is picked by the person and asked only when there is one to choose. No
+ * argument names one, and an `issueArg` that is not an issue id is refused: the command relay
+ * passes it from outside, and `afx spawn` would read one starting with `-` as a flag.
  *
  * `afx spawn` resolves its workspace from its cwd, so it runs in
  * `workspacePath`, this window's Tower workspace (the parent workspace in a
@@ -29,6 +36,10 @@ export async function spawnBuilder(issueArg: string | undefined, workspacePath: 
     });
     if (!issueNumber) { return; }
   }
+  if (!isIssueId(issueNumber)) {
+    vscode.window.showErrorMessage(`Codev: "${issueNumber}" is not an issue (a number such as 42, or a key such as ENG-123).`);
+    return;
+  }
 
   const protocol = await vscode.window.showQuickPick(
     ['spir', 'aspir', 'pir', 'air', 'bugfix', 'tick'],
@@ -36,7 +47,10 @@ export async function spawnBuilder(issueArg: string | undefined, workspacePath: 
   );
   if (!protocol) { return; }
 
-  const args = ['spawn', issueNumber, '--protocol', protocol];
+  const pick = await pickProfile('builder', workspacePath);
+  if (pick.kind === 'stop') { return; }
+
+  const args = ['spawn', issueNumber, '--protocol', protocol, ...profileArgs(pick.choice)];
 
   if (!issueArg) {
     const branch = await vscode.window.showInputBox({
