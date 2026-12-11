@@ -175,6 +175,44 @@ round follows `porch done` and is recorded below when it has run.
 Both plan lanes warned that the tree changed during their run. This builder was the writer, starting
 phase 1's database step; neither reviewer wrote anything.
 
+### PR Review (Round 1)
+
+#### Codex (COMMENT)
+- **Concern**: No code defect found. The dashboard-e2e and Windows runs were still in progress. →
+  **N/A** here: they are read before the `pr` gate and linked in the PR.
+- **Concern**: Step 30 has not been run on a copy of a real `global.db`. → **N/A** for this builder:
+  the spec's risk table gives that run to the architect, and it is in Follow-up Items.
+
+#### Claude (COMMENT)
+- **Concern**: `!holdsSession(id)` after the replay is taken as "its program exited", at open and at
+  reconnect. But the session manager also lets a session go when it declares the connection dead
+  (`declareSessionDead` → `removeUnreachableSession`). A connection lost inside that window would
+  delete the record of a shell still running, and its session process would then be swept as
+  unrecorded at the next start. → **Addressed**: an open or a reconnect now records whether
+  `session-exit` came for its id while it waited (`_exitWatch`), and only that exit removes the
+  record. A session let go with no exit is answered `unreachable`, and its record is kept and tried
+  again later.
+
+  The reviewer's own fix, gating on `rowIsProvablyGone`, was not used: after a program exits, its
+  session process stays alive until the next sweep, so a shell that exited would have been kept.
+
+  Four new module tests: the connection lost during the replay at open, at reconnect and at Close,
+  plus an exit heard during a Close's reconnect. The three lost-connection tests fail against the
+  previous module.
+
+  The reviewer suggests this path explains the one unexplained loss (see Flaky Tests). It cannot be
+  shown to. With the process alive and its socket present, recovery sleeps 500 ms before its first
+  check, and the replay wait is at most 500 ms. So inside that window the session manager lets a
+  live session go only by an unexpected error in recovery.
+- **Concern**: `chosenShellId` is exported but used only by tests. → **Addressed**: `MachinePane`
+  uses it where it had inlined the same test.
+- **Concern**: A `reconnectSession` that hangs would hold the queue and stall opens and closes. →
+  **N/A** here, a follow-up: `ShellperClient.connect()` has no handshake timeout for any session
+  (workspace reconnects at start included). That is the terminal transport, not this change.
+- **Concern**: "A fifth" in `playwright.machine-manager.config.ts`'s header reads off by one. →
+  **Addressed**: "A fourth Tower".
+- **Concern**: The CI runs must be green before merge. → **N/A** here: they are, before the `pr` gate.
+
 ## Lessons Learned
 
 ### What Went Well
@@ -246,12 +284,18 @@ phase 1's database step; neither reviewer wrote anything.
 - Not a flaky test, but unexplained: once in about forty restarts by the browser suite (a phone
   run, before the phase 4 fixes), Shell 1's record was gone after the suite's Tower restart. Shell 2's
   was kept. It has not recurred. Reading the code, nothing deletes a machine shell's row at a graceful
-  stop. The suite now keeps the Tower's log on any failure.
+  stop. The suite now keeps the Tower's log on any failure. The PR review found one path that could
+  delete a running shell's record at a restart: a connection lost during its replay, taken for an
+  exit. It is closed now. That it was the observed loss cannot be shown; see the PR review round.
 
 ## Follow-up Items
 
 - The architect runs step 30 on a copy of a real `global.db` (the spec's risk table).
 - An exited machine shell's session process stays until the next start's orphan sweep, as every
   exited shell's does (#905, #1198). Not changed here.
+- `ShellperClient.connect()` has no handshake timeout. A session process that accepts the connection
+  and never answers would hold any reconnect: a workspace's at Tower's start, and a machine shell's,
+  where it would also hold opens and closes behind it (PR review). This belongs to the terminal
+  transport.
 - Renaming from the page, a command to open or attach to a machine shell, and the Machine Manager
   opening shells itself are all out of scope by the spec.
