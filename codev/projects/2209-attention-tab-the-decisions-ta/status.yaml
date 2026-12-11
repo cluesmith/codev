@@ -14,14 +14,14 @@ plan_phases:
     status: complete
   - id: groups_counts
     title: Groups and one count
-    status: in_progress
+    status: complete
   - id: rename
     title: The rename
-    status: pending
+    status: in_progress
   - id: instructions
     title: The instructions, in both trees
     status: pending
-current_plan_phase: groups_counts
+current_plan_phase: rename
 gates:
   spec-approval:
     status: approved
@@ -38,11 +38,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T22:40:07.897Z'
-updated_at: '2026-12-11T17:58:54.221Z'
+updated_at: '2026-12-11T17:59:01.326Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-11T11:36:50.515Z'
@@ -59,3 +59,5 @@ context_refreshes:
   - boundary: plan-phase:groups_counts
     at: '2026-12-11T17:14:10.697Z'
     acknowledged_at: '2026-12-11T17:14:55.396Z'
+  - boundary: plan-phase:rename
+    at: '2026-12-11T17:59:01.165Z'
