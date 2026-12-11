@@ -11,22 +11,22 @@ plan_phases:
     status: complete
   - id: left_pane_strip
     title: The strip of terminals in the machine page's left pane
-    status: in_progress
+    status: complete
   - id: browser_proof_and_docs
     title: Browser proof at both widths, documentation, CI runs
-    status: pending
-current_plan_phase: left_pane_strip
+    status: in_progress
+current_plan_phase: browser_proof_and_docs
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-11T15:20:00.425Z'
-updated_at: '2026-12-11T17:26:31.513Z'
+updated_at: '2026-12-11T17:26:39.857Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-11T15:49:32.278Z'
@@ -37,3 +37,5 @@ context_refreshes:
   - boundary: plan-phase:left_pane_strip
     at: '2026-12-11T16:55:27.320Z'
     acknowledged_at: '2026-12-11T16:56:21.707Z'
+  - boundary: plan-phase:browser_proof_and_docs
+    at: '2026-12-11T17:26:39.759Z'
