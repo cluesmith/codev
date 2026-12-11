@@ -345,15 +345,35 @@ async function watchIcon(icon: Locator): Promise<() => Promise<string[]>> {
   return async () => [...await icon.evaluate(element => [...(element as unknown as { watched: Set<string> }).watched])];
 }
 
-/** A finger (or, where the test cannot put one down, the mouse) held on a point past the long press. */
+/**
+ * A finger held on a point past the long press: a real touch in Chromium; in Firefox, whose emulation
+ * can hold no finger down (and whose mouse, with touch emulated, starts no press), the pointer events a
+ * held finger sends, then the click a browser may still send at its end; elsewhere the mouse.
+ */
 async function longPress(driver: PaneDriver, x: number, y: number): Promise<void> {
   const { page } = driver;
-  if (driver.viewport.touch && page.context().browser()?.browserType().name() === 'chromium') {
+  const browser = page.context().browser()?.browserType().name();
+  if (driver.viewport.touch && browser === 'chromium') {
     const session = await page.context().newCDPSession(page);
     await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await page.waitForTimeout(800);
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await session.detach();
+    return;
+  }
+  if (driver.viewport.touch && browser === 'firefox') {
+    const send = (type: string) => page.evaluate(([type, x, y]) => {
+      const target = document.elementFromPoint(x, y);
+      if (target === null) throw new Error(`nothing at ${x},${y}`);
+      const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0 };
+      target.dispatchEvent(type === 'click'
+        ? new MouseEvent(type, init)
+        : new PointerEvent(type, { ...init, pointerId: 7, pointerType: 'touch', isPrimary: true }));
+    }, [type, x, y] as const);
+    await send('pointerdown');
+    await page.waitForTimeout(800);
+    await send('pointerup');
+    await send('click');
     return;
   }
   await page.mouse.move(x, y);
