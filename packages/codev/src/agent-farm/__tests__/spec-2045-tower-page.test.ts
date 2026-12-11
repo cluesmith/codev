@@ -455,7 +455,7 @@ describe('Spec 2045 R19b: the Machine view is mounted, and the hatch stands in w
 
 describe("Spec 2045 R19b: the Machine Manager pane's failure does not stop the Machine view", () => {
   it("a Machine Manager pane whose first update throws is shown missing, and the Machine view still mounts", () => {
-    const sources = ['mountMachineManagerPane()', 'updateMachineManagerPane(state)'].map(fnSource);
+    const sources = ['mountMachineManagerPane()', 'nameManagerPaneSwitch(shellsPresent)', 'updateMachineManagerPane(state)'].map(fnSource);
     const missing: Array<string | null> = [];
     const page = new Function('showMachineManagerPaneMissing', `
       let machineManagerPaneMounted = false;

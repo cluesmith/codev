@@ -180,7 +180,8 @@ const workspaceTable = (block: Locator) => block.getByRole('table', { name: 'Wor
 const workspaceLink = (block: Locator, name: string) => workspaceTable(block).getByRole('link', { name: new RegExp(`^${name}\\b`) });
 /** The Overview's asking lines. */
 const askingLines = (block: Locator) => block.getByRole('listitem').filter({ has: block.page().getByRole('img', { name: 'Asking' }) });
-const paneControls = (page: Page) => page.locator('.codev-mm-pane__header').getByRole('button');
+/** The Machine Manager's controls: not its terminal's, nor the pane's + Shell in its line (Spec 2225). */
+const paneControls = (page: Page) => page.locator('.codev-mm-pane__header .codev-mm-pane__controls').getByRole('button');
 /** The Workspaces tab's Add, its form and the form's field (#2061). */
 const addButton = (page: Page) => page.getByRole('button', { name: 'Add a workspace' });
 const addForm = (page: Page) => page.getByRole('form', { name: 'Add a workspace' });
