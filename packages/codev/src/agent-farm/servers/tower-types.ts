@@ -132,6 +132,7 @@ export interface DbTerminalSession {
   pid: number | null;
   shellper_socket: string | null;
   shellper_pid: number | null;
+  /** When the recorded process started, epoch ms: the shellper, or the terminal's own where it has none (#2221). */
   shellper_start_time: number | null;
   label: string | null;
   cwd: string | null;

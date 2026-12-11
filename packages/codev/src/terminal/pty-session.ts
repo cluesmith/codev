@@ -268,6 +268,8 @@ export class PtySession extends EventEmitter {
   readonly id: string;
   label: string;
   readonly createdAt: string;
+  /** When this session's own process was started, epoch ms; null when it has none (shellper-backed). */
+  startedAt: number | null = null;
   readonly ringBuffer: RingBuffer;
   // Spec 1313 (render-gate round 2): the persistent bounded gate mirror, fed the same
   // output bytes as the ring buffer from this session's birth. The render gate reads its
@@ -381,6 +383,7 @@ export class PtySession extends EventEmitter {
     // Issue #1920: the child's TERM names the terminal it runs in (see withPtyTerminalType).
     const env = withPtyTerminalType(this.config.env);
     const launch = ptyCommand(this.config.command, this.config.args, env);
+    this.startedAt = Date.now();
     this.pty = withNativeLoadExplanation(() => nodePty.spawn(launch.file, launch.args, {
       name: PTY_TERMINAL_TYPE,
       cols: this.cols,

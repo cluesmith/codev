@@ -1,6 +1,7 @@
 /**
  * Issue #2221: Tower's reconcile signals a recorded process id only when the process running
- * under it is positively the one recorded.
+ * under it matches what the row recorded: a shellper's program, socket and start time, or a
+ * terminal's own process's start time.
  *
  * Real processes, all started here, against real rows: a recorded shellper is a `node` running a
  * script named as a shellper's is, and an unrelated process is a plain `node`. Every signal the
@@ -35,8 +36,8 @@ vi.mock('../../lib/platform/processes.js', async (importOriginal) => {
   };
 });
 
-const { initTerminals, shutdownTerminals, getWorkspaceTerminals, reconcileTerminalSessions } = await import('../servers/tower-terminals.js');
-const { rowWrittenAt, signalRecordedProcess } = await import('../servers/recorded-process.js');
+const { initTerminals, shutdownTerminals, getTerminalManager, getWorkspaceTerminals, getWorkspaceTerminalsEntry, reconcileTerminalSessions, saveTerminalSession } = await import('../servers/tower-terminals.js');
+const { signalRecordedProcess } = await import('../servers/recorded-process.js');
 const { processes } = await import('../../lib/platform/processes.js');
 
 const TIMEOUT_MS = 30_000;
@@ -79,7 +80,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  shutdownTerminals();
+  await shutdownTerminals();
   getWorkspaceTerminals().clear();
   holder.db.close();
   for (const child of children.splice(0)) {
@@ -119,17 +120,12 @@ async function startOf(pid: number): Promise<number> {
 
 const isRunning = (pid: number): boolean => children.some((c) => c.pid === pid && c.exitCode === null && c.signalCode === null);
 
-/** A row as Tower writes it. `createdAt` (epoch ms) defaults to SQLite's own clock, as in production. */
-function insertRow(id: string, row: { workspace: string; pid: number | null; shellperPid?: number; startTime?: number | null; createdAt?: number }): DbTerminalSession {
-  const shellper = row.shellperPid !== undefined;
+/** A row as Tower writes it. `startTime` is the shellper's, or the terminal's own process's where it has none. */
+function insertRow(id: string, row: { workspace: string; pid: number | null; shellperPid?: number; startTime?: number }): DbTerminalSession {
   holder.db.prepare(
     `INSERT INTO terminal_sessions (id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time)
      VALUES (?, ?, 'builder', ?, ?, ?, ?, ?)`,
-  ).run(id, row.workspace, `builder-${id}`, row.pid, shellper ? socketOf(id) : null, row.shellperPid ?? null, shellper ? (row.startTime ?? null) : null);
-  if (row.createdAt !== undefined) {
-    holder.db.prepare('UPDATE terminal_sessions SET created_at = ? WHERE id = ?')
-      .run(new Date(row.createdAt).toISOString().slice(0, 19).replace('T', ' '), id);
-  }
+  ).run(id, row.workspace, `builder-${id}`, row.pid, row.shellperPid === undefined ? null : socketOf(id), row.shellperPid ?? null, row.startTime ?? null);
   return holder.db.prepare('SELECT * FROM terminal_sessions WHERE id = ?').get(id) as DbTerminalSession;
 }
 
@@ -228,52 +224,66 @@ describe('reconcile signals only the process a stale row recorded (#2221)', { ti
   });
 
   describe('a stale row of a terminal with no shellper', () => {
-    it('its id now belongs to a process started since: nothing is signalled, the log says why', async () => {
+    it('its id now belongs to a process started at another time: nothing is signalled, the log says why', async () => {
       const pid = startUnrelated();
-      insertRow('a', { workspace: LIVE_WORKSPACE, pid, createdAt: (await startOf(pid)) - DAY_MS });
+      insertRow('a', { workspace: LIVE_WORKSPACE, pid, startTime: (await startOf(pid)) - DAY_MS });
 
       await reconcileTerminalSessions();
 
       expect(signals).toEqual([]);
       expect(isRunning(pid)).toBe(true);
       expect(rowIds()).toEqual([]);
-      expect(logged('INFO').join('\n')).toContain(`pid ${pid} was reused by another process (it started after the row was written) — deleting stale row, pid not signaled`);
+      expect(logged('INFO').join('\n')).toContain(`pid ${pid} was reused by another process (it started at another time) — deleting stale row, pid not signaled`);
     });
 
-    it('its id belongs to a process that cannot be told from the recorded one: the row stays', async () => {
+    it('it does not say when its process started: nothing is signalled, the row stays, the log says why', async () => {
       const pid = startUnrelated();
-      insertRow('a', { workspace: LIVE_WORKSPACE, pid, createdAt: (await startOf(pid)) + DAY_MS });
+      insertRow('a', { workspace: LIVE_WORKSPACE, pid });
 
       await reconcileTerminalSessions();
 
       expect(signals).toEqual([]);
       expect(isRunning(pid)).toBe(true);
       expect(rowIds()).toEqual(['a']);
-      expect(logged('WARN')).toEqual([expect.stringContaining('not signaled, leaving row untouched')]);
+      expect(logged('WARN')).toEqual([expect.stringContaining('(the row does not say when it started) — not signaled, leaving row untouched')]);
     });
 
-    it('the recorded process is still running: it is ended and the row deleted', async () => {
+    it('it records a dead shellper\'s start, not the live process\'s: nothing is signalled, the row stays', async () => {
       const pid = startUnrelated();
-      insertRow('a', { workspace: LIVE_WORKSPACE, pid, createdAt: await startOf(pid) });
-
-      await reconcileTerminalSessions();
-
-      expect(signals).toEqual([[pid, 'SIGTERM']]);
-      await endOf(pid);
-      expect(rowIds()).toEqual([]);
-      expect(logged('INFO').join('\n')).toContain(`Killing orphaned process: PID ${pid}`);
-    });
-
-    it('a shellper row whose shellper is dead, its other id since taken: nothing is signalled', async () => {
-      const pid = startUnrelated();
-      insertRow('a', { workspace: LIVE_WORKSPACE, pid, shellperPid: DEAD_PID, startTime: Date.now() - DAY_MS, createdAt: (await startOf(pid)) - DAY_MS });
+      insertRow('a', { workspace: LIVE_WORKSPACE, pid, shellperPid: DEAD_PID, startTime: await startOf(pid) });
 
       await reconcileTerminalSessions();
 
       expect(signals).toEqual([]);
       expect(isRunning(pid)).toBe(true);
-      expect(rowIds()).toEqual([]);
+      expect(rowIds()).toEqual(['a']);
     });
+  });
+
+  // The row as Tower itself writes it, for a terminal it starts itself: nothing here says when
+  // the process started, so this fails if what Tower records does not match the process table.
+  it('a terminal Tower started with no shellper, still running after it: it is ended and the row deleted', async () => {
+    const manager = getTerminalManager();
+    getWorkspaceTerminalsEntry(LIVE_WORKSPACE);
+    const { id, pid } = await manager.createSession({
+      command: process.execPath,
+      args: ['-e', STAY],
+      cwd: dir,
+      env: { PATH: process.env.PATH ?? '' },
+    });
+    const exited = once(manager.getSession(id)!, 'exit');
+    saveTerminalSession(id, LIVE_WORKSPACE, 'shell', 'shell-1', pid, null, null, null, null, dir, process.execPath);
+    // Not what is matched: the write can wait seconds for the database.
+    holder.db.prepare("UPDATE terminal_sessions SET created_at = datetime('now', '+1 day')").run();
+    // A Tower started since has no session for the row.
+    vi.spyOn(manager, 'getSession').mockReturnValue(undefined);
+
+    await reconcileTerminalSessions();
+
+    expect(signals).toEqual([[pid, 'SIGTERM']]);
+    await exited;
+    expect(rowIds()).toEqual([]);
+    expect(logged('INFO').join('\n')).toContain(`Killing orphaned process: PID ${pid} (shell for ${path.basename(LIVE_WORKSPACE)})`);
   });
 });
 
@@ -282,20 +292,13 @@ describe('signalRecordedProcess', { timeout: TIMEOUT_MS }, () => {
     const shellper = startShellper('a');
     const plain = startUnrelated();
     const a = insertRow('a', { workspace: LIVE_WORKSPACE, pid: shellper, shellperPid: shellper, startTime: Date.now() });
-    const b = insertRow('b', { workspace: LIVE_WORKSPACE, pid: plain });
+    const b = insertRow('b', { workspace: LIVE_WORKSPACE, pid: plain, startTime: Date.now() });
     holder.unreadableTable = true;
 
     const unread = { outcome: 'unconfirmed', reason: 'the process table could not be read: ps timed out' };
     expect(await signalRecordedProcess(a, shellper)).toEqual(unread);
     expect(await signalRecordedProcess(b, plain)).toEqual(unread);
     expect(signals).toEqual([]);
-  });
-
-  it('reads when a row was written from SQLite\'s clock, which is UTC and does not say so', () => {
-    const row = insertRow('a', { workspace: LIVE_WORKSPACE, pid: null });
-    expect(Math.abs(rowWrittenAt(row)! - Date.now())).toBeLessThan(60_000);
-    expect(rowWrittenAt({ created_at: '2026-12-11 13:00:00' })).toBe(Date.UTC(2026, 11, 11, 13));
-    expect(rowWrittenAt({ created_at: 'never' })).toBeNull();
   });
 
   it('never signals a process group, every process, the system\'s own or this Tower', async () => {

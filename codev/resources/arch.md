@@ -803,7 +803,7 @@ and `inbox/:id/dismiss` (mutating) unreachable from the browser surface.
 On Tower restart, `workspaceTerminals` is empty but SQLite retains terminal session metadata. The reconciliation strategy (`reconcileTerminalSessions()` in `tower-terminals.ts`) uses a **dual-source approach**:
 
 1. **Phase 1 -- Shellper reconnection**: For SQLite rows with `shellper_socket IS NOT NULL`, attempt `SessionManager.reconnectSession()`. Validates PID is alive and start time matches. On success, creates a PtySession via `TerminalManager.createSessionRaw()` and wires it with `attachShellper()`. Receives REPLAY frame for output continuity.
-2. **Phase 2 -- SQLite sweep**: Stale rows (no matching shellper) are cleaned up. Orphaned non-shellper processes are killed. Shellper processes are preserved (they may be reconnectable later). Every signal the reconcile sends goes through `signalRecordedProcess` (`servers/recorded-process.ts`, #2221), which signals a recorded id only when the process running under it is positively the one recorded; a live one it cannot identify is left alone and its row kept.
+2. **Phase 2 -- SQLite sweep**: Stale rows (no matching shellper) are cleaned up. Orphaned non-shellper processes are killed. Shellper processes are preserved (they may be reconnectable later). Every signal the reconcile sends goes through `signalRecordedProcess` (`servers/recorded-process.ts`, #2221), which signals a recorded id only when the process running under it matches the row (a shellper: program, socket and start time; a terminal's own process: start time); a live one it cannot identify is left alone and its row kept.
 
 This dual-source strategy (SQLite + live shellper processes) ensures sessions survive Tower restarts when backed by shellper processes.
 

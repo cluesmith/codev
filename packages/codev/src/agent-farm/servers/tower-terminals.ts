@@ -401,11 +401,16 @@ export function saveTerminalSession(
       return;
     }
 
+    // #2221: a terminal with no shellper records when its own process started, which is how a later
+    // reconcile tells that process from one that has taken its id. The row's own `created_at`
+    // cannot say: the write waits for the database, longer than start times are matched to.
+    const startTime = shellperPid === null ? terminalManager?.getSession(terminalId)?.startedAt ?? null : shellperStartTime;
+
     const db = getGlobalDb();
     db.prepare(`
       INSERT OR REPLACE INTO terminal_sessions (id, workspace_path, type, role_id, pid, shellper_socket, shellper_pid, shellper_start_time, label, cwd, command, shellper_session_id, shellper_secret)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(terminalId, normalizedPath, type, roleId, pid, shellperSocket, shellperPid, shellperStartTime, label, cwd, command,
+    `).run(terminalId, normalizedPath, type, roleId, pid, shellperSocket, shellperPid, startTime, label, cwd, command,
       shellperAuth?.sessionId ?? null, shellperAuth?.secret ?? null);
     _deps?.log('INFO', `Saved terminal session to SQLite: ${terminalId} (${type}) for ${path.basename(normalizedPath)}`);
   } catch (err) {
@@ -790,8 +795,10 @@ async function _reconcileTerminalSessionsInner(): Promise<void> {
   /**
    * Deal with a row that will not be reconnected: end the process it recorded as `pid`, if that is
    * still running, and delete it. Every signal the reconcile sends is sent here (#2221), and only
-   * to a process identified as the one recorded. A live process that cannot be identified is left
-   * alone and its row kept for a later pass, as the failed reconnect below keeps one (#1686).
+   * to a process that matches what the row recorded. A live process that cannot be matched is left
+   * alone and its row kept, as the failed reconnect below keeps one (#1686): a shellper's for a
+   * later pass, another terminal's until its workspace's terminals are next listed, which deletes
+   * it without a signal (`getTerminalsForWorkspace`).
    */
   const sweepRow = async (row: DbWorkspaceTerminalSession, pid: number | null): Promise<void> => {
     sweptIds.add(row.id);

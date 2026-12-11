@@ -3,9 +3,10 @@
  *
  * A recorded process id is only a number: after a reboot, or once ids have been reused, it can
  * belong to anything, another Tower's live session included. So the reconcile's one way to signal
- * a recorded id is `signalRecordedProcess`, which first identifies the process running under it
- * and signals it only when it is positively the one recorded. There is no fallback that signals
- * anyway.
+ * a recorded id is `signalRecordedProcess`, which signals only a process that matches what the row
+ * recorded. For a shellper that is its program, its socket and its start time; for a terminal's
+ * own process, its start time. Start times match within `PID_REUSE_TOLERANCE_MS`. There is no
+ * fallback that signals anyway.
  */
 
 import { processes } from '../../lib/platform/processes.js';
@@ -18,7 +19,7 @@ const PROCESS_TABLE_LIMIT_MS = 10_000;
 
 /**
  * What became of a recorded process.
- * - `signaled`: it runs, is the one recorded, and was sent SIGTERM.
+ * - `signaled`: it matches what the row recorded, and was sent SIGTERM.
  * - `gone`: no process has the id.
  * - `reused`: the id is proven to belong to a process started at another time; never signalled.
  * - `unconfirmed`: a process has the id and could not be identified; never signalled.
@@ -42,13 +43,6 @@ function pidExists(pid: number): boolean {
   } catch {
     return false;
   }
-}
-
-/** When the row was written, epoch ms; null when it does not say (exported for tests). SQLite's `datetime('now')` is UTC with no zone. */
-export function rowWrittenAt(row: Pick<DbTerminalSession, 'created_at'>): number | null {
-  const text = row.created_at ?? '';
-  const written = Date.parse(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(text) ? `${text.replace(' ', 'T')}Z` : text);
-  return Number.isNaN(written) ? null : written;
 }
 
 /**
@@ -77,26 +71,26 @@ async function identifyShellper(row: DbTerminalSession, pid: number): Promise<Id
 }
 
 /**
- * A terminal's own process, with no shellper. The row does not record when it started, but it was
- * written as the process started, so the two times match within the start-time tolerance, and a
- * process that took the id since started later. The launch command the row records is no help: it
- * is often a script or a wrapper that has become another program.
+ * A terminal's own process, with no shellper: it started when the row says (`saveTerminalSession`
+ * records that). That is the whole check, so a process that took the id within the tolerance of
+ * the recorded start would pass it. The launch command the row records is no help: it is often a
+ * script or a wrapper that has become another program. A row that does
+ * not record the start, as none did before #2221, has nothing to check.
  */
 async function identifyTerminalProcess(row: DbTerminalSession, pid: number): Promise<Identity> {
-  const written = rowWrittenAt(row);
-  if (written === null) return { outcome: 'unconfirmed', reason: 'the row does not say when it was written' };
+  const recorded = row.shellper_pid === null ? row.shellper_start_time : null;
+  if (recorded === null) return { outcome: 'unconfirmed', reason: 'the row does not say when it started' };
   const census = await processes().strictCensus(PROCESS_TABLE_LIMIT_MS);
   if (!census.some((entry) => entry.pid === pid)) return { outcome: 'gone' };
   const started = await processes().startTimeLookup(census)(pid);
-  if (startTimeMatches(started, written)) return { outcome: 'identified' };
+  if (startTimeMatches(started, recorded)) return { outcome: 'identified' };
   if (started === null) return { outcome: 'unconfirmed', reason: 'its start time could not be read' };
-  if (started > written) return { outcome: 'reused', reason: 'it started after the row was written' };
-  return { outcome: 'unconfirmed', reason: 'it started well before the row was written' };
+  return { outcome: 'reused', reason: 'it started at another time' };
 }
 
 /**
  * SIGTERM the process `row` recorded as `pid` (its `shellper_pid` or its `pid`), only if the
- * process running under that id is positively the one recorded; otherwise say why not.
+ * process running under that id matches what the row recorded; otherwise say why not.
  */
 export async function signalRecordedProcess(row: DbTerminalSession, pid: number | null): Promise<RecordedProcessOutcome> {
   // 0 and negative ids address groups of processes, and 1 is the system's own.
