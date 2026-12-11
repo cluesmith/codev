@@ -16,16 +16,22 @@ import type { FitAddon } from '@xterm/addon-fit';
 
 export type Phase = 'initial-load' | 'buffer-replay' | 'interactive';
 
+/**
+ * What fits the terminal to its container: the fit addon, or the terminal's own layout, which
+ * leaves the grid at the real size in a window that does not hold it (Spec 2202).
+ */
+export type Fitter = Pick<FitAddon, 'fit'>;
+
 export interface ScrollControllerOptions {
   term: Terminal;
-  fitAddon: FitAddon;
+  fitAddon: Fitter;
   getContainer: () => HTMLElement | null;
   debug?: boolean;
 }
 
 export class ScrollController {
   private readonly term: Terminal;
-  private readonly fitAddon: FitAddon;
+  private readonly fitAddon: Fitter;
   private readonly getContainer: () => HTMLElement | null;
   private readonly debug: boolean;
 

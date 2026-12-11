@@ -162,6 +162,78 @@
 }
 
 /*
+ * Spec 2202: who set the terminal's size, shown when this window draws a size it does not fit.
+ * Over the pane's foot, so showing it changes nothing the pane measures; the grid is drawn above it.
+ */
+.terminal-size-line-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 16;
+}
+
+.terminal-size-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 2px 10px;
+  background: rgba(30, 30, 30, 0.94);
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  color: #c8c8c8;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.terminal-size-line-text {
+  display: flex;
+  gap: 0.3em;
+  min-width: 0;
+}
+
+.terminal-size-line-who {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.terminal-size-line-size {
+  flex-shrink: 0;
+}
+
+.terminal-size-line-sep {
+  color: #808080;
+}
+
+.terminal-size-line-btn {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 4px;
+  color: #e0e0e0;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.terminal-size-line-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Touch-sized on a phone. */
+@media (max-width: 768px) {
+  .terminal-size-line {
+    min-height: 36px;
+  }
+
+  .terminal-size-line-btn {
+    min-height: 30px;
+  }
+}
+
+/*
  * Spec 2136: an agent's tab (AgentPane): the terminal, with the conversation view over the whole
  * terminal area (the terminal and, on a phone, its virtual keys). The terminal keeps its size under
  * the view (R2.6): the view is laid over it, never beside it.

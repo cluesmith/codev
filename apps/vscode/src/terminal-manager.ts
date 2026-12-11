@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { CodevPseudoterminal } from './terminal-adapter.js';
+import { CodevPseudoterminal, type TerminalSizeLine } from './terminal-adapter.js';
+import type { TerminalTakeReason } from '@cluesmith/codev-types';
 import type { ConnectionManager } from './connection-manager.js';
 import type { OverviewCache } from './views/overview-data.js';
 import { encodeWorkspacePath } from '@cluesmith/codev-sdk/workspace';
@@ -15,6 +16,24 @@ import { issueRef, roleShortId } from './issue-id.js';
  * backstop. See issue #1180.
  */
 const DEFAULT_MAX_TERMINALS = 25;
+
+/**
+ * The status-bar item for a terminal this window does not size (Spec 2202): the dashboard's line
+ * ("Sized by Chrome on iPhone (47×53)"), with its button as the item's click.
+ */
+export function terminalSizeItemView(line: TerminalSizeLine): { text: string; tooltip: string } {
+  const size = `${line.cols}×${line.rows}`;
+  if (line.by) {
+    return {
+      text: `$(screen-normal) Sized by ${line.by} (${size})`,
+      tooltip: `${line.by} sets this terminal's size (${size}). Click to use this window's size.`,
+    };
+  }
+  return {
+    text: `$(screen-normal) This terminal is ${size}`,
+    tooltip: `No window sets this terminal's size now (${size}). Click to use this window's size.`,
+  };
+}
 
 /** Where a terminal opens: the values of `codev.terminalPosition`. */
 export type TerminalPosition = 'editor' | 'panel';
@@ -38,6 +57,9 @@ export class TerminalManager {
   private readonly _onDidChangeDevTerminals = new vscode.EventEmitter<void>();
   /** Fires whenever the set of open dev terminals changes (start/stop/swap/cleanup). */
   readonly onDidChangeDevTerminals = this._onDidChangeDevTerminals.event;
+  private readonly _onDidChangeSizeLine = new vscode.EventEmitter<void>();
+  /** Fires when any terminal's size line may have changed (Spec 2202); read the active one's with `getActiveSizeLine`. */
+  readonly onDidChangeSizeLine = this._onDidChangeSizeLine.event;
   /**
    * When each dev terminal began running, keyed by builderId. `listDevTerminals`
    * carries only ids, so the Codev Dev surface (#921) reads start times here to
@@ -482,6 +504,25 @@ export class TerminalManager {
   }
 
   /**
+   * The person is using the active Codev terminal (Spec 2202, rule 2): it takes the terminal's
+   * size for this window. Returns false when the active terminal is not a Codev one.
+   */
+  takeSizeForActive(reason: TerminalTakeReason): boolean {
+    const pty = this.getActiveManagedPty();
+    if (!pty) { return false; }
+    pty.takeSize(reason);
+    return true;
+  }
+
+  /**
+   * The status bar's line for the active Codev terminal (Spec 2202): who sets its size when this
+   * window does not, or null (no Codev terminal active, or nothing to say).
+   */
+  getActiveSizeLine(): TerminalSizeLine | null {
+    return this.getActiveManagedPty()?.sizeLine() ?? null;
+  }
+
+  /**
    * The builder id of the currently-focused VSCode terminal, or null when the
    * active terminal isn't a Codev *builder* terminal. Recovered from the map key
    * (`builder-<builderId>`), the same id the open path was given. Used to publish a
@@ -548,6 +589,8 @@ export class TerminalManager {
 
     const authKey = await this.getAuthKey();
     const pty = new CodevPseudoterminal(wsUrl, authKey, this.outputChannel, () => this.probeTowerHealth());
+    // The pty disposes its emitter on close, which drops this listener with it.
+    pty.onDidChangeSizeLine(() => this._onDidChangeSizeLine.fire());
     const position = positionOverride
       ?? vscode.workspace.getConfiguration('codev').get<TerminalPosition>('terminalPosition', 'editor');
 
@@ -703,5 +746,6 @@ export class TerminalManager {
     }
     this.terminals.clear();
     this._onDidChangeDevTerminals.dispose();
+    this._onDidChangeSizeLine.dispose();
   }
 }

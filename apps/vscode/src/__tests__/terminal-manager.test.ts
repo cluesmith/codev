@@ -19,14 +19,36 @@
  * key without requiring a full vscode harness.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+// Spec 2202's behavioural tests below construct a TerminalManager; the source-level tests
+// above them never touch the module, so this mock does not affect them.
+const vscodeMock = vi.hoisted(() => {
+  class FakeEventEmitter<T> {
+    private listeners: Array<(e: T) => void> = [];
+    readonly event = (listener: (e: T) => void): { dispose: () => void } => {
+      this.listeners.push(listener);
+      return { dispose: () => { this.listeners = this.listeners.filter((l) => l !== listener); } };
+    };
+    fire = (e: T): void => { this.listeners.forEach((l) => l(e)); };
+    dispose = (): void => { this.listeners = []; };
+  }
+  return {
+    EventEmitter: FakeEventEmitter,
+    Uri: { joinPath: (...parts: unknown[]) => ({ parts }) },
+    window: { activeTerminal: undefined as unknown },
+  };
+});
+vi.mock('vscode', () => vscodeMock);
 
 const TM_SRC = readFileSync(
   resolve(__dirname, '../terminal-manager.ts'),
   'utf8',
 );
+const EXT_SRC = readFileSync(resolve(__dirname, '../extension.ts'), 'utf8');
+const PKG = JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf8'));
 
 describe('Spec 786 Phase 6 — TerminalManager per-name keying', () => {
   it('openArchitect builds map key as `architect:${architectName}`', () => {
@@ -249,5 +271,93 @@ describe('#1180 — package.json exposes codev.maxTerminals', () => {
     expect(prop.default).toBe(25);
     expect(prop.minimum).toBe(5);
     expect(prop.maximum).toBe(100);
+  });
+});
+
+describe('Spec 2202 — the active Codev terminal takes its size; the status bar names the holder', () => {
+  type Line = { cols: number; rows: number; by: string | null } | null;
+
+  async function makeManager() {
+    const { TerminalManager } = await import('../terminal-manager.js');
+    const tm = new TerminalManager(
+      {} as never,
+      { appendLine: () => {} } as never,
+      {} as never,
+      { getData: () => null } as never,
+    );
+    const add = (key: string, line: Line) => {
+      const terminal = { name: key };
+      const pty = { takeSize: vi.fn(), sizeLine: () => line };
+      (tm as unknown as { terminals: Map<string, unknown> }).terminals.set(key, { terminal, pty, type: 'builder', id: key });
+      return { terminal, pty };
+    };
+    return { tm, add };
+  }
+
+  it('takes the size for the active Codev terminal only', async () => {
+    const { tm, add } = await makeManager();
+    const a = add('builder-a', null);
+    const b = add('builder-b', null);
+    vscodeMock.window.activeTerminal = b.terminal;
+
+    expect(tm.takeSizeForActive('focused')).toBe(true);
+    expect(b.pty.takeSize).toHaveBeenCalledWith('focused');
+    expect(a.pty.takeSize).not.toHaveBeenCalled();
+
+    vscodeMock.window.activeTerminal = { name: 'a plain shell' };
+    expect(tm.takeSizeForActive('asked')).toBe(false);
+    expect(b.pty.takeSize).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the status line of the active Codev terminal, or none', async () => {
+    const { tm, add } = await makeManager();
+    const line = { cols: 80, rows: 30, by: 'Chrome on macOS' };
+    const a = add('builder-a', line);
+    add('builder-b', null);
+
+    vscodeMock.window.activeTerminal = a.terminal;
+    expect(tm.getActiveSizeLine()).toEqual(line);
+
+    vscodeMock.window.activeTerminal = undefined;
+    expect(tm.getActiveSizeLine()).toBeNull();
+  });
+
+  it('words the status-bar item as the dashboard words its line', async () => {
+    const { terminalSizeItemView } = await import('../terminal-manager.js');
+    expect(terminalSizeItemView({ cols: 47, rows: 53, by: 'Chrome on iPhone' })).toEqual({
+      text: '$(screen-normal) Sized by Chrome on iPhone (47×53)',
+      tooltip: "Chrome on iPhone sets this terminal's size (47×53). Click to use this window's size.",
+    });
+    expect(terminalSizeItemView({ cols: 80, rows: 30, by: null }).text).toBe('$(screen-normal) This terminal is 80×30');
+  });
+
+  it('relays every terminal\'s line changes to its own event', () => {
+    const openTerminalSrc = TM_SRC.split('private async openTerminal')[1] ?? '';
+    expect(openTerminalSrc).toMatch(/pty\.onDidChangeSizeLine\(\(\) => this\._onDidChangeSizeLine\.fire\(\)\)/);
+  });
+
+  it('takes on becoming the active terminal only while VS Code is focused', () => {
+    const handler = EXT_SRC.split('vscode.window.onDidChangeActiveTerminal(')[1]?.split('}));')[0] ?? '';
+    expect(handler).toMatch(/if \(vscode\.window\.state\.focused\) \{\s*terminalManager\?\.takeSizeForActive\('focused'\);/);
+    expect(handler).toMatch(/syncTerminalSizeItem\(\)/);
+  });
+
+  it('takes on VS Code regaining focus, before the holder-only refocus repaint', () => {
+    const handler = EXT_SRC.split('vscode.window.onDidChangeWindowState(')[1]?.split('}));')[0] ?? '';
+    const take = handler.indexOf("takeSizeForActive('focused')");
+    const repaint = handler.indexOf('repaintAllOnRefocus()');
+    expect(handler).toMatch(/if \(state\.focused && !windowFocused\)/);
+    expect(take).toBeGreaterThan(-1);
+    expect(repaint).toBeGreaterThan(take);
+  });
+
+  it('registers Use This Window\'s Size, contributes it, and makes it the status-bar item\'s click', () => {
+    expect(EXT_SRC).toMatch(/reg\('codev\.useThisWindowsSize', \(\) => \{\s*if \(!terminalManager\?\.takeSizeForActive\('asked'\)\)/);
+    expect(EXT_SRC).toMatch(/terminalSizeItem\.command = 'codev\.useThisWindowsSize'/);
+    expect(EXT_SRC).toMatch(/terminalManager\.onDidChangeSizeLine\(syncTerminalSizeItem\)/);
+    const commands = PKG.contributes.commands as Array<{ command: string; title: string }>;
+    expect(commands).toContainEqual({ command: 'codev.useThisWindowsSize', title: "Codev: Use This Window's Size" });
+    const palette = PKG.contributes.menus.commandPalette as Array<{ command: string; when?: string }>;
+    expect(palette).toContainEqual({ command: 'codev.useThisWindowsSize', when: 'codev.terminalFocused' });
   });
 });
