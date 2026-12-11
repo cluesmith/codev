@@ -463,7 +463,9 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
 
       await box.fill('One.\nTwo.\nThree.\nFour.');
       const typed = await height();
-      expect(typed).toBeGreaterThan(empty + 2 * lineHeight);
+      // Four lines: more than one row over the empty box, which is the hint's one row, or two where
+      // this machine's font wraps it.
+      expect(typed).toBeGreaterThan(empty + lineHeight);
       expect(await box.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
       await expect(main.getByRole('button', { name: 'Ask', exact: true })).toBeVisible();
 

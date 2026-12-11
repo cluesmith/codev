@@ -366,3 +366,9 @@ the old sizing at the assertion CI failed on. On scratch Towers, after a build:
 - workspace-views: 355 passed.
 
 No processes were left over.
+
+The re-run on Linux (run 48867919593) passed the new wrap test and failed one assertion in the
+first: four typed lines were expected to be two rows taller than the empty box. With the hint in
+two rows that missed by rounding (90 against 90.4). Four lines are now expected to be more than one
+row taller, which holds for a one-row or a two-row hint. Checked locally both ways: as is, and with
+the wrap forced by wider letters (a temporary switch, not committed). Both pass.
