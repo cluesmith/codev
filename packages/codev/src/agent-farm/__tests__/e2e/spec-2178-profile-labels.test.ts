@@ -213,8 +213,16 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
     expect(await tag.evaluate(clipped)).toBe(true);
     const tagWidth = await tag.evaluate((el) => el.getBoundingClientRect().width);
     expect(tagWidth).toBeLessThanOrEqual(100);
-    // The title loses the tag and the space before it, no more.
-    expect(untagged - tagged).toBeLessThanOrEqual(tagWidth + 8);
+    // The title loses the tag and the space before it, no more: what lies between the end of the id's
+    // text and the tag's outer edge. Measured, since a space is as wide as its font makes it: 4 px in a
+    // Mac's, almost 10 px in a monospace one, as on the Linux runner. The 1 px is for the table sharing
+    // its width among six columns in fractions of a pixel.
+    const taken = await cardOf(page, '91').locator('.builder-col-id').evaluate((cell) => {
+      const text = cell.querySelector('.builder-attribution')!.getBoundingClientRect();
+      const tag = cell.querySelector('.builder-profile')!;
+      return tag.getBoundingClientRect().right + parseFloat(getComputedStyle(tag).marginRight) - text.right;
+    });
+    expect(untagged - tagged).toBeLessThanOrEqual(taken + 1);
     const table = await page.locator('.builder-table').evaluate((el) => el.getBoundingClientRect().width);
     const pane = await page.locator('.work-view').evaluate((el) => el.getBoundingClientRect().width);
     expect(table).toBeLessThanOrEqual(pane);

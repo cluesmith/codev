@@ -232,6 +232,13 @@ failed, and the fault was this branch's: the dashboard's terminal socket now car
 `?kind=dashboard`, and they compare the socket's URL exactly. Their five expectations now carry it.
 A suite that no PR check runs has to be dispatched before a PR is called ready.
 
+After main's agent profiles (PR 2216) were merged in, the same workflow failed on 82b7f606d in
+PR 2216's own `spec-2178-profile-labels.test.ts`, fixed here as the architect ruled. The test let a
+card's title lose the profile tag's width plus 8 px. The title loses the tag plus the space before
+it, and in a monospace font that space is almost 10 px. Reproduced on a Mac in Courier New; no
+layout fault. The bound now measures the space, plus 1 px for column rounding, and still fails on a
+cell 3 px too wide.
+
 ### Implement Phases
 
 No per-phase consultation (review trial). Each new behaviour was mutation-checked by hand

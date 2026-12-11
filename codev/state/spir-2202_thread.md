@@ -280,3 +280,10 @@ expectations are fixed; the four suites pass here (29). Also one flake, not this
 integration review: approved, no issues; PR 2213 is with the owner as decision main-231. Then
 merged 34fdb6da4 (PR 2216): no conflicts; its new `SessionAgent.name` and `launchHarness` touch
 nothing here. Until issue 2221 is fixed, my own unit runs leave out `tower-terminals.test.ts`.
+
+## 2026-12-11 — fixed PR 2216's profile-labels test, met on this branch
+82b7f606d: CI, Windows and my suites passed; the dashboard E2E run failed on
+`spec-2178-profile-labels.test.ts`, whose width bound assumed a space under 8 px. A monospace font's
+is almost 10, which is what the Linux runner shows; Courier New gives the same failure on a Mac. Not
+a layout fault, so no CSS changed: the test now measures the space. main ruled it is fixed here,
+since the profiles builder is finished.
