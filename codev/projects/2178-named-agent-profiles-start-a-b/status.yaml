@@ -43,12 +43,23 @@ gates:
     status: pending
   verify-approval:
     status: pending
-iteration: 1
-build_complete: true
-history: []
+iteration: 2
+build_complete: false
+history:
+  - iteration: 1
+    build_output: ''
+    reviews:
+      - model: codex
+        verdict: REQUEST_CHANGES
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2178/codev/projects/2178-named-agent-profiles-start-a-b/2178-review-iter1-codex.txt
+      - model: claude
+        verdict: APPROVE
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/spir-2178/codev/projects/2178-named-agent-profiles-start-a-b/2178-review-iter1-claude.txt
 opt_in_reviews: true
 started_at: '2026-12-10T07:15:31.804Z'
-updated_at: '2026-12-11T05:54:52.023Z'
+updated_at: '2026-12-11T06:12:25.322Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-10T14:05:33.238Z'
