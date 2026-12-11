@@ -68,9 +68,13 @@ On any Tower:
       objects. A failed step leaves the old table, and a second run does nothing
       (`spec-2225-migration-v30.test.ts`, Phase 1). Still to do: the spec's risk table has the
       architect run the step on a copy of a real database.
-- [ ] The Windows workflow and the dashboard workflow pass on the branch: dispatched on the PR's
-      head. The runs are linked in the PR. The earlier Windows run on the phase 3 head passed its
-      native Windows test.
+- [x] The Windows workflow and the dashboard workflow pass on the branch. Both ran on 76fa8ce19, the
+      PR review's fix; the later commits are docs and porch's record only:
+      - Windows run 48857304108: the native Windows machine shell test and the full suites;
+      - dashboard-e2e run 48857308738, including this suite's 7 browser tests, with two flaky tests
+        named below.
+
+      The PR's Tests and CLI workflows pass on the head.
 
 ## Deviations from Plan
 
@@ -281,6 +285,17 @@ phase 1's database step; neither reviewer wrote anything.
   after the change is reported, for hold and unhold": timed out at 5 s once, during the phase 4 unit
   run while the machine was heavily loaded. It passed twice alone. Pre-existing, nothing of this
   change; left running.
+- `packages/codev/src/agent-farm/__tests__/e2e/spec-823-builder-attribution.test.ts:193`, "N=3 —
+  attribution renders for three sibling architects": flaky, passed on retry, in two of this branch's
+  three dashboard-e2e runs. It flakes the same way on other branches' runs the same day (spir-2209,
+  air-2229, bugfix-2210). Pre-existing; left running.
+- `packages/codev/src/agent-farm/__tests__/e2e/spec-2045-machine-view.test.ts:783`, "Stop asks in the
+  row first…": flaky once in dashboard-e2e run 48857308738, and passed on retry. The first attempt's
+  read after a workspace's Stop failed with "Tower did not answer within 10 s" where "still shows it
+  running" was expected. It passed in this branch's other two dashboard runs and locally. It was not
+  seen in main's last four scheduled runs or in other branches' runs. This branch changed only that
+  file's count of the Machine Manager's buttons (`.codev-mm-pane__controls`), not this test's steps,
+  and nothing in the read it timed out on. Left running.
 - Not a flaky test, but unexplained: once in about forty restarts by the browser suite (a phone
   run, before the phase 4 fixes), Shell 1's record was gone after the suite's Tower restart. Shell 2's
   was kept. It has not recurred. Reading the code, nothing deletes a machine shell's row at a graceful
