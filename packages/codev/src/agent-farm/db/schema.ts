@@ -300,7 +300,7 @@ ${PEER_COORDINATOR_CHANGES_SCHEMA}`;
 
 /**
  * Spec 2041: the columns of `terminal_sessions` and `mailbox`, shared by GLOBAL_SCHEMA and
- * migration v22's table rebuilds (and v25's and v30's of `terminal_sessions`, Issue #2126 and
+ * migration v22's table rebuilds (and v25's and v31's of `terminal_sessions`, Issue #2126 and
  * Spec 2225), so a fresh install and an upgraded one cannot diverge.
  * A NULL `workspace_path` is machine scope: the row belongs to the machine, not to a workspace.
  * The table CHECKs say what may be in machine scope: mail, only to the Machine Manager; a terminal,
@@ -328,7 +328,7 @@ export const TERMINAL_SESSIONS_COLUMNS = `
     OR (workspace_path IS NOT NULL AND type <> 'machine-manager'))
 `;
 
-/** The indexes on `terminal_sessions`, created by GLOBAL_SCHEMA and again after v22's, v25's and v30's rebuilds. */
+/** The indexes on `terminal_sessions`, created by GLOBAL_SCHEMA and again after v22's, v25's and v31's rebuilds. */
 export const TERMINAL_SESSIONS_INDEXES = `
 CREATE INDEX IF NOT EXISTS idx_terminal_sessions_workspace ON terminal_sessions(workspace_path);
 CREATE INDEX IF NOT EXISTS idx_terminal_sessions_type ON terminal_sessions(type);
@@ -454,6 +454,35 @@ CREATE TABLE IF NOT EXISTS owner_settings (
   value TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 );
+`;
+
+/**
+ * Spec 2209: the questions the owner asked on Attention items, and the answers. Rows are only ever
+ * added; removing a workspace removes its own. `number` counts an item's questions from 1, and an
+ * answer carries its question's. `agent` is the architect the question went to, or who answered.
+ * `request_id` is the press of Ask that made the question, and `message_id` the inbox message it
+ * was sent as, which the inbox forgets 30 days after it is settled. `at` is epoch ms. The unique
+ * indexes hold the three rules: one entry per answer (question, architect and text), one question
+ * per number, one question per press. Created by GLOBAL_SCHEMA and migration v30.
+ */
+export const ATTENTION_THREAD_SCHEMA = `
+CREATE TABLE IF NOT EXISTS attention_thread (
+  id INTEGER PRIMARY KEY,
+  workspace_path TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('question', 'answer')),
+  agent TEXT NOT NULL,
+  text TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  request_id TEXT,
+  message_id TEXT,
+  CHECK ((kind = 'question') = (request_id IS NOT NULL)),
+  CHECK ((kind = 'question') = (message_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attention_thread_entry ON attention_thread(workspace_path, item_id, number, kind, agent, text);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attention_thread_question ON attention_thread(workspace_path, item_id, number) WHERE kind = 'question';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attention_thread_request ON attention_thread(workspace_path, request_id) WHERE request_id IS NOT NULL;
 `;
 
 /**
@@ -619,4 +648,5 @@ ${MAILBOX_INDEXES}
 ${PEER_SCHEMA}
 ${OWNER_INPUT_BLOCKS_SCHEMA}
 ${WORKSPACE_IMPORTS_SCHEMA}
-${OWNER_SETTINGS_SCHEMA}`;
+${OWNER_SETTINGS_SCHEMA}
+${ATTENTION_THREAD_SCHEMA}`;

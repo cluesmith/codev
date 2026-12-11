@@ -214,7 +214,7 @@ test.describe('Bugfix #2084: a workspace SVG never runs its script in Tower', ()
     // Issue #2156: Tower serves decisions only for a running workspace.
     await startWorkspace(ws.url);
     await page.goto(ws.url);
-    const decisionsTab = page.getByRole('tab', { name: /Decisions/ });
+    const decisionsTab = page.getByRole('tab', { name: /Attention/ });
     await expect(decisionsTab).toBeVisible({ timeout: 15_000 });
     await decisionsTab.click();
     const selector = 'img[alt="Scripted layout"]';

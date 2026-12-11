@@ -1,7 +1,8 @@
 /**
- * Spec 2225, migration v30: `terminal_sessions` may hold a shell on the machine, that is a shell with
- * no workspace. Driven through the real production runner, against the table exactly as v29 has it
- * (vendored here, so it stays v29's when the schema moves on), with rows of every type.
+ * Spec 2225, migration v31: `terminal_sessions` may hold a shell on the machine, that is a shell with
+ * no workspace. Driven through the real production runner, against the table exactly as v30 has it
+ * (vendored here, so it stays v30's when the schema moves on), with rows of every type. v30 (Spec
+ * 2209) added only a table of its own, so v30's `terminal_sessions` is v29's.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -12,11 +13,11 @@ import { join } from 'node:path';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js';
 
-const STEP = 30;
+const STEP = 31;
 const STEP_LOG = '[info] terminal_sessions may hold a shell on the machine (Spec 2225)';
 
-/** `terminal_sessions` and its indexes as v29 has them. */
-const V29_TERMINAL_SESSIONS = `
+/** `terminal_sessions` and its indexes as v30 has them (and v29 before it). */
+const V30_TERMINAL_SESSIONS = `
 CREATE TABLE terminal_sessions (
   id TEXT PRIMARY KEY,
   workspace_path TEXT,
@@ -53,10 +54,10 @@ function migrate(): void {
 }
 
 /** A database one step before this one, with a row of every type: every column set, and only those required. */
-function buildV29(): void {
+function buildV30(): void {
   db.exec(`CREATE TABLE _migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))`);
   for (let v = 1; v < STEP; v++) db.prepare('INSERT INTO _migrations (version) VALUES (?)').run(v);
-  db.exec(V29_TERMINAL_SESSIONS);
+  db.exec(V30_TERMINAL_SESSIONS);
   db.exec(`CREATE TABLE known_workspaces (workspace_path TEXT PRIMARY KEY, name TEXT NOT NULL)`);
   db.prepare(`INSERT INTO known_workspaces VALUES ('/w/one', 'one')`).run();
 
@@ -94,7 +95,7 @@ const objects = () =>
   db.prepare(`SELECT type, name, tbl_name FROM sqlite_master ORDER BY type, name`).all();
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'spec-2225-v30-'));
+  dir = mkdtempSync(join(tmpdir(), 'spec-2225-v31-'));
   db = new Database(join(dir, 'global.db'));
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
@@ -106,13 +107,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe('Spec 2225 — migration v30 (a shell on the machine)', () => {
+describe('Spec 2225 — migration v31 (a shell on the machine)', () => {
   it('is the newest step', () => {
     expect(GLOBAL_CURRENT_VERSION).toBe(STEP);
   });
 
   it('keeps every row of every type, column for column, and adds none', () => {
-    buildV29();
+    buildV30();
     const before = rowsOf(db, 'terminal_sessions');
     expect(before).toHaveLength(7);
 
@@ -125,7 +126,7 @@ describe('Spec 2225 — migration v30 (a shell on the machine)', () => {
   });
 
   it('keeps the indexes and everything else in the database, and leaves no temporary table', () => {
-    buildV29();
+    buildV30();
     const before = objects();
     const indexesBefore = indexes(db);
     expect(indexesBefore.map((i) => i.name)).toEqual(['idx_terminal_sessions_type', 'idx_terminal_sessions_workspace']);
@@ -137,7 +138,7 @@ describe('Spec 2225 — migration v30 (a shell on the machine)', () => {
   });
 
   it('leaves the table exactly as a fresh install has it, and no trigger on either', () => {
-    buildV29();
+    buildV30();
     migrate();
 
     const fresh = new Database(':memory:');
@@ -155,7 +156,7 @@ describe('Spec 2225 — migration v30 (a shell on the machine)', () => {
   });
 
   it('lets a shell be in machine scope, and nothing else that could not be before', () => {
-    buildV29();
+    buildV30();
     const insert = () => db.prepare('INSERT INTO terminal_sessions (id, workspace_path, type) VALUES (?, ?, ?)');
     expect(() => insert().run('machine-shell', null, 'shell')).toThrow(/CHECK/);
 
@@ -171,7 +172,7 @@ describe('Spec 2225 — migration v30 (a shell on the machine)', () => {
   });
 
   it('a failed rebuild leaves the old table, its rows and indexes as they were, and no marker', () => {
-    buildV29();
+    buildV30();
     // A row neither the old table nor the new one allows, which only the copy will meet.
     db.pragma('ignore_check_constraints = ON');
     db.prepare(`INSERT INTO terminal_sessions (id, workspace_path, type) VALUES ('bad', NULL, 'builder')`).run();
@@ -190,7 +191,7 @@ describe('Spec 2225 — migration v30 (a shell on the machine)', () => {
   });
 
   it('is idempotent, and keeps a machine shell recorded since', () => {
-    buildV29();
+    buildV30();
     migrate();
     db.prepare(`INSERT INTO terminal_sessions (id, workspace_path, type, role_id, label) VALUES ('ms', NULL, 'shell', 'shell-1', 'Shell 1')`).run();
     const before = rowsOf(db, 'terminal_sessions');

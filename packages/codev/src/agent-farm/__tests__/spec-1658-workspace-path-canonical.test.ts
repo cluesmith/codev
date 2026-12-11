@@ -22,6 +22,7 @@ import {
   type WorkspacePathOps,
 } from '../utils/workspace-path.js';
 import { WorkspaceKeyedMap } from '../servers/tower-terminals.js';
+import { readThreads, recordAnswer, recordQuestion } from '../db/attention-thread.js';
 import { canonicalizeWorkspacePathRows } from '../db/canonicalize-workspace-paths.js';
 import { livenessFromStartTimes } from '../servers/shellper-husk-sweep.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
@@ -417,6 +418,111 @@ describe('canonicalizeWorkspacePathRows (boot, Windows)', () => {
       { id: 'keep', workspace_path: UPPER, task_name: 'hourly' },
       { id: `id(${UPPER}|nightly)`, workspace_path: UPPER, task_name: 'nightly' },
     ]);
+  });
+
+  it('numbers the moving questions of an item after those already there, each keeping its own answers (Spec 2209)', () => {
+    const ask = (ws: string, itemId: string, text: string, requestId: string) => {
+      const asked = recordQuestion(db, { workspacePath: ws, itemId, to: 'main', text, requestId }, () => {}, 1);
+      if (!asked.recorded) throw new Error('not recorded');
+      recordAnswer(db, { workspacePath: ws, itemId, number: asked.number, from: 'main', text: `answer to ${text}` }, 2);
+    };
+    ask(UPPER, 'main-1', 'kept', 'p1');
+    ask(LOWER, 'main-1', 'moved', 'p2');
+    ask(LOWER, 'main-1', 'moved too', 'p3');
+    ask(LOWER, 'main-2', 'elsewhere', 'p4');
+
+    const report = canonicalizeWorkspacePathRows(db, opts);
+
+    expect(report.dropped).toEqual([]);
+    expect(rows('SELECT DISTINCT workspace_path FROM attention_thread')).toEqual([{ workspace_path: UPPER }]);
+    const thread = (itemId: string) => readThreads(db, UPPER, [itemId]).get(itemId)!.map((e) => [e.number, e.text]);
+    expect(thread('main-1')).toEqual([
+      [1, 'kept'], [1, 'answer to kept'],
+      [2, 'moved'], [2, 'answer to moved'],
+      [3, 'moved too'], [3, 'answer to moved too'],
+    ]);
+    expect(thread('main-2')).toEqual([[1, 'elsewhere'], [1, 'answer to elsewhere']]);
+    // Nothing is left under the old spelling, so a second run has nothing to do.
+    expect(canonicalizeWorkspacePathRows(db, opts).moved).toEqual([]);
+  });
+
+  it('keeps the canonical one of a press of Ask recorded under both spellings, and reports the other (Spec 2209)', () => {
+    for (const ws of [UPPER, LOWER]) {
+      recordQuestion(db, { workspacePath: ws, itemId: 'main-1', to: 'main', text: 'why?', requestId: 'p1' }, () => {}, 1);
+    }
+    const report = canonicalizeWorkspacePathRows(db, opts);
+    expect(report.dropped).toEqual([{ table: 'attention_thread', key: `${LOWER} main-1 #1` }]);
+    expect(rows('SELECT workspace_path, number, text FROM attention_thread')).toEqual([{ workspace_path: UPPER, number: 1, text: 'why?' }]);
+  });
+
+  describe('a press of Ask recorded under both spellings, answered (Spec 2209)', () => {
+    const ask = (ws: string, itemId: string, text: string, requestId: string): number => {
+      const asked = recordQuestion(db, { workspacePath: ws, itemId, to: 'main', text, requestId }, () => {}, 1);
+      if (!asked.recorded) throw new Error('not recorded');
+      return asked.number;
+    };
+    const answer = (ws: string, itemId: string, number: number, text: string, from = 'main') =>
+      recordAnswer(db, { workspacePath: ws, itemId, number, from, text }, 2);
+    const thread = (itemId: string) => readThreads(db, UPPER, [itemId]).get(itemId)?.map((e) => [e.number, e.kind, e.text]) ?? [];
+
+    it('puts the moving copy\'s answers under the canonical copy, and reports the copy', () => {
+      ask(UPPER, 'main-1', 'first', 'p0');
+      answer(UPPER, 'main-1', ask(UPPER, 'main-1', 'why?', 'p1'), 'from the canonical copy');
+      answer(LOWER, 'main-1', ask(LOWER, 'main-1', 'why?', 'p1'), 'from the moving copy');
+
+      const report = canonicalizeWorkspacePathRows(db, opts);
+
+      expect(report.dropped).toEqual([{ table: 'attention_thread', key: `${LOWER} main-1 #1` }]);
+      expect(thread('main-1')).toEqual([
+        [1, 'question', 'first'],
+        [2, 'question', 'why?'], [2, 'answer', 'from the canonical copy'], [2, 'answer', 'from the moving copy'],
+      ]);
+      expect(rows('SELECT COUNT(*) AS n FROM attention_thread WHERE workspace_path = ?', LOWER)).toEqual([{ n: 0 }]);
+    });
+
+    it('keeps one of the same answer given to both copies, and reports the other', () => {
+      answer(UPPER, 'main-1', ask(UPPER, 'main-1', 'why?', 'p1'), 'because');
+      answer(LOWER, 'main-1', ask(LOWER, 'main-1', 'why?', 'p1'), 'because');
+
+      const report = canonicalizeWorkspacePathRows(db, opts);
+
+      expect(report.dropped).toEqual(expect.arrayContaining([
+        { table: 'attention_thread', key: `${LOWER} main-1 #1` },
+        { table: 'attention_thread', key: `${LOWER} main-1 #1 answer` },
+      ]));
+      expect(report.dropped).toHaveLength(2);
+      expect(thread('main-1')).toEqual([[1, 'question', 'why?'], [1, 'answer', 'because']]);
+    });
+
+    it('numbers the other moving questions after those already there, each with its own answers', () => {
+      answer(UPPER, 'main-1', ask(UPPER, 'main-1', 'why?', 'p1'), 'canonical answer');
+      ask(UPPER, 'main-1', 'and then?', 'p2');
+      answer(LOWER, 'main-1', ask(LOWER, 'main-1', 'why?', 'p1'), 'moving answer');
+      answer(LOWER, 'main-1', ask(LOWER, 'main-1', 'how long?', 'p3'), 'a day');
+
+      canonicalizeWorkspacePathRows(db, opts);
+
+      expect(thread('main-1')).toEqual([
+        [1, 'question', 'why?'], [1, 'answer', 'canonical answer'], [1, 'answer', 'moving answer'],
+        [2, 'question', 'and then?'],
+        [3, 'question', 'how long?'], [3, 'answer', 'a day'],
+      ]);
+    });
+
+    it('drops and reports a question, and its answers, whose request id the canonical spelling has on another item', () => {
+      ask(UPPER, 'main-2', 'elsewhere', 'p1');
+      answer(LOWER, 'main-1', ask(LOWER, 'main-1', 'why?', 'p1'), 'because');
+
+      const report = canonicalizeWorkspacePathRows(db, opts);
+
+      expect(report.dropped).toEqual(expect.arrayContaining([
+        { table: 'attention_thread', key: `${LOWER} main-1 #1` },
+        { table: 'attention_thread', key: `${LOWER} main-1 #1 answer` },
+      ]));
+      expect(report.dropped).toHaveLength(2);
+      expect(thread('main-1')).toEqual([]);
+      expect(thread('main-2')).toEqual([[1, 'question', 'elsewhere']]);
+    });
   });
 
   it('rewrites builder worktree paths to their canonical spelling', () => {

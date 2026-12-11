@@ -28,13 +28,26 @@ export const COCKPIT_IDS = {
 } as const;
 
 /**
- * The `contextValue` of this window's Decisions entry. Another workspace's entry navigates and
+ * The `contextValue` of this window's Attention entry (the Decisions entry before Spec 2209; its ids
+ * keep the old name, so saved state and key bindings survive). Another workspace's entry navigates and
  * carries `REMOTE_CONTEXT.decisions`. No menu entry keys on either: a click is the row's one action.
  */
 export const COCKPIT_DECISIONS_CONTEXT = 'cockpit-decisions';
 
-/** The command this window's Decisions entry runs: open, or reveal, the Decisions panel. */
+/** The command this window's Attention entry runs: open, or reveal, the Attention panel. */
 export const OPEN_DECISIONS_COMMAND = 'codev.openDecisions';
+
+/**
+ * Spec 2209: what the Attention entry says beside its label, and on its own line in the tooltip, for
+ * the overview's `attention`: absent from a Tower that serves none, null when the file cannot be read.
+ */
+export function attentionCount(attention: OverviewData['attention']): { description?: string; about?: string } {
+  if (attention === undefined) { return {}; }
+  if (attention === null) { return { description: 'not read', about: 'Its decisions file could not be read.' }; }
+  if (!attention.hasFile) { return { description: 'no file', about: 'It has no decisions file.' }; }
+  if (attention.waiting === 0) { return { about: 'Nothing is waiting on you.' }; }
+  return { description: String(attention.waiting), about: `${attention.waiting} waiting on you.` };
+}
 
 /** The id prefix of every architect and builder row under one workspace. */
 export function cockpitScope(path: string): string {
@@ -492,7 +505,7 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, Ac
   }
 
   /**
-   * An active workspace's architects (with their builders), then its Decisions entry; or *Loading…*
+   * An active workspace's architects (with their builders), then its Attention entry; or *Loading…*
    * until its overview lands.
    */
   private async workspaceNodeChildren(ws: LabelledEntry): Promise<CockpitNode[]> {
@@ -505,20 +518,24 @@ export class CockpitProvider implements vscode.TreeDataProvider<CockpitNode>, Ac
   }
 
   /**
-   * A workspace's Decisions entry. The overview says nothing about the decisions file, so the entry
-   * is under every active workspace and carries no count. This window's opens (or reveals) the
-   * Decisions panel without arranging anything, and a workspace with no file opens its empty state.
-   * Another workspace's (and, in a builder-worktree window, the parent's) navigates to its window.
+   * A workspace's Attention entry, under every active workspace. Beside it, the overview's count of
+   * what waits on the owner (Spec 2209: the number the dashboard and the Tower page give), "no file"
+   * when the workspace has none, and "not read" when its file cannot be read; nothing when nothing
+   * waits, or from a Tower that serves no count. This window's opens (or reveals) the Attention panel
+   * without arranging anything, and a workspace with no file opens its empty state. Another
+   * workspace's (and, in a builder-worktree window, the parent's) navigates to its window.
    */
   private decisionsRow(ws: LabelledEntry): vscode.TreeItem {
-    const item = new vscode.TreeItem('Decisions', vscode.TreeItemCollapsibleState.None);
+    const item = new vscode.TreeItem('Attention', vscode.TreeItemCollapsibleState.None);
     item.id = COCKPIT_IDS.decisions(ws.entry.workspace.path);
     item.iconPath = new vscode.ThemeIcon('law');
-    const about = "This workspace's decisions file: the questions waiting for your ruling.";
+    const count = attentionCount(this.dataFor(ws)?.attention);
+    if (count.description !== undefined) { item.description = count.description; }
+    const about = `What waits on you in this workspace: decisions, tasks, information and operational problems.${count.about ? `\n${count.about}` : ''}`;
     if (this.actsHere(ws)) {
       item.contextValue = COCKPIT_DECISIONS_CONTEXT;
-      item.tooltip = `${about}\nClick to open the Decisions panel.`;
-      item.command = { command: OPEN_DECISIONS_COMMAND, title: 'Open Decisions' };
+      item.tooltip = `${about}\nClick to open the Attention panel.`;
+      item.command = { command: OPEN_DECISIONS_COMMAND, title: 'Open Attention' };
     } else {
       const target: WorkspaceTarget = { ...targetOf(ws), isCurrent: false };
       item.contextValue = REMOTE_CONTEXT.decisions;

@@ -126,9 +126,9 @@ the hour, the architect is told.
   CHECK ((workspace_path IS NULL AND type IN ('machine-manager', 'shell'))
       OR (workspace_path IS NOT NULL AND type <> 'machine-manager'))
   ```
-- `db/migrations.ts`: step 30 (31 if the Attention tab's is first), `rebuildTable(db,
+- `db/migrations.ts`: step 31 (the Attention tab's took 30), `rebuildTable(db,
   'terminal_sessions', TERMINAL_SESSIONS_COLUMNS, TERMINAL_SESSIONS_INDEXES, {temporary:
-  'terminal_sessions_v30'})` and its marker in one transaction, as v25 does. `GLOBAL_CURRENT_VERSION`.
+  'terminal_sessions_v31'})` and its marker in one transaction, as v25 does. `GLOBAL_CURRENT_VERSION`.
 - `servers/tower-types.ts`: `isMachineManagerSession`, `isMachineShellSession`, beside
   `isWorkspaceSession`.
 - `servers/tower-terminals.ts`: the reconcile passes the Machine Manager only its own rows. A machine
@@ -157,7 +157,7 @@ the hour, the architect is told.
 
 #### Test Plan
 
-- `__tests__/spec-2225-migration-v30.test.ts`, through the production runner:
+- `__tests__/spec-2225-migration-v31.test.ts` (step 31 since Spec 2209 took 30), through the production runner:
   - from a database at step 29 made with today's schema text (vendored in the test, so it stays
     today's when the schema moves), with rows of every type, a Machine Manager row included, with and
     without the optional columns: after the step every row is equal, column for column, with the same
@@ -165,7 +165,7 @@ the hour, the architect is told.
   - `sqlite_master` lists the same triggers and other tables before and after;
   - a failed rebuild: a row the new CHECK refuses, put in with `ignore_check_constraints`, makes the
     copy fail; the runner throws, the old table, its rows and indexes are as they were, no
-    `_v30` table is left, and the marker is absent;
+    `_v31` table is left, and the marker is absent;
   - run twice: the second changes nothing; a fresh install stamps the step.
 - `__tests__/spec-2041-machine-scope-readers.test.ts`: its machine-scope fixture gains a machine shell's
   row, so every reader it covers is run with both; plus the readers in the table it does not cover yet
@@ -404,7 +404,7 @@ At 390 × 844 and at 1280 × 800, in one run of the suite each:
 | Rename; delete by id keeps a survivor's record | routes test; e2e |
 | A workspace shell is told its port | routes test |
 | The environment | `spec-2225-machine-shells.test.ts`; e2e |
-| The database step | `spec-2225-migration-v30.test.ts`; the architect on a copy of a real database |
+| The database step | `spec-2225-migration-v31.test.ts`; the architect on a copy of a real database |
 | Workflows | linked in the PR |
 
 Also in the browser: the Machine Manager off (the run's existing second Tower); two pages on one Tower,

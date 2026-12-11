@@ -315,14 +315,23 @@ describe('one renderer for afx machine, locally and with --tower', () => {
     expect(printed).toEqual([
       `Read from devvm at ${REMOTE.readAt}`,
       '',
-      'Decisions',
+      'Attention',
       '  a: /w/a (no Decisions file)',
-      '  b: /w/b (2 open)',
+      // Spec 2209: the one count, what waits on the owner; the ruled a-2 is listed, not counted.
+      '  b: /w/b (1 waiting)',
       '    z-1: Ship it?',
       expect.stringMatching(/^ {6}waiting for your word, asked /),
       '    a-2: Merge it?',
       '      your word: yes',
     ]);
+  });
+
+  it('counts what waits the same locally as from another Tower (Spec 2209)', async () => {
+    expect(await machineDecisions({})).toBe(0);
+    expect(printed).toContain('  b: /w/b (1 waiting)');
+    printed.length = 0;
+    expect(await machineDecisions({ tower: 'devvm' })).toBe(0);
+    expect(printed).toContain('  b: /w/b (1 waiting)');
   });
 });
 

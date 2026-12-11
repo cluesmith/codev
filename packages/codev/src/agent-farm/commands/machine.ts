@@ -67,7 +67,10 @@ export function machineAgents(options: MachineReadOptions = {}): Promise<number>
   return machineRead('agents', options);
 }
 
-/** `afx machine decisions [--tower <tower>] [--workspace <name>] [--json]`. Resolves to the exit code. */
+/**
+ * `afx machine attention [--tower <tower>] [--workspace <name>] [--json]`, also run as `afx machine decisions`
+ * (its name before Spec 2209). It reads the `decisions` read, whose name stays. Resolves to the exit code.
+ */
 export function machineDecisions(options: MachineReadOptions = {}): Promise<number> {
   return machineRead('decisions', options);
 }

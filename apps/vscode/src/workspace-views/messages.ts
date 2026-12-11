@@ -9,7 +9,7 @@
  * accepts it. Pure types and guards, no `vscode` import, so the webview bundle shares them.
  */
 
-import type { DecisionsRuleRequest } from '@cluesmith/codev-types';
+import type { DecisionsAskRequest, DecisionsRuleRequest } from '@cluesmith/codev-types';
 import type { DecisionRulingResult, DecisionsFetchResult, OverviewState } from '@cluesmith/codev-workspace-views/host';
 
 /** The Decisions panel's webview type, as its serializer and restore know it. */
@@ -38,6 +38,13 @@ export interface DecisionsRuleMessage {
   request: DecisionsRuleRequest;
 }
 
+/** Send the owner's question on an item (Spec 2209). */
+export interface DecisionsAskMessage {
+  type: 'decisions/ask';
+  requestId: number;
+  request: DecisionsAskRequest;
+}
+
 /** Load an image an item names by its workspace path, as written in the item. */
 export interface DecisionsImageMessage {
   type: 'decisions/image';
@@ -55,6 +62,7 @@ export type DecisionsWebviewMessage =
   | ReadyMessage
   | DecisionsReadMessage
   | DecisionsRuleMessage
+  | DecisionsAskMessage
   | DecisionsImageMessage
   | OpenExternalMessage;
 
@@ -111,6 +119,12 @@ export interface DecisionsRuleResultMessage {
   result: DecisionRulingResult;
 }
 
+export interface DecisionsAskResultMessage {
+  type: 'decisions/ask-result';
+  requestId: number;
+  result: DecisionRulingResult;
+}
+
 /** An image as the host delivers it: its bytes and type, which the webview shows as an object URL. */
 export type DecisionsImagePayload =
   | { kind: 'image'; bytes: Uint8Array; contentType: string }
@@ -126,6 +140,7 @@ export type DecisionsHostMessage =
   | VisibilityMessage
   | DecisionsReadResultMessage
   | DecisionsRuleResultMessage
+  | DecisionsAskResultMessage
   | DecisionsImageResultMessage;
 
 /**
@@ -190,6 +205,22 @@ export function isDecisionsRuleMessage(message: unknown): message is DecisionsRu
     && isRequestId(message.requestId) && isRuleRequest(message.request);
 }
 
+/**
+ * A question of the shape Tower's ask route takes: a non-empty `id`, `question` and `requestId`. As
+ * with a ruling, Tower bounds the text and refuses one over its limit with a reason the panel shows.
+ */
+function isAskRequest(value: unknown): value is DecisionsAskRequest {
+  return isRecord(value)
+    && typeof value.id === 'string' && value.id.length > 0
+    && typeof value.question === 'string' && value.question.length > 0
+    && typeof value.requestId === 'string' && value.requestId.length > 0;
+}
+
+export function isDecisionsAskMessage(message: unknown): message is DecisionsAskMessage {
+  return isRecord(message) && message.type === 'decisions/ask'
+    && isRequestId(message.requestId) && isAskRequest(message.request);
+}
+
 export function isDecisionsImageMessage(message: unknown): message is DecisionsImageMessage {
   return isRecord(message) && message.type === 'decisions/image'
     && isRequestId(message.requestId) && isBoundedString(message.path) && !message.path.includes('\0');
@@ -225,4 +256,10 @@ export function ruleRequestOf(message: DecisionsRuleMessage): DecisionsRuleReque
   if (word !== undefined) { request.word = word; }
   if (comment !== undefined) { request.comment = comment; }
   return request;
+}
+
+/** Only the fields Tower's ask route reads, likewise. */
+export function askRequestOf(message: DecisionsAskMessage): DecisionsAskRequest {
+  const { id, question, requestId } = message.request;
+  return { id, question, requestId };
 }

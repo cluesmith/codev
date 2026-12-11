@@ -118,7 +118,7 @@ export async function arrangeCockpit(deps: ArrangeCockpitDeps, trigger: ArrangeT
     const architect = await placeArchitect(deps, trigger);
     if (!architect) { await keepLeftColumn(deps); }
     await placePanel(deps.work, vscode.ViewColumn.Two, 'Work');
-    await placePanel(deps.decisions, vscode.ViewColumn.Three, 'Decisions');
+    await placePanel(deps.decisions, vscode.ViewColumn.Three, 'Attention');
     await vscode.commands.executeCommand('vscode.setEditorLayout', COCKPIT_LAYOUT);
     deps.decisions.show({ viewColumn: vscode.ViewColumn.Three, preserveFocus: true });
     deps.work.show({ viewColumn: vscode.ViewColumn.Two, preserveFocus: true });
@@ -126,7 +126,7 @@ export async function arrangeCockpit(deps: ArrangeCockpitDeps, trigger: ArrangeT
       && deps.work.panel?.viewColumn === vscode.ViewColumn.Two
       && deps.decisions.panel?.viewColumn === vscode.ViewColumn.Three;
     await settle(panelsPlaced, 'the editor area to take the Cockpit layout');
-    await keepPanel(deps.decisions, vscode.ViewColumn.Three, 'Decisions');
+    await keepPanel(deps.decisions, vscode.ViewColumn.Three, 'Attention');
     await keepPanel(deps.work, vscode.ViewColumn.Two, 'Work');
     architect?.show(false);
     await settle(

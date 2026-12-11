@@ -80,7 +80,7 @@ function card(scope: string, question: string): HTMLElement {
 }
 
 function comment(within_: HTMLElement): HTMLElement {
-  return within(within_).getByRole('textbox', { name: 'Comment or question' });
+  return within(within_).getByRole('textbox', { name: 'Comment' });
 }
 
 describe('a DecisionCard in another tree', () => {
@@ -143,10 +143,28 @@ describe('a DecisionCard in another tree', () => {
     expect((await screen.findByText('Image not loaded')).parentElement).toHaveAttribute('title', 'no such file');
   });
 
+  it('asks through its own host, keeping two workspaces\' questions on the same id apart (Spec 2209)', async () => {
+    const shown = makeItem('main-1', 'Q?', { questionTo: 'main' });
+    const asked = { ...shown, qa: [{ kind: 'asked' as const, number: 1, time: 't', markdown: 'Why?', answered: false, to: 'main', delivery: 'held' as const }] };
+    const codev = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>(async () => ({ kind: 'document', document: fullDocument('v2', asked) })) };
+    const shop = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
+    render(<><Workspace name="codev" host={codev} initial={openSection('v1', shown)} /><Workspace name="shop" host={shop} initial={openSection('v1', shown)} /></>);
+    const box = (scope: string) => within(card(scope, 'Q?')).getByRole('textbox', { name: 'Ask main' });
+    fireEvent.change(box('codev'), { target: { value: 'Why?' } });
+    fireEvent.change(box('shop'), { target: { value: 'How?' } });
+    await act(async () => { fireEvent.click(within(card('codev', 'Q?')).getByRole('button', { name: 'Ask' })); });
+
+    expect(codev.ask).toHaveBeenCalledExactlyOnceWith({ id: 'main-1', question: 'Why?', requestId: expect.any(String) });
+    expect(shop.ask).not.toHaveBeenCalled();
+    expect(within(card('codev', 'Q?')).getByText('Sending to main…')).toBeInTheDocument();
+    expect(box('codev')).toHaveValue('');
+    expect(box('shop')).toHaveValue('How?');
+  });
+
   it('refuses to render its markdown outside a DecisionsHostProvider', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), nextHeldKey: 0 };
+      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), questions: new Map(), asking: new Set<string>(), nextHeldKey: 0 };
       const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onShowHeld: vi.fn() };
       expect(() => render(
         <DecisionCard item={makeItem('main-1', 'Q?', { bodyMarkdown: 'text' })} ruling={ruling} handlers={handlers} />,
@@ -159,7 +177,7 @@ describe('a DecisionCard in another tree', () => {
   it('refuses, in words, to render its markdown where there is no DOM (#2155: a server render)', () => {
     vi.stubGlobal('DOMParser', undefined);
     try {
-      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), nextHeldKey: 0 };
+      const ruling = { drafts: new Map(), held: [], submitting: new Set<string>(), questions: new Map(), asking: new Set<string>(), nextHeldKey: 0 };
       const handlers = { onEdit: vi.fn(), onSubmit: vi.fn(), onShowHeld: vi.fn() };
       expect(() => renderToString(
         <DecisionsHostProvider host={fakeDecisionsHost()}>
@@ -169,6 +187,103 @@ describe('a DecisionCard in another tree', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('the four kinds (Spec 2209)', () => {
+  const show = (item: DecisionItem) => {
+    const host = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
+    render(<Workspace name="codev" host={host} initial={openSection('v1', item)} />);
+    return card('codev', item.question);
+  };
+  const words = (word: string, description: string, recommended: boolean) => ({ word, description, recommended });
+
+  it.each([
+    ['decision', 'Decision', 'Your word', true],
+    ['operational', 'Operational', 'Your word', true],
+    ['task', 'Task', 'When it is done', false],
+    ['information', 'Information', 'When you have read it', false],
+  ] as const)('a %s (%s) labels its word "%s", Recommended only where the words are a choice; its kind is its group\'s heading, not on the card', (kind, _name, label, recommended) => {
+    const options = kind === 'task'
+      ? [words('done', 'you are signed in', true), words('cannot', 'say why in the comment', false)]
+      : kind === 'information' ? [words('seen', 'close it', true)] : undefined;
+    const itemCard = show(makeItem('main-1', 'What now?', { kind, questionTo: 'main', ...(options && { options }) }));
+    expect(itemCard.querySelector('.decisions-kind, [data-kind]')).toBeNull();
+    expect(within(itemCard).getByRole('group', { name: label })).toBeInTheDocument();
+    expect(within(itemCard).queryAllByText('Recommended')).toHaveLength(recommended ? 1 : 0);
+    // The line about passwords, once on a task, above both boxes (architect, 2026-12-11).
+    const line = within(itemCard).queryAllByText('Do not type a password or key here.');
+    expect(line).toHaveLength(kind === 'task' ? 1 : 0);
+    if (kind === 'task') {
+      const ask = within(itemCard).getByRole('textbox', { name: 'Ask main' });
+      expect(line[0]!.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it('chooses the only word of an information item or task, so one press of Submit gives it; Clear choice takes it away', async () => {
+    const host = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
+    const seen = makeItem('main-1', 'The results', { kind: 'information', questionTo: 'main', options: [words('seen', 'close it', true)] });
+    render(<Workspace name="codev" host={host} initial={openSection('v1', seen)} />);
+    const itemCard = card('codev', 'The results');
+    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).toBeChecked();
+    // Typing a comment keeps it chosen.
+    fireEvent.change(comment(itemCard), { target: { value: 'thanks' } });
+    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).toBeChecked();
+    fireEvent.click(within(itemCard).getByRole('button', { name: 'Clear choice' }));
+    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).not.toBeChecked();
+    fireEvent.change(comment(itemCard), { target: { value: 'thanks, later' } });
+    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).not.toBeChecked();
+    fireEvent.click(within(itemCard).getByRole('radio', { name: /^seen/ }));
+    fireEvent.click(within(itemCard).getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(host.rule).toHaveBeenCalledWith(expect.objectContaining({ id: 'main-1', word: 'seen', comment: 'thanks, later' })));
+  });
+
+  it('sends an untouched information item\'s only word with one press of Submit', async () => {
+    const host = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
+    const seen = makeItem('main-1', 'The results', { kind: 'information', options: [words('seen', 'close it', true)] });
+    render(<Workspace name="codev" host={host} initial={openSection('v1', seen)} />);
+    fireEvent.click(within(card('codev', 'The results')).getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(host.rule).toHaveBeenCalledWith(expect.objectContaining({ id: 'main-1', word: 'seen', comment: undefined })));
+  });
+
+  it('never chooses a decision\'s word for the owner, even its only one', () => {
+    const itemCard = show(makeItem('main-1', 'Merge it?', { options: [words('approve', 'merge it', true)] }));
+    expect(within(itemCard).getByRole('radio', { name: /^approve/ })).not.toBeChecked();
+    expect(within(itemCard).getByRole('button', { name: 'Submit' })).toBeDisabled();
+  });
+
+  it('reads an item from a Tower that gives no kind as a decision', () => {
+    const itemCard = show(makeItem('main-1', 'Merge it?'));
+    expect(within(itemCard).getByRole('group', { name: 'Your word' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['one Tower calls unknown', { kind: 'unknown' as const, kindWritten: 'urgent', writable: false }, 'urgent'],
+    ['a newer Tower knows and this page does not', { kind: 'incident' as never, writable: false }, 'incident'],
+  ])('names a kind %s, takes no word, and takes a question', (_case, overrides, written) => {
+    const itemCard = show(makeItem('main-1', 'What now?', { questionTo: 'main', ...overrides }));
+    expect(within(itemCard).getByRole('note')).toHaveTextContent(
+      `This item's kind, ${written}, is not one the tab knows (decision, task, information or operational), so it takes no word until the kind is fixed. You can still ask about it.`,
+    );
+    expect(within(itemCard).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(itemCard).queryByRole('button', { name: 'Submit' })).not.toBeInTheDocument();
+    expect(within(itemCard).getByRole('list', { name: 'Options' })).toHaveTextContent('approve');
+    expect(within(itemCard).queryByText('Recommended')).not.toBeInTheDocument();
+    expect(within(itemCard).getByRole('textbox', { name: 'Ask main' })).toBeInTheDocument();
+  });
+
+  it('says a kind line with no kind names none', () => {
+    const itemCard = show(makeItem('main-1', 'What now?', { questionTo: 'main', kind: 'unknown', kindWritten: '', writable: false }));
+    expect(within(itemCard).getByRole('note')).toHaveTextContent(
+      "This item's **Kind:** line names no kind (decision, task, information or operational), so it takes no word until the kind is fixed. You can still ask about it.",
+    );
+    expect(within(itemCard).queryByRole('radio')).not.toBeInTheDocument();
+  });
+
+  it('shows the kind as written as text, never as markup', () => {
+    const itemCard = show(makeItem('main-1', 'What now?', { kind: 'unknown', kindWritten: '<img src=x onerror=alert(1)>', writable: false }));
+    expect(itemCard.querySelector('img')).toBeNull();
+    expect(within(itemCard).getByRole('note')).toHaveTextContent('<img src=x onerror=alert(1)>');
   });
 });
 
@@ -245,12 +360,12 @@ describe('two workspaces with the same item id', () => {
     expect(screen.queryByRole('article', { name: 'Held draft for main-1 in shop api' })).not.toBeInTheDocument();
   });
 
-  it('points from a card still shown to its held draft at the top of the Decisions list, not the tab', () => {
+  it('points from a card still shown to its held draft at the top of the Attention list, not the tab', () => {
     showBoth();
     fireEvent.change(comment(card('codev', 'Merge PR 51?')), { target: { value: 'my draft' } });
     act(() => setters.get('codev')?.(openSection('v2', makeItem('main-1', 'Merge PR 51?', { currentRuling: 'approve', writable: false }))));
 
-    expect(within(card('codev', 'Merge PR 51?')).getByText(/^An unsent draft for this item is held at the top of the Decisions list\./))
+    expect(within(card('codev', 'Merge PR 51?')).getByText(/^An unsent draft for this item is held at the top of the Attention list\./))
       .toBeInTheDocument();
   });
 });

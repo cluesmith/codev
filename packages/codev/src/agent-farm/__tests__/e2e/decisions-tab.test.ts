@@ -5,7 +5,8 @@
  * The tab is a view of a workspace's pending-decisions file that writes the owner's word back
  * into it. These tests drive the owner's path (choose, comment, submit; ask a question and
  * get the answer; follow a link; rule from a phone) and the file changing under the tab (main
- * editing it, the file disappearing), and check the bytes on disk after every write.
+ * editing it, the file disappearing), and check the bytes on disk after every write. Asking on an
+ * item (Spec 2209) goes to a stub architect, never a harness, and the test answers for it.
  *
  * Isolation — this suite WRITES files, so it must never reach anything real:
  *   - It refuses to run without an explicit TOWER_TEST_PORT, and refuses 4100 (the live Tower);
@@ -13,7 +14,7 @@
  *   - Every workspace is a throwaway `mkdtemp` directory outside the repo, driven through
  *     `/workspace/<base64url(path)>/`, and removed afterwards. Nothing is written under the repo.
  *     Tower serves decisions only for a running workspace (Issue #2156), so each one is started
- *     with a plain shell (no harness), closed before its folder is removed.
+ *     with a plain shell, or a stub architect (no harness), closed before its folder is removed.
  *   - It runs only through `playwright.decisions.config.ts`, which drops the default config's
  *     global setup (that setup activates the repository workspace and starts a shell in it),
  *     and refuses to start a Tower without its own state dir and shellper socket dir.
@@ -29,7 +30,8 @@
 
 import { test, expect } from './tower-auth.js';
 import { closeWorkspaceShells, startWorkspace } from './workspace-shells.js';
-import type { Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import type { DecisionsReadResponse } from '@cluesmith/codev-types';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,7 +40,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 const TOWER_PORT = process.env.TOWER_TEST_PORT;
 if (!TOWER_PORT || TOWER_PORT === '4100') {
   throw new Error(
-    'TOWER_TEST_PORT must be set to a throwaway Tower port for the Decisions tab suite — it writes ' +
+    'TOWER_TEST_PORT must be set to a throwaway Tower port for the Attention tab suite — it writes ' +
       'files, so it refuses to default to (or run against) 4100, the live Tower. ' +
       'Run it against a throwaway server, e.g. TOWER_TEST_PORT=14100.',
   );
@@ -47,6 +49,7 @@ const TOWER_URL = `http://localhost:${TOWER_PORT}`;
 const REPO_ROOT = resolve(import.meta.dirname, '../../../../../../');
 const DEFAULT_FILE = 'codev/state/pending-decisions.md';
 const AFX = resolve(import.meta.dirname, '../../../../bin/afx.js');
+const STUB_ARCHITECT = resolve(import.meta.dirname, '../helpers/architect-stub.mjs');
 
 const QUESTION = {
   main: 'Merge the onboarding scan fix?',
@@ -105,11 +108,8 @@ interface Workspace {
 
 const workspaces: string[] = [];
 
-/**
- * A throwaway workspace in the OS temp dir holding `files` (workspace-relative path → content),
- * started with a shell: Tower serves decisions only for a running workspace (Issue #2156).
- */
-async function makeWorkspace(files: Record<string, string>): Promise<Workspace> {
+/** A throwaway workspace in the OS temp dir holding `files` (workspace-relative path → content), not running. */
+function makeFolder(files: Record<string, string>): Workspace {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'decisions-e2e-')));
   workspaces.push(root);
   if (!relative(REPO_ROOT, root).startsWith('..')) {
@@ -119,13 +119,33 @@ async function makeWorkspace(files: Record<string, string>): Promise<Workspace> 
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), content);
   }
-  const ws: Workspace = {
+  return {
     root,
     url: `${TOWER_URL}/workspace/${Buffer.from(root).toString('base64url')}/`,
     path: (rel) => join(root, rel),
   };
+}
+
+/** One started with a shell: Tower serves decisions only for a running workspace (Issue #2156). */
+async function makeWorkspace(files: Record<string, string>): Promise<Workspace> {
+  const ws = makeFolder(files);
   await startWorkspace(ws.url);
   return ws;
+}
+
+/** Run `body` in a workspace whose architect, `main`, is a stub: there is someone to ask (Spec 2209). */
+async function withArchitect(request: APIRequestContext, body: (ws: Workspace) => Promise<void>): Promise<void> {
+  const ws = makeFolder({
+    [DEFAULT_FILE]: FIXTURE,
+    '.codev/config.json': JSON.stringify({ shell: { architect: `${process.execPath} ${STUB_ARCHITECT}` } }),
+  });
+  const launched = await request.post(`${TOWER_URL}/api/launch`, { data: { workspacePath: ws.root } });
+  expect(await launched.json()).toMatchObject({ success: true });
+  try {
+    await body(ws);
+  } finally {
+    await request.post(`${TOWER_URL}/api/stop`, { data: { workspacePath: ws.root } });
+  }
 }
 
 /** `text` with `inserted` on the lines after `yourWordLine` — exactly what the tab writes. */
@@ -146,7 +166,7 @@ function editFile(file: string, change: (text: string) => string): string {
 
 async function openDecisions(page: Page, ws: Workspace): Promise<void> {
   await page.goto(ws.url);
-  const tab = page.getByRole('tab', { name: /Decisions/ });
+  const tab = page.getByRole('tab', { name: /Attention/ });
   await expect(tab).toBeVisible({ timeout: 15_000 });
   await tab.click();
   await expect(page.locator('.decisions-view .decisions-card').first()).toBeVisible({ timeout: 10_000 });
@@ -157,7 +177,30 @@ function card(page: Page, question: string): Locator {
 }
 
 function comment(scope: Locator): Locator {
-  return scope.getByRole('textbox', { name: 'Comment or question' });
+  return scope.getByRole('textbox', { name: 'Comment', exact: true });
+}
+
+/** A card's questions and answers, one per entry. */
+function threadEntries(scope: Locator): Locator {
+  return scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
+}
+
+/** Whether a text box's placeholder fits on one line of the box, in the font the page gave it. */
+async function placeholderFitsOneLine(box: Locator): Promise<boolean> {
+  return box.evaluate((el) => {
+    const textarea = el as HTMLTextAreaElement;
+    const style = getComputedStyle(textarea);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = style.font;
+    context.letterSpacing = style.letterSpacing;
+    const room = textarea.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return context.measureText(textarea.placeholder).width <= room;
+  });
+}
+
+/** Whether anything on the page is wider than the screen. */
+async function scrollsSideways(page: Page): Promise<boolean> {
+  return page.evaluate(() => [document.scrollingElement!, document.querySelector('.decisions-content')!].some((el) => el.scrollWidth > el.clientWidth));
 }
 
 /** The labels of the right-pane tabs, in strip order. */
@@ -192,7 +235,7 @@ test.afterAll(async () => {
   expect(existsSync(repoDecisionsFile) ? readFileSync(repoDecisionsFile, 'utf8') : null).toBe(repoDecisionsBefore);
 });
 
-test.describe('Spec 1819: Decisions tab', () => {
+test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', () => {
   test('choose an option, comment, submit: the file holds exactly the inserted lines', async ({ page }) => {
     const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     const file = ws.path(DEFAULT_FILE);
@@ -280,6 +323,182 @@ test.describe('Spec 1819: Decisions tab', () => {
     expect(readFileSync(file, 'utf8')).toBe(withRuling(beforeWord, YOUR_WORD.web, 'keep\n'));
   });
 
+  for (const [width, viewport] of [['a phone', { width: 390, height: 844 }], ['a desktop', { width: 1440, height: 900 }]] as const) {
+    test(`on ${width}: ask twice, see both answered out of order beside a half-typed ruling, and rule (Spec 2209 S1, S3, S4)`, async ({ page, request }) => {
+      await page.setViewportSize(viewport);
+      await withArchitect(request, async (ws) => {
+        const file = ws.path(DEFAULT_FILE);
+        const answer = async (number: number, text: string) => {
+          const res = await request.post(`${ws.url}api/decisions/answer`, { data: { id: 'main-12', number, answer: text, from: 'main' } });
+          expect(res.ok(), await res.text()).toBe(true);
+        };
+        await openDecisions(page, ws);
+        await page.evaluate(() => { (window as { loadedOnce?: boolean }).loadedOnce = true; });
+
+        const main = card(page, QUESTION.main);
+        const draft = 'send it back with a test.';
+        await main.getByRole('radio', { name: /^rework/ }).check();
+        await comment(main).fill(draft);
+        for (const question of ['What did the scan miss?', 'Can it wait a day?']) {
+          await main.getByRole('textbox', { name: 'Ask main' }).fill(question);
+          await main.getByRole('button', { name: 'Ask', exact: true }).click();
+          await expect(threadEntries(main).filter({ hasText: question })).toBeVisible();
+        }
+        await expect(threadEntries(main)).toHaveCount(2);
+        // The stub draws no prompt the inbox knows, so it holds the message, and the card says so.
+        for (const entry of await threadEntries(main).all()) await expect(entry).toContainText(/Sending to main…|Not yet with main: /);
+
+        await answer(2, 'Not safely.');
+        await expect(threadEntries(main)).toContainText(['What did the scan miss?', 'Can it wait a day?', 'Not safely.'], { timeout: 10_000 });
+        await expect(threadEntries(main).nth(1)).not.toContainText('main');
+        await expect(threadEntries(main).nth(0)).toContainText('main');
+        await answer(1, 'Accounts connected **later**.');
+        await expect(threadEntries(main)).toContainText(
+          ['What did the scan miss?', 'Accounts connected later.', 'Can it wait a day?', 'Not safely.'], { timeout: 10_000 },
+        );
+        await expect(main.locator('.decisions-thread-awaiting')).toHaveCount(0);
+        expect(await scrollsSideways(page)).toBe(false);
+        await screenshot(page, `decisions-answered-${viewport.width}`);
+
+        // The ruling is as it was left, nothing was reloaded, and the file holds the word and no more.
+        expect(await page.evaluate(() => (window as { loadedOnce?: boolean }).loadedOnce)).toBe(true);
+        await expect(main.getByRole('radio', { name: /^rework/ })).toBeChecked();
+        await expect(comment(main)).toHaveValue(draft);
+        expect(readFileSync(file, 'utf8')).toBe(FIXTURE);
+        await main.getByRole('button', { name: 'Submit' }).click();
+        await expect(rulingText(main)).toHaveText(`rework\n\n${draft}`);
+        expect(readFileSync(file, 'utf8')).toBe(withRuling(FIXTURE, YOUR_WORD.main, `rework\n\n${draft}\n`));
+        await expect(main.getByRole('textbox')).toHaveCount(0);
+        await expect(threadEntries(main)).toHaveCount(4);
+      });
+    });
+  }
+
+  test('one item of each kind sits under its kind\'s heading with its label, and takes its word (Spec 2209 S5)', async ({ page }) => {
+    const KINDS = [
+      { id: 'ops-7', kind: 'operational', group: 'Operational', question: 'The nightly backup has failed twice', label: 'Your word',
+        words: '**Your word:** `retry` = run it again now / `wait` = leave it until tonight', word: /^retry/, written: 'retry' },
+      { id: 'web-8', kind: 'task', group: 'Tasks', question: 'Sign in to the forge on the Mac', label: 'When it is done',
+        words: '**Your word:** `done` = you are signed in / `cannot` = say why in the comment', word: /^done/, written: 'done' },
+      { id: 'main-13', kind: 'decision', group: 'Decisions', question: 'Merge the cache fix?', label: 'Your word',
+        words: '**Your word:** `approve` = merge it / `hold` = not yet', word: /^approve/, written: 'approve' },
+      { id: 'web-9', kind: 'information', group: 'Information', question: 'The cache results are in', label: 'When you have read it',
+        words: '**Your word:** `seen` = close it', word: /^seen/, written: 'seen' },
+    ] as const;
+    const text = `# Pending owner decisions\n\n_Zone: UTC_\n\n## Open\n\n${KINDS.map((k) =>
+      `### ${k.id} · 2026-12-11 16:40 UTC · ${k.question}\n\n**Kind:** ${k.kind}\n\n- **Impact:** what the owner sees.\n\n${k.words}\n`).join('\n')}\n## Ruled\n`;
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: text });
+    const file = ws.path(DEFAULT_FILE);
+    await openDecisions(page, ws);
+    let expected = text;
+    for (const k of KINDS) {
+      const itemCard = card(page, k.question);
+      // The kind is said once, by its group's heading, not on the card (architect, 2026-12-11).
+      await expect(page.getByRole('group', { name: k.group, exact: true }).getByRole('article', { name: k.question })).toBeVisible();
+      await expect(itemCard.locator('[data-kind]')).toHaveCount(0);
+      await expect(itemCard.getByRole('group', { name: k.label })).toBeVisible();
+      await expect(itemCard.getByText('Recommended')).toHaveCount(k.kind === 'task' || k.kind === 'information' ? 0 : 1);
+      await expect(itemCard.getByText('Do not type a password or key here.')).toHaveCount(k.kind === 'task' ? 1 : 0);
+      // Information's one word is chosen already: one press of Submit gives it.
+      if (k.kind === 'information') await expect(itemCard.getByRole('radio', { name: k.word })).toBeChecked();
+      else await itemCard.getByRole('radio', { name: k.word }).check();
+      await itemCard.getByRole('button', { name: 'Submit' }).click();
+      await expect(rulingText(itemCard)).toHaveText(k.written);
+      expected = withRuling(expected, k.words, `${k.written}\n`);
+      expect(readFileSync(file, 'utf8')).toBe(expected);
+    }
+  });
+
+  test('an item of a kind the tab does not know says so, and takes no word (Spec 2209 S7)', async ({ page }) => {
+    const text = FIXTURE.replace(`${QUESTION.main}\n\n`, `${QUESTION.main}\n\n**Kind:** urgent\n\n`);
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: text });
+    await openDecisions(page, ws);
+    const main = card(page, QUESTION.main);
+    await expect(page.getByRole('group', { name: 'Unknown kind', exact: true }).getByRole('article', { name: QUESTION.main })).toBeVisible();
+    await expect(main.getByRole('note').filter({ hasText: 'is not one the tab knows' })).toContainText('urgent');
+    await expect(main.getByRole('radio')).toHaveCount(0);
+    await expect(main.getByRole('button', { name: 'Submit' })).toHaveCount(0);
+    expect(readFileSync(ws.path(DEFAULT_FILE), 'utf8')).toBe(text);
+  });
+
+  test('a connection dropped while asking: the question stays in its box, and asking again records it once (Spec 2209)', async ({ page, request }) => {
+    await withArchitect(request, async (ws) => {
+      await openDecisions(page, ws);
+      const main = card(page, QUESTION.main);
+      const box = main.getByRole('textbox', { name: 'Ask main' });
+      const question = 'Was it recorded?';
+      // Tower records the question, and its answer to the page is lost.
+      await page.route('**/api/decisions/ask', async (route) => {
+        await route.fetch();
+        await route.abort();
+      }, { times: 1 });
+      await box.fill(question);
+      await main.getByRole('button', { name: 'Ask', exact: true }).click();
+      await expect(main.getByRole('alert')).toContainText('Could not reach Tower');
+      await expect(box).toHaveValue(question);
+
+      await main.getByRole('button', { name: 'Ask', exact: true }).click();
+      await expect(box).toHaveValue('');
+      await expect(main.getByRole('alert')).toHaveCount(0);
+      await expect(threadEntries(main)).toHaveCount(1);
+      const read = await (await request.get(`${ws.url}api/decisions`)).json() as Extract<DecisionsReadResponse, { ok: true }>;
+      expect(read.document.items.find((item) => item.id === 'main-12')!.qa).toMatchObject([{ kind: 'asked', number: 1, markdown: question }]);
+    });
+  });
+
+  test('on a phone, the Ask box is one row when empty and grows as the owner types (Spec 2209)', async ({ page, request }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await withArchitect(request, async (ws) => {
+      await openDecisions(page, ws);
+      const main = card(page, QUESTION.main);
+      const box = main.getByRole('textbox', { name: 'Ask main' });
+      const height = () => box.evaluate((el) => el.getBoundingClientRect().height);
+      const lineHeight = await box.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.2);
+      const empty = await height();
+      // The whole placeholder shows, never cut off, and where it fits on one line (this machine's
+      // fonts decide) the box is one line and its padding and borders.
+      expect(await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+      if (await placeholderFitsOneLine(box)) expect(empty).toBeLessThan(1.5 * lineHeight + 16);
+      expect(await height()).toBeLessThan(await comment(main).evaluate((el) => el.getBoundingClientRect().height));
+
+      await box.fill('One.\nTwo.\nThree.\nFour.');
+      const typed = await height();
+      // Four lines: more than one row over the empty box, which is the hint's one row, or two where
+      // this machine's font wraps it.
+      expect(typed).toBeGreaterThan(empty + lineHeight);
+      expect(await box.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+      await expect(main.getByRole('button', { name: 'Ask', exact: true })).toBeVisible();
+
+      await box.fill('');
+      expect(await height()).toBe(empty);
+    });
+  });
+
+  test('on a phone, an empty Ask box whose hint wraps grows to show it whole (Spec 2209)', async ({ page, request }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await withArchitect(request, async (ws) => {
+      await openDecisions(page, ws);
+      const box = card(page, QUESTION.main).getByRole('textbox', { name: 'Ask main' });
+      // Wider letters than any phone's, standing in for a font that wraps the hint (Linux CI's
+      // does). The box is measured again when the window's width changes.
+      await page.addStyleTag({ content: '.decisions-ask-box { letter-spacing: 4px; }' });
+      await page.setViewportSize({ width: 391, height: 844 });
+      expect(await placeholderFitsOneLine(box)).toBe(false);
+      const lineHeight = await box.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.2);
+      await expect.poll(() => box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+      expect(await box.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(1.5 * lineHeight);
+    });
+  });
+
+  test('where no architect is registered, a card says there is nobody to ask (Spec 2209)', async ({ page }) => {
+    const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
+    await openDecisions(page, ws);
+    const main = card(page, QUESTION.main);
+    await expect(main).toContainText('main is not an architect in this workspace, so there is nobody to ask.');
+    await expect(main.getByRole('button', { name: 'Ask', exact: true })).toHaveCount(0);
+    await expect(main.getByRole('textbox')).toHaveCount(1);
+  });
+
   test('a link opens a new page and leaves the dashboard where it was', async ({ page, context }) => {
     const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     // The linked page is served here, so the test needs no network.
@@ -295,7 +514,7 @@ test.describe('Spec 1819: Decisions tab', () => {
     ]);
     await opened.waitForURL(LINK_URL);
     expect(page.url()).toBe(dashboardUrl);
-    await expect(page.getByRole('tab', { name: /Decisions/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: /Attention/ })).toHaveAttribute('aria-selected', 'true');
   });
 
   test('the file deleted while the tab is open: not-found, and the unsent draft is held', async ({ page }) => {
@@ -313,7 +532,7 @@ test.describe('Spec 1819: Decisions tab', () => {
     await expect(held).toBeVisible();
     await expect(held.getByRole('note')).toHaveText('The decisions file is gone, so this draft was not sent.');
     await expect(held.locator('pre')).toHaveText('split\n\nsplit it.');
-    await expect(page.getByRole('tab', { name: /Decisions/ })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Attention/ })).toBeVisible();
   });
 
   test('a file tab open on the decisions file follows a ruling written by rename', async ({ page, request }) => {
@@ -361,7 +580,7 @@ test.describe('Spec 1819: Decisions tab', () => {
     expect(existsSync(ws.path(DEFAULT_FILE))).toBe(false);
   });
 
-  test('a workspace without the file has no Decisions tab', async ({ page, request }) => {
+  test('a workspace without the file has no Attention tab', async ({ page, request }) => {
     const ws = await makeWorkspace({ 'README.md': '# no decisions here\n' });
     const state = await request.get(`${ws.url}api/state`);
     expect(state.ok()).toBe(true);
@@ -372,12 +591,12 @@ test.describe('Spec 1819: Decisions tab', () => {
     // "<workspace> on <tower name> overview" on a Tower registered with a cloud name.
     await expect(page).toHaveTitle(new RegExp(`^${basename(ws.root)}( on .+)? overview$`), { timeout: 15_000 });
     await expect(page.getByRole('tab', { name: 'Work' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: /Decisions/ })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: /Attention/ })).toHaveCount(0);
     // The shell that started the workspace (Issue #2156) is a tab of its own, last.
     await expect(contentTabLabels(page)).toHaveText(['Work', 'Analytics', 'Shell 1']);
   });
 
-  test('the Decisions tab sits second, right after Work, ahead of Analytics and People (#1861, #2060)', async ({ page }) => {
+  test('the Attention tab sits second, right after Work, ahead of Analytics and People (#1861, #2060)', async ({ page }) => {
     const member = (name: string) => `---\nname: ${name}\ngithub: ${name.toLowerCase()}\n---\n`;
     const ws = await makeWorkspace({
       [DEFAULT_FILE]: FIXTURE,
@@ -385,24 +604,24 @@ test.describe('Spec 1819: Decisions tab', () => {
       'codev/team/people/grace.md': member('Grace'),
     });
     await page.goto(ws.url);
-    await expect(page.getByRole('tab', { name: /Decisions/ })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('tab', { name: /Attention/ })).toBeVisible({ timeout: 15_000 });
     // The shell that started the workspace (Issue #2156) is a tab of its own, last.
-    await expect(contentTabLabels(page)).toHaveText(['Work', 'Decisions', 'Analytics', 'People', 'Shell 1']);
+    await expect(contentTabLabels(page)).toHaveText(['Work', 'Attention', 'Analytics', 'People', 'Shell 1']);
     await screenshot(page, 'decisions-tab-order');
   });
 
-  test('afx decisions init turns the tab on in an open dashboard, without a reload (#1840)', async ({ page }) => {
+  test('afx attention init turns the tab on in an open dashboard, without a reload (#1840)', async ({ page }) => {
     const ws = await makeWorkspace({ 'codev/README.md': '# a workspace that has not used decisions\n' });
     await page.goto(ws.url);
     await expect(page.getByRole('tab', { name: 'Work' })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('tab', { name: /Decisions/ })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: /Attention/ })).toHaveCount(0);
     await page.evaluate(() => { (window as { loadedOnce?: boolean }).loadedOnce = true; });
 
-    const out = execFileSync(process.execPath, [AFX, 'decisions', 'init'], { cwd: ws.root, encoding: 'utf8' });
+    const out = execFileSync(process.execPath, [AFX, 'attention', 'init'], { cwd: ws.root, encoding: 'utf8' });
     expect(out).toContain(`Created ${DEFAULT_FILE}`);
-    expect(out).toContain('Tell your main architect: "Route every ask for my word through the decisions file."');
+    expect(out).toContain('Tell your main architect: "Route everything that needs my attention through the decisions file: decisions, tasks, things to see and problems."');
 
-    const tab = page.getByRole('tab', { name: /Decisions/ });
+    const tab = page.getByRole('tab', { name: /Attention/ });
     await expect(tab).toBeVisible({ timeout: 10_000 });
     expect(await page.evaluate(() => (window as { loadedOnce?: boolean }).loadedOnce)).toBe(true);
     await tab.click();
@@ -572,7 +791,7 @@ ${YOUR_WORD_IMAGES}
   });
 });
 
-test.describe('Spec 1819: Decisions tab at phone width', () => {
+test.describe('Spec 1819: Attention tab at phone width', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test('the tab is reachable and a submit writes the word', async ({ page }) => {

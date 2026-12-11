@@ -225,7 +225,7 @@ other type has a workspace; the Machine Manager's never has one. Agreed with the
 - No column, no table and no row is changed. The database can't alter a rule in place, so the table is
   rebuilt with its rows and its two indexes, in one transaction: if it fails, the old table and its
   rows are as they were, and Tower reports the failure as it does for any step today.
-- Number 30, or 31 if the Attention tab's step reaches main first.
+- Number 31: the Attention tab's step (Spec 2209) reached main first and took 30.
 
 ### What going back a version does
 
@@ -352,7 +352,7 @@ dangerous direction to be wrong in.
 ## Open Questions
 
 - **Critical**: none.
-- **Important**: none. (The step's number is settled at the merge.)
+- **Important**: none. (The step's number was settled at the merge: 31.)
 - **Nice to know**: none.
 
 ## Test Scenarios

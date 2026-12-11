@@ -83,9 +83,9 @@ afterEach(() => {
 });
 
 describe('Spec 2178 — migration: the architect launch record', () => {
-  it('is the version R11 checks against, and not the newest step: v30 (Spec 2225) follows it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(30);
+  it('is the version R11 checks against, which no database short of it reaches', () => {
     expect(STEP).toBeGreaterThanOrEqual(29);
+    expect(GLOBAL_CURRENT_VERSION).toBeGreaterThanOrEqual(STEP);
   });
 
   it('every step records its own number, once, with no gap: two branches taking one number cannot merge unnoticed', () => {

@@ -135,7 +135,7 @@ export async function decisionsFilePresent(workspacePath: string, log: Decisions
     const message = (err as Error).message;
     if (loggedPresenceError.get(workspacePath) !== message) {
       loggedPresenceError.set(workspacePath, message);
-      log('WARN', `Decisions tab hidden for ${workspacePath}: ${message}`);
+      log('WARN', `Attention tab hidden for ${workspacePath}: ${message}`);
     }
     return false;
   }

@@ -45,6 +45,14 @@ describe('requests and replies', () => {
     expect(await second).toEqual({ kind: 'refused', code: 'item-changed', message: 'changed' });
   });
 
+  it('sends a question and resolves it with the document it comes back with (Spec 2209)', async () => {
+    const { host, posted } = setup();
+    const asked = host.ask({ id: 'D-1', question: 'Why?', requestId: 'r1' });
+    expect(posted).toEqual([{ type: 'decisions/ask', requestId: 0, request: { id: 'D-1', question: 'Why?', requestId: 'r1' } }]);
+    host.receive({ type: 'decisions/ask-result', requestId: 0, result: { kind: 'document', document: DOC } });
+    expect(await asked).toEqual({ kind: 'document', document: DOC });
+  });
+
   it('ignores a duplicate reply, a reply for no request, and anything that is not a reply', async () => {
     const { host } = setup();
     const read = host.read();

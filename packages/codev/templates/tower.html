@@ -485,7 +485,7 @@
 
     /* ======================================================================
        Two panes (Spec 2041): the Machine Manager on the left, the machine's tabs
-       (Overview, Decisions, Workspaces, Machine) on the right, with a divider between them. Below 768px
+       (Overview, Attention, Workspaces, Machine) on the right, with a divider between them. Below 768px
        one pane is shown at a time, behind the pane switch. ?pane=manager and
        ?pane=tabs show one pane alone (data-pane on the frame).
        ====================================================================== */
@@ -697,7 +697,8 @@
       }
     }
 
-    /* Four tabs fit at 360px without scrolling sideways (Issue #2060); a label too long still wraps. */
+    /* Four tabs fit at 360px without scrolling sideways (Issue #2060), on one line with both counts
+       showing ("Attention 3", "Workspaces 2 asking"); a label longer still wraps. */
     @media (max-width: 480px) {
       .machine-tabs {
         flex-wrap: wrap;
@@ -706,13 +707,18 @@
       }
 
       .machine-tab {
-        padding: 10px 7px;
-        font-size: 14px;
+        padding: 10px 4px;
+        font-size: 13px;
+      }
+
+      .machine-tab-count {
+        padding: 0 5px;
+        font-size: 11px;
       }
     }
 
     /* The escape hatch (Spec 2045 R19b): the page's own plain list of the workspaces, on Overview, shown
-       when the pane's Machine view cannot be; the Decisions and Workspaces tabs then say where it is. */
+       when the pane's Machine view cannot be; the Attention and Workspaces tabs then say where it is. */
     .machine-hatch,
     .machine-hatch-elsewhere {
       padding: 24px 32px;
@@ -873,7 +879,7 @@
       }
     }
   </style>
-  <!-- The Machine Manager pane (Spec 2041) and the Machine view (Spec 2045, Issue #2060: the Overview, Decisions and Workspaces tabs),
+  <!-- The Machine Manager pane (Spec 2041) and the Machine view (Spec 2045, Issue #2060: the Overview, Attention and Workspaces tabs),
        built from apps/web. Without it the left pane says how to reach the Machine Manager, and Overview shows the page's own
        list of the workspaces. -->
   <link rel="stylesheet" href="pane/machine-manager-pane.css">
@@ -1913,7 +1919,7 @@
     // pane says how to reach the Machine Manager.
     //
     // The right pane is a tab bar over machine-level tabs, each one entry in MACHINE_TABS. Overview,
-    // Decisions and Workspaces are the same script's Machine view (Spec 2045, Issue #2060), one view drawn
+    // Attention and Workspaces are the same script's Machine view (Spec 2045, Issue #2060), one view drawn
     // into the three panels, with the page's own escape hatch on Overview when it cannot be shown;
     // Machine shows ./api/machine, and the Peers panel below it.
 
@@ -2010,20 +2016,20 @@
       document.getElementById('machine-manager-missing').hidden = false;
     }
 
-    // --- The Machine view: Overview, Decisions and Workspaces (Spec 2045, Issue #2060) ----
+    // --- The Machine view: Overview, Attention and Workspaces (Spec 2045, Issue #2060) ----
     //
     // The Machine view is the pane script's second part (codevMachineManagerPane.machine), mounted into the
     // three tabs' panels, also with ?pane=tabs where the Machine Manager's own pane is not attached. The
     // page hands it what the page already reads (the ./api/machine reading, Codev Cloud's status, the
     // Peers panel's warnings, which tab is selected and whether the tabs are shown, whether the
     // event stream is up) and a nudge per event; the view reads the machine's agents and open
-    // decisions itself, and says what the Decisions and Workspaces labels carry (showMachineTabCounts).
+    // decisions itself, and says what the Attention and Workspaces labels carry (showMachineTabCounts).
     //
     // The escape hatch (R19b): this page is the person's way in to every workspace, and remotely their
     // only door, so when the pane's script is missing, offers no Machine view, or its mount or an
     // update throws, Overview shows the page's own plain list instead: the running workspaces, each a
     // link to its dashboard in another tab, and the stopped ones each with Start. No tree, no
-    // decisions, no icons; the Decisions and Workspaces tabs say why, and that the list is on Overview.
+    // decisions, no icons; the Attention and Workspaces tabs say why, and that the list is on Overview.
     // Nothing the view does can take the right pane down.
 
     // The tabs the view draws, and the element each is drawn into.
@@ -2261,7 +2267,7 @@
     }
 
     // Whether one of the view's tabs can be seen: with the selected tab, what the view needs to
-    // run its decisions read only on Overview and Decisions (R4).
+    // run its decisions read only on Overview and Attention (R4).
     function machineTabShown() {
       return VIEW_TABS.includes(activeMachineTab) && tabsShown();
     }
@@ -2286,7 +2292,7 @@
     // (showMachineTabCounts), drawn as a number or, with countKind 'asking', as the asking chip.
     const MACHINE_TABS = [
       { id: 'overview', label: 'Overview', onShow: showMachineViewTab, onHide: hideMachineViewTab },
-      { id: 'decisions', label: 'Decisions', count: null, onShow: showMachineViewTab, onHide: hideMachineViewTab },
+      { id: 'decisions', label: 'Attention', count: null, onShow: showMachineViewTab, onHide: hideMachineViewTab },
       { id: 'workspaces', label: capitalized(MACHINE_NOUN.many), count: null, countKind: 'asking', onShow: showMachineViewTab, onHide: hideMachineViewTab },
       { id: 'machine', label: 'Machine', render: renderMachineTab, onShow: showMachineTab, onHide: hideMachineTab },
     ];
@@ -2345,14 +2351,14 @@
       }).join('');
     }
 
-    // A tab's label, with what it carries: "Decisions 3", "Workspaces" and the "2 asking" chip.
+    // A tab's label, with what it carries: "Attention 3", "Workspaces" and the "2 asking" chip.
     function machineTabLabelHtml(tab) {
       if (!tab.count) return escapeHtml(tab.label);
       const kind = tab.countKind === 'asking' ? ' machine-tab-count--asking' : '';
       return `${escapeHtml(tab.label)} <span class="machine-tab-count${kind}">${escapeHtml(tab.count)}</span>`;
     }
 
-    // What the Decisions and Workspaces labels carry, from the Machine view (Issue #2060): null for nothing.
+    // What the Attention and Workspaces labels carry, from the Machine view (Issue #2060): null for nothing.
     // Only a label that changes is redrawn, so a focused tab keeps its focus.
     function showMachineTabCounts(counts) {
       for (const id of ['decisions', 'workspaces']) {

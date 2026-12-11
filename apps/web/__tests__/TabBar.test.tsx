@@ -52,6 +52,37 @@ describe('TabBar', () => {
   });
 });
 
+describe('TabBar counts (Spec 2209)', () => {
+  it("shows a tab's count beside its label, and says what it counts in the title", () => {
+    render(
+      <TabBar
+        tabs={[...mockTabs, { id: 'decisions', type: 'decisions', label: 'Attention', closable: false, count: 5 }]}
+        activeTabId="work"
+        onSelectTab={() => {}}
+        onRefresh={() => {}}
+      />,
+    );
+    const tab = screen.getByRole('tab', { name: /Attention/ });
+    expect(tab.textContent).toContain('Attention5');
+    expect(tab.querySelector('.tab-count')?.textContent).toBe('5');
+    expect(tab.getAttribute('title')).toBe('Attention: 5 waiting on you');
+  });
+
+  it('shows no number on a tab without a count', () => {
+    render(
+      <TabBar
+        tabs={[{ id: 'decisions', type: 'decisions', label: 'Attention', closable: false }]}
+        activeTabId="decisions"
+        onSelectTab={() => {}}
+        onRefresh={() => {}}
+      />,
+    );
+    const tab = screen.getByRole('tab', { name: /Attention/ });
+    expect(tab.querySelector('.tab-count')).toBeNull();
+    expect(tab.getAttribute('title')).toBe('Attention');
+  });
+});
+
 describe('TabBar icons', () => {
   it('renders icon for each tab type', () => {
     const allTypeTabs: Tab[] = [

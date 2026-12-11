@@ -2,7 +2,8 @@
  * Issue #2060, Spec 2093: the Overview tab's model, from the same reads the Decisions and
  * Workspaces tabs draw. Pure: no React, no DOM.
  *
- * - **Decisions**: "Decisions · N open", the oldest five open items one line each, and "and N more".
+ * - **Decisions**: "Decisions · N waiting", the list's first five items one line each, in its order
+ *   (by kind, then oldest first; Spec 2209), each with its kind, and "and N more".
  * - **Workspaces** (Spec 2093 R3): "Workspaces · N running", never a stopped count; every agent
  *   that is asking, in the tree's words and order; then the table: one row per running workspace in
  *   the tree's order (by name), each with its chips, its Agents cell, its Tokens cell and its Your time
@@ -15,7 +16,7 @@
  *   read that failed never looks like an empty list.
  */
 
-import type { MachineTokenSource, MachineUsageReport, MachineUsageRow, TimeReporting } from '@cluesmith/codev-types';
+import type { DecisionKind, MachineTokenSource, MachineUsageReport, MachineUsageRow, TimeReporting } from '@cluesmith/codev-types';
 import type { MachineDecisionsList } from './decisionsList.js';
 import { decisionRef } from './decisionsList.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
@@ -46,10 +47,12 @@ export interface OverviewDecisionLine {
   ref: string;
   title: string;
   age: string | null;
+  /** Spec 2209: the item's kind (`decisionKindOf`), as the list's row and its group name it. */
+  kind: DecisionKind | 'unknown';
 }
 
 export interface OverviewDecisions {
-  /** "Decisions · 3 open"; "Decisions" before the first answer. */
+  /** "Decisions · 3 waiting"; "Decisions" before the first answer. */
   heading: string;
   lines: OverviewDecisionLine[];
   /** "and 4 more"; null when every open item is listed. */
@@ -364,11 +367,11 @@ export function overviewDecisions(list: MachineDecisionsList | null, problem: Re
   const rows = list?.rows ?? [];
   const shown = rows.slice(0, OVERVIEW_DECISIONS_MAX);
   return {
-    heading: list === null ? 'Decisions' : `Decisions · ${rows.length} open`,
-    lines: shown.map((row) => ({ key: row.key, ref: decisionRef(row), title: row.item.question, age: row.age })),
+    heading: list === null ? 'Attention' : `Attention · ${rows.length} waiting`,
+    lines: shown.map((row) => ({ key: row.key, ref: decisionRef(row), title: row.item.question, age: row.age, kind: row.kind })),
     more: rows.length > shown.length ? `and ${rows.length - shown.length} more` : null,
     empty: list !== null && rows.length === 0,
-    note: readNote(list !== null, problem, 'the open decisions', 'Reading the open decisions…', formatTime),
+    note: readNote(list !== null, problem, 'what waits on you', 'Reading what waits on you…', formatTime),
   };
 }
 
@@ -522,9 +525,9 @@ export function overviewWorkspaces(
   };
 }
 
-/** What the Decisions and Workspaces tabs' labels carry; null for nothing (none open, none asking, or not read yet). */
+/** What the Decisions and Workspaces tabs' labels carry; null for nothing (none waiting, none asking, or not read yet). */
 export interface MachineTabCounts {
-  /** "3". */
+  /** "3": what waits on the owner (Spec 2209), the Overview's and the list's number. */
   decisions: string | null;
   /** "2 asking". */
   workspaces: string | null;

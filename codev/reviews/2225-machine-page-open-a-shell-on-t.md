@@ -66,7 +66,7 @@ On any Tower:
       (module test; e2e prints the shell's environment, Phase 2).
 - [x] The database step keeps every row of every type byte for byte, and the indexes and other schema
       objects. A failed step leaves the old table, and a second run does nothing
-      (`spec-2225-migration-v30.test.ts`, Phase 1). Still to do: the spec's risk table has the
+      (`spec-2225-migration-v31.test.ts`, Phase 1). Still to do: the spec's risk table has the
       architect run the step on a copy of a real database.
 - [x] The Windows workflow and the dashboard workflow pass on the branch. Both ran on 76fa8ce19, the
       PR review's fix; the later commits are docs and porch's record only:
@@ -108,7 +108,16 @@ On any Tower:
   - *A Windows unit test corrected* (d0658e3af): on Windows a machine shell runs the machine
     config's shell (PowerShell by default), not `$SHELL`.
   - Main merged twice in this phase: PR #2228 (one conflict in `Terminal.tsx` props, both sides
-    kept) and PR #2227 (clean). No migration came from main, so the database step stays **30**.
+    kept) and PR #2227 (clean).
+- **Review phase.** Main merged twice more: PR #2231 (clean) and PR #2233 (Spec 2209, the Attention
+  tab). PR #2233 took database step 30, so this branch's step is now **31**:
+  - the step, its marker and its temporary table are renumbered;
+  - `spec-2225-migration-v31.test.ts` is renamed;
+  - the step-number tests, main's `spec-2209-migration.test.ts` included, expect 31 and the step's log
+    after v30's.
+
+  The other conflicts were documentation: `arch.md`'s landing page paragraph (main renamed Decisions
+  to Attention; both kept) and three lessons beside main's. None changes what this branch builds.
 
 ## Consultation Feedback
 
@@ -184,7 +193,7 @@ phase 1's database step; neither reviewer wrote anything.
 #### Codex (COMMENT)
 - **Concern**: No code defect found. The dashboard-e2e and Windows runs were still in progress. →
   **N/A** here: they are read before the `pr` gate and linked in the PR.
-- **Concern**: Step 30 has not been run on a copy of a real `global.db`. → **N/A** for this builder:
+- **Concern**: The step (now 31) has not been run on a copy of a real `global.db`. → **N/A** for this builder:
   the spec's risk table gives that run to the architect, and it is in Follow-up Items.
 
 #### Claude (COMMENT)
@@ -305,7 +314,7 @@ phase 1's database step; neither reviewer wrote anything.
 
 ## Follow-up Items
 
-- The architect runs step 30 on a copy of a real `global.db` (the spec's risk table).
+- The architect runs step 31 on a copy of a real `global.db` (the spec's risk table).
 - An exited machine shell's session process stays until the next start's orphan sweep, as every
   exited shell's does (#905, #1198). Not changed here.
 - `ShellperClient.connect()` has no handshake timeout. A session process that accepts the connection

@@ -16,6 +16,8 @@ import {
   isWorkOpenBuilderMessage,
   isWorkRefreshMessage,
   ruleRequestOf,
+  askRequestOf,
+  isDecisionsAskMessage,
 } from '../workspace-views/messages.js';
 
 const NOT_OBJECTS = [undefined, null, 0, 'ready', true, [], [{ type: 'ready' }]];
@@ -46,6 +48,30 @@ describe('isDecisionsReadMessage', () => {
     ['another type', { type: 'decisions/rule', requestId: 1 }],
   ])('rejects %s', (_name, message) => {
     expect(isDecisionsReadMessage(message)).toBe(false);
+  });
+});
+
+describe('isDecisionsAskMessage (Spec 2209)', () => {
+  const request = { id: 'D-1', question: 'Why?', requestId: 'r1' };
+
+  it('accepts a question with an id and a request id', () => {
+    expect(isDecisionsAskMessage({ type: 'decisions/ask', requestId: 1, request })).toBe(true);
+  });
+
+  it.each([
+    ['no request', { type: 'decisions/ask', requestId: 1 }],
+    ['an empty id', { type: 'decisions/ask', requestId: 1, request: { ...request, id: '' } }],
+    ['no question', { type: 'decisions/ask', requestId: 1, request: { ...request, question: undefined } }],
+    ['an empty question', { type: 'decisions/ask', requestId: 1, request: { ...request, question: '' } }],
+    ['a numeric request id', { type: 'decisions/ask', requestId: 1, request: { ...request, requestId: 1 } }],
+    ['no message id', { type: 'decisions/ask', request }],
+    ['another type', { type: 'decisions/rule', requestId: 1, request }],
+  ])('rejects %s', (_name, message) => {
+    expect(isDecisionsAskMessage(message)).toBe(false);
+  });
+
+  it('forwards only the fields Tower reads', () => {
+    expect(askRequestOf({ type: 'decisions/ask', requestId: 1, request: { ...request, from: 'someone' } as typeof request })).toEqual(request);
   });
 });
 

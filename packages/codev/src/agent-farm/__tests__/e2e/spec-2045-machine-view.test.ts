@@ -29,12 +29,16 @@
  *   at its row (a decision open and in view; an agent or a workspace open, in view and focused),
  *   clearing a filter that hides the target and leaving the remembered expansion as it was; the tab labels carry the counts
  *   and drop them on a live update; the decisions read runs on Overview and Decisions only.
+ * - **Questions and answers (Spec 2209).** The owner asks on an item from its row, at both widths and
+ *   under the prefix stand-in, and the answer appears there; a closed row says where a question
+ *   stands. The architect is the stub, so the test answers for it.
  * - **Screenshots** of the four tabs at 1440, 1024, 700 and 360 px, and of the open Add form and a row
  *   asking to stop at 1440 and 360 px (#2061), only when
  *   `CODEV_2045_SCREENSHOTS` names a folder outside the repository. They show this machine's paths,
  *   so they stay local.
  */
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -42,6 +46,7 @@ import zlib from 'node:zlib';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type {
   DecisionItem,
+  DecisionQaEntry,
   ServedAgentState,
   MachineAgentsReport,
   MachineAgentsWorkspace,
@@ -73,6 +78,7 @@ import {
 test.describe.configure({ mode: 'serial' });
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../../../../');
+const AFX = path.resolve(import.meta.dirname, '../../../../bin/afx.js');
 const DECISIONS_FILE = 'codev/state/pending-decisions.md';
 const TOWER = 'machine-view-tower';
 /** The pane's script, bare or at its hashed URL (R19c): a glob would not match the query. */
@@ -111,13 +117,15 @@ interface FileItem {
   ago: number;
   question: string;
   body?: string;
+  /** Spec 2209: its `**Kind:**` line's kind; none, a decision. */
+  kind?: string;
 }
 
 /** A Decisions file holding `items` under `## Open`, newest first as the hub writes it. */
 function decisionsFile(items: FileItem[]): string {
   const open = [...items].sort((a, b) => a.ago - b.ago).map((item) => `### ${item.id} · ${stamp(item.ago)} · ${item.question}
 
-${item.body ?? `- **Problem:** ${item.question.toLowerCase()}`}
+${item.kind ? `**Kind:** ${item.kind}\n\n` : ''}${item.body ?? `- **Problem:** ${item.question.toLowerCase()}`}
 - **Recommendation (main):** approve.
 
 ${YOUR_WORD}
@@ -162,16 +170,18 @@ function withRuling(text: string, heading: string, inserted: string): string {
 // ---------------------------------------------------------------------------
 
 const panel = (page: Page, tab: 'overview' | 'decisions' | 'workspaces' | 'machine') => page.locator(`#machine-tab-panel-${tab}`);
-const decisionsSection = (page: Page) => panel(page, 'decisions').getByRole('region', { name: 'Decisions', exact: true });
+const decisionsSection = (page: Page) => panel(page, 'decisions').getByRole('region', { name: 'Attention', exact: true });
 const decisionRows = (page: Page) => decisionsSection(page).locator('li.codev-machine-decision');
 const decisionRefs = (page: Page) => decisionsSection(page).locator('.codev-machine-decision__ref');
 /** A Decisions row by its `workspace › id`. */
 const decisionRow = (page: Page, ref: string) => decisionRows(page).filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
 const card = (scope: Locator, question: string) => scope.getByRole('article', { name: question, exact: true });
-const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Comment or question' });
+const comment = (scope: Locator) => scope.getByRole('textbox', { name: 'Comment', exact: true });
+/** A card's questions and answers, one per entry (Spec 2209). */
+const threadEntries = (scope: Locator) => scope.getByRole('list', { name: 'Questions and answers' }).getByRole('listitem');
 const hatch = (page: Page) => page.locator('#machine-hatch');
-/** One of the Overview's blocks, by the start of its heading ("Decisions · 3 open", "Workspaces · …", "Machine"). */
-const overviewBlock = (page: Page, heading: 'Decisions' | 'Harnesses' | 'Workspaces' | 'Machine') => panel(page, 'overview').getByRole('region', { name: new RegExp(`^${heading}\\b`) });
+/** One of the Overview's blocks, by the start of its heading ("Attention · 3 waiting", "Workspaces · …", "Machine"). */
+const overviewBlock = (page: Page, heading: 'Attention' | 'Harnesses' | 'Workspaces' | 'Machine') => panel(page, 'overview').getByRole('region', { name: new RegExp(`^${heading}\\b`) });
 /** A line of an Overview block, by its text. */
 const overviewLine = (block: Locator, text: string | RegExp) => block.getByRole('listitem').filter({ hasText: text }).getByRole('link');
 /** The Overview's Workspaces table (Spec 2093 R3). */
@@ -533,22 +543,22 @@ async function expectRunning(page: Page, workspace: string, isRunning: boolean):
 // ---------------------------------------------------------------------------
 
 test.describe('Spec 2045 — the Machine view on a real Tower', () => {
-  test('Decisions lists every open item of every running workspace, oldest first, ids colliding across workspaces; a row rules through the shared card and leaves the list', async ({ page }) => {
+  test('Attention lists every open item of every running workspace, oldest first, ids colliding across workspaces; a row rules through the shared card and leaves the list', async ({ page }) => {
     await openTower(page);
-    await showMachineViewTab(page, 'Decisions');
+    await showMachineViewTab(page, 'Attention');
     await expect(decisionRefs(page)).toHaveText(['view-alpha › main-1', 'view-beta › main-1', 'view-alpha › main-2'], { timeout: 15_000 });
-    await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 3 open');
-    await expect(machineViewTab(page, 'Decisions')).toHaveText('Decisions 3');
+    await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 3 waiting');
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3');
     for (const row of await decisionRows(page).all()) await expect(row).toContainText('main recommends approve');
     // Three rows: all start collapsed.
     await expect(decisionsSection(page).getByRole('article')).toHaveCount(0);
     // The workspaces' rows carry their counts.
     await showMachineViewTab(page, 'Workspaces');
-    await expect(workspaceRow(page, 'view-alpha')).toContainText('2 decisions');
-    await expect(workspaceRow(page, 'view-beta')).toContainText('1 decision');
+    await expect(workspaceRow(page, 'view-alpha')).toContainText('2 waiting on you');
+    await expect(workspaceRow(page, 'view-beta')).toContainText('1 waiting on you');
 
     // Beta's main-1 opens in place to the Decisions tab's own card and form.
-    await showMachineViewTab(page, 'Decisions');
+    await showMachineViewTab(page, 'Attention');
     const beta = decisionRow(page, 'view-beta › main-1');
     await beta.getByRole('button', { name: 'Show view-beta › main-1' }).click();
     const betaCard = card(beta, QUESTION.beta1);
@@ -566,18 +576,18 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
 
     // It leaves the list without a reload; the file holds exactly the inserted lines.
     await expect(decisionRefs(page)).toHaveText(['view-alpha › main-1', 'view-alpha › main-2'], { timeout: 15_000 });
-    await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 2 open');
+    await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 2 waiting');
     expect(readDecisions(BETA)).toBe(withRuling(betaBefore, `### main-1 · `, `approve\n\n${text}\n`));
     expect(readDecisions(ALPHA)).toBe(alphaBefore);
-    await expect(machineViewTab(page, 'Decisions')).toHaveText('Decisions 2');
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 2');
     // Its workspace's row loses its chip.
     await showMachineViewTab(page, 'Workspaces');
-    await expect(workspaceRow(page, 'view-beta')).not.toContainText('decision');
+    await expect(workspaceRow(page, 'view-beta')).not.toContainText('waiting on you');
   });
 
   test("a refused ruling shows on the card and keeps the draft", async ({ page }) => {
     await openTower(page);
-    await showMachineViewTab(page, 'Decisions');
+    await showMachineViewTab(page, 'Attention');
     const alpha = decisionRow(page, 'view-alpha › main-1');
     await expect(alpha).toBeVisible({ timeout: 15_000 });
     await alpha.getByRole('button', { name: 'Show view-alpha › main-1' }).click();
@@ -607,9 +617,9 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await expect(comment(alphaCard)).toHaveValue(draft);
   });
 
-  test("an item ruled in the dashboard's Decisions tab holds the Machine list's draft, named with its workspace, until discarded", async ({ page, context }) => {
+  test("an item ruled in the dashboard's Attention tab holds the Machine list's draft, named with its workspace, until discarded", async ({ page, context }) => {
     await openTower(page);
-    await showMachineViewTab(page, 'Decisions');
+    await showMachineViewTab(page, 'Attention');
     const row = decisionRow(page, 'view-alpha › main-2');
     await expect(row).toBeVisible({ timeout: 15_000 });
     await row.getByRole('button', { name: 'Show view-alpha › main-2' }).click();
@@ -669,7 +679,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
       const route = await keyedJson<{ ok: boolean; code: string; message: string }>(page, `./workspace/${b64url(GAMMA)}/api/decisions`);
       expect(route).toEqual({
         status: 409,
-        json: { ok: false, code: 'workspace-stopped', message: 'view-gamma is not running, so its decisions are not read. Start it to see them.' },
+        json: { ok: false, code: 'workspace-stopped', message: 'view-gamma is not running, so its Attention items are not read. Start it to see them.' },
       });
 
       // Workspaces: the stopped group's label counts workspaces only, and gamma's row carries no chip and no error.
@@ -691,8 +701,8 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
       }
 
       // Decisions: once read (rows, or none open), nothing of gamma's.
-      await showMachineViewTab(page, 'Decisions');
-      await expect(decisionRows(page).first().or(decisionsSection(page).getByText('No decisions are open.'))).toBeVisible({ timeout: 15_000 });
+      await showMachineViewTab(page, 'Attention');
+      await expect(decisionRows(page).first().or(decisionsSection(page).getByText('Nothing needs your attention.'))).toBeVisible({ timeout: 15_000 });
       await expect(decisionRefs(page).filter({ hasText: 'view-gamma' })).toHaveCount(0);
       await expect(decisionsSection(page).getByRole('alert')).toHaveCount(0);
     } finally {
@@ -710,7 +720,7 @@ test.describe('Spec 2045 — the Machine view on a real Tower', () => {
     await expect(hatch(page).getByRole('heading')).toHaveText(['Running workspaces', 'Stopped workspaces']);
     for (const name of ['view-alpha', 'view-beta']) await expect(hatch(page).getByRole('link', { name, exact: true })).toBeVisible({ timeout: 15_000 });
     // Decisions and Workspaces say why, and where the list is; their labels carry no count.
-    for (const [name, tab] of [['Decisions', 'decisions'], ['Workspaces', 'workspaces']] as const) {
+    for (const [name, tab] of [['Attention', 'decisions'], ['Workspaces', 'workspaces']] as const) {
       await showMachineViewTab(page, name);
       await expect(machineViewTab(page, name)).toHaveText(name);
       await expect(panel(page, tab).locator('.machine-hatch-elsewhere')).toHaveText("The Machine view could not be shown: the pane's script did not load. Overview lists the workspaces.");
@@ -909,7 +919,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
       'Stopped workspaces · 3',
     ]);
     await expect(treeRow(page, 'codev')).toContainText('2 architects · 8 builders');
-    await expect(treeRow(page, 'codev')).toContainText('2 decisions');
+    await expect(treeRow(page, 'codev')).toContainText('2 waiting on you');
     await expect(treeRow(page, 'docs-site')).toContainText('1 asking');
     await expect(treeRow(page, 'mobile-app')).toHaveAttribute('aria-expanded', 'false');
     await expect(treeRow(page, 'mobile-app')).toContainText('idle 2 d');
@@ -935,7 +945,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await expect(page.getByRole('searchbox')).toHaveAttribute('placeholder', 'workspace, agent or issue');
 
     // The Decisions list: oldest first, credited recommendations.
-    await showMachineViewTab(page, 'Decisions');
+    await showMachineViewTab(page, 'Attention');
     await expect(decisionRefs(page)).toHaveText(['codev › review-7', 'shop-api › main-14', 'codev › main-96']);
     await expect(decisionRow(page, 'codev › review-7')).toContainText('review recommends approve');
   });
@@ -1108,9 +1118,9 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
         { folder: `${fixturePath('codev')}/.builders/aspir-2033` },
       );
       // A Decisions row: the Decisions tab at its item, and its workspace in the IDE.
-      await showMachineViewTab(page, 'Decisions');
+      await showMachineViewTab(page, 'Attention');
       const decision = decisionRow(page, 'shop-api › main-14');
-      await expectTarget(icon(decision, "Open main-14 in shop-api's Decisions tab"), dashboard('shop-api'), { tab: 'decisions', item: 'main-14' });
+      await expectTarget(icon(decision, "Open main-14 in shop-api's Attention tab"), dashboard('shop-api'), { tab: 'decisions', item: 'main-14' });
       await expectTarget(decision.getByRole('link', { name: 'shop-api › main-14', exact: true }), dashboard('shop-api'), { tab: 'decisions', item: 'main-14' });
       await expectTarget(icon(decision, 'Open shop-api in the Codev IDE'), `${new URL(root).pathname}ide/`, { folder: fixturePath('shop-api') });
 
@@ -1130,7 +1140,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await serveFixture(page, context, { agents: agentsFixture('working', { available: false, reason }), decisions: decisionsFixture() });
     await openTower(page);
     for (const [tab, row, label] of [
-      ['Decisions', () => decisionRow(page, 'codev › main-96'), 'Open codev in the Codev IDE'],
+      ['Attention', () => decisionRow(page, 'codev › main-96'), 'Open codev in the Codev IDE'],
       ['Workspaces', () => treeRow(page, 'codev'), 'Open codev in the Codev IDE'],
       ['Workspaces', () => treeRow(page, 'air-2044'), "Open air-2044's worktree in the Codev IDE"],
     ] as const) {
@@ -1139,7 +1149,7 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
       await expect(ide).toBeVisible({ timeout: 15_000 });
       await expect(ide).toBeDisabled();
       await expect(row().locator('.codev-machine-icon-tip').nth(1)).toHaveAttribute('title', `Not available: ${reason}`);
-      await expect(row().getByRole('link', { name: /dashboard|Decisions tab/ })).toBeEnabled();
+      await expect(row().getByRole('link', { name: /dashboard|Attention tab/ })).toBeEnabled();
     }
 
     // A stopped workspace that is not there: Start asks Tower, and says beside the button why it could not.
@@ -1155,24 +1165,28 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
     await page.setViewportSize({ width: 360, height: 800 });
     await openTower(page);
     await expect(machineViewTab(page, 'Workspaces')).toHaveText('Workspaces 2 asking', { timeout: 15_000 });
-    await expect(machineViewTab(page, 'Decisions')).toHaveText('Decisions 3', { timeout: 15_000 });
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3', { timeout: 15_000 });
     const overflow = (tab: string) => page.evaluate((tab) => {
       const panel = document.getElementById(`machine-tab-panel-${tab}`)!;
       const tabs = document.getElementById('machine-tabs')!;
       const doc = document.scrollingElement!;
       return { doc: doc.scrollWidth - doc.clientWidth, panel: panel.scrollWidth - panel.clientWidth, tabs: tabs.scrollWidth - tabs.clientWidth };
     }, tab);
-    // Every tab of the strip within the page's width.
-    for (const box of await page.locator('#machine-tabs [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.getBoundingClientRect().right))) {
-      expect(box).toBeLessThanOrEqual(360);
-    }
+    // Every tab of the strip within the page's width, and on one line (architect, Spec 2209): with both
+    // counts showing, Machine no longer drops to a second line of its own.
+    const tabBoxes = await page.locator('#machine-tabs [role="tab"]').evaluateAll((tabs) => tabs.map((t) => {
+      const box = t.getBoundingClientRect();
+      return { right: box.right, top: box.top, width: box.width };
+    }));
+    for (const box of tabBoxes) expect(box.right).toBeLessThanOrEqual(360);
+    expect(new Set(tabBoxes.map((box) => box.top)).size, JSON.stringify(tabBoxes)).toBe(1);
     await expect(overviewBlock(page, 'Workspaces')).toContainText('docs-site › main');
     expect(await overflow('overview')).toEqual({ doc: 0, panel: 0, tabs: 0 });
     await showMachineViewTab(page, 'Machine');
     await expect(panel(page, 'machine').getByRole('heading', { name: 'Load and memory' })).toBeVisible({ timeout: 15_000 });
     expect(await overflow('machine')).toEqual({ doc: 0, panel: 0, tabs: 0 });
 
-    await showMachineViewTab(page, 'Decisions');
+    await showMachineViewTab(page, 'Attention');
     await decisionRow(page, 'codev › main-96').getByRole('button', { name: 'Show codev › main-96' }).click();
     await expect(card(decisionRow(page, 'codev › main-96'), 'Merge PR #2051, the Machine view for the Tower page?')).toBeVisible();
     expect(await overflow('decisions')).toEqual({ doc: 0, panel: 0, tabs: 0 });
@@ -1227,11 +1241,11 @@ test.describe('Spec 2045 — the tree, from fixed reports', () => {
       await openTower(page);
       // The page remembers the tab last shown (Machine, from the width before).
       await showMachineViewTab(page, 'Overview');
-      await expect(overviewBlock(page, 'Decisions')).toHaveAccessibleName('Decisions · 3 open', { timeout: 15_000 });
+      await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName('Attention · 3 waiting', { timeout: 15_000 });
       await expect(overviewBlock(page, 'Workspaces')).toContainText('codev');
       await expect(overviewBlock(page, 'Machine')).toContainText('Machine details', { timeout: 15_000 });
       await shoot('overview', `overview-${width}.png`);
-      await showMachineViewTab(page, 'Decisions');
+      await showMachineViewTab(page, 'Attention');
       await decisionRow(page, 'codev › main-96').getByRole('button', { name: 'Show codev › main-96' }).click();
       await shoot('decisions', `decisions-${width}.png`);
       await showMachineViewTab(page, 'Workspaces');
@@ -1329,12 +1343,12 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     });
     await openTower(page);
     await expect(machineViewTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#machine-tabs [role="tab"]')).toHaveText(['Overview', 'Decisions 3', 'Workspaces 1 asking', 'Machine'], { timeout: 15_000 });
+    await expect(page.locator('#machine-tabs [role="tab"]')).toHaveText(['Overview', 'Attention 3', 'Workspaces 1 asking', 'Machine'], { timeout: 15_000 });
     // Spec 2093 R0: Machine, then Decisions, then Harnesses, then Workspaces.
-    await expect(panel(page, 'overview').getByRole('region')).toHaveText([/^Machine/, /^Decisions · 3 open/, /^Harnesses/, /^Workspaces · 4 running/]);
+    await expect(panel(page, 'overview').getByRole('region')).toHaveText([/^Machine/, /^Attention · 3 waiting/, /^Harnesses/, /^Workspaces · 4 running/]);
 
-    const decisions = overviewBlock(page, 'Decisions');
-    await expect(decisions).toHaveAccessibleName('Decisions · 3 open');
+    const decisions = overviewBlock(page, 'Attention');
+    await expect(decisions).toHaveAccessibleName('Attention · 3 waiting');
     await expect(decisions.getByRole('listitem')).toHaveCount(3);
     await expect(decisions.locator('.codev-machine-overview__ref')).toHaveText(['codev › review-7', 'shop-api › main-14', 'codev › main-96']);
     await expect(overviewLine(decisions, 'codev › review-7')).toContainText('Which of two caching designs for the overview read?');
@@ -1354,10 +1368,10 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
       // main and review; aspir-2045, air-2044, bugfix-2039, aspir-1990 and pir-1980 (under the
       // architect that is not running); main and air-2044 working. The finished spir-2010 and
       // bugfix-2001, and the exited aspir-2033, are left out.
-      /^codev.*2 decisions.*2 architects · 5 builders · 2 working18\.4M1 h 48 min$/,
+      /^codev.*2 waiting on you.*2 architects · 5 builders · 2 working18\.4M1 h 48 min$/,
       /^docs-site.*1 asking.*1 architect920K0 min$/,
       /^mobile-app.*1 architect00 min$/,
-      /^shop-api.*1 decision.*1 builder4\.1M36 min$/,
+      /^shop-api.*1 waiting on you.*1 builder4\.1M36 min$/,
     ], { timeout: 15_000 });
     await expect(table.locator('tfoot tr')).toHaveText(/^All23\.4M2 h 24 min$/);
     await expect(workspaces.locator('.codev-machine-overview__table-note')).toHaveText(
@@ -1375,7 +1389,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     expect(hrefs).toHaveLength(13);
     for (const href of hrefs) expect(href).toMatch(/^#machine-tab-panel-(decisions|workspaces|machine)$/);
 
-    for (const [heading, tab] of [['Decisions', 'Decisions'], ['Harnesses', 'Machine'], ['Workspaces', 'Workspaces'], ['Machine', 'Machine']] as const) {
+    for (const [heading, tab] of [['Attention', 'Attention'], ['Harnesses', 'Machine'], ['Workspaces', 'Workspaces'], ['Machine', 'Machine']] as const) {
       await showMachineViewTab(page, 'Overview');
       await overviewBlock(page, heading).getByRole('heading').getByRole('link').click();
       await expect(machineViewTab(page, tab)).toHaveAttribute('aria-selected', 'true');
@@ -1387,12 +1401,12 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     expect(new URL(page.url()).hash).toBe('');
   });
 
-  test('a decision line lands on the Decisions tab with the item open and in view; "and N more" opens the tab', async ({ page, context }) => {
+  test('a decision line lands on the Attention tab with the item open and in view; "and N more" opens the tab', async ({ page, context }) => {
     await serveFixture(page, context, { agents: agentsFixture(), decisions: manyDecisionsFixture() });
     await page.setViewportSize({ width: 1280, height: 600 });
     await openTower(page);
-    const decisions = overviewBlock(page, 'Decisions');
-    await expect(decisions).toHaveAccessibleName('Decisions · 8 open', { timeout: 15_000 });
+    const decisions = overviewBlock(page, 'Attention');
+    await expect(decisions).toHaveAccessibleName('Attention · 8 waiting', { timeout: 15_000 });
     await expect(decisions.locator('.codev-machine-overview__ref')).toHaveText([
       'shop-api › main-7', 'shop-api › main-6', 'shop-api › main-5', 'shop-api › main-4', 'shop-api › main-3',
     ]);
@@ -1400,7 +1414,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
 
     // The fifth: far enough down the list that landing on it scrolls.
     await overviewLine(decisions, 'shop-api › main-3').click();
-    await expect(machineViewTab(page, 'Decisions')).toHaveAttribute('aria-selected', 'true');
+    await expect(machineViewTab(page, 'Attention')).toHaveAttribute('aria-selected', 'true');
     const row = decisionRow(page, 'shop-api › main-3');
     await expect(card(row, 'Older question 3?')).toBeVisible();
     await expect(row).toBeInViewport();
@@ -1410,7 +1424,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
 
     await showMachineViewTab(page, 'Overview');
     await overviewLine(decisions, 'and 3 more').click();
-    await expect(machineViewTab(page, 'Decisions')).toHaveAttribute('aria-selected', 'true');
+    await expect(machineViewTab(page, 'Attention')).toHaveAttribute('aria-selected', 'true');
   });
 
   test('an asking line, by keyboard, lands on the Workspaces tab at the agent: its workspace and architect opened for the visit, the row in view and focused; the remembered expansion is kept', async ({ page, context }) => {
@@ -1484,7 +1498,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     const fixture = { agents: agentsFixture('working'), decisions: decisionsFixture() };
     await serveFixture(page, context, fixture);
     await openTower(page);
-    await expect(machineViewTab(page, 'Decisions')).toHaveText('Decisions 3', { timeout: 15_000 });
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3', { timeout: 15_000 });
     await expect(machineViewTab(page, 'Workspaces')).toHaveText('Workspaces 1 asking');
 
     fixture.agents = agentsFixture('asking');
@@ -1498,19 +1512,19 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
 
     // The decisions read (every 2 s on the Overview): none open, no number.
     fixture.decisions = { ...decisionsFixture(), workspaces: decisionsFixture().workspaces.map((ws) => ({ ...ws, open: { ...ws.open!, items: [] } })) };
-    await expect(machineViewTab(page, 'Decisions')).toHaveText('Decisions', { timeout: 10_000 });
-    await expect(overviewBlock(page, 'Decisions')).toHaveAccessibleName('Decisions · 0 open');
-    await expect(overviewBlock(page, 'Decisions')).toContainText('No decisions are open.');
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention', { timeout: 10_000 });
+    await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName('Attention · 0 waiting');
+    await expect(overviewBlock(page, 'Attention')).toContainText('Nothing needs your attention.');
   });
 
-  test('the decisions read runs while Overview or Decisions is shown, and not on Workspaces or Machine (R4)', async ({ page, context }) => {
+  test('the decisions read runs while Overview or Attention is shown, and not on Workspaces or Machine (R4)', async ({ page, context }) => {
     await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
     const reads: number[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.endsWith('/api/machine/decisions')) reads.push(Date.now());
     });
     await openTower(page);
-    await expect(machineViewTab(page, 'Decisions')).toHaveText('Decisions 3', { timeout: 15_000 });
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3', { timeout: 15_000 });
 
     const during = async (ms: number) => {
       const before = reads.length;
@@ -1524,8 +1538,8 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
       await page.waitForTimeout(500);
       expect(await during(5_000), `on ${tab}`).toBe(0);
     }
-    await showMachineViewTab(page, 'Decisions');
-    expect(await during(5_000), 'on Decisions').toBeGreaterThanOrEqual(2);
+    await showMachineViewTab(page, 'Attention');
+    expect(await during(5_000), 'on Attention').toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -1533,7 +1547,272 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
 // Under Codev Cloud's policy (the prefix stand-in)
 // ---------------------------------------------------------------------------
 
+/** Answer question `number` on item `id` of `workspace`, as its architect `main` does with `afx attention answer`. */
+async function answerQuestion(page: Page, workspace: string, id: string, number: number, answer: string): Promise<void> {
+  const res = await keyedJson<{ ok: boolean; message?: string }>(page, `./workspace/${b64url(workspace)}/api/decisions/answer`, { id, number, answer, from: 'main' });
+  expect(res.json.ok, res.json.message).toBe(true);
+}
+
+test.describe('Spec 2209 — asking from the Tower page, on a real Tower', () => {
+  for (const [where, id, viewport] of [['a phone', 'main-21', { width: 390, height: 844 }], ['a desktop', 'main-22', { width: 1440, height: 900 }]] as const) {
+    test(`on ${where}: ask twice, see both answered out of order beside a half-typed ruling, and rule (S1, S3, S4)`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      const file = decisionsFile([{ id, ago: HOUR, question: 'Keep the page when a session expires?' }, { id: `${id}0`, ago: 2 * HOUR, question: 'Another item?' }]);
+      writeDecisions(ALPHA, file);
+      writeDecisions(BETA, decisionsFile([]));
+      await openTower(page);
+      await showMachineViewTab(page, 'Attention');
+      const ref = `view-alpha › ${id}`;
+      const row = decisionsSection(page).locator('li.codev-machine-decision').filter({ has: page.getByRole('link', { name: ref, exact: true }) });
+      await expect(row).toBeVisible({ timeout: 15_000 });
+      await row.getByRole('button', { name: `Show ${ref}`, exact: true }).click();
+      const itemCard = card(row, 'Keep the page when a session expires?');
+      const draft = 'look at the drafts first.';
+      await itemCard.getByRole('radio', { name: /^check-first/ }).check();
+      await comment(itemCard).fill(draft);
+
+      for (const question of ['Could it hide a sign-out?', 'What does it cost?']) {
+        await itemCard.getByRole('textbox', { name: 'Ask main' }).fill(question);
+        await itemCard.getByRole('button', { name: 'Ask', exact: true }).click();
+        await expect(threadEntries(itemCard).filter({ hasText: question })).toBeVisible();
+      }
+      // Closed, the row says where the question stands.
+      await row.getByRole('button', { name: `Hide ${ref}`, exact: true }).click();
+      await expect(row).toContainText('asked, waiting for main');
+      await answerQuestion(page, ALPHA, id, 2, 'Nothing.');
+      await answerQuestion(page, ALPHA, id, 1, 'No: it asks **first**.');
+      await expect(row.getByText('answered', { exact: true })).toBeVisible({ timeout: 10_000 });
+
+      await row.getByRole('button', { name: `Show ${ref}`, exact: true }).click();
+      await expect(threadEntries(itemCard)).toContainText(['Could it hide a sign-out?', 'No: it asks first.', 'What does it cost?', 'Nothing.']);
+      expect(await panel(page, 'decisions').evaluate((el) => [document.scrollingElement!, el].some((e) => e.scrollWidth > e.clientWidth))).toBe(false);
+      await expect(itemCard.getByRole('radio', { name: /^check-first/ })).toBeChecked();
+      await expect(comment(itemCard)).toHaveValue(draft);
+      expect(readDecisions(ALPHA)).toBe(file);
+      await itemCard.getByRole('button', { name: 'Submit' }).click();
+      await expect(decisionRefs(page)).toHaveText([`view-alpha › ${id}0`], { timeout: 15_000 });
+      expect(readDecisions(ALPHA)).toBe(withRuling(file, `### ${id} · `, `check-first\n\n${draft}\n`));
+    });
+  }
+});
+
+test.describe('Spec 2209 — groups and one count, on a real Tower', () => {
+  /** `afx machine decisions` against this run's Tower, with the page's key: what a person at the machine reads. */
+  async function afxMachineDecisions(page: Page): Promise<string> {
+    const key = await page.evaluate(() => localStorage.getItem('codev-tower-key') ?? '');
+    return execFileSync(process.execPath, [AFX, 'machine', 'decisions'], {
+      encoding: 'utf8',
+      env: { ...process.env, CODEV_TOWER_PORT: process.env.TOWER_TEST_PORT, CODEV_TOWER_KEY: key },
+    });
+  }
+
+  test('every place gives the same number: both tabs, the Overview, the workspace row, the overview the Cockpit reads, and afx machine decisions (S9)', async ({ page, context }) => {
+    writeDecisions(ALPHA, decisionsFile([
+      { id: 'main-31', ago: 3 * HOUR, question: 'Keep the cache warm overnight?' },
+      { id: 'main-32', ago: 2 * HOUR, question: 'Sign in to the forge again', kind: 'task' },
+      { id: 'main-33', ago: HOUR, question: 'The load test results', kind: 'information' },
+    ]));
+    // Ruled, not yet closed: listed in the file, counted nowhere.
+    writeDecisions(BETA, withRuling(
+      decisionsFile([{ id: 'main-34', ago: HOUR, question: 'Merge the beta fix?' }]),
+      '### main-34 · ',
+      'approve\n',
+    ));
+    await openTower(page);
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3', { timeout: 15_000 });
+    await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName('Attention · 3 waiting', { timeout: 15_000 });
+    await showMachineViewTab(page, 'Attention');
+    await expect(decisionsSection(page).locator('.codev-machine-decisions__count')).toHaveText('· 3 waiting');
+    await showMachineViewTab(page, 'Workspaces');
+    await expect(workspaceRow(page, 'view-alpha')).toContainText('3 waiting on you', { timeout: 15_000 });
+    await expect(workspaceRow(page, 'view-beta')).not.toContainText('waiting on you');
+
+    // The overview the Cockpit and the dashboard read.
+    for (const [workspace, attention] of [[ALPHA, { hasFile: true, waiting: 3 }], [BETA, { hasFile: true, waiting: 0 }]] as const) {
+      const overview = await keyedJson<{ attention?: unknown }>(page, `./workspace/${b64url(workspace)}/api/overview`);
+      expect(overview.json.attention).toEqual(attention);
+    }
+    const dashboard = await context.newPage();
+    await dashboard.goto(`/workspace/${b64url(ALPHA)}/`);
+    const decisionsTab = dashboard.getByRole('tab', { name: /^Attention/ });
+    await expect(decisionsTab).toContainText('Attention3', { timeout: 15_000 });
+    await expect(decisionsTab).toHaveAttribute('title', 'Attention: 3 waiting on you');
+    await decisionsTab.click();
+    await expect(dashboard.locator('.decisions-count')).toHaveText('3 waiting');
+    await dashboard.close();
+
+    const printed = await afxMachineDecisions(page);
+    expect(printed).toContain(`  view-alpha: ${ALPHA} (3 waiting)`);
+    expect(printed).toContain(`  view-beta: ${BETA} (nothing waiting)`);
+  });
+
+  test('a new operational item comes above older items of other kinds; the workspace menu narrows the list, and a reload clears it (S10)', async ({ page }) => {
+    writeDecisions(ALPHA, decisionsFile([
+      { id: 'main-41', ago: 5 * HOUR, question: 'Keep the old export format?' },
+      { id: 'main-42', ago: 4 * HOUR, question: 'Approve the device code', kind: 'task' },
+    ]));
+    writeDecisions(BETA, decisionsFile([{ id: 'main-43', ago: 3 * HOUR, question: 'Read the weekly report', kind: 'information' }]));
+    await openTower(page);
+    await showMachineViewTab(page, 'Attention');
+    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
+
+    // The newest item of all, and operational: it comes first, under its own heading.
+    writeDecisions(BETA, decisionsFile([
+      { id: 'main-43', ago: 3 * HOUR, question: 'Read the weekly report', kind: 'information' },
+      { id: 'main-44', ago: MIN, question: 'The nightly backup has failed twice', kind: 'operational' },
+    ]));
+    await expect(decisionRefs(page)).toHaveText(['view-beta › main-44', 'view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
+    await expect(decisionsSection(page).locator('.codev-machine-decisions__group-heading')).toHaveText(['Operational1', 'Tasks1', 'Decisions1', 'Information1']);
+
+    const menu = decisionsSection(page).getByRole('combobox', { name: 'Workspace' });
+    await menu.selectOption({ label: 'view-alpha (2)' });
+    await expect(decisionRefs(page)).toHaveText(['view-alpha › main-42', 'view-alpha › main-41']);
+    // The tab and the heading still count everything waiting.
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 4');
+
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('codev-tower-key') !== null)).toBe(true);
+    await showMachineViewTab(page, 'Attention');
+    await expect(decisionRefs(page)).toHaveText(['view-beta › main-44', 'view-alpha › main-42', 'view-alpha › main-41', 'view-beta › main-43'], { timeout: 15_000 });
+    await expect(decisionsSection(page).getByRole('combobox', { name: 'Workspace' })).toHaveValue('');
+  });
+});
+
+/**
+ * Items of each kind, asked about, as a Tower whose architects answer gives them: a decision answered
+ * and waiting, a task answered, an operational item held, and information not asked about.
+ */
+function askedItems(): DecisionItem[] {
+  const asked = (number: number, ago: number, markdown: string, extra: Partial<Extract<DecisionQaEntry, { kind: 'asked' }>> = {}): DecisionQaEntry => (
+    { kind: 'asked', number, time: stamp(ago), instant: iso(ago), markdown, to: 'web', answered: false, delivery: 'delivered', ...extra }
+  );
+  const answer = (number: number, ago: number, markdown: string): DecisionQaEntry => (
+    { kind: 'answer', number, name: 'web', time: stamp(ago), instant: iso(ago), markdown }
+  );
+  const words = (...options: Array<[string, string]>) => options.map(([word, description]) => ({ word, description, recommended: false }));
+  return [
+    {
+      ...item('web-4', 2 * HOUR, 'Keep the page when a session expires mid-edit, so nobody loses a draft?',
+        '- **Impact:** a person whose session runs out keeps what they typed.\n- **Recommendation (web):** `approve`.'),
+      questionTo: 'web',
+      qa: [
+        asked(1, 11 * MIN, 'Could retry hide a real sign-out from the user?', { answered: true }),
+        answer(1, 4 * MIN, 'No. It retries once, then shows the sign-in page.'),
+        asked(2, MIN, 'What happens to a draft if the second try fails?'),
+      ],
+    },
+    {
+      ...item('web-5', HOUR, 'Sign in to the staging console once, so the deploy can run', '- **Why you:** the sign-in needs your phone.'),
+      kind: 'task',
+      options: words(['done', 'signed in'], ['cannot', 'not today']),
+      questionTo: 'web',
+      qa: [asked(1, 20 * MIN, 'Which account?', { answered: true }), answer(1, 15 * MIN, 'The ops account, as last time.')],
+    },
+    {
+      ...item('ops-2', 30 * MIN, 'The nightly backup has failed twice', '- **Impact:** last night has no backup.'),
+      kind: 'operational',
+      questionTo: 'ops',
+      qa: [asked(1, 2 * MIN, 'Is the disk full?', { to: 'ops', delivery: 'held', deliveryReason: 'ops is not running' })],
+    },
+    {
+      ...item('web-6', 3 * HOUR, 'The load test results', '- **What:** p95 stayed under 200 ms at twice the usual load.'),
+      kind: 'information',
+      options: words(['seen', 'read']),
+      questionTo: 'web',
+    },
+  ];
+}
+
+/** Only with `CODEV_2209_SCREENSHOTS`, the folder to put them in. */
+test.describe('Spec 2209 — screenshots of items asked about, from fixed reports', () => {
+  const folder = process.env.CODEV_2209_SCREENSHOTS;
+  const SIZES = [[390, 844], [1440, 900]] as const;
+  /**
+   * The page as shown, less the Tower page's Machine Manager pane beside the tabs at desktop width:
+   * that pane names this machine's paths, and these screenshots show only the pages.
+   */
+  const shoot = async (page: Page, name: string, until?: Locator) => {
+    await page.waitForTimeout(500);
+    const viewport = page.viewportSize()!;
+    const overview = machineViewTab(page, 'Overview');
+    const tabs = await overview.count() === 0 ? 0
+      : await overview.evaluate((el) => el.closest('[role="tablist"]')?.parentElement?.getBoundingClientRect().left ?? 0);
+    const left = Math.max(0, Math.floor(tabs));
+    // Ended below `until`, so what follows it (the Overview's harness sign-ins) stays out.
+    const end = until === undefined ? viewport.height : await until.evaluate((el) => el.getBoundingClientRect().bottom);
+    const height = Math.min(viewport.height, Math.ceil(end) + 8);
+    await page.screenshot({ path: path.join(folder!, name), clip: { x: left, y: 0, width: viewport.width - left, height } });
+  };
+  test.skip(!folder, 'Set CODEV_2209_SCREENSHOTS to a folder to take them.');
+
+  test('on the Tower page', async ({ page, context }) => {
+    await serveFixture(page, context, { agents: agentsFixture(), decisions: { generatedAt: new Date().toISOString(), workspaces: [decisionsWorkspace('codev', askedItems())] } });
+    for (const [width, height] of SIZES) {
+      await page.setViewportSize({ width, height });
+      await openTower(page);
+      await showMachineViewTab(page, 'Overview');
+      await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName('Attention · 4 waiting', { timeout: 15_000 });
+      // The block at the top, and the shot ending below it: the machine's own figures stay out.
+      await overviewBlock(page, 'Attention').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shoot(page, `tower-page-${width}-overview.png`, overviewBlock(page, 'Attention'));
+      await showMachineViewTab(page, 'Attention');
+      const row = decisionRow(page, 'codev › web-4');
+      await row.getByRole('button', { name: 'Show codev › web-4' }).click();
+      await row.getByRole('textbox', { name: 'Ask web' }).fill('And on a phone?');
+      await shoot(page, `tower-page-${width}-item.png`);
+      await row.getByRole('list', { name: 'Questions and answers' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shoot(page, `tower-page-${width}-questions.png`);
+      await row.getByRole('button', { name: 'Hide codev › web-4' }).click();
+      await shoot(page, `tower-page-${width}-rows.png`);
+    }
+  });
+
+  test("on a workspace's own tab", async ({ page }) => {
+    // Four open items in the file itself, so the tab's count (read from the overview, not the
+    // mocked read below) says what the cards show.
+    writeDecisions(ALPHA, decisionsFile(askedItems().map((entry, index) => ({ id: entry.id, ago: (index + 1) * HOUR, question: entry.question, kind: entry.kind }))));
+    await page.route('**/api/decisions', (route) => route.fulfill({
+      json: { ok: true, document: { path: DECISIONS_FILE, version: 'v1', items: askedItems(), ruledMarkdown: '', problems: [] } },
+    }));
+    for (const [width, height] of SIZES) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/workspace/${b64url(ALPHA)}/?tab=decisions`);
+      const task = page.getByRole('article', { name: 'Sign in to the staging console once, so the deploy can run' });
+      await expect(task).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('tab', { name: /^Attention/ })).toHaveAttribute('title', 'Attention: 4 waiting on you', { timeout: 15_000 });
+      await shoot(page, `workspace-tab-${width}-top.png`);
+      await task.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shoot(page, `workspace-tab-${width}-task.png`);
+      await page.getByRole('article', { name: /^Keep the page when a session expires/ }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shoot(page, `workspace-tab-${width}-questions.png`);
+      await page.getByRole('article', { name: 'The load test results' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shoot(page, `workspace-tab-${width}-information.png`);
+    }
+  });
+});
+
 test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
+  test('a question asked on an item goes under the prefix, and its answer shows there (Spec 2209)', async ({ page }) => {
+    writeDecisions(BETA, decisionsFile([]));
+    writeDecisions(ALPHA, decisionsFile([{ id: 'main-23', ago: HOUR, question: 'Ask through the cloud?' }]));
+    await recordViolations(page);
+    await openTower(page, STAND_IN.base);
+    await showMachineViewTab(page, 'Attention');
+    const itemCard = card(decisionRow(page, 'view-alpha › main-23'), 'Ask through the cloud?');
+    await expect(itemCard).toBeVisible({ timeout: 15_000 });
+    await itemCard.getByRole('textbox', { name: 'Ask main' }).fill('Does this reach you?');
+    const [asked] = await Promise.all([
+      page.waitForRequest((r) => r.url() === `${STAND_IN.base}workspace/${b64url(ALPHA)}/api/decisions/ask` && r.method() === 'POST'),
+      itemCard.getByRole('button', { name: 'Ask', exact: true }).click(),
+    ]);
+    expect((await asked.response())!.status()).toBe(200);
+    await expect(threadEntries(itemCard)).toContainText(['Does this reach you?']);
+    await answerQuestion(page, ALPHA, 'main-23', 1, 'It does.');
+    await expect(threadEntries(itemCard)).toContainText(['Does this reach you?', 'It does.'], { timeout: 10_000 });
+    expect(STAND_IN.refused).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+  });
+
   test('Add and Stop work through the prefix: each posts under it, and the tree follows (#2061)', async ({ page }) => {
     await recordViolations(page);
     await openTower(page, STAND_IN.base);
@@ -1577,7 +1856,7 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await openTower(page, STAND_IN.base);
-    await showMachineViewTab(page, 'Decisions');
+    await showMachineViewTab(page, 'Attention');
     // One item: open at first.
     const row = decisionRow(page, 'view-beta › main-5');
     const itemCard = card(row, 'Is this item inert?');
@@ -1600,7 +1879,7 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     expect(STAND_IN.refused).toEqual([]);
   });
 
-  test("a Decisions image loads under the cloud's img-src, and the item can still be ruled", async ({ page }) => {
+  test("an Attention image loads under the cloud's img-src, and the item can still be ruled", async ({ page }) => {
     // The card shows a workspace image from a `blob:` URL. Codev Cloud's policy was `img-src 'self'
     // data:`, which refused it, and the card said Image not loaded; the cloud has since added `blob:`
     // to its img-src for a proxied Tower page (CLOUD_CSP), so the image loads (#2055). The card's
@@ -1617,7 +1896,7 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     }]));
     await recordViolations(page);
     await openTower(page, STAND_IN.base);
-    await showMachineViewTab(page, 'Decisions');
+    await showMachineViewTab(page, 'Attention');
     const row = decisionRow(page, 'view-alpha › main-6');
     const itemCard = card(row, 'Take the stacked layout?');
     await expect(itemCard).toBeVisible({ timeout: 15_000 });
@@ -1634,7 +1913,7 @@ test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
     const before = readDecisions(ALPHA);
     await itemCard.getByRole('radio', { name: /^approve/ }).check();
     await itemCard.getByRole('button', { name: 'Submit' }).click();
-    await expect(decisionsSection(page).getByText('No decisions are open.')).toBeVisible({ timeout: 15_000 });
+    await expect(decisionsSection(page).getByText('Nothing needs your attention.')).toBeVisible({ timeout: 15_000 });
     expect(readDecisions(ALPHA)).toBe(withRuling(before, '### main-6 · ', 'approve\n'));
   });
 

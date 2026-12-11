@@ -3,13 +3,16 @@ import type { FormEvent, ReactNode } from 'react';
 import type {
   DecisionItem,
   DecisionItemProblem,
+  DecisionKind,
   DecisionOption,
-  DecisionQaEntry,
   DecisionStamp,
 } from '@cluesmith/codev-types';
+import { AskForm, NoSecrets } from './AskForm.js';
 import { DecisionsMarkdown } from './DecisionsMarkdown.js';
-import { draftText } from './rulingState.js';
+import { KNOWN_KINDS, kindOf, recommends, wordLabel } from './kinds.js';
+import { draftText, freshDraft } from './rulingState.js';
 import type { Draft, RulingHandlers, RulingState } from './rulingState.js';
+import { Thread } from './Thread.js';
 
 const ITEM_PROBLEM_TEXT: Record<DecisionItemProblem, ReactNode> = {
   'id-missing': <>This heading has no id, so the tab cannot write a ruling for it.</>,
@@ -90,46 +93,27 @@ function Stamp({ stamp }: { stamp: DecisionStamp }) {
   );
 }
 
-function QaThread({ entries }: { entries: DecisionQaEntry[] }) {
-  return (
-    <ol className="decisions-thread" aria-label="Questions and answers">
-      {entries.map((entry, index) => (
-        <li key={index} className={`decisions-thread-entry decisions-thread-${entry.kind}`}>
-          <div className="decisions-thread-label">
-            <span className="decisions-thread-who">{entry.kind === 'asked' ? 'You asked' : `${entry.name}'s answer`}</span>
-            <span className="decisions-thread-time">{entry.time}</span>
-          </div>
-          <DecisionsMarkdown source={entry.markdown} />
-          {entry.kind === 'asked' && !entry.answered && (
-            <div className="decisions-thread-awaiting">Awaiting an answer</div>
-          )}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** An option as it reads: "word: what it does", then the Recommended marker. */
-function OptionText({ option }: { option: DecisionOption }) {
+/** An option as it reads: "word: what it does", then the Recommended marker where the item's kind is a choice. */
+function OptionText({ option, kind }: { option: DecisionOption; kind: DecisionKind | 'unknown' }) {
   return (
     <>
       <span className="decisions-option-term">
         <code className="decisions-option-word">{option.word}</code>{option.description && ':'}
       </span>
       {option.description && <>{' '}<span className="decisions-option-desc">{option.description}</span></>}
-      {option.recommended && <>{' '}<span className="decisions-badge">Recommended</span></>}
+      {option.recommended && recommends(kind) && <>{' '}<span className="decisions-badge">Recommended</span></>}
     </>
   );
 }
 
-function OptionList({ options }: { options: DecisionOption[] }) {
+function OptionList({ options, kind }: { options: DecisionOption[]; kind: DecisionKind | 'unknown' }) {
   return (
     <div className="decisions-options">
-      <div className="decisions-section-label">Your word</div>
+      <div className="decisions-section-label">{wordLabel(kind)}</div>
       <ul className="decisions-option-list" aria-label="Options">
         {options.map((option, index) => (
           <li key={`${option.word}#${index}`} className="decisions-option">
-            <OptionText option={option} />
+            <OptionText option={option} kind={kind} />
           </li>
         ))}
       </ul>
@@ -149,20 +133,23 @@ interface RulingFormProps {
 function RulingForm({ item, draft, submitting, onEdit, onSubmit }: RulingFormProps) {
   const optionsName = useId();
   const commentId = useId();
-  const word = draft?.word;
-  const comment = draft?.comment ?? '';
-  const canSubmit = !submitting && draft !== undefined && draftText(draft) !== '';
+  // Before the first edit, the form shows the draft an edit would start from: an only word already chosen.
+  const shown = draft ?? freshDraft(item);
+  const word = shown.word;
+  const comment = shown.comment;
+  const canSubmit = !submitting && draftText(shown) !== '';
+  const kind = kindOf(item);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (canSubmit && draft) onSubmit(item, draft);
+    if (canSubmit) onSubmit(item, shown);
   };
 
   return (
     <form className="decisions-form" onSubmit={handleSubmit}>
       {item.options.length > 0 && (
         <fieldset className="decisions-options" disabled={submitting}>
-          <legend className="decisions-section-label">Your word</legend>
+          <legend className="decisions-section-label">{wordLabel(kind)}</legend>
           {item.options.map((option, index) => (
             <label key={`${option.word}#${index}`} className="decisions-option decisions-choice">
               <input
@@ -172,7 +159,7 @@ function RulingForm({ item, draft, submitting, onEdit, onSubmit }: RulingFormPro
                 checked={word === option.word}
                 onChange={() => onEdit(item, { word: option.word })}
               />
-              {' '}<OptionText option={option} />
+              {' '}<OptionText option={option} kind={kind} />
             </label>
           ))}
           {word !== undefined && (
@@ -188,14 +175,14 @@ function RulingForm({ item, draft, submitting, onEdit, onSubmit }: RulingFormPro
           {comment.trim() && ' Your comment is kept.'}
         </div>
       )}
-      <label htmlFor={commentId} className="decisions-section-label decisions-comment-label">Comment or question</label>
+      <label htmlFor={commentId} className="decisions-section-label decisions-comment-label">Comment</label>
       <textarea
         id={commentId}
         className="decisions-comment"
         rows={3}
         value={comment}
         readOnly={submitting}
-        placeholder="Anything to add to your word, or instead of one; or a question to have answered before you rule."
+        placeholder="Anything to add to your word, or instead of one."
         onChange={event => onEdit(item, { comment: event.target.value })}
       />
       {draft?.refusal && <div className="decisions-error" role="alert">{draft.refusal}</div>}
@@ -241,7 +228,8 @@ export interface DecisionCardProps {
 }
 
 /**
- * One open item: its body, questions and answers, and the ruling form while the tab can write to it.
+ * One open item: its body, its questions and answers with the box to ask another (Spec 2209), and the
+ * ruling form while the tab can write to it.
  * Rendered inside a `DecisionsHostProvider`. An anchored card can take focus from a script (a deep
  * link), not from Tab.
  */
@@ -250,6 +238,8 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
   const idLabelId = useId();
   const heldDraft = ruling.held.filter(draft => draft.id === item.id).at(-1);
   const anchor = anchored && item.id !== '';
+  const kind = kindOf(item);
+  const asks = handlers.question !== undefined && item.currentRuling === '' && typeof item.questionTo === 'string';
   return (
     <article
       id={anchor ? decisionCardDomId(item.id, scope) : undefined}
@@ -257,6 +247,7 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
       className="decisions-card"
       aria-labelledby={item.question ? questionId : idLabelId}
     >
+      {/* No kind here: the card sits under its kind's heading (architect, 2026-12-11: say it once). */}
       <div className="decisions-card-meta">
         <span id={idLabelId} className="decisions-item-id">{item.id || '(no id)'}</span>
         {item.stamp && <Stamp stamp={item.stamp} />}
@@ -265,8 +256,26 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
       {item.problems.map(problem => (
         <div key={problem} className="decisions-notice" role="note">{ITEM_PROBLEM_TEXT[problem]}</div>
       ))}
+      {kind === 'unknown' && (
+        <div className="decisions-notice" role="note">
+          {item.kindWritten === ''
+            ? <>This item's <code>**Kind:**</code> line names no kind ({KNOWN_KINDS}),</>
+            : <>This item's kind, <code>{item.kindWritten ?? item.kind}</code>, is not one the tab knows ({KNOWN_KINDS}),</>}
+          {' '}so it takes no word until the kind is fixed. You can still ask about it.
+        </div>
+      )}
       {item.bodyMarkdown && <div className="decisions-card-body"><DecisionsMarkdown source={item.bodyMarkdown} /></div>}
-      {item.qa.length > 0 && <QaThread entries={item.qa} />}
+      {item.qa.length > 0 && <Thread entries={item.qa} />}
+      {/* Once for the card, above the boxes it is about (architect, 2026-12-11). */}
+      {kind === 'task' && (asks || item.writable) && <NoSecrets />}
+      {handlers.question && item.currentRuling === '' && (
+        <AskForm
+          item={item}
+          draft={ruling.questions.get(item.id)}
+          asking={ruling.asking.has(item.id)}
+          handlers={handlers.question}
+        />
+      )}
       {item.writable ? (
         <RulingForm
           item={item}
@@ -276,12 +285,12 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
           onSubmit={handlers.onSubmit}
         />
       ) : (
-        item.options.length > 0 && <OptionList options={item.options} />
+        item.options.length > 0 && <OptionList options={item.options} kind={kind} />
       )}
       {item.currentRuling && <CurrentRuling text={item.currentRuling} />}
       {heldDraft && (
         <div className="decisions-notice decisions-held-pointer" role="note">
-          An unsent draft for this item is held at the top of the {scope === undefined ? 'tab' : 'Decisions list'}.{' '}
+          An unsent {heldDraft.kind === 'question' ? 'question' : 'draft'} for this item is held at the top of the {scope === undefined ? 'tab' : 'Attention list'}.{' '}
           <button type="button" className="decisions-link-btn" onClick={() => handlers.onShowHeld(heldDraft.key)}>
             Show it
           </button>

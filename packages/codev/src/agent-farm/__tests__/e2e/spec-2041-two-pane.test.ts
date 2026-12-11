@@ -96,7 +96,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
 
     // Right: the tabs, Overview first and selected; Workspaces shows the tree of workspaces.
     const tabs = page.getByRole('tablist', { name: 'Tower' }).getByRole('tab');
-    await expect(tabs).toHaveText(['Overview', /^Decisions\b/, /^Workspaces\b/, 'Machine']);
+    await expect(tabs).toHaveText(['Overview', /^Attention\b/, /^Workspaces\b/, 'Machine']);
     await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
     await showMachineViewTab(page, 'Workspaces');
     for (const name of ['two-pane-alpha', 'two-pane-beta']) await expect(workspaceRow(page, name)).toBeVisible({ timeout: 15_000 });
@@ -212,7 +212,7 @@ test.describe('Spec 2041 — the two-pane landing page', () => {
   test('test 22: keyboard and assistive technology — tabs, divider, pane switch, and the announced state', async ({ page }) => {
     await openTower(page);
     const overview = machineViewTab(page, 'Overview');
-    const decisions = machineViewTab(page, 'Decisions');
+    const decisions = machineViewTab(page, 'Attention');
     const workspaces = machineViewTab(page, 'Workspaces');
     const machine = machineViewTab(page, 'Machine');
 
@@ -497,7 +497,7 @@ async function expectMachineWorks(page: Page): Promise<void> {
  * and no tree; Decisions and Workspaces say why, and that the Overview lists the workspaces.
  */
 async function expectHatch(page: Page, reason: string, running: string[]): Promise<void> {
-  for (const [name, id] of [['Decisions', 'decisions'], ['Workspaces', 'workspaces']] as const) {
+  for (const [name, id] of [['Attention', 'decisions'], ['Workspaces', 'workspaces']] as const) {
     await showMachineViewTab(page, name);
     await expect(page.locator(`#machine-tab-panel-${id} .machine-hatch-elsewhere`)).toHaveText(`The Machine view could not be shown: ${reason}. Overview lists the workspaces.`);
   }

@@ -1,8 +1,8 @@
-// The hub architect's notice of a Decisions-tab ruling (#1828): its text and its frame.
+// The hub architect's notice of a ruling from the Attention tab (#1828): its text and its frame.
 
 import { describe, it, expect } from 'vitest';
 import { rulingNotice } from '../servers/decisions/notice.js';
-import { formatUserViaDecisionsTabMessage } from '../utils/message-format.js';
+import { formatUserViaAttentionTabMessage } from '../utils/message-format.js';
 
 describe('rulingNotice', () => {
   it('is RULED <id>: <word> for a bare word', () => {
@@ -29,17 +29,17 @@ describe('rulingNotice', () => {
   });
 });
 
-describe('formatUserViaDecisionsTabMessage', () => {
-  it('frames the notice as the owner relayed by the Decisions tab, naming the hub', () => {
-    const frame = formatUserViaDecisionsTabMessage('main', 'RULED main-11: accept\nship it');
-    expect(frame).toMatch(/^### \[USER via Decisions tab → main \| \d{4}-\d{2}-\d{2}T[^\]]+\] ###\nRULED main-11: accept\nship it\n#+$/);
+describe('formatUserViaAttentionTabMessage', () => {
+  it('frames the notice as the owner relayed by the Attention tab, naming the hub', () => {
+    const frame = formatUserViaAttentionTabMessage('main', 'RULED main-11: accept\nship it');
+    expect(frame).toMatch(/^### \[USER via Attention tab → main \| \d{4}-\d{2}-\d{2}T[^\]]+\] ###\nRULED main-11: accept\nship it\n#+$/);
   });
 
   it('leaves a raw notice unframed', () => {
-    expect(formatUserViaDecisionsTabMessage('main', 'RULED main-11: accept', true)).toBe('RULED main-11: accept');
+    expect(formatUserViaAttentionTabMessage('main', 'RULED main-11: accept', true)).toBe('RULED main-11: accept');
   });
 
   it('refuses to frame a notice with no recipient', () => {
-    expect(() => formatUserViaDecisionsTabMessage('', 'RULED main-11: accept')).toThrow(/recipient/);
+    expect(() => formatUserViaAttentionTabMessage('', 'RULED main-11: accept')).toThrow(/recipient/);
   });
 });
