@@ -274,3 +274,19 @@ PR #2232 opened. Codex and Claude both COMMENT; answers in the review's "PR Revi
   scratch Tower, 9 passed; `apps/web` 1678 passed; the browser suite, 7 passed. Strays: none.
 - The PR's Tests workflow passed on the merged head before the fix. Dashboard-e2e and Windows
   dispatched again on the fixed head (76fa8ce19).
+
+## Main merged twice more; the step is now 31 (2026-12-11)
+
+- PR #2231 (issue 2229, program icons) merged in clean at 81b367be2.
+- PR #2233 (Spec 2209, the Attention tab) took database step 30 (`attention_thread`). Merged at
+  fc560f58e with eleven conflicts, all expected: both sides' step 30, and the step-number tests and
+  docs around it. This branch's step is now 31: the step, its marker, its temporary table and its
+  test (renamed `spec-2225-migration-v31.test.ts`). The eight shared step-number tests are main's
+  with v31 added after v30; main's `spec-2209-migration.test.ts` now expects 31 and this step's log
+  after its own. `arch.md`'s landing page paragraph keeps main's Decisions → Attention and this
+  branch's machine shells; `lessons-learned.md` keeps both sides. Nothing in the merge changes what
+  this branch builds.
+- On fc560f58e locally: build; migration, rename-guard (`spec-2209-names`), tower-page, spec-2225
+  and machine-scope tests, 395 passed; `apps/web` 1713 passed; the whole Machine Manager browser
+  config, 94 passed, 4 skipped (opt-in screenshot tests). Strays: none.
+- Dashboard-e2e and Windows dispatched on fc560f58e.
