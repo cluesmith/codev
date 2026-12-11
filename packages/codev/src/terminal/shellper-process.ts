@@ -280,9 +280,10 @@ export class ShellperProcess extends EventEmitter {
   /**
    * Broadcast a frame to all connected clients, in order and whole (Issue #2234). A frame is
    * queued whatever `socket.write()` returns; only a connection with more than
-   * {@link MAX_QUEUED_OUTPUT_BYTES} queued has frames dropped, until its queue drains. A Tower
+   * {@link MAX_QUEUED_OUTPUT_BYTES} queued has DATA frames dropped, until its queue drains. A Tower
    * connection is then sent a GAP frame, so Tower knows its copy of the screen is missing output.
-   * The connection is never cut for it (Bugfix #313).
+   * Any other frame (EXIT) is never dropped: losing it would leave the client believing a process
+   * that has ended still runs. The connection is never cut for it (Bugfix #313).
    */
   private broadcast(frame: Buffer): void {
     for (const [id, entry] of this.connections) {
@@ -290,9 +291,13 @@ export class ShellperProcess extends EventEmitter {
         this.connections.delete(id);
         continue;
       }
-      if (entry.paused) {
+      if (entry.paused && frame[0] === FrameType.DATA) {
         entry.dropped!.bytes += frame.length - HEADER_SIZE;
         entry.dropped!.frames += 1;
+        continue;
+      }
+      if (entry.paused) {
+        entry.socket.write(frame);
         continue;
       }
       entry.socket.write(frame);

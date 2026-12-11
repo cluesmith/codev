@@ -1372,6 +1372,32 @@ describe('ShellperProcess', () => {
       towerSocket.destroy();
     });
 
+    it('past the cap, still sends EXIT: only output is dropped (Issue #2234)', async () => {
+      shellper = new ShellperProcess(createMockPty, socketPath, 10_000, () => {});
+      await shellper.start('/bin/bash', [], '/tmp', {}, 80, 24);
+
+      const { socket: towerSocket } = await connectAndHandshake(socketPath);
+      await new Promise((r) => setTimeout(r, 50));
+      const parser = createFrameParser();
+      towerSocket.pipe(parser);
+      const framesPromise = collectFramesFor(parser, 300);
+
+      const connections = (shellper as any).connections as Map<string, { socket: net.Socket; paused: boolean }>;
+      const [[, tower]] = [...connections];
+      Object.defineProperty(tower.socket, 'writableLength', { configurable: true, get: () => MAX_QUEUED_OUTPUT_BYTES + 1 });
+
+      mockPty.simulateData('kept');
+      expect(tower.paused).toBe(true);
+      mockPty.simulateData('dropped');
+      mockPty.simulateExit(0);
+
+      const frames = await framesPromise;
+      const seen = frames.filter((f) => f.type === FrameType.DATA || f.type === FrameType.EXIT).map((f) => f.type === FrameType.EXIT ? 'EXIT' : f.payload.toString());
+      expect(seen).toEqual(['kept', 'EXIT']);
+      expect(parseJsonPayload<ExitMessage>(frames.find((f) => f.type === FrameType.EXIT)!.payload).code).toBe(0);
+      towerSocket.destroy();
+    });
+
     it('pre-HELLO DATA frames are ignored', async () => {
       shellper = new ShellperProcess(createMockPty, socketPath);
       await shellper.start('/bin/bash', [], '/tmp', {}, 80, 24);
