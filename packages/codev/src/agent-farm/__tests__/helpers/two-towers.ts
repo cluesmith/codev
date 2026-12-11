@@ -40,7 +40,6 @@
 import { vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import net, { type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import Database from 'better-sqlite3';
@@ -48,6 +47,8 @@ import { StandInRelay, type StandInAccount, type StandInRelayOptions, type Stand
 import {
   createIsolatedAgentFarmDir,
   encodeWorkspacePath,
+  exitOf,
+  freeLoopbackPorts,
   isPortListening,
   endMachineManagerShellper,
   pidsNamingSocketDir,
@@ -61,6 +62,8 @@ import { socketTempRoot } from './socket-temp-root.js';
 import { INPUT_SETTLE_BEFORE_WRITE_MS, SETTLE_BEFORE_WRITE_MS } from '../../servers/mailbox-delivery.js';
 import type * as TowerClientModule from '../../lib/tower-client.js';
 import type * as DbModule from '../../db/index.js';
+
+export { freeLoopbackPorts };
 
 /** The retry base the harness gives its Towers, in milliseconds. */
 export const HARNESS_PEER_BACKOFF_MS = 50;
@@ -82,11 +85,7 @@ export class HarnessTower {
   port = 0;
   /** Every handle this Tower has had, so teardown can check what each left behind. */
   readonly handles: TowerHandle[] = [];
-  /**
-   * Everything this Tower's processes wrote to stdout, and to stderr once each start
-   * returned, over every start. Reading stdout also keeps a chatty Tower from blocking on
-   * a full pipe.
-   */
+  /** Everything this Tower's processes wrote to stdout and stderr, over every start. */
   readonly output: string[] = [];
   /** Workspaces activated here, deactivated at teardown (which is what ends their shellpers). */
   readonly workspaces: string[] = [];
@@ -141,57 +140,14 @@ export class HarnessTower {
   async start(): Promise<void> {
     if (this.handle) throw new Error(`Tower ${this.label} is already running`);
     if (this.port === 0) throw new Error(`Tower ${this.label} has no port: startTwoTowers gives each Tower one`);
-    const handle = await startTower(this.port, this.extraEnv);
-    this.handles.push(handle);
-    const own: string[] = [];
-    for (const stream of [handle.process.stdout, handle.process.stderr]) {
-      stream?.on('data', (chunk: Buffer) => {
-        const text = chunk.toString('utf8');
-        own.push(text);
-        this.output.push(text);
-      });
-    }
-    try {
-      await this.boundByItsOwnProcess(handle, own);
-    } catch (err) {
-      await handle.stop();
-      throw err;
-    }
-    this.handle = handle;
-  }
-
-  /**
-   * `startTower` returns once anything answers on the port, and a Tower that loses the bind
-   * to another process exits (Tower has no handler for EADDRINUSE). So the harness waits
-   * for the line this process prints once it holds the port (`tower-server.ts`), and fails,
-   * naming the port, if the process exits first or never prints it: it never goes on to
-   * talk to whatever else answers there.
-   */
-  private async boundByItsOwnProcess(handle: TowerHandle, own: string[], timeoutMs = 20_000): Promise<void> {
-    const listening = new RegExp(`Tower server listening at http://\\S+:${handle.port}(?!\\d)`);
-    const deadline = Date.now() + timeoutMs;
-    while (!listening.test(own.join(''))) {
-      const exit = exitOf(handle);
-      if (exit !== null) {
-        throw new Error(
-          `Tower ${this.label}: the process started for port ${handle.port} exited (${exit}) before it was listening; ` +
-            `something else holds port ${handle.port}, and the harness will not talk to it. Output: ${own.join('').slice(-2_000)}`,
-        );
-      }
-      if (Date.now() > deadline) {
-        throw new Error(
-          `Tower ${this.label}: the process started for port ${handle.port} never said it was listening there ` +
-            `in ${timeoutMs} ms, and the harness will not talk to whatever answers. Output: ${own.join('').slice(-2_000)}`,
-        );
-      }
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    this.handle = await startTower(this.port, this.extraEnv, { onOutput: (chunk) => this.output.push(chunk) });
+    this.handles.push(this.handle);
   }
 
   /** Throws, naming the port, unless the process this Tower started is still running. */
   private assertItsOwnProcess(): void {
     if (!this.handle) throw new Error(`Tower ${this.label} (port ${this.port}) is not running`);
-    const exit = exitOf(this.handle);
+    const exit = exitOf(this.handle.process);
     if (exit !== null) {
       throw new Error(
         `Tower ${this.label}: its process on port ${this.port} has exited (${exit}); the harness will not talk to whatever answers there now`,
@@ -448,37 +404,6 @@ export interface TwoTowersOptions {
    * Needs `relay.designation`.
    */
   coordinator?: 'a' | 'b';
-}
-
-/** How a process ended, or `null` while it runs. */
-function exitOf(handle: TowerHandle): string | null {
-  const { exitCode, signalCode } = handle.process;
-  if (signalCode !== null) return `signal ${signalCode}`;
-  if (exitCode !== null) return `code ${exitCode}`;
-  return null;
-}
-
-/**
- * `count` distinct loopback ports the OS reports free: each is bound to port 0 and all are
- * held open together before any is released, so one call never returns a port twice, and
- * two harnesses in two processes never both probe the same fixed range. A port can still be
- * taken in the moment before its Tower binds it; `HarnessTower.start` then fails loudly.
- */
-export async function freeLoopbackPorts(count: number): Promise<number[]> {
-  const servers: net.Server[] = [];
-  try {
-    for (let i = 0; i < count; i++) {
-      const server = net.createServer();
-      servers.push(server);
-      await new Promise<void>((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(0, '127.0.0.1', () => resolve());
-      });
-    }
-    return servers.map((server) => (server.address() as AddressInfo).port);
-  } finally {
-    await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
-  }
 }
 
 /** What teardown left behind: every list empty is a clean stop. */
