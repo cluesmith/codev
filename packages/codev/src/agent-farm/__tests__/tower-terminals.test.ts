@@ -83,6 +83,17 @@ vi.mock('../utils/file-tabs.js', () => ({
 // Helpers
 // ============================================================================
 
+/**
+ * Issue #2221: no test in this file sends a real signal. Rows here carry made-up process ids,
+ * which on the machine running the suite can be anyone's, so here no process exists but this one.
+ * Assigned rather than spied, so a test's own `vi.spyOn(process, 'kill')` wraps it and
+ * `vi.restoreAllMocks()` returns to it.
+ */
+process.kill = ((pid: number, signal?: string | number) => {
+  if (pid === process.pid && signal === 0) return true;
+  throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+}) as typeof process.kill;
+
 function makeDeps(overrides: Partial<TerminalDeps> = {}): TerminalDeps {
   return {
     log: vi.fn(),

@@ -361,6 +361,28 @@ describe('canonicalizeWorkspacePathRows (boot, Windows)', () => {
     expect(report.liveDuplicates).toEqual([]);
   });
 
+  it('collision: a recorded pid of a terminal with no shellper, now owned by another process, counts as dead (#2221)', () => {
+    const startTimes = new Map<number, number>([[401, 50_000], [402, 2_000]]);
+    const reuseAware = { ...opts, isAlive: livenessFromStartTimes(startTimes, (pid) => startTimes.has(pid)) };
+    const addPlainTerminal = (ws: string, id: string, pid: number, start: number) => {
+      addTerminal(ws, id, 'architect', 'main');
+      db.prepare('UPDATE terminal_sessions SET pid = ?, shellper_start_time = ? WHERE id = ?').run(pid, start, id);
+    };
+    // The canonical row is the NEWER, and a process has its pid: judged on that alone, both would
+    // be alive and it would win.
+    addArchitect(UPPER, 'main', 't-reused', '2026-11-03 00:00:00');
+    addPlainTerminal(UPPER, 't-reused', 401, 1_000); // pid 401 now started at t=50s
+    addArchitect(LOWER, 'main', 't-real', '2026-11-01 00:00:00');
+    addPlainTerminal(LOWER, 't-real', 402, 2_000);
+
+    const report = canonicalizeWorkspacePathRows(db, reuseAware);
+
+    expect(rows('SELECT terminal_id FROM architect')).toEqual([{ terminal_id: 't-real' }]);
+    expect(rows('SELECT id FROM terminal_sessions')).toEqual([{ id: 't-real' }]);
+    expect(report.droppedTerminalIds).toEqual(['t-reused']);
+    expect(report.liveDuplicates).toEqual([]);
+  });
+
   it('livenessFromStartTimes: missing pid dead, matching start alive, mismatched start dead, no record existence-only', () => {
     const live = livenessFromStartTimes(new Map([[7, 10_000]]), (pid) => pid === 7 || pid === 8);
     expect(live(6, null)).toBe(false);

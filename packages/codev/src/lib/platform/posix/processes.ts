@@ -402,7 +402,7 @@ async function startTimesOf(pids: readonly number[], lookup: StartTimeLookup | u
 function getProcessesOnPort(port: number): number[] {
   try {
     // windows-console: posix-only (the POSIX processes capability)
-    const result = execSync(`lsof -ti :${port} -sTCP:LISTEN 2>/dev/null`, { encoding: 'utf-8' });
+    const result = execSync(`lsof -ti tcp:${port} -sTCP:LISTEN 2>/dev/null`, { encoding: 'utf-8' });
     return result
       .trim()
       .split('\n')

@@ -315,7 +315,7 @@ export const TERMINAL_SESSIONS_COLUMNS = `
   pid INTEGER,                            -- process ID of the terminal
   shellper_socket TEXT,                   -- Unix socket path for shellper process
   shellper_pid INTEGER,                   -- shellper process PID
-  shellper_start_time INTEGER,            -- shellper process start time (epoch ms)
+  shellper_start_time INTEGER,            -- start time (epoch ms) of shellper_pid, or of pid when there is no shellper (#2221)
   label TEXT,                             -- custom display label (Spec 468)
   cwd TEXT,                               -- working directory of the terminal (Bugfix #506)
   command TEXT,                           -- launch command; render-gate identity seam (Spec 1313)
