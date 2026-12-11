@@ -116,6 +116,51 @@ describe('PtySession size events (Spec 2202)', () => {
   });
 });
 
+describe('a holder returning to the applied size after a dropped resize (Spec 2202, #1482)', () => {
+  // 80x24 applied; the holder asks 120x40 and the shellper drops it, leaving the request
+  // outstanding; the holder goes back to 80x24; the shellper reconnects. Without the holder's
+  // size replacing the request, the reconnect re-applies 120x40 over the holder's 80x24.
+  function setup(): { session: PtySession; first: FakeClient; a: { id: string; frames: TerminalSizePayload[] } } {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const session = makeSession(80, 24);
+    const first = makeFakeClient({ cols: 80, rows: 24 });
+    session.attachShellper(first, Buffer.alloc(0), 1);
+    first.emit('data', Buffer.from('prompt$ ')); // the gate mirror exists from the first output
+    const a = window(session);
+    session.sizes.report(a.id, 80, 24);
+    first.landing = [false];
+    session.sizes.report(a.id, 120, 40);
+    expect(session.info).toMatchObject({ cols: 80, rows: 24 });
+    return { session, first, a };
+  }
+
+  it('the reconnect leaves the applied size and the gate mirror at the holder\'s size', () => {
+    const { session, a } = setup();
+    session.sizes.report(a.id, 80, 24);
+    const next = makeFakeClient({ cols: 80, rows: 24 });
+    session.attachShellper(next, Buffer.alloc(0), 1);
+    expect(next.resizeCalls).toEqual([]);
+    expect(session.info).toMatchObject({ cols: 80, rows: 24 });
+    expect(session.gateScreen).not.toBeNull();
+    expect([session.gateScreen!.cols, session.gateScreen!.rows]).toEqual([80, 24]);
+    expect(session.sizes.viewersReport()).toMatchObject({ cols: 80, rows: 24, holder: { id: a.id } });
+    expect(a.frames[a.frames.length - 1]).toEqual({ cols: 80, rows: 24, holder: 'you' });
+  });
+
+  it('the same when the holder\'s return is itself dropped (the shellper still down)', () => {
+    const { session, first, a } = setup();
+    first.landing = [false];
+    session.sizes.take(a.id, 80, 24, 'focused');
+    const next = makeFakeClient({ cols: 80, rows: 24 });
+    session.attachShellper(next, Buffer.alloc(0), 1);
+    expect(next.resizeCalls).toEqual([]);
+    expect(session.info).toMatchObject({ cols: 80, rows: 24 });
+    expect([session.gateScreen!.cols, session.gateScreen!.rows]).toEqual([80, 24]);
+    expect(session.sizes.viewersReport().holder?.id).toBe(a.id);
+  });
+});
+
 describe('the repaint nudge and windows (Spec 2202)', () => {
   function adopted(): { session: PtySession; client: FakeClient } {
     vi.spyOn(console, 'log').mockImplementation(() => {});

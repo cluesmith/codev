@@ -164,6 +164,13 @@ interface TerminalProps {
    * connects, as the other handlers are: a change takes effect with the next `wsPath`.
    */
   allowImagePaste?: boolean;
+  /**
+   * Another view lies over this terminal (Spec 2202): it keeps its box, but nobody sees it, so it
+   * counts as unseen, as a hidden tab does. It sends no size and takes none, to a Tower that holds
+   * sizes and to an older one alike; when the cover is lifted it reports its fit once, as a tab
+   * shown again does. Default `false`.
+   */
+  covered?: boolean;
 }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'];
@@ -249,7 +256,7 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
  * Terminal component — renders an xterm.js instance connected to the
  * node-pty backend via WebSocket using the hybrid binary protocol.
  */
-export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true }: TerminalProps) {
+export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true, covered = false }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -289,6 +296,15 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
   const [sizeLine, setSizeLine] = useState<SizeLineState | null>(null);
   const sizeLineRef = useRef<HTMLDivElement | null>(null);
   const takeSizeRef = useRef<(() => void) | null>(null);
+  // Spec 2202: whether another view covers this terminal, read by the connection's handlers, and
+  // what they do when that changes.
+  const coveredRef = useRef(covered);
+  const coverChangedRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (coveredRef.current === covered) return;
+    coveredRef.current = covered;
+    coverChangedRef.current?.();
+  }, [covered]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -537,8 +553,11 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       const cell = baseCell();
       return space && cell ? fitAt(space, cell) : null;
     };
-    /** Seen: the page is visible and the pane has a size (not a hidden tab or a collapsed pane). */
-    const isSeen = () => !document.hidden && scrollCtrl.isContainerVisible();
+    /**
+     * Seen: the page is visible, the pane has a size (not a hidden tab or a collapsed pane), and
+     * no other view covers it.
+     */
+    const isSeen = () => !coveredRef.current && !document.hidden && scrollCtrl.isContainerVisible();
     const fitsOwnPane = () => sizing.mode !== 'new' || sizing.size === null || sizing.size.holder === 'you';
 
     const setFont = (fontSize: number) => {
@@ -655,6 +674,27 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       }, 150);
     };
 
+    // Covered: unseen from now on. Uncovered: seen again, so the fit is reported once, as for a
+    // tab shown again; an older Tower is told the grid, which a replay may have fitted unsaid.
+    coverChangedRef.current = () => {
+      if (coveredRef.current) {
+        sizing.seen = false;
+        updateSizeLine();
+        return;
+      }
+      if (sizing.mode === 'new') {
+        debouncedFit();
+        return;
+      }
+      if (!isSeen()) return;
+      const before = { cols: term.cols, rows: term.rows };
+      scrollCtrl.safeFit(); // a changed grid is sent by onResize
+      const ws = wsRef.current;
+      if (sameSize(before, { cols: term.cols, rows: term.rows }) && ws?.readyState === WebSocket.OPEN) {
+        sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
+      }
+    };
+
     scrollCtrl.safeFit();
     // Single delayed re-fit to catch CSS layout settling
     const refitTimer1 = setTimeout(debouncedFit, 300);
@@ -748,6 +788,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
             reportFit(false);
             return;
           }
+          if (coveredRef.current) return;
           if (wsRef.current?.readyState === WebSocket.OPEN) {
             sendControl(wsRef.current, 'resize', { cols: term.cols, rows: term.rows });
           }
@@ -1069,7 +1110,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     // predates size holders: with one, the grid changes for reasons that are not this pane's fit
     // (the real size, the replay), and the layout reports the fit itself (Spec 2202).
     term.onResize(({ cols, rows }) => {
-      if (sizing.mode === 'new') return;
+      if (sizing.mode === 'new' || coveredRef.current) return;
       const ws = wsRef.current;
       if (ws?.readyState === WebSocket.OPEN) {
         sendControl(ws, 'resize', { cols, rows });
@@ -1157,6 +1198,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       term.textarea?.removeEventListener('focus', onTextareaFocus);
       window.removeEventListener('focus', onWindowFocus);
       takeSizeRef.current = null;
+      coverChangedRef.current = null;
       wsRef.current?.close();
       term.dispose();
       xtermRef.current = null;

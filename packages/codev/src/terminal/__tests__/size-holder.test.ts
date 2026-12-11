@@ -15,6 +15,8 @@ class FakeSession implements SizedSession {
   /** A nudge in flight reports this size instead of the applied one. */
   settling: { cols: number; rows: number } | null = null;
   readonly resizes: Array<[number, number]> = [];
+  /** A request that did not land and is still outstanding, as PtySession keeps one (#1482). */
+  pendingSize: { cols: number; rows: number } | null = null;
 
   get settledSize(): { cols: number; rows: number } {
     return this.settling ?? { cols: this.cols, rows: this.rows };
@@ -22,7 +24,11 @@ class FakeSession implements SizedSession {
 
   resize(cols: number, rows: number): boolean {
     this.resizes.push([cols, rows]);
-    if (this.drop) return false;
+    if (this.drop) {
+      this.pendingSize = { cols, rows };
+      return false;
+    }
+    this.pendingSize = null;
     this.cols = cols;
     this.rows = rows;
     return true;
@@ -310,6 +316,69 @@ describe('SizeHolder (Spec 2202)', () => {
       logs.length = 0;
       holder.report(a.id, 100, 30);
       expect(logs.some((line) => line.includes(' dropped '))).toBe(false);
+    });
+
+    describe('the holder returning to the applied size replaces a request that did not land', () => {
+      // 80x24 applied; the holder asks 120x40 and it is dropped (outstanding); it goes back to
+      // 80x24. Unless that replaces the request, the next attach re-applies 120x40 over it (#1482).
+      it('on a window\'s resize: the request is replaced, no event', () => {
+        const a = window();
+        holder.report(a.id, 80, 24);
+        session.drop = true;
+        holder.report(a.id, 120, 40);
+        expect(session.pendingSize).toEqual({ cols: 120, rows: 40 });
+        session.drop = false;
+        const events = logs.length;
+        const frames = a.frames.length;
+        holder.report(a.id, 80, 24);
+        expect(session.pendingSize).toBeNull();
+        expect(session.resizes[session.resizes.length - 1]).toEqual([80, 24]);
+        expect(logs.length).toBe(events);
+        expect(a.frames.length).toBe(frames);
+        expect(holder.viewersReport()).toMatchObject({ cols: 80, rows: 24, holder: { id: a.id } });
+      });
+
+      it('on a take by the holder: the request is replaced, no event', () => {
+        const a = window();
+        holder.take(a.id, 80, 24, 'focused');
+        session.drop = true;
+        holder.take(a.id, 120, 40, 'asked');
+        session.drop = false;
+        const events = logs.length;
+        holder.take(a.id, 80, 24, 'focused');
+        expect(session.pendingSize).toBeNull();
+        expect(logs.length).toBe(events);
+      });
+
+      it('on an afx attach take by the holding run: the request is replaced, no event', () => {
+        holder.attachTake('run-1', 80, 24);
+        session.drop = true;
+        expect(holder.attachTake('run-1', 120, 40)).toBe(false);
+        session.drop = false;
+        const events = logs.length;
+        expect(holder.attachTake('run-1', 80, 24)).toBe(true);
+        expect(session.pendingSize).toBeNull();
+        expect(logs.length).toBe(events);
+      });
+
+      it('while the process is still unreachable, the request becomes the holder\'s size', () => {
+        const a = window();
+        holder.report(a.id, 80, 24);
+        session.drop = true;
+        holder.report(a.id, 120, 40);
+        holder.report(a.id, 80, 24);
+        expect(session.pendingSize).toEqual({ cols: 80, rows: 24 });
+      });
+
+      it('a size equal to both the applied size and the outstanding request sends nothing', () => {
+        const a = window();
+        holder.report(a.id, 80, 24);
+        session.pendingSize = { cols: 80, rows: 24 };
+        const sent = session.resizes.length;
+        holder.report(a.id, 80, 24);
+        holder.take(a.id, 80, 24, 'focused');
+        expect(session.resizes.length).toBe(sent);
+      });
     });
 
     it('adoption is an event with no window, and keeps the holder', () => {

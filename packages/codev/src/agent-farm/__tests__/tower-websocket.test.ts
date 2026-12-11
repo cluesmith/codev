@@ -86,6 +86,7 @@ function makeSession(seq = 0): any {
     cols: 80,
     rows: 24,
     redrawForViewer: vi.fn(async () => 'drew'),
+    pendingSize: null,
   };
   session.resize = vi.fn((cols: number, rows: number) => {
     session.cols = cols;

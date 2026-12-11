@@ -381,6 +381,63 @@ describe('Terminal with size holders (Spec 2202)', () => {
     expect(sentSizes(ws)).toEqual([{ type: 'resize', payload: { cols: 87, rows: 30 } }]);
   });
 
+  it('covered by another view: sends no size and takes none; reports its fit once when uncovered', () => {
+    const { rerender } = render(<Terminal wsPath="/ws/terminal/t" covered />);
+    const ws = sockets[0];
+    connect(ws, { cols: 177, rows: 60, holder: 'none' });
+    act(() => {
+      resizeObserverCallback?.();
+      vi.advanceTimersByTime(500);
+      document.querySelector('.terminal-container')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      term.textarea!.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(sentSizes(ws)).toEqual([]);
+    expect(lineText()).toBeNull();
+    // The replay still went into a grid of the real size.
+    expect(term.written.find((w) => w.data.includes('old screen'))).toMatchObject({ cols: 177, rows: 60 });
+
+    rerender(<Terminal wsPath="/ws/terminal/t" covered={false} />);
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(sentSizes(ws)).toEqual([{ type: 'resize', payload: { cols: 87, rows: 30 } }]);
+    act(() => { resizeObserverCallback?.(); vi.advanceTimersByTime(500); });
+    expect(sentSizes(ws).length).toBe(1);
+  });
+
+  it('covered while holding the size: uses send nothing; uncovering reports the same fit once', () => {
+    const { rerender } = render(<Terminal wsPath="/ws/terminal/t" />);
+    const ws = sockets[0];
+    connect(ws, { cols: 87, rows: 30, holder: 'you' });
+    act(() => { vi.advanceTimersByTime(500); });
+    rerender(<Terminal wsPath="/ws/terminal/t" covered />);
+    ws.send.mockClear();
+    deliver(ws, control('size', { cols: 120, rows: 40, holder: 'other', by: 'Chrome on iPhone' }));
+    act(() => {
+      term.textarea!.dispatchEvent(new Event('focus'));
+      resizeObserverCallback?.();
+      vi.advanceTimersByTime(500);
+    });
+    expect(sentSizes(ws)).toEqual([]);
+    rerender(<Terminal wsPath="/ws/terminal/t" covered={false} />);
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(sentSizes(ws)).toEqual([{ type: 'resize', payload: { cols: 87, rows: 30 } }]);
+  });
+
+  it('covered, with a Tower without size holders: sends nothing; uncovering sends the grid once', () => {
+    const { rerender } = render(<Terminal wsPath="/ws/terminal/t" covered />);
+    const ws = sockets[0];
+    connect(ws, null);
+    act(() => {
+      term.resizeHandler?.({ cols: 50, rows: 20 });
+      resizeObserverCallback?.();
+      vi.advanceTimersByTime(500);
+    });
+    expect(sentSizes(ws)).toEqual([]);
+    rerender(<Terminal wsPath="/ws/terminal/t" covered={false} />);
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(sentSizes(ws)).toEqual([{ type: 'resize', payload: { cols: 87, rows: 30 } }]);
+  });
+
   it('a reconnect asks again: kind and resume on the URL, and a new size before its replay', () => {
     render(<Terminal wsPath="/ws/terminal/t" />);
     const first = sockets[0];

@@ -43,6 +43,11 @@ export interface SizedSession {
   readonly id: string;
   /** The size windows are told: the applied size, or during a repaint nudge the size it restores to. */
   readonly settledSize: { cols: number; rows: number };
+  /**
+   * The size still requested after a resize that did not land, which the session re-applies when
+   * its process is reachable again (#1482); null when no request is outstanding.
+   */
+  readonly pendingSize: { cols: number; rows: number } | null;
   /** Apply a size; false when the process did not take it (the request stays outstanding). */
   resize(cols: number, rows: number): boolean;
 }
@@ -147,9 +152,10 @@ export class SizeHolder {
       this.holderId = id;
       this.apply(cols as number, rows as number);
       this.record('unheld', viewer);
-    } else if (this.holderId === id && this.differs(cols as number, rows as number)) {
-      this.apply(cols as number, rows as number);
-      this.record('resized', viewer);
+    } else if (this.holderId === id) {
+      const change = this.change(cols as number, rows as number);
+      if (change !== 'none') this.apply(cols as number, rows as number);
+      if (change === 'size') this.record('resized', viewer);
     }
     return true;
   }
@@ -159,7 +165,14 @@ export class SizeHolder {
     const viewer = this.validViewer(id, cols, rows, 'take');
     if (!viewer) return false;
     viewer.wants = { cols: cols as number, rows: rows as number };
-    if (this.holderId === id && !this.differs(cols as number, rows as number)) return true;
+    if (this.holderId === id) {
+      const change = this.change(cols as number, rows as number);
+      if (change === 'none') return true;
+      if (change === 'request') {
+        this.apply(cols as number, rows as number);
+        return true;
+      }
+    }
     this.holderId = id;
     this.apply(cols as number, rows as number);
     this.record(reason, viewer);
@@ -208,7 +221,11 @@ export class SizeHolder {
     const ref: TerminalViewerRef = { id, kind: 'attach', label: viewerLabel('attach', undefined) };
     const holds = this.holderId === id;
     this.armLapse(ref);
-    if (holds && !this.differs(cols as number, rows as number)) return true;
+    if (holds) {
+      const change = this.change(cols as number, rows as number);
+      if (change === 'none') return true;
+      if (change === 'request') return this.apply(cols as number, rows as number);
+    }
     this.holderId = id;
     const applied = this.apply(cols as number, rows as number);
     this.record(holds ? 'resized' : 'asked', ref);
@@ -277,9 +294,17 @@ export class SizeHolder {
     return viewer;
   }
 
-  private differs(cols: number, rows: number): boolean {
+  /**
+   * What the holder's latest size changes. `size`: it is not the size windows are told. `request`:
+   * it is, but a request for another size is outstanding (a resize that did not land) and would
+   * be re-applied over it later (#1482); applying it replaces that request, nothing changes on the
+   * PTY, and no event is recorded. `none`: nothing to do.
+   */
+  private change(cols: number, rows: number): 'size' | 'request' | 'none' {
     const size = this.session.settledSize;
-    return size.cols !== cols || size.rows !== rows;
+    if (size.cols !== cols || size.rows !== rows) return 'size';
+    const pending = this.session.pendingSize;
+    return pending && (pending.cols !== cols || pending.rows !== rows) ? 'request' : 'none';
   }
 
   /** Who holds the size: a connected window, or an `afx attach` run. */

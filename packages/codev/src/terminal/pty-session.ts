@@ -956,6 +956,15 @@ export class PtySession extends EventEmitter {
   }
 
   /**
+   * The requested size while a resize that did not land is outstanding (#1482), else null. Spec
+   * 2202's holder reads it so that a holder returning to the applied size replaces the request
+   * rather than leaving it to be re-applied over its size on the next attach.
+   */
+  get pendingSize(): { cols: number; rows: number } | null {
+    return this.resizePending ? { cols: this.requestedCols, rows: this.requestedRows } : null;
+  }
+
+  /**
    * The size windows are told (Spec 2202): the applied size, except while a repaint nudge or a
    * viewer redraw has changed it for a moment, when it is the size about to be restored. The
    * wiggle is not a change of size anyone should draw at.
