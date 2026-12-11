@@ -253,11 +253,13 @@ describe('decision-protocol.md — its examples are what the tab parses', () => 
     const [item] = parseDecisions(answered).items;
     expect(item).toMatchObject({ problems: [], writable: true, currentRuling: '' });
     expect(item.qa).toEqual([
-      { kind: 'asked', time: '02:05 UTC', markdown: `"${question}"`, answered: true },
+      { kind: 'asked', time: '02:05 UTC', instant: expect.stringMatching(/T02:05:00\.000Z$/), timeOnly: true, markdown: `"${question}"`, answered: true },
       {
         kind: 'answer',
         name: 'Web',
         time: '02:12 UTC',
+        instant: expect.stringMatching(/T02:12:00\.000Z$/),
+        timeOnly: true,
         markdown:
           'No. A refresh that fails still signs the user out and says why.\n' +
           'Main checked the test that forces a failed refresh: it signs out and shows the message.',
