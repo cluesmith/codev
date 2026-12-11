@@ -150,7 +150,8 @@ These fill gaps; they change nothing the approved text says.
     **Measured 2026-12-11 (Claude Code 2.1.345): the first branch holds for all three kinds.** A permission
     forced by an ask rule, a question and a plan each reach PermissionRequest with the dialog drawn during
     the hook's hold, and the hook's answer is taken; ordinary tool use never asks in that mode. Part two
-    builds R9.1–R9.8 and R9.10 for all three, as its own project.
+    builds R9.1–R9.8 and R9.10 for all three, as an issue of its own: **#2230**, which starts after this
+    step's pull request merges.
     (`codev/experiments/2141-type-and-answer-measurements/`.)
 11. **How a line is framed** (R8.6, measured before it is built). R8.6 writes a line of more than 256
     bytes, or of several lines, as one bracketed paste. Claude Code records a long paste inside

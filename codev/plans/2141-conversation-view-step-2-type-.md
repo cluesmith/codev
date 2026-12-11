@@ -10,7 +10,7 @@ Spec 2136's numbers; "C1" and "detail 3" are this step's spec's.
 or working; see it as Sent, then Queued or taken; press Stop. That is everything in this plan's phases.
 
 **Recommended: two pull requests.** This plan is the first. Answering permissions, questions and plans on
-their cards (R9) is the second, in an issue of its own. Three reasons:
+their cards (R9) is the second, in an issue of its own (**#2230**, after this one merges). Three reasons:
 
 1. Typing reaches you first, and is useful without the rest. Until then an ask still shows "Claude Code is
    asking in the terminal", with Open terminal, as today.
@@ -552,10 +552,10 @@ relies on; the evidence.
 As above. `dashboard-e2e.yml` and `windows.yml` (`-f suites=true`: this touches the terminal path)
 dispatched on the branch and linked in the PR.
 
-## The second pull request (an issue of its own): answering asks
+## The second pull request (#2230): answering asks
 
-Not built here. Phase 1's measurement decides, by the spec's detail 10, which kinds of ask it covers (it
-may be none); its plan is written then, against that result. Its outline, so the size is known:
+Not built here. Phase 1's measurement decided, by the spec's detail 10, that it covers all three kinds
+(permissions under an ask rule, questions, plans); its plan is written in #2230, against that result. Its outline, so the size is known:
 
 1. **The broker**: `POST /api/agent-lifecycle/ask`, held asks, what ends a hold (R9.3–R9.6), SC2.13.
 2. **The reporter's ask mode** and its one blocking hook entry (R9.1, R9.2), SC2.12.
