@@ -67,6 +67,13 @@ export interface ArchitectState extends AgentLaunchFields {
    * `OverviewBuilder.lastDataAt`'s `null`.
    */
   lastDataAt?: string | null;
+  /**
+   * Spec 2136 (R2.1): the harness Tower identifies this agent as running (`claude`, `codex` or
+   * `agy`; `null` when it identifies none or cannot identify it now), by the mailbox's own
+   * identification. Served whether the conversation view's setting is on or off (R2.4: with it off,
+   * "Turn on" is offered only on Claude Code tabs).
+   */
+  harness?: string | null;
 }
 
 export interface Builder {
@@ -90,6 +97,8 @@ export interface Builder {
    * users which builders are affected before they confirm the removal.
    */
   spawnedByArchitect?: string | null;
+  /** Spec 2136 (R2.1): as `ArchitectState.harness`. */
+  harness?: string | null;
 }
 
 export interface UtilTerminal {
@@ -1864,6 +1873,12 @@ export interface HeldAgentReason {
    * Manager's mail, which is machine scope.
    */
   agentKind?: 'architect' | 'builder' | 'machine-manager' | null;
+  /**
+   * Issue #2214: true when Tower has found no input box on the recipient's screen for the liveness
+   * threshold, and finds none now (the sdk's `NO_INPUT_BOX_WORDS`). Read live per request; absent
+   * otherwise, and from an older Tower.
+   */
+  noInputBox?: true;
 }
 
 /**
@@ -1937,6 +1952,12 @@ export interface HeldMessage {
   remoteSender?: string | null;
   /** Spec 1967: for mail from another Tower, the sending Tower's owner, when its statement named one. */
   remoteOwnerEmail?: string | null;
+  /**
+   * Issue #2214: true when Tower has found no input box on the recipient's screen for a while (as
+   * `HeldAgentReason.noInputBox`); `detail` still reads `no-composer-marker` or `no-region-end`.
+   * Absent otherwise, and from an older Tower.
+   */
+  noInputBox?: true;
 }
 
 /** Body of `POST /api/inbox/:id/release` (Spec 1967): refused unless `humanApproved` is `true`. */

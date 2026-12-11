@@ -77,7 +77,12 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
         if (msg.type === 'resize') {
           const cols = msg.payload.cols as number;
           const rows = msg.payload.rows as number;
-          if (typeof cols === 'number' && typeof rows === 'number') {
+          // Spec 2136: a page whose terminal the conversation view covered sends its size once, when
+          // the terminal is shown again, flagged: applied only if it differs, so showing the terminal
+          // at the size it already has neither counts as a resize nor makes the agent redraw.
+          const unchanged = msg.payload.onlyIfChanged === true
+            && session.info.cols === cols && session.info.rows === rows;
+          if (typeof cols === 'number' && typeof rows === 'number' && !unchanged) {
             // Issue #1482: this is the viewer's geometry, and the render gate classifies the
             // session's mirror at the geometry Tower believes. A resize that never reached the
             // process leaves those two disagreeing, which is how mail comes to be held `busy`

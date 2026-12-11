@@ -52,6 +52,10 @@ export function terminalWsProtocols(authKey: string | null | undefined): string[
  * never receives it, so it keeps a fallback timer. `pause`/`resume` stay what they were
  * (#1047): the backpressure bracket around a non-empty replay, never sent for an empty one,
  * so they cannot mark the replay's end. New clients key off `replay-complete`.
+ *
+ * `resize`'s payload is `{ cols, rows }`, and may carry `onlyIfChanged: true` (Spec 2136): Tower then
+ * applies it only if it differs from the terminal's size. A dashboard terminal the conversation view
+ * covered sends its size that way once, when it is shown again; every other resize is applied as sent.
  */
 export interface ControlMessage {
   type: 'resize' | 'ping' | 'pong' | 'pause' | 'resume' | 'error' | 'seq' | 'replay-complete';

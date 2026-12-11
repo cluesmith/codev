@@ -1,0 +1,39 @@
+/**
+ * "Waiting in the terminal" (Spec 2136, R9.9, R10.4): Claude Code is asking something (a permission, a
+ * question, a plan) that step 1 does not answer from the page. From the served needs-input detail: the
+ * tool and its summary (a command, a path), drawn as text, and Open terminal. It appears with the state
+ * that says so, at the end of the conversation's polite log, so it is announced as it appears (R14.1).
+ */
+
+import type { ConversationStateEvent } from '@cluesmith/codev-types';
+import { OpenTerminalButton } from '../OpenTerminal.js';
+
+export type NeedsInput = NonNullable<ConversationStateEvent['needsInput']>;
+
+/** The card's words before its tool and summary. */
+export function waitingLead(needs: NeedsInput): string {
+  if (needs.kind === 'question') return 'Claude Code is asking a question in the terminal';
+  if (needs.tool === undefined && needs.summary === undefined) return 'Claude Code is waiting for you in the terminal';
+  return 'Claude Code is asking in the terminal';
+}
+
+export function WaitingCard({ needs }: { needs: NeedsInput }) {
+  const lead = waitingLead(needs);
+  const detail = [needs.tool, needs.summary].filter((part): part is string => part !== undefined && part !== '');
+  return (
+    <article className="cv-item cv-look-ask cv-card" aria-label={lead} data-kind="ask" data-item-id="waiting">
+      <p className="cv-card-text">
+        {lead}
+        {detail.length > 0 && ': '}
+        {needs.tool !== undefined && needs.tool !== '' && <span className="cv-ask-tool">{needs.tool}</span>}
+        {needs.summary !== undefined && needs.summary !== '' && (
+          <>
+            {' '}
+            <code className="cv-ask-summary">{needs.summary}</code>
+          </>
+        )}
+      </p>
+      <OpenTerminalButton />
+    </article>
+  );
+}

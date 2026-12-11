@@ -43,7 +43,7 @@ import { processes } from '../lib/platform/processes.js';
 import { posixProcesses, readProcCwds, readProcStartTime, readStartTimes } from '../lib/platform/posix/processes.js';
 import { windowsProcesses } from '../lib/platform/windows/processes.js';
 import { PID_REUSE_TOLERANCE_MS } from '../terminal/pid-reuse.js';
-import { useHostPlatform } from './helpers/host-platform.js';
+import { forceHostPlatform, useHostPlatform } from './helpers/host-platform.js';
 
 beforeEach(() => {
   childProcess.execFile.mockReset();
@@ -261,11 +261,18 @@ describe('Spec 1448 — strict census: a failed read rejects where census() reso
   });
 
   it('a readable table resolves the same entries census() gives', async () => {
-    answerExecFile('    1     0  100 /sbin/launchd\n  420     1 2048 node /x/.builders/air-17/server.js --port 1\n');
+    // The table, and the census's program read (#2201): on macOS `ps -o ucomm`, which this mock
+    // answers (Linux reads /proc/<pid>/exe instead, tested in process-census.test.ts).
+    forceHostPlatform('darwin');
+    childProcess.execFile.mockImplementation((...args: unknown[]) => {
+      const cb = args[args.length - 1] as (err: Error | null, stdout: string, stderr: string) => void;
+      const programs = (args[1] as string[]).includes('pid=,ucomm=');
+      cb(null, programs ? '    1 launchd\n  420 node\n' : '    1     0  100 /sbin/launchd\n  420     1 2048 node /x/.builders/air-17/server.js --port 1\n', '');
+    });
     const strict = await posixProcesses.strictCensus(15_000);
     expect(strict).toEqual([
-      { pid: 1, ppid: 0, rssKb: 100, cmdline: '/sbin/launchd' },
-      { pid: 420, ppid: 1, rssKb: 2048, cmdline: 'node /x/.builders/air-17/server.js --port 1' },
+      { pid: 1, ppid: 0, rssKb: 100, cmdline: '/sbin/launchd', program: 'launchd' },
+      { pid: 420, ppid: 1, rssKb: 2048, cmdline: 'node /x/.builders/air-17/server.js --port 1', program: 'node' },
     ]);
     await expect(posixProcesses.census()).resolves.toEqual(strict);
   });

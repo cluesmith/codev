@@ -25,7 +25,7 @@ import type { AgentLaunchFields, OverviewBuilder, OverviewData, ServedAgentState
 import { formatAge, launchLabel } from '@cluesmith/codev-sdk/builder-helpers';
 import { launchFieldsOf, launchNotStarted, notStartedWords, unrecordedArchitectNotice } from '../utils/launch-profiles.js';
 import { builderLaunchFields } from '../utils/builder-launch-record.js';
-import { isRecognisedScreen, noSessionHold, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
+import { isRecognisedScreen, noInputBoxScreenWords, noSessionHold, NO_INPUT_BOX_WORDS, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 import { join } from 'node:path';
@@ -230,11 +230,12 @@ function heldScreenWaiting(overview: OverviewData | null, agent: string): string
 
 /**
  * Issue #2146: the words for the dialog or first-run screen Tower reads on an agent's screen now,
- * from its served state, mail or no mail; null when it shows none.
+ * from its served state, mail or no mail; null when it shows none. Issue #2214: the full words when
+ * Tower finds no input box on it, of which the served state carries a short line.
  */
 function screenWaiting(agentState: ServedAgentState | null | undefined): string | null {
   const detail = agentState?.needsInput;
-  return detail?.kind === 'dialog' ? (detail.summary ?? null) : null;
+  return detail?.kind === 'dialog' ? (noInputBoxScreenWords(detail.screen) ?? detail.summary ?? null) : null;
 }
 
 /** Issue #2146: the words for what architect `name` waits at, from its served state, else its held mail. */
@@ -338,7 +339,8 @@ function gateCell(porch: PorchState): string {
  * screen is ever read, so no interrupt delivers it. A screen only a person answers keeps #2146's lines, and any other hold (a stuck
  * composer) keeps the interrupt line, each judged by its own agent's newest held row, both when
  * both are held. A Tower older than #2189 serves no reasons, so every escalated hold is read as
- * before.
+ * before. Issue #2214: a hold Tower serves as `noInputBox` gets its own line, in the sdk's words,
+ * and no interrupt line.
  */
 function renderMailboxSummary(heldCount: number, escalated: boolean, overview: OverviewData | null): void {
   if (heldCount === 0) {
@@ -366,6 +368,12 @@ function renderMailboxSummary(heldCount: number, escalated: boolean, overview: O
     if (r.agentKind === undefined) throw new Error(`Tower served a no-profile hold for ${printable(r.agent)} without its agent kind`);
     logger.info(`  ${chalk.cyan(printable(r.agent))}: ${noProfileHold(r.agentKind)}. 'afx inbox' lists them.`);
   }
+  // Issue #2214: no input box on its screen for a while, so a person looks at it. An interrupt
+  // would end the agent's turn and leave an open panel open, so none is offered.
+  const noInputBox = held.filter(([, r]) => r.noInputBox === true);
+  for (const [, r] of noInputBox) {
+    logger.info(`  ${chalk.cyan(printable(r.agent))}: ${NO_INPUT_BOX_WORDS}. 'afx inbox' lists them.`);
+  }
   // The other escalated holds, each by its own agent's newest detail: at a screen, or not (a stuck
   // composer); both lines when both kinds are held. A Tower older than #2189 serves no reasons, so
   // every escalated hold is read as before, at a screen if any agent's newest held row is.
@@ -375,7 +383,7 @@ function renderMailboxSummary(heldCount: number, escalated: boolean, overview: O
     atScreen = Object.values(details).some((detail) => isRecognisedScreen(detail));
     stuck = !atScreen;
   } else {
-    const others = held.filter(([, r]) => r.reason !== 'no-live-pty' && r.reason !== 'no-profile');
+    const others = held.filter(([, r]) => r.reason !== 'no-live-pty' && r.reason !== 'no-profile' && r.noInputBox !== true);
     atScreen = others.some(([key]) => isRecognisedScreen(details[key]));
     stuck = others.some(([key]) => !isRecognisedScreen(details[key]));
   }

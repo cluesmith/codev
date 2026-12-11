@@ -30,6 +30,7 @@ function TerminalControls({
   xtermRef,
   connStatus,
   toolbarExtra,
+  conversationControl,
   onReconnect,
 }: {
   fitRef: React.RefObject<FitAddon | null>;
@@ -37,6 +38,7 @@ function TerminalControls({
   xtermRef: React.RefObject<XTerm | null>;
   connStatus: 'connected' | 'reconnecting' | 'disconnected';
   toolbarExtra?: React.ReactNode;
+  conversationControl?: React.ReactNode;
   onReconnect: () => void;
 }) {
   const handleRefresh = (e: React.PointerEvent) => {
@@ -79,6 +81,7 @@ function TerminalControls({
           <line x1="4" y1="13" x2="12" y2="13" />
         </svg>
       </button>
+      {conversationControl}
       <span
         className={`terminal-control-btn terminal-status-icon terminal-status-${connStatus}`}
         role="status"
@@ -137,6 +140,8 @@ interface TerminalProps {
   persistent?: boolean;
   /** Extra controls to render in the terminal toolbar (Bugfix #522) */
   toolbarExtra?: React.ReactNode;
+  /** Spec 2136 (R2.4): a Claude Code tab's Conversation control, drawn beside Refresh and Scroll to bottom. */
+  conversationControl?: React.ReactNode;
   /**
    * Called when the socket hits a permanent (session-unknown) close — the
    * session id is gone for good (#991). The parent re-fetches workspace state
@@ -152,6 +157,17 @@ interface TerminalProps {
    * connects, as the other handlers are: a change takes effect with the next `wsPath`.
    */
   allowImagePaste?: boolean;
+  /**
+   * Spec 2136 (R2.6 as amended at review, 2026-12-10): true while the conversation view covers this
+   * terminal. A covered terminal stays connected, receives output and keeps its screen, but imposes
+   * no size: it sends Tower no `resize`, so a page reading the conversation (a phone) never reshapes
+   * the terminal for every other page or makes the agent redraw. Nor is it fitted to its pane as the
+   * pane changes (a resize, the tab shown again), so its screen stays drawn at the size its output was
+   * written for. When it is uncovered it fits its pane and sends its size once, flagged
+   * `onlyIfChanged`: Tower applies it only if it differs from the terminal's size. Default false: a
+   * terminal shown as today.
+   */
+  covered?: boolean;
 }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'];
@@ -237,7 +253,7 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
  * Terminal component — renders an xterm.js instance connected to the
  * node-pty backend via WebSocket using the hybrid binary protocol.
  */
-export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true }: TerminalProps) {
+export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, conversationControl, onPermanentClose, allowImagePaste = true, covered = false }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -272,6 +288,25 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     foreignInputRef.current?.();
     noteKeyDelivered();
   }, [noteKeyDelivered]);
+  // Read by the socket's handlers, so a change does not reconnect (see `covered`).
+  const coveredRef = useRef(covered);
+
+  // Uncovered: fit to the pane and send the size once, applied by Tower only if it differs (Spec 2136).
+  useEffect(() => {
+    const was = coveredRef.current;
+    if (!was || covered) {
+      coveredRef.current = covered;
+      return;
+    }
+    // Fitted while still covered, so a size change here sends nothing: the one message below carries it.
+    fitRef.current?.fit();
+    coveredRef.current = false;
+    const term = xtermRef.current;
+    const ws = wsRef.current;
+    if (term && ws?.readyState === WebSocket.OPEN) {
+      sendControl(ws, 'resize', { cols: term.cols, rows: term.rows, onlyIfChanged: true });
+    }
+  }, [covered]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -477,6 +512,8 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       if (fitTimer) clearTimeout(fitTimer);
       fitTimer = setTimeout(() => {
         fitTimer = null;
+        // Covered (Spec 2136): not refitted as the pane changes; uncovering fits it, once.
+        if (coveredRef.current) return;
         scrollCtrl.safeFit();
       }, 150);
     };
@@ -557,6 +594,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
 
         // Helper: send SIGWINCH to make the shell redraw at the correct size.
         const sendResize = () => {
+          if (coveredRef.current) return;
           if (wsRef.current?.readyState === WebSocket.OPEN) {
             sendControl(wsRef.current, 'resize', { cols: term.cols, rows: term.rows });
           }
@@ -608,7 +646,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         // Reset reconnection counter on successful connect
         backoff.recordSuccess();
         setConnStatus('connected');
-        sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
+        if (!coveredRef.current) sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
       };
 
       ws.onmessage = (event) => {
@@ -854,7 +892,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     // Send resize events (uses wsRef so it works across reconnections)
     term.onResize(({ cols, rows }) => {
       const ws = wsRef.current;
-      if (ws?.readyState === WebSocket.OPEN) {
+      if (!coveredRef.current && ws?.readyState === WebSocket.OPEN) {
         sendControl(ws, 'resize', { cols, rows });
       }
     });
@@ -872,7 +910,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         if (fitRef.current) {
           fitRef.current.fit();
         }
-        sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
+        if (!coveredRef.current) sendControl(ws, 'resize', { cols: term.cols, rows: term.rows });
         return;
       }
       if (rc.disposed) return;
@@ -960,7 +998,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
           {clipboardNote}
         </div>
       )}
-      <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} toolbarExtra={toolbarExtra} onReconnect={() => reconnectRef.current?.()} />
+      <TerminalControls fitRef={fitRef} wsRef={wsRef} xtermRef={xtermRef} connStatus={connStatus} toolbarExtra={toolbarExtra} conversationControl={conversationControl} onReconnect={() => reconnectRef.current?.()} />
       {isMobile && (
         <VirtualKeyboard wsRef={wsRef} modifierRef={modifierRef} onKeySent={handleVirtualKeySent} onKeyDropped={noteKeyDropped} />
       )}

@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import type { ArchitectState, OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
+import type { ArchitectState, NeedsInputDetail, OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
 import {
   agentAttentionState,
   architectAttentionState,
@@ -14,12 +14,15 @@ import {
   describeNeedsInput,
   describePeerNeedsInput,
   NEEDS_A_PERSON,
+  NO_INPUT_BOX_LABEL,
+  foundNoInputBox,
   formatAge,
   isAtDialog,
   isIdleWaiting,
   IDLE_WAITING_THRESHOLD_MS,
   launchLabel,
 } from '../builder-helpers.js';
+import { NO_INPUT_BOX_SCREEN, NO_INPUT_BOX_SUMMARY } from '../hold-verdict.js';
 import type { AttentionSummary } from '../builder-helpers.js';
 
 const NOW = Date.parse('2026-08-25T12:00:00Z');
@@ -649,6 +652,26 @@ describe('isAtDialog (Issue #2146)', () => {
     expect(isAtDialog({ agentState: { ...base, state: 'idle', needsInput: { kind: 'dialog' } } })).toBe(false);
     expect(isAtDialog({ agentState: null })).toBe(false);
     expect(isAtDialog({})).toBe(false);
+  });
+});
+
+describe('an agent in whose terminal Tower finds no input box (Issue #2214)', () => {
+  const detail: NeedsInputDetail = { kind: 'dialog', screen: NO_INPUT_BOX_SCREEN };
+
+  it('is told apart from a dialog, and is named as no dialog, with or without its summary', () => {
+    expect(foundNoInputBox(detail)).toBe(true);
+    expect(foundNoInputBox({ kind: 'dialog', screen: 'dialog:account' })).toBe(false);
+    expect(foundNoInputBox({ kind: 'dialog' })).toBe(false);
+    expect(foundNoInputBox(undefined)).toBe(false);
+    expect(describeNeedsInput(detail)).toBe(NO_INPUT_BOX_SUMMARY);
+    expect(describeNeedsInput({ ...detail, summary: NO_INPUT_BOX_SUMMARY })).toBe(NO_INPUT_BOX_SUMMARY);
+    expect(`${NO_INPUT_BOX_LABEL} ${NO_INPUT_BOX_SUMMARY}`).not.toMatch(/dialog/);
+  });
+
+  it('is shown beside a porch gate, as a dialog is', () => {
+    const since = '2026-12-09T19:03:00.000Z';
+    const agentState: ServedAgentState = { state: 'needs-input', since, source: 'tower', alive: true, activity: null, activityAt: since, backgroundWork: false, needsInput: detail };
+    expect(isAtDialog({ agentState })).toBe(true);
   });
 });
 

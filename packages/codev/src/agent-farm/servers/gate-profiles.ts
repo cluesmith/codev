@@ -49,7 +49,9 @@ const COMPOSER_MARKER = /^[❯›]/;
  * to liveness telemetry (mailbox-delivery `recordStreak`), but broaden this list ONLY
  * from a real capture — a too-loose pattern that matches draft content is a false-clean.
  */
-const REGION_END_PATTERNS = [/^[─━╌┄]{5,}/, /^\s{2,}(gpt|high:|~\/)/];
+/** The composer's rule, the first of {@link REGION_END_PATTERNS}; the live card's contract names it (Spec 2136). */
+export const COMPOSER_RULE_PATTERN = /^[─━╌┄]{5,}/;
+const REGION_END_PATTERNS = [COMPOSER_RULE_PATTERN, /^\s{2,}(gpt|high:|~\/)/];
 
 /**
  * claude's composer marker: the `❯`/`›` family, OR the bare ASCII `>` claude draws in its place

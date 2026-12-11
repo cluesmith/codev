@@ -25,6 +25,11 @@ export interface Tab {
    * Tower that serves no launch fields.
    */
   launch?: LaunchLabel | null;
+  /**
+   * Spec 2136 (R2.1): the harness Tower identifies an architect's or builder's agent as running
+   * (`claude`, `codex`, `agy`), or null/absent; the conversation view is offered only for `claude`.
+   */
+  harness?: string | null;
 }
 
 /**
@@ -69,6 +74,7 @@ function buildArchitectTabs(state: DashboardState | null): Tab[] {
       persistent: a.persistent,
       architectName: name,
       launch: launchLabel(a),
+      harness: a.harness,
     };
   });
 }
@@ -101,6 +107,7 @@ function buildTabs(state: DashboardState | null, showDecisions: boolean): Tab[] 
       projectId: builder.id,
       terminalId: builder.terminalId,
       persistent: builder.persistent,
+      harness: builder.harness,
     });
   }
 

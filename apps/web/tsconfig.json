@@ -13,5 +13,7 @@
     "isolatedModules": true,
     "noEmit": true
   },
-  "include": ["src", "vite.config.ts", "vite.pane.config.ts", "playwright.config.ts", "playwright"]
+  "include": ["src", "vite.config.ts", "vite.pane.config.ts", "playwright.config.ts", "playwright", "__tests__/conversation",
+    "__tests__/AgentPane.test.tsx", "__tests__/App.agent-pane-off.test.tsx", "__tests__/useSSE.payload.test.ts", "__tests__/useSSE.gap.test.ts",
+    "__tests__/setup.ts"]
 }

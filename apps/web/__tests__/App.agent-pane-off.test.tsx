@@ -1,0 +1,215 @@
+/**
+ * Spec 2136, plan phase 7: "off means today" for the terminals now drawn through AgentPane (the
+ * architect's condition (1) on the deviation that every architect and builder tab renders through it,
+ * whatever its harness or the setting).
+ *
+ * With the setting off, and on a non-Claude tab with it on, each terminal mounts once (also when Tower's
+ * identification of the harness arrives after the first state), gets the props a bare Terminal gets
+ * from App (the shell tab's, the unchanged path: the same handlers, the same values), and no element
+ * of the view is in the page. The one addition by design: a Claude Code tab's terminal carries the
+ * Conversation control (R2.4, with the setting off as well as on). The terminal's size and resize
+ * count are the browser scenario's (`view.scenarios.ts`).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+interface TerminalProps {
+  wsPath: string;
+  onFileOpen?: unknown;
+  persistent?: boolean;
+  toolbarExtra?: unknown;
+  onPermanentClose?: unknown;
+  conversationControl?: unknown;
+}
+
+const hoisted = vi.hoisted(() => {
+  type Listener = () => void;
+  function store<T>(initial: T) {
+    let value = initial;
+    const listeners = new Set<Listener>();
+    return {
+      get: () => value,
+      set(next: T) {
+        value = next;
+        for (const listener of listeners) listener();
+      },
+      subscribe(listener: Listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+  }
+  return {
+    store,
+    mounts: new Map<string, number>(),
+    latest: new Map<string, unknown>(),
+    viewLoads: { count: 0 },
+  };
+});
+
+function dashboardState(harness: boolean) {
+  return {
+    architects: [{ name: 'main', port: 4201, pid: 1234, terminalId: 'arch-1', ...(harness ? { harness: 'claude' } : {}) }],
+    builders: [
+      { id: 'B1', name: 'builder-spir-1', port: 0, pid: 0, status: 'running', phase: '', worktree: '', branch: '', type: 'spec', terminalId: 'term-b1', ...(harness ? { harness: 'claude' } : {}) },
+      { id: 'B2', name: 'builder-air-2', port: 0, pid: 0, status: 'running', phase: '', worktree: '', branch: '', type: 'spec', terminalId: 'term-b2', ...(harness ? { harness: 'codex' } : {}) },
+    ],
+    utils: [{ id: 'U1', name: 'shell', port: 0, pid: 0, terminalId: 'term-u1' }],
+    annotations: [],
+  };
+}
+
+const stateStore = hoisted.store(dashboardState(false));
+const settingStore = hoisted.store<'on' | 'off'>('off');
+
+vi.mock('../src/hooks/useBuilderStatus.js', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const refresh = () => {};
+  return {
+    useBuilderStatus: () => ({ state: useSyncExternalStore(stateStore.subscribe, stateStore.get), refresh }),
+  };
+});
+
+vi.mock('../src/conversation/useConversationSetting.js', async () => {
+  const { useMemo, useSyncExternalStore } = await import('react');
+  return {
+    useConversationSetting: () => {
+      const value = useSyncExternalStore(settingStore.subscribe, settingStore.get);
+      return useMemo(() => ({ value, status: 'ready', writing: false, error: null, set: async () => true, retry: () => {} }), [value]);
+    },
+  };
+});
+
+vi.mock('../src/conversation/ConversationView.js', () => {
+  hoisted.viewLoads.count += 1;
+  return {
+    default: ({ terminalId }: { terminalId: string }) => <div className="cv-view" data-testid={`view-${terminalId}`} />,
+  };
+});
+
+vi.mock('../src/components/Terminal.js', async () => {
+  const { useEffect } = await import('react');
+  return {
+    Terminal: (props: TerminalProps) => {
+      hoisted.latest.set(props.wsPath, props);
+      useEffect(() => {
+        hoisted.mounts.set(props.wsPath, (hoisted.mounts.get(props.wsPath) ?? 0) + 1);
+      }, []);
+      return <div data-testid={`terminal-${props.wsPath}`}>{props.conversationControl as React.ReactNode}</div>;
+    },
+  };
+});
+
+vi.mock('../src/hooks/useMediaQuery.js', () => ({ useMediaQuery: () => false }));
+vi.mock('../src/components/WorkView.js', () => ({ WorkView: () => <div data-testid="work-view">Work</div> }));
+vi.mock('../src/components/FileViewer.js', () => ({ FileViewer: () => <div>File</div> }));
+vi.mock('../src/components/SplitPane.js', () => ({
+  SplitPane: ({ left, right }: { left: React.ReactNode; right: React.ReactNode }) => (
+    <div>
+      <div data-testid="split-left">{left}</div>
+      <div data-testid="split-right">{right}</div>
+    </div>
+  ),
+}));
+vi.mock('../src/components/TabBar.js', () => ({
+  TabBar: ({ tabs, onSelectTab }: { tabs: Array<{ id: string; label: string }>; onSelectTab: (id: string) => void }) => (
+    <div>
+      {tabs.map(tab => (
+        <button key={tab.id} type="button" data-testid={`tab-${tab.id}`} onClick={() => onSelectTab(tab.id)}>{tab.label}</button>
+      ))}
+    </div>
+  ),
+}));
+
+const { App } = await import('../src/components/App.js');
+
+const ARCHITECT = '/ws/terminal/arch-1';
+const CLAUDE_BUILDER = '/ws/terminal/term-b1';
+const CODEX_BUILDER = '/ws/terminal/term-b2';
+const SHELL = '/ws/terminal/term-u1';
+const ALL = [ARCHITECT, CLAUDE_BUILDER, CODEX_BUILDER, SHELL];
+
+function propsOf(wsPath: string): TerminalProps {
+  const props = hoisted.latest.get(wsPath) as TerminalProps | undefined;
+  if (props === undefined) throw new Error(`no terminal for ${wsPath}`);
+  return props;
+}
+
+/** The props given a value, by name: what the Terminal is actually given. */
+function given(props: TerminalProps): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(props).filter(([, value]) => value !== undefined));
+}
+
+/**
+ * Each terminal's props compared with the shell tab's, which App gives a bare Terminal as it always has.
+ * `before`: props App gave this terminal before as well (the architect's collapse buttons, Spec 761);
+ * `added`: props it gains now.
+ */
+function expectSamePropsAsBare(wsPath: string, { before = [], added = [] }: { before?: string[]; added?: string[] } = {}): void {
+  const bare = given(propsOf(SHELL));
+  const props = given(propsOf(wsPath));
+  expect(Object.keys(props).sort()).toEqual([...Object.keys(bare), ...before, ...added].sort());
+  expect(props.onFileOpen).toBe(bare.onFileOpen);
+  expect(props.onPermanentClose).toBe(bare.onPermanentClose);
+  expect(props.wsPath).toBe(wsPath);
+}
+
+function expectNoView(): void {
+  expect(document.querySelector('.cv-view, .agent-pane-view, .agent-pane-terminal-covered, [inert]')).toBeNull();
+}
+
+async function openEveryTab(): Promise<void> {
+  render(<App />);
+  for (const tab of ['B1', 'B2', 'U1']) fireEvent.click(screen.getByTestId(`tab-${tab}`));
+  await waitFor(() => {
+    for (const path of ALL) expect(screen.getByTestId(`terminal-${path}`)).toBeTruthy();
+  });
+}
+
+beforeEach(() => {
+  stateStore.set(dashboardState(false));
+  settingStore.set('off');
+  hoisted.mounts.clear();
+  hoisted.latest.clear();
+  window.localStorage.clear();
+});
+
+afterEach(cleanup);
+
+describe('off means today for the agent terminals', () => {
+  it('with the setting off: each terminal mounts once, also when the harness arrives later, with the bare props, and no view anywhere', async () => {
+    await openEveryTab();
+    // Tower's identification arrives in a later state.
+    act(() => stateStore.set(dashboardState(true)));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Conversation view', hidden: true })).toHaveLength(2));
+
+    for (const path of ALL) expect(hoisted.mounts.get(path), path).toBe(1);
+    expectSamePropsAsBare(CODEX_BUILDER);
+    // A Claude Code tab carries the control (R2.4, with the setting off as well): the one addition.
+    expectSamePropsAsBare(ARCHITECT, { before: ['toolbarExtra'], added: ['conversationControl'] });
+    expectSamePropsAsBare(CLAUDE_BUILDER, { added: ['conversationControl'] });
+    expectNoView();
+    expect(hoisted.viewLoads.count).toBe(0);
+  });
+
+  it('with the setting on: a non-Claude tab\'s terminal is untouched while the Claude Code tabs get the view', async () => {
+    stateStore.set(dashboardState(true));
+    await openEveryTab();
+    act(() => settingStore.set('on'));
+    await waitFor(() => expect(screen.getByTestId('view-term-b1')).toBeTruthy());
+    expect(screen.getByTestId('view-arch-1')).toBeTruthy();
+
+    for (const path of ALL) expect(hoisted.mounts.get(path), path).toBe(1);
+    expectSamePropsAsBare(CODEX_BUILDER);
+    const codexPane = screen.getByTestId(`terminal-${CODEX_BUILDER}`).closest('.agent-pane')!;
+    expect(codexPane.querySelector('.cv-view, .agent-pane-view, .agent-pane-terminal-covered, [inert]')).toBeNull();
+    expect(codexPane.querySelector('button')).toBeNull();
+    const shellPane = screen.getByTestId(`terminal-${SHELL}`).closest('.terminal-tab-pane')!;
+    expect(shellPane.querySelector('.agent-pane, .cv-view')).toBeNull();
+
+    // And off again: every Claude Code terminal is as it was, still the first mount.
+    act(() => settingStore.set('off'));
+    await waitFor(() => expectNoView());
+    for (const path of ALL) expect(hoisted.mounts.get(path), path).toBe(1);
+  });
+});

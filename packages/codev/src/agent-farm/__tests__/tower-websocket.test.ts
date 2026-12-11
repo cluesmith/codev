@@ -298,6 +298,24 @@ describe('tower-websocket', () => {
       expect(session.resize).toHaveBeenCalledWith(120, 40);
     });
 
+    // Spec 2136: a dashboard terminal the conversation view covered sends its size once when shown,
+    // flagged; Tower applies it only if it differs. An unflagged resize is applied as before.
+    it('applies a resize flagged onlyIfChanged only when it differs from the terminal\'s size', async () => {
+      const ws = makeWs();
+      const session = { ...makeSession(), info: { cols: 120, rows: 40 } };
+      await handleTerminalWebSocket(ws, session, makeReq());
+
+      ws.emit('message', encodeControlFrame({ type: 'resize', payload: { cols: 120, rows: 40, onlyIfChanged: true } }));
+      expect(session.resize).not.toHaveBeenCalled();
+
+      ws.emit('message', encodeControlFrame({ type: 'resize', payload: { cols: 120, rows: 40 } }));
+      expect(session.resize).toHaveBeenCalledTimes(1);
+
+      ws.emit('message', encodeControlFrame({ type: 'resize', payload: { cols: 48, rows: 51, onlyIfChanged: true } }));
+      expect(session.resize).toHaveBeenCalledTimes(2);
+      expect(session.resize).toHaveBeenLastCalledWith(48, 51);
+    });
+
     it('handles ping control frames with pong', async () => {
       const ws = makeWs();
       const session = makeSession();

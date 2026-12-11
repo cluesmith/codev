@@ -8,25 +8,26 @@
  * threshold and the defect that verdict means.
  */
 import { describe, it, expect } from 'vitest';
+import { NO_INPUT_BOX_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 import { formatLivenessWarning } from '../servers/mailbox-wiring.js';
 
 const base = { workspacePath: '/ws/codev', toAgent: 'main', streak: 10 };
 
 describe('formatLivenessWarning (#2015)', () => {
-  it('a recognized app with no composer on screen is a drifted profile, not an unrecognized app', () => {
-    const w = formatLivenessWarning({ ...base, reason: 'busy', detail: 'no-composer-marker' });
-    expect(w.log).toContain('held busy:no-composer-marker for 10 consecutive checks');
-    expect(w.log).toContain('recognized app, but its composer was not found on screen');
-    expect(w.log).toContain('drifted');
+  // Issue #2214: both used to be called a drifted profile, which is only one thing such a screen may
+  // be, so they carry the words every other surface gives this hold.
+  it.each(['no-composer-marker', 'no-region-end'])('a recognized app with no input box found (%s) is named as that, not as an unrecognized app', (detail) => {
+    const w = formatLivenessWarning({ ...base, reason: 'busy', detail, noInputBox: true });
+    expect(w.log).toContain(`held busy:${detail} for 10 consecutive checks: ${NO_INPUT_BOX_WORDS}`);
     expect(`${w.log} ${w.title} ${w.body}`).not.toMatch(/no-profile|unrecognized/);
-    expect(w.title).toBe('Message delivery blocked (composer not found)');
+    expect(w.title).toBe('Messages held: no input box found');
   });
 
-  it('a composer with no lower bound says so', () => {
-    const w = formatLivenessWarning({ ...base, reason: 'busy', detail: 'no-region-end' });
-    expect(w.log).toContain('held busy:no-region-end');
-    expect(w.log).toContain('its composer has no rule or status line beneath it');
-    expect(w.log).not.toMatch(/no-profile|unrecognized/);
+  it('a run only partly on a screen with no input box claims no "for a while" (Issue #2214)', () => {
+    const w = formatLivenessWarning({ ...base, reason: 'busy', detail: 'no-composer-marker' });
+    expect(w.log).toContain("Tower could not verify its screen on 10 consecutive checks, the last busy:no-composer-marker; 'afx inbox' lists its messages");
+    expect(w.title).toBe('Messages held: screen not verified');
+    expect(`${w.log} ${w.title} ${w.body}`).not.toMatch(/no input box|for a while|unrecognized/);
   });
 
   it('an unmatched app keeps the unrecognized-app warning', () => {

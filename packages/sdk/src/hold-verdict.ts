@@ -249,6 +249,40 @@ export function isUnverifiedScreen(detail: string | null | undefined): boolean {
 export const REDRAW_REMEDY = "open the agent's terminal once (in the Tower dashboard or VS Code) so it redraws its screen";
 
 /**
+ * Issue #2214: a hold on a screen the gate could not verify ({@link isUnverifiedScreen}) that has
+ * lasted the liveness threshold, worded once for every surface that shows it, beside its reason.
+ *
+ * Tower knows one thing about such a screen: it found no input box on it. It cannot tell an open
+ * panel or picker (which has none) from an app whose look has changed, or one that exited to a
+ * shell, so the words claim only that, and send a person to look. Tower sends the app no key.
+ */
+export const NO_INPUT_BOX_WORDS =
+  'Tower has found no input box in its terminal for a while. Look at that terminal: if a panel or dialog is open ' +
+  "in the app, Esc usually closes it (a person's key: Tower sends none) and delivery resumes by itself; if the app " +
+  `shows its normal input box, Tower is not reading it, most likely because its look has changed: ${REDRAW_REMEDY}`;
+
+/**
+ * Issue #2214: the screen id a served `needs-input` carries for an agent held this way, as a
+ * recognised screen's id is carried, so a reader on another Tower words it too
+ * ({@link noInputBoxScreenWords}). Not a recognised screen: Tower refuses no key for it.
+ */
+export const NO_INPUT_BOX_SCREEN = 'no-input-box';
+
+/** The short name of that hold, where a surface names a wait in a few words. It claims no dialog. */
+export const NO_INPUT_BOX_LABEL = 'No input box found';
+
+/**
+ * The one line a served `needs-input` carries for it (`NeedsInputDetail.summary`, at most 200
+ * characters). A surface with room for {@link NO_INPUT_BOX_WORDS} words the screen id instead.
+ */
+export const NO_INPUT_BOX_SUMMARY = 'no input box found in its terminal for a while; look there, and press Esc if a panel is open';
+
+/** {@link NO_INPUT_BOX_WORDS} for {@link NO_INPUT_BOX_SCREEN}, else null. */
+export function noInputBoxScreenWords(screen: string | null | undefined): string | null {
+  return screen === NO_INPUT_BOX_SCREEN ? NO_INPUT_BOX_WORDS : null;
+}
+
+/**
  * What a `no-live-pty` hold waits for (Issue #2182), worded once for `afx send` and `afx inbox`.
  * The recipient has no running session: the message is kept, not stuck, nothing at a terminal
  * delivers it, and it goes once the agent runs again.

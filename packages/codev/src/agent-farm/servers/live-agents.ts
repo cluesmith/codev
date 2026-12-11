@@ -11,10 +11,12 @@
 
 import type { ArchitectState, OverviewBuilder } from '@cluesmith/codev-types';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
-import type { RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
+import { NO_INPUT_BOX_SCREEN } from '@cluesmith/codev-sdk/hold-verdict';
 import { serveAgentState } from './agent-state/serve.js';
 import { architectLaunchFields } from './architect-launch.js';
-import { peekRecognisedScreen, withRecognisedScreen } from './recognised-screen.js';
+import { peekRecognisedScreen, withRecognisedScreen, type ServedScreen } from './recognised-screen.js';
+import { noInputBoxFor } from './mailbox-wiring.js';
+import type { PtySession } from '../../terminal/pty-session.js';
 import { isSessionPersistent } from './tower-terminals.js';
 import type { WorkspaceTerminals } from './tower-types.js';
 import { normalizeWorkspacePath } from './tower-utils.js';
@@ -71,7 +73,7 @@ export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup
       persistent: isSessionPersistent(terminalId, session),
       agentState: withRecognisedScreen(
         serveAgentState(agentWorkspace, architectName, { blocked: false, blockedSince: null, phase: '' }),
-        peekRecognisedScreen(session, { kind: 'architect', scope: agentWorkspace }),
+        servedScreen(session, agentWorkspace, architectName, 'architect'),
         session.lastDataAt,
       ),
       lastDataAt,
@@ -84,6 +86,20 @@ export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup
     architects.unshift(mainEntry);
   }
   return architects;
+}
+
+/**
+ * The screen an agent is served as waiting at: a screen only a person answers (Issue #2146), else
+ * (Issue #2214) one Tower has found no input box on for a while, holding its mail (`noInputBoxFor`).
+ */
+function servedScreen(
+  session: PtySession,
+  workspace: string,
+  agent: string,
+  kind: 'architect' | 'builder',
+): ServedScreen | null {
+  return peekRecognisedScreen(session, { kind, scope: workspace })
+    ?? (noInputBoxFor(workspace, agent, session) ? NO_INPUT_BOX_SCREEN : null);
 }
 
 /** What `applyLiveAgentFacts` found beside the facts it wrote onto the builders. */
@@ -126,7 +142,7 @@ export function applyLiveAgentFacts(
 ): LiveAgentFacts {
   const agentWorkspace = normalizeWorkspacePath(workspaceRoot);
   const builderTabIds = new Map<string, string>();
-  const screens = new Map<string, { screen: RecognisedScreenDetail; drawnAt: number }>();
+  const screens = new Map<string, { screen: ServedScreen; drawnAt: number }>();
   for (const [builderId, terminalId] of entry.builders) {
     const ptySession = manager.getSession(terminalId);
     if (!ptySession) { continue; }
@@ -134,7 +150,7 @@ export function applyLiveAgentFacts(
     if (!builder) { continue; }
     builder.lastDataAt = new Date(ptySession.lastDataAt).toISOString();
     builderTabIds.set(builder.roleId!, builderId);
-    const screen = peekRecognisedScreen(ptySession, { kind: 'builder', scope: agentWorkspace });
+    const screen = servedScreen(ptySession, agentWorkspace, builderId, 'builder');
     if (screen !== null) screens.set(builder.roleId!, { screen, drawnAt: ptySession.lastDataAt });
   }
 

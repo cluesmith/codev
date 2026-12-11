@@ -138,10 +138,10 @@ import {
 } from '../utils/message-format.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeMessageToSession, writeEscapeToSession, writeStrategyForApp } from './message-write.js';
-import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, withHeldFacts } from './mailbox-wiring.js';
+import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, noInputBoxFor, withHeldFacts } from './mailbox-wiring.js';
 import { keysRefusedMessage, lockedScreen, submitUnlessRecognisedScreen } from './recognised-screen.js';
 import { warnIfMailWillBeHeld } from './agent-profile.js';
-import { deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
+import { agentKey, deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
 import { deliverCronMail, CRON_SENDER, type CronDeliveryResult } from './cron-delivery.js';
 import {
   enqueue as enqueueMailbox,
@@ -158,7 +158,7 @@ import {
   type MailScope,
 } from '../db/mailbox.js';
 import type { DbMailbox, MailboxReason } from '../db/types.js';
-import { formatVerdict, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
+import { formatVerdict, isUnverifiedScreen, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 // Spec 1273 per-terminal submission lock. Originally the anti-fusion lock for the two
 // explicit human-bypass paths (escape + interrupt); since Issue #1365 the gated mailbox
 // delivery path takes it too, so it now serializes the whole write edge of a terminal.
@@ -186,6 +186,9 @@ import {
 } from './tower-instances.js';
 import { OverviewCache } from './overview.js';
 import { handleAgentLifecycle } from './agent-state/route.js';
+import { handleConversationViewSetting } from './conversation/setting.js';
+import { EVENT_STREAM_HEADERS } from './event-stream-headers.js';
+import { handleConversationPage, handleConversationStream, harnessOfTerminal } from './conversation/tower.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
 import { architectsNotStarted } from './architects-not-started.js';
@@ -397,6 +400,14 @@ const ROUTES: Record<string, RouteEntry> = {
     store: agentStateStore,
     resolve: identity => resolveAgentIdentity(identity),
   }),
+  // Spec 2136: the owner's conversation view setting, one value for the whole Tower; also served
+  // under every workspace's base (handleWorkspaceRoutes).
+  'GET /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
+  'PUT /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
+  // Other methods answer 405 here as under a workspace's base, rather than falling through to 404.
+  'POST /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
+  'PATCH /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
+  'DELETE /api/conversation-view/setting': (req, res, _url, ctx) => handleConversationViewSetting(req, res, ctx),
   'GET /api/browse':      (_req, res, url) => handleBrowse(res, url),
   'POST /api/create':     (req, res, _url, ctx) => handleCreateWorkspace(req, res, ctx),
   'POST /api/launch':     (req, res) => handleLaunchInstance(req, res),
@@ -863,7 +874,7 @@ async function computeFleetHealthFields(
     // The same fleet figure machine status reports (Spec 2041), from one shared definition.
     const { shellperPids: inScopePids, fleetRssKb } = fleetMemory(
       census,
-      (cmdline) => isTowerShellper(cmdline, shellperManager.socketDir),
+      (entry) => isTowerShellper(entry, shellperManager.socketDir),
       new Map(),
     );
 
@@ -2306,11 +2317,7 @@ function handleSSEEvents(
     return;
   }
 
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
-    Connection: 'keep-alive',
-  });
+  res.writeHead(200, { ...EVENT_STREAM_HEADERS });
 
   // Bugfix #1124: send retry directive to space out browser reconnections.
   // Without this, browsers default to ~3s which amplifies churn.
@@ -3537,6 +3544,8 @@ async function handleSend(
     mailboxId: row.id,
     bodyLength,
     ...recipientNoteFor(result.workspacePath),
+    // Issue #2214: no input box on the recipient's screen for a while, beside the verdict that says so.
+    ...(stored ? noInputBoxOf(stored) : {}),
   });
 }
 
@@ -3597,6 +3606,17 @@ export function handleInboxList(res: http.ServerResponse, url: URL, workspaceOve
       ? normalizeWorkspacePath(rawWorkspace)
       : (scoped ? '' : undefined);
   const rows = listHeldMailbox(getGlobalDb(), workspace);
+  // Issue #2214: whether each recipient's screen has shown no input box for a while, read once per agent.
+  const screens = new Map<string, boolean>();
+  const noInputBoxOnce = (scope: MailScope, toAgent: string): boolean => {
+    const key = agentKey(scope, toAgent);
+    let missing = screens.get(key);
+    if (missing === undefined) {
+      missing = noInputBoxFor(scope, toAgent);
+      screens.set(key, missing);
+    }
+    return missing;
+  };
   // Annotated, not inferred: `HeldMessage` is the shared contract this route owes its
   // clients, so a projection that drifts from it (a dropped field, or a `body` slipping in)
   // fails the server build rather than only surprising the dashboard at runtime.
@@ -3618,9 +3638,20 @@ export function handleInboxList(res: http.ServerResponse, url: URL, workspaceOve
     notBefore: r.not_before,
     // Spec 1967: mail from another Tower names its sender as its header does.
     ...remoteSenderOf(r),
+    ...noInputBoxOf(r, noInputBoxOnce),
   }));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(projected));
+}
+
+/**
+ * Issue #2214: `{ noInputBox: true }` for a held row whose recipient's screen has shown no input box
+ * for a while (`noInputBoxFor`), else nothing: added only beside a verdict that says so
+ * (`no-composer-marker`, `no-region-end`), and never for a row that has left `held`.
+ */
+function noInputBoxOf(row: DbMailbox, noInputBox: (scope: MailScope, toAgent: string) => boolean = noInputBoxFor): { noInputBox?: true } {
+  if (row.status !== 'held' || reportedMailboxReason(row) !== 'busy' || !isUnverifiedScreen(reportedMailboxDetail(row))) return {};
+  return noInputBox(row.workspace_path, row.to_agent) ? { noInputBox: true } : {};
 }
 
 /**
@@ -3849,6 +3880,7 @@ function handleInboxShow(
     // Spec 1967: for mail from another Tower, its sender's full address and its owner, and when a human released it.
     ...remoteSenderOf(row),
     releasedAt: row.released_at,
+    ...noInputBoxOf(row),
   });
 }
 
@@ -4158,6 +4190,27 @@ async function handleWorkspaceRoutes(
   // Phase 4 (Spec 0090): Handle workspace APIs directly instead of proxying to dashboard-server
   if (isApiCall) {
     const apiPath = subPath.replace(/^api\/?/, '');
+
+    // Spec 2136: the conversation view setting, Tower-wide (the same value as at the root).
+    if (apiPath === 'conversation-view/setting') {
+      return handleConversationViewSetting(req, res, ctx);
+    }
+
+    // Spec 2136 (R13.1, R13.2): an agent's conversation, by its terminal id under this workspace.
+    const conversationMatch = apiPath.match(/^conversation\/([^/]+)\/(stream|entries)$/);
+    if (conversationMatch) {
+      let terminalId: string;
+      try {
+        terminalId = decodeURIComponent(conversationMatch[1]);
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'INVALID_TERMINAL_ID' }));
+        return;
+      }
+      return conversationMatch[2] === 'stream'
+        ? handleConversationStream(req, res, ctx.log, workspacePath, terminalId, url)
+        : handleConversationPage(req, res, ctx.log, workspacePath, terminalId, url);
+    }
 
     // GET /api/state - Return workspace state (architect, builders, shells)
     if (req.method === 'GET' && (apiPath === 'state' || apiPath === '')) {
@@ -4512,6 +4565,17 @@ async function handleWorkspaceState(
         spawnedByArchitect: spawnedByMap.get(builderId) ?? null,
       });
     }
+  }
+
+  // Spec 2136 (R2.1, R2.4): each agent's harness, so the dashboard offers the view, and with the
+  // setting off "Turn on", only on Claude Code tabs. Served whether the setting is on or off (the
+  // architect's ruling of 2026-12-09, 12:21 UTC, over plan point 3); remembered per terminal, so a
+  // poll costs a lookup, not a read.
+  for (const architect of state.architects) {
+    if (architect.terminalId !== undefined) architect.harness = harnessOfTerminal(workspacePath, architect.terminalId, ctx.log);
+  }
+  for (const builder of state.builders) {
+    if (builder.terminalId !== undefined) builder.harness = harnessOfTerminal(workspacePath, builder.terminalId, ctx.log);
   }
 
   // Add file tabs (Spec 0092 - served through Tower, no separate ports)

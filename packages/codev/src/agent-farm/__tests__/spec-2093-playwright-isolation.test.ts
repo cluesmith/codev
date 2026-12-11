@@ -53,6 +53,7 @@ describe('Spec 2093 — every browser-suite Tower reads usage from a fixture hom
   it('finds the configs', () => {
     expect(configs).toEqual([
       'playwright.config.ts',
+      'playwright.conversation.config.ts',
       'playwright.decisions.config.ts',
       'playwright.machine-manager.config.ts',
       'playwright.peers.config.ts',

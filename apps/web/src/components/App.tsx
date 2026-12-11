@@ -18,6 +18,9 @@ import { FileViewer } from './FileViewer.js';
 import { AnalyticsView } from './AnalyticsView.js';
 import { TeamView } from './TeamView.js';
 import { DecisionsView } from './DecisionsView.js';
+import { AgentPane } from './AgentPane.js';
+import { useConversationSetting } from '../conversation/useConversationSetting.js';
+import type { PaneId } from '../conversation/streams.js';
 
 
 /** Spec 443: Build the overview title string with optional hostname. */
@@ -55,6 +58,8 @@ export function App() {
   // counts of mail from and for other Towers, from the same overview.
   const { data: overview } = useOverview();
   const { tabs, activeTab, activeTabId, selectTab, decisionsFocusItem, consumeDecisionsFocusItem } = useTabs(state);
+  // Spec 2136 (R2.3, R2.7): the conversation view's setting, read once per page load and kept current.
+  const conversationSetting = useConversationSetting();
   const isMobile = useMediaQuery(`(max-width: ${MOBILE_BREAKPOINT}px)`);
   const [collapsedPane, setCollapsedPane] = useState<'left' | 'right' | null>(null);
   // Spec 761: desktop left-pane architect selection is independent of the
@@ -158,6 +163,43 @@ export function App() {
     return <FileViewer tabId={tab.annotationId} initialLine={pendingLine ?? tab.initialLine} />;
   };
 
+  // Spec 2136: an architect's or builder's tab renders through AgentPane (its terminal, and the
+  // conversation view for a Claude Code agent); any other tab is a bare Terminal.
+  const renderAgentOrTerminal = useCallback((
+    tab: Tab,
+    wsPath: string,
+    pane: PaneId,
+    active: boolean,
+    toolbarExtra?: ReactNode,
+  ) => {
+    if ((tab.type === 'architect' || tab.type === 'builder') && tab.terminalId) {
+      return (
+        <AgentPane
+          tabId={tab.id}
+          terminalId={tab.terminalId}
+          harness={tab.harness}
+          pane={pane}
+          active={active}
+          setting={conversationSetting}
+          wsPath={wsPath}
+          onFileOpen={handleFileOpen}
+          persistent={tab.persistent}
+          toolbarExtra={toolbarExtra}
+          onPermanentClose={refresh}
+        />
+      );
+    }
+    return (
+      <Terminal
+        wsPath={wsPath}
+        onFileOpen={handleFileOpen}
+        persistent={tab.persistent}
+        toolbarExtra={toolbarExtra}
+        onPermanentClose={refresh}
+      />
+    );
+  }, [conversationSetting, handleFileOpen, refresh]);
+
   // Bugfix #205: Render persistent terminal tabs (kept mounted, shown/hidden via CSS).
   //
   // Spec 761: this is the extracted helper that drives both panes. The left
@@ -167,9 +209,14 @@ export function App() {
   // global `activeTabId`. `toolbarExtra` is threaded onto the active terminal
   // only — passing it to all would render multiple copies of the collapse
   // buttons.
+  //
+  // Spec 2136: `pane` is the pane its agents stream in, and `paneShown` whether that pane is on
+  // screen (not collapsed).
   const renderPersistentTerminals = useCallback((
     tabsToRender: Tab[],
     activeId: string | null,
+    pane: PaneId,
+    paneShown: boolean,
     toolbarExtra?: ReactNode,
   ) => {
     return tabsToRender.map(tab => {
@@ -179,31 +226,26 @@ export function App() {
         <div
           key={tab.id}
           className="terminal-tab-pane"
+          data-tab-id={tab.id}
           style={{ display: isActive ? undefined : 'none' }}
         >
           {wsPath
-            ? <Terminal
-                wsPath={wsPath}
-                onFileOpen={handleFileOpen}
-                persistent={tab.persistent}
-                toolbarExtra={isActive ? toolbarExtra : undefined}
-                onPermanentClose={refresh}
-              />
+            ? renderAgentOrTerminal(tab, wsPath, pane, isActive && paneShown, isActive ? toolbarExtra : undefined)
             : <div className="no-terminal">No terminal session</div>
           }
         </div>
       );
     });
-  }, [handleFileOpen, refresh]);
+  }, [renderAgentOrTerminal]);
 
-  const renderPersistentContent = (terminalTypes: string[]) => {
+  const renderPersistentContent = (terminalTypes: string[], pane: PaneId, paneShown: boolean) => {
     const persistentTabs = tabs.filter(t =>
       terminalTypes.includes(t.type) && activatedTerminals.has(t.id)
     );
 
     return (
       <>
-        {renderPersistentTerminals(persistentTabs, activeTabId)}
+        {renderPersistentTerminals(persistentTabs, activeTabId, pane, paneShown)}
         <div style={{ display: activeTab?.type === 'work' ? undefined : 'none', height: '100%' }}>
           <WorkView state={state} onRefresh={refresh} onSelectTab={selectTab} />
         </div>
@@ -257,7 +299,7 @@ export function App() {
           onSelectTab={selectTab}
           onRefresh={refresh}
         >
-          {renderPersistentContent(['architect', 'builder', 'shell'])}
+          {renderPersistentContent(['architect', 'builder', 'shell'], 'phone', true)}
         </MobileLayout>
       </div>
     );
@@ -347,13 +389,7 @@ export function App() {
   } else if (architectTabs.length === 1) {
     const wsPath = getTerminalWsPath(architectTab!);
     leftPane = wsPath
-      ? <Terminal
-          wsPath={wsPath}
-          onFileOpen={handleFileOpen}
-          persistent={architectTab!.persistent}
-          toolbarExtra={architectToolbarExtra}
-          onPermanentClose={refresh}
-        />
+      ? renderAgentOrTerminal(architectTab!, wsPath, 'left', collapsedPane !== 'left', architectToolbarExtra)
       : <div className="no-architect">No architect terminal</div>;
   } else {
     // Resolve which architect is active on the left pane. Prefer the
@@ -384,7 +420,7 @@ export function App() {
           }}
         />
         <div className="architect-pane-body">
-          {renderPersistentTerminals(architectTabs, activeArchitectTabId, architectToolbarExtra)}
+          {renderPersistentTerminals(architectTabs, activeArchitectTabId, 'left', collapsedPane !== 'left', architectToolbarExtra)}
         </div>
       </div>
     );
@@ -423,7 +459,7 @@ export function App() {
                 onRefresh={refresh}
               />
               <div className="tab-content" role="tabpanel">
-                {renderPersistentContent(['builder', 'shell'])}
+                {renderPersistentContent(['builder', 'shell'], 'right', collapsedPane !== 'right')}
               </div>
             </div>
           }

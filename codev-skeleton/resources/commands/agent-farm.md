@@ -958,7 +958,7 @@ filled one by one from Tower's own records:
 | Command | What it reads | Capability on the other Tower |
 |---|---|---|
 | `afx machine --tower <tower>` | The machine report's figures: Codev version, load and CPUs, memory and RSS by workspace, volumes, each workspace with its architects and builders (never shells), harnesses installed and signed in, the Machine Manager's state | `read` |
-| `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, progress, the gate it waits at and since when, its spawner, its PR number). The builders waiting at a gate are listed first, under "Waiting at a gate". Next, under "Needs a person", come the agents at `needs-input`, with what each waits on: a recognised dialog's words, or its kind. These words are written by the reader from identifiers. No screen text crosses, and `--json` adds them as `needsInput.words` | `read` |
+| `afx machine agents` | Each workspace's architects (name, state) and builders (id, issue, protocol, phase, progress, the gate it waits at and since when, its spawner, its PR number). The builders waiting at a gate are listed first, under "Waiting at a gate". Next, under "Needs a person", come the agents at `needs-input`, with what each waits on: a recognised dialog's words, that Tower finds no input box in its terminal, or its kind. These words are written by the reader from identifiers. No screen text crosses, and `--json` adds them as `needsInput.words` | `read` |
 | `afx machine decisions` | Each workspace's open decisions: id, question, the owner's word (empty while waiting) and when it was asked | `read-decisions` |
 
 Never read, by any of them: terminal contents, transcripts, message bodies, file contents other
@@ -1341,7 +1341,11 @@ Sends text to a builder's terminal. Useful for:
     empty but its rendered region moved a moment ago — a turn-end redraw, a rotating
     placeholder, a resize; also self-clearing, about a quarter second after it stops moving), or
     `busy:no-region-end` / `busy:no-composer-marker` (the classifier could not verify the
-    composer at all — the one hold class that does NOT clear on its own);
+    composer at all — the one hold class that does NOT clear on its own). When one lasts, every
+    place that shows the hold says that Tower has found no input box in that terminal for a while,
+    and to look at it. It may be a panel or dialog open in the app (a task list, a model picker, a
+    help overlay): Esc usually closes it, and delivery resumes by itself. It may also be an app
+    whose look has changed, or one that has exited. Tower cannot tell these apart, and sends no key;
   - `no-profile` — the target app has no render-gate classifier profile (only `claude`, `codex`, and `agy` are modeled),
     or Tower cannot tell which app it is: an agent started through a wrapper script is identified by the
     harness its config names (`shell.architectHarness`, `shell.builderHarness`, `shell.machineManagerHarness`).
