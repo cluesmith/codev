@@ -50,3 +50,21 @@ of process ids 1000-1007 exist. Never run that file by itself, and exclude it fr
 start myself: `--exclude='**/tower-terminals.test.ts'`. Porch's own check is the exception. In CI, a
 Unit Tests job that dies there with "Worker exited unexpectedly" and no failing test may be re-run
 once, named in the PR. Not ours to fix in this PR.
+
+## 2026-12-11 · plan approved (main-230); the build begins
+
+The owner approved with no comment. Settled: removing a workspace removes its threads; the three
+additions; database step 30 (main is at 29, at 34fdb6da4). No route for a phone: screenshots only.
+
+Standing rules from the architect for the build:
+
+- No per-step code review (the trial); the PR rounds carry it. Stop at the `pr` gate.
+- Screenshots at 390 x 844 after steps 2 and 5, as files in this folder, paths to the architect; only
+  the pages: no machine path, load or name.
+- Until their fixes merge, never run `tower-terminals.test.ts` or
+  `bugfix-1901-tower-start-unresponsive.test.ts` by themselves, and exclude both from any unit run I
+  start (issue #2221, PR #2222).
+- A Tower e2e setup failure with a 401 or a refused connection (issue #2219, PR #2223) may be re-run
+  once, named in the PR.
+- Before the PR: dispatch `dashboard-e2e.yml` and the Windows workflow on this branch.
+- Hold heavy runs while the one-minute load is above 30. Choose nothing in a limit or account dialog.

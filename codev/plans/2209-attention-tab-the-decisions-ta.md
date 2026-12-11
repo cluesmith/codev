@@ -40,19 +40,12 @@ write path for rulings do not learn about threads.
 }
 ```
 
-## One question for the gate
+## Settled at the gate
 
-**Should removing a workspace also remove its questions and answers?** The spec says nothing removes
-them, so this plan does not. But `afx workspace remove` deletes Tower's other records of a workspace,
-and a new one made at the same path starts again at `main-1`: its first item would then show the old
-one's questions.
-
-| Answer | What happens | Cost |
-|---|---|---|
-| **Yes (recommended)** | Removing a workspace removes its threads too | One line and one test in step 1; the old threads are gone, as its other records are |
-| No | Threads stay, as the spec says | A workspace remade at the same path shows old questions on new items that share an id |
-
-With no answer, I build what the spec says.
+**Removing a workspace also removes its questions and answers** (main-230, 2026-12-11): the
+architect put this to the owner as the default, and the owner approved without overruling it. It
+replaces the spec's "nothing removes them" for this one case. Without it, a workspace remade at the
+same path, whose ids start again at `main-1`, would show the old one's questions.
 
 ## Three small additions to the spec
 
@@ -94,6 +87,7 @@ then the routes, the message and the commands.
 | `db/attention-thread.ts` (new) | Every read and write of that table |
 | `db/canonicalize-workspace-paths.ts` | The table joins those whose workspace path is respelled on Windows |
 | `db/mailbox.ts` | The comment on who may call `enqueue` inside a transaction |
+| `servers/workspace-removal.ts`, `lib/workspace-removal-contract.ts` | Removing a workspace removes its threads |
 | `servers/decisions/thread.ts` (new) | Who a question goes to; the message; laying threads over a document |
 | `servers/decisions/routes.ts` | Ask, answer and thread handlers; the overlay on every document returned |
 | `servers/decisions/parse.ts` | A pasted question's time, converted as a heading's time is |
@@ -109,9 +103,8 @@ then the routes, the message and the commands.
 - **The table**, `attention_thread`: workspace, item id, question number, question or answer, who it
   is to or from, the text, when, the request id, and the inbox message's id. Unique: a request id in a
   workspace; a question's number on an item; and an answer's question, architect and text together.
-- **The database step takes the next number on `main`.** An existing test requires the numbers to run
-  from 1 without a gap, so I use the next free number while building (29 until agent profiles merges,
-  then 30) and correct it at the last merge of `main`.
+- **The database step is number 30**: `main` is at 29. An existing test requires the numbers to run
+  from 1 without a gap, so I check again at the last merge of `main`.
 - **Ask**, in order: read the request; answer a repeated request id; find the item under `## Open`
   and refuse what the spec refuses; pick the architect. Then one transaction saves the question and
   its inbox message. Tower replies with the document at once, and delivers the message after, as it
@@ -150,7 +143,7 @@ then the routes, the message and the commands.
 | `decisions-parse.test.ts` | Pasted questions' times |
 | `tower-routes.test.ts`, `decisions-notice.test.ts` | Each route; a stopped workspace; a message held while its architect is away; the new header |
 | `spec-2209-migration.test.ts` (new), `peer-storage-migration.test.ts`, `issue-2126-migration-v25.test.ts` | The database step, on an old and a new database; the two existing files pin the list of steps |
-| `spec-1658-workspace-path-canonical.test.ts` | Windows paths |
+| `spec-1658-workspace-path-canonical.test.ts`, `spec-2041-purge-route.test.ts` | Windows paths; removing a workspace removes its threads and no other's |
 | `machine-decisions.test.ts`, `peer-reads.test.ts` | The Tower page gets threads; another Tower does not |
 | `packages/sdk/src/__tests__/tower-client.decisions.test.ts` | The three calls |
 | `attention-cli.test.ts` (new) | Who may answer from which terminal; `show` for an open and a closed item |
@@ -433,9 +426,10 @@ takes its words. `spec-2209-names.test.ts` reads these documents too.
 
 ## Review and verify, after step 6
 
-- **CI** runs the unit tests and both browser suites as it stands; no workflow changes.
+- **CI** runs the unit tests and both browser suites as it stands; no workflow changes. Before the
+  PR, I dispatch the browser workflow (`dashboard-e2e.yml`) on the branch.
 - **Windows.** The change respells workspace paths in the database and adds commands, so I dispatch the
-  Windows workflow on the branch and link it in the PR.
+  Windows workflow on the branch before the PR, and link it there.
 - **Size.** The Tower page's script, before and after, in the PR.
 - **Verify.** I install nothing on the live Tower. On a scratch Tower at the PR's head I run the owner's
   whole path, with two stand-in architects and then with the hub stopped.
