@@ -1,0 +1,82 @@
+id: '2209'
+title: attention-tab-the-decisions-ta
+protocol: spir
+phase: verified
+plan_phases:
+  - id: threads_tower
+    title: Questions and answers, in Tower
+    status: complete
+  - id: threads_pages
+    title: Questions and answers, on the pages
+    status: complete
+  - id: kinds
+    title: Four kinds
+    status: complete
+  - id: groups_counts
+    title: Groups and one count
+    status: complete
+  - id: rename
+    title: The rename
+    status: complete
+  - id: instructions
+    title: The instructions, in both trees
+    status: complete
+current_plan_phase: null
+gates:
+  spec-approval:
+    status: approved
+    requested_at: '2026-12-11T10:57:16.797Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-11T11:36:47.712Z'
+  plan-approval:
+    status: approved
+    requested_at: '2026-12-11T11:50:16.596Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-11T15:08:35.414Z'
+  pr:
+    status: approved
+    requested_at: '2026-12-11T20:00:39.506Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2233
+    approved_at: '2026-12-11T22:03:37.410Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-10T22:40:07.897Z'
+updated_at: '2026-12-11T22:15:51.100Z'
+context_refreshes:
+  - boundary: enter:plan
+    at: '2026-12-11T11:36:50.515Z'
+    acknowledged_at: '2026-12-11T11:36:57.634Z'
+  - boundary: enter:implement
+    at: '2026-12-11T15:08:37.903Z'
+    acknowledged_at: '2026-12-11T15:09:48.219Z'
+  - boundary: plan-phase:threads_pages
+    at: '2026-12-11T16:07:00.646Z'
+    acknowledged_at: '2026-12-11T16:09:10.407Z'
+  - boundary: plan-phase:kinds
+    at: '2026-12-11T16:54:19.357Z'
+    acknowledged_at: '2026-12-11T16:55:29.026Z'
+  - boundary: plan-phase:groups_counts
+    at: '2026-12-11T17:14:10.697Z'
+    acknowledged_at: '2026-12-11T17:14:55.396Z'
+  - boundary: plan-phase:rename
+    at: '2026-12-11T17:59:01.165Z'
+    acknowledged_at: '2026-12-11T18:00:00.064Z'
+  - boundary: plan-phase:instructions
+    at: '2026-12-11T19:13:59.298Z'
+    acknowledged_at: '2026-12-11T19:15:03.793Z'
+  - boundary: enter:review
+    at: '2026-12-11T19:44:52.589Z'
+    acknowledged_at: '2026-12-11T19:45:56.706Z'
+pr_history:
+  - phase: review
+    pr_number: 2233
+    branch: builder/spir-2209
+    created_at: '2026-12-11T19:50:45.282Z'
+pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested

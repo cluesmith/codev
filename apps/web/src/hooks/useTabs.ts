@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { launchLabel, type LaunchLabel } from '@cluesmith/codev-sdk/builder-helpers';
 import type { DashboardState, ArchitectState } from '../lib/api.js';
+import type { OverviewAttention } from '@cluesmith/codev-types';
 
 export interface Tab {
   id: string;
@@ -30,6 +31,11 @@ export interface Tab {
    * (`claude`, `codex`, `agy`), or null/absent; the conversation view is offered only for `claude`.
    */
   harness?: string | null;
+  /**
+   * Spec 2209: what waits on the owner there, beside the label; on the Decisions tab alone, and only
+   * when something waits.
+   */
+  count?: number;
 }
 
 /**
@@ -80,15 +86,20 @@ function buildArchitectTabs(state: DashboardState | null): Tab[] {
   });
 }
 
-function buildTabs(state: DashboardState | null, showDecisions: boolean): Tab[] {
+function buildTabs(state: DashboardState | null, showDecisions: boolean, attention: OverviewAttention | null | undefined): Tab[] {
   const tabs: Tab[] = [
     { id: 'work', type: 'work', label: 'Work', closable: false },
   ];
 
-  // Issue #1861: Decisions sits right after Work — pending rulings are the most
-  // time-sensitive thing on the dashboard.
+  // Issue #1861: the Attention tab (Decisions before Spec 2209) sits right after Work — what waits on
+  // the owner is the most time-sensitive thing on the dashboard. Its id stays `decisions`.
   if (showDecisions) {
-    tabs.push({ id: 'decisions', type: 'decisions', label: 'Decisions', closable: false });
+    const tab: Tab = { id: 'decisions', type: 'decisions', label: 'Attention', closable: false };
+    // Spec 2209: the overview's one count, the same number the Tower page and the Cockpit give. None
+    // when nothing waits, when the file cannot be read, and from a Tower that serves no count.
+    const waiting = attention?.waiting ?? 0;
+    if (waiting > 0) tab.count = waiting;
+    tabs.push(tab);
   }
 
   tabs.push({ id: 'analytics', type: 'analytics', label: 'Analytics', closable: false, persistent: true });
@@ -141,7 +152,11 @@ function buildTabs(state: DashboardState | null, showDecisions: boolean): Tab[] 
   return tabs;
 }
 
-export function useTabs(state: DashboardState | null) {
+/**
+ * The dashboard's tabs. `attention` is the overview's (Spec 2209): the Decisions tab's number; absent
+ * before the overview's first answer and from an older Tower.
+ */
+export function useTabs(state: DashboardState | null, attention?: OverviewAttention | null) {
   const [activeTabId, setActiveTabId] = useState<string>('work');
   const knownTabIds = useRef<Set<string> | null>(null);
   const urlTabHandled = useRef(false);
@@ -154,7 +169,7 @@ export function useTabs(state: DashboardState | null) {
   // Spec 2045 (R10): the item a `?tab=decisions&item=<id>` link names, kept after the URL's
   // params are removed until the Decisions view has brought it into view.
   const [decisionsFocusItem, setDecisionsFocusItem] = useState<string | null>(null);
-  const tabs = buildTabs(state, decisionsSeen || state?.decisionsEnabled === true);
+  const tabs = buildTabs(state, decisionsSeen || state?.decisionsEnabled === true, attention);
 
   // Handle URL ?tab= parameter on initial load (for deep linking from tower).
   //

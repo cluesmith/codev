@@ -76,9 +76,9 @@ describe('dashboard targets', () => {
     expect(builderDashboardTarget(WS, { id: 'a-1', tabId: 'builder-a-1', hasTerminal: false })).toEqual(plain);
   });
 
-  it('open the Decisions tab at the item for a Decisions row', () => {
+  it('open the Attention tab at the item for an Attention row', () => {
     const target = decisionDashboardTarget({ workspacePath: WS.path, workspaceName: 'codev', itemId: 'main-96' });
-    expect(target.label).toBe("Open main-96 in codev's Decisions tab");
+    expect(target.label).toBe("Open main-96 in codev's Attention tab");
     for (const [page, prefix] of [[LOCAL, '/'], [CLOUD, '/t/my-tower/']] as const) {
       const url = resolve(target.href, page);
       expect(workspaceOf(url, prefix)).toBe(WS.path);
@@ -87,9 +87,9 @@ describe('dashboard targets', () => {
     }
   });
 
-  it('open the Decisions tab alone for an item with no id', () => {
+  it('open the Attention tab alone for an item with no id', () => {
     const target = decisionDashboardTarget({ workspacePath: WS.path, workspaceName: 'codev', itemId: '' });
-    expect(target.label).toBe("Open codev's Decisions tab");
+    expect(target.label).toBe("Open codev's Attention tab");
     const url = resolve(target.href, LOCAL);
     expect(url.searchParams.get('tab')).toBe('decisions');
     expect(url.searchParams.has('item')).toBe(false);

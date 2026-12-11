@@ -71,6 +71,16 @@ describe('createDecisionsHost with a base', () => {
     expect(JSON.parse(String(call().init.body))).toEqual(request);
   });
 
+  it('posts a question to the workspace\'s ask route, with the given headers (Spec 2209)', async () => {
+    const host = createDecisionsHost(BASE, () => ({ [TOWER_KEY_HEADER]: 'pane-key' }));
+    const request = { id: 'main-1', question: 'Why?', requestId: 'r1' };
+    expect(await host.ask!(request)).toEqual({ kind: 'document', document: DOC });
+    expect(call().url).toBe(`${BASE}api/decisions/ask`);
+    expect(call().init.method).toBe('POST');
+    expect(call().init.headers).toEqual({ 'Content-Type': 'application/json', [TOWER_KEY_HEADER]: 'pane-key' });
+    expect(JSON.parse(String(call().init.body))).toEqual(request);
+  });
+
   it('fetches an image from the workspace, with the given headers and the view\'s signal', async () => {
     fetchMock.mockResolvedValueOnce(new Response(new Uint8Array([0x89, 0x50]), { status: 200, headers: { 'Content-Type': 'image/png' } }));
     const host = createDecisionsHost(BASE, () => ({ [TOWER_KEY_HEADER]: 'pane-key' }));

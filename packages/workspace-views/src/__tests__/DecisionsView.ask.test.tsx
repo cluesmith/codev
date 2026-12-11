@@ -1,0 +1,368 @@
+/**
+ * Spec 2209: asking on an Attention item, and reading the answer there: the question box, each state a
+ * question can be in, a retry's request id, a question kept as a draft is, and the ruling beside it.
+ *
+ * The polling hook is replaced by a stateful fake, as in DecisionsView.ruling.test.tsx, so a test can
+ * push the document a poll would bring.
+ */
+import { useCallback, useState } from 'react';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { render, screen, cleanup, within, fireEvent, act } from '@testing-library/react';
+import type { DecisionItem, DecisionQaEntry, DecisionsAskRequest, DecisionsDocument } from '@cluesmith/codev-types';
+import type { DecisionsState } from '../hooks/useDecisions.js';
+import type { DecisionRulingResult, DecisionsViewHost } from '../host.js';
+
+let initialState: DecisionsState = { status: 'loading' };
+let pushState: (state: DecisionsState) => void = () => { throw new Error('DecisionsView is not rendered'); };
+
+vi.mock('../hooks/useDecisions.js', () => ({
+  useDecisions: () => {
+    const [state, setState] = useState<DecisionsState>(initialState);
+    pushState = setState;
+    const applyDocument = useCallback((document: DecisionsDocument) => setState({ status: 'ready', document }), []);
+    return { state, applyDocument };
+  },
+}));
+
+import { DecisionsView } from '../components/DecisionsView.js';
+import { fakeDecisionsHost } from './fakeHost.js';
+
+const ask = vi.fn<(request: DecisionsAskRequest) => Promise<DecisionRulingResult>>();
+const quiet = fakeDecisionsHost();
+const host: DecisionsViewHost = { ...quiet, ask: request => ask(request) };
+
+const ITEM: DecisionItem = {
+  id: 'web-4',
+  stamp: null,
+  question: 'Keep the page when a session expires?',
+  bodyMarkdown: 'The body.',
+  options: [
+    { word: 'keep', description: 'keep it', recommended: true },
+    { word: 'close', description: 'close it', recommended: false },
+  ],
+  currentRuling: '',
+  qa: [],
+  questionTo: 'web',
+  fingerprint: 'fp-web-4',
+  problems: [],
+  writable: true,
+};
+
+const item = (overrides: Partial<DecisionItem> = {}): DecisionItem => ({ ...ITEM, ...overrides });
+
+function documentOf(...items: DecisionItem[]): DecisionsDocument {
+  return { path: 'codev/state/pending-decisions.md', version: JSON.stringify(items), items, ruledMarkdown: '', problems: [] };
+}
+
+function show(items: DecisionItem[], shownHost: DecisionsViewHost = host) {
+  initialState = { status: 'ready', document: documentOf(...items) };
+  return render(<DecisionsView host={shownHost} isActive />);
+}
+
+function push(...items: DecisionItem[]) {
+  act(() => pushState({ status: 'ready', document: documentOf(...items) }));
+}
+
+const card = () => screen.getByRole('article', { name: ITEM.question });
+const box = (name = 'Ask web') => within(card()).getByRole<HTMLTextAreaElement>('textbox', { name });
+const button = () => within(card()).getByRole<HTMLButtonElement>('button', { name: /^Ask/ });
+const type = (text: string) => fireEvent.change(box(), { target: { value: text } });
+const press = () => act(async () => { fireEvent.click(button()); });
+const thread = () => within(card()).getByRole('list', { name: 'Questions and answers' });
+const entries = () => within(thread()).getAllByRole('listitem').map(entry => entry.textContent);
+
+/** An element's text, with the narrow space some engines put before AM and PM as an ordinary one. */
+const plain = (element: Element) => element.textContent!.replace(/\u202f/g, ' ');
+
+const at = (hhmm: string) => `2026-12-11T${hhmm}:00.000Z`;
+function asked(number: number, markdown: string, overrides: Partial<Extract<DecisionQaEntry, { kind: 'asked' }>> = {}): DecisionQaEntry {
+  return { kind: 'asked', number, markdown, time: '2026-12-11 10:05 UTC', instant: at('10:05'), to: 'web', answered: false, delivery: 'delivered', ...overrides };
+}
+function answer(number: number, markdown: string, instant = at('10:12')): DecisionQaEntry {
+  return { kind: 'answer', name: 'web', number, markdown, time: '2026-12-11 10:12 UTC', instant };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(r => { resolve = r; });
+  return { promise, resolve };
+}
+
+beforeEach(() => {
+  vi.stubEnv('TZ', 'UTC');
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-11T12:00:00Z') });
+});
+
+afterEach(() => {
+  cleanup();
+  ask.mockReset();
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+describe('the question box', () => {
+  it('names who gets the question, and sends it, trimmed, with an id of its own', async () => {
+    ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Could retry hide it?')] })) });
+    show([ITEM]);
+    expect(button()).toBeDisabled();
+
+    type('  Could retry hide it?\n');
+    await press();
+
+    expect(ask).toHaveBeenCalledExactlyOnceWith({ id: 'web-4', question: 'Could retry hide it?', requestId: expect.stringMatching(/^[0-9a-f]{32}$/) });
+    expect(box()).toHaveValue('');
+    expect(entries()).toEqual([expect.stringContaining('Could retry hide it?')]);
+  });
+
+  it('sits under the questions and answers, above the ruling', () => {
+    show([item({ qa: [asked(1, 'Why?')] })]);
+    const order = [thread(), box(), within(card()).getAllByRole('radio')[0], within(card()).getByRole('textbox', { name: 'Comment' })];
+    for (let i = 1; i < order.length; i += 1) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it('is read-only while its question is in flight', async () => {
+    const reply = deferred<DecisionRulingResult>();
+    ask.mockReturnValueOnce(reply.promise);
+    show([ITEM]);
+    type('Why?');
+    await press();
+    expect(box()).toHaveAttribute('readonly');
+    expect(button()).toHaveTextContent('Asking…');
+    expect(button()).toBeDisabled();
+    await act(async () => reply.resolve({ kind: 'document', document: documentOf(ITEM) }));
+    expect(box()).not.toHaveAttribute('readonly');
+  });
+
+  it('takes a second question while the first waits', async () => {
+    ask.mockResolvedValue({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'One?')] })) });
+    show([ITEM]);
+    type('One?');
+    await press();
+    type('Two?');
+    await press();
+    const ids = ask.mock.calls.map(([request]) => request.requestId);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('shows on an item the tab cannot rule on', () => {
+    show([item({ writable: false, problems: ['your-word-missing'] })]);
+    expect(box()).toBeInTheDocument();
+  });
+
+  it('goes once the item is ruled, its thread still shown', () => {
+    show([item({ currentRuling: 'keep', writable: false, qa: [asked(1, 'Why?')] })]);
+    expect(within(card()).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(entries()).toHaveLength(1);
+  });
+
+  it.each([
+    ['a page that sends no questions', quiet, ITEM],
+    ['a Tower that takes none', host, item({ questionTo: undefined })],
+  ])('is not there for %s', (_what, shownHost, shown) => {
+    show([shown], shownHost);
+    expect(within(card()).queryByRole('button', { name: 'Ask' })).not.toBeInTheDocument();
+    expect(within(card()).getAllByRole('textbox')).toHaveLength(1);
+    expect(card().querySelector('.decisions-ask-none')).toBeNull();
+  });
+
+  it.each([
+    ['no id', item({ id: '', questionTo: null, problems: ['id-missing'] }), 'This item has no id, so a question about it cannot be sent.'],
+    ['an id it shares', item({ questionTo: null, problems: ['duplicate-id'] }), 'Another open item has the same id, so a question about this one cannot be sent.'],
+    ['nobody to answer it, where its id names main', item({ id: 'main-1', questionTo: null }), 'main is not an architect in this workspace, so there is nobody to ask.'],
+    ['nobody to answer it, where its id names another', item({ id: 'web-4', questionTo: null }), 'Neither web, whose item this is, nor main is an architect in this workspace, so there is nobody to ask.'],
+    ['nobody to answer it, where its id names nobody', item({ id: 'urgent', questionTo: null }), 'main is not an architect in this workspace, so there is nobody to ask.'],
+  ])('gives way to the reason for an item with %s', (_what, shown, reason) => {
+    show([shown]);
+    expect(within(card()).queryByRole('button', { name: 'Ask' })).not.toBeInTheDocument();
+    expect(within(card()).getByText(reason)).toBeInTheDocument();
+  });
+});
+
+describe('a question that did not go', () => {
+  const failed: DecisionRulingResult = { kind: 'error', message: 'Could not reach Tower: Failed to fetch' };
+
+  it('stays in the box with the reason, and goes again under the same id', async () => {
+    ask.mockResolvedValueOnce(failed).mockResolvedValueOnce({ kind: 'document', document: documentOf(ITEM) });
+    show([ITEM]);
+    type('Why?');
+    await press();
+    expect(within(card()).getByRole('alert')).toHaveTextContent('Could not reach Tower');
+    expect(box()).toHaveValue('Why?');
+
+    await press();
+    const [first, second] = ask.mock.calls.map(([request]) => request);
+    expect(second).toEqual(first);
+    expect(box()).toHaveValue('');
+    expect(within(card()).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('gets a new id when its text changes, and keeps its id when it comes back to the same text', async () => {
+    ask.mockResolvedValue(failed);
+    show([ITEM]);
+    type('Why?');
+    await press();
+    type('Why not?');
+    type('Why? ');
+    await press();
+    type('Why not?');
+    await press();
+    const ids = ask.mock.calls.map(([request]) => request.requestId);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it('says so when the host breaks its word and throws', async () => {
+    ask.mockRejectedValueOnce(new Error('boom'));
+    show([ITEM]);
+    type('Why?');
+    await press();
+    expect(within(card()).getByRole('alert')).toHaveTextContent('The question could not be sent: boom');
+    expect(box()).toHaveValue('Why?');
+  });
+});
+
+describe('what a question says', () => {
+  it.each([
+    ['delivered', {}, "Waiting for web's answer · asked 10:05 AM"],
+    ['not offered yet', { delivery: 'held' }, 'Sending to web…'],
+    ['held', { delivery: 'held', deliveryReason: 'web is not running' }, 'Not yet with web: web is not running'],
+    ['dismissed', { delivery: 'dismissed' }, 'web did not get this. Ask again.'],
+    ['forgotten by the inbox', { instant: '2026-11-01T10:05:00.000Z' }, "Waiting for web's answer · asked 40 days ago"],
+    ['asked the day before', { instant: '2026-12-10T23:59:00.000Z' }, "Waiting for web's answer · asked yesterday"],
+    ['in a state a later Tower adds', { delivery: 'queued' as 'held' }, "Waiting for web's answer · asked 10:05 AM"],
+  ] as const)('%s', (_state, overrides, words) => {
+    show([item({ qa: [asked(1, 'Why?', overrides)] })]);
+    const state = thread().querySelector('.decisions-thread-awaiting')!;
+    expect(plain(state)).toBe(words);
+    expect(entries()[0]).toContain('Why?');
+  });
+
+  it('says nothing more once answered, even where its message never arrived', () => {
+    show([item({ qa: [asked(1, 'Why?', { answered: true, delivery: 'held', deliveryReason: 'web is not running' }), answer(1, 'Because.')] })]);
+    expect(thread().querySelector('.decisions-thread-awaiting')).toBeNull();
+    expect(plain(within(thread()).getAllByRole('listitem')[1])).toBe('web·10:12 AMBecause.\n');
+  });
+
+  it('shows two questions answered out of order each with its own answer', () => {
+    show([item({ qa: [asked(1, 'One?'), asked(2, 'Two?')] })]);
+    push(item({ qa: [asked(1, 'One?'), asked(2, 'Two?', { answered: true }), answer(2, 'Second.')] }));
+    expect(entries()).toEqual([
+      expect.stringMatching(/One\?[^]*Waiting for web/), expect.not.stringContaining('Waiting'), expect.stringContaining('Second.'),
+    ]);
+    push(item({ qa: [asked(1, 'One?', { answered: true }), answer(1, 'First.'), asked(2, 'Two?', { answered: true }), answer(2, 'Second.')] }));
+    expect(entries().map(text => /One\?|First\.|Two\?|Second\./.exec(text!)?.[0])).toEqual(['One?', 'First.', 'Two?', 'Second.']);
+  });
+
+  it.each([
+    ['UTC', '10:05 AM', '10:12 AM'],
+    ['Asia/Tokyo', '7:05 PM', '7:12 PM'],
+    ['America/Los_Angeles', '2:05 AM', '2:12 AM'],
+  ])('in the clock of a viewer in %s, for an entry from the file and one Tower recorded', (tz, pasted, recorded) => {
+    vi.stubEnv('TZ', tz);
+    show([item({ qa: [
+      { kind: 'answer', name: 'Onboarding', markdown: 'Pasted.', time: '2:05 am', instant: at('10:05'), timeOnly: true },
+      { kind: 'answer', name: 'Onboarding', markdown: 'Pasted, with no zone.', time: 'this morning' },
+      answer(1, 'Recorded.'),
+      answer(1, 'On another day.', '2026-12-03T20:00:00.000Z'),
+    ] })]);
+    const times = [...thread().querySelectorAll('.decisions-thread-time')].map(plain);
+    expect(times.slice(0, 3)).toEqual([pasted, 'this morning', recorded]);
+    expect(times[3]).toMatch(/^Dec [34], \d{1,2}:00 [AP]M$/);
+  });
+
+  it('gives a pasted time with no date as a time, whatever day it was read as', () => {
+    show([item({ qa: [{ kind: 'answer', name: 'Main', markdown: 'Pasted.', time: '2:05 am', instant: '2026-12-10T10:05:00.000Z', timeOnly: true }] })]);
+    expect(plain(thread().querySelector('time')!)).toBe('10:05 AM');
+  });
+
+  it('runs no script and keeps no raw tag of a question or an answer', () => {
+    const hostile = 'Text <script>window.hurt = true</script><img src=x onerror="window.hurt = true"><iframe src="https://example.com"></iframe><style>body{display:none}</style> end';
+    show([item({ qa: [asked(1, hostile, { answered: true }), answer(1, hostile)] })]);
+    expect(thread().querySelector('script, iframe, style, [onerror]')).toBeNull();
+    expect((window as { hurt?: boolean }).hurt).toBeUndefined();
+    expect(entries()).toEqual([expect.stringMatching(/Text[^]*end/), expect.stringMatching(/Text[^]*end/)]);
+  });
+});
+
+describe('beside a ruling', () => {
+  it('leaves a half-typed ruling, and a half-typed question, as they were when an answer arrives', async () => {
+    quiet.rule.mockResolvedValueOnce({ kind: 'document', document: documentOf() });
+    show([item({ qa: [asked(1, 'Why?')] })]);
+    fireEvent.click(within(card()).getAllByRole('radio')[0]);
+    fireEvent.change(within(card()).getByRole('textbox', { name: 'Comment' }), { target: { value: 'ship it' } });
+    type('And then?');
+
+    push(item({ qa: [asked(1, 'Why?', { answered: true }), answer(1, 'Because.')] }));
+
+    expect(within(card()).getByText('Because.')).toBeInTheDocument();
+    expect(box()).toHaveValue('And then?');
+    await act(async () => { fireEvent.click(within(card()).getByRole('button', { name: 'Submit' })); });
+    expect(quiet.rule).toHaveBeenCalledWith({ id: 'web-4', fingerprint: 'fp-web-4', word: 'keep', comment: 'ship it' });
+  });
+
+  it('keeps a half-typed ruling when a question goes', async () => {
+    ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) });
+    show([ITEM]);
+    fireEvent.change(within(card()).getByRole('textbox', { name: 'Comment' }), { target: { value: 'ship it' } });
+    type('Why?');
+    await press();
+    expect(within(card()).getByRole('textbox', { name: 'Comment' })).toHaveValue('ship it');
+  });
+});
+
+describe('a question half typed when its item stops taking it', () => {
+  const held = () => screen.getByRole('article', { name: 'Held question for web-4' });
+
+  it.each([
+    ['leaves the file', [], 'is no longer under ## Open'],
+    ['is ruled elsewhere', [item({ currentRuling: 'keep', writable: false })], 'since you started this question, so the tab no longer takes questions on it'],
+    ['comes to share its id', [ITEM, item({ question: 'Another' })].map(i => ({ ...i, problems: ['duplicate-id' as const], questionTo: null, writable: false })), 'Another open item now has the id web-4'],
+    ['loses the last architect', [item({ questionTo: null })], 'No architect can be asked about web-4 any more'],
+  ])('is held at the top when it %s', (_what, after, reason) => {
+    show([ITEM]);
+    type('Why?');
+    push(...after);
+    expect(within(held()).getByRole('note')).toHaveTextContent(reason);
+    expect(within(held()).getByRole('note')).toHaveTextContent('this question was not sent');
+    expect(held().querySelector('pre')).toHaveTextContent('Why?');
+    expect(within(held()).getByText(ITEM.question)).toBeInTheDocument();
+    fireEvent.click(within(held()).getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+  });
+
+  it('is pointed to from its card', () => {
+    show([ITEM]);
+    type('Why?');
+    push(item({ currentRuling: 'keep', writable: false }));
+    expect(within(card()).getByText(/An unsent question for this item is held at the top of the tab/)).toBeInTheDocument();
+  });
+
+  it('stays in its box, now naming the hub, when another architect takes its questions', () => {
+    show([ITEM]);
+    type('Why?');
+    push(item({ questionTo: 'main' }));
+    expect(box('Ask main')).toHaveValue('Why?');
+  });
+
+  it('waits for its reply when it is in flight, and is then held if it did not go', async () => {
+    const reply = deferred<DecisionRulingResult>();
+    ask.mockReturnValueOnce(reply.promise);
+    show([ITEM]);
+    type('Why?');
+    await press();
+    push();
+    expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+    await act(async () => reply.resolve({ kind: 'refused', code: 'heading-missing', message: 'Item web-4 is closed.' }));
+    expect(held()).toBeInTheDocument();
+  });
+
+  it('leaves nothing behind when the box was empty', () => {
+    show([ITEM]);
+    type('Why?');
+    type('  ');
+    push();
+    expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+  });
+});

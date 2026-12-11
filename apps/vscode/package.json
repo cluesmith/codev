@@ -110,7 +110,7 @@
       },
       {
         "command": "codev.openDecisions",
-        "title": "Codev: Open Decisions",
+        "title": "Codev: Open Attention",
         "icon": "$(law)"
       },
       {
@@ -1457,7 +1457,7 @@
         "codev.cockpit.autoArrange": {
           "type": "boolean",
           "default": true,
-          "description": "Arrange the editor area for the Codev Cockpit (the main architect on the left, Work over Decisions on the right) the first time the Cockpit is shown in a window. When off, only Codev: Arrange Cockpit arranges it."
+          "description": "Arrange the editor area for the Codev Cockpit (the main architect on the left, Work over Attention on the right) the first time the Cockpit is shown in a window. When off, only Codev: Arrange Cockpit arranges it."
         },
         "codev.terminalLinks.issueTarget": {
           "type": "string",

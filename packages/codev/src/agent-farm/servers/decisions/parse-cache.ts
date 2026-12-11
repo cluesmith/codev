@@ -10,7 +10,7 @@
 //   dashboard's state flag uses, so a changed `dashboard.decisionsFile` is picked up within
 //   CONFIGURED_PATH_MEMO_MS and the config is not read on every poll.
 // - Where the file system reports inode 0 (some Windows file systems), the key is the time and size.
-// - A file holding a time-only stamp is parsed on every read, as the tab's route parses it: the
+// - A file holding a time-only stamp, a question's or an answer's included, is parsed on every read, as the tab's route parses it: the
 //   parser reads such a stamp as today, so the same bytes give other instants after midnight.
 // - An edit that leaves time, size and inode all unchanged is missed until the next edit (accepted
 //   by the spec).
@@ -88,11 +88,18 @@ export class DecisionsParseCache {
     for (const workspacePath of this.entries.keys()) {
       if (!keep.has(workspacePath)) this.entries.delete(workspacePath);
     }
-    return Promise.all(workspacePaths.map((workspacePath) =>
-      this.read(workspacePath).catch((err: unknown) => {
-        this.entries.delete(workspacePath);
-        return cannotTell(`the Decisions file could not be read: ${message(err)}`);
-      })));
+    return Promise.all(workspacePaths.map((workspacePath) => this.readOne(workspacePath)));
+  }
+
+  /**
+   * One workspace's Decisions file, keeping every other entry (Spec 2209: the overview's count). A
+   * failure is the answer's reason, never a throw.
+   */
+  readOne(workspacePath: string): Promise<DecisionsFileRead> {
+    return this.read(workspacePath).catch((err: unknown) => {
+      this.entries.delete(workspacePath);
+      return cannotTell(`the Decisions file could not be read: ${message(err)}`);
+    });
   }
 
   /** One workspace's Decisions file: from the cache when its key is unchanged, else read and parsed. */
@@ -141,7 +148,8 @@ export class DecisionsParseCache {
       return drop(isMissing(err) ? noFile(displayPath) : unreadable(displayPath, err));
     }
     const { ruledMarkdown: _ruled, ...open } = this.deps.parse(bytes.toString('utf8'), displayPath);
-    this.entries.set(workspacePath, { key, open, timeOnly: open.items.some((item) => item.stamp?.timeOnly === true) });
+    const timeOnly = open.items.some((item) => item.stamp?.timeOnly === true || item.qa.some((entry) => entry.timeOnly === true));
+    this.entries.set(workspacePath, { key, open, timeOnly });
     return { hasFile: true, filePath: displayPath, open, reason: null };
   }
 }

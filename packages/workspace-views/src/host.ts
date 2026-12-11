@@ -20,6 +20,7 @@
  */
 
 import type {
+  DecisionsAskRequest,
   DecisionsDocument,
   DecisionsReadResponse as TowerReadResponse,
   DecisionsRefusalCode,
@@ -42,6 +43,7 @@ export const DECISIONS_API = 1;
  */
 export type {
   DecisionItem,
+  DecisionsAskRequest,
   DecisionsDocument,
   DecisionsRefusalCode,
   DecisionsRuleRequest,
@@ -60,7 +62,10 @@ export type DecisionsReadResponse =
   | Extract<TowerReadResponse, { ok: true }>
   | { ok: false; code: OpenRefusalCode; message: string };
 
-/** #2155: `POST …/api/decisions/rule` as a host receives it: Tower's shape, with the refusal's `code` open. */
+/**
+ * #2155: `POST …/api/decisions/rule` as a host receives it: Tower's shape, with the refusal's `code`
+ * open. `POST …/api/decisions/ask` (Spec 2209) answers the same.
+ */
 export type DecisionsRuleResponse =
   | Extract<TowerRuleResponse, { ok: true }>
   | { ok: false; code: OpenRefusalCode; message: string };
@@ -75,8 +80,8 @@ export type DecisionsFetchResult =
   | { kind: 'error'; message: string };
 
 /**
- * Spec 1819: the outcome of submitting a ruling. Never thrown — the card shows a
- * refusal or a transport failure and keeps the owner's draft. A refusal's `code` is open (#2155),
+ * Spec 1819: the outcome of submitting a ruling or (Spec 2209) a question. Never thrown — the card
+ * shows a refusal or a transport failure and keeps the owner's draft. A refusal's `code` is open (#2155),
  * so a host passes on whatever code its Tower answered; the card shows the `message`.
  */
 export type DecisionRulingResult =
@@ -128,6 +133,11 @@ export interface DecisionsViewHost {
   read(): Promise<DecisionsFetchResult>;
   /** Write the owner's ruling; success carries the re-parsed document. */
   rule(request: DecisionsRuleRequest): Promise<DecisionRulingResult>;
+  /**
+   * Spec 2209: send the owner's question on an item to its architect; success carries the re-parsed
+   * document, the question in it. Without it, items show no question box.
+   */
+  ask?(request: DecisionsAskRequest): Promise<DecisionRulingResult>;
   /**
    * An image an item names by its workspace path (as written: relative to the decisions file, or
    * `/`-rooted at the workspace). The view aborts `signal` when the image leaves the screen, and

@@ -1507,7 +1507,7 @@ export async function doctor(): Promise<number> {
     // Protocol PR-gate audit (#943): a PR-producing protocol whose resolved
     // definition (local override included) lost its `pr` gate will silently
     // stop surfacing PRs in Needs Attention (post-#927). Warn loudly; non-fatal.
-    console.log(chalk.bold('Protocol PR Gates') + ' (Needs Attention surfacing)');
+    console.log(chalk.bold('Protocol PR Gates') + ' (surfacing in Pull requests and builders)');
     console.log('');
     const prGateWarnings = auditPrGates(workspaceRoot);
     if (prGateWarnings.length === 0) {
@@ -1518,7 +1518,7 @@ export async function doctor(): Promise<number> {
         warnings++;
         warningDetails.push({
           name: `Protocol ${w.protocol}`,
-          issue: 'no `pr` gate on PR-creating phase — PRs will not surface in Needs Attention',
+          issue: 'no `pr` gate on PR-creating phase — PRs will not surface in the Work tab\'s Pull requests and builders list',
           recommendation: 'Add "gate": "pr" to its PR-creating phase, or remove the local override',
         });
       }

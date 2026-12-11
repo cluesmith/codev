@@ -42,10 +42,11 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onRefresh }: TabBarProp
           aria-selected={tab.id === activeTabId}
           className={`tab ${tab.id === activeTabId ? 'tab-active' : ''}`}
           onClick={() => onSelectTab(tab.id)}
-          title={tab.label}
+          title={tab.count === undefined ? tab.label : `${tab.label}: ${tab.count} waiting on you`}
         >
           <span className="tab-icon" aria-hidden="true">{TAB_ICONS[tab.type]}</span>
           <span className="tab-label">{tab.label}</span>
+          {tab.count !== undefined && <span className="tab-count">{tab.count}</span>}
           {tab.closable && (
             <span
               className="tab-close"

@@ -553,8 +553,11 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     runMachine((machine) => machine.machineAgents(machineReadOptions(command.optsWithGlobals<MachineCliOptions>()))),
   );
   withMachineOptions(
-    machineCmd.command('decisions').description("What waits on you: each workspace's open decisions, their questions and your word"),
-    'Output the decisions read as JSON',
+    machineCmd
+      .command('attention')
+      .alias('decisions')
+      .description("What waits on you: each workspace's Attention items, their questions and your word"),
+    'Output the Attention read as JSON',
   ).action((_options: MachineCliOptions, command: Command) =>
     runMachine((machine) => machine.machineDecisions(machineReadOptions(command.optsWithGlobals<MachineCliOptions>()))),
   );
@@ -1275,7 +1278,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--architects', 'Every architect in every workspace on this Tower')
     .option('--all', 'Everything on this Tower: every architect and builder')
     .option('--read', "Read this Tower's machine and agents (afx machine --tower, afx machine agents --tower)")
-    .option('--read-decisions', 'Read the decisions on this Tower (afx machine decisions --tower)')
+    .option('--read-decisions', "Read this Tower's Attention items (afx machine attention --tower)")
     .option('--deliver', 'Deliver its messages directly (the default)')
     .option('--hold', 'Hold its messages for release by a human (afx inbox release)')
     .option('--a-human-explicitly-approved-this', 'A human is adding this grant')
@@ -1305,7 +1308,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--architects', 'The grant of every architect on this Tower')
     .option('--all', 'The grant of everything on this Tower')
     .option('--read', 'The grant to read machine and agents')
-    .option('--read-decisions', 'The grant to read decisions')
+    .option('--read-decisions', 'The grant to read the Attention items')
     .option('-p, --port <port>', TOWER_PORT_HELP)
     .action((tower, addresses, options) =>
       runPeer((peer) =>
@@ -1443,14 +1446,16 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
-  // Decisions commands (Issue #1840) — the owner decisions file behind the Decisions tab
-  const decisionsCmd = program
-    .command('decisions')
-    .description("The owner decisions file behind the dashboard's Decisions tab");
+  // Attention commands (Spec 2209): the file behind the Attention tab (Issue #1840's `afx decisions`,
+  // which stays as the same commands under its old name), and the owner's questions on an item.
+  const attentionCmd = program
+    .command('attention')
+    .alias('decisions')
+    .description("The Attention tab: its file, and the owner's questions on its items with your answers");
 
-  decisionsCmd
+  attentionCmd
     .command('init')
-    .description('Create the decisions file from its template, which turns on the Decisions tab')
+    .description('Create the decisions file from its template, which turns on the Attention tab')
     .option('--path <file>', 'File to create, relative to the workspace root (default: dashboard.decisionsFile, else codev/state/pending-decisions.md)')
     .action(async (options) => {
       const { decisionsInit } = await import('./commands/decisions.js');
@@ -1462,9 +1467,9 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
-  decisionsCmd
+  attentionCmd
     .command('lint [file]')
-    .description('Check decision items before the hub posts them: exit 0 with nothing to fix, 1 with findings, 2 when the file cannot be read')
+    .description('Check items before the hub posts them: exit 0 with nothing to fix, 1 with findings, 2 when the file cannot be read')
     .addHelpText(
       'after',
       [
@@ -1473,11 +1478,11 @@ export async function runAgentFarm(args: string[]): Promise<void> {
         "the open items of the workspace's decisions file are checked. Prints one line per finding,",
         '<file>:<line>: <what is wrong>; <what to write instead>, then <file>: N to fix.',
         '',
-        'Words come from codev/resources/decision-words.md (afx decisions init writes a starter list).',
+        'Words come from codev/resources/decision-words.md (afx attention init writes a starter list).',
         'Links are checked on disk only: this version makes no network requests, so a forge link is',
         'checked for naming a commit, never fetched.',
         '',
-        'Post only a clean item: afx decisions lint item.md && <post>',
+        'Post only a clean item: afx attention lint item.md && <post>',
       ].join('\n'),
     )
     .action(async (file: string | undefined) => {
@@ -1487,6 +1492,33 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(2);
+      }
+    });
+
+  attentionCmd
+    .command('answer <id> <number> [answer]')
+    .description("Answer the owner's question <number> on item <id>; run it from an architect's terminal")
+    .option('--file <path>', 'Read the answer from a file instead')
+    .action(async (id: string, number: string, answer: string | undefined, options: { file?: string }) => {
+      const { attentionAnswer } = await import('./commands/attention.js');
+      try {
+        await attentionAnswer({ id, number, answer, file: options.file });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
+  attentionCmd
+    .command('show <id>')
+    .description("Print an item's questions and answers, whether or not it is still open")
+    .action(async (id: string) => {
+      const { attentionShow } = await import('./commands/attention.js');
+      try {
+        await attentionShow({ id });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
       }
     });
 

@@ -31,6 +31,6 @@ window.addEventListener('message', (event: MessageEvent) => {
 });
 
 const container = document.getElementById('root');
-if (!container) { throw new Error('Decisions panel: the webview document has no #root element'); }
+if (!container) { throw new Error('Attention panel: the webview document has no #root element'); }
 createRoot(container).render(<DecisionsApp host={host} store={store} />);
 vscodeApi.postMessage({ type: 'ready' });

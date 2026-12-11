@@ -26,7 +26,28 @@ describe('useTabs — Decisions tab (Spec 1819)', () => {
   it('shows a non-closable Decisions tab when the workspace has the decisions file', () => {
     const { result } = renderHook(() => useTabs(makeState({ decisionsEnabled: true })));
     const tab = result.current.tabs.find(t => t.type === 'decisions');
-    expect(tab).toEqual({ id: 'decisions', type: 'decisions', label: 'Decisions', closable: false });
+    expect(tab).toEqual({ id: 'decisions', type: 'decisions', label: 'Attention', closable: false });
+  });
+
+  it("carries the overview's count of what waits beside its label, and no number at none (Spec 2209)", () => {
+    const tabWith = (attention?: { hasFile: boolean; waiting: number } | null) => {
+      const { result } = renderHook(() => useTabs(makeState({ decisionsEnabled: true }), attention));
+      return result.current.tabs.find(t => t.type === 'decisions');
+    };
+    expect(tabWith({ hasFile: true, waiting: 5 })).toEqual({ id: 'decisions', type: 'decisions', label: 'Attention', closable: false, count: 5 });
+    // None waiting, no file, a file that cannot be read, and an older Tower's overview: no number.
+    for (const attention of [{ hasFile: true, waiting: 0 }, { hasFile: false, waiting: 0 }, null, undefined]) {
+      expect(tabWith(attention)).not.toHaveProperty('count');
+    }
+  });
+
+  it('follows the count as the overview changes', () => {
+    const { result, rerender } = renderHook(({ waiting }) => useTabs(makeState({ decisionsEnabled: true }), { hasFile: true, waiting }), {
+      initialProps: { waiting: 2 },
+    });
+    expect(result.current.tabs.find(t => t.type === 'decisions')?.count).toBe(2);
+    rerender({ waiting: 0 });
+    expect(result.current.tabs.find(t => t.type === 'decisions')?.count).toBeUndefined();
   });
 
   it('shows no Decisions tab when the flag is false or absent', () => {

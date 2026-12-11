@@ -3,7 +3,8 @@
  * serves its Decisions panel through these, so the contract under test is that nothing the
  * dashboard shows is lost on the way: a refusal keeps its `code` and `message` whatever its HTTP
  * status, an image keeps its bytes and type, and "Tower answered with something else" stays
- * distinct from "Tower was not reached". None of the three ever rejects.
+ * distinct from "Tower was not reached". None of them ever rejects. The last three carry the
+ * questions on an item and their answers (Spec 2209).
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -128,6 +129,60 @@ describe('ruleDecision', () => {
     const { client } = clientWith(refusedConnection());
 
     expect(await client.ruleDecision(WS, REQUEST)).toEqual({ kind: 'unreachable', error: 'Tower not running' });
+  });
+});
+
+describe('askDecision and answerDecision (Spec 2209)', () => {
+  const ASK = { id: 'D-1', question: 'Why?', requestId: 'press-1' };
+  const ANSWER = { id: 'D-1', number: 1, answer: 'Because.', from: 'main' };
+
+  it.each([
+    ['ask', ASK, (client: TowerClient) => client.askDecision(WS, ASK)],
+    ['answer', ANSWER, (client: TowerClient) => client.answerDecision(WS, ANSWER)],
+  ] as const)('%s: posts it as JSON with the key and returns the document', async (route, sent, call) => {
+    const { client, calls } = clientWith({ status: 200, body: { ok: true, document: DOCUMENT } });
+
+    expect(await call(client)).toEqual({ kind: 'verdict', status: 200, verdict: { ok: true, document: DOCUMENT } });
+    expect(calls[0].url).toBe(`${BASE}/${route}`);
+    expect(calls[0].init.method).toBe('POST');
+    expect(JSON.parse(calls[0].init.body as string)).toEqual(sent);
+    expect(headersOf(calls[0].init)['codev-tower-key']).toBe('secret-key');
+  });
+
+  it('keeps a refusal with its code and message', async () => {
+    const refusal = { ok: false, code: 'no-recipient', message: 'No architect is registered in this workspace.' };
+    expect(await clientWith({ status: 409, body: refusal }).client.askDecision(WS, ASK)).toEqual({ kind: 'verdict', status: 409, verdict: refusal });
+  });
+
+  it("is unreadable from a Tower without the routes, and unreachable when it is down", async () => {
+    const older = clientWith({ status: 404, body: { error: 'Not found' } }).client;
+    expect(await older.askDecision(WS, ASK)).toEqual({ kind: 'unreadable', status: 404 });
+    expect(await older.answerDecision(WS, ANSWER)).toEqual({ kind: 'unreadable', status: 404 });
+    expect(await clientWith(refusedConnection()).client.askDecision(WS, ASK)).toEqual({ kind: 'unreachable', error: 'Tower not running' });
+  });
+});
+
+describe('getDecisionThread (Spec 2209)', () => {
+  const THREAD = { id: 'main-1', open: false, qa: [] };
+
+  it('asks for the item by its id and returns the thread', async () => {
+    const { client, calls } = clientWith({ status: 200, body: { ok: true, thread: THREAD } });
+    expect(await client.getDecisionThread(WS, 'main 1&x')).toEqual({ kind: 'verdict', status: 200, verdict: { ok: true, thread: THREAD } });
+    expect(calls[0].url).toBe(`${BASE}/thread?id=main%201%26x`);
+  });
+
+  it.each([
+    ['no thread', { ok: true }],
+    ['a document', { ok: true, document: DOCUMENT }],
+    ['a thread without its entries', { ok: true, thread: { id: 'main-1', open: true } }],
+    ['a thread that does not say whether the item is open', { ok: true, thread: { id: 'main-1', qa: [] } }],
+  ])('is unreadable when a success body is %s', async (_what, body) => {
+    expect(await clientWith({ status: 200, body }).client.getDecisionThread(WS, 'main-1')).toEqual({ kind: 'unreadable', status: 200 });
+  });
+
+  it('keeps a refusal with its code and message', async () => {
+    const refusal = { ok: false, code: 'heading-missing', message: 'There is no open item main-99.' };
+    expect(await clientWith({ status: 409, body: refusal }).client.getDecisionThread(WS, 'main-99')).toEqual({ kind: 'verdict', status: 409, verdict: refusal });
   });
 });
 

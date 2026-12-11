@@ -209,6 +209,7 @@ export function purgeWorkspaceRecords(
       fileTabs: remove('file_tabs'),
       cronTasks: remove('cron_tasks'),
       importRecords: remove('workspace_imports'),
+      threadEntries: remove('attention_thread'),
       peerGrants: removeGrantsForWorkspace(db, workspacePath),
       heldMailDismissed: dismissHeldForWorkspace(db, workspacePath, now),
       delayedSendsCancelled: undueSendsFrom(db, workspacePath, now).filter((id) => dismissMail(db, id, now)).length,

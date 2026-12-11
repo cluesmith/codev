@@ -44,6 +44,7 @@ vi.mock('../tower-instances.js', () => ({
   launchInstance: vi.fn(async () => ({ success: true })),
   stopTerminal: vi.fn(async () => ({ found: true, notEndedPid: null })),
   stopInstance: vi.fn(async () => ({ ok: true })),
+  holdsTerminals: vi.fn(() => false),
 }));
 vi.mock('../tower-terminals.js', () => ({
   getWorkspaceTerminals: vi.fn(() => new Map()),
@@ -53,6 +54,9 @@ vi.mock('../tower-terminals.js', () => ({
   })),
   getWorkspaceTerminalsEntry: vi.fn(),
   getRehydratedTerminalsEntry: vi.fn(async () => h.entry),
+  // Spec 2209: the overview reads its entry here, and its terminals decide whether the workspace's
+  // Decisions file is read for `attention`; these tests are about agent state, so it is not.
+  getRehydratedWorkspace: vi.fn(async () => ({ entry: h.entry, terminals: [] })),
   getNextShellId: vi.fn(),
   saveTerminalSession: vi.fn(),
   isSessionPersistent: vi.fn(() => true),

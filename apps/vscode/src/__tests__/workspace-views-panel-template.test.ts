@@ -19,7 +19,7 @@ const SCRIPT = 'window.mounted = true;';
 const STYLE = '.decisions-card { color: var(--vscode-foreground); }';
 
 function render(script = SCRIPT, style = STYLE) {
-  return renderWorkspaceViewHtml({ script, style, title: 'Decisions' });
+  return renderWorkspaceViewHtml({ script, style, title: 'Attention' });
 }
 
 /** The policy in the document, as directive → sources. */
@@ -89,7 +89,7 @@ describe('the panel document', () => {
   it('mounts on #root and carries the title', () => {
     const html = render();
     expect(html).toContain('<div id="root"></div>');
-    expect(html).toContain('<title>Decisions</title>');
+    expect(html).toContain('<title>Attention</title>');
   });
 
   it('builds the same policy directly', () => {

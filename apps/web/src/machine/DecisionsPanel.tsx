@@ -1,6 +1,13 @@
 /**
- * Spec 2045 (R2–R4): the Decisions tab's one list of every open decision on this Tower, oldest first,
- * each row expanding in place to the Decisions tab's own card and ruling form.
+ * Spec 2045 (R2–R4): the Attention tab's one list of everything waiting on the owner on this Tower
+ * (the Decisions tab before Spec 2209), each row expanding in place to the workspace tab's own card
+ * and ruling form.
+ *
+ * - **By kind** (Spec 2209, D5): operational, tasks, decisions, information, each under its heading
+ *   and count, oldest first within it; an empty group is not shown.
+ * - **The workspace menu** (Spec 2209, D5), when more than one workspace has something waiting. It is
+ *   not remembered: a reload shows everything. It gives way: a row the Overview sends the person to
+ *   is shown whatever the menu hid, and a chosen workspace with nothing left shows everything again.
  *
  * - **One draft store per workspace.** Each workspace's items are ruled through that workspace's
  *   host (`./workspace/<enc>/api/decisions/…`) with the tab's own `useRulingState`, held by one
@@ -28,8 +35,9 @@ import {
 import type { DecisionsViewHost } from '@cluesmith/codev-workspace-views';
 import { getAuthHeaders } from '../lib/api.js';
 import { createDecisionsHost } from '../lib/decisionsHost.js';
-import { buildDecisionsList, decisionRef, initialDecisionExpansion, rulingInputs } from './decisionsList.js';
-import type { MachineDecisionRow, MachineDecisionsNote } from './decisionsList.js';
+import { buildDecisionsList, decisionRef, decisionsMenu, initialDecisionExpansion, narrowDecisionsList, rulingInputs } from './decisionsList.js';
+import type { MachineDecisionRow, MachineDecisionsList, MachineDecisionsNote } from './decisionsList.js';
+import { capitalized, MACHINE_NOUN } from './machineNoun.js';
 import { readProblem, readProblemText } from './machineReads.js';
 import type { ReadSnapshot } from './machineReads.js';
 import { dashboardBase, decisionDashboardTarget, decisionIdeTarget } from './targets.js';
@@ -75,8 +83,13 @@ function patchedReport(report: MachineDecisionsReport, patch: ReadonlyMap<string
   };
 }
 
-function panelRows(report: MachineDecisionsReport, now: number): { rows: PanelRow[]; notes: MachineDecisionsNote[] } {
-  const list = buildDecisionsList(report, now);
+/** The list, each row with whether its card carries the item's anchor. */
+type PanelList = Omit<MachineDecisionsList, 'rows' | 'groups'> & {
+  rows: PanelRow[];
+  groups: Array<Omit<MachineDecisionsList['groups'][number], 'items'> & { items: PanelRow[] }>;
+};
+
+function panelList(list: MachineDecisionsList): PanelList {
   // The anchor of an id is its first row listed in its workspace (a ruled first occurrence is not listed).
   const anchorKey = (row: MachineDecisionRow) => JSON.stringify([row.workspacePath, row.item.id]);
   const firstListed = new Map<string, number>();
@@ -84,9 +97,11 @@ function panelRows(report: MachineDecisionsReport, now: number): { rows: PanelRo
     const first = firstListed.get(anchorKey(row));
     if (first === undefined || row.position < first) firstListed.set(anchorKey(row), row.position);
   }
+  const panelRow = (row: MachineDecisionRow): PanelRow => ({ ...row, anchored: firstListed.get(anchorKey(row)) === row.position });
   return {
     notes: list.notes,
-    rows: list.rows.map((row) => ({ ...row, anchored: firstListed.get(anchorKey(row)) === row.position })),
+    rows: list.rows.map(panelRow),
+    groups: list.groups.map((group) => ({ ...group, items: group.items.map(panelRow) })),
   };
 }
 
@@ -162,6 +177,8 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
 }) {
   const bodyId = useId();
   const ref = decisionRef(row);
+  // An open row shows its questions themselves.
+  const asked = expanded ? null : row.asked;
   const dashboard = decisionDashboardTarget({ workspacePath: row.workspacePath, workspaceName: row.workspaceName, itemId: row.item.id });
   return (
     <li className="codev-machine-decision" data-row-key={row.key} data-expanded={expanded ? 'true' : undefined}>
@@ -180,12 +197,11 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
           <a className="codev-machine-decision__ref" href={dashboard.href} {...NEW_TAB} title={dashboard.label}>{ref}</a>
           {/* The question opens the row too, for a pointer; the button before it is the control. */}
           <span className="codev-machine-decision__question" onClick={onToggle}>{row.item.question}</span>
-          {(row.recommendation || row.age) && (
-            <span className="codev-machine-decision__meta">
-              {row.recommendation && <span className="codev-machine-muted codev-machine-nowrap">{row.recommendation}</span>}
-              {row.age && <span className="codev-machine-muted codev-machine-nowrap">{row.age}</span>}
-            </span>
-          )}
+          <span className="codev-machine-decision__meta">
+            {row.recommendation && <span className="codev-machine-muted codev-machine-nowrap">{row.recommendation}</span>}
+            {row.age && <span className="codev-machine-muted codev-machine-nowrap">{row.age}</span>}
+            {asked && <span className={asked === 'answered' ? 'codev-machine-decision__answered' : 'codev-machine-muted'}>{asked}</span>}
+          </span>
         </div>
         <OpenIcons
           dashboard={dashboard}
@@ -211,6 +227,7 @@ function NoteLine({ note }: { note: MachineDecisionsNote }) {
 
 export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showReadProblem, baseUrl = './', reveal = null }: DecisionsPanelProps) {
   const headingId = useId();
+  const menuId = useId();
   const sectionRef = useRef<HTMLElement>(null);
   const report = snapshot.data;
 
@@ -220,7 +237,15 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
     () => (report === null ? null : patchedReport(report, patch?.report === report ? patch.docs : new Map())),
     [report, patch],
   );
-  const view = useMemo(() => (effective === null ? null : panelRows(effective, now)), [effective, now]);
+  const list = useMemo(() => (effective === null ? null : buildDecisionsList(effective, now)), [effective, now]);
+  const view = useMemo(() => (list === null ? null : panelList(list)), [list]);
+  const menu = useMemo(() => (list === null ? [] : decisionsMenu(list)), [list]);
+
+  // The workspace menu's choice; null for every workspace. Not remembered: a reload clears it. Once the
+  // chosen workspace has nothing left (or the menu is gone), everything shows again.
+  const [chosen, setChosen] = useState<string | null>(null);
+  if (chosen !== null && list !== null && !menu.some((ws) => ws.path === chosen)) setChosen(null);
+  const shown = useMemo(() => (list === null ? null : panelList(narrowDecisionsList(list, chosen))), [list, chosen]);
 
   // Every workspace seen while the page is open, so a store outlives its workspace's absence from a read.
   const [known, setKnown] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -240,6 +265,9 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   if (reveal !== null && reveal.seq !== revealed?.seq) {
     setRevealed(reveal);
     setExpanded((prev) => new Set(prev ?? []).add(reveal.key));
+    // The menu gives way to a row it hid.
+    const target = view?.rows.find((row) => row.key === reveal.key);
+    if (target !== undefined && chosen !== null && target.workspacePath !== chosen) setChosen(null);
   }
   useEffect(() => {
     if (revealed === null) return;
@@ -301,34 +329,56 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   return (
     <section className="codev-machine-decisions" aria-labelledby={headingId} ref={sectionRef}>
       <header className="codev-machine-decisions__header">
-        <h2 id={headingId} className="codev-machine-heading">Decisions</h2>
-        {view && <span className="codev-machine-decisions__count">· {view.rows.length} open</span>}
-        <span className="codev-machine-muted codev-machine-decisions__about">everything waiting on your word, oldest first</span>
+        <h2 id={headingId} className="codev-machine-heading">Attention</h2>
+        {view && <span className="codev-machine-decisions__count">· {view.rows.length} waiting</span>}
+        <span className="codev-machine-muted codev-machine-decisions__about">everything waiting on you, by kind, oldest first</span>
       </header>
+      {menu.length > 0 && view && (
+        <div className="codev-machine-decisions__menu">
+          <label className="codev-machine-filter" htmlFor={menuId}>
+            <span className="codev-machine-muted">{capitalized(MACHINE_NOUN.one)}</span>
+            <select
+              id={menuId}
+              className="codev-machine-filter__input"
+              value={chosen ?? ''}
+              onChange={(event) => setChosen(event.target.value === '' ? null : event.target.value)}
+            >
+              <option value="">All {MACHINE_NOUN.many} ({view.rows.length})</option>
+              {menu.map((ws) => <option key={ws.path} value={ws.path}>{ws.name} ({ws.waiting})</option>)}
+            </select>
+          </label>
+        </div>
+      )}
       {showReadProblem && problem && (
         <p className="codev-machine-note" role={problem.kind === 'first-failed' ? 'alert' : 'status'}>
-          {readProblemText('the open decisions', problem, formatReadTime)}
+          {readProblemText('what waits on you', problem, formatReadTime)}
         </p>
       )}
-      {view === null && problem === null && showReadProblem && <p className="codev-machine-note">Reading the open decisions…</p>}
+      {view === null && problem === null && showReadProblem && <p className="codev-machine-note">Reading what waits on you…</p>}
       {byName.map(([path]) => <div key={path} className="codev-machine-decisions__held" ref={refFor(`held:${path}`)} />)}
       {view && view.notes.map((note) => <NoteLine key={note.key} note={note} />)}
-      {view && view.rows.length === 0 && <p className="codev-machine-empty">No decisions are open.</p>}
-      {view && view.rows.length > 0 && (
-        <ul className="codev-machine-decisions__list">
-          {view.rows.map((row) => (
-            <DecisionRowView
-              key={row.key}
-              row={row}
-              expanded={open.has(row.key)}
-              onToggle={() => toggle(row.key)}
-              bodyRef={refFor(row.key)}
-              ide={shownIde}
-              onOpenIde={onOpenIde}
-            />
-          ))}
-        </ul>
-      )}
+      {view && view.rows.length === 0 && <p className="codev-machine-empty">Nothing needs your attention.</p>}
+      {shown && shown.groups.map((group) => (
+        <div key={group.kind} className="codev-machine-decisions__group" data-kind={group.kind} role="group" aria-label={group.heading}>
+          <h3 className="codev-machine-decisions__group-heading">
+            {group.heading}
+            <span className="codev-machine-decisions__group-count">{group.items.length}</span>
+          </h3>
+          <ul className="codev-machine-decisions__list">
+            {group.items.map((row) => (
+              <DecisionRowView
+                key={row.key}
+                row={row}
+                expanded={open.has(row.key)}
+                onToggle={() => toggle(row.key)}
+                bodyRef={refFor(row.key)}
+                ide={shownIde}
+                onOpenIde={onOpenIde}
+              />
+            ))}
+          </ul>
+        </div>
+      ))}
       {byName.map(([path, name]) => (
         <WorkspaceRulingScope
           key={path}

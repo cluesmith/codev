@@ -67,13 +67,13 @@ Dormant (2)
 
 The Cockpit reads what the Codev and Tower views already fetch. It adds no poll or stream of its own.
 
-## Work and Decisions
+## Work and Attention
 
-The dashboard's **Work** and **Decisions** views open in the editor area, for this window's workspace:
+The dashboard's **Work** and **Attention** views open in the editor area, for this window's workspace:
 
-- **Codev: Open Work** shows builders, Needs Attention, Backlog and Recently Closed. A builder's *Open* shows its terminal, *+ Shell* opens a new Tower shell, and *Refresh* re-reads the overview from Tower. Issue and PR links open in your browser; *spec*, *plan* and *review* links open the file in an editor.
-- **Codev: Open Decisions**, or the *Decisions* entry under this window's workspace in the Cockpit, lets you rule on pending decisions as in the dashboard. Item images load inside the panel; click one to see it full size. A workspace without a decisions file shows how to start one (`afx decisions init`).
-- Each panel is one per window: opening it again brings it forward. It comes back after a window reload, and follows your color theme, including high contrast. A Decisions draft survives the panel being hidden or moved, but not a window reload.
+- **Codev: Open Work** shows builders, Pull requests and builders (those waiting at a gate), Backlog and Recently Closed. A builder's *Open* shows its terminal, *+ Shell* opens a new Tower shell, and *Refresh* re-reads the overview from Tower. Issue and PR links open in your browser; *spec*, *plan* and *review* links open the file in an editor.
+- **Codev: Open Attention**, or the *Attention* entry under this window's workspace in the Cockpit (with the number waiting on you beside it), shows what waits on you as in the dashboard: decisions to make, tasks only you can do, information to see and operational problems, grouped by kind. Ask the item's architect a question in its box and the answer appears under it; then give your word. Item images load inside the panel; click one to see it full size. A workspace without a decisions file shows how to start one (`afx attention init`).
+- Each panel is one per window: opening it again brings it forward. It comes back after a window reload, and follows your color theme, including high contrast. An Attention draft survives the panel being hidden or moved, but not a window reload.
 - While Tower is not connected, each panel keeps what it last showed, under a notice, and recovers when Tower returns.
 - Neither is offered in a builder-worktree window or a window with no Codev workspace. There, the commands say why.
 - Left out from the dashboard: *Open Files & Shells* (VS Code's editor tabs and terminal list do this), the *Files* panel (the Explorer does) and the tip of the day.
@@ -87,14 +87,14 @@ The dashboard's **Work** and **Decisions** views open in the editor area, for th
 | main architect   | Work             |
 | (terminal)       |                  |
 |                  +------------------+
-|                  | Decisions        |
+|                  | Attention        |
 |                  |                  |
 +------------------+------------------+
 ```
 
 - Each of the three is the active tab in its group, and the architect has focus.
-- **Nothing you have open is closed.** Your editors stay open, unsaved and untitled ones included, though some may move to another group: editors from groups beyond the three end up behind Decisions. An architect terminal, Work or Decisions panel that is already open is the same one, moved, never reopened, so a Decisions draft survives.
-- **The architect is always `main`.** If `main` is not running you get the usual warning, no other architect is opened, and Work and Decisions are still arranged. The architect goes to the left editor group even when `codev.terminalPosition` is `panel`. Every other way of opening a terminal keeps honouring that setting. If another terminal has the architect's name (one you renamed, say), arranging stops before moving any editor and asks you to rename or close it: VS Code tells terminal tabs apart only by name. When it arranges by itself with Tower not connected, the architect is skipped without an error message.
+- **Nothing you have open is closed.** Your editors stay open, unsaved and untitled ones included, though some may move to another group: editors from groups beyond the three end up behind Attention. An architect terminal, Work or Attention panel that is already open is the same one, moved, never reopened, so an Attention draft survives.
+- **The architect is always `main`.** If `main` is not running you get the usual warning, no other architect is opened, and Work and Attention are still arranged. The architect goes to the left editor group even when `codev.terminalPosition` is `panel`. Every other way of opening a terminal keeps honouring that setting. If another terminal has the architect's name (one you renamed, say), arranging stops before moving any editor and asks you to rename or close it: VS Code tells terminal tabs apart only by name. When it arranges by itself with Tower not connected, the architect is skipped without an error message.
 - **It arranges by itself once per window.** The first time the Cockpit is shown in a window, including a window reopened with the Cockpit already showing, the editor area is arranged. Showing the Cockpit again leaves your layout alone, and a window reload starts over. The first time this happens for you, a notice says so and offers *Don't arrange automatically*, which turns `codev.cockpit.autoArrange` off. The command arranges at any time and is safe to repeat: an arranged window does not change.
 - **Not in a builder-worktree window or a window with no Codev workspace.** There it never arranges by itself and the title-bar button is hidden. The command says why it does nothing.
 - **Builder terminals and issue previews** that open in the second editor group land in the Work group while the split is in place. Where they should go instead is #1671's to settle.
@@ -237,7 +237,7 @@ All actions are also reachable via the Command Palette (`Cmd/Ctrl+Shift+P`):
 | Codev: Connect / Disconnect Tunnel | Cloud tunnel for remote access |
 | Codev: Cron Tasks | List, run, enable, or disable cron tasks |
 | Codev: Add Review Comment | Insert a `REVIEW(@architect):` comment at cursor |
-| Codev: Arrange Cockpit | The `main` architect on the left, Work over Decisions on the right (see **Arrange Cockpit**) |
+| Codev: Arrange Cockpit | The `main` architect on the left, Work over Attention on the right (see **Arrange Cockpit**) |
 
 Right-click actions on builders and workspace rows are listed in the **Builder actions (right-click)** section above.
 

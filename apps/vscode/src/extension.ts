@@ -635,7 +635,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	});
 	const cockpitView: vscode.TreeView<CockpitNode> = vscode.window.createTreeView(COCKPIT_VIEW_ID, { treeDataProvider: cockpitProvider });
 	context.subscriptions.push(cockpitProvider.attachView(cockpitView));
-	// The Decisions panel (Spec 1963): one per window, for this window's workspace, with every Tower
+	// The Attention panel (Spec 1963; the Decisions panel before Spec 2209): one per window, for this window's workspace, with every Tower
 	// call made here. Its serializer restores an open panel after a window reload.
 	// Whether the window has a workspace is read from its folders, not from the connection manager:
 	// a reload's restore reaches the serializer before `initialize()` has set the manager's workspace,
@@ -643,7 +643,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	const decisionsPanels = new DecisionsPanels({
 		extensionUri: context.extensionUri,
 		bridge: new DecisionsBridge(connectionManager),
-		unavailableReason: () => workspaceViewUnavailableReason('Decisions', {
+		unavailableReason: () => workspaceViewUnavailableReason('Attention', {
 			builderWorktreeWindow: isBuilderWorktreeWindow,
 			workspacePath: detectWorkspacePath(),
 		}),
