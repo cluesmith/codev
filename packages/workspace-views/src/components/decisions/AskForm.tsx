@@ -1,10 +1,12 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 import type { FormEvent } from 'react';
 import type { DecisionItem } from '@cluesmith/codev-types';
-import { kindOf } from './kinds.js';
 import type { QuestionDraft, QuestionHandlers } from './rulingState.js';
 
-/** Spec 2209: under each box on a task, whose answer may be a sign-in or a value: what is typed is written to a file and sent as a message. */
+/**
+ * Spec 2209: on a task, whose answer may be a sign-in or a value, once above its boxes: what is typed
+ * there is written to a file and sent as a message.
+ */
 export function NoSecrets() {
   return <p className="decisions-no-secrets">Do not type a password or key here.</p>;
 }
@@ -76,7 +78,6 @@ export function AskForm({ item, draft, asking, handlers }: AskFormProps) {
         placeholder="A question before you give your word"
         onChange={event => handlers.onEdit(item, event.target.value)}
       />
-      {kindOf(item) === 'task' && <NoSecrets />}
       {draft?.refusal && <div className="decisions-error" role="alert">{draft.refusal}</div>}
       <div className="decisions-form-actions">
         <button type="submit" className="decisions-ask-btn" disabled={!canAsk}>{asking ? 'Asking…' : 'Ask'}</button>

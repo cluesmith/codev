@@ -564,7 +564,7 @@ describe('Spec 2041 — afx machine, for a person', () => {
       '  b (stopped): /ws/b',
       '  c (running): /ws/c',
       '    repository: none (no origin remote)',
-      '    decisions: unknown (the codev config could not be loaded: bad JSON)',
+      '    attention: unknown (the codev config could not be loaded: bad JSON)',
       '  d (running): /ws/d',
       '    repository: none (not a git repository)',
       '',

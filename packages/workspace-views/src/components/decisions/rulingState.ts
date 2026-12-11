@@ -1,6 +1,7 @@
 import { useCallback, useId, useMemo, useState } from 'react';
 import type { DecisionItem, DecisionsDocument } from '@cluesmith/codev-types';
 import type { DecisionRulingResult, DecisionsViewHost } from '../../host.js';
+import { kindOf } from './kinds.js';
 
 /**
  * What the drafts are reconciled against: the file's open items. Only `items` is read, so the Tower
@@ -94,6 +95,17 @@ const NO_RULINGS: RulingState = {
 /** What a submit writes under the item, and what a held draft shows: the word, a blank line, the comment. */
 export function draftText(draft: Draft): string {
   return [draft.word, draft.comment.trim()].filter(Boolean).join('\n\n');
+}
+
+/**
+ * The draft an item's first edit starts from. On a task or information item that offers one word
+ * (information's `seen`), that word is already chosen, so one press of Submit gives it (architect,
+ * 2026-12-11); Clear choice still takes it away. A decision's word is never chosen for the owner.
+ */
+export function freshDraft(item: Pick<DecisionItem, 'question' | 'kind' | 'options'>): Draft {
+  const kind = kindOf(item);
+  const only = item.options.length === 1 && (kind === 'task' || kind === 'information') ? item.options[0]!.word : undefined;
+  return { question: item.question, comment: '', ...(only !== undefined && { word: only }) };
 }
 
 /** `ruling` with the draft for `id` replaced (or removed, for null) and its submit in flight or not. */
@@ -223,7 +235,7 @@ export function useRulingState(
   // Edits only reach a card that is not submitting: its controls are read-only while it is.
   const onEdit = useCallback((item: DecisionItem, edit: DraftEdit) => {
     setRuling(prev => {
-      const draft: Draft = { ...(prev.drafts.get(item.id) ?? { comment: '' }), ...edit, question: item.question };
+      const draft: Draft = { ...(prev.drafts.get(item.id) ?? freshDraft(item)), ...edit, question: item.question };
       if ('word' in edit) delete draft.droppedWord;
       return withDraft(prev, item.id, draft, false);
     });

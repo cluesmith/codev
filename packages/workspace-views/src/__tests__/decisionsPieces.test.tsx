@@ -203,21 +203,57 @@ describe('the four kinds (Spec 2209)', () => {
     ['operational', 'Operational', 'Your word', true],
     ['task', 'Task', 'When it is done', false],
     ['information', 'Information', 'When you have read it', false],
-  ] as const)('a %s names its kind and labels its word "%s / %s"; Recommended only where the words are a choice', (kind, name, label, recommended) => {
+  ] as const)('a %s (%s) labels its word "%s", Recommended only where the words are a choice; its kind is its group\'s heading, not on the card', (kind, _name, label, recommended) => {
     const options = kind === 'task'
       ? [words('done', 'you are signed in', true), words('cannot', 'say why in the comment', false)]
       : kind === 'information' ? [words('seen', 'close it', true)] : undefined;
     const itemCard = show(makeItem('main-1', 'What now?', { kind, questionTo: 'main', ...(options && { options }) }));
-    expect(itemCard.querySelector('.decisions-kind')).toHaveTextContent(name);
+    expect(itemCard.querySelector('.decisions-kind, [data-kind]')).toBeNull();
     expect(within(itemCard).getByRole('group', { name: label })).toBeInTheDocument();
     expect(within(itemCard).queryAllByText('Recommended')).toHaveLength(recommended ? 1 : 0);
-    // The line about passwords, under both boxes, on a task alone.
-    expect(within(itemCard).queryAllByText('Do not type a password or key here.')).toHaveLength(kind === 'task' ? 2 : 0);
+    // The line about passwords, once on a task, above both boxes (architect, 2026-12-11).
+    const line = within(itemCard).queryAllByText('Do not type a password or key here.');
+    expect(line).toHaveLength(kind === 'task' ? 1 : 0);
+    if (kind === 'task') {
+      const ask = within(itemCard).getByRole('textbox', { name: 'Ask main' });
+      expect(line[0]!.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it('chooses the only word of an information item or task, so one press of Submit gives it; Clear choice takes it away', async () => {
+    const host = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
+    const seen = makeItem('main-1', 'The results', { kind: 'information', questionTo: 'main', options: [words('seen', 'close it', true)] });
+    render(<Workspace name="codev" host={host} initial={openSection('v1', seen)} />);
+    const itemCard = card('codev', 'The results');
+    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).toBeChecked();
+    // Typing a comment keeps it chosen.
+    fireEvent.change(comment(itemCard), { target: { value: 'thanks' } });
+    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).toBeChecked();
+    fireEvent.click(within(itemCard).getByRole('button', { name: 'Clear choice' }));
+    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).not.toBeChecked();
+    fireEvent.change(comment(itemCard), { target: { value: 'thanks, later' } });
+    expect(within(itemCard).getByRole('radio', { name: /^seen/ })).not.toBeChecked();
+    fireEvent.click(within(itemCard).getByRole('radio', { name: /^seen/ }));
+    fireEvent.click(within(itemCard).getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(host.rule).toHaveBeenCalledWith(expect.objectContaining({ id: 'main-1', word: 'seen', comment: 'thanks, later' })));
+  });
+
+  it('sends an untouched information item\'s only word with one press of Submit', async () => {
+    const host = { ...fakeDecisionsHost(), ask: vi.fn<NonNullable<DecisionsViewHost['ask']>>() };
+    const seen = makeItem('main-1', 'The results', { kind: 'information', options: [words('seen', 'close it', true)] });
+    render(<Workspace name="codev" host={host} initial={openSection('v1', seen)} />);
+    fireEvent.click(within(card('codev', 'The results')).getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(host.rule).toHaveBeenCalledWith(expect.objectContaining({ id: 'main-1', word: 'seen', comment: undefined })));
+  });
+
+  it('never chooses a decision\'s word for the owner, even its only one', () => {
+    const itemCard = show(makeItem('main-1', 'Merge it?', { options: [words('approve', 'merge it', true)] }));
+    expect(within(itemCard).getByRole('radio', { name: /^approve/ })).not.toBeChecked();
+    expect(within(itemCard).getByRole('button', { name: 'Submit' })).toBeDisabled();
   });
 
   it('reads an item from a Tower that gives no kind as a decision', () => {
     const itemCard = show(makeItem('main-1', 'Merge it?'));
-    expect(itemCard.querySelector('.decisions-kind')).toHaveTextContent('Decision');
     expect(within(itemCard).getByRole('group', { name: 'Your word' })).toBeInTheDocument();
   });
 
@@ -226,7 +262,6 @@ describe('the four kinds (Spec 2209)', () => {
     ['a newer Tower knows and this page does not', { kind: 'incident' as never, writable: false }, 'incident'],
   ])('names a kind %s, takes no word, and takes a question', (_case, overrides, written) => {
     const itemCard = show(makeItem('main-1', 'What now?', { questionTo: 'main', ...overrides }));
-    expect(itemCard.querySelector('.decisions-kind')).toHaveTextContent('Unknown kind');
     expect(within(itemCard).getByRole('note')).toHaveTextContent(
       `This item's kind, ${written}, is not one the tab knows (decision, task, information or operational), so it takes no word until the kind is fixed. You can still ask about it.`,
     );

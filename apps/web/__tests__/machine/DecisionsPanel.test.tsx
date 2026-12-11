@@ -105,20 +105,22 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(row.querySelector('.decisions-card')).toBeNull();
   });
 
-  it('names each row\'s kind, a decision where Tower gives none, and credits no recommendation on a task (Spec 2209)', () => {
+  it('puts each row under its kind\'s heading, a decision where Tower gives none, says the kind once there and not on the row, and credits no recommendation on a task (Spec 2209)', () => {
     renderPanel(decisionsReport([decisionsWorkspace('alpha', [
       item('main-1'),
       item('main-2', { kind: 'task', options: [option('done', true), option('cannot')] }),
       item('main-3', { kind: 'operational' }),
       item('main-4', { kind: 'unknown', kindWritten: 'urgent', writable: false }),
     ])]));
-    const kind = (ref: string) => rowFor(ref).querySelector('.codev-machine-decision__kind');
-    expect(kind('alpha › main-1')).toHaveTextContent('Decision');
-    expect(kind('alpha › main-2')).toHaveTextContent('Task');
+    const groupOf = (ref: string) => rowFor(ref).closest('[role="group"]')?.getAttribute('aria-label');
+    expect(groupOf('alpha › main-1')).toBe('Decisions');
+    expect(groupOf('alpha › main-2')).toBe('Tasks');
+    expect(groupOf('alpha › main-3')).toBe('Operational');
+    expect(groupOf('alpha › main-4')).toBe('Unknown kind');
+    // Said once, by the heading (architect, 2026-12-11).
+    expect(document.querySelector('.codev-machine-decisions__group .codev-machine-decision__kind')).toBeNull();
     expect(rowFor('alpha › main-2')).not.toHaveTextContent('recommends');
-    expect(kind('alpha › main-3')).toHaveTextContent('Operational');
     expect(rowFor('alpha › main-3')).toHaveTextContent('main recommends approve');
-    expect(kind('alpha › main-4')).toHaveTextContent('Unknown kind');
   });
 
   it('groups the rows by kind, each group under its heading and count, oldest first within it (Spec 2209)', () => {

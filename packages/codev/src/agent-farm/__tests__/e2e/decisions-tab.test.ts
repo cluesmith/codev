@@ -361,15 +361,15 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     });
   }
 
-  test('one item of each kind names its kind and its label, and takes its word (Spec 2209 S5)', async ({ page }) => {
+  test('one item of each kind sits under its kind\'s heading with its label, and takes its word (Spec 2209 S5)', async ({ page }) => {
     const KINDS = [
-      { id: 'ops-7', kind: 'operational', question: 'The nightly backup has failed twice', label: 'Your word',
+      { id: 'ops-7', kind: 'operational', group: 'Operational', question: 'The nightly backup has failed twice', label: 'Your word',
         words: '**Your word:** `retry` = run it again now / `wait` = leave it until tonight', word: /^retry/, written: 'retry' },
-      { id: 'web-8', kind: 'task', question: 'Sign in to the forge on the Mac', label: 'When it is done',
+      { id: 'web-8', kind: 'task', group: 'Tasks', question: 'Sign in to the forge on the Mac', label: 'When it is done',
         words: '**Your word:** `done` = you are signed in / `cannot` = say why in the comment', word: /^done/, written: 'done' },
-      { id: 'main-13', kind: 'decision', question: 'Merge the cache fix?', label: 'Your word',
+      { id: 'main-13', kind: 'decision', group: 'Decisions', question: 'Merge the cache fix?', label: 'Your word',
         words: '**Your word:** `approve` = merge it / `hold` = not yet', word: /^approve/, written: 'approve' },
-      { id: 'web-9', kind: 'information', question: 'The cache results are in', label: 'When you have read it',
+      { id: 'web-9', kind: 'information', group: 'Information', question: 'The cache results are in', label: 'When you have read it',
         words: '**Your word:** `seen` = close it', word: /^seen/, written: 'seen' },
     ] as const;
     const text = `# Pending owner decisions\n\n_Zone: UTC_\n\n## Open\n\n${KINDS.map((k) =>
@@ -380,11 +380,15 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     let expected = text;
     for (const k of KINDS) {
       const itemCard = card(page, k.question);
-      await expect(itemCard.locator('.decisions-kind')).toHaveText(k.kind, { ignoreCase: true });
+      // The kind is said once, by its group's heading, not on the card (architect, 2026-12-11).
+      await expect(page.getByRole('group', { name: k.group, exact: true }).getByRole('article', { name: k.question })).toBeVisible();
+      await expect(itemCard.locator('[data-kind]')).toHaveCount(0);
       await expect(itemCard.getByRole('group', { name: k.label })).toBeVisible();
       await expect(itemCard.getByText('Recommended')).toHaveCount(k.kind === 'task' || k.kind === 'information' ? 0 : 1);
       await expect(itemCard.getByText('Do not type a password or key here.')).toHaveCount(k.kind === 'task' ? 1 : 0);
-      await itemCard.getByRole('radio', { name: k.word }).check();
+      // Information's one word is chosen already: one press of Submit gives it.
+      if (k.kind === 'information') await expect(itemCard.getByRole('radio', { name: k.word })).toBeChecked();
+      else await itemCard.getByRole('radio', { name: k.word }).check();
       await itemCard.getByRole('button', { name: 'Submit' }).click();
       await expect(rulingText(itemCard)).toHaveText(k.written);
       expected = withRuling(expected, k.words, `${k.written}\n`);
@@ -397,7 +401,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     const ws = await makeWorkspace({ [DEFAULT_FILE]: text });
     await openDecisions(page, ws);
     const main = card(page, QUESTION.main);
-    await expect(main.locator('.decisions-kind')).toHaveText('Unknown kind', { ignoreCase: true });
+    await expect(page.getByRole('group', { name: 'Unknown kind', exact: true }).getByRole('article', { name: QUESTION.main })).toBeVisible();
     await expect(main.getByRole('note').filter({ hasText: 'is not one the tab knows' })).toContainText('urgent');
     await expect(main.getByRole('radio')).toHaveCount(0);
     await expect(main.getByRole('button', { name: 'Submit' })).toHaveCount(0);

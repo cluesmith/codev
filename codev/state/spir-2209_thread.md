@@ -244,3 +244,31 @@ the Attention block, so no machine figures or sign-ins), its Attention tab with 
 an item open with its questions and the Ask box, and the workspace's tab from its top (the "Attention
 4" tab, its heading, the operational and task cards) down to information and "Closed". The Tower
 page's tab row is on one line at 390, and an empty Ask box is one row.
+
+## 2026-12-11 · porch's check, and four "say it once" changes from the architect
+
+Porch's run of the full codev suite after step 5 failed one test: `afx machine status` prints
+`attention:` now and one expected line still said `decisions:`. Fixed; that file passes (23).
+
+The architect, after the step 5 screenshots (their own calls, drawn from the owner's words about
+extra labels and buttons):
+1. **The kind is said once.** Inside a group, a Tower page row no longer repeats the kind word and a
+   card no longer carries a kind chip; the group's heading says it. The Overview list, which is not
+   grouped, keeps the word. An unknown kind is still named on its card, in its note (S7).
+2. **One password line per task card**, above the Ask box and the Comment box, in place of one under
+   each. The spec said "under both boxes"; the review will name this.
+3. **An only word is chosen already.** On a task or information item that offers one word (`seen`),
+   the form starts with it chosen, so one press of Submit gives it; Clear choice still takes it away
+   and typing a comment does not bring it back. A decision's word is never chosen for the owner,
+   even its only one. It lives in `freshDraft`, the draft an item's first edit starts from, so an
+   untouched card holds no draft and nothing is "unsent".
+4. **Rows alike at phone width.** The Overview line's kind and age are one unit; at 600 px and below
+   it, and a Tower page row's details, take a line of their own at the left under the question.
+
+Checked: workspace-views 354, the web machine tests 567, VS Code's workspace views 34; browser,
+the Attention tab suite 48 passed, 1 skipped, and the Machine Manager suites 81 passed, 2 skipped,
+1 failed. That one is **flaky and predates this branch**: `spec-2041-machine-tab.test.ts`, "Machine
+shows load, memory, …", compares the page's memory line with a second read of the live machine, and
+the macOS memory-status percentage moved between the two (66% read, 65% and 67% shown). Its file
+passed on the rerun (8 of 8). For the PR's flaky list. The screenshots were taken again with the
+four changes in and replace the set in `tmp/2209-screenshots-step5/`.

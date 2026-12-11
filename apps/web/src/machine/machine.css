@@ -647,7 +647,8 @@
   font-size: 12px;
 }
 
-/* Spec 2209: the item's kind, first in its row's meta; an operational one, or one unknown, stands out. */
+/* Spec 2209: the item's kind, on an Overview line (a grouped row has its group's heading); an
+   operational one, or one unknown, stands out. */
 .codev-machine .codev-machine-decision__kind {
   font-size: 11px;
   text-transform: uppercase;
@@ -968,6 +969,13 @@
   overflow-wrap: anywhere;
 }
 
+/* An Overview line's kind and age, kept together. */
+.codev-machine .codev-machine-overview__meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
 .codev-machine .codev-machine-overview__name {
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -1152,6 +1160,14 @@
 
   .codev-machine .codev-machine-decision__row {
     padding-left: 6px;
+  }
+
+  /* At phone width every row's details, and every Overview line's kind and age, take a line of
+     their own under the question, at its left: alike, however short (architect, 2026-12-11). */
+  .codev-machine .codev-machine-decision__meta,
+  .codev-machine .codev-machine-overview__meta {
+    flex-basis: 100%;
+    margin-left: 0;
   }
 
   .codev-machine .codev-machine-decision__body {

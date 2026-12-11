@@ -966,24 +966,9 @@ a.attention-row {
   cursor: not-allowed;
 }
 
-/* Spec 2209: the item's kind, before its id. */
-.decisions-kind {
-  font-size: var(--codev-wv-font-size-xxs, 10px);
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-  color: var(--codev-wv-fg-secondary, #a0a0a0);
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  padding: 0 4px;
-}
-
-.decisions-kind[data-kind='operational'],
-.decisions-kind[data-kind='unknown'] {
-  color: var(--codev-wv-status-waiting, #eab308);
-}
-
+/* Spec 2209: once on a task, above its boxes. */
 .decisions-no-secrets {
-  margin: 4px 0 0;
+  margin: 10px 0 8px;
   font-size: var(--codev-wv-font-size-sm, 12px);
   color: var(--codev-wv-status-waiting, #eab308);
 }

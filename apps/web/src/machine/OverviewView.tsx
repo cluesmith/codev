@@ -111,8 +111,11 @@ function DecisionsBlock({ list, problem, showReadProblems, onGo, onTab }: {
             <Line key={line.key} tab="decisions" onFollow={() => onGo({ tab: 'decisions', key: line.key })}>
               <span className="codev-machine-overview__ref">{line.ref}</span>
               <span className="codev-machine-overview__text">{line.title}</span>
-              <span className="codev-machine-decision__kind codev-machine-nowrap" data-kind={line.kind}>{decisionKindName(line.kind)}</span>
-              {line.age && <span className="codev-machine-muted codev-machine-nowrap">{line.age}</span>}
+              {/* The kind and age together, one unit: never split across two lines (architect, 2026-12-11). */}
+              <span className="codev-machine-overview__meta">
+                <span className="codev-machine-decision__kind codev-machine-nowrap" data-kind={line.kind}>{decisionKindName(line.kind)}</span>
+                {line.age && <span className="codev-machine-muted codev-machine-nowrap">{line.age}</span>}
+              </span>
             </Line>
           ))}
           {model.more && (

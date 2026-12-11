@@ -174,6 +174,10 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     // Spec 2093 R0: the owner's order, Machine first and Workspaces last.
     expect(headings).toEqual(['Machine', 'Attention · 1 waiting', 'Harnesses', 'Workspaces · 1 running']);
     expect(within(overview).getByRole('list', { name: 'The machine' })).toHaveTextContent('Disk 148 GB free');
+    // An Overview line, not grouped, keeps its kind, with its age, as one unit (architect, 2026-12-11).
+    const meta = overview.querySelector('.codev-machine-overview__line .codev-machine-overview__meta');
+    expect(meta?.querySelector('.codev-machine-decision__kind')).toHaveTextContent('Decision');
+    expect(overview.querySelector('.codev-machine-overview__line > .codev-machine-decision__kind')).toBeNull();
     expect(overview.querySelector('.codev-machine-decisions, .codev-machine-workspaces, .codev-machine-footer')).toBeNull();
     expect(panels.decisions.querySelector('.codev-machine-decisions')).not.toBeNull();
     const order = [...panels.workspaces.querySelectorAll('.codev-machine-workspaces, .codev-machine-footer')].map((el) => el.className);

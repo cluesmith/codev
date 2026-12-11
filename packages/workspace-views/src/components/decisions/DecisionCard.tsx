@@ -9,8 +9,8 @@ import type {
 } from '@cluesmith/codev-types';
 import { AskForm, NoSecrets } from './AskForm.js';
 import { DecisionsMarkdown } from './DecisionsMarkdown.js';
-import { KNOWN_KINDS, kindName, kindOf, recommends, wordLabel } from './kinds.js';
-import { draftText } from './rulingState.js';
+import { KNOWN_KINDS, kindOf, recommends, wordLabel } from './kinds.js';
+import { draftText, freshDraft } from './rulingState.js';
 import type { Draft, RulingHandlers, RulingState } from './rulingState.js';
 import { Thread } from './Thread.js';
 
@@ -133,14 +133,16 @@ interface RulingFormProps {
 function RulingForm({ item, draft, submitting, onEdit, onSubmit }: RulingFormProps) {
   const optionsName = useId();
   const commentId = useId();
-  const word = draft?.word;
-  const comment = draft?.comment ?? '';
-  const canSubmit = !submitting && draft !== undefined && draftText(draft) !== '';
+  // Before the first edit, the form shows the draft an edit would start from: an only word already chosen.
+  const shown = draft ?? freshDraft(item);
+  const word = shown.word;
+  const comment = shown.comment;
+  const canSubmit = !submitting && draftText(shown) !== '';
   const kind = kindOf(item);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (canSubmit && draft) onSubmit(item, draft);
+    if (canSubmit) onSubmit(item, shown);
   };
 
   return (
@@ -183,7 +185,6 @@ function RulingForm({ item, draft, submitting, onEdit, onSubmit }: RulingFormPro
         placeholder="Anything to add to your word, or instead of one."
         onChange={event => onEdit(item, { comment: event.target.value })}
       />
-      {kind === 'task' && <NoSecrets />}
       {draft?.refusal && <div className="decisions-error" role="alert">{draft.refusal}</div>}
       <div className="decisions-form-actions">
         <button type="submit" className="decisions-submit-btn" disabled={!canSubmit}>
@@ -238,6 +239,7 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
   const heldDraft = ruling.held.filter(draft => draft.id === item.id).at(-1);
   const anchor = anchored && item.id !== '';
   const kind = kindOf(item);
+  const asks = handlers.question !== undefined && item.currentRuling === '' && typeof item.questionTo === 'string';
   return (
     <article
       id={anchor ? decisionCardDomId(item.id, scope) : undefined}
@@ -245,8 +247,8 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
       className="decisions-card"
       aria-labelledby={item.question ? questionId : idLabelId}
     >
+      {/* No kind here: the card sits under its kind's heading (architect, 2026-12-11: say it once). */}
       <div className="decisions-card-meta">
-        <span className="decisions-kind" data-kind={kind}>{kindName(kind)}</span>
         <span id={idLabelId} className="decisions-item-id">{item.id || '(no id)'}</span>
         {item.stamp && <Stamp stamp={item.stamp} />}
       </div>
@@ -262,6 +264,8 @@ export function DecisionCard({ item, ruling, handlers, scope, anchored = true }:
       )}
       {item.bodyMarkdown && <div className="decisions-card-body"><DecisionsMarkdown source={item.bodyMarkdown} /></div>}
       {item.qa.length > 0 && <Thread entries={item.qa} />}
+      {/* Once for the card, above the boxes it is about (architect, 2026-12-11). */}
+      {kind === 'task' && (asks || item.writable) && <NoSecrets />}
       {handlers.question && item.currentRuling === '' && (
         <AskForm
           item={item}
