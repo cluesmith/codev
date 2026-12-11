@@ -44,9 +44,9 @@ function configure(extra: { forge?: Record<string, unknown>; check?: Record<stri
   writeConfig(fx, { forge: { 'pr-view': forge.script, 'commit-checks': ci.script, ...extra.forge }, ...(extra.check ? { check: extra.check } : {}) });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   fx = createFixture();
-  stub = createStubBin(path.join(fx.root, 'bin'));
+  stub = await createStubBin(path.join(fx.root, 'bin'));
   uninstall = stub.install();
   forge = prViewOverride(fx);
   ci = commitChecksOverride(fx);

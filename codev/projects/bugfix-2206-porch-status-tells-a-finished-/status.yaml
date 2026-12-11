@@ -1,0 +1,24 @@
+id: bugfix-2206
+title: porch-status-tells-a-finished-
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-10T23:29:03.347Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2208
+    approved_at: '2026-12-10T23:53:56.409Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-10T21:26:25.866Z'
+updated_at: '2026-12-10T23:54:08.709Z'
+pr_history:
+  - phase: pr
+    pr_number: 2208
+    branch: builder/bugfix-2206
+    created_at: '2026-12-10T22:35:22.496Z'
+pr_ready_for_human: false

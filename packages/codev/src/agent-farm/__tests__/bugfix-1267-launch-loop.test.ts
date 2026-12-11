@@ -21,13 +21,16 @@ import { tmpdir } from 'node:os';
 import { buildLaunchLoop, builderScriptLaunch } from '../commands/spawn-worktree.js';
 import { toMsysPath } from '../../lib/platform/windows/msys-path.js';
 import { harnessFromLaunchScript } from '../commands/reset/context.js';
+import { writeWarmExecutables } from '../../__tests__/helpers/warm-executables.js';
 
 let dir: string;
 
 /**
  * A stand-in for the harness binary: appends its argv to `argv.log` and exits
  * with the next code from `codes` (one per line), so a test can script an exact
- * sequence of clean exits and crashes.
+ * sequence of clean exits and crashes. `beforeEach` writes it, with its first run
+ * taken there (#2207): on macOS the first exec of a new file can take over 2 s,
+ * and a case that waits out the loop's 2 s restart delay has only 5 s.
  *
  * Arguments are logged one-per-`|` from `"$@"`, not as `"$*"`: the whole point
  * of one assertion below is that `"$(cat …)"` reaches the agent as a SINGLE
@@ -39,19 +42,16 @@ let dir: string;
  * runner's timeout). A future regression that adds an unexpected relaunch
  * should surface as a wrong invocation list, not a 30-second hang.
  */
-function writeFakeAgent(exitCodes: number[]): string {
-  const agent = join(dir, 'fake-agent');
-  writeFileSync(
-    agent,
-    `#!/bin/bash
+const fakeAgentScript = (): string => `#!/bin/bash
 { printf '%s|' "$@"; printf '\\n'; } >> '${dir}/argv.log'
 n=$(cat '${dir}/count')
 echo $((n + 1)) > '${dir}/count'
 code=$(sed -n "$((n + 1))p" '${dir}/codes')
 exit "\${code:-0}"
-`,
-  );
-  chmodSync(agent, '755');
+`;
+
+function writeFakeAgent(exitCodes: number[]): string {
+  const agent = join(dir, 'fake-agent');
   writeFileSync(join(dir, 'count'), '0\n');
   writeFileSync(join(dir, 'codes'), exitCodes.join('\n') + '\n');
   // The tests splice the path into the loop unquoted, as a harness command sits
@@ -89,8 +89,9 @@ function runLoop(loop: string, enterPresses: number): string[] {
   return readFileSync(log, 'utf-8').split('\n').filter(Boolean);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'codev-1267-'));
+  await writeWarmExecutables({ [join(dir, 'fake-agent')]: fakeAgentScript() });
 });
 
 afterEach(() => {

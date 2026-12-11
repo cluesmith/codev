@@ -26,6 +26,7 @@ import {
   getVerifyConfig,
   getOnCompleteConfig,
   getPhaseChecks,
+  isTerminalPhase,
 } from './protocol.js';
 import {
   extractPlanPhases,
@@ -248,7 +249,7 @@ export async function next(workspaceRoot: string, projectId: string): Promise<Po
   // Protocol complete: the final record is written and pushed (writeStateAndCommit commits it at
   // every transition). Every protocol that carries a PR gets the head-bound merge task from here
   // (Spec 1229, contract 4); a PR that already merged or closed ends the project with no task.
-  if (state.phase === 'verified' || state.phase === 'complete' || !phaseConfig) {
+  if (isTerminalPhase(state.phase) || !phaseConfig) {
     return buildMergeTask(workspaceRoot, getArtifactRoot(statusPath), state, protocol);
   }
 
