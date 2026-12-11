@@ -109,7 +109,8 @@ push bought nothing there but a duplicate per Refresh and per first window after
 - `howItRedraws` reads the app's answer in order: the cursor sent home or the screen erased before
   any move up or text is a whole redraw (Claude Code), and the clear only erases; a move up or text
   first is a partial one (Ink's bottom-up erase, the stand-in), and the screen is pushed first, as
-  before. Titles, colours, modes, moves down or along a row and row erases settle nothing.
+  before. Titles, colours, modes and moves down or along a row settle nothing; an erase of any
+  kind before the home is a partial one (codex, round 3).
 - An answer that has not settled it yet is held back, like the cut escape before it: at most 512
   bytes, or until the redraw ends; either way it is then pushed, the old behaviour.
 - `SessionScreen.clearSequence` returns both forms, `{ push, erase }`.

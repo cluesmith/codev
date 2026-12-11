@@ -298,8 +298,8 @@ export function drawsInPlace(data: string): boolean {
 const INERT_OUTPUT = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[\d;:]*m|\x1b\[\?[\d;]*[hl]|\x07/g;
 /** Modes that switch the screen, or move or save the cursor: not inert. */
 const SCREEN_MODE = /\x1b\[\?(?:[\d;]*;)?(?:3|6|47|69|1047|1048|1049)(?:;[\d;]*)?[hl]/;
-/** An escape sequence that a chunk ends in the middle of. */
-const UNFINISHED_ESCAPE = /\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*)?$/;
+/** An escape sequence that a chunk ends in the middle of (an OSC's terminator `ESC \` included). */
+const UNFINISHED_ESCAPE = /\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?)?$/;
 /** The longest output a pending clear holds back (a window title, or the start of an answer, is far shorter). */
 const MAX_HELD_ESCAPE = 512;
 
@@ -309,9 +309,10 @@ const OUTPUT_TOKEN = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|
 const FROM_THE_TOP = /^\x1b\[(?:1?(?:;1?)?[Hf]|2J)$/;
 /**
  * Output that settles nothing yet: what changes nothing on the screen (a title, colours, a bell, a
- * mode), a move down or along the row, a return, an erase of the row.
+ * mode), a move down or along the row, a return. Erasing anything first is not among them: the app
+ * has begun to draw.
  */
-const NOT_YET = /^(?:\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[<=>?]?[\d;:]*m|\x1b\[\?[\d;]*[hl]|\x1b\[\d*[BCDGK]|\r|\x07)$/;
+const NOT_YET = /^(?:\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[<=>?]?[\d;:]*m|\x1b\[\?[\d;]*[hl]|\x1b\[\d*[BCDG]|\r|\x07)$/;
 
 /**
  * How an app that draws in place redraws (Issue #2210): its whole screen, when it sends the cursor

@@ -150,7 +150,7 @@ describe('howItRedraws (Issue #2210)', () => {
     expect(howItRedraws(wholeFrame(['frame'], 6))).toBe('whole');
     expect(howItRedraws('\x1b]0;a title\x07\x1b[?2026h\x1b[38;5;1m\x1b[>4;2m\x1b[1;1Hframe')).toBe('whole');
     expect(howItRedraws('\x1b[2J\x1b[3J\x1b[Hframe')).toBe('whole');
-    expect(howItRedraws('\r\x1b[K\x1b[;Hframe')).toBe('whole');
+    expect(howItRedraws('\r\x1b[2C\x1b[;Hframe')).toBe('whole');
   });
 
   it('an app that moves up or writes first redraws part, and so does one that places a row or switches screen', () => {
@@ -160,6 +160,8 @@ describe('howItRedraws (Issue #2210)', () => {
     expect(howItRedraws('\x1b[5;1Hpanel')).toBe('part');
     expect(howItRedraws('\x1b[1;5Hpanel')).toBe('part');
     expect(howItRedraws('\x1b[?1049h\x1b[H')).toBe('part');
+    // An erase before the home: the app has begun to draw, and may keep rows it does not erase.
+    expect(howItRedraws('\x1b[?25l\x1b[2K\x1b[Hheader')).toBe('part');
   });
 
   it('output that settles neither leaves it open', () => {
@@ -208,6 +210,16 @@ describe('PtySession.redrawForViewer clears before the app draws in place (Issue
     await session.redrawForViewer(FAST);
     expect((await screenOf(session)).screen.filter(Boolean)).toEqual(['frame B']);
     expect(seen()).toContain('\x1b]0;working\x07');
+  });
+
+  it('a title whose terminator is cut between its ESC and its backslash does not cost the clear', async () => {
+    const { session, client } = launched();
+    client.emit('data', Buffer.from('left over\r\n' + inkFrame(['frame A'], 1)));
+    client.answer = () => ['\x1b]0;working\x1b', '\\' + inkFrame(['frame B'], 1)];
+    await session.redrawForViewer(FAST);
+    const after = await screenOf(session);
+    expect(after.screen.filter(Boolean)).toEqual(['frame B']);
+    expect(after.scrollback.filter(Boolean)).toEqual(['left over', 'frame A']);
   });
 
   it('a sequence held back when nothing follows it goes out at the end of the redraw', async () => {
