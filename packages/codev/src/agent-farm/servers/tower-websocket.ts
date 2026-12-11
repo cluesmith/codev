@@ -15,6 +15,9 @@ import { matchIdePrefix, forwardIdeWebSocket } from './ide-forward.js';
 import { encodeData, encodeControl, decodeFrame } from '../../terminal/ws-protocol.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { attachWithReplay } from '../../terminal/attach-replay.js';
+import { isPersonInput } from '../../terminal/terminal-replies.js';
+import { takeReason } from '../../terminal/size-holder.js';
+import { viewerKindFromSocket, viewerLabel } from '../../terminal/viewer-label.js';
 import { getTerminalManager, isStartupReconcileSettled, whenStartupReconcileSettled, logTerminal } from './tower-terminals.js';
 import { normalizeWorkspacePath } from './tower-utils.js';
 import { decodeWorkspacePath } from '../lib/tower-client.js';
@@ -61,39 +64,71 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
   // Created only after the replay lands; the close handler must tolerate null.
   let seqInterval: ReturnType<typeof setInterval> | null = null;
 
+  // Spec 2202: this connection is one window on the terminal. Its sizes go through the session's
+  // size holder, which applies a window's size only when it holds the size or nobody does, and
+  // tells every window the real size and who holds it.
+  const kind = viewerKindFromSocket(reqUrl.searchParams.get('kind'), req.headers.origin);
+  const viewerId = session.sizes.addViewer(kind, viewerLabel(kind, req.headers['user-agent']), (payload) => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(encodeControl({ type: 'size', payload: { ...payload } }));
+  });
+  let left = false;
+  const leave = (): void => {
+    if (seqInterval) clearInterval(seqInterval);
+    session.detach(client);
+    if (left) return;
+    left = true;
+    session.sizes.removeViewer(viewerId);
+  };
+
+  // A window whose replay was raw history lines is owed a redraw of the app's current screen, by
+  // changing the terminal's size and back (rule 9). It waits until the window has said what it
+  // fits: one nobody sees (a hidden tab, a terminal another view covers) says nothing until it is
+  // shown, so it never makes the app redraw for the windows that are seen.
+  let fitsSaid = false;
+  let redrawOwed = false;
+  const redrawIfOwed = (): void => {
+    if (!redrawOwed || !fitsSaid) return;
+    redrawOwed = false;
+    void session.redrawForViewer().then((outcome) => {
+      logTerminal('INFO', `viewer-redraw session=${session.id} viewer=${viewerId} outcome=${outcome}`);
+    });
+  };
+  /** A size from this window; `apply` gives it to the holder, and is false for one out of range. */
+  const sizeFromWindow = (apply: () => boolean): void => {
+    const before = session.settledSize;
+    if (!apply()) return;
+    fitsSaid = true;
+    const after = session.settledSize;
+    // A size that changed the terminal makes the app redraw by itself.
+    if (before.cols !== after.cols || before.rows !== after.rows) redrawOwed = false;
+    redrawIfOwed();
+  };
+
+  /** Keys or a paste from the person take the size for this window; replies and mouse reports do not. */
+  const input = (text: string): void => {
+    if (isPersonInput(text)) session.sizes.input(viewerId);
+    // Spec 403 typing-awareness + Bugfix #450 composing/submit detection are
+    // consolidated in PtySession.handleUserInput so every live input path stays
+    // consistent (Spec 1313 Phase 5 — its 'submit' fast trigger fires from there).
+    session.handleUserInput(text);
+  };
+
   // Handle incoming messages from client (binary protocol)
   ws.on('message', (rawData: Buffer) => {
     try {
       const frame = decodeFrame(Buffer.from(rawData));
 
       if (frame.type === 'data') {
-        // Spec 403 typing-awareness + Bugfix #450 composing/submit detection are
-        // consolidated in PtySession.handleUserInput so every live input path stays
-        // consistent (Spec 1313 Phase 5 — its 'submit' fast trigger fires from there).
-        session.handleUserInput(frame.data.toString('utf-8'));
+        input(frame.data.toString('utf-8'));
       } else if (frame.type === 'control') {
         // Handle control messages
         const msg = frame.message;
         if (msg.type === 'resize') {
-          const cols = msg.payload.cols as number;
-          const rows = msg.payload.rows as number;
-          // Spec 2136: a page whose terminal the conversation view covered sends its size once, when
-          // the terminal is shown again, flagged: applied only if it differs, so showing the terminal
-          // at the size it already has neither counts as a resize nor makes the agent redraw.
-          const unchanged = msg.payload.onlyIfChanged === true
-            && session.info.cols === cols && session.info.rows === rows;
-          if (typeof cols === 'number' && typeof rows === 'number' && !unchanged) {
-            // Issue #1482: this is the viewer's geometry, and the render gate classifies the
-            // session's mirror at the geometry Tower believes. A resize that never reached the
-            // process leaves those two disagreeing, which is how mail comes to be held `busy`
-            // indefinitely — so a drop is logged rather than discarded.
-            if (!session.resize(cols, rows)) {
-              console.warn(
-                `[tower-ws] resize dropped for session ${session.id}: ${cols}x${rows} not applied ` +
-                  `(no live process or dropped shellper write) — dimensions unchanged`,
-              );
-            }
-          }
+          // The size this window would fit. Out-of-range sizes are logged and ignored by the
+          // holder; a resize the process does not take stays requested (#1482).
+          sizeFromWindow(() => session.sizes.report(viewerId, msg.payload.cols, msg.payload.rows));
+        } else if (msg.type === 'take') {
+          sizeFromWindow(() => session.sizes.take(viewerId, msg.payload.cols, msg.payload.rows, takeReason(msg.payload.reason)));
         } else if (msg.type === 'ping') {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(encodeControl({ type: 'pong', payload: {} }));
@@ -103,22 +138,15 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
     } catch {
       // If decode fails, try treating as raw UTF-8 input (for simpler clients)
       try {
-        session.handleUserInput(rawData.toString('utf-8'));
+        input(rawData.toString('utf-8'));
       } catch {
         // Ignore malformed input
       }
     }
   });
 
-  ws.on('close', () => {
-    if (seqInterval) clearInterval(seqInterval);
-    session.detach(client);
-  });
-
-  ws.on('error', () => {
-    if (seqInterval) clearInterval(seqInterval);
-    session.detach(client);
-  });
+  ws.on('close', leave);
+  ws.on('error', leave);
 
   // Attach and compute the replay payload: the O(screen) snapshot, or raw ring
   // lines on the normal-buffer delta-resume path and on snapshot fallback
@@ -131,9 +159,15 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
 
   if (ws.readyState !== WebSocket.OPEN) {
     // Closed while the snapshot flushed — undo the attach registration.
-    session.detach(client);
+    leave();
     return;
   }
+
+  // The real size and its holder before the replay (Spec 2202): the window sets its grid to this
+  // size and writes the replay into it, so a screen drawn at that size is not re-wrapped at the
+  // window's own. A window that sees no `size` before `replay-complete` is talking to an older
+  // Tower and behaves as before.
+  ws.send(encodeControl({ type: 'size', payload: { ...session.sizes.sizeFor(viewerId) } }));
 
   // Send replay as a binary data frame, bracketed by pause/resume control
   // frames (#1047). The bracket tells the client "this is the one-shot buffer
@@ -155,6 +189,14 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
   // its fallback timer (Issue #2119), clearing its screen first when the replay
   // repaints the whole terminal (Issue #2123).
   ws.send(encodeControl({ type: 'replay-complete', payload: { repaint: replay.repaint } }));
+
+  // Raw history lines instead of a snapshot: they cannot show the app's current screen, so ask
+  // the app to draw it again (Spec 2202, rule 9), once this window has said what it fits. Windows no
+  // longer nudge unless they hold the size.
+  if (replay.kind === 'lines' && replay.fallback) {
+    redrawOwed = true;
+    redrawIfOwed();
+  }
 
   // Send current sequence number so client can resume from this point (Bugfix #442)
   const sendSeq = () => {

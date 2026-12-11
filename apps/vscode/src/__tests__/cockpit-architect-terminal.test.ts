@@ -46,7 +46,7 @@ vi.mock('vscode', () => {
 });
 
 vi.mock('../terminal-adapter.js', () => ({
-  CodevPseudoterminal: class { close() {} },
+  CodevPseudoterminal: class { close() {} onDidChangeSizeLine() { return { dispose() {} }; } },
 }));
 
 const { TerminalManager } = await import('../terminal-manager.js');

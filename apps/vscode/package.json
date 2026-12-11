@@ -403,6 +403,10 @@
         "icon": "$(file-media)"
       },
       {
+        "command": "codev.useThisWindowsSize",
+        "title": "Codev: Use This Window's Size"
+      },
+      {
         "command": "codev.openBuilderById",
         "title": "Codev: Open Builder Terminal"
       },
@@ -770,6 +774,10 @@
         {
           "command": "codev.cockpit.openWebInterface",
           "when": "false"
+        },
+        {
+          "command": "codev.useThisWindowsSize",
+          "when": "codev.terminalFocused"
         }
       ],
       "editor/context": [

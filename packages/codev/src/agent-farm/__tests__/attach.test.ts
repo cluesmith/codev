@@ -716,6 +716,126 @@ describe('attach command', () => {
     });
   });
 
+  describe('attachTerminal holds the size through Tower (Spec 2202)', () => {
+    let exitSpy: ReturnType<typeof vi.spyOn>;
+    const origCols = process.stdout.columns;
+    const origRows = process.stdout.rows;
+    const tick = () => new Promise((r) => setTimeout(r, 10));
+
+    beforeEach(() => {
+      exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any);
+      Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true });
+      Object.defineProperty(process.stdout, 'rows', { value: 40, configurable: true });
+    });
+
+    afterEach(() => {
+      exitSpy.mockRestore();
+      Object.defineProperty(process.stdout, 'columns', { value: origCols, configurable: true });
+      Object.defineProperty(process.stdout, 'rows', { value: origRows, configurable: true });
+    });
+
+    /** Tower's side: every take lands; the release answers when the test says, before or after it is sent. */
+    function tower() {
+      let answered = false;
+      let answer: (() => void) | null = null;
+      const resize = vi.fn(async (_cols: number, _rows: number) => 'resized' as const);
+      const release = vi.fn(() => new Promise<void>((resolve) => {
+        if (answered) resolve();
+        else answer = resolve;
+      }));
+      const answerRelease = () => {
+        answered = true;
+        answer?.();
+      };
+      return { resize, release, answerRelease };
+    }
+
+    it('takes the size on start and when the person types; a terminal reply is not typing', async () => {
+      const { attachTerminal } = await import('../commands/attach.js');
+      const t = tower();
+      void attachTerminal('/tmp/test.sock', null, { resize: t.resize, release: t.release });
+      await tick();
+      expect(t.resize.mock.calls).toEqual([[120, 40]]);
+
+      process.stdin.emit('data', Buffer.from('\x1b[?1;2c')); // a DA reply from the terminal
+      await tick();
+      expect(t.resize).toHaveBeenCalledTimes(1);
+      expect(mockShellperWrite).toHaveBeenCalledWith(Buffer.from('\x1b[?1;2c'));
+
+      process.stdin.emit('data', Buffer.from('l'));
+      await tick();
+      expect(t.resize.mock.calls).toEqual([[120, 40], [120, 40]]);
+      expect(mockShellperResize).not.toHaveBeenCalled();
+
+      lastShellperInstance!.emit('exit', { code: 0, signal: null });
+      t.answerRelease();
+      await tick();
+    });
+
+    it.each([
+      ['Ctrl-\\', () => process.stdin.emit('data', Buffer.from([0x1c])), 0],
+      ['the session ending', () => lastShellperInstance!.emit('exit', { code: 0, signal: null }), 0],
+      ['the connection closing', () => lastShellperInstance!.emit('close'), 0],
+      ['a connection error', () => lastShellperInstance!.emit('error', new Error('reset')), 1],
+    ])('on %s, tells Tower it left and only then exits', async (_way, leave, code) => {
+      const { attachTerminal } = await import('../commands/attach.js');
+      const t = tower();
+      void attachTerminal('/tmp/test.sock', null, { resize: t.resize, release: t.release });
+      await tick();
+
+      leave();
+      await tick();
+      expect(mockShellperDisconnect).toHaveBeenCalled();
+      expect(t.release).toHaveBeenCalledTimes(1);
+      expect(exitSpy).not.toHaveBeenCalled();
+
+      t.answerRelease();
+      await tick();
+      expect(exitSpy).toHaveBeenCalledTimes(1);
+      expect(exitSpy).toHaveBeenCalledWith(code);
+    });
+
+    it('leaves once when the connection errors and then closes', async () => {
+      const { attachTerminal } = await import('../commands/attach.js');
+      const t = tower();
+      void attachTerminal('/tmp/test.sock', null, { resize: t.resize, release: t.release });
+      await tick();
+      lastShellperInstance!.emit('error', new Error('reset'));
+      lastShellperInstance!.emit('close');
+      t.answerRelease();
+      await tick();
+      expect(t.release).toHaveBeenCalledTimes(1);
+      expect(exitSpy).toHaveBeenCalledTimes(1);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('a window resize while leaving sends no take', async () => {
+      const { attachTerminal } = await import('../commands/attach.js');
+      const t = tower();
+      void attachTerminal('/tmp/test.sock', null, { resize: t.resize, release: t.release });
+      await tick();
+      process.stdin.emit('data', Buffer.from([0x1c]));
+      Object.defineProperty(process.stdout, 'columns', { value: 90, configurable: true });
+      process.stdout.emit('resize');
+      t.answerRelease();
+      await tick();
+      expect(t.resize.mock.calls).toEqual([[120, 40]]);
+    });
+
+    it('after the direct fallback, exits without a release', async () => {
+      const { attachTerminal } = await import('../commands/attach.js');
+      const t = tower();
+      const direct = vi.fn(async () => ({ direct: 'Tower does not hold this session' }));
+      void attachTerminal('/tmp/test.sock', null, { resize: direct, release: t.release });
+      await tick();
+      expect(mockShellperResize).toHaveBeenCalledWith(120, 40);
+      process.stdin.emit('data', Buffer.from([0x1c]));
+      await tick();
+      expect(t.release).not.toHaveBeenCalled();
+      expect(exitSpy).toHaveBeenCalledWith(0);
+    });
+  });
+
   describe('terminal mode (default, no --browser)', () => {
     it('should error when no shellper socket found', async () => {
       mockBuilders.push({

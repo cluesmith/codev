@@ -23,7 +23,7 @@ import { insertWorkspaceImport, setArchitectByName, upsertBuilder } from '../sta
 import { writeBuilderLaunchRecord } from '../utils/builder-launch-record.js';
 import type { LaunchRecord } from '../utils/launch-profiles.js';
 import { DECISIONS_TAB_SENDER } from '@cluesmith/codev-types';
-import type { AddressBookResponse } from '@cluesmith/codev-types';
+import type { AddressBookResponse, TerminalSizePayload } from '@cluesmith/codev-types';
 import type { RouteContext } from '../servers/tower-routes.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as mailbox from '../db/mailbox.js';
@@ -5241,6 +5241,197 @@ describe('tower-routes', () => {
   // These use a REAL PtySession on a shellper double, so the assertion is about the production
   // recording path rather than about a fake's bookkeeping.
   // ==========================================================================
+
+  describe('terminal size routes (Spec 2202)', () => {
+    /** A real session over a fake shellper whose resizes land unless `drop` is set. */
+    function sizedSession(id: string): { session: PtySession; resizes: Array<[number, number]>; setDrop: (d: boolean) => void } {
+      const resizes: Array<[number, number]> = [];
+      let drop = false;
+      const client = new EventEmitter() as unknown as IShellperClient;
+      Object.defineProperty(client, 'lastDataAt', { get: () => Date.now() });
+      Object.defineProperty(client, 'connected', { get: () => true });
+      (client as { write: (d: string) => boolean }).write = () => true;
+      (client as { resize: (c: number, r: number) => boolean }).resize = (c: number, r: number) => {
+        if (drop) return false;
+        resizes.push([c, r]);
+        return true;
+      };
+      const session = new PtySession({
+        id, command: '', args: [], cols: 80, rows: 24, cwd: '/tmp', env: {},
+        label: 'test', logDir: '/tmp', diskLogEnabled: false,
+      });
+      session.attachShellper(client, Buffer.alloc(0), 1234);
+      return { session, resizes, setDrop: (d) => { drop = d; } };
+    }
+
+    async function call(method: string, url: string, session: PtySession | undefined, body?: unknown) {
+      if (body !== undefined) mockParseJsonBody.mockResolvedValue(body);
+      mockGetTerminalManager.mockReturnValue({ getSession: () => session, listSessions: () => [] });
+      const { res, statusCode, body: out } = makeRes();
+      await handleRequest(makeReq(method, url), res, makeCtx());
+      return { status: statusCode(), json: out() ? JSON.parse(out()) : null };
+    }
+
+    it('GET /viewers reports the size, its holder and every window', async () => {
+      const { session } = sizedSession('size-1');
+      const sent: unknown[] = [];
+      const id = session.sizes.addViewer('dashboard', 'Chrome on macOS', (p) => sent.push(p));
+      session.sizes.report(id, 120, 40);
+      const { status, json } = await call('GET', '/api/terminals/size-1/viewers', session);
+      expect(status).toBe(200);
+      expect(json).toMatchObject({
+        cols: 120,
+        rows: 40,
+        holder: { id, kind: 'dashboard', label: 'Chrome on macOS' },
+        setBy: { id, kind: 'dashboard', label: 'Chrome on macOS', how: 'unheld' },
+        viewers: [{ id, kind: 'dashboard', label: 'Chrome on macOS', wants: { cols: 120, rows: 40 }, holds: true }],
+      });
+      expect(typeof json.setAt).toBe('string');
+    });
+
+    it('GET /viewers is 404 for an unknown terminal', async () => {
+      const { status, json } = await call('GET', '/api/terminals/size-gone/viewers', undefined);
+      expect(status).toBe(404);
+      expect(json.error).toBe('NOT_FOUND');
+    });
+
+    it('POST /resize without a viewer sets the size and leaves nobody holding it (200 with the info)', async () => {
+      const { session, resizes } = sizedSession('size-2');
+      const id = session.sizes.addViewer('dashboard', 'Browser', () => {});
+      session.sizes.report(id, 120, 40);
+      const { status, json } = await call('POST', '/api/terminals/size-2/resize', session, { cols: 100, rows: 30 });
+      expect(status).toBe(200);
+      expect(json).toMatchObject({ id: 'size-2', cols: 100, rows: 30 });
+      expect(resizes[resizes.length - 1]).toEqual([100, 30]);
+      expect(session.sizes.viewersReport()).toMatchObject({ holder: null, setBy: { how: 'api' } });
+    });
+
+    it('POST /resize keeps 409 RESIZE_DROPPED when the process does not take it (#1482), size unchanged', async () => {
+      const { session, setDrop } = sizedSession('size-3');
+      setDrop(true);
+      const { status, json } = await call('POST', '/api/terminals/size-3/resize', session, { cols: 100, rows: 30 });
+      expect(status).toBe(409);
+      expect(json.error).toBe('RESIZE_DROPPED');
+      expect(session.info).toMatchObject({ cols: 80, rows: 24 });
+    });
+
+    it('POST /resize keeps 404 for an unknown terminal', async () => {
+      const { status, json } = await call('POST', '/api/terminals/size-gone/resize', undefined, { cols: 100, rows: 30 });
+      expect(status).toBe(404);
+      expect(json.error).toBe('NOT_FOUND');
+    });
+
+    it.each([[0, 30], [100, 0], [1001, 30], [100, 501], [100.5, 30]])(
+      'POST /resize answers 400 for %s x %s and changes nothing',
+      async (cols, rows) => {
+        const { session, resizes } = sizedSession('size-4');
+        const before = resizes.length;
+        const { status, json } = await call('POST', '/api/terminals/size-4/resize', session, { cols, rows });
+        expect(status).toBe(400);
+        expect(json.error).toBe('INVALID_PARAMS');
+        expect(resizes.length).toBe(before);
+        expect(session.sizes.viewersReport().setBy).toEqual({ how: 'spawned' });
+      },
+    );
+
+    it('POST /resize keeps its 400 for sizes that are not numbers', async () => {
+      const { session } = sizedSession('size-5');
+      const { status } = await call('POST', '/api/terminals/size-5/resize', session, { cols: '100', rows: 30 });
+      expect(status).toBe(400);
+    });
+
+    const ATTACH = { id: 'attach:4242-ab12', kind: 'attach', label: 'afx attach' };
+
+    it('POST /resize with an attach viewer takes the size for that run (200 with the info)', async () => {
+      const { session, resizes } = sizedSession('size-6');
+      const sent: TerminalSizePayload[] = [];
+      const id = session.sizes.addViewer('dashboard', 'Chrome on macOS', (p) => sent.push(p));
+      session.sizes.report(id, 120, 40);
+      const { status, json } = await call('POST', '/api/terminals/size-6/resize', session, {
+        cols: 100, rows: 30, viewer: '4242-ab12', kind: 'attach',
+      });
+      expect(status).toBe(200);
+      expect(json).toMatchObject({ id: 'size-6', cols: 100, rows: 30 });
+      expect(resizes[resizes.length - 1]).toEqual([100, 30]);
+      expect(session.sizes.viewersReport()).toMatchObject({ holder: ATTACH, setBy: { ...ATTACH, how: 'asked' } });
+      expect(sent[sent.length - 1]).toEqual({ cols: 100, rows: 30, holder: 'other', by: 'afx attach' });
+      session.sizes.dispose();
+    });
+
+    it('POST /resize with a viewer and no kind is an attach take too', async () => {
+      const { session } = sizedSession('size-7');
+      const { status } = await call('POST', '/api/terminals/size-7/resize', session, { cols: 100, rows: 30, viewer: '4242-ab12' });
+      expect(status).toBe(200);
+      expect(session.sizes.viewersReport().holder).toEqual(ATTACH);
+      session.sizes.dispose();
+    });
+
+    it('POST /resize with a viewer keeps 409 RESIZE_DROPPED when the process does not take it; the run holds the real size', async () => {
+      const { session, setDrop } = sizedSession('size-8');
+      setDrop(true);
+      const { status, json } = await call('POST', '/api/terminals/size-8/resize', session, { cols: 100, rows: 30, viewer: '4242-ab12', kind: 'attach' });
+      expect(status).toBe(409);
+      expect(json.error).toBe('RESIZE_DROPPED');
+      expect(session.sizes.viewersReport()).toMatchObject({ cols: 80, rows: 24, holder: ATTACH });
+      session.sizes.dispose();
+    });
+
+    it.each([
+      [{ viewer: '' }], [{ viewer: 'a b' }], [{ viewer: 'x'.repeat(65) }], [{ viewer: 'attach:1' }], [{ viewer: 42 }],
+      [{ viewer: '4242-ab12', kind: 'dashboard' }], [{ kind: 'attach' }],
+    ])('POST /resize answers 400 for %j and changes nothing', async (fields) => {
+      const { session, resizes } = sizedSession('size-9');
+      const { status, json } = await call('POST', '/api/terminals/size-9/resize', session, { cols: 100, rows: 30, ...fields });
+      expect(status).toBe(400);
+      expect(json.error).toBe('INVALID_PARAMS');
+      expect(resizes).toEqual([]);
+      expect(session.sizes.viewersReport()).toMatchObject({ holder: null, setBy: { how: 'spawned' } });
+    });
+
+    it('DELETE /viewers/:viewer lets go of the size the run held; the size stays (204)', async () => {
+      const { session, resizes } = sizedSession('size-10');
+      const sent: TerminalSizePayload[] = [];
+      session.sizes.addViewer('dashboard', 'Chrome on macOS', (p) => sent.push(p));
+      session.sizes.attachTake('4242-ab12', 100, 30);
+      const { status, json } = await call('DELETE', '/api/terminals/size-10/viewers/4242-ab12', session);
+      expect(status).toBe(204);
+      expect(json).toBeNull();
+      expect(resizes).toEqual([[100, 30]]);
+      expect(session.sizes.viewersReport()).toMatchObject({ cols: 100, rows: 30, holder: null, setBy: { how: 'left' } });
+      expect(sent[sent.length - 1]).toEqual({ cols: 100, rows: 30, holder: 'none' });
+    });
+
+    it('DELETE /viewers/:viewer for a run that does not hold the size changes nothing (204)', async () => {
+      const { session } = sizedSession('size-11');
+      session.sizes.attachTake('run-a', 100, 30);
+      const { status } = await call('DELETE', '/api/terminals/size-11/viewers/run-b', session);
+      expect(status).toBe(204);
+      expect(session.sizes.viewersReport().holder?.id).toBe('attach:run-a');
+      session.sizes.dispose();
+    });
+
+    it('DELETE /viewers/:viewer can never remove a connected window', async () => {
+      const { session } = sizedSession('size-12');
+      const id = session.sizes.addViewer('dashboard', 'Chrome on macOS', () => {});
+      session.sizes.report(id, 120, 40);
+      const { status } = await call('DELETE', `/api/terminals/size-12/viewers/${id}`, session);
+      expect(status).toBe(204);
+      expect(session.sizes.viewersReport()).toMatchObject({ holder: { id }, viewers: [{ id, holds: true }] });
+    });
+
+    it.each(['a%20b', 'x'.repeat(65), '%E0%A4%A', 'attach%3A1'])('DELETE /viewers/%s answers 400', async (viewer) => {
+      const { session } = sizedSession('size-13');
+      const { status, json } = await call('DELETE', `/api/terminals/size-13/viewers/${viewer}`, session);
+      expect(status).toBe(400);
+      expect(json.error).toBe('INVALID_PARAMS');
+    });
+
+    it('DELETE /viewers/:viewer is 404 for an unknown terminal', async () => {
+      const { status, json } = await call('DELETE', '/api/terminals/size-gone/viewers/4242-ab12', undefined);
+      expect(status).toBe(404);
+      expect(json.error).toBe('NOT_FOUND');
+    });
+  });
 
   describe('POST /api/terminals/:id/write (Issue #1473 input signal)', () => {
     function realSession(id: string): { session: PtySession; ptyWrites: string[] } {

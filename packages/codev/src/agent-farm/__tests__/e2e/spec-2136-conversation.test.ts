@@ -279,7 +279,7 @@ test.describe('the real-Tower criteria', () => {
 
   // R2.6 as amended at review (2026-12-10), after the Codev Cloud trial: there a phone open on the agent
   // narrowed its terminal for every page, and Claude Code's redraw cost every page its live card.
-  test('R2.6: a phone reading the conversation beside a desktop sizes nothing and both cards stream to the end; switched to Terminal it sizes it once; a page opening in Terminal sizes it as today', async ({ browser }) => {
+  test('R2.6: a phone reading the conversation beside a desktop sizes nothing and both cards stream to the end; switched to Terminal it sizes it once; a second page opening in Terminal takes the size only when used', async ({ browser }) => {
     await runSingle(browser, MAIN, {
       name: 'a covered terminal sizes nothing',
       async run(driver) {
@@ -325,7 +325,8 @@ test.describe('the real-Tower criteria', () => {
         // From the phone's arrival to the reply's end, the terminal kept its size.
         expect(await settled()).toEqual(before);
 
-        // The phone shows the terminal: sized once, to the phone.
+        // The phone shows the terminal, whose size no window holds: sized once, to the phone.
+        expect((await driver.terminalViewers()).holder).toBeNull();
         await phone.locator('.cv-header').getByRole('button', { name: 'Terminal', exact: true }).click();
         await expect(phone.locator('.cv-view')).toBeHidden();
         await expect(phone.locator('.agent-pane-terminal-covered')).toHaveCount(0);
@@ -333,13 +334,27 @@ test.describe('the real-Tower criteria', () => {
         expect(shown.resizeCount - before.resizeCount).toBeLessThanOrEqual(1);
         expect(shown.cols).toBeLessThan(before.cols);
 
-        // A page of the phone's opening on the tab it remembers as Terminal sends its size as it always has.
+        // A second page of the phone's, opening on the tab it remembers as Terminal, says what it fits and
+        // changes nothing: the first holds the size (Spec 2202; before it, this page resized the terminal).
+        const held = await driver.terminalViewers();
+        const [first] = held.viewers.filter(viewer => viewer.holds);
+        expect(first.wants).toEqual({ cols: shown.cols, rows: shown.rows });
         const again = await phone.context().newPage();
         await again.goto(phone.url());
         await again.getByRole('tab').filter({ has: again.locator('.tab-label').getByText('Architect', { exact: true }) }).click();
         await expect(again.locator('.xterm')).toBeVisible();
         await expect(again.locator('.cv-view')).toHaveCount(0);
-        expect((await settled()).resizeCount).toBeGreaterThan(shown.resizeCount);
+        const joined = async () => (await driver.terminalViewers()).viewers.filter(viewer => !held.viewers.some(({ id }) => id === viewer.id));
+        await expect.poll(async () => (await joined()).map(viewer => ({ wants: viewer.wants, holds: viewer.holds })))
+          .toEqual([{ wants: first.wants, holds: false }]);
+        expect(await settled()).toEqual(shown);
+        expect((await driver.terminalViewers()).holder?.id).toBe(first.id);
+
+        // Used, it takes the size. The desktop page, covered all along, never said what it fits.
+        await again.locator('.xterm').click();
+        await expect.poll(async () => (await joined()).map(viewer => viewer.holds)).toEqual([true]);
+        const { viewers } = await driver.terminalViewers();
+        expect(viewers.map(viewer => viewer.wants === null)).toEqual([true, false, false]);
       },
     }, DESKTOP);
   });

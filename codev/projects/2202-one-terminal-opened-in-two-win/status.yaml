@@ -1,0 +1,64 @@
+id: '2202'
+title: one-terminal-opened-in-two-win
+protocol: spir
+phase: verified
+plan_phases:
+  - id: tower_holder
+    title: 'Tower: one size holder per terminal, told to every window and measured'
+    status: complete
+  - id: dashboard
+    title: 'Dashboard and Tower page: draw at the real size, take it when used'
+    status: complete
+  - id: vscode
+    title: 'VS Code: take the size when used, show a smaller real size'
+    status: complete
+  - id: attach
+    title: 'afx attach: take the size on start, resize and typing; release on detach'
+    status: complete
+current_plan_phase: null
+gates:
+  spec-approval:
+    status: approved
+    requested_at: '2026-12-10T20:53:13.841Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-10T20:57:52.774Z'
+  plan-approval:
+    status: approved
+    requested_at: '2026-12-10T21:07:30.824Z'
+    reviewers: 2 of 2 reviewers ran
+    approved_at: '2026-12-10T21:23:16.953Z'
+  pr:
+    status: approved
+    requested_at: '2026-12-10T23:51:25.242Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2213
+    approved_at: '2026-12-11T15:09:08.827Z'
+  verify-approval:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+opt_in_reviews: true
+started_at: '2026-12-10T20:35:26.665Z'
+updated_at: '2026-12-11T15:12:19.599Z'
+context_refreshes:
+  - boundary: plan-phase:dashboard
+    at: '2026-12-10T22:23:33.120Z'
+    acknowledged_at: '2026-12-10T22:23:44.691Z'
+  - boundary: plan-phase:vscode
+    at: '2026-12-10T22:48:55.490Z'
+    acknowledged_at: '2026-12-10T22:49:01.615Z'
+  - boundary: plan-phase:attach
+    at: '2026-12-10T23:14:19.105Z'
+    acknowledged_at: '2026-12-10T23:15:04.291Z'
+  - boundary: enter:review
+    at: '2026-12-10T23:35:59.232Z'
+    acknowledged_at: '2026-12-10T23:36:46.994Z'
+pr_history:
+  - phase: review
+    pr_number: 2213
+    branch: builder/spir-2202
+    created_at: '2026-12-10T23:41:11.549Z'
+pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested
