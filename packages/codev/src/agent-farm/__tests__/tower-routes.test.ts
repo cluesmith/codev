@@ -257,6 +257,13 @@ vi.mock('../servers/analytics.js', () => ({
   clearAnalyticsCache: vi.fn(),
 }));
 
+// Spec 2141 R7.5: an ESC or ^C written to an agent arms the interrupt watch (`conversation/tower.ts`).
+const { mockInterruptWritten } = vi.hoisted(() => ({ mockInterruptWritten: vi.fn((_terminalId: string): void => undefined) }));
+vi.mock('../servers/conversation/tower.js', async (importActual) => ({
+  ...(await importActual<typeof import('../servers/conversation/tower.js')>()),
+  interruptWritten: mockInterruptWritten,
+}));
+
 // Spec 2045: the machine's agents read takes the builder list and the held forge facts from here.
 const { mockListWorkspaceBuilders, mockPeekForgeFacts } = vi.hoisted(() => ({
   mockListWorkspaceBuilders: vi.fn((): unknown[] => []),
@@ -3125,6 +3132,46 @@ describe('tower-routes', () => {
       expect(mockWrite.mock.calls[0][0]).toBe('\x1b');
     });
 
+    it('an ESC written arms the interrupt watch for its terminal, after the write (Spec 2141 R7.5)', async () => {
+      mockInterruptWritten.mockClear();
+      mockParseJsonBody.mockResolvedValue({
+        to: '1273', message: '\x1b', workspace: '/tmp/ws', options: { escape: true, noEnter: true },
+      });
+      mockResolveTarget.mockReturnValue({ terminalId: 'term-wedged', workspacePath: '/tmp/ws', agent: 'builder-aspir-1273' });
+      const order: string[] = [];
+      const mockWrite = vi.fn((data: string) => order.push(JSON.stringify(data)));
+      mockInterruptWritten.mockImplementation(terminalId => { order.push(`armed ${terminalId}`); });
+      mockGetTerminalManager.mockReturnValue({
+        getSession: () => ({ write: mockWrite, pid: 1234, writable: true, isUserIdle: () => true, composing: false }),
+        listSessions: () => [],
+      });
+      const { res, statusCode } = makeRes();
+      await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+      expect(statusCode()).toBe(200);
+      expect(order).toEqual([JSON.stringify('\x1b'), 'armed term-wedged']);
+      mockInterruptWritten.mockImplementation(() => undefined);
+    });
+
+    it('an interrupt (^C, then the message) arms the interrupt watch after the ^C (Spec 2141 R7.5)', async () => {
+      mockInterruptWritten.mockClear();
+      mockParseJsonBody.mockResolvedValue({ to: 'architect', message: 'stop and do this', workspace: '/tmp/ws', options: { interrupt: true } });
+      mockResolveTarget.mockReturnValue({ terminalId: 'term-001', workspacePath: '/tmp/ws', agent: 'architect' });
+      const order: string[] = [];
+      const mockWrite = vi.fn((data: string) => { order.push(JSON.stringify(data)); });
+      mockInterruptWritten.mockImplementation(terminalId => { order.push(`armed ${terminalId}`); });
+      mockGetTerminalManager.mockReturnValue({
+        getSession: () => ({ ...gateSession(mockWrite, '❯ '), command: 'claude' }),
+        listSessions: () => [],
+      });
+      const { res, statusCode } = makeRes();
+      await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
+      expect(statusCode()).toBe(200);
+      expect(order.slice(0, 2)).toEqual([JSON.stringify('\x03'), 'armed term-001']);
+      expect(mockInterruptWritten).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(mockWrite.mock.calls.at(-1)?.[0]).toBe('\r'));
+      mockInterruptWritten.mockImplementation(() => undefined);
+    });
+
     it('accepts a lone ESC message body without tripping the non-empty guard (Spec 1273)', async () => {
       // The ESC recovery depends on `\x1b` surviving handleSend's trim(); a 400
       // here would mean the only mid-turn recovery had been silently broken.
@@ -3203,8 +3250,11 @@ describe('tower-routes', () => {
       }
 
       it('refuses an ESC, writes nothing, and says what to do instead before naming --force', async () => {
+        mockInterruptWritten.mockClear();
         const mockWrite = vi.fn();
         const { status, parsed } = await send({ escape: true }, mockWrite);
+        // Nothing written, so nothing for the interrupt watch (Spec 2141 R7.5).
+        expect(mockInterruptWritten).not.toHaveBeenCalled();
         expect(status).toBe(409);
         expect(parsed.error).toBe('DIALOG_SHOWING');
         expect(parsed.message).toContain("Not sent: 'builder-bugfix-2146' is waiting at a Claude Code dialog: it asks which account");
@@ -6069,8 +6119,11 @@ describe('tower-routes', () => {
       it('is sent no ^C by a scheduled interrupt', async () => {
         configure('codex');
         await atDialog('review', on('claude'));
+        mockInterruptWritten.mockClear();
         await scheduledInterrupt();
         expect(write).not.toHaveBeenCalled();
+        // No ^C, nothing for the interrupt watch (Spec 2141 R7.5).
+        expect(mockInterruptWritten).not.toHaveBeenCalled();
       });
 
       it('the same screen of one recorded on another harness is not that dialog: its keys are sent', async () => {
@@ -6081,8 +6134,11 @@ describe('tower-routes', () => {
         expect((await send({ escape: true })).status).toBe(200);
         expect(write.mock.calls[0][0]).toBe('\x1b');
         write.mockClear();
+        mockInterruptWritten.mockClear();
         await scheduledInterrupt();
         expect(write.mock.calls.map(([data]) => data)).toContain('\x03');
+        // The scheduled ^C arms the interrupt watch too (Spec 2141 R7.5).
+        expect(mockInterruptWritten).toHaveBeenCalledTimes(1);
       });
     });
   });

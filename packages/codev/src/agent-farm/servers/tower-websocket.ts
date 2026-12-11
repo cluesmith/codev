@@ -22,7 +22,7 @@ import { getTerminalManager, isStartupReconcileSettled, whenStartupReconcileSett
 import { normalizeWorkspacePath } from './tower-utils.js';
 import { decodeWorkspacePath } from '../lib/tower-client.js';
 import { addSubscriber, removeSubscriber } from './tower-messages.js';
-import { isClaudeCodeTerminal } from './conversation/tower.js';
+import { interruptWritten, isClaudeCodeTerminal } from './conversation/tower.js';
 import { LineChannel, isLineFrame, type LineFrameType } from './conversation/input/line-channel.js';
 
 // ============================================================================
@@ -35,6 +35,10 @@ import { LineChannel, isLineFrame, type LineFrameType } from './conversation/inp
  * preferable to unbounded memory growth or connection stalls.
  */
 const WS_HIGH_WATER_MARK = 1 * 1024 * 1024; // 1 MB
+
+/** A lone Esc or Ctrl+C from a window: an interrupt (Spec 2141 R7.5). */
+const ESC = '\x1b';
+const CTRL_C = '\x03';
 
 /**
  * Handle WebSocket connection to a terminal session.
@@ -119,6 +123,9 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
     // consolidated in PtySession.handleUserInput so every live input path stays
     // consistent (Spec 1313 Phase 5 — its 'submit' fast trigger fires from there).
     session.handleUserInput(text);
+    // Spec 2141 R7.5 (#2128): a lone Esc or Ctrl+C from this window may end Claude Code's turn, which it
+    // reports to no hook; the watch reads the end off the screen. Nothing for other terminals.
+    if (text === ESC || text === CTRL_C) interruptWritten(session.id);
   };
 
   // Lines and keys from the conversation view (Spec 2141): a separate kind of frame on this connection.
@@ -126,6 +133,7 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
   const lines = new LineChannel({
     session,
     isClaudeCode: () => isClaudeCodeTerminal(session.id),
+    interrupted: () => interruptWritten(session.id),
     send: (message) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(encodeControl(message));
     },

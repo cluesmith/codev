@@ -27,7 +27,12 @@ let counters: ConversationCounters;
 let screen: SessionScreen;
 let live: LiveCards;
 
-function start(options: { extraction?: boolean; settingValue?: 'on' | 'off'; logs?: string[] } = {}): void {
+function start(options: {
+  extraction?: boolean;
+  settingValue?: 'on' | 'off';
+  logs?: string[];
+  interrupted?: (terminalId: string, at: number) => void;
+} = {}): void {
   ({ setting, close: closeSetting } = settingStore(options.settingValue ?? 'on'));
   store = new AgentStateStore(() => Date.now());
   counters = createConversationCounters();
@@ -42,6 +47,7 @@ function start(options: { extraction?: boolean; settingValue?: 'on' | 'off'; log
     log: (level, message) => options.logs?.push(`${level} ${message}`),
     extraction: options.extraction ?? true,
     newId: () => `card-${++ids}`,
+    interrupted: options.interrupted,
   });
 }
 
@@ -299,6 +305,24 @@ describe('the swap', () => {
     await wait(LIVE_NOT_RECORDED_MS + 100);
     // The card stays after the newest entry read when it froze.
     expect(p.events.at(-1)?.event).toEqual({ type: 'live-end', id: 'card-1', reason: 'not-recorded', after: interrupt.uuid });
+  });
+
+  it('an interrupt in the record of this turn tells the interrupt watch once, with its record time (Spec 2141 R7.5)', async () => {
+    const interrupted = vi.fn();
+    start({ interrupted });
+    const p = page();
+    const attachment = open(p);
+    await wait(1_000);
+    const earlier = userText('[Request interrupted by user]', Date.now() - 500);
+    await startTurn();
+    // An earlier turn's interrupt, and a prompt, are not this turn's.
+    attachment.recorded([earlier, userText('a prompt')], false);
+    expect(interrupted).not.toHaveBeenCalled();
+    const at = Date.now();
+    const interrupt = userText('[Request interrupted by user for tool use]', at);
+    attachment.recorded([interrupt], false);
+    attachment.recorded([interrupt], false);
+    expect(interrupted.mock.calls).toEqual([['t-live', at]]);
   });
 
   it('a card never recorded stays before what was recorded after its turn ended: a prompt in the 5 s, a late entry of the turn read then', async () => {

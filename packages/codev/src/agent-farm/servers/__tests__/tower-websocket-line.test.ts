@@ -11,8 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SizeHolder } from '../../../terminal/size-holder.js';
 import { handleTerminalWebSocket } from '../tower-websocket.js';
 
-const { isClaudeCodeTerminal, deliverLine, pressKey, watchHandBack } = vi.hoisted(() => ({
+const { isClaudeCodeTerminal, interruptWritten, deliverLine, pressKey, watchHandBack } = vi.hoisted(() => ({
   isClaudeCodeTerminal: vi.fn((_terminalId: string): boolean => true),
+  interruptWritten: vi.fn((_terminalId: string): void => undefined),
   deliverLine: vi.fn(async (): Promise<string> => 'written'),
   pressKey: vi.fn(async (): Promise<{ status: string }> => ({ status: 'written' })),
   watchHandBack: vi.fn(async (): Promise<unknown> => null),
@@ -25,7 +26,7 @@ vi.mock('../tower-terminals.js', () => ({
   logTerminal: vi.fn(),
 }));
 vi.mock('../tower-utils.js', () => ({ normalizeWorkspacePath: (p: string) => p }));
-vi.mock('../conversation/tower.js', () => ({ isClaudeCodeTerminal }));
+vi.mock('../conversation/tower.js', () => ({ isClaudeCodeTerminal, interruptWritten }));
 vi.mock('../conversation/input/deliver-line.js', () => ({ deliverLine }));
 vi.mock('../conversation/input/keys.js', () => ({ pressKey, watchHandBack }));
 
@@ -93,6 +94,7 @@ const flush = async (): Promise<void> => {
 describe('lines on the terminal\'s connection (Spec 2141)', () => {
   beforeEach(() => {
     isClaudeCodeTerminal.mockReset().mockReturnValue(true);
+    interruptWritten.mockReset();
     deliverLine.mockReset().mockResolvedValue('written');
     pressKey.mockReset().mockResolvedValue({ status: 'written' });
     watchHandBack.mockReset().mockResolvedValue(null);
@@ -240,6 +242,30 @@ describe('lines on the terminal\'s connection (Spec 2141)', () => {
     expect(stopped?.()).toBe(false);
     ws.emit('close');
     expect(stopped?.()).toBe(true);
+  });
+
+  it('a Stop written arms the interrupt watch for this terminal; Clear it does not (R7.5)', async () => {
+    const session = makeSession();
+    const ws = await open(session);
+    ws.emit('message', control({ type: 'key', payload: { id: 1, key: 'escape' } }));
+    ws.emit('message', control({ type: 'key', payload: { id: 2, key: 'clear-composer' } }));
+    await flush();
+    expect(interruptWritten.mock.calls).toEqual([['term-7']]);
+  });
+
+  it('a lone Esc or Ctrl+C from a window is typed, then arms the interrupt watch; other keys only typed (R7.5)', async () => {
+    const session = makeSession();
+    session.handleUserInput.mockImplementation(() => expect(interruptWritten).not.toHaveBeenCalled());
+    const ws = await open(session);
+    ws.emit('message', data('\x1b'));
+    expect(session.handleUserInput).toHaveBeenLastCalledWith('\x1b');
+    expect(interruptWritten.mock.calls).toEqual([['term-7']]);
+    session.handleUserInput.mockImplementation(() => undefined);
+    ws.emit('message', data('\x03'));
+    expect(interruptWritten).toHaveBeenCalledTimes(2);
+    for (const other of ['\x1b[A', '\x1b\x1b', 'q', '\x03\x03', '\r']) ws.emit('message', data(other));
+    expect(interruptWritten).toHaveBeenCalledTimes(2);
+    expect(session.handleUserInput).toHaveBeenCalledTimes(7);
   });
 
   it('other frames keep their handling: keys are typed, a ping is answered', async () => {

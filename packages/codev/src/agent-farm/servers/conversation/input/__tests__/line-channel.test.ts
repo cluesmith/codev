@@ -402,6 +402,43 @@ describe('LineChannel: keys (plan phase 6)', () => {
     expect(logs).toContainEqual({ level: 'WARN', message: 'key 9 on term-1: the watch after Stop failed: the mirror is gone' });
   });
 
+  it('a Stop written arms the interrupt watch once, before its answer; a Stop not written and the other keys never do (R7.5)', async () => {
+    const order: string[] = [];
+    const interrupted = vi.fn(() => order.push('armed'));
+    const { channel, presses, watches, sent } = keyHarness({ interrupted, send: message => order.push(message.type) && sent.push(message) });
+    channel.take(key({ id: 1, key: 'escape' }));
+    presses[0].resolve({ status: 'written' });
+    await flush();
+    watches[0].resolve(null);
+    expect(order).toEqual(['armed', 'key-result']);
+    for (const outcome of [{ status: 'not-ready', refusal: 'not-working' }, { status: 'busy' }, { status: 'not-writable' }] as KeyOutcome[]) {
+      channel.take(key({ id: 2, key: 'escape' }));
+      presses.at(-1)!.resolve(outcome);
+    }
+    channel.take(key({ id: 3, key: 'enter' }));
+    presses.at(-1)!.resolve({ status: 'written' });
+    channel.take(key({ id: 4, key: 'clear-composer' }));
+    presses.at(-1)!.resolve({ status: 'written' });
+    await channel.settled();
+    expect(interrupted).toHaveBeenCalledTimes(1);
+  });
+
+  it('an interrupt watch that throws is logged; the Stop is still answered and watched for its hand-back', async () => {
+    const { channel, presses, watches, keyResults, logs } = keyHarness({
+      interrupted: () => {
+        throw new Error('no watch');
+      },
+    });
+    channel.take(key({ id: 5, key: 'escape' }));
+    presses[0].resolve({ status: 'written' });
+    await flush();
+    expect(keyResults()).toEqual([{ id: 5, status: 'written' }]);
+    expect(watches).toHaveLength(1);
+    watches[0].resolve(null);
+    await channel.settled();
+    expect(logs).toContainEqual({ level: 'WARN', message: 'key 5 on term-1: the interrupt watch was not armed: no watch' });
+  });
+
   it('never logs the last line\'s text', async () => {
     const { channel, pending, presses, watches, logs } = keyHarness();
     channel.take(line({ id: 1, text: WORDS }));

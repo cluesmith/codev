@@ -189,7 +189,7 @@ import { OverviewCache } from './overview.js';
 import { handleAgentLifecycle } from './agent-state/route.js';
 import { handleConversationViewSetting } from './conversation/setting.js';
 import { EVENT_STREAM_HEADERS } from './event-stream-headers.js';
-import { handleConversationPage, handleConversationStream, harnessOfTerminal } from './conversation/tower.js';
+import { handleConversationPage, handleConversationStream, harnessOfTerminal, interruptWritten } from './conversation/tower.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
 import { architectsNotStarted } from './architects-not-started.js';
@@ -2968,6 +2968,8 @@ function handleDelayedSend(
             }
             live.write('\x03'); // Ctrl+C only — end the turn; body follows via the gate
             fired = true;
+            // Spec 2141 R7.5 (#2128): Claude Code reports no hook for the turn this ends.
+            interruptWritten(terminalId);
             return 0; // no body, no Enter on this path
           },
           undefined,
@@ -3368,7 +3370,13 @@ async function handleSend(
     // Issue #1365: escape is an operator submission — it blocks behind an in-flight write
     // (including a gated mailbox delivery, which now takes this same lock) so its ESC and
     // Enter can no longer truncate a delivery mid-pace, but only up to the wait ceiling.
-    const escapeWrite = await submitKeys(() => writeEscapeToSession(session, noEnter), 'ESC');
+    const escapeWrite = await submitKeys(() => {
+      const enterAfterMs = writeEscapeToSession(session, noEnter);
+      // Spec 2141 R7.5 (#2128): Claude Code reports no hook for the turn the ESC ends; the interrupt
+      // watch reads the end off the screen.
+      interruptWritten(result.terminalId);
+      return enterAfterMs;
+    }, 'ESC');
     if (escapeWrite.refused !== null) {
       refuseKeys(escapeWrite.refused);
       return;
@@ -3458,6 +3466,8 @@ async function handleSend(
       () => {
         row = claimRow();
         session.write('\x03'); // Ctrl+C
+        // Spec 2141 R7.5 (#2128): Claude Code reports no hook for the turn the Ctrl+C ends.
+        interruptWritten(result.terminalId);
         // Issue #1567: the same per-harness write strategy the gated path uses — an
         // interrupt to an opted-out harness must not be bracketed just because it bypassed
         // the gate.

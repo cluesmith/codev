@@ -20,7 +20,8 @@
  * not Claude Code (detail 6). A Stop that was written is followed, within `STOP_WATCH_MS`, by a second
  * `key-result` with the same id when Claude Code's box comes to hold text (`composerBusy`), saying
  * whether that text is this connection's last line (`handedBack`, R7.3). Press Enter and the hand-back
- * compare with the last line this connection wrote.
+ * compare with the last line this connection wrote. A Stop that was written also arms Tower's interrupt
+ * watch (`interrupted`), which ends the served turn when the screen shows it ended (R7.5).
  *
  * Nothing here is size: a line never takes or changes the terminal's size (Spec 2202), and the
  * connection hands these frames here before its keyboard input path, never through it.
@@ -60,6 +61,8 @@ export interface LineChannelDeps {
   watch?: (session: LineSession, last: LastLine | null, options: WatchHandBackOptions) => Promise<HandBack | null>;
   /** Passed to the delivery and the keys, and times each line and key for the log. */
   clock?: BoxClock;
+  /** A Stop's Esc was written: Tower's interrupt watch looks for the turn's end (R7.5). */
+  interrupted?: () => void;
 }
 
 /** A line Tower takes: its text as `cleanLine` left it, and how many control characters that removed. */
@@ -193,6 +196,7 @@ export class LineChannel {
     }
     const why = outcome.refusal === undefined ? '' : ` ${outcome.refusal}`;
     this.deps.log('INFO', `key ${id} (${key}) on ${this.deps.session.id}: ${outcome.status}${why} (${this.now() - started} ms)`);
+    if (key === 'escape' && outcome.status === 'written') this.armInterruptWatch(id);
     this.answerKey({ id, ...outcome });
     if (key !== 'escape' || outcome.status !== 'written') return;
     let back: HandBack | null;
@@ -205,6 +209,15 @@ export class LineChannel {
     if (back === null) return;
     this.deps.log('INFO', `key ${id} on ${this.deps.session.id}: the box holds text after Stop${back.handedBack ? ', the line handed back' : ''}`);
     this.answerKey({ id, status: 'written', composerBusy: true, handedBack: back.handedBack });
+  }
+
+  /** Tell the interrupt watch a Stop was written; a fault there leaves the key's answer and its hand-back watch alone. */
+  private armInterruptWatch(id: number): void {
+    try {
+      this.deps.interrupted?.();
+    } catch (err) {
+      this.deps.log('WARN', `key ${id} on ${this.deps.session.id}: the interrupt watch was not armed: ${describe(err)}`);
+    }
   }
 
   /** Why the terminal does not take keys, or null when its agent is Claude Code (detail 6). */

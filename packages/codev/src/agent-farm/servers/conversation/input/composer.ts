@@ -26,15 +26,19 @@
  *
  * Only a terminal whose agent Tower identifies as Claude Code takes lines and keys (detail 6, checked by
  * the caller), so the box is always read with Claude Code's profile.
+ *
+ * The rows above the box are read here too (`readAboveBox`), for the interrupt watch (R7.5): the turn's
+ * prompt as echoed, and whether Claude Code's interrupt row is under it.
  */
 
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
 import { isRecognisedScreen, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import type { PtySession } from '../../../../terminal/pty-session.js';
+import type { ScreenView } from '../../../../terminal/session-screen.js';
 import { CLAUDE_PROFILE } from '../../gate-profiles.js';
 import { INPUT_SETTLE_BEFORE_WRITE_MS } from '../../mailbox-delivery.js';
 import { classifyBuffer, isLocated, locateComposerRegion } from '../../render-gate.js';
-import { COMPOSER_MARKER, COMPOSER_RULE, RESULT_ROW, STATUS_LINE, isWholeFrame } from '../live/contract.js';
+import { COMPOSER_MARKER, COMPOSER_RULE, INTERRUPTED_ROW, RESULT_ROW, STATUS_LINE, isWholeFrame } from '../live/contract.js';
 
 /** What a reading needs of a live session: its screen mirror and when it last had input. */
 export type BoxSession = Pick<PtySession, 'gateScreen' | 'lastInputAt'>;
@@ -154,6 +158,49 @@ function viewportLines(term: HeadlessTerminal, rows: number): string[] {
   const lines: string[] = [];
   for (let i = 0; i < rows; i += 1) lines.push(buf.getLine(buf.viewportY + i)?.translateToString(true).trimEnd() ?? '');
   return lines;
+}
+
+/** What the rows above Claude Code's box say of the turn shown there (Spec 2141 R7.5). */
+export interface AboveBox {
+  /** Claude Code's interrupt row is drawn under the turn's prompt: the turn was interrupted. */
+  interrupted: boolean;
+  /** The turn's prompt as echoed above the box: its rows joined, the marker and indent off; null when none is found. */
+  prompt: string | null;
+}
+
+/**
+ * Read the rows above Claude Code's box, scrollback included, up to the turn's prompt: the nearest row
+ * above the box that starts with the composer's marker (the turn's prompt as Claude Code echoes it, or
+ * a line queued in the turn, which is its latest). An interrupt row found on the way is under that
+ * prompt; one above it is an earlier turn's. Synchronous, on a view nothing is fed into meanwhile. Null
+ * when no box is located, or on the alternate screen.
+ */
+export function readAboveBox(view: ScreenView): AboveBox | null {
+  const buf = view.term.buffer.active;
+  if (buf.type !== 'normal') return null;
+  const located = locateComposerRegion(view.term, view.rows, CLAUDE_PROFILE);
+  if (!isLocated(located)) return null;
+  const row = (i: number): string => buf.getLine(i)?.translateToString(true).trimEnd() ?? '';
+  const marker = located.top + located.markerRow;
+  let interrupted = false;
+  for (let i = marker - 1; i >= 0; i -= 1) {
+    const line = row(i);
+    if (i === marker - 1 && COMPOSER_RULE.test(line)) continue;
+    if (INTERRUPTED_ROW.test(line)) interrupted = true;
+    else if (COMPOSER_MARKER.test(line)) return { interrupted, prompt: echoedPrompt(row, i, marker) };
+  }
+  return { interrupted, prompt: null };
+}
+
+/** The prompt echoed from row `first`: that row, the marker and the space after it off, and the indented rows under it. */
+function echoedPrompt(row: (i: number) => string, first: number, below: number): string {
+  const rows = [row(first).replace(COMPOSER_MARKER, '').replace(/^[ \u00a0]/u, '')];
+  for (let i = first + 1; i < below; i += 1) {
+    const line = row(i);
+    if (!/^ {2}\S/u.test(line) || RESULT_ROW.test(line)) break;
+    rows.push(line.slice(2));
+  }
+  return rows.join('\n').trimEnd();
 }
 
 /** How long a line or a key looks for a settled reading before answering `busy` (C1, detail 7). */

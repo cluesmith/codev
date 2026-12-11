@@ -10,9 +10,10 @@ import type http from 'node:http';
 import type { PtySession } from '../../../terminal/pty-session.js';
 import { getArchitectByName } from '../../state.js';
 import { normalizeWorkspacePath } from '../../utils/workspace-path.js';
+import { InterruptWatch } from '../agent-state/interrupt-watch.js';
 import { agentStateStore } from '../agent-state/store.js';
 import { resolveProfileForSession } from '../mailbox-wiring.js';
-import { getTerminalManager, getWorkspaceTerminals } from '../tower-terminals.js';
+import { getTerminalManager, getWorkspaceTerminals, logTerminal } from '../tower-terminals.js';
 import { ConversationAgentDirectory } from './agents.js';
 import { conversationCounters } from './counters.js';
 import { handleConversationEntries } from './entries-route.js';
@@ -26,6 +27,7 @@ let directory: ConversationAgentDirectory<PtySession> | null = null;
 let deps: ConversationDeps | null = null;
 let streams: ConversationStreams | null = null;
 let live: LiveCards | null = null;
+let interrupts: InterruptWatch | null = null;
 
 /** Tower's agent directory. */
 export function conversationAgents(): ConversationAgentDirectory<PtySession> {
@@ -55,8 +57,39 @@ export function startConversationLive(log: ConversationLog): LiveCards {
     counters: conversationCounters,
     log,
     extraction: liveExtractionOn(process.env),
+    interrupted: (terminalId, at) => interruptWritten(terminalId, at),
   });
   return live;
+}
+
+/**
+ * Tower's interrupt watch (Spec 2141 R7.5, #2128), made on first use. It acts on any Claude Code
+ * terminal, whether or not the view's setting is on: the served state it corrects is everyone's (the
+ * dashboard, `afx status`).
+ */
+function interruptWatch(): InterruptWatch {
+  interrupts ??= new InterruptWatch({
+    store: agentStateStore,
+    targetOf: terminalId => {
+      const agent = conversationAgents().agentOfTerminal(terminalId);
+      if (agent === null || agent.harness !== 'claude') return null;
+      const session = getTerminalManager().getSession(terminalId);
+      if (session === undefined) return null;
+      return { workspacePath: agent.stateKey.workspacePath, agentId: agent.stateKey.agentId, session };
+    },
+    log: logTerminal,
+  });
+  return interrupts;
+}
+
+/**
+ * An Esc or Ctrl+C reached `terminalId` (through Tower, after the write; `at` now by default), or the
+ * record of its agent shows an interrupt at `at`: the interrupt watch looks for the turn's end on the
+ * screen. Nothing happens for a terminal that is not Claude Code's or an agent in no turn.
+ * Never throws.
+ */
+export function interruptWritten(terminalId: string, at?: number): void {
+  interruptWatch().arm(terminalId, at);
 }
 
 function towerDeps(log: ConversationLog): ConversationDeps {
@@ -120,12 +153,14 @@ export function isClaudeCodeTerminal(terminalId: string): boolean {
   return conversationAgents().agentOfTerminal(terminalId)?.harness === 'claude';
 }
 
-/** End every stream, stop the live cards and every reader (Tower shutting down). */
+/** End every stream, stop the live cards, the interrupt watch and every reader (Tower shutting down). */
 export function stopConversationView(): void {
   streams?.stop();
   live?.stop();
+  interrupts?.stop();
   deps?.registry.stopAll();
   streams = null;
   live = null;
+  interrupts = null;
   deps = null;
 }

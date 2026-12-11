@@ -393,3 +393,149 @@ describe('AgentStateStore: the session record and lifecycle notices (Spec 2136)'
     expect(notices).not.toHaveBeenCalled();
   });
 });
+
+describe('AgentStateStore: an interrupted turn (Spec 2141 R7.5, #2128)', () => {
+  /** A store whose agent works on a turn started at NOW - 5000, as its reporter reported it. */
+  function working(): AgentStateStore {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 5000, record: '/records/s1.jsonl' }));
+    store.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 4000 }));
+    return store;
+  }
+  const INTERRUPT = NOW - 3000;
+
+  it('ends the turn: idle since the interrupt, the turn start cleared, the record kept', () => {
+    const store = working();
+    expect(store.interrupted(WS, ID, 's1', INTERRUPT)).toBe('changed');
+    expect(store.get(WS, ID)).toMatchObject({
+      sessionId: 's1',
+      activity: 'idle',
+      activitySince: INTERRUPT,
+      reportedAt: INTERRUPT,
+      latestHookAt: INTERRUPT,
+      backgroundWork: false,
+      record: '/records/s1.jsonl',
+      turnStartedAt: null,
+      closedTurnAt: INTERRUPT,
+    });
+  });
+
+  it('raises a transition and a turn-ended notice, as a reported turn end does', () => {
+    const store = working();
+    const changes = vi.fn();
+    const notices = vi.fn();
+    store.on(AGENT_STATE_CHANGED, changes);
+    store.on(AGENT_LIFECYCLE_EVENT, notices);
+    store.interrupted(WS, ID, 's1', INTERRUPT);
+    expect(changes).toHaveBeenCalledWith({ workspacePath: WS, agentId: ID, timestampOnly: false });
+    expect(notices).toHaveBeenCalledWith({ workspacePath: WS, agentId: ID, event: 'turn-ended', sessionId: 's1', outcome: 'changed' });
+  });
+
+  it('changes nothing for another session, an agent with no state, or an idle agent', () => {
+    const store = working();
+    expect(store.interrupted(WS, ID, 's2', INTERRUPT)).toBe('unchanged');
+    expect(store.interrupted(WS, 'builder-other', 's1', INTERRUPT)).toBe('unchanged');
+    expect(store.get(WS, ID)?.activity).toBe('working');
+
+    const idle = makeStore();
+    idle.apply(WS, ID, event({ event: 'session-started', at: NOW - 5000 }));
+    expect(idle.interrupted(WS, ID, 's1', INTERRUPT)).toBe('unchanged');
+    expect(idle.get(WS, ID)).toMatchObject({ activity: 'idle', activitySince: NOW - 5000, closedTurnAt: null });
+  });
+
+  it('an ask declined by the interrupt: needs-input ends too, its detail gone (Spec 1595: no hook for a declined ask)', () => {
+    const store = working();
+    store.apply(WS, ID, event({ event: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' }, at: NOW - 3500 }));
+    expect(store.interrupted(WS, ID, 's1', INTERRUPT)).toBe('changed');
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'idle', activitySince: INTERRUPT, closedTurnAt: INTERRUPT });
+    expect(store.get(WS, ID)?.needsInput).toBeUndefined();
+    // Claude Code's redundant permission notification, a few seconds on, is the declined ask's.
+    expect(store.apply(WS, ID, event({ event: 'needs-input', needsInput: { kind: 'permission' }, at: INTERRUPT + 6000 }))).toBe('stale');
+  });
+
+  it('ordering: an interrupt older than the turn changes nothing; a turn whose start was not seen ends', () => {
+    const store = working();
+    expect(store.interrupted(WS, ID, 's1', NOW - 6000)).toBe('unchanged');
+    expect(store.get(WS, ID)?.activity).toBe('working');
+
+    const midTurn = makeStore();
+    midTurn.apply(WS, ID, event({ event: 'tool-activity', at: NOW - 4000 }));
+    expect(midTurn.interrupted(WS, ID, 's1', INTERRUPT)).toBe('changed');
+  });
+
+  it('a report in between: a newer turn started after the interrupt, or the turn ended by itself, is left alone', () => {
+    const newer = working();
+    newer.apply(WS, ID, event({ event: 'turn-started', at: INTERRUPT + 200 }));
+    expect(newer.interrupted(WS, ID, 's1', INTERRUPT)).toBe('unchanged');
+    expect(newer.get(WS, ID)).toMatchObject({ activity: 'working', turnStartedAt: INTERRUPT + 200 });
+
+    const ended = working();
+    ended.apply(WS, ID, event({ event: 'turn-ended', at: INTERRUPT + 200 }));
+    const changes = vi.fn();
+    ended.on(AGENT_STATE_CHANGED, changes);
+    expect(ended.interrupted(WS, ID, 's1', INTERRUPT)).toBe('unchanged');
+    expect(ended.get(WS, ID)).toMatchObject({ activity: 'idle', activitySince: INTERRUPT + 200, closedTurnAt: null });
+    expect(changes).not.toHaveBeenCalled();
+  });
+
+  it('a straggler of the same turn accepted before the interrupt was seen does not keep the turn open; the watermark never moves back', () => {
+    const store = working();
+    store.apply(WS, ID, event({ event: 'tool-activity', at: INTERRUPT + 100 }));
+    expect(store.interrupted(WS, ID, 's1', INTERRUPT)).toBe('changed');
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'idle', latestHookAt: INTERRUPT + 100 });
+  });
+
+  it('background work: a turn that ended with its own task running is not interrupted by an Esc', () => {
+    const store = makeStore();
+    store.apply(WS, ID, event({ event: 'turn-started', at: NOW - 5000 }));
+    store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at: NOW - 4000 }));
+    expect(store.interrupted(WS, ID, 's1', INTERRUPT)).toBe('unchanged');
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'working', backgroundWork: true });
+  });
+
+  it.each([
+    ['before', INTERRUPT - 500],
+    ['at', INTERRUPT],
+    ['after', INTERRUPT + 500],
+  ])('delayed reports: the interrupted turn\'s tool-activity, needs-input and turn-ended with hook times %s it change nothing', (_when, at) => {
+    const store = working();
+    store.interrupted(WS, ID, 's1', INTERRUPT);
+    const changes = vi.fn();
+    const notices = vi.fn();
+    store.on(AGENT_STATE_CHANGED, changes);
+    store.on(AGENT_LIFECYCLE_EVENT, notices);
+    expect(store.apply(WS, ID, event({ event: 'tool-activity', at }))).toBe('stale');
+    expect(store.apply(WS, ID, event({ event: 'needs-input', needsInput: { kind: 'permission', tool: 'Bash' }, at }))).toBe('stale');
+    expect(store.apply(WS, ID, event({ event: 'turn-ended', backgroundWork: true, at }))).toBe('stale');
+    // Claude Code's own idle notice, a minute on.
+    expect(store.apply(WS, ID, event({ event: 'turn-ended', at: NOW }))).toBe('stale');
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'idle', activitySince: INTERRUPT, closedTurnAt: INTERRUPT });
+    expect(changes).not.toHaveBeenCalled();
+    expect(notices).not.toHaveBeenCalled();
+  });
+
+  it('the next turn-started, with a later hook time, opens it again; one no later than the interrupt does not', () => {
+    const store = working();
+    store.interrupted(WS, ID, 's1', INTERRUPT);
+    expect(store.apply(WS, ID, event({ event: 'turn-started', at: INTERRUPT }))).toBe('stale');
+    expect(store.get(WS, ID)?.activity).toBe('idle');
+    expect(store.apply(WS, ID, event({ event: 'turn-started', at: INTERRUPT + 1 }))).toBe('changed');
+    expect(store.get(WS, ID)).toMatchObject({ activity: 'working', turnStartedAt: INTERRUPT + 1, closedTurnAt: null });
+    // The new turn's own reports count again.
+    expect(store.apply(WS, ID, event({ event: 'turn-ended', at: INTERRUPT + 2000 }))).toBe('changed');
+    expect(store.get(WS, ID)?.activity).toBe('idle');
+  });
+
+  it('a new session, or the same session starting again, opens it', () => {
+    const other = working();
+    other.interrupted(WS, ID, 's1', INTERRUPT);
+    expect(other.apply(WS, ID, event({ event: 'tool-activity', sessionId: 's2', at: INTERRUPT + 100 }))).toBe('changed');
+    expect(other.get(WS, ID)).toMatchObject({ sessionId: 's2', activity: 'working', closedTurnAt: null });
+
+    const again = working();
+    again.interrupted(WS, ID, 's1', INTERRUPT);
+    expect(again.apply(WS, ID, event({ event: 'session-started', at: INTERRUPT + 100 }))).not.toBe('stale');
+    expect(again.get(WS, ID)?.closedTurnAt).toBeNull();
+    expect(again.apply(WS, ID, event({ event: 'tool-activity', at: INTERRUPT + 200 }))).toBe('changed');
+  });
+});

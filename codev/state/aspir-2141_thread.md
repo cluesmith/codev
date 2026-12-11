@@ -314,3 +314,47 @@ Stop, the hand-back, Clear it, and the line Claude Code has not taken, end to en
   pre-existing); Playwright in Chromium, every spec with the terminal-in-agent-pane project, 124/124
   (the input spec alone 31/31); screenshots at both sizes in tmp/step6-screens/ (untracked). Firefox and
   WebKit run in CI's dashboard-e2e job only. Next: phase 7 (#2128's interrupt watch).
+
+## Phase 7: interrupted_state (2026-12-11)
+
+#2128 (still open): the served state leaves `working` after an interrupt, from a sign on Claude Code's
+screen, never a timer.
+
+- `agent-state/interrupt-watch.ts` (new). Armed after an Esc or Ctrl+C reaches a Claude Code terminal
+  through Tower while its agent is in a turn: the page's Stop (line channel, after `written`),
+  `afx interrupt` (the ESC route), `afx send --interrupt` (immediate and delayed ^C) in
+  `tower-routes.ts`, inside each locked write right after its key; a lone `\x1b` or `\x03` from any
+  window in `tower-websocket.ts`. It reads the mirror every 250 ms; two settled readings in a row that
+  show the box, no working sign, and a positive sign end the turn at the interrupt's time. It gives up
+  after 5 s (extended by another interrupt of the same turn).
+- **The signs, one per case (#2128 asks the PR to say):** after output began, Claude Code's
+  `∷ Interrupted · What should Claude do instead?` row under the turn's prompt (`INTERRUPTED_ROW`,
+  2.1.345, `contract.ts`); before any output, the turn's prompt back in the box, compared with the
+  prompt as echoed above the box when the watch was armed (`readAboveBox`, `composer.ts`). An interrupt
+  row above the turn's prompt is an earlier turn's (stop-text-40 has one) and does not count.
+- `store.ts`: `interrupted(ws, agent, session, at)`: idle since `at`, a `turn-ended` notice, only while
+  that session is in a turn begun no later than `at` (`inTurnAtInterrupt`, one rule for the watch and the
+  store). It closes the turn (`closedTurnAt`): the same session's tool-activity, needs-input and
+  turn-ended are `stale` whatever their hook time, until a turn-started later than `at` or any
+  session-started. A background-work hold is not interrupted.
+- **Plan deviation:** the tracker, on the record's interrupt marker, arms the watch instead of calling
+  the store. With a line queued, Claude Code records the interrupt and runs the queued line at once
+  (phase 1); the record alone would serve idle while it works. The screen decides.
+- **Adjacent fix (for the PR body):** the rule covers `needs-input` too. Spec 1595 measured that an ask
+  declined with Esc ends the turn with no hook and no idle notice, so `afx interrupt` (or a Stop) on an
+  ask left the agent `needs-input` until its next prompt. Not captured on 2.1.345: if Claude Code does
+  not draw the interrupt row after a declined ask, nothing changes. A dialog on screen is never a box,
+  so the watch cannot act while the ask is up (tested on the permission capture).
+- Captures (SC2.9's automated half): stop-early (prompt back), stop-text and stop-text-40 (interrupt
+  row) leave working 750 ms after the Esc. **stop-queued shows no sign** (its Esc lands on an idle
+  Claude Code after the queued line's turn): a state still served working stays so. An Esc the turn
+  survives (long-110 mid-turn) and a draft mid-reply (draft-while-working: no working sign drawn) leave
+  it working. Mutations checked: without the interrupt-row sign 6 tests fail; with any box text taken
+  as the sign the draft test fails.
+- Known limits: an Esc Tower never saw (`afx attach`) with no page streaming the agent keeps today's
+  behaviour; if output is still unparsed when armed and Claude Code's hand-back is parsed first, the
+  prompt is not known and the before-output case keeps today's behaviour; a person editing the
+  handed-back prompt within the watch likewise.
+- Tests: interrupt-watch (26), store (+13), composer readAboveBox (6), line channel (2), socket (2),
+  tracker (1), routes (2 new, 3 extended). Build and the full unit suite green before the needs-input
+  extension (691 files, 16305 tests); after it, the affected suites 28 files, 1240 tests.

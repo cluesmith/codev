@@ -24,6 +24,7 @@ import {
   BOX_LOOK_INTERVAL_MS,
   BOX_LOOK_MS,
   lookForSettledBox,
+  readAboveBox,
   readBox,
   type BoxClock,
   type BoxReading,
@@ -345,5 +346,54 @@ describe('lookForSettledBox (C1)', () => {
     expect(outcome).toEqual({ settled: true, value: 'empty' });
     expect(again).toMatchObject({ settled: true, box: 'empty' });
     expect(readBox(session, Date.now())).toEqual({ settled: false, why: 'unparsed' });
+  });
+});
+
+describe('readAboveBox: the turn\'s prompt and its interrupt row (Spec 2141 R7.5)', () => {
+  /** A capture's mirror as it stood at `t`, read above its box. */
+  async function aboveAt(name: string, t: number) {
+    const capture = loadCapture(name);
+    const screen = new SessionScreen(capture.cols, capture.rows);
+    screen.feed(capture.prelude);
+    for (const frame of capture.frames) if (frame.t <= t) screen.feed(frame.d);
+    const above = readAboveBox(await screen.read());
+    screen.dispose();
+    return { above, capture };
+  }
+
+  it('while the turn runs: its prompt as echoed, no interrupt row', async () => {
+    const { above, capture } = await aboveAt('stop-early', loadCapture('stop-early').expected.escapeAt!);
+    expect(above).toEqual({ interrupted: false, prompt: expect.any(String) });
+    expect(words(above!.prompt!)).toBe(words(capture.expected.prompt));
+  });
+
+  it('stop-text, after its Esc: the interrupt row under the turn\'s prompt, the reply between them', async () => {
+    const { above, capture } = await aboveAt('stop-text', loadCapture('stop-text').expected.escapeAt! + 1_000);
+    expect(above?.interrupted).toBe(true);
+    expect(words(above!.prompt!)).toBe(words(capture.expected.prompt));
+  });
+
+  it('stop-text-40: an earlier turn\'s interrupt row above the turn\'s prompt is not this turn\'s; the new one under it is', async () => {
+    const escapeAt = loadCapture('stop-text-40').expected.escapeAt!;
+    expect((await aboveAt('stop-text-40', escapeAt)).above?.interrupted).toBe(false);
+    expect((await aboveAt('stop-text-40', escapeAt + 1_000)).above?.interrupted).toBe(true);
+  });
+
+  it('stop-early, after its Esc: the prompt left the echo for the box, and nothing above names it', async () => {
+    const { above } = await aboveAt('stop-early', loadCapture('stop-early').expected.escapeAt! + 1_000);
+    expect(above).toEqual({ interrupted: false, prompt: null });
+  });
+
+  it('a line queued in the turn is its latest prompt, without Claude Code\'s Queued row under it', async () => {
+    // At 4 s the queued line is drawn under the reply, "Queued" hanging from it, while the turn runs.
+    const { above, capture } = await aboveAt('stop-queued', 4_000);
+    expect(above).toEqual({ interrupted: false, prompt: capture.expected.queuedLine });
+  });
+
+  it('no box on screen: null', async () => {
+    const screen = new SessionScreen(80, 24);
+    screen.feed('just a shell $ ');
+    expect(readAboveBox(await screen.read())).toBeNull();
+    screen.dispose();
   });
 });
