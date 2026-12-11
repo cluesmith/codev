@@ -224,6 +224,7 @@ describe('#2234 a second nudge, and no third', () => {
     client.answers = [agyFrame(), agyFrame()]; // the shrink's answer, then the restore's
     expect(await session.nudgeRepaint(FAST)).toBe('drew');
     expect((await classifyAgentScreen(session, AGY_PROFILE)).detail).toBe('empty');
+    expect(session.repaintNudgesRun).toBe(0); // a later hold's LIVENESS line does not count this ask
     now += 60_000;
     expect(await session.nudgeRepaint(FAST)).toBe('not-armed');
     expect(session.repaintNudgeSkipReason).toMatch(/the gate has read a composer/);
@@ -329,6 +330,7 @@ describe('#2234 a session process older than #2234: a composer the gate had read
     // The app draws its composer again and the gate reads it: a later loss gets two asks of its own.
     client.emit('data', Buffer.from(agyFrame()));
     expect((await classifyAgentScreen(session, AGY_PROFILE)).detail).toBe('empty');
+    expect(session.repaintNudgesRun).toBe(0);
     client.emit('data', Buffer.from(cutFrame()));
     expect(await session.nudgeRepaint(FAST)).toBe('silent');
     expect(session.repaintNudgesRun).toBe(1);

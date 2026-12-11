@@ -1174,7 +1174,8 @@ export class PtySession extends EventEmitter {
 
   /**
    * How many times the app has been asked to redraw since the session was last armed (Issue
-   * #2234): 0, 1 or 2. The LIVENESS line says so when the screen copy still has no input box.
+   * #2234): 0, 1 or 2, and 0 again once the gate reads a composer. The LIVENESS line says so when
+   * the screen copy still has no input box.
    */
   get repaintNudgesRun(): number {
     return this._repaintNudgesRun;
@@ -1209,6 +1210,9 @@ export class PtySession extends EventEmitter {
   noteComposerShown(): void {
     if (this._repaintNudge === 'armed' || this._repaintNudge === 'asked-once' || this._repaintNudge === 'nudged') {
       this._repaintNudge = 'composer-shown';
+      // The asks so far were for a screen the gate has now read whole: a later hold's LIVENESS
+      // line must not say Tower asked about it.
+      this._repaintNudgesRun = 0;
     }
   }
 

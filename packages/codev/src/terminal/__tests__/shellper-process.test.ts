@@ -87,7 +87,10 @@ function createMockPty(): IShellperPty {
 }
 
 /** Connect to the shellper socket, perform handshake, return socket and welcome message. */
-async function connectAndHandshake(sockPath: string): Promise<{ socket: net.Socket; welcome: WelcomeMessage }> {
+async function connectAndHandshake(
+  sockPath: string,
+  clientType: 'tower' | 'terminal' = 'tower',
+): Promise<{ socket: net.Socket; welcome: WelcomeMessage }> {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection(sockPath);
     const parser = createFrameParser();
@@ -108,7 +111,7 @@ async function connectAndHandshake(sockPath: string): Promise<{ socket: net.Sock
     socket.on('error', reject);
 
     socket.on('connect', () => {
-      socket.write(encodeHello({ version: PROTOCOL_VERSION, clientType: 'tower' }));
+      socket.write(encodeHello({ version: PROTOCOL_VERSION, clientType }));
     });
 
     setTimeout(() => {
@@ -1383,6 +1386,35 @@ describe('ShellperProcess', () => {
       expect(tower.paused).toBe(false);
       expect(logs.some((msg) => msg.includes(`Connection ${towerId} drained; dropped 22 bytes of output in 2 frames`))).toBe(true);
       towerSocket.destroy();
+    });
+
+    it('past the cap, a terminal connection (afx attach) is told nothing: only Tower gets a GAP (Issue #2234)', async () => {
+      const logs: string[] = [];
+      shellper = new ShellperProcess(createMockPty, socketPath, 10_000, (msg) => logs.push(msg));
+      await shellper.start('/bin/bash', [], '/tmp', {}, 80, 24);
+
+      const { socket: viewer } = await connectAndHandshake(socketPath, 'terminal');
+      await new Promise((r) => setTimeout(r, 50));
+      const parser = createFrameParser();
+      viewer.pipe(parser);
+      const framesPromise = collectFramesFor(parser, 300);
+
+      const connections = (shellper as any).connections as Map<string, { socket: net.Socket; clientType: string; paused: boolean }>;
+      const [[viewerId, entry]] = [...connections];
+      expect(entry.clientType).toBe('terminal');
+      let over = true;
+      fakeQueuedLength(entry.socket, () => over);
+      mockPty.simulateData('kept');
+      mockPty.simulateData('dropped');
+      over = false;
+      entry.socket.emit('drain');
+      mockPty.simulateData('after');
+
+      const frames = await framesPromise;
+      expect(frames.filter((f) => f.type === FrameType.GAP)).toEqual([]);
+      expect(frames.filter((f) => f.type === FrameType.DATA).map((f) => f.payload.toString())).toEqual(['kept', 'after']);
+      expect(logs.some((msg) => msg.includes(`Connection ${viewerId} drained; dropped 7 bytes of output in 1 frames`))).toBe(true);
+      viewer.destroy();
     });
 
     it('past the cap, still sends EXIT: only output is dropped (Issue #2234)', async () => {
