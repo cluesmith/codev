@@ -67,3 +67,7 @@
   now only wait for the child to end.
 - Second run (cancelled once these were fixed): the ARM probe's own process census timed out at
   60 s. It runs none of this code and passed in the first run.
+- The local full run then failed `session-manager.test.ts` "ends the shellper when asked by its
+  shellper session id", ours too: a teardown sends SIGTERM then SIGCONT, and reading the process
+  table (about 40 ms, blocking) before the second one let the shellper die unreaped, so the test
+  still saw it. On POSIX one read now serves the test's own ids for half a second.
