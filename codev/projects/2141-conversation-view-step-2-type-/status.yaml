@@ -8,10 +8,10 @@ plan_phases:
     status: complete
   - id: holder_and_reading
     title: The lock's line holder and a settled reading of Claude Code's box
-    status: in_progress
+    status: complete
   - id: line_delivery
     title: Tower writes a line sent on the terminal's connection
-    status: pending
+    status: in_progress
   - id: page_channel
     title: The page's line channel on the terminal's connection
     status: pending
@@ -30,19 +30,21 @@ plan_phases:
   - id: real_tower_and_contract
     title: On a real Tower through the prefix, and the contract check
     status: pending
-current_plan_phase: holder_and_reading
+current_plan_phase: line_delivery
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-11T15:33:33.978Z'
-updated_at: '2026-12-11T19:36:35.264Z'
+updated_at: '2026-12-11T19:36:44.233Z'
 context_refreshes:
   - boundary: plan-phase:holder_and_reading
     at: '2026-12-11T19:00:09.011Z'
     acknowledged_at: '2026-12-11T19:00:57.524Z'
+  - boundary: plan-phase:line_delivery
+    at: '2026-12-11T19:36:44.017Z'
