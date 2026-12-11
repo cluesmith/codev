@@ -24,6 +24,7 @@ import type { MachineShellsStore } from './machineShellsStore.js';
 import {
   afterList,
   choose,
+  chosenShellId,
   dismissEnded,
   initialChoice,
   PANE_CHOICE_KEY,
@@ -104,7 +105,8 @@ export function MachinePane({ managerStore, shellsStore, storage, onShellsPresen
 
   const tabId = (shell: MachineShell | null) => `${baseId}-tab-${shell === null ? 'manager' : shell.id}`;
   const panelId = `${baseId}-panel`;
-  const chosenShell = current.kind === 'shell' ? shells?.find((s) => s.id === current.id) ?? null : null;
+  const chosenId = chosenShellId(current);
+  const chosenShell = chosenId === null ? null : shells?.find((s) => s.id === chosenId) ?? null;
   const managerChosen = current.kind === 'manager' || current.kind === 'remembered';
 
   useEffect(() => {
