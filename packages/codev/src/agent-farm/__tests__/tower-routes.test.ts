@@ -1749,7 +1749,7 @@ describe('tower-routes', () => {
             register('main');
             expect((await ask()).status).toBe(200);
             expect(allRows()).toMatchObject([{ status: 'held', reason: 'no-live-pty' }]);
-            expect((await qa()).at(-1)).toMatchObject({ delivery: 'held', deliveryReason: 'no-live-pty' });
+            expect((await qa()).at(-1)).toMatchObject({ delivery: 'held', deliveryReason: 'main is not running' });
           });
 
           it("counts once as the owner's input, in its workspace (Spec 2093 R4)", async () => {

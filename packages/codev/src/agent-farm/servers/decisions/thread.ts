@@ -11,7 +11,7 @@
 
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { formatVerdict } from '@cluesmith/codev-sdk/hold-verdict';
+import { heldForAgentWords } from '@cluesmith/codev-sdk/hold-verdict';
 import type { DecisionItem, DecisionQaEntry, DecisionsDocument } from '@cluesmith/codev-types';
 import { readThreads } from '../../db/attention-thread.js';
 import { getById as getMessage, reportedDetail, reportedReason } from '../../db/mailbox.js';
@@ -63,14 +63,14 @@ export function questionMessage(question: { id: string; number: number; title: s
   return `${heading}\n${quoted}\n\nAnswer it on the item, in plain words: afx attention answer ${id} ${number} --file <file>`;
 }
 
-/** What became of a question's message. */
-function deliveryOf(db: Database.Database, messageId: string): Pick<Extract<DecisionQaEntry, { kind: 'asked' }>, 'delivery' | 'deliveryReason'> {
+/** What became of a question's message to `agent`. */
+function deliveryOf(db: Database.Database, agent: string, messageId: string): Pick<Extract<DecisionQaEntry, { kind: 'asked' }>, 'delivery' | 'deliveryReason'> {
   const message = getMessage(db, messageId);
   // The inbox forgets a message 30 days after it is settled: the question still waits for its answer.
   if (message === null || message.status === 'delivered') return { delivery: 'delivered' };
   if (message.status !== 'held') return { delivery: 'dismissed' };
   const reason = reportedReason(message);
-  return reason === null ? { delivery: 'held' } : { delivery: 'held', deliveryReason: formatVerdict(reason, reportedDetail(message)) };
+  return reason === null ? { delivery: 'held' } : { delivery: 'held', deliveryReason: heldForAgentWords(agent, reason, reportedDetail(message)) };
 }
 
 /** A recorded entry's time, written out so that a page which knows no instants reads it. */
@@ -86,7 +86,7 @@ export function recordedEntries(db: Database.Database, rows: readonly DbAttentio
     const common = { number: row.number, ...recordedTime(row.at), markdown: row.text };
     if (row.kind === 'answer') return { kind: 'answer', name: row.agent, ...common };
     // The table's CHECK gives every question its message.
-    return { kind: 'asked', ...common, to: row.agent, answered: answered.has(row.number), ...deliveryOf(db, row.message_id!) };
+    return { kind: 'asked', ...common, to: row.agent, answered: answered.has(row.number), ...deliveryOf(db, row.agent, row.message_id!) };
   });
 }
 

@@ -308,9 +308,9 @@ describe('withThreads', () => {
       expect(state()).toEqual(['held', undefined]);
     });
 
-    it('held, with why, as the inbox words it', () => {
+    it('held, with why, in words', () => {
       setHeldVerdict(db, id, 'no-live-pty', null, AT);
-      expect(state()).toEqual(['held', 'no-live-pty']);
+      expect(state()).toEqual(['held', 'main is not running']);
       setHeldVerdict(db, id, 'busy', 'user-text', AT);
       expect(state()).toEqual(['held', 'busy:user-text']);
     });
