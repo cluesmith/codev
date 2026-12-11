@@ -14,10 +14,10 @@ plan_phases:
     status: complete
   - id: page_channel
     title: The page's line channel on the terminal's connection
-    status: in_progress
+    status: complete
   - id: box_on_the_phone
     title: The box on the page, at phone width
-    status: pending
+    status: in_progress
   - id: stop
     title: Stop, the hand-back and the line not taken
     status: pending
@@ -30,18 +30,18 @@ plan_phases:
   - id: real_tower_and_contract
     title: On a real Tower through the prefix, and the contract check
     status: pending
-current_plan_phase: page_channel
+current_plan_phase: box_on_the_phone
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-11T15:33:33.978Z'
-updated_at: '2026-12-11T20:32:44.091Z'
+updated_at: '2026-12-11T20:32:51.981Z'
 context_refreshes:
   - boundary: plan-phase:holder_and_reading
     at: '2026-12-11T19:00:09.011Z'
@@ -52,3 +52,5 @@ context_refreshes:
   - boundary: plan-phase:page_channel
     at: '2026-12-11T20:08:30.106Z'
     acknowledged_at: '2026-12-11T20:09:11.318Z'
+  - boundary: plan-phase:box_on_the_phone
+    at: '2026-12-11T20:32:51.884Z'
