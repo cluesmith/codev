@@ -109,12 +109,13 @@ function terminalAlive(db: Database.Database, terminalId: string | null, opts: C
     | { pid: number | null; shellper_pid: number | null; shellper_start_time: number | null }
     | undefined;
   if (!row) return false;
+  const recordedStart = row.shellper_start_time ?? null;
   if (row.shellper_pid !== null && row.shellper_pid !== undefined && row.shellper_pid > 0) {
-    return opts.isAlive(row.shellper_pid, row.shellper_start_time ?? null);
+    return opts.isAlive(row.shellper_pid, recordedStart);
   }
-  // No shellper: the PTY child's pid, which carries no recorded start time.
+  // No shellper: the PTY child's pid, whose start the row records (#2221).
   if (row.pid === null || row.pid === undefined || row.pid <= 0) return false;
-  return opts.isAlive(row.pid, null);
+  return opts.isAlive(row.pid, recordedStart);
 }
 
 function moveKnownWorkspace(db: Database.Database, from: string, to: string, report: CanonicalizeReport): void {

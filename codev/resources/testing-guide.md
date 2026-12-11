@@ -8,6 +8,14 @@ See the **Local Build Testing** section in `CLAUDE.md` for the build/install pro
 - Build and pack **before** stopping Tower to minimize downtime
 - Do NOT use `npm link` — it breaks global installs
 
+## Signals in unit tests
+
+The unit suite replaces `process.kill` (`packages/codev/vitest-signal-guard.ts`, #2221): a signal to a
+process the test did not start is not sent, and the test fails naming the id and the caller. Never put
+a made-up process id where code under test may signal it: on the machine running the suite it is
+someone's. Use the id of a child the test spawned, or stub `process.kill`. The test process itself
+counts as foreign too (`process.kill(process.pid, …)`). A liveness probe (signal 0) goes through.
+
 ## UI Testing with Playwright
 
 **IMPORTANT**: When making changes to UI code (tower, dashboard, terminal), you MUST test using Playwright before claiming the fix works. Do NOT rely solely on curl/API tests - they don't catch UI-level bugs.

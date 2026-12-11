@@ -164,7 +164,7 @@ export function isUnreadShellperInScope(proc: ProcessLine, socketDir: string): b
   return socketPathInDir(socketPathOfConfig(configOfJoinedArgv(proc.cmdline)), socketDir);
 }
 
-/** The `socketPath` field of a POSIX config argument, parsed whole; null when absent or empty. */
+/** The `socketPath` field of a config argument, parsed whole; null when absent or empty. */
 function socketPathOfConfig(config: string | null): string | null {
   if (config === null) return null;
   const socketPath = (JSON.parse(config) as { socketPath?: unknown }).socketPath;
@@ -184,6 +184,14 @@ function socketPathInDir(socketPath: string | null, socketDir: string): boolean 
  */
 export function shellperSocketPath(proc: ProcessLine): string | null {
   return socketPathOfConfig(shellperConfigOf(proc, false));
+}
+
+/**
+ * Whether `proc` is the shellper serving `socketPath` (#2221): a shellper (`shellperConfigOf`)
+ * whose config names exactly that endpoint, a session's own (a named pipe on Windows).
+ */
+export function isShellperOnSocket(proc: ProcessLine, socketPath: string): boolean {
+  return socketPathOfConfig(shellperConfigOf(proc)) === socketPath;
 }
 
 /**

@@ -119,7 +119,7 @@ describe('POSIX: the pre-refactor forms', () => {
   it('listeningPids runs lsof for listeners only; the async form never reads as unknown', async () => {
     childProcess.execSync.mockReturnValue('101\n102\n');
     expect(posixProcesses.listeningPids(4100)).toEqual([101, 102]);
-    expect(childProcess.execSync.mock.calls[0][0]).toBe('lsof -ti :4100 -sTCP:LISTEN 2>/dev/null');
+    expect(childProcess.execSync.mock.calls[0][0]).toBe('lsof -ti tcp:4100 -sTCP:LISTEN 2>/dev/null');
     childProcess.execSync.mockImplementation(() => {
       throw new Error('no lsof');
     });
