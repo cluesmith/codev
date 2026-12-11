@@ -50,7 +50,10 @@ const DIALOGS: ReadonlyArray<readonly [string, RegExp]> = [
 const dialogOn = (rows: string[]): string | null => DIALOGS.find(([, words]) => words.test(joined(rows)))?.[0] ?? null;
 
 /** A screen this run must not type into: a usage limit, an account or sign-in notice. Checked before every prompt. */
-const PERSON_ONLY = /usage limit|limit reached|resets \d|extra usage|\/upgrade|\/login|log in again|session belongs|another account/i;
+// Claude Code's notice that the account now pays from usage credits ("... · Your weekly limit resets
+// <time>") is not among these: the owner ruled to go on with credits (decision main-236), and the notice
+// asks nothing. A limit reached, an offer of extra usage or an upgrade, a sign-in or another account are.
+const PERSON_ONLY = /usage limit reached|limit reached|extra usage|\/upgrade|\/login|log in again|session belongs|another account/i;
 function refuseIfPersonOnly(rows: string[], name: string): void {
   if (PERSON_ONLY.test(joined(rows.slice(-15)))) throw new Stopped(`${name}: ${screenKind(rows)}; no key sent`);
 }

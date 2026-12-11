@@ -251,7 +251,10 @@ function replyRowsOf(rows: string[], prompt: string): number {
 }
 
 /** A screen this run must not type into: a usage limit, an account or sign-in notice. */
-const PERSON_ONLY = /usage limit|limit reached|resets \d|extra usage|\/upgrade|\/login|log in again|session belongs|another account/i;
+// Claude Code's notice that the account now pays from usage credits ("... · Your weekly limit resets
+// <time>") is not among these: the owner ruled to go on with credits (decision main-236), and the notice
+// asks nothing. A limit reached, an offer of extra usage or an upgrade, a sign-in or another account are.
+const PERSON_ONLY = /usage limit reached|limit reached|extra usage|\/upgrade|\/login|log in again|session belongs|another account/i;
 
 async function runTurn(driver: ClaudeSession, tower: ScratchClaudeTower, scenario: Scenario, sensitive: Sensitive): Promise<Capture> {
   if (driver.screen.cols !== scenario.cols || driver.screen.rows !== scenario.rows) {

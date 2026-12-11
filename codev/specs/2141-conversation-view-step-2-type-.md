@@ -25,6 +25,18 @@ Nothing else is changed.
 | **C4** | R8.11 and R7.3: "Press Enter in the terminal" and "Clear it" write their keys | **Press Enter** writes Enter only when Claude Code's box holds **that line** (its text, or Claude Code's placeholder for it when it was written as a paste); **Clear it** only when the box holds text | A blind Enter can confirm a dialog the page cannot see, or send what someone else is typing at the terminal. |
 | **C5** | R8.1: the box, and a Stop button | Also a **Send** button | On a phone, after dictating, there should be a button to press. Enter still sends. |
 
+## Additions by the architect (2026-12-11, with the plan's approval)
+
+Drawn from the owner's words that day about the Conversation | Terminal switch ("appears sometimes and
+disappears other times", "extraneous buttons"). The architect added them and told the owner; they need
+no new review round.
+
+| # | The approved text | Added |
+|---|---|---|
+| **D1** | R7.2: "a Stop button while the agent works" | **Send and Stop keep fixed places.** Nothing in the box's row appears, disappears, moves or resizes when the agent starts or stops working: Stop is always there, disabled while the agent is idle, and "Stopping…" fits Stop's own width. |
+| **D2** | R8.4's two clear actions, in View options | **No new button in the view's header, and nothing new on a terminal tab.** The clear actions go behind the one options button issue #2226 leaves in the header. The terminal stays every tab's default; the box exists only in a tab the person turned to Conversation. |
+| **D3** | R8.7, R8.10: the page's own line shown as sending, sent or queued | **A line sent from the box is drawn as the person's prompt from the moment it is sent** (on the left, with the prompts' own background), with Sending, Sent or Queued as a small word on it, so it does not change shape when the record shows it. The issue's "one column: his prompts on the left with their own background". |
+
 ## What step 1 changed that this step relies on
 
 - **Typing from the page never takes or changes a terminal's size** (this issue's own comment; Spec
@@ -185,6 +197,10 @@ contract check covers input and interrupt), and:
 - [ ] SC2.27 (contract check, evidence) Detail 11: a long line, a line of several lines and a line ending
       in `@path`, sent from the box to a real Claude Code, are each taken whole and recorded as the
       framing chosen says.
+- [ ] SC2.28 (auto) D1: the positions and sizes of the box, Send and Stop are the same with the agent
+      idle, working and stopping, at 390×844 and at desktop width.
+- [ ] SC2.29 (auto) D3: a sent line keeps its place, width and background from Sending to its prompt in
+      the record; D2: the view's header and a terminal tab carry no control they did not carry before.
 
 **Part two: answering.** SC2.10–SC2.13 as written in Spec 2136, for the kinds of ask detail 10 keeps.
 

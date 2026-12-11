@@ -36,6 +36,11 @@ before the pull request, for the evidence.
 **Before the merge**, your own phone is the test no suite replaces: an iPhone's keyboard over the box
 (phase 5). The architect gets a scratch Tower to open on it.
 
+**Approved by the owner 2026-12-11** (decision main-235): the plan, C1–C5, two pull requests. The
+architect's additions D1–D3 (the spec's second table) are folded in below: Send and Stop keep fixed
+places (phases 5 and 6), no new header button or terminal-tab control (phases 5 and 8), and a sent line is
+drawn as the person's prompt from the start (phase 5).
+
 ## Executive Summary
 
 The approved transport (the spec's Approach 1): a line is one frame on the terminal's own connection. Tower
@@ -313,15 +318,19 @@ working, on a phone with the keyboard up.
 
 #### Files to Create / Modify
 
-- `cv/input/InputBox.tsx`, `cv/input/keys.ts` (new): the box, six rows at most, **Send** (C5),
-  `enterkeyhint="send"`, 16 px text (Safari zooms the page below that); R8.2's keys as one pure function
-  of the key, the box and the composition state; R8.1's focus rule. Reconnects on Enter or Send, on
-  becoming visible, and on the browser's `online`.
-- `cv/input/pending.ts`, `cv/items/SentLine.tsx` (new): the page's own lines at the end of the list:
-  Sending…, Waiting to send, Sent ("N control characters removed" under it when any were), and gone when
-  the record shows them, by detail 4's rules, placeholders included; a refused one goes back to the box or
-  the history, with R8.8's notice. `cv/ConversationList.tsx` draws them; `cv/ConversationView.tsx` puts
-  the box under the state line.
+- `cv/input/InputBox.tsx`, `cv/input/keys.ts` (new): the box, six rows at most, **Send** (C5), and Stop's
+  place (D1: the row's layout is fixed; Stop is always drawn, disabled while the agent is idle; its
+  behaviour comes in phase 6), `enterkeyhint="send"`, 16 px text (Safari zooms the page below that); R8.2's
+  keys as one pure function of the key, the box and the composition state; R8.1's focus rule. Reconnects
+  on Enter or Send, on becoming visible, and on the browser's `online`. The box exists only inside the view,
+  in a tab the person turned to Conversation (D2); nothing is added to the view's header or a terminal tab.
+- `cv/input/pending.ts` (new): the page's own lines, matched to the record by detail 4's rules,
+  placeholders included. **Each is drawn with the prompt item's own component from the moment it is sent**
+  (D3: on the left, the prompts' background), with Sending, Waiting to send, Sent or Queued as a small word
+  on it ("N control characters removed" beside it when any were); when the record shows the line, the same
+  item takes the recorded prompt's place without changing shape. A refused one goes back to the box or the
+  history, with R8.8's notice. `cv/ConversationList.tsx` draws them; `cv/ConversationView.tsx` puts the box
+  under the state line.
 - `cv/input/useKeyboardInset.ts` (new): how much of the view's bottom the keyboard or Safari's toolbar
   covers (from `window.visualViewport` against the view's own rectangle), as padding on the view **only**.
   The dashboard's own layout, still `100vh`, is not touched, so no terminal changes size.
@@ -341,7 +350,8 @@ working, on a phone with the keyboard up.
 #### Acceptance Criteria
 
 - [ ] SC2.1; SC2.5 (page half); SC2.16 at 0 and 300 ms; SC2.18; SC2.21; SC2.23; SC2.24's matching;
-      SC2.17's page half (no `resize` or `take` while typing and sending).
+      SC2.17's page half (no `resize` or `take` while typing and sending); SC2.28 for idle and working;
+      SC2.29.
 
 #### Test Plan
 
@@ -351,7 +361,10 @@ working, on a phone with the keyboard up.
 - Playwright, phone (390×844, touch) and desktop: the headline (idle and working agent); every refused
   result's notice and where the text goes; IME composition through CDP, as `ime-replace.spec.ts` does; a
   covered bottom (a stubbed `visualViewport`) with the box, Send and the newest item in view; the
-  connection given up, then Send; focus on a desktop tab and not on a phone's; no sideways scroll; axe.
+  connection given up, then Send; focus on a desktop tab and not on a phone's; no sideways scroll; axe;
+  D1: the bounding boxes of the box, Send and Stop measured idle and working at 390×844 and 1280×800, equal;
+  D3: a sent line's bounding box and background from Sending to its recorded prompt, equal; D2: the header's
+  and a terminal tab's controls, unchanged.
 
 ### Phase 6: Stop, the hand-back and the line not taken
 
@@ -379,8 +392,8 @@ a line Claude Code did not take.
     cannot be matched to the line (a long typed line, wrapped or scrolled out of the box) is not that
     line: Press Enter answers `not-ready`, with Open terminal, and the hand-back's notice says only that
     the box holds text.
-- `cv/input/StopButton.tsx` (new): shown while the agent works; "Stopping…" until the state changes or 4 s
-  pass (C3). Esc in an empty box does the same.
+- `cv/input/StopButton.tsx` (new): always in its place (D1), enabled while the agent works; "Stopping…"
+  (within Stop's own width) until the state changes or 4 s pass (C3). Esc in an empty box does the same.
 - `cv/input/InputNotice.tsx` (new): the hand-back's notice with **Clear it** and **Open terminal**;
   detail 5's refusals; "Claude Code has not taken this line yet" 3 s after `written` with no sign of it and
   no turn started (R8.11), with **Press Enter in the terminal**.
@@ -405,7 +418,8 @@ a line Claude Code did not take.
   empty box or a dialog writes nothing, and with the line or its placeholder writes one Enter;
   `clear-composer` on an empty box, one line and three; the 4 s hand-back watch on the `stop-*` captures.
 - Playwright, both sizes: Stop's life cycle; two presses, one frame; the hand-back; a refused line while
-  the box is held; "not taken yet" appearing, and not appearing when the turn started.
+  the box is held; "not taken yet" appearing, and not appearing when the turn started; SC2.28 while
+  stopping (the row's bounding boxes unchanged).
 
 ### Phase 7: The agent's state leaves working on an interrupt (#2128)
 
@@ -473,7 +487,8 @@ R8.3, R8.4, R10.1 and R10.2.
 - `packages/types/src/conversation-input.ts`: `CLAUDE_MENU_COMMANDS`, R10.2's list, shared with the
   contract check.
 - `cv/input/InputBox.tsx`, `InputNotice.tsx`, `cv/ConversationView.tsx`: Up and Down, the draft, the `/`
-  and `@` hint, the menu guard, and the two clear actions (with R8.4's sentence) in View options.
+  and `@` hint, the menu guard, and the two clear actions (with R8.4's sentence) behind the one options
+  button issue #2226 leaves in the view's header, in its shape (D2).
 
 #### Deliverables
 
@@ -573,6 +588,8 @@ may be none); its plan is written then, against that result. Its outline, so the
 | SC2.25 Claude Code only | 3, 6 | `line-channel.test.ts`, `input/__tests__/keys.test.ts` |
 | SC2.26 timing and the lock | 2, 3 | `session-submit-hold.test.ts`, `deliver-line.test.ts` |
 | SC2.27 framing on a real Claude Code | 1, 9 | the measurement; the contract report |
+| SC2.28 fixed places (D1) | 5, 6 | `input.scenarios.ts` (both sizes) |
+| SC2.29 sent line as a prompt (D3), no new controls (D2) | 5, 8 | `input.scenarios.ts` |
 | SC2.10–SC2.13 | the second PR | — |
 
 ## Build, packaging and CI
