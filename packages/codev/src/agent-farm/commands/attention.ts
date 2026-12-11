@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import type { DecisionQaEntry, DecisionThread } from '@cluesmith/codev-types';
 import type { DecisionsRefusal, DecisionsRouteResult } from '@cluesmith/codev-sdk/tower-client';
 import { MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/address';
+import { shellWord } from '../../lib/shell-quote.js';
 import { getTowerClient } from '../lib/tower-client.js';
 import { checkTower } from '../lib/tower-check.js';
 import { logger } from '../utils/logger.js';
@@ -70,7 +71,7 @@ async function fromTower<T extends { ok: true }>(
 export async function attentionAnswer(options: AttentionAnswerOptions): Promise<void> {
   const number = Number(options.number);
   if (!/^\d+$/.test(options.number) || !Number.isSafeInteger(number) || number < 1) {
-    throw new Error(`'${options.number}' is not a question's number; afx attention show ${options.id} lists them.`);
+    throw new Error(`'${options.number}' is not a question's number; afx attention show ${shellWord(options.id)} lists them.`);
   }
   const answer = answerText(options);
   const { name, workspace } = answeringArchitect();

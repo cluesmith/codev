@@ -211,19 +211,41 @@ function moveCronTasks(db: Database.Database, from: string, to: string, opts: Ca
 }
 
 /**
- * `attention_thread`: every entry moves. An item's questions are numbered from 1 under each spelling,
- * so the moving ones are numbered after those already there. An entry that still clashes is the same
- * press of Ask recorded twice, and the canonical one is kept.
+ * `attention_thread`, question by question, each with its answers. An item's questions are numbered
+ * from 1 under each spelling, so the moving ones are numbered after those already there, in order.
+ * A question whose press of Ask is already recorded under the canonical spelling (its request id) is
+ * that question recorded twice: the canonical copy is kept, the moving copy is dropped and reported,
+ * and its answers go under the canonical copy's number (an answer already there, same architect and
+ * text, is the same answer and is dropped too). Where that request id is on another item, the moving
+ * question and its answers are dropped and reported: they belong to no question there. Every entry
+ * left under the old spelling is reported.
  */
 function moveAttentionThread(db: Database.Database, from: string, to: string, report: CanonicalizeReport): void {
   const items = db.prepare('SELECT DISTINCT item_id FROM attention_thread WHERE workspace_path = ?').all(from) as Array<{ item_id: string }>;
   const taken = db.prepare('SELECT COALESCE(MAX(number), 0) AS n FROM attention_thread WHERE workspace_path = ? AND item_id = ?');
-  const move = db.prepare('UPDATE OR IGNORE attention_thread SET workspace_path = ?, number = number + ? WHERE workspace_path = ? AND item_id = ?');
+  const questions = db.prepare("SELECT number, request_id FROM attention_thread WHERE workspace_path = ? AND item_id = ? AND kind = 'question' ORDER BY number");
+  const canonicalCopy = db.prepare('SELECT item_id, number FROM attention_thread WHERE workspace_path = ? AND request_id = ?');
+  const moveQuestion = db.prepare("UPDATE attention_thread SET workspace_path = ?, number = ? WHERE workspace_path = ? AND item_id = ? AND number = ? AND kind = 'question'");
+  const moveAnswers = db.prepare("UPDATE OR IGNORE attention_thread SET workspace_path = ?, number = ? WHERE workspace_path = ? AND item_id = ? AND number = ? AND kind = 'answer'");
   for (const { item_id: itemId } of items) {
-    move.run(to, (taken.get(to, itemId) as { n: number }).n, from, itemId);
+    let next = (taken.get(to, itemId) as { n: number }).n;
+    for (const question of questions.all(from, itemId) as Array<{ number: number; request_id: string }>) {
+      const copy = canonicalCopy.get(to, question.request_id) as { item_id: string; number: number } | undefined;
+      if (copy === undefined) {
+        next += 1;
+        moveQuestion.run(to, next, from, itemId, question.number);
+        moveAnswers.run(to, next, from, itemId, question.number);
+      } else if (copy.item_id === itemId) {
+        moveAnswers.run(to, copy.number, from, itemId, question.number);
+      }
+    }
   }
-  const left = db.prepare('DELETE FROM attention_thread WHERE workspace_path = ? RETURNING item_id, number').all(from) as Array<{ item_id: string; number: number }>;
-  for (const row of left) report.dropped.push({ table: 'attention_thread', key: `${from} ${row.item_id} #${row.number}` });
+  const left = db
+    .prepare('DELETE FROM attention_thread WHERE workspace_path = ? RETURNING item_id, number, kind')
+    .all(from) as Array<{ item_id: string; number: number; kind: string }>;
+  for (const row of left) {
+    report.dropped.push({ table: 'attention_thread', key: `${from} ${row.item_id} #${row.number}${row.kind === 'answer' ? ' answer' : ''}` });
+  }
 }
 
 /** Whether a surviving architect or builder row in `workspace` points at this terminal. */

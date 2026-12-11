@@ -41,6 +41,7 @@ import { spliceRuling, type RulingRequest } from './splice.js';
 import {
   isEmptyText,
   MAX_THREAD_TEXT_LENGTH,
+  nobodyToAsk,
   questionMessage,
   questionRecipient,
   recordedEntries,
@@ -416,7 +417,7 @@ export async function handleDecisionsAsk(
   const { item } = found;
   if (item.currentRuling !== '') return refuse(refusal('already-ruled', `Item ${id} already has your word under it, so ${lost}.`), id);
   const to = questionRecipient(id, threads.architects());
-  if (to === null) return refuse(refusal('no-recipient', `No architect is registered in this workspace to answer it, so ${lost}.`), id);
+  if (to === null) return refuse(refusal('no-recipient', `${nobodyToAsk(id)}, so ${lost}.`), id);
   const messageOf = (number: number): string => questionMessage({ id, number, title: item.question, text });
   // Measured at the widest number a question can carry, so the message sent is never longer.
   const overLimit = messageLimitError(messageOf(Number.MAX_SAFE_INTEGER));

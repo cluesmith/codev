@@ -184,6 +184,33 @@ now checks the one-row height only where the hint fits, and a new test widens th
 the wrap on any machine. Putting the old sizing back failed the new test at the assertion CI failed
 on.
 
+### The architect's integration review
+
+The architect's own Codex review asked for three changes, all made in this PR:
+
+1. **The item's id is quoted in the answer command.** The id comes from the hub's file, which
+   nothing constrains, and it went unquoted into the command the architect is told to run.
+   `questionMessage` and the CLI's own suggestion (`afx attention show <id>`) now write it with
+   `shellWord`, as porch writes its printed commands. An ordinary id prints as before. Five hostile
+   ids (`$(…)`, a backtick, `;` and `|`, a single quote, spaces and a glob) are tested by a round
+   trip: the printed words go through `/bin/sh` with `printf` in place of `afx`. They come back as
+   one word, and nothing runs. Unquoted, all five tests fail. Nothing else from the file lands in a
+   suggested command.
+2. **Respelling a workspace path on Windows settles a duplicate question.** Before, a question whose
+   press of Ask was already recorded under the canonical spelling was skipped and then deleted, but
+   its answers moved, renumbered, under no question or the wrong one. `moveAttentionThread` now
+   moves question by question. A duplicate's answers go under the canonical copy's number, and an
+   answer already there is the same answer. A duplicate whose request id the canonical spelling has
+   on another item is dropped with its answers, and reported. The other questions are numbered after
+   those already there. Four new tests fail on the old code.
+3. **The card says who it could not ask.** "No architect is registered in this workspace" was also
+   shown when architects exist but neither the one the id names nor `main` does. The card and Tower's
+   refusal now say "Neither web, whose item this is, nor main is an architect in this workspace", or
+   "main is not an architect in this workspace" when the id names `main` or nobody. The id rule now
+   lives once in `workspace-views` (`architectOfDecisionId`), and the Tower page's list uses it. The
+   views name the hub `main` in text, as their other notes do, since they import nothing of the sdk
+   but its builder helpers (`import-boundary.test.ts`).
+
 ## Lessons Learned
 
 ### What Went Well
@@ -248,7 +275,10 @@ on.
 - Routed: cold — Process — send phone-width screenshots mid-build; six changes came from two sets.
 - Routed: cold — Testing — check a rename with the TypeScript parser, not grep, and alias the old
   commands.
-- Routed: cold — UI/UX — Chrome counts a wrapped placeholder in an empty textarea's `scrollHeight`.
+- Routed: cold — UI/UX — Chrome counts a wrapped placeholder in an empty textarea's `scrollHeight`;
+  size the empty box to it, and check on Linux fonts.
+- Routed: cold — Security — text from a file that lands in a command an agent is told to run is
+  quoted, and tested by a round trip through a shell.
 - Hot tier: no change. None of these is cross-cutting enough to displace a current hot lesson.
 
 ## Flaky Tests

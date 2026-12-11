@@ -251,7 +251,9 @@ describe('POST decisions/ask', () => {
 
   it('refuses when no architect can be asked', async () => {
     architects = ['someone-else'];
-    expect(await ask()).toMatchObject({ status: 409, body: { code: 'no-recipient' } });
+    const refused = await ask();
+    expect(refused).toMatchObject({ status: 409, body: { code: 'no-recipient' } });
+    expect(refused.body.message).toMatch(/^main is not an architect in this workspace, so /);
     expect(entryCount()).toBe(0);
   });
 

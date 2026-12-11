@@ -170,7 +170,9 @@ describe('the question box', () => {
   it.each([
     ['no id', item({ id: '', questionTo: null, problems: ['id-missing'] }), 'This item has no id, so a question about it cannot be sent.'],
     ['an id it shares', item({ questionTo: null, problems: ['duplicate-id'] }), 'Another open item has the same id, so a question about this one cannot be sent.'],
-    ['nobody to answer it', item({ questionTo: null }), 'No architect is registered in this workspace, so there is nobody to ask.'],
+    ['nobody to answer it, where its id names main', item({ id: 'main-1', questionTo: null }), 'main is not an architect in this workspace, so there is nobody to ask.'],
+    ['nobody to answer it, where its id names another', item({ id: 'web-4', questionTo: null }), 'Neither web, whose item this is, nor main is an architect in this workspace, so there is nobody to ask.'],
+    ['nobody to answer it, where its id names nobody', item({ id: 'urgent', questionTo: null }), 'main is not an architect in this workspace, so there is nobody to ask.'],
   ])('gives way to the reason for an item with %s', (_what, shown, reason) => {
     show([shown]);
     expect(within(card()).queryByRole('button', { name: 'Ask' })).not.toBeInTheDocument();

@@ -494,7 +494,7 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
     const ws = await makeWorkspace({ [DEFAULT_FILE]: FIXTURE });
     await openDecisions(page, ws);
     const main = card(page, QUESTION.main);
-    await expect(main).toContainText('No architect is registered in this workspace, so there is nobody to ask.');
+    await expect(main).toContainText('main is not an architect in this workspace, so there is nobody to ask.');
     await expect(main.getByRole('button', { name: 'Ask', exact: true })).toHaveCount(0);
     await expect(main.getByRole('textbox')).toHaveCount(1);
   });

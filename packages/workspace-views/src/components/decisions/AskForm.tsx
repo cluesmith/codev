@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 import type { FormEvent } from 'react';
 import type { DecisionItem } from '@cluesmith/codev-types';
+import { architectOfItemId } from './itemId.js';
 import type { QuestionDraft, QuestionHandlers } from './rulingState.js';
 
 /**
@@ -15,7 +16,12 @@ export function NoSecrets() {
 function noRecipientText(item: DecisionItem): string {
   if (item.id === '') return 'This item has no id, so a question about it cannot be sent.';
   if (item.problems.includes('duplicate-id')) return 'Another open item has the same id, so a question about this one cannot be sent.';
-  return 'No architect is registered in this workspace, so there is nobody to ask.';
+  // Tower asks the architect the id names, else the hub, main (named in text here as elsewhere in
+  // these views, which import nothing of the sdk's but its builder helpers): so neither is one here.
+  // Tower's refusal says the same (`nobodyToAsk`).
+  const named = architectOfItemId(item.id);
+  if (named === null || named === 'main') return 'main is not an architect in this workspace, so there is nobody to ask.';
+  return `Neither ${named}, whose item this is, nor main is an architect in this workspace, so there is nobody to ask.`;
 }
 
 /**

@@ -27,7 +27,7 @@ import type {
   MachineStatus,
 } from '@cluesmith/codev-types';
 import { formatAgeWords } from '@cluesmith/codev-sdk/builder-helpers';
-import { decisionKindOf, decisionKindRecommends, groupDecisionsByKind, isDecisionWaiting } from '@cluesmith/codev-workspace-views';
+import { architectOfDecisionId, decisionKindOf, decisionKindRecommends, groupDecisionsByKind, isDecisionWaiting } from '@cluesmith/codev-workspace-views';
 import type { DecisionKindGroup, DocumentGone } from '@cluesmith/codev-workspace-views';
 import { compareText, compareWorkspaces } from './machineOrder.js';
 
@@ -70,10 +70,7 @@ export function decisionRef(row: Pick<MachineDecisionRow, 'workspaceName' | 'ite
 }
 
 /** The architect an item id names: `<architect>-<n>`; null for an id that does not follow it. */
-export function architectOfItemId(id: string): string | null {
-  const match = /^(.+)-\d+$/.exec(id);
-  return match ? match[1] : null;
-}
+export const architectOfItemId: (id: string) => string | null = architectOfDecisionId;
 
 /**
  * "main recommends approve": the parser's recommended option, credited to the architect the id's prefix

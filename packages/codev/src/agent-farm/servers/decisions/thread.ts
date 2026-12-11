@@ -16,6 +16,7 @@ import type { DecisionItem, DecisionQaEntry, DecisionsDocument } from '@cluesmit
 import { readThreads } from '../../db/attention-thread.js';
 import { getById as getMessage, reportedDetail, reportedReason } from '../../db/mailbox.js';
 import type { DbAttentionThread } from '../../db/types.js';
+import { shellWord } from '../../../lib/shell-quote.js';
 import { normalizeRemoteBody } from '../../peer/contract.js';
 import { DEFAULT_ARCHITECT_NAME } from '../../utils/architect-name.js';
 
@@ -46,6 +47,17 @@ export function questionRecipient(id: string, architects: readonly string[]): st
   return architects.includes(DEFAULT_ARCHITECT_NAME) ? DEFAULT_ARCHITECT_NAME : null;
 }
 
+/**
+ * Why nobody can be asked about the item `id` ({@link questionRecipient} gave null): neither the
+ * architect its id names nor the hub is an architect in the workspace. The page words it the same way.
+ */
+export function nobodyToAsk(id: string): string {
+  const named = /^(.+)-\d+$/.exec(id)?.[1];
+  return named === undefined || named === DEFAULT_ARCHITECT_NAME
+    ? `${DEFAULT_ARCHITECT_NAME} is not an architect in this workspace`
+    : `Neither ${named}, whose item this is, nor ${DEFAULT_ARCHITECT_NAME} is an architect in this workspace`;
+}
+
 /** Whether a text holds nothing a reader would see, so that it cannot be asked or answered. */
 export function isEmptyText(text: string): boolean {
   return normalizeRemoteBody(text).trim() === '';
@@ -54,13 +66,15 @@ export function isEmptyText(text: string): boolean {
 /**
  * A question as the architect's terminal receives it: what it is about, the owner's words, and the
  * command that answers it. The owner's words have control characters removed and `> ` before every
- * line, so nothing pasted into a question can end the message or pass for part of it.
+ * line, so nothing pasted into a question can end the message or pass for part of it. The id in the
+ * command is a shell word ({@link shellWord}), so an id holding `$(…)`, a backtick or `;` stays text.
  */
 export function questionMessage(question: { id: string; number: number; title: string; text: string }): string {
   const { id, number, title, text } = question;
   const heading = normalizeRemoteBody(`QUESTION ${id} #${number}: ${title}`).replace(/\n/g, ' ');
   const quoted = normalizeRemoteBody(text).trim().split('\n').map((line) => `> ${line}`).join('\n');
-  return `${heading}\n${quoted}\n\nAnswer it on the item, in plain words: afx attention answer ${id} ${number} --file <file>`;
+  // The id comes from the hub's file, which nothing constrains: quoted, it is one word to any shell.
+  return `${heading}\n${quoted}\n\nAnswer it on the item, in plain words: afx attention answer ${shellWord(id)} ${number} --file <file>`;
 }
 
 /** What became of a question's message to `agent`. */

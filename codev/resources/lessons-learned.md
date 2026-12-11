@@ -82,6 +82,8 @@ Generalizable wisdom extracted from review documents, ordered by impact. Updated
 
 - [From 2136] **Another workspace's Claude Code records are private to it, even for structure and counts.** Questions about Claude Code's session record format were first answered from records of other workspaces on the machine; the architect ruled that out. Sample only this workspace's records (`~/.claude/projects/*<repo>*`) or records written on a scratch Tower, and keep nothing derived from the others in fixtures, notes or PRs.
 
+- [From 2209] **Text from a file that lands in a command an agent is told to run is quoted, and tested by a round trip through a shell.** The Attention question message ends with `afx attention answer <id> …`, and the id comes from the hub's file, which nothing constrains. Unquoted, an id holding `$(…)`, a backtick or `;` becomes part of a shell line an agent will run. It is written with `shellWord` (`lib/shell-quote.ts`), as porch's printed commands are, and tested by handing the printed words to `/bin/sh` with `printf` in place of the command: one word comes back, and nothing runs in a scratch folder. Found by the architect's integration review, not the PR's two reviewers.
+
 ## Architecture
 
 - [From 2178] **A setting that chooses how a process starts is copied at the start, not looked up again.** Every architect relaunch re-read `shell.architect`, so editing a config file changed a running agent at its next crash, and could pair one harness's command with another's flags. Recording the choice with the agent and giving every relaunch one resolver removed four copies of the same lookup. Where a lookup must stay live (a custom harness's block), a missing answer stops the relaunch; it never falls back.

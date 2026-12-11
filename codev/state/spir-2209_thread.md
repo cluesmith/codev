@@ -372,3 +372,22 @@ first: four typed lines were expected to be two rows taller than the empty box. 
 two rows that missed by rounding (90 against 90.4). Four lines are now expected to be more than one
 row taller, which holds for a one-row or a two-row hint. Checked locally both ways: as is, and with
 the wrap forced by wider letters (a temporary switch, not committed). Both pass.
+
+## 2026-12-11 · the architect's integration review: three fixes
+
+The browser workflow passed at 9ea4c3227, the gate was requested, and the architect's own Codex
+review asked for three changes. I agree with all three:
+
+1. **The id in the answer command is quoted** (`shellWord`), here and in the CLI's own suggestion.
+   Five hostile ids round-trip through `/bin/sh` as one word with nothing run. Unquoted, all five
+   tests fail.
+2. **Respelling on Windows settles a duplicate question.** Its answers go under the canonical copy's
+   number. A copy on another item is dropped with its answers, and reported. Four new tests fail on
+   the old code.
+3. **The card and Tower's refusal say who could not be asked**: "Neither web, whose item this is, nor
+   main is an architect in this workspace". The id rule now lives once in `workspace-views`.
+
+The architect's word on the VS Code harness: leave it unrun, no download; it goes to the owner with
+the PR. On the database step: v30 if this merges first; the architect will say if PR #2232 lands
+first. After the checks pass on the new head: the Windows suites once more on it, then tell the
+architect, and stay at the gate.

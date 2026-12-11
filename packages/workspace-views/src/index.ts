@@ -36,6 +36,7 @@ export {
   isWaiting as isDecisionWaiting,
 } from './components/decisions/kinds.js';
 export type { KindGroup as DecisionKindGroup } from './components/decisions/kinds.js';
+export { architectOfItemId as architectOfDecisionId } from './components/decisions/itemId.js';
 export type {
   Draft,
   DocumentGone,
