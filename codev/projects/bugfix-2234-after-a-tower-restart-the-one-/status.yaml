@@ -1,0 +1,14 @@
+id: bugfix-2234
+title: after-a-tower-restart-the-one-
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-11T20:33:46.231Z'
+updated_at: '2026-12-11T20:33:46.328Z'
