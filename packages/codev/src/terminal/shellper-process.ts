@@ -537,6 +537,8 @@ export class ShellperProcess extends EventEmitter {
       // #1215: this build always sends REPLAY below, even when empty —
       // advertise that guarantee so the client can skip its full wait.
       alwaysSendsReplay: true,
+      // Issue #2234: output to Tower is queued, and a drop past the cap is reported in a GAP frame.
+      reportsGaps: true,
       // PIR #1475: the authoritative app identity. Omitted entirely before the
       // first spawn, so the peer sees the same shape an older shellper sends and
       // falls back to its persisted command rather than adopting a half-identity.

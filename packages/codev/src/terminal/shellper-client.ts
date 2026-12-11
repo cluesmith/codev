@@ -114,6 +114,12 @@ export interface IShellperClient extends EventEmitter {
    */
   readonly lastDataAt: number;
   /**
+   * Issue #2234: whether the shellper said on WELCOME that it reports dropped output (GAP frames).
+   * False for an older shellper, which drops output under backpressure silently. Optional for the
+   * same test-double reason as {@link IShellperClient.welcomeCommand}; absent reads as false.
+   */
+  readonly reportsGaps?: boolean;
+  /**
    * argv[0] the shellper reported it actually spawned the PTY with (PIR #1475),
    * or null when it sent no usable identity — an older shellper that omits the
    * WELCOME fields, or a payload that failed validation.
@@ -203,6 +209,8 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
   // an older shellper never sends this field, so waitForReplay() must not
   // assume an empty REPLAY is coming for it.
   private _alwaysSendsReplay = false;
+  // Issue #2234: hydrated from WELCOME; an older shellper omits it.
+  private _reportsGaps = false;
   // PIR #1475: the shellper's own statement of what it spawned, hydrated on
   // WELCOME and refreshed when Tower itself issues a SPAWN. Null means "no
   // usable identity" — an older shellper, or a payload that failed validation —
@@ -297,6 +305,11 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
    */
   get lastDataAt(): number {
     return this._lastDataAt;
+  }
+
+  /** Whether the shellper reports dropped output in GAP frames (Issue #2234). */
+  get reportsGaps(): boolean {
+    return this._reportsGaps;
   }
 
   /** argv[0] the shellper reported spawning, or null (PIR #1475). */
@@ -534,6 +547,8 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
               // it (falsy default stands); waitForReplay() uses this to pick
               // its timeout.
               this._alwaysSendsReplay = welcome.alwaysSendsReplay === true;
+              // Issue #2234: whether a drop is reported (GAP) or silent.
+              this._reportsGaps = welcome.reportsGaps === true;
               // PIR #1475: hydrate the authoritative app identity. Old shellpers
               // omit both fields, leaving them null so consumers fall back to the
               // persisted command.

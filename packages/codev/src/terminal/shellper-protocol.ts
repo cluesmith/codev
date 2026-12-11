@@ -121,6 +121,13 @@ export interface WelcomeMessage {
    */
   alwaysSendsReplay?: boolean;
   /**
+   * Issue #2234: this shellper queues output to Tower rather than dropping it, and sends a GAP
+   * frame when it ever has to drop some. An older shellper omits it (Tower treats that as false):
+   * it drops output under backpressure without saying so, so Tower cannot trust its copy of a
+   * screen that has lost an input box the gate had read.
+   */
+  reportsGaps?: boolean;
+  /**
    * The command this shellper actually spawned its PTY with — argv[0] in
    * `command`, argv[1..] in `args` (PIR #1475).
    *

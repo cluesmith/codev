@@ -217,19 +217,28 @@ export type ViewerRedrawOutcome = 'drew' | 'silent' | 'restore-failed' | 'in-fli
 /**
  * Where an attach stands with its repaint nudges (Issues #2164, #2199, #2234). `launched`: Tower
  * started the session process itself, so the gate mirror was fed live from the first byte and
- * there is nothing to fix; `armed`: Tower adopted a session process that was already running,
- * so the mirror is only what the replay could rebuild, or the session process said it dropped
- * output on its way here (a GAP frame); `asked-once`: one nudge has run, and one more may run
+ * there is nothing to fix; `armed`: the mirror may be missing the app's screen (see
+ * {@link RepaintNudgeCause}); `asked-once`: one nudge has run, and one more may run
  * {@link RepaintNudgeTiming.retryAfterMs} after it ended; `composer-shown`: the gate has since
- * read a composer on that mirror; `nudged`: both nudges have run.
+ * read a composer on that mirror; `nudged`: both nudges have run, and the gate has read no
+ * composer since.
  */
 type RepaintNudgeArm = 'launched' | 'armed' | 'asked-once' | 'composer-shown' | 'nudged';
+
+/**
+ * Why the gate's nudges were armed (Issue #2234), named in Tower's log: `adopted`: Tower adopted a
+ * session process that was already running, so the mirror is only what its replay could rebuild;
+ * `gap`: the session process said it dropped output on its way here (a GAP frame);
+ * `composer-lost`: a session process older than #2234, which drops output without saying so, and
+ * a composer the gate had read is gone while a message waits.
+ */
+export type RepaintNudgeCause = 'adopted' | 'gap' | 'composer-lost';
 
 /** Why a nudge is not armed, worded for Tower's log (Issue #2199). */
 const NUDGE_NOT_ARMED: Record<Exclude<RepaintNudgeArm, 'armed' | 'asked-once'>, string> = {
   launched: 'Tower launched this session itself, so its screen copy was fed live rather than rebuilt from a replay',
-  'composer-shown': 'the gate has read a composer on its screen copy since Tower adopted it',
-  nudged: 'it was already asked to redraw twice since Tower adopted it',
+  'composer-shown': 'the gate has read a composer on its screen copy since Tower adopted it or was told output was dropped',
+  nudged: 'it was already asked to redraw twice, and the gate has read no composer on its screen copy since',
 };
 
 /** How Tower is attaching a session process (see {@link PtySession.attachShellper}). */
@@ -408,10 +417,12 @@ export class PtySession extends EventEmitter {
   /** Resizes committed (Spec 2136, `PtySessionInfo.resizeCount`). */
   private committedResizes = 0;
   // Issue #2164: may {@link nudgeRepaint} still run for this attach? Armed by an adopting
-  // `attachShellper` or a GAP frame (Issue #2234), spent by the gate reading a composer on the
-  // mirror (`noteComposerShown`) or by the nudges themselves (two). Not by output (Issue #2199):
-  // an idle app's status tick is output that leaves the mirror exactly as composer-less as it was.
+  // `attachShellper`, a GAP frame, or, for a session process that reports no gaps, a composer the
+  // gate had read going missing (Issue #2234). Spent by the gate reading a composer on the mirror
+  // (`noteComposerShown`) or by the nudges themselves (two). Not by output (Issue #2199): an idle
+  // app's status tick is output that leaves the mirror exactly as composer-less as it was.
   private _repaintNudge: RepaintNudgeArm = 'launched';
+  private _repaintNudgeCause: RepaintNudgeCause | null = null;
   // Issue #2199: why the last `nudgeRepaint` call changed nothing, for Tower's log.
   private _repaintNudgeSkip: string | null = null;
   // Issue #2234: nudges run since the session was last armed, and when the last one ended.
@@ -639,7 +650,7 @@ export class PtySession extends EventEmitter {
     // the mirror came from. A fresh spawn's mirror is fed live from the first byte, so it is not
     // armed. The in-place reconnect keeps its mirror and leaves the arm as it was: a session
     // adopted moments before still holds the rebuilt mirror.
-    if (options.adopted) this.armRepaintNudge();
+    if (options.adopted) this.armRepaintNudge('adopted');
     if (options.adopted && screenSeed.length > 0) this._screenRebuilt = true;
 
     // Re-assert an OUTSTANDING resize now that a connection exists (Issue #1482). A viewer's
@@ -675,7 +686,7 @@ export class PtySession extends EventEmitter {
         `[pty-session ${this.id}] its session process dropped ${gap.droppedBytes ?? '?'} bytes of output on the way to ` +
           'Tower; the screen copy may be missing part of the screen, so the app may be asked to redraw',
       );
-      this.armRepaintNudge();
+      this.armRepaintNudge('gap');
       this._screenRebuilt = true;
     });
 
@@ -1169,9 +1180,15 @@ export class PtySession extends EventEmitter {
     return this._repaintNudgesRun;
   }
 
-  /** Allow the gate's nudges afresh: an adoption, or output lost on the way (Issue #2234). */
-  private armRepaintNudge(): void {
+  /** Why the gate's nudges were last armed (Issue #2234); null for a session never armed. */
+  get repaintNudgeCause(): RepaintNudgeCause | null {
+    return this._repaintNudgeCause;
+  }
+
+  /** Allow the gate's two nudges afresh, for the reason given (Issue #2234). */
+  private armRepaintNudge(cause: RepaintNudgeCause): void {
     this._repaintNudge = 'armed';
+    this._repaintNudgeCause = cause;
     this._repaintNudgesRun = 0;
     this._repaintNudgeEndedAt = Number.NEGATIVE_INFINITY;
   }
@@ -1185,23 +1202,28 @@ export class PtySession extends EventEmitter {
    * The gate read a composer on this session's screen mirror (a clean or a typed-text verdict),
    * so the mirror is no longer the composer-less replay rebuild a nudge exists to fix: spend the
    * arm (Issue #2199). Called by the gate's classify binding; a no-op unless armed. A screen the
-   * gate names as a dialog or first-run screen is not a composer and does not spend it.
+   * gate names as a dialog or first-run screen is not a composer and does not spend it. After both
+   * nudges have run it marks the composer as read again: for a session process that reports no
+   * gaps, only a composer read re-opens the way to two more (Issue #2234), never a failed nudge.
    */
   noteComposerShown(): void {
-    if (this._repaintNudge === 'armed' || this._repaintNudge === 'asked-once') this._repaintNudge = 'composer-shown';
+    if (this._repaintNudge === 'armed' || this._repaintNudge === 'asked-once' || this._repaintNudge === 'nudged') {
+      this._repaintNudge = 'composer-shown';
+    }
   }
 
   /**
    * Ask the app to redraw its whole screen by changing the terminal's size by one row and
-   * changing it back (Issue #2164). Runs at most twice per attach (Issue #2234: the second no
+   * changing it back (Issue #2164). Runs at most twice per arming (Issue #2234: the second no
    * sooner than {@link RepaintNudgeTiming.retryAfterMs} after the first ended, since the first
    * one's answer can be cut on its way to Tower), and only while the gate has read no composer on
-   * the mirror since Tower adopted the session from its process's replay or the session process
-   * said it dropped output; otherwise `'not-armed'`. Output does not spend the arm (Issue #2199):
-   * an idle app that ticks a status line, a title or its cursor writes bytes without ever
-   * redrawing its prompt row, and the mirror stays as composer-less as the replay left it. The caller asks only for a hold on a
-   * screen the gate could not verify, so a session that keeps streaming without a composer gets
-   * these two nudges, not one per delivery pass.
+   * the mirror since it was armed ({@link RepaintNudgeCause}: an adoption, a GAP frame, or a
+   * composer lost on a session process that reports no gaps); otherwise `'not-armed'`. Output
+   * does not spend the arm (Issue #2199): an idle app that ticks a status line, a title or its
+   * cursor writes bytes without ever redrawing its prompt row, and the mirror stays as
+   * composer-less as the replay left it. The caller asks only for a hold on a screen the gate
+   * could not verify, so a session that keeps streaming without a composer gets these two
+   * nudges, not one per delivery pass.
    *
    * Why: after a Tower restart the gate mirror is rebuilt from the session process's replay,
    * which keeps at most 10,000 lines. A full-screen app that repaints in place joins its rows
@@ -1234,6 +1256,14 @@ export class PtySession extends EventEmitter {
    */
   async nudgeRepaint(timing: RepaintNudgeTiming = REPAINT_NUDGE_TIMING): Promise<RepaintNudgeOutcome> {
     if (this._repaintNudgeInFlight) return this.skipNudge('not-armed', 'a nudge is already in progress');
+    // Issue #2234: a session process older than #2234 drops output on its way here without a word,
+    // so a composer the gate had read and no longer finds may be one it cut. The caller asks only
+    // for a held message on such a screen. Two nudges for that loss; only the gate reading a
+    // composer again returns the arm to `composer-shown`, so a nudge whose own answer is cut cannot
+    // arm the next.
+    if (this._repaintNudge === 'composer-shown' && this.shellperClient && !this.shellperClient.reportsGaps) {
+      this.armRepaintNudge('composer-lost');
+    }
     if (this._repaintNudge === 'asked-once') {
       const wait = this._repaintNudgeEndedAt + (timing.retryAfterMs ?? REPAINT_RETRY_AFTER_MS) - this.clock();
       if (wait > 0) {

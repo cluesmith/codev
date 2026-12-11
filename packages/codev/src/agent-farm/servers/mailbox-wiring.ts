@@ -15,7 +15,7 @@
 import { homedir } from 'node:os';
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
 import { PEER_MIN_RETENTION_DAYS } from '../peer/store.js';
-import { terminalDeliverySignals, type PtySession } from '../../terminal/pty-session.js';
+import { terminalDeliverySignals, type PtySession, type RepaintNudgeCause } from '../../terminal/pty-session.js';
 import type { SessionScreen } from '../../terminal/session-screen.js';
 import { getWorkspaceTerminals, getTerminalManager } from './tower-terminals.js';
 import { broadcastMessage, resolveAgentInRegistry, isResolveError, liveGrantWorld, senderAgent } from './tower-messages.js';
@@ -341,13 +341,23 @@ export async function requestRepaintForSession(session: DeliverySession, log: Lo
     return false;
   }
   repaintSkipLogged.delete(session);
+  const cause = pty.repaintNudgeCause;
   log(
     outcome === 'restore-failed' ? 'WARN' : 'INFO',
     `[inbox] terminal ${pty.id}: no composer on the screen copy the gate reads; asked the app to redraw` +
-      `${pty.repaintNudgesRun > 1 ? ' again, the last time' : ''} (one-row resize and back): ${outcome}`,
+      `${pty.repaintNudgesRun > 1 ? ' again, the last time' : ''} (one-row resize and back): ${outcome}` +
+      `${cause ? `. Why: ${REPAINT_CAUSE_WORDS[cause]}` : ''}`,
   );
   return true;
 }
+
+/** Why the app was asked to redraw, for the line that says it was (Issue #2234). */
+export const REPAINT_CAUSE_WORDS: Record<RepaintNudgeCause, string> = {
+  adopted: 'Tower adopted the session after a restart, so its screen copy was rebuilt from a replay',
+  gap: 'its session process said it dropped output on the way to Tower',
+  'composer-lost':
+    'a composer the gate had read is gone, and its session process predates Issue #2234 so drops output without saying so',
+};
 
 /**
  * How long {@link watchEchoOnScreen}'s verification waits for a delivered message's header to
