@@ -126,3 +126,38 @@ then the routes, with the adjacent `CODEV_TOWER_PORT` fix for workspace shells.
   read `!"` in the typed line as a history event. The line now ends with `$!`.
 - An exited shell's session process stays until the next start's orphan sweep, as every exited
   shell's does (the session manager unlinks its socket; #905, #1198). Not changed here.
+
+## Phase 3: the strip in the left pane (2026-12-11)
+
+Two commits: the pane, then test updates outside `apps/web`.
+
+- `MachinePane` is now what `mount` renders: the region, then the strip (with a machine shell), the
+  pane's own lines, and the chosen entry's line and terminal. `MachineManagerPane` is the Machine
+  Manager's line and terminal inside it; it takes + Shell (in its line, after the title, with no
+  shell) and the pane's notes. Its terminal sits at the same place in the tree whether the strip is
+  there or not, so the strip coming or going does not reconnect it (a test holds the DOM node).
+- `paneChoice.ts` decides the chosen entry as the list changes, pure. `machineShellsStore.ts` reads
+  the list (start, every 5 s while visible, on becoming visible, after an action, when a terminal's
+  session is gone), one read at a time, drops an answer that predates a change made here, keeps the
+  last list on a failure, and reads `STARTING_UP` again after a second without a word.
+- A close here could be taken for an end: the store's removal and the pane's new choice are separate
+  React updates, and the store's is the more urgent one. The pane now records the shell closed here
+  (a ref, set just before the list drops it) and the pure choice function chooses the entry to its
+  left when that shell goes. No ordering of renders shows "has ended" for a close.
+- Close's question uses React Aria buttons, as Stop's does: Safari does not focus a clicked button,
+  so pressing Close would have looked like the focus leaving and cancelled the question on a phone.
+- Added `autoFocus` to the shared Terminal (one line after `term.open`, default off, its own test):
+  + Shell puts the cursor in the new shell. Not in the plan's file list.
+- + Shell in the Machine Manager's line reaches 4px into the line's padding (`margin-block: -4px`),
+  so the line is no taller, and the state's flex basis drops from 16em to 10em so it stays beside the
+  title at 390 px. To be measured in the browser in phase 4.
+- The page's phone switch reads "Manager and shells" while there is a machine shell, from a callback
+  `mount` now takes.
+- Existing browser suites (`spec-2041-pane`, `spec-2041-two-pane`, `spec-2045-machine-view`) counted
+  every button in the Machine Manager's line as its controls; + Shell is now there. They now read
+  `.codev-mm-pane__controls`, which is what they assert (Start only while not running). Run in phase 4.
+- Pane sizes, before → after: script 1,115.83 kB (332.91 kB gzip) → 1,126.57 kB (335.99 kB);
+  styles 65.21 kB (11.31 kB) → 67.08 kB (11.55 kB).
+- Local test note: this Mac's Node 26 defines its own `localStorage`, which shadows jsdom's, so 163
+  existing `apps/web` tests fail here on `getItem` of undefined. With `--no-experimental-webstorage`
+  all 1648 pass. CI runs Node 22. Not a flaky test and not this change.
