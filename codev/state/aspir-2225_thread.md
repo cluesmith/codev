@@ -250,3 +250,27 @@ Two commits: the pane, then test updates outside `apps/web`.
 - Review written: `codev/reviews/2225-machine-page-open-a-shell-on-t.md`. Three lessons to the cold
   `lessons-learned.md` (which event deletes a session's record; slicing a log by bytes; mounting no
   terminal while a remembered choice is unconfirmed). The hot tier changed only in phase 1.
+
+## PR review, round 1 (2026-12-11)
+
+PR #2232 opened. Codex and Claude both COMMENT; answers in the review's "PR Review (Round 1)".
+
+- Claude found a real defect: at open and at reconnect, the session manager no longer holding the
+  session was taken as "its program exited". It also lets a session go when it declares the
+  connection dead, so a connection lost during the replay would have deleted a running shell's
+  record, and the next start's sweep would then have ended it. Fixed (0c0bde4db): an open or a
+  reconnect records whether `session-exit` came for its id while it waited, and only that removes
+  the record; let go with no exit, it is `unreachable` and kept. The reviewer's own fix
+  (`rowIsProvablyGone`) would have kept a shell that exited, since its session process outlives
+  the program until the next sweep. Three new tests fail against the old module; one more covers
+  an exit heard during a Close's reconnect.
+- The reviewer offered this as the explanation of the one lost record seen in about forty restarts.
+  The timings say otherwise for a live, reachable process (recovery sleeps 500 ms before its first
+  check; the replay wait is at most 500 ms), so the review says the path is closed, not that it was
+  the cause.
+- Also: `MachinePane` uses `chosenShellId`; the Machine Manager config's header says "a fourth Tower".
+  Not done: a handshake timeout for `ShellperClient.connect()` (terminal transport; a follow-up).
+- After the fix: build; the spec-2225 and machine-scope unit files, 125 passed; the Tower e2e on a
+  scratch Tower, 9 passed; `apps/web` 1678 passed; the browser suite, 7 passed. Strays: none.
+- The PR's Tests workflow passed on the merged head before the fix. Dashboard-e2e and Windows
+  dispatched again on the fixed head (76fa8ce19).
