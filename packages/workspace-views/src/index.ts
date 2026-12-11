@@ -15,6 +15,8 @@ export type {
 export { WorkView } from './components/WorkView.js';
 export type { FilePanelState, WorkViewSlots } from './components/WorkView.js';
 export { DecisionsView } from './components/DecisionsView.js';
+// Issue #2229: the launch tag's icon, for the dashboard's architect tabs and toolbar.
+export { LaunchIcon } from './components/LaunchIcon.js';
 
 // Spec 2045: the Decisions view's pieces, for a page that lists items from several workspaces (the
 // Tower page's Machine list) and rules them exactly as the tab does.

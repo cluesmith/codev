@@ -234,26 +234,28 @@
   font-weight: normal;
 }
 
-/* Spec 2178 (R7): the profile a builder was started on, a small tag after its id; both the
-   profile and its harness are in the `title`. A profile's name is the person's to choose, and the
-   id cell does not wrap, so whatever it gains the title loses: the tag is capped and clips with an
-   ellipsis. */
-.builder-profile {
-  display: inline-block;
-  max-width: 10ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: text-bottom;
-  font-size: 0.8em;
-  font-weight: normal;
-  color: var(--codev-wv-fg-secondary, #a0a0a0);
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  padding: 0 4px;
+/* Spec 2178 (R7), Issue #2229: the launch tag, as every compact place shows it (`LaunchIcon`): the
+   icon of the program the agent was started on, its profile and harness in its title. A fixed
+   12 px whatever the profile's name, so the id cell, which does not wrap, gives its title no more. */
+.launch-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  vertical-align: middle;
+  line-height: 0;
 }
 
-.builder-profile--unreadable {
+.launch-icon svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.builder-profile {
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
+.builder-profile.launch-icon--unreadable {
   color: var(--codev-wv-status-waiting, #eab308);
 }
 

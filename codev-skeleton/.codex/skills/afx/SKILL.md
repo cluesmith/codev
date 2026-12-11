@@ -504,7 +504,7 @@ afx status --json               # Machine-readable (add --activity for the activ
 
 A `Remote messaging` line gives the switch, peers online, and this workspace's messages held for
 release and waiting for a peer. Each builder row shows its live porch **Phase** and the **Gate** it waits at with its age (read from the builder's own worktree `status.yaml`), and **Last active** — time since its terminal last printed (`stopped` = no live session). A field that cannot be read shows `unknown`.
-Every architect and builder shows its **Profile** and harness (`codex · codex`), or `unrecorded` when
+Every architect and builder shows its **Profile** and harness (`codex · codex`), or nothing when
 it was started before profiles; `--json` carries `profile` and `harness`.
 A `Holds:` section lists every held worktree under `.builders/` (with or without a builder row);
 owner filters never hide it, and no section means no holds.

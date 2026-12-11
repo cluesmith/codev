@@ -293,31 +293,20 @@ body {
   font-weight: 600;
 }
 
-/* Spec 2178 (R7): the profile an architect was started on, in its tab (several architects) or
-   its terminal toolbar (one); the profile and its harness are in the title. */
-/* Spec 2178 (R7): a profile's name is the person's to choose; capped, it clips with an ellipsis and
-   the full name is in the title. */
+/* Spec 2178 (R7), Issue #2229: the program an architect was started on, as an icon, in its tab
+   (several architects) or its terminal toolbar (one); the profile and its harness are in its title.
+   The icon's shape and size are the shared `.launch-icon` (workspace-views/styles.css). */
 .tab-profile,
 .architect-profile {
-  display: inline-block;
-  max-width: 12ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  vertical-align: middle;
-  font-size: 11px;
   color: var(--text-secondary);
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  padding: 0 4px;
-  white-space: nowrap;
 }
 
 .architect-profile {
   align-self: center;
 }
 
-.tab-profile--unreadable,
-.architect-profile--unreadable {
+.tab-profile.launch-icon--unreadable,
+.architect-profile.launch-icon--unreadable {
   color: var(--status-waiting, #eab308);
 }
 
