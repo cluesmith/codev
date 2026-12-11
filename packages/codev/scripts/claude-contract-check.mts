@@ -45,8 +45,8 @@
  * Tower running that model (SC1.27): the time from the terminal first painting it to the record holding
  * it, and what the stream carried meanwhile.
  *
- * Usage (from packages/codev, after `pnpm build`: the check runs the build, and without one it stops
- * with a line saying so):
+ * Usage (from packages/codev, after `pnpm build`: the check runs the build, and without one, or with one
+ * older than the checkout, it stops with a line saying so):
  *   pnpm claude-contract-check [--port 14339] [--evidence] [--model opus]
  *
  * The run folder (`/tmp/c2136-<port>`) is kept: it holds the report, Tower's log, the live card's trace
@@ -71,7 +71,8 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 // First, the build the check runs: the reader's rules, the screen's, and the Tower it starts. A fresh
-// checkout has none, which is said plainly here, before anything below loads it (`require-build.mts`).
+// checkout has none, and an edited one has an old one: either is said plainly here, before anything
+// below loads it (`require-build.mts`).
 // Nothing that reaches `dist/` may be imported statically above this line, `lib/claude-session.mts`
 // included.
 requireBuild('claude-contract-check', resolve(HERE, '../dist'), [

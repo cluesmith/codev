@@ -38,6 +38,7 @@ vi.mock('@xterm/xterm', () => {
     });
     onScroll = vi.fn(() => ({ dispose: vi.fn() }));
     registerLinkProvider = vi.fn(() => ({ dispose: vi.fn() }));
+    parser = { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })) };
     attachCustomKeyEventHandler = vi.fn();
     scrollToBottom = vi.fn();
     resize = vi.fn();

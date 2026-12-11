@@ -1396,3 +1396,16 @@ would read as seen and take the size on a page alone. The architect accepted the
 - R2.6 is carried by the holder rule, and the PR says so.
 My step-2 point (typing on a window's socket takes the size) goes on issue 2141. If 2213 lands before I
 push, merge it first, so the sizing parts are not pushed twice.
+
+## 2026-12-11 04:50 UTC: the merge's checks, and the build stamp
+
+PR 2213 is still open, so the merge goes out without it. Main moved to fed7c4d15 (two small bug fixes):
+merged too, no conflict. On the merge: codev units 15,228, none failed; apps/web units 1,492; stub
+Playwright 89 of 89; both type checks clean; no stray spawn-helpers.
+- A real failure, hidden at first by a false one: on Node 26 apps/web's suite needs
+  `NODE_OPTIONS=--no-experimental-webstorage` (already in lessons-learned; I forgot). With it, seven
+  tests of `Terminal.covered.test.tsx` failed: its xterm stand-in lacked the OSC handler main now uses.
+- The real-Tower suite did not run here: it runs codev's dist, which stays a05e8e32f's for the scratch
+  Tower. `dashboard-e2e.yml` builds the branch itself, so it is dispatched on the pushed head instead.
+- `dist/build-stamp.json` came to main with this merge, so the contract check now refuses a build older
+  than the checkout, as the architect asked for once the stamp was there.

@@ -75,7 +75,7 @@ gh run list --workflow windows.yml --limit 1
 
 **Stop if**: Any Windows job failed. Fix issues before proceeding.
 
-**Check the conversation view against Claude Code (Spec 2136).** The view reads Claude Code's records and screen, which change with its releases. Run the contract check with the Claude Code installed on the release machine. It runs a few `haiku` turns on a scratch Tower (its own HOME, state, sockets and port, never 4100) and prints pass or fail per item. It runs the build (the reader and the Tower), so build the commit being released first; without a build it stops with a line saying so:
+**Check the conversation view against Claude Code (Spec 2136).** The view reads Claude Code's records and screen, which change with its releases. Run the contract check with the Claude Code installed on the release machine. It runs a few `haiku` turns on a scratch Tower (its own HOME, state, sockets and port, never 4100) and prints pass or fail per item. It runs the build (the reader and the Tower), so build the commit being released first; without a build, or with one older than the checkout, it stops with a line saying so:
 
 ```bash
 pnpm install                 # at the repo root: a fresh checkout has no node_modules

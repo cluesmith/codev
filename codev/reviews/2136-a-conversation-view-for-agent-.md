@@ -11,8 +11,8 @@ streams it, and reads the reply in progress off its own screen mirror. Everythin
 Cloud's path prefix. A release contract check asserts, against each Claude Code release, everything the
 view relies on.
 
-The work was done in nine plan phases on one branch. Every [S1] criterion is met except SC1.28, which
-by its nature is done before the `pr` gate (see below). Steps 2 to 4 are issues #2141, #2142 and #2143.
+The work was done in nine plan phases on one branch. Every [S1] criterion is met; SC1.28, the owner's
+scratch Tower, ran at the `pr` gate (see below). Steps 2 to 4 are issues #2141, #2142 and #2143.
 
 ## Spec Compliance
 
@@ -94,11 +94,14 @@ pane) were approved with the plan (main-178).
       showing text. Build: the phase 9 working tree, committed 26 minutes later as c639276a8. The run's
       script does not count words; the count was taken afterwards from the scratch run's own session
       record.
-- [ ] SC1.28 A scratch Tower for the owner. Started on 9f678de4a (2026-12-10 08:45 UTC, port 4871,
-      loopback only, its own state, HOME and socket directories) and the architect told how to open it.
-      Preparing it found a fault in the live card (see "Found preparing SC1.28"), so it is restarted on
-      the head that fixes it, once that head's checks and Windows run are green; the thread records the
-      restart. The trial through the real Codev Cloud relay was run in two parts (below).
+- [x] SC1.28 A scratch Tower for the owner, on port 4871 with its own state, HOME and socket
+      directories, the view on, a fixture workspace and a stand-in conversation; the architect was told
+      how to open it. Started on 9f678de4a (2026-12-10 08:45 UTC). Preparing it found a fault in the
+      live card (see "Found preparing SC1.28"), so it was restarted on a05e8e32f, the head that fixes
+      it. On the owner's word it was connected to the cloud's staging site, and the owner looked at the
+      view there (2026-12-10): the architect relayed a screenshot of it working and no objection, as
+      evidence that the look happened and not as an approval. No later commit changes the view's own
+      code; the merges of main change the terminal beside it. The trial through the real Codev Cloud relay was run in two parts (below).
 
 ### SC1.20: the contract check report
 
@@ -252,7 +255,9 @@ record them in the PR as your own", 08:07 UTC).
   (2026-12-10 00:27 UTC): v27, the plan's v26 superseded, and whichever of this branch and spir-2125
   (also v27) merges second takes the next number. Spec 2125 merged first (e2558407d), so `owner_settings`
   is v28 and `GLOBAL_CURRENT_VERSION` is 28. A database at 27 gets this step alone; one at 26 gets v27,
-  then v28 (`spec-2136-migration-v28.test.ts`).
+  then v28 (`spec-2136-migration-v28.test.ts`). Main was still at v27 at the merges of 2026-12-11
+  (428a542dd, fed7c4d15). The agent-profiles project (spir-2178, unmerged) also numbers a step v28:
+  this branch is first and keeps it, and that one renumbers (the architect's word, 2026-12-10).
 - The item count became an exact `ConversationItemCounter` after Codex's review (it had been an upper
   bound per entry). Phase 5's model is property-tested against it.
 - Wire details settled in the types: content always arrives as blocks; text withheld for an unbalanced
@@ -674,9 +679,25 @@ Neither the cloud nor Codev is at fault, and no change is proposed. Not covered 
 model's pace, a real phone, and production's edge (Cloudflare in front of Railway there; staging has none,
 as the cloud's architect understands it).
 
+### Merged main at the `pr` gate (2026-12-11)
+
+428a542dd (372 commits), then fed7c4d15. The view's own code did not change. Three conflicts:
+- `pty-session.ts`: `resizeCount`'s counter beside main's repaint-nudge fields (#2199).
+- `Terminal.tsx`: the `conversationControl` prop beside main's clipboard note (#2149). The toolbar's
+  select hint, which PR #2205 removed, stays removed.
+- The terminal fixture: main changed the fake socket this branch had moved to `fake-pty-socket.ts`, so
+  its changes went there (the replay ends with the line typed so far; `window.__term`).
+
+One thing Git could not flag: `Terminal` now registers an OSC handler, which the xterm stand-in in
+`Terminal.covered.test.tsx`, new on this branch, did not have. Its seven tests failed until it did.
+
+PR #2213 (Spec 2202, one window holds a terminal's size) rewrites the sizing that R2.6's amendment uses,
+and was not merged yet. When it is, a covered terminal becomes a window that is not seen and takes no
+size, and `onlyIfChanged` goes: agreed with the architect, for a merge after it lands.
+
 ### Not done from the plan
 
-- SC1.28 is pending until the scratch Tower runs the fixed head, as above. (Tower's CPU while streaming, first reported here as not done, was
+- Nothing. (Tower's CPU while streaming, first reported here as not done, was
   measured on 2026-12-10: see Costs measured.)
 
 ## Consultation Feedback
@@ -1162,10 +1183,10 @@ The full answers are in `2136-review-iter2-rebuttals.md`.
     Spec 2041's scan reads any script that names the built Tower as one that starts it. My first push,
     8caf7ee77, named it in the check and its test and failed that scan; I had run only my own test
     file. Its Windows run was cancelled.
-  - not checked: whether the build is older than its sources. A file's time says when it was written,
-    not what it was built from, and the Tower the check starts also loads the other packages' builds.
-    A note in `require-build.mts` says to refuse a mismatched `dist/build-stamp.json` once PR #2187 (the
-    batch PR that adds the stamp) is on main;
+  - a build older than the checkout is refused too, since the merge of main on 2026-12-11. At first it
+    was not checked (a file's time is not what it was built from), with a note to use the build stamp
+    of PR #2187 (the batch PR) once it was on main. It is, so `requireBuild` asks
+    `scripts/build-stamp.mjs check` after the missing files, and its test edits a source after the stamp;
   - tests (`scripts/lib/__tests__/require-build.test.ts`): the script and its helpers, copied to a
     folder with no build, exit 1 with exactly that line, no missing-module error and no other output.
     The old script, run the same way, died on `ERR_MODULE_NOT_FOUND`. With the build present, the
@@ -1308,8 +1329,6 @@ worker under Node 26. That was the local Node setting, not the test; with
 
 - Steps 2, 3 and 4: issues #2141 (type and answer from the page), #2142 (the rest of the surface) and
   #2143 (the contract check runs itself).
-- SC1.28, the owner's own look, on the final build. (The trial through the real Codev Cloud relay has
-  run, both parts.)
 - The agent-state store restarts its turn time on every `turn-started`, and Claude Code reports one for a
   line queued mid-turn, so the elapsed time restarts then. The live tracker keeps its own turn. The store
   is shared, so this is not changed here.
@@ -1319,10 +1338,8 @@ worker under Node 26. That was the local Node setting, not the test; with
 - `/api/events` does not wait for `drain` either: a stalled client's events queue in Node's buffer. Its
   events are small, unlike the conversation stream's live card, which is now bounded (Costs measured).
 - A light theme: SC1.18, SC1.24 and SC1.26 apply to it once the dashboard has one (Amendment A).
-- Pre-existing type errors: 12 in 5 apps/web test files outside `check-types` (`activityFeed`,
-  `Terminal.fit-scroll`, `Terminal.reconnect`, `useOverview.stability`, `useSSE.reconnect`). Also,
-  packages/codev's type check excludes `__tests__`, and type errors there go unseen. The ones in files
-  this branch touched are fixed.
+- packages/codev's type check excludes `__tests__`, so type errors there go unseen. The ones in files
+  this branch touched are fixed. (apps/web's 12, reported here at first, main fixed: #2151.)
 - The real-Tower suite's fixture records name Claude Code 2.1.340, so it runs `verified: false`. The stub
   suite covers `verified: true`.
 - A file truncated and regrown within one 150 ms poll is not detected as a reset. R3.5's signals are size

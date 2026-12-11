@@ -1,16 +1,16 @@
 /**
- * Spec 2136: the release contract check, run with no build (a fresh checkout), stops at its first
- * statement with a line naming `pnpm build`, not a missing-module error. The scratch folders here are
- * temporary (opaque: `os.tmpdir()`).
+ * Spec 2136: the release contract check, run with no build (a fresh checkout) or with one older than the
+ * checkout, stops at its first statement with a line naming `pnpm build`, not a missing-module error or
+ * a result about old code. The scratch folders here are temporary (opaque: `os.tmpdir()`).
  */
 
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { missingBuild } from '../require-build.mjs';
+import { missingBuild, staleBuild } from '../require-build.mjs';
 import { TOWER_ENTRY } from '../scratch-claude-tower.mjs';
 
 const SCRIPTS = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -44,6 +44,27 @@ describe('the build a script needs', () => {
       'Codev is not built here (no dist/a.js and 2 more): run `pnpm build` in packages/codev, then run this again.',
     );
   });
+
+  it('a build is stale once a source changes after it, and when it carries no stamp', () => {
+    // A scratch repository with the real stamp tool and a codev package's folders.
+    const dist = join(root, 'packages/codev/dist');
+    const tool = join(root, 'scripts/build-stamp.mjs');
+    const source = join(root, 'packages/codev/reader.ts');
+    mkdirSync(dist, { recursive: true });
+    mkdirSync(join(root, 'scripts'));
+    copyFileSync(resolve(PACKAGE, '../../scripts/build-stamp.mjs'), tool);
+    writeFileSync(join(root, '.gitignore'), 'dist/\n');
+    writeFileSync(source, 'one');
+    execFileSync('git', ['init', '-q'], { cwd: root });
+
+    expect(staleBuild(dist)).toMatch(/^No build stamp at .* To go on, run `pnpm build` in packages\/codev, then run this again\.$/);
+
+    execFileSync(process.execPath, [tool, 'write', join(dist, 'build-stamp.json')]);
+    expect(staleBuild(dist)).toBeNull();
+
+    writeFileSync(source, 'two');
+    expect(staleBuild(dist)).toMatch(/does not match the checkout: sources changed since it was built\. To go on, run `pnpm build`/);
+  }, 60_000);
 
   it('the contract check, from a checkout with no build, stops with that line before loading anything built', () => {
     // The script and its helpers as they are here, in a folder with no `dist/` beside them.
