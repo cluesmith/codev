@@ -339,3 +339,16 @@ Round 2: both lanes APPROVE. Then CI and Windows, which I should have watched fr
   fix left it out of the export, which broke Spec 2104's rule that git status reads the same.)
 - The Windows run failed 33 tests in four of our own files: POSIX-only fixtures (no `.exe`, CRLF,
   `USERPROFILE`). Test files only.
+
+The architect's integration review: REQUEST_CHANGES, one finding. A start held for sign-in kept its
+choice only in Tower's memory, so a Tower restart lost it, an ordinary start replaced it, and an
+edit of the profile changed what started (an old `choose: person` approval included). I had listed
+half of this as a follow-up; it was a fault. Now the resolved record is written to the architect's
+row as the hold is accepted, the architect agreeing to a held row for a sibling that has none, on
+two conditions: every list of architects says it is held (never running or dead), and #1150's
+pruning exempts only a row with a record that has never had a terminal or a conversation.
+
+Thirty mutations of that change, each caught. Unit 15,127 passed, e2e (Spec 2104 and 2178) 27/27 with
+a new held-start file that holds, restarts Tower, signs in and starts on a scratch Tower, Playwright
+5/5, web, VS Code, Work view and sdk suites passed. `afx machine`, the Stream Deck and the dashboard's
+tabs still list running architects only.

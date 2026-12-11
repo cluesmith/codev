@@ -36,7 +36,9 @@ runs it with the real programs at verify.
   starts a fresh conversation and says so (`spec-2178-architect-relaunch`, `-builder-resume`, the
   Tower e2e).
 - [x] **R5 sign-in** (Phase 3): with `main` on claude and a sibling on codex, codex signed out holds
-  only the sibling, under its own key (`spec-2178-sign-in-per-agent`).
+  only the sibling, under its own key (`spec-2178-sign-in-per-agent`). A held start keeps what was
+  chosen for it through a Tower restart and an edit of the profile (integration review fix;
+  `spec-2178-architect-choice`, `spec-2178-held-start.e2e`).
 - [x] **R4/R5 custom harness** (Phases 3, 4): the stand-in `agy` on custom harness `agy` passes R4.
   It starts with the block's `roleArgs`, receives `afx send`, and after the config is restored comes
   back as agy from every relaunch path, including workspace stop+start, where the sibling is kept,
@@ -45,7 +47,7 @@ runs it with the real programs at verify.
 - [x] **R6** (Phases 3, 5): an older row or worktree starts on the default with its notice, then has a
   record. An unparseable `.builder-launch.json` refuses, naming the file and `--profile`.
 - [x] **R7** (Phase 6): `afx status` (table and `--json`), VS Code's Builders and Architects views,
-  and the web dashboard (Playwright, 4/4) show each agent's profile. Its tooltip, or `--json`,
+  and the web dashboard (Playwright, 5/5) show each agent's profile. Its tooltip, or `--json`,
   carries both values.
 - [x] **R8** (Phase 7): VS Code *Spawn Builder* and *Add Architect* offer the pick. A
   `choose: person` profile is confirmed in a modal. The relay cannot pick (Spawn Builder now refuses
@@ -146,6 +148,22 @@ runs it with the real programs at verify.
   profile's or one-off's record is kept, and checked there (R11). `spec-2104-workspace-move.e2e`
   caught it in CI. The notice for an agent with no record now reads "before profiles, or on another
   machine".
+- **Integration review fix:** a start held for sign-in kept its choice only in Tower's memory, inside
+  the held start itself (the plan said so). A Tower restart lost it, an ordinary start replaced it,
+  and an edit of the profile meanwhile changed what started, a `choose: person` approval included.
+  The resolved record is now written to the architect's row as the hold is accepted, and every later
+  start reads the row and checks it again by R4; if the row cannot be written, the start is refused
+  and nothing is held. What follows from a row with a record and no terminal:
+  1. *#1150's pruning of dead siblings* leaves alone a row with a record that has never had a
+     terminal or a conversation on it. An imported row is never one.
+  2. *Every list of architects says what it is* (`held until codex is signed in, on profile codex`,
+     or `not started yet, … run afx workspace start` after a Tower restart): `afx status` (and
+     `--json`, and with Tower down), `afx workspace list`, the Work view, VS Code's Agents tree and
+     the machine page. Messages to it wait. The Stream Deck, the dashboard's tabs and `afx machine`
+     list running architects only, and still leave it out.
+  3. *`remove-architect`* removes it with the workspace stopped too.
+  4. *`main` moved to another harness* gives up its stored conversation when the hold is accepted,
+     as an unheld start does when it starts, and says so then, with where the earlier one still is.
 
 ## Consultation Feedback
 
@@ -225,6 +243,12 @@ Per-phase reviews were off, so there were no implement-phase consultations.
   fixtures were POSIX-only: stand-in programs with no `.exe`, which R4h rightly called not
   installed; a docs test that matched only LF line endings; and an isolated home set in `HOME` but
   not `USERPROFILE`. Only test files changed.
+
+### Architect's integration review (REQUEST_CHANGES)
+
+- **Concern**: a start held for sign-in keeps its choice only in memory. → **Addressed**: the
+  *Integration review fix* under Deviations. I had listed half of it as a follow-up; it was a fault
+  in R2 and R5 on that path, and a follow-up was the wrong place for it.
 
 ## Lessons Learned
 
@@ -308,8 +332,8 @@ Per-phase reviews were off, so there were no implement-phase consultations.
 - `shellper-survive-parent-exit.test.ts` leaked one `spawn-helper` once during this project (noted
   on issue 2076). It has not leaked since.
 - Not flaky but local: the full `apps/web` suite has 119 failures on this Mac only. Node 26.15's
-  global `localStorage` shadows jsdom's ("--localstorage-file was not provided"). CI on main
-  passes the same suite, and none of the failing files import what this project changed.
+  global `localStorage` shadows jsdom's ("--localstorage-file was not provided"). With
+  `NODE_OPTIONS=--no-experimental-webstorage` it passes, as it does in CI.
 
 ## Follow-up Items
 
@@ -324,5 +348,3 @@ Per-phase reviews were off, so there were no implement-phase consultations.
 - #1062 stays open for the default path.
 - Pre-existing, not this project's: `afx spawn --task/--protocol/--worktree --resume` cannot find its
   worktree (the id is random per run).
-- A start held for sign-in carries its choice in Tower's memory; a plain `afx workspace start` of
-  the same `main` while it is held replaces the held start with one on `main`'s record.
