@@ -230,3 +230,7 @@ Two commits: the pane, then test updates outside `apps/web`.
   it in `codev/reviews/2225-machine-page-open-a-shell-on-t/`: phone and desktop, no shells and two
   shells, and the long state at desktop width for the owner. Strays swept after the runs: none (no
   test Tower, browser or session process left; the run folders gone).
+- Checks on the merged head: build passes; `npm test -- --exclude='**/e2e/**'` 16067 passed, 1 failed:
+  `spec-1448-hold.test.ts` "a worktree list that fails after the change is reported, for hold and
+  unhold" timed out at 5 s while the machine's load peaked; alone it passed twice (36/36). Pre-existing,
+  nothing of this change: a flaky test, left running. `apps/web`: 1676 passed.
