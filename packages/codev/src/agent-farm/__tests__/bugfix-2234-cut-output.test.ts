@@ -67,7 +67,8 @@ interface FakeClient extends IShellperClient {
   answers: string[];
 }
 
-function fakeClient(): FakeClient {
+/** A session process that reports dropped output by default; `reportsGaps: false` is one older than #2234. */
+function fakeClient(reportsGaps = true): FakeClient {
   const emitter = new EventEmitter() as unknown as FakeClient;
   emitter.resizeCalls = [];
   emitter.answers = [];
@@ -75,6 +76,7 @@ function fakeClient(): FakeClient {
   Object.defineProperty(emitter, 'connected', { get: () => true });
   Object.defineProperty(emitter, 'welcomeCols', { get: () => null });
   Object.defineProperty(emitter, 'welcomeRows', { get: () => null });
+  Object.defineProperty(emitter, 'reportsGaps', { get: () => reportsGaps });
   emitter.write = () => true;
   emitter.resize = (cols: number, rows: number) => {
     emitter.resizeCalls.push({ cols, rows });
@@ -117,7 +119,8 @@ describe('#2234 a GAP from the session process marks Tower\'s copy as possibly c
     const shellper = new ShellperProcess(() => pty, socketPath, 10_000, () => {});
     await shellper.start('agy', [], dir, {}, 80, 24);
     const client = new ShellperClient(socketPath);
-    await client.connect();
+    expect((await client.connect()).reportsGaps).toBe(true); // said on WELCOME, so Tower trusts its silence
+    expect(client.reportsGaps).toBe(true);
     const replay = await client.waitForReplay();
     const session = fakeSession();
     session.attachShellper(client, replay, pty.pid, 'shellper-gap'); // Tower launched it: fed live, not armed
@@ -145,6 +148,7 @@ describe('#2234 a GAP from the session process marks Tower\'s copy as possibly c
     const deadline = Date.now() + 2_000;
     while (!session.repaintNudgeArmed && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     expect(session.repaintNudgeArmed).toBe(true);
+    expect(session.repaintNudgeCause).toBe('gap');
     expect(session.screenRebuilt).toBe(true);
     expect(session.repaintNudgesRun).toBe(0);
   });
@@ -192,7 +196,7 @@ describe('#2234 a second nudge, and no third', () => {
 
     now += 60 * 60_000;
     expect(await session.nudgeRepaint(FAST)).toBe('not-armed');
-    expect(session.repaintNudgeSkipReason).toBe('it was already asked to redraw twice since Tower adopted it');
+    expect(session.repaintNudgeSkipReason).toBe('it was already asked to redraw twice, and the gate has read no composer on its screen copy since');
     expect(client.resizeCalls).toHaveLength(4);
     expect(session.inputSeq).toBe(0); // no byte reached the app's input
     session.detachShellper();
@@ -270,7 +274,7 @@ describe('#2234 a held message whose first redraw was cut delivers after the sec
     const first = await deliverAgentMail(ports, db, WS, AGENT);
     expect(first.delivered).toEqual([]);
     expect(mailbox.getById(db, row.id)?.detail).toBe('no-composer-marker');
-    expect(logs[0]).toMatch(/asked the app to redraw \(one-row resize and back\): drew$/);
+    expect(logs[0]).toMatch(/asked the app to redraw \(one-row resize and back\): drew\. Why: Tower adopted the session after a restart, so its screen copy was rebuilt from a replay$/);
 
     // A pass soon after: not yet.
     expect((await deliverAgentMail(ports, db, WS, AGENT)).delivered).toEqual([]);
@@ -285,9 +289,124 @@ describe('#2234 a held message whose first redraw was cut delivers after the sec
     }
     expect(outcome.delivered).toEqual([row.id]);
     expect(writes).toHaveLength(1);
-    expect(logs[2]).toMatch(/asked the app to redraw again, the last time \(one-row resize and back\): drew$/);
+    expect(logs[2]).toMatch(/asked the app to redraw again, the last time \(one-row resize and back\): drew\. Why: Tower adopted/);
     expect(client.resizeCalls).toHaveLength(4);
     expect(session.inputSeq).toBe(0);
+    session.detachShellper();
+  }, 30_000);
+});
+
+describe('#2234 a session process older than #2234: a composer the gate had read and lost gets two asks', () => {
+  let db: Database.Database;
+  afterEach(() => db?.close());
+
+  it('two asks per composer read and then lost, never per failed ask', async () => {
+    let now = 1_000_000;
+    const session = fakeSession(() => now);
+    const client = fakeClient(false);
+    adopt(session, client);
+    client.emit('data', Buffer.from(agyFrame()));
+    expect((await classifyAgentScreen(session, AGY_PROFILE)).detail).toBe('empty'); // a composer read
+
+    // A reply streams over the composer and its end is cut; a held message asks. Every answer is cut too.
+    client.emit('data', Buffer.from(cutFrame()));
+    client.answers = [cutFrame(), cutFrame(), cutFrame(), cutFrame()];
+    expect(await session.nudgeRepaint(FAST)).toBe('drew');
+    expect(session.repaintNudgeCause).toBe('composer-lost');
+    now += FAST.retryAfterMs!;
+    expect(await session.nudgeRepaint(FAST)).toBe('drew');
+    expect(session.repaintNudgesRun).toBe(2);
+
+    // Both answers were cut, so the gate read no composer: no third ask, however many passes, however late.
+    for (let pass = 0; pass < 5; pass++) {
+      now += 60 * 60_000;
+      expect((await classifyAgentScreen(session, AGY_PROFILE)).detail).toBe('no-composer-marker');
+      expect(await session.nudgeRepaint(FAST)).toBe('not-armed');
+    }
+    expect(session.repaintNudgeSkipReason).toBe('it was already asked to redraw twice, and the gate has read no composer on its screen copy since');
+    expect(client.resizeCalls).toHaveLength(4);
+
+    // The app draws its composer again and the gate reads it: a later loss gets two asks of its own.
+    client.emit('data', Buffer.from(agyFrame()));
+    expect((await classifyAgentScreen(session, AGY_PROFILE)).detail).toBe('empty');
+    client.emit('data', Buffer.from(cutFrame()));
+    expect(await session.nudgeRepaint(FAST)).toBe('silent');
+    expect(session.repaintNudgesRun).toBe(1);
+    expect(client.resizeCalls).toHaveLength(6);
+    expect(session.inputSeq).toBe(0); // no byte reached the app's input
+    session.detachShellper();
+  });
+
+  it('a session process that reports gaps is not asked for a lost composer: a drop would have been said', async () => {
+    const session = fakeSession();
+    const client = fakeClient(true);
+    adopt(session, client);
+    client.emit('data', Buffer.from(agyFrame()));
+    expect((await classifyAgentScreen(session, AGY_PROFILE)).detail).toBe('empty');
+    client.emit('data', Buffer.from(cutFrame()));
+    expect(await session.nudgeRepaint(FAST)).toBe('not-armed');
+    expect(session.repaintNudgeSkipReason).toMatch(/the gate has read a composer/);
+    expect(client.resizeCalls).toEqual([]);
+    session.detachShellper();
+  });
+
+  it('the repeated pattern on the issue: a reply cuts the composer, and the next message is asked for and delivered', async () => {
+    db = new Database(':memory:');
+    db.exec(GLOBAL_SCHEMA);
+    const session = fakeSession();
+    const client = fakeClient(false);
+    adopt(session, client);
+    client.emit('data', Buffer.from(agyFrame()));
+    const writes: string[] = [];
+    const logs: string[] = [];
+    const ports: DeliveryPorts = {
+      getSessionForAgent: () => session,
+      resolveProfile: () => AGY_PROFILE,
+      classify: (s, p) => classifyAgentScreen(s, p),
+      composerFingerprint: (s, p) => composerFingerprintForSession(s, p),
+      requestRepaint: (s, p) => requestRepaintForSession(s, (_level, msg) => { logs.push(msg); }, p),
+      writeMessage: (_s, msg, _noEnter, precheck) => {
+        const abort = precheck();
+        if (abort) return { status: 'aborted', abort };
+        writes.push(msg);
+        return { status: 'written' };
+      },
+      watchEcho: () => Promise.resolve({ verify: () => Promise.resolve(true) }),
+      broadcast: () => {},
+      onHeldStateChange: () => {},
+      onEscalation: () => {},
+      onLiveness: () => {},
+      remoteDeliveryAllowed: () => true,
+      log: () => {},
+      now: () => Date.now(),
+    };
+    const enqueue = (body: string) => mailbox.enqueue(db, {
+      workspacePath: WS, toAgent: AGENT, body, formattedMessage: `### [ARCHITECT INSTRUCTION] ###\n${body}`,
+    });
+
+    const deliver = async () => {
+      let outcome = await deliverAgentMail(ports, db, WS, AGENT);
+      for (let n = 0; n < 5 && outcome.delivered.length === 0; n++) {
+        await new Promise((r) => setTimeout(r, (outcome.retryAfterMs ?? 200) + 20));
+        outcome = await deliverAgentMail(ports, db, WS, AGENT);
+      }
+      return outcome.delivered;
+    };
+
+    const first = enqueue('status?');
+    expect(await deliver()).toEqual([first.id]);
+    expect(logs).toEqual([]); // the gate read the composer: no ask
+
+    client.emit('data', Buffer.from(cutFrame())); // the reply streamed over the composer, its end cut
+    const second = enqueue('and now?');
+    client.answers = [agyFrame(), agyFrame()];
+    expect(await deliver()).toEqual([second.id]);
+    expect(writes).toHaveLength(2);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatch(
+      /asked the app to redraw \(one-row resize and back\): drew\. Why: a composer the gate had read is gone, and its session process predates Issue #2234 so drops output without saying so$/,
+    );
+    expect(client.resizeCalls).toHaveLength(2);
     session.detachShellper();
   }, 30_000);
 });

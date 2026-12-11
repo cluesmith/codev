@@ -44,6 +44,9 @@ function makeFakeClient(welcome: { cols: number; rows: number } | null = null): 
   Object.defineProperty(emitter, 'connected', { get: () => true });
   Object.defineProperty(emitter, 'welcomeCols', { get: () => welcome?.cols ?? null });
   Object.defineProperty(emitter, 'welcomeRows', { get: () => welcome?.rows ?? null });
+  // A session process that reports dropped output (Issue #2234); one that does not is tested in
+  // bugfix-2234-cut-output.test.ts.
+  Object.defineProperty(emitter, 'reportsGaps', { get: () => true });
   emitter.write = (data: string | Buffer) => {
     emitter.writes.push(String(data));
     return true;
@@ -130,7 +133,7 @@ describe('PtySession.nudgeRepaint arming (Issue #2164)', () => {
     expect(await session.nudgeRepaint(noWait)).toBe('silent');
     expect(await session.nudgeRepaint(noWait)).toBe('silent');
     expect(await session.nudgeRepaint(noWait)).toBe('not-armed');
-    expect(session.repaintNudgeSkipReason).toBe('it was already asked to redraw twice since Tower adopted it');
+    expect(session.repaintNudgeSkipReason).toBe('it was already asked to redraw twice, and the gate has read no composer on its screen copy since');
     expect(client.resizeCalls).toHaveLength(4);
 
     adopt(session, client);

@@ -347,7 +347,7 @@ describe.skipIf(process.platform === 'win32')('#2199 a held message on an adopte
     expect(writes).toHaveLength(1);
     expect(logs.map(firstLine)).toEqual([
       '[inbox] terminal term-heron: no composer on the screen copy the gate reads; did not ask the app to redraw ' +
-        '(not-armed): the gate has read a composer on its screen copy since Tower adopted it. ' +
+        '(not-armed): the gate has read a composer on its screen copy since Tower adopted it or was told output was dropped. ' +
         'What the gate read (masked, shape only):',
     ]);
     // Delivery handed the port the profile it classified with, so the entry names agy's anchors.
@@ -377,6 +377,9 @@ function fakeClient(): FakeClient {
   Object.defineProperty(emitter, 'connected', { get: () => true });
   Object.defineProperty(emitter, 'welcomeCols', { get: () => null });
   Object.defineProperty(emitter, 'welcomeRows', { get: () => null });
+  // A session process that reports dropped output (Issue #2234), as the real one above does; one
+  // that does not re-arms on a lost composer, tested in bugfix-2234-cut-output.test.ts.
+  Object.defineProperty(emitter, 'reportsGaps', { get: () => true });
   emitter.write = () => true;
   emitter.resize = (cols: number, rows: number) => {
     emitter.resizeCalls.push({ cols, rows });
@@ -524,7 +527,7 @@ describe('#2199 a hold that is not nudged is logged once per hold episode', () =
       expect(await ask()).toBe(false);
     }
     expect(logs).toHaveLength(2);
-    expect(firstLine(logs[1])).toMatch(/\(not-armed\): the gate has read a composer on its screen copy since Tower adopted it\. What the gate read/);
+    expect(firstLine(logs[1])).toMatch(/\(not-armed\): the gate has read a composer on its screen copy since Tower adopted it or was told output was dropped\. What the gate read/);
     session.detachShellper();
   });
 });
