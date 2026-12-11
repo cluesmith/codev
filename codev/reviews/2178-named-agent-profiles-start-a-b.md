@@ -6,8 +6,8 @@ A person writes named profiles (a command and its harness) into config once. The
 builder or an architect on one with `--profile <name>`, or on a one-off with `--cmd` and
 `--harness`. Every agent records what it was started on, and every relaunch runs that record,
 never current config. `afx status`, VS Code and the dashboard show each agent's profile. The work
-shipped in eight plan phases and two fix commits at review: one from rereading the spec, one from
-the PR consultation. The owner's done-when ran on stand-in programs on a scratch Tower; the owner
+shipped in eight plan phases and three sets of fixes at review: from rereading the spec, from the PR
+consultation, and from CI and the Windows run. The owner's done-when ran on stand-in programs on a scratch Tower; the owner
 runs it with the real programs at verify.
 
 ## Spec Compliance
@@ -138,6 +138,14 @@ runs it with the real programs at verify.
 - **PR consultation fix:** the points marked Addressed under *Review Phase* below that changed code.
   A resume that names a profile is now checked after its worktree is found, instead of before
   dispatch; nothing is created or changed before either point.
+- **CI fix:** a builder's launch record is a file in its worktree, so it moves with an exported
+  workspace, and on the new machine a builder on the default resumed on the *old* machine's
+  `shell.builder` command. `afx workspace import` now marks a default's record as disowned, so the
+  builder is unrecorded there and starts on that machine's default, as an imported default architect
+  does. The file itself still travels, because Spec 2104 has git status read the same on the copy. A
+  profile's or one-off's record is kept, and checked there (R11). `spec-2104-workspace-move.e2e`
+  caught it in CI. The notice for an agent with no record now reads "before profiles, or on another
+  machine".
 
 ## Consultation Feedback
 
@@ -195,7 +203,7 @@ Per-phase reviews were off, so there were no implement-phase consultations.
 - **Concern**: the status Profile column is 18 wide and a profile name may be 32 characters. → **Addressed**: the column is as wide as its longest profile.
 - **Concern**: the person's flag with no profile or `--cmd` is ignored without a word. → **N/A**: harmless, as the reviewer says; it changes nothing that starts.
 - **Concern**: `expandEnvVars` on a `--builder-cmd`; migration v28 against #2172; `unrecorded` shown for every older agent. → **N/A**: the documented deviation, the agreed renumber rule, and R6/R7 as written.
-- **Concern**: the test evidence names an older commit, and CI does not run the new e2e and Playwright suites. → **Addressed**: the suites were rerun by hand on the fix commit, which the PR names.
+- **Concern**: the test evidence names an older commit, and CI does not run the new e2e and Playwright suites. → **Addressed**: the suites were rerun by hand on the fix commit, which the PR names. The e2e half does not hold: CI's Tower Integration Tests job runs the whole e2e suite.
 
 ### Review Phase (PR, Round 2)
 
@@ -208,9 +216,15 @@ Per-phase reviews were off, so there were no implement-phase consultations.
 - **Concern**: the status column's minimum of 18 has no test. → **N/A**: layout only.
 - **Concern**: a relative-path profile can pass at spawn and refuse at resume. → **N/A**: it fails closed, and the docs say to write full paths.
 
-After round 2, the Windows run failed 33 tests in four of this project's own files, and no others.
-The fixtures were POSIX-only: stand-in programs with no `.exe`, so R4h rightly called them not
-installed, and a docs test that matched only LF line endings. Only test files changed.
+### After round 2 (CI and Windows)
+
+- **Tower Integration Tests** had failed on every push since the PR opened, in
+  `spec-2104-workspace-move.e2e`. It was a real fault, which neither reviewer saw: the *CI fix* under
+  Deviations.
+- **The Windows run** failed 33 tests in four of this project's own files, and no others. The
+  fixtures were POSIX-only: stand-in programs with no `.exe`, which R4h rightly called not
+  installed; a docs test that matched only LF line endings; and an isolated home set in `HOME` but
+  not `USERPROFILE`. Only test files changed.
 
 ## Lessons Learned
 
@@ -233,8 +247,9 @@ installed, and a docs test that matched only LF line endings. Only test files ch
   lookup one level down that #2176 had fixed. The patch was dropped and the test kept.
 - **The dashboard layout.** Assertions on text and tooltips passed while an uncapped tag squeezed
   the title column; only the screenshot showed it.
-- **Windows found test faults late.** The on-demand Windows suites ran only at the PR, and 33 new
-  tests failed there on POSIX-only fixtures.
+- **Faults found only at the PR.** I reran my own e2e file after each change, not the whole suite,
+  so a fault in an existing one (the workspace move) waited for CI. The on-demand Windows suites
+  ran only at the PR too, and 33 new tests failed there on POSIX-only fixtures.
 - **Requirements in no phase.** R11's "a start on the new machine is checked by R4" was mapped to no
   plan phase and passed eight phases unbuilt. A sentence-by-sentence reread at review found it.
 
@@ -243,6 +258,8 @@ installed, and a docs test that matched only LF line endings. Only test files ch
 - Map the spec's requirements to plan phases clause by clause, not by requirement number, so a
   clause like R11's last one has an owner.
 - Render the dashboard in Phase 6's first hour rather than at its end.
+- Grep the existing e2e suites for the commands a phase changes (`afx spawn --resume` here) and run
+  those, and dispatch the Windows workflow at the first phase that adds path or process code.
 
 ### Methodology Improvements
 

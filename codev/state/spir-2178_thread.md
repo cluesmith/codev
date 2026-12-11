@@ -330,3 +330,12 @@ Fixed in 05953dcf7, with tests and five mutations each caught:
 - Two of claude's nits: step h's words for a one-off, and `afx status`'s Profile column width.
 
 Rerun on 05953dcf7: unit 15,085 passed, e2e 10/10, Playwright 4/4.
+
+Round 2: both lanes APPROVE. Then CI and Windows, which I should have watched from the first push:
+
+- Tower Integration Tests failed on every push, in spec-2104-workspace-move.e2e: a real fault. A
+  builder's record is a file in its worktree, so it moved with an exported workspace, and a default
+  builder resumed on the old machine's command. Import now disowns a default's record. (My first
+  fix left it out of the export, which broke Spec 2104's rule that git status reads the same.)
+- The Windows run failed 33 tests in four of our own files: POSIX-only fixtures (no `.exe`, CRLF,
+  `USERPROFILE`). Test files only.
