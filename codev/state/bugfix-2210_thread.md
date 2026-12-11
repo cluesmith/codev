@@ -128,3 +128,19 @@ as a partial redraw (pushed: the safe direction; Claude Code sends none there), 
 is invisible to the wiggle's timing; the clear still goes in front of every byte the app drew, so
 the only effect is the 1 s first-output wait in that case. Round 4: APPROVE. On the final code the
 real Claude Code check again: cases 1, 3, 4, scroll history unchanged, no model request.
+
+## 2026-12-11 pr gate: case 2, Refresh while Claude Code streams
+
+The owner ruled work goes on on usage credits; the architect asked to close the case left open. One
+model turn (Haiku, about 600 words of plain prose, no tools), both windows open (1400x900 holding the
+size, a 390x844 phone not). Refresh as the reply began and again about 2.5 s later: the two redraws
+ran at 2.3 s and 6.3 s after the prompt, while the reply streamed (to 9.9 s); each was answered by
+Claude Code's whole-screen redraw, so the clear was the erase. Afterwards the reply (714 words) is
+whole and in order, every one of its 31 sentences exactly once, in Tower's copy and in both windows'
+full buffers, scroll history included; no earlier row gained a copy. Tower logged `drew` twice. A
+second turn was not needed. Turns used in total: 2 (the bash line earlier, this one).
+
+## 2026-12-11 pr gate approved
+
+The owner approved the pr gate (RULED main-239, 18:51 UTC: approve and merge), relayed by the
+architect. Merging through porch's merge task.
