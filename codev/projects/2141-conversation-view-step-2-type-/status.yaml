@@ -11,10 +11,10 @@ plan_phases:
     status: complete
   - id: line_delivery
     title: Tower writes a line sent on the terminal's connection
-    status: in_progress
+    status: complete
   - id: page_channel
     title: The page's line channel on the terminal's connection
-    status: pending
+    status: in_progress
   - id: box_on_the_phone
     title: The box on the page, at phone width
     status: pending
@@ -30,18 +30,18 @@ plan_phases:
   - id: real_tower_and_contract
     title: On a real Tower through the prefix, and the contract check
     status: pending
-current_plan_phase: line_delivery
+current_plan_phase: page_channel
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-11T15:33:33.978Z'
-updated_at: '2026-12-11T20:08:20.780Z'
+updated_at: '2026-12-11T20:08:30.202Z'
 context_refreshes:
   - boundary: plan-phase:holder_and_reading
     at: '2026-12-11T19:00:09.011Z'
@@ -49,3 +49,5 @@ context_refreshes:
   - boundary: plan-phase:line_delivery
     at: '2026-12-11T19:36:44.017Z'
     acknowledged_at: '2026-12-11T19:37:29.747Z'
+  - boundary: plan-phase:page_channel
+    at: '2026-12-11T20:08:30.106Z'
