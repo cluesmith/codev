@@ -24,6 +24,7 @@ import type {
   MachineStatus,
 } from '@cluesmith/codev-types';
 import { formatAgeWords } from '@cluesmith/codev-sdk/builder-helpers';
+import { decisionKindOf, decisionKindRecommends } from '@cluesmith/codev-workspace-views';
 import type { DocumentGone } from '@cluesmith/codev-workspace-views';
 import { compareText, compareWorkspaces } from './machineOrder.js';
 
@@ -68,10 +69,11 @@ export function architectOfItemId(id: string): string | null {
 
 /**
  * "main recommends approve": the parser's recommended option, credited to the architect the id's prefix
- * names. None on a task or information (Spec 2209), whose words are not a choice.
+ * names. None where the card shows no "Recommended" (Spec 2209): on a task or information, whose words
+ * are not a choice, and on a kind the page does not know, which takes no word.
  */
 export function decisionRecommendation(item: Pick<DecisionItem, 'id' | 'options' | 'kind'>): string | null {
-  if (item.kind === 'task' || item.kind === 'information') return null;
+  if (!decisionKindRecommends(decisionKindOf(item))) return null;
   const architect = architectOfItemId(item.id);
   const recommended = item.options.find((option) => option.recommended);
   if (architect === null || recommended === undefined) return null;

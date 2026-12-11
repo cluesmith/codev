@@ -98,6 +98,9 @@ describe('a row', () => {
     expect(decisionRecommendation({ id: 'review-7', options: [option('done', true), option('cannot')], kind: 'task' })).toBeNull();
     expect(decisionRecommendation({ id: 'review-7', options: [option('seen', true)], kind: 'information' })).toBeNull();
     expect(decisionRecommendation({ id: 'review-7', options: [option('retry', true), option('wait')], kind: 'operational' })).toBe('review recommends retry');
+    // An unknown kind takes no word, so the row recommends none, as its card shows no "Recommended".
+    expect(decisionRecommendation({ id: 'review-7', options: [option('A', true), option('B')], kind: 'unknown' })).toBeNull();
+    expect(decisionRecommendation({ id: 'review-7', options: [option('A', true), option('B')], kind: 'incident' as never })).toBeNull();
     expect(architectOfItemId('ide-review-12')).toBe('ide-review');
     expect(architectOfItemId('main')).toBeNull();
   });

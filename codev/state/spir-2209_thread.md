@@ -137,3 +137,16 @@ now takes only the tabs. Looked at all ten: no machine path, load or name.
 Porch's step-2 check failed one test that this branch does not touch: `claude-cli.test.ts`,
 "readClaudeAuthStatus (scenario 16)", a 5-second timeout at load ~15; it passes alone. It goes in
 the PR's flaky list.
+
+## 2026-12-11 · step 3, the four kinds, checked against the plan
+
+The kinds' code was written and committed during step 2 (9d03eb8da), with its browser tests (each kind
+ruled; an unknown kind). Checked now against the plan's step 3: every file, and every test it lists, is
+there, but for two places that differ from the plan's table and need no change. `grammar.ts` was not
+touched: the kind line's pattern lives in `parse.ts`, and the lint uses the same one. The ruling on each
+kind, and the refusal on an unknown one, are tested in `decisions-parse.test.ts` beside the parser's
+kind tests, and through the route in `decisions-routes.test.ts`, not in `decisions-splice.test.ts`.
+
+One fix: the Tower page's row decided "does this kind show a recommendation?" with its own check, and
+said "main recommends …" on an unknown kind, whose card shows no "Recommended". The row now uses the
+card's function, with a test for an unknown kind and for a kind newer than the page.
