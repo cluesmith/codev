@@ -109,4 +109,4 @@ jobs:
         working-directory: apps/web
         env:
           CONVERSATION_ALL_BROWSERS: '1'
-        run: pnpm exec playwright test playwright/conversation-view.spec.ts playwright/conversation-items.spec.ts playwright/conversation-live.spec.ts --retries 3
+        run: pnpm exec playwright test playwright/conversation-view.spec.ts playwright/conversation-items.spec.ts playwright/conversation-live.spec.ts playwright/conversation-input.spec.ts --retries 3

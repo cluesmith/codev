@@ -13,13 +13,21 @@
  * Announced politely: new items (the list is a polite log) and "Reply complete" when a formatted reply
  * replaces its live card; the live card's own updates are not (R14.1).
  *
- * Given its terminal's link (Spec 2141), the view keeps a line channel on it for the box: it asks the
- * terminal's Tower whether it takes lines, and `data-lines` on the view says what it answered.
+ * Given its terminal's link (Spec 2141), the view keeps a line channel on it, and under the state line
+ * the box that sends on it (`input/InputBox.tsx`). Each line sent is drawn as the person's prompt until
+ * the record shows it (`input/pending.ts`, D3). `data-lines` on the view says whether its Tower takes
+ * lines. The view pads its bottom by what the on-screen keyboard covers of it, so the box stays in view.
  */
 
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { lineIsPasted } from '@cluesmith/codev-types';
 import type { TerminalLink } from '../components/terminalLink.js';
-import { LineChannel, type LineChannelSnapshot } from './input/lineChannel.js';
+import { BoxPromptsContext } from './input/boxPrompts.js';
+import { InputBox } from './input/InputBox.js';
+import { LineChannel, type LineChannelSnapshot, type PageLine } from './input/lineChannel.js';
+import { lineWord, seeLines, type LineSeen, type SentLine } from './input/pending.js';
+import type { DrawnLine } from './input/SentLine.js';
+import { useKeyboardInset } from './input/useKeyboardInset.js';
 import { ConversationControls, ConversationList } from './ConversationList.js';
 import { buildConversation } from './model/items.js';
 import { ScrollKeeper } from './ScrollKeeper.js';
@@ -57,6 +65,7 @@ export interface ConversationViewProps {
 const NO_FEED = (): (() => void) => () => {};
 const EMPTY: FeedSnapshot | null = null;
 const NO_LINES: LineChannelSnapshot | null = null;
+const NOT_SEEN: LineSeen = { seen: 'no' };
 
 /** The header's few words for a stream that is not live. */
 function streamWords(snapshot: FeedSnapshot, now: number): string {
@@ -115,13 +124,14 @@ export default function ConversationView({ terminalId, pane, shown, onSwitch, on
       snapshot={snapshot}
       shown={shown}
       onSwitch={onSwitch}
-      lines={lines}
+      channel={lines.channel}
+      lines={lines.snapshot}
     />
   );
 }
 
 /** The line channel on the terminal's link while the view has one, and what it says. */
-function useLineChannel(link: TerminalLink | undefined): LineChannelSnapshot | null {
+function useLineChannel(link: TerminalLink | undefined): { channel: LineChannel | null; snapshot: LineChannelSnapshot | null } {
   const [channel, setChannel] = useState<LineChannel | null>(null);
   useEffect(() => {
     if (link === undefined) return;
@@ -132,7 +142,87 @@ function useLineChannel(link: TerminalLink | undefined): LineChannelSnapshot | n
       setChannel(null);
     };
   }, [link]);
-  return useSyncExternalStore(channel?.subscribe ?? NO_FEED, channel?.snapshot ?? (() => NO_LINES));
+  const snapshot = useSyncExternalStore(channel?.subscribe ?? NO_FEED, channel?.snapshot ?? (() => NO_LINES));
+  return { channel, snapshot };
+}
+
+/** A line the page sent, with what it held when it sent it. */
+interface Sent extends SentLine {
+  sentAt: number;
+}
+
+/** Lines the record may show (detail 4): written, or whose fate is not known (detail 1). */
+function mayBeRecorded(line: PageLine): boolean {
+  return line.progress === 'written' || line.progress === 'unknown';
+}
+
+/**
+ * The page's own lines against the record (detail 4): which are drawn as sent and with what word, the
+ * record's queued items they stand for, and the record's prompts that are lines the box sent. A line
+ * the record shows, or that a new session left behind, leaves the channel's list.
+ */
+function useSentLines(channel: LineChannel | null, lines: LineChannelSnapshot | null, snapshot: FeedSnapshot, model: ReturnType<typeof buildConversation>) {
+  const sent = useRef(new Map<number, Sent>());
+  // What the page holds now, for `noteSent`.
+  const held = useRef({ newest: null as string | null, sessionId: null as string | null });
+  held.current = { newest: snapshot.entries.at(-1)?.uuid ?? null, sessionId: snapshot.sessionId };
+
+  const noteSent = useCallback((key: number) => {
+    const line = channel?.snapshot().lines.find(candidate => candidate.key === key);
+    if (line === undefined) return;
+    sent.current.set(key, {
+      key,
+      text: line.text,
+      pasted: lineIsPasted(line.text),
+      after: held.current.newest,
+      sessionId: held.current.sessionId,
+      sentAt: Date.now(),
+    });
+  }, [channel]);
+
+  const all = lines?.lines ?? [];
+  const seen = useMemo(() => {
+    const matchable = all.filter(mayBeRecorded).flatMap(line => sent.current.get(line.key) ?? []);
+    return seeLines(matchable, snapshot.entries, model, snapshot.sessionId);
+  }, [all, snapshot.entries, model, snapshot.sessionId]);
+
+  const [boxPrompts, setBoxPrompts] = useState<ReadonlyMap<string, number>>(() => new Map());
+  useEffect(() => {
+    setBoxPrompts(previous => (previous.size === 0 ? previous : new Map()));
+  }, [snapshot.sessionId]);
+  useEffect(() => {
+    if (channel === null) return;
+    const taken: Array<[string, number]> = [];
+    for (const line of all) {
+      const what = seen.get(line.key);
+      if (what?.seen !== 'taken' && what?.seen !== 'gone') continue;
+      if (what.seen === 'taken' && what.uuid !== null) taken.push([what.uuid, line.removed]);
+      channel.dismiss(line.key);
+      sent.current.delete(line.key);
+    }
+    if (taken.length > 0) {
+      setBoxPrompts(previous => (taken.every(([uuid]) => previous.has(uuid)) ? previous : new Map([...previous, ...taken])));
+    }
+  }, [channel, all, seen]);
+
+  const drawn = useMemo(() => all.flatMap((line): DrawnLine[] => {
+    const meta = sent.current.get(line.key);
+    const word = lineWord(line.progress, seen.get(line.key) ?? NOT_SEEN);
+    if (meta === undefined || word === null) return [];
+    return [{ key: line.key, text: line.text, removed: line.removed, sentAt: meta.sentAt, word }];
+  }), [all, seen]);
+  const hiddenQueued = useMemo(() => {
+    const ids = new Set<string>();
+    for (const what of seen.values()) if (what.seen === 'queued') ids.add(what.itemId);
+    return ids;
+  }, [seen]);
+  const seenKeys = useMemo(() => {
+    const keys = new Set<number>();
+    for (const [key, what] of seen) if (what.seen === 'taken' || what.seen === 'gone') keys.add(key);
+    return keys;
+  }, [seen]);
+
+  return { noteSent, drawn, hiddenQueued, boxPrompts, seenKeys };
 }
 
 interface FeedViewProps {
@@ -140,12 +230,17 @@ interface FeedViewProps {
   snapshot: FeedSnapshot;
   shown: boolean;
   onSwitch(mode: TabMode): void;
+  channel: LineChannel | null;
   lines: LineChannelSnapshot | null;
 }
 
-function FeedView({ feed, snapshot, shown, onSwitch, lines }: FeedViewProps) {
+function FeedView({ feed, snapshot, shown, onSwitch, channel, lines }: FeedViewProps) {
   const prefs = useConversationPrefs();
   const model = useMemo(() => buildConversation(snapshot.entries), [snapshot.entries]);
+  const own = useSentLines(channel, lines, snapshot, model);
+  const view = useRef<HTMLDivElement>(null);
+  const inset = useKeyboardInset(view);
+  const openTerminal = useCallback(() => onSwitch('terminal'), [onSwitch]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [newBelow, setNewBelow] = useState(false);
   const keeper = useRef<ScrollKeeper>(null);
@@ -158,18 +253,23 @@ function FeedView({ feed, snapshot, shown, onSwitch, lines }: FeedViewProps) {
   const waiting = state?.activity === 'needs-input' ? state.needsInput ?? {} : null;
   const startup = snapshot.status === 'live' && snapshot.recordFound === false && snapshot.entries.length === 0;
   // Anything the list draws: entries, a live card's text or state, a card appearing or going.
-  const contentRevision = `${snapshot.entriesRevision}:${liveKey(snapshot.live)}:${startup ? 's' : ''}:${waiting === null ? '' : 'w'}`;
+  // The page's own sent lines are content too: a reader at the bottom follows them (D3).
+  const sentKey = own.drawn.map(line => line.key).join(',');
+  const contentRevision = `${snapshot.entriesRevision}:${liveKey(snapshot.live)}:${startup ? 's' : ''}:${waiting === null ? '' : 'w'}:${sentKey}`;
 
   // `data-newest` (the newest entry the page holds) and `data-record-found` are what a browser suite on
   // a real Tower reads to know the page has what the record holds (Spec 2136, phase 9).
   const newest = snapshot.entries[snapshot.entries.length - 1]?.uuid;
   return (
     <div
+      ref={view}
       className="cv-view"
+      style={inset > 0 ? { paddingBottom: inset } : undefined}
       data-entries={snapshot.entries.length}
       data-newest={newest}
       data-record-found={snapshot.recordFound === null ? undefined : String(snapshot.recordFound)}
       data-lines={lines?.readiness}
+      data-keyboard-inset={inset}
     >
       <div className="cv-header">
         <span className="cv-stream-status" role="status">{words}</span>
@@ -199,16 +299,20 @@ function FeedView({ feed, snapshot, shown, onSwitch, lines }: FeedViewProps) {
           onNewBelow={setNewBelow}
         >
           <Earlier feed={feed} snapshot={snapshot} />
-          <ConversationList
-            model={model}
-            entries={snapshot.entries}
-            live={snapshot.live}
-            startup={startup}
-            waiting={waiting}
-            newSession={snapshot.newSession}
-            prefs={prefs}
-            openTerminal={() => onSwitch('terminal')}
-          />
+          <BoxPromptsContext.Provider value={own.boxPrompts}>
+            <ConversationList
+              model={model}
+              entries={snapshot.entries}
+              live={snapshot.live}
+              startup={startup}
+              waiting={waiting}
+              newSession={snapshot.newSession}
+              prefs={prefs}
+              openTerminal={openTerminal}
+              sent={own.drawn}
+              hiddenQueued={own.hiddenQueued}
+            />
+          </BoxPromptsContext.Provider>
         </ScrollKeeper>
         {newBelow && (
           <button type="button" className="cv-control cv-new-below" onClick={() => keeper.current?.scrollToBottom()}>
@@ -217,6 +321,17 @@ function FeedView({ feed, snapshot, shown, onSwitch, lines }: FeedViewProps) {
         )}
       </div>
       <StateLine state={state} agentId={snapshot.agent?.id ?? null} />
+      {channel !== null && lines !== null && (
+        <InputBox
+          channel={channel}
+          lines={lines}
+          working={state?.activity === 'working'}
+          shown={shown}
+          onSent={own.noteSent}
+          seen={own.seenKeys}
+          openTerminal={openTerminal}
+        />
+      )}
       <div className="cv-sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
     </div>
   );

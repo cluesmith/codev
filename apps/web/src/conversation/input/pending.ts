@@ -1,0 +1,157 @@
+/**
+ * The page's own lines, as the record shows them (Spec 2141 detail 4; Spec 2136 R8.8, R8.10; plan
+ * phase 5). Pure.
+ *
+ * A line the page sent is **taken** when the record shows a prompt holding its text, after the newest
+ * entry the page held when it was sent, with white space and paste tags aside. It is **queued** while
+ * the record shows an enqueue holding it that has not yet become a prompt: the view then draws the
+ * page's line, with "Queued", in place of the record's queued item. A line written as a paste also
+ * matches Claude Code's placeholder for a paste (`[Pasted text #N …]`), and a placeholder matches the
+ * oldest such line not yet matched. A line starting with `/` is also taken when the record shows that
+ * command, or when the session changes (as `/clear` does); any other line the session change leaves
+ * unmatched is **gone**: it leaves the page's list. Lines match in the order sent, each record entry to
+ * one line at most, so two equal lines match two entries. A turn starting does not take a line.
+ */
+
+import type { ConversationEntry } from '@cluesmith/codev-types';
+import type { ConversationModel } from '../model/items.js';
+import type { LineProgress } from './lineChannel.js';
+
+/** A line the page sent, with what the page held when it sent it. */
+export interface SentLine {
+  /** The channel's key for it. */
+  key: number;
+  /** The text as sent. */
+  text: string;
+  /** Written as a bracketed paste (`lineIsPasted`): it may be recorded as a placeholder. */
+  pasted: boolean;
+  /** The newest entry the page held when it was sent; null when it held none. */
+  after: string | null;
+  /** The session the page showed when it was sent; null when not known. */
+  sessionId: string | null;
+}
+
+export type LineSeen =
+  | { seen: 'no' }
+  /** The record's queued item `itemId` is this line, waiting in Claude Code's queue. */
+  | { seen: 'queued'; itemId: string }
+  /** The record shows it: as the prompt or command entry `uuid`, or, with null, by a session change. */
+  | { seen: 'taken'; uuid: string | null }
+  /** The session changed and the record never showed it. */
+  | { seen: 'gone' };
+
+/** Claude Code's placeholder for a paste in its box and queue. */
+const PLACEHOLDER = /^\[Pasted text #\d+[^\]]*\]$/;
+const PASTED_TAG = /<\/?pasted_content(?:\s+id="[^"]*")?\s*>/g;
+
+/** A text as lines are compared: paste tags removed, white space runs as one space, trimmed. */
+export function comparable(text: string): string {
+  return text.replace(PASTED_TAG, ' ').replace(/\s+/gu, ' ').trim();
+}
+
+interface Candidate {
+  /** Its place in the record. */
+  index: number;
+  uuid: string;
+  kind: 'prompt' | 'queued' | 'slash';
+  /** The queued item's id. */
+  itemId: string;
+  /** Comparable text; for a command, `/name args`. */
+  text: string;
+}
+
+function userText(entry: ConversationEntry | undefined): string {
+  if (entry?.type !== 'user') return '';
+  let text = '';
+  for (const block of entry.message.content) if (block.type === 'text') text += block.text;
+  return text;
+}
+
+/** The record's prompts, commands and queued lines, in record order. */
+function candidates(entries: readonly ConversationEntry[], model: ConversationModel): Candidate[] {
+  const index = new Map<string, number>();
+  entries.forEach((entry, at) => index.set(entry.uuid, at));
+  const found: Candidate[] = [];
+  for (const item of model.items) {
+    const at = index.get(item.uuid);
+    if (at === undefined) continue;
+    switch (item.kind) {
+      case 'prompt':
+      case 'message':
+        found.push({ index: at, uuid: item.uuid, kind: 'prompt', itemId: item.id, text: comparable(userText(entries[at])) });
+        break;
+      case 'queued':
+        found.push({ index: at, uuid: item.uuid, kind: 'queued', itemId: item.id, text: comparable(item.content) });
+        break;
+      case 'slash':
+        if (item.command !== null && item.command.name !== '') {
+          const name = item.command.name.startsWith('/') ? item.command.name : `/${item.command.name}`;
+          found.push({ index: at, uuid: item.uuid, kind: 'slash', itemId: item.id, text: comparable(`${name} ${item.command.args}`) });
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  return found.sort((a, b) => a.index - b.index);
+}
+
+function matches(line: SentLine, text: string, candidate: Candidate): boolean {
+  if (candidate.kind === 'slash') return text.startsWith('/') && candidate.text === text;
+  return candidate.text === text || (line.pasted && PLACEHOLDER.test(candidate.text));
+}
+
+/**
+ * What the record shows of each line, by its key. `lines` in the order sent; `entries` and `model`
+ * the session's record as the page holds it; `sessionId` the session the page shows now.
+ */
+export function seeLines(
+  lines: readonly SentLine[],
+  entries: readonly ConversationEntry[],
+  model: ConversationModel,
+  sessionId: string | null,
+): Map<number, LineSeen> {
+  const seen = new Map<number, LineSeen>();
+  const found = candidates(entries, model);
+  const places = new Map<string, number>();
+  entries.forEach((entry, at) => places.set(entry.uuid, at));
+  const used = new Set<string>();
+  for (const line of lines) {
+    const text = comparable(line.text);
+    if (line.sessionId !== null && sessionId !== null && line.sessionId !== sessionId) {
+      seen.set(line.key, text.startsWith('/') ? { seen: 'taken', uuid: null } : { seen: 'gone' });
+      continue;
+    }
+    const after = line.after === null ? -1 : (places.get(line.after) ?? -1);
+    const fresh = (candidate: Candidate) => candidate.index > after && !used.has(candidate.uuid) && matches(line, text, candidate);
+    const taken = found.find(candidate => candidate.kind !== 'queued' && fresh(candidate));
+    if (taken !== undefined) {
+      used.add(taken.uuid);
+      seen.set(line.key, { seen: 'taken', uuid: taken.uuid });
+      continue;
+    }
+    const queued = found.find(candidate => candidate.kind === 'queued' && fresh(candidate));
+    if (queued !== undefined) {
+      used.add(queued.uuid);
+      seen.set(line.key, { seen: 'queued', itemId: queued.itemId });
+      continue;
+    }
+    seen.set(line.key, { seen: 'no' });
+  }
+  return seen;
+}
+
+/** The small word on a line the page drew as sent (D3), or null when the page does not draw it. */
+export function lineWord(progress: LineProgress, seen: LineSeen): string | null {
+  if (seen.seen === 'taken' || seen.seen === 'gone') return null;
+  switch (progress) {
+    case 'waiting':
+      return 'Waiting to send';
+    case 'sending':
+      return 'Sending…';
+    case 'written':
+      return seen.seen === 'queued' ? 'Queued' : 'Sent';
+    default:
+      return null;
+  }
+}

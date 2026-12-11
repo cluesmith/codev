@@ -1,0 +1,134 @@
+/** Spec 2141 detail 4 and D3: the page's own lines, as the record shows them. */
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { ConversationEntry } from '@cluesmith/codev-types';
+import { buildConversation } from '../../../src/conversation/model/items.js';
+import { comparable, lineWord, seeLines, type SentLine } from '../../../src/conversation/input/pending.js';
+import { assistant, pasted, prompt, queue, resetFixtures, system, text, user } from '../fixtures.js';
+
+let nextKey = 1;
+function line(textValue: string, extra: Partial<SentLine> = {}): SentLine {
+  return { key: nextKey++, text: textValue, pasted: false, after: null, sessionId: 's1', ...extra };
+}
+
+function see(lines: SentLine[], entries: ConversationEntry[], sessionId: string | null = 's1') {
+  return seeLines(lines, entries, buildConversation(entries), sessionId);
+}
+
+beforeEach(() => {
+  resetFixtures();
+  nextKey = 1;
+});
+
+describe('comparable', () => {
+  it('sets white space and paste tags aside', () => {
+    expect(comparable('  fix\n\nthe   build \t')).toBe('fix the build');
+    expect(comparable(pasted('fix the build'))).toBe('fix the build');
+  });
+});
+
+describe('seeLines (detail 4)', () => {
+  it('a line is taken by a prompt holding its text, after what the page held when it was sent', () => {
+    const before = prompt('fix the build');
+    const reply = assistant('m1', [text('done')]);
+    const sent = line('fix the build', { after: reply.uuid });
+    const later = prompt('fix  the\nbuild');
+    const seen = see([sent], [before, reply, later]);
+    expect(seen.get(sent.key)).toEqual({ seen: 'taken', uuid: later.uuid });
+  });
+
+  it('an earlier prompt with the same text does not take it', () => {
+    const before = prompt('fix the build');
+    const sent = line('fix the build', { after: before.uuid });
+    expect(see([sent], [before]).get(sent.key)).toEqual({ seen: 'no' });
+  });
+
+  it('two equal lines match two prompts, in the order sent; one prompt takes only the first', () => {
+    const first = line('again');
+    const second = line('again');
+    const one = prompt('again');
+    expect(see([first, second], [one])).toEqual(new Map([
+      [first.key, { seen: 'taken', uuid: one.uuid }],
+      [second.key, { seen: 'no' }],
+    ]));
+    const two = prompt('again');
+    expect(see([first, second], [one, two]).get(second.key)).toEqual({ seen: 'taken', uuid: two.uuid });
+  });
+
+  it('a line waiting in Claude Code\'s queue is queued, standing for the record\'s queued item', () => {
+    const turn = prompt('go');
+    const sent = line('also this', { after: turn.uuid });
+    const entries = [turn, queue('enqueue', 'also this')];
+    const queued = buildConversation(entries).items.find(item => item.kind === 'queued')!;
+    expect(see([sent], entries).get(sent.key)).toEqual({ seen: 'queued', itemId: queued.id });
+  });
+
+  it('a queued line becomes taken when its prompt is recorded', () => {
+    const turn = prompt('go');
+    const sent = line('also this', { after: turn.uuid });
+    const taken = prompt('also this');
+    const entries = [turn, queue('enqueue', 'also this'), queue('dequeue'), taken];
+    expect(see([sent], entries).get(sent.key)).toEqual({ seen: 'taken', uuid: taken.uuid });
+  });
+
+  it('a pasted line also matches Claude Code\'s placeholder; the oldest such line first', () => {
+    const turn = prompt('go');
+    const first = line('one\ttwo', { pasted: true, after: turn.uuid });
+    const second = line('three\tfour', { pasted: true, after: turn.uuid });
+    const entries = [turn, queue('enqueue', '[Pasted text #1 +3 lines]')];
+    const seen = see([first, second], entries);
+    expect(seen.get(first.key)).toMatchObject({ seen: 'queued' });
+    expect(seen.get(second.key)).toEqual({ seen: 'no' });
+  });
+
+  it('a line not written as a paste does not match a placeholder', () => {
+    const sent = line('plain');
+    expect(see([sent], [queue('enqueue', '[Pasted text #1]')]).get(sent.key)).toEqual({ seen: 'no' });
+  });
+
+  it('a paste\'s tags are set aside in the recorded prompt', () => {
+    const sent = line('a\tb', { pasted: true });
+    const taken = prompt(pasted('a\tb'));
+    expect(see([sent], [taken]).get(sent.key)).toEqual({ seen: 'taken', uuid: taken.uuid });
+  });
+
+  it('a command is taken when the record shows that command', () => {
+    const sent = line('/model opus');
+    const command = user([text('<command-name>/model</command-name>\n<command-args>opus</command-args>')], { origin: { kind: 'human' } });
+    const output = user([text('<local-command-stdout>Set model to opus</local-command-stdout>')]);
+    expect(see([sent], [command, output]).get(sent.key)).toEqual({ seen: 'taken', uuid: command.uuid });
+    const cost = line('/cost');
+    const recorded = system('local_command', { content: '<command-name>/cost</command-name>\n<command-message>cost</command-message>\n<command-args></command-args>' });
+    expect(see([cost], [recorded]).get(cost.key)).toEqual({ seen: 'taken', uuid: recorded.uuid });
+  });
+
+  it('a session change takes a command and leaves any other line gone', () => {
+    const command = line('/clear', { sessionId: 's1' });
+    const other = line('never shown', { sessionId: 's1' });
+    const seen = see([command, other], [prompt('hello')], 's2');
+    expect(seen.get(command.key)).toEqual({ seen: 'taken', uuid: null });
+    expect(seen.get(other.key)).toEqual({ seen: 'gone' });
+  });
+
+  it('a turn starting does not take a line', () => {
+    const sent = line('fix it');
+    expect(see([sent], [assistant('m1', [text('working on something else')])]).get(sent.key)).toEqual({ seen: 'no' });
+  });
+});
+
+describe('lineWord (D3)', () => {
+  it('says Waiting to send, Sending…, Sent or Queued, and nothing once the record shows the line', () => {
+    expect(lineWord('waiting', { seen: 'no' })).toBe('Waiting to send');
+    expect(lineWord('sending', { seen: 'no' })).toBe('Sending…');
+    expect(lineWord('written', { seen: 'no' })).toBe('Sent');
+    expect(lineWord('written', { seen: 'queued', itemId: 'q' })).toBe('Queued');
+    expect(lineWord('written', { seen: 'taken', uuid: 'u' })).toBeNull();
+    expect(lineWord('written', { seen: 'gone' })).toBeNull();
+  });
+
+  it('a line that came back is not drawn as sent', () => {
+    for (const progress of ['busy', 'composer-busy', 'not-ready', 'unknown', 'not-sent'] as const) {
+      expect(lineWord(progress, { seen: 'no' })).toBeNull();
+    }
+  });
+});

@@ -6,6 +6,9 @@
  * The cards are rows of the same column (R6, R9.9, R10.3): the live cards (open ones at the end, a
  * frozen one where it froze, `model/cards.ts`), then the start-up card while there is no record, then
  * "waiting in the terminal" while Claude Code asks there.
+ *
+ * The lines the page sent (Spec 2141 D3) follow the conversation's rows, each drawn as the person's
+ * prompt; a queued item of the record that is one of them is drawn as that line, not twice.
  */
 
 import { useMemo } from 'react';
@@ -21,6 +24,7 @@ import { FoldContext } from './Foldable.js';
 import { OpenTerminalContext } from './OpenTerminal.js';
 import { ConversationRowView } from './items/Row.js';
 import { ReturnedView } from './items/Other.js';
+import { SentLineView, type DrawnLine } from './input/SentLine.js';
 import type { ConversationPrefs } from './usePrefs.js';
 import './conversation.css';
 
@@ -73,10 +77,16 @@ export interface ConversationListProps {
   prefs: ConversationPrefs;
   /** Switches this tab to its terminal: Open terminal beside what only the terminal has (R4.3, R4.4). */
   openTerminal: () => void;
+  /** The lines the page sent that the record does not show yet (Spec 2141 D3). */
+  sent?: readonly DrawnLine[];
+  /** The record's queued items that are lines the page sent: drawn as those lines instead. */
+  hiddenQueued?: ReadonlySet<string>;
 }
 
 const NO_ENTRIES: readonly ConversationEntry[] = [];
 const NO_CARDS: readonly LiveCardState[] = [];
+const NO_LINES: readonly DrawnLine[] = [];
+const NO_IDS: ReadonlySet<string> = new Set();
 
 export function ConversationList({
   model,
@@ -87,10 +97,15 @@ export function ConversationList({
   newSession,
   prefs,
   openTerminal,
+  sent = NO_LINES,
+  hiddenQueued = NO_IDS,
 }: ConversationListProps) {
   const { rows } = useMemo(
-    () => layoutConversation(model.items, { hideMessages: prefs.hideMessages, newSession }),
-    [model.items, prefs.hideMessages, newSession],
+    () => layoutConversation(
+      hiddenQueued.size === 0 ? model.items : model.items.filter(item => !(item.kind === 'queued' && hiddenQueued.has(item.id))),
+      { hideMessages: prefs.hideMessages, newSession },
+    ),
+    [model.items, hiddenQueued, prefs.hideMessages, newSession],
   );
   const placed = useMemo(() => placeLiveCards(rows, entries, live), [rows, entries, live]);
   const fold = useMemo(() => ({ fold: prefs.fold, toggleItem: prefs.toggleItem }), [prefs.fold, prefs.toggleItem]);
@@ -101,6 +116,7 @@ export function ConversationList({
           {placed.map(item => item.type === 'row'
             ? <ConversationRowView key={item.row.id} row={item.row} />
             : <LiveCardView key={`live:${item.card.id}`} card={item.card} />)}
+          {sent.map(line => <SentLineView key={`sent:${line.key}`} line={line} />)}
           {model.returnedToTerminal !== null && <ReturnedView returned={model.returnedToTerminal} />}
           {startup && <StartupCard />}
           {waiting !== null && <WaitingCard needs={waiting} />}

@@ -47,6 +47,8 @@ export interface PtyRecord {
   /** The `line` frames received, and the `key` frames. */
   lines: { id: number; text: string }[];
   keys: { id: number; key: string }[];
+  /** When each `line-result` reached the page (`performance.now()`), by line id. */
+  answeredAt: { [id: number]: number };
 }
 
 /**
@@ -62,6 +64,8 @@ export interface PtyLineScript {
   lineResults?: Array<string | null>;
   /** Each `key`'s status, in order; past the end, `written`. Null: never answered. */
   keyResults?: Array<string | null>;
+  /** How long each `line-result` takes to arrive, in ms: added one-way delay (SC2.16). */
+  resultDelayMs?: number;
 }
 
 /** The status scripted for the frame at `index`: past the script's end, `written`; null, no answer. */
@@ -84,7 +88,7 @@ export function ptyRecord(path: string): PtyRecord {
   if (record === undefined) {
     record = {
       frames: [], line: '', submitted: [], delivered: [], writes: [], downUntil: 0, resizes: [], connections: 0,
-      controls: [], lines: [], keys: [],
+      controls: [], lines: [], keys: [], answeredAt: {},
     };
     records.set(path, record);
     (window as unknown as { __ptys: Record<string, PtyRecord> }).__ptys[path] = record;
@@ -104,6 +108,15 @@ export function ptyDrop(path: string, ms: number): void {
 }
 
 /**
+ * The terminal's session is gone, as Tower says with close 4404: the terminal waits for a successor,
+ * then gives up. Reconnects are refused for `ms`.
+ */
+export function ptyGone(path: string, ms: number): void {
+  ptyRecord(path).downUntil = performance.now() + ms;
+  sockets.get(path)?.reset(4404);
+}
+
+/**
  * The text on the screen of the xterm drawn inside the element `selector` names: xterm draws to a
  * canvas, so its screen is read from its buffer, without the empty rows under it: how many there are is
  * the grid's height, which is the pane's only once the terminal is shown (Spec 2202).
@@ -120,7 +133,11 @@ function xtermScreen(selector: string): string | null {
 
 const terminals: XTerm[] = [];
 
-Object.assign(window as unknown as Record<string, unknown>, { __ptys: {}, __ptyLines: {}, __ptyWriteTo: ptyWrite, __xtermScreen: xtermScreen });
+// A script set before the page loaded (a scenario's init script) is kept.
+const scripts = (window as unknown as { __ptyLines?: Record<string, PtyLineScript> }).__ptyLines ?? {};
+Object.assign(window as unknown as Record<string, unknown>, {
+  __ptys: {}, __ptyLines: scripts, __ptyWriteTo: ptyWrite, __ptyDrop: ptyDrop, __ptyGone: ptyGone, __xtermScreen: xtermScreen,
+});
 
 function frame(prefix: number, text: string): ArrayBuffer {
   const encoded = new TextEncoder().encode(text);
@@ -227,7 +244,11 @@ export class FakePtySocket {
         this.record.submitted.push(text);
         this.echo(`${text.replace(/\n/g, '\r\n')}\r\n$ `);
       }
-      if (status !== null) this.control('line-result', { id, status });
+      if (status !== null) {
+        this.control('line-result', { id, status }, script.resultDelayMs ?? 0, () => {
+          this.record.answeredAt[id] = performance.now();
+        });
+      }
     } else if (type === 'key') {
       const id = payload.id as number;
       this.record.keys.push({ id, key: payload.key as string });
@@ -236,10 +257,10 @@ export class FakePtySocket {
     }
   }
 
-  /** The connection drops: closed with 1006, as the browser reports a reset. */
-  reset(): void {
+  /** The connection drops: closed with 1006, as the browser reports a reset, or with `code`. */
+  reset(code = 1006): void {
     this.readyState = FakePtySocket.CLOSED;
-    this.onclose?.({ code: 1006 } as CloseEvent);
+    this.onclose?.({ code } as CloseEvent);
   }
 
   /** The size this window fits (Spec 2202): it is the terminal's only window, so it holds the size. */
@@ -263,10 +284,12 @@ export class FakePtySocket {
     this.control('size', { ...this.size(), holder: this.holds ? 'you' : 'none' });
   }
 
-  private control(type: string, payload: Record<string, unknown>): void {
+  private control(type: string, payload: Record<string, unknown>, delayMs = 0, delivered?: () => void): void {
     setTimeout(() => {
-      if (this.readyState === FakePtySocket.OPEN) this.onmessage?.({ data: frame(FRAME_CONTROL, JSON.stringify({ type, payload })) });
-    }, 0);
+      if (this.readyState !== FakePtySocket.OPEN) return;
+      delivered?.();
+      this.onmessage?.({ data: frame(FRAME_CONTROL, JSON.stringify({ type, payload })) });
+    }, delayMs);
   }
 
   echo(text: string): void {

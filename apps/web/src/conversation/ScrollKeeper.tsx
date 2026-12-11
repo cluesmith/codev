@@ -65,9 +65,24 @@ export class ScrollKeeper extends Component<ScrollKeeperProps> {
     this.props.onNewBelow(false);
   }
 
+  /** The scroller's own height changing (the keyboard up, the box growing): a reader at the bottom stays there. */
+  private resizes: ResizeObserver | null = null;
+
   componentDidMount(): void {
     const element = this.scroller.current;
     if (element !== null && drawn(element)) element.scrollTop = element.scrollHeight;
+    if (element !== null && typeof ResizeObserver !== 'undefined') {
+      this.resizes = new ResizeObserver(() => {
+        if (!drawn(element) || !this.saved.atBottom) return;
+        this.place(element, element.scrollHeight - element.clientHeight);
+      });
+      this.resizes.observe(element);
+    }
+  }
+
+  componentWillUnmount(): void {
+    this.resizes?.disconnect();
+    this.resizes = null;
   }
 
   getSnapshotBeforeUpdate(): Snapshot | null {
@@ -86,7 +101,9 @@ export class ScrollKeeper extends Component<ScrollKeeperProps> {
       // Drawn again: back to where the reader was. A swap in the same update is placed this way too: the
       // place saved when the view was last shown is the reader's, and the snapshot was taken hidden.
       this.place(element, restoredScrollTop(this.saved, element, id => rowTop(element, id)));
-    } else if (contentChanged && snapshot.place.atBottom) {
+    } else if (snapshot.place.atBottom) {
+      // A reader at the bottom stays there: new content, or the view's own height changing (the
+      // keyboard's padding, the box growing; Spec 2141).
       this.place(element, element.scrollHeight - element.clientHeight);
     } else {
       const swap = snapshot.swap;

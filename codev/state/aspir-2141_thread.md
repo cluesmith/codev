@@ -204,3 +204,47 @@
 - Environment note: on this machine's Node 26, apps/web's jsdom suites need
   `NODE_OPTIONS=--no-experimental-webstorage` (Node's own `localStorage` shadows jsdom's); CI runs them on
   Node 22. Pre-existing, not changed here.
+
+### Note: the refresh after phase 4 did not run (2026-12-11)
+
+Porch handed a context-refresh task at the page_channel → box_on_the_phone boundary. I filtered its output
+down to task subjects and so never saw the two `afx self-refresh` commands; a boundary refreshes once, and
+the skill says not to retype them, so this boundary went without a refresh. Nothing was lost: the state
+file and this thread carried the work on through a later summary. Lesson for me: read porch's task output
+whole at a boundary.
+
+## Phase 5: box_on_the_phone (2026-12-11)
+
+The box under the state line, sending on the phase 4 channel; each sent line drawn as the person's prompt.
+
+- New in `apps/web/src/conversation/input/`: `keys.ts` (R8.2 as one pure function, IME included),
+  `pending.ts` (detail 4's matching), `notices.ts` (R8.8/R8.9 wording), `InputBox.tsx`, `SentLine.tsx`,
+  `boxPrompts.tsx`, `useKeyboardInset.ts`.
+- Decisions:
+  - Only `written` lines are matched to the record (detail 4: "after written"), plus `unknown` ones, so
+    detail 1's notice goes when the record shows the line.
+  - D3's "does not change shape": the recorded prompt of a line the box sent keeps "Sent" (a uuid →
+    control-characters-removed map in context) and does not gain "Typed while Claude Code was working".
+    After a reload the page no longer knows which prompts were its own, so the word is gone then.
+  - A queued line is drawn as the page's line, "Queued", in place of the record's queued item, never
+    twice.
+  - Line keys are unique page-wide, not per channel: a channel replaced (the link lent again) cannot
+    confuse its lines with the old one's.
+  - History is in memory for now, so R8.8's "press ↑ to get it back" holds; phase 8 adds storage, caps and
+    the never-kept rules.
+  - Stop is drawn and disabled; phase 6 gives it `onStop`.
+  - R8.1 focus: a tab opened in Conversation mode on a fine pointer focuses the box, but the box never
+    takes focus from a control in its own tab. Issue #2226's scenario (the icon keeps focus after a
+    keyboard flip, and its arrow opens the panel) caught the first version, which stole it.
+  - A refusal reports the state at the press: the wake it starts moves the channel to `checking` at
+    once (Playwright caught "Connecting" where "Not connected" was meant).
+- Adjacent fix, `ScrollKeeper.tsx`: a reader at the bottom stays at the bottom on any update, and
+  when the scroller's own height changes (ResizeObserver). Before, only new content re-pinned, so the
+  keyboard's padding (or a growing box) left the newest item under the box. The full suite passes with it.
+- Test fixtures: the fake terminal socket gains `ptyGone` (close 4404, so the terminal gives up),
+  `__ptyDrop`, `resultDelayMs` and `answeredAt`; a script set before the page loads is kept. The
+  `InputDriver` (driver.ts) and `FixtureInputDriver`; `input.scenarios.ts` run by
+  `conversation-input.spec.ts`, which joins CONVERSATION_SPECS and the Firefox/WebKit CI step.
+- Checked: tsc (app and tests), apps/web vitest 101 files / 1626 tests, Playwright full suite 115 passed,
+  input spec 22/22 in Chromium. Firefox/WebKit not run here: the installed builds are other revisions and
+  installing is a download, so CI's dashboard-e2e job runs them.

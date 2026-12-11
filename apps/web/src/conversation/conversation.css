@@ -440,6 +440,85 @@
   color: var(--conversation-ask-text);
 }
 
+/* --- The box (Spec 2141, R8.1; D1: Send and Stop never move, appear or resize) --- */
+
+.cv-input {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.cv-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.cv-input-box {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  background: var(--conversation-agent-bg);
+  color: var(--text-primary);
+  /* 16 px: Safari zooms the page into a box with smaller text. */
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 22px;
+  resize: none;
+  overflow-y: auto;
+}
+
+.cv-input-box:focus-visible {
+  outline: 2px solid var(--conversation-link);
+  outline-offset: 1px;
+}
+
+/* Fixed widths: "Stopping…" fits Stop's own (D1, C3). */
+.cv-input-send,
+.cv-input-stop {
+  flex: none;
+  width: 5.5em;
+  height: 36px;
+}
+
+.cv-input-row .cv-control:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.cv-input-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.cv-input-notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cv-input-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* A line the page sent, drawn as the person's prompt (D3): its small word. */
+.cv-sent-word {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 /* Read by a screen reader only: "Reply complete" (R14.1). */
 .cv-sr-only {
   position: absolute;
@@ -682,6 +761,11 @@
   .cv-control,
   .cv-show-all {
     min-height: 44px;
+  }
+
+  .cv-input-send,
+  .cv-input-stop {
+    height: 44px;
   }
 
   .cv-open-terminal {

@@ -178,3 +178,64 @@ export interface PaneDriver {
   anotherDevice(tabs: readonly PaneTab[], place: Place): Promise<PaneDriver>;
   close(): Promise<void>;
 }
+
+/** How the terminal's Tower answers the box (Spec 2141): every field defaults to a Tower that takes lines. */
+export interface LineScript {
+  /** Answers `line-hello` with `input-ready`. False: an older Tower. */
+  takesLines?: boolean;
+  /** Each `line`'s status, in order; past the end, `written`. Null: never answered. */
+  lineResults?: Array<string | null>;
+  /** How long each `line-result` takes to arrive, in ms. */
+  resultDelayMs?: number;
+}
+
+/**
+ * The box at the bottom of the conversation view (Spec 2141, plan phase 5): one Claude Code tab turned
+ * to its conversation, and beside it a Claude Code tab left on its terminal and a codex tab, all on the
+ * same Tower. Written once, run against the stub Tower's pane fixture here and against a real scratch
+ * Tower's dashboard in phase 9.
+ */
+export interface InputDriver {
+  readonly page: Page;
+  readonly viewport: Viewport;
+  /** Open the dashboard with the view's record holding `entries`; resolves once the box can send. */
+  open(entries: readonly ConversationEntry[], script?: LineScript): Promise<void>;
+  /** The conversation view, its box, and the box's Send and Stop. */
+  readonly view: Locator;
+  readonly box: Locator;
+  readonly sendButton: Locator;
+  readonly stopButton: Locator;
+  /** The tab left on its terminal (`claude`) and the codex tab. */
+  otherTab(which: 'claude' | 'codex'): Locator;
+  showTab(which: 'view' | 'claude' | 'codex'): Promise<void>;
+  /** How the view's Tower answers the lines sent from now on. */
+  script(script: LineScript): Promise<void>;
+  setState(state: AgentState): Promise<void>;
+  /** Entries written to the view's record. */
+  append(entries: readonly ConversationEntry[]): Promise<void>;
+  /** The lines the view's terminal connection carried, in order. */
+  sentLines(): Promise<string[]>;
+  /** How long ago (ms) the page received each line's result, by line id. */
+  resultAges(): Promise<{ [id: number]: number }>;
+  /** What the view's terminal has sent its Tower. */
+  traffic(): Promise<TerminalTraffic>;
+  /** The terminal's connection drops, and the network refuses it for `ms`. */
+  dropConnection(ms: number): Promise<void>;
+  /** Tower says the session is gone: the terminal gives up once its grace has passed. */
+  giveUpConnection(): Promise<void>;
+  /** The page is hidden, then shown again. */
+  hideAndShow(): Promise<void>;
+  /** The on-screen keyboard covers this much of the page's bottom (the visual viewport shrinks). */
+  coverBottom(px: number): Promise<void>;
+  close(): Promise<void>;
+}
+
+export type InputDriverFactory = (browser: Browser, viewport: Viewport) => Promise<InputDriver>;
+
+export interface InputScenario {
+  name: string;
+  viewports?: readonly Viewport[];
+  /** Only where the browser offers what it drives (Chromium's CDP for an IME). */
+  browsers?: readonly string[];
+  run(driver: InputDriver): Promise<void>;
+}

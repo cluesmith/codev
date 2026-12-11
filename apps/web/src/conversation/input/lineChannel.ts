@@ -94,13 +94,18 @@ function settled(progress: LineProgress): boolean {
 
 const encoder = new TextEncoder();
 
+/**
+ * Line keys are unique on the page, not per channel: a view whose channel is replaced (its terminal's
+ * connection lent again) still tells its lines apart from the old channel's.
+ */
+let nextKey = 1;
+
 export class LineChannel {
   private readiness: Readiness = 'checking';
   private lines: PageLine[] = [];
   private current: LineChannelSnapshot = { readiness: 'checking', lines: [] };
   private readonly listeners = new Set<() => void>();
   private readonly unlisten: () => void;
-  private nextKey = 1;
   /** The next `line` id on this connection: ids count from 1 on each (R13.7). */
   private nextId = 1;
   /** The line awaiting its `line-result`, and its id on this connection. */
@@ -137,10 +142,12 @@ export class LineChannel {
     if (cleaned === null) return { sent: false, reason: 'empty' };
     if (encoder.encode(cleaned.text).length > LINE_MAX_BYTES) return { sent: false, reason: 'too-long' };
     if (this.readiness !== 'ready') {
-      if (this.readiness === 'not-connected') this.wake();
-      return { sent: false, reason: this.readiness };
+      // The reason is the state at the press: the wake below moves it on to `checking` at once.
+      const reason = this.readiness;
+      if (reason === 'not-connected') this.wake();
+      return { sent: false, reason };
     }
-    const line: PageLine = { key: this.nextKey++, text: cleaned.text, removed: cleaned.removed, progress: 'waiting', writtenAt: null };
+    const line: PageLine = { key: nextKey++, text: cleaned.text, removed: cleaned.removed, progress: 'waiting', writtenAt: null };
     this.lines.push(line);
     if (this.inFlight === null) this.transmit(line);
     this.publish();

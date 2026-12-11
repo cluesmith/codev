@@ -13,7 +13,7 @@ import { defineConfig } from '@playwright/test';
  * run in Firefox and WebKit as well: once before a PR that changes the view, not
  * on every PR (plan phase 8).
  */
-const CONVERSATION_SPECS = ['conversation-view.spec.ts', 'conversation-items.spec.ts', 'conversation-live.spec.ts'];
+const CONVERSATION_SPECS = ['conversation-view.spec.ts', 'conversation-items.spec.ts', 'conversation-live.spec.ts', 'conversation-input.spec.ts'];
 const otherBrowsers = process.env.CONVERSATION_ALL_BROWSERS === '1'
   ? (['firefox', 'webkit'] as const).map(browserName => ({ name: browserName, testMatch: CONVERSATION_SPECS, use: { browserName } }))
   : [];

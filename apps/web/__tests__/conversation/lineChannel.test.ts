@@ -12,6 +12,8 @@ class FakeConnection {
   readonly link = new TerminalLink();
   readonly sent: LinkFrame[] = [];
   readonly reconnects: Array<{ stale?: boolean } | undefined> = [];
+  /** What the terminal does when asked to reconnect, as the real one does at once (it reports `connecting`). */
+  onReconnect: (() => void) | null = null;
   private state: LinkConnection;
   private readonly release: () => void;
 
@@ -25,6 +27,7 @@ class FakeConnection {
       },
       reconnect: options => {
         this.reconnects.push(options);
+        this.onReconnect?.();
       },
     }, state);
   }
@@ -151,9 +154,10 @@ describe('sending (R8.7, detail 3)', () => {
 
   it('sends one line frame with ids from 1, and the line is sending until its result', () => {
     const sent = channel.send('fix the build');
-    expect(sent).toEqual({ sent: true, key: 1 });
+    expect(sent).toEqual({ sent: true, key: expect.any(Number) });
+    const key = (sent as { key: number }).key;
     expect(connection.lines()).toEqual([[1, 'fix the build']]);
-    expect(channel.snapshot().lines).toEqual([{ key: 1, text: 'fix the build', removed: 0, progress: 'sending', writtenAt: null }]);
+    expect(channel.snapshot().lines).toEqual([{ key, text: 'fix the build', removed: 0, progress: 'sending', writtenAt: null }]);
     connection.answer('line-result', { id: 1, status: 'written' });
     expect(channel.snapshot().lines[0]).toMatchObject({ progress: 'written', writtenAt: Date.now() });
   });
@@ -233,14 +237,24 @@ describe('sending (R8.7, detail 3)', () => {
   });
 
   it('dismisses only a settled line', () => {
-    channel.send('one');
-    channel.send('two');
-    channel.dismiss(1);
-    channel.dismiss(2);
+    const one = channel.send('one') as { key: number };
+    const two = channel.send('two') as { key: number };
+    channel.dismiss(one.key);
+    channel.dismiss(two.key);
     expect(progresses()).toEqual(['sending', 'waiting']);
     connection.answer('line-result', { id: 1, status: 'written' });
-    channel.dismiss(1);
-    expect(channel.snapshot().lines.map(line => line.key)).toEqual([2]);
+    channel.dismiss(one.key);
+    expect(channel.snapshot().lines.map(line => line.key)).toEqual([two.key]);
+  });
+
+  it('keys lines apart across channels, so a view whose channel is replaced tells them apart', () => {
+    const first = channel.send('one') as { key: number };
+    const fresh = new FakeConnection();
+    const next = new LineChannel(fresh.link);
+    fresh.ready();
+    const second = next.send('two') as { key: number };
+    expect(second.key).not.toBe(first.key);
+    next.dispose();
   });
 });
 
@@ -277,6 +291,13 @@ describe('a connection lost (details 1 and 2; SC2.21, SC2.23)', () => {
     connection.ready();
     channel.send('two');
     expect(connection.lines()).toEqual([[1, 'one'], [1, 'two']]);
+  });
+
+  it('says not connected for the press that asks for a fresh connection, though the terminal reports connecting at once', () => {
+    connection.is('down');
+    connection.onReconnect = () => connection.is('connecting');
+    expect(channel.send('keep me')).toEqual({ sent: false, reason: 'not-connected' });
+    expect(channel.snapshot().readiness).toBe('checking');
   });
 
   it('with the connection given up, Send asks for a fresh one and sends nothing; once ready, the next Send sends', () => {
