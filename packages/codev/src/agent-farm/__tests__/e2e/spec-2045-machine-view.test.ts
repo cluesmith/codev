@@ -1623,9 +1623,18 @@ function askedItems(): DecisionItem[] {
 test.describe('Spec 2209 — screenshots of items asked about, from fixed reports', () => {
   const folder = process.env.CODEV_2209_SCREENSHOTS;
   const SIZES = [[390, 844], [1440, 900]] as const;
+  /**
+   * The page as shown, less the Tower page's Machine Manager pane beside the tabs at desktop width:
+   * that pane names this machine's paths, and these screenshots show only the pages.
+   */
   const shoot = async (page: Page, name: string) => {
     await page.waitForTimeout(500);
-    await page.screenshot({ path: path.join(folder!, name) });
+    const viewport = page.viewportSize()!;
+    const overview = machineViewTab(page, 'Overview');
+    const tabs = await overview.count() === 0 ? 0
+      : await overview.evaluate((el) => el.closest('[role="tablist"]')?.parentElement?.getBoundingClientRect().left ?? 0);
+    const left = Math.max(0, Math.floor(tabs));
+    await page.screenshot({ path: path.join(folder!, name), clip: { x: left, y: 0, width: viewport.width - left, height: viewport.height } });
   };
   test.skip(!folder, 'Set CODEV_2209_SCREENSHOTS to a folder to take them.');
 

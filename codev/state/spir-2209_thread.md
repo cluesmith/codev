@@ -102,3 +102,20 @@ Step 2 so far: the box and the thread on both pages and in VS Code (committed, u
 held question says why in words ("main is not running"). The browser tests for it are written and
 committed, not yet run. Step 3's kinds are committed too, ahead of step 2's browser run, since the
 two touch different files.
+
+## 2026-12-11 · step 2's browser tests ran
+
+First run on scratch Towers (own ports and folders, stand-in architects), after a build:
+
+- `decisions-tab.test.ts` (port 14101): 20 passed, the six new ones among them: asking twice and
+  seeing both answered out of order beside a half-typed ruling, then ruling, at 390 and 1440; a
+  connection dropped while asking, then asking again, recorded once; no architect, no box; each of
+  the four kinds; an unknown kind.
+- `spec-2045-machine-view.test.ts` (Machine Manager config, port 14103): 30 passed, 4 skipped
+  (screenshot tests, which run only when asked for). The new ones: asking from the Tower page at
+  both widths, and asking under Codev Cloud's path prefix.
+- No processes were left over after either run.
+
+The screenshots for the architect, at 390 and 1440 on both pages, first showed the Tower page's
+Machine Manager pane at desktop width, which prints the machine's node path. The screenshot step
+now takes only the tabs. Looked at all ten: no machine path, load or name.
