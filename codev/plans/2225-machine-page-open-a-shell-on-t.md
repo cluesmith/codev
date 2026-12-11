@@ -27,8 +27,10 @@ Two design decisions the spec leaves to the plan:
 - **How Tower knows a shell ended.** The session manager's `session-exit` event, which it emits only
   when the session process reports its program exited (`terminal/session-manager.ts:571`). The
   terminal's own `exit` event is not used: it also fires, with code -1, when Tower merely lost the
-  connection for too long (`terminal/pty-session.ts:582-587`), and that must not delete the row. Tower
-  stopping emits neither (`detachShellper`, `pty-manager.ts:576`).
+  connection for too long (`terminal/pty-session.ts:603-608`), and that must not delete the row. Tower
+  stopping emits neither (`detachShellper`, `pty-manager.ts:576`). This differs on purpose from the
+  Machine Manager, whose `watchExit` (`servers/machine-manager.ts:1264`) deletes its row on that
+  event too.
 
 ## Phases (Machine Readable)
 
@@ -107,7 +109,9 @@ for `listSessions()` (the terminals in Tower's memory). "No change" rows were re
 
 ### Phase 1: Machine-scope shell rows, told apart by every reader
 
-**Dependencies**: None
+**Dependencies**: PR #2222 merged into main and main merged here, before `tower-terminals.ts` is edited
+and before `porch done`. Until then everything else in this phase is done; if it has not merged within
+the hour, the architect is told.
 
 #### Objective
 
@@ -132,6 +136,8 @@ for `listSessions()` (the terminals in Tower's memory). "No change" rows were re
   PR #2222, which rewrites this file's sweeps; the line numbers above are from before it, and the
   table is checked against the new code then.
 - `servers/machine-manager.ts`: `persistedMachineManagerRows` asks for the type.
+- `codev/resources/arch.md` Invariant 12, which quotes the old CHECK, and `codev/resources/arch-critical.md`'s
+  state fact: here, where the CHECK changes, so no commit carries a false statement.
 - Tests, below. The six that assert the newest step's number: `spec-2041-migration-v22`,
   `spec-2093-migration-v23`, `issue-2126-migration-v25`, `spec-2104-migration`,
   `spec-2136-migration-v28`, `spec-2178-migration`.
@@ -174,7 +180,9 @@ for `listSessions()` (the terminals in Tower's memory). "No change" rows were re
 
 #### Objective
 
-Tower opens, lists, reconnects and closes machine shells over the spec's three routes.
+Tower opens, lists, reconnects and closes machine shells over the spec's three routes. Two commits: the
+module, its types and its startup wiring with their unit test; then the routes, the two changed
+requests by id, the terminal list, the tunnel and the adjacent fix.
 
 #### Files to Create / Modify
 
@@ -192,7 +200,9 @@ Tower opens, lists, reconnects and closes machine shells over the spec's three r
 - `lib/platform/command-launch.ts` and its POSIX and Windows halves (`packages/codev/src/lib/platform/`):
   `machineShell(configuredShell)`. POSIX: `$SHELL`, else `os.userInfo().shell`, else an error. Windows:
   `windowsInteractiveShell(configuredShell())` with no workspace; `configuredShell` is the machine
-  config's `shell.shell` or the default.
+  config's `shell.shell` or the default. This differs from `workspaceShell()` on POSIX, which falls back to
+  `/bin/bash` and never fails: the spec names the account's login shell, and a clear error beats a
+  `/bin/bash` that may not exist. `workspaceShell()` is left as it is.
 - `packages/codev/src/terminal/pty-manager.ts`: `atLimit` and `maxSessions` getters, so the limit can be
   asked before anything starts.
 - `servers/tower-terminals.ts`: `saveMachineShellSession` (throws, as the Machine Manager's does); the
@@ -200,7 +210,9 @@ Tower opens, lists, reconnects and closes machine shells over the spec's three r
   skip the other.
 - `servers/tower-server.ts`: init before `initTerminals`; the wiring.
 - `servers/tower-routes.ts`: the three routes; rename; delete by id; the terminal list; and the
-  adjacent fix, `CODEV_TOWER_PORT` in `handleWorkspaceShellCreate` (both its ways of starting a shell).
+  adjacent fix, `CODEV_TOWER_PORT` in `handleWorkspaceShellCreate`, in both its ways of starting a shell.
+  The non-persistent one gains only that: it has no `TOWER_PORT` or `SHELLPER_SESSION_ID` today because
+  those serve `afx rename`, which such a shell cannot keep, and it stays so.
 - `servers/tower-tunnel.ts`: leave machine shells out of what Codev Cloud is sent.
 
 How each thing happens:
@@ -215,6 +227,10 @@ How each thing happens:
   alive: keep it, unreachable. Answered: wait for the replay; if the session manager no longer holds
   it, the shell had already exited, and the row goes (the exit can arrive before anything listens);
   otherwise make the terminal with the same id and attach, as the Machine Manager's reconnect does.
+  Modelled on `adoptSessions` (`servers/machine-manager.ts`), not on a workspace shell's creation, and
+  carrying its two details: `capRingSeed(replay, id)` for the ring, and `{ mirrorSeed: replay, adopted:
+  true }` for the screen mirror. Nothing is extracted from the two existing copies: they differ in
+  restart options, in what a failure means and in what is logged, and the risk is in that difference.
 - **List**: a row whose terminal is in memory and running is `running`. Any other is tried again, at
   most once every 30 seconds, then is `unreachable`. While Tower still holds a lost connection's
   terminal it is not tried: the terminal manager drops that id 30 seconds after, whoever holds it.
@@ -284,12 +300,15 @@ The spec's "What the person sees".
   page's right-hand tabs), **+ Shell**, the chosen terminal.
 - `apps/web/src/pane/MachineShellView.tsx` (new): a shell's line, its Close question, its terminal.
 - `apps/web/src/pane/machineShellsStore.ts` (new): the list; reads on mounting, every 5 seconds while the
-  page is visible, after an action; one read at a time; keeps the last list on a failure.
+  page is visible, after an action, and when a shell's terminal says its session is gone (the shared
+  Terminal's `onPermanentClose`, as the Machine Manager's pane uses it); one read at a time; keeps the
+  last list on a failure.
 - `apps/web/src/pane/paneChoice.ts` (new): which entry is chosen, and what becomes of it when the list
   changes. A pure function, so every case is a unit test. Remembered in the browser as
   `codev-tower-terminal`.
 - `apps/web/src/pane/MachineManagerPane.tsx`: its header and terminal, no longer the region itself;
-  a function for its state in a word or two. `paneApi.tsx`: mounts the root, and tells the page
+  a function for its state in a word or two: the spec's six words, and none while it is running or
+  its state has not been read yet. `paneApi.tsx`: mounts the root, and tells the page
   whether there is a machine shell (a callback given to `mount`). `pane.css`: the strip;
   **+ Shell** takes the declarations of `.work-btn` (`packages/workspace-views/src/styles.css:87`), which
   this bundle already carries, so it uses the class itself.
@@ -318,8 +337,13 @@ Only the chosen terminal is mounted, so an unchosen one is a window that has lef
   opening refused; Close asks, Cancel, Escape and blur put it back, Close closes and chooses the left
   entry; closing refused; a shell that goes while chosen says so until another entry is chosen; an
   unreachable shell; the Machine Manager off or failed; URLs relative under a prefix; **+ Shell**'s
-  accessible name, its title and no `aria-label`; keyboard use of the strip.
-- `apps/web/__tests__/machineShellsStore.test.ts`: the reading rules; `STARTING_UP`; a late answer.
+  accessible name, its title and no `aria-label`; **+ Shell** off while a shell is being opened; a long
+  name cut with an ellipsis (its class and the CSS rule); the last shell ending by itself while chosen:
+  the Machine Manager shown at once with "Shell 1 has ended." under its line, gone at a click or a key
+  in the pane; "Could not read the shells: " with a strip or before the first read, and nothing more
+  than today when known to have no shell; keyboard use of the strip.
+- `apps/web/__tests__/machineShellsStore.test.ts`: the reading rules, the terminal's "gone" among them;
+  `STARTING_UP`; a late answer.
 - `apps/web/__tests__/paneChoice.test.ts`: remembered, gone before the first read, gone later, closed here.
 - `apps/web/__tests__/MachineManagerPane.test.tsx`: still passes, changed only where the region moved.
 
@@ -342,10 +366,8 @@ The issue's "done when", done by a browser, and written down.
   ends it and its session processes after a crash, as it does the others.
 - `codev/reviews/2225-machine-page-open-a-shell-on-t/*.png`: the screenshots, of the page only, looked at
   before they are committed for anything that names the machine or its person.
-- `codev/resources/arch.md`: Invariant 12 and "The Machine Manager and Machine Scope", its "Landing page"
-  paragraph included.
-  `codev/resources/arch-critical.md`: the words "a NULL workspace_path is machine scope, the Machine
-  Manager", in place, no new line.
+- `codev/resources/arch.md`: "The Machine Manager and Machine Scope", its "Landing page" paragraph
+  included (Invariant 12 and `arch-critical.md` changed in phase 1).
 - `codev/reviews/2225-machine-page-open-a-shell-on-t.md`, in the review phase.
 
 #### Deliverables
@@ -404,6 +426,7 @@ left from this worktree is ended once and named in the thread.
 
 ## Documentation Updates
 
-`codev/resources/arch.md` and `arch-critical.md` (words only). The command reference, here and in
+`codev/resources/arch.md` and `arch-critical.md` (words only; the invariant in phase 1, the rest in
+phase 4). The command reference, here and in
 `codev-skeleton/`, does not describe the left pane and there is no new command, so neither changes. The
 release note is the release's. Lessons go in the review.
