@@ -274,3 +274,9 @@ socket's URL exactly, and the dashboard now adds `?kind=dashboard`. The workflow
 dispatch, so it had never run on this branch, and main's nightly run would have broken. The five
 expectations are fixed; the four suites pass here (29). Also one flake, not this branch's:
 `bugfix-2161-body-refusal.e2e.test.ts`, 401 opening a shell, probably `startTower()`'s port race.
+
+## 2026-12-11 — green on 173441f18, then merged main with agent profiles (PR 2216)
+173441f18: CI, the dashboard E2E run (no test needed a retry) and Windows all passed. main's
+integration review: approved, no issues; PR 2213 is with the owner as decision main-231. Then
+merged 34fdb6da4 (PR 2216): no conflicts; its new `SessionAgent.name` and `launchHarness` touch
+nothing here. Until issue 2221 is fixed, my own unit runs leave out `tower-terminals.test.ts`.
