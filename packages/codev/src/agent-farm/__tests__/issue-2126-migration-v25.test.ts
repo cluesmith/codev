@@ -69,8 +69,8 @@ afterEach(() => {
 });
 
 describe('Issue #2126 — migration v25', () => {
-  it('is not the newest step: v26 (Spec 2104), v27 (Spec 2125), v28 (Spec 2136) and v29 (Spec 2178) follow it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(29);
+  it('is not the newest step: v26 (Spec 2104), v27 (Spec 2125), v28 (Spec 2136), v29 (Spec 2178) and v30 (Spec 2209) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(30);
   });
 
   describe('from a 4.0.0 database with its Site Manager running', () => {

@@ -30,6 +30,8 @@
  *   explicit address name (Spec 1940): its own, else the dropped row's.
  * - `cron_tasks`, per (workspace, task_name): the later `last_run` wins; a moved
  *   row's id is recomputed, because cron ids hash the workspace path.
+ * - `attention_thread` (Spec 2209): an item's questions from the moving spelling are numbered after
+ *   those already under the canonical one, so neither's answers land under the other's question.
  * - `mailbox`, `file_tabs`: no workspace-scoped key, so every row moves (the
  *   mailbox's `from_workspace` too, including spellings that appear only there).
  *
@@ -77,6 +79,7 @@ const WORKSPACE_TABLES = [
   'terminal_sessions',
   'mailbox',
   'file_tabs',
+  'attention_thread',
 ] as const;
 
 function tableExists(db: Database.Database, name: string): boolean {
@@ -206,6 +209,22 @@ function moveCronTasks(db: Database.Database, from: string, to: string, opts: Ca
   }
 }
 
+/**
+ * `attention_thread`: every entry moves. An item's questions are numbered from 1 under each spelling,
+ * so the moving ones are numbered after those already there. An entry that still clashes is the same
+ * press of Ask recorded twice, and the canonical one is kept.
+ */
+function moveAttentionThread(db: Database.Database, from: string, to: string, report: CanonicalizeReport): void {
+  const items = db.prepare('SELECT DISTINCT item_id FROM attention_thread WHERE workspace_path = ?').all(from) as Array<{ item_id: string }>;
+  const taken = db.prepare('SELECT COALESCE(MAX(number), 0) AS n FROM attention_thread WHERE workspace_path = ? AND item_id = ?');
+  const move = db.prepare('UPDATE OR IGNORE attention_thread SET workspace_path = ?, number = number + ? WHERE workspace_path = ? AND item_id = ?');
+  for (const { item_id: itemId } of items) {
+    move.run(to, (taken.get(to, itemId) as { n: number }).n, from, itemId);
+  }
+  const left = db.prepare('DELETE FROM attention_thread WHERE workspace_path = ? RETURNING item_id, number').all(from) as Array<{ item_id: string; number: number }>;
+  for (const row of left) report.dropped.push({ table: 'attention_thread', key: `${from} ${row.item_id} #${row.number}` });
+}
+
 /** Whether a surviving architect or builder row in `workspace` points at this terminal. */
 function referencedByAgent(db: Database.Database, workspace: string, terminalId: string): boolean {
   for (const table of ['architect', 'builders']) {
@@ -294,6 +313,8 @@ export function canonicalizeWorkspacePathRows(db: Database.Database, opts: Canon
           moveCronTasks(db, from, to, opts, report);
         } else if (table === 'terminal_sessions') {
           moveTerminalSessions(db, from, to, opts, report);
+        } else if (table === 'attention_thread') {
+          moveAttentionThread(db, from, to, report);
         } else {
           db.prepare(`UPDATE ${table} SET workspace_path = ? WHERE workspace_path = ?`).run(to, from);
         }

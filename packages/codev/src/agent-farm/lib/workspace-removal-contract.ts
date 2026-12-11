@@ -81,6 +81,11 @@ export interface PurgeCounts {
    * older than workspace import, which has no such records.
    */
   importRecords?: number;
+  /**
+   * The questions and answers on the workspace's Attention items (Spec 2209). Absent from a Tower
+   * older than them.
+   */
+  threadEntries?: number;
 }
 
 /** The unsent mail the purge cancelled. */

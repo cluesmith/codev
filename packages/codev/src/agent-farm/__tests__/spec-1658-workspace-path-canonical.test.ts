@@ -22,6 +22,7 @@ import {
   type WorkspacePathOps,
 } from '../utils/workspace-path.js';
 import { WorkspaceKeyedMap } from '../servers/tower-terminals.js';
+import { readThreads, recordAnswer, recordQuestion } from '../db/attention-thread.js';
 import { canonicalizeWorkspacePathRows } from '../db/canonicalize-workspace-paths.js';
 import { livenessFromStartTimes } from '../servers/shellper-husk-sweep.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
@@ -395,6 +396,41 @@ describe('canonicalizeWorkspacePathRows (boot, Windows)', () => {
       { id: 'keep', workspace_path: UPPER, task_name: 'hourly' },
       { id: `id(${UPPER}|nightly)`, workspace_path: UPPER, task_name: 'nightly' },
     ]);
+  });
+
+  it('numbers the moving questions of an item after those already there, each keeping its own answers (Spec 2209)', () => {
+    const ask = (ws: string, itemId: string, text: string, requestId: string) => {
+      const asked = recordQuestion(db, { workspacePath: ws, itemId, to: 'main', text, requestId }, () => {}, 1);
+      if (!asked.recorded) throw new Error('not recorded');
+      recordAnswer(db, { workspacePath: ws, itemId, number: asked.number, from: 'main', text: `answer to ${text}` }, 2);
+    };
+    ask(UPPER, 'main-1', 'kept', 'p1');
+    ask(LOWER, 'main-1', 'moved', 'p2');
+    ask(LOWER, 'main-1', 'moved too', 'p3');
+    ask(LOWER, 'main-2', 'elsewhere', 'p4');
+
+    const report = canonicalizeWorkspacePathRows(db, opts);
+
+    expect(report.dropped).toEqual([]);
+    expect(rows('SELECT DISTINCT workspace_path FROM attention_thread')).toEqual([{ workspace_path: UPPER }]);
+    const thread = (itemId: string) => readThreads(db, UPPER, [itemId]).get(itemId)!.map((e) => [e.number, e.text]);
+    expect(thread('main-1')).toEqual([
+      [1, 'kept'], [1, 'answer to kept'],
+      [2, 'moved'], [2, 'answer to moved'],
+      [3, 'moved too'], [3, 'answer to moved too'],
+    ]);
+    expect(thread('main-2')).toEqual([[1, 'elsewhere'], [1, 'answer to elsewhere']]);
+    // Nothing is left under the old spelling, so a second run has nothing to do.
+    expect(canonicalizeWorkspacePathRows(db, opts).moved).toEqual([]);
+  });
+
+  it('keeps the canonical one of a press of Ask recorded under both spellings, and reports the other (Spec 2209)', () => {
+    for (const ws of [UPPER, LOWER]) {
+      recordQuestion(db, { workspacePath: ws, itemId: 'main-1', to: 'main', text: 'why?', requestId: 'p1' }, () => {}, 1);
+    }
+    const report = canonicalizeWorkspacePathRows(db, opts);
+    expect(report.dropped).toEqual([{ table: 'attention_thread', key: `${LOWER} main-1 #1` }]);
+    expect(rows('SELECT workspace_path, number, text FROM attention_thread')).toEqual([{ workspace_path: UPPER, number: 1, text: 'why?' }]);
   });
 
   it('rewrites builder worktree paths to their canonical spelling', () => {
