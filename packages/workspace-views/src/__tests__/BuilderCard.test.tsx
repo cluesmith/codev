@@ -292,47 +292,74 @@ describe('BuilderCard — Spec 1229 PR state beside the gate (S1 display, S2)', 
 });
 
 describe('BuilderCard — the profile it was started on (Spec 2178 R7)', () => {
-  it('shows the profile name after the id, and the profile with its harness in its title', () => {
-    renderBuilder({ builder: makeBuilder({ profile: 'codex', harness: 'codex', launchUnreadable: null }) });
-    const tag = document.querySelector('.builder-col-id .builder-profile');
-    expect(tag?.textContent).toBe('codex');
-    expect(tag?.getAttribute('title')).toBe('Profile: codex · codex');
-    expect(tag?.className).toBe('builder-profile');
+  it('shows its program\'s icon after the id, never the profile\'s name; the profile and harness are in its title (#2229)', () => {
+    renderBuilder({ builder: makeBuilder({ profile: 'codex-high', harness: 'codex', launchUnreadable: null }) });
+    const tag = screen.getByRole('img', { name: 'Codex (profile codex-high · codex)' });
+    expect(tag.closest('.builder-col-id')).not.toBeNull();
+    expect(tag.textContent).toBe('');
+    expect(tag.getAttribute('title')).toBe('Codex (profile codex-high · codex)');
+    expect(tag.className).toBe('builder-profile launch-icon launch-icon--codex');
+    expect(tag.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(document.querySelector('.builder-col-id')?.getAttribute('title')).toBe('Profile: codex-high · codex');
+    expect(document.querySelector('.builder-col-id')?.textContent).toBe('#823 ');
   });
 
-  it('tags neither a builder on the default nor an unrecorded one: the cell\'s title says it (#2226)', () => {
-    for (const [launch, title] of [
-      [{ profile: 'default', harness: null }, 'Profile: default · (none named)'],
-      [{ profile: null, harness: null, launchUnreadable: null }, 'Profile: unrecorded'],
+  it('gives each program its own icon', () => {
+    for (const [harness, icon, name] of [
+      ['claude', 'claude-code', 'Claude Code'],
+      ['codex', 'codex', 'Codex'],
+      ['agy', 'gemini', 'Gemini'],
+      ['opencode', 'other', 'opencode'],
     ] as const) {
-      renderBuilder({ builder: makeBuilder(launch) });
-      expect(document.querySelector('.builder-profile')).toBeNull();
-      const cell = document.querySelector('.builder-col-id');
-      expect(cell?.textContent).toBe('#823');
-      expect(cell?.getAttribute('title')).toBe(title);
+      renderBuilder({ builder: makeBuilder({ profile: 'mine', harness, launchUnreadable: null }) });
+      const tag = screen.getByRole('img', { name: `${name} (profile mine · ${harness})` });
+      expect(tag.classList.contains(`launch-icon--${icon}`)).toBe(true);
       cleanup();
     }
   });
 
-  it('marks a one-off, and a builder whose record could not be read', () => {
+  it('tags no unrecorded builder: the cell\'s title says it', () => {
+    renderBuilder({ builder: makeBuilder({ profile: null, harness: null, launchUnreadable: null }) });
+    expect(document.querySelector('.builder-profile')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    const cell = document.querySelector('.builder-col-id');
+    expect(cell?.textContent).toBe('#823');
+    expect(cell?.getAttribute('title')).toBe('Profile: unrecorded');
+  });
+
+  it('marks a builder on the default with its program, like any profile (the owner\'s ruling, #2229)', () => {
+    renderBuilder({ builder: makeBuilder({ profile: 'default', harness: 'claude' }) });
+    expect(screen.getByRole('img', { name: 'Claude Code (profile default · claude)' }).className)
+      .toBe('builder-profile launch-icon launch-icon--claude-code');
+    expect(document.querySelector('.builder-col-id')?.getAttribute('title')).toBe('Profile: default · claude');
+    cleanup();
+
+    // A default whose command names no harness: which program it runs is not known.
+    renderBuilder({ builder: makeBuilder({ profile: 'default', harness: null }) });
+    expect(screen.getByRole('img', { name: 'Unnamed program (profile default · (none named))' }).className)
+      .toBe('builder-profile launch-icon launch-icon--other');
+  });
+
+  it('marks a one-off with its program, and a builder whose record could not be read with a warning', () => {
     renderBuilder({ builder: makeBuilder({ profile: 'one-off', harness: 'agy', launchUnreadable: null }) });
-    expect(document.querySelector('.builder-profile')?.textContent).toBe('one-off');
+    expect(screen.getByRole('img', { name: 'Gemini (profile one-off · agy)' }).className)
+      .toBe('builder-profile launch-icon launch-icon--gemini');
     cleanup();
 
     renderBuilder({ builder: makeBuilder({ profile: null, harness: null, launchUnreadable: '/w/.builder-launch.json: not JSON' }) });
-    const unreadable = document.querySelector('.builder-profile');
-    expect(unreadable?.textContent).toBe('unreadable');
-    expect(unreadable?.className).toBe('builder-profile builder-profile--unreadable');
-    expect(unreadable?.getAttribute('title')).toBe('Profile: launch record unreadable: /w/.builder-launch.json: not JSON');
+    const unreadable = screen.getByRole('img', { name: 'launch record unreadable: /w/.builder-launch.json: not JSON' });
+    expect(unreadable.className).toBe('builder-profile launch-icon launch-icon--unreadable');
+    expect(unreadable.getAttribute('title')).toBe('launch record unreadable: /w/.builder-launch.json: not JSON');
   });
 
-  it('keeps the attribution at N>1, before the profile', () => {
+  it('keeps the attribution at N>1, before the icon', () => {
     renderBuilder({
       builder: makeBuilder({ spawnedByArchitect: 'web', profile: 'codex', harness: 'codex' }),
       architectCount: 2,
     });
-    const cell = document.querySelector('.builder-col-id');
-    expect(cell?.textContent).toBe('#823 · web codex');
+    const cell = document.querySelector('.builder-col-id')!;
+    expect(cell.textContent).toBe('#823 · web ');
+    expect(cell.lastElementChild?.getAttribute('aria-label')).toBe('Codex (profile codex · codex)');
   });
 
   it('renders nothing new for a builder served by an older Tower', () => {
