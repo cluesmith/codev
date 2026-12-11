@@ -11,10 +11,10 @@
 
 import type { ArchitectState, OverviewBuilder } from '@cluesmith/codev-types';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
-import { PANEL_OPEN_SCREEN } from '@cluesmith/codev-sdk/hold-verdict';
+import { NO_INPUT_BOX_SCREEN } from '@cluesmith/codev-sdk/hold-verdict';
 import { serveAgentState } from './agent-state/serve.js';
 import { peekRecognisedScreen, withRecognisedScreen, type ServedScreen } from './recognised-screen.js';
-import { panelOpenFor } from './mailbox-wiring.js';
+import { noInputBoxFor } from './mailbox-wiring.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { isSessionPersistent } from './tower-terminals.js';
 import type { WorkspaceTerminals } from './tower-types.js';
@@ -84,7 +84,7 @@ export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup
 
 /**
  * The screen an agent is served as waiting at: a screen only a person answers (Issue #2146), else
- * (Issue #2214) a panel or dialog open in its app while its mail is held for it (`panelOpenFor`).
+ * (Issue #2214) one Tower has found no input box on for a while, holding its mail (`noInputBoxFor`).
  */
 function servedScreen(
   session: PtySession,
@@ -93,7 +93,7 @@ function servedScreen(
   kind: 'architect' | 'builder',
 ): ServedScreen | null {
   return peekRecognisedScreen(session, { kind, scope: workspace })
-    ?? (panelOpenFor(workspace, agent, session) ? PANEL_OPEN_SCREEN : null);
+    ?? (noInputBoxFor(workspace, agent, session) ? NO_INPUT_BOX_SCREEN : null);
 }
 
 /** What `applyLiveAgentFacts` found beside the facts it wrote onto the builders. */

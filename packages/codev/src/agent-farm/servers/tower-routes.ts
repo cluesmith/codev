@@ -137,7 +137,7 @@ import {
 } from '../utils/message-format.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeMessageToSession, writeEscapeToSession, writeStrategyForApp } from './message-write.js';
-import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, panelOpenFor, withHeldFacts } from './mailbox-wiring.js';
+import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, noInputBoxFor, withHeldFacts } from './mailbox-wiring.js';
 import { keysRefusedMessage, lockedScreen, submitUnlessRecognisedScreen } from './recognised-screen.js';
 import { warnIfMailWillBeHeld } from './agent-profile.js';
 import { agentKey, deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
@@ -157,7 +157,7 @@ import {
   type MailScope,
 } from '../db/mailbox.js';
 import type { DbMailbox, MailboxReason } from '../db/types.js';
-import { formatVerdict, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
+import { formatVerdict, isUnverifiedScreen, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 // Spec 1273 per-terminal submission lock. Originally the anti-fusion lock for the two
 // explicit human-bypass paths (escape + interrupt); since Issue #1365 the gated mailbox
 // delivery path takes it too, so it now serializes the whole write edge of a terminal.
@@ -3499,8 +3499,8 @@ async function handleSend(
     mailboxId: row.id,
     bodyLength,
     ...recipientNoteFor(result.workspacePath),
-    // Issue #2214: a panel or dialog open in the recipient's app, beside the verdict it explains.
-    ...(stored ? panelOpenOf(stored) : {}),
+    // Issue #2214: no input box on the recipient's screen for a while, beside the verdict that says so.
+    ...(stored ? noInputBoxOf(stored) : {}),
   });
 }
 
@@ -3561,16 +3561,16 @@ export function handleInboxList(res: http.ServerResponse, url: URL, workspaceOve
       ? normalizeWorkspacePath(rawWorkspace)
       : (scoped ? '' : undefined);
   const rows = listHeldMailbox(getGlobalDb(), workspace);
-  // Issue #2214: whether each recipient's app has a panel or dialog open, read once per agent.
-  const panels = new Map<string, boolean>();
-  const panelOpenOnce = (scope: MailScope, toAgent: string): boolean => {
+  // Issue #2214: whether each recipient's screen has shown no input box for a while, read once per agent.
+  const screens = new Map<string, boolean>();
+  const noInputBoxOnce = (scope: MailScope, toAgent: string): boolean => {
     const key = agentKey(scope, toAgent);
-    let open = panels.get(key);
-    if (open === undefined) {
-      open = panelOpenFor(scope, toAgent);
-      panels.set(key, open);
+    let missing = screens.get(key);
+    if (missing === undefined) {
+      missing = noInputBoxFor(scope, toAgent);
+      screens.set(key, missing);
     }
-    return open;
+    return missing;
   };
   // Annotated, not inferred: `HeldMessage` is the shared contract this route owes its
   // clients, so a projection that drifts from it (a dropped field, or a `body` slipping in)
@@ -3593,20 +3593,20 @@ export function handleInboxList(res: http.ServerResponse, url: URL, workspaceOve
     notBefore: r.not_before,
     // Spec 1967: mail from another Tower names its sender as its header does.
     ...remoteSenderOf(r),
-    ...panelOpenOf(r, panelOpenOnce),
+    ...noInputBoxOf(r, noInputBoxOnce),
   }));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(projected));
 }
 
 /**
- * Issue #2214: `{ panelOpen: true }` for a held row whose `busy:no-composer-marker` is explained by
- * a panel or dialog open in its recipient's app (`panelOpenFor`), else nothing: added only beside
- * the verdict it explains, and never for a row that has left `held`.
+ * Issue #2214: `{ noInputBox: true }` for a held row whose recipient's screen has shown no input box
+ * for a while (`noInputBoxFor`), else nothing: added only beside a verdict that says so
+ * (`no-composer-marker`, `no-region-end`), and never for a row that has left `held`.
  */
-function panelOpenOf(row: DbMailbox, panelOpen: (scope: MailScope, toAgent: string) => boolean = panelOpenFor): { panelOpen?: true } {
-  if (row.status !== 'held' || reportedMailboxReason(row) !== 'busy' || reportedMailboxDetail(row) !== 'no-composer-marker') return {};
-  return panelOpen(row.workspace_path, row.to_agent) ? { panelOpen: true } : {};
+function noInputBoxOf(row: DbMailbox, noInputBox: (scope: MailScope, toAgent: string) => boolean = noInputBoxFor): { noInputBox?: true } {
+  if (row.status !== 'held' || reportedMailboxReason(row) !== 'busy' || !isUnverifiedScreen(reportedMailboxDetail(row))) return {};
+  return noInputBox(row.workspace_path, row.to_agent) ? { noInputBox: true } : {};
 }
 
 /**
@@ -3835,7 +3835,7 @@ function handleInboxShow(
     // Spec 1967: for mail from another Tower, its sender's full address and its owner, and when a human released it.
     ...remoteSenderOf(row),
     releasedAt: row.released_at,
-    ...panelOpenOf(row),
+    ...noInputBoxOf(row),
   });
 }
 

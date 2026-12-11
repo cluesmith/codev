@@ -1512,10 +1512,10 @@ export class MailboxDrainer {
   private readonly ownerNoticeMs: number;
   private readonly notCleanStreak = new Map<string, number>();
   /**
-   * Each agent's unbroken run of passes the gate could not verify ({@link isClassifierStuck}), and
-   * how many of the latest found no input row (Issue #2214; see {@link heldPastLivenessThreshold}).
+   * Each agent's unbroken run of passes the gate could not verify ({@link isClassifierStuck};
+   * Issue #2214, see {@link heldPastLivenessThreshold}).
    */
-  private readonly unverifiedRuns = new Map<string, { passes: number; noInputRow: number }>();
+  private readonly unverifiedRuns = new Map<string, number>();
   // Spec 1313 round 3 (change 3): agents for which an owner starvation notice has already been
   // raised this Tower lifetime — so the notice fires ONCE per episode, not once per tick. An
   // entry is cleared when the agent's eligible held set drains (its starvation is over), which
@@ -1613,13 +1613,13 @@ export class MailboxDrainer {
   }
 
   /**
-   * Has this agent's mail been held `busy:no-composer-marker` for the liveness threshold, on
-   * consecutive passes (Issue #2214)? Short of it, a screen without an input row is an app caught
-   * mid-redraw. Other holds do not count towards it: a person's draft held for ten passes says
-   * nothing about the one torn frame after it.
+   * Has the gate failed to verify this agent's screen for the liveness threshold of consecutive
+   * passes (Issue #2214)? Short of it, a screen without an input box is an app caught mid-redraw.
+   * Other holds do not count towards it: a person's draft held for ten passes says nothing about
+   * the one torn frame after it.
    */
   heldPastLivenessThreshold(scope: MailScope, toAgent: string): boolean {
-    return (this.unverifiedRuns.get(agentKey(scope, toAgent))?.noInputRow ?? 0) >= LIVENESS_STREAK_THRESHOLD;
+    return (this.unverifiedRuns.get(agentKey(scope, toAgent)) ?? 0) >= LIVENESS_STREAK_THRESHOLD;
   }
 
   /** Agents with a pending input re-drain timer (Issue #1473; test/observability). */
@@ -1933,8 +1933,7 @@ export class MailboxDrainer {
     // Scoped to those on purpose: a `busy`/`user-text` streak is a human legitimately at the
     // line (Constraint 1 — must not false-alarm), and `no-live-pty` is no session at all.
     // Only passes of those classes count (Issue #2214): a message already held on a draft when the
-    // screen became unreadable is reported once that has lasted. A run of passes with no input row
-    // reports at its own crossing too, the point from which the app may be read as showing a panel.
+    // screen became unreadable is reported once that has lasted.
     // Reported once at the crossing (not per tick); the threshold filters transient boot/
     // relaunch screens. The pure module only reports the crossing — the live binding
     // ({@link DeliveryPorts.onLiveness}) applies the spec's "with recent output" gate and
@@ -1943,17 +1942,11 @@ export class MailboxDrainer {
       this.unverifiedRuns.delete(key);
       return;
     }
-    const prior = this.unverifiedRuns.get(key) ?? { passes: 0, noInputRow: 0 };
-    const run = {
-      passes: prior.passes + 1,
-      noInputRow: outcome.detail === 'no-composer-marker' ? prior.noInputRow + 1 : 0,
-    };
+    const run = (this.unverifiedRuns.get(key) ?? 0) + 1;
     this.unverifiedRuns.set(key, run);
-    if (run.passes === LIVENESS_STREAK_THRESHOLD || run.noInputRow === LIVENESS_STREAK_THRESHOLD) {
+    if (run === LIVENESS_STREAK_THRESHOLD) {
       const { scope, toAgent } = splitAgentKey(key);
-      this.ports?.onLiveness({
-        workspacePath: scope, toAgent, streak: LIVENESS_STREAK_THRESHOLD, reason: outcome.reason, detail: outcome.detail,
-      });
+      this.ports?.onLiveness({ workspacePath: scope, toAgent, streak: run, reason: outcome.reason, detail: outcome.detail });
     }
   }
 

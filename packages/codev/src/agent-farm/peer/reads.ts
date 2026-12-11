@@ -54,7 +54,7 @@ import {
   type PeerReadStringKind,
   type ServedAgentState,
 } from '@cluesmith/codev-types';
-import { isRecognisedScreen, PANEL_OPEN_SCREEN } from '@cluesmith/codev-sdk/hold-verdict';
+import { isRecognisedScreen, NO_INPUT_BOX_SCREEN } from '@cluesmith/codev-sdk/hold-verdict';
 import { isSameWorkspace } from '../utils/workspace-address.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { holdsExcludedCodePoint, readPageJson, withoutExcludedCodePoints } from './contract.js';
@@ -279,13 +279,13 @@ function agentStateOf(state: ServedAgentState | null): PeerAgentState | null {
 /**
  * What a `needs-input` agent waits on, by identifiers only (Issue #2191). The kind is one of a
  * fixed set. A dialog's screen id is carried only when it is one of the screens Tower recognises, or
- * (Issue #2214) the id of a panel open in the app.
+ * (Issue #2214) the id of one Tower has found no input box on.
  * The served `summary` and `tool`, which quote a command, a path or a screen's words, are never
  * read here, so no text of the agent's screen can reach another Tower.
  */
 function needsInputOf(detail: NonNullable<ServedAgentState['needsInput']>): PeerNeedsInput {
   const screen = detail.screen ?? null;
-  const known = screen !== null && (isRecognisedScreen(screen) || screen === PANEL_OPEN_SCREEN);
+  const known = screen !== null && (isRecognisedScreen(screen) || screen === NO_INPUT_BOX_SCREEN);
   return { kind: detail.kind, screen: detail.kind === 'dialog' && known ? screen : null };
 }
 

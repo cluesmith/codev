@@ -1784,11 +1784,11 @@ export interface HeldAgentReason {
    */
   agentKind?: 'architect' | 'builder' | 'machine-manager' | null;
   /**
-   * Issue #2214: true when the hold has lasted the liveness threshold and the recipient's screen
-   * shows its app with no input row: a panel or dialog is open in the app (the sdk's
-   * `PANEL_OPEN_WORDS`). Read live per request; absent otherwise, and from an older Tower.
+   * Issue #2214: true when Tower has found no input box on the recipient's screen for the liveness
+   * threshold, and finds none now (the sdk's `NO_INPUT_BOX_WORDS`). Read live per request; absent
+   * otherwise, and from an older Tower.
    */
-  panelOpen?: true;
+  noInputBox?: true;
 }
 
 /**
@@ -1863,11 +1863,11 @@ export interface HeldMessage {
   /** Spec 1967: for mail from another Tower, the sending Tower's owner, when its statement named one. */
   remoteOwnerEmail?: string | null;
   /**
-   * Issue #2214: true when the recipient's mail is held because a panel or dialog is open in its
-   * app (as `HeldAgentReason.panelOpen`); `detail` still reads `no-composer-marker`. Absent
-   * otherwise, and from an older Tower.
+   * Issue #2214: true when Tower has found no input box on the recipient's screen for a while (as
+   * `HeldAgentReason.noInputBox`); `detail` still reads `no-composer-marker` or `no-region-end`.
+   * Absent otherwise, and from an older Tower.
    */
-  panelOpen?: true;
+  noInputBox?: true;
 }
 
 /** Body of `POST /api/inbox/:id/release` (Spec 1967): refused unless `humanApproved` is `true`. */

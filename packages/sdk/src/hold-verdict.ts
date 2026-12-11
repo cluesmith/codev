@@ -249,27 +249,28 @@ export function isUnverifiedScreen(detail: string | null | undefined): boolean {
 export const REDRAW_REMEDY = "open the agent's terminal once (in the Tower dashboard or VS Code) so it redraws its screen";
 
 /**
- * Issue #2214: an app can show a panel in place of its input row (a task list, a model picker, a
- * help or quota overlay), and while one is open there is nothing to deliver into, so the gate
- * holds `busy:no-composer-marker`. Once the hold has lasted the liveness threshold and the screen
- * shows the app's own drawing with no input row, every surface says so in these words, beside
- * that reason. Tower recognises no panel by name and sends it no key: Esc closes one, and only a
- * person presses it.
+ * Issue #2214: a hold on a screen the gate could not verify ({@link isUnverifiedScreen}) that has
+ * lasted the liveness threshold, worded once for every surface that shows it, beside its reason.
+ *
+ * Tower knows one thing about such a screen: it found no input box on it. It cannot tell an open
+ * panel or picker (which has none) from an app whose look has changed, or one that exited to a
+ * shell, so the words claim only that, and send a person to look. Tower sends the app no key.
  */
-export const PANEL_OPEN_WORDS =
-  "a panel or dialog is open in the app; press Esc in its terminal to close it (a person's key: Tower sends none); " +
-  'delivery resumes by itself';
+export const NO_INPUT_BOX_WORDS =
+  'Tower has found no input box in its terminal for a while. Look at that terminal: if a panel or dialog is open ' +
+  "in the app, Esc usually closes it (a person's key: Tower sends none) and delivery resumes by itself; if the app " +
+  `shows its normal input box, Tower is not reading it, most likely because its look has changed: ${REDRAW_REMEDY}`;
 
 /**
- * Issue #2214: the screen id a served `needs-input` carries for an agent held because a panel is
- * open in its app, as a recognised screen's id is carried, so a reader on another Tower words it
- * too ({@link panelOpenScreenWords}). Not a recognised screen: Tower refuses no key for it.
+ * Issue #2214: the screen id a served `needs-input` carries for an agent held this way, as a
+ * recognised screen's id is carried, so a reader on another Tower words it too
+ * ({@link noInputBoxScreenWords}). Not a recognised screen: Tower refuses no key for it.
  */
-export const PANEL_OPEN_SCREEN = 'panel-open';
+export const NO_INPUT_BOX_SCREEN = 'no-input-box';
 
-/** {@link PANEL_OPEN_WORDS} for {@link PANEL_OPEN_SCREEN}, else null. */
-export function panelOpenScreenWords(screen: string | null | undefined): string | null {
-  return screen === PANEL_OPEN_SCREEN ? PANEL_OPEN_WORDS : null;
+/** {@link NO_INPUT_BOX_WORDS} for {@link NO_INPUT_BOX_SCREEN}, else null. */
+export function noInputBoxScreenWords(screen: string | null | undefined): string | null {
+  return screen === NO_INPUT_BOX_SCREEN ? NO_INPUT_BOX_WORDS : null;
 }
 
 /**

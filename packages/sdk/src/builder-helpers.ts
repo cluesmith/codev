@@ -1,5 +1,5 @@
 import type { ArchitectState, NeedsInputDetail, OverviewBuilder, OverviewData, PeerNeedsInput, ServedAgentState } from '@cluesmith/codev-types';
-import { panelOpenScreenWords, recognisedScreenWords } from './hold-verdict.js';
+import { noInputBoxScreenWords, recognisedScreenWords } from './hold-verdict.js';
 
 /**
  * Threshold (ms) for treating a builder as "idle, likely waiting on input".
@@ -147,7 +147,7 @@ export const NEEDS_A_PERSON = 'needs a person';
 export function describePeerNeedsInput(needsInput: PeerNeedsInput | undefined): string {
   if (needsInput === undefined) return NEEDS_A_PERSON;
   if (needsInput.kind === 'dialog') {
-    return recognisedScreenWords(needsInput.screen) ?? panelOpenScreenWords(needsInput.screen) ?? NEEDS_A_PERSON;
+    return recognisedScreenWords(needsInput.screen) ?? noInputBoxScreenWords(needsInput.screen) ?? NEEDS_A_PERSON;
   }
   return describeNeedsInput({ kind: needsInput.kind });
 }

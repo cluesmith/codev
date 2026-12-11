@@ -14,11 +14,11 @@
 import type { ServedAgentState } from '@cluesmith/codev-types';
 import {
   isRecognisedScreen,
-  panelOpenScreenWords,
+  noInputBoxScreenWords,
   recognisedScreenKeys,
   recognisedScreenWords,
   type RecognisedScreenDetail,
-  type PANEL_OPEN_SCREEN,
+  type NO_INPUT_BOX_SCREEN,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import type { PtySession } from '../../terminal/pty-session.js';
 import type { ScreenView } from '../../terminal/session-screen.js';
@@ -113,12 +113,11 @@ export async function submitUnlessRecognisedScreen(
 }
 
 /**
- * A screen an agent is served as waiting at: one only a person answers, or (Issue #2214) a panel or
- * dialog open in its app while its mail is held for it, which a person closes. Both are served as a
- * `dialog`, so for a builder at a porch gate both come before the gate where one state is shown
+ * A screen an agent is served as waiting at: one only a person answers, or (Issue #2214) one Tower
+ * has found no input box on for a while, which a person looks at. Both are served as a `dialog`, so for a builder at a porch gate both come before the gate where one state is shown
  * (Issue #2146): the gate's answer reaches the builder as a message, and no message does until then.
  */
-export type ServedScreen = RecognisedScreenDetail | typeof PANEL_OPEN_SCREEN;
+export type ServedScreen = RecognisedScreenDetail | typeof NO_INPUT_BOX_SCREEN;
 
 /**
  * The served state of an agent whose screen shows `detail`: `needs-input`, with the screen's words
@@ -141,7 +140,7 @@ export function withRecognisedScreen(
     activityAt: served?.activityAt ?? null,
     backgroundWork: served?.backgroundWork ?? false,
     // Issue #2191: `screen` is the id a read from another Tower carries in place of the words.
-    needsInput: { kind: 'dialog', summary: recognisedScreenWords(detail) ?? panelOpenScreenWords(detail) ?? undefined, screen: detail },
+    needsInput: { kind: 'dialog', summary: recognisedScreenWords(detail) ?? noInputBoxScreenWords(detail) ?? undefined, screen: detail },
   };
 }
 

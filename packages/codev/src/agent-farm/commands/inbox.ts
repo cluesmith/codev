@@ -30,7 +30,7 @@ import { getConfig } from '../utils/config.js';
 import { MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { olderTowerError } from '../utils/older-tower.js';
 import { HUMAN_APPROVAL_FLAG } from '../peer/switch.js';
-import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, PANEL_OPEN_WORDS, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { dialogOfDetail, dialogWords, firstRunWords, formatVerdict, NO_LIVE_PTY_WAIT, NO_INPUT_BOX_WORDS, recognisedScreenKeys, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import { lastPathSegment } from '../../lib/host-paths.js';
 import { readMachineManagerFlag, RETIRED_MACHINE_MANAGER_ENV_MESSAGE } from '../utils/machine-manager-identity.js';
 
@@ -62,8 +62,8 @@ interface InboxRow {
   /** Spec 1967: for mail from another Tower, its sender as its header names it; absent from an older Tower. */
   remoteSender?: string | null;
   remoteOwnerEmail?: string | null;
-  /** Issue #2214: a panel or dialog is open in the recipient's app; absent otherwise, and from an older Tower. */
-  panelOpen?: true;
+  /** Issue #2214: Tower has found no input box on the recipient's screen for a while; absent otherwise, and from an older Tower. */
+  noInputBox?: true;
 }
 
 interface InboxListOptions {
@@ -112,8 +112,8 @@ interface InboxMessage {
   remoteSender?: string | null;
   remoteOwnerEmail?: string | null;
   releasedAt?: number | null;
-  /** Issue #2214: a panel or dialog is open in the recipient's app; absent otherwise, and from an older Tower. */
-  panelOpen?: true;
+  /** Issue #2214: Tower has found no input box on the recipient's screen for a while; absent otherwise, and from an older Tower. */
+  noInputBox?: true;
 }
 
 /** `GET /api/inbox/:id` for a message for another Tower (Spec 1967), in any state. */
@@ -253,9 +253,9 @@ function renderWaitingForLocalAgent(rows: readonly InboxRow[], now: number): voi
       widths,
     );
   });
-  // Issue #2214: once per agent whose app has a panel or dialog open, what holds it and what clears it.
-  const panelAgents = [...new Set(rows.filter((row) => row.panelOpen === true).map((row) => row.toAgent))];
-  for (const agent of panelAgents) logger.info(`${agent}: ${PANEL_OPEN_WORDS}.`);
+  // Issue #2214: once per agent whose screen has shown no input box for a while, what holds its mail and what to do.
+  const noInputBoxAgents = [...new Set(rows.filter((row) => row.noInputBox === true).map((row) => row.toAgent))];
+  for (const agent of noInputBoxAgents) logger.info(`${agent}: ${NO_INPUT_BOX_WORDS}.`);
 }
 
 /** Group 2: mail from another Tower held for a human's release, with the two commands that end the hold. */
@@ -410,8 +410,8 @@ export async function inboxShow(id: string, options: InboxShowOptions = {}): Pro
   if (row.reason === 'no-live-pty' && row.status === 'held') logger.kv('Waits', NO_LIVE_PTY_WAIT);
   // Issue #1482: spelled out rather than shown as the list's `reason:detail` sub-code, because
   // this is the view an operator opens when the sub-code is the thing they do not understand.
-  // Issue #2214: a panel or dialog open in the app explains this `no-composer-marker`.
-  if (row.detail) logger.kv('Detail', `${row.detail} — ${row.panelOpen === true ? PANEL_OPEN_WORDS : describeDetail(row.detail)}`);
+  // Issue #2214: the same words here once the gate has found no input box for a while.
+  if (row.detail) logger.kv('Detail', `${row.detail} — ${row.noInputBox === true ? NO_INPUT_BOX_WORDS : describeDetail(row.detail)}`);
   logger.kv('From → To', `${from} → ${row.toAgent}`);
   if (row.remoteOwnerEmail) logger.kv('Owner', row.remoteOwnerEmail);
   logger.kv('Workspace', row.workspacePath ?? MACHINE_SCOPE_LABEL);
