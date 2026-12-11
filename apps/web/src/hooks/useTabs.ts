@@ -73,7 +73,8 @@ function buildArchitectTabs(state: DashboardState | null): Tab[] {
       terminalId: a.terminalId,
       persistent: a.persistent,
       architectName: name,
-      launch: launchLabel(a),
+      // Not `a.harness`: on this route that is the harness Tower sees running (Spec 2136).
+      launch: launchLabel({ ...a, harness: a.launchHarness }),
       harness: a.harness,
     };
   });

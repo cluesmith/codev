@@ -49,12 +49,13 @@ export interface SessionIdentity {
  * Which agent a session serves, for the record and config tiers of profile resolution: the kind
  * decides which `shell.*Harness` setting names its harness, the scope which config holds it. A
  * `null` kind (a plain shell) has no such setting. `name` is the agent's name in its scope, by
- * which an architect's launch record is read (Spec 2178).
+ * which an architect's launch record is read (Spec 2178): required, so that no reader of an agent's
+ * screen can leave it out and judge the agent by config instead; null for one with no record.
  */
 export interface SessionAgent {
   kind: ConfiguredAgentKind | null;
   scope: MailScope;
-  name?: string;
+  name: string | null;
 }
 
 /**

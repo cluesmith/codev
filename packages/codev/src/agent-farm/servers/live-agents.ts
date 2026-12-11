@@ -98,7 +98,7 @@ function servedScreen(
   agent: string,
   kind: 'architect' | 'builder',
 ): ServedScreen | null {
-  return peekRecognisedScreen(session, { kind, scope: workspace })
+  return peekRecognisedScreen(session, { kind, scope: workspace, name: agent })
     ?? (noInputBoxFor(workspace, agent, session) ? NO_INPUT_BOX_SCREEN : null);
 }
 

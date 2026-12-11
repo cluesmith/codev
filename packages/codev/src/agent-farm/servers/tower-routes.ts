@@ -1667,7 +1667,7 @@ async function handleTerminalCreate(
     // Issue #2083: a builder whose mail will be held `no-profile` is told so once, at its start:
     // in Tower's log, and in this answer for `afx spawn` to show the person who started it.
     const mailNotice = workspacePath && termType === 'builder' && roleId
-      ? warnIfMailWillBeHeld(ctx.log, manager.getSession(info.id), { kind: 'builder', scope: normalizeWorkspacePath(workspacePath) }, `builder ${roleId}`)
+      ? warnIfMailWillBeHeld(ctx.log, manager.getSession(info.id), { kind: 'builder', scope: normalizeWorkspacePath(workspacePath), name: roleId }, `builder ${roleId}`)
       : null;
     res.writeHead(201, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ...info, wsPath: `/ws/terminal/${info.id}`, persistent, ...(mailNotice ? { mailNotice } : {}) }));
@@ -2895,7 +2895,7 @@ function handleDelayedSend(
             if (!live || !live.writable) return 0;
             // Issue #2146: unattended, so never into a screen only a person answers, where a ^C
             // would answer it for them, nor into one it cannot read; the body still waits for the gate.
-            const screen = lockedScreen(live, { kind: agentKindOf(workspacePath, toAgent), scope: workspacePath });
+            const screen = lockedScreen(live, { kind: agentKindOf(workspacePath, toAgent), scope: workspacePath, name: toAgent });
             if (screen !== 'clear') {
               atScreen = screen;
               return 0;
@@ -3270,7 +3270,7 @@ async function handleSend(
   // when the screen, read inside that same lock, is clear (`submitUnlessRecognisedScreen`): a
   // dialog drawn while they waited stops them too, and a screen that never stays still enough to
   // read is refused rather than taken for clear.
-  const screenAgent = { kind: agentKindOf(result.workspacePath, toAgent), scope: result.workspacePath };
+  const screenAgent = { kind: agentKindOf(result.workspacePath, toAgent), scope: result.workspacePath, name: toAgent };
   const submitKeys = async (
     write: () => number,
     label: string,
@@ -4571,7 +4571,10 @@ async function handleWorkspaceState(
   // setting off "Turn on", only on Claude Code tabs. Served whether the setting is on or off (the
   // architect's ruling of 2026-12-09, 12:21 UTC, over plan point 3); remembered per terminal, so a
   // poll costs a lookup, not a read.
+  // Spec 2178 (R7): what its launch record names, which `liveArchitects` gives as `harness`, is
+  // served here as `launchHarness`.
   for (const architect of state.architects) {
+    architect.launchHarness = architect.harness;
     if (architect.terminalId !== undefined) architect.harness = harnessOfTerminal(workspacePath, architect.terminalId, ctx.log);
   }
   for (const builder of state.builders) {

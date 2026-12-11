@@ -273,7 +273,7 @@ export function noInputBoxFor(scope: MailScope, toAgent: string, session?: Deliv
   const live = session === undefined ? resolveLiveSessionForAgent(scope, toAgent) : session;
   const view = (live as PtySession | null)?.gateScreen?.peek();
   if (!live || !view) return false;
-  const profile = resolveProfileForSession(live, { kind: agentKindOf(scope, toAgent), scope });
+  const profile = resolveProfileForSession(live, { kind: agentKindOf(scope, toAgent), scope, name: toAgent });
   return profile !== null && isUnverifiedScreen(classifyBuffer(view.term, view.cols, view.rows, profile).detail);
 }
 
@@ -759,7 +759,7 @@ function screenPeers(): ScreenPeer[] {
       workspacePath: owner?.workspacePath ?? null,
       agent: owner?.agent ?? null,
       session,
-      ...(owner ? { sessionAgent: { kind: agentKindOf(owner.workspacePath, owner.agent), scope: owner.workspacePath } } : {}),
+      ...(owner ? { sessionAgent: { kind: agentKindOf(owner.workspacePath, owner.agent), scope: owner.workspacePath, name: owner.agent } } : {}),
     });
   }
   return peers;

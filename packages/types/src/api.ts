@@ -72,8 +72,16 @@ export interface ArchitectState extends AgentLaunchFields {
    * `agy`; `null` when it identifies none or cannot identify it now), by the mailbox's own
    * identification. Served whether the conversation view's setting is on or off (R2.4: with it off,
    * "Turn on" is offered only on Claude Code tabs).
+   *
+   * That is `/api/state`'s. On the overview's architects it is `AgentLaunchFields.harness`, the one
+   * the launch record names (Spec 2178, R7).
    */
   harness?: string | null;
+  /**
+   * Spec 2178 (R7): the harness the launch record names, on `/api/state` only, where `harness` is the
+   * identified one. The two differ for a custom harness, which Tower cannot identify.
+   */
+  launchHarness?: string | null;
 }
 
 export interface Builder {

@@ -80,7 +80,8 @@ afterEach(() => {
   mockUseBuilderStatus.mockReset();
 });
 
-type Launch = { profile?: string | null; harness?: string | null; launchUnreadable?: string | null };
+/** As `/api/state` serves it: `launchHarness` is the recorded harness, `harness` the one Tower sees running. */
+type Launch = { profile?: string | null; launchHarness?: string | null; harness?: string | null; launchUnreadable?: string | null };
 
 function archEntry(name: string, terminalId: string, launch: Launch = {}) {
   return { name, port: 0, pid: 1, terminalId, persistent: false, ...launch };
@@ -96,15 +97,26 @@ function showArchitects(architects: ReturnType<typeof archEntry>[]) {
 
 describe('App: architect profiles (Spec 2178 R7)', () => {
   it('N=1: shows the profile in the terminal toolbar, with both values in its title', () => {
-    showArchitects([archEntry('main', 'term-main', { profile: 'agy', harness: 'agy', launchUnreadable: null })]);
+    showArchitects([archEntry('main', 'term-main', { profile: 'agy', launchHarness: 'agy', harness: 'agy', launchUnreadable: null })]);
     expect(screen.queryByLabelText('Architect tabs')).toBeNull();
     const label = document.querySelector('[data-testid="split-left"] .architect-profile');
     expect(label?.textContent).toBe('agy');
     expect(label?.getAttribute('title')).toBe('Architect profile: agy · agy');
   });
 
+  it('N=1: its title names the recorded harness, not the one Tower sees running (Spec 2136)', () => {
+    // A custom harness, which Tower identifies as none.
+    showArchitects([archEntry('main', 'term-main', { profile: 'bot', launchHarness: 'my-harness', harness: null, launchUnreadable: null })]);
+    expect(document.querySelector('.architect-profile')?.getAttribute('title')).toBe('Architect profile: bot · my-harness');
+  });
+
+  it('N=1: a default naming no harness says so, whatever Tower sees running', () => {
+    showArchitects([archEntry('main', 'term-main', { profile: 'default', launchHarness: null, harness: 'claude', launchUnreadable: null })]);
+    expect(document.querySelector('.architect-profile')?.getAttribute('title')).toBe('Architect profile: default · (none named)');
+  });
+
   it('N=1: an unrecorded architect says so', () => {
-    showArchitects([archEntry('main', 'term-main', { profile: null, harness: null, launchUnreadable: null })]);
+    showArchitects([archEntry('main', 'term-main', { profile: null, launchHarness: null, harness: null, launchUnreadable: null })]);
     const label = document.querySelector('.architect-profile');
     expect(label?.textContent).toBe('unrecorded');
     expect(label?.className).toBe('architect-profile architect-profile--unrecorded');
@@ -117,9 +129,9 @@ describe('App: architect profiles (Spec 2178 R7)', () => {
 
   it('N>1: each tab shows its architect\'s profile, and both values in its title', () => {
     showArchitects([
-      archEntry('main', 'term-main', { profile: 'default', harness: 'claude', launchUnreadable: null }),
-      archEntry('review', 'term-review', { profile: 'agy', harness: 'agy', launchUnreadable: null }),
-      archEntry('old', 'term-old', { profile: null, harness: null, launchUnreadable: 'the architect rows could not be read: locked' }),
+      archEntry('main', 'term-main', { profile: 'default', launchHarness: 'claude', harness: 'claude', launchUnreadable: null }),
+      archEntry('review', 'term-review', { profile: 'agy', launchHarness: 'agy', harness: 'agy', launchUnreadable: null }),
+      archEntry('old', 'term-old', { profile: null, launchHarness: null, harness: null, launchUnreadable: 'the architect rows could not be read: locked' }),
     ]);
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((t) => [t.querySelector('.tab-label')?.textContent, t.querySelector('.tab-profile')?.textContent, t.getAttribute('title')])).toEqual([

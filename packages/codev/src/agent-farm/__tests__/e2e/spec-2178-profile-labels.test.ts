@@ -48,8 +48,9 @@ function screenshotPath(name: string): string {
 
 type Launch = { profile?: string | null; harness?: string | null; launchUnreadable?: string | null };
 
+/** As `/api/state` serves one: the recorded harness is `launchHarness`; `harness` is the one Tower sees running. */
 function architect(name: string, launch: Launch) {
-  return { name, port: 0, pid: 0, terminalId: `term-2178-${name}`, persistent: false, ...launch };
+  return { name, port: 0, pid: 0, terminalId: `term-2178-${name}`, persistent: false, ...launch, launchHarness: launch.harness };
 }
 
 function builder(issueId: string, launch: Launch) {
