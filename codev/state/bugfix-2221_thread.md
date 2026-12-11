@@ -56,3 +56,14 @@
   rows with a live recorded id read it.
 - Changed with the single read: a process on the session's own socket whose start time differs is
   now "unconfirmed" (the evidence conflicts), no longer "reused".
+
+## 2026-12-11 First Windows run: four files failed, all ours
+
+- `tracked-pids.ts` (Windows tests' cleanup) kills orphans whose parent exited before the guard
+  ever read the process table, so the guard refused it in three suites. It proves each pid itself
+  by creation time, so its kill now goes past the guard (`signalIdentified`); the proof also got a
+  lower bound, the start of the test file, so it can no longer reach a process older than that.
+- Three of the new tests read the ending signal off the child. Windows does not report one; they
+  now only wait for the child to end.
+- Second run (cancelled once these were fixed): the ARM probe's own process census timed out at
+  60 s. It runs none of this code and passed in the first run.
