@@ -39,3 +39,20 @@
 - Full unit suite before merging main: 657 files, 15384 tests passed, and no test tripped the
   guard. No stray process left.
 - Merged main at 34fdb6da4 (agent profiles); no conflict.
+
+## 2026-12-11 PR #2222, first review
+
+- codex REQUEST_CHANGES: the guard kept the ids of the test's processes for good, so an id another
+  process had since taken would still count as the test's. Right, and worst on Windows, where a
+  known id was never read again. Fixed: the guard reads the process table for every signal and
+  keeps each process's start time with its id; an id with another start time is dropped. The same
+  time refuses a process "descended" from a parent whose id was reused (Windows keeps naming a dead
+  parent).
+- claude APPROVE, with notes. Taken: the recorded-process tests take start times from the process
+  table, not the clock (a slow spawn would have failed them on Windows); a shellper row's start
+  time is read once, by the lookup that also works on Windows; vitest is resolved, not found by
+  path; the testing guide says the test process itself is foreign. Not taken: one process table
+  shared by all rows of a reconcile. It would be older by the time of the later signals, and only
+  rows with a live recorded id read it.
+- Changed with the single read: a process on the session's own socket whose start time differs is
+  now "unconfirmed" (the evidence conflicts), no longer "reused".
