@@ -37,7 +37,8 @@ import {
   conversationsRoot, knownConversationPaths, selectConversations, type ConversationSelection, type UncarriedReason,
 } from '../lib/workspace-export/conversations.js';
 import {
-  classifyExportRows, MIN_EXPORT_SCHEMA_VERSION, readRawExportRows, readRegisteredWorkspaces, type ExportRowsRead, type RawExportRows,
+  classifyExportRows, launchRecordRefusals, MIN_EXPORT_SCHEMA_VERSION, readRawExportRows, readRegisteredWorkspaces,
+  type ExportRowsRead, type RawExportRows,
 } from '../lib/workspace-export/rows.js';
 import { walkWorkspace, type EnvLink, type WalkEntry, type WalkResult } from '../lib/workspace-export/walk.js';
 import { notSupportedOnWindows } from '../lib/workspace-import/not-on-windows.js';
@@ -550,6 +551,7 @@ export async function workspaceExport(options: WorkspaceExportOptions, deps: Wor
   const refusals = protectedRefusals(workspacePath, homeDir, stateDir);
   const copy = copyRefusal(raw);
   if (copy !== null) refusals.push(copy);
+  refusals.push(...launchRecordRefusals(raw));
   let knownPaths: string[] = [];
   if (refusals.length === 0) {
     const wsLink = symlinkRefusal(workspacePath, 'The workspace');

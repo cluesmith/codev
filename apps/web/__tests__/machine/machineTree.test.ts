@@ -88,6 +88,21 @@ describe('owner fallback (R7)', () => {
     expect(ghost.builders.map((b) => b.id)).toEqual(['aspir-7']);
   });
 
+  it('gives an architect that has yet to start a row saying what it waits for, neither stopped nor running (Spec 2178)', () => {
+    const words = 'held until codex is signed in, on profile codex';
+    const ws = only(tree([workspace('codev', {
+      architects: [architect('main')],
+      architectsNotStarted: [{ name: 'review', words }],
+      builders: [builder('air-1'), builder('aspir-7', { spawnedByArchitect: 'review' })],
+    })]));
+    expect(ws.architects.map((a) => [a.name, a.notStarted])).toEqual([['main', null], ['review', words]]);
+    const review = architectNamed(ws, 'review');
+    expect(review).toMatchObject({ running: false, status: null, hasTerminal: false, tabId: null });
+    expect(review.builders.map((b) => b.id)).toEqual(['aspir-7']);
+    // It is not counted among the workspace's running architects.
+    expect(ws.summary).toBe('1 architect · 2 builders');
+  });
+
   it('orders architect rows main first, then by name, "no architect" last', () => {
     const ws = only(tree([workspace('codev', {
       architects: [architect('review'), architect('main'), architect('ide')],

@@ -8,10 +8,11 @@
  *
  * Export reads a database back to schema v17 (Codev 3.3.0), read-only, so a machine can be left
  * without restarting its Tower first. Checked column by column against the migration history:
- * every column read here exists at v17 and no migration from v17 to v27 changes its meaning,
- * except two that later versions add: `known_workspaces.address_name` (v20; absent means none)
- * and the `workspace_imports` table (v26; absent means the workspace is not a copy). The
- * columns are checked again at runtime, and a missing one stops export, naming it.
+ * every column read here exists at v17 and no migration from v17 to v29 changes its meaning,
+ * except three that later versions add: `known_workspaces.address_name` (v20; absent means none),
+ * the `workspace_imports` table (v26; absent means the workspace is not a copy) and the
+ * architect's launch record columns (v29, Spec 2178; absent means unrecorded). The columns are
+ * checked again at runtime, and a missing one stops export, naming it.
  */
 
 import type Database from 'better-sqlite3';
@@ -23,6 +24,9 @@ import { workspaceCopyOf } from '../../state.js';
 import type { RegisteredWorkspace } from '../../utils/workspace-address.js';
 import { DEFAULT_ARCHITECT_NAME } from '../../utils/architect-name.js';
 import { detectHarnessFromCommand, getBuiltinHarness } from '../../utils/harness.js';
+import {
+  isLaunchRecord, launchColumnsOf, storedLaunchOf, type LaunchRecord, type StoredLaunch,
+} from '../../utils/launch-profiles.js';
 import type { ManifestAgent } from '../workspace-archive/manifest.js';
 import { worktreeInsideWorkspace } from '../workspace-import/containment.js';
 
@@ -35,6 +39,8 @@ export interface ExportSchema {
   addressName: boolean;
   /** The `workspace_imports` table (v26). */
   workspaceImports: boolean;
+  /** The architect's launch record columns, `profile`, `harness` and `command` (v29, Spec 2178). */
+  launchRecords: boolean;
 }
 
 function columnsOf(db: Database.Database, table: string): string[] {
@@ -61,11 +67,16 @@ export function readExportSchema(db: Database.Database): ExportSchema {
   if (missing.length > 0) {
     throw new Error(`global.db lacks ${missing.join(', ')}, which export reads: its schema matches no Codev release export knows.`);
   }
+  const architectColumns = columnsOf(db, 'architect');
   return {
     addressName: columnsOf(db, 'known_workspaces').includes('address_name'),
     workspaceImports: columnsOf(db, 'workspace_imports').length > 0,
+    launchRecords: LAUNCH_COLUMNS.every((c) => architectColumns.includes(c)),
   };
 }
+
+/** An architect's launch record columns (Spec 2178), carried only for a profile or one-off. */
+export const LAUNCH_COLUMNS = ['profile', 'harness', 'command'] as const;
 
 /** The registered workspaces, for resolving which one to export, on any schema export reads. */
 export function readRegisteredWorkspaces(db: Database.Database): RegisteredWorkspace[] {
@@ -112,8 +123,56 @@ export interface ArchitectHarness {
  * session capability, so its row is kept and starts fresh, as Tower keeps it.
  */
 export function harnessFromCommand(cmd: string): ArchitectHarness {
-  const name = detectHarnessFromCommand(cmd) ?? 'claude';
+  return harnessNamed(detectHarnessFromCommand(cmd) ?? 'claude');
+}
+
+/** A harness by name: a custom one (agy) has no session capability, as a retired one has none. */
+function harnessNamed(name: string): ArchitectHarness {
   return { name, sessionCapable: getBuiltinHarness(name)?.session !== undefined };
+}
+
+/**
+ * C8's harness for an architect row: its recorded harness first (Spec 2178), since a custom-harness
+ * architect has no conversation and its `cmd` cannot say so; then `harnessOf(cmd)` as before, for
+ * an unrecorded row or a default record naming no harness.
+ */
+export function architectHarnessOf(
+  row: { cmd: string; launch?: LaunchRecord },
+  harnessOf: (cmd: string) => ArchitectHarness,
+): ArchitectHarness {
+  return row.launch?.harness != null ? harnessNamed(row.launch.harness) : harnessOf(row.cmd);
+}
+
+/**
+ * The launch columns an archive carries for `record`: all three for a profile or one-off, none
+ * for a default (which means the new machine's default there) or an unrecorded row, so such an
+ * archive is still importable by a Tower from before Spec 2178.
+ */
+export function carriedLaunchColumns(record: LaunchRecord | undefined): Pick<ExportArchitect, 'profile' | 'harness' | 'command'> {
+  if (record === undefined || record.profile === 'default') return {};
+  const columns = launchColumnsOf(record);
+  // Only a default record has a null harness (checkedLaunchRecord), and a default is not carried.
+  return { profile: columns.profile, harness: columns.harness as string, command: columns.command };
+}
+
+/**
+ * The launch record an archive's architect row carries, if it carries one Codev can read. Import's
+ * row validation refuses any other (`launch-record`), so on a validated row this is the record.
+ */
+export function carriedLaunchRecord(row: WorkspaceRowArchitect): LaunchRecord | undefined {
+  const stored = storedLaunchOf(row, `the launch record of architect ${row.id}`);
+  return stored !== undefined && isLaunchRecord(stored) ? stored : undefined;
+}
+
+/**
+ * Export refuses a workspace whose architect has a launch record it cannot read: it carries no
+ * record it would have to guess at, and leaving it out would start that architect on the default.
+ */
+export function launchRecordRefusals(raw: Pick<RawExportRows, 'architects'>): string[] {
+  return raw.architects.flatMap((row) =>
+    row.launch !== undefined && !isLaunchRecord(row.launch)
+      ? [`The architect ${row.id} has a launch record that cannot be read (${row.launch.unreadable}); export does not carry a record it cannot read.`]
+      : []);
 }
 
 export interface ReadExportRowsOptions {
@@ -151,10 +210,16 @@ export class NotKnownWorkspaceError extends Error {
   }
 }
 
+/**
+ * An architect row as stored: the columns that travel, and its launch record (Spec 2178), absent
+ * for an unrecorded row or a database before v29.
+ */
+export type RawExportArchitect = Pick<ExportArchitect, 'id' | 'session_id' | 'cmd' | 'started_at'> & { launch?: StoredLaunch };
+
 /** The workspace's rows as stored, read in one transaction, before any conversation is chosen. */
 export interface RawExportRows {
   known: ExportKnownWorkspace;
-  architects: ExportArchitect[];
+  architects: RawExportArchitect[];
   builders: ExportBuilder[];
   cronTasks: ExportCronTask[];
   heldMail: number;
@@ -177,9 +242,16 @@ export function readRawExportRows(db: Database.Database, workspacePath: string):
       .prepare(`SELECT workspace_path, name, ${schema.addressName ? 'address_name' : 'NULL AS address_name'} FROM known_workspaces WHERE workspace_path = ?`)
       .get(workspacePath) as ExportKnownWorkspace | undefined;
     if (known === undefined) throw new NotKnownWorkspaceError(workspacePath);
-    const architects = db
-      .prepare(`SELECT ${EXPORT_COLUMNS.architect.join(', ')} FROM architect WHERE workspace_path = ? ORDER BY id = ? DESC, id`)
-      .all(workspacePath, DEFAULT_ARCHITECT_NAME) as ExportArchitect[];
+    const launchSelect = schema.launchRecords
+      ? LAUNCH_COLUMNS.join(', ')
+      : LAUNCH_COLUMNS.map((c) => `NULL AS ${c}`).join(', ');
+    const architectRows = db
+      .prepare(`SELECT ${EXPORT_COLUMNS.architect.join(', ')}, ${launchSelect} FROM architect WHERE workspace_path = ? ORDER BY id = ? DESC, id`)
+      .all(workspacePath, DEFAULT_ARCHITECT_NAME) as Array<RawExportArchitect & Record<(typeof LAUNCH_COLUMNS)[number], string | null>>;
+    const architects = architectRows.map(({ profile, harness, command, ...row }): RawExportArchitect => {
+      const launch = storedLaunchOf({ profile, harness, command }, `the launch record of architect ${row.id}`);
+      return launch === undefined ? row : { ...row, launch };
+    });
     const builders = db
       .prepare(`SELECT ${EXPORT_COLUMNS.builders.join(', ')} FROM builders WHERE workspace_path = ? ORDER BY started_at, id`)
       .all(workspacePath) as ExportBuilder[];
@@ -209,8 +281,13 @@ export function classifyExportRows(raw: RawExportRows, opts: ReadExportRowsOptio
   const leftOut: ExportRowsRead['leftOut'] = [];
   const carriedArchitects: ExportArchitect[] = [];
 
-  for (const row of architects) {
-    const harness = harnessOf(row.cmd);
+  const unreadable = launchRecordRefusals(raw);
+  if (unreadable.length > 0) throw new Error(unreadable.join(' '));
+
+  for (const { launch, ...stored } of architects) {
+    const record = launch !== undefined && isLaunchRecord(launch) ? launch : undefined;
+    const row: ExportArchitect = { ...stored, ...carriedLaunchColumns(record) };
+    const harness = architectHarnessOf({ cmd: row.cmd, launch: record }, harnessOf);
     const isMain = row.id === DEFAULT_ARCHITECT_NAME;
     const carried = harness.name === 'claude'
       && row.session_id !== null

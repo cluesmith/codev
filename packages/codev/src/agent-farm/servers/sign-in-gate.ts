@@ -22,7 +22,9 @@
  * while the check could not tell, now waiting there.
  *
  * Held starts are not persisted. After a Tower restart the Machine Manager goes through the gate again
- * at boot, and a workspace whose architects were held waits for `afx workspace start`.
+ * at boot, and a workspace whose architects were held waits for `afx workspace start`. What an
+ * architect was chosen to start on (Spec 2178, `--profile` or `--cmd`) is on its row, written when
+ * the hold is accepted, so a start's closure carries no choice: whatever starts it reads the row.
  */
 
 import type { HeldStart, MachineHarness, MachineHarnessName, SignInNotChecked } from '@cluesmith/codev-types';

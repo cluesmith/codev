@@ -32,8 +32,22 @@ export interface WorkspaceRowKnown {
   address_name: string | null;
 }
 
-/** An `architect` row: the columns that travel (import sets the workspace path). */
-export interface WorkspaceRowArchitect {
+/**
+ * Spec 2178: an architect's launch record as an archive carries it, only for a profile or one-off
+ * (a default or unrecorded architect travels without these, and starts on the new machine's
+ * default). `command` is the record's JSON, an array of words.
+ */
+export interface WorkspaceRowLaunch {
+  profile: string;
+  harness: string;
+  command: string;
+}
+
+/**
+ * An `architect` row: the columns that travel (import sets the workspace path), and its launch
+ * record's three columns together or not at all (an archive from before Spec 2178 has none).
+ */
+export interface WorkspaceRowArchitect extends Partial<WorkspaceRowLaunch> {
   id: string;
   session_id: string | null;
   cmd: string;
@@ -90,7 +104,8 @@ export type RowRule =
   | 'containment'
   | 'reference'
   | 'duplicate'
-  | 'session-not-carried';
+  | 'session-not-carried'
+  | 'launch-record';
 
 /** A row that failed validation: the table, the row and the rule, and the sentence saying so. */
 export interface RowRefusal {

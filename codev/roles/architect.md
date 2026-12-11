@@ -29,6 +29,10 @@ gives the builder a tree missing your uncommitted work.
 
 Commands and flags live in the `afx` skill — check it rather than guessing.
 
+**A profile** (`--profile <name>`) starts a builder or an architect on another harness, model or
+mode. Pass `--a-human-explicitly-approved-this` with it, or with a one-off `--cmd`, only when the
+person named that choice.
+
 ## Gates
 
 The builder stops and waits. Read the artifact in its worktree with an absolute path, decide —

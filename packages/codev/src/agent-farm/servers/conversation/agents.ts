@@ -63,7 +63,7 @@ export interface AgentDirectoryDeps<S extends SessionIdentity> {
   /** The terminal's live session. */
   sessionOf(terminalId: string): S | undefined;
   /** The harness the mailbox identifies for a session (its profile's app), or null. */
-  harnessOf(session: S, agent: { kind: ConversationAgentKind; scope: string }): string | null;
+  harnessOf(session: S, agent: { kind: ConversationAgentKind; scope: string; name: string }): string | null;
   /** The session id stored on the architect's row, or null. Throws when the row cannot be read. */
   architectSessionId(workspacePath: string, name: string): string | null;
   /** A file's text. Throws as `fs.readFileSync` does (ENOENT for a missing file). */
@@ -194,7 +194,7 @@ export class ConversationAgentDirectory<S extends SessionIdentity = SessionIdent
       this.sweptAt = now;
     }
     const fresh: Remembered = {
-      harness: this.deps.harnessOf(session, { kind, scope: workspacePath }),
+      harness: this.deps.harnessOf(session, { kind, scope: workspacePath, name: id }),
       expiresAt: now + AGENT_MEMO_MS,
     };
     this.memo.set(key, fresh);

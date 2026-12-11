@@ -17,7 +17,7 @@
  * cannot be read never fails the whole read: its own `error` or `reason` says why.
  */
 
-import type { DecisionsDocument, PlanPhase } from './api.js';
+import type { ArchitectNotStarted, DecisionsDocument, PlanPhase } from './api.js';
 import type { ServedAgentState } from './agent-state.js';
 import type { MachineHarnessName } from './machine-status.js';
 
@@ -58,6 +58,8 @@ export interface MachineAgentsWorkspace {
   error: string | null;
   /** Its live architects, `main` first. Empty for a stopped workspace. */
   architects: MachineArchitectRow[];
+  /** Spec 2178: its architects that have yet to start, none of them in `architects`. Absent when there are none. */
+  architectsNotStarted?: ArchitectNotStarted[];
   /** Its live builders. Empty for a stopped workspace. */
   builders: MachineBuilderRow[];
 }

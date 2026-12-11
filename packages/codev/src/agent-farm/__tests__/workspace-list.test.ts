@@ -83,6 +83,14 @@ describe('formatAddressBook', () => {
     ]);
   });
 
+  it('says what an architect that has yet to start waits for, in place of its liveness (Spec 2178)', () => {
+    const held = structuredClone(SAMPLE);
+    held.workspaces[1].agents[1].notStarted = 'held until codex is signed in, on profile codex';
+    expect(formatAddressBook(held).at(-1)).toBe(
+      '  codev-cloud:architect:tunnel    held until codex is signed in, on profile codex',
+    );
+  });
+
   it('prints an address ready to paste with nothing after its liveness', () => {
     for (const line of formatAddressBook(SAMPLE).filter((l) => l.startsWith('  '))) {
       expect(line).toMatch(/^ {2}\S+ +(live|no live terminal)$/);

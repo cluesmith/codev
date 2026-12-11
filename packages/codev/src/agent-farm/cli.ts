@@ -13,6 +13,7 @@ import { ideStart, ideStop, ideStatus, ideInstall } from './commands/ide.js';
 import { towerRegister, towerRetry, towerDeregister, towerCloudStatus, renderTimeReporting } from './commands/tower-cloud.js';
 import { logger } from './utils/logger.js';
 import { setCliOverrides } from './utils/config.js';
+import { architectLaunchRequest } from './utils/architect-launch-flags.js';
 import { getTowerClient } from './lib/tower-client.js';
 import { towerPort } from './lib/tower-port.js';
 import { version } from '../version.js';
@@ -104,10 +105,23 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('start')
     .description('Start the workspace overview')
     .option('--no-browser', 'Skip opening browser after start')
-    .action(async (options) => {
+    .option('--profile <name>', "Start main on this profile (main must not be running; replaces the record kept after a stop); 'default' for the workspace's shell.architect")
+    .option('--cmd <command>', 'Start main on a one-off command (with --harness and --a-human-explicitly-approved-this)')
+    .option('--harness <name>', 'The harness that drives --cmd')
+    .option('--a-human-explicitly-approved-this', "A person named this choice (needed for a one-off, or a profile marked \"choose\": \"person\")")
+    .action(async (options: { browser: boolean; profile?: string; cmd?: string; harness?: string; aHumanExplicitlyApprovedThis?: boolean }) => {
       try {
+        // Spec 2178 (R2): the global --architect-cmd is a program option, read from program.opts().
+        const mainLaunch = architectLaunchRequest({
+          profile: options.profile,
+          cmd: options.cmd,
+          harness: options.harness,
+          approved: options.aHumanExplicitlyApprovedThis,
+          architectCmd: program.opts().architectCmd,
+        }, 'afx workspace start');
         await start({
           noBrowser: !options.browser,
+          ...(mainLaunch ? { mainLaunch } : {}),
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
@@ -133,10 +147,22 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .command('add-architect')
     .description('Add a named architect terminal to the active workspace (multi-architect support)')
     .option('--name <name>', 'Explicit architect name (default: auto-numbered architect-<N>)')
-    .action(async (options: { name?: string }) => {
+    .option('--profile <name>', "Start it on this profile; 'default' for the workspace's shell.architect")
+    .option('--cmd <command>', 'Start it on a one-off command (with --harness and --a-human-explicitly-approved-this)')
+    .option('--harness <name>', 'The harness that drives --cmd')
+    .option('--a-human-explicitly-approved-this', "A person named this choice (needed for a one-off, or a profile marked \"choose\": \"person\")")
+    .action(async (options: { name?: string; profile?: string; cmd?: string; harness?: string; aHumanExplicitlyApprovedThis?: boolean }) => {
       const { workspaceAddArchitect } = await import('./commands/workspace-add-architect.js');
       try {
-        await workspaceAddArchitect({ name: options.name });
+        // Spec 2178 (R2): the global --architect-cmd is a program option, read from program.opts().
+        const launch = architectLaunchRequest({
+          profile: options.profile,
+          cmd: options.cmd,
+          harness: options.harness,
+          approved: options.aHumanExplicitlyApprovedThis,
+          architectCmd: program.opts().architectCmd,
+        }, 'afx workspace add-architect');
+        await workspaceAddArchitect({ name: options.name, ...(launch ? { launch } : {}) });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));
         process.exit(1);
@@ -393,6 +419,21 @@ export async function runAgentFarm(args: string[]): Promise<void> {
       }
     });
 
+  // Spec 2178: what this workspace can start a builder or an architect on.
+  program
+    .command('profiles')
+    .description('List the launch profiles this workspace can start a builder or an architect on')
+    .option('--json', 'Output machine-readable JSON')
+    .action(async (options) => {
+      const { profiles } = await import('./commands/profiles.js');
+      try {
+        await profiles({ json: options.json });
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
+    });
+
   // Attach command
   program
     .command('attach')
@@ -566,7 +607,11 @@ export async function runAgentFarm(args: string[]): Promise<void> {
     .option('--remote <name>', 'Specify which remote to fetch the branch from (for fork PRs)')
     .option('--no-role', 'Skip loading role prompt')
     .option('--max-load <n>', 'Refuse (exit 75) while the one-minute load average is at or above N; creates nothing')
-    .option('--wait <seconds>', 'With --max-load: re-check every 15s for up to this long before refusing');
+    .option('--wait <seconds>', 'With --max-load: re-check every 15s for up to this long before refusing')
+    .option('--profile <name>', "Run the builder on this profile (recorded in its worktree; with --resume, choose again); 'default' for the workspace's shell.builder")
+    .option('--cmd <command>', 'Run the builder on a one-off command (with --harness and --a-human-explicitly-approved-this)')
+    .option('--harness <name>', 'The harness that drives --cmd')
+    .option('--a-human-explicitly-approved-this', "A person named this choice (needed for a one-off, or a profile marked \"choose\": \"person\")");
 
   // Catch removed flags with helpful migration messages
   spawnCmd.hook('preAction', (_thisCmd, actionCmd) => {
@@ -624,6 +669,12 @@ export async function runAgentFarm(args: string[]): Promise<void> {
           branch: options.branch as string | undefined,
           remote: options.remote as string | undefined,
           noRole: !(options.role as boolean),
+          profile: options.profile as string | undefined,
+          cmd: options.cmd as string | undefined,
+          harness: options.harness as string | undefined,
+          approved: options.aHumanExplicitlyApprovedThis as boolean | undefined,
+          // Spec 2178 (R2): the global --builder-cmd is a program option, read from program.opts().
+          builderCmd: program.opts().builderCmd as string | undefined,
         });
       } catch (error) {
         logger.error(error instanceof Error ? error.message : String(error));

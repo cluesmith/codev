@@ -92,7 +92,9 @@ import { formatTargetName } from './views/dev-format.js';
 import { WorkspaceProvider, buildDashboardUrl } from './views/workspace.js';
 import { displayArchitectName, sortArchitectsForPicker } from './views/architect-display.js';
 import { validateArchitectName } from '@cluesmith/codev-sdk/architect-name';
+import { VSCODE_USER_SENDER } from '@cluesmith/codev-types';
 import { resolveMainArchitect, addArchitectRequestMessage, ADD_ARCHITECT_RECIPIENT } from './commands/add-architect.js';
+import { pickProfile } from './commands/profile-pick.js';
 import { BuilderTreeItem } from './views/builder-tree-item.js';
 import { BuilderFileTreeItem } from './views/builder-file-tree-item.js';
 import { BuilderDiffCache } from './views/builder-diff-cache.js';
@@ -1287,6 +1289,9 @@ export async function activate(context: vscode.ExtensionContext) {
 			});
 			if (name === undefined) { return; } // user cancelled
 			const trimmed = name.trim();
+			// Spec 2178 (R8): what it runs on, when there is a profile to choose.
+			const pick = await pickProfile('architect', workspacePath);
+			if (pick.kind === 'stop') { return; }
 			try {
 				// Dispatch the request to main via the `architect:main` addressing
 				// form (Tower's /api/send). No tree refresh here — the roster
@@ -1294,8 +1299,10 @@ export async function activate(context: vscode.ExtensionContext) {
 				// creates the architect.
 				const result = await client.sendMessage(
 					ADD_ARCHITECT_RECIPIENT,
-					addArchitectRequestMessage(trimmed),
-					{ workspace: workspacePath },
+					addArchitectRequestMessage(trimmed, pick.choice),
+					// The person's own request, so main reads it as theirs: a confirmed profile's
+					// flag is passed on their word (Spec 2178 R3).
+					{ workspace: workspacePath, from: VSCODE_USER_SENDER },
 				);
 				if (result.ok) {
 					vscode.window.showInformationMessage(`Codev: Asked main to add a '${trimmed}' architect.`);
