@@ -986,7 +986,8 @@ export async function deliverAgentMail(
   // Issue #2164: a screen with no bounded composer never changes while the app is idle, so
   // this hold would never clear by itself. After a Tower restart that is usually not the app's
   // screen at all but the mirror's rebuild from a replay too short to hold the app's last full
-  // frame. Ask the app to redraw once (the port decides whether this session qualifies), then
+  // frame. Ask the app to redraw (the port decides whether this session qualifies: at most twice,
+  // the second 10 s after the first, Issue #2234), then
   // read the screen again and carry on as usual: deliver if it is clean, hold if not. The
   // TOCTOU samples are re-taken for the new read; nothing between them has been written.
   if (!verdict.clean && isUnverifiedScreen(verdict.detail) && ports.requestRepaint) {

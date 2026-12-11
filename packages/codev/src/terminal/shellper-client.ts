@@ -32,6 +32,7 @@ import {
   type ParsedFrame,
   type WelcomeMessage,
   type ExitMessage,
+  type GapMessage,
   type SpawnMessage,
 } from './shellper-protocol.js';
 
@@ -112,6 +113,12 @@ export interface IShellperClient extends EventEmitter {
    * is an older one that doesn't send the field.
    */
   readonly lastDataAt: number;
+  /**
+   * Issue #2234: whether the shellper said on WELCOME that it reports dropped output (GAP frames).
+   * False for an older shellper, which drops output under backpressure silently. Optional for the
+   * same test-double reason as {@link IShellperClient.welcomeCommand}; absent reads as false.
+   */
+  readonly reportsGaps?: boolean;
   /**
    * argv[0] the shellper reported it actually spawned the PTY with (PIR #1475),
    * or null when it sent no usable identity — an older shellper that omits the
@@ -202,6 +209,8 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
   // an older shellper never sends this field, so waitForReplay() must not
   // assume an empty REPLAY is coming for it.
   private _alwaysSendsReplay = false;
+  // Issue #2234: hydrated from WELCOME; an older shellper omits it.
+  private _reportsGaps = false;
   // PIR #1475: the shellper's own statement of what it spawned, hydrated on
   // WELCOME and refreshed when Tower itself issues a SPAWN. Null means "no
   // usable identity" — an older shellper, or a payload that failed validation —
@@ -223,6 +232,9 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
   // in the REPLAY (snapshotted at HELLO) and the shellper never resends it.
   private heldData: Buffer[] | null = [];
   private heldBytes = 0;
+  // Issue #2234: output lost while DATA was held (a GAP frame, or the oldest held frames trimmed
+  // past the bound), emitted as one 'gap' after the held DATA is handed over.
+  private heldGap: GapMessage | null = null;
 
   constructor(
     private readonly socketPath: string,
@@ -246,8 +258,15 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
     held.push(payload);
     this.heldBytes += payload.length;
     while (this.heldBytes > HELD_DATA_MAX_BYTES) {
-      this.heldBytes -= held.shift()!.length;
+      const trimmed = held.shift()!;
+      this.heldBytes -= trimmed.length;
+      this.noteHeldGap({ droppedBytes: trimmed.length, droppedFrames: 1 });
     }
+  }
+
+  private noteHeldGap(gap: GapMessage): void {
+    const before = this.heldGap ?? { droppedBytes: 0, droppedFrames: 0 };
+    this.heldGap = { droppedBytes: before.droppedBytes + gap.droppedBytes, droppedFrames: before.droppedFrames + gap.droppedFrames };
   }
 
   private releaseHeldData(): void {
@@ -258,6 +277,9 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
     for (const payload of held) {
       this.emit('data', payload);
     }
+    const gap = this.heldGap;
+    this.heldGap = null;
+    if (gap) this.emit('gap', gap);
   }
 
   /**
@@ -283,6 +305,11 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
    */
   get lastDataAt(): number {
     return this._lastDataAt;
+  }
+
+  /** Whether the shellper reports dropped output in GAP frames (Issue #2234). */
+  get reportsGaps(): boolean {
+    return this._reportsGaps;
   }
 
   /** argv[0] the shellper reported spawning, or null (PIR #1475). */
@@ -520,6 +547,8 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
               // it (falsy default stands); waitForReplay() uses this to pick
               // its timeout.
               this._alwaysSendsReplay = welcome.alwaysSendsReplay === true;
+              // Issue #2234: whether a drop is reported (GAP) or silent.
+              this._reportsGaps = welcome.reportsGaps === true;
               // PIR #1475: hydrate the authoritative app identity. Old shellpers
               // omit both fields, leaving them null so consumers fall back to the
               // persisted command.
@@ -574,6 +603,20 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
         } catch {
           this.safeEmitError(new Error('Invalid EXIT payload'));
         }
+        break;
+      }
+      case FrameType.GAP: {
+        // Issue #2234: the shellper dropped output to this connection before this frame. While DATA
+        // is held, it is told once that DATA is handed over: what a 'gap' changes for its listener
+        // does not depend on where in the output it fell.
+        let gap: GapMessage = { droppedBytes: 0, droppedFrames: 0 };
+        try {
+          gap = parseJsonPayload<GapMessage>(frame.payload);
+        } catch {
+          // The drop happened whatever the payload says: it is still a gap.
+        }
+        if (this.heldData !== null) this.noteHeldGap(gap);
+        else this.emit('gap', gap);
         break;
       }
       case FrameType.REPLAY:

@@ -24,6 +24,12 @@ export const FrameType = {
   HELLO: 0x08,
   WELCOME: 0x09,
   SPAWN: 0x0a,
+  /**
+   * Issue #2234: shellper → Tower, output to this connection was dropped before this frame, so a
+   * screen built from the stream is missing part of what the app drew. An older Tower ignores it
+   * (unknown types are skipped).
+   */
+  GAP: 0x0b,
 } as const;
 
 export type FrameTypeValue = (typeof FrameType)[keyof typeof FrameType];
@@ -63,6 +69,12 @@ export interface SignalMessage {
 export interface ExitMessage {
   code: number | null;
   signal: string | null;
+}
+
+/** Issue #2234: what a GAP frame says about the output dropped before it. */
+export interface GapMessage {
+  droppedBytes: number;
+  droppedFrames: number;
 }
 
 export interface HelloMessage {
@@ -108,6 +120,13 @@ export interface WelcomeMessage {
    * flag; this just makes it discoverable by the client instead of PROTOCOL_VERSION.
    */
   alwaysSendsReplay?: boolean;
+  /**
+   * Issue #2234: this shellper queues output to Tower rather than dropping it, and sends a GAP
+   * frame when it ever has to drop some. An older shellper omits it (Tower treats that as false):
+   * it drops output under backpressure without saying so, so Tower cannot trust its copy of a
+   * screen that has lost an input box the gate had read.
+   */
+  reportsGaps?: boolean;
   /**
    * The command this shellper actually spawned its PTY with — argv[0] in
    * `command`, argv[1..] in `args` (PIR #1475).
@@ -233,6 +252,11 @@ export function encodeHello(msg: HelloMessage): Buffer {
 /** Encode a WELCOME frame. */
 export function encodeWelcome(msg: WelcomeMessage): Buffer {
   return encodeFrame(FrameType.WELCOME, Buffer.from(JSON.stringify(msg)));
+}
+
+/** Encode a GAP frame (Issue #2234). */
+export function encodeGap(msg: GapMessage): Buffer {
+  return encodeFrame(FrameType.GAP, Buffer.from(JSON.stringify(msg)));
 }
 
 /** Encode a SPAWN frame. */

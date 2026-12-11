@@ -15,7 +15,7 @@
 import { homedir } from 'node:os';
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
 import { PEER_MIN_RETENTION_DAYS } from '../peer/store.js';
-import { terminalDeliverySignals, type PtySession } from '../../terminal/pty-session.js';
+import { terminalDeliverySignals, type PtySession, type RepaintNudgeCause } from '../../terminal/pty-session.js';
 import type { SessionScreen } from '../../terminal/session-screen.js';
 import { getWorkspaceTerminals, getTerminalManager } from './tower-terminals.js';
 import { broadcastMessage, resolveAgentInRegistry, isResolveError, liveGrantWorld, senderAgent } from './tower-messages.js';
@@ -310,12 +310,13 @@ const repaintSkipLogged = new WeakSet<DeliverySession>();
 /**
  * The live binding for {@link DeliveryPorts.requestRepaint} (Issue #2164): run the session's
  * one-row resize wiggle and log what came of it. `PtySession.nudgeRepaint` itself decides
- * whether this session qualifies (adopted from a replay, no composer read on it since, not yet
- * nudged), so a call for any other session changes nothing and answers `false`; that is logged
- * with its reason once per hold episode (Issue #2199), so a hold that stays can be read from the
- * log. The same entry carries a masked description of the screen copy the gate read
- * ({@link describeScreenShape}: shape only, never text), naming which of `profile`'s anchors
- * failed, so a hold nothing will redraw explains itself without anyone reading the screen.
+ * whether this session qualifies (adopted from a replay or told output was dropped, no composer
+ * read on it since, not yet asked twice; Issue #2234), so a call for any other session changes
+ * nothing and answers `false`; that is logged with its reason once per hold episode (Issue
+ * #2199), so a hold that stays can be read from the log. The same entry carries a masked
+ * description of the screen copy the gate read ({@link describeScreenShape}: shape only, never
+ * text), naming which of `profile`'s anchors failed, so a hold nothing will redraw explains itself
+ * without anyone reading the screen.
  */
 export async function requestRepaintForSession(session: DeliverySession, log: LogFn, profile: GateProfile): Promise<boolean> {
   const pty = session as PtySession;
@@ -340,13 +341,23 @@ export async function requestRepaintForSession(session: DeliverySession, log: Lo
     return false;
   }
   repaintSkipLogged.delete(session);
+  const cause = pty.repaintNudgeCause;
   log(
     outcome === 'restore-failed' ? 'WARN' : 'INFO',
-    `[inbox] terminal ${pty.id}: no composer on the screen copy Tower rebuilt at attach; asked the app to ` +
-      `redraw (one-row resize and back): ${outcome}`,
+    `[inbox] terminal ${pty.id}: no composer on the screen copy the gate reads; asked the app to redraw` +
+      `${pty.repaintNudgesRun > 1 ? ' again, the last time' : ''} (one-row resize and back): ${outcome}` +
+      `${cause ? `. Why: ${REPAINT_CAUSE_WORDS[cause]}` : ''}`,
   );
   return true;
 }
+
+/** Why the app was asked to redraw, for the line that says it was (Issue #2234). */
+export const REPAINT_CAUSE_WORDS: Record<RepaintNudgeCause, string> = {
+  adopted: 'Tower adopted the session after a restart, so its screen copy was rebuilt from a replay',
+  gap: 'its session process said it dropped output on the way to Tower',
+  'composer-lost':
+    'a composer the gate had read is gone, and its session process predates Issue #2234 so drops output without saying so',
+};
 
 /**
  * How long {@link watchEchoOnScreen}'s verification waits for a delivered message's header to
@@ -1088,7 +1099,7 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
   if (session === null) return; // it ended since the pass that crossed: there is no screen to speak of
   const hasRecentOutput = Date.now() - session.lastDataAt <= LIVENESS_RECENT_OUTPUT_MS;
   if (!hasRecentOutput && info.noInputBox !== true) return; // dormant unknown session → no loud alarm (still in `afx inbox`)
-  const warning = formatLivenessWarning(info);
+  const warning = formatLivenessWarning(info, (session as PtySession).repaintNudgesRun ?? 0);
   log('WARN', warning.log);
   mailboxBroadcaster?.({ type: 'notification', title: warning.title, body: warning.body, ...workspaceOf(info.workspacePath) });
 }
@@ -1106,7 +1117,7 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
  * does not claim recent output. When some of the run's checks were `no-profile`, which looks at no
  * screen, "for a while" is not true yet, so it says only that the screen could not be verified.
  */
-export function formatLivenessWarning(info: LivenessInfo): { log: string; title: string; body: string } {
+export function formatLivenessWarning(info: LivenessInfo, redrawsAsked = 0): { log: string; title: string; body: string } {
   const where = `${info.toAgent} @ ${scopeLabel(info.workspacePath)}`;
   const held = `[inbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks`;
   if (info.reason === 'no-profile') {
@@ -1130,11 +1141,30 @@ export function formatLivenessWarning(info: LivenessInfo): { log: string; title:
       body: `${where}: ${unverified}.`,
     };
   }
+  const words = redrawsAsked > 0 ? redrawnNoInputBoxWords(redrawsAsked) : NO_INPUT_BOX_WORDS;
   return {
-    log: `${held}: ${NO_INPUT_BOX_WORDS}`,
+    log: `${held}: ${words}`,
     title: 'Messages held: no input box found',
-    body: `${where}: ${NO_INPUT_BOX_WORDS}.`,
+    body: `${where}: ${words}.`,
   };
+}
+
+/**
+ * Issue #2234: the no-input-box words for an app Tower has already asked to redraw
+ * ({@link requestRepaintForSession}), `asked` times since it adopted the session or found output
+ * missing. What Tower saw comes first: it asked, and its copy still shows no input box. The likelier
+ * cause then is a copy missing part of the screen (output lost on its way to Tower, or an answer
+ * the app cut short), so Refresh, which asks the app to draw again with no key, comes before the
+ * open-panel guess.
+ */
+export function redrawnNoInputBoxWords(asked: number): string {
+  const times = asked === 1 ? 'once' : asked === 2 ? 'twice' : `${asked} times`;
+  return (
+    `Tower asked the app to redraw its screen ${times} (a resize; Tower sends no key) and its copy of the screen still ` +
+    "shows no input box. If that terminal shows the app's normal input box, Tower's copy is missing part of the " +
+    "screen: press Refresh in the terminal's toolbar in the Tower dashboard, which asks the app to draw it again. If a " +
+    "panel or dialog is open in the app, Esc usually closes it (a person's key) and delivery resumes by itself"
+  );
 }
 
 /**

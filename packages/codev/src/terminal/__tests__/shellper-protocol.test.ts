@@ -378,11 +378,12 @@ describe('shellper-protocol', () => {
       expect(isKnownFrameType(FrameType.HELLO)).toBe(true);
       expect(isKnownFrameType(FrameType.WELCOME)).toBe(true);
       expect(isKnownFrameType(FrameType.SPAWN)).toBe(true);
+      expect(isKnownFrameType(FrameType.GAP)).toBe(true);
     });
 
     it('returns false for unknown types', () => {
       expect(isKnownFrameType(0x00)).toBe(false);
-      expect(isKnownFrameType(0x0b)).toBe(false);
+      expect(isKnownFrameType(0x0c)).toBe(false);
       expect(isKnownFrameType(0xff)).toBe(false);
     });
   });

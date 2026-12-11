@@ -18,8 +18,9 @@ import {
   type ParsedFrame,
   type WelcomeMessage,
   type ExitMessage,
+  type GapMessage,
 } from '../shellper-protocol.js';
-import { ShellperProcess, type IShellperPty, type PtyOptions } from '../shellper-process.js';
+import { ShellperProcess, MAX_QUEUED_OUTPUT_BYTES, type IShellperPty, type PtyOptions } from '../shellper-process.js';
 import { testEndpointIn } from './shellper-test-endpoint.js';
 
 // --- Mock PTY ---
@@ -86,7 +87,10 @@ function createMockPty(): IShellperPty {
 }
 
 /** Connect to the shellper socket, perform handshake, return socket and welcome message. */
-async function connectAndHandshake(sockPath: string): Promise<{ socket: net.Socket; welcome: WelcomeMessage }> {
+async function connectAndHandshake(
+  sockPath: string,
+  clientType: 'tower' | 'terminal' = 'tower',
+): Promise<{ socket: net.Socket; welcome: WelcomeMessage }> {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection(sockPath);
     const parser = createFrameParser();
@@ -107,12 +111,29 @@ async function connectAndHandshake(sockPath: string): Promise<{ socket: net.Sock
     socket.on('error', reject);
 
     socket.on('connect', () => {
-      socket.write(encodeHello({ version: PROTOCOL_VERSION, clientType: 'tower' }));
+      socket.write(encodeHello({ version: PROTOCOL_VERSION, clientType }));
     });
 
     setTimeout(() => {
       if (!welcomed) reject(new Error('Handshake timeout'));
     }, 2000);
+  });
+}
+
+/**
+ * Make `socket.writableLength` read as `over()` says: past the shellper's cap, or the real value
+ * (Issue #2234). The real getter is found by walking the prototype chain, so a change in where Node
+ * defines it fails here, by name, rather than as a TypeError in a test.
+ */
+function fakeQueuedLength(socket: net.Socket, over: () => boolean): void {
+  let proto: object | null = Object.getPrototypeOf(socket);
+  let real: PropertyDescriptor | undefined;
+  while (proto && !(real = Object.getOwnPropertyDescriptor(proto, 'writableLength'))) proto = Object.getPrototypeOf(proto);
+  if (!real?.get) throw new Error('net.Socket has no writableLength getter on its prototype chain');
+  const get = real.get;
+  Object.defineProperty(socket, 'writableLength', {
+    configurable: true,
+    get: () => (over() ? MAX_QUEUED_OUTPUT_BYTES + 1 : get.call(socket)),
   });
 }
 
@@ -1250,12 +1271,12 @@ describe('ShellperProcess', () => {
       towerSocket.destroy();
     });
 
-    it('backpressure pauses writes instead of destroying socket (Bugfix #313)', async () => {
+    it('write() returning false neither cuts the connection (Bugfix #313) nor drops later frames (Issue #2234)', async () => {
       const logs: string[] = [];
       shellper = new ShellperProcess(createMockPty, socketPath, 10_000, (msg) => logs.push(msg));
       await shellper.start('/bin/bash', [], '/tmp', {}, 80, 24);
 
-      const { socket: towerSocket } = await connectAndHandshake(socketPath);
+      await connectAndHandshake(socketPath);
       await connectAsTerminal(socketPath);
       await new Promise((r) => setTimeout(r, 50));
 
@@ -1265,51 +1286,160 @@ describe('ShellperProcess', () => {
       >;
       expect(connections.size).toBe(2);
 
-      // Find the terminal connection and make write() return false (backpressure)
+      // The terminal connection's write() always says its buffer is above the high-water mark.
+      const written: string[] = [];
       let termConnId: string | undefined;
-      let drainCb: (() => void) | undefined;
       for (const [id, entry] of connections) {
         if (entry.clientType === 'terminal') {
           termConnId = id;
-          entry.socket.write = (() => false) as typeof entry.socket.write;
-          // Capture the 'drain' listener so we can trigger it later
-          const origOnce = entry.socket.once.bind(entry.socket);
-          entry.socket.once = ((event: string, cb: () => void) => {
-            if (event === 'drain') drainCb = cb;
-            return origOnce(event, cb);
-          }) as typeof entry.socket.once;
-          break;
+          entry.socket.write = ((frame: Buffer) => {
+            written.push(frame.subarray(5).toString());
+            return false;
+          }) as typeof entry.socket.write;
         }
       }
       expect(termConnId).toBeDefined();
 
-      // Trigger broadcast — write returns false → connection gets paused
-      mockPty.simulateData('backpressure test');
-      await new Promise((r) => setTimeout(r, 100));
-
-      // Connection should be paused, NOT destroyed or removed
-      expect(connections.has(termConnId!)).toBe(true);
-      expect(connections.get(termConnId!)!.paused).toBe(true);
-      expect(logs.some((msg) => msg.includes('backpressure') && msg.includes('pausing'))).toBe(true);
-
-      // Subsequent broadcasts should skip the paused connection (drop frames)
-      mockPty.simulateData('dropped frame');
+      mockPty.simulateData('first');
+      mockPty.simulateData('second');
+      mockPty.simulateData('third');
       await new Promise((r) => setTimeout(r, 50));
 
-      // Tower should still receive data
+      expect(connections.has(termConnId!)).toBe(true);
+      expect(connections.get(termConnId!)!.paused).toBe(false);
+      expect(written).toEqual(['first', 'second', 'third']);
+      expect(logs.some((msg) => msg.includes('dropping output'))).toBe(false);
+    });
+
+    it('keeps every byte of a burst for a Tower that has stopped reading for a moment (Issue #2234)', async () => {
+      const logs: string[] = [];
+      shellper = new ShellperProcess(createMockPty, socketPath, 10_000, (msg) => logs.push(msg));
+      await shellper.start('/bin/bash', [], '/tmp', {}, 80, 24);
+
+      const socket = net.createConnection(socketPath);
+      const parser = createFrameParser();
+      const data: Buffer[] = [];
+      let gaps = 0;
+      const welcomed = new Promise<void>((resolve) => {
+        parser.on('data', (frame: ParsedFrame) => {
+          if (frame.type === FrameType.WELCOME) resolve();
+          if (frame.type === FrameType.DATA) data.push(frame.payload);
+          if (frame.type === FrameType.GAP) gaps++;
+        });
+      });
+      socket.on('data', (chunk: Buffer) => parser.write(chunk));
+      socket.on('connect', () => socket.write(encodeHello({ version: PROTOCOL_VERSION, clientType: 'tower' })));
+      await welcomed;
+      await new Promise((r) => setTimeout(r, 50)); // the REPLAY after WELCOME
+
+      // Tower busy for a moment: nothing is read while the app answers a resize with 2 MiB, far more
+      // than the socket and the stream's high-water mark hold.
+      socket.pause();
+      const chunks = Array.from({ length: 32 }, (_, i) => String.fromCharCode(0x41 + (i % 26)).repeat(64 * 1024));
+      for (const chunk of chunks) mockPty.simulateData(chunk);
+      await new Promise((r) => setTimeout(r, 100));
+      socket.resume();
+
+      const expected = chunks.join('');
+      const deadline = Date.now() + 5_000;
+      while (Buffer.concat(data).length < expected.length && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      expect(Buffer.concat(data).toString()).toBe(expected);
+      expect(gaps).toBe(0);
+      expect(logs.some((msg) => msg.includes('dropping output'))).toBe(false);
+      socket.destroy();
+    });
+
+    it('past the cap, drops output to a connection, says so in its log, and tells Tower in a GAP frame once drained (Issue #2234)', async () => {
+      const logs: string[] = [];
+      shellper = new ShellperProcess(createMockPty, socketPath, 10_000, (msg) => logs.push(msg));
+      await shellper.start('/bin/bash', [], '/tmp', {}, 80, 24);
+
+      const { socket: towerSocket } = await connectAndHandshake(socketPath);
+      await new Promise((r) => setTimeout(r, 50));
       const parser = createFrameParser();
       towerSocket.pipe(parser);
-      const framesPromise = collectFramesFor(parser, 200);
-      mockPty.simulateData('tower still works');
+      const framesPromise = collectFramesFor(parser, 300);
+
+      const connections = (shellper as any).connections as Map<string, { socket: net.Socket; clientType: string; paused: boolean }>;
+      const [[towerId, tower]] = [...connections];
+      let over = true;
+      fakeQueuedLength(tower.socket, () => over);
+
+      mockPty.simulateData('kept');
+      expect(tower.paused).toBe(true);
+      expect(logs.some((msg) => msg.includes(`Connection ${towerId}`) && msg.includes('over the cap'))).toBe(true);
+      mockPty.simulateData('dropped one');
+      mockPty.simulateData('dropped two');
+
+      // The queue drains: the connection resumes, and Tower hears what was lost before the next byte.
+      over = false;
+      tower.socket.emit('drain');
+      mockPty.simulateData('after');
+
       const frames = await framesPromise;
-      const dataFrames = frames.filter((f) => f.type === FrameType.DATA);
-      expect(dataFrames.length).toBeGreaterThan(0);
+      const seen = frames
+        .filter((f) => f.type === FrameType.DATA || f.type === FrameType.GAP)
+        .map((f) => (f.type === FrameType.GAP ? parseJsonPayload<GapMessage>(f.payload) : f.payload.toString()));
+      expect(seen).toEqual(['kept', { droppedBytes: 'dropped one'.length + 'dropped two'.length, droppedFrames: 2 }, 'after']);
+      expect(tower.paused).toBe(false);
+      expect(logs.some((msg) => msg.includes(`Connection ${towerId} drained; dropped 22 bytes of output in 2 frames`))).toBe(true);
+      towerSocket.destroy();
+    });
 
-      // Simulate drain event — connection should resume
-      if (drainCb) drainCb();
+    it('past the cap, a terminal connection (afx attach) is told nothing: only Tower gets a GAP (Issue #2234)', async () => {
+      const logs: string[] = [];
+      shellper = new ShellperProcess(createMockPty, socketPath, 10_000, (msg) => logs.push(msg));
+      await shellper.start('/bin/bash', [], '/tmp', {}, 80, 24);
+
+      const { socket: viewer } = await connectAndHandshake(socketPath, 'terminal');
       await new Promise((r) => setTimeout(r, 50));
-      expect(connections.get(termConnId!)!.paused).toBe(false);
+      const parser = createFrameParser();
+      viewer.pipe(parser);
+      const framesPromise = collectFramesFor(parser, 300);
 
+      const connections = (shellper as any).connections as Map<string, { socket: net.Socket; clientType: string; paused: boolean }>;
+      const [[viewerId, entry]] = [...connections];
+      expect(entry.clientType).toBe('terminal');
+      let over = true;
+      fakeQueuedLength(entry.socket, () => over);
+      mockPty.simulateData('kept');
+      mockPty.simulateData('dropped');
+      over = false;
+      entry.socket.emit('drain');
+      mockPty.simulateData('after');
+
+      const frames = await framesPromise;
+      expect(frames.filter((f) => f.type === FrameType.GAP)).toEqual([]);
+      expect(frames.filter((f) => f.type === FrameType.DATA).map((f) => f.payload.toString())).toEqual(['kept', 'after']);
+      expect(logs.some((msg) => msg.includes(`Connection ${viewerId} drained; dropped 7 bytes of output in 1 frames`))).toBe(true);
+      viewer.destroy();
+    });
+
+    it('past the cap, still sends EXIT: only output is dropped (Issue #2234)', async () => {
+      shellper = new ShellperProcess(createMockPty, socketPath, 10_000, () => {});
+      await shellper.start('/bin/bash', [], '/tmp', {}, 80, 24);
+
+      const { socket: towerSocket } = await connectAndHandshake(socketPath);
+      await new Promise((r) => setTimeout(r, 50));
+      const parser = createFrameParser();
+      towerSocket.pipe(parser);
+      const framesPromise = collectFramesFor(parser, 300);
+
+      const connections = (shellper as any).connections as Map<string, { socket: net.Socket; paused: boolean }>;
+      const [[, tower]] = [...connections];
+      fakeQueuedLength(tower.socket, () => true);
+
+      mockPty.simulateData('kept');
+      expect(tower.paused).toBe(true);
+      mockPty.simulateData('dropped');
+      mockPty.simulateExit(0);
+
+      const frames = await framesPromise;
+      const seen = frames.filter((f) => f.type === FrameType.DATA || f.type === FrameType.EXIT).map((f) => f.type === FrameType.EXIT ? 'EXIT' : f.payload.toString());
+      expect(seen).toEqual(['kept', 'EXIT']);
+      expect(parseJsonPayload<ExitMessage>(frames.find((f) => f.type === FrameType.EXIT)!.payload).code).toBe(0);
       towerSocket.destroy();
     });
 

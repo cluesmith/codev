@@ -28,6 +28,7 @@ import {
   encodeWelcome,
   encodeReplay,
   encodeData,
+  encodeGap,
   encodePong,
   type ParsedFrame,
 } from '../shellper-protocol.js';
@@ -41,7 +42,7 @@ const READY = 'wrapper ready\r\n';
  * A shellper that answers HELLO with WELCOME, REPLAY and `data` in ONE socket write, closed by a
  * PONG: frames are handled in order, so the client's 'pong' means every DATA frame before it was.
  */
-function backToBackShellper(socketPath: string, replay: string, data: string[]): net.Server {
+function backToBackShellper(socketPath: string, replay: string, data: string[], after: Buffer[] = []): net.Server {
   const server = net.createServer((socket) => {
     const parser = createFrameParser();
     socket.pipe(parser);
@@ -51,6 +52,7 @@ function backToBackShellper(socketPath: string, replay: string, data: string[]):
         encodeWelcome({ version: PROTOCOL_VERSION, pid: 4242, cols: 80, rows: 24, startTime: Date.now(), alwaysSendsReplay: true }),
         encodeReplay(Buffer.from(replay, 'utf-8')),
         ...data.map((d) => encodeData(d)),
+        ...after,
         encodePong(),
       ]));
     });
@@ -73,9 +75,9 @@ describe('Issue #2131: DATA arriving with WELCOME and REPLAY is not lost', () =>
     }
   });
 
-  function setup(replay: string, data: string[]): { client: ShellperClient; session: PtySession; logPath: string; handled: Promise<unknown> } {
+  function setup(replay: string, data: string[], after: Buffer[] = []): { client: ShellperClient; session: PtySession; logPath: string; handled: Promise<unknown> } {
     const socketPath = tmpTestEndpoint('shellper-early-data-');
-    const server = backToBackShellper(socketPath, replay, data);
+    const server = backToBackShellper(socketPath, replay, data, after);
     const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shellper-early-data-log-'));
     const client = new ShellperClient(socketPath);
     // Subscribed before connect: the PONG can arrive in the same read as WELCOME.
@@ -107,6 +109,23 @@ describe('Issue #2131: DATA arriving with WELCOME and REPLAY is not lost', () =>
     expect(fs.readFileSync(logPath, 'utf-8')).toBe(READY);
     expect(session.attach({ send: () => {} }).join('')).toContain('wrapper ready');
     expect(seen.join('')).toBe(READY);
+  });
+
+  it('Issue #2234: a GAP among the held frames reaches the session once the held DATA is handed over', async () => {
+    const { client, session, handled } = setup('', ['one\r\n'], [encodeGap({ droppedBytes: 7, droppedFrames: 1 }), encodeData('two\r\n')]);
+    const order: string[] = [];
+    client.on('gap', (gap) => order.push(`gap ${gap.droppedBytes}`));
+
+    await client.connect();
+    const replay = await client.waitForReplay();
+    session.attachShellper(client, replay, 4242); // launched: not armed until the GAP
+    client.on('data', (d: Buffer) => order.push(String(d)));
+    await handled;
+    await afterMicrotasks();
+
+    expect(session.repaintNudgeArmed).toBe(true);
+    expect(session.screenRebuilt).toBe(true);
+    expect(order).toEqual(['one\r\n', 'two\r\n', 'gap 7']);
   });
 
   it('keeps the order REPLAY, then every early DATA frame in arrival order', async () => {
@@ -143,9 +162,13 @@ describe('Issue #2131: DATA arriving with WELCOME and REPLAY is not lost', () =>
     await client.connect();
     await handled;
     const got: string[] = [];
+    const gaps: unknown[] = [];
+    client.on('gap', (gap) => gaps.push(gap));
     client.on('data', (buf: Buffer) => { got.push(buf.toString()); });
     await afterMicrotasks();
     // 1.5x the bound arrived unconsumed: the oldest frame went, the newest two stayed, in order.
     expect(got.map((s) => [s[0], s.length])).toEqual([['b', half], ['c', half]]);
+    // Issue #2234: the frame that went is output lost, and the subscriber is told so.
+    expect(gaps).toEqual([{ droppedBytes: half, droppedFrames: 1 }]);
   });
 });
