@@ -1,5 +1,6 @@
 import type React from 'react';
 import { launchTag } from '@cluesmith/codev-sdk/builder-helpers';
+import { LaunchIcon } from '@cluesmith/codev-workspace-views';
 import type { Tab } from '../hooks/useTabs.js';
 
 /**
@@ -48,12 +49,8 @@ export function ArchitectTabStrip({ tabs, activeTabId, onSelectTab, onRequestRem
           title={tab.launch ? `${tab.label}: profile ${tab.launch.full}` : tab.label}
         >
           <span className="tab-label">{tab.label}</span>
-          {/* Spec 2178 (R7): the profile it was started on; its harness is in the title. */}
-          {tag && (
-            <span className={`tab-profile${tag.kind === 'recorded' ? '' : ` tab-profile--${tag.kind}`}`}>
-              {tag.name}
-            </span>
-          )}
+          {/* Spec 2178 (R7), Issue #2229: the program it was started on, as an icon; the profile and harness are in the title. */}
+          {tag && <LaunchIcon tag={tag} className="tab-profile" />}
           {tab.closable && (
             <span
               className="tab-close"

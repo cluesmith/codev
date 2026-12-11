@@ -1,6 +1,7 @@
 import { agentAttentionState, describeNeedsInput, isAtDialog, isIdleWaiting, launchLabel, launchTag } from '@cluesmith/codev-sdk/builder-helpers';
 import type { OverviewBuilder } from '@cluesmith/codev-types';
 import { issueRef } from '../lib/issueIds.js';
+import { LaunchIcon } from './LaunchIcon.js';
 
 interface BuilderCardProps {
   builder: OverviewBuilder;
@@ -140,7 +141,7 @@ export function BuilderCard({ builder, onOpen, architectCount = 0 }: BuilderCard
   // pre-823 (no extra DOM, per baked decision 2b).
   const showAttribution = architectCount > 1 && !!builder.spawnedByArchitect;
   // Spec 2178 (R7): the profile it was started on, in the cell's title; nothing from a Tower that
-  // serves none. Issue #2226: tagged only when it is out of the ordinary.
+  // serves none. Issue #2226: tagged only when it is out of the ordinary; #2229: with its program's icon.
   const launch = launchLabel(builder);
   const launchTitle = launch ? `Profile: ${launch.full}` : undefined;
   const tag = launchTag(launch);
@@ -162,12 +163,7 @@ export function BuilderCard({ builder, onOpen, architectCount = 0 }: BuilderCard
         {tag && (
           <>
             {' '}
-            <span
-              className={`builder-profile${tag.kind === 'recorded' ? '' : ` builder-profile--${tag.kind}`}`}
-              title={launchTitle}
-            >
-              {tag.name}
-            </span>
+            <LaunchIcon tag={tag} className="builder-profile" />
           </>
         )}
       </td>

@@ -1,20 +1,23 @@
 /**
  * Spec 2178 plan phase 6 (R7): the dashboard shows the profile each agent was started on, as a tag
- * only where it says something out of the ordinary (Issue #2226).
+ * only where it says something out of the ordinary (Issue #2226), and the tag is the icon of the
+ * program the agent runs, its words in the icon's title and accessible name (Issue #2229).
  *
  * Mocks `/api/state` and `/api/overview` with the launch fields Tower serves and asserts, in a real
  * browser against the built dashboard bundle:
  *
- *   - one architect (no tab strip): the profile's name in its terminal toolbar, the profile and its
- *     harness in the title;
- *   - several architects: each tab carries its architect's profile name, and its title both values;
- *     an unreadable architect says so; one on the default or unrecorded carries no tag, and its tab is
- *     as narrow as an older Tower's, on a desktop and on a phone;
- *   - builder cards: a profile tag after the id, the profile and its harness in its title; an
+ *   - one architect (no tab strip): its program's icon in its terminal toolbar, the profile and its
+ *     harness in the icon's title;
+ *   - several architects: each tab carries its architect's program icon, and its title both values;
+ *     an unreadable architect has the warning icon; one on the default or unrecorded carries no tag,
+ *     and its tab is as narrow as an older Tower's, on a desktop and on a phone; a tagged tab gains
+ *     less than the profile's name would take;
+ *   - builder cards: the program's icon after the id, the profile and its harness in its title; an
  *     unrecorded builder, one on the default, or one an older Tower served carries no tag;
+ *   - each program (Claude Code, Codex, Gemini, any other) its own icon, on tabs and cards alike;
  *   - an architect that has yet to start: what it waits for in the Work view, and no tab;
- *   - a long profile name clips with an ellipsis (the full name in the title), in a tab and on a
- *     card, and at a normal dashboard width the titles lose no more than the capped tag.
+ *   - a long profile name takes no more room than a short one: the icon is 12 px whatever the name,
+ *     and at a normal dashboard width the titles lose no more than the icon.
  *
  * Runs only through `playwright.peers.config.ts`, on a fresh throwaway Tower (never port 4100,
  * never reused), against a throwaway workspace directory: every route it asserts is mocked, but the
@@ -129,14 +132,16 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
 
     await expect(page.getByLabel('Architect tabs')).toHaveCount(0);
     const label = page.locator('.architect-profile');
-    await expect(label).toHaveText('agy');
-    await expect(label).toHaveAttribute('title', 'Architect profile: agy · agy');
-    await expect(label).toBeVisible();
+    await expect(label).toHaveText('');
+    await expect(label).toHaveAttribute('title', 'Gemini (profile agy · agy)');
+    await expect(page.getByRole('img', { name: 'Gemini (profile agy · agy)' })).toBeVisible();
+    await expect(label).toHaveClass(/launch-icon--gemini/);
 
-    const codex = cardOf(page, '81').locator('.builder-profile');
-    await expect(codex).toHaveText('codex-high');
-    await expect(codex).toHaveAttribute('title', 'Profile: codex-high · codex');
+    const codex = cardOf(page, '81').getByRole('img', { name: 'Codex (profile codex-high · codex)' });
+    await expect(codex).toHaveAttribute('title', 'Codex (profile codex-high · codex)');
+    await expect(codex).toHaveClass(/builder-profile launch-icon launch-icon--codex/);
     await expect(codex).toBeVisible();
+    await expect(cardOf(page, '81').locator('.builder-col-id')).toHaveText('#81');
     // Nothing out of the ordinary (an unrecorded builder, one on the default), or nothing known: no tag.
     for (const [issue, title] of [['82', 'Profile: unrecorded'], ['84', 'Profile: default · claude'], ['83', null]] as const) {
       const id = cardOf(page, issue).locator('.builder-col-id');
@@ -169,7 +174,7 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
     await page.screenshot({ path: screenshotPath('architect-held'), fullPage: true });
   });
 
-  test('several architects: each tab carries its profile unless it is the ordinary one, and both values in its title', async ({ page }) => {
+  test('several architects: each tab carries its program icon unless it is the ordinary one, and both values in its title', async ({ page }) => {
     await show(page, [
       architect('main', { profile: 'default', harness: 'claude', launchUnreadable: null }),
       architect('review', { profile: 'agy', harness: 'agy', launchUnreadable: null }),
@@ -179,7 +184,9 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
 
     const tabs = page.getByLabel('Architect tabs').getByRole('tab');
     await expect(tabs).toHaveCount(4);
-    await expect(tabs.locator('.tab-profile')).toHaveText(['agy', 'unreadable']);
+    await expect(tabs.locator('.tab-profile')).toHaveText(['', '']);
+    await expect(tabs.nth(1).getByRole('img', { name: 'Gemini (profile agy · agy)' })).toBeVisible();
+    await expect(tabs.nth(3).getByRole('img', { name: 'launch record unreadable: the architect rows could not be read: locked' })).toHaveClass(/launch-icon--unreadable/);
     await expect(tabs.nth(0)).toHaveAttribute('title', 'main: profile default · claude');
     await expect(tabs.nth(1)).toHaveAttribute('title', 'review: profile agy · agy');
     await expect(tabs.nth(2)).toHaveAttribute('title', 'old: profile unrecorded');
@@ -202,32 +209,51 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
   });
 
   for (const [name, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]] as const) {
-    test(`Issue #2226: older architects' tabs say nothing of a profile, and take no width for it (${name})`, async ({ page }) => {
+    test(`Issue #2226: older architects' tabs say nothing of a profile, and take no width for it; #2229: an icon takes less than the word (${name})`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       const names = ['main', 'review', 'design', 'ops'];
+      // What the word the icon replaces would take in a tab: its text alone, without the border and
+      // padding the word's tag had.
+      let wordWidth = 0;
       const tabWidths = async (launch: Launch) => {
         await show(page, names.map((each) => architect(each, launch)), [builder('82', launch), builder('83', launch)]);
         // A phone has one strip, with every tab in it; a desktop's architects have their own.
         const tabs = page.getByRole('tab').filter({ hasText: new RegExp(`(${names.join('|')})`) });
         await expect(tabs).toHaveCount(names.length);
         const widths = await tabs.evaluateAll((all) => all.map((tab) => tab.getBoundingClientRect().width));
-        if (launch.profile !== 'unrecorded') await expect(page.getByText(/^(unrecorded|default)$/)).toHaveCount(0);
-        await page.screenshot({ path: screenshotPath(`architect-tabs-${name}-${launch.profile ?? 'untagged'}`), fullPage: true });
+        if (launch.profile === 'unrecorded') {
+          wordWidth = await tabs.first().evaluate((tab) => {
+            const word = document.createElement('span');
+            word.textContent = 'unrecorded';
+            tab.appendChild(word);
+            const measured = word.getBoundingClientRect().width;
+            word.remove();
+            return measured;
+          });
+        } else {
+          await expect(page.getByText(/^(unrecorded|default)$/)).toHaveCount(0);
+        }
+        await page.screenshot({ path: screenshotPath(`architect-tabs-${name}-${launch.profile ?? 'untagged'}`), fullPage: false });
         await page.unrouteAll();
         return widths.reduce((sum, each) => sum + each, 0);
       };
       const served = { harness: 'claude', launchUnreadable: null };
-      // A profile a person named 'unrecorded' shows the tag every unrecorded agent's tab carried.
+      // A profile a person named 'unrecorded' is a named profile: its tab carries the program's icon.
       const tagged = await tabWidths({ ...served, profile: 'unrecorded' });
       const never = await tabWidths({});
       expect(await tabWidths({ ...served, profile: 'default' }), 'default').toBe(never);
       expect(await tabWidths({ ...served, profile: null, harness: null }), 'unrecorded').toBe(never);
-      // A phone's tabs never carried the tag (its builder rows did); a desktop's are narrower for its going.
-      if (name === 'desktop') expect(never).toBeLessThan(tagged - names.length * 40);
+      // A phone's tabs never carried the tag (its builder rows did); a desktop's gain the icon, and
+      // less than the word it replaces.
+      if (name === 'desktop') {
+        const perTab = (tagged - never) / names.length;
+        expect(perTab).toBeGreaterThan(0);
+        expect(perTab).toBeLessThan(wordWidth);
+      }
     });
   }
 
-  test('a long profile name clips, and the titles keep their share', async ({ page }) => {
+  test('a long profile name takes no more room than its icon, and the titles keep their share', async ({ page }) => {
     const LONG = 'claude-opus-high-effort-for-reviews';
     const TITLE = 'porch: terminal state (protocol complete / verify gates) systemically never reaches main';
     await page.setViewportSize({ width: 1600, height: 900 });
@@ -236,7 +262,7 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
       architect('review', { profile: 'agy', harness: 'agy', launchUnreadable: null }),
     ];
     const titleWidth = () => page.locator('.builder-col-title').first().evaluate((el) => el.getBoundingClientRect().width);
-    const clipped = (el: Element) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis';
+    const widthOf = (el: Element) => el.getBoundingClientRect().width;
 
     // The same row from an older Tower (no tag), then with the long profile.
     await show(page, architects, [{ ...builder('91', {}), issueTitle: TITLE }]);
@@ -246,27 +272,87 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
     const tagged = await titleWidth();
 
     const tag = cardOf(page, '91').locator('.builder-profile');
-    await expect(tag).toHaveAttribute('title', `Profile: ${LONG} · claude`);
-    expect(await tag.evaluate(clipped)).toBe(true);
-    const tagWidth = await tag.evaluate((el) => el.getBoundingClientRect().width);
-    expect(tagWidth).toBeLessThanOrEqual(100);
-    // The title loses the tag and the space before it, no more: what lies between the end of the id's
-    // text and the tag's outer edge. Measured, since a space is as wide as its font makes it: 4 px in a
+    await expect(tag).toHaveAttribute('title', `Claude Code (profile ${LONG} · claude)`);
+    expect(await tag.evaluate(widthOf)).toBe(12);
+    // The title loses the icon and the space before it, no more: what lies between the end of the id's
+    // text and the icon's outer edge. Measured, since a space is as wide as its font makes it: 4 px in a
     // Mac's, almost 10 px in a monospace one, as on the Linux runner. The 1 px is for the table sharing
     // its width among six columns in fractions of a pixel.
     const taken = await cardOf(page, '91').locator('.builder-col-id').evaluate((cell) => {
       const text = cell.querySelector('.builder-attribution')!.getBoundingClientRect();
-      const tag = cell.querySelector('.builder-profile')!;
-      return tag.getBoundingClientRect().right + parseFloat(getComputedStyle(tag).marginRight) - text.right;
+      const icon = cell.querySelector('.builder-profile')!;
+      return icon.getBoundingClientRect().right + parseFloat(getComputedStyle(icon).marginRight) - text.right;
     });
     expect(untagged - tagged).toBeLessThanOrEqual(taken + 1);
     const table = await page.locator('.builder-table').evaluate((el) => el.getBoundingClientRect().width);
     const pane = await page.locator('.work-view').evaluate((el) => el.getBoundingClientRect().width);
     expect(table).toBeLessThanOrEqual(pane);
 
-    const tab = page.getByLabel('Architect tabs').getByRole('tab').first();
-    await expect(tab).toHaveAttribute('title', `main: profile ${LONG} · claude`);
-    expect(await tab.locator('.tab-profile').evaluate(clipped)).toBe(true);
+    const tabs = page.getByLabel('Architect tabs').getByRole('tab');
+    await expect(tabs.first()).toHaveAttribute('title', `main: profile ${LONG} · claude`);
+    // The long name's icon is as wide as the short name's.
+    expect(await tabs.nth(0).locator('.tab-profile').evaluate(widthOf)).toBe(12);
+    expect(await tabs.nth(1).locator('.tab-profile').evaluate(widthOf)).toBe(12);
     await page.screenshot({ path: screenshotPath('long-profile'), fullPage: true });
   });
+
+  // Issue #2229: one icon per program, the same on a tab and on a card. The screenshots show each, an
+  // unrecorded agent and one on the default, at a phone's width and a desktop's, with several
+  // architects (their tabs) and with one (its toolbar).
+  const PROGRAMS = [
+    { name: 'opus', harness: 'claude', icon: 'claude-code', program: 'Claude Code' },
+    { name: 'codex-high', harness: 'codex', icon: 'codex', program: 'Codex' },
+    { name: 'agy', harness: 'agy', icon: 'gemini', program: 'Gemini' },
+    { name: 'oc', harness: 'opencode', icon: 'other', program: 'opencode' },
+  ] as const;
+
+  for (const [name, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]] as const) {
+    test(`Issue #2229: each program its own icon, on tabs and cards; nothing for unrecorded or default (${name})`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const builders = [
+        ...PROGRAMS.map((p, i) => ({ ...builder(String(101 + i), { profile: p.name, harness: p.harness, launchUnreadable: null }), issueTitle: `On ${p.program}` })),
+        { ...builder('105', { profile: null, harness: null, launchUnreadable: null }), issueTitle: 'Unrecorded' },
+        { ...builder('106', { profile: 'default', harness: 'claude', launchUnreadable: null }), issueTitle: 'On the default' },
+      ];
+      const architects = [
+        ...PROGRAMS.map((p) => architect(p.name, { profile: p.name, harness: p.harness, launchUnreadable: null })),
+        architect('older', { profile: null, harness: null, launchUnreadable: null }),
+        architect('main', { profile: 'default', harness: 'claude', launchUnreadable: null }),
+      ];
+      await show(page, architects, builders);
+
+      for (const [i, p] of PROGRAMS.entries()) {
+        const icon = cardOf(page, String(101 + i)).getByRole('img', { name: `${p.program} (profile ${p.name} · ${p.harness})` });
+        await expect(icon).toBeVisible();
+        await expect(icon).toHaveClass(new RegExp(`launch-icon--${p.icon}\\b`));
+      }
+      for (const issue of ['105', '106']) await expect(cardOf(page, issue).locator('.builder-profile')).toHaveCount(0);
+      if (name === 'desktop') {
+        const tabs = page.getByLabel('Architect tabs').getByRole('tab');
+        await expect(tabs).toHaveCount(PROGRAMS.length + 2);
+        for (const [i, p] of PROGRAMS.entries()) {
+          await expect(tabs.nth(i).getByRole('img', { name: `${p.program} (profile ${p.name} · ${p.harness})` })).toBeVisible();
+        }
+        for (const i of [PROGRAMS.length, PROGRAMS.length + 1]) await expect(tabs.nth(i).locator('.tab-profile')).toHaveCount(0);
+      }
+      await page.screenshot({ path: screenshotPath(`programs-${name}-tabs`), fullPage: false });
+      await page.unrouteAll();
+
+      // One architect: its program's icon in its toolbar. A phone's architect terminal has no
+      // toolbar extras (as since Spec 2178): its builder rows carry the tags.
+      for (const p of PROGRAMS) {
+        await show(page, [architect('main', { profile: p.name, harness: p.harness, launchUnreadable: null })], builders);
+        const icon = page.locator('.architect-profile');
+        if (name === 'phone') {
+          await expect(icon).toHaveCount(0);
+        } else {
+          await expect(icon).toHaveAttribute('aria-label', `${p.program} (profile ${p.name} · ${p.harness})`);
+          await expect(icon).toBeVisible();
+        }
+        if (p.icon === 'codex') await page.screenshot({ path: screenshotPath(`programs-${name}-toolbar`), fullPage: false });
+        await page.unrouteAll();
+      }
+    });
+  }
+
 });

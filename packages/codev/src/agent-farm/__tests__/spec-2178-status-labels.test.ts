@@ -2,7 +2,8 @@
  * Spec 2178 (plan phase 6, R7, R9): `afx status` shows what each agent was started on.
  *
  * - The Builders table's Profile column, and each architect's line, show `<profile> · <harness>`,
- *   `default · (none named)`, `unrecorded`, or `unreadable` with its reason on the line under it.
+ *   `default · (none named)`, nothing for an unrecorded agent (Issue #2229), or `unreadable` with
+ *   its reason on the line under it.
  * - `--json` carries `profile`, `harness` (null when unrecorded) and `launchUnreadable` on every
  *   architect and builder.
  * - With Tower down, the architects' lines show the same, and no longer the stored command.
@@ -153,7 +154,7 @@ afterEach(() => {
 });
 
 describe('afx status: the Profile column (Spec 2178 R7)', () => {
-  it('shows each builder\'s profile and harness, unrecorded, or unreadable with its reason under it', async () => {
+  it('shows each builder\'s profile and harness, nothing when unrecorded (#2229), or unreadable with its reason under it', async () => {
     await status({});
     const header = rows().find((r) => r[0] === 'ID')!;
     const profileColumn = header.indexOf('Profile');
@@ -163,7 +164,7 @@ describe('afx status: the Profile column (Spec 2178 R7)', () => {
       'builder-spir-1': 'codex-high · codex',
       'builder-spir-2': 'default · claude',
       'builder-spir-3': 'default · (none named)',
-      'builder-spir-4': 'unrecorded',
+      'builder-spir-4': '',
       'builder-spir-5': 'unreadable',
     });
     expect(infoLines()).toContain(`  ↳ launch record unreadable: ${brokenRecord}: not JSON`);
@@ -189,7 +190,7 @@ describe('afx status: the Profile column (Spec 2178 R7)', () => {
     expect(line('main')).toBe('  main (pid=4242 terminal=term-main)  default · claude');
     expect(line('review')).toBe('  review (pid=4242 terminal=term-review)  one-off · agy');
     expect(line('wrapper')).toBe('  wrapper (pid=4242 terminal=term-wrapper)  default · (none named)');
-    expect(line('older')).toBe('  older (pid=4242 terminal=term-older)  unrecorded');
+    expect(line('older')).toBe('  older (pid=4242 terminal=term-older)');
     const old = lines.indexOf(line('old')!);
     expect(lines[old]).toBe('  old (pid=4242 terminal=term-old)  unreadable');
     expect(lines[old + 1]).toBe(`    ↳ launch record unreadable: ${ROW_UNREADABLE}`);
@@ -200,7 +201,7 @@ describe('afx status: the Profile column (Spec 2178 R7)', () => {
     await status({});
     const lines = infoLines();
     expect(lines).toContain('  main: default · claude started=2026-12-10T10:00:00.000Z');
-    expect(lines).toContain('  older: unrecorded started=2026-12-10T10:00:00.000Z');
+    expect(lines).toContain('  older: started=2026-12-10T10:00:00.000Z');
     expect(lines).toContain(`    ↳ launch record unreadable: ${ROW_UNREADABLE}`);
     expect(lines.some((l) => l.includes('cmd='))).toBe(false);
     const byId = Object.fromEntries(rows().filter((r) => r[0].startsWith('builder-')).map((r) => [r[0], r[3]]));

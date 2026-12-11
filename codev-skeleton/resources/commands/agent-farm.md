@@ -670,7 +670,7 @@ A change of harness starts a new conversation, and the command says so.
 A workspace moved with `afx workspace export` and `import` carries the choice of each agent on a
 profile or a one-off. An agent on the default starts on the other machine's default.
 
-An agent started before profiles shows as `unrecorded` in `afx status`. It starts next on the
+An agent started before profiles shows no profile in `afx status`. It starts next on the
 workspace default, says so in one line, and is recorded from then on. `afx status` warns under an
 architect this would move to another program.
 
@@ -733,7 +733,7 @@ Codev cannot resume an agy conversation. Each time this architect restarts it is
 new conversation and its role given again. If the `harness.agy` block is removed, a new start is
 refused, and a running agy architect does not restart once it exits.
 
-**An agy architect started before profiles** (`unrecorded` in `afx status`) is untouched while its
+**An agy architect started before profiles** (no profile in `afx status`) is untouched while its
 process runs. Once it exits, it does not come back as agy. To keep it on agy, add the profile above,
 then remove that architect and add it again with `--profile agy`. That starts a new conversation,
 and from then on it survives every restart.
@@ -762,7 +762,7 @@ row shows its own, and what the builder is doing now:
 
 - **Profile** - the profile and harness it was started on (see
   [afx profiles](#afx-profiles)): `default · claude` for the workspace's own
-  command, `unrecorded` for an agent started before profiles, `unreadable`
+  command, nothing for an agent started before profiles, `unreadable`
   (with the reason under the row) when its record cannot be read
 - **Phase** - the porch phase, read from the builder's own worktree
   `status.yaml` (`—` when the worktree has no porch project)

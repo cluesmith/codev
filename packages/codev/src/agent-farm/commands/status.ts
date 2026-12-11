@@ -283,14 +283,14 @@ function unrecordedNote(name: string, command: string, workspacePath: string): s
 }
 
 /**
- * The Profile cell (R7): `<profile> · <harness>`, `unrecorded` for an older agent, or `unreadable`
- * for a record that could not be read (its reason goes on a line of its own, `launchNote`). Never
- * the command (R9).
+ * The Profile cell (R7): `<profile> · <harness>`, or `unreadable` for a record that could not be
+ * read (its reason goes on a line of its own, `launchNote`). Empty for an agent started before
+ * profiles (Issue #2229): nothing is out of the ordinary to say. Never the command (R9).
  */
 function launchCell(fields: AgentLaunchFields): string {
   const label = launchLabel(fields)!;
   if (label.kind === 'unreadable') return chalk.yellow(label.name);
-  if (label.kind === 'unrecorded') return chalk.gray(label.name);
+  if (label.kind === 'unrecorded') return '';
   return label.full;
 }
 
@@ -818,7 +818,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
             const termIdValue = term.terminalId ?? term.id;
             const termId = ` terminal=${termIdValue}`;
             const launch = launchOf(term.architectName || 'main');
-            logger.info(`  ${chalk.cyan(name)} (${pid}${port}${termId})  ${launch.cell}`);
+            logger.info([`  ${chalk.cyan(name)} (${pid}${port}${termId})`, launch.cell].filter(Boolean).join('  '));
             for (const note of launch.notes) logger.info(`    ${chalk.yellow(`↳ ${printable(note)}`)}`);
             // Spec 2104 (F1): the first-run screen its held mail waits on, by name.
             const waiting = architectWaiting(overview, term.architectName || 'main');
@@ -926,7 +926,8 @@ export async function status(options: StatusOptions = {}): Promise<void> {
     for (const a of architects) {
       const launch = launchOf(a.name ?? 'main');
       const notStarted = notStartedOnRecord(a);
-      logger.info(`  ${chalk.cyan(a.name ?? 'main')}: ${launch.cell} ${notStarted ? chalk.yellow(notStarted) : `started=${a.startedAt}`}`);
+      const since = notStarted ? chalk.yellow(notStarted) : `started=${a.startedAt}`;
+      logger.info(`  ${chalk.cyan(a.name ?? 'main')}: ${[launch.cell, since].filter(Boolean).join(' ')}`);
       for (const note of launch.notes) logger.info(`    ${chalk.yellow(`↳ ${printable(note)}`)}`);
     }
   } else {

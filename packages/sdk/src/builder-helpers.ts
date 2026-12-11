@@ -187,6 +187,8 @@ export interface LaunchLabel {
   name: string;
   /** `<profile> · <harness>` (`(none named)` for a `default` naming none), `unrecorded`, or why it could not be read. */
   full: string;
+  /** The harness the record names; null when it names none, or there is no record that could be read. */
+  harness: string | null;
 }
 
 /**
@@ -196,11 +198,44 @@ export interface LaunchLabel {
  */
 export function launchLabel(agent: AgentLaunchFields): LaunchLabel | null {
   if (typeof agent.launchUnreadable === 'string') {
-    return { kind: 'unreadable', name: 'unreadable', full: `launch record unreadable: ${agent.launchUnreadable}` };
+    return { kind: 'unreadable', name: 'unreadable', full: `launch record unreadable: ${agent.launchUnreadable}`, harness: null };
   }
   if (agent.profile === undefined) return null;
-  if (agent.profile === null) return { kind: 'unrecorded', name: 'unrecorded', full: 'unrecorded' };
-  return { kind: 'recorded', name: agent.profile, full: `${agent.profile} · ${agent.harness ?? '(none named)'}` };
+  if (agent.profile === null) return { kind: 'unrecorded', name: 'unrecorded', full: 'unrecorded', harness: null };
+  const harness = agent.harness ?? null;
+  return { kind: 'recorded', name: agent.profile, full: `${agent.profile} · ${harness ?? '(none named)'}`, harness };
+}
+
+/**
+ * Issue #2229: the program a harness name stands for, by the rules that identify one from a command
+ * (`detectHarnessFromCommand`, and agy or Antigravity for Gemini): Claude Code, Codex, Gemini, or
+ * `other` for any other (opencode, a harness named for someone's own setup).
+ */
+export type LaunchProgram = 'claude-code' | 'codex' | 'gemini' | 'other';
+
+const PROGRAM_NAMES: Record<Exclude<LaunchProgram, 'other'>, string> = {
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+  gemini: 'Gemini',
+};
+
+export function launchProgram(harness: string): LaunchProgram {
+  const name = harness.toLowerCase();
+  if (name.includes('claude')) return 'claude-code';
+  if (name.includes('codex')) return 'codex';
+  if (name.includes('gemini') || name.includes('agy') || name.includes('antigravity')) return 'gemini';
+  return 'other';
+}
+
+/**
+ * Issue #2229: a compact place's tag. It shows as {@link LaunchTag.icon}, never as words; what the
+ * words were is its accessible name and its hover title, {@link LaunchTag.iconLabel}.
+ */
+export interface LaunchTag extends LaunchLabel {
+  /** The program the agent runs, or `unreadable` for a record that could not be read. */
+  icon: LaunchProgram | 'unreadable';
+  /** `<program> (profile <profile> · <harness>)`, or why the record could not be read. */
+  iconLabel: string;
 }
 
 /**
@@ -208,11 +243,16 @@ export function launchLabel(agent: AgentLaunchFields): LaunchLabel | null {
  * agent with: its {@link LaunchLabel} when that says something out of the ordinary (a profile someone
  * chose, a one-off, or a record that could not be read), else null, and the place shows no tag.
  * Started before profiles (`unrecorded`) or on the workspace's own command (`default`) is ordinary:
- * the hover title and `afx status` say it.
+ * the hover title and `afx status` say it. Issue #2229: the tag is the icon of the program it runs.
  */
-export function launchTag(label: LaunchLabel | null | undefined): LaunchLabel | null {
+export function launchTag(label: LaunchLabel | null | undefined): LaunchTag | null {
   if (!label || label.kind === 'unrecorded') return null;
-  return label.kind === 'recorded' && label.name === 'default' ? null : label;
+  if (label.kind === 'unreadable') return { ...label, icon: 'unreadable', iconLabel: label.full };
+  if (label.name === 'default') return null;
+  // A record always names the harness of a profile or a one-off; only a `default` may name none.
+  const icon = label.harness === null ? 'other' : launchProgram(label.harness);
+  const program = icon === 'other' ? (label.harness ?? 'another program') : PROGRAM_NAMES[icon];
+  return { ...label, icon, iconLabel: `${program} (profile ${label.full})` };
 }
 
 /** The classifier states that mean "the human's move". */
