@@ -8,7 +8,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import type { IPty } from 'node-pty';
 import { RingBuffer } from './ring-buffer.js';
-import { SessionScreen } from './session-screen.js';
+import { SessionScreen, type ScreenClear } from './session-screen.js';
 import { stripTerminalReplies, terminalReplyMatches, escapeBytes } from './terminal-replies.js';
 
 /**
@@ -272,6 +272,73 @@ export const REPAINT_NUDGE_TIMING: RepaintNudgeTiming = {
   restoreRetryMs: REPAINT_RESTORE_RETRY_MS,
 };
 
+/**
+ * A window's request for a redraw (Issue #2210) waits until nobody has typed for this long, and
+ * until this long after the last such redraw began, which is more than one can take
+ * ({@link REPAINT_NUDGE_TIMING}).
+ */
+export const VIEWER_REDRAW_INPUT_PAUSE_MS = 1_000;
+export const VIEWER_REDRAW_GAP_MS = 4_000;
+
+/**
+ * Whether output is an app drawing its screen in place, over what it drew before (Issue #2210): it
+ * hides the cursor, opens a synchronized frame, enters the alternate screen, erases the screen,
+ * puts the cursor at a row (home included), or moves it up more than one row. A shell redrawing a
+ * one- or two-line prompt does none of these (it returns to the line start and moves by one row),
+ * and the lines above its prompt are not cleared for a redraw that would not bring them back.
+ */
+export function drawsInPlace(data: string): boolean {
+  if (/\x1b\[(?:\?(?:25l|2026h|1049h)|2J|\d*(?:;\d*)?[Hf]|\d*d)/.test(data)) return true;
+  let up = 0;
+  for (const [, n] of data.matchAll(/\x1b\[(\d*)[AF]/g)) up += Number(n || 1);
+  return up >= 2;
+}
+
+/** Complete sequences that change nothing on the screen or where the cursor is: a title or other OSC, colours, a bell, a mode. */
+const INERT_OUTPUT = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[\d;:]*m|\x1b\[\?[\d;]*[hl]|\x07/g;
+/** Modes that switch the screen, or move or save the cursor: not inert. */
+const SCREEN_MODE = /\x1b\[\?(?:[\d;]*;)?(?:3|6|47|69|1047|1048|1049)(?:;[\d;]*)?[hl]/;
+/** An escape sequence that a chunk ends in the middle of (an OSC's terminator `ESC \` included). */
+const UNFINISHED_ESCAPE = /\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?)?$/;
+/** The longest output a pending clear holds back (a window title, or the start of an answer, is far shorter). */
+const MAX_HELD_ESCAPE = 512;
+
+/** One piece of output: a whole escape sequence or a single character. */
+const OUTPUT_TOKEN = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[\s\S]?|[^\x1b]/g;
+/** The cursor sent home, or the screen erased: a redraw from the top. */
+const FROM_THE_TOP = /^\x1b\[(?:1?(?:;1?)?[Hf]|2J)$/;
+/**
+ * Output that settles nothing yet: what changes nothing on the screen (a title, colours, a bell, a
+ * mode), a move down or along the row, a return. Erasing anything first is not among them: the app
+ * has begun to draw.
+ */
+const NOT_YET = /^(?:\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[<=>?]?[\d;:]*m|\x1b\[\?[\d;]*[hl]|\x1b\[\d*[BCDG]|\r|\x07)$/;
+
+/**
+ * How an app that draws in place redraws (Issue #2210): its whole screen, when it sends the cursor
+ * home or erases the screen before it moves up or writes anything (Claude Code's answer to a
+ * resize); part of it, when it moves up or writes first (Ink's way: erase the lines it drew, from
+ * the bottom up); not known yet, when the output so far settles neither.
+ */
+export function howItRedraws(data: string): 'whole' | 'part' | 'undecided' {
+  for (const [token] of data.matchAll(OUTPUT_TOKEN)) {
+    if (FROM_THE_TOP.test(token)) return 'whole';
+    if (!NOT_YET.test(token) || SCREEN_MODE.test(token)) return 'part';
+  }
+  return 'undecided';
+}
+
+/**
+ * What output after a redraw's shrink is to the clear waiting for it (Issue #2210): the app drawing
+ * in place, output that changes nothing on the screen (it may come first, as a title does), or
+ * anything else.
+ */
+export function redrawAnswer(data: string): 'draws' | 'inert' | 'other' {
+  if (drawsInPlace(data)) return 'draws';
+  if (SCREEN_MODE.test(data)) return 'other';
+  return data.replace(INERT_OUTPUT, '') === '' ? 'inert' : 'other';
+}
+
 export class PtySession extends EventEmitter {
   readonly id: string;
   label: string;
@@ -333,6 +400,17 @@ export class PtySession extends EventEmitter {
   private _repaintNudgeSkip: string | null = null;
   // Issue #2164: a nudge is between its two resizes; a second concurrent call does nothing.
   private _repaintNudgeInFlight = false;
+  // Issue #2210: the screen mirror was rebuilt from a replay and the app has not been asked to draw
+  // since, so what a window is sent may be a mix of old frames. See {@link screenRebuilt}.
+  private _screenRebuilt = false;
+  // Issue #2210: the redraw a window asked for, until it is done, and when the last one began.
+  private viewerRedraw: Promise<ViewerRedrawOutcome> | null = null;
+  private viewerRedrawAt = Number.NEGATIVE_INFINITY;
+  // Issue #2210: what a redraw writes just before the app's answer, if the app draws in place, and
+  // output held back meanwhile: the start of an escape sequence until the rest of it arrives, or the
+  // start of an answer until it shows whether the app redraws its whole screen.
+  private clearBeforeAnswer: ScreenClear | null = null;
+  private heldAnswer = '';
   private exitCode: number | undefined;
   private logFd: number | null = null;
   private logBytes: number = 0;
@@ -543,6 +621,7 @@ export class PtySession extends EventEmitter {
     // armed. The in-place reconnect keeps its mirror and leaves the arm as it was: a session
     // adopted moments before still holds the rebuilt mirror.
     if (options.adopted) this._repaintNudge = 'armed';
+    if (options.adopted && screenSeed.length > 0) this._screenRebuilt = true;
 
     // Re-assert an OUTSTANDING resize now that a connection exists (Issue #1482). A viewer's
     // size is the one Tower should be driving toward; adopting the shellper's above only fixed
@@ -758,7 +837,59 @@ export class PtySession extends EventEmitter {
     // Note: shellper client is NOT disconnected — SessionManager owns that lifecycle
   }
 
-  private onPtyData(data: string): void {
+  private onPtyData(chunk: string): void {
+    const data = this.clearBeforeAnswer === null ? chunk : this.answerToRedraw(chunk);
+    if (data.length > 0) this.emitOutput(data);
+  }
+
+  /**
+   * Output while a redraw's clear waits (Issue #2210). The clear goes in front of the first output
+   * that draws in place, for every window; output that changes nothing on the screen passes and
+   * leaves it waiting, and anything else ends the wait. An app that redraws its whole screen gets
+   * the erase, an app that redraws part of it the push, so the rows it does not redraw are kept in
+   * the scrollback ({@link howItRedraws}). A chunk boundary has no meaning: a sequence cut off at the
+   * end of a chunk, or an answer that has not yet shown which it is, is held back until the next
+   * chunk settles it.
+   */
+  private answerToRedraw(chunk: string): string {
+    const clear = this.clearBeforeAnswer!;
+    const data = this.heldAnswer + chunk;
+    this.heldAnswer = '';
+    const cut = UNFINISHED_ESCAPE.exec(data)?.[0] ?? '';
+    const head = data.slice(0, data.length - cut.length);
+    const answer = redrawAnswer(head);
+    if (answer === 'inert' && cut.length <= MAX_HELD_ESCAPE) {
+      this.heldAnswer = cut;
+      return head;
+    }
+    if (answer !== 'draws') {
+      this.clearBeforeAnswer = null;
+      return data;
+    }
+    const how = howItRedraws(head);
+    if (how === 'undecided' && data.length <= MAX_HELD_ESCAPE) {
+      this.heldAnswer = data;
+      return '';
+    }
+    this.clearBeforeAnswer = null;
+    return (how === 'whole' ? clear.erase : clear.push) + data;
+  }
+
+  /**
+   * The end of a redraw's wait: nothing more is cleared for, and output held back goes out, after
+   * the push if it was an answer that drew in place but never showed how.
+   */
+  private endRedrawAnswer(): void {
+    const clear = this.clearBeforeAnswer;
+    this.clearBeforeAnswer = null;
+    const held = this.heldAnswer;
+    this.heldAnswer = '';
+    if (held.length === 0) return;
+    this.emitOutput(clear && drawsInPlace(held) ? clear.push + held : held);
+  }
+
+  /** One piece of the app's output, to the ring, the mirror, the log and every window. */
+  private emitOutput(data: string): void {
     // Track last output activity for idle detection (Spec 467)
     this._lastDataAt = Date.now();
 
@@ -960,6 +1091,8 @@ export class PtySession extends EventEmitter {
     if (!applied) return false;
 
     this.committedResizes += 1;
+    // The app draws at a new size; the same size raises no signal and makes it draw nothing.
+    if (cols !== this.cols || rows !== this.rows) this._screenRebuilt = false;
     this.cols = cols;
     this.rows = rows;
     // Keep the gate mirror at the live geometry (Spec 1313) so the classified screen wraps
@@ -1073,12 +1206,53 @@ export class PtySession extends EventEmitter {
   }
 
   /**
-   * Ask the app to redraw its whole screen for a window whose replay could not be a snapshot
-   * (Spec 2202, rule 9): raw history lines were sent instead, written at whatever sizes they were
-   * drawn at, and only the app can draw its current screen again. The same one-row wiggle as
+   * Whether the screen mirror is a rebuild: Tower adopted the running session and filled it from
+   * the replay, and no resize has made the app draw since (Issue #2210). A snapshot of it may be a
+   * mix of old frames, so a window that opens on it is owed a redraw.
+   */
+  get screenRebuilt(): boolean {
+    return this._screenRebuilt;
+  }
+
+  /**
+   * A window asks for the app's real picture (Issue #2210): the person pressed Refresh, or the
+   * replay it opened on could not be one. Runs {@link redrawForViewer}, but never while a person is
+   * typing, and not again within {@link VIEWER_REDRAW_GAP_MS}: it waits. Requests made meanwhile
+   * get the same redraw.
+   */
+  requestRedraw(): Promise<ViewerRedrawOutcome> {
+    this.viewerRedraw ??= this.redrawWhenAllowed().finally(() => { this.viewerRedraw = null; });
+    return this.viewerRedraw;
+  }
+
+  private async redrawWhenAllowed(): Promise<ViewerRedrawOutcome> {
+    for (;;) {
+      const allowedAt = Math.max(this._lastInputAt + VIEWER_REDRAW_INPUT_PAUSE_MS, this.viewerRedrawAt + VIEWER_REDRAW_GAP_MS);
+      const wait = allowedAt - this.clock();
+      if (wait <= 0) break;
+      await new Promise<void>((resolve) => { setTimeout(resolve, wait).unref?.(); });
+    }
+    this.viewerRedrawAt = this.clock();
+    return this.redrawForViewer();
+  }
+
+  /**
+   * Ask the app to redraw its whole screen for a window whose picture may not be it: raw history
+   * lines were replayed instead of a snapshot (Spec 2202, rule 9), the snapshot was of a rebuilt
+   * screen, or the person pressed Refresh ({@link requestRedraw}). The same one-row wiggle as
    * {@link nudgeRepaint}, but not the render gate's: it neither needs nor spends that arm.
+   *
+   * An app that draws in place leaves whatever it does not draw over (Issue #2210): after a
+   * narrowing, rows of its last frame that the terminal wrapped into more than it erases. So the
+   * screen is cleared ({@link SessionScreen.clearSequence}), in the mirror and every window alike,
+   * just before the app's first output after the shrink: erased, when the app redraws its whole
+   * screen from the top, and otherwise pushed into the scrollback first, so the rows it does not
+   * redraw are kept there. An app that answers nothing, or does not draw in place, keeps its screen. The bytes are worked out at
+   * the size before the shrink and land one row shorter: the move to the bottom row stops at the
+   * new bottom row, where the app's own cursor is too, and at most one more empty row goes up.
    */
   async redrawForViewer(timing: RepaintNudgeTiming = REPAINT_NUDGE_TIMING): Promise<ViewerRedrawOutcome> {
+    if (this._gateScreen) await this._gateScreen.read();
     if (this._repaintNudgeInFlight) return 'in-flight';
     if (this.status !== 'running' || this._relaunchHeld || this._restartCancelFn !== null) return 'unavailable';
     const cols = this.cols;
@@ -1086,8 +1260,14 @@ export class PtySession extends EventEmitter {
     const deadline = Date.now() + timing.maxMs;
     const left = (): number => Math.max(0, deadline - Date.now());
     const bytesBefore = this.bytesWritten;
+    const clear = this._gateScreen?.clearSequence() ?? null;
     if (!this.applyGeometry(cols, rows >= 2 ? rows - 1 : rows + 1)) return 'unavailable';
-    return this.restoreAfterWiggle(bytesBefore, timing, left);
+    this.clearBeforeAnswer = clear;
+    try {
+      return await this.restoreAfterWiggle(bytesBefore, timing, left);
+    } finally {
+      this.endRedrawAnswer();
+    }
   }
 
   /**

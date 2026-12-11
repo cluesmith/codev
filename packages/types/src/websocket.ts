@@ -54,7 +54,7 @@ export function terminalWsProtocols(authKey: string | null | undefined): string[
  * so they cannot mark the replay's end. New clients key off `replay-complete`.
  */
 export interface ControlMessage {
-  type: 'resize' | 'ping' | 'pong' | 'pause' | 'resume' | 'error' | 'seq' | 'replay-complete' | 'take' | 'size';
+  type: 'resize' | 'ping' | 'pong' | 'pause' | 'resume' | 'error' | 'seq' | 'replay-complete' | 'take' | 'size' | 'redraw';
   payload: Record<string, unknown>;
 }
 
@@ -70,6 +70,8 @@ export interface ControlMessage {
  * - `size` (Tower → window): the real size and who holds it, sent before every attach's replay and
  *   on every change. A client that sees no `size` before `replay-complete` is talking to an older
  *   Tower and keeps its old behaviour.
+ * - `redraw` (window → Tower; Issue #2210): the person asks for the app's real picture (Refresh).
+ *   Tower makes the app draw its screen again at the size it has. From any window; it takes no size.
  */
 
 /** How a window says what it is, on the terminal WebSocket URL: `?kind=dashboard`. */
