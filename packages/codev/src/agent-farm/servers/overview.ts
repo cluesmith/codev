@@ -45,6 +45,7 @@ import { gateEnded, gatePrNumber, prStateFromLists, prStateWords, type PrState }
 import { RATE_LIMITED_REASON, readPrState } from '../../lib/pr-state-read.js';
 import { LIST_TTL_MS, SEARCH_TTL_MS, USER_TTL_MS, INVALIDATE_DEBOUNCE_MS, OPEN_PR_STATE_TTL_MS } from '../../lib/overview-budget.js';
 import { buildAgentName } from '../utils/agent-names.js';
+import { builderLaunchFields } from '../utils/builder-launch-record.js';
 import { SharedBuilds } from './shared-builds.js';
 
 export { SHARED_BUILD_REUSE_MS, SHARED_BUILD_INFLIGHT_LIMIT_MS } from './shared-builds.js';
@@ -1107,6 +1108,8 @@ function listDiscoveredBuilders(
     if (row.issueNumber != null) builder.issueId = canonicalIssueId(String(row.issueNumber));
     if (row.spawnedByArchitect != null) builder.spawnedByArchitect = row.spawnedByArchitect;
   }
+  // Spec 2178 (R7): what each listed builder was started on, one read of its worktree's record.
+  for (const { builder } of found) Object.assign(builder, builderLaunchFields(builder.worktreePath));
   return found;
 }
 

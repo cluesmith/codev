@@ -284,10 +284,22 @@ export function App() {
     setCollapsedPane(collapsedPane === 'left' ? null : 'right');
   };
 
+  // Spec 2178 (R7): one architect has no tab strip, so the profile it was started on shows in its
+  // toolbar; several show theirs in their tabs. Nothing from a Tower that serves no launch fields.
+  const soloLaunch = architectTabs.length === 1 ? architectTab?.launch ?? null : null;
+
   // Left button: visible when architect is visible (not collapsed)
   // Right button: visible when work is not collapsed
   const architectToolbarExtra = (
     <>
+      {soloLaunch && (
+        <span
+          className={`architect-profile${soloLaunch.kind === 'recorded' ? '' : ` architect-profile--${soloLaunch.kind}`}`}
+          title={`Architect profile: ${soloLaunch.full}`}
+        >
+          {soloLaunch.name}
+        </span>
+      )}
       {collapsedPane !== 'left' && (
         <button
           className="terminal-control-btn"

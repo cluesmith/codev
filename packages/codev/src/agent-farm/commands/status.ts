@@ -20,9 +20,11 @@ import {
 import { noProfileHold } from '../servers/gate-profiles.js';
 import { readPrStates } from '../../lib/pr-state-read.js';
 import { gatherBuilderActivity, type BuilderActivity } from '../lib/builder-activity.js';
-import type { Builder } from '../types.js';
-import type { OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
-import { formatAge } from '@cluesmith/codev-sdk/builder-helpers';
+import type { ArchitectState, Builder } from '../types.js';
+import type { AgentLaunchFields, OverviewBuilder, OverviewData, ServedAgentState } from '@cluesmith/codev-types';
+import { formatAge, launchLabel } from '@cluesmith/codev-sdk/builder-helpers';
+import { launchFieldsOf } from '../utils/launch-profiles.js';
+import { builderLaunchFields } from '../utils/builder-launch-record.js';
 import { isRecognisedScreen, noSessionHold, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -130,6 +132,8 @@ interface BuilderLiveView {
   waiting: string | null;
   /** Session and process activity; null unless `--activity`. */
   activity: BuilderActivity | null;
+  /** Spec 2178 (R7): what it was started on, read from its worktree's record. */
+  launch: Required<AgentLaunchFields>;
 }
 
 /**
@@ -208,6 +212,7 @@ async function buildLiveViews(
       heldCount: live?.heldCount ?? 0,
       waiting: screenWaiting(live?.agentState) ?? heldScreenWaiting(overview, builder.id),
       activity: activity?.get(builder.id) ?? null,
+      launch: builderLaunchFields(builder.worktree),
     });
   }
   return views;
@@ -235,6 +240,33 @@ function screenWaiting(agentState: ServedAgentState | null | undefined): string 
 function architectWaiting(overview: OverviewData | null, name: string): string | null {
   const served = overview?.architects?.find((a) => (a.name ?? 'main') === name)?.agentState;
   return screenWaiting(served) ?? heldScreenWaiting(overview, name);
+}
+
+/**
+ * Spec 2178 (R7): each architect's launch fields by name, from the rows `afx status` already read
+ * (`loadState`). One with no row is unrecorded.
+ */
+function architectLaunchOf(architects: ArchitectState[]): (name: string) => Required<AgentLaunchFields> {
+  const byName = new Map(architects.map((a) => [a.name ?? 'main', a.launch]));
+  return (name) => launchFieldsOf(byName.get(name));
+}
+
+/**
+ * The Profile cell (R7): `<profile> · <harness>`, `unrecorded` for an older agent, or `unreadable`
+ * for a record that could not be read (its reason goes on a line of its own, `launchNote`). Never
+ * the command (R9).
+ */
+function launchCell(fields: AgentLaunchFields): string {
+  const label = launchLabel(fields)!;
+  if (label.kind === 'unreadable') return chalk.yellow(label.name);
+  if (label.kind === 'unrecorded') return chalk.gray(label.name);
+  return label.full;
+}
+
+/** The line under an agent whose launch record could not be read, saying why; null otherwise. */
+function launchNote(fields: AgentLaunchFields): string | null {
+  const label = launchLabel(fields)!;
+  return label.kind === 'unreadable' ? label.full : null;
 }
 
 /** `"6m ago"` / `"just now"` for an ISO time; `"unknown"` when it cannot be read. */
@@ -356,9 +388,9 @@ function renderBuilders(
   }
 
   logger.info('Builders:');
-  const widths = showHeld ? [20, 14, 8, 12, 20, 12, 6] : [20, 14, 8, 12, 20, 12];
-  const header = ['ID', 'Owner', 'Type', 'Phase', 'Gate', 'Last active'];
-  const rule = ['──', '─────', '────', '─────', '────', '───────────'];
+  const widths = showHeld ? [20, 14, 8, 18, 12, 20, 12, 6] : [20, 14, 8, 18, 12, 20, 12];
+  const header = ['ID', 'Owner', 'Type', 'Profile', 'Phase', 'Gate', 'Last active'];
+  const rule = ['──', '─────', '────', '───────', '─────', '────', '───────────'];
   if (showHeld) { header.push('Held'); rule.push('────'); }
   logger.row(header, widths);
   logger.row(rule, widths);
@@ -373,6 +405,7 @@ function renderBuilders(
       builder.id,
       ownerCell,
       typeColor(builder.type || 'spec'),
+      launchCell(view.launch),
       view.porch.phase ?? chalk.gray('—'),
       gateCell(view.porch),
       lastActivityCell(view.terminal),
@@ -383,6 +416,8 @@ function renderBuilders(
     }
     logger.row(cells, widths);
     if (view.waiting) logger.info(`  ${chalk.yellow(`↳ ${view.waiting}`)}`);
+    const note = launchNote(view.launch);
+    if (note) logger.info(`  ${chalk.yellow(`↳ ${printable(note)}`)}`);
   }
 }
 
@@ -489,7 +524,7 @@ function emitStatusJson(params: {
   // must still emit `"name": null` so the machine-readable contract is stable
   // for tooling — `JSON.stringify` would otherwise drop an `undefined` key.
   workspace: { path: string; name: string | null; active: boolean };
-  architects: Array<{ name: string }>;
+  architects: ArchitectState[];
   // Spec 2104 (F1): each architect's first-run screen words (by name lowercased), from the overview.
   overview: OverviewData | null;
   ownerFilter: string | undefined;
@@ -531,7 +566,12 @@ function emitStatusJson(params: {
     heldForSignIn,
     signInNotChecked,
     ownerFilter: ownerFilter ?? null,
-    architects: architects.map((a) => ({ name: a.name ?? 'main', waiting: architectWaiting(overview, a.name ?? 'main') })),
+    // Spec 2178 (R7): `profile` and `harness` (null when unrecorded), and `launchUnreadable`.
+    architects: architects.map((a) => ({
+      name: a.name ?? 'main',
+      waiting: architectWaiting(overview, a.name ?? 'main'),
+      ...launchFieldsOf(a.launch),
+    })),
     builders: visible.map((b) => ({
       id: b.id,
       name: b.name,
@@ -566,6 +606,8 @@ function liveJson(view: BuilderLiveView) {
     terminalLive: view.terminal.live,
     waiting: view.waiting,
     activity: view.activity,
+    // Spec 2178 (R7): `profile` and `harness` (null when unrecorded), and `launchUnreadable`.
+    ...view.launch,
   };
 }
 
@@ -714,6 +756,7 @@ export async function status(options: StatusOptions = {}): Promise<void> {
         if (architectTerminals.length > 0) {
           logger.blank();
           logger.info('Architects:');
+          const launchOf = architectLaunchOf(architects);
           for (const term of architectTerminals) {
             const name = term.architectName || term.label;
             const pid = term.pid ? `pid=${term.pid}` : 'pid=?';
@@ -724,7 +767,10 @@ export async function status(options: StatusOptions = {}): Promise<void> {
             // that haven't shipped the Phase 5 extension yet.
             const termIdValue = term.terminalId ?? term.id;
             const termId = ` terminal=${termIdValue}`;
-            logger.info(`  ${chalk.cyan(name)} (${pid}${port}${termId})`);
+            const launch = launchOf(term.architectName || 'main');
+            logger.info(`  ${chalk.cyan(name)} (${pid}${port}${termId})  ${launchCell(launch)}`);
+            const note = launchNote(launch);
+            if (note) logger.info(`    ${chalk.yellow(`↳ ${printable(note)}`)}`);
             // Spec 2104 (F1): the first-run screen its held mail waits on, by name.
             const waiting = architectWaiting(overview, term.architectName || 'main');
             if (waiting) logger.info(`    ${chalk.yellow(`↳ ${waiting}`)}`);
@@ -807,7 +853,8 @@ export async function status(options: StatusOptions = {}): Promise<void> {
   // Fall back to local state for legacy display.
   // Spec 786 Phase 5: enumerate ALL architects from state.db. PID and port
   // are not available without Tower (the architect table persists pid=0,
-  // port=0 — see state.ts:79, :103), so the fallback shows name + cmd only.
+  // port=0 — see state.ts:79, :103), so the fallback shows name + profile only. Spec 2178 (R9):
+  // the profile and harness, never the command, whose arguments may carry anything.
   // Bugfix #826: scoped by workspace_path. (state/architects/builders are
   // loaded once up front — see top of status().)
 
@@ -815,7 +862,10 @@ export async function status(options: StatusOptions = {}): Promise<void> {
     logger.kv('Architects', chalk.green(`${architects.length} registered`));
     logger.info(`  (Tower not running — PID/port not available)`);
     for (const a of architects) {
-      logger.info(`  ${chalk.cyan(a.name ?? 'main')}: cmd=${a.cmd} started=${a.startedAt}`);
+      const launch = launchFieldsOf(a.launch);
+      logger.info(`  ${chalk.cyan(a.name ?? 'main')}: ${launchCell(launch)} started=${a.startedAt}`);
+      const note = launchNote(launch);
+      if (note) logger.info(`    ${chalk.yellow(`↳ ${printable(note)}`)}`);
     }
   } else {
     logger.kv('Architects', chalk.gray('none registered'));

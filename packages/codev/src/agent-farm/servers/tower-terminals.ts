@@ -11,7 +11,7 @@ import path from 'node:path';
 import { AGENT_FARM_DIR, encodeWorkspacePath } from '../lib/tower-client.js';
 import type { TerminalType } from '@cluesmith/codev-sdk/tower-client';
 import { isBuilderWorktreePath } from '@cluesmith/codev-sdk/builder-worktree';
-import { architectLaunchFor } from './architect-launch.js';
+import { architectLaunchFields, architectLaunchFor } from './architect-launch.js';
 import { sanitizeAgentEnv, withTowerPort, ARCHITECT_WORKSPACE_ENV } from '../../lib/agent-env.js';
 import { getGlobalDb } from '../db/index.js';
 import {
@@ -1561,6 +1561,8 @@ export async function getTerminalsForWorkspace(
     if (b === 'main') return 1;
     return 0;
   });
+  // Spec 2178 (R7): what each was started on, from one read of the workspace's architect rows.
+  const launchOf = architectNames.length > 0 ? architectLaunchFields(workspacePath) : null;
   for (const architectName of architectNames) {
     const terminalId = freshEntry.architects.get(architectName)!;
     const session = manager.getSession(terminalId);
@@ -1581,6 +1583,7 @@ export async function getTerminalsForWorkspace(
       // id per Spec 761). Surfaced so `afx status` can show terminal-attach-
       // ready identifiers.
       terminalId,
+      ...launchOf!(architectName),
     });
   }
 

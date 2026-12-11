@@ -15,8 +15,9 @@
  *   is `default` at every launch, with its harness resolved as today, and is never recorded.
  */
 
+import type { AgentLaunchFields } from '@cluesmith/codev-types';
 import { configLayerFiles, loadConfig } from '../../lib/config.js';
-import { getArchitectByName } from '../state.js';
+import { getArchitectByName, getArchitects } from '../state.js';
 import type { ArchitectState } from '../types.js';
 import { DEFAULT_ARCHITECT_NAME } from '../utils/architect-name.js';
 import type { HarnessProvider } from '../utils/harness.js';
@@ -25,11 +26,13 @@ import {
   defaultLaunchRecord,
   describeLaunch,
   isLaunchRecord,
+  launchFieldsOf,
   recordedProvider,
   resolveLaunchChoice,
   runsOnHarness,
   type ChosenLaunch,
   type LaunchRecord,
+  type StoredLaunch,
 } from '../utils/launch-profiles.js';
 
 type LogFn = (level: 'INFO' | 'WARN' | 'ERROR', message: string) => void;
@@ -219,4 +222,21 @@ function notDefaultOf(who: string, recorded: LaunchRecord, current: LaunchRecord
     notDefault: `${who} runs ${describeLaunch(recorded)}, which is not the workspace default (${describeLaunch(current)}). ` +
       'To switch it: `afx workspace stop`, then `afx workspace start --profile default`.',
   };
+}
+
+/**
+ * R7: each of `workspacePath`'s architects as Tower serves them (`AgentLaunchFields`), by name, from
+ * one read of its `architect` rows; the reader every list of architects uses (`liveArchitects`, the
+ * workspace's terminals). An architect with no row is unrecorded. When the rows cannot be read,
+ * every architect's fields say so, never unrecorded.
+ */
+export function architectLaunchFields(workspacePath: string): (name: string) => Required<AgentLaunchFields> {
+  let byName: Map<string, StoredLaunch | undefined>;
+  try {
+    byName = new Map(getArchitects(workspacePath).map((row) => [row.name, row.launch]));
+  } catch (err) {
+    const fields = launchFieldsOf({ unreadable: `the architect rows could not be read: ${(err as Error).message}` });
+    return () => fields;
+  }
+  return (name) => launchFieldsOf(byName.get(name));
 }

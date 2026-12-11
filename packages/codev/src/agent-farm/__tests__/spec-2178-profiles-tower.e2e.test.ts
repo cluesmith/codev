@@ -24,6 +24,11 @@
  * - After a Tower restart its process is still that stand-in.
  * - With the profile gone and the default pointing at the stand-in claude, a workspace stop and
  *   start and `afx spawn 7 --resume` run the recorded codex again, never claude.
+ *
+ * The done-when composite (Phase 6, R7): with the config written once beforehand, one command line
+ * each starts a builder on the default (the stand-in claude), a builder on `codex` and an architect on
+ * `agy`; after a Tower restart each still runs the same process with the same command line, and
+ * `afx status --json` labels all three.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -54,6 +59,8 @@ const RESTART_DELAY_MS = 2_000;
 interface CliResult {
   code: number;
   output: string;
+  /** Standard output alone, for `--json`. */
+  stdout: string;
 }
 
 describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a custom-harness profile, on a scratch Tower', () => {
@@ -86,7 +93,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
         timeout: 90_000,
       }, (error, stdout, stderr) => {
         const code = error ? (typeof error.code === 'number' ? error.code : -1) : 0;
-        resolve({ code, output: `${stdout}${stderr}` });
+        resolve({ code, output: `${stdout}${stderr}`, stdout });
       });
     });
   }
@@ -143,6 +150,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
     // One commit (a builder's worktree branches from it), with the spec issue 7's builder works on.
     fs.mkdirSync(path.join(workspace, 'codev', 'specs'));
     fs.writeFileSync(path.join(workspace, 'codev', 'specs', '7-builder-on-a-profile.md'), '# Spec 7\n');
+    // Issues 8 and 9 are the composite's builders (Phase 6).
+    fs.writeFileSync(path.join(workspace, 'codev', 'specs', '8-builder-on-the-default.md'), '# Spec 8\n');
+    fs.writeFileSync(path.join(workspace, 'codev', 'specs', '9-builder-on-codex.md'), '# Spec 9\n');
     fs.writeFileSync(path.join(workspace, '.gitignore'), '.builders/\n.codev/\n');
     const git = (...args: string[]) => execFileSync('git', args, { cwd: workspace, stdio: 'pipe', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
     git('init', '-q');
@@ -317,6 +327,74 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 — an architect on a c
     await expectBuilderLaunch(2, 'the resumed builder to launch on its recorded codex');
     expect(builderRuns().filter((r) => r.name !== 'codex'), 'never the new default').toEqual([]);
   }, 180_000);
+
+  // --- The done-when composite (Phase 6) -------------------------------------------------------
+
+  it('done when: a builder on the default, a builder on codex and an architect on agy, one line each, keep what they run across a Tower restart, each labelled', async () => {
+    // Written once, beforehand; no file is edited from here on.
+    writeConfig({
+      shell: { builder: standIns.bin('claude') },
+      harness: { agy: AGY_BLOCK },
+      profiles: { agy: agyProfile, codex: codexProfile() },
+    });
+    const configBefore = fs.readFileSync(path.join(workspace, '.codev', 'config.json'), 'utf8');
+
+    const onDefault = await afx('spawn', '8', '--protocol', 'spir');
+    expect(onDefault.code, onDefault.output).toBe(0);
+    const onCodex = await afx('spawn', '9', '--protocol', 'spir', '--profile', 'codex');
+    expect(onCodex.code, onCodex.output).toBe(0);
+    const onAgy = await afx('workspace', 'add-architect', '--name', 'studio', '--profile', 'agy');
+    expect(onAgy.code, onAgy.output).toBe(0);
+    expect(fs.readFileSync(path.join(workspace, '.codev', 'config.json'), 'utf8')).toBe(configBefore);
+
+    const runIn = (dir: string) => () => standIns.runs().filter((r) => r.cwd === path.join(workspace, '.builders', dir));
+    const agents = {
+      'spir-8': { runs: runIn('spir-8'), program: 'claude' },
+      'spir-9': { runs: runIn('spir-9'), program: 'codex' },
+      studio: { runs: () => standIns.runs().filter((r) => r.architect === 'studio' && r.argv[0] !== '--version'), program: 'agy' },
+    };
+    const commandLineOf = (pid: number) => execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim();
+    const started = new Map<string, { pid: number; commandLine: string }>();
+    for (const [name, agent] of Object.entries(agents)) {
+      await tower.waitUntil(() => agent.runs().length >= 1, 30_000, `${name} to launch`);
+      const [run] = agent.runs();
+      expect(run.name, `${name} runs the stand-in ${agent.program}`).toBe(agent.program);
+      const commandLine = commandLineOf(run.pid);
+      expect(commandLine).toContain(`agent-stand-in.mjs ${standIns.dir} ${agent.program}`);
+      started.set(name, { pid: run.pid, commandLine });
+    }
+    expect(started.get('spir-9')!.commandLine).toContain('codex -m m2');
+    expect(started.get('studio')!.commandLine).toContain('agy --model m1 --role-file');
+
+    await tower.restart();
+    await tower.waitUntil(async () => {
+      const terminals = (await workspaceStatus()).terminals;
+      const builders = terminals.filter((t) => t.type === 'builder').map((t) => t.id.toLowerCase());
+      return builders.some((id) => id.includes('spir-8')) && builders.some((id) => id.includes('spir-9'))
+        && terminals.some((t) => t.type === 'architect' && t.architectName === 'studio');
+    }, 30_000, 'Tower to reconnect the three agents');
+
+    for (const [name, agent] of Object.entries(agents)) {
+      const before = started.get(name)!;
+      expect(isAlive(before.pid), `${name} still runs`).toBe(true);
+      expect(commandLineOf(before.pid), `${name} runs what it started as`).toBe(before.commandLine);
+      expect(agent.runs(), `${name} was reconnected, not started again`).toHaveLength(1);
+    }
+
+    const status = await afx('status', '--json');
+    expect(status.code, status.output).toBe(0);
+    const payload = JSON.parse(status.stdout);
+    const builder = (dir: string) => payload.builders.find((b: { worktree: string }) => path.basename(b.worktree) === dir);
+    expect(builder('spir-8')).toMatchObject({ profile: 'default', harness: 'claude', launchUnreadable: null });
+    expect(builder('spir-9')).toMatchObject({ profile: 'codex', harness: 'codex', launchUnreadable: null });
+    expect(payload.architects.find((a: { name: string }) => a.name === 'studio'))
+      .toMatchObject({ profile: 'agy', harness: 'agy', launchUnreadable: null });
+    // R9: none of the commands' words beyond their programs.
+    for (const word of ['--model', 'm1', '-m', 'm2', '--role-file']) {
+      expect(JSON.stringify({ a: payload.architects, b: payload.builders.map((b: object) => ({ ...b, worktree: null, branch: null })) }))
+        .not.toContain(`"${word}"`);
+    }
+  }, 300_000);
 });
 
 /** The processes whose command line names `dir`: the stand-ins run from it, and their shellpers. */

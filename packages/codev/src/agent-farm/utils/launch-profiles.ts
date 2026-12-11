@@ -14,6 +14,7 @@
  */
 
 import { basename } from 'node:path';
+import type { AgentLaunchFields } from '@cluesmith/codev-types';
 import type { CodevConfig } from '../../lib/config.js';
 import { findOnHostPath } from '../../lib/host-executable.js';
 import { resolveProfile } from '../servers/gate-profiles.js';
@@ -391,6 +392,17 @@ export function storedLaunchOf(
 // =============================================================================
 // Output (R9)
 // =============================================================================
+
+/**
+ * What is stored for an agent, as Tower serves it and `afx status` prints it (R7, `AgentLaunchFields`):
+ * the profile's name and the harness, never the command (R9). Nothing stored is unrecorded (both
+ * null); an unreadable record says why in `launchUnreadable`, so it never reads as unrecorded.
+ */
+export function launchFieldsOf(stored: StoredLaunch | undefined): Required<AgentLaunchFields> {
+  if (stored === undefined) return { profile: null, harness: null, launchUnreadable: null };
+  if (!isLaunchRecord(stored)) return { profile: null, harness: null, launchUnreadable: stored.unreadable };
+  return { profile: stored.profile, harness: stored.harness, launchUnreadable: null };
+}
 
 /**
  * A launch as output and logs may show it: the profile, the harness and at most the command's

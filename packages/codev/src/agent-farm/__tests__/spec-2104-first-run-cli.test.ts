@@ -125,7 +125,12 @@ describe('Spec 2104 F1 — `afx status` names the first-run screen an agent wait
     mockGetOverview.mockResolvedValue(overview({ main: 'sign-in', 'builder-a': 'first-run:folder-trust', 'builder-b': 'user-text' }));
     await status({ json: true });
     const payload = JSON.parse(String(logSpy.mock.calls[0][0]));
-    expect(payload.architects).toEqual([{ name: 'main', waiting: SIGN_IN_WORDS }, { name: 'review', waiting: null }]);
+    // Spec 2178: each architect also carries its launch fields; these rows have no record.
+    const unrecorded = { profile: null, harness: null, launchUnreadable: null };
+    expect(payload.architects).toEqual([
+      { name: 'main', waiting: SIGN_IN_WORDS, ...unrecorded },
+      { name: 'review', waiting: null, ...unrecorded },
+    ]);
     expect(payload.builders.map((b: { id: string; waiting: string | null }) => [b.id, b.waiting])).toEqual([
       ['builder-a', TRUST_WORDS],
       ['builder-b', null],

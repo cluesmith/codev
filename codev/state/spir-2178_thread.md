@@ -205,3 +205,57 @@ The first tests check also hit porch's 900 s limit at load ~22 (other workspaces
 
 Tests: spec-2178-spawn-flags (24), -command-words (3), -builder-resume (24), all mutation-checked
 (12 mutations, each caught); the Tower e2e gained three builder cases.
+
+## Phase 6 (status_and_views), 2026-12-10
+
+Every agent now says what it was started on, from one wire shape (`AgentLaunchFields` in
+codev-types: `profile`, `harness`, `launchUnreadable`) and one label function (`launchLabel` in the
+sdk's builder-helpers), which `afx status`, VS Code and the web dashboard all call.
+
+- Tower: `liveArchitects` (so `/api/state`, the overview and the machine read) and the workspace's
+  architect terminals both take their fields from `architectLaunchFields` (architect-launch.ts): one
+  read of the workspace's rows per call. Builders get theirs in `listDiscoveredBuilders`, one record
+  file read per listed builder (`builderLaunchFields`).
+- A record that cannot be read is served as `launchUnreadable: <why>`, never as unrecorded; rows
+  that cannot be read at all make every architect unreadable with the reason. Not in the plan's
+  Decision 1 table (it has no unreadable row); added for "a failed read never looks empty".
+- `afx status`: a Profile column after Type, `<profile> · <harness>` on each architect line (after
+  its pid/terminal), `↳ launch record unreadable: …` under an unreadable one; `--json` carries the
+  three fields on architects and builders. The Tower-down architect lines no longer print `cmd=…`
+  (R9: the stored command's arguments); they print the profile.
+- VS Code: the profile name is each builder row's and architect header's description (before held
+  and queued counts, and before an architect's wait text), and `Profile: <profile> · <harness>` ends
+  each tooltip. The Workspace view's Architects list gets the same from the workspace status's
+  architect entries (which now carry the fields), so the Architects list needs no overview read.
+- Web: a tag after each builder card's id; each architect tab carries its profile when there are
+  several; a single architect (no tab strip) gets it in its terminal toolbar. An older Tower's
+  agents render exactly as before (`launchLabel` is null without the fields).
+
+Fixture changes (the plan adds the column and JSON fields, so these pinned the old shape):
+`air-1893-status-live-state` (header, column slices, last-active index), `spec-1229-afx-status-pr`
+(Gate column index 4 → 5), `spec-2104-first-run-cli` (architects JSON gains the three fields),
+`status-naming` (the Tower-down line asserted `claude --resume`, the full command, which R9 now
+forbids; it now asserts the profile and that `--resume` is absent).
+
+Local-only failure, not this branch: the web suite has 119 failures on this Mac (every test that
+renders the real Terminal, plus WorkView.dashboard-host and MachineView): Node 26.15 says
+"localStorage is not available because --localstorage-file was not provided" and its global
+shadows jsdom's. CI on main passes the same suite. None of those files import what this phase
+changed.
+
+Phase 6, verified: the dashboard in a browser (Playwright, 4 cases on a scratch Tower) and the done-when
+composite on a scratch Tower (10/10 in `spec-2178-profiles-tower.e2e`): a builder on the default, one on
+codex and an architect on agy, one command line each; after a Tower restart each is the same process
+with the same command line, and `afx status --json` labels all three. 13 mutations, each caught.
+
+- The screenshots caught what the assertions did not: the id cell does not wrap, so an uncapped tag
+  squeezed the Title column to a few letters. The tags are now capped and clip with an ellipsis (full
+  name in the title), and a case pins that the title loses no more than the tag.
+- One more fixture change: `tower-terminals.test.ts`'s `getDb` mock now answers the architect query.
+
+Older agents (R6), checked after the architect asked how an existing agy architect behaves (its command
+only in its row, nothing in config): it keeps running, and keeps getting messages, across a Tower
+restart, unrecorded; a crash after that restart brings it back on the workspace default; a workspace
+stop and start prunes its row (no conversation id, issue 1150's rule). All three are what main does
+today. Reported to the architect with the question whether R6 stands. There is no built-in agy harness
+for launching, so an agy profile always needs a `harness.agy` block.

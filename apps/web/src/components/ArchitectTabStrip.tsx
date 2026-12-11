@@ -41,9 +41,15 @@ export function ArchitectTabStrip({ tabs, activeTabId, onSelectTab, onRequestRem
           aria-selected={tab.id === activeTabId}
           className={`tab ${tab.id === activeTabId ? 'tab-active' : ''}`}
           onClick={() => onSelectTab(tab.id)}
-          title={tab.label}
+          title={tab.launch ? `${tab.label}: profile ${tab.launch.full}` : tab.label}
         >
           <span className="tab-label">{tab.label}</span>
+          {/* Spec 2178 (R7): the profile it was started on; its harness is in the title. */}
+          {tab.launch && (
+            <span className={`tab-profile${tab.launch.kind === 'recorded' ? '' : ` tab-profile--${tab.launch.kind}`}`}>
+              {tab.launch.name}
+            </span>
+          )}
           {tab.closable && (
             <span
               className="tab-close"

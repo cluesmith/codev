@@ -206,6 +206,7 @@ export {
 } from './canvas-command.js';
 
 export {
+  type AgentLaunchFields,
   type ArchitectState,
   type Builder,
   type UtilTerminal,

@@ -89,6 +89,12 @@ describe('Spec 2178 R5 — a live architect session reads its row\'s record', ()
     expect(profile).toBe(AGY_PROFILE);
   });
 
+  it('an older agy architect (no record, nothing in config) still gets agy\'s profile from what it runs', () => {
+    setArchitectByName(workspace, 'older', { name: 'older', cmd: 'agy --model m1 --dangerously-skip-permissions', startedAt: new Date().toISOString() });
+    const running = { command: 'agy', launchArgs: ['--model', 'm1', '--dangerously-skip-permissions'], cwd: os.tmpdir() };
+    expect(resolveAgentProfile(sessionProfileSources(running, { kind: 'architect', scope: workspace, name: 'older' }))).toBe(AGY_PROFILE);
+  });
+
   it('an unrecorded architect, an unnamed one and one with no row read config as before', () => {
     setArchitectByName(workspace, 'old', { name: 'old', cmd: 'x', startedAt: new Date().toISOString() });
     for (const agent of [

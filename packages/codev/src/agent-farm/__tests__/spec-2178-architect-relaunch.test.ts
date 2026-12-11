@@ -179,6 +179,20 @@ describe('a default record naming no harness (Decision 1)', () => {
   });
 });
 
+describe('R6: an older agy architect, its command only in its row (nothing in config)', () => {
+  it('a Tower reconnect writes it no record, so it still shows unrecorded; a relaunch runs the workspace default, as before profiles', () => {
+    writeConfig({ shell: { architect: 'claude' } });
+    const cmd = 'agy --model m1 --dangerously-skip-permissions';
+    setArchitectByName(workspace, 'older', { name: 'older', cmd, startedAt: new Date().toISOString() });
+
+    const relaunch = architectLaunchFor(workspace, 'older', { mode: 'relaunch' });
+    expect(relaunch.argv).toEqual(['claude']);
+    const row = getArchitectByName(workspace, 'older')!;
+    expect(row.cmd).toBe(cmd);
+    expect(row.launch).toBeUndefined();
+  });
+});
+
 describe('TOWER_ARCHITECT_CMD, the test and CI stub', () => {
   it('stands in for a default (or unrecorded) architect at every launch and is never recorded', () => {
     writeConfig({ shell: { architect: 'claude --dangerously-skip-permissions' } });

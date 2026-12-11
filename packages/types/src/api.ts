@@ -20,7 +20,31 @@ export const MAX_REQUEST_BODY_BYTES = 1_048_576;
 
 // --- Dashboard State (GET /workspace/:path/api/state) ---
 
-export interface ArchitectState {
+/**
+ * Spec 2178 (R7): what an agent was started on, as Tower serves it with each architect and builder.
+ * Only the profile's name and its harness, never its command (R9).
+ *
+ * | Agent | `profile` | `harness` | `launchUnreadable` |
+ * |---|---|---|---|
+ * | Unrecorded (an older row or worktree, R6) | null | null | absent or null |
+ * | `default` naming a harness | `default` | its name | absent or null |
+ * | `default` naming none | `default` | null | absent or null |
+ * | A profile or a one-off | its name, or `one-off` | its name | absent or null |
+ * | A record that could not be read | null | null | why |
+ *
+ * All three absent: a Tower that predates them. A reader tells an unreadable record from an
+ * unrecorded agent by `launchUnreadable`, never by `profile` alone.
+ */
+export interface AgentLaunchFields {
+  /** The profile it was started on: `default`, `one-off` or a profile's name; null when unrecorded or unreadable. */
+  profile?: string | null;
+  /** The harness that drives it; null when unrecorded or unreadable, or for a `default` whose command names none. */
+  harness?: string | null;
+  /** Why its launch record could not be read; absent or null when it was read (or there is none). */
+  launchUnreadable?: string | null;
+}
+
+export interface ArchitectState extends AgentLaunchFields {
   /**
    * The architect's stable name (Spec 755). For single-architect workspaces this is
    * `'main'`. For sibling-architect workspaces, additional architects are
@@ -153,7 +177,8 @@ export interface SessionProcessNotEnded {
 
 // --- Terminal Entry (returned by tower routes) ---
 
-export interface TerminalEntry {
+/** Spec 2178 (R7): an `architect` entry also carries its launch fields (`AgentLaunchFields`). */
+export interface TerminalEntry extends AgentLaunchFields {
   type: 'architect' | 'builder' | 'shell' | 'file';
   id: string;
   label: string;
@@ -196,7 +221,8 @@ export interface PlanPhase {
   status: string;
 }
 
-export interface OverviewBuilder {
+/** Spec 2178 (R7): each builder carries its launch fields (`AgentLaunchFields`), read from its worktree. */
+export interface OverviewBuilder extends AgentLaunchFields {
   id: string;
   issueId: string | null;
   issueTitle: string | null;

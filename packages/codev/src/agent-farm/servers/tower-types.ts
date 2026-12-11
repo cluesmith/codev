@@ -7,6 +7,7 @@ import type http from 'node:http';
 import type { WebSocketServer } from 'ws';
 import type Database from 'better-sqlite3';
 import type { TerminalType } from '@cluesmith/codev-sdk/tower-client';
+import type { AgentLaunchFields } from '@cluesmith/codev-types';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
 import type { SessionManager } from '../../terminal/session-manager.js';
 import type { TunnelClient } from '../lib/tunnel-client.js';
@@ -61,8 +62,11 @@ export interface RateLimitEntry {
   windowStart: number;
 }
 
-/** Terminal entry returned to tower UI. `'file'` is a UI-only file-tab pseudo-terminal. */
-export interface TerminalEntry {
+/**
+ * Terminal entry returned to tower UI. `'file'` is a UI-only file-tab pseudo-terminal. Spec 2178
+ * (R7): an `architect` entry also carries its launch fields.
+ */
+export interface TerminalEntry extends AgentLaunchFields {
   type: TerminalType | 'file';
   id: string;
   label: string;

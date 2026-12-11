@@ -13,7 +13,8 @@ import { join } from 'node:path';
 import { shellWord } from '../../lib/shell-quote.js';
 import { expandEnvVars } from './config.js';
 import type { HarnessProvider } from './harness.js';
-import { checkedLaunchRecord, commandText, type LaunchRecord } from './launch-profiles.js';
+import type { AgentLaunchFields } from '@cluesmith/codev-types';
+import { checkedLaunchRecord, commandText, launchFieldsOf, type LaunchRecord } from './launch-profiles.js';
 
 /** The record's file, at the worktree's root. */
 export const BUILDER_LAUNCH_FILE = '.builder-launch.json';
@@ -77,6 +78,17 @@ export function readBuilderLaunchRecord(worktree: string): BuilderLaunchRead {
     return { unreadable: `${file}: ${(err as Error).message}`, file };
   }
   return parseBuilderLaunchRecord(text, file);
+}
+
+/**
+ * `worktree`'s builder as Tower serves it and `afx status` prints it (R7): one read of its record
+ * file. No file is unrecorded; a file that cannot be read says why, never unrecorded.
+ */
+export function builderLaunchFields(worktree: string): Required<AgentLaunchFields> {
+  const read = readBuilderLaunchRecord(worktree);
+  if ('record' in read) return launchFieldsOf(read.record);
+  if ('missing' in read) return launchFieldsOf(undefined);
+  return launchFieldsOf({ unreadable: read.unreadable });
 }
 
 /**

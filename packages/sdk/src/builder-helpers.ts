@@ -1,4 +1,4 @@
-import type { ArchitectState, NeedsInputDetail, OverviewBuilder, OverviewData, PeerNeedsInput, ServedAgentState } from '@cluesmith/codev-types';
+import type { AgentLaunchFields, ArchitectState, NeedsInputDetail, OverviewBuilder, OverviewData, PeerNeedsInput, ServedAgentState } from '@cluesmith/codev-types';
 import { recognisedScreenWords } from './hold-verdict.js';
 
 /**
@@ -157,6 +157,33 @@ export function describePeerNeedsInput(needsInput: PeerNeedsInput | undefined): 
  */
 export function isAtDialog(agent: { agentState?: ServedAgentState | null }): boolean {
   return agent.agentState?.state === 'needs-input' && agent.agentState.needsInput?.kind === 'dialog';
+}
+
+/**
+ * Spec 2178 (R7): how every surface (`afx status`, VS Code, the web dashboard) shows what an agent
+ * was started on. `name` is what a row shows; `full` is what a tooltip and `afx status` show.
+ */
+export interface LaunchLabel {
+  /** `recorded` for a record, `unrecorded` for an older agent (R6), `unreadable` for a record that could not be read. */
+  kind: 'recorded' | 'unrecorded' | 'unreadable';
+  /** The profile's name, `unrecorded`, or `unreadable`. */
+  name: string;
+  /** `<profile> · <harness>` (`(none named)` for a `default` naming none), `unrecorded`, or why it could not be read. */
+  full: string;
+}
+
+/**
+ * An agent's {@link LaunchLabel}, from the launch fields Tower serves with it. Null when they are
+ * absent (a Tower that predates them), so a surface shows nothing it did not show before. An
+ * unreadable record is said to be one, never shown as unrecorded.
+ */
+export function launchLabel(agent: AgentLaunchFields): LaunchLabel | null {
+  if (typeof agent.launchUnreadable === 'string') {
+    return { kind: 'unreadable', name: 'unreadable', full: `launch record unreadable: ${agent.launchUnreadable}` };
+  }
+  if (agent.profile === undefined) return null;
+  if (agent.profile === null) return { kind: 'unrecorded', name: 'unrecorded', full: 'unrecorded' };
+  return { kind: 'recorded', name: agent.profile, full: `${agent.profile} · ${agent.harness ?? '(none named)'}` };
 }
 
 /** The classifier states that mean "the human's move". */

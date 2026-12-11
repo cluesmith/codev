@@ -280,3 +280,47 @@ describe('BuilderCard — Spec 1229 PR state beside the gate (S1 display, S2)', 
     expect(stateCell().textContent).toBe('implement');
   });
 });
+
+describe('BuilderCard — the profile it was started on (Spec 2178 R7)', () => {
+  it('shows the profile name after the id, and the profile with its harness in its title', () => {
+    renderBuilder({ builder: makeBuilder({ profile: 'codex', harness: 'codex', launchUnreadable: null }) });
+    const tag = document.querySelector('.builder-col-id .builder-profile');
+    expect(tag?.textContent).toBe('codex');
+    expect(tag?.getAttribute('title')).toBe('Profile: codex · codex');
+    expect(tag?.className).toBe('builder-profile');
+  });
+
+  it('shows (none named) for a default naming no harness', () => {
+    renderBuilder({ builder: makeBuilder({ profile: 'default', harness: null }) });
+    expect(document.querySelector('.builder-profile')?.getAttribute('title')).toBe('Profile: default · (none named)');
+  });
+
+  it('marks an unrecorded builder, and one whose record could not be read', () => {
+    renderBuilder({ builder: makeBuilder({ profile: null, harness: null, launchUnreadable: null }) });
+    const unrecorded = document.querySelector('.builder-profile');
+    expect(unrecorded?.textContent).toBe('unrecorded');
+    expect(unrecorded?.className).toBe('builder-profile builder-profile--unrecorded');
+    cleanup();
+
+    renderBuilder({ builder: makeBuilder({ profile: null, harness: null, launchUnreadable: '/w/.builder-launch.json: not JSON' }) });
+    const unreadable = document.querySelector('.builder-profile');
+    expect(unreadable?.textContent).toBe('unreadable');
+    expect(unreadable?.className).toBe('builder-profile builder-profile--unreadable');
+    expect(unreadable?.getAttribute('title')).toBe('Profile: launch record unreadable: /w/.builder-launch.json: not JSON');
+  });
+
+  it('keeps the attribution at N>1, before the profile', () => {
+    renderBuilder({
+      builder: makeBuilder({ spawnedByArchitect: 'web', profile: 'codex', harness: 'codex' }),
+      architectCount: 2,
+    });
+    const cell = document.querySelector('.builder-col-id');
+    expect(cell?.textContent).toBe('#823 · web codex');
+  });
+
+  it('renders nothing new for a builder served by an older Tower', () => {
+    renderBuilder({ builder: makeBuilder() });
+    expect(document.querySelector('.builder-profile')).toBeNull();
+    expect(document.querySelector('.builder-col-id')?.textContent).toBe('#823');
+  });
+});

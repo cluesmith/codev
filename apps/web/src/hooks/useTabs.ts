@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { launchLabel, type LaunchLabel } from '@cluesmith/codev-sdk/builder-helpers';
 import type { DashboardState, ArchitectState } from '../lib/api.js';
 
 export interface Tab {
@@ -19,6 +20,11 @@ export interface Tab {
    * to parse it out of the `id` string.
    */
   architectName?: string;
+  /**
+   * Spec 2178 (R7): what the architect was started on (when type === 'architect'); null from a
+   * Tower that serves no launch fields.
+   */
+  launch?: LaunchLabel | null;
 }
 
 /**
@@ -62,6 +68,7 @@ function buildArchitectTabs(state: DashboardState | null): Tab[] {
       terminalId: a.terminalId,
       persistent: a.persistent,
       architectName: name,
+      launch: launchLabel(a),
     };
   });
 }

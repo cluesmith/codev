@@ -13,6 +13,7 @@ import type { ArchitectState, OverviewBuilder } from '@cluesmith/codev-types';
 import type { TerminalManager } from '../../terminal/pty-manager.js';
 import type { RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import { serveAgentState } from './agent-state/serve.js';
+import { architectLaunchFields } from './architect-launch.js';
 import { peekRecognisedScreen, withRecognisedScreen } from './recognised-screen.js';
 import { isSessionPersistent } from './tower-terminals.js';
 import type { WorkspaceTerminals } from './tower-types.js';
@@ -49,10 +50,14 @@ export function liveBuilderRoleIds(entry: WorkspaceTerminals): Set<string> {
  * `(workspace, name)` from the agent-state store and liveness, projected per
  * request) and its session's `lastDataAt`, for the sdk's staleness rule. Issue #2146: an agent
  * whose screen shows a dialog only a person answers is served `needs-input` with its words.
+ *
+ * Spec 2178 (R7): each also carries what it was started on (`profile`, `harness`, or why its record
+ * could not be read), from one read of the workspace's `architect` rows per call; never its command.
  */
 export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup, workspacePath: string): ArchitectState[] {
   const agentWorkspace = normalizeWorkspacePath(workspacePath);
   const architects: ArchitectState[] = [];
+  const launchOf = entry.architects.size > 0 ? architectLaunchFields(workspacePath) : null;
   for (const [architectName, terminalId] of entry.architects) {
     const session = manager.getSession(terminalId);
     if (!session) continue;
@@ -70,6 +75,7 @@ export function liveArchitects(entry: WorkspaceTerminals, manager: SessionLookup
         session.lastDataAt,
       ),
       lastDataAt,
+      ...launchOf!(architectName),
     });
   }
   const mainIdx = architects.findIndex(a => a.name === 'main');

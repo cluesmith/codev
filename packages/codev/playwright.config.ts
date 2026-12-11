@@ -51,7 +51,8 @@ export const PASTE_LIMIT_SUITE = '**/bugfix-2161-paste-limit.test.ts';
 
 /**
  * The Peers panel suite and the held-count suite (Spec 1967), the dialog-state suite (Issue
- * #2146), the merged-gate suite (Spec 1229) and the Try now suite (Issue #2193) run only through
+ * #2146), the merged-gate suite (Spec 1229), the Try now suite (Issue #2193) and the profile-labels
+ * suite (Spec 2178) run only through
  * `playwright.peers.config.ts`, which starts a fresh Tower on a throwaway port with directories of
  * its own. Each route-mocks what it asserts, but the page comes from whatever Tower serves it, and
  * this config may reuse the live one on port 4100. The nightly `dashboard-e2e.yml` runs them in a
@@ -63,6 +64,7 @@ export const PEERS_SUITE = [
   '**/bugfix-2146-dialog-state.test.ts',
   '**/spec-1229-merged-gate.test.ts',
   '**/bugfix-2193-try-now.test.ts',
+  '**/spec-2178-profile-labels.test.ts',
 ];
 
 /**

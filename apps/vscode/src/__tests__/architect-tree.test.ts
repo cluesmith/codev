@@ -568,3 +568,51 @@ describe('ArchitectTreeBuilder: attention', () => {
     expect((await row()).description).toBe('3 held');
   });
 });
+
+describe('ArchitectTreeBuilder: the profile on every row (Spec 2178 R7)', () => {
+  const launched = overview(
+    [
+      builder({ id: 'spir-20', spawnedByArchitect: 'main', profile: 'codex', harness: 'codex', launchUnreadable: null, heldCount: 2 }),
+      builder({ id: 'spir-21', spawnedByArchitect: 'main', profile: null, harness: null, launchUnreadable: null }),
+    ],
+    [
+      { ...architect('main'), profile: 'default', harness: 'claude', launchUnreadable: null },
+      { ...architect('web'), profile: 'agy', harness: 'agy', launchUnreadable: null },
+    ],
+    { heldCount: 2 },
+  );
+
+  it('shows each builder\'s profile name in its description, before its counts, and both in its tooltip', async () => {
+    const rows = await allRows(actTree(launched, '', { attention: true }));
+    const codex = find(rows, 'spir-20#0');
+    expect(codex.description).toBe('codex · 2 held');
+    expect(String(codex.tooltip)).toMatch(/\nProfile: codex · codex$/);
+    const older = find(rows, 'spir-21#0');
+    expect(older.description).toBe('unrecorded');
+    expect(String(older.tooltip)).toMatch(/\nProfile: unrecorded$/);
+  });
+
+  it('shows each architect header\'s profile name, and both in its tooltip', async () => {
+    const rows = await allRows(actTree(launched, ''));
+    const main = find(rows, 'builder-group:main');
+    expect(main.description).toBe('default');
+    expect(String(main.tooltip)).toMatch(/\nProfile: default · claude$/);
+    const web = find(rows, 'builder-group:web');
+    expect(web.description).toBe('agy');
+    expect(String(web.tooltip)).toBe('No builders\nProfile: agy · agy');
+  });
+
+  it('keeps the profile name before an architect\'s wait text', async () => {
+    const waiting = overview(launched.builders, [
+      { ...launched.architects[0], agentState: { state: 'needs-input', since: ago(5), source: 'harness', alive: true,
+        activity: 'needs-input', activityAt: ago(5), backgroundWork: false, needsInput: { kind: 'question' } } as never },
+    ]);
+    const rows = await allRows(actTree(waiting, '', { attention: true }));
+    expect(find(rows, 'builder-group:main').description).toMatch(/^default · \S/);
+  });
+
+  it('adds nothing on rows an older Tower served', async () => {
+    const rows = await allRows(actTree(ONE, ''));
+    expect(find(rows, 'builder-group:main').description).toBeUndefined();
+  });
+});

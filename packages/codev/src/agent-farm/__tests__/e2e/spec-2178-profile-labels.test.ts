@@ -1,0 +1,204 @@
+/**
+ * Spec 2178 plan phase 6 (R7): the dashboard shows the profile each agent was started on.
+ *
+ * Mocks `/api/state` and `/api/overview` with the launch fields Tower serves and asserts, in a real
+ * browser against the built dashboard bundle:
+ *
+ *   - one architect (no tab strip): the profile's name in its terminal toolbar, the profile and its
+ *     harness in the title;
+ *   - several architects: each tab carries its architect's profile name, and its title both values;
+ *     an unrecorded and an unreadable architect say so;
+ *   - builder cards: a profile tag after the id, the profile and its harness in its title; an
+ *     unrecorded builder says so; a builder an older Tower served carries no tag;
+ *   - a long profile name clips with an ellipsis (the full name in the title), in a tab and on a
+ *     card, and at a normal dashboard width the titles lose no more than the capped tag.
+ *
+ * Runs only through `playwright.peers.config.ts`, on a fresh throwaway Tower (never port 4100,
+ * never reused), against a throwaway workspace directory: every route it asserts is mocked, but the
+ * page comes from the Tower.
+ *
+ * Run: TOWER_TEST_PORT=14102 npx playwright test --config playwright.peers.config.ts spec-2178-profile-labels
+ * (`SPEC_2178_SCREENSHOT_DIR=<dir>` names where the screenshots go.)
+ */
+
+import { test, expect, type Page } from '@playwright/test';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const TOWER_URL = `http://localhost:${process.env.TOWER_TEST_PORT}`;
+let workspacePath = '';
+
+test.beforeAll(() => {
+  workspacePath = mkdtempSync(join(realpathSync(tmpdir()), 'codev-profile-labels-'));
+});
+
+test.afterAll(() => {
+  if (workspacePath) rmSync(workspacePath, { recursive: true, force: true });
+});
+
+function dashUrl(): string {
+  return `${TOWER_URL}/workspace/${Buffer.from(workspacePath).toString('base64url')}/`;
+}
+
+function screenshotPath(name: string): string {
+  return join(process.env.SPEC_2178_SCREENSHOT_DIR || tmpdir(), `spec-2178-${name}.png`);
+}
+
+type Launch = { profile?: string | null; harness?: string | null; launchUnreadable?: string | null };
+
+function architect(name: string, launch: Launch) {
+  return { name, port: 0, pid: 0, terminalId: `term-2178-${name}`, persistent: false, ...launch };
+}
+
+function builder(issueId: string, launch: Launch) {
+  return {
+    id: `spir-${issueId}`,
+    issueId,
+    issueTitle: `Test ${issueId}`,
+    phase: 'implement',
+    protocolPhase: 'implement',
+    mode: 'strict' as const,
+    gates: {},
+    worktreePath: `/workspace/.builders/spir-${issueId}`,
+    roleId: `builder-spir-${issueId}`,
+    protocol: 'spir',
+    planPhases: [],
+    progress: 40,
+    blocked: null,
+    blockedGate: null,
+    blockedSince: null,
+    startedAt: new Date(Date.now() - 3_600_000).toISOString(),
+    idleMs: 0,
+    lastDataAt: new Date().toISOString(),
+    spawnedByArchitect: 'main',
+    prReady: false,
+    area: 'Uncategorized',
+    ...launch,
+  };
+}
+
+const BUILDERS = [
+  builder('81', { profile: 'codex-high', harness: 'codex', launchUnreadable: null }),
+  builder('82', { profile: null, harness: null, launchUnreadable: null }),
+  // An older Tower serves no launch fields.
+  builder('83', {}),
+];
+
+async function show(page: Page, architects: ReturnType<typeof architect>[], builders: unknown[] = BUILDERS): Promise<void> {
+  const state = JSON.stringify({
+    architect: architects[0] ?? null,
+    architects,
+    builders: [],
+    utils: [],
+    annotations: [],
+    version: '0.0.0-e2e',
+    hostname: 'e2e',
+    workspaceName: 'spir-2178',
+  });
+  const overview = JSON.stringify({
+    builders,
+    architects,
+    pendingPRs: [],
+    backlog: [],
+    recentlyClosed: [],
+    heldCount: 0,
+    mailboxEscalated: false,
+    queuedFeedback: {},
+    feedbackMode: 'forward',
+  });
+  await page.route('**/api/state', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: state }));
+  await page.route('**/api/overview', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: overview }));
+  await page.goto(dashUrl());
+  await page.locator('#root').waitFor({ state: 'attached', timeout: 15_000 });
+  await page.locator('.builder-row').first().waitFor({ state: 'attached', timeout: 15_000 });
+}
+
+const cardOf = (page: Page, issue: string) =>
+  page.locator('.builder-row', { has: page.locator('.builder-col-id', { hasText: new RegExp(`^#${issue}\\b`) }) });
+
+test.describe('Spec 2178: profiles on the dashboard', () => {
+  test('one architect: its profile in the terminal toolbar; builder cards carry theirs', async ({ page }) => {
+    await show(page, [architect('main', { profile: 'agy', harness: 'agy', launchUnreadable: null })]);
+
+    await expect(page.getByLabel('Architect tabs')).toHaveCount(0);
+    const label = page.locator('.architect-profile');
+    await expect(label).toHaveText('agy');
+    await expect(label).toHaveAttribute('title', 'Architect profile: agy · agy');
+    await expect(label).toBeVisible();
+
+    const codex = cardOf(page, '81').locator('.builder-profile');
+    await expect(codex).toHaveText('codex-high');
+    await expect(codex).toHaveAttribute('title', 'Profile: codex-high · codex');
+    await expect(codex).toBeVisible();
+    const unrecorded = cardOf(page, '82').locator('.builder-profile');
+    await expect(unrecorded).toHaveText('unrecorded');
+    await expect(unrecorded).toHaveAttribute('title', 'Profile: unrecorded');
+    await expect(cardOf(page, '83').locator('.builder-profile')).toHaveCount(0);
+    await expect(cardOf(page, '83').locator('.builder-col-id')).toHaveText('#83');
+
+    await page.screenshot({ path: screenshotPath('one-architect'), fullPage: true });
+  });
+
+  test('several architects: each tab carries its profile, and both values in its title', async ({ page }) => {
+    await show(page, [
+      architect('main', { profile: 'default', harness: 'claude', launchUnreadable: null }),
+      architect('review', { profile: 'agy', harness: 'agy', launchUnreadable: null }),
+      architect('old', { profile: null, harness: null, launchUnreadable: null }),
+      architect('broken', { profile: null, harness: null, launchUnreadable: 'the architect rows could not be read: locked' }),
+    ]);
+
+    const tabs = page.getByLabel('Architect tabs').getByRole('tab');
+    await expect(tabs).toHaveCount(4);
+    await expect(tabs.locator('.tab-profile')).toHaveText(['default', 'agy', 'unrecorded', 'unreadable']);
+    await expect(tabs.nth(0)).toHaveAttribute('title', 'main: profile default · claude');
+    await expect(tabs.nth(1)).toHaveAttribute('title', 'review: profile agy · agy');
+    await expect(tabs.nth(2)).toHaveAttribute('title', 'old: profile unrecorded');
+    await expect(tabs.nth(3)).toHaveAttribute('title', 'broken: profile launch record unreadable: the architect rows could not be read: locked');
+    for (let i = 0; i < 4; i++) await expect(tabs.nth(i).locator('.tab-profile')).toBeVisible();
+    // The toolbar label is for one architect: several carry theirs in their tabs.
+    await expect(page.locator('.architect-profile')).toHaveCount(0);
+
+    await page.screenshot({ path: screenshotPath('several-architects'), fullPage: true });
+  });
+
+  test('an architect from an older Tower shows no label', async ({ page }) => {
+    await show(page, [architect('main', {})]);
+    await expect(page.locator('.architect-profile')).toHaveCount(0);
+  });
+
+  test('a long profile name clips, and the titles keep their share', async ({ page }) => {
+    const LONG = 'claude-opus-high-effort-for-reviews';
+    const TITLE = 'porch: terminal state (protocol complete / verify gates) systemically never reaches main';
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const architects = [
+      architect('main', { profile: LONG, harness: 'claude', launchUnreadable: null }),
+      architect('review', { profile: 'agy', harness: 'agy', launchUnreadable: null }),
+    ];
+    const titleWidth = () => page.locator('.builder-col-title').first().evaluate((el) => el.getBoundingClientRect().width);
+    const clipped = (el: Element) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis';
+
+    // The same row from an older Tower (no tag), then with the long profile.
+    await show(page, architects, [{ ...builder('91', {}), issueTitle: TITLE }]);
+    const untagged = await titleWidth();
+    await page.unrouteAll();
+    await show(page, architects, [{ ...builder('91', { profile: LONG, harness: 'claude', launchUnreadable: null }), issueTitle: TITLE }]);
+    const tagged = await titleWidth();
+
+    const tag = cardOf(page, '91').locator('.builder-profile');
+    await expect(tag).toHaveAttribute('title', `Profile: ${LONG} · claude`);
+    expect(await tag.evaluate(clipped)).toBe(true);
+    const tagWidth = await tag.evaluate((el) => el.getBoundingClientRect().width);
+    expect(tagWidth).toBeLessThanOrEqual(100);
+    // The title loses the tag and the space before it, no more.
+    expect(untagged - tagged).toBeLessThanOrEqual(tagWidth + 8);
+    const table = await page.locator('.builder-table').evaluate((el) => el.getBoundingClientRect().width);
+    const pane = await page.locator('.work-view').evaluate((el) => el.getBoundingClientRect().width);
+    expect(table).toBeLessThanOrEqual(pane);
+
+    const tab = page.getByLabel('Architect tabs').getByRole('tab').first();
+    await expect(tab).toHaveAttribute('title', `main: profile ${LONG} · claude`);
+    expect(await tab.locator('.tab-profile').evaluate(clipped)).toBe(true);
+    await page.screenshot({ path: screenshotPath('long-profile'), fullPage: true });
+  });
+});

@@ -23,6 +23,7 @@ import {
 } from './builder-row.js';
 import { OPEN_WORKSPACE_COMMAND, type WorkspaceTarget } from './tower.js';
 import { describeWait } from './attention-format.js';
+import { withLaunchDescription, withLaunchTooltip } from './launch-display.js';
 
 /**
  * Builder state → `contextValue` family prefix. Drives menu `when`-clause
@@ -585,6 +586,7 @@ export class ArchitectTreeBuilder {
       rollupGroupState(g.items, now),
       this.scope,
     );
+    if (isArchitectAxis) { this.applyArchitectLaunch(groupItem, g.key); }
     if (this.options.mode === 'navigate') {
       const target = this.options.target();
       groupItem.contextValue = REMOTE_CONTEXT.architect;
@@ -611,6 +613,17 @@ export class ArchitectTreeBuilder {
   }
 
   /**
+   * Spec 2178 (R7): an architect row shows the profile it was started on (its description) and the
+   * profile with its harness (its tooltip), from the overview's architect of that name.
+   */
+  private applyArchitectLaunch(row: BuilderGroupTreeItem, architectName: string): void {
+    const architect = this.options.getData()?.architects?.find(a => a.name === architectName);
+    if (!architect) { return; }
+    row.description = withLaunchDescription(architect);
+    row.tooltip = withLaunchTooltip(architect, String(row.tooltip ?? ''));
+  }
+
+  /**
    * With `attention` on, an architect at a prompt or with its agent dead shows it on its own row:
    * the wait text (the Tower view's attention-row text) as the description and its glyph as the
    * icon. Only architect-axis rows name an architect, so other axes' headers never match.
@@ -622,7 +635,8 @@ export class ArchitectTreeBuilder {
     const waiting = summary.architects.find(a => a.architect === architectName);
     if (!waiting) { return; }
     const glance = describeWait(waiting.state, waiting.since);
-    row.description = glance.text;
+    // Spec 2178: after the profile name `applyArchitectLaunch` put there, if any.
+    row.description = [row.description, glance.text].filter(Boolean).join(' · ');
     if (glance.color) {
       row.iconPath = new vscode.ThemeIcon(glance.icon, new vscode.ThemeColor(glance.color));
     } else {
@@ -659,8 +673,9 @@ export class ArchitectTreeBuilder {
     let iconName = icon;
     if (state === 'blocked') { iconName = gateIconFor(b.blockedGate); }
     item.iconPath = new vscode.ThemeIcon(iconName, new vscode.ThemeColor(color));
-    const counts = this.attentionCountsText(b.id);
-    if (counts) { item.description = counts; }
+    // Spec 2178 (R7): the profile it was started on, before any held/queued counts.
+    const description = withLaunchDescription(b, this.attentionCountsText(b.id));
+    if (description) { item.description = description; }
 
     if (this.options.mode === 'navigate') {
       // Another workspace's builder: a leaf (no changed files) whose click opens
