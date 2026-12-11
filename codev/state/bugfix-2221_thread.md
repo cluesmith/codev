@@ -102,3 +102,11 @@
    one test: `session-manager.test.ts` (#2176) looked for its killed child the instant after the
    kill, before Node reaps it. It now waits for that. (Reading less for SIGCONT alone did not fix
    it: the teardown's second SIGTERM, to the terminal's own process, does the same.)
+
+## 2026-12-11 Architect's second integration review
+
+- The Windows boot merge of two spellings of one workspace (`canonicalize-workspace-paths.ts`)
+  judged a terminal with no shellper alive if anything had its id. It now passes the recorded
+  start, as it did for a shellper, so a reused id no longer lets a dead duplicate win.
+- Kept, by the architect's ruling: a shellper row with no recorded start is matched on program and
+  socket alone (the rule of #2204). The socket is named by the session's own random id.
