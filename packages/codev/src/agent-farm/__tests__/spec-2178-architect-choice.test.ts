@@ -21,7 +21,7 @@ import Database from 'better-sqlite3';
 import type { MachineHarnessName } from '@cluesmith/codev-types';
 import type { HarnessCheckResult } from '../servers/quota/gemini-harness.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import { makeStandIn } from './helpers/stand-in-program.js';
+import { makeStandIn, removeStandIn } from './helpers/stand-in-program.js';
 
 const holder = vi.hoisted(() => ({ db: null as unknown as import('better-sqlite3').Database }));
 
@@ -295,7 +295,7 @@ function editProfiles(changes: Record<string, unknown>): void {
 describe.each([
   { name: 'main', mainRunning: false },
   { name: 'review', mainRunning: true },
-])("a start of '$name' held for sign-in keeps what was chosen for it", ({ name, mainRunning }) => {
+])("a start of $name held for sign-in keeps what was chosen for it", ({ name, mainRunning }) => {
   let signedIn: Partial<Record<MachineHarnessName, boolean>>;
   let codexRecord: LaunchRecord;
 
@@ -403,7 +403,7 @@ describe.each([
   it('its program removed while held: nothing starts in its place, and every start says why', async () => {
     const { started } = startTower({ mainRunning });
     await choose(profile('codex'));
-    fs.rmSync(CODEX, { force: true });
+    removeStandIn(CODEX);
     signedIn.codex = true;
     await signInGate()!.recheck();
     expect(started()).toEqual([]);
