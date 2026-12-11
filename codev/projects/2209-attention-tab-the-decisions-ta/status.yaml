@@ -1,7 +1,7 @@
 id: '2209'
 title: attention-tab-the-decisions-ta
 protocol: spir
-phase: verify
+phase: verified
 plan_phases:
   - id: threads_tower
     title: Questions and answers, in Tower
@@ -46,7 +46,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T22:40:07.897Z'
-updated_at: '2026-12-11T22:03:40.554Z'
+updated_at: '2026-12-11T22:15:51.100Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-11T11:36:50.515Z'
@@ -78,3 +78,5 @@ pr_history:
     branch: builder/spir-2209
     created_at: '2026-12-11T19:50:45.282Z'
 pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested
