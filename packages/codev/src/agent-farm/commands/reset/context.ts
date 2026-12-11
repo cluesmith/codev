@@ -39,6 +39,7 @@ import {
   type HarnessProvider,
 } from '../../utils/harness.js';
 import { BUILDER_LAUNCH_FILE, parseBuilderLaunchRecord } from '../../utils/builder-launch-record.js';
+import type { LaunchRecord } from '../../utils/launch-profiles.js';
 import { issueNumberFromPorchId } from '../../../lib/issue-id.js';
 import { lastPathSegment } from '../../../lib/host-paths.js';
 import { isWindows } from '../../../lib/platform.js';
@@ -426,12 +427,26 @@ export { issueNumberFromPorchId };
 // ============================================================================
 
 /**
- * The harness a builder's launch record names (Spec 2178, R5), read through the port. Null when the
- * worktree has none (it was spawned before profiles) or the record names none (a default whose
- * command names no harness): the launch script is then the source. A record that exists but cannot
- * be read throws, naming the file: the agent behind it is not guessed at.
+ * A builder's harness, from its launch record and its launch script (Spec 2178, R5), read through the
+ * port. A recorded profile or one-off names its harness. A default is read from its script first, as
+ * it was before records (a custom `shell.builderHarness` may drive a script that runs `claude`), then
+ * from the harness its record names. A worktree with no record (spawned before profiles) has only
+ * its script. A record that exists but cannot be read throws, naming the file: the agent behind it
+ * is not guessed at. Null when nothing identifies it.
  */
-export function harnessFromLaunchRecord(fs: ContextFsPort, worktree: string, builderId: string): string | null {
+function builderHarnessName(
+  fs: ContextFsPort,
+  worktree: string,
+  builderId: string,
+  customHarnesses?: Record<string, CustomHarnessConfig>,
+): string | null {
+  const record = launchRecordIn(fs, worktree, builderId);
+  if (record !== null && record.profile !== 'default') return record.harness;
+  return harnessFromLaunchScript(fs, worktree, customHarnesses) ?? record?.harness ?? null;
+}
+
+/** The worktree's launch record; null when it has none. Throws when it has one that cannot be read. */
+function launchRecordIn(fs: ContextFsPort, worktree: string, builderId: string): LaunchRecord | null {
   const file = join(worktree, BUILDER_LAUNCH_FILE);
   const text = fs.read(file);
   const read = text === null
@@ -444,7 +459,7 @@ export function harnessFromLaunchRecord(fs: ContextFsPort, worktree: string, bui
         'Refusing to type into a terminal whose agent is unknown.',
     );
   }
-  return read.record.harness;
+  return read.record;
 }
 
 /**
@@ -667,8 +682,7 @@ export function resolveBuilderContext(options: ResolveContextOptions): ResolvedB
   }
 
   // --- Harness: .builder-launch.json → .builder-start.sh → provider → capability check → abort ---
-  const harnessName = harnessFromLaunchRecord(fs, worktree, builderId)
-    ?? harnessFromLaunchScript(fs, worktree, customHarnesses);
+  const harnessName = builderHarnessName(fs, worktree, builderId, customHarnesses);
   if (!harnessName) {
     throw new ContextResolutionError(
       `Cannot determine the harness for '${builderId}': no recognisable launch command in ` +

@@ -28,6 +28,7 @@ import {
   isLaunchRecord,
   launchFieldsOf,
   rechooseSteps,
+  recordedLaunchRefusal,
   recordedProvider,
   resolveLaunchChoice,
   runsOnHarness,
@@ -109,8 +110,8 @@ function argvOf(command: string[] | string): string[] {
  * re-bake at a Tower restart or reconnect) refuses, so it never re-arms the default over a
  * recorded agent. `row` is the row when the caller has already read it.
  *
- * Throws `ArchitectLaunchRefusedError` (an unreadable record), `RetiredHarnessError` or
- * `LaunchHarnessGoneError` (its harness can no longer run); a config that cannot be loaded
+ * Throws `ArchitectLaunchRefusedError` (an unreadable record, or a start of one whose program is
+ * not installed here), `RetiredHarnessError` or `LaunchHarnessGoneError` (its harness can no longer run); a config that cannot be loaded
  * throws as the load does.
  */
 export function architectLaunchFor(
@@ -154,6 +155,7 @@ export function architectLaunchFor(
     const resolution = resolveLaunchChoice('architect', opts.choice.choice, config, {
       approved: opts.choice.approved,
       configFiles: configLayerFiles(workspacePath),
+      runFrom: workspacePath,
     });
     if (!resolution.ok) throw new ArchitectLaunchRefusedError(resolution.message);
     record = resolution.record;
@@ -166,6 +168,11 @@ export function architectLaunchFor(
   const running = stub && record.profile === 'default' ? defaultLaunchRecord('architect', config, stub) : record;
   const rechoose = `choose again: ${rechooseSteps(name)}`;
   const provider = recordedProvider(running, config.harness, who, rechoose);
+  // R4, R11: a start from a recorded profile or one-off; a relaunch is of one that already ran here.
+  if (opts.mode === 'start' && !opts.choice) {
+    const refusal = recordedLaunchRefusal('architect', running, provider, who, rechoose, { runFrom: workspacePath });
+    if (refusal !== null) throw new ArchitectLaunchRefusedError(refusal);
+  }
 
   return {
     spec: {

@@ -234,6 +234,13 @@ describe.skipIf(process.platform === 'win32')('Spec 2178 R5/R6 — afx spawn --r
     await expectResumeRefused({}, /was started on harness "agy", which config no longer defines .* restore the "harness" block, or choose again: `afx spawn 42 --resume --profile <name>`/);
   });
 
+  it('R4: a recorded program that is gone refuses, before the sign-in check, naming it and the remedies', async () => {
+    spawnedWorktree({ profile: 'codex', command: ['/nowhere/codex', '-m', 'm2'], harness: 'codex' });
+    await expectResumeRefused({}, 'Builder builder-spir-42 cannot start as it was started before. Profile "codex" runs "codex", ' +
+      'which is not installed here (no executable file at that path). Install it, or choose again: `afx spawn 42 --resume --profile <name>`.');
+    expect(holder.checks).toEqual([]);
+  });
+
   it('a resume\'s sign-in is checked on the recorded harness', async () => {
     spawnedWorktree(codexRecord());
     holder.signedIn = { codex: false };
@@ -346,6 +353,17 @@ describe('Spec 2178 R5 — afx refresh takes the harness from the record, then t
     expect(resolveBuilderContext({ fs: worktreeFs(script), ...BASE }).harnessName).toBe('claude');
   });
 
+  it('a default on a custom harness is read from its script, as before records; the record is next', () => {
+    const custom = { mine: { roleArgs: [], roleScriptFragment: '' } };
+    const files = (program: string) => ({
+      [join(WORKTREE, '.builder-start.sh')]: SCRIPT(program),
+      [RECORD]: recordText({ profile: 'default', command: `${program} --x`, harness: 'mine' }),
+    });
+    expect(resolveBuilderContext({ fs: worktreeFs(files('claude')), ...BASE, customHarnesses: custom }).harnessName).toBe('claude');
+    expect(() => resolveBuilderContext({ fs: worktreeFs(files('./wrap.sh')), ...BASE, customHarnesses: custom }))
+      .toThrow(/Harness 'mine' has no in-session context reset/);
+  });
+
   it('a record that cannot be parsed, or read, refuses naming it', () => {
     const script = { [join(WORKTREE, '.builder-start.sh')]: SCRIPT('claude') };
     const broken = worktreeFs({ ...script, [RECORD]: '{ broken' });
@@ -380,6 +398,18 @@ describe('Spec 2178 R5 — the mailbox reads a builder\'s record from its termin
     expect(resolveAgentProfile(sessionProfileSources(builderSession(wrapped), agent()))).toBe(AGY_PROFILE);
     const named = worktreeWith({ profile: 'agyb', command: [work.bin('agy')], harness: 'my-agy' }, './wrapper.sh');
     expect(resolveAgentProfile(sessionProfileSources(builderSession(named), agent()))).toBe(AGY_PROFILE);
+  });
+
+  it('a default on a custom harness, its program not first, is read from its script, as before records', () => {
+    work.writeConfig({ shell: { builderHarness: 'mine' } });
+    const dir = worktreeWith({ profile: 'default', command: 'env X=1 codex', harness: 'mine' }, 'codex');
+    expect(resolveAgentProfile(sessionProfileSources(builderSession(dir), agent()))).toBe(CODEX_PROFILE);
+  });
+
+  it('a default on a wrapper gets its recorded harness, though config has since named another', () => {
+    work.writeConfig({ shell: { builderHarness: 'codex' } });
+    const dir = worktreeWith({ profile: 'default', command: './wrap.sh', harness: 'claude' }, './wrap.sh');
+    expect(resolveAgentProfile(sessionProfileSources(builderSession(dir), agent()))).toBe(CLAUDE_PROFILE);
   });
 
   it('no record, a default naming no harness, or an unreadable record: the script decides, as before', () => {

@@ -883,8 +883,9 @@ export class TowerClient {
    * `held` (Spec 2104 S1): the architects Tower did not start because their harness reports signed
    * out, one per architect; absent from a Tower that predates it.
    * `launchNotices` (Spec 2178): one line per architect started on the workspace default because its
-   * row had no launch record (R6), started on another harness than it last ran, or `main` not on the
-   * current default (R5); absent from a Tower that predates it.
+   * row had no launch record (R6), started on another harness than it last ran, not started because
+   * its recorded launch cannot run, or `main` not on the current default (R5); absent from a Tower
+   * that predates it.
    *
    * `mainLaunch` (Spec 2178 R2) is what to start `main` on. A Tower that predates profiles ignores
    * it, so the caller confirms the Tower supports them first (R11, `getLiveness`).

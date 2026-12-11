@@ -37,9 +37,10 @@ const { workspaceKey } = await import('../utils/workspace-path.js');
 type LaunchRecord = import('../utils/launch-profiles.js').LaunchRecord;
 
 const MAIN_ON_CLAUDE: LaunchRecord = { profile: 'default', command: 'claude', harness: 'claude' };
-const REVIEW_ON_CODEX: LaunchRecord = { profile: 'codex', command: ['codex'], harness: 'codex' };
 
 let root: string;
+let CODEX: string;
+let REVIEW_ON_CODEX: LaunchRecord;
 let workspace: string;
 const savedEnv: Record<string, string | undefined> = {};
 const log = vi.fn();
@@ -85,6 +86,10 @@ beforeEach(() => {
   const dir = path.join(root, 'ws');
   fs.mkdirSync(path.join(dir, 'codev'), { recursive: true });
   workspace = workspaceKey(fs.realpathSync(dir));
+  // A stand-in the start finds by its path; nothing here runs it.
+  CODEX = path.join(root, 'codex');
+  fs.writeFileSync(CODEX, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  REVIEW_ON_CODEX = { profile: 'codex', command: [CODEX], harness: 'codex' };
   for (const key of ['HOME', 'TOWER_ARCHITECT_CMD']) savedEnv[key] = process.env[key];
   process.env.HOME = home;
   delete process.env.TOWER_ARCHITECT_CMD;
@@ -137,7 +142,7 @@ describe('Spec 2178 R5 — each architect is checked on its own recorded harness
     const { started } = startTower();
     const result = await launchInstance(workspace);
     expect(result.held).toBeUndefined();
-    expect(started()).toEqual([{ name: 'main', command: 'claude' }, { name: 'review', command: 'codex' }]);
+    expect(started()).toEqual([{ name: 'main', command: 'claude' }, { name: 'review', command: CODEX }]);
   });
 
   it('a crash relaunch is checked on the agent\'s own harness, not the workspace\'s', async () => {

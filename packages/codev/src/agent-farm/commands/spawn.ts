@@ -29,6 +29,7 @@ import {
   PERSON_APPROVAL_FLAG,
   programOf,
   providerForRecord,
+  recordedLaunchRefusal,
   recordedProvider,
   resolveLaunchChoice,
   runsOnHarness,
@@ -438,6 +439,7 @@ function resolveBuilderLaunch(workspaceRoot: string, named: NamedBuilderLaunch |
   const resolution = resolveLaunchChoice('builder', chosen.choice, config, {
     approved: chosen.approved,
     configFiles: configLayerFiles(workspaceRoot),
+    runFrom: workspaceRoot,
   });
   if (!resolution.ok) fatal(resolution.message);
   return builderLaunchOf(resolution.record, resolution.provider);
@@ -456,7 +458,8 @@ function rechooseBuilderWords(options: SpawnOptions): string {
  *   builder ran, the conversation cannot follow, so the resume starts a fresh one and says so;
  * - no record (an older worktree, R6): the workspace default, said in one line, then recorded;
  * - a record that cannot be read refuses, naming the file and how to choose again;
- * - a record whose harness config no longer defines refuses (a retired one throws, as at spawn).
+ * - a record whose harness config no longer defines refuses (a retired one throws, as at spawn), as
+ *   does a profile or one-off that cannot start here (R4: its program is gone).
  * The record's harness is checked for sign-in here; a named launch was checked before dispatch.
  */
 async function builderLaunchFor(
@@ -506,6 +509,8 @@ async function builderLaunchFor(
     } catch (err) {
       fatal((err as Error).message);
     }
+    const refusal = recordedLaunchRefusal('builder', read.record, provider, who, rechooseBuilderWords(options), { runFrom: worktreePath });
+    if (refusal !== null) fatal(refusal);
     launch = builderLaunchOf(read.record, provider);
   }
   logger.kv('Launch', describeLaunch(launch.record));

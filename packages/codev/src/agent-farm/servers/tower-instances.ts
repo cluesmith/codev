@@ -633,8 +633,8 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
   signInNotChecked?: SignInNotChecked[];
   /**
    * Spec 2178: one line per architect started on the default because its row had no launch record
-   * (R6), started on another harness than it last ran (a fresh conversation), or, for `main`, not
-   * on the current workspace default (R5).
+   * (R6), started on another harness than it last ran (a fresh conversation), not started at all (a
+   * sibling whose recorded launch cannot run), or, for `main`, not on the current workspace default (R5).
    */
   launchNotices?: string[];
 }> {
@@ -1070,6 +1070,7 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
         const res = await addArchitect(workspacePath, a.name);
         if (!res.success) {
           _deps.log('WARN', `Failed to re-spawn persisted sibling architect '${a.name}': ${res.error}`);
+          launchNotices.push(`Architect '${a.name}' was not started: ${res.error}`);
         } else if (res.held) {
           held.push(res.held);
         } else {

@@ -13,7 +13,7 @@
  * otherwise run with that text literally.
  */
 
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
 import type { AgentLaunchFields } from '@cluesmith/codev-types';
 import type { CodevConfig } from '../../lib/config.js';
 import { findOnHostPath } from '../../lib/host-executable.js';
@@ -456,6 +456,8 @@ export interface ResolveLaunchOptions {
   skipApproval?: boolean;
   /** R4h's lookup of the program. Defaults to this process's `PATH` (or the path itself). */
   findProgram?: (program: string) => string | null;
+  /** The directory a program given as a relative path is run from: the workspace root. */
+  runFrom?: string;
   /** The config files read, named by R4a's refusal. */
   configFiles?: string[];
 }
@@ -593,10 +595,39 @@ export function resolveLaunchChoice(
     return { ok: false, step: 'd', message: `${capitalize(label)} names harness "${harnessName}": ${(err as Error).message}` };
   }
 
+  const refusal = launchRefusal(role, { command, harnessName, provider, label }, "fix the profile's \"command\"", options);
+  if (refusal) return { ok: false, ...refusal };
+
+  const record: LaunchRecord = {
+    profile: choice.kind === 'profile' ? choice.name : 'one-off',
+    command: [...command],
+    harness: harnessName,
+  };
+  return { ok: true, record, provider, ...(profile ? { profile } : {}) };
+}
+
+/** What steps e to h check: a launch whose harness is known. */
+interface DrivenLaunch {
+  command: string[];
+  harnessName: string;
+  provider: HarnessProvider;
+  /** How a refusal names it. */
+  label: string;
+}
+
+/**
+ * R4's steps e to h: whether `launch` can run `role` here. The first refusal, or null. `otherwise` is
+ * what step h offers besides installing the program.
+ */
+function launchRefusal(
+  role: LaunchRole,
+  { command, harnessName, provider, label }: DrivenLaunch,
+  otherwise: string,
+  options: Pick<ResolveLaunchOptions, 'findProgram' | 'runFrom'>,
+): { step: LaunchRefusalStep; message: string } | null {
   // e. The harness cannot serve this role.
   if (provider.serves && !provider.serves.includes(role)) {
     return {
-      ok: false,
       step: 'e',
       message: `${capitalize(label)} names harness "${harnessName}", which can run ${provider.serves.map((r) => ROLE_WORDS[r]).join(' and ')} only, ` +
         `not ${ROLE_WORDS[role]}. Choose a profile on another harness.`,
@@ -608,7 +639,6 @@ export function resolveLaunchChoice(
   const program = programOf(command);
   if (!resolveProfile({ command: program }) && !resolveProfile({ command: harnessName })) {
     return {
-      ok: false,
       step: 'f',
       message: `${capitalize(label)} runs "${basename(program)}" on harness "${harnessName}": Codev cannot deliver messages to it ` +
         '(the mailbox has a screen profile for claude, codex and agy only). Choose a profile whose program or harness is one of them.',
@@ -621,30 +651,51 @@ export function resolveLaunchChoice(
   const byHarness = mailboxHarnessOf(harnessName);
   if (byProgram !== null && byHarness !== null && byProgram !== byHarness) {
     return {
-      ok: false,
       step: 'g',
       message: `${capitalize(label)} runs "${basename(program)}", which is ${byProgram}, on harness "${harnessName}", which is ${byHarness}: ` +
         `messages would be delivered as to ${byProgram} while the launch is ${byHarness}'s. Name the harness that drives "${basename(program)}".`,
     };
   }
 
-  // h. The program is not installed.
-  const find = options.findProgram ?? ((p: string) => findOnHostPath(p));
+  // h. The program is not installed. A relative path is where the agent runs it from, not where
+  // this process (Tower, say) happens to be.
+  const isPath = /[\\/]/.test(program);
+  const find = options.findProgram ?? ((p: string) => findOnHostPath(isPath && options.runFrom ? resolve(options.runFrom, p) : p));
   if (find(program) === null) {
-    const how = /[\\/]/.test(program) ? 'no executable file at that path' : 'not found on PATH';
+    const how = isPath ? 'no executable file at that path' : 'not found on PATH';
     return {
-      ok: false,
       step: 'h',
-      message: `${capitalize(label)} runs "${basename(program)}", which is not installed here (${how}). Install it, or fix the profile's "command".`,
+      message: `${capitalize(label)} runs "${basename(program)}", which is not installed here (${how}). Install it, or ${otherwise}.`,
     };
   }
+  return null;
+}
 
-  const record: LaunchRecord = {
-    profile: choice.kind === 'profile' ? choice.name : 'one-off',
-    command: [...command],
-    harness: harnessName,
-  };
-  return { ok: true, record, provider, ...(profile ? { profile } : {}) };
+/**
+ * Why `who` cannot be started from its own record, or null when it can (R4, R11). A recorded
+ * profile or one-off is checked by steps e to h again at each start: its program may have been
+ * removed since, or `afx workspace import` may have brought the record to a machine without it.
+ * Steps a to c are about choosing, which the record already did, and d is {@link recordedProvider}'s.
+ * A default is never refused. `rechoose` is the way to choose again for this agent.
+ */
+export function recordedLaunchRefusal(
+  role: LaunchRole,
+  record: LaunchRecord,
+  provider: HarnessProvider,
+  who: string,
+  rechoose: string,
+  options: Pick<ResolveLaunchOptions, 'findProgram' | 'runFrom'>,
+): string | null {
+  if (!Array.isArray(record.command) || record.harness === null) return null;
+  const refusal = launchRefusal(role, {
+    command: record.command,
+    harnessName: record.harness,
+    provider,
+    label: record.profile === 'one-off' ? 'the one-off command' : `profile "${record.profile}"`,
+  }, rechoose, options);
+  if (refusal === null) return null;
+  const how = refusal.step === 'h' ? '' : ` To ${rechoose}.`;
+  return `${who} cannot start as it was started before. ${refusal.message}${how}`;
 }
 
 function capitalize(text: string): string {

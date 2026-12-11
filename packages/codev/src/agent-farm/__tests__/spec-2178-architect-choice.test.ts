@@ -272,7 +272,8 @@ describe('a start held for sign-in keeps its choice', () => {
 });
 
 describe("main's record: a running main is refused, a stopped one is replaced", () => {
-  const OPUS: LaunchRecord = { profile: 'opus', command: ['claude', '--model', 'opus'], harness: 'claude' };
+  let OPUS: LaunchRecord;
+  beforeEach(() => { OPUS = { profile: 'opus', command: [CLAUDE, '--model', 'opus'], harness: 'claude' }; });
 
   it('workspace start --profile while main runs refuses, saying so; its record is unchanged', async () => {
     recordArchitect('main', OPUS);

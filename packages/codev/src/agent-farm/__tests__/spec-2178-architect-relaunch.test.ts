@@ -12,7 +12,7 @@
  * refuses.
  *
  * global.db is a real SQLite file in a temporary directory; no agent program is run (the terminal
- * manager is a stub, and recorded programs are paths that are never executed).
+ * manager is a stub, and the recorded programs are stand-in files that are never executed).
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -49,6 +49,9 @@ const AGY_BLOCK = { roleArgs: ['--role-file', '${ROLE_FILE}'], roleScriptFragmen
 let root: string;
 let workspace: string;
 let home: string;
+let AGY: string;
+let CLAUDE: string;
+let AGY_RECORD: LaunchRecord;
 const savedEnv: Record<string, string | undefined> = {};
 
 function writeConfig(config: Record<string, unknown>): void {
@@ -60,6 +63,13 @@ function recordArchitect(name: string, launch?: LaunchRecord, sessionId?: string
   setArchitectByName(workspace, name, {
     name, cmd: 'recorded', startedAt: new Date().toISOString(), ...(sessionId ? { sessionId } : {}), ...(launch ? { launch } : {}),
   });
+}
+
+/** A stand-in program: a file that would only exit 1, found by its path. Never run here. */
+function standIn(file: string): string {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  return file;
 }
 
 /** A Claude conversation file for `sessionId` under the test HOME, so the ownership check passes. */
@@ -78,6 +88,9 @@ beforeEach(() => {
   const dir = path.join(root, 'ws');
   fs.mkdirSync(path.join(dir, 'codev'), { recursive: true });
   workspace = workspaceKey(fs.realpathSync(dir));
+  AGY = standIn(path.join(root, 'bin', 'agy'));
+  CLAUDE = standIn(path.join(root, 'bin', 'claude'));
+  AGY_RECORD = { profile: 'agy', command: [AGY, '--model', 'm1'], harness: 'agy' };
   for (const key of ['HOME', 'TOWER_ARCHITECT_CMD', 'CODEV_SKIP_RESUME']) savedEnv[key] = process.env[key];
   process.env.HOME = home;
   delete process.env.TOWER_ARCHITECT_CMD;
@@ -96,9 +109,6 @@ afterEach(() => {
   }
   fs.rmSync(root, { recursive: true, force: true });
 });
-
-const AGY = '/opt/stand-ins/agy';
-const AGY_RECORD: LaunchRecord = { profile: 'agy', command: [AGY, '--model', 'm1'], harness: 'agy' };
 
 describe('a recorded architect keeps its command and harness after config changes', () => {
   beforeEach(() => {
@@ -151,11 +161,11 @@ describe('a recorded architect keeps its command and harness after config change
   });
 
   it('a claude record resumes its own conversation at a crash, though config now names codex', () => {
-    const claudeRecord: LaunchRecord = { profile: 'opus', command: ['claude', '--model', 'opus'], harness: 'claude' };
+    const claudeRecord: LaunchRecord = { profile: 'opus', command: [CLAUDE, '--model', 'opus'], harness: 'claude' };
     recordArchitect('review', claudeRecord, 'conv-review');
     writeClaudeConversation('conv-review');
     const launch = architectLaunchFor(workspace, 'review', { mode: 'start', log });
-    expect(launch.argv).toEqual(['claude', '--model', 'opus']);
+    expect(launch.argv).toEqual([CLAUDE, '--model', 'opus']);
     const crash = buildArchitectCrashRelaunch({
       workspacePath: workspace, architectName: 'review', baseArgs: launch.argv.slice(1), baseEnv: {}, homeDir: home, log, launch: launch.spec,
     });
@@ -323,7 +333,7 @@ describe('workspace start (launchInstance, addArchitect)', () => {
 
   it('main and a custom-harness sibling come back as recorded; the session-less sibling is kept, not pruned', async () => {
     writeConfig({ harness: { agy: AGY_BLOCK } });
-    recordArchitect('main', { profile: 'opus', command: ['claude', '--model', 'opus'], harness: 'claude' });
+    recordArchitect('main', { profile: 'opus', command: [CLAUDE, '--model', 'opus'], harness: 'claude' });
     // No conversation id and no terminal row: under the workspace's harness (claude, which has
     // sessions) this row would be pruned as dead (#1150). Under its own (agy, no session) it is live.
     recordArchitect('design', AGY_RECORD);
@@ -333,7 +343,7 @@ describe('workspace start (launchInstance, addArchitect)', () => {
     const result = await launchInstance(workspace);
     expect(result.success).toBe(true);
     const byName = Object.fromEntries(started().map((s) => [s.name, s]));
-    expect(byName.main.command).toBe('claude');
+    expect(byName.main.command).toBe(CLAUDE);
     expect(byName.main.args.slice(0, 2)).toEqual(['--model', 'opus']);
     expect(byName.main.args).toContain('--session-id');
     expect(byName.design.command).toBe(AGY);
@@ -351,10 +361,60 @@ describe('workspace start (launchInstance, addArchitect)', () => {
     expect(started().map((s) => s.name)).toEqual(['main']);
     expect(getArchitectByName(workspace, 'design')?.launch).toEqual(AGY_RECORD);
     expect(log).toHaveBeenCalledWith('WARN', expect.stringMatching(/re-spawn persisted sibling architect 'design'.*harness "agy"/));
+    // The person who started the workspace is told, not only Tower's log.
+    expect(result.launchNotices).toEqual([expect.stringMatching(/^Architect 'design' was not started: .*harness "agy", which config no longer defines/)]);
 
     const added = await addArchitect(workspace, 'design');
     expect(added.success).toBe(false);
     expect(added.error).toMatch(/harness "agy", which config no longer defines/);
+  });
+
+  it('R4, R11: a recorded program that is not on this machine refuses the start; the row keeps its record', async () => {
+    const gone: LaunchRecord = { profile: 'opus', command: [path.join(root, 'elsewhere', 'claude'), '--model', 'opus'], harness: 'claude' };
+    recordArchitect('main', gone);
+    const { createSession } = startTower();
+    const result = await launchInstance(workspace);
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(
+      /^Architect 'main' cannot start as it was started before\. Profile "opus" runs "claude", which is not installed here \(no executable file at that path\)\. Install it, or choose again: stop the workspace, then `afx workspace start --profile <name>`\.$/,
+    );
+    expect(createSession).not.toHaveBeenCalled();
+    expect(getArchitectByName(workspace, 'main')?.launch).toEqual(gone);
+  });
+
+  it('a sibling whose program is gone is kept and not started, and the workspace start says so; main starts', async () => {
+    recordArchitect('main', { profile: 'default', command: 'claude', harness: 'claude' });
+    writeConfig({ harness: { agy: AGY_BLOCK } });
+    recordArchitect('design', AGY_RECORD);
+    fs.rmSync(AGY);
+    const { started } = startTower();
+    const result = await launchInstance(workspace);
+    expect(result.success).toBe(true);
+    expect(started().map((s) => s.name)).toEqual(['main']);
+    expect(getArchitectByName(workspace, 'design')?.launch).toEqual(AGY_RECORD);
+    expect(result.launchNotices).toEqual([expect.stringMatching(
+      /^Architect 'design' was not started: .*runs "agy", which is not installed here.*afx workspace remove-architect design/,
+    )]);
+  });
+
+  it('a default is never refused for its program, as before profiles; nor is a relaunch of one already running', () => {
+    recordArchitect('main', { profile: 'default', command: '/nowhere/claude --x', harness: 'claude' });
+    expect(architectLaunchFor(workspace, 'main', { mode: 'start', log }).argv).toEqual(['/nowhere/claude', '--x']);
+    writeConfig({ harness: { agy: AGY_BLOCK } });
+    recordArchitect('design', AGY_RECORD);
+    fs.rmSync(AGY);
+    expect(architectLaunchFor(workspace, 'design', { mode: 'relaunch' }).argv[0]).toBe(AGY);
+  });
+
+  it('a program given as a relative path is looked for in the workspace, where the architect runs, at the choice and from the record', () => {
+    writeConfig({ profiles: { tool: { command: './tools/claude --x', harness: 'claude' } } });
+    const choice = { choice: { kind: 'profile' as const, name: 'tool' }, approved: false };
+    expect(() => architectLaunchFor(workspace, 'design', { mode: 'start', log, choice })).toThrow(/no executable file at that path/);
+    standIn(path.join(workspace, 'tools', 'claude'));
+    const chosen = architectLaunchFor(workspace, 'design', { mode: 'start', log, choice });
+    expect(chosen.argv).toEqual(['./tools/claude', '--x']);
+    recordArchitect('design', chosen.store!);
+    expect(architectLaunchFor(workspace, 'design', { mode: 'start', log }).argv).toEqual(['./tools/claude', '--x']);
   });
 
   it('main with an unreadable record refuses the start, naming how to choose again; nothing is started', async () => {

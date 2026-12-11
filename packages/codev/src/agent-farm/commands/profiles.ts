@@ -77,6 +77,7 @@ export function listLaunchProfiles(
         skipApproval: true,
         configFiles,
         findProgram,
+        runFrom: workspaceRoot,
       });
       if (!verdict.ok) {
         startsHere = false;

@@ -78,7 +78,9 @@ function configuredHarnessFor(agent: SessionAgent | undefined): string | null {
  * architect's from its row, a builder's from `.builder-launch.json` in its worktree (the session's
  * directory). A builder's terminal runs its launch script, never the program, so its record's
  * program stands in for the running command: the harness that program identifies, else the
- * recorded harness, as R4f judges it at the start. Null for any other agent, for one with no record
+ * recorded harness, as R4f judges it at the start. A default's command is a shell line whose program
+ * need not come first (`env X=1 codex`), so its script is read before the harness the config named for
+ * it, as it was before records. Null for any other agent, for one with no record
  * or whose record names no harness, and when the record cannot be read: the script and config tiers
  * then apply, as they did before records.
  */
@@ -88,7 +90,9 @@ function recordedHarnessFor(agent: SessionAgent | undefined, session: SessionIde
     const read = readBuilderLaunchRecord(session.cwd);
     if (!('record' in read)) return null;
     const { record } = read;
-    return mailboxHarnessOf(programOf(record.command)) ?? record.harness;
+    const byProgram = mailboxHarnessOf(programOf(record.command));
+    if (byProgram !== null || record.profile !== 'default') return byProgram ?? record.harness;
+    return harnessFromLaunchScript(NODE_FS_PORT, session.cwd) ?? record.harness;
   }
   if (agent?.kind !== 'architect' || agent.scope === null || !agent.name) return null;
   try {
