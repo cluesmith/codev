@@ -99,7 +99,7 @@ describe('Spec 2104 F1 — `afx status` names the first-run screen an agent wait
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockLoadState.mockReturnValue({ architect: null, architects: [{ name: 'main' }, { name: 'review' }], builders: [builder('builder-a'), builder('builder-b')], utils: [], annotations: [] });
+    mockLoadState.mockReturnValue({ architect: null, architects: [{ name: 'main', cmd: 'claude' }, { name: 'review', cmd: 'claude' }], builders: [builder('builder-a'), builder('builder-b')], utils: [], annotations: [] });
     mockGetMachineManager.mockResolvedValue({ ok: true, machineManager: machineManager() });
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   });
