@@ -1,0 +1,46 @@
+{
+  "name": "stop-early",
+  "claudeCode": "2.1.345",
+  "model": "haiku",
+  "cols": 110,
+  "rows": 40,
+  "prompt": "Do not use any tools. Write about 500 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how windmills grind grain.",
+  "enterAt": 408,
+  "endAt": 11167,
+  "states": [
+    {
+      "t": 567,
+      "activity": "working"
+    }
+  ],
+  "blocks": [
+    {
+      "t": 734,
+      "kind": "prompt",
+      "text": "Do not use any tools. Write about 500 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how windmills grind grain."
+    }
+  ],
+  "escapeAt": 610,
+  "box": [
+    {
+      "t": 3,
+      "box": "empty",
+      "after": "start"
+    },
+    {
+      "t": 106,
+      "box": "text",
+      "after": "typing the prompt"
+    },
+    {
+      "t": 9460,
+      "box": "text",
+      "after": "Esc"
+    },
+    {
+      "t": 10166,
+      "box": "empty",
+      "after": "clearing the box"
+    }
+  ]
+}

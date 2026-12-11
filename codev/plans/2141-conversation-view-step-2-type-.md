@@ -217,8 +217,9 @@ empty box, under the lock, and answers exactly once. Nothing on the page yet.
   (`message-write.ts`'s constants and `framePieces`: at most 256 bytes and no tab, one write; anything
   else, one bracketed paste), or typed pieces at the measured pace, with Claude Code's newline key. Typed
   framing is used only up to the size that writes within detail 7's 0.8 s at that pace; a longer line is
-  pasted, with the box's note (the spec's detail 11 gains that sentence). A trailing `@` word gets one
-  space. Enter as its own write. `watchBypasses` across the write → `interrupted`; a write that returns
+  pasted, with the box's note (the spec's detail 11 gains that sentence). **Phase 1 decided: typed**, in
+  100-byte pieces 15 ms apart, each new line as LF; a line holding a tab, or over about 5,000 bytes,
+  pasted with the note. A trailing `@` word gets one space. Enter as its own write. `watchBypasses` across the write → `interrupted`; a write that returns
   false → `not-writable` before the first byte, `dropped` after.
 - `packages/codev/src/terminal/pty-session.ts`: `lineTyped()`: the owner's-time count and the end of
   composing (which fires `submit`), without writing; called once, after the lock is released. The pieces

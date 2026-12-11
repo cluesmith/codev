@@ -62,3 +62,28 @@
   short with …). Anything it cannot replace is still found in the drawn rows, and nothing is saved.
 - Left behind: two folder-trust entries in `~/.claude.json` (`/private/tmp/c2136-14341/sample-project`,
   `/private/tmp/c2136-14342/sample-project`), untouched.
+
+## 2026-12-11: plan approved (main-235), measurement run (main-236: go on with usage credits)
+
+- `porch done` for the plan after the owner's word; the architect's additions D1–D3 folded into the
+  spec (its second table, SC2.28–SC2.29) and the plan (phases 5, 6, 8). origin/main merged with
+  PR #2228 (terminal by default, one conversation icon): no conflict.
+- Bypass warning: Claude Code ignores `skipDangerousModePermissionPrompt` in a project's own settings;
+  it takes it from the `--settings` file, merged for the run only into the reporter's file in the run
+  folder. No key ever went to the warning.
+- **A fault of mine, reported:** 2.1.345 writes the question dialog's footer in lower case; script 1 did
+  not recognise it and sent 12 presses of Ctrl+U/Backspace into it (scratch session, nothing chosen).
+  Fixed: unknown dialog footers stop the script with no key; the box is cleared only when Tower's reading
+  says it holds typed text.
+- **Detail 10: first branch, all three kinds** (permission under an ask rule, question, plan reach
+  PermissionRequest, dialog drawn during the hold, the hook's answer taken). Part two = its own project.
+- **Detail 11: second branch.** A 1,119-byte six-line paste is recorded in `<pasted_content>`; typed in
+  100-byte pieces 15 ms apart with LF for new lines it is recorded as typed. Lines are typed; tab or
+  over ~5,000 bytes stays a paste with the note.
+- Esc: the turn's prompt goes back into the box, nothing recorded, no Stop hook, Tower serves "working"
+  6 s on: #2128 on every such turn. With a queued line, Esc interrupts and the queued line runs.
+- Script 2 needed three runs: the scrubber missed the notice drawn word by word with absolute cursor
+  moves and in diff-redraw pieces. Now replaced by pieces-in-order matching, with tests; a refused
+  capture is kept in the run folder for `--rescrub`. Third run clean; 353 rows read; five captures saved.
+- Turns since the owner's word: script 1 20, script 2 10 (plus 5 before the hold): over the ~24 named,
+  because of my two faults above.

@@ -1,0 +1,46 @@
+{
+  "name": "stop-text",
+  "claudeCode": "2.1.345",
+  "model": "haiku",
+  "cols": 110,
+  "rows": 40,
+  "prompt": "Do not use any tools. Write about 500 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how windmills grind grain.",
+  "enterAt": 406,
+  "endAt": 11881,
+  "states": [
+    {
+      "t": 547,
+      "activity": "working"
+    }
+  ],
+  "blocks": [
+    {
+      "t": 644,
+      "kind": "prompt",
+      "text": "Do not use any tools. Write about 500 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how windmills grind grain."
+    },
+    {
+      "t": 5199,
+      "kind": "text",
+      "text": "Windmills ground grain by turning wind into the steady rotation of a millstone, and the basic mechanism has changed little across the centuries. At the top of the tower or the hub sits a set of sails or blades, angled so that moving air pushes against them and turns a central shaft. That shaft runs down into the body of the mill, where a set of gears transfers the motion. Because the sails turn slowly and the millstones need to turn faster and with more force, the gearing does two jobs at once: it changes the direction of the rotation from horizontal to vertical, and it multiplies speed or torque so the stone can crush the grain efficiently.\n\nThe sails themselves were the most visible part of the design. Early European mills often used a post mill, in which the entire wooden body of the building rested on a central post and could be turned to face the wind. A miller would push a long tail pole to rotate the structure, bringing the sails into the breeze. Later tower mills kept the stationary stone tower and rotated only a cap on top, usually by a winch or a fantail, a small set of vanes mounted at right angles to the sails that automatically kept the sails facing into the wind. Each sail carried a lattice frame covered with canvas or wooden slats, and the miller could adjust how much cloth was spread across the frame to control how fast the mill turned. Too little canvas and the sails barely moved; too much and the mill could race dangerously, which is why millers kept brakes and could furl the sails by hand.\n\nInside, the main driving gear,"
+    },
+    {
+      "t": 5199,
+      "kind": "prompt",
+      "text": "[Request interrupted by user]"
+    }
+  ],
+  "escapeAt": 4876,
+  "box": [
+    {
+      "t": 2,
+      "box": "empty",
+      "after": "start"
+    },
+    {
+      "t": 104,
+      "box": "text",
+      "after": "typing the prompt"
+    }
+  ]
+}

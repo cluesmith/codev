@@ -147,6 +147,11 @@ These fill gaps; they change nothing the approved text says.
     - **It asks in the terminal but never reaches PermissionRequest:** it stays the "waiting in the
       terminal" card (R9.9); SC2.10's item for it is dropped; another way to answer it is a new issue.
     If no kind reaches PermissionRequest, part two builds nothing and is closed with the measurement.
+    **Measured 2026-12-11 (Claude Code 2.1.345): the first branch holds for all three kinds.** A permission
+    forced by an ask rule, a question and a plan each reach PermissionRequest with the dialog drawn during
+    the hook's hold, and the hook's answer is taken; ordinary tool use never asks in that mode. Part two
+    builds R9.1–R9.8 and R9.10 for all three, as its own project.
+    (`codev/experiments/2141-type-and-answer-measurements/`.)
 11. **How a line is framed** (R8.6, measured before it is built). R8.6 writes a line of more than 256
     bytes, or of several lines, as one bracketed paste. Claude Code records a long paste inside
     `<pasted_content>` tags, which tell the model the words may not be the person's own: wrong for a long
@@ -160,6 +165,11 @@ These fill gaps; they change nothing the approved text says.
       several-line line "Reaches Claude Code as pasted text".
     Whichever holds, a line whose last word starts with `@` is written with one space after it, so that
     Claude Code's file picker, open while the path is typed, has closed when Enter arrives.
+    **Measured 2026-12-11 (Claude Code 2.1.345): the second branch holds.** A 1,119-byte line of six lines
+    written as one paste is recorded inside `<pasted_content>` tags; typed in 100-byte pieces 15 ms apart,
+    each new line as LF, it is recorded as typed text with every new line. (Shorter pastes, 69 bytes of
+    three lines and 526 bytes of one, were recorded as typed text.) So a line is typed at that pace; one
+    holding a tab, or too long to type within 0.8 s (about 5,000 bytes), stays a paste with the note.
 
 ## Success Criteria
 
