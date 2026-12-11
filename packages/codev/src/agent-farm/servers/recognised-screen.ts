@@ -114,8 +114,9 @@ export async function submitUnlessRecognisedScreen(
 
 /**
  * A screen an agent is served as waiting at: one only a person answers, or (Issue #2214) one Tower
- * has found no input box on for a while, which a person looks at. Both are served as a `dialog`, so for a builder at a porch gate both come before the gate where one state is shown
- * (Issue #2146): the gate's answer reaches the builder as a message, and no message does until then.
+ * has found no input box on for a while, which a person looks at. Both are served as a `dialog`, so
+ * for a builder at a porch gate both come before the gate where one state is shown (Issue #2146):
+ * the gate's answer reaches the builder as a message, and no message does until then.
  */
 export type ServedScreen = RecognisedScreenDetail | typeof NO_INPUT_BOX_SCREEN;
 

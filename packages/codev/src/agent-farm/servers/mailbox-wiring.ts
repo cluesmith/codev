@@ -1084,7 +1084,8 @@ function broadcastEscalation(info: EscalationInfo): void {
  */
 function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
   const session = resolveLiveSessionForAgent(info.workspacePath, info.toAgent);
-  const hasRecentOutput = session != null && Date.now() - session.lastDataAt <= LIVENESS_RECENT_OUTPUT_MS;
+  if (session === null) return; // it ended since the pass that crossed: there is no screen to speak of
+  const hasRecentOutput = Date.now() - session.lastDataAt <= LIVENESS_RECENT_OUTPUT_MS;
   if (!hasRecentOutput && !isUnverifiedScreen(info.detail)) return; // dormant unknown session → no loud alarm (still in `afx inbox`)
   const warning = formatLivenessWarning(info);
   log('WARN', warning.log);
