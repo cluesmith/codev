@@ -209,7 +209,9 @@ export function launchLabel(agent: AgentLaunchFields): LaunchLabel | null {
 /**
  * Issue #2229: the program a harness name stands for, by the rules that identify one from a command
  * (`detectHarnessFromCommand`, and agy or Antigravity for Gemini): Claude Code, Codex, Gemini, or
- * `other` for any other (opencode, a harness named for someone's own setup).
+ * `other` for any other (opencode, a harness named for someone's own setup). The match is by what
+ * the name contains, as loose as those rules on purpose (`legacy-runner` contains `agy`): change
+ * them together or not at all.
  */
 export type LaunchProgram = 'claude-code' | 'codex' | 'gemini' | 'other';
 

@@ -354,5 +354,4 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
       }
     });
   }
-
 });
