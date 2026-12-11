@@ -142,7 +142,8 @@ These fill gaps; they change nothing the approved text says.
     - **If Claude Code records such a line from the box as typed text** (no paste tags): R8.6 stands.
     - **If it records it as pasted text:** a line is typed instead, in the pieces and gaps the measurement
       finds recorded as typed text, with each newline as the key Claude Code takes for a new line without
-      sending; Enter after, as R8.6 says. A line holding a tab stays a paste.
+      sending; Enter after, as R8.6 says. A line holding a tab stays a paste, and so does a line too long
+      to type within detail 7's 0.8 s at that pace, with the note below.
     - **If no typed form is recorded as typed text either:** R8.6 stands, and the box says under a long or
       several-line line "Reaches Claude Code as pasted text".
     Whichever holds, a line whose last word starts with `@` is written with one space after it, so that
