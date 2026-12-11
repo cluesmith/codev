@@ -45,3 +45,23 @@ Plan for the fix (the issue's four points):
 
 Scope: roughly 300-400 lines with tests across sdk, types, render-gate, delivery/wiring, routes and
 three CLI commands. At the top of BUGFIX's guideline, but the fix is prescribed in the issue.
+
+## Fix phase (2026-12-10)
+
+- One place words it (`PANEL_OPEN_WORDS` in the sdk's `hold-verdict.ts`), and each surface calls it:
+  the sender's notices, `afx inbox` (list and show), `afx status`, `afx machine agents` under
+  "Needs a person", and Tower's LIVENESS line. `afx send`'s own held answer says it too.
+- The fact is read live (`panelOpenFor`, mailbox-wiring): the mail has been held
+  `busy:no-composer-marker` for 10 consecutive passes, and the screen copy shows text with no row
+  where an input row would be (`showsAppWithoutInputRow`, render-gate). Nothing is stored. The
+  reason is unchanged, no panel is recognised, no key is sent.
+- Corrected while testing: the first cut used the existing not-clean streak, which counts every
+  hold reason and outlives dismissed mail. Ten passes held on a person's draft plus one torn frame
+  would have shown the words. It now counts only consecutive `no-composer-marker` passes, which
+  also lets the log line fire for a panel opened under a message already held on a draft.
+- A marker on the cursor row in a colour no profile lists stays worded as a drift (#2015).
+- Limit: an app with a profile whose screen holds other text and no input row for 10 passes (it
+  exited to a shell prompt, say) gets the same words. No panel is recognised by name, as ruled.
+- Checks: six deliberate breakages of the fix each fail the new test. sdk 595 passed; codev build
+  clean; codev suite 14,756 passed, 1 failed: `spec-1229-merge-task.test.ts` "a local head that is
+  not a full commit id gives no merge command" timed out at 5 s, and passes alone (22 of 22).
