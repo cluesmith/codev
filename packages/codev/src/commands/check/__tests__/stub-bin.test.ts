@@ -18,9 +18,9 @@ function run(command: 'git' | 'gh', args: readonly string[]): number | null {
   return result.status;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   fx = createFixture();
-  stubs = createStubBin(path.join(fx.root, 'stub-bin'));
+  stubs = await createStubBin(path.join(fx.root, 'stub-bin'));
 });
 
 afterEach(() => {
