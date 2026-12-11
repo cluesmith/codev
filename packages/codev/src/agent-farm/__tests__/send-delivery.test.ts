@@ -1001,8 +1001,36 @@ describe('MailboxDrainer escalation + liveness telemetry (Spec 1313, Phase 7)', 
     drainer.start(h.ports, db);
     for (let i = 0; i < 10; i++) await drainer.tick();
     expect(h.livenessCalls).toEqual([
+      { workspacePath: '/ws/a', toAgent: 'spir-1', streak: 10, reason: 'busy', detail: 'no-composer-marker', noInputBox: true },
+    ]);
+    drainer.stop();
+  });
+
+  it('liveness: no-profile passes count towards the alarm, but not towards "no input box for a while" (#2214)', async () => {
+    const h = harness();
+    h.setSession('spir-1', fakeSession());
+    h.setProfile(null);
+    enqueue();
+    const drainer = new MailboxDrainer({ intervalMs: 999999, escalationMs: 999999 });
+    drainer.start(h.ports, db);
+    for (let i = 0; i < 9; i++) await drainer.tick();
+    h.setProfile(PROFILE);
+    h.setVerdict({ clean: false, reason: 'busy', detail: 'no-composer-marker' });
+    await drainer.tick(); // the 10th pass it could not verify, and the 1st that found no input box
+    expect(h.livenessCalls).toEqual([
       { workspacePath: '/ws/a', toAgent: 'spir-1', streak: 10, reason: 'busy', detail: 'no-composer-marker' },
     ]);
+    expect(h.livenessCalls[0]).not.toHaveProperty('noInputBox');
+    expect(drainer.noInputBoxPastThreshold('/ws/a', 'spir-1')).toBe(false);
+    for (let i = 0; i < 8; i++) await drainer.tick();
+    expect(drainer.noInputBoxPastThreshold('/ws/a', 'spir-1')).toBe(false);
+    await drainer.tick(); // the 10th
+    expect(drainer.noInputBoxPastThreshold('/ws/a', 'spir-1')).toBe(true);
+    // A no-profile pass ends that run.
+    h.setProfile(null);
+    await drainer.tick();
+    expect(drainer.noInputBoxPastThreshold('/ws/a', 'spir-1')).toBe(false);
+    expect(h.livenessCalls).toHaveLength(1);
     drainer.stop();
   });
 

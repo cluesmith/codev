@@ -1,0 +1,24 @@
+id: bugfix-2214
+title: a-message-held-because-a-panel
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-11T05:56:22.258Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2215
+    approved_at: '2026-12-11T11:04:23.289Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-10T23:56:13.771Z'
+updated_at: '2026-12-11T11:04:31.356Z'
+pr_history:
+  - phase: pr
+    pr_number: 2215
+    branch: builder/bugfix-2214
+    created_at: '2026-12-11T05:39:33.200Z'
+pr_ready_for_human: false
