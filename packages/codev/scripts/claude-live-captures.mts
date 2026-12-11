@@ -22,6 +22,10 @@
  *      and never written down or printed;
  *   3. every distinct rendered row is written to `<run folder>/rows-for-reading.txt`, which a person
  *      reads in full before the captures are committed.
+ * When the scan finds anything, the captures are kept unscrubbed in the run folder (owner-only, like the
+ * terminal log Tower keeps there), with the plan the start screen named, and go with the folder:
+ * `--rescrub <run folder>` scrubs, scans and saves them again, without running Claude Code, after a fix
+ * to the scrubber. The machine's own values are read again then, never written down.
  *
  * Spec 2141 adds five turns for typing and Stop (`stop-early`, `stop-text`, `stop-text-40`, `stop-queued`,
  * `draft-while-working`). Their keys are Esc while Claude Code is working, a line typed into its box
@@ -30,6 +34,7 @@
  *
  * Usage (from packages/codev, after the build):
  *   pnpm claude-live-captures [--port 14338] [--out <dir>] [--only long-110,permission] [--thinking off]
+ *   pnpm claude-live-captures --rescrub /tmp/c2136-14338 [--out <dir>]
  *
  * The run folder is kept (it holds the rows to read); remove it afterwards.
  */
@@ -84,6 +89,8 @@ const OUT = resolve(arg('out', join(HERE, '../src/agent-farm/servers/conversatio
 const ONLY = arg('only', '').split(',').filter(Boolean);
 const THINKING = arg('thinking', 'on') !== 'off';
 const MODEL = 'haiku';
+const RESCRUB = arg('rescrub', '');
+const UNSAVED = 'unsaved-captures.json';
 
 // ---------------------------------------------------------------- the turns
 
@@ -479,7 +486,59 @@ async function renderedRows(replay: Prepared['replay']): Promise<Set<string>> {
 
 // ---------------------------------------------------------------- the run
 
+/** The plan Claude Code's start screen named, and its own words, replaced like the account's values. */
+function addPlan(sensitive: Sensitive, plan: string): void {
+  const words = planWords(plan);
+  sensitive.replaced.push(plan, ...words);
+  sensitive.replaced.sort((a, b) => b.length - a.length);
+  sensitive.values.set('account', [...(sensitive.values.get('account') ?? []), plan, ...words]);
+}
+
+/** Scrub, scan every byte and drawn row, and save only if nothing is found; else keep them to rescrub. */
+async function scanAndSave(captures: Capture[], sensitive: Sensitive, plans: string[], version: string | undefined, runDir: string): Promise<void> {
+  const prepared = captures.map(capture => prepare(capture, sensitive, version));
+  const allRows = new Set<string>();
+  const hits = new Map<string, number>();
+  const count = (where: string, found: string[]) => {
+    for (const category of found) hits.set(`${where}: ${category}`, (hits.get(`${where}: ${category}`) ?? 0) + 1);
+  };
+  for (const capture of prepared) {
+    for (const bytes of capture.bytes) count(`${capture.name} bytes`, findSensitive(bytes, sensitive));
+    const rows = await renderedRows(capture.replay);
+    for (const row of rows) {
+      count(`${capture.name} rows`, findSensitive(row, sensitive));
+      allRows.add(row);
+    }
+  }
+  const rowsFile = join(runDir, 'rows-for-reading.txt');
+  writeFileSync(rowsFile, `${[...allRows].filter(row => row.length > 0).join('\n')}\n`);
+  if (hits.size > 0) {
+    for (const [what, n] of hits) log(`privacy scan: ${what} (${n})`);
+    writeFileSync(join(runDir, UNSAVED), JSON.stringify({ version, plans, captures }), { mode: 0o600 });
+    log(`nothing saved. Rows written for reading: ${rowsFile}; captures kept for --rescrub ${runDir}`);
+    process.exitCode = 1;
+    return;
+  }
+  mkdirSync(OUT, { recursive: true });
+  for (const capture of prepared) {
+    writeFileSync(join(OUT, `${capture.name}.ptylog.gz`), gzipSync(capture.ptylog, { level: 9 }));
+    writeFileSync(join(OUT, `${capture.name}.expected.json`), `${JSON.stringify(capture.expected, null, 2)}\n`);
+  }
+  log(`privacy scan clean; ${prepared.length} captures saved to ${OUT}`);
+  log(`READ IN FULL before committing: ${rowsFile} (${allRows.size} distinct rows)`);
+}
+
+/** `--rescrub <run folder>`: the captures a scan refused, scrubbed, scanned and saved again. */
+async function rescrub(runDir: string): Promise<void> {
+  if (!readFileSync(join(runDir, '.owner'), 'utf8').startsWith('spec-2136 scratch claude tower')) throw new Error(`${runDir} is not a scratch run folder`);
+  const kept = JSON.parse(readFileSync(join(runDir, UNSAVED), 'utf8')) as { version?: string; plans: string[]; captures: Capture[] };
+  const sensitive = gatherSensitive();
+  for (const plan of kept.plans) addPlan(sensitive, plan);
+  await scanAndSave(kept.captures, sensitive, kept.plans, kept.version, runDir);
+}
+
 async function main(): Promise<void> {
+  if (RESCRUB !== '') return rescrub(resolve(RESCRUB));
   const scenarios = ONLY.length > 0 ? SCENARIOS.filter(scenario => ONLY.includes(scenario.name)) : SCENARIOS;
   if (scenarios.length === 0) throw new Error(`no scenario named ${ONLY.join(',')}`);
   const sensitive = gatherSensitive();
@@ -489,6 +548,7 @@ async function main(): Promise<void> {
 
   const tower = await startScratchClaudeTower({ port: PORT, model: MODEL, thinking: THINKING, log });
   const captures: Capture[] = [];
+  const plans: string[] = [];
   let driver: ClaudeSession | null = null;
   let failure: unknown = null;
   try {
@@ -508,10 +568,8 @@ async function main(): Promise<void> {
         for (const row of rows) {
           const plan = /\b(?:Haiku|Sonnet|Opus|Fable)\b[^·]*·\s*(.+?)\s*$/.exec(row)?.[1];
           if (plan !== undefined && plan.length >= 3) {
-            const words = planWords(plan);
-            sensitive.replaced.push(plan, ...words);
-            sensitive.replaced.sort((a, b) => b.length - a.length);
-            sensitive.values.set('account', [...(sensitive.values.get('account') ?? []), plan, ...words]);
+            plans.push(plan);
+            addPlan(sensitive, plan);
           }
         }
       },
@@ -533,35 +591,7 @@ async function main(): Promise<void> {
   }
 
   const version = /^(\d+\.\d+\.\d+)/.exec(tryRun('claude', ['--version']))?.[1] ?? driver?.version;
-  const prepared = captures.map(capture => prepare(capture, sensitive, version));
-  const allRows = new Set<string>();
-  const hits = new Map<string, number>();
-  const count = (where: string, found: string[]) => {
-    for (const category of found) hits.set(`${where}: ${category}`, (hits.get(`${where}: ${category}`) ?? 0) + 1);
-  };
-  for (const capture of prepared) {
-    for (const bytes of capture.bytes) count(`${capture.name} bytes`, findSensitive(bytes, sensitive));
-    const rows = await renderedRows(capture.replay);
-    for (const row of rows) {
-      count(`${capture.name} rows`, findSensitive(row, sensitive));
-      allRows.add(row);
-    }
-  }
-  const rowsFile = join(tower.runDir, 'rows-for-reading.txt');
-  writeFileSync(rowsFile, `${[...allRows].filter(row => row.length > 0).join('\n')}\n`);
-  if (hits.size > 0) {
-    for (const [what, n] of hits) log(`privacy scan: ${what} (${n})`);
-    log(`nothing saved. Rows written for reading: ${rowsFile}`);
-    process.exitCode = 1;
-    return;
-  }
-  mkdirSync(OUT, { recursive: true });
-  for (const capture of prepared) {
-    writeFileSync(join(OUT, `${capture.name}.ptylog.gz`), gzipSync(capture.ptylog, { level: 9 }));
-    writeFileSync(join(OUT, `${capture.name}.expected.json`), `${JSON.stringify(capture.expected, null, 2)}\n`);
-  }
-  log(`privacy scan clean; ${prepared.length} captures saved to ${OUT}`);
-  log(`READ IN FULL before committing: ${rowsFile} (${allRows.size} distinct rows)`);
+  await scanAndSave(captures, sensitive, plans, version, tower.runDir);
 }
 
 await main();

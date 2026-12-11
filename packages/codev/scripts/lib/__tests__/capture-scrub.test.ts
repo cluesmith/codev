@@ -132,9 +132,55 @@ describe('the usage notices', () => {
     }
   });
 
+  it('are replaced word by word at their own columns, the status line before them left alone', async () => {
+    const shapes = [
+      '  ⏸ manual mode on · esc to interrupt · ← 2 agents\x1b[86GNow\x1b[90Gusing\x1b[96Gusage\x1b[102Gcredits\x1b[39m\r\r\n',
+      "\x1b[26G\x1b[38;5;246mYou're\x1b[33Gnow\x1b[37Gusing\x1b[43Gusage\x1b[49Gcredits\x1b[57G·\x1b[59GYour\x1b[64Gweekly\x1b[71Glimit\x1b[77Gresets\x1b[84G9pm\x1b[88G(Europe/Example)\x1b[39m\r\r\n",
+      '\x1b[16G\x1b[38;5;246mNow\x1b[20Gusing\x1b[26Gusage\x1b[32Gcredits\x1b[39m\r\r\n',
+    ];
+    for (const frame of shapes) {
+      const [out] = scrubFrames([frame], sensitive());
+      expect(out, JSON.stringify(frame)).toHaveLength(frame.length);
+      expect(out, JSON.stringify(frame)).not.toMatch(/using|usage|credits|resets|9pm|Example/);
+      expect(await scanned([frame], 110), JSON.stringify(frame)).toMatchObject({ bytes: [], rows: [] });
+    }
+    const [status] = scrubFrames([shapes[0]!], sensitive());
+    expect(status).toContain('⏸ manual mode on · esc to interrupt · ← 2 agents');
+  });
+
+  it('are replaced in a redraw that writes only the cells that changed', async () => {
+    // The notice drawn whole, then redrawn in pieces over it: "usag" and a jump over an unchanged "e",
+    // and "N", "w", "using", "usage c", "edi", "s" with the unchanged cells skipped.
+    const frames = [
+      '\x1b[1;1H  ⏸ manual mode on\x1b[1;86HNow using usage credits\x1b[2;16HNow using usage credits\r\n',
+      '\x1b[1;1H  ⏸ manual mode on\x1b[81G\x1b[39m     \x1b[38;5;246mNow using usag\x1b[101G credits\x1b[39m\r\n',
+      '\x1b[2;1H             \x1b[38;5;246mN\x1b[18Gw\x1b[20Gusing\x1b[26Gusage c\x1b[34Gedi\x1b[38Gs\r\n',
+    ];
+    const out = scrubFrames(frames, sensitive());
+    out.forEach((frame, i) => expect(frame).toHaveLength(frames[i]!.length));
+    expect(out.join('')).not.toMatch(/using|usag|edi/);
+    expect(out[1]).toContain('⏸ manual mode on');
+    expect(await scanned(frames, 110)).toMatchObject({ bytes: [], rows: [] });
+  });
+
+  it('leave prose alone that only shares some of their words', () => {
+    const prose = 'The sundial has real limitations; we are now using it, and its usage was wide.\r\n';
+    expect(replaceAccount(prose, sensitive())).toBe(prose);
+  });
+
+  it('a time zone is replaced wherever it is drawn, and found if one is left', () => {
+    expect(replaceAccount('clock set to Pacific/Example today', sensitive())).toBe('clock set to xxxxxxxxxxxxxxx today');
+    expect(findSensitive('resets 9pm (Pacific/Example)', sensitive())).toContain('a time zone');
+  });
+
+  it('the scan reads words placed at their own columns as words', () => {
+    expect(findSensitive('Now\x1b[90Gusing\x1b[96Gusage\x1b[102Gcredits', sensitive())).toContain('a usage notice');
+    expect(findSensitive('Avery\x1b[40GExample', sensitive())).toContain('account');
+  });
+
   it('a notice the replacement does not recognise is still found, so the capture is not saved', async () => {
-    // Drawn a letter at a time: no byte run holds the words, only the drawn row does.
-    const frame = 'Now using usage cr\x1b[1;19He\x1b[1;20Hd\x1b[1;21Hi\x1b[1;22Ht\x1b[1;23Hs\r\n';
+    // Its words drawn right to left: no run of pieces is in the notice's order, only the drawn row is.
+    const frame = '\x1b[1;17Hcredits\x1b[1;11Husage\x1b[1;5Husing\x1b[1;1HNow\r\n';
     const found = await scanned([frame], 60);
     expect(found.rows).toContain('a usage notice');
   });
