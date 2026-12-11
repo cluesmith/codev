@@ -1,7 +1,7 @@
 id: '2226'
 title: dashboard-drop-the-unrecorded-
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-11T15:27:03.682Z'
-updated_at: '2026-12-11T18:05:21.696Z'
+updated_at: '2026-12-11T18:05:31.643Z'
 pr_history:
   - phase: pr
     pr_number: 2228
