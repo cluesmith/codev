@@ -111,3 +111,13 @@ All three hold.
 
 Met on the way: `apps/web` `MachineView.test.tsx`, "mounts the view once, into its three panels",
 fails on this machine every time, also with main's copies of the files I changed. CI passes it.
+
+## The architect's acceptance, and the owner's word (2026-12-11)
+
+- The architect accepted the three fixes on `2fb658995`. Claude's review of them had found that an
+  idle app's mixed run raised an alarm main does not raise, and that no test covered the words going
+  as soon as the input box is drawn; both were fixed first.
+- Known and left: once a hold has escalated, `afx status` prints the sentence twice, under the
+  agent's row and in the held-messages list.
+- The owner approved the `pr` gate (decision main-226, approve = merge). Main was 56 commits ahead;
+  merged cleanly, and every suite passed on the result (codev: 14,860 passed).
