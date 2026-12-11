@@ -190,3 +190,10 @@ phone width the table's cells are now narrower and a figure column's heading may
 figures never do); measured after, the table fits with room for a two-digit count.
 
 The word "Decisions" on the tabs and headings stays until step 5.
+
+Porch's full run caught one suite I had not run: `overview-agent-state.test.ts` mocks the terminals
+and instances modules whole, without the two helpers the overview route now calls, and every request
+came back 500. Its mocks now carry them (a workspace with no terminals, so `attention` is not read
+there). In the same run, four unrelated files timed out under load and pass alone: `consult.test.ts`
+(the stub claude's `--version`), `forge-jira-preset.test.ts`, `spec-1229-pr-state.test.ts` and
+`bugfix-2137-git-argv-limit.test.ts`. They go in the PR's flaky list.
