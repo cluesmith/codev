@@ -35,6 +35,9 @@ gates:
     approved_at: '2026-12-11T15:08:35.414Z'
   pr:
     status: pending
+    requested_at: '2026-12-11T20:00:39.506Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2233
   verify-approval:
     status: pending
 iteration: 1
@@ -42,7 +45,7 @@ build_complete: true
 history: []
 opt_in_reviews: true
 started_at: '2026-12-10T22:40:07.897Z'
-updated_at: '2026-12-11T19:50:50.085Z'
+updated_at: '2026-12-11T20:00:39.603Z'
 context_refreshes:
   - boundary: enter:plan
     at: '2026-12-11T11:36:50.515Z'
@@ -73,3 +76,4 @@ pr_history:
     pr_number: 2233
     branch: builder/spir-2209
     created_at: '2026-12-11T19:50:45.282Z'
+pr_ready_for_human: true
