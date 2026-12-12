@@ -115,8 +115,17 @@ Claude Code 2.1.346, Haiku by the command line, a scratch Tower with its own run
 
 1. the six safe menu commands (`/config`, `/permissions`, `/mcp`, `/agents`, `/hooks`, `/resume`), each
    identified and closed with Esc. Run 4 identified `/config` by its footer, but one Esc did not close it.
+   2.1.346's own code does not say why: the native build ships its logic as compiled bytecode, and only its
+   strings are readable. The check now opens `/config` last and still never sends a second key into a panel.
 
 Every other item of the check has run on real Claude Code and passed: run 4 ran them all.
+
+Nothing a person does through the page depends on that Esc. The page refuses a bare menu command before
+anything is written (the text stays, "This opens a menu in the terminal.", Open terminal). With a menu open
+in the terminal, Tower reads no input box and writes nothing from the page: a line, Press Enter and Clear
+it are refused `no-box`, and Stop writes Esc only over a working screen or an ask's dialog. The check's Esc
+only tidies up between menus; what the item verifies is that each bare command opens a screen that is not
+the box.
 
 Each of these passes against the stand-in and the stub. The placeholder match in Press Enter and the
 hand-back rests on the pattern Claude Code's record shows. The stand-in shows a placeholder for pastes
@@ -415,8 +424,9 @@ too, a CRLF bug from main, fixed above.
 
 ## Follow-up Items
 
-- The menus on real Claude Code: why 2.1.346's `/config` panel ignored one Esc in run 4, and whether the
-  menus need another real run before the merge, are the architect's call. The stand-in pass runs the whole check to its end
+- The menus on real Claude Code: a run on the architect's word for the other five, `/config` last. Why
+  2.1.346's `/config` panel kept open after one Esc is not known; if it stays so, it goes to the gate named
+  as not verified on real Claude Code. The stand-in pass runs the whole check to its end
   against the scripted stand-in (`claude-stand-in-scripted.ts`, `--stand-in`). On a full real pass, 2.1.346
   goes in the versions file with the report's numbers here.
 - Issue #2230: answering permissions, questions and plans on their cards (SC2.10–SC2.13).

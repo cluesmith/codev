@@ -615,3 +615,7 @@ stopped partway, at 280 s, and was not repeated without a new word.
 - On the Mac: two new session records; settings and `~/.claude.json`'s keys unchanged; no new trust entry;
   about 3 cents. Reported to the architect, with a recommendation (find out from Claude Code's own code how
   the panel takes Esc; `/config` last among the menus) and no second Esc without their word.
+- The architect agreed: read 2.1.346's code for how the panel takes Esc; `/config` last; never a second key
+  into a panel. Reading did not settle it: the native build ships compiled bytecode, only strings readable.
+  Answered from our code: the page refuses a bare menu command before anything is written, and nothing
+  done through the page depends on the check's Esc (Tower writes no page key into a menu screen).

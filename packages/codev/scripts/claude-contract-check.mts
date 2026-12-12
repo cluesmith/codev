@@ -1025,6 +1025,16 @@ async function stopBeforeOutput(session: ClaudeSession, prompt: string, stop: ()
 const MENUS_NOT_OPENED = new Set(['/model', '/login', '/logout']);
 
 /**
+ * The menu commands this check opens, `/config` last: on real 2.1.346 one Esc left its settings panel open
+ * (run 4, 2026-12-12), and a menu Esc does not close stops the run, so the others are checked first. The
+ * check never sends a second key into a panel.
+ */
+const MENUS_OPENED = [
+  ...CLAUDE_MENU_COMMANDS.filter(name => !MENUS_NOT_OPENED.has(name) && name !== '/config'),
+  ...CLAUDE_MENU_COMMANDS.filter(name => name === '/config'),
+];
+
+/**
  * Words of a screen this check must never answer, even with Esc: a limit reached, extra usage or credits,
  * the sign-in, the account, an update. Seen after a menu command, the run stops with no key sent. They are
  * a dialog's phrases, not a settings list's rows: 2.1.346's `/config` lists "Continue automatically at
@@ -1032,7 +1042,7 @@ const MENUS_NOT_OPENED = new Set(['/model', '/login', '/logout']);
  */
 const NOT_OURS = /limit reached|reached (?:your|the) (?:usage )?limit|rate limit|extra usage|out of credits|(?:buy|add|using) credits|credit balance|sign in to|signed out|please log ?in|run \/login|log ?in again|login expired|logged in as|another account|update available|update now|upgrade to/i;
 
-/** A menu's footer: what a full-screen menu or panel offers to leave it (2.1.346's `/config`: "esc to go back"). */
+/** A menu's footer: what a full-screen menu or panel offers to leave it (2.1.346's `/config`: "esc to close"). */
 const MENU_FOOTER = /esc to (?:cancel|exit|go back|close)|enter to (?:select|confirm)/i;
 
 /**
@@ -1045,7 +1055,7 @@ const MENU_FOOTER = /esc to (?:cancel|exit|go back|close)|enter to (?:select|con
 async function menuCommands(session: ClaudeSession): Promise<void> {
   const opened: string[] = [];
   const notOpened: string[] = [];
-  for (const command of CLAUDE_MENU_COMMANDS.filter(name => !MENUS_NOT_OPENED.has(name))) {
+  for (const command of MENUS_OPENED) {
     await idleScreen(session, command);
     session.send(command);
     await session.waitFor(`${command} on the composer`, 5_000, () => composerHolds(session.screen.view(), command));
