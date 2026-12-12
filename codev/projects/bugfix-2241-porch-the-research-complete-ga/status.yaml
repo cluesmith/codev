@@ -1,0 +1,14 @@
+id: bugfix-2241
+title: porch-the-research-complete-ga
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-12T19:01:34.380Z'
+updated_at: '2026-12-12T19:01:34.483Z'
