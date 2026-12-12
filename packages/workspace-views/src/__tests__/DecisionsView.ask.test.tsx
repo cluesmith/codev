@@ -288,6 +288,7 @@ describe('what a question says', () => {
 
 describe('beside a ruling', () => {
   it('leaves a half-typed ruling, and a half-typed question, as they were when an answer arrives', async () => {
+    ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?'), asked(2, 'And then?')] })) });
     quiet.rule.mockResolvedValueOnce({ kind: 'document', document: documentOf() });
     show([item({ qa: [asked(1, 'Why?')] })]);
     fireEvent.click(within(card()).getAllByRole('radio')[0]);
@@ -300,6 +301,7 @@ describe('beside a ruling', () => {
     expect(box()).toHaveValue('And then?');
     await act(async () => { fireEvent.click(within(card()).getByRole('button', { name: 'Submit' })); });
     expect(quiet.rule).toHaveBeenCalledWith({ id: 'web-4', fingerprint: 'fp-web-4', word: 'keep', comment: 'ship it' });
+    expect(ask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ question: 'And then?' }));
   });
 
   it('keeps a half-typed ruling when a question goes', async () => {
@@ -363,6 +365,168 @@ describe('a question half typed when its item stops taking it', () => {
     type('Why?');
     type('  ');
     push();
+    expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+  });
+});
+
+describe('#2244: the owner\'s words on an item never stay behind', () => {
+  const held = (what = 'question') => screen.getByRole('article', { name: `Held ${what} for web-4` });
+  const sendButton = () => within(held()).queryByRole('button', { name: 'Send' });
+  const choose = () => fireEvent.click(within(card()).getAllByRole('radio')[0]);
+  const submit = () => act(async () => { fireEvent.click(within(card()).getByRole('button', { name: 'Submit' })); });
+  const ruled = (...qa: DecisionQaEntry[]) => documentOf(item({ currentRuling: 'keep', writable: false, qa }));
+
+  beforeEach(() => { quiet.rule.mockClear(); });
+
+  describe('ruling an item with a question still in its box', () => {
+    it('sends the question to its architect first, then the word, and says both went', async () => {
+      ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'What about the fleet?')] })) });
+      quiet.rule.mockResolvedValueOnce({ kind: 'document', document: ruled(asked(1, 'What about the fleet?')) });
+      show([ITEM]);
+      type('What about the fleet?');
+      choose();
+      await submit();
+
+      expect(ask).toHaveBeenCalledExactlyOnceWith({ id: 'web-4', question: 'What about the fleet?', requestId: expect.stringMatching(/^[0-9a-f]{32}$/) });
+      expect(quiet.rule).toHaveBeenCalledExactlyOnceWith({ id: 'web-4', fingerprint: 'fp-web-4', word: 'keep', comment: undefined });
+      expect(ask.mock.invocationCallOrder[0]).toBeLessThan(quiet.rule.mock.invocationCallOrder[0]);
+      expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+      expect(screen.getByText('web-4: your question went to web, then your word.')).toHaveAttribute('role', 'status');
+      expect(entries()).toEqual([expect.stringContaining('What about the fleet?')]);
+    });
+
+    it('still gives the word when the question cannot go, and keeps the question held, saying why', async () => {
+      ask.mockResolvedValueOnce({ kind: 'refused', code: 'no-recipient', message: 'Nobody can be asked about web-4, so the question was not sent.' });
+      quiet.rule.mockResolvedValueOnce({ kind: 'document', document: ruled() });
+      show([ITEM]);
+      type('What about the fleet?');
+      choose();
+      await submit();
+
+      expect(quiet.rule).toHaveBeenCalledOnce();
+      expect(held().querySelector('pre')).toHaveTextContent('What about the fleet?');
+      expect(within(held()).getByRole('alert')).toHaveTextContent('Nobody can be asked about web-4');
+      expect(sendButton()).not.toBeInTheDocument();
+      expect(within(held()).getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+      expect(screen.queryByText(/went to web/)).not.toBeInTheDocument();
+    });
+
+    it('sends a question held for it as well, before the word', async () => {
+      show([ITEM]);
+      type('Why?');
+      push();
+      push(ITEM);
+      ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) });
+      quiet.rule.mockResolvedValueOnce({ kind: 'document', document: ruled(asked(1, 'Why?')) });
+      choose();
+      await submit();
+
+      expect(ask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'web-4', question: 'Why?' }));
+      expect(ask.mock.invocationCallOrder[0]).toBeLessThan(quiet.rule.mock.invocationCallOrder[0]);
+      expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+      expect(screen.getByText('web-4: your question went to web, then your word.')).toBeInTheDocument();
+    });
+
+    it('says nothing of questions when there were none', async () => {
+      quiet.rule.mockResolvedValueOnce({ kind: 'document', document: ruled() });
+      show([ITEM]);
+      choose();
+      await submit();
+      expect(ask).not.toHaveBeenCalled();
+      expect(screen.queryByText(/went to web/)).not.toBeInTheDocument();
+    });
+
+    it('drops the line once the item leaves ## Open', async () => {
+      ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) });
+      quiet.rule.mockResolvedValueOnce({ kind: 'document', document: ruled(asked(1, 'Why?')) });
+      show([ITEM]);
+      type('Why?');
+      choose();
+      await submit();
+      push();
+      expect(screen.queryByText(/went to web/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('a held question', () => {
+    it('can be sent once its item reads as open again, after a half-written file held it as gone', async () => {
+      show([ITEM]);
+      type('Why?');
+      push();
+      expect(sendButton()).not.toBeInTheDocument();
+
+      push(ITEM);
+      expect(within(held()).getByRole('note')).toHaveTextContent('web-4 takes questions again, so you can send it.');
+      ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) });
+      await act(async () => { fireEvent.click(sendButton()!); });
+
+      expect(ask).toHaveBeenCalledExactlyOnceWith({ id: 'web-4', question: 'Why?', requestId: expect.stringMatching(/^[0-9a-f]{32}$/) });
+      expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+      expect(entries()).toEqual([expect.stringContaining('Why?')]);
+    });
+
+    it('is judged by its item as it stands now, not by why it was held', () => {
+      show([ITEM]);
+      type('Why?');
+      push(item({ currentRuling: 'keep', writable: false }));
+      expect(sendButton()).not.toBeInTheDocument();
+      push(item({ questionTo: null }));
+      expect(sendButton()).not.toBeInTheDocument();
+      push(item({ currentRuling: '' }));
+      expect(sendButton()).toBeInTheDocument();
+    });
+
+    it('keeps its card when Send does not go, says why, and goes again under the same id', async () => {
+      show([ITEM]);
+      type('Why?');
+      push();
+      push(ITEM);
+      ask
+        .mockResolvedValueOnce({ kind: 'error', message: 'Could not reach Tower: Failed to fetch' })
+        .mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) });
+      await act(async () => { fireEvent.click(sendButton()!); });
+      expect(within(held()).getByRole('alert')).toHaveTextContent('Could not reach Tower');
+      await act(async () => { fireEvent.click(sendButton()!); });
+
+      const [first, second] = ask.mock.calls.map(([request]) => request);
+      expect(second).toEqual(first);
+      expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+    });
+
+    it('is read-only while it is being sent', async () => {
+      const reply = deferred<DecisionRulingResult>();
+      ask.mockReturnValueOnce(reply.promise);
+      show([ITEM]);
+      type('Why?');
+      push();
+      push(ITEM);
+      await act(async () => { fireEvent.click(sendButton()!); });
+      expect(within(held()).getByRole('button', { name: 'Sending…' })).toBeDisabled();
+      await act(async () => reply.resolve({ kind: 'document', document: documentOf(ITEM) }));
+      expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+    });
+
+    it('a held ruling draft keeps Discard alone, as before', () => {
+      show([ITEM]);
+      fireEvent.click(within(card()).getAllByRole('radio')[0]);
+      push();
+      push(ITEM);
+      expect(within(held('draft')).queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+      expect(within(held('draft')).getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+    });
+  });
+
+  it('a question goes against the item as it now stands after its architect rewrote its body, recommendation and word line', async () => {
+    show([ITEM]);
+    type('What about the fleet?');
+    push(item({
+      bodyMarkdown: 'The body.\n\n- **Being revised:** a new round is under way.\n- **Recommendation (web):** `close`, until it lands.',
+      options: [{ word: 'close', description: 'wait for the round', recommended: true }, { word: 'keep', description: 'keep it as it is', recommended: false }],
+      fingerprint: 'fp-web-4-rewritten',
+    }));
+    ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'What about the fleet?')] })) });
+    await press();
+    expect(ask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'web-4', question: 'What about the fleet?' }));
     expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
   });
 });
