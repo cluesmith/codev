@@ -70,6 +70,11 @@ function setup(protocol: keyof typeof PROTOCOLS, overrides: Partial<ProjectState
   const protocolDir = path.join(testDir, 'codev', 'protocols', protocol);
   fs.mkdirSync(protocolDir, { recursive: true });
   fs.writeFileSync(path.join(protocolDir, 'protocol.json'), JSON.stringify(PROTOCOLS[protocol]));
+  if (protocol === 'once-proto') {
+    // As BUGFIX's pr.md does: the builder runs the commands porch renders, so porch can count them (#2241).
+    fs.mkdirSync(path.join(protocolDir, 'prompts'), { recursive: true });
+    fs.writeFileSync(path.join(protocolDir, 'prompts', 'pr.md'), 'Run, each in the background:\n\n{{consult_commands}}\n');
+  }
   const state: ProjectState = {
     id: '2049',
     title: 'reviewer-count',
