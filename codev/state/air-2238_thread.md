@@ -28,7 +28,8 @@ None needed `[From: unrecorded]`.
 
 ### Decisions the issue left open
 
-- **The ten hot lessons got the source tag only** at first (reversed in the PR phase below).
+- **The ten hot lessons got the source tag only** (reversed in CMAP round 1, restored by the
+  architect's ruling below).
 - **The "when to open" line gained "for a `#<n>` tag, the issue and its PR"**: BUGFIX and AIR
   projects have no review file, and one hot lesson (#220) and many cold ones carry issue tags.
 - **The starter's three seeded lessons are tagged `[From: codev]`**, so the starter's own line
@@ -56,6 +57,30 @@ codex and claude both REQUEST_CHANGES, on the same two points, and I took both:
 
 The architect gets told about the first point in the PR-ready message, since it changes
 always-on text.
+
+## PR phase — architect ruling (2026-12-12)
+
+The architect: the issue's baked line was worded wrongly (now corrected in the issue: "The ten
+hot lessons get the source tag only"), and the first commit was right. The reviewers asked for
+the opposite because of that wording. Applied:
+
+- The ten hot lessons and the starter's three seeded ones: `[From …]` tag only again; the
+  scope clauses and `(went wrong)` markers are gone. Written today without the source's
+  backing they were new unverified claims in every prompt, and with all ten marked the same
+  the marker said nothing.
+- The hot file's "when to open" line (ours and the three starter copies) drops "came from
+  something that went wrong": with no marker there it would fire on every lesson. Three
+  reasons remain. The fourth stays where the marker exists: the `lessons-learned.md`
+  template's guidance, the review templates (which ask for went wrong/right), and the skill,
+  which now says a `(went wrong)` marker is a fourth reason to open a source.
+- Kept from round 1: `[From: unrecorded]` for the permissions lesson, the legacy colon-free
+  tag clause, the regex fix.
+- The skill's example lesson is now the generic `[From 42]` one the template uses; the old
+  `[From 755]` example put an unbacked scope clause on a real lesson.
+
+Lesson for me: when a baked line reads two ways, I should have sent the question with my
+first commit instead of only naming it in the PR body; the review round spent a commit
+going the wrong way.
 
 ### Surprise
 

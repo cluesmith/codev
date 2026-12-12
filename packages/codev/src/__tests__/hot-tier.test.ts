@@ -129,23 +129,19 @@ describe('Spec 987 — hot tier placement and cap', () => {
 // #2238: an always-on lesson handed over without the work it came from gets followed where it is
 // wrong or out of scope. Each hot lesson names its source, and the file says when to open it.
 describe('#2238 — hot lessons name their source', () => {
+  // The hot file's lessons carry no went-wrong/right marker, so its rule leaves that reason out
+  // (it would fire on every lesson); the cold file's guidance and the skill, where the marker
+  // exists, keep it as a fourth reason.
   const SOURCE_RULE =
-    'Each lesson names the project it came from. Open that project\'s review (`codev/reviews/<id>-*.md`; for a `#<n>` tag, the issue and its PR) when a lesson lacks the detail to act on, conflicts with another lesson, came from something that went wrong, or the step it told you to take has just failed.';
+    'Each lesson names the project it came from. Open that project\'s review (`codev/reviews/<id>-*.md`; for a `#<n>` tag, the issue and its PR) when a lesson lacks the detail to act on, conflicts with another lesson, or the step it told you to take has just failed.';
+  const WENT_WRONG_REASON = 'came from something that went wrong';
   // `[From 0009]`, `[From #220]`, `[From 0009/1473]`, or a named source: `[From: codev]`, `[From: unrecorded]`.
   const SOURCE_TAG = /^- \[From(?: (#?\d+(?:\/#?\d+)*)|: [^\]]+)\] \S/;
 
-  // The other two parts of the lesson format: when it applies and when not, then the outcome.
-  const SCOPE = / Applies when [^;]+; not when .+\. /;
-  const OUTCOME = / \(went (?:wrong|right)\)$/;
-
-  it('every lesson in the real hot file carries its source, scope and outcome', () => {
+  it('every lesson in the real hot file starts with a source tag', () => {
     const lessons = bulletsUnder(read(`${REAL_DIR}/lessons-critical.md`), 'Critical');
     expect(lessons.length).toBeGreaterThan(0);
-    for (const lesson of lessons) {
-      expect(lesson, 'source tag').toMatch(SOURCE_TAG);
-      expect(lesson, 'applies when / not when').toMatch(SCOPE);
-      expect(lesson, 'went wrong or right').toMatch(OUTCOME);
-    }
+    for (const lesson of lessons) expect(lesson, 'lesson without a source tag').toMatch(SOURCE_TAG);
   });
 
   it('every project a real hot lesson names has exactly one review to open', () => {
@@ -170,15 +166,11 @@ describe('#2238 — hot lessons name their source', () => {
     }
   });
 
-  it('the starter seeds its universal lessons in the same format', () => {
+  it('the starter seeds its universal lessons with a source tag', () => {
     for (const dir of PLACEMENTS.filter(placement => placement !== REAL_DIR)) {
       const seeded = bulletsUnder(read(`${dir}/lessons-critical.md`), 'Critical').filter(line => !line.startsWith('- <'));
       expect(seeded.length, `${dir}: seeded lessons`).toBeGreaterThan(0);
-      for (const lesson of seeded) {
-        expect(lesson).toMatch(/^- \[From: codev\] /);
-        expect(lesson).toMatch(SCOPE);
-        expect(lesson).toMatch(OUTCOME);
-      }
+      for (const lesson of seeded) expect(lesson).toMatch(/^- \[From: codev\] /);
     }
   });
 
@@ -186,5 +178,17 @@ describe('#2238 — hot lessons name their source', () => {
     const skill = read('codev-skeleton/.claude/skills/update-arch-docs/SKILL.md');
     expect(skill).toContain(SOURCE_RULE);
     expect(skill).toContain('## Lesson format: source, scope, outcome');
+  });
+
+  it('keeps the went-wrong reason where the marker exists, and only there', () => {
+    for (const dir of PLACEMENTS) {
+      expect(read(`${dir}/lessons-critical.md`), `${dir}/lessons-critical.md`).not.toContain(WENT_WRONG_REASON);
+    }
+    for (const template of ['codev-skeleton/templates/lessons-learned.md', 'codev/templates/lessons-learned.md']) {
+      expect(read(template), template).toContain(`conflicts with another lesson, ${WENT_WRONG_REASON}, or the step`);
+    }
+    expect(read('codev-skeleton/.claude/skills/update-arch-docs/SKILL.md')).toContain(
+      'Where a lesson carries the `(went wrong)` marker, that is a fourth reason to open its source.',
+    );
   });
 });

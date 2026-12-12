@@ -195,6 +195,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     '7c3af50773fb86c77bec3ef9a556921e9c29e76e03fd3e367581f2e947b38f24',
     'bb88b0478f4c37de5339bed850c5784cb6a44d6f3f5ae0df68e6033a845fbddd',
     'bbc16b8df971bc436a1e17dd3f97c3d30f443fe85add0115b3acd6abb92a50f7',
+    'cf5f158d93ba6b9100e9bd26d4bac7164d50e74010dbc0b9e9fb7874796ad3a6',
     'cf9f0c8f9408af2f6c8ab3d99e3096e74d46cff5bd06726f30306b21224f0b6e',
     'e1e75902421117e7de766ea88693d32499a7367d282de9aeff7da0b01745ad44',
   ],
@@ -355,6 +356,7 @@ export const SHIPPED_SKILL_HASHES: Record<string, readonly string[]> = {
     '50f9072d465839dca61b804b3ce62be06049e70e774092c0d968c420136ab3f9',
     '7c3af50773fb86c77bec3ef9a556921e9c29e76e03fd3e367581f2e947b38f24',
     'bbc16b8df971bc436a1e17dd3f97c3d30f443fe85add0115b3acd6abb92a50f7',
+    'cf5f158d93ba6b9100e9bd26d4bac7164d50e74010dbc0b9e9fb7874796ad3a6',
     'e1e75902421117e7de766ea88693d32499a7367d282de9aeff7da0b01745ad44',
   ],
 };
