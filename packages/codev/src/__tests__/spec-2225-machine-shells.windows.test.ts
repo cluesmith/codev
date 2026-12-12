@@ -134,7 +134,8 @@ function request(tower: IsolatedTower, method: string, target: string, body?: un
   const headers: Record<string, string> = { [TOWER_KEY_HEADER]: key };
   if (payload) headers['content-type'] = 'application/json';
   return new Promise((resolve, reject) => {
-    const req = http.request({ hostname: '127.0.0.1', port: tower.port, path: target, method, timeout: 60_000, headers }, (res) => {
+    // A connection of its own each time: no keep-alive socket reused as Tower closes it for idleness (ECONNRESET).
+    const req = http.request({ hostname: '127.0.0.1', port: tower.port, path: target, method, timeout: 60_000, headers, agent: false }, (res) => {
       let text = '';
       res.setEncoding('utf8');
       res.on('data', (c) => (text += c));

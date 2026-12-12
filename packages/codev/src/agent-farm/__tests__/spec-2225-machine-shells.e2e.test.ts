@@ -85,7 +85,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2225 — machine shells on a
   /** A raw request, so no key is added for us. */
   function raw(method: string, target: string, headers: Record<string, string>): Promise<{ status: number; text: string }> {
     return new Promise((resolve, reject) => {
-      const req = http.request({ host: '127.0.0.1', port: tower.port, method, path: target, headers }, (res) => {
+      // A connection of its own each time, as in the routes test: no keep-alive socket reused as Tower closes it.
+      const req = http.request({ host: '127.0.0.1', port: tower.port, method, path: target, headers, agent: false }, (res) => {
         let text = '';
         res.setEncoding('utf-8');
         res.on('data', (chunk) => { text += chunk; });

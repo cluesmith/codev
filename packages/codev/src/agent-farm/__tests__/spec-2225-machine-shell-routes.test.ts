@@ -106,7 +106,11 @@ function call(method: string, target: string, opts: { headers?: Record<string, s
   const payload = opts.body === undefined ? undefined : JSON.stringify(opts.body);
   if (payload) headers['content-type'] = 'application/json';
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: target, headers }, (res) => {
+    // A connection of its own each time (agent: false). Through Node's keep-alive pool, a test's first
+    // request reused the last test's connection after the setup and teardown between them, several
+    // seconds on Windows: near the server's 5-second idle close, and one sent as the server closed it
+    // failed with ECONNRESET (Node's docs on request.reusedSocket describe the race).
+    const req = http.request({ host: '127.0.0.1', port, method, path: target, headers, agent: false }, (res) => {
       let text = '';
       res.setEncoding('utf-8');
       res.on('data', (chunk) => { text += chunk; });
