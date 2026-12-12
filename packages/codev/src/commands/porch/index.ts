@@ -59,6 +59,7 @@ import {
   skipPlanPhase,
 } from './plan.js';
 import { getResolver, LocalResolver, type ArtifactResolver } from './artifacts.js';
+import { promptRendersConsultCommands } from './prompts.js';
 import {
   runPhaseChecks,
   formatCheckResults,
@@ -726,9 +727,11 @@ export async function done(workspaceRoot: string, projectId: string, resolver?: 
       await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} ${gate} gate-requested`);
     } else {
       // A builder-run review may finish after the first `done` (#2049): keep the count current.
+      // A count porch cannot know, recorded before #2241, is dropped rather than repeated.
       const reviewers = phaseReviewerCount(workspaceRoot, state, protocol);
-      if (reviewers && reviewers !== state.gates[gate].reviewers) {
-        state.gates[gate].reviewers = reviewers;
+      if (reviewers !== (state.gates[gate].reviewers ?? null)) {
+        if (reviewers) state.gates[gate].reviewers = reviewers;
+        else delete state.gates[gate].reviewers;
         await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} ${gate} reviewers updated`);
       }
     }
@@ -794,12 +797,16 @@ function planStepReviewShape(workspaceRoot: string, state: ProjectState, protoco
 /**
  * How many of a phase's reviewers really ran, for a gate `done` requests directly — a once phase's
  * builder-run review, which no verify loop has collected (#2049). Reads each lane's latest review
- * file; a lane with none on file counts as skipped. Null when the phase runs no consultation.
+ * file; a lane with none on file counts as skipped. Null when the phase runs no consultation, or
+ * when porch did not hand out the commands that write those files and so cannot know (#2241).
  */
 function phaseReviewerCount(workspaceRoot: string, state: ProjectState, protocol: Protocol): string | null {
   const phaseConfig = getPhaseConfig(protocol, state.phase);
   const consultation = phaseConfig?.verify ?? phaseConfig?.consultation;
   if (!consultation) return null;
+  if (!phaseConfig?.verify && !promptRendersConsultCommands(workspaceRoot, state.protocol, protocol, state.phase)) {
+    return null;
+  }
   const { models, mode } = phaseConfig?.verify
     ? resolveVerifyLanes(workspaceRoot, state, phaseConfig.verify)
     : resolveConsultationModels(workspaceRoot, consultation.models, state.protocol, consultation.type);

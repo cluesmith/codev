@@ -96,6 +96,27 @@ function loadPromptFile(workspaceRoot: string, protocolName: string, promptFile:
   return resolveCodevIncludes(fs.readFileSync(resolved, 'utf-8'), workspaceRoot);
 }
 
+/** The prompt file a phase runs from: its build config's `prompt`, else `<phase>.md`. */
+function phasePromptFile(protocol: Protocol, phaseId: string): string {
+  return getBuildConfig(protocol, phaseId)?.prompt || `${phaseId}.md`;
+}
+
+/**
+ * Whether porch hands a phase's builder the `consult` commands for its `consultation` block: the
+ * phase's prompt renders `{{consult_commands}}`. Only those commands write review files where
+ * porch counts them. RESEARCH declares its lanes but has no phase prompts; its builder runs the
+ * reviews from the spawn prompt into `codev/research/`, so porch cannot count them (#2241).
+ */
+export function promptRendersConsultCommands(
+  workspaceRoot: string,
+  protocolName: string,
+  protocol: Protocol,
+  phaseId: string,
+): boolean {
+  const prompt = loadPromptFile(workspaceRoot, protocolName, phasePromptFile(protocol, phaseId));
+  return prompt?.includes('{{consult_commands}}') ?? false;
+}
+
 /**
  * Resolve a forge concept command for a prompt: `pr-create` for the PR-opening
  * prompts (#1455), `pr-merge` for PIR's merge step (#1903).
@@ -371,11 +392,7 @@ export async function buildPhasePrompt(
 
   // Try to load prompt using per-file unified resolution
   {
-    // Get prompt filename from protocol's build config, fallback to phase.md
-    const buildConfig = getBuildConfig(protocol, state.phase);
-    const promptFileName = buildConfig?.prompt || `${state.phase}.md`;
-
-    const promptContent = loadPromptFile(workspaceRoot, state.protocol, promptFileName);
+    const promptContent = loadPromptFile(workspaceRoot, state.protocol, phasePromptFile(protocol, state.phase));
     if (promptContent) {
       let result = substituteVariables(promptContent, state, artifactBaseName, workspaceRoot, currentPlanPhase, summary, issue, phaseConfig.consultation);
 
