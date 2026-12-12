@@ -1,7 +1,7 @@
 id: '1967'
 title: tower-to-tower-messaging-stage
 protocol: spir
-phase: verify
+phase: verified
 plan_phases:
   - id: phase_1
     title: Wire contract module and shared test vectors
@@ -64,7 +64,7 @@ iteration: 1
 build_complete: true
 history: []
 started_at: '2026-11-25T20:40:02.357Z'
-updated_at: '2026-12-12T15:27:00.158Z'
+updated_at: '2026-12-12T15:27:02.971Z'
 force_advanced:
   phase: phase_12
   iteration: 3
