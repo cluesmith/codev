@@ -84,7 +84,20 @@ Claude Code 2.1.346, Haiku by the command line, a scratch Tower with its own run
 - **Run 2** stopped at 125 s on my own guard: 44 pass, 0 fail, 2 info. All of step 1 and every input item
   through Press Enter passed. The rebuilt placeholder paste came to 4,662 bytes, under the 4,700 the guard
   required. The guard threw before the paste was sent.
-- On the Mac, both runs: no limit, account, sign-in, update or credit screen; no folder-trust question (the
+- **Run 3**, after the stand-in pass, stopped at 289 s in the page evidence: 45 pass, 1 fail, 2 info. New on
+  real Claude Code: the slash command with arguments (its echo whole, the compaction run), step 1's evidence
+  timings, SC2.7's Sent → Queued → prompt, and SC2.9 after output (900 ms). Its fail and its stop each
+  found a fault:
+  - the check's own: 2.1.346 draws the box's sign with a no-break space and keeps that cell when text
+    appears, so the placeholder's row is the sign, a no-break space and `[Pasted text #3 +78 lines]`. An
+    echo of a past prompt has a plain space. `boxRow` matched only a plain space and read an echo. Claude
+    Code's behaviour passed: placeholder drawn, Press Enter refused `not-the-line`, Clear it emptied the box.
+  - Tower's line channel: a Stop's 4 s watch for its hand-back was still running when the next Stop's
+    hand-back came, and answered it late as "the box holds text". The page's notice turned from "holds
+    your stopped line" to "holds text" 23 ms later. A person pressing Stop twice within 4 s would see the
+    same. Fixed in the review phase (Adjacent fixes).
+  - About 3 cents (33 Haiku replies). No new folder-trust entry; two new session records.
+- On the Mac, all three runs: no limit, account, sign-in, update or credit screen; no folder-trust question (the
   scratch path was already trusted from step 1). The model key was `fable` before and after;
   `~/.claude/settings.json` had the same checksum; no top-level key of `~/.claude.json` was added or
   removed. Its changed values are caches and counters, which the Mac's other sessions also changed in the
@@ -93,12 +106,13 @@ Claude Code 2.1.346, Haiku by the command line, a scratch Tower with its own run
 
 **What rests on stand-ins, in plain words.** No real Claude Code has yet been checked on:
 
-1. a paste's placeholder in Claude Code's box: Press Enter refused on it, and Clear it;
-2. the six safe menu commands (`/config`, `/permissions`, `/mcp`, `/agents`, `/hooks`, `/resume`), each
+1. the six safe menu commands (`/config`, `/permissions`, `/mcp`, `/agents`, `/hooks`, `/resume`), each
    identified and closed with Esc;
-3. step 1's evidence timings, run again for step 2;
-4. the page itself in a browser against real Claude Code: SC2.7's Sent → Queued → prompt, SC2.8 as the
-   page shows it, and SC2.9 as the page shows it.
+2. the page in a browser against real Claude Code for SC2.8 and SC2.9 before output: the hand-back notice,
+   a line refused onto the stopped one, and Clear it from the page.
+
+A paste's placeholder in the box ran on real Claude Code in run 3 (Claude Code's part passed; the check
+misread it). Step 1's evidence timings, SC2.7 and SC2.9 after output ran there too.
 
 Each of these passes against the stand-in and the stub. The placeholder match in Press Enter and the
 hand-back rests on the pattern Claude Code's record shows. The stand-in shows a placeholder for pastes
@@ -220,6 +234,16 @@ and a test checks that each name exists once:
   the give-back raced the view taking the focus while the clicks ran. The driver now mounts tabs with a
   dispatched click event, which runs the tab's handler and moves no focus, so its own mounting cannot
   touch what R8.1 reads.
+- Tower's line channel, found by real run 3: a Stop's watch for its hand-back outlived a later Stop. Each
+  terminal now counts turns at its box: a Stop written, or a line's delivery begun, from any connection. A
+  Stop's watch holds only while its own turn is the last, and a watch that a later turn superseded is never
+  answered. Three unit tests failed before the fix. A real-Tower page test records every notice from the
+  second Stop until the first Stop's watch is over, and Tower's answers by key; before the fix the page
+  showed "holds text" where it should say the stopped line is back.
+- The contract check, found by real run 3: `boxRow` takes the box's sign followed by any white space (2.1.346
+  puts a no-break space there), and the placeholder item waits for Tower's own reading of text in the box.
+  The stand-ins now draw the box's sign as 2.1.346 does; with that, the stand-in pass failed as the real run
+  did, before the check's fix.
 - `hot-tier.test.ts` (from main, #2238): it split `lessons-critical.md` on `'\n'`, so on a Windows CRLF
   checkout it never found the rule line and failed on every Windows run, other branches' too. One line:
   `split(/\r?\n/)`, by the architect's word kept identical to the same fix on aspir-2225.
@@ -387,16 +411,13 @@ too, a CRLF bug from main, fixed above.
 
 ## Follow-up Items
 
-- Before the merge, by the architect's ruling: one real run of the whole contract check on the architect's
-  word. The stand-in pass is done: the whole check ran to its end and passed against the scripted stand-in
-  (`claude-stand-in-scripted.ts`, `--stand-in`), after fixing one fault in the check itself (`boxRow`
-  missed an empty box, whose row the screen gives without its trailing space). On a full real pass,
-  2.1.346 goes in the versions file with the report's numbers here.
+- Before the merge: one more real run, on the architect's word, to cover the menus and the page evidence
+  that run 3 did not reach (SC2.8/SC2.9 before output). The stand-in pass runs the whole check to its end
+  against the scripted stand-in (`claude-stand-in-scripted.ts`, `--stand-in`). On a full real pass, 2.1.346
+  goes in the versions file with the report's numbers here.
 - Issue #2230: answering permissions, questions and plans on their cards (SC2.10–SC2.13).
 - The owner's phone test: an iPhone's keyboard over the box, on a scratch Tower (the plan's "before the
   merge"; the architect arranges it).
-- In the real run: a slash command with arguments sent from the page (Claude Code's command menu is open
-  while it is typed; R10.2 guards only bare menu commands). The check's `input-slash-args` sends one; it
-  passed in the stand-in pass.
 - The stand-in's placeholder limit (800 characters) is lower than real Claude Code's, which is not
-  measured. Measure it in the stand-in pass's real run if the run shows it.
+  measured. Its count also differs by one: the stand-in says `+79 lines` for 79 rows, 2.1.346 says
+  `+78 lines` (it counts newlines). Neither the check nor Tower reads the count.

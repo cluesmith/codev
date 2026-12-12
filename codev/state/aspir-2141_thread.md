@@ -566,3 +566,36 @@ stopped partway, at 280 s, and was not repeated without a new word.
      menu item's "no box below the footer" see an empty box.
   4. PASS: the whole check to its end, 47 items passed, the menus last, the slash command with arguments
      (`/compact …`) among them. The run folder was removed and no processes were left.
+
+### The third real run, and what it found (2026-12-12)
+
+- On the architect's word, one real run (2.1.346, Haiku). All guard inputs were evaluated beforehand: the
+  line sizes against `LINE_TYPED_MAX_BYTES`, the terminal paste's size, the stop words against every
+  prompt the check sends and the known panel phrases, and the menu footers. One stop word was added
+  (`run /login`).
+- 45 passed, 1 failed, then it stopped at 289 s in the page evidence. About 3 cents at API rates.
+  Settings unchanged; no new folder-trust entry; two new session records. Not reached: SC2.8/SC2.9
+  before output on the page, and the menus.
+- New on real Claude Code: the slash command with arguments, step 1's evidence timings, SC2.7, SC2.9
+  after output.
+- FAIL `input-paste-placeholder`, the check's fault. 2.1.346 draws the box's sign with a no-break space
+  and redraws only changed cells, so the box reads `❯` + no-break space + `[Pasted text #3 +78 lines]`.
+  An echo of a past prompt has a plain space. `boxRow` matched only the sign and a space, so it read an
+  echo. The stand-in now draws its box as 2.1.346 does (pass 5 drew only the empty box so and still
+  passed: the session's reader trims a lone no-break space; pass 6, every box row so, failed as the real
+  run did). `boxRow` takes any white space, and the wait asks Tower's classifier for text in the box first.
+- STOP at SC2.8, a product fault in Tower's line channel. After a Stop that writes, Tower watches the box
+  for 4 s for a hand-back. A Stop during text, then within 4 s a line and a Stop that Claude Code handed
+  back: the first Stop's watch saw that hand-back too and answered it late, "holds text". On the page
+  that notice replaced the right one 23 ms after it appeared. A person stopping twice within 4 s gets
+  the same. Fix: each terminal counts turns at its box (a Stop written, a line's delivery begun, from any
+  connection), and a Stop's watch holds only while its turn is the last. Unit tests (three failed before
+  the fix) and a real-Tower page test that records every notice from the second Stop until the first
+  Stop's watch is over, and Tower's answers by key.
+- The page test failed first against Tower without the fix, at the check right after the second Stop: the
+  page showed "holds text". With the fix it passes. Stand-in pass 7 passed every item; Tower's log has only
+  the right hand-back answers.
+- Both conversation suites through a real Tower: 94 passed, 16 skipped. CI on faa920d1f green: dashboard-e2e
+  (R8.1 now passes on Linux) and Windows (the hot-tier fix).
+- The architect's word is needed for one more real run, to cover the menus and the page evidence that run
+  3 did not reach.

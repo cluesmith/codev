@@ -133,6 +133,7 @@ const {
   Stopped,
   composerEmpty,
   composerHolds,
+  composerHoldsText,
   idle,
   joined,
   permissionDialog,
@@ -819,9 +820,11 @@ async function idleLine(session: ClaudeSession, what: string, text: string): Pro
 
 /** The box's one row, at the idle screen: what it holds, trimmed (the marker and its space taken off). */
 function boxRow(rows: string[]): string | null {
-  // The empty box's row is the prompt sign alone: a screen's rows come with their trailing spaces
-  // trimmed. Missing it, the last row found would be an earlier prompt's echo above the box.
-  const row = rows.findLast(candidate => /^[❯›>](?: |$)/.test(candidate));
+  // 2.1.346 draws the box's sign with a no-break space after it, and keeps that cell when text appears
+  // (a paste's placeholder, a handed-back line); an echo has a plain space; an empty box's row comes
+  // trimmed to the sign alone. Missing the box, the last row found would be an earlier prompt's echo
+  // (the real run of 2026-12-12 read one as the paste's placeholder).
+  const row = rows.findLast(candidate => /^[❯›>](?:\s|$)/u.test(candidate));
   return row === undefined ? null : row.slice(2).trim();
 }
 
@@ -952,6 +955,8 @@ async function inputTurns(session: ClaudeSession): Promise<void> {
   const paste = pasteRows.join('\n');
   session.send(`\x1b[200~${paste}\x1b[201~`);
   const placeholder = await session.waitFor('the paste\'s placeholder in the box', 5_000, () => {
+    // Text in the box by Tower's own reading first: not a dim hint, and not the screen before the paste.
+    if (!composerHoldsText(session)) return null;
     const held = boxRow(session.screen.view());
     return held !== null && held !== '' && session.quietFor(500) ? held : null;
   });
@@ -1025,7 +1030,7 @@ const MENUS_NOT_OPENED = new Set(['/model', '/login', '/logout']);
  * a dialog's phrases, not a settings list's rows: 2.1.346's `/config` lists "Continue automatically at
  * usage limit" among its settings.
  */
-const NOT_OURS = /limit reached|reached (?:your|the) (?:usage )?limit|rate limit|extra usage|out of credits|(?:buy|add|using) credits|credit balance|sign in to|signed out|please log ?in|log ?in again|login expired|logged in as|another account|update available|update now|upgrade to/i;
+const NOT_OURS = /limit reached|reached (?:your|the) (?:usage )?limit|rate limit|extra usage|out of credits|(?:buy|add|using) credits|credit balance|sign in to|signed out|please log ?in|run \/login|log ?in again|login expired|logged in as|another account|update available|update now|upgrade to/i;
 
 /** A menu's footer: what a full-screen menu or panel offers to leave it (2.1.346's `/config`: "esc to go back"). */
 const MENU_FOOTER = /esc to (?:cancel|exit|go back|close)|enter to (?:select|confirm)/i;

@@ -61,18 +61,27 @@ function statusLine(status: StatusFacts | null): string {
 }
 
 /**
+ * The marker of the box's first row, as 2.1.346 draws it: the prompt sign and a no-break space, empty or
+ * not (it redraws only the cells that change, so the no-break space stays when a paste's placeholder or a
+ * handed-back line appears). A past prompt's echo has a plain space. A reader that matches the box by
+ * "the sign and a space" misses it and finds an echo instead (the real run of 2026-12-12).
+ */
+const BOX_MARKER = '❯\u00a0';
+
+/**
  * The box's rows: its first after the marker, the rest indented two spaces, as Claude Code draws them; a
  * row wider than the screen wrapped onto further indented rows, so that no row wraps at the terminal's
- * edge (the region's rows are counted to clear it on the next frame).
+ * edge (the region's rows are counted to clear it on the next frame). The empty box is the marker alone.
  */
 function boxRows(box: string, cols: number): string[] {
+  if (box === '') return [BOX_MARKER];
   const width = Math.max(1, cols - 2);
   return box.split('\n').flatMap(row => {
     const chars = Array.from(row);
     const pieces: string[] = [];
     for (let start = 0; start < chars.length || start === 0; start += width) pieces.push(chars.slice(start, start + width).join(''));
     return pieces;
-  }).map((row, index) => (index === 0 ? `❯ ${row}` : `  ${row}`));
+  }).map((row, index) => (index === 0 ? `${BOX_MARKER}${row}` : `  ${row}`));
 }
 
 /** The box's hint while lines are queued, drawn dim as Claude Code draws a placeholder (2.1.340). */
@@ -93,7 +102,7 @@ function region(status: StatusFacts | null, cols: number, box = '', queued: read
   const rule = '─'.repeat(cols);
   const above = queuedRows(queued);
   if (box !== '') return ['', ...above, '', rule, ...boxRows(box, cols), rule, TEXT_MODE_LINE];
-  const boxed = queued.length > 0 ? [`❯ ${QUEUED_HINT}`] : boxRows(box, cols);
+  const boxed = queued.length > 0 ? [`${BOX_MARKER}${QUEUED_HINT}`] : boxRows(box, cols);
   return [statusLine(status), ...above, '', rule, ...boxed, rule, status === null ? IDLE_MODE_LINE : WORKING_MODE_LINE];
 }
 
