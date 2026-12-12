@@ -64,3 +64,15 @@ Scope: ~20 lines of code plus a test. BUGFIX fits.
   `2 of 3 reviewers ran; claude skipped: no review on file`.
 - Full suite before building: 11 failures, all shellper/terminal tests that need
   `dist/terminal/shellper-main.js` (a fresh worktree has no build). Porch's build check builds it first.
+
+## PR (2026-12-12)
+
+PR #2243. CMAP (this workspace runs codex + claude): codex=APPROVE (no issues), claude=APPROVE.
+Claude's non-blocking points:
+- `HOME` restore in the test's `afterEach` set the string "undefined" when unset: fixed.
+- `done` prints "Tell the architect" only when there is a count, so a research gate request now
+  prints none (`porch next` still hands it). Not taken: hoisting it changes `done`'s output at
+  every countless gate, PIR's `plan-approval`/`dev-approval` among them, and the issue asks those
+  gate lines to stay unchanged.
+- AIR's optional CMAP still records "0 of 3 reviewers ran" when the builder skips it. Not this
+  bug: porch rendered the commands and none ran, so that count is true.

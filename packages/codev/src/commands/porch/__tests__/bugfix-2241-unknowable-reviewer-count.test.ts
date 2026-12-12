@@ -73,7 +73,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  process.env.HOME = origHome;
+  if (origHome === undefined) delete process.env.HOME;
+  else process.env.HOME = origHome;
   fs.rmSync(root, { recursive: true, force: true });
 });
 
