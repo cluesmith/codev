@@ -61,7 +61,7 @@ gate the builder shows the PR's head running and writes what it saw in its threa
 The human's `verify-approval` is asked only when you ask for it: send the builder the ask with a
 reason, and the builder records it with `porch verify <id> --ask "<reason>"`. Ask for the human's verify when the change's real test is the human's own use of it: something they see or operate.
 
-**A follow-on PR in a finished project** (the interim rule; its full form is #2167). A gate
+**A follow-on PR in a finished project.** A gate
 decides the PR it was requested for. A PR the builder opens later in the same project has no
 porch gate: it is never shown under the earlier gate or with that gate's age, but as the open
 PR it is, with its own. The builder records it with `porch done <id> --pr <N>`; bring it to the

@@ -144,7 +144,7 @@ non-blockingly if unauthenticated), **GPT-5.6 Sol** (`gpt-5.6-sol` — the `-sol
 load-bearing) via the Codex SDK, and **Claude Opus 5** via the installed `claude` CLI (your
 subscription login by default). Disable only when the user says "without consultation".
 
-Consult after writing implementation code and after writing tests, before presenting results.
+A protocol says where its consultations run (SPIR and ASPIR: the spec, the plan and the PR). Outside a protocol, consult before presenting implementation work.
 **"cmap"** means run all three in parallel *in the background* and return control immediately.
 
 ## Git
