@@ -508,3 +508,17 @@ stopped partway, at 280 s, and was not repeated without a new word.
 - The paste is now built up to its length (79 rows, 5,757 bytes, measured by running it).
 - Lesson: a guard written for an irreplaceable run is evaluated before the run, not trusted. A one-line
   `node -e` would have shown 4,662.
+
+### PR first, by the architect's ruling (2026-12-12)
+
+- The architect's ruling: the pull request first, without the third real run. The stand-in pass and the
+  one real run come after the PR is up and before any merge.
+- CI's dashboard-e2e run on the last head failed one test on Linux: R8.1, desktop size, focus "inactive"
+  on every retry (passes on the Mac; Windows run green). Cause, in my driver: the real-Tower driver clicks
+  the right pane's tabs to mount them, and on a slower machine the view focuses its box first, so the
+  click takes the focus away. Reproduced locally by making the driver wait for the box's focus before its
+  clicks (failed as on CI); fixed by putting the focus back where the page had put it after the driver's
+  own clicks (passes in that order and in the usual one).
+- Review written; three lessons routed to lessons-learned.md (Testing). The unfinished start of the
+  stand-in pass (`scratch-claude-tower.mts`'s stand-in option) is set aside as a patch, out of this head,
+  for after the PR.

@@ -964,7 +964,23 @@ export class TowerPaneDriver implements PaneDriver {
   private async mountTabs(): Promise<void> {
     await this.page.locator('.app, .mobile-layout').first().waitFor();
     const shown = this.viewport.touch ? this.tabs : this.tabs.filter(tab => tab.pane === 'right');
+    // Showing a tab mounts its terminal: the driver's clicks, no scenario's. Each click leaves the focus
+    // on that tab's button; it goes back to where the page had put it (R8.1 reads the focus the page
+    // gives on opening), unless the page has moved it since. Which came first, the view taking the focus
+    // or these clicks, depends on the machine's speed (a Linux runner: the view first).
+    await this.page.evaluate(() => {
+      const had = document.activeElement;
+      if (had !== null && had !== document.body) had.setAttribute('data-driver-focus', '');
+    });
     for (const tab of [...shown].reverse()) await this.showTab(tab.id);
+    await this.page.evaluate(() => {
+      const had = document.querySelector<HTMLElement>('[data-driver-focus]');
+      had?.removeAttribute('data-driver-focus');
+      const now = document.activeElement;
+      if (!(now instanceof HTMLElement) || now.getAttribute('role') !== 'tab') return;
+      if (had !== null && had.isConnected) had.focus({ preventScroll: true });
+      else now.blur();
+    });
     for (const tab of this.tabs) await this.waitForSocket(tab.terminalId);
     // The streams the mounting opened and closed again are the driver's, not the page's: counted
     // from here, as the stub's page counts from its load, only those still open are opened.
