@@ -160,7 +160,7 @@ describe('Spec 1229 S18: both roles carry the merge-last, verify and follow-on r
       const text = read(`${tree}/roles/${role}.md`);
       expect(text).toContain('**The merge comes last, from porch.**');
       expect(text).toContain('`porch verify <id> --ask "<reason>"`');
-      expect(text).toContain('**A follow-on PR in a finished project** (the interim rule; its full form is #2167).');
+      expect(text).toContain('**A follow-on PR in a finished project.**');
       expect(text).toContain('A gate\ndecides the PR it was requested for.');
     });
 

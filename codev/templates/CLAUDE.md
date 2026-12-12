@@ -80,13 +80,6 @@ gh label list --search "<prefix>/"
 
 Before bulk-applying labels or relabeling issues, ask the user to confirm the convention — don't assume.
 
-## Quick Start
-
-1. For new features, start with the Specification phase
-2. Create exactly THREE documents per feature: spec, plan, and review
-3. Follow the protocol phases as defined in the protocol files
-4. Use multi-agent consultation when specified
-
 ## File Naming Convention
 
 Use sequential numbering with descriptive names:
