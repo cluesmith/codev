@@ -125,3 +125,70 @@ describe('Spec 987 — hot tier placement and cap', () => {
     }
   });
 });
+
+// #2238: an always-on lesson handed over without the work it came from gets followed where it is
+// wrong or out of scope. Each hot lesson names its source, and the file says when to open it.
+describe('#2238 — hot lessons name their source', () => {
+  // The hot file's lessons carry no went-wrong/right marker, so its rule leaves that reason out
+  // (it would fire on every lesson); the cold file's guidance and the skill, where the marker
+  // exists, keep it as a fourth reason.
+  const SOURCE_RULE =
+    'Each lesson names the project it came from. Open that project\'s review (`codev/reviews/<id>-*.md`; for a `#<n>` tag, the issue and its PR) when a lesson lacks the detail to act on, conflicts with another lesson, or the step it told you to take has just failed.';
+  const WENT_WRONG_REASON = 'came from something that went wrong';
+  // `[From 0009]`, `[From #220]`, `[From 0009/1473]`, or a named source: `[From: codev]`, `[From: unrecorded]`.
+  const SOURCE_TAG = /^- \[From(?: (#?\d+(?:\/#?\d+)*)|: [^\]]+)\] \S/;
+
+  it('every lesson in the real hot file starts with a source tag', () => {
+    const lessons = bulletsUnder(read(`${REAL_DIR}/lessons-critical.md`), 'Critical');
+    expect(lessons.length).toBeGreaterThan(0);
+    for (const lesson of lessons) expect(lesson, 'lesson without a source tag').toMatch(SOURCE_TAG);
+  });
+
+  it('every project a real hot lesson names has exactly one review to open', () => {
+    const reviews = fs.readdirSync(path.join(repoRoot, 'codev/reviews'));
+    const lessons = bulletsUnder(read(`${REAL_DIR}/lessons-critical.md`), 'Critical');
+    const ids = lessons.flatMap(lesson => (lesson.match(SOURCE_TAG)?.[1] ?? '').split('/'))
+      .filter(id => /^\d+$/.test(id));
+    expect(ids.length).toBeGreaterThan(0);
+    for (const id of ids) {
+      expect(reviews.filter(name => name.startsWith(`${id}-`)), `review for [From ${id}]`).toHaveLength(1);
+    }
+  });
+
+  it('the real hot file and every placed starter carry the rule for when to open a source, above the lessons', () => {
+    for (const dir of PLACEMENTS) {
+      const lines = read(`${dir}/lessons-critical.md`).split('\n');
+      const rule = lines.indexOf(SOURCE_RULE);
+      expect(rule, `${dir}/lessons-critical.md: rule line`).toBeGreaterThan(-1);
+      expect(rule, `${dir}/lessons-critical.md: rule above the lessons`).toBeLessThan(
+        lines.findIndex(line => line.startsWith('## Critical lessons')),
+      );
+    }
+  });
+
+  it('the starter seeds its universal lessons with a source tag', () => {
+    for (const dir of PLACEMENTS.filter(placement => placement !== REAL_DIR)) {
+      const seeded = bulletsUnder(read(`${dir}/lessons-critical.md`), 'Critical').filter(line => !line.startsWith('- <'));
+      expect(seeded.length, `${dir}: seeded lessons`).toBeGreaterThan(0);
+      for (const lesson of seeded) expect(lesson).toMatch(/^- \[From: codev\] /);
+    }
+  });
+
+  it('the update-arch-docs skill quotes the same rule line the hot file carries', () => {
+    const skill = read('codev-skeleton/.claude/skills/update-arch-docs/SKILL.md');
+    expect(skill).toContain(SOURCE_RULE);
+    expect(skill).toContain('## Lesson format: source, scope, outcome');
+  });
+
+  it('keeps the went-wrong reason where the marker exists, and only there', () => {
+    for (const dir of PLACEMENTS) {
+      expect(read(`${dir}/lessons-critical.md`), `${dir}/lessons-critical.md`).not.toContain(WENT_WRONG_REASON);
+    }
+    for (const template of ['codev-skeleton/templates/lessons-learned.md', 'codev/templates/lessons-learned.md']) {
+      expect(read(template), template).toContain(`conflicts with another lesson, ${WENT_WRONG_REASON}, or the step`);
+    }
+    expect(read('codev-skeleton/.claude/skills/update-arch-docs/SKILL.md')).toContain(
+      'Where a lesson carries the `(went wrong)` marker, that is a fourth reason to open its source.',
+    );
+  });
+});
