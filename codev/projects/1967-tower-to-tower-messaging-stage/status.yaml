@@ -60,10 +60,10 @@ gates:
     status: pending
     requested_at: '2026-11-28T23:43:26.363Z'
 iteration: 1
-build_complete: false
+build_complete: true
 history: []
 started_at: '2026-11-25T20:40:02.357Z'
-updated_at: '2026-11-28T23:43:26.364Z'
+updated_at: '2026-12-12T15:26:57.034Z'
 force_advanced:
   phase: phase_12
   iteration: 3
