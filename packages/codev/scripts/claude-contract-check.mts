@@ -926,10 +926,14 @@ async function inputTurns(session: ClaudeSession): Promise<void> {
 
   // A paste's placeholder, typed at the terminal as a person's paste: Press Enter refused, Clear it written.
   await idleScreen(session, 'a paste\'s placeholder');
-  // As long as the pastes Tower writes (over LINE_TYPED_MAX_BYTES): on 2.1.346 a paste of about 950
-  // characters was drawn as text, not as a placeholder.
-  const paste = Array.from({ length: 64 }, (_, i) => `Row ${i + 1} of a paste made at the terminal for the contract check, not sent.`).join('\n');
-  if (Buffer.byteLength(paste, 'utf8') <= LINE_TYPED_MAX_BYTES) throw new Error('the placeholder item\'s paste is shorter than a line Tower pastes');
+  // As long as the pastes Tower writes (over LINE_TYPED_MAX_BYTES, with a margin): on 2.1.346 a paste of
+  // about 950 characters was drawn as text, not as a placeholder. Built to its length, not by a row count
+  // (64 rows came to 4,662 bytes, under the limit, and stopped a run).
+  const pasteRows: string[] = [];
+  while (Buffer.byteLength(pasteRows.join('\n'), 'utf8') <= LINE_TYPED_MAX_BYTES + 1_000) {
+    pasteRows.push(`Row ${pasteRows.length + 1} of a paste made at the terminal for the contract check, not sent.`);
+  }
+  const paste = pasteRows.join('\n');
   session.send(`\x1b[200~${paste}\x1b[201~`);
   const placeholder = await session.waitFor('the paste\'s placeholder in the box', 5_000, () => {
     const held = boxRow(session.screen.view());

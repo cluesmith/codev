@@ -488,3 +488,23 @@ stopped partway, at 280 s, and was not repeated without a new word.
   pass). Afterwards: scratch Tower and session stopped, run folder removed, no strays.
 - The architect gave word for a second run, once, adding: Esc is the only key in a settings panel, sent
   only once its footer identifies it; and the owner's settings files are compared before and after.
+
+### Merge, suites on the merged head, the second contract run (2026-12-12)
+
+- Merged origin/main (the shellper queuing output instead of dropping it, issue 2234): clean, no
+  conflicts. On the merged build: the unit tests 696 files passed; both conversation suites through a real
+  Tower 94 passed, 15 skipped (the fixture-only cases, each named with its reason, and step 1's).
+- SC2.6 key to paint (headless Chromium, real key events, keydown to the second animation frame, 220 keys
+  each): median 5.1 ms, p95 8.8 ms at 0 ms added one-way delay; median 5.4 ms, p95 8.6 ms at 300 ms.
+- Second real Claude Code run (the architect's word, once; added: Esc the only key in a settings panel,
+  sent once its footer identifies it; the owner's settings files compared before and after). Stopped at
+  125 s on my own guard: the placeholder paste of 64 rows came to 4,662 bytes, under the 4,700 the guard
+  required, and I had not evaluated it before the run. It threw before the paste was sent. 44 pass, 0 fail,
+  2 info: all of step 1, and every input item through Press Enter. Not reached: the placeholder, the menu
+  commands (so no settings panel was opened), step 1's evidence timings, the page evidence. No dialog of
+  any kind; model key, settings.json checksum unchanged; no ~/.claude.json top-level key added or removed,
+  and the values that changed are caches and counters the Mac's other sessions changed in the 25 minutes
+  before too. About 2.6 cents. No third run, by the architect's word.
+- The paste is now built up to its length (79 rows, 5,757 bytes, measured by running it).
+- Lesson: a guard written for an irreplaceable run is evaluated before the run, not trusted. A one-line
+  `node -e` would have shown 4,662.
