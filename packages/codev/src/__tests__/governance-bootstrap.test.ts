@@ -191,7 +191,7 @@ describe('starter history', () => {
   // starter into "curated", silently making it ineligible.
   const PINNED: Record<string, string> = {
     'arch-critical.md': '71c356a1c8ddfc075cec72b8fe72199200c69ac84a8cdf03eeca5eb04264379f',
-    'lessons-critical.md': '4e6dc6272287a10901af380a97403f286ff4907e8441d9b47caef74df3033fa2',
+    'lessons-critical.md': 'ccc3907dfc76f239768497baff63218d1c990555056d5fe617b5483117184900',
     'arch.starter.md': 'f9e5708f2a2f6ae34eb3b3daa6cc938eaabfd019e8f1d8856f703699982829d1',
     'lessons-learned.starter.md': 'ad0825faef5a51250e2e0faf946510cbaeb08337fda5bd65122d9e25e31652be',
   };

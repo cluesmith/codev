@@ -34,7 +34,7 @@ These are capped, always-on, and **behavior-changers only**. Bright-line rejecti
 - **Spec-narrow recipes / reference detail.** Those go in the COLD archive (reference), never the hot file.
 - **A full/auto table of contents** in the cold-doc map. The map lists only **top-level** cold-doc sections, each with a one-line "consult when…" — never every entry.
 - **Multi-paragraph entries.** One line each.
-- **A lesson without its source.** Every hot lesson starts with its `[From …]` tag, and a new one also says when it applies and whether it came from something that went wrong or right (see "Lesson format" below). Never drop the line under the title of `lessons-critical.md` that says when to open a lesson's source.
+- **A lesson without its source, scope and outcome.** Every hot lesson starts with its `[From …]` tag and says when it applies and whether it came from something that went wrong or right (see "Lesson format" below). Never drop the line under the title of `lessons-critical.md` that says when to open a lesson's source.
 
 ### In the COLD archives (`arch.md`, `lessons-learned.md`)
 
@@ -81,7 +81,7 @@ The hot files (`arch-critical.md`, `lessons-critical.md`) are the behavior-chang
 
 Agents handed a lesson without the work it came from follow it when it is wrong, and apply it where it does not fit. So every new lesson, in either tier, carries three things:
 
-- **Its source tag, first.** `[From <id>]` names the project it came from, matching that project's `codev/reviews/<id>-*.md`; `[From #<n>]` names an issue or PR with no review file; `[From: <name>]` names any other source (a commit hash, or `codev` for the lessons the starter seeds); `[From: unrecorded]` marks a lesson whose source cannot be found. Join several sources with `/` (`[From 0009/1473]`). Never guess a source.
+- **Its source tag, first.** `[From <id>]` names the project it came from, matching that project's `codev/reviews/<id>-*.md`; `[From #<n>]` names an issue or PR with no review file; `[From: <name>]` names any other source (a commit hash, or `codev` for the lessons the starter seeds); `[From: unrecorded]` marks a lesson whose source cannot be found. Join several sources with `/` (`[From 0009/1473]`). Never guess a source. Older cold entries spell named sources without the colon (`[From scroll saga]`, `[From bugfix-274]`); leave those as written.
 - **When it applies, and when it does not.** One short clause each.
 - **Whether it came from something that went wrong or something that went right.**
 
@@ -97,7 +97,7 @@ One line in the hot file, one to three sentences in the cold one:
 Each lesson names the project it came from. Open that project's review (`codev/reviews/<id>-*.md`; for a `#<n>` tag, the issue and its PR) when a lesson lacks the detail to act on, conflicts with another lesson, came from something that went wrong, or the step it told you to take has just failed.
 ```
 
-It is a rule for when to look, not an instruction to open every source every time. Add it if the file lacks it. Hot lessons written before this format carry at least their source tag; existing cold entries keep the form they were written in.
+It is a rule for when to look, not an instruction to open every source every time. Add it if the file lacks it. Every hot lesson carries all three parts; existing cold entries keep the form they were written in.
 
 ## Sizing by purpose, not by line count
 
@@ -143,7 +143,7 @@ In audit-mode:
    - **Cap**: within ≈10 entries + a ≈12-topic map, ≤35 lines? If over, **demote** the weakest entries into the cold doc.
    - **Map accuracy**: does every map topic name a real top-level cold-doc section, and is any new/renamed section reflected? Fix drift; keep the map top-level only.
    - **Behavior-changers only**: demote any reference detail that crept in.
-   - **Sources** (`lessons-critical.md`): does every lesson carry its `[From …]` tag, and is the line on when to open a source under the title? Find a missing source in `lessons-learned.md`, the reviews, or git history, or mark it `[From: unrecorded]`; add the line if it is missing.
+   - **Sources** (`lessons-critical.md`): does every lesson carry its `[From …]` tag, when it applies, and whether it went wrong or right, and is the line on when to open a source under the title? Find a missing source in `lessons-learned.md`, the reviews, or git history, or mark it `[From: unrecorded]`; add the line if it is missing.
 4. **When in doubt, KEEP.** This rule comes from the MAINTAIN protocol and applies in audit-mode too. A confident cut is better than three speculative ones. Bias toward fewer, higher-confidence proposals with clear rationale; do not chase a maximum cut count.
 5. Apply the cuts via the Edit tool — the skill does not produce a "candidate-cuts list and stop." The diff *is* the proposal. The MAINTAIN PR review is the human-confirmation step.
 6. Surface a short reason alongside each cut in the run file (`codev/maintain/NNNN.md`) so PR reviewers can evaluate intent ("removed because: per-spec changelog framing"; "compressed because: duplicates the orchestrator meta-spec").

@@ -46,9 +46,9 @@ export const GOVERNANCE_FILES: readonly GovernanceFile[] = [
  *
  * The cold starters gained their `<!-- STARTER: … -->` comment in 9fa9c2316; before that
  * (8ef441cc2, and the inline constants it replaced) they were the same lines without the
- * comment. arch-critical.md has had a single version since 1a8c63b27. lessons-critical.md
- * gained source tags on its seeded lessons and the line on when to open a lesson's source
- * in #2238; the version below is the one 1a8c63b27 shipped.
+ * comment. arch-critical.md has had a single version since 1a8c63b27. In #2238
+ * lessons-critical.md's seeded lessons gained their source, scope and outcome, and the file a
+ * line on when to open a lesson's source; the version below is the one 1a8c63b27 shipped.
  */
 const EARLIER_STARTERS: Record<string, string[]> = {
   'lessons-critical.md': [

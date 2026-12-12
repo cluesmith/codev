@@ -34,7 +34,7 @@ Each new entry carries its source, when it applies, and whether it came from som
 - [From 42] Validate input at the API boundary, not in each handler. Applies when a request reaches more than one handler; not when one handler owns its input. (went wrong)
 ```
 
-`[From <id>]` names the project whose review holds the story; `[From #<n>]` an issue or PR with no review; `[From: unrecorded]` a lesson whose source cannot be found. Never guess a source. Entries written before this format keep their form.
+`[From <id>]` names the project whose review holds the story; `[From #<n>]` an issue or PR with no review; `[From: unrecorded]` a lesson whose source cannot be found. Never guess a source. Entries written before this format keep their form, including tags that name a source without the colon (`[From scroll saga]`).
 
 ### Sanity-check checklist
 

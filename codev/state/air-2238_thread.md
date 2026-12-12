@@ -28,16 +28,34 @@ None needed `[From: unrecorded]`.
 
 ### Decisions the issue left open
 
-- **The ten hot lessons got the source tag only**, not scope or outcome. Section 1 and "Done
-  when" ask only for tags and "keep each lesson's wording"; the baked line "the format applies
-  ... to the ten hot ones" read as the tag format. Writing scope clauses into always-on lessons
-  would be new content in every prompt. Named in the PR body for the architect.
+- **The ten hot lessons got the source tag only** at first (reversed in the PR phase below).
 - **The "when to open" line gained "for a `#<n>` tag, the issue and its PR"**: BUGFIX and AIR
   projects have no review file, and one hot lesson (#220) and many cold ones carry issue tags.
 - **The starter's three seeded lessons are tagged `[From: codev]`**, so the starter's own line
   ("each lesson names the project it came from") is true of them in an adopter's repo.
 - **Bootstrap validator** now also fails a draft that drops the starter's source line, the same
   way it fails one that drops the guidance comment (`guidanceProseLines`).
+
+## PR phase — CMAP round 1 (PR #2239)
+
+codex and claude both REQUEST_CHANGES, on the same two points, and I took both:
+
+- **Three fields on the ten hot lessons.** Both read the baked line "the format applies to new
+  lessons and to the ten hot ones" as the full format, which is its plain sense; my tag-only
+  reading was the strained one. Each hot lesson now carries "Applies when …; not when …" and
+  "(went wrong)", written from its source review. All ten came from something that went wrong
+  (0085's repro succeeded, but only after guessing failed). The skill's exemption for older
+  hot lessons is gone. Cost: about 200 more words in every prompt; still 32 lines.
+- **`[From 987]` became `[From: unrecorded]`.** Review 987 does not contain the incident;
+  only one line of spec 987 mentions an adopter's boolean-vs-role miss. Following the rule
+  "open the review" led nowhere, which is exactly what `unrecorded` is for. The table above
+  is superseded on this row.
+- Minor (claude): existing cold tags written without the colon (`[From scroll saga]`) are
+  now named in the skill and template as left as written, so MAINTAIN does not "normalise"
+  entries the baked decision protects.
+
+The architect gets told about the first point in the PR-ready message, since it changes
+always-on text.
 
 ### Surprise
 

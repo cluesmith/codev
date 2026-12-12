@@ -132,12 +132,20 @@ describe('#2238 — hot lessons name their source', () => {
   const SOURCE_RULE =
     'Each lesson names the project it came from. Open that project\'s review (`codev/reviews/<id>-*.md`; for a `#<n>` tag, the issue and its PR) when a lesson lacks the detail to act on, conflicts with another lesson, came from something that went wrong, or the step it told you to take has just failed.';
   // `[From 0009]`, `[From #220]`, `[From 0009/1473]`, or a named source: `[From: codev]`, `[From: unrecorded]`.
-  const SOURCE_TAG = /^- \[From (?:(#?\d+(?:\/#?\d+)*)|: [^\]]+)\] \S/;
+  const SOURCE_TAG = /^- \[From(?: (#?\d+(?:\/#?\d+)*)|: [^\]]+)\] \S/;
 
-  it('every lesson in the real hot file starts with a source tag', () => {
+  // The other two parts of the lesson format: when it applies and when not, then the outcome.
+  const SCOPE = / Applies when [^;]+; not when .+\. /;
+  const OUTCOME = / \(went (?:wrong|right)\)$/;
+
+  it('every lesson in the real hot file carries its source, scope and outcome', () => {
     const lessons = bulletsUnder(read(`${REAL_DIR}/lessons-critical.md`), 'Critical');
     expect(lessons.length).toBeGreaterThan(0);
-    for (const lesson of lessons) expect(lesson, 'lesson without a source tag').toMatch(SOURCE_TAG);
+    for (const lesson of lessons) {
+      expect(lesson, 'source tag').toMatch(SOURCE_TAG);
+      expect(lesson, 'applies when / not when').toMatch(SCOPE);
+      expect(lesson, 'went wrong or right').toMatch(OUTCOME);
+    }
   });
 
   it('every project a real hot lesson names has exactly one review to open', () => {
@@ -162,11 +170,15 @@ describe('#2238 — hot lessons name their source', () => {
     }
   });
 
-  it('the starter seeds its universal lessons with a source tag', () => {
+  it('the starter seeds its universal lessons in the same format', () => {
     for (const dir of PLACEMENTS.filter(placement => placement !== REAL_DIR)) {
       const seeded = bulletsUnder(read(`${dir}/lessons-critical.md`), 'Critical').filter(line => !line.startsWith('- <'));
       expect(seeded.length, `${dir}: seeded lessons`).toBeGreaterThan(0);
-      for (const lesson of seeded) expect(lesson).toMatch(/^- \[From: codev\] /);
+      for (const lesson of seeded) {
+        expect(lesson).toMatch(/^- \[From: codev\] /);
+        expect(lesson).toMatch(SCOPE);
+        expect(lesson).toMatch(OUTCOME);
+      }
     }
   });
 
