@@ -76,3 +76,16 @@ Claude's non-blocking points:
   gate lines to stay unchanged.
 - AIR's optional CMAP still records "0 of 3 reviewers ran" when the builder skips it. Not this
   bug: porch rendered the commands and none ran, so that count is true.
+
+## Architect addition and approval (2026-12-12)
+
+- At the architect's request (main's Windows suite red, and this PR likely to merge first):
+  `packages/codev/src/__tests__/hot-tier.test.ts:160` (from PR #2239) now splits
+  `lessons-critical.md` on `/\r?\n/` instead of `'\n'`; on a CRLF checkout every line kept a
+  trailing `\r` and the source-rule line was never found. That line only; aspir-2141 and
+  aspir-2225 carry the same line.
+- Head `12845d1e1`: all 11 PR checks green, and the on-demand Windows workflow (suites=true)
+  green on it: https://github.com/cluesmith/codev/actions/runs/49016464509 (hot-tier 11/11 and
+  this PR's regression test 5/5 ran on Windows).
+- The human approved the `pr` gate at head 12845d1 (relayed by the architect, main-249, 22:56 UTC).
+  `codev check pr 2243`: CLEAR on 12845d1. Commits after it are porch's records and this entry only.
