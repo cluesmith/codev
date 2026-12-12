@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import type { DecisionItem, DecisionsDocument } from '@cluesmith/codev-types';
 import type { DecisionRulingResult, DecisionsViewHost } from '../../host.js';
 import { kindOf } from './kinds.js';
@@ -47,7 +47,7 @@ export type HeldReason = 'file-missing' | 'workspace-stopped' | 'gone' | 'duplic
  */
 export type DocumentGone = 'file-missing' | 'workspace-stopped';
 
-/** A draft whose item stopped taking it: kept, read-only, until the owner discards it. */
+/** A draft whose item stopped taking it: kept, read-only, until the owner discards it or (a question) sends it. */
 export interface HeldDraft {
   key: number;
   /** Spec 2209: what was being written, a ruling or a question. */
@@ -58,6 +58,22 @@ export interface HeldDraft {
   /** What the tab would have written under the item, or sent to its architect. */
   text: string;
   reason: HeldReason;
+  /** #2244: a question's last press, of Ask or of Send: it goes again under the same request id. */
+  sent?: { text: string; requestId: string };
+  /** #2244: why a question's last press did not go. */
+  refusal?: string;
+}
+
+/**
+ * #2244: the owner's questions that went to an item's architect just before the owner's word on it, said once
+ * at the top until the item leaves `## Open`: on the Tower page's list the ruled item's card is gone.
+ */
+export interface SentWithRuling {
+  key: number;
+  id: string;
+  /** The architect they went to. */
+  to: string;
+  count: number;
 }
 
 export interface RulingState {
@@ -69,6 +85,9 @@ export interface RulingState {
   questions: ReadonlyMap<string, QuestionDraft>;
   /** Items whose question is in flight; likewise. */
   asking: ReadonlySet<string>;
+  /** #2244: held questions being sent, by key. */
+  sendingHeld: ReadonlySet<number>;
+  sentWithRuling: readonly SentWithRuling[];
   nextHeldKey: number;
 }
 
@@ -89,7 +108,7 @@ export interface RulingHandlers {
 }
 
 const NO_RULINGS: RulingState = {
-  drafts: new Map(), held: [], submitting: new Set(), questions: new Map(), asking: new Set(), nextHeldKey: 0,
+  drafts: new Map(), held: [], submitting: new Set(), questions: new Map(), asking: new Set(), sendingHeld: new Set(), sentWithRuling: [], nextHeldKey: 0,
 };
 
 /** What a submit writes under the item, and what a held draft shows: the word, a blank line, the comment. */
@@ -162,6 +181,7 @@ function questionTarget(doc: RulingDocument | null, id: string, gone: DocumentGo
  * The drafts brought in line with what the tab shows. A draft whose item is no longer writable, or a
  * question whose item can no longer be asked about, is held (or dropped, when it holds no text); a
  * chosen word the item no longer offers is cleared and named. One in flight waits for the reply.
+ * A line saying questions went with a ruling goes once its item has left `## Open`.
  * Returns `ruling` itself when nothing changes, so calling it on its own result changes nothing.
  */
 export function reconcile(ruling: RulingState, doc: RulingDocument | null, gone: DocumentGone | null): RulingState {
@@ -193,10 +213,40 @@ export function reconcile(ruling: RulingState, doc: RulingDocument | null, gone:
     questions ??= new Map(ruling.questions);
     questions.delete(id);
     const text = draft.text.trim();
-    if (text) held.push({ key: nextHeldKey++, kind: 'question', id, question: draft.title, text, reason: target });
+    if (!text) continue;
+    held.push({
+      key: nextHeldKey++, kind: 'question', id, question: draft.title, text, reason: target,
+      ...(draft.sent?.text === text && { sent: draft.sent }),
+      ...(draft.refusal !== undefined && { refusal: draft.refusal }),
+    });
   }
-  if (!drafts && !questions) return ruling;
-  return { ...ruling, drafts: drafts ?? ruling.drafts, questions: questions ?? ruling.questions, held, nextHeldKey };
+  const sentWithRuling = ruling.sentWithRuling.filter(note => typeof itemOfId(doc, note.id, gone ?? 'file-missing') !== 'string');
+  const notesGone = sentWithRuling.length !== ruling.sentWithRuling.length;
+  if (!drafts && !questions && !notesGone) return ruling;
+  return {
+    ...ruling,
+    drafts: drafts ?? ruling.drafts,
+    questions: questions ?? ruling.questions,
+    held,
+    sentWithRuling: notesGone ? sentWithRuling : ruling.sentWithRuling,
+    nextHeldKey,
+  };
+}
+
+/** `ruling` with the held question `key` updated (it is left alone if discarded meanwhile) and its send in flight or not. */
+function withHeldSend(ruling: RulingState, key: number, update: Pick<HeldDraft, 'sent' | 'refusal'>, sending: boolean): RulingState {
+  const sendingHeld = new Set(ruling.sendingHeld);
+  if (sending) sendingHeld.add(key);
+  else sendingHeld.delete(key);
+  return { ...ruling, held: ruling.held.map(draft => (draft.key === key ? { ...draft, ...update } : draft)), sendingHeld };
+}
+
+/** #2244: what `HeldDrafts` offers for a held question: Send, while its item can be asked. */
+export interface HeldSend {
+  /** Held questions whose item can be asked now: judged against the latest document, whatever they were held for. */
+  sendable: ReadonlySet<number>;
+  sending: ReadonlySet<number>;
+  onSend: (key: number) => void;
 }
 
 export interface RulingStore {
@@ -208,6 +258,8 @@ export interface RulingStore {
   onDiscard: (key: number) => void;
   /** For `HeldDrafts`: the DOM id of a held draft, which the card's "Show it" scrolls to. */
   heldDomId: (key: number) => string;
+  /** #2244: for `HeldDrafts`: Send on a held question; absent when the host takes no questions. */
+  heldSend?: HeldSend;
 }
 
 /**
@@ -231,6 +283,10 @@ export function useRulingState(
   // re-render happens before anything is committed, so no frame shows a stale draft.
   const ruling = reconcile(stored, doc, gone);
   if (ruling !== stored) setRuling(ruling);
+  // #2244: what a submit sends first is read when it is pressed, not when its callback was made.
+  const latest = useRef(ruling);
+  latest.current = ruling;
+  const sendingKeys = useRef(new Set<number>());
 
   // Edits only reach a card that is not submitting: its controls are read-only while it is.
   const onEdit = useCallback((item: DecisionItem, edit: DraftEdit) => {
@@ -241,8 +297,78 @@ export function useRulingState(
     });
   }, []);
 
+  const onQuestionEdit = useCallback((item: DecisionItem, text: string) => {
+    setRuling(prev => withQuestion(prev, item.id, { ...prev.questions.get(item.id), title: item.question, text }, false));
+  }, []);
+
+  /** Send a question typed in an item's box; whether it went. */
+  const onAsk = useCallback(async (item: DecisionItem, draft: QuestionDraft): Promise<boolean> => {
+    const text = draft.text.trim();
+    const sent = draft.sent?.text === text ? draft.sent : { text, requestId: newRequestId() };
+    setRuling(prev => withQuestion(prev, item.id, { ...draft, sent, refusal: undefined }, true));
+    let result: DecisionRulingResult;
+    try {
+      if (!host.ask) throw new Error('this page takes no questions');
+      result = await host.ask({ id: item.id, question: text, requestId: sent.requestId });
+    } catch (err) {
+      result = { kind: 'error', message: `The question could not be sent: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    if (result.kind === 'document') {
+      onDocument(result.document);
+      setRuling(prev => withQuestion(prev, item.id, null, false));
+      return true;
+    }
+    setRuling(prev => withQuestion(prev, item.id, { ...draft, sent, refusal: result.message }, false));
+    return false;
+  }, [onDocument, host]);
+
+  /** #2244: send a held question to its item's architect, against the item as it now stands; whether it went. */
+  const sendHeld = useCallback(async (key: number): Promise<boolean> => {
+    const draft = latest.current.held.find(held => held.key === key);
+    if (!draft || draft.kind !== 'question' || sendingKeys.current.has(key)) return false;
+    sendingKeys.current.add(key);
+    const sent = draft.sent?.text === draft.text ? draft.sent : { text: draft.text, requestId: newRequestId() };
+    setRuling(prev => withHeldSend(prev, key, { sent, refusal: undefined }, true));
+    let result: DecisionRulingResult;
+    try {
+      if (!host.ask) throw new Error('this page takes no questions');
+      result = await host.ask({ id: draft.id, question: draft.text, requestId: sent.requestId });
+    } catch (err) {
+      result = { kind: 'error', message: `The question could not be sent: ${err instanceof Error ? err.message : String(err)}` };
+    } finally {
+      sendingKeys.current.delete(key);
+    }
+    if (result.kind === 'document') {
+      onDocument(result.document);
+      setRuling(prev => {
+        const done = withHeldSend(prev, key, {}, false);
+        return { ...done, held: done.held.filter(held => held.key !== key) };
+      });
+      return true;
+    }
+    setRuling(prev => withHeldSend(prev, key, { sent, refusal: result.message }, false));
+    return false;
+  }, [onDocument, host]);
+
+  /**
+   * #2244: before the owner's word on an item, the owner's questions to its architect that have not gone (those
+   * held for it, then the one in its box) go to that architect, oldest first, so they arrive before the
+   * word. One that does not go stays where it was. How many went.
+   */
+  const sendUnsent = useCallback(async (item: DecisionItem): Promise<number> => {
+    if (!host.ask || typeof item.questionTo !== 'string') return 0;
+    let went = 0;
+    for (const held of latest.current.held) {
+      if (held.kind === 'question' && held.id === item.id && await sendHeld(held.key)) went += 1;
+    }
+    const typed = latest.current.questions.get(item.id);
+    if (typed && typed.text.trim() !== '' && !latest.current.asking.has(item.id) && await onAsk(item, typed)) went += 1;
+    return went;
+  }, [host, sendHeld, onAsk]);
+
   const onSubmit = useCallback(async (item: DecisionItem, draft: Draft) => {
     setRuling(prev => withDraft(prev, item.id, { ...draft, refusal: undefined }, true));
+    const went = await sendUnsent(item);
     let result: DecisionRulingResult;
     try {
       result = await host.rule({
@@ -257,34 +383,16 @@ export function useRulingState(
     }
     if (result.kind === 'document') {
       onDocument(result.document);
-      setRuling(prev => withDraft(prev, item.id, null, false));
+      setRuling(prev => {
+        const done = withDraft(prev, item.id, null, false);
+        if (went === 0 || typeof item.questionTo !== 'string') return done;
+        const note: SentWithRuling = { key: done.nextHeldKey, id: item.id, to: item.questionTo, count: went };
+        return { ...done, sentWithRuling: [...done.sentWithRuling, note], nextHeldKey: done.nextHeldKey + 1 };
+      });
     } else {
       setRuling(prev => withDraft(prev, item.id, { ...draft, refusal: result.message }, false));
     }
-  }, [onDocument, host]);
-
-  const onQuestionEdit = useCallback((item: DecisionItem, text: string) => {
-    setRuling(prev => withQuestion(prev, item.id, { ...prev.questions.get(item.id), title: item.question, text }, false));
-  }, []);
-
-  const onAsk = useCallback(async (item: DecisionItem, draft: QuestionDraft) => {
-    const text = draft.text.trim();
-    const sent = draft.sent?.text === text ? draft.sent : { text, requestId: newRequestId() };
-    setRuling(prev => withQuestion(prev, item.id, { ...draft, sent, refusal: undefined }, true));
-    let result: DecisionRulingResult;
-    try {
-      if (!host.ask) throw new Error('this page takes no questions');
-      result = await host.ask({ id: item.id, question: text, requestId: sent.requestId });
-    } catch (err) {
-      result = { kind: 'error', message: `The question could not be sent: ${err instanceof Error ? err.message : String(err)}` };
-    }
-    if (result.kind === 'document') {
-      onDocument(result.document);
-      setRuling(prev => withQuestion(prev, item.id, null, false));
-    } else {
-      setRuling(prev => withQuestion(prev, item.id, { ...draft, sent, refusal: result.message }, false));
-    }
-  }, [onDocument, host]);
+  }, [onDocument, host, sendUnsent]);
 
   const onDiscard = useCallback((key: number) => {
     setRuling(prev => ({ ...prev, held: prev.held.filter(draft => draft.key !== key) }));
@@ -304,5 +412,14 @@ export function useRulingState(
     ...(takesQuestions && { question: { onEdit: onQuestionEdit, onAsk } }),
     onShowHeld,
   }), [onEdit, onSubmit, takesQuestions, onQuestionEdit, onAsk, onShowHeld]);
-  return { ruling, handlers, onDiscard, heldDomId };
+
+  const onSend = useCallback((key: number) => { void sendHeld(key); }, [sendHeld]);
+  const sendable = useMemo(() => new Set(ruling.held
+    .filter(draft => draft.kind === 'question' && typeof questionTarget(doc, draft.id, gone ?? undefined) !== 'string')
+    .map(draft => draft.key)), [ruling.held, doc, gone]);
+  const heldSend = useMemo<HeldSend | undefined>(
+    () => (takesQuestions ? { sendable, sending: ruling.sendingHeld, onSend } : undefined),
+    [takesQuestions, sendable, ruling.sendingHeld, onSend],
+  );
+  return { ruling, handlers, onDiscard, heldDomId, ...(heldSend && { heldSend }) };
 }

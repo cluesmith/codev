@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { HeldDraft, HeldReason } from './rulingState.js';
+import type { HeldDraft, HeldReason, HeldSend, SentWithRuling } from './rulingState.js';
 
 /** `what` is the draft as its notice names it: a "draft" (of a ruling) or a "question" (Spec 2209). */
 const HELD_REASON_TEXT: Record<HeldReason, (id: string, what: 'draft' | 'question') => ReactNode> = {
@@ -22,6 +22,10 @@ export interface HeldDraftsProps {
   held: readonly HeldDraft[];
   domId: (key: number) => string;
   onDiscard: (key: number) => void;
+  /** #2244: Send on a held question whose item can be asked now (the store's `heldSend`); absent, Discard alone. */
+  send?: HeldSend;
+  /** #2244: questions that went to an item's architect just before the owner's word on it, one line each. */
+  sent?: readonly SentWithRuling[];
   /**
    * Spec 2045: where these drafts come from (a workspace's name), shown on each of them. A page
    * listing several workspaces' items passes it; the Decisions tab, showing one file, does not.
@@ -29,11 +33,36 @@ export interface HeldDraftsProps {
   scope?: string;
 }
 
-export function HeldDrafts({ held, domId, onDiscard, scope }: HeldDraftsProps) {
+/** "your question went to main, then your word" */
+function sentText({ to, count }: SentWithRuling): string {
+  return `your ${count === 1 ? 'question' : `${count} questions`} went to ${to}, then your word.`;
+}
+
+export function HeldDrafts({ held, domId, onDiscard, send, sent = [], scope }: HeldDraftsProps) {
+  return (
+    <>
+      {sent.length > 0 && (
+        <div className="decisions-held decisions-sent">
+          {sent.map(note => (
+            <p key={note.key} className="decisions-notice decisions-sent-note" role="status">
+              {scope && <span className="decisions-scope">{scope} › </span>}
+              {note.id}: {sentText(note)}
+            </p>
+          ))}
+        </div>
+      )}
+      {held.length > 0 && <HeldCards held={held} domId={domId} onDiscard={onDiscard} send={send} scope={scope} />}
+    </>
+  );
+}
+
+function HeldCards({ held, domId, onDiscard, send, scope }: Omit<HeldDraftsProps, 'sent'>) {
   return (
     <section className="decisions-held" aria-label={scope ? `Held drafts in ${scope}` : 'Held drafts'}>
       {held.map(draft => {
         const what = draft.kind === 'question' ? 'question' : 'draft';
+        const sendable = send?.sendable.has(draft.key) === true;
+        const sending = send?.sending.has(draft.key) === true;
         return (
           <article
             key={draft.key}
@@ -47,9 +76,18 @@ export function HeldDrafts({ held, domId, onDiscard, scope }: HeldDraftsProps) {
               <span className="decisions-held-tag">Held {what}</span>
             </div>
             {draft.question && <div className="decisions-held-question">{draft.question}</div>}
-            <div className="decisions-notice" role="note">{HELD_REASON_TEXT[draft.reason](draft.id, what)}</div>
+            <div className="decisions-notice" role="note">
+              {HELD_REASON_TEXT[draft.reason](draft.id, what)}
+              {sendable && <> {draft.id} takes questions again, so you can send it.</>}
+            </div>
             <pre className="decisions-ruling-text decisions-held-text">{draft.text}</pre>
+            {draft.refusal && <div className="decisions-error" role="alert">{draft.refusal}</div>}
             <div className="decisions-form-actions">
+              {send && (sendable || sending) && (
+                <button type="button" className="decisions-ask-btn" disabled={sending} onClick={() => send.onSend(draft.key)}>
+                  {sending ? 'Sending…' : 'Send'}
+                </button>
+              )}
               <button type="button" className="decisions-discard-btn" onClick={() => onDiscard(draft.key)}>Discard</button>
             </div>
           </article>

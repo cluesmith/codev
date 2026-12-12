@@ -150,8 +150,15 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, expanded, slo
   const store = useRulingState(inputs.doc, inputs.gone, host, onDocument);
   return (
     <DecisionsHostProvider host={host}>
-      {heldSlot && store.ruling.held.length > 0 && createPortal(
-        <HeldDrafts held={store.ruling.held} domId={store.heldDomId} onDiscard={store.onDiscard} scope={name} />,
+      {heldSlot && (store.ruling.held.length > 0 || store.ruling.sentWithRuling.length > 0) && createPortal(
+        <HeldDrafts
+          held={store.ruling.held}
+          domId={store.heldDomId}
+          onDiscard={store.onDiscard}
+          send={store.heldSend}
+          sent={store.ruling.sentWithRuling}
+          scope={name}
+        />,
         heldSlot,
       )}
       {rows.map((row) => {
