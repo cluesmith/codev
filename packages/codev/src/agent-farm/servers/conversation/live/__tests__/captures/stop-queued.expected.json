@@ -1,0 +1,70 @@
+{
+  "name": "stop-queued",
+  "claudeCode": "2.1.345",
+  "model": "haiku",
+  "cols": 110,
+  "rows": 40,
+  "prompt": "Do not use any tools. Write about 500 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how windmills grind grain.",
+  "enterAt": 303,
+  "endAt": 15222,
+  "states": [
+    {
+      "t": 404,
+      "activity": "working"
+    },
+    {
+      "t": 2239,
+      "activity": "working"
+    },
+    {
+      "t": 6116,
+      "activity": "idle"
+    }
+  ],
+  "blocks": [
+    {
+      "t": 446,
+      "kind": "prompt",
+      "text": "Do not use any tools. Write about 500 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how windmills grind grain."
+    },
+    {
+      "t": 6201,
+      "kind": "text",
+      "text": "Windmills ground grain by turning the steady push of the wind into the slow, forceful rotation of a millstone. At the top of the mill sit the sails, large lattice frames covered with canvas or wooden slats and angled so that moving air pushes against them and turns a central shaft. That shaft runs down into the body of the mill, where a set of gears does the real work. The sails turn slowly, but the millstones need to turn faster and with more force, so the gearing both changes the direction of motion from horizontal to vertical and multiplies the speed.\n\nThe earliest European mills were post mills, in which the whole wooden body of the building pivoted on a central post so it could face the wind. A miller pushed a long tail pole to swing the structure around, bringing the sails into the breeze. Later tower mills kept a fixed stone or brick tower and rotated only the cap on top. A fantail, a small set of vanes set at right angles to the sails, often turned the cap automatically so the sails stayed pointed into the wind.\n\nEach sail's canvas could be adjusted to control the speed of the mill. Spreading more cloth caught more wind and drove the mill faster, while furling some of it slowed the sails down. Millers also relied on brakes, usually wooden blocks pressed against a wheel, to stop the mill quickly when needed. Too much wind could cause the sails to race and overheat the bearings, so an attentive miller watched the conditions constantly.\n\nInside, the main shaft carried a large wooden spur wheel, which meshed with a smaller gear called a wallower on a vertical shaft. That vertical shaft turned the runner stone, the upper of two millstones, while the lower stone, the bedstone, stayed still. Grain was fed from a hopper through a shoe, a device that shook it gently into a central hole in the runner stone. As the upper stone rotated over the lower one, the grain was caught between their grooved faces and ground outward toward the edges.\n\nThe fineness of the flour depended on how close the stones were set. A mechanism called the tentering gear let the miller raise or lower the runner stone by small amounts, adjusting the gap between the two faces. A closer setting produced finer flour, while a wider gap produced coarser meal. Skilled millers judged the setting by feel and by the texture of the flour running out of the spout.\n\nWindmills were powerful and efficient for their time, but they depended entirely on the weather. A calm day meant no grinding, and a gale could damage the sails or the machinery. For that reason many communities depended on several mills, and the windmill became a familiar landmark across the flat lands of the Netherlands, England and beyond, where it turned the harvest of the fields into bread for the people who worked them."
+    },
+    {
+      "t": 6201,
+      "kind": "prompt",
+      "text": "A queued line. Reply with only the word done."
+    },
+    {
+      "t": 7105,
+      "kind": "text",
+      "text": "done"
+    }
+  ],
+  "escapeAt": 8121,
+  "queuedLine": "A queued line. Reply with only the word done.",
+  "box": [
+    {
+      "t": 1,
+      "box": "empty",
+      "after": "start"
+    },
+    {
+      "t": 2,
+      "box": "text",
+      "after": "typing the prompt"
+    },
+    {
+      "t": 2147,
+      "box": "text",
+      "after": "typing a line"
+    },
+    {
+      "t": 7321,
+      "box": "empty",
+      "after": "Enter on the line"
+    }
+  ]
+}

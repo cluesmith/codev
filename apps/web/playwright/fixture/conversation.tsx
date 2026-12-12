@@ -56,6 +56,7 @@ function FixtureView() {
       <ConversationControl setting={setting} mode="conversation" showing onSwitch={onSwitch} handedBack={null} />
       <ConversationView
         terminalId={id}
+        tabId={id}
         pane="right"
         shown
         onSwitch={onSwitch}

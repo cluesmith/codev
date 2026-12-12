@@ -1,0 +1,337 @@
+{
+ "note": "Claude Code 2.1.345, --model haiku, --dangerously-skip-permissions, scratch Tower on port 14341, 2026-12-11. Run A measured the first four turns and stopped (see README); run B measured the rest, skipping those four. Run A's 'question' turn is left out: the script misread its dialog. Hook entries name the hook and tool only, never a tool's input; 'fields' are the field names Claude Code passed the PermissionRequest hook.",
+ "runA": [
+  {
+   "name": "bash",
+   "dialog": null,
+   "hooks": [
+    "PreToolUse:Bash",
+    "PostToolUse:Bash",
+    "Stop"
+   ],
+   "permissionRequest": []
+  },
+  {
+   "name": "edit",
+   "dialog": null,
+   "hooks": [
+    "PreToolUse:Read",
+    "PostToolUse:Read",
+    "PreToolUse:Edit",
+    "PostToolUse:Edit",
+    "Stop"
+   ],
+   "permissionRequest": []
+  },
+  {
+   "name": "protected-path",
+   "dialog": null,
+   "hooks": [
+    "PreToolUse:Write",
+    "PostToolUse:Write",
+    "Stop"
+   ],
+   "permissionRequest": []
+  },
+  {
+   "name": "ask-rule",
+   "dialog": "permission",
+   "hooks": [
+    "PreToolUse:Bash",
+    "PermissionRequest:Bash"
+   ],
+   "permissionRequest": [
+    {
+     "tool": "Bash",
+     "mode": "bypassPermissions",
+     "suggestions": null,
+     "fields": [
+      "context_window",
+      "cwd",
+      "effort",
+      "hook_event_name",
+      "model",
+      "permission_mode",
+      "prompt_id",
+      "scratchpad_dir",
+      "session_id",
+      "tool_input",
+      "tool_name",
+      "transcript_path"
+     ]
+    }
+   ]
+  }
+ ],
+ "runB": [
+  {
+   "name": "question",
+   "dialog": "question",
+   "hooks": [
+    "PreToolUse:AskUserQuestion",
+    "PermissionRequest:AskUserQuestion"
+   ],
+   "permissionRequest": [
+    {
+     "tool": "AskUserQuestion",
+     "mode": "bypassPermissions",
+     "suggestions": null,
+     "fields": [
+      "context_window",
+      "cwd",
+      "effort",
+      "hook_event_name",
+      "model",
+      "permission_mode",
+      "prompt_id",
+      "scratchpad_dir",
+      "session_id",
+      "tool_input",
+      "tool_name",
+      "transcript_path"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "plan",
+   "dialog": "plan",
+   "hooks": [
+    "PreToolUse:ToolSearch",
+    "PostToolUse:ToolSearch",
+    "PreToolUse:EnterPlanMode",
+    "PostToolUse:EnterPlanMode",
+    "PreToolUse:Write",
+    "PostToolUse:Write",
+    "PreToolUse:ExitPlanMode",
+    "PermissionRequest:ExitPlanMode"
+   ],
+   "permissionRequest": [
+    {
+     "tool": "ExitPlanMode",
+     "mode": "plan",
+     "suggestions": null,
+     "fields": [
+      "context_window",
+      "cwd",
+      "effort",
+      "hook_event_name",
+      "model",
+      "permission_mode",
+      "prompt_id",
+      "scratchpad_dir",
+      "session_id",
+      "tool_input",
+      "tool_name",
+      "transcript_path"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "question-answered-by-hook",
+   "dialog": "question",
+   "hooks": [
+    "PreToolUse:AskUserQuestion",
+    "PermissionRequest:AskUserQuestion",
+    "answered:AskUserQuestion",
+    "PostToolUse:AskUserQuestion",
+    "Stop"
+   ],
+   "permissionRequest": [
+    {
+     "tool": "AskUserQuestion",
+     "mode": "plan",
+     "suggestions": null,
+     "fields": [
+      "context_window",
+      "cwd",
+      "effort",
+      "hook_event_name",
+      "model",
+      "permission_mode",
+      "prompt_id",
+      "scratchpad_dir",
+      "session_id",
+      "tool_input",
+      "tool_name",
+      "transcript_path"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "plan-denied-by-hook",
+   "dialog": "plan",
+   "hooks": [
+    "PreToolUse:EnterPlanMode",
+    "PostToolUse:EnterPlanMode",
+    "PreToolUse:ExitPlanMode",
+    "PermissionRequest:ExitPlanMode",
+    "answered:ExitPlanMode",
+    "Stop"
+   ],
+   "permissionRequest": [
+    {
+     "tool": "ExitPlanMode",
+     "mode": "plan",
+     "suggestions": null,
+     "fields": [
+      "context_window",
+      "cwd",
+      "effort",
+      "hook_event_name",
+      "model",
+      "permission_mode",
+      "prompt_id",
+      "scratchpad_dir",
+      "session_id",
+      "tool_input",
+      "tool_name",
+      "transcript_path"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "paste-3-short-lines",
+   "bytes": 69,
+   "recorded": {
+    "entry": "user",
+    "pasted": false,
+    "newlines": 2
+   },
+   "boxEmpty": true
+  },
+  {
+   "name": "paste-1-long-line",
+   "bytes": 526,
+   "recorded": {
+    "entry": "user",
+    "pasted": false,
+    "newlines": 0
+   },
+   "boxEmpty": true
+  },
+  {
+   "name": "paste-6-long-lines",
+   "bytes": 1119,
+   "recorded": {
+    "entry": "user",
+    "pasted": true,
+    "newlines": 10
+   },
+   "boxEmpty": true
+  },
+  {
+   "name": "typed-6-long-lines",
+   "bytes": 1119,
+   "recorded": {
+    "entry": "user",
+    "pasted": false,
+    "newlines": 5
+   },
+   "boxEmpty": true
+  },
+  {
+   "name": "typed-3-short-lines",
+   "bytes": 69,
+   "recorded": {
+    "entry": "user",
+    "pasted": false,
+    "newlines": 2
+   },
+   "boxEmpty": true
+  },
+  {
+   "name": "typed-at-path",
+   "bytes": 73,
+   "recorded": {
+    "entry": "user",
+    "pasted": false,
+    "newlines": 0
+   },
+   "boxEmpty": true
+  },
+  {
+   "name": "stop-early",
+   "footerGoneMs": 103,
+   "boxHoldsTextMs": 106,
+   "interruptedOnScreen": false,
+   "markerInRecord": false,
+   "queueOperations": [],
+   "servedStateAfter6s": "working",
+   "stillWorking": false,
+   "hooksAfterEsc": []
+  },
+  {
+   "name": "stop-early: cleared",
+   "presses": 1
+  },
+  {
+   "name": "stop-early-3-lines",
+   "footerGoneMs": 101,
+   "boxHoldsTextMs": 102,
+   "interruptedOnScreen": false,
+   "markerInRecord": false,
+   "queueOperations": [],
+   "servedStateAfter6s": "working",
+   "stillWorking": false,
+   "hooksAfterEsc": []
+  },
+  {
+   "name": "stop-early-3-lines: cleared",
+   "presses": 3
+  },
+  {
+   "name": "stop-text",
+   "footerGoneMs": 103,
+   "boxHoldsTextMs": 154,
+   "interruptedOnScreen": false,
+   "markerInRecord": false,
+   "queueOperations": [],
+   "servedStateAfter6s": "working",
+   "stillWorking": false,
+   "hooksAfterEsc": []
+  },
+  {
+   "name": "stop-text: cleared",
+   "presses": 1
+  },
+  {
+   "name": "stop-queued",
+   "footerGoneMs": 1325,
+   "boxHoldsTextMs": null,
+   "interruptedOnScreen": true,
+   "markerInRecord": true,
+   "queueOperations": [
+    "enqueue",
+    "dequeue"
+   ],
+   "servedStateAfter6s": "idle",
+   "stillWorking": false,
+   "hooksAfterEsc": [
+    "Stop"
+   ]
+  },
+  {
+   "name": "stop-queued: cleared",
+   "presses": 0
+  },
+  {
+   "name": "stop-text-40",
+   "footerGoneMs": 103,
+   "boxHoldsTextMs": 103,
+   "interruptedOnScreen": true,
+   "markerInRecord": false,
+   "queueOperations": [],
+   "servedStateAfter6s": "working",
+   "stillWorking": false,
+   "hooksAfterEsc": []
+  },
+  {
+   "name": "stop-text-40: cleared",
+   "presses": 4
+  }
+ ]
+}

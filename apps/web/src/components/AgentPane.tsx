@@ -19,6 +19,11 @@
  *
  * A session the view cannot read (R11.2) hands the tab to its terminal with a banner over the
  * terminal's top saying why, and "Try the conversation view again" (R10.6).
+ *
+ * The view's box sends on the terminal's own connection (Spec 2141, R13.7): while the view is mounted,
+ * the terminal lends its connection to one link per terminal, which the view's line channel uses. Lent
+ * or taken back, the terminal is neither remounted nor reconnected. A tab that was never turned to its
+ * conversation lends nothing: its terminal gets what a bare one gets.
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -29,6 +34,7 @@ import type { PaneId } from '../conversation/streams.js';
 import type { ConversationSetting } from '../conversation/useConversationSetting.js';
 import { ConversationControl } from './ConversationControl.js';
 import { Terminal } from './Terminal.js';
+import { TerminalLink } from './terminalLink.js';
 
 const ConversationView = lazy(() => import('../conversation/ConversationView.js'));
 
@@ -102,6 +108,16 @@ export function AgentPane({
   const claude = harness === 'claude';
   const control = claude && setting.status !== 'loading';
   const offered = claude && setting.value === 'on' && handedBack === null;
+  // One link per terminal: a new terminal (a session that came back under a new id) gets a new one.
+  // Kept in state, not a memo: the line channel is keyed on this object, so a new one would drop a line
+  // in flight, and React may discard a memo whenever it likes. A new id replaces it during render.
+  const [linkFor, setLinkFor] = useState(() => ({ terminalId, link: new TerminalLink() }));
+  let link = linkFor.link;
+  if (linkFor.terminalId !== terminalId) {
+    const next = { terminalId, link: new TerminalLink() };
+    setLinkFor(next);
+    link = next.link;
+  }
   const conversation = offered && mode === 'conversation';
   // R2.6 as amended at review (2026-12-10): a terminal the view covers imposes no size, and nor does
   // one the view is about to cover, while the setting is first read; otherwise a page reading the
@@ -117,6 +133,7 @@ export function AgentPane({
     if (conversation) setWanted(true);
     else if (!offered) setWanted(false);
   }, [conversation, offered]);
+  const viewMounted = offered && (wanted || conversation);
 
   return (
     <div className={`agent-pane${control ? ' agent-pane-with-control' : ''}`} data-mode={conversation ? 'conversation' : 'terminal'}>
@@ -132,20 +149,23 @@ export function AgentPane({
           persistent={persistent}
           toolbarExtra={toolbarExtra}
           onPermanentClose={onPermanentClose}
+          link={viewMounted ? link : undefined}
         />
       </div>
       {claude && bannerShown && handedBack === 'misfit' && (
         <MisfitBanner misfit={misfit} onTryAgain={tryAgain} onDismiss={() => setBannerShown(false)} />
       )}
-      {offered && (wanted || conversation) && (
+      {viewMounted && (
         <div className={`agent-pane-view${conversation ? '' : ' agent-pane-view-hidden'}`} inert={!conversation}>
           <Suspense fallback={<div className="agent-pane-loading" role="status">Loading the conversation…</div>}>
             <ConversationView
               terminalId={terminalId}
+              tabId={tabId}
               pane={pane}
               shown={active && conversation}
               onSwitch={switchTo}
               onHandedBack={onHandedBack}
+              link={link}
             />
           </Suspense>
         </div>

@@ -1,0 +1,46 @@
+{
+  "name": "stop-text-40",
+  "claudeCode": "2.1.345",
+  "model": "haiku",
+  "cols": 40,
+  "rows": 40,
+  "prompt": "Do not use any tools. Write about 500 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how windmills grind grain.",
+  "enterAt": 407,
+  "endAt": 9247,
+  "states": [
+    {
+      "t": 518,
+      "activity": "working"
+    }
+  ],
+  "blocks": [
+    {
+      "t": 594,
+      "kind": "prompt",
+      "text": "Do not use any tools. Write about 500 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how windmills grind grain."
+    },
+    {
+      "t": 2412,
+      "kind": "text",
+      "text": "Windmills ground grain by turning the steady push of the wind into the slow, forceful rotation of a millstone. At the top of the mill sit the sails, large lattice frames covered with canvas or wooden slats and angled so that moving air pushes against them and turns a central shaft. That shaft runs down into the body of the mill, where a set of gears does the real work. The sails turn slowly, but the millstones need to turn faster and with more force, so the gearing changes the direction of motion from"
+    },
+    {
+      "t": 2412,
+      "kind": "prompt",
+      "text": "[Request interrupted by user]"
+    }
+  ],
+  "escapeAt": 2236,
+  "box": [
+    {
+      "t": 1,
+      "box": "empty",
+      "after": "start"
+    },
+    {
+      "t": 104,
+      "box": "text",
+      "after": "typing the prompt"
+    }
+  ]
+}

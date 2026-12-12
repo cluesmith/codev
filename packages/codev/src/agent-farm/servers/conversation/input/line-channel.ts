@@ -1,0 +1,297 @@
+/**
+ * One terminal connection's lines from the conversation view (Spec 2141; R8.6, R8.7, R8.9, R13.7).
+ *
+ * The page says `line-hello` on every (re)connect and sends a `ping` after it; this answers
+ * `input-ready` at once, before anything is awaited, so it always reaches the page before that ping's
+ * `pong` and the page knows this Tower takes lines (R8.9).
+ *
+ * A `line` is answered by exactly one `line-result`, in the order the lines came. It is refused as
+ * `rejected`, with nothing written, when it is not one Tower takes: an id that is not a whole number
+ * of at least 1, text that is not a string or is longer than `LINE_MAX_BYTES`, nothing but white space
+ * once its control characters are removed (detail 3), attachments (step 3), a terminal whose agent
+ * Tower does not identify as Claude Code (detail 6), or a second line while one is pending on this
+ * connection (R8.7). Otherwise `deliverLine` writes it and its status is the answer. A delivery that
+ * throws is answered too: `rejected` before its first byte, `dropped` after.
+ *
+ * A `key` (Stop, Press Enter, Clear it: plan phase 6) is answered by one `key-result` when it is done,
+ * whatever lines are pending: `pressKey` decides and writes it, under the lock behind any line. It is
+ * `rejected`, with nothing written, when its id is not a whole number of at least 1 (answered with id
+ * 0), its key is not one of R13.7's, it is `shift-tab` (step 3's mode key), or the terminal's agent is
+ * not Claude Code (detail 6). A Stop that was written is followed, within `STOP_WATCH_MS`, by a second
+ * `key-result` with the same id when Claude Code's box comes to hold text (`composerBusy`), saying
+ * whether that text is this connection's last line (`handedBack`, R7.3). Press Enter and the hand-back
+ * compare with the last line this connection wrote. A Stop that was written also arms Tower's interrupt
+ * watch (`interrupted`), which ends the served turn when the screen shows it ended (R7.5).
+ *
+ * Nothing here is size: a line never takes or changes the terminal's size (Spec 2202), and the
+ * connection hands these frames here before its keyboard input path, never through it.
+ *
+ * Logged: each line's id, length, status and time, never its text; each key's id, name, status and time.
+ */
+
+import { LINE_MAX_BYTES, cleanLine, lineIsPasted, type ControlMessage, type InputKey, type KeyResultPayload, type LineStatus } from '@cluesmith/codev-types';
+import type { BoxClock } from './composer.js';
+import { deliverLine, type DeliverLineOptions, type DeliveredStatus, type LineSession } from './deliver-line.js';
+import { pressKey, watchHandBack, type HandBack, type KeyOutcome, type LastLine, type PressedKey, type PressKeyOptions, type WatchHandBackOptions } from './keys.js';
+
+/** The control frames a line channel takes. */
+export type LineFrameType = 'line-hello' | 'line' | 'key';
+
+/** A decoded control frame that is the line channel's, not the terminal's. */
+export function isLineFrame(message: unknown): message is ControlMessage & { type: LineFrameType } {
+  if (typeof message !== 'object' || message === null) return false;
+  const type = (message as { type?: unknown }).type;
+  return type === 'line-hello' || type === 'line' || type === 'key';
+}
+
+const INPUT_KEYS: ReadonlySet<string> = new Set<InputKey>(['escape', 'enter', 'shift-tab', 'clear-composer']);
+
+export interface LineChannelDeps {
+  session: LineSession;
+  /** Whether Tower identifies the terminal's agent as Claude Code (detail 6). A throw counts as no. */
+  isClaudeCode(): boolean;
+  /** Send a control frame on this connection; a no-op once it closed. */
+  send(message: ControlMessage): void;
+  log(level: 'INFO' | 'WARN' | 'ERROR', message: string): void;
+  /** The delivery; `deliverLine` by default (tests replace it). */
+  deliver?: (session: LineSession, text: string, options: DeliverLineOptions) => Promise<DeliveredStatus>;
+  /** A key's press; `pressKey` by default (tests replace it). */
+  press?: (session: LineSession, key: PressedKey, last: LastLine | null, options: PressKeyOptions) => Promise<KeyOutcome>;
+  /** The watch after a Stop; `watchHandBack` by default (tests replace it). */
+  watch?: (session: LineSession, last: LastLine | null, options: WatchHandBackOptions) => Promise<HandBack | null>;
+  /** Passed to the delivery and the keys, and times each line and key for the log. */
+  clock?: BoxClock;
+  /** A Stop's Esc was written: Tower's interrupt watch looks for the turn's end (R7.5). */
+  interrupted?: () => void;
+}
+
+/**
+ * Each terminal's turns at its box: a Stop written, or a line's delivery begun, from any connection. A
+ * Stop's watch for its hand-back holds only while its own turn is the last: text the box comes to hold
+ * after a later Stop or line is theirs. (The real run on 2.1.346: a Stop's watch saw the next Stop's
+ * hand-back and answered it late, as text after its own Stop, and the page's notice turned wrong.)
+ */
+const boxTurns = new WeakMap<LineSession, number>();
+
+function takeBoxTurn(session: LineSession): number {
+  const turn = (boxTurns.get(session) ?? 0) + 1;
+  boxTurns.set(session, turn);
+  return turn;
+}
+
+function boxTurnOf(session: LineSession): number {
+  return boxTurns.get(session) ?? 0;
+}
+
+/** A line Tower takes: its text as `cleanLine` left it, and how many control characters that removed. */
+interface Accepted {
+  text: string;
+  removed: number;
+}
+
+export class LineChannel {
+  private pending = false;
+  /** The last answer queued: each `line-result` goes out after the one before it. */
+  private answered: Promise<void> = Promise.resolve();
+  /** The keys and watches under way, for {@link settled}. */
+  private readonly keys = new Set<Promise<void>>();
+  /** The last line this connection wrote: what Press Enter and a Stop's hand-back compare with. */
+  private lastLine: LastLine | null = null;
+  private closed = false;
+
+  constructor(private readonly deps: LineChannelDeps) {}
+
+  /** A `line-hello`, `line` or `key` frame from this connection. Never throws. */
+  take(message: ControlMessage & { type: LineFrameType }): void {
+    try {
+      if (message.type === 'line-hello') this.send({ type: 'input-ready', payload: {} });
+      else if (message.type === 'line') this.line(message.payload);
+      else this.key(message.payload);
+    } catch (err) {
+      this.deps.log('ERROR', `line channel on ${this.deps.session.id}: ${describe(err)}`);
+    }
+  }
+
+  /** The connection closed: a Stop's watch ends early. */
+  close(): void {
+    this.closed = true;
+  }
+
+  /** Whether a line from this connection awaits its result (tests). */
+  get busy(): boolean {
+    return this.pending;
+  }
+
+  /** Every answer queued so far has been sent, every key's included (tests). */
+  async settled(): Promise<void> {
+    await this.answered;
+    while (this.keys.size > 0) await Promise.all([...this.keys]);
+  }
+
+  private line(payload: unknown): void {
+    const id = idOf(payload);
+    const started = this.now();
+    const bytes = textBytes(payload);
+    let outcome: Promise<LineStatus>;
+    const refusal = id === null ? 'its id is not a whole number of at least 1' : this.refusal(payload);
+    if (refusal !== null) {
+      this.deps.log('WARN', `line ${id ?? '?'} on ${this.deps.session.id} rejected (${bytes ?? '?'} bytes): ${refusal}`);
+      outcome = Promise.resolve('rejected');
+    } else {
+      const accepted = cleanLine((payload as { text: string }).text) as Accepted;
+      this.pending = true;
+      outcome = this.deliver(id as number, accepted).finally(() => {
+        this.pending = false;
+      });
+      outcome.then(status => {
+        const removed = accepted.removed > 0 ? ` removed=${accepted.removed}` : '';
+        this.deps.log('INFO', `line ${id} on ${this.deps.session.id}: ${status} (${bytes} bytes${removed}, ${this.now() - started} ms)`);
+      }, () => undefined);
+    }
+    const answerId = id ?? 0;
+    this.answered = this.answered.then(() => outcome).then(
+      status => this.send({ type: 'line-result', payload: { id: answerId, status } }),
+      // `outcome` never rejects; kept so the queue can never stop answering.
+      () => this.send({ type: 'line-result', payload: { id: answerId, status: 'rejected' } }),
+    );
+  }
+
+  /** Why a line with a good id is not taken, or null when it is. */
+  private refusal(payload: unknown): string | null {
+    if (this.pending) return 'a line is already pending on this connection';
+    const { text, attachments } = payload as { text?: unknown; attachments?: unknown };
+    if (typeof text !== 'string') return 'its text is not a string';
+    if (Buffer.byteLength(text, 'utf8') > LINE_MAX_BYTES) return `longer than ${LINE_MAX_BYTES} bytes`;
+    if (cleanLine(text) === null) return 'nothing but white space once control characters are removed';
+    if (attachments !== undefined && !(Array.isArray(attachments) && attachments.length === 0)) return 'attachments are not taken';
+    return this.notClaudeCode();
+  }
+
+  /** The delivery, answered whatever happens: a throw is `rejected` before the first byte, `dropped` after. */
+  private async deliver(id: number, line: Accepted): Promise<LineStatus> {
+    const progress = { wrote: false };
+    takeBoxTurn(this.deps.session);
+    try {
+      const status = await (this.deps.deliver ?? deliverLine)(this.deps.session, line.text, { progress, clock: this.deps.clock });
+      if (status === 'written' || status === 'interrupted') this.lastLine = { text: line.text, pasted: lineIsPasted(line.text) };
+      return status;
+    } catch (err) {
+      const status: LineStatus = progress.wrote ? 'dropped' : 'rejected';
+      this.deps.log('ERROR', `line ${id} on ${this.deps.session.id} failed ${progress.wrote ? 'after' : 'before'} its first byte, answered ${status}: ${describe(err)}`);
+      return status;
+    }
+  }
+
+  private key(payload: unknown): void {
+    const id = idOf(payload);
+    const key = (payload as { key?: unknown } | null)?.key;
+    const refusal = id === null
+      ? 'its id is not a whole number of at least 1'
+      : typeof key !== 'string' || !INPUT_KEYS.has(key)
+        ? 'it is not a key the view presses'
+        : key === 'shift-tab'
+          ? 'the mode key is not pressed from the view yet'
+          : this.notClaudeCode();
+    if (refusal !== null) {
+      this.deps.log('WARN', `key ${id ?? '?'} on ${this.deps.session.id} rejected: ${refusal}`);
+      this.answerKey({ id: id ?? 0, status: 'rejected' });
+      return;
+    }
+    this.track(this.pressed(id as number, key as PressedKey));
+  }
+
+  /** Press the key, answer it, and after a Stop that was written watch for the hand-back. */
+  private async pressed(id: number, key: PressedKey): Promise<void> {
+    const started = this.now();
+    const last = this.lastLine;
+    let outcome: KeyOutcome;
+    try {
+      outcome = await (this.deps.press ?? pressKey)(this.deps.session, key, last, { clock: this.deps.clock });
+    } catch (err) {
+      // A fault before the first key leaves nothing written; after it, a key may be: say not-writable,
+      // never written.
+      this.deps.log('ERROR', `key ${id} (${key}) on ${this.deps.session.id} failed: ${describe(err)}`);
+      outcome = { status: 'not-writable' };
+    }
+    const why = outcome.refusal === undefined ? '' : ` ${outcome.refusal}`;
+    this.deps.log('INFO', `key ${id} (${key}) on ${this.deps.session.id}: ${outcome.status}${why} (${this.now() - started} ms)`);
+    if (key === 'escape' && outcome.status === 'written') this.armInterruptWatch(id);
+    const turn = key === 'escape' && outcome.status === 'written' ? takeBoxTurn(this.deps.session) : null;
+    this.answerKey({ id, ...outcome });
+    if (turn === null) return;
+    const superseded = (): boolean => boxTurnOf(this.deps.session) !== turn;
+    let back: HandBack | null;
+    try {
+      back = await (this.deps.watch ?? watchHandBack)(this.deps.session, last, { clock: this.deps.clock, stopped: () => this.closed || superseded() });
+    } catch (err) {
+      this.deps.log('WARN', `key ${id} on ${this.deps.session.id}: the watch after Stop failed: ${describe(err)}`);
+      return;
+    }
+    if (back === null) return;
+    if (superseded()) {
+      this.deps.log('INFO', `key ${id} on ${this.deps.session.id}: the box's text after Stop came after a later Stop or line; not answered`);
+      return;
+    }
+    this.deps.log('INFO', `key ${id} on ${this.deps.session.id}: the box holds text after Stop${back.handedBack ? ', the line handed back' : ''}`);
+    this.answerKey({ id, status: 'written', composerBusy: true, handedBack: back.handedBack });
+  }
+
+  /** Tell the interrupt watch a Stop was written; a fault there leaves the key's answer and its hand-back watch alone. */
+  private armInterruptWatch(id: number): void {
+    try {
+      this.deps.interrupted?.();
+    } catch (err) {
+      this.deps.log('WARN', `key ${id} on ${this.deps.session.id}: the interrupt watch was not armed: ${describe(err)}`);
+    }
+  }
+
+  /** Why the terminal does not take keys, or null when its agent is Claude Code (detail 6). */
+  private notClaudeCode(): string | null {
+    try {
+      return this.deps.isClaudeCode() ? null : 'its terminal is not a Claude Code agent';
+    } catch (err) {
+      return `its agent could not be identified: ${describe(err)}`;
+    }
+  }
+
+  private answerKey(payload: KeyResultPayload): void {
+    this.send({ type: 'key-result', payload: payload as unknown as Record<string, unknown> });
+  }
+
+  private track(work: Promise<void>): void {
+    const tracked = work.catch(err => this.deps.log('ERROR', `key on ${this.deps.session.id}: ${describe(err)}`)).finally(() => {
+      this.keys.delete(tracked);
+    });
+    this.keys.add(tracked);
+  }
+
+  private send(message: ControlMessage): void {
+    try {
+      this.deps.send(message);
+    } catch (err) {
+      this.deps.log('WARN', `line channel on ${this.deps.session.id} could not send ${message.type}: ${describe(err)}`);
+    }
+  }
+
+  private now(): number {
+    return this.deps.clock?.now() ?? Date.now();
+  }
+}
+
+/** A line's id when it is a whole number of at least 1, else null. */
+function idOf(payload: unknown): number | null {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const id = (payload as { id?: unknown }).id;
+  return typeof id === 'number' && Number.isSafeInteger(id) && id >= 1 ? id : null;
+}
+
+/** The text's length in UTF-8 bytes, for the log, when it is a string. */
+function textBytes(payload: unknown): number | null {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const text = (payload as { text?: unknown }).text;
+  return typeof text === 'string' ? Buffer.byteLength(text, 'utf8') : null;
+}
+
+function describe(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}

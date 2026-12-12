@@ -138,6 +138,12 @@ export interface LiveDeps {
   log: LiveLog;
   /** False forces the fallback (`CODEV_CONVERSATION_LIVE_EXTRACTION=off`). */
   extraction: boolean;
+  /**
+   * Spec 2141 R7.5: the record shows the agent's turn interrupted at `at` (record time) in `terminalId`.
+   * Tower's interrupt watch confirms it on the screen before the served state leaves `working`: with a
+   * line queued, Claude Code records the interrupt and runs that line at once. Never throws.
+   */
+  interrupted?: (terminalId: string, at: number) => void;
   readMs?: number;
   notRecordedMs?: number;
   fallbackGraceMs?: number;
@@ -549,7 +555,11 @@ class AgentTracker {
       if (!Number.isFinite(at)) continue;
       if (entry.type === 'user') {
         const interrupted = entry.message.content.some(block => block.type === 'text' && INTERRUPT_MARKER.test(block.text));
-        if (interrupted && this.turn !== null && at >= this.turn.reportedAt) this.turnEnded(at);
+        if (interrupted && this.turn !== null && at >= this.turn.reportedAt) {
+          this.turnEnded(at);
+          // An Esc Tower never saw (`afx attach` writes to the shellper directly) ends the served turn too.
+          this.deps.interrupted?.(this.terminalId, at);
+        }
         continue;
       }
       if (entry.type !== 'assistant' || entry.isSidechain === true) continue;

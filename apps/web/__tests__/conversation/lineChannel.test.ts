@@ -1,0 +1,542 @@
+/**
+ * Spec 2141, plan phases 4 and 6: the page's line channel on a terminal's link (R8.7, R8.9; details 1–3;
+ * SC2.21 and SC2.23 at the channel, SC2.5's page half), and its keys (R7.2, R7.3, R8.11; detail 5).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LINE_MAX_BYTES } from '@cluesmith/codev-types';
+import { TerminalLink, type LinkConnection, type LinkFrame } from '../../src/components/terminalLink.js';
+import { HAND_BACK_WAIT_MS, HELLO_WAIT_MS, LINE_ANSWER_WAIT_MS, LineChannel } from '../../src/conversation/input/lineChannel.js';
+
+/** A terminal's connection as a link sees it: what was sent on it, and the reconnects asked for. */
+class FakeConnection {
+  readonly link = new TerminalLink();
+  readonly sent: LinkFrame[] = [];
+  readonly reconnects: Array<{ stale?: boolean } | undefined> = [];
+  /** What the terminal does when asked to reconnect, as the real one does at once (it reports `connecting`). */
+  onReconnect: (() => void) | null = null;
+  private state: LinkConnection;
+  private readonly release: () => void;
+
+  constructor(state: LinkConnection = 'open') {
+    this.state = state;
+    this.release = this.link.lend({
+      send: frame => {
+        if (this.state !== 'open') return false;
+        this.sent.push(frame);
+        return true;
+      },
+      reconnect: options => {
+        this.reconnects.push(options);
+        this.onReconnect?.();
+      },
+    }, state);
+  }
+
+  is(state: LinkConnection): void {
+    this.state = state;
+    this.link.report(state);
+  }
+
+  answer(type: string, payload: Record<string, unknown> = {}): void {
+    this.link.receive({ type, payload });
+  }
+
+  /** Tower answers the hello: this one takes lines. */
+  ready(): void {
+    this.answer('input-ready');
+    this.answer('pong');
+  }
+
+  /** The `line` frames sent, as `[id, text]`. */
+  lines(): Array<[unknown, unknown]> {
+    return this.sent.filter(frame => frame.type === 'line').map(frame => [frame.payload.id, frame.payload.text]);
+  }
+
+  types(): string[] {
+    return this.sent.map(frame => frame.type);
+  }
+
+  releaseIt(): void {
+    this.release();
+  }
+}
+
+let connection: FakeConnection;
+let channel: LineChannel;
+
+function progresses(): string[] {
+  return channel.snapshot().lines.map(line => line.progress);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-11T12:00:00Z'));
+});
+
+afterEach(() => {
+  channel?.dispose();
+  vi.useRealTimers();
+});
+
+describe('whether lines may be sent (R8.9)', () => {
+  it('on an open connection says line-hello, then ping, and is ready on input-ready', () => {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+    expect(connection.types()).toEqual(['line-hello', 'ping']);
+    expect(channel.snapshot().readiness).toBe('checking');
+    connection.ready();
+    expect(channel.snapshot().readiness).toBe('ready');
+  });
+
+  it('a pong with no input-ready before it is an older Tower: unsupported, and nothing is sent', () => {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+    connection.answer('pong');
+    expect(channel.snapshot().readiness).toBe('unsupported');
+    // A late input-ready changes nothing: the order decided it.
+    connection.answer('input-ready');
+    expect(channel.snapshot().readiness).toBe('unsupported');
+    expect(channel.send('hello')).toEqual({ sent: false, reason: 'unsupported' });
+    expect(connection.lines()).toEqual([]);
+    expect(connection.reconnects).toEqual([]);
+  });
+
+  it('neither answer within 5 s is not connected; a late input-ready still counts', () => {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+    vi.advanceTimersByTime(HELLO_WAIT_MS - 1);
+    expect(channel.snapshot().readiness).toBe('checking');
+    vi.advanceTimersByTime(1);
+    expect(channel.snapshot().readiness).toBe('not-connected');
+    connection.answer('input-ready');
+    expect(channel.snapshot().readiness).toBe('ready');
+  });
+
+  it('while connecting it is checking, and with no connection not connected; it asks only once open', () => {
+    connection = new FakeConnection('connecting');
+    channel = new LineChannel(connection.link);
+    expect(channel.snapshot().readiness).toBe('checking');
+    expect(connection.sent).toEqual([]);
+    connection.is('waiting');
+    expect(channel.snapshot().readiness).toBe('not-connected');
+    connection.is('down');
+    expect(channel.snapshot().readiness).toBe('not-connected');
+    connection.is('open');
+    expect(connection.types()).toEqual(['line-hello', 'ping']);
+    expect(channel.snapshot().readiness).toBe('checking');
+  });
+
+  it('a link no terminal lends is not connected', () => {
+    channel = new LineChannel(new TerminalLink());
+    expect(channel.snapshot().readiness).toBe('not-connected');
+  });
+
+  it('asks again on every connection that opens', () => {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+    connection.ready();
+    connection.is('waiting');
+    connection.is('connecting');
+    connection.is('open');
+    expect(connection.types()).toEqual(['line-hello', 'ping', 'line-hello', 'ping']);
+    expect(channel.snapshot().readiness).toBe('checking');
+    connection.ready();
+    expect(channel.snapshot().readiness).toBe('ready');
+  });
+});
+
+describe('sending (R8.7, detail 3)', () => {
+  beforeEach(() => {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+    connection.ready();
+  });
+
+  it('sends one line frame with ids from 1, and the line is sending until its result', () => {
+    const sent = channel.send('fix the build');
+    expect(sent).toEqual({ sent: true, key: expect.any(Number) });
+    const key = (sent as { key: number }).key;
+    expect(connection.lines()).toEqual([[1, 'fix the build']]);
+    expect(channel.snapshot().lines).toEqual([{ key, text: 'fix the build', removed: 0, progress: 'sending', writtenAt: null }]);
+    connection.answer('line-result', { id: 1, status: 'written' });
+    expect(channel.snapshot().lines[0]).toMatchObject({ progress: 'written', writtenAt: Date.now() });
+  });
+
+  it('one line in flight: the rest wait in order and go one at a time as each is written', () => {
+    channel.send('one');
+    channel.send('two');
+    channel.send('three');
+    expect(progresses()).toEqual(['sending', 'waiting', 'waiting']);
+    expect(connection.lines()).toEqual([[1, 'one']]);
+    connection.answer('line-result', { id: 1, status: 'written' });
+    expect(progresses()).toEqual(['written', 'sending', 'waiting']);
+    expect(connection.lines()).toEqual([[1, 'one'], [2, 'two']]);
+    connection.answer('line-result', { id: 2, status: 'written' });
+    connection.answer('line-result', { id: 3, status: 'written' });
+    expect(progresses()).toEqual(['written', 'written', 'written']);
+    expect(connection.lines()).toEqual([[1, 'one'], [2, 'two'], [3, 'three']]);
+  });
+
+  it('a line not written takes back the lines waiting behind it, so none goes ahead of it', () => {
+    channel.send('one');
+    channel.send('two');
+    connection.answer('line-result', { id: 1, status: 'composer-busy' });
+    expect(progresses()).toEqual(['composer-busy', 'not-sent']);
+    expect(connection.lines()).toEqual([[1, 'one']]);
+    // The next line goes on its own.
+    channel.send('three');
+    expect(connection.lines()).toEqual([[1, 'one'], [2, 'three']]);
+  });
+
+  it('every status Tower answers settles the line as that status', () => {
+    for (const status of ['busy', 'not-ready', 'not-writable', 'dropped', 'interrupted', 'rejected']) {
+      const result = channel.send(status);
+      if (!result.sent) throw new Error('not sent');
+      const id = connection.lines().length;
+      connection.answer('line-result', { id, status });
+      expect(channel.snapshot().lines.at(-1)).toMatchObject({ key: result.key, progress: status, writtenAt: null });
+    }
+  });
+
+  it('a result for another id, or with a status Tower never sends, is not this line\'s', () => {
+    channel.send('one');
+    connection.answer('line-result', { id: 2, status: 'written' });
+    connection.answer('line-result', { id: '1', status: 'written' });
+    connection.answer('line-result', { id: 1, status: 'maybe' });
+    expect(progresses()).toEqual(['sending']);
+  });
+
+  it('removes control characters as Tower does, and counts them on the line', () => {
+    channel.send('stop\u001b[A that\u0003\tnow\r\nplease');
+    expect(connection.lines()).toEqual([[1, 'stop[A that\tnow\nplease']]);
+    expect(channel.snapshot().lines[0]).toMatchObject({ removed: 2 });
+  });
+
+  it('sends nothing for an empty box, white space, or control characters alone', () => {
+    for (const text of ['', '   ', '\n\n', '\u001b\u0003 \r\n']) {
+      expect(channel.send(text)).toEqual({ sent: false, reason: 'empty' });
+    }
+    expect(connection.lines()).toEqual([]);
+    expect(channel.snapshot().lines).toEqual([]);
+  });
+
+  it('refuses a line over 64 KiB, and sends one of exactly that', () => {
+    expect(channel.send('a'.repeat(LINE_MAX_BYTES + 1))).toEqual({ sent: false, reason: 'too-long' });
+    expect(channel.send('é'.repeat(LINE_MAX_BYTES / 2) + 'a')).toEqual({ sent: false, reason: 'too-long' });
+    expect(channel.send('a'.repeat(LINE_MAX_BYTES))).toMatchObject({ sent: true });
+    expect(connection.lines()).toHaveLength(1);
+  });
+
+  it('while checking sends nothing and asks for no new connection', () => {
+    connection.is('waiting');
+    connection.is('connecting');
+    connection.is('open');
+    expect(channel.send('early')).toEqual({ sent: false, reason: 'checking' });
+    expect(connection.lines()).toEqual([]);
+    expect(connection.reconnects).toEqual([]);
+  });
+
+  it('dismisses only a settled line', () => {
+    const one = channel.send('one') as { key: number };
+    const two = channel.send('two') as { key: number };
+    channel.dismiss(one.key);
+    channel.dismiss(two.key);
+    expect(progresses()).toEqual(['sending', 'waiting']);
+    connection.answer('line-result', { id: 1, status: 'written' });
+    channel.dismiss(one.key);
+    expect(channel.snapshot().lines.map(line => line.key)).toEqual([two.key]);
+  });
+
+  it('keys lines apart across channels, so a view whose channel is replaced tells them apart', () => {
+    const first = channel.send('one') as { key: number };
+    const fresh = new FakeConnection();
+    const next = new LineChannel(fresh.link);
+    fresh.ready();
+    const second = next.send('two') as { key: number };
+    expect(second.key).not.toBe(first.key);
+    next.dispose();
+  });
+});
+
+describe('a connection lost (details 1 and 2; SC2.21, SC2.23)', () => {
+  beforeEach(() => {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+    connection.ready();
+  });
+
+  it('settles the line in flight as unknown and the waiting ones as not sent, and sends nothing on reconnecting', () => {
+    channel.send('one');
+    channel.send('two');
+    channel.send('three');
+    connection.is('waiting');
+    expect(progresses()).toEqual(['unknown', 'not-sent', 'not-sent']);
+    expect(channel.snapshot().readiness).toBe('not-connected');
+    connection.is('connecting');
+    connection.is('open');
+    connection.ready();
+    vi.advanceTimersByTime(60_000);
+    expect(connection.lines()).toEqual([[1, 'one']]);
+    expect(progresses()).toEqual(['unknown', 'not-sent', 'not-sent']);
+    // A late answer on the new connection is not the old line's.
+    connection.answer('line-result', { id: 1, status: 'written' });
+    expect(progresses()).toEqual(['unknown', 'not-sent', 'not-sent']);
+  });
+
+  it('ids count from 1 again on the next connection', () => {
+    channel.send('one');
+    connection.answer('line-result', { id: 1, status: 'written' });
+    connection.is('waiting');
+    connection.is('open');
+    connection.ready();
+    channel.send('two');
+    expect(connection.lines()).toEqual([[1, 'one'], [1, 'two']]);
+  });
+
+  it('says not connected for the press that asks for a fresh connection, though the terminal reports connecting at once', () => {
+    connection.is('down');
+    connection.onReconnect = () => connection.is('connecting');
+    expect(channel.send('keep me')).toEqual({ sent: false, reason: 'not-connected' });
+    expect(channel.snapshot().readiness).toBe('checking');
+  });
+
+  it('with the connection given up, Send asks for a fresh one and sends nothing; once ready, the next Send sends', () => {
+    connection.is('down');
+    expect(channel.send('keep me')).toEqual({ sent: false, reason: 'not-connected' });
+    expect(connection.reconnects).toEqual([undefined]);
+    expect(channel.snapshot().lines).toEqual([]);
+    connection.is('connecting');
+    connection.is('open');
+    connection.ready();
+    expect(connection.lines()).toEqual([]);
+    expect(channel.send('keep me')).toMatchObject({ sent: true });
+    expect(connection.lines()).toEqual([[1, 'keep me']]);
+  });
+
+  it('waiting to retry, Send asks for a fresh one now', () => {
+    connection.is('waiting');
+    channel.send('now');
+    expect(connection.reconnects).toEqual([undefined]);
+  });
+
+  it('wake asks for a fresh connection when there is none, and does nothing on a good one', () => {
+    channel.wake();
+    expect(connection.reconnects).toEqual([]);
+    connection.is('down');
+    channel.wake();
+    connection.is('waiting');
+    channel.wake();
+    connection.is('connecting');
+    channel.wake();
+    expect(connection.reconnects).toEqual([undefined, undefined]);
+  });
+
+  it('an open connection that never answered the hello is replaced as stale', () => {
+    connection.is('waiting');
+    connection.is('open');
+    vi.advanceTimersByTime(HELLO_WAIT_MS);
+    expect(channel.send('hello?')).toEqual({ sent: false, reason: 'not-connected' });
+    expect(connection.reconnects).toEqual([{ stale: true }]);
+  });
+
+  it('a line whose result never comes settles as unknown, takes back the waiting ones, and the connection is replaced', () => {
+    channel.send('one');
+    channel.send('two');
+    vi.advanceTimersByTime(LINE_ANSWER_WAIT_MS - 1);
+    expect(progresses()).toEqual(['sending', 'waiting']);
+    vi.advanceTimersByTime(1);
+    expect(progresses()).toEqual(['unknown', 'not-sent']);
+    expect(channel.snapshot().readiness).toBe('not-connected');
+    // Its answer, late, changes nothing.
+    connection.answer('line-result', { id: 1, status: 'written' });
+    expect(progresses()).toEqual(['unknown', 'not-sent']);
+    channel.wake();
+    expect(connection.reconnects).toEqual([{ stale: true }]);
+    expect(connection.lines()).toEqual([[1, 'one']]);
+  });
+
+  it('a terminal that takes its connection back settles the line in flight', () => {
+    channel.send('one');
+    connection.releaseIt();
+    expect(progresses()).toEqual(['unknown']);
+    expect(channel.snapshot().readiness).toBe('not-connected');
+  });
+});
+
+describe('the store', () => {
+  it('keeps its snapshot while nothing changes, and tells its listeners when something does', () => {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+    const listener = vi.fn();
+    channel.subscribe(listener);
+    const first = channel.snapshot();
+    connection.answer('key-result', { id: 1, status: 'written' });
+    connection.answer('seq', { seq: 4 });
+    expect(channel.snapshot()).toBe(first);
+    expect(listener).not.toHaveBeenCalled();
+    connection.ready();
+    expect(channel.snapshot()).not.toBe(first);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('a snapshot is not changed by what happens after it', () => {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+    connection.ready();
+    channel.send('one');
+    const before = channel.snapshot();
+    connection.answer('line-result', { id: 1, status: 'written' });
+    expect(before.lines[0]!.progress).toBe('sending');
+  });
+
+  it('disposed, it hears nothing and its timers are gone', () => {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+    channel.dispose();
+    connection.ready();
+    expect(channel.snapshot().readiness).toBe('checking');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('keys (plan phase 6: Stop, Press Enter, Clear it)', () => {
+  function ready(): void {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+    connection.ready();
+  }
+
+  /** The `key` frames sent, as `[id, key]`. */
+  const keys = (): Array<[unknown, unknown]> => connection.sent.filter(frame => frame.type === 'key').map(frame => [frame.payload.id, frame.payload.key]);
+
+  it('sends a key frame, ids from 1 on each connection, and resolves with Tower\'s answer and what refused it', async () => {
+    ready();
+    const enter = channel.press('enter');
+    const clear = channel.press('clear-composer');
+    expect(keys()).toEqual([[1, 'enter'], [2, 'clear-composer']]);
+    connection.answer('key-result', { id: 2, status: 'not-ready', refusal: 'box-empty' });
+    connection.answer('key-result', { id: 1, status: 'written' });
+    await expect(clear).resolves.toEqual({ status: 'not-ready', refusal: 'box-empty' });
+    await expect(enter).resolves.toEqual({ status: 'written' });
+  });
+
+  it('ignores an answer to no key, a status it does not know, and a refusal it does not know', async () => {
+    ready();
+    const stop = channel.press('escape');
+    connection.answer('key-result', { id: 9, status: 'written' });
+    connection.answer('key-result', { id: 1, status: 'exploded' });
+    connection.answer('key-result', { id: 1, status: 'not-ready', refusal: 'gremlins' });
+    await expect(stop).resolves.toEqual({ status: 'not-ready' });
+  });
+
+  it('not ready: nothing sent, the reason; on no connection it asks for a fresh one', async () => {
+    connection = new FakeConnection('open');
+    channel = new LineChannel(connection.link);
+    await expect(channel.press('escape')).resolves.toEqual({ status: 'not-sent', reason: 'checking' });
+    connection.is('down');
+    await expect(channel.press('escape')).resolves.toEqual({ status: 'not-sent', reason: 'not-connected' });
+    expect(connection.reconnects).toHaveLength(1);
+    expect(keys()).toEqual([]);
+  });
+
+  it('a connection that refuses the frame: not sent, and not connected', async () => {
+    ready();
+    connection.is('down');
+    connection.is('open');
+    connection.ready();
+    // The terminal reports open, but its socket takes nothing.
+    (connection as unknown as { state: string }).state = 'closed';
+    await expect(channel.press('escape')).resolves.toEqual({ status: 'not-sent', reason: 'not-connected' });
+    expect(channel.snapshot().readiness).toBe('not-connected');
+  });
+
+  it('a Stop handed back: the second answer names the page\'s last line written on this connection (R7.3)', async () => {
+    ready();
+    expect(channel.send('please stop me').sent).toBe(true);
+    connection.answer('line-result', { id: 1, status: 'written' });
+    const key = channel.snapshot().lines[0].key;
+    const onHandBack = vi.fn();
+    const stop = channel.press('escape', onHandBack);
+    connection.answer('key-result', { id: 1, status: 'written' });
+    await expect(stop).resolves.toEqual({ status: 'written' });
+    expect(onHandBack).not.toHaveBeenCalled();
+    connection.answer('key-result', { id: 1, status: 'written', composerBusy: true, handedBack: true });
+    expect(onHandBack).toHaveBeenCalledWith({ line: { key, text: 'please stop me' } });
+    // Once only.
+    connection.answer('key-result', { id: 1, status: 'written', composerBusy: true, handedBack: true });
+    expect(onHandBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('a Stop whose box holds someone else\'s text: the hand-back names no line', async () => {
+    ready();
+    const onHandBack = vi.fn();
+    void channel.press('escape', onHandBack);
+    connection.answer('key-result', { id: 1, status: 'written' });
+    await Promise.resolve();
+    connection.answer('key-result', { id: 1, status: 'written', composerBusy: true, handedBack: false });
+    expect(onHandBack).toHaveBeenCalledWith({ line: null });
+  });
+
+  it('the last line is this connection\'s: after a reconnect, a hand-back names none', async () => {
+    ready();
+    channel.send('before the drop');
+    connection.answer('line-result', { id: 1, status: 'written' });
+    connection.is('down');
+    connection.is('open');
+    connection.ready();
+    const onHandBack = vi.fn();
+    void channel.press('escape', onHandBack);
+    connection.answer('key-result', { id: 1, status: 'written' });
+    await Promise.resolve();
+    connection.answer('key-result', { id: 1, status: 'written', composerBusy: true, handedBack: true });
+    expect(onHandBack).toHaveBeenCalledWith({ line: null });
+  });
+
+  it('no hand-back after the wait, or after a refused Stop', async () => {
+    ready();
+    const onHandBack = vi.fn();
+    void channel.press('escape', onHandBack);
+    connection.answer('key-result', { id: 1, status: 'written' });
+    await Promise.resolve();
+    vi.advanceTimersByTime(HAND_BACK_WAIT_MS);
+    connection.answer('key-result', { id: 1, status: 'written', composerBusy: true, handedBack: false });
+    const refused = channel.press('escape', onHandBack);
+    connection.answer('key-result', { id: 2, status: 'not-ready', refusal: 'not-working' });
+    await expect(refused).resolves.toEqual({ status: 'not-ready', refusal: 'not-working' });
+    connection.answer('key-result', { id: 2, status: 'written', composerBusy: true, handedBack: false });
+    expect(onHandBack).not.toHaveBeenCalled();
+  });
+
+  it('the connection lost before the answer: unknown (it may have been pressed); after it, no hand-back', async () => {
+    ready();
+    const onHandBack = vi.fn();
+    const stop = channel.press('escape', onHandBack);
+    connection.is('down');
+    await expect(stop).resolves.toEqual({ status: 'unknown' });
+    connection.is('open');
+    connection.ready();
+    void channel.press('escape', onHandBack);
+    connection.answer('key-result', { id: 1, status: 'written' });
+    await Promise.resolve();
+    connection.is('down');
+    connection.answer('key-result', { id: 1, status: 'written', composerBusy: true, handedBack: false });
+    expect(onHandBack).not.toHaveBeenCalled();
+  });
+
+  it('an answer that never comes: unknown, and the connection replaced as stale, as for a line', async () => {
+    ready();
+    const enter = channel.press('enter');
+    vi.advanceTimersByTime(LINE_ANSWER_WAIT_MS);
+    await expect(enter).resolves.toEqual({ status: 'unknown' });
+    expect(channel.snapshot().readiness).toBe('not-connected');
+    channel.wake();
+    expect(connection.reconnects).toEqual([{ stale: true }]);
+  });
+
+  it('disposed: a key still awaiting its answer resolves unknown', async () => {
+    ready();
+    const stop = channel.press('escape');
+    channel.dispose();
+    await expect(stop).resolves.toEqual({ status: 'unknown' });
+  });
+});

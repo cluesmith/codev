@@ -10,6 +10,8 @@ import {
   rememberFlipped,
   type AgentState,
   type ConversationDriver,
+  type InputDriver,
+  type LineScript,
   type LiveCapture,
   type PaneDriver,
   type PaneTab,
@@ -18,6 +20,7 @@ import {
   type TerminalTraffic,
   type Viewport,
 } from './driver.js';
+import { breakStorage, coverBottom, deviceStorage, hideAndShow, putDeviceStorage } from './device.js';
 
 const ORIGIN = 'http://localhost:5197';
 const BASE = '/playwright/fixture/';
@@ -206,8 +209,6 @@ export class FixturePaneDriver implements PaneDriver {
   private tabs: OpenedTab[] = [];
   private place: Place = { tower: 'one', workspace: 'w1' };
   private seen: string[] = [];
-  /** This device's own prefix for its agents' terminal ids. */
-  private readonly own = unique();
 
   private constructor(
     private readonly context: BrowserContext,
@@ -215,6 +216,8 @@ export class FixturePaneDriver implements PaneDriver {
     readonly viewport: Viewport,
     private readonly tower: string,
     private readonly browser: Browser,
+    /** This device's own prefix for its agents' terminal ids. */
+    private readonly own: string = unique(),
   ) {
     page.on('request', request => {
       const url = new URL(request.url());
@@ -240,7 +243,7 @@ export class FixturePaneDriver implements PaneDriver {
   }
 
   async openPage(tabs: readonly PaneTab[], place?: Place): Promise<void> {
-    this.tabs = tabs.map(tab => ({ ...tab, terminalId: `p${this.own}-${tab.id}` }));
+    this.tabs = tabs.map(tab => ({ ...tab, terminalId: this.terminalIdOf(tab.id) }));
     for (const tab of this.tabs) {
       if (tab.harness === 'claude') await stub(this.page, 'PUT', `__stub/conversation/${tab.terminalId}`, { entries: tab.entries ?? [] });
     }
@@ -303,13 +306,19 @@ export class FixturePaneDriver implements PaneDriver {
   async terminalTraffic(id: string): Promise<TerminalTraffic> {
     const path = this.socketPath(id);
     return await this.page.evaluate(where => {
-      type Record = { resizes: Array<{ cols: number; rows: number }>; frames: string[]; connections: number };
+      type Record = {
+        resizes: Array<{ cols: number; rows: number }>;
+        frames: string[];
+        connections: number;
+        controls: Array<{ type: string }>;
+      };
       const record = (window as unknown as { __ptys: { [path: string]: Record | undefined } }).__ptys[where];
       return {
         resizes: record?.resizes.length ?? 0,
         size: record?.resizes.at(-1) ?? null,
         frames: [...(record?.frames ?? [])],
         connections: record?.connections ?? 0,
+        controls: (record?.controls ?? []).map(control => control.type),
       };
     }, path);
   }
@@ -320,6 +329,14 @@ export class FixturePaneDriver implements PaneDriver {
     }, `[data-tab-id="${id}"]`);
     if (screen === null) throw new Error(`no terminal drawn in tab ${id}`);
     return screen;
+  }
+
+  /** The same tabs in a second window of this device (its storage shared), on the same place. */
+  async anotherWindow(): Promise<FixturePaneDriver> {
+    const other = new FixturePaneDriver(this.context, await this.context.newPage(), this.viewport, this.tower, this.browser, this.own);
+    other.tabs = this.tabs;
+    await other.visit(this.place);
+    return other;
   }
 
   async anotherDevice(tabs: readonly PaneTab[], place: Place): Promise<PaneDriver> {
@@ -339,7 +356,16 @@ export class FixturePaneDriver implements PaneDriver {
   }
 
   private socketPath(id: string): string {
-    return `/ws/terminal/${encodeURIComponent(this.terminalOf(id))}`;
+    return this.socketPathOf(id);
+  }
+
+  /** A tab's terminal id: fixed by its id on this device, before the page opens. */
+  terminalIdOf(id: string): string {
+    return `p${this.own}-${id}`;
+  }
+
+  socketPathOf(id: string): string {
+    return `/ws/terminal/${encodeURIComponent(this.terminalIdOf(id))}`;
   }
 
   /** Until every tab's terminal has connected (its prompt drawn), however many are on the page. */
@@ -349,5 +375,170 @@ export class FixturePaneDriver implements PaneDriver {
       const ptys = (window as unknown as { __ptys?: Record<string, { delivered: unknown[] }> }).__ptys ?? {};
       return wanted.every(path => (ptys[path]?.delivered.length ?? 0) > 0);
     }, paths);
+  }
+}
+
+/** The view's tab, and beside it a tab left on its terminal and a codex tab (`InputDriver`). */
+const INPUT_TABS = { view: 'architect', claude: 'builder-claude', codex: 'builder-codex' } as const;
+
+/** The box over the pane fixture: the real `AgentPane`, `Terminal` and view, over the fake socket. */
+export class FixtureInputDriver implements InputDriver {
+  private constructor(private readonly pane: FixturePaneDriver) {}
+
+  static async create(browser: Browser, viewport: Viewport): Promise<FixtureInputDriver> {
+    return new FixtureInputDriver(await FixturePaneDriver.create(browser, viewport));
+  }
+
+  /** Until the view is drawn and, unless its Tower is too old, its box can send. */
+  private async ready(takesLines = true): Promise<void> {
+    await this.view.waitFor();
+    if (takesLines) await this.page.locator('.cv-view[data-lines="ready"]').waitFor();
+  }
+
+  get page(): Page {
+    return this.pane.page;
+  }
+
+  get viewport(): Viewport {
+    return this.pane.viewport;
+  }
+
+  get view(): Locator {
+    return this.pane.tab(INPUT_TABS.view).locator('.cv-view');
+  }
+
+  get box(): Locator {
+    return this.view.getByRole('textbox', { name: 'Type to the agent' });
+  }
+
+  get sendButton(): Locator {
+    return this.view.getByRole('button', { name: 'Send', exact: true });
+  }
+
+  get stopButton(): Locator {
+    return this.view.getByRole('button', { name: /^Stop/ });
+  }
+
+  async open(entries: readonly ConversationEntry[], script?: LineScript): Promise<void> {
+    await this.pane.setSetting('on');
+    if (script !== undefined) {
+      await this.page.addInitScript(([path, lines]) => {
+        const held = window as unknown as { __ptyLines?: Record<string, unknown> };
+        held.__ptyLines = { ...(held.__ptyLines ?? {}), [path]: lines };
+      }, [this.socketPathFor(INPUT_TABS.view), script] as const);
+    }
+    await this.pane.openPage([
+      { id: INPUT_TABS.view, harness: 'claude', pane: 'left', entries, flipped: true },
+      { id: INPUT_TABS.claude, harness: 'claude', pane: 'left', entries: [] },
+      { id: INPUT_TABS.codex, harness: 'codex', pane: 'left' },
+    ]);
+    await this.ready(script?.takesLines !== false);
+  }
+
+  async reload(): Promise<void> {
+    await this.pane.reload();
+    await this.ready();
+  }
+
+  async anotherWindow(): Promise<InputDriver> {
+    const other = new FixtureInputDriver(await this.pane.anotherWindow());
+    await other.ready();
+    return other;
+  }
+
+  async deviceStorage(): Promise<{ [key: string]: string }> {
+    return await deviceStorage(this.page);
+  }
+
+  async putDeviceStorage(items: { [key: string]: string }): Promise<void> {
+    await putDeviceStorage(this.page, items);
+  }
+
+  async breakStorage(how: 'full' | 'refused'): Promise<void> {
+    await breakStorage(this.page, how);
+  }
+
+  otherTab(which: 'claude' | 'codex'): Locator {
+    return this.pane.tab(INPUT_TABS[which]);
+  }
+
+  async showTab(which: 'view' | 'claude' | 'codex'): Promise<void> {
+    await this.pane.showTab(INPUT_TABS[which]);
+  }
+
+  async script(script: LineScript): Promise<void> {
+    await this.page.evaluate(([path, lines]) => {
+      (window as unknown as { __ptyLines: Record<string, unknown> }).__ptyLines[path] = lines;
+    }, [this.socketPath(), script] as const);
+  }
+
+  async setState(state: AgentState): Promise<void> {
+    await stub(this.page, 'POST', `__stub/conversation/${this.terminalId()}/events`, { events: [{ type: 'state', ...state }] });
+  }
+
+  async append(entries: readonly ConversationEntry[]): Promise<void> {
+    await this.pane.append(INPUT_TABS.view, entries);
+  }
+
+  async sentLines(): Promise<string[]> {
+    return await this.page.evaluate(where => {
+      const record = (window as unknown as { __ptys: Record<string, { lines: Array<{ text: string }> } | undefined> }).__ptys[where];
+      return (record?.lines ?? []).map(line => line.text);
+    }, this.socketPath());
+  }
+
+  async sentKeys(): Promise<string[]> {
+    return await this.page.evaluate(where => {
+      const record = (window as unknown as { __ptys: Record<string, { keys: Array<{ key: string }> } | undefined> }).__ptys[where];
+      return (record?.keys ?? []).map(key => key.key);
+    }, this.socketPath());
+  }
+
+  async resultAges(): Promise<{ [id: number]: number }> {
+    return await this.page.evaluate(where => {
+      const record = (window as unknown as { __ptys: Record<string, { answeredAt: Record<number, number> } | undefined> }).__ptys[where];
+      const now = performance.now();
+      return Object.fromEntries(Object.entries(record?.answeredAt ?? {}).map(([id, at]) => [id, now - at]));
+    }, this.socketPath());
+  }
+
+  async traffic(): Promise<TerminalTraffic> {
+    return await this.pane.terminalTraffic(INPUT_TABS.view);
+  }
+
+  async dropConnection(ms: number): Promise<void> {
+    await this.page.evaluate(([where, wait]) => {
+      (window as unknown as { __ptyDrop: (path: string, ms: number) => void }).__ptyDrop(where, wait);
+    }, [this.socketPath(), ms] as const);
+  }
+
+  async giveUpConnection(): Promise<void> {
+    await this.page.evaluate(where => {
+      (window as unknown as { __ptyGone: (path: string, ms: number) => void }).__ptyGone(where, 0);
+    }, this.socketPath());
+  }
+
+  async hideAndShow(): Promise<void> {
+    await hideAndShow(this.page);
+  }
+
+  async coverBottom(px: number): Promise<void> {
+    await coverBottom(this.page, px);
+  }
+
+  async close(): Promise<void> {
+    await this.pane.close();
+  }
+
+  private terminalId(): string {
+    return this.pane.terminalIdOf(INPUT_TABS.view);
+  }
+
+  private socketPath(): string {
+    return this.socketPathFor(INPUT_TABS.view);
+  }
+
+  private socketPathFor(id: string): string {
+    return this.pane.socketPathOf(id);
   }
 }

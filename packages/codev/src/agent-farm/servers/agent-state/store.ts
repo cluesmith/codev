@@ -21,6 +21,11 @@
  * Background work (SC5): a turn end with `backgroundWork: true` holds the agent
  * `working`. A later same-session turn end that makes no background-work claim
  * (the field absent) does not release that hold; a new turn does.
+ *
+ * Interrupts (Spec 2141 R7.5, #2128): Claude Code reports nothing when a turn is
+ * interrupted, so the interrupt watch (`interrupt-watch.ts`) ends the turn here,
+ * from what Claude Code's screen shows (`interrupted`). That closes the turn: the
+ * same session's later reports of it change nothing until a new turn starts.
  */
 
 import { EventEmitter } from 'node:events';
@@ -70,6 +75,13 @@ export interface StoredAgentActivity {
    * to the conversation view, where it chooses the turn's teamwork word.
    */
   turnStartedAt: number | null;
+  /**
+   * Spec 2141 (R7.5): the interrupt's time (epoch ms) when Tower ended this session's turn on an
+   * interrupt (`interrupted`). Until a `turn-started` with a later hook time, the same session's
+   * `tool-activity`, `needs-input` and `turn-ended` reports change nothing: they are the interrupted
+   * turn's, however late they arrive. Null otherwise; any report the store takes clears it. Not served.
+   */
+  closedTurnAt: number | null;
 }
 
 /** The payload of `AGENT_STATE_CHANGED`. */
@@ -96,8 +108,9 @@ export interface AgentLifecycleNotice {
 
 /**
  * What `apply` did with a report: `changed` (accepted, a served field moved),
- * `unchanged` (accepted, nothing served moved), `stale` (ignored by ordering),
- * or `future` (rejected: hook time implausibly far ahead).
+ * `unchanged` (accepted, nothing served moved), `stale` (ignored by ordering, or
+ * as a report of a turn Tower closed on an interrupt), or `future` (rejected: hook
+ * time implausibly far ahead).
  */
 export type ApplyOutcome = 'changed' | 'unchanged' | 'stale' | 'future';
 
@@ -163,6 +176,33 @@ function turnStartFor(event: AgentLifecycleEvent, activity: AgentActivity, previ
   return previous.turnStartedAt;
 }
 
+/**
+ * True when `event` belongs to a turn Tower closed on an interrupt (`interrupted`): the same session's
+ * `tool-activity`, `needs-input` or `turn-ended`, or a `turn-started` no later than the interrupt.
+ * A later `turn-started` (a new prompt) and any `session-started` open it again.
+ */
+function reportsClosedTurn(event: AgentLifecycleEvent, previous: StoredAgentActivity | undefined): boolean {
+  if (previous === undefined || previous.closedTurnAt === null || previous.sessionId !== event.sessionId) return false;
+  if (event.event === 'session-started') return false;
+  return event.event !== 'turn-started' || event.at <= previous.closedTurnAt;
+}
+
+/**
+ * Whether `stored` is `sessionId` still in a turn begun no later than `at`: what an interrupt at `at`
+ * ends (Spec 2141 R7.5). In a turn is `working`, or `needs-input` (an ask is part of its turn: Esc on
+ * Claude Code's dialog declines it, which ends the turn with no hook either, Spec 1595's measurement).
+ * Not after a newer turn started (its prompt came after the interrupt), not once the turn ended, and not
+ * a background-work hold (that turn had already ended; the agent's own task still runs). A turn whose
+ * start Tower did not see counts.
+ */
+export function inTurnAtInterrupt(stored: StoredAgentActivity | undefined, sessionId: string, at: number): boolean {
+  return stored !== undefined
+    && stored.sessionId === sessionId
+    && (stored.activity === 'working' || stored.activity === 'needs-input')
+    && !stored.backgroundWork
+    && !(stored.turnStartedAt !== null && stored.turnStartedAt > at);
+}
+
 /** The record a report leaves held: its own, else the same session's, else none. */
 function recordFor(event: AgentLifecycleEvent, previous: StoredAgentActivity | undefined): string | null {
   if (event.record !== undefined) return event.record;
@@ -191,6 +231,7 @@ export class AgentStateStore extends EventEmitter {
     if (previous !== undefined) {
       if (event.at < previous.latestHookAt) return 'stale';
       if (event.sessionId !== previous.sessionId && event.at === previous.latestHookAt) return 'stale';
+      if (reportsClosedTurn(event, previous)) return 'stale';
     }
     if (previous !== undefined && repeatsBackgroundTurnEnd(event, previous)) {
       // The hold and its served time stay; only the ordering watermark moves, so a
@@ -213,6 +254,7 @@ export class AgentStateStore extends EventEmitter {
       backgroundWork: event.event === 'turn-ended' && event.backgroundWork === true,
       record: recordFor(event, previous),
       turnStartedAt: turnStartFor(event, activity, previous),
+      closedTurnAt: null,
     };
     if (activity === 'needs-input') {
       const detail = detailFor(event, previous);
@@ -230,6 +272,43 @@ export class AgentStateStore extends EventEmitter {
     const change: AgentStateChange = { workspacePath, agentId, timestampOnly: !transition };
     this.emit(AGENT_STATE_CHANGED, change);
     return this.applied(workspacePath, agentId, event, 'changed');
+  }
+
+  /**
+   * Spec 2141 R7.5 (#2128): `sessionId`'s turn was interrupted at `at` (the interrupt's time, epoch ms:
+   * when Tower wrote the key, or when Claude Code recorded the interrupt). Claude Code fires no hook for
+   * it, so only the interrupt watch, from a sign on Claude Code's screen, calls this.
+   *
+   * Idle, with a `turn-ended` notice, only while that session is still in a turn (`working`, or
+   * `needs-input` on an ask the interrupt declined) begun no later than `at` ({@link inTurnAtInterrupt}).
+   * Otherwise nothing changes.
+   *
+   * It closes the turn ({@link StoredAgentActivity.closedTurnAt}): until a `turn-started` with a hook
+   * time later than `at`, the same session's `tool-activity`, `needs-input` and `turn-ended` change
+   * nothing, so the interrupted turn's own stragglers cannot set the agent working again. A new session,
+   * or a new prompt, opens it again.
+   */
+  interrupted(workspacePath: string, agentId: string, sessionId: string, at: number): 'changed' | 'unchanged' {
+    const key = storeKey(workspacePath, agentId);
+    const previous = this.entries.get(key);
+    if (previous === undefined || !inTurnAtInterrupt(previous, sessionId, at)) return 'unchanged';
+    this.entries.set(key, {
+      sessionId,
+      activity: 'idle',
+      activitySince: at,
+      reportedAt: at,
+      // The ordering watermark never moves back.
+      latestHookAt: Math.max(previous.latestHookAt, at),
+      backgroundWork: false,
+      record: previous.record,
+      turnStartedAt: null,
+      closedTurnAt: at,
+    });
+    const change: AgentStateChange = { workspacePath, agentId, timestampOnly: false };
+    this.emit(AGENT_STATE_CHANGED, change);
+    const notice: AgentLifecycleNotice = { workspacePath, agentId, event: 'turn-ended', sessionId, outcome: 'changed' };
+    this.emit(AGENT_LIFECYCLE_EVENT, notice);
+    return 'changed';
   }
 
   private applied(

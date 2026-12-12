@@ -44,6 +44,14 @@ export interface Expected {
   endAt: number;
   states: Array<{ t: number; activity: 'working' | 'needs-input' | 'idle' }>;
   blocks: ExpectedBlock[];
+  /** Spec 2141's captures: when Esc was sent. */
+  escapeAt?: number;
+  /** Spec 2141's captures: a line typed and sent while the reply streamed. */
+  queuedLine?: string;
+  /** Spec 2141's `draft-while-working`: the text typed into the box and cleared. */
+  draft?: string;
+  /** Spec 2141's captures: what Claude Code's box held from `t` on, seen at a quiet moment after the key named. */
+  box?: Array<{ t: number; box: 'empty' | 'text'; after: string }>;
 }
 
 export interface Capture {
