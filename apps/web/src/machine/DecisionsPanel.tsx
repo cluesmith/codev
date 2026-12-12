@@ -134,7 +134,7 @@ function useSlots() {
   return { slots, refFor };
 }
 
-function WorkspaceRulingScope({ path, name, workspace, host, rows, expanded, slots, heldSlot, onDocument }: {
+function WorkspaceRulingScope({ path, name, workspace, host, rows, expanded, slots, heldSlot, onDocument, onHolds }: {
   path: string;
   name: string;
   /** Its entry in the latest read; null after it left the read (it stopped). */
@@ -145,9 +145,16 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, expanded, slo
   slots: ReadonlyMap<string, HTMLElement>;
   heldSlot: HTMLElement | undefined;
   onDocument: (doc: DecisionsDocument) => void;
+  /** #2244: whether this workspace holds a draft or question at the top of the list. */
+  onHolds: (path: string, holds: boolean) => void;
 }) {
   const inputs = rulingInputs(workspace);
   const store = useRulingState(inputs.doc, inputs.gone, host, onDocument);
+  const holds = store.ruling.held.length > 0;
+  useEffect(() => {
+    onHolds(path, holds);
+    return () => onHolds(path, false);
+  }, [path, holds, onHolds]);
   return (
     <DecisionsHostProvider host={host}>
       {heldSlot && (store.ruling.held.length > 0 || store.ruling.sentWithRuling.length > 0) && createPortal(
@@ -253,6 +260,16 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
   const [chosen, setChosen] = useState<string | null>(null);
   if (chosen !== null && list !== null && !menu.some((ws) => ws.path === chosen)) setChosen(null);
   const shown = useMemo(() => (list === null ? null : panelList(narrowDecisionsList(list, chosen))), [list, chosen]);
+
+  // #2244: the workspaces holding something at the top: while any does, the list never says nothing needs attention.
+  const [holding, setHolding] = useState<ReadonlySet<string>>(() => new Set());
+  const onHolds = useCallback((path: string, holds: boolean) => setHolding((prev) => {
+    if (prev.has(path) === holds) return prev;
+    const next = new Set(prev);
+    if (holds) next.add(path);
+    else next.delete(path);
+    return next;
+  }), []);
 
   // Every workspace seen while the page is open, so a store outlives its workspace's absence from a read.
   const [known, setKnown] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -364,7 +381,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
       {view === null && problem === null && showReadProblem && <p className="codev-machine-note">Reading what waits on you…</p>}
       {byName.map(([path]) => <div key={path} className="codev-machine-decisions__held" ref={refFor(`held:${path}`)} />)}
       {view && view.notes.map((note) => <NoteLine key={note.key} note={note} />)}
-      {view && view.rows.length === 0 && <p className="codev-machine-empty">Nothing needs your attention.</p>}
+      {view && view.rows.length === 0 && holding.size === 0 && <p className="codev-machine-empty">Nothing needs your attention.</p>}
       {shown && shown.groups.map((group) => (
         <div key={group.kind} className="codev-machine-decisions__group" data-kind={group.kind} role="group" aria-label={group.heading}>
           <h3 className="codev-machine-decisions__group-heading">
@@ -398,6 +415,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
           slots={slots}
           heldSlot={slots.get(`held:${path}`)}
           onDocument={onDocumentFor(path)}
+          onHolds={onHolds}
         />
       ))}
     </section>

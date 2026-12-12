@@ -61,7 +61,8 @@ function DecisionsBody({ doc, ruling, handlers }: { doc: DecisionsDocument; ruli
           );
         })
       ) : (
-        !doc.problems.includes('open-missing') && <div className="decisions-empty">Nothing needs your attention.</div>
+        // #2244: not while something the owner wrote is held at the top.
+        !doc.problems.includes('open-missing') && ruling.held.length === 0 && <div className="decisions-empty">Nothing needs your attention.</div>
       )}
       <details className="decisions-ruled">
         <summary>Closed</summary>
