@@ -1,0 +1,58 @@
+# bugfix-2244 thread
+
+## Investigate (2026-12-12)
+
+**What tripped it was the owner's own ruling, not the architect's edit.**
+
+- The held card's reason (`ruled`, "Text has been written under …") comes only from the page's
+  `reconcile` (`rulingState.ts`): a typed question is held when the item's `currentRuling` is not
+  empty. Tower's ask route never saw the second question: its log has question #1 recorded, its
+  answer, then the ruling 25 minutes later, and no refusal between them. So the page held the
+  question itself; it was never pressed to Tower.
+- The architect's edits (a new bullet, the recommendation, the word line) were two whole-file
+  rewrites a few seconds apart, about a minute after question #1. Neither put anything under the word
+  line: the item stayed open and askable, and the owner's ruling went through on it afterwards.
+- The ruling at the end was the owner's: the owner typed the second question in the Ask box (its
+  words read as the "say what to dig into" text of the word `more`), chose `more` and pressed Submit. The
+  ruling went through; the document it returned shows `more` under the word line; on that render
+  `reconcile` moved the unsent question to a held card reading "Text has been written under …
+  since you started this question", Discard only. The text "written under" was the owner's own word.
+- Reproduced in the scratchpad: a 59 KB file shaped like the real one, rewritten in a loop with the
+  same non-atomic `open(p, 'w').write(s)` while a reader ran Tower's `parseDecisions` on it. About
+  129,000 reads: the item was never read as ruled. 8% of the reads caught the file empty in between
+  (truncated, not yet written), which a poll turns into a `gone` hold ("no longer under ## Open"):
+  a real way an ordinary edit holds a question, with a different message, and also Discard only.
+- So the issue's prescribed test (start a question, change body, recommendation and word line, send:
+  it arrives) passes on main today: a question was never refused for a changed item. It goes in as a
+  guard. The test that fails first is the real path: type a question, rule the item.
+
+Plan (client only, `packages/workspace-views` and the Tower page's Attention list):
+1. A held question gets **Send** beside Discard while its item is open and someone can be asked now
+   (the condition is read against the current document, not the hold's reason).
+2. Submitting a ruling first sends the item's unsent question (typed in its box, or held) to the
+   item's architect, then the ruling, unchanged. A question that cannot go stays (in the box until
+   the ruling lands, then held, visible). Ruling drafts: no change.
+3. Server routes unchanged: the ruling's fingerprint check stays as it is.
+
+## Fix (2026-12-12)
+
+The architect confirmed the plan (client only) and added: Send is judged against the item as it stands
+now, not the reason recorded; a question sent with a ruling arrives first and the page says in few
+words that both went; a question that fails stays held and visible while the ruling still goes.
+
+- `rulingState.ts`: a held question keeps its request id and its last refusal; `heldSend` offers Send
+  while `questionTarget` finds the item askable in the latest document (a `gone` hold from an empty
+  mid-write read becomes sendable once the item reads as open again). `onSubmit` first sends the
+  item's held questions, then the one in its box, through the ask route, then the ruling, unchanged.
+  Tower's inbox delivers each architect's mail oldest first, so the question arrives before the
+  ruling's notice. A ruling that carried questions adds one line at the top ("main-1: your question
+  went to main, then your word."), dropped once the item leaves `## Open`: on the Tower page's
+  Attention list the ruled row disappears at once, so the card cannot say it.
+- `HeldDrafts.tsx`: Send beside Discard while sendable (Sending… while in flight), the refusal when a
+  send did not go, and the sent lines. Both pages that render it pass the new props.
+- Tests: 8 new page-level tests fail on main and pass with the fix (the real path among them: type a
+  question, rule). Guards that pass either way: a question after the architect rewrote body,
+  recommendation and word line (page and route), a ruling on the old text still `item-changed`, a
+  held ruling draft keeps Discard alone.
+- Pre-existing, unrelated: `apps/web/__tests__/machine/MachineView.test.tsx` "mounts the view once,
+  into its three panels…" fails here on main as well (no Workspaces treegrid within 1 s).
