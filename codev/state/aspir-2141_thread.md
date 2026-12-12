@@ -634,3 +634,20 @@ stopped partway, at 280 s, and was not repeated without a new word.
   `/agents` as a menu. 2.1.346 stays out of the versions file. Staying at the pr gate.
 - The architect: the real runs are closed. `/agents` stays on the menu list (older versions open a menu for
   it; refusing a bare `/agents` writes nothing), so no follow-up. Staying at the pr gate.
+
+### Verify: the PR's head running (2026-12-12, 22:59-23:10Z)
+
+- The human approved the pr gate (relayed by the architect, head 5c04cc8); porch approve, then verify.
+- No `afx dev` command is configured for this repo, and installing the head would replace the codev the
+  Mac's main Tower runs, so the head ran from its own build: `pnpm build` of b8957dfc1 (5c04cc8 plus
+  porch's two status.yaml commits), its Tower on scratch ports with its own run folders, never 4100.
+- `pnpm claude-contract-check --port 14339 --evidence --stand-in`: PASS, 47 items, to the end. The page in
+  Chromium: a line typed and sent, a line queued mid-turn shown Queued then as the prompt (SC2.7), Stop
+  after output with the interrupt row (959 ms), Stop before output with the hand-back notice, a line onto
+  it refused composer-busy, Clear it, Press Enter taken again; the menus, `/config` last, each closed.
+  (SC2.7 read "Sent" only at 9,008 ms: the stand-in queues faster than the check's first look, so "Sent"
+  was caught only in the 2 ms before the prompt; real runs 4 and 5 showed Sent, Queued, prompt in order.)
+- Spec 2141's page tests through the head's real Tower (`spec-2141-input.test.ts`, TOWER_TEST_PORT=14104):
+  44 passed, 12 skipped (the stub-only cases, each named), among them the two Stops within the watch.
+- Real Claude Code was not run again: the architect closed the real runs after run 5.
+- Nothing left running; the run folder removed.
