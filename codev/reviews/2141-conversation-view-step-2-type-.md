@@ -274,8 +274,33 @@ Gemini lane ran.
 
 ### Implementation phases
 
-Porch ran no consultation for the plan phases in this configuration. The pull request's consultation
-follows `porch done` for the review phase.
+Porch ran no consultation for the plan phases in this configuration.
+
+### Review Phase (Round 1, the pull request)
+
+#### Codex: REQUEST_CHANGES
+- **Concern**: the stand-in pass and a full real Claude Code run have not been done →
+  **N/A** for this round: they come before the merge by the architect's ruling, and are listed under
+  Follow-up Items.
+- **Concern**: the iPhone keyboard test has not been done → **N/A** for this round: it is the owner's
+  test before the merge, arranged by the architect (Follow-up Items).
+- **Concern**: dashboard-e2e and Windows CI were still running → **Addressed**: their results are written
+  into the pull request's body.
+- No code defect named.
+
+#### Claude: APPROVE
+- **Concern**: merge preconditions outstanding (as Codex) → **N/A**, as above.
+- **Concern**: `session-submit.ts`'s header said Stop always gets through, but the view's Stop waits
+  `waitMs` and answers `busy` → **Addressed**: the header now says only `--interrupt` passes a
+  `'line'`; the view's keys are holders.
+- **Concern**: `AgentPane` kept the `TerminalLink` in a `useMemo`, which React may discard, and a new
+  link drops a line in flight → **Addressed**: kept in state, replaced during render when the
+  terminal's id changes.
+- **Concern**: a slash command with arguments (`/model haiku`) is typed with Claude Code's command menu
+  open, and no real run sent one through the page → **Addressed** in part: added to the stand-in pass
+  and the real run before the merge (Follow-up Items).
+- **Concern**: untrimmed trailing newlines, the `@`-word space past the typed limit, a redundant
+  `\u00a0` → **N/A**: the reviewer asked for no action; the write bound covers the extra byte.
 
 ## Lessons Learned
 
@@ -361,5 +386,7 @@ this branch's driver and is fixed above.
 - Issue #2230: answering permissions, questions and plans on their cards (SC2.10–SC2.13).
 - The owner's phone test: an iPhone's keyboard over the box, on a scratch Tower (the plan's "before the
   merge"; the architect arranges it).
+- In the stand-in pass and the real run: a slash command with arguments sent from the page (Claude Code's
+  command menu is open while it is typed; R10.2 guards only bare menu commands).
 - The stand-in's placeholder limit (800 characters) is lower than real Claude Code's, which is not
   measured. Measure it in the stand-in pass's real run if the run shows it.

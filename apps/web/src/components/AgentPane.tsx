@@ -109,7 +109,15 @@ export function AgentPane({
   const control = claude && setting.status !== 'loading';
   const offered = claude && setting.value === 'on' && handedBack === null;
   // One link per terminal: a new terminal (a session that came back under a new id) gets a new one.
-  const link = useMemo(() => new TerminalLink(), [terminalId]);
+  // Kept in state, not a memo: the line channel is keyed on this object, so a new one would drop a line
+  // in flight, and React may discard a memo whenever it likes. A new id replaces it during render.
+  const [linkFor, setLinkFor] = useState(() => ({ terminalId, link: new TerminalLink() }));
+  let link = linkFor.link;
+  if (linkFor.terminalId !== terminalId) {
+    const next = { terminalId, link: new TerminalLink() };
+    setLinkFor(next);
+    link = next.link;
+  }
   const conversation = offered && mode === 'conversation';
   // R2.6 as amended at review (2026-12-10): a terminal the view covers imposes no size, and nor does
   // one the view is about to cover, while the setting is first read; otherwise a page reading the

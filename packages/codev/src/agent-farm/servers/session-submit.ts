@@ -162,9 +162,11 @@
  *   - a delivery behind it declines, as behind any submission ({@link trySubmitToSession});
  *   - an operator behind a `'line'` holder waits under its own unchanged ceiling: a line is not
  *     counted in {@link pendingOperators}, so the ceiling may pass it as it may a delivery, and
- *     `--interrupt` and Stop always get through. With the hold bounded under the ceiling that
- *     happens only if the bound breaks, and the line's own {@link watchBypasses} then says so;
- *   - the view's keys hold as `'operator'`: counted, so another operator waits for them in full;
+ *     `--interrupt` always gets through. With the hold bounded under the ceiling that happens only
+ *     if the bound breaks, and the line's own {@link watchBypasses} then says so;
+ *   - the view's keys (Stop among them) hold as `'operator'`: counted, so another operator waits
+ *     for them in full. They are holders, not ceiling writers: behind a `'line'` they wait at most
+ *     `waitMs`, which the bounded hold fits under, and on expiry answer `busy` without passing it;
  *   - the holder itself never writes past anything: on expiry it runs nothing, and its link in the
  *     chain still waits for what it waited for, so nothing behind it is let past either.
  */

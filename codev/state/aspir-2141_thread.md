@@ -522,3 +522,18 @@ stopped partway, at 280 s, and was not repeated without a new word.
 - Review written; three lessons routed to lessons-learned.md (Testing). The unfinished start of the
   stand-in pass (`scratch-claude-tower.mts`'s stand-in option) is set aside as a patch, out of this head,
   for after the PR.
+
+### PR #2242 up; review round 1 (2026-12-12)
+
+- PR #2242 opened from the drafted body; CI on 2215aaa74 (dashboard-e2e, Windows) still running then.
+- Consultation: Codex REQUEST_CHANGES with no code defect. Its three points are all merge preconditions:
+  the stand-in pass and the real run, the owner's iPhone test, and CI. Claude APPROVE with two small,
+  correct points, both fixed in place:
+  - `session-submit.ts`'s header said Stop always passes a `'line'`. The view's Stop is a holder that
+    waits `waitMs` and then answers `busy`; only `--interrupt` passes.
+  - `AgentPane`'s `TerminalLink` lived in a `useMemo`. It now lives in state keyed on the terminal's id,
+    because a discarded memo would rebuild the line channel and drop a line in flight.
+- Claude also noted that no real run sent a slash command with arguments through the page. That check is
+  added to the stand-in pass and the real run before the merge.
+- apps/web unit tests on the fix: 1739 passed, 1 skipped (Node 26 here needs
+  `NODE_OPTIONS=--no-experimental-webstorage`, as noted above).
