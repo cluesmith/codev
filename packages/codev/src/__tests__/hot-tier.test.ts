@@ -157,7 +157,7 @@ describe('#2238 — hot lessons name their source', () => {
 
   it('the real hot file and every placed starter carry the rule for when to open a source, above the lessons', () => {
     for (const dir of PLACEMENTS) {
-      const lines = read(`${dir}/lessons-critical.md`).split('\n');
+      const lines = read(`${dir}/lessons-critical.md`).split(/\r?\n/);
       const rule = lines.indexOf(SOURCE_RULE);
       expect(rule, `${dir}/lessons-critical.md: rule line`).toBeGreaterThan(-1);
       expect(rule, `${dir}/lessons-critical.md: rule above the lessons`).toBeLessThan(
