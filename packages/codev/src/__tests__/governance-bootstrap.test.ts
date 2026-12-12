@@ -23,6 +23,7 @@ import {
   validateHotFile,
   validateColdFile,
   guidanceCommentLines,
+  guidanceProseLines,
   isStarterMarker,
   nonCommentLineCount,
   HOT_CAP_ENTRIES,
@@ -190,7 +191,7 @@ describe('starter history', () => {
   // starter into "curated", silently making it ineligible.
   const PINNED: Record<string, string> = {
     'arch-critical.md': '71c356a1c8ddfc075cec72b8fe72199200c69ac84a8cdf03eeca5eb04264379f',
-    'lessons-critical.md': '124e8c529c430d73384d4cbab97fcd5f6feb466b03457564ea281b771c47d69c',
+    'lessons-critical.md': '4e6dc6272287a10901af380a97403f286ff4907e8441d9b47caef74df3033fa2',
     'arch.starter.md': 'f9e5708f2a2f6ae34eb3b3daa6cc938eaabfd019e8f1d8856f703699982829d1',
     'lessons-learned.starter.md': 'ad0825faef5a51250e2e0faf946510cbaeb08337fda5bd65122d9e25e31652be',
   };
@@ -205,6 +206,17 @@ describe('starter history', () => {
         `${starter} changed: append the previous text to EARLIER_STARTERS in lib/governance-bootstrap.ts, then update this hash`,
       ).toBe(pinned);
     }
+  });
+
+  it('records the lessons-critical starter shipped before #2238 byte for byte', () => {
+    // The hash pinned for lessons-critical.md until #2238 changed the starter.
+    const before2238 = '124e8c529c430d73384d4cbab97fcd5f6feb466b03457564ea281b771c47d69c';
+    const starters = knownStarterTexts(LESSONS_CRITICAL, templatesDir);
+    const earlier = starters.slice(1);
+    const hashes = earlier.map(text => crypto.createHash('sha256').update(text).digest('hex'));
+    expect(hashes).toContain(before2238);
+    const untouched = earlier[hashes.indexOf(before2238)];
+    expect(classifyGovernanceFile(untouched, starters)).toBe('placeholder');
   });
 });
 
@@ -552,6 +564,42 @@ describe('hot guidance comment', () => {
 
   it('is not checked without a starter (curated files keep their own wording)', () => {
     expect(validateHotFile(archCritical, arch, ARCH_CRITICAL).violations).toEqual([]);
+  });
+});
+
+describe('hot source rule (#2238)', () => {
+  const lessonsCritical = readRepo('codev/resources/lessons-critical.md');
+  const lessonsLearned = readRepo('codev/resources/lessons-learned.md');
+  const starter = knownStarterTexts(LESSONS_CRITICAL, templatesDir)[0];
+  const title = '# lessons-critical.md — Always-On Engineering Wisdom (HOT tier)';
+  const body = lessonsCritical.slice(lessonsCritical.indexOf('## Critical lessons'));
+  const comment = [...guidanceCommentLines(starter), '-->'];
+
+  function guidance(draft: string): string[] {
+    return validateHotFile(draft, lessonsLearned, LESSONS_CRITICAL, starter).violations
+      .filter(v => v.kind === 'missing-guidance')
+      .map(v => v.message);
+  }
+
+  it('takes the line between the lessons starter\'s comment and its first section', () => {
+    const prose = guidanceProseLines(starter);
+    expect(prose).toHaveLength(1);
+    expect(prose[0].startsWith('Each lesson names the project it came from.')).toBe(true);
+  });
+
+  it('takes nothing from a starter with no prose under its title', () => {
+    expect(guidanceProseLines(knownStarterTexts(ARCH_CRITICAL, templatesDir)[0])).toEqual([]);
+  });
+
+  it('passes a draft that kept the comment and the rule', () => {
+    const draft = [title, '', ...comment, '', ...guidanceProseLines(starter), '', body].join('\n');
+    expect(guidance(draft)).toEqual([]);
+  });
+
+  it('flags a draft that kept the comment but dropped the rule, naming it', () => {
+    const messages = guidance([title, '', ...comment, '', body].join('\n'));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('Each lesson names the project it came from.');
   });
 });
 

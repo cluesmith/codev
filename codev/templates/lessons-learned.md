@@ -2,7 +2,7 @@
 
 Engineering wisdom that applies *across multiple specs*, extracted from review documents during MAINTAIN runs.
 
-> **How to read this doc**: Skim by topic section. Each entry is 1–3 sentences and states a general principle. If you need the full story behind a lesson, follow the link to the originating review.
+> **How to read this doc**: Skim by topic section. Each entry is 1–3 sentences and states a general principle. Each lesson names the project it came from. Open that project's review (`codev/reviews/<id>-*.md`; for a `#<n>` tag, the issue and its PR) when a lesson lacks the detail to act on, conflicts with another lesson, came from something that went wrong, or the step it told you to take has just failed.
 
 ## What goes here, what does not
 
@@ -24,7 +24,17 @@ When you have a fact that's specific to one feature, it belongs in that feature'
 - **Spec-narrow recipes** that only matter inside the originating feature. Those belong in the spec's review document.
 - **Multi-paragraph entries**. If a lesson needs more than 1–3 sentences, it is either two lessons or it is documentation that belongs elsewhere.
 - **Duplicate adjacent entries**. Fold variations of the same lesson into one entry.
-- **Spec-numbered narrative** ("Lesson from #0468:…"). Link to the review if useful; state the lesson itself as a general principle.
+- **Spec-numbered narrative** ("Lesson from #0468:…"). State the lesson itself as a general principle; the source goes in its tag.
+
+### Entry format
+
+Each new entry carries its source, when it applies, and whether it came from something that went wrong or right:
+
+```
+- [From 42] Validate input at the API boundary, not in each handler. Applies when a request reaches more than one handler; not when one handler owns its input. (went wrong)
+```
+
+`[From <id>]` names the project whose review holds the story; `[From #<n>]` an issue or PR with no review; `[From: unrecorded]` a lesson whose source cannot be found. Never guess a source. Entries written before this format keep their form.
 
 ### Sanity-check checklist
 
@@ -35,6 +45,7 @@ Before adding or keeping an entry, run through these:
 3. Is the topic section the right home? (If "Architecture (continued)" or spec-numbered, move it.)
 4. Is it a duplicate of an adjacent entry? (If yes, fold them.)
 5. Could the lesson be stated as a general principle, independent of the originating feature?
+6. Does a new entry carry its source tag, when it applies, and whether it came from something that went wrong or right?
 
 If any answer is "no," either reshape the entry or move it to the originating spec's review.
 
