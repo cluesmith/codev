@@ -55,3 +55,10 @@ Claude made three non-blocking notes:
   which is true for SPIR, without saying every feature has all three. Raised with the architect.
 - `lessons-learned.md` has a near-twin of the "verify manually" framing: left. That file is our
   own lessons, not a reviewer prompt, and the issue doesn't name it.
+
+## Approved, merging (2026-12-12)
+
+The human approved the `pr` gate at 16:46 UTC on head `2816ec8` (decision main-247, relayed by
+the architect). That head is `caf9fcbc8`, which had all 11 CI checks green, plus porch's two
+`status.yaml` record commits; on those, push-kind skips the suites. Recorded with
+`porch approve`, then merging from porch's merge task.
