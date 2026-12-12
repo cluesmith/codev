@@ -126,6 +126,8 @@ export interface TerminalTraffic {
   size: { cols: number; rows: number } | null;
   frames: string[];
   connections: number;
+  /** The type of every control frame its connections sent, in order (Spec 2141). */
+  controls: string[];
 }
 
 /** The streams Tower holds for this device's pages: open now, and asked for in all. */
@@ -167,7 +169,7 @@ export interface PaneDriver {
   writeTerminal(id: string, text: string): Promise<void>;
   /**
    * What a tab's terminal has sent Tower: its resize frames and the size the last one set, its data
-   * frames (keys), and the connections it has opened.
+   * frames (keys), the connections it has opened, and its control frames' types.
    */
   terminalTraffic(id: string): Promise<TerminalTraffic>;
   /** The text on a tab's terminal screen. */
@@ -175,4 +177,92 @@ export interface PaneDriver {
   /** This Tower's dashboard in a second browser context: another device, here on `place`. */
   anotherDevice(tabs: readonly PaneTab[], place: Place): Promise<PaneDriver>;
   close(): Promise<void>;
+}
+
+/** How the terminal's Tower answers the box (Spec 2141): every field defaults to a Tower that takes lines. */
+export interface LineScript {
+  /** Answers `line-hello` with `input-ready`. False: an older Tower. */
+  takesLines?: boolean;
+  /** Each `line`'s status, in order; past the end, `written`. Null: never answered. */
+  lineResults?: Array<string | null>;
+  /** How long each `line-result` takes to arrive, in ms. */
+  resultDelayMs?: number;
+  /** Each `key`'s answer, in order; past the end, `written`. Null: never answered. */
+  keyResults?: Array<string | KeyScript | null>;
+}
+
+/**
+ * A key's answer (plan phase 6): its status, with what refused it for `not-ready`; and, for a Stop
+ * answered `written`, Claude Code's box coming to hold text `afterMs` later (R7.3), the page's line or not.
+ */
+export interface KeyScript {
+  status: string;
+  refusal?: string;
+  handBack?: { handedBack: boolean; afterMs?: number };
+}
+
+/**
+ * The box at the bottom of the conversation view (Spec 2141, plan phase 5): one Claude Code tab turned
+ * to its conversation, and beside it a Claude Code tab left on its terminal and a codex tab, all on the
+ * same Tower. Written once, run against the stub Tower's pane fixture here and against a real scratch
+ * Tower's dashboard in phase 9.
+ */
+export interface InputDriver {
+  readonly page: Page;
+  readonly viewport: Viewport;
+  /** Open the dashboard with the view's record holding `entries`; resolves once the box can send. */
+  open(entries: readonly ConversationEntry[], script?: LineScript): Promise<void>;
+  /** The conversation view, its box, and the box's Send and Stop. */
+  readonly view: Locator;
+  readonly box: Locator;
+  readonly sendButton: Locator;
+  readonly stopButton: Locator;
+  /** The tab left on its terminal (`claude`) and the codex tab. */
+  otherTab(which: 'claude' | 'codex'): Locator;
+  showTab(which: 'view' | 'claude' | 'codex'): Promise<void>;
+  /** How the view's Tower answers the lines sent from now on. */
+  script(script: LineScript): Promise<void>;
+  setState(state: AgentState): Promise<void>;
+  /** Entries written to the view's record. */
+  append(entries: readonly ConversationEntry[]): Promise<void>;
+  /** The lines the view's terminal connection carried, in order. */
+  sentLines(): Promise<string[]>;
+  /** The keys it carried (Stop, Press Enter, Clear it), in order. */
+  sentKeys(): Promise<string[]>;
+  /** How long ago (ms) the page received each line's result, by line id. */
+  resultAges(): Promise<{ [id: number]: number }>;
+  /** What the view's terminal has sent its Tower. */
+  traffic(): Promise<TerminalTraffic>;
+  /** The terminal's connection drops, and the network refuses it for `ms`. */
+  dropConnection(ms: number): Promise<void>;
+  /** Tower says the session is gone: the terminal gives up once its grace has passed. */
+  giveUpConnection(): Promise<void>;
+  /** The page is hidden, then shown again. */
+  hideAndShow(): Promise<void>;
+  /** The on-screen keyboard covers this much of the page's bottom (the visual viewport shrinks). */
+  coverBottom(px: number): Promise<void>;
+  /** Reload the page; the device's storage stays. Resolves once the box can send again. */
+  reload(): Promise<void>;
+  /** A second window of this device on the same tab; resolves once its box can send. */
+  anotherWindow(): Promise<InputDriver>;
+  /** Every key and value in this device's storage for the dashboard's origin. */
+  deviceStorage(): Promise<{ [key: string]: string }>;
+  /** Keys written into this device's storage by something else: another feature, another tab. */
+  putDeviceStorage(items: { [key: string]: string }): Promise<void>;
+  /**
+   * This device's storage stops keeping anything new: `full` (every unit the browser will take, taken
+   * by other keys) or `refused` (every access throws, as where the person blocked site data).
+   */
+  breakStorage(how: 'full' | 'refused'): Promise<void>;
+  close(): Promise<void>;
+}
+
+export type InputDriverFactory = (browser: Browser, viewport: Viewport) => Promise<InputDriver>;
+
+export interface InputScenario {
+  name: string;
+  viewports?: readonly Viewport[];
+  /** Only where the browser offers what it drives (Chromium's CDP for an IME). */
+  browsers?: readonly string[];
+  run(driver: InputDriver): Promise<void>;
 }

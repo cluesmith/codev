@@ -226,6 +226,9 @@ With no `consult.models.gemini`, `agy` runs its own default model, which you set
 Porch counts the reviewers that really ran: a phase whose gemini lane skipped reports
 `2 of 3 reviewers ran; gemini skipped: <reason>` with its verdicts, keeps it on the gate record
 (`reviewers` in `status.yaml`), and puts it in the `afx send architect` notice it hands the builder.
+It counts only reviews it dispatched: a verify step's lanes, or the `consult` commands a phase's
+prompt renders as `{{consult_commands}}`. RESEARCH's builder runs its critiques from its own
+commands into `codev/research/`, so the `research-complete` gate carries no count.
 
 ### `consult.pricing.codex`
 

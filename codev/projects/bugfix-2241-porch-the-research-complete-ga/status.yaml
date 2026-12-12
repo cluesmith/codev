@@ -1,0 +1,24 @@
+id: bugfix-2241
+title: porch-the-research-complete-ga
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-12T19:28:51.158Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2243
+    approved_at: '2026-12-12T22:57:07.083Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-12T19:01:34.380Z'
+updated_at: '2026-12-12T22:57:18.858Z'
+pr_history:
+  - phase: pr
+    pr_number: 2243
+    branch: builder/bugfix-2241
+    created_at: '2026-12-12T19:23:46.716Z'
+pr_ready_for_human: false

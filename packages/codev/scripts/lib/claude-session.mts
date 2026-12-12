@@ -8,6 +8,10 @@
  * with when it arrived). Keys are sent only by the caller, and only on a screen it identified first:
  * the predicates below (the empty composer, the folder-trust question for this run's own folder,
  * Claude Code's permission dialog) are the identifications.
+ *
+ * Spec 2141: the session also speaks the conversation view's own frames on the same socket
+ * (`line-hello`, `line`, `key`), for the contract check's input and interrupt items. Those are decided by
+ * Tower, from its settled reading of the screen, as for the page.
  */
 
 import { StringDecoder } from 'node:string_decoder';
@@ -32,6 +36,8 @@ export interface StateEvent { t: number; activity: string | null; since: number 
 export interface RecordedBlock { t: number; kind: 'text' | 'tool_use' | 'prompt'; text?: string; name?: string }
 /** A conversation stream event, as sent, with when it arrived. */
 export interface StreamEvent { t: number; event: Record<string, unknown> }
+/** Tower's answer to a `line` or a `key` (Spec 2141), with when it arrived. */
+export interface InputAnswer { t: number; id: number; status: string; refusal?: string; composerBusy?: boolean; handedBack?: boolean }
 
 export class Screen {
   readonly term: HeadlessTerminal;
@@ -76,6 +82,15 @@ export class ClaudeSession {
   readonly states: StateEvent[] = [];
   readonly blocks: RecordedBlock[] = [];
   readonly events: StreamEvent[] = [];
+  /** Tower's `line-result` and `key-result` answers on this socket (Spec 2141). */
+  readonly lineAnswers: InputAnswer[] = [];
+  readonly keyAnswers: InputAnswer[] = [];
+  /** When Tower answered `line-hello` with `input-ready`. */
+  inputReadyAt: number | null = null;
+  /** Every cursor show (`h`) and hide (`l`) Claude Code sent, in order, with the frame it came in. */
+  readonly cursor: Array<{ frame: number; shown: boolean }> = [];
+  private nextLineId = 1;
+  private nextKeyId = 1;
   readonly screen: Screen;
   version: string | undefined;
   /** Set when the conversation stream fails or reports something that stops the run; every wait checks it. */
@@ -124,10 +139,15 @@ export class ClaudeSession {
       this.ws.once('error', fail);
     });
     this.ws.on('message', (raw: Buffer) => {
+      if (raw[0] === 0) {
+        this.controlMessage(raw);
+        return;
+      }
       if (raw[0] !== 1) return;
       const data = this.decoder.write(raw.subarray(1));
       if (data.length === 0) return;
       this.lastData = Date.now();
+      for (const match of data.matchAll(/\x1b\[\?25([hl])/g)) this.cursor.push({ frame: this.frames.length, shown: match[1] === 'h' });
       this.frames.push({ t: Date.now(), d: data });
       if (this.held !== null) this.held.push(data);
       else this.feeding = this.screen.write(data);
@@ -140,6 +160,49 @@ export class ClaudeSession {
 
   private control(message: object): void {
     this.ws.send(Buffer.concat([Buffer.from([0]), Buffer.from(JSON.stringify(message))]));
+  }
+
+  /** A control frame from Tower: the line channel's answers are kept; the rest are not read here. */
+  private controlMessage(raw: Buffer): void {
+    let message: { type?: unknown; payload?: unknown };
+    try {
+      message = JSON.parse(raw.subarray(1).toString('utf8')) as { type?: unknown; payload?: unknown };
+    } catch {
+      return;
+    }
+    const t = Date.now();
+    if (message.type === 'input-ready') this.inputReadyAt ??= t;
+    if ((message.type === 'line-result' || message.type === 'key-result') && typeof message.payload === 'object' && message.payload !== null) {
+      (message.type === 'line-result' ? this.lineAnswers : this.keyAnswers).push({ t, ...(message.payload as Omit<InputAnswer, 't'>) });
+    }
+  }
+
+  /** `line-hello`, as the page says it on every connection: resolves with Tower's `input-ready`. */
+  async lineHello(): Promise<number> {
+    const at = Date.now();
+    this.control({ type: 'line-hello', payload: {} });
+    return await this.waitFor('input-ready', 5_000, () => (this.inputReadyAt === null ? false : this.inputReadyAt - at + 1)) - 1;
+  }
+
+  /** A line, as the page sends it: resolves with Tower's one answer. */
+  async line(text: string, ms = 20_000): Promise<InputAnswer> {
+    const id = this.nextLineId;
+    this.nextLineId += 1;
+    this.control({ type: 'line', payload: { id, text } });
+    return await this.waitFor(`line ${id}'s result`, ms, () => this.lineAnswers.find(answer => answer.id === id));
+  }
+
+  /** A key, as the page sends it (Stop, Press Enter, Clear it): resolves with Tower's first answer. */
+  async key(key: 'escape' | 'enter' | 'clear-composer', ms = 10_000): Promise<InputAnswer> {
+    const id = this.nextKeyId;
+    this.nextKeyId += 1;
+    this.control({ type: 'key', payload: { id, key } });
+    return await this.waitFor(`key ${id}'s result`, ms, () => this.keyAnswers.find(answer => answer.id === id));
+  }
+
+  /** Whether the last cursor control Claude Code sent showed the cursor: it shows it when a frame is whole. */
+  cursorShown(): boolean {
+    return this.cursor.at(-1)?.shown ?? true;
   }
 
   send(data: string): void {
@@ -240,6 +303,19 @@ export function composerEmpty(session: ClaudeSession): boolean {
   return classifyBuffer(term, cols, rows, CLAUDE_PROFILE).clean;
 }
 
+/**
+ * A dialog's footer (2.1.345: "↑/↓ to navigate · enter to select · esc to cancel", "Esc to cancel · Tab to
+ * amend", "enter to confirm · esc to exit"). A screen showing one is never mistaken for a composer holding
+ * text, whatever the classifier says of the rows a selection arrow (❯) marks.
+ */
+export const DIALOG_FOOTER = /esc to cancel|enter to select|enter to confirm|esc to exit/i;
+
+/** Claude Code's input box holds typed text, and no dialog is on the screen: the only screen to clear. */
+export function composerHoldsText(session: ClaudeSession): boolean {
+  const { term, cols, rows } = session.screen;
+  return classifyBuffer(term, cols, rows, CLAUDE_PROFILE).detail === 'user-text' && !DIALOG_FOOTER.test(joined(session.screen.view()));
+}
+
 export function working(rows: string[]): boolean {
   return /esc to interrupt/i.test(joined(rows.slice(-12)));
 }
@@ -298,6 +374,11 @@ export interface StartUpOptions {
   /** Called with the start screen once the empty composer is found. */
   onComposer?(rows: string[]): void;
   log(message: string): void;
+  /**
+   * The footer that marks the ready composer: "? for shortcuts" by default; under
+   * `--dangerously-skip-permissions` Claude Code shows "bypass permissions on" there instead.
+   */
+  ready?: RegExp;
 }
 
 /** Claude Code's start: the folder-trust question for this scratch folder, then the empty composer; nothing else. */
@@ -308,7 +389,7 @@ export async function startUp(session: ClaudeSession, tower: ScratchClaudeTower,
   while (Date.now() < end) {
     session.checkStream();
     const rows = await session.settled();
-    if (session.quietFor(1500) && idle(session, rows) && /for shortcuts|\? for/.test(joined(rows))) {
+    if (session.quietFor(1500) && idle(session, rows) && (options.ready ?? /for shortcuts|\? for/).test(joined(rows))) {
       options.log('the empty composer');
       options.onComposer?.(rows);
       return;

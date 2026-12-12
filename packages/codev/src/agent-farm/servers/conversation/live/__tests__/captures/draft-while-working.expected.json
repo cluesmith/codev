@@ -1,0 +1,84 @@
+{
+  "name": "draft-while-working",
+  "claudeCode": "2.1.345",
+  "model": "haiku",
+  "cols": 110,
+  "rows": 40,
+  "prompt": "Do not use any tools. Write about 700 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how sundials tell the time.",
+  "enterAt": 405,
+  "endAt": 16904,
+  "states": [
+    {
+      "t": 479,
+      "activity": "working"
+    },
+    {
+      "t": 8265,
+      "activity": "idle"
+    },
+    {
+      "t": 10871,
+      "activity": "working"
+    },
+    {
+      "t": 11820,
+      "activity": "idle"
+    }
+  ],
+  "blocks": [
+    {
+      "t": 526,
+      "kind": "prompt",
+      "text": "Do not use any tools. Write about 700 words of plain prose in paragraphs (no headings, no lists, no bold, no code) about how sundials tell the time."
+    },
+    {
+      "t": 8295,
+      "kind": "text",
+      "text": "A sundial tells the time by casting a shadow whose position shifts as the sun moves across the sky. The basic idea is simple: a fixed object, usually called the gnomon, blocks the sun's light, and the shadow it throws falls on a marked surface. As the sun rises, travels across the sky, and sets, the shadow sweeps around in a predictable arc, and the markings beneath it are read as hours. Early timekeepers across Egypt, Babylon, China, Greece, and Rome all relied on some version of this principle, long before mechanical clocks existed.\n\nThe most familiar form is the horizontal dial, a flat plate set level on a pedestal or wall with a gnomon rising from it. The gnomon must be angled so that it points toward the celestial pole, the fixed point in the sky around which the stars appear to turn. In the Northern Hemisphere that point is near Polaris, and the gnomon's angle above the horizontal should equal the local latitude. When the gnomon is aligned this way, its shadow moves at a steady rate across the dial face, so the hour lines can be spaced evenly for each hour of daylight. This is a key point: the gnomon's tilt is not decorative. A dial with the wrong angle will read incorrectly, sometimes by a large amount, no matter how carefully its lines are drawn.\n\nDials also need to face the right direction. A horizontal dial works everywhere, but vertical dials, mounted on walls, must face a particular compass direction. A south-facing vertical dial in the Northern Hemisphere receives direct sunlight for most of the day, while a north-facing one gets very little. The hour lines on a vertical dial are not evenly spaced, and they differ with the wall's orientation and latitude, which is why dial makers worked out their geometry with careful trigonometry or with graphical methods based on projection.\n\nReading the dial requires some adjustments that surprise many people. Sundials measure apparent solar time, which is the position of the actual sun in the sky. Clock time, by contrast, is mean solar time, an average that smooths out irregularities in the sun's apparent motion. Over the course of a year the two can differ by as much as about sixteen minutes, a difference called the equation of time. A sundial might therefore read several minutes ahead of or behind the clock on a given day. Longitude matters as well. Clock time is set by time zones, which are usually centered on meridians that fall at regular intervals, but a sundial reads local noon wherever it stands. A town at the western edge of its time zone will see noon by the sundial well after noon by the clock, and a town at the eastern edge will see it earlier. Summer time, the practice of moving clocks forward an hour, adds another shift that a sundial does not follow.\n\nSundials were also made in many other forms. Equatorial dials have their face parallel to the celestial equator, so that the gnomon's shadow moves in a constant, even manner throughout the year. Polar dials are oriented in the plane of the celestial pole, and some ancient dials used curved surfaces, such as hemispherical bowls with a single gnomon whose shadow was read against lines inscribed on the inside. Portable sundials, sometimes made of brass or ivory, folded into compact shapes and could be carried by travelers who needed a rough sense of the hour and the date. Some even included a plumb line and a compass so the user could orient them properly.\n\nThe limitations are obvious. A sundial works only when the sun shines, so it is useless on cloudy days and at night. Yet its strengths are equally clear. It requires no power, no moving parts, and very little maintenance, and it can last for centuries if its materials are durable. Many old gardens still contain sundials with inscriptions reminding viewers that time passes, and the sundial remains a graceful reminder that the rhythm of the day has always come from the sun."
+    },
+    {
+      "t": 10884,
+      "kind": "prompt",
+      "text": "When you are done, reply with only the word done."
+    },
+    {
+      "t": 11778,
+      "kind": "text",
+      "text": "done"
+    }
+  ],
+  "draft": "A draft line that is not sent yet",
+  "queuedLine": "When you are done, reply with only the word done.",
+  "box": [
+    {
+      "t": 1,
+      "box": "empty",
+      "after": "start"
+    },
+    {
+      "t": 104,
+      "box": "text",
+      "after": "typing the prompt"
+    },
+    {
+      "t": 2646,
+      "box": "text",
+      "after": "typing the draft"
+    },
+    {
+      "t": 8579,
+      "box": "empty",
+      "after": "Ctrl+U"
+    },
+    {
+      "t": 10683,
+      "box": "text",
+      "after": "typing a line"
+    },
+    {
+      "t": 12216,
+      "box": "empty",
+      "after": "Enter on the line"
+    }
+  ]
+}

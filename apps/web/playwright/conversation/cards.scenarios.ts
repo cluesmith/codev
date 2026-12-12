@@ -109,7 +109,9 @@ const queued: Scenario = {
 // --- SC1.18: accessibility ---
 
 /**
- * Every control in the view a keyboard can reach, marked; then Tab until each has had the focus. In
+ * Every control in the view a keyboard can reach, marked (a disabled one, such as the box's Send with
+ * nothing typed or Stop with the agent idle, has no action and takes no focus); then Tab until each has
+ * had the focus. In
  * WebKit on macOS, as in Safari by default, Tab moves between fields only and Option-Tab between every
  * control, so that is the key pressed there.
  */
@@ -120,7 +122,7 @@ async function expectKeyboardReachesEverything(page: Page): Promise<void> {
       const box = element.getBoundingClientRect();
       return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden';
     };
-    const controls = [...view.querySelectorAll('button, a[href], [tabindex="0"]')].filter(visible);
+    const controls = [...view.querySelectorAll('button:not(:disabled), a[href], [tabindex="0"]')].filter(visible);
     controls.forEach((element, index) => element.setAttribute('data-kb', String(index)));
     return controls.length;
   });

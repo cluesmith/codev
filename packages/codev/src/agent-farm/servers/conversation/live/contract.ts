@@ -68,6 +68,15 @@ export const OWN_LABELS: readonly RegExp[] = [
   /^(?:[⏺●]| ) (?:User )?[Aa]nswered Claude's questions:/,
 ];
 
+/**
+ * The row Claude Code draws under a turn interrupted after its output began (Spec 2141 R7.5; 2.1.345,
+ * the `stop-text` captures at 110 and 40 columns): `∷ Interrupted · What should Claude do instead?` at
+ * column 0, cut short at a narrow width. Spec 1595 saw the same words end a turn whose permission was
+ * denied. A glyph, a space, then "Interrupted · "; never the composer marker's row, so a prompt worded
+ * so is not one. The release contract check asserts it (phase 9).
+ */
+export const INTERRUPTED_ROW = /^(?![❯›>])\S Interrupted · /u;
+
 /** A tool result's (or a notice's) hanging row: never part of a reply. */
 export const RESULT_ROW = /^ {2}⎿/;
 

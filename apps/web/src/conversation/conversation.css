@@ -440,6 +440,169 @@
   color: var(--conversation-ask-text);
 }
 
+/* --- The box (Spec 2141, R8.1; D1: Send and Stop never move, appear or resize) --- */
+
+.cv-input {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.cv-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.cv-input-box {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  background: var(--conversation-agent-bg);
+  color: var(--text-primary);
+  /* 16 px: Safari zooms the page into a box with smaller text. */
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 22px;
+  resize: none;
+  overflow-y: auto;
+}
+
+.cv-input-box:focus-visible {
+  outline: 2px solid var(--conversation-link);
+  outline-offset: 1px;
+}
+
+/*
+ * Compact and fixed (D1; the architect's request after step 5): Send, an up arrow, and Stop, a square,
+ * so the box takes the rest of the row on a phone. Stopping is Stop's busy state, a hollow pulsing
+ * square, never words needing width (C3).
+ */
+.cv-input-send,
+.cv-input-stop {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+.cv-input-icon {
+  display: block;
+}
+
+.cv-input-stop .cv-input-icon rect {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.cv-input-row .cv-control:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.cv-input-row .cv-input-stop[data-stopping='true'] {
+  color: var(--text-primary);
+  cursor: progress;
+  opacity: 1;
+}
+
+.cv-input-stop[data-stopping='true'] .cv-input-icon rect {
+  fill: none;
+  animation: cv-stopping 1s ease-in-out infinite;
+}
+
+@keyframes cv-stopping {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-input-stop[data-stopping='true'] .cv-input-icon rect {
+    animation: none;
+  }
+}
+
+/* R8.11: under a line Claude Code has not taken. */
+.cv-press-enter {
+  margin-top: 4px;
+}
+
+/* On a phone the notice's buttons take a row of their own, together, rather than wrapping their words. */
+.cv-input-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.cv-input-notice-text {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+
+.cv-input-notice-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.cv-input-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* A note with its one action (R10.1's hint, R8.3's "not keeping"): the action at the line's end. */
+.cv-input-note-with-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cv-input-note-with-action > span {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+
+/* The menu's typing history section (R8.4): the sentence, then the two clear actions. */
+.cv-menu-typing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 8px;
+}
+
+.cv-menu-typing .cv-menu-note {
+  flex: 1 1 100%;
+  padding: 0;
+}
+
+/* A line the page sent, drawn as the person's prompt (D3): its small word. */
+.cv-sent-word {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 /* Read by a screen reader only: "Reply complete" (R14.1). */
 .cv-sr-only {
   position: absolute;
@@ -682,6 +845,12 @@
   .cv-control,
   .cv-show-all {
     min-height: 44px;
+  }
+
+  .cv-input-send,
+  .cv-input-stop {
+    width: 44px;
+    height: 44px;
   }
 
   .cv-open-terminal {

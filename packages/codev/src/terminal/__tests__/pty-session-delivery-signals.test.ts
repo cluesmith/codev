@@ -85,6 +85,29 @@ describe('PtySession delivery signals (Spec 1313 Phase 5)', () => {
     expect(writeSpy).toHaveBeenCalledTimes(2); // both chunks reached the PTY
   });
 
+  it("lineTyped (Spec 2141): a line from the conversation view counts as the owner's input and fires submit, writing nothing", () => {
+    const onLiveInput = vi.fn();
+    const session = new PtySession({
+      id: 'sess-line', command: '', args: [], cols: 80, rows: 24, cwd: '/tmp', env: {}, label: 'test', logDir: '/tmp',
+      diskLogEnabled: false, onLiveInput,
+    });
+    const client = makeFakeClient();
+    session.attachShellper(client, Buffer.alloc(0), 1);
+    const writeSpy = vi.fn(() => true);
+    client.write = writeSpy;
+    const submits: string[] = [];
+    terminalDeliverySignals.on('submit', (id: string) => submits.push(id));
+    const inputSeq = session.inputSeq;
+
+    session.startComposing();
+    session.lineTyped();
+    expect(submits).toEqual(['sess-line']);
+    expect(onLiveInput).toHaveBeenCalledTimes(1);
+    expect(session.composing).toBe(false);
+    expect(writeSpy).not.toHaveBeenCalled();
+    expect(session.inputSeq).toBe(inputSeq); // its bytes moved the input signal as they were written
+  });
+
   it("emits 'quiescence' with the session id once output has been idle for the window", () => {
     vi.useFakeTimers();
     const session = makeSession('sess-q');

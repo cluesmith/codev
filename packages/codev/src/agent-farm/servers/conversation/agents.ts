@@ -166,6 +166,21 @@ export class ConversationAgentDirectory<S extends SessionIdentity = SessionIdent
     return null;
   }
 
+  /**
+   * The agent behind `terminalId` in whichever workspace registers it, or null when none does as an
+   * agent's (a shell, a terminal no workspace holds): for the terminal's own connection, which may come
+   * by a route that names no workspace (Spec 2141, detail 6).
+   */
+  agentOfTerminal(terminalId: string): ConversationAgentInfo | null {
+    for (const workspace of this.deps.workspaces()) {
+      const entry = this.deps.entryOf(workspace);
+      if (entry === undefined || this.agentNamed(entry, terminalId) === null) continue;
+      const lookup = this.lookup(workspace, terminalId);
+      return lookup.found ? lookup.agent : null;
+    }
+    return null;
+  }
+
   /** Forget everything remembered (tests, and a terminal re-registered under the same id). */
   forget(): void {
     this.memo.clear();

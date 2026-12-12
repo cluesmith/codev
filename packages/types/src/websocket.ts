@@ -54,7 +54,25 @@ export function terminalWsProtocols(authKey: string | null | undefined): string[
  * so they cannot mark the replay's end. New clients key off `replay-complete`.
  */
 export interface ControlMessage {
-  type: 'resize' | 'ping' | 'pong' | 'pause' | 'resume' | 'error' | 'seq' | 'replay-complete' | 'take' | 'size' | 'redraw';
+  type:
+    | 'resize'
+    | 'ping'
+    | 'pong'
+    | 'pause'
+    | 'resume'
+    | 'error'
+    | 'seq'
+    | 'replay-complete'
+    | 'take'
+    | 'size'
+    | 'redraw'
+    // Spec 2141: typing from the conversation view (`conversation-input.ts`).
+    | 'line-hello'
+    | 'input-ready'
+    | 'line'
+    | 'line-result'
+    | 'key'
+    | 'key-result';
   payload: Record<string, unknown>;
 }
 

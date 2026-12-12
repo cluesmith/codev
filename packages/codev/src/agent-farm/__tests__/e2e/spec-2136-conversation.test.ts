@@ -13,7 +13,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Browser, type BrowserContext, type Locator } from '@playwright/test';
+import { expect, test, type Browser, type Locator } from '@playwright/test';
 import { assistant, everyKindSession, prompt, resetFixtures, text, toolUse } from '../../../../../../apps/web/__tests__/conversation/fixtures.js';
 import { DESKTOP, PHONE, type Place, type Scenario, type Viewport } from '../../../../../../apps/web/playwright/conversation/driver.js';
 import { expectConversation, expectTerminal, viewScenarios, type PaneScenario } from '../../../../../../apps/web/playwright/conversation/view.scenarios.js';
@@ -22,25 +22,18 @@ import { liveScenarios } from '../../../../../../apps/web/playwright/conversatio
 import { cardPaneScenarios, cardScenarios } from '../../../../../../apps/web/playwright/conversation/cards.scenarios.js';
 import { peersDirs } from './peers-isolation.js';
 import { CONVERSATION_RUN_ROOT } from './conversation-teardown.js';
-import { conversationTowers, towerKey, type ConversationTower } from './conversation-towers.js';
-import { CLIENT_CLOSED_REQUEST, startPrefixStandIn } from './prefix-stand-in.js';
+import { conversationTowers, type ConversationTower } from './conversation-towers.js';
+import { expectClean, mark, siteFor, type Mark } from './conversation-suite.js';
 import {
   STAND_IN_TOWERS,
   TowerDriver,
   TowerPaneDriver,
-  outsideIn,
-  violationsIn,
   type ConversationSite,
 } from './conversation-tower-driver.js';
 
 let MAIN: ConversationSite;
 let OFF: ConversationSite;
 let TOWERS: { main: ConversationTower; off: ConversationTower };
-
-async function siteFor(tower: ConversationTower): Promise<ConversationSite> {
-  const standIn = await startPrefixStandIn({ towerPort: tower.port, tower: STAND_IN_TOWERS.main, towers: [...STAND_IN_TOWERS.other] });
-  return { url: tower.url, key: towerKey(tower), home: tower.dirs.home, root: tower.workspaces, standIn };
-}
 
 test.beforeAll(async () => {
   const { dirs } = peersDirs(process.env, CONVERSATION_RUN_ROOT);
@@ -53,27 +46,6 @@ test.afterAll(async () => {
   await MAIN?.standIn.close();
   await OFF?.standIn.close();
 });
-
-/** Where the stand-in's records stood when a test began. */
-interface Mark {
-  requests: number;
-  refused: number;
-}
-
-function mark(site: ConversationSite): Mark {
-  return { requests: site.standIn.requests.length, refused: site.standIn.refused.length };
-}
-
-/** SC1.16's checks on what a test did through the stand-in, and in its pages. */
-async function expectClean(site: ConversationSite, from: Mark, contexts: readonly BrowserContext[]): Promise<void> {
-  expect(site.standIn.refused.slice(from.refused), 'paths the stand-in refused').toEqual([]);
-  const failed = site.standIn.requests.slice(from.requests).filter(request => request.status >= 400 && request.status !== CLIENT_CLOSED_REQUEST);
-  expect(failed, 'answers of 400 or more').toEqual([]);
-  for (const context of contexts) {
-    expect(outsideIn(context), 'requests outside the prefix').toEqual([]);
-    expect(await violationsIn(context), 'content-policy violations').toEqual([]);
-  }
-}
 
 /**
  * Scenarios the stub Tower runs and a real Tower cannot, by what a real session does instead. Each is
@@ -282,7 +254,9 @@ test.describe('the real-Tower criteria', () => {
   test('R2.6: a phone reading the conversation beside a desktop sizes nothing and both cards stream to the end; switched to Terminal it sizes it once; a second page opening in Terminal takes the size only when used', async ({ browser }) => {
     await runSingle(browser, MAIN, {
       name: 'a covered terminal sizes nothing',
-      async run(driver) {
+      async run(scenarioDriver) {
+        // `runSingle` hands every scenario a real Tower's driver; this test uses what only it has.
+        const driver = scenarioDriver as TowerDriver;
         resetFixtures();
         const desktop = driver.page;
         const paragraphs = Array.from({ length: 6 }, (_, index) =>
