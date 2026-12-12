@@ -28,7 +28,7 @@ import {
   type BootstrapDocsDeps,
 } from '../commands/bootstrap-docs.js';
 import type { InteractiveTaskLauncher } from '../agent-farm/utils/harness.js';
-import { guidanceCommentLines } from '../lib/governance-bootstrap.js';
+import { guidanceCommentLines, guidanceProseLines } from '../lib/governance-bootstrap.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const skeletonDir = path.join(repoRoot, 'codev-skeleton');
@@ -41,10 +41,11 @@ const STARTERS: Record<string, string> = {
   'lessons-learned.md': 'lessons-learned.starter.md',
 };
 
-/** A hot starter's guidance comment as a draft keeps it: the STARTER sentence deleted. */
+/** A hot starter's guidance as a draft keeps it: the STARTER sentence deleted, the prose kept. */
 function guidance(name: string): string[] {
   const starter = fs.readFileSync(path.join(templatesDir, STARTERS[name]), 'utf-8');
-  return [...guidanceCommentLines(starter), '-->', ''];
+  const prose = guidanceProseLines(starter);
+  return [...guidanceCommentLines(starter), '-->', '', ...prose, ...(prose.length > 0 ? [''] : [])];
 }
 
 const DRAFTS: Record<string, string> = {

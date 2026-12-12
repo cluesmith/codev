@@ -66,6 +66,12 @@ Use the `update-arch-docs` skill if available (`.claude/skills/update-arch-docs/
 
 What durable wisdom emerged, routed by tier: **HOT** `codev/resources/lessons-critical.md` for a behavior-changing cross-cutting rule (cap + displacement); **COLD** `codev/resources/lessons-learned.md` for a spec-narrow recipe/reference tip. Update the file(s) you routed to in this commit. If nothing qualifies: "No lessons captured — change was mechanical."
 
+For each new lesson, record:
+
+- the lesson, with its `[From {{project_id}}]` tag;
+- **Applies when / does not apply when**: one short line;
+- whether it came from something that went wrong or something that went right.
+
 ## Things to Look At During PR Review
 
 Tricky spots the PR reviewer should focus on. Honest — if a section was hard to get right, flag it.

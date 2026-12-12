@@ -46,9 +46,27 @@ export const GOVERNANCE_FILES: readonly GovernanceFile[] = [
  *
  * The cold starters gained their `<!-- STARTER: … -->` comment in 9fa9c2316; before that
  * (8ef441cc2, and the inline constants it replaced) they were the same lines without the
- * comment. The hot starters have had a single version since 1a8c63b27.
+ * comment. arch-critical.md has had a single version since 1a8c63b27. lessons-critical.md
+ * gained source tags on its seeded lessons and the line on when to open a lesson's source
+ * in #2238; the version below is the one 1a8c63b27 shipped.
  */
 const EARLIER_STARTERS: Record<string, string[]> = {
+  'lessons-critical.md': [
+    '# lessons-critical.md — Always-On Engineering Wisdom (HOT tier)\n\n' +
+      '<!-- HOT tier: capped lessons + a bounded map of lessons-learned.md. Always injected into\n' +
+      'every porch phase prompt and into CLAUDE.md/AGENTS.md. CAP: <=10 lessons, <=12 map topics,\n' +
+      '<=35 lines. To add a lesson, DEMOTE a weaker one into lessons-learned.md (displacement).\n' +
+      "MAINTAIN polices the cap and keeps the map in sync with lessons-learned.md's sections.\n" +
+      "STARTER: a few universal lessons are seeded; add your project's as you learn them. -->\n\n" +
+      '## Critical lessons (consult before deciding)\n' +
+      '- Check for existing work (PRs, git history) before building from scratch.\n' +
+      '- "It compiled" / "tests pass" is not "it works" — verify the real user path before calling it done.\n' +
+      '- When stuck (2 failed hypotheses or ~30 min), get an outside perspective instead of guessing.\n' +
+      "- <Add your project's hard-won, cross-cutting lessons; keep <=10, one line each.>\n\n" +
+      '## Map of lessons-learned.md (consult when…)\n' +
+      '- <Top-level section> — consult when <situation>.\n' +
+      "- <List your lessons-learned.md's top-level sections here; keep <=12, top-level only.>\n",
+  ],
   'arch.md': [
     '# Architecture\n\n' +
       'This document evolves as the project grows. Update it during the review phase of any work that introduces or changes architectural patterns.\n\n' +
@@ -445,10 +463,24 @@ export function guidanceCommentLines(starter: string): string[] {
 }
 
 /**
+ * The prose a hot starter carries between its guidance comment and its first `## ` section
+ * (lessons-critical.md's rule for when to open a lesson's source), which a bootstrapped
+ * draft must also keep.
+ */
+export function guidanceProseLines(starter: string): string[] {
+  const lines = toLines(starter).map(line => line.trim());
+  const commentEnd = lines.findIndex(line => line.includes('-->'));
+  const firstSection = lines.findIndex(line => line.startsWith('## '));
+  if (commentEnd === -1 || firstSection < commentEnd) return [];
+  return lines.slice(commentEnd + 1, firstSection).filter(line => line !== '');
+}
+
+/**
  * Check a drafted hot file: no starter text, both sections present and non-empty, the cap
  * (per section, comment lines excluded), and every map topic naming exactly one real cold
  * section. Given the file's starter, also check the draft kept the starter's guidance
- * comment (the cap and displacement rules for whoever edits the file next).
+ * comment (the cap and displacement rules for whoever edits the file next) and the prose
+ * under its title (when to open a lesson's source).
  */
 export function validateHotFile(
   content: string,
@@ -462,9 +494,10 @@ export function validateHotFile(
     // Where the closing `-->` lands (own line, or the end of the last kept line) is free.
     const unclosed = (line: string): string => line.trim().replace(/\s*-->$/, '');
     const kept = new Set(toLines(content).map(unclosed));
-    const dropped = guidanceCommentLines(starter).filter(line => !kept.has(unclosed(line)));
+    const guidance = [...guidanceCommentLines(starter), ...guidanceProseLines(starter)];
+    const dropped = guidance.filter(line => !kept.has(unclosed(line)));
     if (dropped.length > 0) {
-      violations.push({ kind: 'missing-guidance', message: `the starter's guidance comment was dropped or edited: ${dropped[0]}` });
+      violations.push({ kind: 'missing-guidance', message: `the starter's guidance was dropped or edited: ${dropped[0]}` });
     }
   }
 
