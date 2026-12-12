@@ -3,7 +3,7 @@
  * prompt audit.
  *
  * Each old passage must be gone from every agent-facing surface (both framework trees, the
- * root CLAUDE.md/AGENTS.md, the hot arch file) and its replacement present in every copy.
+ * root CLAUDE.md/AGENTS.md, codev/resources) and its replacement present in every copy.
  * History (specs, plans, reviews, state threads, the versioned template fixtures) is not
  * scanned: it records what was true when written.
  *
@@ -23,7 +23,7 @@ const ROOTS = [
   'codev/roles',
   'codev/consult-types',
   'codev/protocols',
-  'codev/resources/arch-critical.md',
+  'codev/resources',
   'CLAUDE.md',
   'AGENTS.md',
 ];
