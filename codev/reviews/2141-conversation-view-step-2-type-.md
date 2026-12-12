@@ -104,21 +104,34 @@ Claude Code 2.1.346, Haiku by the command line, a scratch Tower with its own run
   opened and its footer identified it; one Esc, sent by the same path as the Esc that interrupted text
   earlier in the run, drew nothing in 8 s and left the panel open. The check sent no further key. About 3
   cents (33 Haiku replies). No new folder-trust entry; two new session records.
-- On the Mac, all four runs: no limit, account, sign-in, update or credit screen; no folder-trust question (the
-  scratch path was already trusted from step 1). The model key was `fable` before and after;
+- **Run 5**, the last for this pull request, with `/config` last among the menus, stopped at 203 s on
+  `/config`: 46 pass, 0 fail, 2 info. Everything before the menus passed again, the page's SC2.8 and
+  SC2.9 included. The menus:
+  - `/resume`, `/permissions`, `/mcp` and `/hooks` each opened a menu, identified by its footer, and one Esc
+    closed it;
+  - `/agents` opened no menu: 2.1.346 prints "The /agents wizard has been removed." and gives the box back;
+  - `/config` opened and was identified, and one Esc drew nothing in 8 s, as in run 4. The check sent no
+    further key.
+  - About 3 cents (33 Haiku replies). No new folder-trust entry; two new session records.
+- On the Mac, all five runs: no limit, account, sign-in, update or credit screen; no folder-trust question
+  (the scratch path was already trusted from step 1). The model key was `fable` before and after;
   `~/.claude/settings.json` had the same checksum; no top-level key of `~/.claude.json` was added or
   removed. Its changed values are caches and counters, which the Mac's other sessions also changed in the
   25 minutes before. Runs 1 and 2 cost about 2 cents and 2.6 cents (26 and 27 Haiku replies).
-- 2.1.346 is **not** in the versions file: no run passed in full.
+- 2.1.346 is **not** in the versions file: no run passed in full (each of the last two stopped at `/config`).
 
-**What rests on stand-ins, in plain words.** No real Claude Code has yet been checked on:
+**Not verified on real Claude Code** (the architect ruled run 5 the last real run for this pull request):
 
-1. the six safe menu commands (`/config`, `/permissions`, `/mcp`, `/agents`, `/hooks`, `/resume`), each
-   identified and closed with Esc. Run 4 identified `/config` by its footer, but one Esc did not close it.
-   2.1.346's own code does not say why: the native build ships its logic as compiled bytecode, and only its
-   strings are readable. The check now opens `/config` last and still never sends a second key into a panel.
+1. **Esc closing `/config`.** Runs 4 and 5 both identified its panel by its footer ("esc to close"); one Esc,
+   by the same path as the Esc that interrupted text earlier in each run, drew nothing in 8 s and left the
+   panel open. Why is not known: 2.1.346's native build ships its logic as compiled bytecode, and only its
+   strings are readable. The check never sends a second key into a panel.
+2. **`/agents` as a menu.** On 2.1.346 it is not one. `CLAUDE_MENU_COMMANDS` errs safe: the page still
+   refuses a bare `/agents` and says "This opens a menu in the terminal.", which on 2.1.346 is untrue but
+   writes nothing. Whether to drop it from the list is a follow-up.
 
-Every other item of the check has run on real Claude Code and passed: run 4 ran them all.
+Every other item of the check has run on real Claude Code and passed (runs 4 and 5), and the other four
+menus opened and closed as the check expects.
 
 Nothing a person does through the page depends on that Esc. The page refuses a bare menu command before
 anything is written (the text stays, "This opens a menu in the terminal.", Open terminal). With a menu open
@@ -127,16 +140,10 @@ it are refused `no-box`, and Stop writes Esc only over a working screen or an as
 only tidies up between menus; what the item verifies is that each bare command opens a screen that is not
 the box.
 
-Each of these passes against the stand-in and the stub. The placeholder match in Press Enter and the
-hand-back rests on the pattern Claude Code's record shows. The stand-in shows a placeholder for pastes
-over 800 characters, but run 1 saw real Claude Code draw a 950-character paste as text. So the real limit
-is higher and not measured. Tower pastes only a line with a tab or over 4,700 bytes, so its own rule does
-not depend on that limit.
-
-The fixes from both runs are in (the menu identified by its footer below the echo, checked on run 1's
-saved screen; the guard words narrowed to dialogs; the paste built up to 5,757 bytes, measured). The
-architect ruled (2026-12-12): this pull request first. A stand-in pass of the whole check, then one real
-run on the architect's word, come before any merge.
+The stand-in shows a placeholder for pastes over 800 characters, but run 1 saw real Claude Code draw a
+950-character paste as text, and runs 3 to 5 drew the check's 5,757-byte paste as a placeholder. So the real
+limit is between the two and not measured. Tower pastes only a line with a tab or over 4,700 bytes, so its
+own rule does not depend on that limit.
 
 ### Stub-only scenarios (SC2.15)
 
@@ -424,11 +431,12 @@ too, a CRLF bug from main, fixed above.
 
 ## Follow-up Items
 
-- The menus on real Claude Code: a run on the architect's word for the other five, `/config` last. Why
-  2.1.346's `/config` panel kept open after one Esc is not known; if it stays so, it goes to the gate named
-  as not verified on real Claude Code. The stand-in pass runs the whole check to its end
-  against the scripted stand-in (`claude-stand-in-scripted.ts`, `--stand-in`). On a full real pass, 2.1.346
-  goes in the versions file with the report's numbers here.
+- Esc closing `/config` on real Claude Code: not verified (runs 4 and 5); why its panel stays open after one
+  Esc is not known.
+- `/agents` on `CLAUDE_MENU_COMMANDS`: 2.1.346 removed its menu, so the page's refusal of a bare `/agents`
+  says something untrue. Drop it from the list, or keep it for older versions: the architect's call.
+- 2.1.346 in the versions file: only after a full real pass, with the report's numbers here. Until then the
+  stand-in pass (`--stand-in`, `claude-stand-in-scripted.ts`) runs the whole check to its end.
 - Issue #2230: answering permissions, questions and plans on their cards (SC2.10–SC2.13).
 - The owner's phone test: an iPhone's keyboard over the box, on a scratch Tower (the plan's "before the
   merge"; the architect arranges it).

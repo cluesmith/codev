@@ -619,3 +619,16 @@ stopped partway, at 280 s, and was not repeated without a new word.
   into a panel. Reading did not settle it: the native build ships compiled bytecode, only strings readable.
   Answered from our code: the page refuses a bare menu command before anything is written, and nothing
   done through the page depends on the check's Esc (Tower writes no page key into a menu screen).
+
+### Real run 5, the last for this PR (2026-12-12, 21:09-21:12Z)
+
+- On the architect's word, `/config` last among the menus; guards evaluated first, as before.
+- 46 passed, 0 failed, 2 info. Everything before the menus passed again on real Claude Code.
+- Menus: `/resume`, `/permissions`, `/mcp`, `/hooks` each identified by footer and closed by one Esc.
+  `/agents` is no menu on 2.1.346 ("The /agents wizard has been removed."), so the page's refusal of a bare
+  `/agents` now says something untrue (harmless; the architect's call whether to drop it). `/config`: one
+  Esc drew nothing in 8 s, as in run 4; no second key; the run stopped there.
+- On the Mac: two new session records; settings and `~/.claude.json`'s keys unchanged; no trust change;
+  about 3 cents. Run folder removed; nothing left running.
+- Named as not verified on real Claude Code in the review and the PR body: Esc closing `/config`, and
+  `/agents` as a menu. 2.1.346 stays out of the versions file. Staying at the pr gate.
