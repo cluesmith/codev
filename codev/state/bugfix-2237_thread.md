@@ -43,3 +43,15 @@ Scope: a few dozen lines of prose, one regenerated hash list, two test updates. 
 - Full suite: one failure, `bugfix-2021-codex-isolation.test.ts` › "fails the lane on output it
   cannot read" timed out at 5 s under full-suite load. It passes alone (24/24) and passed
   in porch's own test run. It is flaky and unrelated to this change; I left it running.
+
+## PR (2026-12-12)
+
+PR #2240. CMAP iteration 1: codex APPROVE (HIGH, no issues), claude APPROVE (HIGH, nothing blocking).
+Claude made three non-blocking notes:
+- Sweep scope asymmetric (all of `codev-skeleton/`, only part of `codev/`): taken. The test now
+  scans all of `codev/resources`.
+- Templates' "File Naming Convention" still names spec, plan and review per feature: left. The
+  issue keeps this PR to five edits, and the section describes how the three files are named,
+  which is true for SPIR, without saying every feature has all three. Raised with the architect.
+- `lessons-learned.md` has a near-twin of the "verify manually" framing: left. That file is our
+  own lessons, not a reviewer prompt, and the issue doesn't name it.
