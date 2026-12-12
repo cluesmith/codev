@@ -24,3 +24,22 @@ state threads, versioned fixtures) they sit only where the issue says:
 5. Root `CLAUDE.md` / `AGENTS.md` consultation sentence: line 147 of both, twins identical.
 
 Scope: a few dozen lines of prose, one regenerated hash list, two test updates. BUGFIX fits.
+
+## Fix (2026-12-12)
+
+- The five edits went in as the issue words them, in both trees and both twins. The repo-wide
+  sweep is clean outside history (the new regression test names the old strings only as what
+  it checks is absent).
+- arch.md already held every detail the hot fact dropped. Two were only implied, so I made them
+  explicit in Message Delivery 2b: both input guards hold as `busy:recent-input`, and #1664
+  left the input half untouched. I also added a one-line pointer at the top of Agent Farm
+  Internals to Core Components › 7. Message Delivery, so the hot fact's "(Agent Farm
+  Internals)" pointer lands on something.
+- `generate-skill-hashes` added one hash per root doc and removed none. No new fixture: the
+  fixtures are tagged releases, and this template is not one yet.
+- Regression test `bugfix-2237-prompt-drift.test.ts`: against the pre-fix files, 15 of 29 checks fail.
+  The 14 that pass both ways are the "arch.md still carries X" checks, which is what "moved,
+  not lost" should look like. `spec-1229-merge-last-text.test.ts` now asserts the new sentence.
+- Full suite: one failure, `bugfix-2021-codex-isolation.test.ts` › "fails the lane on output it
+  cannot read" timed out at 5 s under full-suite load. It passes alone (24/24) and passed
+  in porch's own test run. It is flaky and unrelated to this change; I left it running.
