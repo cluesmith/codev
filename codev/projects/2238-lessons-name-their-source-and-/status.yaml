@@ -1,7 +1,7 @@
 id: '2238'
 title: lessons-name-their-source-and-
 protocol: air
-phase: implement
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-12T15:11:11.505Z'
-updated_at: '2026-12-12T15:11:11.607Z'
+updated_at: '2026-12-12T15:36:01.078Z'
