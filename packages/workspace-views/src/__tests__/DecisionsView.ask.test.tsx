@@ -506,6 +506,16 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
       expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
     });
 
+    it('keeps the tab from saying nothing needs attention while it is held', () => {
+      show([ITEM]);
+      type('Why?');
+      push();
+      expect(held()).toBeInTheDocument();
+      expect(screen.queryByText('Nothing needs your attention.')).not.toBeInTheDocument();
+      fireEvent.click(within(held()).getByRole('button', { name: 'Discard' }));
+      expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
+    });
+
     it('a held ruling draft keeps Discard alone, as before', () => {
       show([ITEM]);
       fireEvent.click(within(card()).getAllByRole('radio')[0]);
