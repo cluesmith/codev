@@ -313,3 +313,13 @@ PR #2232 opened. Codex and Claude both COMMENT; answers in the review's "PR Revi
 - The architect ran step 31 on a copy of a real database: clean.
 - Main merged again at a059cdf29 (PRs #2239, #2240), clean; no new step. On the merge locally: build;
   unit 387 passed; `apps/web` 1713; the Tower e2e 9; the spec-2225 browser suite 7. Strays: none.
+- Windows on d498a0185 failed. Tests, CLI and dashboard-e2e passed.
+  - (a) main's `hot-tier.test.ts` (PR #2239) split on `\n` under CRLF. The architect's one-line fix:
+    `/\r?\n/`.
+  - (b) My route test, `read ECONNRESET` on a test's first request, one in each test job; never before.
+    - Cause, inferred and not reproduced here: a keep-alive socket reused as the server closes it for
+      idleness. Windows' seconds of setup and teardown sit near the 5 s idle close; Node docs,
+      `request.reusedSocket`.
+    - A scaled repro on this Mac's Node 26 never fails: its agent closes early and loopback FIN is
+      immediate.
+    - Fix: `agent: false` in the route test's, the e2e's and the Windows test's request helpers. No retry.

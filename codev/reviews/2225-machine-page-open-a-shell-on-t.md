@@ -246,6 +246,22 @@ phase 1's database step; neither reviewer wrote anything.
   and as the spec defines the state (Tower holds its terminal). Its test was changed to match.
 - The architect ran step 31 from this head's build on a copy of a real `global.db`: 30 to 31, every
   table's row count unchanged, integrity check clean, no foreign-key violations.
+- The Windows run on that head ([49011157319](https://github.com/cluesmith/codev/actions/runs/49011157319))
+  failed on two things:
+  - **A test main brought in with PR #2239.** `hot-tier.test.ts` split `lessons-critical.md` on `\n`,
+    which a CRLF checkout defeats. It now splits on `/\r?\n/`, the one-line change the architect asked
+    for (aspir-2141 makes the same change).
+  - **One of this branch's tests.** In each of the run's two test jobs, one route test failed with
+    `read ECONNRESET` on its first request: "the module not wired yet" in one job, "answers the same
+    through Codev Cloud" in the other. Both passed on every earlier Windows run.
+    - The cause, inferred and not reproduced: the race Node's docs describe under
+      `request.reusedSocket`. Through the default keep-alive pool, a test's first request reused the
+      previous test's connection. On Windows the setup and teardown between them take seconds, near the
+      server's 5-second idle close, so a request could go out as the server closed it. This Mac's Node
+      closes a pooled socket a margin early and its loopback FIN arrives at once, so neither a scaled
+      repro nor the suite shows it here.
+    - The fix gives each request its own connection (`agent: false`), with no retry. It is applied in
+      the route test and in the two tests that talk to a real Tower (e2e and Windows).
 
 ## Lessons Learned
 
