@@ -323,3 +323,12 @@ PR #2232 opened. Codex and Claude both COMMENT; answers in the review's "PR Revi
     - A scaled repro on this Mac's Node 26 never fails: its agent closes early and loopback FIN is
       immediate.
     - Fix: `agent: false` in the route test's, the e2e's and the Windows test's request helpers. No retry.
+- c5e317bfe: all four green, Windows without ECONNRESET (49016853813).
+- Main had then moved 91 commits (Spec 2141 among them; still step 30) and the PR conflicted:
+  - `Terminal.tsx`: main's `link` prop beside this branch's `autoFocus`; both kept;
+  - `lessons-learned.md`: both sides' lessons kept, in main's layout.
+- Merged at 95a4cfcf2. Locally on the merge, all passed:
+  - build and both typechecks;
+  - unit 407; `apps/web` 1860; Tower e2e 9;
+  - the whole Machine Manager browser config, 94 (4 opt-in skips).
+- Strays: none.
