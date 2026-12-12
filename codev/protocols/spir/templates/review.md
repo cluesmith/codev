@@ -47,9 +47,11 @@ What you routed where — HOT `codev/resources/arch-critical.md` (tiny, capped, 
 
 ## Lessons Learned Updates
 
-What you routed where — HOT `codev/resources/lessons-critical.md` (capped) vs COLD `codev/resources/lessons-learned.md` (reference) — or why no change was needed.
+What you routed where — HOT `codev/resources/lessons-critical.md` (capped) vs COLD `codev/resources/lessons-learned.md` (reference) — or why no change was needed. Give each new lesson its source tag, when it applies, and whether it came from something that went wrong or right, and write it into the file in that form.
 
-- Routed: [hot | cold] — [category] — [lesson]
+- Routed: [hot | cold] — [category] — [From <this project's id>] [lesson]
+  - Applies when: [situation]; does not apply when: [situation]
+  - Came from: [something that went wrong | something that went right]
 - Or: "No lessons learned updates needed — [reason]"
 
 ## Flaky Tests

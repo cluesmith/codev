@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { resolveCodevIncludes } from '../lib/skeleton.js';
 
 const repoRoot = path.resolve(import.meta.dirname, '../../../..');
 
@@ -47,5 +48,38 @@ describe('Spec 987 — review prompts/templates route hot vs cold (both trees)',
 
   it.each(files)('%s no longer instructs appending to the cold archive', (rel) => {
     expect(read(rel)).not.toContain('add entries to lessons-learned.md');
+  });
+});
+
+/** The `## Lessons Learned Updates` section of a review prompt, up to the next `## ` heading. */
+function lessonsSection(text: string): string {
+  const start = text.search(/^## Lessons Learned Updates$/m);
+  expect(start, 'has a ## Lessons Learned Updates section').toBeGreaterThan(-1);
+  const rest = text.slice(start + 1);
+  const next = rest.search(/^## /m);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+// #2238: a lesson handed over without the work it came from is followed where it is wrong or
+// out of scope. Every review prompt with a lessons section asks each new lesson for its source
+// tag, when it applies, and whether it came from something that went wrong or right. Checked on
+// the prompt as porch renders it (SPIR and ASPIR take SPIR's template through a `{{> }}` include),
+// in both trees.
+describe('#2238 — review prompts ask each new lesson for its source, scope and outcome', () => {
+  // The template is listed itself too: rendering resolves the include to the highest tier, so a
+  // skeleton prompt renders this repo's copy and would not see the skeleton template drift.
+  const prompts: string[] = [];
+  for (const tree of ['codev', 'codev-skeleton']) {
+    for (const protocol of ['spir', 'aspir', 'pir']) prompts.push(`${tree}/protocols/${protocol}/prompts/review.md`);
+    prompts.push(`${tree}/protocols/spir/templates/review.md`);
+  }
+
+  it.each(prompts)('%s', (rel) => {
+    const section = lessonsSection(resolveCodevIncludes(read(rel), repoRoot));
+    expect(section).toMatch(/\[From [^\]]+\]/);
+    expect(section).toContain('Applies when');
+    expect(section).toMatch(/does not apply when/i);
+    expect(section).toContain('went wrong');
+    expect(section).toContain('went right');
   });
 });

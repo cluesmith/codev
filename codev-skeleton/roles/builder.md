@@ -124,7 +124,7 @@ Plan phases are **git commits inside one PR**, not a PR each. Open the PR during
 final phase unless the architect asks for one earlier — they may, to review a slice or get
 feedback mid-flight. Record each with `porch done <id> --pr <N> --branch <name>`.
 
-**A follow-on PR in a finished project** (the interim rule; its full form is #2167). A gate
+**A follow-on PR in a finished project.** A gate
 decides the PR it was requested for. A PR you open later in the same project has no porch gate:
 it shows as the open PR it is, with its own age, never under the earlier gate. Record it with
 `porch done <id> --pr <N> --branch <name>` and tell the architect, who brings it to the human

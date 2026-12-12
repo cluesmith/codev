@@ -39,7 +39,7 @@ You are performing an integration review of a pull request. The builder has crea
    - Compare spec's "Goals" section and flow diagrams to actual behavior
    - If spec says "async/non-blocking", verify the code is actually async
    - If spec says "immediate response", verify user isn't blocked waiting
-   - **CRITICAL:** Tests passing does NOT mean UX requirements are met - verify manually
+   - Passing tests do not show a UX requirement is met. Trace the path the user takes through the code, and say what you could not confirm by reading.
 
 ## Verdict Format
 
