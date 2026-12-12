@@ -87,3 +87,9 @@ going the wrong way.
 Changing a hot starter is not free: `codev bootstrap-docs` recognises an adopter's untouched
 starter line-for-line, and a pinned hash test forces recording the old text. The pre-#2238
 starter went into `EARLIER_STARTERS`, with a test that its hash matches the one pinned before.
+
+## Gate approved, merging
+
+The human approved the `pr` gate on head 7a4bdd8 (relayed by the architect, decision main-248,
+16:47 UTC 12 Dec). Merging with a merge commit once porch's merge task names the head and
+`codev check pr` reports CLEAR.
