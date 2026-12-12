@@ -599,3 +599,19 @@ stopped partway, at 280 s, and was not repeated without a new word.
   (R8.1 now passes on Linux) and Windows (the hot-tier fix).
 - The architect's word is needed for one more real run, to cover the menus and the page evidence that run
   3 did not reach.
+
+### Real run 4 (2026-12-12, 20:55-20:58Z)
+
+- On the architect's word, after both fixes. Guards evaluated first, as before. The new `boxRow` was also
+  replayed on run 3's real screen: it reads `[Pasted text #3 +78 lines]` (2.1.346 places the words with
+  cursor moves and puts its "paste again to expand" hint two rows lower).
+- 46 passed, 0 failed, 2 info. Everything before the menus passed on real Claude Code, among it the
+  placeholder item and, on the page, SC2.8/SC2.9 before output. Tower's log: no late answer from an
+  earlier Stop.
+- It stopped at the menus. `/config` opened and its footer identified it ("esc to close"). One Esc, the
+  same raw path as the Esc that interrupted text earlier in the run, drew nothing in 8 s; the panel
+  stayed open, and the check sent no further key. No keyboard-mode change around the panel. Why the
+  panel ignored it is open; the stand-in closes on the first Esc, so the rehearsal can't show it.
+- On the Mac: two new session records; settings and `~/.claude.json`'s keys unchanged; no new trust entry;
+  about 3 cents. Reported to the architect, with a recommendation (find out from Claude Code's own code how
+  the panel takes Esc; `/config` last among the menus) and no second Esc without their word.

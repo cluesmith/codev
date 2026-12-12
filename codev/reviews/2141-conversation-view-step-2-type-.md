@@ -97,22 +97,26 @@ Claude Code 2.1.346, Haiku by the command line, a scratch Tower with its own run
     your stopped line" to "holds text" 23 ms later. A person pressing Stop twice within 4 s would see the
     same. Fixed in the review phase (Adjacent fixes).
   - About 3 cents (33 Haiku replies). No new folder-trust entry; two new session records.
-- On the Mac, all three runs: no limit, account, sign-in, update or credit screen; no folder-trust question (the
+- **Run 4**, after both fixes, stopped at 184 s at the menus: 46 pass, 0 fail, 2 info. Everything before the
+  menus passed on real Claude Code, among it the paste's placeholder (the check's fix), and on the page
+  SC2.8 and SC2.9 before output: the hand-back notice, the line still in Claude Code's box after 3 s, a line
+  onto it refused `composer-busy`, Clear it. Tower's log shows no late answer from an earlier Stop. `/config`
+  opened and its footer identified it; one Esc, sent by the same path as the Esc that interrupted text
+  earlier in the run, drew nothing in 8 s and left the panel open. The check sent no further key. About 3
+  cents (33 Haiku replies). No new folder-trust entry; two new session records.
+- On the Mac, all four runs: no limit, account, sign-in, update or credit screen; no folder-trust question (the
   scratch path was already trusted from step 1). The model key was `fable` before and after;
   `~/.claude/settings.json` had the same checksum; no top-level key of `~/.claude.json` was added or
   removed. Its changed values are caches and counters, which the Mac's other sessions also changed in the
-  25 minutes before. About 2 cents and 2.6 cents (26 and 27 Haiku replies).
+  25 minutes before. Runs 1 and 2 cost about 2 cents and 2.6 cents (26 and 27 Haiku replies).
 - 2.1.346 is **not** in the versions file: no run passed in full.
 
 **What rests on stand-ins, in plain words.** No real Claude Code has yet been checked on:
 
 1. the six safe menu commands (`/config`, `/permissions`, `/mcp`, `/agents`, `/hooks`, `/resume`), each
-   identified and closed with Esc;
-2. the page in a browser against real Claude Code for SC2.8 and SC2.9 before output: the hand-back notice,
-   a line refused onto the stopped one, and Clear it from the page.
+   identified and closed with Esc. Run 4 identified `/config` by its footer, but one Esc did not close it.
 
-A paste's placeholder in the box ran on real Claude Code in run 3 (Claude Code's part passed; the check
-misread it). Step 1's evidence timings, SC2.7 and SC2.9 after output ran there too.
+Every other item of the check has run on real Claude Code and passed: run 4 ran them all.
 
 Each of these passes against the stand-in and the stub. The placeholder match in Press Enter and the
 hand-back rests on the pattern Claude Code's record shows. The stand-in shows a placeholder for pastes
@@ -411,8 +415,8 @@ too, a CRLF bug from main, fixed above.
 
 ## Follow-up Items
 
-- Before the merge: one more real run, on the architect's word, to cover the menus and the page evidence
-  that run 3 did not reach (SC2.8/SC2.9 before output). The stand-in pass runs the whole check to its end
+- The menus on real Claude Code: why 2.1.346's `/config` panel ignored one Esc in run 4, and whether the
+  menus need another real run before the merge, are the architect's call. The stand-in pass runs the whole check to its end
   against the scripted stand-in (`claude-stand-in-scripted.ts`, `--stand-in`). On a full real pass, 2.1.346
   goes in the versions file with the report's numbers here.
 - Issue #2230: answering permissions, questions and plans on their cards (SC2.10–SC2.13).
