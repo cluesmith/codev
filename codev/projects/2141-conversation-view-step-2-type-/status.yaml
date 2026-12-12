@@ -1,7 +1,7 @@
 id: '2141'
 title: conversation-view-step-2-type-
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: measurements
     title: 'Measured on a real Claude Code: asks, framing, Esc, and the captures'
@@ -29,19 +29,19 @@ plan_phases:
     status: complete
   - id: real_tower_and_contract
     title: On a real Tower through the prefix, and the contract check
-    status: in_progress
-current_plan_phase: real_tower_and_contract
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-11T15:33:33.978Z'
-updated_at: '2026-12-12T19:01:22.447Z'
+updated_at: '2026-12-12T19:01:29.294Z'
 context_refreshes:
   - boundary: plan-phase:holder_and_reading
     at: '2026-12-11T19:00:09.011Z'
@@ -67,3 +67,5 @@ context_refreshes:
   - boundary: plan-phase:real_tower_and_contract
     at: '2026-12-11T22:44:44.980Z'
     acknowledged_at: '2026-12-11T22:45:52.621Z'
+  - boundary: enter:review
+    at: '2026-12-12T19:01:29.196Z'
