@@ -65,6 +65,24 @@ export interface LineChannelDeps {
   interrupted?: () => void;
 }
 
+/**
+ * Each terminal's turns at its box: a Stop written, or a line's delivery begun, from any connection. A
+ * Stop's watch for its hand-back holds only while its own turn is the last: text the box comes to hold
+ * after a later Stop or line is theirs. (The real run on 2.1.346: a Stop's watch saw the next Stop's
+ * hand-back and answered it late, as text after its own Stop, and the page's notice turned wrong.)
+ */
+const boxTurns = new WeakMap<LineSession, number>();
+
+function takeBoxTurn(session: LineSession): number {
+  const turn = (boxTurns.get(session) ?? 0) + 1;
+  boxTurns.set(session, turn);
+  return turn;
+}
+
+function boxTurnOf(session: LineSession): number {
+  return boxTurns.get(session) ?? 0;
+}
+
 /** A line Tower takes: its text as `cleanLine` left it, and how many control characters that removed. */
 interface Accepted {
   text: string;
@@ -152,6 +170,7 @@ export class LineChannel {
   /** The delivery, answered whatever happens: a throw is `rejected` before the first byte, `dropped` after. */
   private async deliver(id: number, line: Accepted): Promise<LineStatus> {
     const progress = { wrote: false };
+    takeBoxTurn(this.deps.session);
     try {
       const status = await (this.deps.deliver ?? deliverLine)(this.deps.session, line.text, { progress, clock: this.deps.clock });
       if (status === 'written' || status === 'interrupted') this.lastLine = { text: line.text, pasted: lineIsPasted(line.text) };
@@ -197,16 +216,22 @@ export class LineChannel {
     const why = outcome.refusal === undefined ? '' : ` ${outcome.refusal}`;
     this.deps.log('INFO', `key ${id} (${key}) on ${this.deps.session.id}: ${outcome.status}${why} (${this.now() - started} ms)`);
     if (key === 'escape' && outcome.status === 'written') this.armInterruptWatch(id);
+    const turn = key === 'escape' && outcome.status === 'written' ? takeBoxTurn(this.deps.session) : null;
     this.answerKey({ id, ...outcome });
-    if (key !== 'escape' || outcome.status !== 'written') return;
+    if (turn === null) return;
+    const superseded = (): boolean => boxTurnOf(this.deps.session) !== turn;
     let back: HandBack | null;
     try {
-      back = await (this.deps.watch ?? watchHandBack)(this.deps.session, last, { clock: this.deps.clock, stopped: () => this.closed });
+      back = await (this.deps.watch ?? watchHandBack)(this.deps.session, last, { clock: this.deps.clock, stopped: () => this.closed || superseded() });
     } catch (err) {
       this.deps.log('WARN', `key ${id} on ${this.deps.session.id}: the watch after Stop failed: ${describe(err)}`);
       return;
     }
     if (back === null) return;
+    if (superseded()) {
+      this.deps.log('INFO', `key ${id} on ${this.deps.session.id}: the box's text after Stop came after a later Stop or line; not answered`);
+      return;
+    }
     this.deps.log('INFO', `key ${id} on ${this.deps.session.id}: the box holds text after Stop${back.handedBack ? ', the line handed back' : ''}`);
     this.answerKey({ id, status: 'written', composerBusy: true, handedBack: back.handedBack });
   }

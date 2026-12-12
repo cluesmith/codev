@@ -20,6 +20,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Browser, type Locator } from '@playwright/test';
 import WebSocket from 'ws';
+import { STOP_WATCH_MS } from '@cluesmith/codev-types';
 import { prompt, resetFixtures, assistant, text } from '../../../../../../apps/web/__tests__/conversation/fixtures.js';
 import { DESKTOP, PHONE, type InputScenario, type Place, type Viewport } from '../../../../../../apps/web/playwright/conversation/driver.js';
 import { inputScenarios } from '../../../../../../apps/web/playwright/conversation/input.scenarios.js';
@@ -402,6 +403,67 @@ test.describe('the real-Tower criteria', () => {
       await standInSays(driver, standIn => standIn.turn, null);
       await expect(notice).toHaveCount(0);
       expect(driver.standInState().keys.filter(key => key.key === 'escape').map(key => key.on)).toEqual(['turn', 'turn']);
+    });
+  });
+
+  // The real run on 2.1.346: a Stop during text, then within 4 s a line and a Stop that Claude Code handed
+  // back. Tower's watch after the first Stop saw that hand-back too, and its late answer replaced the
+  // page's notice with "holds text", 23 ms after the right one. What a person sees: every notice from
+  // the second Stop until the first Stop's watch is over, and Tower's answers by key.
+  test('R7.3: two Stops within the watch: the page says the stopped line is back, and only that, until the first Stop\'s watch is over', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      await driver.open(session());
+      await driver.setState(idle());
+      const state = driver.view.locator('.cv-state-line');
+      const notice = driver.view.locator('.cv-input-notice');
+      const BACK = "Claude Code's input box holds your stopped line.";
+
+      // The first Stop: written, with nothing to hand back (no turn of the stand-in's), so Tower watches the
+      // box for STOP_WATCH_MS.
+      await driver.setState(working());
+      await expect(state).toHaveAttribute('data-state', 'working');
+      const firstAt = Date.now();
+      await press(driver, driver.stopButton);
+      await expect.poll(() => driver.keyResults().length).toBe(1);
+      await driver.setState(idle());
+      await expect(state).toHaveAttribute('data-state', 'idle');
+
+      // Every notice the page shows from here on, as a person would have read it.
+      await driver.page.evaluate(() => {
+        const seen: string[] = [];
+        (window as unknown as { noticesSeen: string[] }).noticesSeen = seen;
+        const look = () => {
+          const shown = document.querySelector('.cv-input-notice')?.textContent ?? '';
+          if (shown !== '' && seen.at(-1) !== shown) seen.push(shown);
+        };
+        new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+      });
+
+      // The second: a line taken as the turn's prompt, stopped before output, handed back.
+      await driver.box.fill('a line stopped within the watch');
+      await sendIt(driver);
+      await standInSays(driver, standIn => standIn.turn?.prompt, 'a line stopped within the watch');
+      await driver.setState(working());
+      await expect(state).toHaveAttribute('data-state', 'working');
+      await press(driver, driver.stopButton);
+      await expect(notice).toContainText(BACK);
+      expect(Date.now() - firstAt, 'the hand-back came while the first Stop was still watched').toBeLessThan(STOP_WATCH_MS);
+
+      // Until the first Stop's watch is over, and a look after it: the one notice, nothing else.
+      await driver.page.waitForTimeout(Math.max(0, firstAt + STOP_WATCH_MS + 1_000 - Date.now()));
+      const seen = await driver.page.evaluate(() => (window as unknown as { noticesSeen: string[] }).noticesSeen);
+      expect(seen.length, 'a notice was shown').toBeGreaterThan(0);
+      expect(seen.filter(text => !text.includes(BACK)), 'no notice but the hand-back\'s').toEqual([]);
+      await expect(notice).toContainText(BACK);
+      // Tower's answers: the first Stop once (written), the second twice (written, then its hand-back).
+      const answers = driver.keyResults().map(result => result.payload);
+      expect(answers).toEqual([
+        { id: 1, status: 'written' },
+        { id: 2, status: 'written' },
+        { id: 2, status: 'written', composerBusy: true, handedBack: true },
+      ]);
+      await press(driver, notice.getByRole('button', { name: 'Clear it' }));
+      await standInSays(driver, standIn => standIn.box, '');
     });
   });
 

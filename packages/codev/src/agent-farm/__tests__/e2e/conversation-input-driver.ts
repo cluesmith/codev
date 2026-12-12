@@ -228,6 +228,11 @@ export class TowerInputDriver implements InputDriver {
     return this.pane.socketRecord(INPUT_TABS.view).keys;
   }
 
+  /** Tower's `key-result` frames to the view's socket, in order, with when each arrived. */
+  keyResults(): Array<{ at: number; payload: Record<string, unknown> }> {
+    return [...this.pane.socketRecord(INPUT_TABS.view).keyResults];
+  }
+
   async resultAges(): Promise<{ [id: number]: number }> {
     const now = Date.now();
     return Object.fromEntries([...this.pane.socketRecord(INPUT_TABS.view).answeredAt].map(([id, at]) => [id, now - at]));

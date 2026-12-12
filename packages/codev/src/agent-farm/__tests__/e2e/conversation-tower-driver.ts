@@ -690,6 +690,8 @@ interface SocketRecord {
   keys: string[];
   /** When each `line-result` arrived (`Date.now()`), by its line's id. */
   answeredAt: Map<number, number>;
+  /** Every `key-result` Tower sent, in order, with when it arrived (a Stop's hand-back is a second one). */
+  keyResults: Array<{ at: number; payload: Record<string, unknown> }>;
 }
 
 /** A control frame's message (`0x00` then JSON), or null for anything else. */
@@ -855,10 +857,15 @@ export class TowerPaneDriver implements PaneDriver {
     };
   }
 
-  /** What this page load's sockets to a tab's terminal carried: its lines, keys and when each line's result came (Spec 2141). */
-  socketRecord(id: string): { lines: string[]; keys: string[]; answeredAt: Map<number, number> } {
+  /** What this page load's sockets to a tab's terminal carried: its lines, keys, when each line's result came, and Tower's key answers (Spec 2141). */
+  socketRecord(id: string): Pick<SocketRecord, 'lines' | 'keys' | 'answeredAt' | 'keyResults'> {
     const socket = this.sockets.get(this.tabOf(id).terminalId);
-    return { lines: [...(socket?.lines ?? [])], keys: [...(socket?.keys ?? [])], answeredAt: new Map(socket?.answeredAt ?? []) };
+    return {
+      lines: [...(socket?.lines ?? [])],
+      keys: [...(socket?.keys ?? [])],
+      answeredAt: new Map(socket?.answeredAt ?? []),
+      keyResults: [...(socket?.keyResults ?? [])],
+    };
   }
 
   /** A tab's terminal id on Tower. */
@@ -1002,13 +1009,14 @@ export class TowerPaneDriver implements PaneDriver {
     const match = /\/ws\/terminal\/([^/?]+)/.exec(new URL(socket.url()).pathname);
     if (match === null) return;
     const terminalId = decodeURIComponent(match[1]);
-    const record: SocketRecord = this.sockets.get(terminalId) ?? { connections: 0, frames: [], received: 0, controls: [], lines: [], keys: [], answeredAt: new Map() };
+    const record: SocketRecord = this.sockets.get(terminalId) ?? { connections: 0, frames: [], received: 0, controls: [], lines: [], keys: [], answeredAt: new Map(), keyResults: [] };
     record.connections += 1;
     this.sockets.set(terminalId, record);
     socket.on('framereceived', ({ payload }) => {
       record.received += 1;
       const control = controlOf(payload);
       if (control?.type === 'line-result' && typeof control.payload?.id === 'number') record.answeredAt.set(control.payload.id, Date.now());
+      if (control?.type === 'key-result' && control.payload !== undefined) record.keyResults.push({ at: Date.now(), payload: control.payload });
     });
     socket.on('framesent', ({ payload }) => {
       const bytes = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;

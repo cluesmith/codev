@@ -342,6 +342,91 @@ describe('LineChannel: keys (plan phase 6)', () => {
     ]);
   });
 
+  // The real run (2.1.346): a Stop during text, then within the watch a line and a Stop that Claude Code
+  // handed back. The first Stop's watch saw that hand-back too and answered it late, as the box holding
+  // text after the first Stop, 23 ms after the right answer: the page's notice was replaced by the wrong one.
+  it('a later Stop ends an earlier Stop\'s watch: the earlier is never answered again, the later is', async () => {
+    const { channel, presses, watches, keyResults } = keyHarness();
+    channel.take(key({ id: 1, key: 'escape' }));
+    presses[0].resolve({ status: 'written' });
+    await flush();
+    expect(watches[0].options.stopped?.()).toBe(false);
+    channel.take(key({ id: 2, key: 'escape' }));
+    presses[1].resolve({ status: 'written' });
+    await flush();
+    expect(watches[0].options.stopped?.()).toBe(true);
+    expect(watches[1].options.stopped?.()).toBe(false);
+    // The earlier watch's reading came in after the later Stop (both saw the same hand-back): dropped.
+    watches[0].resolve({ composerBusy: true, handedBack: false });
+    watches[1].resolve({ composerBusy: true, handedBack: true });
+    await channel.settled();
+    expect(keyResults()).toEqual([
+      { id: 1, status: 'written' },
+      { id: 2, status: 'written' },
+      { id: 2, status: 'written', composerBusy: true, handedBack: true },
+    ]);
+  });
+
+  it('a line delivered after a Stop ends the Stop\'s watch: the box\'s text is that line\'s, not a hand-back', async () => {
+    const { channel, presses, watches, pending, keyResults } = keyHarness();
+    channel.take(key({ id: 1, key: 'escape' }));
+    presses[0].resolve({ status: 'written' });
+    await flush();
+    channel.take(line({ id: 1, text: WORDS }));
+    expect(watches[0].options.stopped?.()).toBe(true);
+    watches[0].resolve({ composerBusy: true, handedBack: false });
+    pending[0].resolve('written');
+    await channel.settled();
+    expect(keyResults()).toEqual([{ id: 1, status: 'written' }]);
+  });
+
+  it('a line refused before delivery leaves the Stop\'s watch running', async () => {
+    const { channel, presses, watches, keyResults } = keyHarness();
+    channel.take(key({ id: 1, key: 'escape' }));
+    presses[0].resolve({ status: 'written' });
+    await flush();
+    channel.take(line({ id: 1, text: '   ' }));
+    expect(watches[0].options.stopped?.()).toBe(false);
+    watches[0].resolve({ composerBusy: true, handedBack: true });
+    await channel.settled();
+    expect(keyResults()).toEqual([{ id: 1, status: 'written' }, { id: 1, status: 'written', composerBusy: true, handedBack: true }]);
+  });
+
+  it('another connection to the same terminal: its Stop, or its line, ends this connection\'s watch', async () => {
+    const session = { id: 'term-1' } as LineSession;
+    const first = keyHarness({ session });
+    const second = keyHarness({ session });
+    first.channel.take(key({ id: 1, key: 'escape' }));
+    first.presses[0].resolve({ status: 'written' });
+    await flush();
+    second.channel.take(key({ id: 1, key: 'escape' }));
+    second.presses[0].resolve({ status: 'written' });
+    await flush();
+    expect(first.watches[0].options.stopped?.()).toBe(true);
+    expect(second.watches[0].options.stopped?.()).toBe(false);
+    first.channel.take(line({ id: 1, text: WORDS }));
+    expect(second.watches[0].options.stopped?.()).toBe(true);
+    first.watches[0].resolve(null);
+    second.watches[0].resolve(null);
+    first.pending[0].resolve('written');
+    await Promise.all([first.channel.settled(), second.channel.settled()]);
+  });
+
+  it('a Stop on another terminal leaves this one\'s watch running', async () => {
+    const first = keyHarness({ session: { id: 'term-1' } as LineSession });
+    const other = keyHarness({ session: { id: 'term-2' } as LineSession });
+    first.channel.take(key({ id: 1, key: 'escape' }));
+    first.presses[0].resolve({ status: 'written' });
+    await flush();
+    other.channel.take(key({ id: 1, key: 'escape' }));
+    other.presses[0].resolve({ status: 'written' });
+    await flush();
+    expect(first.watches[0].options.stopped?.()).toBe(false);
+    first.watches[0].resolve(null);
+    other.watches[0].resolve(null);
+    await Promise.all([first.channel.settled(), other.channel.settled()]);
+  });
+
   it('the connection closed: the watch is told to stop', async () => {
     const { channel, presses, watches } = keyHarness();
     channel.take(key({ id: 1, key: 'escape' }));
