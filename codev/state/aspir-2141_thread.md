@@ -632,3 +632,5 @@ stopped partway, at 280 s, and was not repeated without a new word.
   about 3 cents. Run folder removed; nothing left running.
 - Named as not verified on real Claude Code in the review and the PR body: Esc closing `/config`, and
   `/agents` as a menu. 2.1.346 stays out of the versions file. Staying at the pr gate.
+- The architect: the real runs are closed. `/agents` stays on the menu list (older versions open a menu for
+  it; refusing a bare `/agents` writes nothing), so no follow-up. Staying at the pr gate.
