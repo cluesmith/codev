@@ -1,7 +1,7 @@
 id: '2141'
 title: conversation-view-step-2-type-
 protocol: aspir
-phase: review
+phase: verify
 plan_phases:
   - id: measurements
     title: 'Measured on a real Claude Code: asks, framing, Esc, and the captures'
@@ -41,11 +41,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-11T15:33:33.978Z'
-updated_at: '2026-12-12T22:59:03.040Z'
+updated_at: '2026-12-12T22:59:08.249Z'
 context_refreshes:
   - boundary: plan-phase:holder_and_reading
     at: '2026-12-11T19:00:09.011Z'
