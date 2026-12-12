@@ -60,20 +60,41 @@ function statusLine(status: StatusFacts | null): string {
   return `✻ ${status.thinking ? 'Pondering' : 'Writing'}… (${facts.join(' · ')})`;
 }
 
-/** The box's rows: its first after the marker, the rest indented two spaces, as Claude Code draws them. */
-function boxRows(box: string): string[] {
-  return box.split('\n').map((row, index) => (index === 0 ? `❯ ${row}` : `  ${row}`));
+/**
+ * The box's rows: its first after the marker, the rest indented two spaces, as Claude Code draws them; a
+ * row wider than the screen wrapped onto further indented rows, so that no row wraps at the terminal's
+ * edge (the region's rows are counted to clear it on the next frame).
+ */
+function boxRows(box: string, cols: number): string[] {
+  const width = Math.max(1, cols - 2);
+  return box.split('\n').flatMap(row => {
+    const chars = Array.from(row);
+    const pieces: string[] = [];
+    for (let start = 0; start < chars.length || start === 0; start += width) pieces.push(chars.slice(start, start + width).join(''));
+    return pieces;
+  }).map((row, index) => (index === 0 ? `❯ ${row}` : `  ${row}`));
+}
+
+/** The box's hint while lines are queued, drawn dim as Claude Code draws a placeholder (2.1.340). */
+const QUEUED_HINT = '\x1b[2mPress up to edit queued messages\x1b[22m';
+
+/** Each queued line as Claude Code draws it above the box (2.1.340): echoed after `❯`, then its note. */
+function queuedRows(queued: readonly string[]): string[] {
+  return queued.flatMap(line => [`❯ ${line.split('\n')[0]}`, '  ⎿  Queued · ctrl+x ctrl+s to send now']);
 }
 
 /**
  * The bottom region: the status line, a blank row, the box between two rules, and the mode line. While
  * the box holds text Claude Code draws no sign of working, mid-turn or not (Spec 2141's measurement):
- * no status line, and the mode line without "esc to interrupt".
+ * no status line, and the mode line without "esc to interrupt". Lines queued during a turn are drawn
+ * above the rules, and the empty box shows the dim hint (the scripted stand-in's; none by default).
  */
-function region(status: StatusFacts | null, cols: number, box = ''): string[] {
+function region(status: StatusFacts | null, cols: number, box = '', queued: readonly string[] = []): string[] {
   const rule = '─'.repeat(cols);
-  if (box !== '') return ['', '', rule, ...boxRows(box), rule, TEXT_MODE_LINE];
-  return [statusLine(status), '', rule, ...boxRows(box), rule, status === null ? IDLE_MODE_LINE : WORKING_MODE_LINE];
+  const above = queuedRows(queued);
+  if (box !== '') return ['', ...above, '', rule, ...boxRows(box, cols), rule, TEXT_MODE_LINE];
+  const boxed = queued.length > 0 ? [`❯ ${QUEUED_HINT}`] : boxRows(box, cols);
+  return [statusLine(status), ...above, '', rule, ...boxed, rule, status === null ? IDLE_MODE_LINE : WORKING_MODE_LINE];
 }
 
 /** `text`'s rows at `cols` columns, unmarked: greedy word wrap at `cols - 2`, paragraphs apart. */
@@ -121,6 +142,8 @@ export class ClaudeScreen {
   private written = new Map<string, number>();
   /** The box's text, drawn in every frame from the next one on (Spec 2141). */
   box = '';
+  /** Lines queued during the turn, drawn above the box in every frame from the next one on (Spec 2141). */
+  queued: string[] = [];
 
   constructor(
     private readonly writeAll: (data: string) => Promise<void>,
@@ -160,7 +183,7 @@ export class ClaudeScreen {
     }
     lines.push(...rows.slice(done));
     this.written.set(id, Math.max(done, rows.length));
-    const chunk = Math.max(1, size.rows - region(status, size.cols, this.box).length - KEPT_ROWS);
+    const chunk = Math.max(1, size.rows - region(status, size.cols, this.box, this.queued).length - KEPT_ROWS);
     for (let start = 0; start < lines.length || start === 0; start += chunk) {
       if (start > 0) await new Promise(resolve => setTimeout(resolve, READING_MS));
       await this.frame(lines.slice(start, start + chunk), status);
@@ -178,7 +201,7 @@ export class ClaudeScreen {
    */
   async redrawLosingReply(status: StatusFacts | null): Promise<void> {
     const cols = await this.cols();
-    const rows = region(status, cols, this.box);
+    const rows = region(status, cols, this.box, this.queued);
     this.regionRows = rows.length;
     await this.write(`\x1b[?25l\x1b[H\x1b[2J\x1b[3J${rows.join('\r\n')}\x1b[?25h`);
   }
@@ -204,7 +227,7 @@ export class ClaudeScreen {
 
   /** The bottom region redrawn and the frame never finished: the cursor stays hidden (detail 8). */
   async unfinished(status: StatusFacts | null): Promise<void> {
-    const rows = region(status, await this.cols(), this.box);
+    const rows = region(status, await this.cols(), this.box, this.queued);
     await this.write(`\x1b[?25l${this.clearRegion()}${rows.join('\r\n')}`);
     this.regionRows = rows.length;
   }
@@ -219,7 +242,7 @@ export class ClaudeScreen {
     const cols = await this.cols();
     let out = `\x1b[?25l${this.clearRegion()}`;
     for (const line of lines) out += `${line}\r\n`;
-    const rows = region(status, cols, this.box);
+    const rows = region(status, cols, this.box, this.queued);
     out += rows.join('\r\n');
     out += '\x1b[?25h';
     this.regionRows = rows.length;

@@ -215,8 +215,14 @@ and a test checks that each name exists once:
 - The real-Tower driver (found by CI, fixed in the review phase): the driver clicks the right pane's tabs
   to mount them. On a fast machine the view had not yet focused its box when it clicked; on CI's Linux
   runner it had, and the click took the focus away. R8.1 then failed on the desktop size only, every retry.
-  The driver now puts the focus back where the page had put it after its own clicks. Forcing the CI order
-  locally reproduced the failure, and the fix passes it.
+  The first fix put the focus back where the page had put it after the driver's clicks. Forcing the CI
+  order locally reproduced the failure, and that fix passed it, but CI's next run failed the same way:
+  the give-back raced the view taking the focus while the clicks ran. The driver now mounts tabs with a
+  dispatched click event, which runs the tab's handler and moves no focus, so its own mounting cannot
+  touch what R8.1 reads.
+- `hot-tier.test.ts` (from main, #2238): it split `lessons-critical.md` on `'\n'`, so on a Windows CRLF
+  checkout it never found the rule line and failed on every Windows run, other branches' too. One line:
+  `split(/\r?\n/)`, by the architect's word kept identical to the same fix on aspir-2225.
 
 ## Consultation Feedback
 
@@ -375,18 +381,22 @@ Porch ran no consultation for the plan phases in this configuration.
 
 ## Flaky Tests
 
-No flaky tests encountered. The CI failure of R8.1 was deterministic on Linux (every retry). It came from
-this branch's driver and is fixed above.
+No flaky tests encountered. The CI failures of R8.1 were deterministic on Linux (every retry). They came
+from this branch's driver and are fixed above. The Windows `hot-tier.test.ts` failure was deterministic
+too, a CRLF bug from main, fixed above.
 
 ## Follow-up Items
 
-- Before the merge, by the architect's ruling: a stand-in pass of the whole contract check, then one real
-  run on the architect's word. On a full pass, 2.1.346 goes in the versions file with the report's numbers
-  here.
+- Before the merge, by the architect's ruling: one real run of the whole contract check on the architect's
+  word. The stand-in pass is done: the whole check ran to its end and passed against the scripted stand-in
+  (`claude-stand-in-scripted.ts`, `--stand-in`), after fixing one fault in the check itself (`boxRow`
+  missed an empty box, whose row the screen gives without its trailing space). On a full real pass,
+  2.1.346 goes in the versions file with the report's numbers here.
 - Issue #2230: answering permissions, questions and plans on their cards (SC2.10–SC2.13).
 - The owner's phone test: an iPhone's keyboard over the box, on a scratch Tower (the plan's "before the
   merge"; the architect arranges it).
-- In the stand-in pass and the real run: a slash command with arguments sent from the page (Claude Code's
-  command menu is open while it is typed; R10.2 guards only bare menu commands).
+- In the real run: a slash command with arguments sent from the page (Claude Code's command menu is open
+  while it is typed; R10.2 guards only bare menu commands). The check's `input-slash-args` sends one; it
+  passed in the stand-in pass.
 - The stand-in's placeholder limit (800 characters) is lower than real Claude Code's, which is not
   measured. Measure it in the stand-in pass's real run if the run shows it.

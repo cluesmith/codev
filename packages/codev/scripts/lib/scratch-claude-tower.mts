@@ -17,9 +17,15 @@
  *   use (the session record, the folder trust) is its own.
  * - The workspace is neutral: a short path under `/tmp`, a fresh git repository named `sample-project`
  *   on branch `main`, a neutral identity set in the repository itself, no remote.
+ * - Spec 2141: with `standIn`, no Claude Code starts. The wrapper runs Claude Code's scripted stand-in
+ *   (`claude-stand-in-scripted.ts`) on Tower's own HOME, and Tower's Claude home and the stand-in's are
+ *   the run folder's (`claude-home`): nothing is read or written under the person's `~/.claude`. Tower's
+ *   PATH starts with a `claude` that answers only `--version` and `auth status` (Tower checks the
+ *   sign-in before it starts an architect), so Tower never runs the real one either.
  */
 
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync, closeSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -31,6 +37,8 @@ export const TOWER_ENTRY = 'agent-farm/servers/tower-server.js';
 const DEFAULT_TOWER_JS = resolve(HERE, '../../dist', TOWER_ENTRY);
 const LIVE_TOWER_PORT = 4100;
 const OWNER_LINE = 'spec-2136 scratch claude tower';
+/** The version the stand-in pass's `claude` reports: the scripted stand-in's record version (`RECORD_VERSION`). */
+const STAND_IN_VERSION = '2.1.340';
 
 export interface ScratchClaudeTowerOptions {
   port: number;
@@ -58,6 +66,12 @@ export interface ScratchClaudeTowerOptions {
   projectSettings?: Record<string, unknown>;
   /** More files for the scratch workspace, by path inside it; committed with the rest. */
   files?: Record<string, string | Buffer>;
+  /**
+   * Spec 2141: the path of Claude Code's stand-in (`claude-stand-in.ts`), run in its scripted mode in place
+   * of Claude Code, for a pass of the contract check with no real session. Tower's Claude home and the
+   * stand-in's are then the run folder's own.
+   */
+  standIn?: string;
   log?: (message: string) => void;
 }
 
@@ -69,7 +83,7 @@ export interface ScratchClaudeTower {
   /** The workspace path as Tower's URLs encode it. */
   encodedWorkspace: string;
   key: string;
-  /** The person's Claude Code directory, where the session records are. */
+  /** The Claude Code directory the session records are in: the person's, or the run folder's with a stand-in. */
   claudeHome: string;
   /** Headers for Tower's HTTP routes. */
   headers(): Record<string, string>;
@@ -216,7 +230,30 @@ export async function startScratchClaudeTower(options: ScratchClaudeTowerOptions
       `if [ "$merged" = 0 ]; then set -- --settings ${shellQuote(extra)} "$@"; fi`,
     );
   }
-  writeFileSync(wrapper, [
+  const claudeHome = options.standIn === undefined ? realClaudeHome() : join(runDir, 'claude-home');
+  if (options.standIn !== undefined) {
+    if (options.flagSettings !== undefined) throw new Error('flagSettings are for Claude Code, not its stand-in');
+    mkdirSync(claudeHome, { recursive: true });
+    mkdirSync(join(runDir, 'stand-in-bin'), { recursive: true });
+    writeFileSync(join(runDir, 'stand-in-bin', 'claude'), [
+      '#!/bin/sh',
+      '# Spec 2141: the stand-in pass\'s claude, for Tower\'s install and sign-in checks only.',
+      'case "$*" in',
+      `  --version) echo '${STAND_IN_VERSION} (Claude Code)' ;;`,
+      '  "auth status --json") echo \'{"loggedIn":true,"authMethod":"stand-in"}\' ;;',
+      '  *) echo "the stand-in pass runs no Claude Code" >&2; exit 2 ;;',
+      'esac',
+      '',
+    ].join('\n'), { mode: 0o755 });
+    const tsx = createRequire(import.meta.url).resolve('tsx/cli');
+    writeFileSync(wrapper, [
+      '#!/usr/bin/env bash',
+      '# Spec 2141: Claude Code\'s scripted stand-in, on Tower\'s HOME and the run folder\'s Claude home: no real session.',
+      `export CODEV_CLAUDE_STAND_IN=scripted CLAUDE_CONFIG_DIR=${shellQuote(claudeHome)}`,
+      `exec ${shellQuote(process.execPath)} ${shellQuote(tsx)} ${shellQuote(options.standIn)} --model ${model} "$@"`,
+      '',
+    ].join('\n'), { mode: 0o755 });
+  } else writeFileSync(wrapper, [
     '#!/usr/bin/env bash',
     '# Spec 2136: the person\'s own Claude Code, on their own HOME, in a scratch workspace.',
     ...flagLines,
@@ -234,7 +271,7 @@ export async function startScratchClaudeTower(options: ScratchClaudeTowerOptions
   const tower: ChildProcess = spawn('node', [towerJs, String(port)], {
     stdio: ['ignore', logFd, logFd],
     env: {
-      PATH: process.env.PATH ?? '/usr/bin:/bin',
+      PATH: `${options.standIn === undefined ? '' : `${join(runDir, 'stand-in-bin')}:`}${process.env.PATH ?? '/usr/bin:/bin'}`,
       HOME: join(runDir, 'home'),
       TERM: 'xterm-256color',
       LANG: 'en_US.UTF-8',
@@ -244,8 +281,8 @@ export async function startScratchClaudeTower(options: ScratchClaudeTowerOptions
       CODEV_TOWER_KEY: '',
       CODEV_TOWER_USAGE_HOME: join(runDir, 'usage-home'),
       CODEV_TOWER_MACHINE_MANAGER: 'off',
-      CLAUDE_CONFIG_DIR: realClaudeHome(),
       ...options.towerEnv,
+      CLAUDE_CONFIG_DIR: claudeHome,
       // Last, so no caller's towerEnv can change them: a Tower with its own state directory but the
       // default socket directory sweeps ~/.codev/run against its empty database and can reap the live
       // Tower's session processes (#2166). Both are always the run folder's own.
@@ -297,7 +334,7 @@ export async function startScratchClaudeTower(options: ScratchClaudeTowerOptions
       workspace,
       encodedWorkspace: encodeWorkspacePath(workspace),
       key,
-      claudeHome: realClaudeHome(),
+      claudeHome,
       headers,
       wsProtocols: () => ['codev.tower.v1', `codev-key.${key}`],
       stop,

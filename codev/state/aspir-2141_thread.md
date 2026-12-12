@@ -537,3 +537,32 @@ stopped partway, at 280 s, and was not repeated without a new word.
   added to the stand-in pass and the real run before the merge.
 - apps/web unit tests on the fix: 1739 passed, 1 skipped (Node 26 here needs
   `NODE_OPTIONS=--no-experimental-webstorage`, as noted above).
+
+### CI on 2215aaa74; the stand-in pass green (2026-12-12)
+
+- CI on 2215aaa74 came back red twice:
+  - dashboard-e2e: R8.1 (desktop) still failed on Linux, `toBeFocused` "inactive" on every retry. Putting
+    the focus back after the driver's tab clicks raced the view taking it while the clicks ran. The
+    driver now mounts tabs with a dispatched click event, which runs the tab's handler and moves no
+    focus, so the driver's own mounting cannot touch what R8.1 reads.
+  - Windows unit tests: `hot-tier.test.ts` (from main, #2238) split `lessons-critical.md` on `'\n'`, so a
+    CRLF checkout never found the rule line. builder/aspir-2225's Windows run failed the same way. The
+    architect: the one-line fix (`split(/\r?\n/)`) goes in this PR, and aspir-2225 gets the identical
+    line, so the two merge cleanly whichever lands first.
+- The stand-in pass, against `claude-stand-in-scripted.ts` (a scripted Claude Code that draws the screen,
+  writes the record and runs the hooks), took four runs:
+  1. Tower would not start the architect: it asks `claude auth status --json` first. The scratch Tower
+     now puts a `claude` shim on its PATH that answers only `--version` and `auth status`.
+  2. The first turn never ended for the check. The stand-in ran `async` hooks without waiting, so
+     PostToolUse's report reached Tower after Stop's and set the ended turn working again. Stop now waits
+     for the turn's hooks still running, and a tool result is followed by a pause, as a model call
+     would give.
+  3. Three paste items failed. Two came from the stand-in: a paste's line breaks arrive as CR and were
+     not taken as new lines, and a paste end marker split across two reads was never seen. The third
+     was the check's own fault, and the real run would have hit it too: `boxRow` looked for the prompt
+     sign followed by a space, and a screen row comes with its trailing spaces trimmed. On an empty box
+     it found an earlier prompt's echo instead, and took that for the paste's placeholder before the
+     paste was drawn. It now also takes the prompt sign alone as the box's row. The same fix makes the
+     menu item's "no box below the footer" see an empty box.
+  4. PASS: the whole check to its end, 47 items passed, the menus last, the slash command with arguments
+     (`/compact …`) among them. The run folder was removed and no processes were left.

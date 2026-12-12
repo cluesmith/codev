@@ -50,7 +50,11 @@
  *   `composer-busy`; Press Enter on it written and the line taken;
  * - a paste's placeholder in the box (`PASTE_PLACEHOLDER`); Press Enter on it refused `not-the-line`;
  *   Clear it written and the box empty;
- * - `CLAUDE_MENU_COMMANDS`: each one safe to open (never `/model`, `/login` or `/logout`) opens a menu,
+ * - a slash command with arguments sent from the page (`/compact` with instructions): Claude Code's
+ *   command menu is open while it is typed, and the box guards only bare menu commands, so it must be
+ *   taken as that command with its arguments;
+ * - last, after the evidence too (a settings panel is the screen most likely to stop a run):
+ *   `CLAUDE_MENU_COMMANDS`, each one safe to open (never `/model`, `/login` or `/logout`) opens a menu,
  *   typed at the terminal as a person would, and Esc closes it.
  *
  * It prints pass or fail per item with Claude Code's version, writes `contract-report.md` and
@@ -69,7 +73,12 @@
  *
  * Usage (from packages/codev, after `pnpm build`: the check runs the build, and without one, or with one
  * older than the checkout, it stops with a line saying so):
- *   pnpm claude-contract-check [--port 14339] [--evidence] [--model opus]
+ *   pnpm claude-contract-check [--port 14339] [--evidence] [--model opus] [--stand-in]
+ *
+ * `--stand-in` runs the whole check against the scripted stand-in (`claude-stand-in-scripted.ts`) in
+ * place of Claude Code: no session, no sign-in, nothing read or written under the person's `~/.claude`
+ * (the stand-in's Claude home is the run folder's). It exercises the check's own code before a real run;
+ * its report says it was a stand-in, and it never adds a version to the versions file.
  *
  * The run folder (`/tmp/c2136-<port>`) is kept: it holds the report, Tower's log, the live card's trace
  * (`live-trace.json`) and the hook inputs (`hook-inputs.jsonl`). Remove it afterwards.
@@ -147,6 +156,10 @@ const PORT = Number(arg('port', '14339'));
 const EVIDENCE = process.argv.includes('--evidence');
 const LARGE_MODEL = process.argv.includes('--model') ? arg('model', '') : '';
 if (LARGE_MODEL !== '' && !EVIDENCE) throw new Error('--model is for the evidence runs: give --evidence too');
+const STAND_IN = process.argv.includes('--stand-in');
+if (STAND_IN && LARGE_MODEL !== '') throw new Error('--model runs a real Claude Code: not with --stand-in');
+/** The scripted stand-in the `--stand-in` pass runs in place of Claude Code. */
+const STAND_IN_PROGRAM = resolve(HERE, '../src/agent-farm/__tests__/e2e/claude-stand-in-scripted.ts');
 const MODEL = 'haiku';
 
 const t0 = Date.now();
@@ -417,6 +430,7 @@ interface Marks {
 }
 
 function claudeVersion(): string {
+  if (STAND_IN) return 'the scripted stand-in (no Claude Code)';
   const out = execFileSync('/bin/sh', ['-c', 'claude --version'], { encoding: 'utf8' });
   const version = /^(\d+\.\d+\.\d+)/.exec(out.trim())?.[1];
   if (version === undefined) throw new Error('claude --version did not print a version');
@@ -805,7 +819,9 @@ async function idleLine(session: ClaudeSession, what: string, text: string): Pro
 
 /** The box's one row, at the idle screen: what it holds, trimmed (the marker and its space taken off). */
 function boxRow(rows: string[]): string | null {
-  const row = rows.findLast(candidate => /^[❯›>] /.test(candidate));
+  // The empty box's row is the prompt sign alone: a screen's rows come with their trailing spaces
+  // trimmed. Missing it, the last row found would be an earlier prompt's echo above the box.
+  const row = rows.findLast(candidate => /^[❯›>](?: |$)/.test(candidate));
   return row === undefined ? null : row.slice(2).trim();
 }
 
@@ -946,7 +962,17 @@ async function inputTurns(session: ClaudeSession): Promise<void> {
   item('input-paste-placeholder', 'A paste shows its placeholder in the box (`PASTE_PLACEHOLDER`); Press Enter on it is refused `not-the-line`; Clear it is written and empties the box', PASTE_PLACEHOLDER.test(placeholder) && notTheLine.status === 'not-ready' && notTheLine.refusal === 'not-the-line' && clear.status === 'written' && emptied === true,
     `placeholder ${PASTE_PLACEHOLDER.test(placeholder) ? 'matches' : `does not match (${placeholder.length} characters)`}; Press Enter: ${notTheLine.status}${notTheLine.refusal === undefined ? '' : ` ${notTheLine.refusal}`}; Clear it: ${clear.status}; box empty: ${emptied === true ? 'yes' : 'no'}`);
 
-  await menuCommands(session);
+  // A slash command with arguments from the page: typed with Claude Code's command menu open, and not a
+  // bare menu command, so the box sends it. Taken whole, it is recorded as the command with its arguments.
+  const slashArgs = 'Keep only what the contract check needs. (contract check 2141: a slash command with arguments)';
+  await idleScreen(session, 'slash command with arguments');
+  const compactions = readRecord(recordPath()).filter(entry => entry.subtype === 'compact_boundary').length;
+  const slash = await session.line(`/compact ${slashArgs}`);
+  const echoed = slash.status !== 'written' ? null : await session.waitFor('the slash command with arguments in the record', 180_000, () => entriesHolding('<command-name>/compact</command-name>').find(entry => textOf(entry).includes('a slash command with arguments')) ?? null).catch(() => null);
+  const compacted = echoed !== null && await session.waitFor('the compaction it asked for', 180_000, () => readRecord(recordPath()).filter(entry => entry.subtype === 'compact_boundary').length > compactions).catch(() => false);
+  await idleScreen(session, 'after the slash command with arguments');
+  item('input-slash-args', 'A slash command with arguments sent from the page is taken as that command with its arguments (`<command-args>`), and runs', slash.status === 'written' && echoed !== null && textOf(echoed).includes(`<command-args>${slashArgs}</command-args>`) && compacted === true,
+    `${slash.status}; the echo ${echoed === null ? 'not found' : (textOf(echoed).includes(`<command-args>${slashArgs}</command-args>`) ? 'with its arguments whole' : 'with other arguments')}; compacted: ${compacted === true ? 'yes' : 'no'}`);
 }
 
 interface StopBeforeOutput {
@@ -1265,7 +1291,7 @@ function writeReport(runDir: string, version: string, failure: unknown): { passe
   const failed = items.filter(entry => entry.outcome === 'fail');
   const passed = failure === null && failed.length === 0 && items.length > 0;
   const lines = [
-    `# Claude Code contract check (Specs 2136 and 2141, steps 1 and 2): ${passed ? 'PASS' : 'FAIL'}`,
+    `# Claude Code contract check (Specs 2136 and 2141, steps 1 and 2)${STAND_IN ? ', against the scripted stand-in' : ''}: ${passed ? 'PASS' : 'FAIL'}`,
     '',
     `- Claude Code ${version}; model \`${MODEL}\`; run ${new Date(t0).toISOString()}`,
     ...(failure === null ? [] : [`- The run stopped before every item was checked: ${reportable(failure)}`]),
@@ -1298,8 +1324,8 @@ function recordPassingVersion(version: string): void {
 
 async function main(): Promise<void> {
   const version = claudeVersion();
-  const modelBefore = readModelKey();
-  log(`Claude Code ${version}; ~/.claude/settings.json model key before the run: ${String(modelBefore)}`);
+  const modelBefore = STAND_IN ? null : readModelKey();
+  log(STAND_IN ? `Claude Code: ${version}` : `Claude Code ${version}; ~/.claude/settings.json model key before the run: ${String(modelBefore)}`);
   const hookFile = `/tmp/c2136-${PORT}/hook-inputs.jsonl`;
   const tower = await startScratchClaudeTower({
     port: PORT,
@@ -1308,6 +1334,7 @@ async function main(): Promise<void> {
     log,
     projectSettings: projectSettings(hookFile),
     files: { 'src/pixel.png': tinyPng(), 'slow.sh': SLOW_SCRIPT },
+    ...(STAND_IN ? { standIn: STAND_IN_PROGRAM } : {}),
   });
   let session: ClaudeSession | null = null;
   let failure: unknown = null;
@@ -1344,6 +1371,8 @@ async function main(): Promise<void> {
       await evidenceTurns(session, cleared);
       await pageEvidence(session, tower);
     }
+    // Last: a settings panel is the screen most likely to stop a run, and everything else is measured by then.
+    await menuCommands(session);
   } catch (err) {
     failure = err;
     log(`stopped: ${(err as Error).message}`);
@@ -1362,14 +1391,16 @@ async function main(): Promise<void> {
       measured('SC1.27', 'A long reply on a large model', `not measured: ${reportable(err)}`);
     }
   }
-  checkModelKeyUnchanged(modelBefore);
-  log(`~/.claude/settings.json model key after the run: unchanged (${String(modelBefore)})`);
+  if (!STAND_IN) {
+    checkModelKeyUnchanged(modelBefore);
+    log(`~/.claude/settings.json model key after the run: unchanged (${String(modelBefore)})`);
+  }
 
   const { passed, markdown } = writeReport(tower.runDir, version, failure);
   console.log(`\n${markdown}`);
   log(`report: ${join(tower.runDir, 'contract-report.md')} (and .json); the run folder is kept, remove it afterwards`);
-  if (passed) recordPassingVersion(version);
-  else process.exitCode = 1;
+  if (passed && !STAND_IN) recordPassingVersion(version);
+  if (!passed) process.exitCode = 1;
 }
 
 await main();
