@@ -1,7 +1,7 @@
 id: bugfix-2237
 title: prompt-drift-five-edits-from-t
 protocol: bugfix
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -14,7 +14,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-12T15:11:07.105Z'
-updated_at: '2026-12-12T16:47:37.993Z'
+updated_at: '2026-12-12T16:47:50.345Z'
 pr_ready_for_human: false
 pr_history:
   - phase: pr
