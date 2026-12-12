@@ -286,6 +286,32 @@ describe('Spec 2225 — opening refused or failed: nothing listed, nothing left 
     expect(rows()).toHaveLength(1);
   });
 
+  it('a recorded machine shell whose terminal Tower does not hold (unreachable) still counts against the limit', async () => {
+    holder.manager = makeManager(2);
+    holder.manager.createSessionRaw({ label: 'workspace shell', cwd: root });
+    // Its session process runs, but Tower lost the connection and has dropped its terminal.
+    insertShellRow('s-unreachable', 1);
+    holder.alive.add(60_001);
+
+    const err = await refusal(openMachineShell());
+
+    expect(err.code).toBe('MAX_SESSIONS');
+    expect(err.message).toBe('Tower has 2 terminals open, its limit. Close one and try again.');
+    expect(shellper.created).toEqual([]);
+    expect(shellper.reconnects).toEqual([]);
+    expect(rows().map((row) => row.id)).toEqual(['s-unreachable']);
+  });
+
+  it('a machine shell Tower holds counts once, not again for its record', async () => {
+    holder.manager = makeManager(2);
+    await openMachineShell();
+
+    await openMachineShell();
+
+    expect(shellper.created).toHaveLength(2);
+    expect(rows()).toHaveLength(2);
+  });
+
   it('a terminal that has just ended still counts against the limit', async () => {
     holder.manager = makeManager(1);
     const shell = await openMachineShell();
@@ -362,18 +388,15 @@ describe('Spec 2225 — opening refused or failed: nothing listed, nothing left 
     expect(shellper.kills).toEqual([]);
   });
 
-  it('its connection lost as it opens, with no exit: the record stays and it is answered unreachable', async () => {
+  it('its connection lost as it opens, with no exit: the record stays, and it is answered as the list reads it', async () => {
     shellper.lostDuringReplay = true;
 
     const shell = await openMachineShell();
 
-    const pid = shellper.pids.get(shell.id)!;
-    expect(shell).toEqual({
-      id: shell.id,
-      name: 'Shell 1',
-      state: 'unreachable',
-      reason: `Tower lost its connection to its session process (pid ${pid}) and tries again within 30 seconds`,
-    });
+    // Tower holds its terminal, so it is running, as the list says; not "tries again within 30
+    // seconds" while that terminal's close grace has not begun to count.
+    expect(shell).toEqual({ id: shell.id, name: 'Shell 1', state: 'running' });
+    expect(await listMachineShells()).toEqual([shell]);
     expect(rows()).toHaveLength(1);
     expect(shellper.kills).toEqual([]);
     expect(killSpy).not.toHaveBeenCalled();

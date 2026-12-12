@@ -246,7 +246,10 @@ export function openMachineShell(): Promise<MachineShell> {
   return serialise(async () => {
     const deps = requireDeps();
     const manager = getTerminalManager();
-    if (manager.atLimit) {
+    // A machine shell Tower cannot reach is no longer among the terminals it holds once its lost
+    // connection's terminal is dropped, yet its process runs and its record stays: it counts too.
+    const unheld = machineShellRows().filter((row) => !manager.getSession(row.id)).length;
+    if (manager.atLimit(unheld)) {
       throw new MachineShellError('MAX_SESSIONS', `Tower has ${manager.maxSessions} terminals open, its limit. Close one and try again.`);
     }
     const shellperManager = deps.shellperManager;
@@ -310,9 +313,11 @@ export function openMachineShell(): Promise<MachineShell> {
           return { id, name, state: 'running' };
         }
         // Let go with no exit: only the connection was lost, and the shell may still run. The record stays.
+        // Tower holds its terminal, in its close grace, so it is `running` as the list will say; once the
+        // grace ends the list says `unreachable`, and from then a reconnect comes within 30 seconds.
         if (!shellperManager.holdsSession(id)) {
           deps.log('WARN', `Machine shell ${name} (${id}): Tower lost its connection to session process ${info.pid} as it opened; keeping its record`);
-          return { id, name, state: 'unreachable', reason: lostConnectionReason(info.pid) };
+          return { id, name, state: 'running' };
         }
         deps.log('INFO', `Opened machine shell ${name} in ${home} → ${id} (session process ${info.pid})`);
         return { id, name, state: 'running' };

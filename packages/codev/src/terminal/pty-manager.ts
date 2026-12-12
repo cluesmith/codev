@@ -212,9 +212,12 @@ export class TerminalManager {
     return this.config.maxSessions;
   }
 
-  /** Whether a new terminal would be refused (Spec 2225: asked before anything is started). */
-  get atLimit(): boolean {
-    return this.sessions.size >= this.config.maxSessions;
+  /**
+   * Whether a new terminal would be refused (Spec 2225: asked before anything is started).
+   * `uncounted` is terminals the caller knows of that this manager does not hold.
+   */
+  atLimit(uncounted = 0): boolean {
+    return this.sessions.size + uncounted >= this.config.maxSessions;
   }
 
   /** List all sessions. */
