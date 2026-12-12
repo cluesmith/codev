@@ -296,3 +296,20 @@ PR #2232 opened. Codex and Claude both COMMENT; answers in the review's "PR Revi
   terminal is. On the merge locally: build; unit 316 passed; the Tower e2e on a scratch Tower with
   real session processes, 9 passed; the spec-2225 browser suite, 7 passed. Strays: none of mine
   (two test Towers and a browser seen were another builder's live run, left alone).
+
+## The architect's integration review (2026-12-12)
+
+- Asked: the terminal limit must count unreachable machine shells. One drops out of the terminals
+  Tower holds about 30 s after its connection is lost, while its process and record stay, so the
+  limit let shells open past it. Fixed in 5f6e1370c: the check adds the recorded machine shells
+  whose terminal Tower does not hold (`TerminalManager.atLimit(uncounted)`, which this branch added
+  and only this check uses). The test for that state failed first ("expected a refusal"); a second
+  checks that a held shell is not counted twice.
+- The 30-second point: the architect read that the sentence shows only after the 15 s close grace.
+  True for the list and Close (a terminal stays `running` through its grace). One path did not: the
+  open whose connection is let go with no exit (added in the PR review's fix) answered `unreachable`
+  with the sentence while its new terminal was in that grace. It now answers `running`, as the list
+  reads it and as the spec defines the state.
+- The architect ran step 31 on a copy of a real database: clean.
+- Main merged again at a059cdf29 (PRs #2239, #2240), clean; no new step. On the merge locally: build;
+  unit 387 passed; `apps/web` 1713; the Tower e2e 9; the spec-2225 browser suite 7. Strays: none.

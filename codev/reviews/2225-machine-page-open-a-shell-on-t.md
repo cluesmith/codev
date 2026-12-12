@@ -51,7 +51,9 @@ On any Tower:
       machine shell's row alone (`spec-2041-machine-scope-readers`, Phase 1).
 - [x] At the terminal limit, + Shell gives the plain message and starts nothing. The module test uses
       a real terminal manager at a small limit, and the route test checks the 503 and its sentence.
-      Not reached end to end (Phase 2; see Deviations).
+      The count includes the recorded machine shells Tower does not hold, so an unreachable shell
+      counts too (the architect's integration review). Not reached end to end (Phase 2; see
+      Deviations).
 - [x] Without the key, with a wrong key, and with a Host Tower does not accept, the three new requests
       get exactly the workspace shell route's answer (e2e, Phase 2).
 - [x] No source behind another Tower's reads, nothing sent to Codev Cloud, and `GET /api/terminals`
@@ -66,8 +68,8 @@ On any Tower:
       (module test; e2e prints the shell's environment, Phase 2).
 - [x] The database step keeps every row of every type byte for byte, and the indexes and other schema
       objects. A failed step leaves the old table, and a second run does nothing
-      (`spec-2225-migration-v31.test.ts`, Phase 1). Still to do: the spec's risk table has the
-      architect run the step on a copy of a real database.
+      (`spec-2225-migration-v31.test.ts`, Phase 1). The architect then ran it on a copy of a
+      real database: row counts unchanged, integrity and foreign keys clean.
 - [x] The Windows workflow and the dashboard workflow pass on the branch. Both ran on 76fa8ce19, the
       PR review's fix; the later commits are docs and porch's record only:
       - Windows run 48857304108: the native Windows machine shell test and the full suites;
@@ -194,7 +196,8 @@ phase 1's database step; neither reviewer wrote anything.
 - **Concern**: No code defect found. The dashboard-e2e and Windows runs were still in progress. →
   **N/A** here: they are read before the `pr` gate and linked in the PR.
 - **Concern**: The step (now 31) has not been run on a copy of a real `global.db`. → **N/A** for this builder:
-  the spec's risk table gives that run to the architect, and it is in Follow-up Items.
+  the spec's risk table gives that run to the architect, who has since run it (see the integration
+  review below).
 
 #### Claude (COMMENT)
 - **Concern**: `!holdsSession(id)` after the replay is taken as "its program exited", at open and at
@@ -225,6 +228,24 @@ phase 1's database step; neither reviewer wrote anything.
 - **Concern**: "A fifth" in `playwright.machine-manager.config.ts`'s header reads off by one. →
   **Addressed**: "A fourth Tower".
 - **Concern**: The CI runs must be green before merge. → **N/A** here: they are, before the `pr` gate.
+
+### Architect's integration review
+
+- **Concern**: The terminal limit does not count unreachable machine shells. One drops out of the
+  terminals Tower holds about 30 seconds after its connection is lost, while its process and record
+  remain, so shells could be opened past the limit. → **Addressed**: the limit check adds the
+  recorded machine shells whose terminal Tower does not hold. `TerminalManager.atLimit`, which this
+  branch added and only this check uses, takes that count. The test for exactly that state failed
+  first: "expected a refusal". A second test checks that a held shell is not counted twice.
+- **Concern** (no change asked): whether "tries again within 30 seconds" shows during a terminal's
+  15-second close grace. → **Addressed**, for the one path that did. A terminal stays `running`
+  through the grace, so neither the list nor Close shows the sentence then, as the architect read it.
+  But the open path added in the PR review's fix, a connection let go with no exit, answered
+  `unreachable` with the sentence while its new terminal was still in that grace. That was up to
+  15 seconds early, and the next read contradicted it. It now answers `running`, as the list does
+  and as the spec defines the state (Tower holds its terminal). Its test was changed to match.
+- The architect ran step 31 from this head's build on a copy of a real `global.db`: 30 to 31, every
+  table's row count unchanged, integrity check clean, no foreign-key violations.
 
 ## Lessons Learned
 
@@ -314,7 +335,6 @@ phase 1's database step; neither reviewer wrote anything.
 
 ## Follow-up Items
 
-- The architect runs step 31 on a copy of a real `global.db` (the spec's risk table).
 - An exited machine shell's session process stays until the next start's orphan sweep, as every
   exited shell's does (#905, #1198). Not changed here.
 - `ShellperClient.connect()` has no handshake timeout. A session process that accepts the connection
