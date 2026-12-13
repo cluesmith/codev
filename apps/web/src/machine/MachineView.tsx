@@ -91,11 +91,23 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
   const agentsNow = Math.max(tick, state.agents.readAt ?? 0);
   const decisionsNow = Math.max(tick, state.decisions.readAt ?? 0);
 
+  // #2250: the decisions read runs only while Overview or Attention is shown (R4), so elsewhere its last
+  // answer holds the counts as they were when the person left. `/api/machine`, which the page reads on
+  // every tab, carries each running workspace's count too. While the decisions read runs and has
+  // answered since it started, and its latest read did not fail, it gives the counts (it is the 2 s
+  // read, and the one a ruling re-reads); otherwise whichever of the two answered last does.
+  const [whenShown, setWhenShown] = useState({ shown: decisionsShown, readAt: state.decisions.readAt });
+  if (whenShown.shown !== decisionsShown) setWhenShown({ shown: decisionsShown, readAt: state.decisions.readAt });
+  const answeredWhileShown = decisionsShown && state.decisions.failure === null && state.decisions.readAt !== whenShown.readAt;
+  const machineReadAt = page.reading === null ? null : Date.parse(page.reading.readAt);
+  const countsFromDecisions = state.decisions.data !== null
+    && (answeredWhileShown || machineReadAt === null || (state.decisions.readAt ?? 0) >= machineReadAt);
+
   // Each decisions read (every 2 s while shown) is a new object; the counts it gives are kept while
   // they are the same, so the tree is not rebuilt for a read that changed nothing.
   const freshCounts = useMemo(
-    () => openDecisionCounts(state.decisions.data, page.reading?.machine ?? null),
-    [state.decisions.data, page.reading],
+    () => openDecisionCounts(countsFromDecisions ? state.decisions.data : null, page.reading?.machine ?? null),
+    [countsFromDecisions, state.decisions.data, page.reading],
   );
   const [counts, setCounts] = useState(freshCounts);
   if (counts !== freshCounts && !sameDecisionCounts(counts, freshCounts)) setCounts(freshCounts);
@@ -103,16 +115,19 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
     () => (state.agents.data === null ? null : buildMachineTree({ agents: state.agents.data, openDecisions: counts, now: agentsNow })),
     [state.agents.data, counts, agentsNow],
   );
-  // The Overview's block and the Decisions label count the open decisions as last read, without the
-  // Decisions tab's ruled document laid over them (deliberately: one list, from the read). A ruling
-  // shows in them on the read it starts (`onRuled` below), a moment later.
+  // The Overview's block and the Decisions label (while the decisions read gives the counts) count the
+  // open decisions as last read, without the Decisions tab's ruled document laid over them
+  // (deliberately: one list, from the read). A ruling shows in them on the read it starts (`onRuled`
+  // below), a moment later.
   const decisionsList = useMemo(
     () => (state.decisions.data === null ? null : buildDecisionsList(state.decisions.data, decisionsNow)),
     [state.decisions.data, decisionsNow],
   );
 
-  // The Decisions and Workspaces tabs' labels carry what is waiting there.
-  const tabCounts = machineTabCounts(decisionsList, tree);
+  // The Decisions and Workspaces tabs' labels carry what is waiting there: the list's number while the
+  // decisions read gives the counts, else the sum of the workspaces' counts from `/api/machine` (#2250).
+  const waiting = countsFromDecisions ? (decisionsList?.rows.length ?? 0) : [...counts.values()].reduce((sum, n) => sum + n, 0);
+  const tabCounts = machineTabCounts(waiting, tree);
   useEffect(() => {
     host.showTabCounts({ decisions: tabCounts.decisions, workspaces: tabCounts.workspaces });
   }, [host, tabCounts.decisions, tabCounts.workspaces]);

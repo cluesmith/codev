@@ -1541,6 +1541,41 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     await showMachineViewTab(page, 'Attention');
     expect(await during(5_000), 'on Attention').toBeGreaterThanOrEqual(2);
   });
+
+  test('#2250: on Workspaces and Machine, and after the phone\'s pane switch, the Attention label follows /api/machine\'s counts', async ({ page, context }) => {
+    await serveFixture(page, context, { agents: agentsFixture(), decisions: decisionsFixture() });
+    // The decisions read holds what it read on Overview (3); /api/machine, read on every tab, says what the file says now.
+    let open: Record<string, number> = { codev: 2, 'shop-api': 1 };
+    await page.route('**/api/machine', async (route) => {
+      const response = await route.fetch();
+      const machine = await response.json() as { workspaces: unknown[] };
+      machine.workspaces = Object.entries(open).map(([name, openDecisions]) => ({
+        path: fixturePath(name), name, running: true, agents: [], repository: null, repositoryReason: null,
+        decisionsFile: true, openDecisions, decisionsReason: null,
+      }));
+      await route.fulfill({ response, json: machine });
+    });
+    await openTower(page);
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 3', { timeout: 15_000 });
+
+    await showMachineViewTab(page, 'Workspaces');
+    open = { codev: 4, 'shop-api': 1 };
+    // The view's tabs share the page's 10 s read of /api/machine.
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 5', { timeout: 15_000 });
+    await expect(treeRow(page, 'codev')).toContainText('4 waiting on you');
+
+    open = { codev: 5, 'shop-api': 1 };
+    await showMachineViewTab(page, 'Machine');
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 6', { timeout: 15_000 });
+
+    // A phone: the tabs behind the pane switch while the file changes, then shown again on Workspaces.
+    await showMachineViewTab(page, 'Workspaces');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('#pane-switch-manager').click();
+    open = { codev: 6, 'shop-api': 1 };
+    await page.locator('#pane-switch-tabs').click();
+    await expect(machineViewTab(page, 'Attention')).toHaveText('Attention 7', { timeout: 5_000 });
+  });
 });
 
 // ---------------------------------------------------------------------------

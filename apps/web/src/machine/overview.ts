@@ -533,8 +533,8 @@ export interface MachineTabCounts {
   workspaces: string | null;
 }
 
-export function machineTabCounts(list: MachineDecisionsList | null, tree: MachineTree | null): MachineTabCounts {
-  const open = list?.rows.length ?? 0;
+/** `waiting`: what waits on the owner across the running workspaces (0 before a read). */
+export function machineTabCounts(waiting: number, tree: MachineTree | null): MachineTabCounts {
   const asking = (tree?.running ?? []).reduce((sum, ws) => sum + ws.asking, 0);
-  return { decisions: open > 0 ? String(open) : null, workspaces: askingChip(asking) };
+  return { decisions: waiting > 0 ? String(waiting) : null, workspaces: askingChip(asking) };
 }

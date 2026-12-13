@@ -542,16 +542,16 @@ describe('Spec 2093 R3, R5: the table\'s Tokens column', () => {
 
 describe('Issue #2060: what the tab labels carry', () => {
   it('the open decisions, and the machine-wide asking chip; nothing at zero or before a read', () => {
-    expect(machineTabCounts(decisions(3), tree())).toEqual({ decisions: '3', workspaces: '2 asking' });
-    expect(machineTabCounts(decisions(0), buildMachineTree({ agents: agentsReport([workspace('alpha')]), openDecisions: new Map(), now: NOW })))
+    expect(machineTabCounts(3, tree())).toEqual({ decisions: '3', workspaces: '2 asking' });
+    expect(machineTabCounts(0, buildMachineTree({ agents: agentsReport([workspace('alpha')]), openDecisions: new Map(), now: NOW })))
       .toEqual({ decisions: null, workspaces: null });
-    expect(machineTabCounts(null, null)).toEqual({ decisions: null, workspaces: null });
+    expect(machineTabCounts(0, null)).toEqual({ decisions: null, workspaces: null });
   });
 
   it('the asking count is the sum of the workspaces\' "N asking" chips', () => {
     const t = tree();
     const chips = t.running.reduce((sum, ws) => sum + ws.asking, 0);
-    expect(machineTabCounts(null, t).workspaces).toBe(`${chips} asking`);
+    expect(machineTabCounts(0, t).workspaces).toBe(`${chips} asking`);
     expect(overviewWorkspaces(t, null, time, NO_USAGE).asking).toHaveLength(chips);
   });
 });

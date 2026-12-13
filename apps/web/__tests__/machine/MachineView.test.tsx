@@ -22,7 +22,7 @@ vi.mock('../../src/components/Terminal.js', () => ({ Terminal: () => null }));
 
 import { MachineView } from '../../src/machine/MachineView.js';
 import { createMachineInputStore, INITIAL_MACHINE_INPUT } from '../../src/machine/machineInput.js';
-import type { MachineInputStore, MachineViewHost, WorkspaceLaunch } from '../../src/machine/machineInput.js';
+import type { MachineInputStore, MachineViewHost, MachineViewInput, WorkspaceLaunch } from '../../src/machine/machineInput.js';
 import type { ReadSnapshot, MachineReads, MachineReadsState } from '../../src/machine/machineReads.js';
 import type { AgeClock } from '../../src/machine/ageClock.js';
 import { createExpansionMemory } from '../../src/machine/machineExpansion.js';
@@ -465,6 +465,94 @@ describe('Issue #2060: the Machine view across the Overview, Decisions and Works
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText(/Disk 148 GB free/)).toBeInTheDocument();
     expect(screen.getByText(/the latest read failed: Tower's answer was not in the expected form/)).toBeInTheDocument();
+  });
+});
+
+describe('#2250: off Overview and Attention, the Attention label and the chips follow /api/machine', () => {
+  const EARLIER = NOW - 60_000;
+
+  /** `/api/machine` as the page hands it over: each running workspace's open decisions, read at `readAt`. */
+  function reading(open: Record<string, number>, readAt: number): MachineViewInput['reading'] {
+    const machine = machineStatus();
+    machine.workspaces = Object.entries(open).map(([name, openDecisions]) => ({
+      path: `/Users/dev/${name}`,
+      name,
+      running: true,
+      agents: [],
+      repository: null,
+      repositoryReason: null,
+      decisionsFile: true,
+      openDecisions,
+      decisionsReason: null,
+    })) as unknown as MachineStatus['workspaces'];
+    return { machine, readAt: new Date(readAt).toISOString() };
+  }
+
+  const label = (host: ReturnType<typeof hostDouble>) => host.showTabCounts.mock.lastCall?.[0].decisions;
+  const chip = (panels: { workspaces: HTMLElement }) => within(panels.workspaces).queryByText(/waiting on you$/)?.textContent ?? null;
+
+  /** On Overview, alpha's one open decision read by both reads; then the person moves to `left`. */
+  function leaveOverview(left: Partial<MachineViewInput>) {
+    const reads = fakeReads({
+      agents: { data: agentsReport([workspace('alpha')]), readAt: NOW, failure: null },
+      decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]), readAt: EARLIER, failure: null },
+    });
+    const input = createMachineInputStore();
+    input.update({ reading: reading({ alpha: 1 }, EARLIER - 1000), shown: true, tab: 'overview' });
+    const view = renderView(reads, input);
+    expect(label(view.host)).toBe('1');
+    act(() => { input.update(left); });
+    return view;
+  }
+
+  // The decisions read does not run on these tabs (R4); the page reads /api/machine on all four.
+  for (const [what, left, back] of [
+    ['Workspaces selected (case 3)', { tab: 'workspaces' }, {}],
+    ['Machine selected (case 3)', { tab: 'machine', shown: false }, {}],
+    ['Workspaces selected, the tabs out of sight and back: the browser tab in the background, or the phone\'s pane switch (cases 5, 6)', { tab: 'workspaces', shown: false }, { shown: true }],
+  ] as const) {
+    it(`${what}: a newer /api/machine reading gives the label and the workspace's chip`, () => {
+      const { host, input, panels } = leaveOverview(left);
+      expect(chip(panels)).toBe('1 waiting on you');
+      // Two items were added to the file meanwhile: /api/machine has them, the last decisions read does not.
+      act(() => { input.update({ ...back, reading: reading({ alpha: 3 }, NOW) }); });
+      expect(label(host)).toBe('3');
+      expect(chip(panels)).toBe('3 waiting on you');
+    });
+  }
+
+  it('back on Overview, the label keeps /api/machine\'s count until the decisions read answers, then takes the read\'s', () => {
+    const { host, input, reads } = leaveOverview({ tab: 'workspaces' });
+    act(() => { input.update({ reading: reading({ alpha: 3 }, NOW) }); });
+    act(() => { input.update({ tab: 'overview' }); });
+    // The decisions read's answer from before the person left is older: the label does not go back to it.
+    expect(label(host)).toBe('3');
+    act(() => {
+      reads.set({ decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]), readAt: NOW + 1000, failure: null } });
+    });
+    expect(label(host)).toBe('2');
+  });
+
+  it('while the decisions read runs and has answered, an /api/machine answer landing after it does not override it', () => {
+    const { host, input, reads } = leaveOverview({});
+    // A ruling's re-read: one item left open. An /api/machine read begun before the ruling lands after it.
+    act(() => { reads.set({ decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1', { currentRuling: 'approve' })])]), readAt: NOW, failure: null } }); });
+    expect(label(host)).toBeNull();
+    act(() => { input.update({ reading: reading({ alpha: 1 }, NOW + 500) }); });
+    expect(label(host)).toBeNull();
+  });
+
+  it('a decisions read that fails after answering keeps no hold on the label: a newer /api/machine reading gives it', () => {
+    const { host, input, reads } = leaveOverview({});
+    act(() => { reads.set({ decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]), readAt: NOW, failure: null } }); });
+    expect(label(host)).toBe('1');
+    // The read now fails; its last good answer stays, and /api/machine has two more items.
+    act(() => { reads.set({ decisions: { ...reads.getState().decisions, failure: { kind: 'refused', reason: 'Tower answered 503', at: NOW + 1000 } } }); });
+    act(() => { input.update({ reading: reading({ alpha: 3 }, NOW + 2000) }); });
+    expect(label(host)).toBe('3');
+    // It answers again: it gives the counts once more.
+    act(() => { reads.set({ decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]), readAt: NOW + 3000, failure: null } }); });
+    expect(label(host)).toBe('2');
   });
 });
 
