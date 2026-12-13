@@ -13,10 +13,14 @@ import type { ConversationSetting } from '../src/conversation/useConversationSet
 const terminalMounts = vi.fn();
 /** The link the terminal was given at each render (Spec 2141). */
 const terminalLinks = vi.fn();
+/** Every prop the terminal was given at each render (Spec 2245). */
+const terminalProps = vi.fn();
 vi.mock('../src/components/Terminal.js', async () => {
   const { useEffect } = await import('react');
   return {
-    Terminal: ({ wsPath, covered, link }: { wsPath: string; covered?: boolean; link?: unknown }) => {
+    Terminal: (props: { wsPath: string; covered?: boolean; link?: unknown }) => {
+      const { wsPath, covered, link } = props;
+      terminalProps(props);
       terminalLinks(link);
       useEffect(() => {
         terminalMounts(wsPath);
@@ -90,6 +94,7 @@ afterEach(() => {
   cleanup();
   terminalMounts.mockClear();
   terminalLinks.mockClear();
+  terminalProps.mockClear();
   viewProps.mockClear();
 });
 
@@ -475,5 +480,21 @@ describe('the terminal\'s connection lent to the box (Spec 2141)', () => {
     expect(lastLink()).toBeInstanceOf(TerminalLink);
     expect(lastLink()).not.toBe(first);
     expect(viewProps.mock.calls.at(-1)?.[0].link).toBe(lastLink());
+  });
+});
+
+describe("the terminal's image paste (Spec 2245)", () => {
+  function lastProps(): Record<string, unknown> {
+    return terminalProps.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+  }
+
+  it('an agent tab passes no allowImagePaste at all, so its terminal gets the props it got before', () => {
+    render(pane());
+    expect(Object.keys(lastProps())).not.toContain('allowImagePaste');
+  });
+
+  it.each([false, true])('set to %s, it is passed to the terminal', (allowImagePaste) => {
+    render(pane({ allowImagePaste }));
+    expect(lastProps().allowImagePaste).toBe(allowImagePaste);
   });
 });

@@ -9,6 +9,9 @@
  * (and its one warning, without text), an unreadable record, the setting turned off mid-stream,
  * ping, the stream cap, a page that stops reading (the queue's bound), SC1.1's counters with the
  * setting off, and SC1.5 over the wire.
+ *
+ * Spec 2245: the same streams and entries route built over the Machine Manager's lookup and the
+ * machine-scope store, served on their own route here (`/m/`), as Tower serves them at the root.
  */
 
 import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -27,6 +30,7 @@ import type {
 } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../../../db/schema.js';
 import { encodeClaudeProjectDir } from '../../../utils/claude-session-discovery.js';
+import { MACHINE_SCOPE_KEY, MachineManagerAgentState } from '../../agent-state/machine-scope.js';
 import { AGENT_LIFECYCLE_EVENT, AGENT_STATE_CHANGED, AgentStateStore } from '../../agent-state/store.js';
 import type { WorkspaceTerminals } from '../../tower-types.js';
 import { ConversationAgentDirectory, AGENT_MEMO_MS } from '../agents.js';
@@ -35,6 +39,7 @@ import { COLS, ROWS, draw, turnScreen } from '../live/__tests__/screens.js';
 import { SessionScreen } from '../../../../terminal/session-screen.js';
 import { createConversationCounters, type ConversationCounters } from '../counters.js';
 import { handleConversationEntries } from '../entries-route.js';
+import { MachineManagerAgentLookup } from '../machine-agent.js';
 import { encodeCursor, RecordReaderRegistry } from '../record-reader.js';
 import { ConversationViewSettingStore } from '../setting.js';
 import { CONVERSATION_STREAM_QUEUE_BYTES, ConversationStreams, RECORD_UNREADABLE, type ConversationDeps } from '../stream.js';
@@ -77,6 +82,9 @@ let files: Map<string, string>;
 let opened: Stream[];
 /** Each stream's response, as Tower writes it. */
 let responses: http.ServerResponse[];
+/** The Machine Manager's streams and their deps (Spec 2245), served under `/m/`; set by its own tests. */
+let machineDeps: ConversationDeps | null = null;
+let machineStreams: ConversationStreams | null = null;
 
 /** The terminal table: each workspace's terminals, and each terminal's session and harness. */
 const terminals: Record<string, WorkspaceTerminals> = {};
@@ -200,9 +208,22 @@ beforeEach(async () => {
   serve(buildDeps());
   server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
-    const match = url.pathname.match(/^\/(a|b)\/conversation\/([^/]+)\/(stream|entries)$/);
+    const match = url.pathname.match(/^\/(a|b|m)\/conversation\/([^/]+)\/(stream|entries)$/);
     if (match === null) {
       res.writeHead(404).end();
+      return;
+    }
+    if (match[1] === 'm') {
+      // The Machine Manager's route: its own streams and deps, given a scope that names no workspace.
+      if (machineStreams === null || machineDeps === null) {
+        res.writeHead(503).end();
+        return;
+      }
+      if (match[3] === 'stream') {
+        responses.push(res);
+        void machineStreams.handle(req, res, MACHINE_SCOPE_KEY, match[2], url);
+      }
+      else void handleConversationEntries(req, res, machineDeps, MACHINE_SCOPE_KEY, match[2], url);
       return;
     }
     const workspacePath = match[1] === 'a' ? WS : OTHER_WS;
@@ -319,10 +340,10 @@ async function openStream(path: string): Promise<Stream> {
   return stream;
 }
 
-const streamPath = (terminalId: string, after?: string, workspace: 'a' | 'b' = 'a') =>
+const streamPath = (terminalId: string, after?: string, workspace: 'a' | 'b' | 'm' = 'a') =>
   `/${workspace}/conversation/${terminalId}/stream${after === undefined ? '' : `?after=${encodeURIComponent(after)}`}`;
 
-async function page(terminalId: string, query: string, workspace: 'a' | 'b' = 'a'): Promise<{ status: number; body: unknown; raw: string }> {
+async function page(terminalId: string, query: string, workspace: 'a' | 'b' | 'm' = 'a'): Promise<{ status: number; body: unknown; raw: string }> {
   const res = await fetch(`${base}/${workspace}/conversation/${terminalId}/entries${query}`);
   const raw = await res.text();
   return { status: res.status, body: raw === '' ? undefined : JSON.parse(raw), raw };
@@ -1485,5 +1506,178 @@ describe('a record that cannot be checked while it is followed (review, phase 3)
     for (const stream of many) expect(await stream.until(event => event.type === 'state' && event.activity === 'working')).toBeTruthy();
     streams.stop();
     expect([store.listenerCount(AGENT_STATE_CHANGED), store.listenerCount(AGENT_LIFECYCLE_EVENT)]).toEqual([before[0] - 1, before[1] - 1]);
+  });
+});
+
+describe('the Machine Manager\'s conversation, in machine scope (Spec 2245)', () => {
+  const MM_CWD = '/home/owner/machine-manager';
+  const MM_SESSION = '5e55a0b1-2245-4c3d-9e8f-0000000000a1';
+  let machine: MachineManagerAgentState;
+  let machineTerminal: string | null;
+  let machineRecordSession: string | null;
+
+  function buildMachineDeps(): ConversationDeps {
+    const lookup = new MachineManagerAgentLookup({
+      liveTerminalId: () => machineTerminal,
+      sessionOf: terminalId => sessions.get(terminalId),
+      harnessOf: session => (session as unknown as { harness: string | null }).harness,
+      recordSessionId: () => machineRecordSession,
+      now: () => directoryNow,
+    });
+    return { ...buildDeps(), agents: lookup, store: machine.store };
+  }
+
+  function serveMachine(): void {
+    machineStreams?.stop();
+    machineDeps = buildMachineDeps();
+    machineStreams = new ConversationStreams(machineDeps);
+  }
+
+  /** A Machine Manager report, with a hook time after every earlier one. */
+  function machineReport(sessionId: string, event: 'session-started' | 'turn-started' | 'turn-ended', record?: string): void {
+    clock += 1;
+    machine.apply({ agent: { kind: 'machine-manager' }, sessionId, event, at: clock, ...(record === undefined ? {} : { record }) });
+  }
+
+  /** A Machine Manager with a run, its record written, and a session-started report naming it. */
+  function startedMachineManager(): void {
+    machine.beginRun(clock);
+    writeRecord(MM_SESSION, lines(prompt(1), reply(1), prompt(2), reply(2)), MM_CWD);
+    machineReport(MM_SESSION, 'session-started', recordPath(MM_SESSION, MM_CWD));
+  }
+
+  /** Events that arrive within `ms`: what a stream was sent that it should not have been. */
+  async function quietFor(stream: Stream, ms = 150): Promise<ConversationStreamEvent[]> {
+    const before = stream.events.length;
+    await new Promise(resolve => setTimeout(resolve, ms));
+    return stream.events.slice(before);
+  }
+
+  beforeEach(() => {
+    machine = new MachineManagerAgentState();
+    machineTerminal = 't-mm';
+    machineRecordSession = null;
+    sessions.set('t-mm', { command: 'claude', launchArgs: [], cwd: MM_CWD, harness: 'claude' });
+    serveMachine();
+  });
+
+  afterEach(() => {
+    machineStreams?.stop();
+    machineStreams = null;
+    machineDeps = null;
+  });
+
+  it('streams its conversation: hello names the Machine Manager, then session, the window, state and the tail', async () => {
+    startedMachineManager();
+    const stream = await openStream(streamPath('t-mm', undefined, 'm'));
+    const { hello, session, window } = await firstEvents(stream);
+    expect(hello).toEqual({
+      type: 'hello', protocol: 1, supported: true, agent: { kind: 'machine-manager', id: 'machine-manager' }, verified: false, version: VERSION,
+    });
+    expect(session).toEqual({ type: 'session', sessionId: MM_SESSION, recordFound: true, verified: false, version: VERSION });
+    expect(uuids(window!)).toEqual(['p-1', 'r-1', 'p-2', 'r-2']);
+    expect(await stream.next()).toEqual({ type: 'state', activity: 'idle', since: clock, turnStart: null, needsInput: null });
+
+    appendFileSync(recordPath(MM_SESSION, MM_CWD), lines(prompt(3)));
+    expect(uuids(await stream.until(isEntries))).toEqual(['p-3']);
+  });
+
+  it('hears changes on the machine-scope store only, and a workspace stream hears none of them', async () => {
+    startedMachineManager();
+    writeRecord(SESSION, lines(prompt(1)));
+    report('main', SESSION, 'session-started', recordPath(SESSION));
+    const mm = await openStream(streamPath('t-mm', undefined, 'm'));
+    const main = await openStream(streamPath('t-main'));
+    await firstEvents(mm);
+    await firstEvents(main);
+    expect(await mm.next()).toMatchObject({ type: 'state', activity: 'idle' });
+    expect(await main.next()).toMatchObject({ type: 'state', activity: 'idle' });
+
+    machineReport(MM_SESSION, 'turn-started');
+    expect(await mm.next()).toMatchObject({ type: 'state', activity: 'working' });
+    expect(await quietFor(main)).toEqual([]);
+
+    report('main', SESSION, 'turn-started');
+    expect(await main.next()).toMatchObject({ type: 'state', activity: 'working' });
+    expect(await quietFor(mm)).toEqual([]);
+
+    // Neither store holds the other's agent.
+    expect(store.get(MACHINE_SCOPE_KEY, MACHINE_SCOPE_KEY)).toBeUndefined();
+    expect(machine.store.get(WS, 'main')).toBeUndefined();
+  });
+
+  it('with no report at all (SC9), shows its launch session\'s window and state with no activity', async () => {
+    // A Machine Manager started before this version: a run, its record's session, and no reporter.
+    machine.beginRun(clock);
+    machineRecordSession = MM_SESSION;
+    writeRecord(MM_SESSION, lines(prompt(1), reply(1)), MM_CWD);
+    const stream = await openStream(streamPath('t-mm', undefined, 'm'));
+    const { hello, session, window } = await firstEvents(stream);
+    expect(hello).toMatchObject({ type: 'hello', supported: true, agent: { kind: 'machine-manager', id: 'machine-manager' } });
+    expect(session).toMatchObject({ type: 'session', sessionId: MM_SESSION, recordFound: true });
+    expect(uuids(window!)).toEqual(['p-1', 'r-1']);
+    expect(await stream.next()).toEqual({ type: 'state', activity: null, since: null, turnStart: null, needsInput: null });
+  });
+
+  it('a new run (a relaunch of its harness) sends state with no activity to an open stream', async () => {
+    startedMachineManager();
+    machineReport(MM_SESSION, 'turn-started');
+    const stream = await openStream(streamPath('t-mm', undefined, 'm'));
+    await firstEvents(stream);
+    expect(await stream.next()).toMatchObject({ type: 'state', activity: 'working' });
+    machine.beginRun(clock + 1);
+    expect(await stream.next()).toEqual({ type: 'state', activity: null, since: null, turnStart: null, needsInput: null });
+  });
+
+  it('pages its earlier entries through the entries route', async () => {
+    startedMachineManager();
+    const stream = await openStream(streamPath('t-mm', undefined, 'm'));
+    const { window } = await firstEvents(stream);
+    const earlier = await page('t-mm', `?before=${encodeURIComponent(window!.cursor)}&limit=2`, 'm');
+    expect(earlier.status).toBe(200);
+    expect(uuids(earlier.body as ConversationEntriesPage)).toEqual(['p-2', 'r-2']);
+  });
+
+  it('finds no other terminal, and no workspace route finds the Machine Manager (SC6)', async () => {
+    startedMachineManager();
+    const cursor = `?before=${encodeCursor({ sessionId: MM_SESSION, identity: { dev: 1n, ino: 1n }, offset: 0 })}`;
+    // A workspace's architect, shell and agent on another harness by the machine's route.
+    for (const terminalId of ['t-main', 't-shell', 't-codex', 't-nothing']) {
+      expect((await openStream(streamPath(terminalId, undefined, 'm'))).status).toBe(404);
+      expect((await page(terminalId, cursor, 'm')).status).toBe(404);
+    }
+    // The Machine Manager by either workspace's route.
+    for (const workspace of ['a', 'b'] as const) {
+      expect((await openStream(streamPath('t-mm', undefined, workspace))).status).toBe(404);
+      expect((await page('t-mm', cursor, workspace)).status).toBe(404);
+    }
+    // An exited Machine Manager's terminal: no live one.
+    machineTerminal = null;
+    expect((await openStream(streamPath('t-mm', undefined, 'm'))).status).toBe(404);
+    expect(counters.streamsOpened).toBe(0);
+  });
+
+  it('on another harness says not-claude-code, naming it; with the setting off, setting-off and 403; 405 to anything but GET', async () => {
+    startedMachineManager();
+    sessions.set('t-mm', { command: 'codex', launchArgs: [], cwd: MM_CWD, harness: 'codex' });
+    serveMachine();
+    const codex = await openStream(streamPath('t-mm', undefined, 'm'));
+    expect(await codex.next()).toEqual({
+      type: 'hello', protocol: 1, supported: false, reason: 'not-claude-code', agent: { kind: 'machine-manager', id: 'machine-manager' }, verified: false,
+    });
+    await codex.end();
+    expect((await page('t-mm', `?before=${encodeURIComponent('x')}`, 'm')).body).toEqual({ error: 'NOT_CLAUDE_CODE' });
+
+    setting.set('off');
+    const off = await openStream(streamPath('t-mm', undefined, 'm'));
+    expect(await off.next()).toEqual({ type: 'hello', protocol: 1, supported: false, reason: 'setting-off', verified: false });
+    await off.end();
+    expect((await page('t-mm', '?before=x', 'm')).status).toBe(403);
+
+    for (const path of ['/m/conversation/t-mm/stream', '/m/conversation/t-mm/entries?before=x']) {
+      const res = await fetch(`${base}${path}`, { method: 'POST' });
+      expect(res.status).toBe(405);
+      await res.text();
+    }
   });
 });

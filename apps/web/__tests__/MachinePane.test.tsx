@@ -29,6 +29,10 @@ import { createMachineManagerStore, type MachineManagerStore } from '../src/pane
 import type { MachineShellsSnapshot, MachineShellsStore, ShellActionResult } from '../src/pane/machineShellsStore.js';
 import { createMachineManagerPaneApi } from '../src/pane/paneApi.js';
 import { PANE_CHOICE_KEY } from '../src/pane/paneChoice.js';
+import { ConversationSettingStore } from '../src/conversation/useConversationSetting.js';
+
+/** Spec 2245: a setting store whose read never answers, so the Machine Manager's line offers no Conversation control. */
+const unreadSetting = () => new ConversationSettingStore({ read: () => new Promise(() => {}), write: async (value) => value });
 
 function machineManager(state: MachineManagerStateName, overrides: Partial<MachineManagerState> = {}): MachineManagerState {
   const live = state === 'starting' || state === 'running' || state === 'not-ready';
@@ -115,7 +119,7 @@ function renderPane(options: {
   const shells = fakeShellsStore(options.shells);
   const storage = memoryStorage(options.remembered === undefined ? {} : { [PANE_CHOICE_KEY]: options.remembered });
   const onShellsPresent = vi.fn();
-  render(<MachinePane managerStore={manager} shellsStore={shells} storage={storage} onShellsPresent={onShellsPresent} />);
+  render(<MachinePane managerStore={manager} settingStore={unreadSetting()} shellsStore={shells} storage={storage} onShellsPresent={onShellsPresent} />);
   return { manager, shells, storage, onShellsPresent };
 }
 
@@ -606,7 +610,7 @@ describe('Spec 2225 — the remembered entry', () => {
       getItem: () => { throw new Error('SecurityError'); },
       setItem: () => { throw new Error('SecurityError'); },
     };
-    render(<MachinePane managerStore={manager} shellsStore={shells} storage={refusing} />);
+    render(<MachinePane managerStore={manager} settingStore={unreadSetting()} shellsStore={shells} storage={refusing} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Shell 1' }));
     expect(selectedTab()).toBe('Shell 1');
   });
@@ -648,7 +652,8 @@ describe("Spec 2225 — window.codevMachineManagerPane, with the real shells' st
 
   it.each(['/', '/t/tower-a/'])('at %s every request is relative to the page', async (pagePath) => {
     window.history.replaceState({}, '', pagePath);
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { shells: [shell(1)] }));
+    // A fresh response per request: the pane also reads the conversation view's setting (Spec 2245).
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse(200, { shells: [shell(1)] }));
     vi.stubGlobal('fetch', fetchMock);
     const api = createMachineManagerPaneApi();
     api.update(machineManager('running'));

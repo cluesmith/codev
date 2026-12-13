@@ -23,16 +23,25 @@ export const AGENT_MEMO_MS = 5_000;
 /** A session id as a builder's launch loop pins it (the rule `readSessionActivity` reads it by). */
 const LAUNCH_SESSION_ID = /^[A-Za-z0-9-]+$/;
 
-/** The kinds of agent the view is offered for. */
-export type ConversationAgentKind = 'architect' | 'builder';
+/** The kinds of workspace agent the view is offered for: the ones this directory finds. */
+export type WorkspaceAgentKind = 'architect' | 'builder';
+
+/**
+ * The kinds of agent the view is offered for. The Machine Manager (Spec 2245) is in no workspace:
+ * only the machine-scope lookup (`machine-agent.ts`) builds it, never this directory.
+ */
+export type ConversationAgentKind = WorkspaceAgentKind | 'machine-manager';
 
 /** The agent behind a terminal. */
 export interface ConversationAgentInfo {
   kind: ConversationAgentKind;
-  /** The architect's name, or the builder's id as registered (the dashboard's tab id). */
+  /** The architect's name, the builder's id as registered (the dashboard's tab id), or `machine-manager`. */
   id: string;
   terminalId: string;
-  /** The agent-state store's key: the normalized workspace path and the canonical agent id. */
+  /**
+   * The agent-state store's key: the normalized workspace path and the canonical agent id. For the
+   * Machine Manager, `MACHINE_SCOPE_KEY` twice, a key only its machine-scope store holds.
+   */
   stateKey: { workspacePath: string; agentId: string };
   /** `claude`, `codex` or `agy` by the mailbox's identification; null when it identifies none. */
   harness: string | null;
@@ -63,7 +72,7 @@ export interface AgentDirectoryDeps<S extends SessionIdentity> {
   /** The terminal's live session. */
   sessionOf(terminalId: string): S | undefined;
   /** The harness the mailbox identifies for a session (its profile's app), or null. */
-  harnessOf(session: S, agent: { kind: ConversationAgentKind; scope: string; name: string }): string | null;
+  harnessOf(session: S, agent: { kind: WorkspaceAgentKind; scope: string; name: string }): string | null;
   /** The session id stored on the architect's row, or null. Throws when the row cannot be read. */
   architectSessionId(workspacePath: string, name: string): string | null;
   /** A file's text. Throws as `fs.readFileSync` does (ENOENT for a missing file). */
@@ -191,13 +200,13 @@ export class ConversationAgentDirectory<S extends SessionIdentity = SessionIdent
     return this.memo.size;
   }
 
-  private agentNamed(entry: WorkspaceTerminals, terminalId: string): { kind: ConversationAgentKind; id: string } | null {
+  private agentNamed(entry: WorkspaceTerminals, terminalId: string): { kind: WorkspaceAgentKind; id: string } | null {
     for (const [name, id] of entry.architects) if (id === terminalId) return { kind: 'architect', id: name };
     for (const [builderId, id] of entry.builders) if (id === terminalId) return { kind: 'builder', id: builderId };
     return null;
   }
 
-  private remembered(workspacePath: string, kind: ConversationAgentKind, id: string, terminalId: string, session: S): Remembered {
+  private remembered(workspacePath: string, kind: WorkspaceAgentKind, id: string, terminalId: string, session: S): Remembered {
     const key = `${workspacePath}\0${kind}\0${id}\0${terminalId}`;
     const held = this.memo.get(key);
     const now = this.now();

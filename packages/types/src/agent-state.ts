@@ -85,17 +85,29 @@ export type AgentLifecycleEventName =
   | 'turn-ended';
 
 /**
+ * A workspace agent's launch identity: a builder by its worktree, an architect by its workspace and
+ * name. Tower resolves these through the workspace registry.
+ */
+export type WorkspaceLaunchIdentity =
+  | { kind: 'builder'; worktreePath: string }
+  | { kind: 'architect'; workspacePath: string; name: string };
+
+/**
  * Who the reporting agent is: copied verbatim from the launch environment
  * (`CODEV_BUILDER_WORKTREE`; or `CODEV_ARCHITECT_WORKSPACE` and
- * `CODEV_ARCHITECT_NAME`), never derived from the reporter's working directory.
- * Tower normalizes the paths and resolves the identity to its own canonical
- * agent id; the raw identity is never served.
+ * `CODEV_ARCHITECT_NAME`; or `CODEV_MACHINE_MANAGER=1`), never derived from the
+ * reporter's working directory. Tower normalizes the paths and resolves the
+ * identity to its own canonical agent id; the raw identity is never served.
+ *
+ * `machine-manager` (Spec 2245) names the machine's one Machine Manager, which
+ * belongs to no workspace: it carries no other key, and Tower applies its reports
+ * to a machine-scope store of their own, never to a workspace's.
  *
  * Limits: paths at most 4096 characters, `name` at most 128.
  */
 export type AgentLaunchIdentity =
-  | { kind: 'builder'; worktreePath: string }
-  | { kind: 'architect'; workspacePath: string; name: string };
+  | WorkspaceLaunchIdentity
+  | { kind: 'machine-manager' };
 
 /**
  * A lifecycle report, posted by an agent's reporter to Tower's ingestion route.

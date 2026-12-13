@@ -12,6 +12,9 @@
  *   ones included, is one it styles) and every class written into its markup and scripts. The
  *   page's class rules are held the other way, against the bundle's classes, and no animation
  *   name is shared.
+ * - Spec 2245: every custom property its stylesheet reads with no fallback is set in that same
+ *   stylesheet, as the host page sets none of them (the conversation view's colours are the
+ *   dashboard's index.css's, which the bundle does not load).
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -193,6 +196,15 @@ describe('Spec 2045 Phase 6: the pane bundle', () => {
     const pageKeyframes = keyframes(html);
     expect(pageKeyframes.has('pulse')).toBe(true);
     expect([...keyframes(css)].filter((name) => pageKeyframes.has(name))).toEqual([]);
+  });
+
+  it('sets every custom property its stylesheet reads with no fallback (Spec 2245)', () => {
+    const css = withoutComments(file('machine-manager-pane.css'));
+    const set = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+    const read = new Set([...css.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)].map((m) => m[1]));
+    // Not vacuous: the pane's, the terminal's and the conversation view's properties are all read.
+    for (const name of ['--bg-primary', '--text-secondary', '--conversation-prompt-bg', '--conversation-ask-text']) expect(read.has(name), name).toBe(true);
+    expect([...read].filter((name) => !set.has(name)).sort()).toEqual([]);
   });
 
   it('judges a selector by the classes it requires', () => {

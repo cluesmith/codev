@@ -23,6 +23,8 @@ import {
 import { resolveMachineManagerLaunch } from '../servers/machine-manager.js';
 import { resolveMachineManagerShell } from '../utils/config.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
+import { lifecycleReporterDir, LIFECYCLE_REPORTER_SETTINGS_NAME } from '../utils/lifecycle-reporter.js';
+import { toShellPath } from '../utils/harness.js';
 import { posixProcess } from '../../terminal/__tests__/census-fixtures.js';
 import { useHostPlatform } from '../../__tests__/helpers/host-platform.js';
 
@@ -112,6 +114,10 @@ describe('classify and reconcile a stored Machine Manager conversation (test 15b
   });
 });
 
+/** Spec 2245: the reporter's settings, installed in the test run's sandboxed agent-farm directory. */
+// The harness hands --settings a forward-slash path (toShellPath, #1658): on Windows, not path.join's spelling.
+const REPORTER_SETTINGS = toShellPath(path.join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME));
+
 describe('what the launch does with that verdict (test 15b)', () => {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-holder-home-'));
   const mmHome = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-holder-mm-'));
@@ -125,7 +131,8 @@ describe('what the launch does with that verdict (test 15b)', () => {
   it('reclaimed (no foreign holder): resumes the stored conversation', () => {
     const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: SID, foreignHolder: false, homeDir });
     expect(launch.resumed).toBe(true);
-    expect(launch.args).toEqual(['--resume', SID]);
+    // Spec 2245: with the lifecycle reporter, as every Machine Manager launch carries it.
+    expect(launch.args).toEqual(['--resume', SID, '--settings', REPORTER_SETTINGS]);
     expect(launch.sessionId).toBe(SID);
   });
 
@@ -136,7 +143,7 @@ describe('what the launch does with that verdict (test 15b)', () => {
       const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: SID, foreignHolder: false, homeDir });
       expect(launch.resumed).toBe(false);
       expect(launch.sessionId).not.toBe(SID);
-      expect(launch.args).toEqual(['--session-id', launch.sessionId, '--append-system-prompt', 'ROLE']);
+      expect(launch.args).toEqual(['--session-id', launch.sessionId, '--append-system-prompt', 'ROLE', '--settings', REPORTER_SETTINGS]);
     } finally {
       if (saved === undefined) delete process.env.CODEV_SKIP_RESUME;
       else process.env.CODEV_SKIP_RESUME = saved;
@@ -147,6 +154,6 @@ describe('what the launch does with that verdict (test 15b)', () => {
     const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: SID, foreignHolder: true, homeDir });
     expect(launch.resumed).toBe(false);
     expect(launch.sessionId).not.toBe(SID);
-    expect(launch.args).toEqual(['--session-id', launch.sessionId, '--append-system-prompt', 'ROLE']);
+    expect(launch.args).toEqual(['--session-id', launch.sessionId, '--append-system-prompt', 'ROLE', '--settings', REPORTER_SETTINGS]);
   });
 });

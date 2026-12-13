@@ -1,5 +1,6 @@
 import { createRoot, type Root } from 'react-dom/client';
 import type { MachineManagerState } from '@cluesmith/codev-types';
+import { ConversationSettingStore } from '../conversation/useConversationSetting.js';
 import { getAuthHeaders } from '../lib/api.js';
 import { getApiBase } from '../lib/constants.js';
 import { createAgeClock } from '../machine/ageClock.js';
@@ -37,10 +38,16 @@ export interface CodevMachinePaneApi {
  * `update` hands it the Machine Manager's state from the page's status poll (`/api/status`'s
  * `machineManager`), before or after mounting; `machine` is the Machine view (Spec 2045; its three tabs
  * since #2060).
+ *
+ * Spec 2245: `towerEvent` hands the pane an event from the page's own stream, with whether that stream
+ * came back after being down (`afterGap`): the conversation view's setting broadcast, or the stream's
+ * `connected` frame, after which the pane reads the setting again. Any other payload is ignored; it
+ * answers nothing.
  */
 export interface CodevMachineManagerPaneApi {
   mount(element: HTMLElement, onShellsPresent?: (present: boolean) => void): void;
   update(state: MachineManagerState | null): void;
+  towerEvent(payload: unknown, afterGap: boolean): void;
   machine: CodevMachinePaneApi;
 }
 
@@ -130,6 +137,8 @@ function createMachinePaneApi(): CodevMachinePaneApi {
 
 export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
   const store = createMachineManagerStore();
+  // The conversation view's setting on this page: the bundle's own store, read when the pane mounts.
+  const settingStore = new ConversationSettingStore();
   let root: Root | null = null;
   return {
     mount(element, onShellsPresent) {
@@ -151,6 +160,7 @@ export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
       root.render(
         <MachinePane
           managerStore={store}
+          settingStore={settingStore}
           shellsStore={shellsStore}
           storage={browserStorage()}
           onShellsPresent={onShellsPresent}
@@ -159,6 +169,9 @@ export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
     },
     update(state) {
       store.set(state);
+    },
+    towerEvent(payload, afterGap) {
+      settingStore.onEvent(payload, { afterGap: afterGap === true });
     },
     machine: createMachinePaneApi(),
   };

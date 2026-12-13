@@ -1143,15 +1143,24 @@
     // One event from Tower's stream. Any event may mean an agent or a workspace changed, so the Machine
     // view reads its agents again. overview-changed comes with every agent's state change and every
     // held-mail change (Spec 1595): it refreshes the Machine view and nothing else, never a toast or a
-    // browser notification (Spec 2045 R15). Every other event is shown, as before.
+    // browser notification (Spec 2045 R15). The conversation view's setting is the Machine Manager
+    // pane's alone (Spec 2245): handed to it, and never shown either. Every other event is shown, as before.
     function handleTowerEvent(data) {
       if (data.type === 'connected') {
         console.log('SSE connected:', data.id);
+        // Read before setStreamConnected overwrites it: false means the stream had failed, and a
+        // change may have been missed meanwhile; null is the page's first connection.
+        const afterGap = streamConnected === false;
         setStreamConnected(true);
+        handToPane({ type: 'connected' }, afterGap);
         return;
       }
       nudgeMachineView();
       if (data.type === 'overview-changed') return;
+      if (data.type === 'conversation-view-setting') {
+        handToPane(data, false);
+        return;
+      }
 
       // Show browser notification. No icon: Tower serves no favicon file, and an
       // absolute path would leave Codev Cloud's /t/<tower>/ prefix (Spec 2041).
@@ -1986,6 +1995,21 @@
       // Through the guard, as every later update: a pane that throws here must not stop the Machine
       // view from mounting after it.
       updateMachineManagerPane(machineManagerState);
+    }
+
+    // Spec 2245: an event from this page's stream that is the pane's (the conversation view's setting,
+    // or the stream's return), with whether the stream came back after being down. Nothing when the
+    // pane is not mounted or is an older script with no towerEvent; a throw is logged, and the page's
+    // stream goes on.
+    function handToPane(data, afterGap) {
+      if (!machineManagerPaneMounted) return;
+      const pane = window.codevMachineManagerPane;
+      if (!pane || typeof pane.towerEvent !== 'function') return;
+      try {
+        pane.towerEvent(data, afterGap);
+      } catch (err) {
+        console.error('Machine Manager pane event failed:', err);
+      }
     }
 
     // Spec 2225: the phone's switch names the left pane by what it holds: the Machine Manager, and

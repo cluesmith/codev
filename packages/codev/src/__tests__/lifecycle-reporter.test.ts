@@ -303,6 +303,24 @@ describe('lifecycle reporter translation', () => {
     expect(parseLifecycleEvent(bodies[0])).not.toBeNull();
   });
 
+  it('Spec 2245: reports the Machine Manager by its kind alone when CODEV_MACHINE_MANAGER is 1 and no other identity is set', async () => {
+    const { bodies } = await report(hook('UserPromptSubmit', { prompt: 'go' }), {
+      CODEV_BUILDER_WORKTREE: '',
+      CODEV_MACHINE_MANAGER: '1',
+    });
+    expect(bodies).toHaveLength(1);
+    expect((bodies[0] as { agent: unknown }).agent).toEqual({ kind: 'machine-manager' });
+    expect(parseLifecycleEvent(bodies[0])).not.toBeNull();
+  });
+
+  it.each([
+    ['a builder', { CODEV_BUILDER_WORKTREE: WORKTREE }, { kind: 'builder', worktreePath: WORKTREE }],
+    ['an architect', { CODEV_BUILDER_WORKTREE: '', CODEV_ARCHITECT_WORKSPACE: '/repo', CODEV_ARCHITECT_NAME: 'main' }, { kind: 'architect', workspacePath: '/repo', name: 'main' }],
+  ])('Spec 2245: %s identity set beside CODEV_MACHINE_MANAGER=1 still wins', async (_label, extra, agent) => {
+    const { bodies } = await report(hook('Stop'), { ...extra, CODEV_MACHINE_MANAGER: '1' });
+    expect((bodies[0] as { agent: unknown }).agent).toEqual(agent);
+  });
+
   it('falls back to the shared default Tower port', () => {
     expect(LIFECYCLE_REPORTER_SCRIPT).toContain(`const DEFAULT_TOWER_PORT = ${DEFAULT_TOWER_PORT};`);
   });
@@ -322,6 +340,8 @@ describe('lifecycle reporter fail-open', () => {
   it.each([
     ['no identity', { CODEV_BUILDER_WORKTREE: '' }],
     ['an architect name without its workspace', { CODEV_BUILDER_WORKTREE: '', CODEV_ARCHITECT_NAME: 'main' }],
+    ['CODEV_MACHINE_MANAGER set to a value Tower never writes (Spec 2245)', { CODEV_BUILDER_WORKTREE: '', CODEV_MACHINE_MANAGER: '2' }],
+    ['CODEV_MACHINE_MANAGER empty (Spec 2245)', { CODEV_BUILDER_WORKTREE: '', CODEV_MACHINE_MANAGER: '' }],
     ['no local key', { CODEV_AGENT_FARM_DIR: path.join(os.tmpdir(), 'no-such-farm-dir') }],
   ])('makes no request with %s', async (_label, extra) => {
     const { result, bodies } = await report(hook('Stop'), extra);

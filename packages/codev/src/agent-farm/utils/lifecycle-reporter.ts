@@ -13,9 +13,11 @@
  *
  * The script translates Claude hook names to the harness-neutral
  * `AgentLifecycleEvent` vocabulary, so no Claude hook name crosses the wire.
- * Identity comes only from the launch environment (`CODEV_BUILDER_WORKTREE`, or
- * `CODEV_ARCHITECT_WORKSPACE` with `CODEV_ARCHITECT_NAME`); with neither set it
- * sends nothing.
+ * Identity comes only from the launch environment, in this order: a builder
+ * (`CODEV_BUILDER_WORKTREE`), an architect (`CODEV_ARCHITECT_WORKSPACE` with
+ * `CODEV_ARCHITECT_NAME`), or the Machine Manager (`CODEV_MACHINE_MANAGER` exactly
+ * `1`, Spec 2245), which is named `{ kind: 'machine-manager' }` and nothing else.
+ * With none set it sends nothing.
  *
  * Fail-open by construction (SC15): every hook is `async`, the script makes one
  * request with a sub-second deadline and no retry, writes nothing to stdout
@@ -38,6 +40,7 @@ import { DEFAULT_TOWER_PORT } from '@cluesmith/codev-sdk/constants';
 import { logger } from './logger.js';
 import { toShellPath, type HarnessProvider } from './harness.js';
 import { shellEscapeSingleQuote } from '../../lib/shell-quote.js';
+import { MACHINE_MANAGER_ENV, MACHINE_MANAGER_ENV_VALUE } from './machine-manager-identity.js';
 
 /**
  * Basename of the installed reporter script. Both files read Claude's hook payloads and settings
@@ -178,6 +181,9 @@ function launchIdentity() {
   }
   if (env.CODEV_ARCHITECT_WORKSPACE && env.CODEV_ARCHITECT_NAME) {
     return { kind: 'architect', workspacePath: env.CODEV_ARCHITECT_WORKSPACE, name: env.CODEV_ARCHITECT_NAME };
+  }
+  if (env.${MACHINE_MANAGER_ENV} === '${MACHINE_MANAGER_ENV_VALUE}') {
+    return { kind: 'machine-manager' };
   }
   return null;
 }

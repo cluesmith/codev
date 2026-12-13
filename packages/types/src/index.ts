@@ -423,6 +423,7 @@ export {
   type ServedAgentState,
   type AgentLifecycleEventName,
   type AgentLaunchIdentity,
+  type WorkspaceLaunchIdentity,
   type AgentLifecycleEvent,
 } from './agent-state.js';
 

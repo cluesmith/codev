@@ -16,6 +16,10 @@
  * It never throws. An unknown agent, an unreadable registry, or a path outside
  * any builder worktree all resolve to `null`, which the route rejects.
  *
+ * It takes workspace identities only. The Machine Manager's (`machine-manager`, Spec 2245)
+ * belongs to no workspace; the route applies it to the machine-scope store before this is
+ * reached, so the architect branch below never sees it.
+ *
  * Ingestion fires per tool call, so lookups use Tower's own `global.db` handle
  * behind a memo of successful resolutions. A memoized resolution is reused only
  * while the registry is unchanged: any write to `global.db`, by Tower or by
@@ -26,7 +30,7 @@
  */
 
 import type Database from 'better-sqlite3';
-import type { AgentLaunchIdentity } from '@cluesmith/codev-types';
+import type { WorkspaceLaunchIdentity } from '@cluesmith/codev-types';
 import { getGlobalDb } from '../../db/index.js';
 import { normalizeWorkspacePath } from '../../utils/workspace-path.js';
 import {
@@ -109,7 +113,7 @@ function resolveArchitect(db: Database.Database, workspacePath: string, name: st
  * Never throws.
  */
 export function resolveAgentIdentity(
-  identity: AgentLaunchIdentity,
+  identity: WorkspaceLaunchIdentity,
   options: ResolveAgentIdentityOptions = {},
 ): ResolvedAgent | null {
   const now = options.now ?? Date.now;

@@ -19,7 +19,6 @@
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Browser, type Locator } from '@playwright/test';
-import WebSocket from 'ws';
 import { STOP_WATCH_MS } from '@cluesmith/codev-types';
 import { prompt, resetFixtures, assistant, text } from '../../../../../../apps/web/__tests__/conversation/fixtures.js';
 import { DESKTOP, PHONE, type InputScenario, type Place, type Viewport } from '../../../../../../apps/web/playwright/conversation/driver.js';
@@ -29,7 +28,7 @@ import type { PaneScenario } from '../../../../../../apps/web/playwright/convers
 import { peersDirs } from './peers-isolation.js';
 import { CONVERSATION_RUN_ROOT } from './conversation-teardown.js';
 import { conversationTowers, type ConversationTower } from './conversation-towers.js';
-import { expectClean, mark, siteFor, type Mark } from './conversation-suite.js';
+import { expectClean, lineAndKey, mark, siteFor, type Mark } from './conversation-suite.js';
 import { STAND_IN_TOWERS, TowerPaneDriver, type ConversationSite } from './conversation-tower-driver.js';
 import { INPUT_TABS, TowerInputDriver } from './conversation-input-driver.js';
 
@@ -488,13 +487,17 @@ test.describe('the real-Tower criteria', () => {
       expect(await driver.sentLines()).toEqual(['onetwothree\tfour']);
 
       // Tower's half, on its own socket: rejected, nothing written. Then a codex agent's terminal and a shell.
+      // By the workspace's route, where the architect's terminal takes lines (Spec 2245: the root route is
+      // the machine's, which would refuse any workspace agent's line for its scope, not its content).
       const workspace = driver.pane.workspaceOf(INPUT_TABS.view);
       const shell = await driver.calls.json<{ terminalId?: string; id: string }>('POST', `/workspace/${workspace.enc}/api/tabs/shell`, {});
       const shellTerminal = shell.terminalId ?? (await workspace.state()).utils?.find(util => util.id === shell.id)?.terminalId ?? '';
       expect(shellTerminal).not.toBe('');
-      expect(await lineAndKey(driver.calls.site, driver.terminalId, '\x1b\x03', false)).toEqual({ line: 'rejected', key: null });
-      for (const terminalId of [driver.pane.terminalIdOf(INPUT_TABS.codex), shellTerminal]) {
-        expect(await lineAndKey(driver.calls.site, terminalId, 'hello', true), terminalId).toEqual({ line: 'rejected', key: 'rejected' });
+      expect(await lineAndKey(driver.calls.site, driver.terminalId, '\x1b\x03', false, workspace.enc)).toEqual({ line: 'rejected', key: null });
+      for (const route of [null, workspace.enc]) {
+        for (const terminalId of [driver.pane.terminalIdOf(INPUT_TABS.codex), shellTerminal]) {
+          expect(await lineAndKey(driver.calls.site, terminalId, 'hello', true, route), `${terminalId} by ${route ?? 'the root'}`).toEqual({ line: 'rejected', key: 'rejected' });
+        }
       }
       expect(driver.standInState().keys.map(key => key.key)).toEqual(['enter']);
       expect(driver.standInState().taken).toHaveLength(1);
@@ -538,45 +541,3 @@ test.describe('the real-Tower criteria', () => {
     });
   });
 });
-
-/**
- * A `line`, and with `withKey` a `key` (Stop), sent to a terminal on a socket of the test's own,
- * straight to Tower with its key: what Tower answers each (`key` null when none was sent).
- */
-async function lineAndKey(site: ConversationSite, terminalId: string, line: string, withKey: boolean): Promise<{ line: string; key: string | null }> {
-  const socket = new WebSocket(`${site.url.replace(/^http/, 'ws')}/ws/terminal/${encodeURIComponent(terminalId)}`, ['codev.tower.v1', `codev-key.${site.key}`]);
-  socket.binaryType = 'nodebuffer';
-  await new Promise<void>((resolve, reject) => {
-    socket.once('open', () => resolve());
-    socket.once('error', reject);
-  });
-  const answers: Array<{ type: string; payload: { id: number; status: string } }> = [];
-  socket.on('message', (raw: Buffer) => {
-    if (raw[0] !== 0) return;
-    try {
-      const message = JSON.parse(raw.subarray(1).toString('utf8')) as { type: string; payload: { id: number; status: string } };
-      if (message.type === 'line-result' || message.type === 'key-result') answers.push(message);
-    } catch {
-      // Not a control message the test reads.
-    }
-  });
-  const send = (type: string, payload: object) => socket.send(Buffer.concat([Buffer.from([0]), Buffer.from(JSON.stringify({ type, payload }))]));
-  const answer = async (type: string): Promise<string | null> => {
-    const deadline = Date.now() + 3_000;
-    for (;;) {
-      const found = answers.find(candidate => candidate.type === type);
-      if (found !== undefined) return found.payload.status;
-      if (Date.now() > deadline) return null;
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
-  };
-  try {
-    send('line-hello', {});
-    send('line', { id: 1, text: line });
-    const lineStatus = await answer('line-result');
-    if (withKey) send('key', { id: 1, key: 'escape' });
-    return { line: lineStatus ?? 'unanswered', key: withKey ? (await answer('key-result')) ?? 'unanswered' : null };
-  } finally {
-    socket.close();
-  }
-}

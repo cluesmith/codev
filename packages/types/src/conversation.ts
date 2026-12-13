@@ -404,9 +404,9 @@ export function countConversationItems(entries: readonly ConversationEntry[]): n
 /** Why the view is not offered for a terminal. */
 export type ConversationUnsupportedReason = 'setting-off' | 'not-an-agent' | 'not-claude-code';
 
-/** Who the stream's agent is. */
+/** Who the stream's agent is: a workspace's architect or builder, or the Machine Manager (Spec 2245). */
 export interface ConversationAgent {
-  kind: 'architect' | 'builder';
+  kind: 'architect' | 'builder' | 'machine-manager';
   id: string;
 }
 

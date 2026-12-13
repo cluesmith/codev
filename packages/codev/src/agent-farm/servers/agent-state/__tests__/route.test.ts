@@ -75,6 +75,7 @@ const { resetExpectedKeyCache } = await import('../../../utils/server-utils.js')
 const { AgentStateStore, agentStateStore } = await import('../store.js');
 const { handleAgentLifecycle, MAX_LIFECYCLE_BODY_BYTES } = await import('../route.js');
 const { invalidateAgentIdentityMemo } = await import('../identity.js');
+const { MACHINE_SCOPE_KEY, MachineManagerAgentState, machineManagerAgentState } = await import('../machine-scope.js');
 type RouteContext = import('../../tower-routes.js').RouteContext;
 
 const KEY = 'a'.repeat(64);
@@ -148,16 +149,18 @@ describe('handleAgentLifecycle: validation', () => {
   const RESOLVED = { workspacePath: WS, agentId: 'builder-spir-1595' };
   let store: InstanceType<typeof AgentStateStore>;
   let resolve: ReturnType<typeof vi.fn>;
+  let machine: InstanceType<typeof MachineManagerAgentState>;
 
   beforeEach(() => {
     store = new AgentStateStore(() => NOW);
     resolve = vi.fn(() => RESOLVED);
+    machine = new MachineManagerAgentState(() => NOW);
   });
 
   async function post(body: unknown): Promise<{ status: number; body: string }> {
     const res = makeRes();
     const raw = typeof body === 'string' ? body : JSON.stringify(body);
-    await handleAgentLifecycle(makeReq(raw), res, { store, resolve });
+    await handleAgentLifecycle(makeReq(raw), res, { store, resolve, machine });
     return { status: res.status, body: res.body };
   }
 
@@ -183,6 +186,8 @@ describe('handleAgentLifecycle: validation', () => {
     ['an unknown top-level key', report({ extra: 1 })],
     ['an unknown identity key', report({ agent: { kind: 'builder', worktreePath: WORKTREE, cwd: '/x' } })],
     ['an unknown identity kind', report({ agent: { kind: 'shell', worktreePath: WORKTREE } })],
+    ['a machine-manager identity with another key (Spec 2245)', report({ agent: { kind: 'machine-manager', name: 'main' } })],
+    ['a machine-manager identity with a workspace (Spec 2245)', report({ agent: { kind: 'machine-manager', workspacePath: WS } })],
     ['a relative worktree path', report({ agent: { kind: 'builder', worktreePath: 'repo/.builders/x' } })],
     ['an unknown event', report({ event: 'PreToolUse' })],
     ['a missing sessionId', report({ sessionId: undefined })],
@@ -270,6 +275,48 @@ describe('handleAgentLifecycle: validation', () => {
     expect((await post(report({ sessionId: 'session-0', event: 'turn-started', at: NOW }))).status).toBe(204);
     expect(store.get(WS, 'builder-spir-1595')).toMatchObject({ sessionId: 'session-1', activity: 'idle' });
   });
+
+  describe('a machine-manager report (Spec 2245)', () => {
+    const MM = { kind: 'machine-manager' };
+
+    it('parses with only its kind, and is applied to the machine-scope store, never resolved', async () => {
+      machine.beginRun(NOW - 10_000);
+      const res = await post(report({ agent: MM }));
+      expect(res).toEqual({ status: 204, body: '' });
+      expect(resolve).not.toHaveBeenCalled();
+      expect(machine.store.get(MACHINE_SCOPE_KEY, MACHINE_SCOPE_KEY)).toMatchObject({ sessionId: 'session-1', activity: 'working' });
+      expect(store.agents()).toEqual([]);
+    });
+
+    it('carries a record on session-started and turn-started, as any agent\'s', async () => {
+      machine.beginRun(NOW - 10_000);
+      expect((await post(report({ agent: MM, event: 'session-started', record: RECORD }))).status).toBe(204);
+      expect(machine.store.get(MACHINE_SCOPE_KEY, MACHINE_SCOPE_KEY)?.record).toBe(RECORD);
+    });
+
+    it('with no Machine Manager run, answers 404 UNKNOWN_AGENT and stores nothing', async () => {
+      const res = await post(report({ agent: MM }));
+      expect(res.status).toBe(404);
+      expect(JSON.parse(res.body)).toEqual({ error: 'UNKNOWN_AGENT' });
+      expect(machine.store.agents()).toEqual([]);
+      expect(resolve).not.toHaveBeenCalled();
+    });
+
+    it('a report from before the run\'s start answers 204 and changes nothing, as an ordering-stale report does', async () => {
+      machine.beginRun(NOW - 1000);
+      const res = await post(report({ agent: MM, at: NOW - 2000 }));
+      expect(res).toEqual({ status: 204, body: '' });
+      expect(machine.store.agents()).toEqual([]);
+    });
+
+    it('a far-future hook time answers 400 AT_IN_FUTURE', async () => {
+      machine.beginRun(NOW - 1000);
+      const res = await post(report({ agent: MM, at: NOW + 61_000 }));
+      expect(res.status).toBe(400);
+      expect(JSON.parse(res.body)).toEqual({ error: 'AT_IN_FUTURE' });
+      expect(machine.store.agents()).toEqual([]);
+    });
+  });
 });
 
 // ============================================================================
@@ -309,6 +356,20 @@ describe('POST /api/agent-lifecycle through handleRequest', () => {
     const res = await send(report(), {});
     expect(res.status).toBe(401);
     expect(agentStateStore.get(WS, 'builder-spir-1595')).toBeUndefined();
+  });
+
+  it('Spec 2245: a keyed machine-manager report goes to Tower\'s machine-scope holder, not the workspace store', async () => {
+    const machine = machineManagerAgentState();
+    machine.beginRun(NOW - 10_000);
+    try {
+      const workspaceAgents = agentStateStore.agents();
+      const res = await send(report({ agent: { kind: 'machine-manager' } }), { [TOWER_KEY_HEADER]: KEY });
+      expect(res.status).toBe(204);
+      expect(machine.store.get(MACHINE_SCOPE_KEY, MACHINE_SCOPE_KEY)?.activity).toBe('working');
+      expect(agentStateStore.agents()).toEqual(workspaceAgents);
+    } finally {
+      machine.endRun();
+    }
   });
 
   it('rejects a report with a wrong key', async () => {

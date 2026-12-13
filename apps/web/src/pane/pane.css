@@ -2,7 +2,8 @@
  * The Machine Manager pane (Spec 2041). Every rule is scoped to .codev-mm-pane, so the page that
  * hosts it keeps its own styles. The custom properties the shared Terminal's styles read
  * (terminal.css) are set here, on the pane, with the dashboard's values, so the pane looks
- * the same whatever its host defines.
+ * the same whatever its host defines. So are the conversation view's (conversation.css; Spec 2245),
+ * which the dashboard sets in its index.css, a stylesheet this bundle does not load.
  */
 
 .codev-mm-pane {
@@ -19,6 +20,21 @@
   --status-active: #22c55e;
   --status-waiting: #eab308;
   --status-error: #ef4444;
+
+  /* Spec 2245: the conversation view's looks, as the dashboard's index.css sets them (Spec 2136, R5.12). */
+  --conversation-prompt-bg: #1f3047;
+  --conversation-prompt-edge: #3b82f6;
+  --conversation-agent-bg: var(--bg-primary);
+  --conversation-message-bg: #2d2340;
+  --conversation-message-edge: #a78bfa;
+  --conversation-error-bg: #3a1f1f;
+  --conversation-error-text: #f87171;
+  --conversation-link: #60a5fa;
+  --conversation-diff-added: #86efac;
+  --conversation-diff-removed: #fca5a5;
+  --conversation-ask-bg: #2e2714;
+  --conversation-ask-edge: #f59e0b;
+  --conversation-ask-text: #fbbf24;
 
   display: flex;
   flex-direction: column;
@@ -118,6 +134,12 @@
   position: relative;
   flex: 1;
   min-height: 0;
+}
+
+/* Spec 2245: the terminal, and over it the conversation view (AgentPane), fill the body. */
+.codev-mm-pane__body > .agent-pane {
+  position: absolute;
+  inset: 0;
 }
 
 .codev-mm-pane__idle {

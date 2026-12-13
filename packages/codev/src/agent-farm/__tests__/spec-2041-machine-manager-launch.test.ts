@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveMachineManagerShell, type MachineManagerShell } from '../utils/config.js';
-import { BUILTIN_HARNESSES, OPENCODE_HARNESS, type HarnessProvider } from '../utils/harness.js';
+import { BUILTIN_HARNESSES, OPENCODE_HARNESS, toShellPath, type HarnessProvider } from '../utils/harness.js';
 import {
   ensureMachineManagerHome,
   prepareMachineManagerHome,
@@ -33,8 +33,12 @@ import {
 import { SKILL_PROVIDERS } from '../../lib/scaffold.js';
 import { getSkeletonDir } from '../../lib/skeleton.js';
 import { hashSkillDir, skillRelDir } from '../../lib/skill-refresh.js';
+import { lifecycleReporterDir, LIFECYCLE_REPORTER_SETTINGS_NAME } from '../utils/lifecycle-reporter.js';
 
 const ROLE = 'THE MACHINE MANAGER ROLE';
+/** Spec 2245: the reporter's settings, installed in the test run's sandboxed agent-farm directory. */
+// The harness hands --settings a forward-slash path (toShellPath, #1658): on Windows, not path.join's spelling.
+const REPORTER_SETTINGS = toShellPath(path.join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME));
 /** The stand-in package's copy of one skill. */
 const skillText = (provider: string, name: string) => `THE ${provider} ${name} SKILL`;
 
@@ -117,7 +121,11 @@ const BUILTIN_ROWS: Record<string, Row> = {
     expect: ({ command, launch }) => {
       expect(command).toBe('claude');
       expect(launch.sessionId).toMatch(/^[0-9a-f-]{36}$/);
-      expect(launch.args).toEqual([...BUILTIN_HARNESSES.claude.session!.newSessionArgs(launch.sessionId!), '--append-system-prompt', ROLE]);
+      // Spec 2245: the lifecycle reporter rides on the Machine Manager's launch, after its role.
+      expect(launch.args).toEqual([
+        ...BUILTIN_HARNESSES.claude.session!.newSessionArgs(launch.sessionId!), '--append-system-prompt', ROLE,
+        '--settings', REPORTER_SETTINGS,
+      ]);
       expect(launch.env).toEqual({});
       expect(homeFiles()).toEqual({});
     },

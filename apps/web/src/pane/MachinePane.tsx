@@ -17,6 +17,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import type { MachineShell } from '@cluesmith/codev-types';
+import type { ConversationSettingStore } from '../conversation/useConversationSetting.js';
 import { MachineManagerPane, machineManagerStateWord } from './MachineManagerPane.js';
 import type { MachineManagerStore } from './machineManagerStore.js';
 import { MachineShellView } from './MachineShellView.js';
@@ -38,6 +39,8 @@ export type ChoiceStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
 export interface MachinePaneProps {
   managerStore: MachineManagerStore;
+  /** Spec 2245: the conversation view's setting, for the Machine Manager's line. */
+  settingStore: ConversationSettingStore;
   shellsStore: MachineShellsStore;
   storage: ChoiceStorage | null;
   /** Told whether there is a machine shell, at first and whenever that changes. */
@@ -55,7 +58,7 @@ function readRemembered(storage: ChoiceStorage | null): string | null {
   }
 }
 
-export function MachinePane({ managerStore, shellsStore, storage, onShellsPresent }: MachinePaneProps) {
+export function MachinePane({ managerStore, settingStore, shellsStore, storage, onShellsPresent }: MachinePaneProps) {
   const { shells, error: readError } = useSyncExternalStore(shellsStore.subscribe, shellsStore.get);
   const managerState = useSyncExternalStore(managerStore.subscribe, managerStore.get);
   const [choice, setChoice] = useState<PaneChoice>(() => initialChoice(readRemembered(storage)));
@@ -196,6 +199,7 @@ export function MachinePane({ managerStore, shellsStore, storage, onShellsPresen
     chosenView = (
       <MachineManagerPane
         store={managerStore}
+        settingStore={settingStore}
         shellButton={hasShells ? undefined : shellButton}
         notes={hasShells ? endedLine : <>{errorLines}{endedLine}</>}
         // A remembered shell, until the first list says whether it is there; a failed read shows the

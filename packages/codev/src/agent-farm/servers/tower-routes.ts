@@ -201,9 +201,17 @@ import { OverviewCache } from './overview.js';
 import { handleAgentLifecycle } from './agent-state/route.js';
 import { handleConversationViewSetting } from './conversation/setting.js';
 import { EVENT_STREAM_HEADERS } from './event-stream-headers.js';
-import { handleConversationPage, handleConversationStream, harnessOfTerminal, interruptWritten } from './conversation/tower.js';
+import {
+  handleConversationPage,
+  handleConversationStream,
+  handleMachineConversationPage,
+  handleMachineConversationStream,
+  harnessOfTerminal,
+  interruptWritten,
+} from './conversation/tower.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
+import { machineManagerAgentState } from './agent-state/machine-scope.js';
 import { architectsNotStarted } from './architects-not-started.js';
 import { applyLiveAgentFacts, liveArchitects, liveBuilderRoleIds } from './live-agents.js';
 import {
@@ -428,6 +436,7 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/agent-lifecycle': (req, res) => handleAgentLifecycle(req, res, {
     store: agentStateStore,
     resolve: identity => resolveAgentIdentity(identity),
+    machine: machineManagerAgentState(),
   }),
   // Spec 2136: the owner's conversation view setting, one value for the whole Tower; also served
   // under every workspace's base (handleWorkspaceRoutes).
@@ -732,6 +741,23 @@ export async function handleRequest(
     const architectRemoveMatch = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/architects\/([^/]+)$/);
     if (architectRemoveMatch) {
       return await handleRemoveArchitect(req, res, architectRemoveMatch, ctx);
+    }
+
+    // Spec 2245: the Machine Manager's conversation, by its terminal id at the root (it is in no
+    // workspace). Any other terminal is 404 here, and the Machine Manager's is 404 under a workspace.
+    const machineConversationMatch = url.pathname.match(/^\/api\/conversation\/([^/]+)\/(stream|entries)$/);
+    if (machineConversationMatch) {
+      let terminalId: string;
+      try {
+        terminalId = decodeURIComponent(machineConversationMatch[1]);
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'INVALID_TERMINAL_ID' }));
+        return;
+      }
+      return machineConversationMatch[2] === 'stream'
+        ? await handleMachineConversationStream(req, res, ctx.log, terminalId, url)
+        : await handleMachineConversationPage(req, res, ctx.log, terminalId, url);
     }
 
     // Terminal-specific routes: /api/terminals/:id/* (Spec 0090 Phase 2)
