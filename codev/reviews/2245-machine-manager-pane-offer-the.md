@@ -109,6 +109,10 @@ Both reviewers approved.
 - **Run boundaries.** Where a run begins had to follow the process, not Tower's view of it: before `createSession`, at reconnect, and on a relaunch of the live session. Each needed its own test.
 - **Phone typing.** Under Chromium's phone emulation, key presses doubled capitals and spaces in the terminal. A plain terminal fixture reproduced it, so it is the existing touch input (#2124), not this work. The phone test types the way a phone does.
 - **Two widths, one agent.** The phone run's Stop first waited on the desktop run's reply text. Only the screenshots showed it. Each width now has its own topic.
+- **Windows.** The on-demand Windows run failed 10 unit tests, all in this branch's own tests. I settled each, and none means the reporter is missing from a Windows launch:
+  - **Seven launch-argument assertions** (`spec-2041-machine-manager-launch`, `-spawn` ×4, `spec-2041-session-holder` ×3): the test's expectation. The received arguments carry `--settings` with the reporter's settings file, so the reporter is attached on Windows. The path is spelled with forward slashes, as the harness does for every agent (`toShellPath`, #1658; the architect and builder tests already expect that). These tests spelled it with `path.join`. They now use `toShellPath`, as `tower-utils.test.ts` and `spawn-worktree.test.ts` do.
+  - **`tower-machine.test.ts`, interrupt routing**: the test's expectation. The workspace watch keys an architect by the directory's normalised path, which on Windows is a drive letter and backslashes. The test expected `/test/workspace`; it now expects `normalizeWorkspacePath(WS)`.
+  - **`spec-2041-machine-manager-controls`, the reconnect run** (`future`, not `changed`): a fault in the code, though only a test can hit it. `MachineManagerAgentState` took `now = Date.now` as a default, so the lazily made singleton held the `Date.now` that existed at its first use. Under this file's fake timers, that was an earlier test's fake clock, stopped when that test ended. On the slow runner a later report looked more than 60 s ahead. The default is now `() => Date.now()`. A new unit test makes the holder under one fake clock and uses it under another; it failed (`future`) on macOS before the fix and passes after. In production Tower has no fake clock, so the held function was the real one and the behaviour is unchanged.
 
 ### What Would Be Done Differently
 
@@ -143,6 +147,12 @@ Both reviewers approved.
 - Routed: cold — Testing — [From 2245] One scenario run at two widths against one shared agent needs its own inputs per width.
   - Applies when: a parameterised test reuses a live agent; does not apply when: each run gets a fresh one.
   - Came from: something that went wrong (caught by looking at the evidence).
+- Routed: cold — Testing — [From 2245] Spell an expected path with the helper the code under test uses (`toShellPath`, `normalizeWorkspacePath`), never `path.join` alone.
+  - Applies when: the code transforms the path; does not apply when: it passes it through unchanged.
+  - Came from: something that went wrong (caught by the on-demand Windows run).
+- Routed: cold — Testing — [From 2245] A clock default taken by reference (`now = Date.now`) on an object made lazily holds whatever clock existed at its first use.
+  - Applies when: a singleton made on first use takes a clock default; does not apply when: the object is made at module load or always handed a clock.
+  - Came from: something that went wrong (caught by the Windows run).
 - Routed: cold — UI/UX — [From 2245] A second bundle that reuses a component must set every custom property the component reads; check it on the built stylesheet.
   - Applies when: a component renders in a bundle other than its home; does not apply when: the property is read with a fallback.
   - Came from: something that went wrong (in the plan, caught by review).

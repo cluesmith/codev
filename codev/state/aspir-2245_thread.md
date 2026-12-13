@@ -179,3 +179,15 @@ works, before the PR; stop at the pr gate.
 - Screenshots committed beside the review, as Spec 2209's were. The desktop shots showed this machine's
   load, memory and disk on the Overview, so that block is blanked before commit; the phone shots show none.
 - PR #2232 (machine shell) still open, so no second merge of `main` yet.
+- PR #2247 opened; Codex and Claude both APPROVE. Their nits fixed in place: a stale 4 s comment, the
+  screenshot test now sends its own line (it had depended on SC2's "ready", so failed alone), and the
+  machine deps comment. Dashboard E2E dispatched on the branch: green, the new step included.
+- Windows (run 49057265965 on 5efe690c): 10 unit failures, all in this branch's own tests. Settled each:
+  - 7 launch-argument assertions: the expectation. The reporter is attached; its `--settings` path is
+    forward-slashed by `toShellPath` (#1658) as for every agent, and the tests spelled it with `path.join`.
+  - `tower-machine.test.ts`: the expectation. The workspace key is normalised (drive letter on Windows).
+  - the reconnect-run test (`future`): a code fault only a test can hit. The lazily made machine holder
+    took `now = Date.now` by reference and kept an earlier test's stopped fake clock. Now `() => Date.now()`;
+    a new unit test reproduces it on macOS (failed before, passes after).
+  - Also fixed type errors in this branch's Phase 1 tests (nothing typechecks test files). Two errors
+    that `main`'s copies already have are left alone.

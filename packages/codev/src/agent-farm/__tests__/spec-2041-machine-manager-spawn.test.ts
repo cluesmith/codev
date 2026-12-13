@@ -58,13 +58,14 @@ const {
 } = await import('../servers/machine-manager.js');
 const { machineManagerAgentState, MACHINE_SCOPE_KEY } = await import('../servers/agent-state/machine-scope.js');
 const { lifecycleReporterDir, LIFECYCLE_REPORTER_SETTINGS_NAME } = await import('../utils/lifecycle-reporter.js');
-const { BUILTIN_HARNESSES, OPENCODE_HARNESS } = await import('../utils/harness.js');
+const { BUILTIN_HARNESSES, OPENCODE_HARNESS, toShellPath } = await import('../utils/harness.js');
 const { getMachineManagerRecord } = await import('../state.js');
 const { resolveMachineManagerShell } = await import('../utils/config.js');
 const { encodeClaudeProjectDir } = await import('../utils/claude-session-discovery.js');
 
 /** Spec 2245: the reporter's settings, installed in the test run's sandboxed agent-farm directory. */
-const REPORTER_SETTINGS = path.join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME);
+// The harness hands --settings a forward-slash path (toShellPath, #1658): on Windows, not path.join's spelling.
+const REPORTER_SETTINGS = toShellPath(path.join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME));
 
 const SHELLPER_INFO = { pid: 424_242, startTime: 1, socketPath: '/var/run/codev/mm.sock', shellperSessionId: 'shellper-mm', secret: 'k' };
 
@@ -261,6 +262,11 @@ describe('Spec 2245 — every Machine Manager launch carries the lifecycle repor
   const reporterArgs = ['--settings', REPORTER_SETTINGS];
   const endsWithReporter = (args: string[]) => expect(args.slice(-2)).toEqual(reporterArgs);
   const hasNoReporter = (args: string[]) => expect(args).not.toContain('--settings');
+  /** The arguments of a relaunch or rerun that launches; fails the test on a stop or on none. */
+  const launched = (next: { args: string[] } | { stop: true } | null): string[] => {
+    if (next === null || !('args' in next)) throw new Error(`expected a launch, got ${JSON.stringify(next)}`);
+    return next.args;
+  };
 
   it('the reporter is installed in the run\'s sandbox, never under the person\'s own agent-farm directory', () => {
     expect(process.env.CODEV_AGENT_FARM_DIR).toBeTruthy();
@@ -293,9 +299,9 @@ describe('Spec 2245 — every Machine Manager launch carries the lifecycle repor
     expect(restart.args.slice(0, 2)).toEqual(['--resume', conversation]);
     endsWithReporter(restart.args);
     endsWithReporter(restart.crashLoopFallback!.args);
-    endsWithReporter(restart.crashRelaunch!.next()!.args);
+    endsWithReporter(launched(restart.crashRelaunch!.next()));
     // Last: the clean-exit rerun records the fresh conversation it starts.
-    endsWithReporter(restart.freshLaunch!.next().args);
+    endsWithReporter(launched(restart.freshLaunch!.next()));
 
     const launch = resolveMachineManagerLaunch({
       shell, home, role: prepareMachineManagerHome(home), storedSessionId: conversation, foreignHolder: false,
@@ -312,7 +318,7 @@ describe('Spec 2245 — every Machine Manager launch carries the lifecycle repor
     fs.mkdirSync(home, { recursive: true });
     const restart = buildMachineManagerRestartOptions({ shell, home, towerPort: undefined, includeFreshLaunch: true, log });
     hasNoReporter(restart.args);
-    hasNoReporter(restart.freshLaunch!.next().args);
+    hasNoReporter(launched(restart.freshLaunch!.next()));
     expect(restart.crashRelaunch!.next()).toBeNull();
   });
 

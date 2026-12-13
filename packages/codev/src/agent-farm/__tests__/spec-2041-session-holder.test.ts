@@ -24,6 +24,7 @@ import { resolveMachineManagerLaunch } from '../servers/machine-manager.js';
 import { resolveMachineManagerShell } from '../utils/config.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
 import { lifecycleReporterDir, LIFECYCLE_REPORTER_SETTINGS_NAME } from '../utils/lifecycle-reporter.js';
+import { toShellPath } from '../utils/harness.js';
 import { posixProcess } from '../../terminal/__tests__/census-fixtures.js';
 import { useHostPlatform } from '../../__tests__/helpers/host-platform.js';
 
@@ -114,7 +115,8 @@ describe('classify and reconcile a stored Machine Manager conversation (test 15b
 });
 
 /** Spec 2245: the reporter's settings, installed in the test run's sandboxed agent-farm directory. */
-const REPORTER_SETTINGS = path.join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME);
+// The harness hands --settings a forward-slash path (toShellPath, #1658): on Windows, not path.join's spelling.
+const REPORTER_SETTINGS = toShellPath(path.join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME));
 
 describe('what the launch does with that verdict (test 15b)', () => {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2041-holder-home-'));

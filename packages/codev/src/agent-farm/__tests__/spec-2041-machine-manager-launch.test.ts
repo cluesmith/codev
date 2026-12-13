@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveMachineManagerShell, type MachineManagerShell } from '../utils/config.js';
-import { BUILTIN_HARNESSES, OPENCODE_HARNESS, type HarnessProvider } from '../utils/harness.js';
+import { BUILTIN_HARNESSES, OPENCODE_HARNESS, toShellPath, type HarnessProvider } from '../utils/harness.js';
 import {
   ensureMachineManagerHome,
   prepareMachineManagerHome,
@@ -37,7 +37,8 @@ import { lifecycleReporterDir, LIFECYCLE_REPORTER_SETTINGS_NAME } from '../utils
 
 const ROLE = 'THE MACHINE MANAGER ROLE';
 /** Spec 2245: the reporter's settings, installed in the test run's sandboxed agent-farm directory. */
-const REPORTER_SETTINGS = path.join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME);
+// The harness hands --settings a forward-slash path (toShellPath, #1658): on Windows, not path.join's spelling.
+const REPORTER_SETTINGS = toShellPath(path.join(lifecycleReporterDir(), LIFECYCLE_REPORTER_SETTINGS_NAME));
 /** The stand-in package's copy of one skill. */
 const skillText = (provider: string, name: string) => `THE ${provider} ${name} SKILL`;
 

@@ -40,7 +40,11 @@ export class MachineManagerAgentState {
   readonly store: AgentStateStore;
   private runStartedAt: number | null = null;
 
-  constructor(now: () => number = Date.now) {
+  /**
+   * `now` is read at each report. Its default calls `Date.now()` each time rather than holding the
+   * `Date.now` of the moment the holder is made: Tower makes it lazily, on first use.
+   */
+  constructor(now: () => number = () => Date.now()) {
     this.store = new AgentStateStore(now);
   }
 

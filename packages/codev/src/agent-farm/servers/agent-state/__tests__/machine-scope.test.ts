@@ -146,6 +146,24 @@ describe('MachineManagerAgentState: runs', () => {
     expect(notices).toMatchObject([{ workspacePath: K, agentId: K, event: 'turn-started' }]);
   });
 
+  it('reads the clock at each report, not the one current when it was made (Tower makes it lazily, so a test file\'s fake clock could be held)', () => {
+    // The holder is made on first use. Under a test file's fake timers that can be an earlier test's
+    // clock, which stops when that test ends; a report stamped "now" by a later clock then looked
+    // more than MAX_FUTURE_SKEW_MS ahead and was refused as `future` (seen on a slow Windows runner).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(NOW);
+      const made = new MachineManagerAgentState();
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(NOW + 10 * 60_000);
+      made.beginRun(Date.now());
+      expect(made.apply(event({ at: Date.now() }))).toBe('changed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('Tower\'s one holder is made once, with a store of its own that is not the workspace store', () => {
     expect(machineManagerAgentState()).toBe(machineManagerAgentState());
     expect(machineManagerAgentState().store).not.toBe(agentStateStore);
@@ -175,9 +193,9 @@ function makeRes(): http.ServerResponse & { status: number } {
   res.writeHead = vi.fn((code: number) => {
     res.status = code;
     return res;
-  }) as unknown as http.ServerResponse['writeHead'];
-  res.end = vi.fn(() => res) as unknown as http.ServerResponse['end'];
-  res.setHeader = vi.fn() as unknown as http.ServerResponse['setHeader'];
+  }) as unknown as typeof res.writeHead;
+  res.end = vi.fn(() => res) as unknown as typeof res.end;
+  res.setHeader = vi.fn() as unknown as typeof res.setHeader;
   return res;
 }
 

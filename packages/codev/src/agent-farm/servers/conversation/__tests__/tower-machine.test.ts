@@ -15,6 +15,7 @@ import type { MachineManagerState } from '@cluesmith/codev-types';
 import { MACHINE_SCOPE_KEY, machineManagerAgentState } from '../../agent-state/machine-scope.js';
 import { AGENT_STATE_CHANGED, agentStateStore } from '../../agent-state/store.js';
 import { setMachineManagerPresence } from '../../machine-manager-presence.js';
+import { normalizeWorkspacePath } from '../../../utils/workspace-path.js';
 import type { InterruptTarget, InterruptWatchDeps } from '../../agent-state/interrupt-watch.js';
 
 const { watches, sessionsById, workspaceTerminals } = vi.hoisted(() => ({
@@ -105,7 +106,8 @@ describe('interrupt routing (Spec 2245)', () => {
     expect(target?.session).toBe(sessionsById.get('term-mm'));
     expect(machine.deps.targetOf('term-arch')).toBeNull();
 
-    expect(workspace.deps.targetOf('term-arch')).toMatchObject({ workspacePath: WS, agentId: 'main' });
+    // The directory keys a workspace by its normalised path (a drive letter and backslashes on Windows).
+    expect(workspace.deps.targetOf('term-arch')).toMatchObject({ workspacePath: normalizeWorkspacePath(WS), agentId: 'main' });
     expect(workspace.deps.targetOf('term-mm')).toBeNull();
   });
 
