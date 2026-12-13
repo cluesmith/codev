@@ -115,3 +115,13 @@ where /api/machine said 5).
   documentation notes for the PR body (on return to Overview the block lags the label by one read; an
   unreadable file off Overview shows no chip). Left as is, as it suggested: arrival time over server
   time, the e2e's 15 s timeout, the out-of-sight unit case sharing Workspaces' branch.
+
+## 2026-12-13 — Approved, merge
+
+- CI all green on 360980518 (porch's gate commit over 94cc8469d).
+- The human approved the pr gate (main-255, approve, 19:37 UTC) at 3609805, relayed by the architect;
+  I ran `porch approve`. The architect's word on the merge: once `codev check pr` says CLEAR on the head
+  porch names, and it differs from 3609805 only in status.yaml and this thread, merge with
+  `gh pr merge 2251 --merge --admin --match-head-commit <sha>` (GitHub's review-required rule would refuse
+  porch's command; the human ruled that I merge). Merge commit only.
+- Scratch Tower stopped, its shell closed, the scratch workspace folder removed; no strays.
