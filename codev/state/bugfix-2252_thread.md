@@ -329,3 +329,14 @@ Review round 5: codex COMMENT (no code defect), claude APPROVE. CI on that head:
   the PR's known limits. Left as they are:
   - the reap's grace as a verdict: the intended fail-closed direction;
   - a pid whose SIGKILL threw appearing twice in the reap's message: both facts are true.
+
+## Review round 8 (on 2b4881e64)
+
+- **codex: COMMENT.** No code change requested; the final-head runs were still in progress.
+- **claude: APPROVE.** Fixed in place: `reapShellpers`' doc comment still said it resolves when the
+  SIGKILL grace elapses, which round 6 made a rejection. It now says so, and names what `isAlive`
+  counts as alive (EPERM, a zombie not yet waited for). Left as they are:
+  - the census read up to about 40 times in the 10 s wait (on Windows, each read is a PowerShell
+    census);
+  - a refused boot start is silent apart from the pane and the CLI (the architect ruled out a page
+    control).
