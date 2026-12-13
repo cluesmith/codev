@@ -1124,6 +1124,8 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
         ensureMachineManagerHome(deps.agentFarmDir);
         // #2252: first, so the restart options resume the conversation it is in.
         conversation = findRunningConversation({ shell: settings.shell, home, runningSince: row.shellper_start_time, log: deps.log });
+        // Recorded even when the restart options below cannot be built: it is the conversation the
+        // running harness is in, whatever restarts it later.
         if (conversation.kind === 'found') toRecord = conversation.sessionId;
         const plan = machineManagerRestartPlan({
           shell: settings.shell, home, towerPort: deps.towerPort, includeFreshLaunch: true, log: deps.log,
@@ -1360,14 +1362,16 @@ async function stopOnce(): Promise<boolean> {
 }
 
 /**
- * Settle who holds the stored conversation before a start uses it. Our own superseded shellper
- * holding it is reclaimed (#1224). Another process holding it, when the start resumes it, is waited
- * for, bounded (#2252): a restart's start can run while what its stop ended still holds it, and a
- * fresh conversation in its place would lose this one. Still held at the bound, the start fails,
- * naming the holder and the ways on: a refused start can be tried again, a lost conversation cannot
- * be got back. A start that does not resume (the conversation has no transcript) leaves another
- * holder alone, as before. A process table that cannot be read is logged and the start goes on, as
- * before.
+ * Settle who holds the recorded conversation before a start runs. Our own superseded shellper
+ * holding it is reclaimed (#1224); one that cannot be (its reap failed, or a foreign holder kept the
+ * reconcile from reaping) fails the start, resumed or not, so two Machine Managers never run.
+ * Another process holding it, when the start resumes it, is waited for, bounded (#2252): a
+ * restart's start can run while what its stop ended still holds it, and a fresh conversation in its
+ * place would lose this one. Still held at the bound, the start fails, naming the holder and the
+ * ways on: a refused start can be tried again, a lost conversation cannot be got back. A process
+ * table that cannot be read is tried again within the same bound when the start resumes, then fails
+ * it the same way; a start that does not resume logs it and goes on, as before, and leaves another
+ * holder alone.
  */
 async function settleConversationHolders(sessionId: string, home: string, resuming: boolean, deps: MachineManagerDeps): Promise<void> {
   const identity = { machineManagerHome: home };
@@ -1406,7 +1410,8 @@ async function settleConversationHolders(sessionId: string, home: string, resumi
     }
     if (reclaimable.length === 0) return;
     const reclaimed = await reconcileArchitectSessionHolder({ sessionId, identity, selfPid: process.pid, log: deps.log, list: () => snapshot });
-    if (resuming && reclaimed.foreignHolder) throw new Error(conversationHeldWords(holders(reclaimable)));
+    // Our own superseded shellper is still running: a start now would make a second Machine Manager.
+    if (reclaimed.foreignHolder) throw new Error(earlierManagerRunningWords(holders(reclaimable)));
     return;
   }
 }
@@ -1426,6 +1431,17 @@ export function describeHolder(entry: Pick<ProcessEntry, 'pid' | 'program'>): st
 export const CONVERSATION_UNREADABLE_WORDS =
   'whether another process has its conversation open could not be read, so it was kept and not started. ' +
   'Start it again, or run `afx manager start --new-conversation`';
+
+/**
+ * Why a start did not start when an earlier Machine Manager of ours could not be stopped. Short:
+ * shown on a phone. A new conversation would not help: the earlier one would still be running.
+ */
+export function earlierManagerRunningWords(shellpers: Pick<ProcessEntry, 'pid' | 'program'>[]): string {
+  const named = shellpers.map(describeHolder).join(' and ');
+  const those = shellpers.length === 1 ? 'that process' : 'those processes';
+  return `an earlier Machine Manager is still running in ${named} and could not be stopped, so another was not started. ` +
+    `End ${those}, then start it again`;
+}
 
 /**
  * Why a start that would resume a conversation another process holds did not start, and the ways
