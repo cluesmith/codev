@@ -103,3 +103,15 @@ phone after the pane switch shows "Attention 23" and "23 waiting on you" with 23
 
 Browser test, `spec-2045-machine-view.test.ts` `#2250`: failed on the pre-fix build ("Attention 3"
 where /api/machine said 5).
+
+## 2026-12-13 — PR
+
+- PR #2251 opened; porch's fix checks passed (build; `packages/codev` tests, 700 s).
+- Browser test on the fixed build: it and the suite's two neighbouring label tests, 3 passed. No strays
+  after the run.
+- CMAP: codex APPROVE (no issues). claude APPROVE, no blocking issues; took its optional hardening (a
+  decisions read whose latest attempt failed no longer holds the counts, so a failing read cannot
+  re-create this bug on Overview/Attention), with a named test that fails without it, and its two
+  documentation notes for the PR body (on return to Overview the block lags the label by one read; an
+  unreadable file off Overview shows no chip). Left as is, as it suggested: arrival time over server
+  time, the e2e's 15 s timeout, the out-of-sight unit case sharing Workspaces' branch.
