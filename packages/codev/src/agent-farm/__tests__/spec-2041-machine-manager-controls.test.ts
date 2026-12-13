@@ -57,6 +57,7 @@ const {
   NOT_READY_SAMPLE_MS,
   notReadyReason,
 } = await import('../servers/machine-manager.js');
+const { machineManagerAgentState } = await import('../servers/agent-state/machine-scope.js');
 
 /** `MachineManagerState`'s fields, each named once: the compiler fails this if one is added or dropped. */
 const STATE_FIELDS = Object.keys({
@@ -566,5 +567,33 @@ describe('Issue #2199 — the Machine Manager adoption arms the repaint nudge', 
     expect(pty).toBeDefined();
     expect(pty!.attachShellper).toHaveBeenCalledTimes(1);
     expect(pty!.attachShellper.mock.calls[0][4]).toEqual({ mirrorSeed: replay, adopted: true });
+  });
+});
+
+describe('Spec 2245 — a reconnect begins a run of the Machine Manager in the machine-scope store', () => {
+  it('a report from the reconnected Machine Manager is applied; one stamped before the reconnect is not', async () => {
+    shellper.reconnectSession.mockResolvedValue({ waitForReplay: async () => Buffer.alloc(0) });
+    holder.manager.createSessionRaw.mockImplementation((opts: { id?: string }) => {
+      const pty = newPty(opts.id ?? 'mm-unnamed');
+      ptys.push(pty);
+      return { id: pty.id };
+    });
+    const machine = machineManagerAgentState();
+    expect(machine.runStart).toBeNull();
+    const before = Date.now();
+    vi.setSystemTime(before + 1000);
+
+    await adoptMachineManagerSessions([{
+      id: 'mm-adopted-2245', workspace_path: null, type: 'shell', role_id: null, pid: 1, label: 'Machine Manager',
+      shellper_socket: '/var/run/codev/mm-2245.sock', shellper_pid: 424_243, shellper_start_time: 1,
+      shellper_session_id: 's', shellper_secret: 'k', cwd: null, command: '/usr/local/bin/claude',
+      created_at: '2026-12-12T00:00:00.000Z',
+    } as never]);
+
+    expect(getMachineManagerTerminalId()).toBe('mm-adopted-2245');
+    expect(machine.runStart).toBe(before + 1000);
+    const report = (at: number) => ({ agent: { kind: 'machine-manager' as const }, sessionId: 'mm-1', event: 'turn-started' as const, at });
+    expect(machine.apply(report(before))).toBe('previous-run');
+    expect(machine.apply(report(before + 1000))).toBe('changed');
   });
 });

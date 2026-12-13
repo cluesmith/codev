@@ -44,3 +44,26 @@ the tree, and the plan is revised:
 Plan sent to the architect; their word (2026-12-13 00:21 UTC): build it. Keep in view: merge main
 when the machine-shell PR lands and re-run the suite; send the four screenshots when the pane first
 works, before the PR; stop at the pr gate.
+
+## Phase 1: machine_lifecycle_reporting (2026-12-12)
+
+- `AgentLaunchIdentity` gains `{ kind: 'machine-manager' }`; `WorkspaceLaunchIdentity` names the other
+  two, and `resolveAgentIdentity` takes only those, so its architect branch can never see the new kind.
+- `agent-state/machine-scope.ts`: a holder with its own `AgentStateStore`, keyed by the fixed
+  `MACHINE_SCOPE_KEY`, and runs (`beginRun`/`endRun` empty the store and raise one change on the
+  machine store only; `apply` answers `no-run` / `previous-run` / the store's outcome).
+- The lifecycle route branches on the kind before resolving: `no-run` → 404 `UNKNOWN_AGENT`,
+  `previous-run` → 204, `future` → 400. The reporter script names the Machine Manager when
+  `CODEV_MACHINE_MANAGER` is exactly `1` and no builder or architect identity is set.
+- `machine-manager.ts`: `withRole` (both returns) and `resumeLaunch` append the reporter; a run begins
+  before `createSession`, at reconnect before `goLive`, and on a relaunch of the live session (before
+  the profile check); it ends on rollback, a failed `createSession`, `dropLive` and shutdown.
+- Surprise: `serveAgentState` serves `null` (no row) for an agent with no report, not a row with
+  `activity: null`. The plan's wording for the holder test was off; the test asserts the empty store
+  and the null served state. Phase 2's stream test is where `state { activity: null }` belongs.
+- Tests changed in meaning (to name in the PR): six existing assertions pinned the Machine Manager's
+  exact launch args and now include `--settings <reporter>`: `spec-2041-machine-manager-launch`
+  (claude row), `spec-2041-machine-manager-spawn` (#2066 crash relaunch), `spec-2041-session-holder`
+  (three), and `spec-2041-machine-manager-session.e2e` (five, on its scratch Tower).
+- The worktree had no `node_modules`; installed with `pnpm install --offline --frozen-lockfile`
+  (local store only, nothing downloaded).

@@ -5,7 +5,9 @@
  * An agent's lifecycle reporter posts one `AgentLifecycleEvent` per harness hook.
  * The route validates it strictly against the contract and its limits, resolves
  * the launch identity to the agent Tower knows, applies it to the in-memory
- * store, and answers an empty 204. It writes nothing else: no PTY, no mailbox,
+ * store, and answers an empty 204. A `machine-manager` report (Spec 2245) is
+ * applied to the machine-scope store instead, never the workspace one, and only
+ * while a Machine Manager run is current. It writes nothing else: no PTY, no mailbox,
  * no database. There is no read route; state is served on the overview.
  *
  * Auth is the existing `isRequestAllowed` choke point in `handleRequest`; this
@@ -20,10 +22,12 @@ import type {
   AgentLifecycleEvent,
   AgentLifecycleEventName,
   NeedsInputDetail,
+  WorkspaceLaunchIdentity,
 } from '@cluesmith/codev-types';
 import { readBody, BodyTooLargeError, refuseOversizedBody } from '../../utils/server-utils.js';
 import type { AgentStateStore } from './store.js';
 import type { ResolvedAgent } from './identity.js';
+import type { MachineApplyOutcome } from './machine-scope.js';
 
 /** Request body cap, in bytes. */
 export const MAX_LIFECYCLE_BODY_BYTES = 8192;
@@ -47,14 +51,18 @@ const EVENT_KEYS: ReadonlySet<string> = new Set(['agent', 'sessionId', 'event', 
 const RECORD_EVENTS: ReadonlySet<string> = new Set<AgentLifecycleEventName>(['session-started', 'turn-started']);
 const BUILDER_KEYS: ReadonlySet<string> = new Set(['kind', 'worktreePath']);
 const ARCHITECT_KEYS: ReadonlySet<string> = new Set(['kind', 'workspacePath', 'name']);
+const MACHINE_MANAGER_KEYS: ReadonlySet<string> = new Set(['kind']);
 const DETAIL_KEYS: ReadonlySet<string> = new Set(['kind', 'tool', 'summary']);
 
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/;
 
 export interface AgentLifecycleDeps {
+  /** The workspace store. */
   store: AgentStateStore;
-  resolve: (identity: AgentLaunchIdentity) => ResolvedAgent | null;
+  resolve: (identity: WorkspaceLaunchIdentity) => ResolvedAgent | null;
+  /** Spec 2245: the machine-scope holder, which takes `machine-manager` reports. */
+  machine: { apply(event: AgentLifecycleEvent): MachineApplyOutcome };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -87,6 +95,10 @@ function parseIdentity(value: unknown): AgentLaunchIdentity | null {
     if (!hasOnlyKeys(value, ARCHITECT_KEYS) || !isAbsolutePath(value.workspacePath)) return null;
     if (!isPlainText(value.name, MAX_NAME_LENGTH)) return null;
     return { kind: 'architect', workspacePath: value.workspacePath, name: value.name };
+  }
+  if (value.kind === 'machine-manager') {
+    if (!hasOnlyKeys(value, MACHINE_MANAGER_KEYS)) return null;
+    return { kind: 'machine-manager' };
   }
   return null;
 }
@@ -177,6 +189,22 @@ export async function handleAgentLifecycle(
   const event = parseLifecycleEvent(parsed);
   if (event === null) {
     reject(res, 400, 'INVALID_EVENT');
+    return;
+  }
+
+  if (event.agent.kind === 'machine-manager') {
+    // Machine scope (Spec 2245): its own store, never resolved as a workspace agent.
+    const outcome = deps.machine.apply(event);
+    if (outcome === 'no-run') {
+      reject(res, 404, 'UNKNOWN_AGENT');
+      return;
+    }
+    if (outcome === 'future') {
+      reject(res, 400, 'AT_IN_FUTURE');
+      return;
+    }
+    res.writeHead(204);
+    res.end();
     return;
   }
 

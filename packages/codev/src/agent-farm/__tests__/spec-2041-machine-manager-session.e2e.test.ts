@@ -28,6 +28,7 @@ import { encodeWorkspacePath } from './helpers/tower-test-utils.js';
 import { startTwoTowers } from './helpers/two-towers.js';
 import { ROLE_SOURCE, STUB_COMMAND, TestTower, alive, readRuns, waitUntil } from './helpers/machine-manager-test-tower.js';
 import { formatAddressBook } from '../commands/workspace-list.js';
+import { LIFECYCLE_REPORTER_SETTINGS_NAME } from '../utils/lifecycle-reporter.js';
 
 /** Test 6's Tower half and the acceptance checks: nothing about the Machine Manager is a workspace. */
 async function expectNothingWorkspaceShaped(tower: TestTower, terminalId: string): Promise<void> {
@@ -66,6 +67,8 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
   let terminalId = '';
   let shellperPid = 0;
   let firstSessionId = '';
+  /** Spec 2245: the lifecycle reporter's arguments, installed in this Tower's agent-farm directory. */
+  const reporter = () => ['--settings', path.join(tower.agentFarmDir, 'hooks', LIFECYCLE_REPORTER_SETTINGS_NAME)];
 
   beforeAll(async () => {
     tower = await TestTower.create();
@@ -96,8 +99,9 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     const [run] = runs;
     expect(fs.realpathSync(run.cwd)).toBe(tower.machineManagerHome);
     expect(run).toMatchObject({ machineManager: '1', architect: null, towerPort: String(tower.port) });
-    // A fresh claude launch: a pinned conversation id, and the role.
-    expect(run.args).toEqual(['--session-id', expect.any(String), '--append-system-prompt', role]);
+    // A fresh claude launch: a pinned conversation id, the role, and (Spec 2245) the lifecycle
+    // reporter Tower installed in its own agent-farm directory.
+    expect(run.args).toEqual(['--session-id', expect.any(String), '--append-system-prompt', role, ...reporter()]);
     firstSessionId = run.args[1];
     expect(tower.identity()).toEqual({ session_id: firstSessionId, harness: 'claude' });
     // Logged by the readiness watch once the harness's screen reads ready, after the session starts
@@ -138,7 +142,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     // A crash: the reconnected session reruns the harness on the stored conversation.
     tower.command('crash');
     await tower.waitUntil(() => tower.runs().length === 2, 20_000, 'the harness to be restarted after a crash');
-    expect(tower.runs()[1].args).toEqual(['--resume', firstSessionId]);
+    expect(tower.runs()[1].args).toEqual(['--resume', firstSessionId, ...reporter()]);
     expect(tower.identity()?.session_id).toBe(firstSessionId);
 
     // A crash loop: every resume fails at once, so the guard swaps to a fresh conversation.
@@ -151,10 +155,10 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     );
     const runs = tower.runs();
     const freshIndex = runs.findIndex((run, i) => i >= 2 && run.args[0] === '--session-id');
-    for (const run of runs.slice(2, freshIndex)) expect(run.args).toEqual(['--resume', firstSessionId]);
+    for (const run of runs.slice(2, freshIndex)) expect(run.args).toEqual(['--resume', firstSessionId, ...reporter()]);
     expect(freshIndex - 2).toBeLessThanOrEqual(3);
     const fallback = runs[freshIndex];
-    expect(fallback.args).toEqual(['--session-id', expect.any(String), '--append-system-prompt', role]);
+    expect(fallback.args).toEqual(['--session-id', expect.any(String), '--append-system-prompt', role, ...reporter()]);
     const fallbackId = fallback.args[1];
     expect(fallbackId).not.toBe(firstSessionId);
     await tower.waitUntil(() => tower.identity()?.session_id === fallbackId, 5_000, 'the fallback conversation to be recorded');
@@ -166,7 +170,7 @@ describe.skipIf(process.platform === 'win32')('Spec 2041 — the Machine Manager
     tower.command('exit');
     await tower.waitUntil(() => tower.runs().length === before + 1, 20_000, 'the harness to be rerun after a clean exit');
     const rerun = tower.runs()[before];
-    expect(rerun.args).toEqual(['--session-id', expect.any(String), '--append-system-prompt', role]);
+    expect(rerun.args).toEqual(['--session-id', expect.any(String), '--append-system-prompt', role, ...reporter()]);
     expect(rerun.args[1]).not.toBe(fallbackId);
     expect(tower.identity()?.session_id).toBe(rerun.args[1]);
 

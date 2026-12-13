@@ -202,6 +202,7 @@ import { EVENT_STREAM_HEADERS } from './event-stream-headers.js';
 import { handleConversationPage, handleConversationStream, harnessOfTerminal, interruptWritten } from './conversation/tower.js';
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
+import { machineManagerAgentState } from './agent-state/machine-scope.js';
 import { architectsNotStarted } from './architects-not-started.js';
 import { applyLiveAgentFacts, liveArchitects, liveBuilderRoleIds } from './live-agents.js';
 import {
@@ -411,6 +412,7 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/agent-lifecycle': (req, res) => handleAgentLifecycle(req, res, {
     store: agentStateStore,
     resolve: identity => resolveAgentIdentity(identity),
+    machine: machineManagerAgentState(),
   }),
   // Spec 2136: the owner's conversation view setting, one value for the whole Tower; also served
   // under every workspace's base (handleWorkspaceRoutes).

@@ -17,6 +17,11 @@
  * read), `not-ready` when no ready prompt appeared within the grace period, `stopped`, `off` and
  * `failed`. A person starts, stops and restarts it through {@link machineManagerAction}; those and
  * Tower's own start run one at a time, so there is never more than one Machine Manager.
+ *
+ * Spec 2245: every launch carries the harness's lifecycle reporter, which names it
+ * `machine-manager`. Its reports go to the machine-scope store (`agent-state/machine-scope.ts`),
+ * whose runs this module begins and ends: a run begins before each launch's process can report
+ * (a spawn, a reconnect, a relaunch of its harness) and ends when it stops or ends.
  */
 
 import fs from 'node:fs';
@@ -76,6 +81,8 @@ import type { DbTerminalSession } from './tower-types.js';
 import { setMachineManagerPresence } from './machine-manager-presence.js';
 import { MACHINE_MANAGER_KEY, signInGate } from './sign-in-gate.js';
 import { notSignedInWords, signInNotCheckedWords } from '../../lib/harness-checks.js';
+import { resolveLifecycleReporterInjection } from '../utils/lifecycle-reporter.js';
+import { machineManagerAgentState } from './agent-state/machine-scope.js';
 
 // ============================================================================
 // Names and switches
@@ -403,7 +410,11 @@ const RELAUNCH_EVENTS = ['session-restart', 'session-fresh-restart'] as const;
 
 function onHarnessRelaunch(sessionKey: string): void {
   const live = _live;
-  if (!live || live.sessionKey !== sessionKey || !live.ptySession || !live.profile) return;
+  if (!live || live.sessionKey !== sessionKey) return;
+  // Spec 2245: a relaunch is a new run of the Machine Manager, whatever its screen can tell. Both
+  // relaunch events fire before the delayed respawn, so the run begins before the new child.
+  machineManagerAgentState().beginRun(Date.now());
+  if (!live.ptySession || !live.profile) return;
   const ptySession = live.ptySession;
   _deps?.log('INFO', "The Machine Manager's harness is being relaunched; watching for its ready prompt again");
   // The terminal draws its own restart notice in the same exit dispatch, after this event, and
@@ -426,6 +437,7 @@ export function shutdownMachineManager(): void {
   _live?.readiness?.cancel();
   for (const event of RELAUNCH_EVENTS) _deps?.shellperManager?.off(event, onHarnessRelaunch);
   setMachineManagerPresence(null);
+  machineManagerAgentState().endRun();
   _deps = null;
   _live = null;
   _queue = Promise.resolve();
@@ -557,6 +569,7 @@ function dropLive(): LiveMachineManager | null {
   const live = _live;
   live?.readiness?.cancel();
   _live = null;
+  if (live) machineManagerAgentState().endRun();
   return live;
 }
 
@@ -643,7 +656,8 @@ function withRole(
 ): { args: string[]; env: Record<string, string> } {
   if (shell.harness.buildDirectoryRoleFiles) {
     writeHomeRoleFiles(home, shell.harness.buildDirectoryRoleFiles(path.basename(role.file)));
-    return { args, env: {} };
+    const reporter = reporterLaunch(shell);
+    return { args: [...args, ...reporter.args], env: reporter.env };
   }
   let injection: { args: string[]; env: Record<string, string> };
   try {
@@ -657,7 +671,21 @@ function withRole(
       { cause: err },
     );
   }
-  return { args: [...args, ...injection.args], env: injection.env };
+  const reporter = reporterLaunch(shell);
+  return { args: [...args, ...injection.args, ...reporter.args], env: { ...injection.env, ...reporter.env } };
+}
+
+/**
+ * Spec 2245: the lifecycle reporter's arguments and environment for a launch on the shell's harness
+ * (`--settings <path>` for Claude Code), empty for a harness without one or when its files could
+ * not be installed. Every launch's arguments are made by {@link withRole} or {@link resumeLaunch},
+ * and both append it: the fresh start, the resume, the crash-loop fallback, the clean-exit rerun,
+ * the crash relaunch and the restart options built at reconnect.
+ */
+function reporterLaunch(shell: MachineManagerShell): { args: string[]; env: Record<string, string> } {
+  const injection = resolveLifecycleReporterInjection(shell.harness);
+  if (!injection) return { args: [], env: {} };
+  return { args: injection.args, env: injection.env };
 }
 
 /**
@@ -760,14 +788,15 @@ export function resolveMachineManagerLaunch(opts: {
   return { ...withRole(shell, [...baseArgs, ...session.newSessionArgs(sessionId)], role, home), sessionId, resumed: false };
 }
 
-/** The launch that resumes conversation `sessionId`: no role, the conversation holds it. */
+/** The launch that resumes conversation `sessionId`: no role, the conversation holds it; its reporter. */
 function resumeLaunch(
   shell: MachineManagerShell,
   session: NonNullable<MachineManagerShell['harness']['session']>,
   sessionId: string,
 ): { args: string[]; env: Record<string, string> } {
   const { baseArgs } = splitCommand(shell.command);
-  return { args: [...baseArgs, ...session.resumeArgs(sessionId)], env: {} };
+  const reporter = reporterLaunch(shell);
+  return { args: [...baseArgs, ...session.resumeArgs(sessionId), ...reporter.args], env: reporter.env };
 }
 
 function persistSessionId(sessionId: string | null, harness: string, log: Log): void {
@@ -1007,6 +1036,9 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
       command: ptySession ? persistableCommand(ptySession) : identitySeed,
       shellperAuth: rowShellperAuth(row),
     });
+    // Spec 2245: a reconnect begins a run. The process is already running; a report it sent
+    // while Tower was down is lost, as for any agent.
+    machineManagerAgentState().beginRun(Date.now());
     // Tower keeps no readiness across its own restart, so a reconnect is watched as a launch
     // is: a Machine Manager already at its prompt reads ready on the first sample.
     goLive(row.id, row.id, settings?.enabled ? settings.shell.harnessName : null, ptySession);
@@ -1184,17 +1216,26 @@ async function spawnMachineManager(deps: MachineManagerDeps, shell: MachineManag
   const baseEnv = machineManagerEnv(process.env, deps.towerPort);
   const env = { ...baseEnv, ...launch.env };
   const sessionKey = crypto.randomUUID();
-  const client = await shellperManager.createSession({
-    sessionId: sessionKey,
-    command,
-    args: launch.args,
-    cwd: home,
-    env,
-    crashLoopFallback: crashLoopFallbackFor(launch, baseEnv, shell, deps.log),
-    freshLaunch: freshLaunchFor(shell, home, role, baseEnv, deps.log),
-    crashRelaunch: crashRelaunchFor(shell, home, baseEnv, deps.log),
-    ...defaultSessionOptions({ restartOnExit: true, restartDelay: RESTART_DELAY_MS, maxRestarts: MAX_RESTARTS }),
-  });
+  // Spec 2245: the run begins before its process exists, so the hooks of a fast first turn (which
+  // can fire before the replay wait below ends) are applied, not refused as from no run.
+  machineManagerAgentState().beginRun(Date.now());
+  let client: Awaited<ReturnType<SessionManager['createSession']>>;
+  try {
+    client = await shellperManager.createSession({
+      sessionId: sessionKey,
+      command,
+      args: launch.args,
+      cwd: home,
+      env,
+      crashLoopFallback: crashLoopFallbackFor(launch, baseEnv, shell, deps.log),
+      freshLaunch: freshLaunchFor(shell, home, role, baseEnv, deps.log),
+      crashRelaunch: crashRelaunchFor(shell, home, baseEnv, deps.log),
+      ...defaultSessionOptions({ restartOnExit: true, restartDelay: RESTART_DELAY_MS, maxRestarts: MAX_RESTARTS }),
+    });
+  } catch (err) {
+    machineManagerAgentState().endRun();
+    throw err;
+  }
   // From here on a failure must not leave a shellper running untracked: the next start would
   // make a second Machine Manager. It is rolled back, and the error goes on to the caller.
   let terminalId: string | null = null;
@@ -1240,6 +1281,8 @@ async function spawnMachineManager(deps: MachineManagerDeps, shell: MachineManag
  */
 async function rollbackSpawn(log: Log, shellperManager: SessionManager, sessionKey: string, terminalId: string | null): Promise<void> {
   log('WARN', `Machine Manager start failed after its shellper started; ending shellper session ${sessionKey}`);
+  // Spec 2245: the run its start began is over.
+  machineManagerAgentState().endRun();
   if (terminalId) {
     try {
       await getTerminalManager().killSession(terminalId);
