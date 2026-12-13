@@ -378,6 +378,24 @@ describe('Issue #2252 — a reconnect keeps or regains the conversation the Mach
     expect(getMachineManagerRecord()).toEqual({ sessionId: minted, harness: 'claude' });
   });
 
+  it('CODEV_SKIP_RESUME: a report from the harness still in the skipped conversation does not put it back, so a crash starts the new one', async () => {
+    process.env.CODEV_SKIP_RESUME = '1';
+    setMachineManagerRecord({ sessionId: LIVE, harness: 'claude' });
+    writeTranscript(LIVE);
+
+    await adoptMachineManagerSessions([row(started())]);
+    const [, minted] = reconnectRestart().args;
+    expect(minted).not.toBe(LIVE);
+    expect(getMachineManagerRecord()).toEqual({ sessionId: minted, harness: 'claude' });
+
+    // The running harness reports the conversation the hatch skipped.
+    report(LIVE);
+    expect(getMachineManagerRecord()).toEqual({ sessionId: minted, harness: 'claude' });
+    // It crashes: the relaunch does not resume the skipped conversation (the new one has no
+    // transcript yet, so the shellper runs the restart options' launch, which starts it).
+    expect(reconnectRestart().crashRelaunch.next()).toBeNull();
+  });
+
   it('a harness with no conversations to resume: the reconnect clears an id an earlier harness recorded, as it always has', async () => {
     fs.mkdirSync(path.join(process.env.HOME!, '.codev'), { recursive: true });
     fs.writeFileSync(path.join(process.env.HOME!, '.codev', 'config.json'), JSON.stringify({ shell: { machineManagerHarness: 'codex' } }));
