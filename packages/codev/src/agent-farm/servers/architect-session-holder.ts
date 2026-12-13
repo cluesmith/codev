@@ -267,13 +267,14 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * Reap the given superseded-shellper PIDs: SIGTERM the process group, poll for
- * death, then SIGKILL any survivor. Resolves once every pid is gone (or the
- * SIGKILL grace elapses). The wait matters: the killed shellper's child must
- * release the session lock before the caller's fresh `claude --resume` runs,
- * else the collision recurs.
+ * death, then SIGKILL any survivor. Resolves once every pid is gone. The wait
+ * matters: the killed shellper's child must release the session lock before the
+ * caller's fresh `claude --resume` runs, else the collision recurs.
  *
  * Rejects, after every kill and the death polls have run, when any teardown
- * failed (a process table or census that could not be read), so a caller never
+ * failed (a process table or census that could not be read) or a pid is still
+ * alive when the SIGKILL grace elapses (#2252; `isAlive` counts a pid we may not
+ * signal, and a dead process not yet waited for, as alive), so a caller never
  * reports a reap that did not happen.
  *
  * Seams (`isAlive`, `kill`, `wait`) keep it unit-testable without real signals.
