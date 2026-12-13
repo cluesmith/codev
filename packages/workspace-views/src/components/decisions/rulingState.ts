@@ -371,6 +371,15 @@ export function useRulingState(
    * those held for it go, then the one in its box. One that does not go stays where it was. A text that has
    * just gone is not sent again: a held copy of it is dropped, and so is the box's. How many went.
    */
+  /** Whether the owner has a question on `item` that has not gone: on its way, held, or in its box. */
+  const hasUnsent = useCallback((item: DecisionItem): boolean => {
+    if (!host.ask || typeof item.questionTo !== 'string') return false;
+    const state = latest.current;
+    return askFlights.current.has(item.id)
+      || state.held.some(held => held.kind === 'question' && held.id === item.id)
+      || (state.questions.get(item.id)?.text.trim() ?? '') !== '';
+  }, [host]);
+
   const sendUnsent = useCallback(async (item: DecisionItem): Promise<number> => {
     if (!host.ask || typeof item.questionTo !== 'string') return 0;
     let went = 0;
@@ -403,7 +412,8 @@ export function useRulingState(
 
   const onSubmit = useCallback(async (item: DecisionItem, draft: Draft) => {
     setRuling(prev => withDraft(prev, item.id, { ...draft, refusal: undefined }, true));
-    const went = await sendUnsent(item);
+    // With nothing unsent the word is requested in the same press, as it always was; only a question waits.
+    const went = hasUnsent(item) ? await sendUnsent(item) : 0;
     let result: DecisionRulingResult;
     try {
       result = await host.rule({
@@ -428,7 +438,7 @@ export function useRulingState(
     } else {
       setRuling(prev => withDraft(prev, item.id, { ...draft, refusal: result.message }, false));
     }
-  }, [onDocument, host, sendUnsent]);
+  }, [onDocument, host, hasUnsent, sendUnsent]);
 
   const onDiscard = useCallback((key: number) => {
     setRuling(prev => ({ ...prev, held: prev.held.filter(draft => draft.key !== key) }));
