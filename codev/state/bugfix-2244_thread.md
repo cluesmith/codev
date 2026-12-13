@@ -113,3 +113,8 @@ the extension host's bridge → Tower's ask route), so two VS Code tests through
 a typed question posts `decisions/ask`, then `decisions/rule` once it has gone, and the page says both
 went; a refused question stays held and visible with why, and the ruling still posts. Both fail on main.
 CI's only failure was that one; `apps/web`'s MachineView test passes there (it fails only on this machine).
+
+Correction: the `MachineView.test.tsx` failure named earlier is not a failure on main. This machine has
+Node 26, whose own web storage replaces jsdom's `localStorage` (CI's unit job runs Node 22); the whole
+`apps/web` suite here failed 192 tests that way. With `NODE_OPTIONS=--no-experimental-webstorage` it passes
+1742/1742 (1 skipped), MachineView included. VS Code: check-types clean, unit 2226/2226 (1 skipped).
