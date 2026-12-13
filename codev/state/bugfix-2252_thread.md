@@ -340,3 +340,28 @@ Review round 5: codex COMMENT (no code defect), claude APPROVE. CI on that head:
     census);
   - a refused boot start is silent apart from the pane and the CLI (the architect ruled out a page
     control).
+
+## Review round 9 (on fc9f27a23), and the last dashboard fault
+
+- **codex: APPROVE. claude: APPROVE**, with non-blocking notes:
+  - With a foreign holder and our own earlier shellper both present, the first refusal offers
+    `--new-conversation`, which then refuses with the earlier-Manager words. The other way it
+    offers, ending the foreign process, works.
+  - Windows polls a fresh census every 250 ms within the wait.
+  - A surviving husk makes the husk sweep throw, hiding the ones it reaped. Callers catch it, and
+    before this PR the survivor was reported as swept.
+- **The d4bcee61a runs:**
+  - Windows passed.
+  - dashboard-e2e: every conversation suite passed in all three browsers, Firefox's SC2.2 included,
+    so its 4/4 failure on eaecab404 was not this PR. The architect reads it as the leaving-page save
+    not always happening in Firefox, and filed it as its own issue. It stays named in the PR.
+  - My pane test failed again on Linux: the way on took 3 lines even on its own line. Beside the
+    Start button the status has about 265 px. By DejaVu Sans' advance widths that should be 2 lines,
+    so the runner's font or box differs, and I cannot see which from here.
+- **Fix:** the failed status takes a row of its own at the header's full width, under the title and
+  buttons, as the sign-in note does. Other states are unchanged.
+  - At 336 px, 2 lines hold for fonts up to about 9 px a character.
+  - On a Mac: the phone shows the way on in 2 lines, and desktop shows it in 1.
+  - The fit assertion now prints the measured box, the font and each line's rectangle, so a CI
+    failure says why.
+  - The pane suites pass, spec-2225's header measurements included (19 tests).
