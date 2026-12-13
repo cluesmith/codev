@@ -308,3 +308,19 @@ Review round 5: codex COMMENT (no code defect), claude APPROVE. CI on that head:
   - Left as they are: the refusal names our own pids, not the foreign holder (round 4's choice);
     a refused start raises no notification; `sessionsWrittenSince` has no direct unit test (it is
     covered through the reconnect tests).
+
+## Review round 7 (on 90e68d7e8)
+
+- **codex: REQUEST_CHANGES, real, and a regression of this PR's own making.**
+  - Under `CODEV_SKIP_RESUME`, the reconnect records a new conversation B for the next run, as
+    before. The harness still running in the skipped conversation A then reports A.
+  - `followReportedSession` wrote A back, and a crash relaunch resumed it, which is the very
+    conversation the operator asked to skip. Before this PR, reports never wrote the record.
+  - Fix: under the hatch the record names only what Tower launched, as before #2252. The view and
+    the in-memory store still follow reports. When Tower restarts without the hatch, the
+    reconnect's transcript search regains the running conversation.
+  - The architects never follow reports, so this does not touch them.
+  - Test: codex's scenario (reconnect, a report of the skipped conversation, a crash). It fails
+    without the guard.
+- I edited the tree while the round-7 claude review was still running. This change gets a full
+  round of its own.
