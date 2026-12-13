@@ -131,3 +131,40 @@ works, before the PR; stop at the pr gate.
   codev unit files near the change (tower page, pane assets, pane route) 87 passed; the landing-page
   suites (`playwright.machine-manager.config.ts`, scratch Towers on their own ports) 87 passed, 4 skipped
   (the opt-in screenshot tests). No stray processes after.
+
+## Phase 4: machine_conversation_e2e (2026-12-12)
+
+- New suite `spec-2245-machine-conversation.test.ts` on one scratch Tower
+  (`playwright.machine-conversation.config.ts`, its own HOME, agent-farm and socket directories; never
+  4100). Its Machine Manager is the scripted stand-in through a wrapper named `claude`
+  (`machine-conversation-tower.ts`), so Tower identifies Claude Code from the command and adds the role,
+  `--session-id` and the reporter's `--settings`; the stand-in runs the reporter's hooks. A workspace
+  architect (the conversation suite's echo stub) for the isolation checks.
+- Scenarios: SC1–SC4 at desktop 1440×900 and phone 390×844; SC6 both ways (HTTP 404s with the 400
+  controls by each scope's own route, and the line channel by sockets of the test's own); SC11 with
+  notifications allowed and every toast counted; SC13 screenshots to `MACHINE_CONVERSATION_EVIDENCE`.
+  The first test reads the stand-in's start line: hooks for `UserPromptSubmit` (the reporter's), and
+  `CODEV_MACHINE_MANAGER=set`, no architect identity.
+- Deviations from the plan, to name in the PR:
+  - a teardown module of its own (`machine-conversation-teardown.ts`), as each own-config suite has;
+  - `lineAndKey` moved from `spec-2141-input.test.ts` into `conversation-suite.ts`, shared by both
+    suites (unchanged body; its `site` parameter narrowed to `url` and `key`);
+  - `spec-2093-playwright-isolation.test.ts`'s list of configs gains the new one (its Tower sets the
+    empty usage home, which that test checks);
+  - the interrupt watch is `STOP_WATCH_MS` (4 s), not the plan's 5 s; the suite imports the constant.
+- Found while writing it, outside this work: under Chromium's phone emulation, hardware key presses into
+  a terminal send a capital and every space twice (`RReply  with  only`). Reproduced on apps/web's plain
+  terminal fixture (a temporary spec, deleted), so it is `Terminal.tsx`'s touch input (#1883/#1886),
+  unchanged here. A real iPad with a keyboard needs a device to tell. It is #2124 (open, the doubled space);
+  Shift+letter capitals were new, and are added there as a comment with the fixture steps, on the
+  architect's word to file it (a new issue would have duplicated #2124). Not fixed here. The phone test
+  types the way a phone does, by the soft keyboard's committed text (`keyboard.insertText`).
+- Caught by the screenshots: the phone run's SC3 first waited on the desktop run's reply text, so its Stop
+  landed before any output. Each width now has its own topic, and the test checks exactly one partial
+  reply and an empty box.
+- SC11 before and after, by hand, once (a scratch Tower on its own port, Machine Manager off; main's
+  `tower.html` served in its place for "before"): main shows two toasts, `Conversation view:
+  {"conversationView":"off"}` and `…"on"}`; this branch shows none.
+- Verified: the suite 14 passed (third run; the first two found the issues above); the new and touched
+  test files typecheck clean with a scratch tsconfig (the build excludes `__tests__`). No stray processes;
+  the run folders removed.

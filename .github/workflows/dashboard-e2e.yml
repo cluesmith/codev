@@ -97,6 +97,16 @@ jobs:
           TOWER_TEST_PORT: '14104'
         run: pnpm exec playwright test --config playwright.conversation.config.ts --retries 3
 
+      # Spec 2245: the Machine Manager's conversation view on a real Tower. Its config starts one fresh
+      # Tower, with the state, socket and home directories it makes and removes, whose Machine Manager is
+      # Claude Code's scripted stand-in; a workspace architect for the isolation checks is an echo stub.
+      - name: Run the Machine Manager's conversation view tests on a real Tower
+        if: ${{ !cancelled() && steps.install-browsers.outcome == 'success' }}
+        working-directory: packages/codev
+        env:
+          TOWER_TEST_PORT: '14106'
+        run: pnpm exec playwright test --config playwright.machine-conversation.config.ts --retries 3
+
       # Spec 2136: the conversation page scenarios on the stub Tower, in Firefox and WebKit as well as
       # Chromium (every PR runs them in Chromium only).
       - name: Install Firefox and WebKit for the conversation page scenarios
