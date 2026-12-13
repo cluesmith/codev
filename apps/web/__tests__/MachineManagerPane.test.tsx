@@ -35,7 +35,7 @@ vi.mock('../src/conversation/ConversationView.js', () => ({
   },
 }));
 
-import { MachineManagerPane, paneSocketPath, describeMachineManager, startLabel } from '../src/pane/MachineManagerPane.js';
+import { MachineManagerPane, paneSocketPath, describeMachineManager, machineManagerStateWord, startLabel } from '../src/pane/MachineManagerPane.js';
 import { createMachineManagerStore, type MachineManagerStore } from '../src/pane/machineManagerStore.js';
 import { createMachineManagerPaneApi } from '../src/pane/paneApi.js';
 import { ConversationSettingStore, type SettingDeps } from '../src/conversation/useConversationSetting.js';
@@ -507,8 +507,10 @@ describe('Spec 2245 — the conversation view on the Machine Manager pane', () =
 
       await waitFor(() => expect(within(host).getByRole('button', { name: 'Conversation view' })).toBeTruthy());
       expect(settingReads()).toEqual([['./api/conversation-view/setting', { headers: { 'codev-tower-key': 'pane-test-key' } }]]);
-      // Nothing else: the pane opens no event stream of its own.
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      // Nothing else but the shells' list (Spec 2225): the pane opens no event stream of its own.
+      const others = (fetchMock.mock.calls as Array<[string, RequestInit]>).map(([url]) => url)
+        .filter((url) => !url.includes('conversation-view/setting') && url !== './api/machine-shells');
+      expect(others).toEqual([]);
       host.remove();
     });
 
@@ -557,5 +559,39 @@ describe('Spec 2245 — the conversation view on the Machine Manager pane', () =
       expect(within(host).getByRole('button', { name: 'Conversation view' })).toBeTruthy();
       host.remove();
     });
+  });
+});
+
+describe("Spec 2225 — the Machine Manager's state in a word, and the pane's additions to its line", () => {
+  it.each([
+    ['starting', 'Starting'],
+    ['not-ready', 'Not ready'],
+    ['not-signed-in', 'Not started'],
+    ['stopped', 'Stopped'],
+    ['off', 'Off'],
+    ['failed', 'Failed'],
+  ] as const)('%s is "%s", the words its own line begins with', (state, word) => {
+    const value = machineManager(state);
+    expect(machineManagerStateWord(value)).toBe(word);
+    expect(describeMachineManager(value).startsWith(word)).toBe(true);
+  });
+
+  it('running, or not read yet: none', () => {
+    expect(machineManagerStateWord(machineManager('running'))).toBeNull();
+    expect(machineManagerStateWord(null)).toBeNull();
+  });
+
+  it('the line holds the pane\'s button after its title, and its notes last', () => {
+    const store = createMachineManagerStore();
+    store.set(machineManager('stopped'));
+    render(<MachineManagerPane store={store} settingStore={settingStore().store} shellButton={<button type="button">+ Shell</button>} notes={<p>a note</p>} />);
+    const line = document.querySelector('header')!;
+    expect(Array.from(line.children).map((child) => child.textContent)).toEqual([
+      'Machine Manager',
+      '+ Shell',
+      'Stopped: stopped on request; `afx manager start` starts it again.',
+      'Start',
+      'a note',
+    ]);
   });
 });

@@ -123,6 +123,11 @@ vi.mock('../peer/cloud-wiring.js', () => ({
   tunnelStableMs: () => undefined,
 }));
 
+// Spec 2225: which terminals are machine shells', for the metadata the tunnel sends.
+vi.mock('../servers/machine-shells.js', () => ({
+  isMachineShellTerminal: (id: string) => id === 'term-machine-shell',
+}));
+
 vi.mock('../lib/nonce-store.js', () => ({
   createPendingRegistration: (...args: unknown[]) => mockCreatePendingRegistration(...args),
   consumePendingRegistration: (...args: unknown[]) => mockConsumePendingRegistration(...args),
@@ -868,6 +873,22 @@ describe('tower-tunnel', () => {
 
       expect(mockConnect).toHaveBeenCalled();
       expect(mockSendMetadata).toHaveBeenCalled();
+    });
+
+    it('Spec 2225: the terminals Codev Cloud is sent leave a machine shell out', async () => {
+      mockReadCloudConfig.mockReturnValue(FAKE_CONFIG);
+      const workspaceTerminals = new Map([
+        ['/w', { architects: new Map([['main', 'term-arch']]), builders: new Map(), shells: new Map([['shell-1', 'term-ws-shell']]) }],
+      ]);
+      const terminalManager = {
+        listSessions: () => [{ id: 'term-arch' }, { id: 'term-machine-shell' }, { id: 'term-ws-shell' }],
+      };
+      await initTunnel(makeDeps({ workspaceTerminals, terminalManager } as never), { getInstances: async () => [] });
+
+      expect(mockSendMetadata).toHaveBeenCalledWith({
+        workspaces: [],
+        terminals: [{ id: 'term-arch', workspacePath: '/w' }, { id: 'term-ws-shell', workspacePath: '/w' }],
+      });
     });
 
     /**

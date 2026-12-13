@@ -335,6 +335,20 @@ describe('Spec 2104 S2 — agents on the sign-in screen are restarted once signe
     expect(logged(log)).toContain("Restarting terminal a (Architect a): it was on claude's sign-in screen, and claude is now signed in");
   });
 
+  it("Spec 2225: a machine shell showing claude's sign-in screen (a person ran claude in it) is never restarted", async () => {
+    // Its program is the shell and its directory holds no launch script: no screen profile.
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-2225-home-'));
+    try {
+      const shell = recording('m', 'claude-sign-in.txt', { command: '/bin/zsh', label: 'Shell 1', cwd: home, restartOnExit: false });
+      const { candidates, signal } = candidatesOf([shell]);
+      expect(candidates.map((c) => [c.app, c.relaunches])).toEqual([[null, false]]);
+      expect(await restartSignInScreens('claude', candidates, vi.fn())).toBe(0);
+      expect(signal('m')).not.toHaveBeenCalled();
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it('a terminal that cannot be signalled is not counted, and says so', async () => {
     const { candidates } = candidatesOf([recording('a', 'claude-sign-in.txt')], new Set(['shellper-a']));
     const log = vi.fn();

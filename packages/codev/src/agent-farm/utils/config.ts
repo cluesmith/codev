@@ -226,7 +226,7 @@ export function expandEnvVars(str: string): string {
 /**
  * Convert command (string or array) to string with env var expansion
  */
-function resolveCommand(cmd: string | string[] | undefined, defaultCmd: string): string {
+export function resolveCommand(cmd: string | string[] | undefined, defaultCmd: string): string {
   if (!cmd) {
     return defaultCmd;
   }

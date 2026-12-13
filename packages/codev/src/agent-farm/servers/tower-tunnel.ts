@@ -64,6 +64,7 @@ import { escapeHtml, readBody, BodyTooLargeError, refuseOversizedBody } from '..
 import { cloudMutationBlocked } from '../../lib/test-env.js';
 import type { WorkspaceKeyedMap } from './tower-terminals.js';
 import { isMachineManagerTerminal } from './machine-manager.js';
+import { isMachineShellTerminal } from './machine-shells.js';
 import { timeReportingStatus } from './time-report.js';
 
 /** Minimal dependencies required by the tunnel module */
@@ -169,8 +170,9 @@ async function gatherMetadata(): Promise<TowerMetadata> {
   const terminals: TowerMetadata['terminals'] = [];
   if (manager) {
     for (const session of manager.listSessions()) {
-      // Spec 2041: the Machine Manager's terminal belongs to no workspace; it is not listed here.
-      if (isMachineManagerTerminal(session.id)) continue;
+      // Spec 2041: the Machine Manager's terminal belongs to no workspace; it is not listed here,
+      // nor, since Spec 2225, is a machine shell's.
+      if (isMachineManagerTerminal(session.id) || isMachineShellTerminal(session.id)) continue;
       terminals.push({
         id: session.id,
         workspacePath: terminalToWorkspace.get(session.id) ?? '',

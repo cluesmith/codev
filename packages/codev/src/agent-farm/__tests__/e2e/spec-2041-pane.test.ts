@@ -136,8 +136,9 @@ test.describe('Spec 2041 — the Machine Manager pane on a bare page', () => {
     // The pane's state line (the terminal's connection icon is a status region of its own).
     const status = pane.locator('.codev-mm-pane__status');
     await expect(status).toHaveAttribute('role', 'status');
-    // The pane's controls (its terminal has buttons of its own).
-    const controls = pane.locator('.codev-mm-pane__header').getByRole('button');
+    // The Machine Manager's controls (its terminal has buttons of its own; the pane's + Shell in its
+    // line, Spec 2225, is not one of them).
+    const controls = pane.locator('.codev-mm-pane__header .codev-mm-pane__controls').getByRole('button');
 
     // One global, and nothing the cloud's CSP refuses.
     expect(await page.evaluate(() => (window as unknown as { __globalsAdded: string[] }).__globalsAdded)).toEqual(['codevMachineManagerPane']);

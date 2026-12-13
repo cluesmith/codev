@@ -14,7 +14,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { PEER_ENTRY_PATH, TOWER_METADATA_PATH, isUnderPeerEntryPath, judgeTowerPath } from '@cluesmith/codev-types';
+import { PEER_ENTRY_PATH, PEER_READ_NAMES, TOWER_METADATA_PATH, isUnderPeerEntryPath, judgeTowerPath } from '@cluesmith/codev-types';
 
 interface PathCase {
   path: string;
@@ -52,6 +52,14 @@ describe('shared path spellings', () => {
     // The tunnel client's other route under the prefix: refused by the proxy, and not the peer entry point's.
     expect(judgeTowerPath(TOWER_METADATA_PATH)).toBe('refuse');
     expect(isUnderPeerEntryPath(TOWER_METADATA_PATH)).toBe(false);
+  });
+
+  it('Spec 2225: machine shells are not under the entry point, and no read of another Tower names them', () => {
+    // Another Tower reaches this machine only through the entry point, whose reads are this fixed list.
+    for (const target of ['/api/machine-shells', '/api/machine-shells/0b1c']) {
+      expect(isUnderPeerEntryPath(target)).toBe(false);
+    }
+    expect([...PEER_READ_NAMES]).toEqual(['machine', 'agents', 'decisions']);
   });
 
   it('takes at its entry point every path section 9 puts at or under /__tower/peer', () => {
