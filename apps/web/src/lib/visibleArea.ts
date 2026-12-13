@@ -40,11 +40,13 @@ function textField(element: Element | null): HTMLElement | null {
 
 /**
  * The focused field, and its form's submit control, scrolled into view within their scroll containers:
- * the control first, then the field, so the field wins where both do not fit.
+ * the control first, then the field, so the field wins where both do not fit. A box that shrank under
+ * what was typed in it (the phone turned) shows the line being typed, its last, again.
  */
 export function keepFocusedFieldInView(): void {
   const field = textField(document.activeElement);
   if (field === null) return;
+  if (field instanceof HTMLTextAreaElement && field.selectionEnd === field.value.length) field.scrollTop = field.scrollHeight;
   const form = field.closest('form');
   form?.querySelector<HTMLElement>('[type="submit"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   field.scrollIntoView({ block: 'nearest', inline: 'nearest' });

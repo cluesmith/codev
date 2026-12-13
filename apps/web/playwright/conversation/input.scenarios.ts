@@ -314,25 +314,34 @@ const keyboardUpLandscape: InputScenario = {
   viewports: [PHONE],
   async run(driver) {
     await driver.open(session());
+    const SIX = 'One\nTwo\nThree\nFour\nFive\nSix';
+    const inSight = async (covered: number, when: string) => {
+      for (const target of [driver.box, driver.sendButton]) {
+        await expect.poll(async () => {
+          const box = await target.boundingBox();
+          return box === null ? Infinity : box.y + box.height;
+        }, { message: `keyboard ${covered} px, ${when}` }).toBeLessThanOrEqual(PHONE.width - covered + 0.5);
+      }
+    };
+    // Typed upright with the keyboard up, then the phone turned: the box shrinks under the six lines,
+    // and shows the last, the line being typed.
+    await driver.coverBottom(300);
+    await driver.box.fill(SIX);
     await driver.page.setViewportSize({ width: PHONE.height, height: PHONE.width });
+    await driver.coverBottom(200);
+    await inSight(200, 'turned after typing');
+    await expect.poll(() => driver.box.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
     // 200 px: a phone's keyboard sideways. 250: one with a taller bar, which leaves the view less room
     // than its header, state line and box take; the box and Send stay at its foot all the same. The box
     // grows with the keyboard already up, as it does when the person types.
     for (const covered of [200, 250]) {
       await driver.box.fill('');
       await driver.coverBottom(covered);
-      await driver.box.fill('One\nTwo\nThree\nFour\nFive\nSix');
-      const visibleBottom = PHONE.width - covered;
-      // As typed, and with the view scrolled to its top, as by a person reading its header.
-      for (const scrolled of ['as typed', 'view scrolled to its top']) {
-        if (scrolled !== 'as typed') await driver.view.evaluate(view => { view.scrollTop = 0; });
-        for (const target of [driver.box, driver.sendButton]) {
-          await expect.poll(async () => {
-            const box = await target.boundingBox();
-            return box === null ? Infinity : box.y + box.height;
-          }, { message: `keyboard ${covered} px, ${scrolled}` }).toBeLessThanOrEqual(visibleBottom + 0.5);
-        }
-      }
+      await driver.box.fill(SIX);
+      await inSight(covered, 'as typed');
+      // With the view scrolled to its top, as by a person reading its header.
+      await driver.view.evaluate(view => { view.scrollTop = 0; });
+      await inSight(covered, 'view scrolled to its top');
       // The box scrolls within itself instead: its last line is the one in view.
       expect(await driver.box.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
     }
