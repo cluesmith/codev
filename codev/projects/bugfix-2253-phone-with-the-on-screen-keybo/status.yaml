@@ -1,7 +1,7 @@
 id: bugfix-2253
 title: phone-with-the-on-screen-keybo
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-13T21:20:18.338Z'
-updated_at: '2026-12-13T21:37:34.436Z'
+updated_at: '2026-12-13T22:17:11.009Z'
