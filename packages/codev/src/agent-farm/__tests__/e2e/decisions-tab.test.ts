@@ -847,7 +847,7 @@ test.describe('Spec 1819: Attention tab at phone width', () => {
       await expect(held.getByRole('button', { name: 'Send' })).toHaveCount(0);
       writeFileSync(file, FIXTURE);
       await expect(held.getByRole('button', { name: 'Send' })).toBeVisible({ timeout: 10_000 });
-      await expect(held.getByRole('note')).toContainText('main-12 takes questions again, so you can send it.');
+      await expect(held.getByRole('note')).toHaveText('This question was not sent. main-12 takes questions again, so you can send it.');
       expect(await scrollsSideways(page)).toBe(false);
       await held.scrollIntoViewIfNeeded();
       await screenshot(page, 'decisions-2244-held-phone');

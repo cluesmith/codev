@@ -454,9 +454,11 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
       type('Why?');
       push();
       expect(sendButton()).not.toBeInTheDocument();
+      expect(within(held()).getByRole('note')).toHaveTextContent('web-4 is no longer under ## Open');
 
       push(ITEM);
-      expect(within(held()).getByRole('note')).toHaveTextContent('web-4 takes questions again, so you can send it.');
+      // The reason it was held no longer holds, so the card does not repeat it.
+      expect(within(held()).getByRole('note')).toHaveTextContent(/^This question was not sent\. web-4 takes questions again, so you can send it\.$/);
       ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) });
       await act(async () => { fireEvent.click(sendButton()!); });
 
