@@ -811,4 +811,57 @@ test.describe('Spec 1819: Attention tab at phone width', () => {
     expect(readFileSync(file, 'utf8')).toBe(withRuling(before, YOUR_WORD.ops, 'raise\n'));
     await screenshot(page, 'decisions-phone');
   });
+
+  test('a question typed and then ruled goes to its architect before the word, and the page says both went (#2244)', async ({ page, request }) => {
+    await withArchitect(request, async (ws) => {
+      const file = ws.path(DEFAULT_FILE);
+      await openDecisions(page, ws);
+      const main = card(page, QUESTION.main);
+      const question = 'What about the fleet of machines?';
+      await main.getByRole('textbox', { name: 'Ask main' }).fill(question);
+      await main.getByRole('radio', { name: /^rework/ }).check();
+      await main.getByRole('button', { name: 'Submit' }).tap();
+
+      await expect(rulingText(main)).toHaveText('rework');
+      expect(readFileSync(file, 'utf8')).toBe(withRuling(FIXTURE, YOUR_WORD.main, 'rework\n'));
+      await expect(threadEntries(main).filter({ hasText: question })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'main-12: your question went to main, then your word.' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Held drafts' })).toHaveCount(0);
+      expect(await scrollsSideways(page)).toBe(false);
+      await screenshot(page, 'decisions-2244-sent-phone');
+
+      // The stub holds main's mail, so its inbox shows the order main will read it in: the question, then the word.
+      const rows = await (await request.get(`${ws.url}api/inbox`)).json() as Array<{ id: string; toAgent: string }>;
+      const bodies = await Promise.all(rows.filter((row) => row.toAgent === 'main').map(async (row) =>
+        (await (await request.get(`${TOWER_URL}/api/inbox/${encodeURIComponent(row.id)}`)).json() as { body: string }).body));
+      expect(bodies).toEqual([expect.stringContaining(question), expect.stringContaining('RULED main-12: rework')]);
+    });
+  });
+
+  test('a question held while the file was half-written can be sent once its item reads as open again (#2244)', async ({ page, request }) => {
+    await withArchitect(request, async (ws) => {
+      const file = ws.path(DEFAULT_FILE);
+      await openDecisions(page, ws);
+      const main = card(page, QUESTION.main);
+      const question = 'Could it wait a day?';
+      await main.getByRole('textbox', { name: 'Ask main' }).fill(question);
+
+      // A rewrite that truncates the file before writing it, read in between.
+      writeFileSync(file, '');
+      const held = page.getByRole('article', { name: 'Held question for main-12' });
+      await expect(held).toBeVisible({ timeout: 10_000 });
+      await expect(held.getByRole('button', { name: 'Send' })).toHaveCount(0);
+      writeFileSync(file, FIXTURE);
+      await expect(held.getByRole('button', { name: 'Send' })).toBeVisible({ timeout: 10_000 });
+      await expect(held.getByRole('note')).toHaveText('This question was not sent. main-12 takes questions again, so you can send it.');
+      expect(await scrollsSideways(page)).toBe(false);
+      await held.scrollIntoViewIfNeeded();
+      await screenshot(page, 'decisions-2244-held-phone');
+
+      await held.getByRole('button', { name: 'Send' }).tap();
+      await expect(held).toHaveCount(0);
+      await expect(threadEntries(main).filter({ hasText: question })).toBeVisible();
+      expect(readFileSync(file, 'utf8')).toBe(FIXTURE);
+    });
+  });
 });

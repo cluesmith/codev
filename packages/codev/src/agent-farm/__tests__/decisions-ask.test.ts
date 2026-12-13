@@ -341,6 +341,26 @@ describe('an item that changes', () => {
     await ask({ question: 'And now?' });
     expect(qaOf(await get()).map((e) => e.number)).toEqual([1, 1, 2]);
   });
+
+  it('takes a question on it as it now stands after its architect rewrote it, while a ruling on the old text is refused (#2244)', async () => {
+    const read = (await get()).items[0];
+    const rewritten = FILE
+      .replace('- **Problem:** p\n', '- **Problem:** p\n- **Being revised:** a new round is under way.\n- **Recommendation (main):** `hold`, until it lands.\n')
+      .replace('**Your word:** `accept` / `hold`', '**Your word:** `hold` = wait for the round / `accept` = merge as it is');
+    fs.writeFileSync(decisionsFile, rewritten);
+    expect((await get()).items[0]).toMatchObject({ id: 'main-1', currentRuling: '', writable: true });
+    expect((await get()).items[0].fingerprint).not.toBe(read.fingerprint);
+
+    const asked = await ask({ question: 'What about the fleet?' });
+    expect(asked.status).toBe(200);
+    expect(saved()).toEqual([expect.objectContaining({ to_agent: 'main', body: expect.stringContaining('> What about the fleet?') })]);
+
+    const r = makeRes();
+    await handleDecisionsRule(makeReq({ id: 'main-1', word: 'accept', fingerprint: read.fingerprint }), r.res, workspace, log, async () => {}, ports());
+    expect(r.status()).toBe(409);
+    expect(r.json()).toMatchObject({ ok: false, code: 'item-changed' });
+    expect(fs.readFileSync(decisionsFile, 'utf8')).toBe(rewritten);
+  });
 });
 
 describe('POST decisions/rule', () => {
