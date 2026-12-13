@@ -90,3 +90,13 @@ codex APPROVE (no issues). claude APPROVE, with comments, all checked against th
   then "RULED main-12: rework", the order main drains it in.
 - For the architect, not changed: Submit sends the Ask box's text without a word before the press. That
   is the confirmed design; a hint near Submit would be new UI, so it is the architect's call.
+
+Second CMAP round, on the fixes above. codex COMMENT: a held question typed again, asked, and ruled
+while that ask was on its way went twice; fixed (the ruling waits for the box's question first, then a
+held copy of a text that just went is dropped). claude APPROVE: two held copies of one text both went
+(covered by the same fix, test added); a send body that never awaits settled before its in-flight
+entry was recorded (unreachable today; fixed, cleared after it is recorded). Not changed, for the
+architect: the question's request has no timeout, so a hanging one holds the ruling back; the Ask
+button and the ruling request had the same shape before. A `mockClear` in the tests let a ruling a
+failed test queued answer the next test; now `mockReset`. Workspace views 376/376, Tower page list
+27/27, Attention browser suite 24/24 and the #2244 browser tests again on the final head.
