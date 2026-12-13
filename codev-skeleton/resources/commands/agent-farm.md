@@ -1076,9 +1076,9 @@ The Machine Manager: this machine's own agent (Spec 2041).
 ```bash
 afx manager status [--json]
 afx manager attach
-afx manager start
+afx manager start [--new-conversation]
 afx manager stop
-afx manager restart
+afx manager restart [--new-conversation]
 ```
 
 Each takes `-p, --port <port>`.
@@ -1117,6 +1117,13 @@ upgrading Codev. Its role prompt is `roles/machine-manager.md` (an override at
 Start, stop and restart are idempotent and never leave two Machine Managers. `not-ready` means its
 harness waits at a prompt on its screen (a fresh directory's folder-trust question, a sign-in):
 `afx manager attach` and answer it.
+
+A start resumes the conversation in its record, and the record follows the conversation it is in
+(a `/clear` moves it; Issue #2252). If another process holds that conversation, the start waits up
+to 10 s for it to let go, then fails, naming the process and keeping the conversation: end that
+process and start again, or start with `--new-conversation`, which records a new conversation in
+its place (the one before stays on disk and is not resumed). A process that names the conversation
+only as the source of a fork (`--fork-session`) does not hold it.
 
 ---
 
