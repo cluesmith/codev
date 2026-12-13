@@ -21,7 +21,7 @@
  *   the top with Discard (R3): its items left the list.
  */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ChevronRight from 'lucide-react/icons/chevron-right';
 import type { DecisionsDocument, MachineDecisionsReport, MachineDecisionsWorkspace, MachineIdeAvailability } from '@cluesmith/codev-types';
@@ -151,7 +151,8 @@ function WorkspaceRulingScope({ path, name, workspace, host, rows, expanded, slo
   const inputs = rulingInputs(workspace);
   const store = useRulingState(inputs.doc, inputs.gone, host, onDocument);
   const holds = store.ruling.held.length > 0;
-  useEffect(() => {
+  // Before paint: the list above must never show "Nothing needs your attention." beside a held card, even for a frame.
+  useLayoutEffect(() => {
     onHolds(path, holds);
     return () => onHolds(path, false);
   }, [path, holds, onHolds]);

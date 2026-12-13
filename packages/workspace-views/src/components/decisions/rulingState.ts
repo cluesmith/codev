@@ -233,7 +233,7 @@ export function reconcile(ruling: RulingState, doc: RulingDocument | null, gone:
   };
 }
 
-/** `ruling` with the held question `key` updated (it is left alone if discarded meanwhile) and its send in flight or not. */
+/** `ruling` with the held question `key` updated, if it is still held (it may have been discarded meanwhile), and its send in flight or not. */
 function withHeldSend(ruling: RulingState, key: number, update: Pick<HeldDraft, 'sent' | 'refusal'>, sending: boolean): RulingState {
   const sendingHeld = new Set(ruling.sendingHeld);
   if (sending) sendingHeld.add(key);
@@ -286,7 +286,9 @@ export function useRulingState(
   // #2244: what a submit sends first is read when it is pressed, not when its callback was made.
   const latest = useRef(ruling);
   latest.current = ruling;
-  const sendingKeys = useRef(new Set<number>());
+  // #2244: each question send in flight, by item id (from its box) or held key, so a ruling can wait for it.
+  const askFlights = useRef(new Map<string, Promise<boolean>>());
+  const heldFlights = useRef(new Map<number, Promise<boolean>>());
 
   // Edits only reach a card that is not submitting: its controls are read-only while it is.
   const onEdit = useCallback((item: DecisionItem, edit: DraftEdit) => {
@@ -302,68 +304,93 @@ export function useRulingState(
   }, []);
 
   /** Send a question typed in an item's box; whether it went. */
-  const onAsk = useCallback(async (item: DecisionItem, draft: QuestionDraft): Promise<boolean> => {
-    const text = draft.text.trim();
-    const sent = draft.sent?.text === text ? draft.sent : { text, requestId: newRequestId() };
-    setRuling(prev => withQuestion(prev, item.id, { ...draft, sent, refusal: undefined }, true));
-    let result: DecisionRulingResult;
-    try {
-      if (!host.ask) throw new Error('this page takes no questions');
-      result = await host.ask({ id: item.id, question: text, requestId: sent.requestId });
-    } catch (err) {
-      result = { kind: 'error', message: `The question could not be sent: ${err instanceof Error ? err.message : String(err)}` };
-    }
-    if (result.kind === 'document') {
-      onDocument(result.document);
-      setRuling(prev => withQuestion(prev, item.id, null, false));
-      return true;
-    }
-    setRuling(prev => withQuestion(prev, item.id, { ...draft, sent, refusal: result.message }, false));
-    return false;
+  const onAsk = useCallback((item: DecisionItem, draft: QuestionDraft): Promise<boolean> => {
+    const flight = (async (): Promise<boolean> => {
+      const text = draft.text.trim();
+      const sent = draft.sent?.text === text ? draft.sent : { text, requestId: newRequestId() };
+      setRuling(prev => withQuestion(prev, item.id, { ...draft, sent, refusal: undefined }, true));
+      let result: DecisionRulingResult;
+      try {
+        if (!host.ask) throw new Error('this page takes no questions');
+        result = await host.ask({ id: item.id, question: text, requestId: sent.requestId });
+      } catch (err) {
+        result = { kind: 'error', message: `The question could not be sent: ${err instanceof Error ? err.message : String(err)}` };
+      } finally {
+        askFlights.current.delete(item.id);
+      }
+      if (result.kind === 'document') {
+        onDocument(result.document);
+        setRuling(prev => withQuestion(prev, item.id, null, false));
+        return true;
+      }
+      setRuling(prev => withQuestion(prev, item.id, { ...draft, sent, refusal: result.message }, false));
+      return false;
+    })();
+    askFlights.current.set(item.id, flight);
+    return flight;
   }, [onDocument, host]);
 
   /** #2244: send a held question to its item's architect, against the item as it now stands; whether it went. */
-  const sendHeld = useCallback(async (key: number): Promise<boolean> => {
+  const sendHeld = useCallback((key: number): Promise<boolean> => {
+    // A send already in flight is the one to wait for: never a second copy of the question.
+    const inFlight = heldFlights.current.get(key);
+    if (inFlight) return inFlight;
     const draft = latest.current.held.find(held => held.key === key);
-    if (!draft || draft.kind !== 'question' || sendingKeys.current.has(key)) return false;
-    sendingKeys.current.add(key);
-    const sent = draft.sent?.text === draft.text ? draft.sent : { text: draft.text, requestId: newRequestId() };
-    setRuling(prev => withHeldSend(prev, key, { sent, refusal: undefined }, true));
-    let result: DecisionRulingResult;
-    try {
-      if (!host.ask) throw new Error('this page takes no questions');
-      result = await host.ask({ id: draft.id, question: draft.text, requestId: sent.requestId });
-    } catch (err) {
-      result = { kind: 'error', message: `The question could not be sent: ${err instanceof Error ? err.message : String(err)}` };
-    } finally {
-      sendingKeys.current.delete(key);
-    }
-    if (result.kind === 'document') {
-      onDocument(result.document);
-      setRuling(prev => {
-        const done = withHeldSend(prev, key, {}, false);
-        return { ...done, held: done.held.filter(held => held.key !== key) };
-      });
-      return true;
-    }
-    setRuling(prev => withHeldSend(prev, key, { sent, refusal: result.message }, false));
-    return false;
+    if (!draft || draft.kind !== 'question') return Promise.resolve(false);
+    const flight = (async (): Promise<boolean> => {
+      const sent = draft.sent?.text === draft.text ? draft.sent : { text: draft.text, requestId: newRequestId() };
+      setRuling(prev => withHeldSend(prev, key, { sent, refusal: undefined }, true));
+      let result: DecisionRulingResult;
+      try {
+        if (!host.ask) throw new Error('this page takes no questions');
+        result = await host.ask({ id: draft.id, question: draft.text, requestId: sent.requestId });
+      } catch (err) {
+        result = { kind: 'error', message: `The question could not be sent: ${err instanceof Error ? err.message : String(err)}` };
+      } finally {
+        heldFlights.current.delete(key);
+      }
+      if (result.kind === 'document') {
+        onDocument(result.document);
+        setRuling(prev => {
+          const done = withHeldSend(prev, key, {}, false);
+          return { ...done, held: done.held.filter(held => held.key !== key) };
+        });
+        return true;
+      }
+      setRuling(prev => withHeldSend(prev, key, { sent, refusal: result.message }, false));
+      return false;
+    })();
+    heldFlights.current.set(key, flight);
+    return flight;
   }, [onDocument, host]);
 
   /**
    * #2244: before the owner's word on an item, the owner's questions to its architect that have not gone (those
    * held for it, then the one in its box) go to that architect, oldest first, so they arrive before the
-   * word. One that does not go stays where it was. How many went.
+   * word. One already on its way is waited for, so it too arrives first; one that does not go stays where it
+   * was. The box's text is not sent again when a held copy of it just went. How many went.
    */
   const sendUnsent = useCallback(async (item: DecisionItem): Promise<number> => {
     if (!host.ask || typeof item.questionTo !== 'string') return 0;
     let went = 0;
+    const wentTexts = new Set<string>();
     for (const held of latest.current.held) {
-      if (held.kind === 'question' && held.id === item.id && await sendHeld(held.key)) went += 1;
+      if (held.kind !== 'question' || held.id !== item.id) continue;
+      if (await sendHeld(held.key)) {
+        went += 1;
+        wentTexts.add(held.text.trim());
+      }
     }
+    const asking = askFlights.current.get(item.id);
+    if (asking) return went + (await asking ? 1 : 0);
     const typed = latest.current.questions.get(item.id);
-    if (typed && typed.text.trim() !== '' && !latest.current.asking.has(item.id) && await onAsk(item, typed)) went += 1;
-    return went;
+    const text = typed?.text.trim() ?? '';
+    if (!typed || text === '') return went;
+    if (wentTexts.has(text)) {
+      setRuling(prev => withQuestion(prev, item.id, null, false));
+      return went;
+    }
+    return went + (await onAsk(item, typed) ? 1 : 0);
   }, [host, sendHeld, onAsk]);
 
   const onSubmit = useCallback(async (item: DecisionItem, draft: Draft) => {
@@ -387,7 +414,8 @@ export function useRulingState(
         const done = withDraft(prev, item.id, null, false);
         if (went === 0 || typeof item.questionTo !== 'string') return done;
         const note: SentWithRuling = { key: done.nextHeldKey, id: item.id, to: item.questionTo, count: went };
-        return { ...done, sentWithRuling: [...done.sentWithRuling, note], nextHeldKey: done.nextHeldKey + 1 };
+        // One line at a time: a later ruling's replaces it, so the lines never pile up.
+        return { ...done, sentWithRuling: [note], nextHeldKey: done.nextHeldKey + 1 };
       });
     } else {
       setRuling(prev => withDraft(prev, item.id, { ...draft, refusal: result.message }, false));
