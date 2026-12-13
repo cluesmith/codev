@@ -315,8 +315,6 @@ export function useRulingState(
         result = await host.ask({ id: item.id, question: text, requestId: sent.requestId });
       } catch (err) {
         result = { kind: 'error', message: `The question could not be sent: ${err instanceof Error ? err.message : String(err)}` };
-      } finally {
-        askFlights.current.delete(item.id);
       }
       if (result.kind === 'document') {
         onDocument(result.document);
@@ -327,6 +325,9 @@ export function useRulingState(
       return false;
     })();
     askFlights.current.set(item.id, { text: draft.text.trim(), flight });
+    // Cleared once settled, after it was recorded (a body that never awaits settles before the line above).
+    const settled = () => { if (askFlights.current.get(item.id)?.flight === flight) askFlights.current.delete(item.id); };
+    flight.then(settled, settled);
     return flight;
   }, [onDocument, host]);
 
@@ -346,8 +347,6 @@ export function useRulingState(
         result = await host.ask({ id: draft.id, question: draft.text, requestId: sent.requestId });
       } catch (err) {
         result = { kind: 'error', message: `The question could not be sent: ${err instanceof Error ? err.message : String(err)}` };
-      } finally {
-        heldFlights.current.delete(key);
       }
       if (result.kind === 'document') {
         onDocument(result.document);
@@ -361,6 +360,8 @@ export function useRulingState(
       return false;
     })();
     heldFlights.current.set(key, flight);
+    const settled = () => { if (heldFlights.current.get(key) === flight) heldFlights.current.delete(key); };
+    flight.then(settled, settled);
     return flight;
   }, [onDocument, host]);
 
