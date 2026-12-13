@@ -14,7 +14,9 @@
   min-width: 0;
   background: var(--conversation-agent-bg);
   color: var(--text-primary);
-  /* Issue #2253: the box's growth is measured against the view's height (`cqh`). */
+  /* Issue #2253: the box's growth is measured against the view's height (`cqh`). A size container also
+     has layout containment: it is the containing block of any fixed-position descendant (none today) and
+     a stacking context, and its size never comes from its content (it fills `.agent-pane-view`). */
   container-type: size;
   /* Issue #2253: a view too short for its header, state line and box (a phone turned sideways with the
      keyboard up) scrolls, with the box held at its foot (`.cv-input`); any other view fits and never does. */
