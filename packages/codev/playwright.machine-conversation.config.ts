@@ -45,7 +45,7 @@ export default defineConfig({
   globalTeardown: './src/agent-farm/__tests__/e2e/machine-conversation-teardown.ts',
   workers: 1,
   timeout: 120_000,
-  // Stop is checked against the interrupt watch's 5 s (STOP_WATCH_MS): an assertion waits past that.
+  // Stop is checked against STOP_WATCH_MS (4 s): an assertion waits past that.
   expect: { timeout: 10_000 },
   webServer: [
     {

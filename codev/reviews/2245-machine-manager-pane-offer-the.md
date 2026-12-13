@@ -80,10 +80,21 @@ no Gemini lane ran. Under ASPIR's default, the implement phases had no consultat
 - **Concern**: Emptying the store emits nothing. → **Addressed**: `beginRun`/`endRun` raise a change on the machine store, tested on the store and on an open stream.
 - **Smaller points**: kept `findByStateKey`'s arity; cut the scoped refusal words; gave the reason for a config of its own; kept the nudge. → **Addressed**.
 
-### Review Phase
+### Review Phase (Round 1)
 
-The PR consultation runs after this document is committed; its verdicts and answers are added in the
-rebuttal porch names.
+Both reviewers approved.
+
+#### Codex (APPROVE)
+- **Concern (nit)**: `playwright.machine-conversation.config.ts` called `STOP_WATCH_MS` 5 s, but it is 4 s. → **Addressed**: the comment is corrected.
+
+#### Claude (APPROVE)
+- **Concern**: The same stale 5 s comment. → **Addressed**, as for Codex.
+- **Concern**: The SC13 screenshot test waited on "ready", which only the desktop SC2 test writes, so it failed when run alone. → **Addressed**: it sends its own line (one word per width) and waits for that reply. Run alone, the screenshot tests now pass.
+- **Concern**: `machineConversationDeps()` makes the workspace deps on first use, and its comment read as if only data were shared. → **Addressed**: the comment now says so. Both scopes' live cards are started with Tower, so the first root-route request starts none.
+- **Concern**: `empty()` emits a change on the first `beginRun`, when the store held nothing. → **N/A**: one no-op `state` frame on an open machine stream, harmless.
+- **Concern**: The Machine view's nudge on the setting event is narrower than the Desired State's "nothing else". → **N/A**: a deliberate choice, recorded in the plan's rebuttal and asserted by the page test (no refresh, one nudge).
+- **Concern**: Every landing-page load pays the bundle growth (+114 KB script, +35 KB gzip). → **N/A**: accepted in the spec's risk table, and the size is reported in the PR.
+- Claude's lane reported that the working tree changed while it ran. That was my own fix of the comment above, made while the lane was still running.
 
 ## Lessons Learned
 

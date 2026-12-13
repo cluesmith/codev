@@ -367,7 +367,12 @@ for (const width of [DESKTOP, PHONE]) {
       await screenshot(page, `machine-manager-${label}-terminal`);
       keepEvidence(`machine-manager-${label}-terminal`);
       await showConversation(parts);
-      await expect(exactly(parts.view, 'ready')).toBeVisible();
+      // An exchange of its own, so the conversation shot never depends on an earlier test's line.
+      const word = width.phone ? 'lantern' : 'harbour';
+      const prompt = `Reply with only the word ${word}.`;
+      await parts.box.fill(prompt);
+      await parts.send.click();
+      await expect(exactly(parts.view, word)).toBeVisible();
       await screenshot(page, `machine-manager-${label}-conversation`);
       keepEvidence(`machine-manager-${label}-conversation`);
     });

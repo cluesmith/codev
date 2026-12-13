@@ -209,7 +209,10 @@ export function handleConversationPage(
 
 /**
  * The Machine Manager's conversation pieces (Spec 2245): its lookup and the machine-scope store, with
- * the workspaces' record readers, counters, setting and Claude Code directory.
+ * the workspaces' record readers, counters, setting and Claude Code directory. Those shared pieces are
+ * made by {@link towerDeps}, so the first machine request makes the workspace deps too, if no workspace
+ * page has yet. Nothing in them holds an agent. The live cards of both scopes were already started
+ * with Tower (`startConversationLive`), so this starts none.
  */
 function machineConversationDeps(log: ConversationLog): ConversationDeps {
   if (machineDeps === null) {
