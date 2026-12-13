@@ -63,8 +63,9 @@ Codev Cloud. A raw terminal is the hardest way to read a long reply or to type a
   watch). Nothing that lists, counts or broadcasts workspace agents sees it. With the reports, Stop
   enables while it works, the live card shows a reply as it streams, and the view follows a
   `/clear`.
-- The landing page hands the setting's broadcast to the pane instead of showing it as a toast, so
-  the pane's control updates at once.
+- The landing page hands the setting's broadcast to the pane and does nothing else with it: no
+  toast, no browser notification and no status refresh, since nothing in the status changed. The
+  pane's control updates at once.
 
 ## Success Criteria
 
@@ -115,8 +116,18 @@ Codev Cloud. A raw terminal is the hardest way to read a long reply or to type a
   channel refuse its terminal as they refuse any terminal that is not the Machine Manager's.
 - [ ] SC13. Screenshots of the pane at phone width and desktop width, showing the terminal and the
   conversation, are attached to the PR.
-- [ ] SC14. Existing suites pass unchanged: Spec 2136 and Spec 2141 (unit and page), Spec 2041's
-  pane and landing-page tests, and the pane stylesheet check (no class the Tower page uses).
+- [ ] SC14. Existing suites pass: Spec 2136 and Spec 2141 (unit and page), Spec 2041's pane and
+  landing-page tests, and the pane stylesheet check (no class the Tower page uses). Any test this
+  work has to change is named in the PR, with the reason.
+- [ ] SC15. The setting's first value on the landing page: the pane reads the setting once when it
+  mounts, with a plain `GET api/conversation-view/setting` at the root. The control appears once
+  that read answers. If the read fails, the control is shown in its unreadable state with "try
+  again", as on an agent tab, never hidden without a word. The pane reads the setting again when
+  the landing page's own event stream comes back after being down, since a change may have been
+  missed meanwhile.
+- [ ] SC16. Restarts do not mix runs. A lifecycle report from a previous run of the Machine Manager
+  never sets the state of the run after it, however late it arrives. A `/clear` within one run (a
+  new Claude Code session id) is followed. A unit test covers both.
 
 ## Constraints
 
@@ -132,8 +143,9 @@ Codev Cloud. A raw terminal is the hardest way to read a long reply or to type a
 
 - The Machine Manager gets the lifecycle reporter under a new `machine-manager` identity kind. Its
   state is held in a separate machine-scope in-memory store that only its own conversation reads.
-  There is no database change, and one root route of the same shape serves only the Machine
-  Manager's terminal. Nothing that lists, counts or broadcasts workspace agents may see that store.
+  There is no database change, and one root route pair (`stream` and `entries`) with the same shape
+  as a workspace's serves only the Machine Manager's terminal. Nothing that lists, counts or
+  broadcasts workspace agents may see that store.
 - The control shows with the setting off, and a click turns the setting on, as agent tabs do since
   Issue #2226. (The issue's test line saying otherwise was corrected by the architect.)
 - The raw-JSON toast is fixed in place, with a test or a before/after screenshot.
@@ -144,9 +156,18 @@ Codev Cloud. A raw terminal is the hardest way to read a long reply or to type a
 
 ### Technical constraints
 
-- Machine scope is never a workspace: no machine-scope entry in the workspace agent-state store, no
-  sentinel workspace path, and no `null` workspace passed where a workspace is expected
-  (arch-critical: a NULL workspace is machine scope, which readers must branch on).
+- Machine scope is never a workspace (arch-critical: a NULL workspace is machine scope, which
+  readers must branch on). Concretely:
+  - no machine-scope entry in the workspace agent-state store;
+  - no entry for the Machine Manager in Tower's workspace terminal registry;
+  - no machine value is passed to a workspace path normaliser, a workspace reader, a workspace
+    broadcast or a served payload.
+
+  The machine-scope instances (below) key the Machine Manager by a fixed internal key: both parts
+  are `machine-manager`, which is not a path. That key lives only inside those instances. The
+  mailbox's own convention for machine scope, a mail scope of `null` with the agent kind
+  `machine-manager` (`agentKindOf`, `resolveProfileForSession`), is used as it is to identify the
+  Machine Manager's harness. That convention is the mailbox's, not the workspace registry's.
 - The agent-state store stays memory-only (Spec 1595 owner ruling). The machine-scope store is too.
 - `afx send` and the message writers are untouched. A line from the view is typing, not a message
   (Spec 2141), and keeps Spec 2141's lock, settled reading and framing.
@@ -156,8 +177,10 @@ Codev Cloud. A raw terminal is the hardest way to read a long reply or to type a
 - Every pane URL stays relative to the page's directory, so it works at `/`, at `/index.html` and
   under Codev Cloud's `/t/<tower>/`.
 - `api/agent-lifecycle` stays local only (blocked at the tunnel).
-- The pane opens no event stream of its own (Spec 2041). The setting's broadcast reaches it through
-  the landing page's one stream.
+- The pane opens no `api/events` stream of its own (Spec 2041). The setting's broadcast reaches it
+  through the landing page's one stream, handed over by the page. The conversation stream
+  (`api/conversation/…/stream`) is the view's own, opened only while the view is shown or
+  lingering, exactly as on an agent tab. It is not an event stream of the pane's.
 
 ## Assumptions
 
@@ -184,22 +207,53 @@ Codev Cloud. A raw terminal is the hardest way to read a long reply or to type a
 - **Ingest:** `POST /api/agent-lifecycle` branches on the kind. A `machine-manager` report is
   applied to the machine-scope store, and only while this Tower has a live Machine Manager. Otherwise
   it answers 404 `UNKNOWN_AGENT`, as for any agent Tower does not know.
-- **Store:** a second instance of the agent-state store class, created beside the existing one,
-  holding at most the Machine Manager. It is dropped when the Machine Manager stops or is restarted,
-  so a new run never shows the last run's turn.
-- **Conversation:** a machine branch in the agent directory resolves the live Machine Manager's
-  terminal to an agent: kind `machine-manager`, id `machine-manager`, its harness by the mailbox's
-  identification of its session, its working directory, and its launch session from the
-  `machine_manager` record. That agent's state is read from the machine-scope store. The stream and
-  entries logic serve it unchanged behind two root routes. The live cards and the interrupt watch
-  act on the Machine Manager against the machine-scope store.
-- **Line channel:** a connection's scope is the route it came by. On the root route (machine
-  scope), lines and keys are taken only for the live Machine Manager's terminal when it is Claude
-  Code. On a workspace's route, the Spec 2141 rule holds, and the Machine Manager is never one of
-  those agents.
-- **Page:** `MachineManagerPane` renders its terminal through `AgentPane`. `AgentPane` gains a
-  pass-through for the terminal's `allowImagePaste`, used only when set. The landing page feeds the
-  setting to the pane from its own stream.
+- **Machine-scope instances, not a mixed store.** Spec 2136 and 2141's server pieces are reused
+  as classes, each made a second time for machine scope and given only machine-scope things:
+  - an agent-state store instance holding at most the Machine Manager, under the fixed internal
+    key;
+  - a conversation stream set and an entries handler, whose agent lookup finds only the live
+    Machine Manager;
+  - a live-card tracker;
+  - an interrupt watch.
+
+  No workspace reader is handed any of them. The workspace singletons are never handed the
+  Machine Manager. Only the machine-scope stream and the machine-scope live cards hear the
+  machine-scope store's events.
+- **Runs do not mix.** The machine-scope store is emptied whenever the Machine Manager stops,
+  starts, restarts, or its harness is relaunched by its shellper. Each such launch has a start
+  time. A Machine Manager reconnected by a starting Tower counts its start as the reconnect. A
+  report is applied only when its hook time (`at`) is not before the current run's start. So a
+  late report from a run that has ended cannot refill the store. A `/clear` within the run (a new
+  Claude Code session id with a newer hook time) supersedes as the store's ordering already allows.
+- **Conversation:** the machine-scope lookup resolves the live Machine Manager's terminal to an
+  agent:
+  - kind `machine-manager`, id `machine-manager`;
+  - its harness by the mailbox's identification of its session (scope `null`, kind
+    `machine-manager`);
+  - the directory its terminal started in;
+  - its launch session from the `machine_manager` record.
+
+  The stream and entries logic serve it unchanged behind two root routes. The hello's `agent` is
+  `{ kind: 'machine-manager', id: 'machine-manager' }`, so the wire's `ConversationAgent.kind`
+  gains that value.
+- **Line channel:** a connection's scope is the route it came by, passed explicitly by the upgrade
+  handler that matched the route. Workspace scope is the default when none is passed, so existing
+  callers and tests behave as today. On the root route (machine scope), lines and keys are taken
+  only for the live Machine Manager's terminal when it is Claude Code. On a workspace's route, the
+  Spec 2141 rule holds, and the Machine Manager is never one of those agents.
+- **Interrupts:** every Esc or Ctrl+C that Tower hears goes through its one entry point
+  (`interruptWritten`): the Stop key, a lone key on any terminal connection, `afx interrupt`. It is
+  routed by the terminal. The live Machine Manager's terminal arms the machine-scope watch. Any
+  other terminal arms the workspace watch, as today.
+- **Page:**
+  - `MachineManagerPane` renders its terminal through `AgentPane`, with tab id
+    `machine-manager`, the terminal id and harness from the Machine Manager's state, and pane
+    `left`. The pane bundle holds only this one feed, so the pane id names a slot and nothing more.
+  - `AgentPane` gains a pass-through for the terminal's `allowImagePaste`, used only when set, so
+    agent tabs get exactly the props they get today.
+  - The pane keeps a setting store of its own. It reads the setting once at mount (SC15), takes
+    the broadcasts the landing page hands it, and reads again when the landing page says its stream
+    came back after being down.
 
 Pros: the same view and box with full turn state; isolation is enforced by mechanism at each
 surface; no database change; a single new route pair. Cons: touches the lifecycle wire type, the
@@ -227,6 +281,16 @@ Key it in the existing store with a value that is not a workspace path. Pros: on
 treats the absent workspace as a workspace, against baked decision 3. Every reader would need an
 exclusion: the liveness sweep would drop it on each sweep, and the broadcast would announce a bogus
 workspace. Rejected (and ruled out by the architect).
+
+Approach 1's fixed internal key is not this. It lives only in instances that no workspace reader
+is ever handed, so no reader has to exclude it. Approach 4's would sit among the workspace agents
+for every reader to step around.
+
+A store class with no key at all in its interface (a wrapper written for machine scope alone) was
+also weighed. It would mean a second copy of the store's ordering, or a wrapper and a second set of
+event shapes for the stream and live cards to learn. Reusing the classes as they are, in instances
+of their own, is the smaller change, and it is the one the architect asked for ("reuse Spec 2141's
+server pieces").
 
 ## Open Questions
 
@@ -279,23 +343,36 @@ workspace. Rejected (and ruled out by the architect).
 7. Machine Manager launches (SC8): the fresh, resume, crash-loop-fallback and fresh-rerun arguments,
    and the reconnect restart options, include the reporter's `--settings` for Claude Code and not
    for a harness without one.
-8. The machine-scope store is dropped on stop and restart.
+8. Runs (SC16): the machine-scope store is emptied on stop, start, restart and harness relaunch. A
+   report whose `at` is before the current run's start is ignored, even after the store was
+   emptied. A new session id with a newer `at` in the same run is followed.
 9. Pane (React tests): the control appears for `harness: 'claude'` and not for others, and not while
    there is no terminal. `allowImagePaste` stays false. The header's Start is unchanged. The setting
-   fed from the page's event updates the control.
+   is read once at mount. A failed read shows the unreadable control with "try again". A broadcast
+   handed over by the page updates the control, and a stream-back-after-gap hand-over reads again.
+10. Interrupt routing: an Esc to the Machine Manager's terminal arms the machine-scope watch and
+    not the workspace one. An Esc to an architect's arms the workspace watch only.
+11. The upgrade handler passes machine scope for `/ws/terminal/:id` and workspace scope for
+    `/workspace/:p/ws/terminal/:id`. A connection made without a scope (the existing
+    `tower-websocket-line` tests) behaves as before.
+12. Landing page (its existing page test of `handleTowerEvent`): a `conversation-view-setting`
+    event shows no toast, raises no notification, does not refresh, and is handed to the pane.
 
 **Page tests through a real scratch Tower (Playwright), Machine Manager = scripted stand-in**
 
-10. SC1–SC4 on desktop and phone widths: the control, the view showing the stand-in's record, a line
-    reaching it, Stop during a turn, the setting off then a click turning it on.
-11. SC5: the same Tower with the Machine Manager's harness configured as another (the stand-in under
-    that name): no control.
-12. SC6 through the real Tower: the workspace route with the Machine Manager's id gives 404, the
+13. SC1–SC4 on desktop and phone widths: the control, the view showing the stand-in's record, a line
+    reaching it, Stop during a turn, the setting off then a click turning it on. The stand-in runs
+    the reporter's hooks from the `--settings` Tower gives the Machine Manager. Its log records
+    which identity variables were set, so the run shows the report named the Machine Manager.
+14. SC5: covered at the unit level (the pane's React test and the root routes' tests), not by a
+    second Tower. A Machine Manager on another real harness would need that harness's sign-in check
+    on the scratch Tower, which this work does not stub.
+15. SC6 through the real Tower: the workspace route with the Machine Manager's id gives 404, the
     root route with an architect's id gives 404, and the line channel scope (sockets of the test's
     own).
-13. SC11: turn the setting from a workspace page. The landing page shows no toast, and the pane's
+16. SC11: turn the setting from a workspace page. The landing page shows no toast, and the pane's
     control follows.
-14. Screenshots (SC13) at phone and desktop widths, terminal and conversation.
+17. Screenshots (SC13) at phone and desktop widths, terminal and conversation.
 
 **Non-functional**
 
@@ -314,6 +391,8 @@ workspace. Rejected (and ruled out by the architect).
 | A pre-install Machine Manager shows no turn state | Certain at upgrade | Low | Said plainly ("State not known yet", Stop disabled). A restart or crash relaunch gives it the reporter. |
 | Merge overlap with Spec 2225's PR on the Machine page | Medium | Low | Keep the pane change to `MachineManagerPane` and the page's event hand-off, and merge `main` after it lands. |
 | A report spoofed by a local process as the Machine Manager | Low | Low | The same trust as an architect's report: local only, behind Tower's key, tunnel-blocked. It moves only the view's state line and Stop. |
+| A late report from an ended run sets the new run's state | Low | Medium | The store is emptied at every launch, and reports with a hook time before the current run's start are ignored (SC16). |
+| The setting never reaches the pane, so the control stays hidden | Low | High | A plain read at mount. A failed read shows the unreadable control, never nothing. A re-read when the page's stream comes back (SC15). |
 
 ## References
 
