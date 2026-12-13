@@ -241,3 +241,42 @@ packages, because the spawn tests need the package's bundled skills (`pnpm build
   - the intent of the early `toRecord` assignment, now commented;
   - a stray blank line in the Spec 2041 test;
   - the body heading, which stays "Problem" (the owner's bugfix format).
+
+## Final-head CI on eaecab404 (2026-12-13)
+
+Review round 5: codex COMMENT (no code defect), claude APPROVE. CI on that head:
+
+- **Windows Unit tests: 2 failures, both mine, and a real gap.** Windows' process census caches
+  its table for 2 s.
+  - The restart-race test's holder appeared within 2 s of the previous read, so the start
+    resumed without seeing it.
+  - In the other direction, a holder killed a moment before was still listed, and the next start
+    refused falsely (that test's bound is 1 s).
+  - Fix: the Machine Manager's holder check reads the census fresh. `listProcessEntries` takes the
+    census read options; POSIX always reads fresh, and the architects keep the cached read. A test
+    asserts every read in the restart race is fresh.
+- **Dashboard-e2e, Machine Manager page suite: my pane test.** At 360 px on Linux, the way-on
+  sentence took 3 lines: Linux's wider DejaVu font, and `pid N` without a program name, moved
+  where it began.
+  - Fix: each refusal now gives its way on as a line of its own (`\n`, with `white-space:
+    pre-line` on the failed status only). From the left edge, 65 characters take 2 lines even in a
+    wide font.
+  - Measured locally with Verdana (DejaVu's metrics family) on the status: 2 lines. The CLI and
+    the log now show the way on as a second line.
+- **Dashboard-e2e, Firefox: "SC2.2: the draft and the history survive a reload" failed on all 4
+  tries.** It passes on main's daily run.
+  - This PR's web changes do not touch the composer or draft saving. SC2.2 opens a found
+    session, whose stub frame and view are unchanged.
+  - It cannot be run here: the web package's Playwright wants Firefox build 1511, only 1522 is
+    installed, and a download needs the owner's word.
+  - My added conversation-live test shares no state with it: `resetFixtures` resets only the
+    entry fixtures' clock, which the other scenarios reset the same way, and conversation ids come
+    from a separate counter.
+  - Main's passing daily run is an ancestor of this branch's base, with no conversation-page
+    change between them.
+  - Watching the re-run on the final head, and another builder's run on its own branch.
+- Re-run here after the changes:
+  - the unit tests: 24 for this fix, 60 for the pane;
+  - the pane suites (spec-2041-two-pane, spec-2104): 10 pass;
+  - the scratch-Tower e2e: 3 pass.
+  - The screenshots were retaken.
