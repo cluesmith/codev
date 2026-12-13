@@ -76,3 +76,17 @@ The first held-card screenshot showed the old reason ("main-12 is no longer unde
 item as it reads now, so the notice is too: a sendable held question reads "This question was not
 sent. main-12 takes questions again, so you can send it." Browser suite on the scratch Tower: 24/24
 before this change, the two #2244 tests again after it. Screenshots in `codev/reviews/bugfix-2244/`.
+
+## CMAP (2026-12-12)
+
+codex APPROVE (no issues). claude APPROVE, with comments, all checked against the code:
+- Fixed: a question asked a moment before Submit and still on its way was skipped, so the ruling could
+  reach Tower first (worse than the cosmetic undercount the review named). The ruling now waits for it,
+  and for a held question's Send in flight. A held question typed again in the box went twice; now once.
+  The "went to main" lines piled up while ruled items sat under `## Open`; one line now, a later one
+  replaces it. The Tower page learns a workspace holds something before paint (`useLayoutEffect`), so
+  the empty line cannot show for a frame. Three tab tests fail before these fixes and pass after.
+- Added: the browser test reads main's held mail on the scratch Tower (the stub holds it): the question,
+  then "RULED main-12: rework", the order main drains it in.
+- For the architect, not changed: Submit sends the Ask box's text without a word before the press. That
+  is the confirmed design; a hint near Submit would be new UI, so it is the architect's call.
