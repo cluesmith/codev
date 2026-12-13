@@ -428,6 +428,15 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
       expect(screen.getByText('web-4: your question went to web, then your word.')).toBeInTheDocument();
     });
 
+    it('with no question, requests the word in the same press, as before', () => {
+      quiet.rule.mockReturnValueOnce(new Promise(() => {}));
+      show([ITEM]);
+      choose();
+      fireEvent.click(within(card()).getByRole('button', { name: 'Submit' }));
+      expect(quiet.rule).toHaveBeenCalledOnce();
+      expect(ask).not.toHaveBeenCalled();
+    });
+
     it('says nothing of questions when there were none', async () => {
       quiet.rule.mockResolvedValueOnce({ kind: 'document', document: ruled() });
       show([ITEM]);
