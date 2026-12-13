@@ -118,3 +118,9 @@ Correction: the `MachineView.test.tsx` failure named earlier is not a failure on
 Node 26, whose own web storage replaces jsdom's `localStorage` (CI's unit job runs Node 22); the whole
 `apps/web` suite here failed 192 tests that way. With `NODE_OPTIONS=--no-experimental-webstorage` it passes
 1742/1742 (1 skipped), MachineView included. VS Code: check-types clean, unit 2226/2226 (1 skipped).
+
+## Gate and merge (2026-12-13)
+
+The human approved the `pr` gate (relayed by the architect) at head 791b1c3, with every check green.
+Approval recorded with porch; merge by merge commit on porch's merge task, once `codev check pr` says
+CLEAR on the head porch names, which differs from 791b1c3 only in porch's status and this thread.
