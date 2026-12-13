@@ -223,3 +223,21 @@ packages, because the spawn tests need the package's bundled skills (`pnpm build
     superseded shellper, which could leave two Machine Managers. The recorded id is now settled
     with `resuming` false, so the reclaim runs; the test shows the check runs on that path.
   - **Fixture nit:** "no Decisions file at null" now names the workspace.
+
+## Review round 4 (2026-12-13)
+
+- **Codex: REQUEST_CHANGES.** It holds.
+  - A start that resumed nothing ignored a failed reclaim of our own superseded shellper, so
+    `--new-conversation` or a transcript-less start would run a second Machine Manager. The same
+    happened when a foreign holder stopped the shared reconcile from reaping it.
+  - Now any start whose own superseded shellper is still running fails, resumed or not. The words
+    name it; `--new-conversation` is not offered, since it would not help.
+  - Test: the census mock adds a POSIX fixture of our own shellper beside a foreign holder, so
+    nothing is reaped. On the previous head that start ends `running`; now it refuses. The test is
+    skipped on Windows, where a POSIX fixture is not read as one.
+  - Its other point: the comment above `settleConversationHolders` was stale. Fixed.
+- **Claude: APPROVE.** Nits, all fixed except the last:
+  - the same stale comment;
+  - the intent of the early `toRecord` assignment, now commented;
+  - a stray blank line in the Spec 2041 test;
+  - the body heading, which stays "Problem" (the owner's bugfix format).
