@@ -324,3 +324,8 @@ Review round 5: codex COMMENT (no code defect), claude APPROVE. CI on that head:
     without the guard.
 - I edited the tree while the round-7 claude review was still running. This change gets a full
   round of its own.
+- **claude (round 7): APPROVE.** Fixed in place: three or more holders read "pid 1, pid 2 and
+  pid 3" in the words and the log alike. Its note on the regain after a harness relaunch is now in
+  the PR's known limits. Left as they are:
+  - the reap's grace as a verdict: the intended fail-closed direction;
+  - a pid whose SIGKILL threw appearing twice in the reap's message: both facts are true.
