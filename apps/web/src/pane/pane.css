@@ -91,6 +91,16 @@
   white-space: pre-line;
 }
 
+/*
+ * #2252: a failure says what to do, and beside the buttons a command in it breaks across lines at
+ * a phone's width. It takes a row of its own, the line's full width, under the title and buttons,
+ * as the sign-in note does.
+ */
+.codev-mm-pane__header > .codev-mm-pane__status[data-state='failed'] {
+  flex-basis: 100%;
+  order: 1;
+}
+
 .codev-mm-pane__note {
   flex: 1 1 100%;
   margin: 0;
