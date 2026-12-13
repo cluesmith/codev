@@ -490,6 +490,24 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
       expect(screen.getByText('web-4: your question went to web, then your word.')).toBeInTheDocument();
     });
 
+    it('sends a question once when it was held twice', async () => {
+      show([ITEM]);
+      for (let i = 0; i < 2; i += 1) {
+        type('Why?');
+        push();
+        push(ITEM);
+      }
+      expect(screen.getAllByRole('article', { name: 'Held question for web-4' })).toHaveLength(2);
+      ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) });
+      quiet.rule.mockResolvedValueOnce({ kind: 'document', document: ruled(asked(1, 'Why?')) });
+      choose();
+      await submit();
+
+      expect(ask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ question: 'Why?' }));
+      expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+      expect(screen.getByText('web-4: your question went to web, then your word.')).toBeInTheDocument();
+    });
+
     it('keeps one line: a later ruling that carried a question replaces it', async () => {
       const other = item({ id: 'web-5', question: 'Close the old page?', fingerprint: 'fp-web-5' });
       const otherCard = () => screen.getByRole('article', { name: other.question });
