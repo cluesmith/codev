@@ -5,28 +5,28 @@ phase: implement
 plan_phases:
   - id: machine_lifecycle_reporting
     title: The Machine Manager reports its lifecycle into a machine-scope store
-    status: in_progress
+    status: complete
   - id: machine_conversation_server
     title: Tower serves the Machine Manager's conversation and lines in machine scope
-    status: pending
+    status: in_progress
   - id: pane_conversation_view
     title: The Machine Manager's pane renders through AgentPane, with the setting from the landing page
     status: pending
   - id: machine_conversation_e2e
     title: End to end on a scratch Tower whose Machine Manager is the scripted stand-in
     status: pending
-current_plan_phase: machine_lifecycle_reporting
+current_plan_phase: machine_conversation_server
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-12T23:51:07.064Z'
-updated_at: '2026-12-13T00:47:10.496Z'
+updated_at: '2026-12-13T00:47:18.759Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -37,3 +37,5 @@ context_refreshes:
   - boundary: enter:implement
     at: '2026-12-13T00:20:46.965Z'
     acknowledged_at: '2026-12-13T00:22:02.285Z'
+  - boundary: plan-phase:machine_conversation_server
+    at: '2026-12-13T00:47:18.665Z'
