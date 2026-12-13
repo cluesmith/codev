@@ -203,3 +203,17 @@ works, before the PR; stop at the pr gate.
   strip reads Machine Manager | Shell 1 | + Shell. The shell's tab has no conversation control; the Machine
   Manager's keeps its control and conversation, and comes back on it after visiting the shell. Machine shells
   there are `/bin/sh` with a plain prompt. 16/16 passed; six new screenshots in the review folder.
+
+## Verify (2026-12-13)
+- The human approved the `pr` gate (relayed by the architect after reading the merge commit and the
+  combined screenshots); `porch approve 2245 pr` run with the human-approved flag. Verify-approval not asked.
+- Ran: a clean `pnpm build` of the head `d872724ad` (e8944a652 plus porch's phase record), then that
+  build's Tower on a scratch port with its own HOME, agent-farm and socket directories (never 4100), its
+  Machine Manager the scripted Claude Code stand-in, driven in Chromium by
+  `playwright.machine-conversation.config.ts`: 16/16 passed, nothing left listening.
+- Saw, at 1440×900 and 390×844: the pane's Conversation control on the Machine Manager's terminal; its
+  conversation from the record; a typed line reaching it and the reply shown; Stop ending a long reply; no
+  toast for the setting broadcast. With a machine shell open, the strip reads Machine Manager | Shell 1 |
+  + Shell (the phone switch "Manager and shells"); Shell 1's tab shows a `$` prompt and three terminal
+  controls, no Conversation control; the Machine Manager's tab shows the fourth control, and its
+  conversation (the word sent, then the reply), coming back on it after Shell 1 was visited.
