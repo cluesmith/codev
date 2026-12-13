@@ -167,6 +167,55 @@ describe('ruling', () => {
     await waitFor(() => expect(screen.getByRole('article', { name: MERGE.question }).textContent).toContain('accept — ship it'));
   });
 
+  describe('with a question typed (#2244)', () => {
+    const asking = { ...MERGE, questionTo: 'main' };
+    const asked = { kind: 'asked' as const, number: 1, time: 't', instant: new Date().toISOString(), markdown: 'What about the fleet?', to: 'main', answered: false, delivery: 'delivered' as const };
+    const typeQuestion = async () => {
+      const card = await screen.findByRole('article', { name: MERGE.question });
+      fireEvent.change(within(card).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'What about the fleet?' } });
+    };
+    const sent = (app: ReturnType<typeof mount>) => app.posted.filter(m => m.type !== 'decisions/read');
+
+    it('posts the question, then the ruling once the question has gone, and says both went', async () => {
+      const app = mount({
+        read: () => ({ kind: 'document', document: documentOf('v1', asking) }),
+        ask: () => ({ kind: 'document', document: documentOf('v2', { ...asking, qa: [asked] }) }),
+        rule: () => ({ kind: 'document', document: documentOf('v3', { ...asking, qa: [asked], currentRuling: 'accept', writable: false }) }),
+      });
+      app.show();
+      await typeQuestion();
+      choose('accept');
+      submit();
+      expect(sent(app).map(m => m.type)).toEqual(['decisions/ask']);
+
+      expect(await screen.findByText('main-12: your question went to main, then your word.')).toBeTruthy();
+      expect(sent(app)).toEqual([
+        { type: 'decisions/ask', requestId: 1, request: { id: 'main-12', question: 'What about the fleet?', requestId: expect.any(String) } },
+        { type: 'decisions/rule', requestId: 2, request: { id: 'main-12', fingerprint: 'fp-main-12', word: 'accept' } },
+      ]);
+      expect(screen.queryByRole('region', { name: 'Held drafts' })).toBeNull();
+    });
+
+    it('still posts the ruling when the question cannot go, and keeps the question held and visible, saying why', async () => {
+      const message = 'Nobody can be asked about main-12, so the question was not sent.';
+      const app = mount({
+        read: () => ({ kind: 'document', document: documentOf('v1', asking) }),
+        ask: () => ({ kind: 'refused', code: 'no-recipient', message }),
+        rule: () => ({ kind: 'document', document: documentOf('v2', { ...asking, currentRuling: 'accept', writable: false }) }),
+      });
+      app.show();
+      await typeQuestion();
+      choose('accept');
+      submit();
+
+      const held = await screen.findByRole('article', { name: 'Held question for main-12' });
+      expect(within(held).getByText('What about the fleet?')).toBeTruthy();
+      expect(within(held).getByRole('alert').textContent).toBe(message);
+      expect(sent(app).map(m => m.type)).toEqual(['decisions/ask', 'decisions/rule']);
+      expect(screen.queryByText(/went to main/)).toBeNull();
+    });
+  });
+
   it('shows a refusal on the card and keeps the draft', async () => {
     const message = 'main-12 has changed since you read it, so nothing was written. Review it and rule again.';
     const app = mount({

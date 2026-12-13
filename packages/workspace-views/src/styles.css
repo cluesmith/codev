@@ -1191,6 +1191,16 @@ a.attention-row {
   user-select: text;
 }
 
+/* #2244: Send beside Discard on a held question. */
+.decisions-held-card .decisions-form-actions {
+  gap: 8px;
+}
+
+/* #2244: one line per ruling that carried a question, at the top until its item closes. */
+.decisions-sent-note {
+  margin: 0;
+}
+
 .decisions-discard-btn {
   background: transparent;
   border: 1px solid var(--codev-wv-border, #333333);

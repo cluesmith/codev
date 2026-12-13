@@ -326,6 +326,52 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(within(held).getByText('Why now?')).toBeInTheDocument();
   });
 
+  it('sends a question still in its box before the ruling, and once the row has left says both went, named with its workspace (#2244)', async () => {
+    const items = [item('main-1', { questionTo: 'main' }), item('main-2', { stamp: { raw: 'r', instant: ago(2 * HOUR) } })];
+    const asked: DecisionsDocument = { path: 'codev/state/pending-decisions.md', version: 'v-asked', problems: [], ruledMarkdown: '', items };
+    fetchMock.mockImplementation(async (url: string) => jsonResponse(200, { ok: true, document: url.endsWith('/ask') ? asked : ruledDocument(items, 'main-1', 'approve') }));
+    renderPanel(decisionsReport([decisionsWorkspace('alpha', items)]));
+    expand('alpha › main-1');
+    const card = () => rowFor('alpha › main-1');
+    act(() => { fireEvent.change(within(card()).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'What about the fleet?' } }); });
+    act(() => { fireEvent.click(within(card()).getByRole('radio', { name: /approve/ })); });
+    act(() => { fireEvent.click(within(card()).getByRole('button', { name: 'Submit' })); });
+
+    await waitFor(() => expect(rows().map((r) => r.querySelector('.codev-machine-decision__ref')?.textContent)).toEqual(['alpha › main-2']));
+    expect(fetchMock.mock.calls.map(([url]) => String(url).split('/').pop())).toEqual(['ask', 'rule']);
+    expect(JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body))).toMatchObject({ id: 'main-1', question: 'What about the fleet?' });
+    expect(screen.getByRole('status')).toHaveTextContent('alpha › main-1: your question went to main, then your word.');
+    expect(screen.queryByRole('region', { name: 'Held drafts in alpha' })).toBeNull();
+  });
+
+  it('offers Send on a held question once its item can be asked again, and sends it through the workspace\'s ask route (#2244)', async () => {
+    const one = item('main-1', { questionTo: 'main' });
+    const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [one, item('main-2')])]));
+    expand('alpha › main-1');
+    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Ask main' }), { target: { value: 'Why now?' } }); });
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-2')])]))} />);
+    const held = () => screen.getByRole('article', { name: 'Held question for main-1 in alpha' });
+    expect(within(held()).queryByRole('button', { name: 'Send' })).toBeNull();
+
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [one, item('main-2')])]))} />);
+    fetchMock.mockImplementation(async () => jsonResponse(200, { ok: true, document: { path: 'codev/state/pending-decisions.md', version: 'v2', problems: [], ruledMarkdown: '', items: [one, item('main-2')] } }));
+    act(() => { fireEvent.click(within(held()).getByRole('button', { name: 'Send' })); });
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Held drafts in alpha' })).toBeNull());
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/api/decisions/ask`);
+    expect(JSON.parse(String(init.body))).toEqual({ id: 'main-1', question: 'Why now?', requestId: expect.any(String) });
+  });
+
+  it('never says nothing needs attention while a draft is held at the top (#2244)', () => {
+    const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]));
+    act(() => { fireEvent.change(within(rowFor('alpha › main-1')).getByRole('textbox', { name: 'Comment' }), { target: { value: 'my unsent word' } }); });
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [])]))} />);
+    const held = screen.getByRole('region', { name: 'Held drafts in alpha' });
+    expect(screen.queryByText('Nothing needs your attention.')).toBeNull();
+    act(() => { fireEvent.click(within(held).getByRole('button', { name: 'Discard' })); });
+    expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
+  });
+
   it('holds a draft whose item was ruled elsewhere at the top of the list, named with its workspace, until discarded', () => {
     const { rerender, props } = renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]));
     expand('alpha › main-1');

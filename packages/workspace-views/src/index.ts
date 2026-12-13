@@ -45,10 +45,12 @@ export type {
   DraftEdit,
   HeldDraft,
   HeldReason,
+  HeldSend,
   QuestionDraft,
   QuestionHandlers,
   RulingDocument,
   RulingHandlers,
   RulingState,
   RulingStore,
+  SentWithRuling,
 } from './components/decisions/rulingState.js';
