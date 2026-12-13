@@ -15,7 +15,7 @@ import { askedBefore, readThreads, recordAnswer, recordQuestion, type NewQuestio
 import { dismiss, enqueue, getById, markDelivered, setHeldVerdict } from '../db/mailbox.js';
 import { messageLimitError } from '../utils/message-format.js';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
-import { isEmptyText, MAX_THREAD_TEXT_LENGTH, nobodyToAsk, questionMessage, questionRecipient, withThreads, type ThreadReader } from '../servers/decisions/thread.js';
+import { isEmptyText, MAX_THREAD_TEXT_LENGTH, nobodyToAsk, questionMessage, questionRecipient, recordedEntries, withThreads, type ThreadReader } from '../servers/decisions/thread.js';
 
 const WS = '/w/one';
 const AT = Date.UTC(2026, 11, 11, 2, 5, 30);
@@ -129,6 +129,72 @@ describe('recording an answer', () => {
     expect(answer(2, 'Because.')).toBe('question-unknown');
     expect(answer(1, 'Because.', 'main', 'main-2')).toBe('question-unknown');
     expect(entries()).toHaveLength(1);
+  });
+});
+
+describe('a later answer to the same question supersedes the earlier ones (Issue #2248)', () => {
+  const read = (rows = readThreads(db, WS, ['main-1']).get('main-1') ?? []) => recordedEntries(db, rows);
+  /** Each entry as [number, kind, words, superseded], `superseded` only where it is set. */
+  const marks = (rows?: Parameters<typeof read>[0]) =>
+    read(rows).map((e) => [e.number, e.kind, e.markdown, ...('superseded' in e ? [e.superseded] : [])]);
+
+  it('one answer is the answer, with no mark', () => {
+    ask();
+    answer(1, 'Because.');
+    expect(marks()).toEqual([[1, 'asked', 'Why?'], [1, 'answer', 'Because.']]);
+  });
+
+  it('of two, the first is superseded and the second is the answer', () => {
+    ask();
+    answer(1, 'It costs $40.');
+    answer(1, 'It costs $400.');
+    expect(marks()).toEqual([[1, 'asked', 'Why?'], [1, 'answer', 'It costs $40.', true], [1, 'answer', 'It costs $400.']]);
+    expect(read()[0]).toMatchObject({ kind: 'asked', answered: true });
+  });
+
+  it('of three, the first two are superseded', () => {
+    ask();
+    answer(1, 'One.');
+    answer(1, 'Two.');
+    answer(1, 'Three.');
+    expect(marks()).toEqual([[1, 'asked', 'Why?'], [1, 'answer', 'One.', true], [1, 'answer', 'Two.', true], [1, 'answer', 'Three.']]);
+  });
+
+  it('two questions each keep their own answer: an answer to one never supersedes the other', () => {
+    ask();
+    ask({ text: 'And when?' });
+    answer(1, 'Because.');
+    answer(2, 'Tomorrow.');
+    expect(marks()).toEqual([[1, 'asked', 'Why?'], [1, 'answer', 'Because.'], [2, 'asked', 'And when?'], [2, 'answer', 'Tomorrow.']]);
+    answer(2, 'Today.');
+    answer(1, 'Because it is late.');
+    expect(marks()).toEqual([
+      [1, 'asked', 'Why?'], [1, 'answer', 'Because.', true], [1, 'answer', 'Because it is late.'],
+      [2, 'asked', 'And when?'], [2, 'answer', 'Tomorrow.', true], [2, 'answer', 'Today.'],
+    ]);
+  });
+
+  it('who answered does not matter: the latest answer is the answer', () => {
+    ask();
+    answer(1, 'Because.', 'main');
+    answer(1, 'Not quite: because of the test.', 'ops');
+    expect(read().filter((e) => e.kind === 'answer').map((e) => [e.kind === 'answer' && e.name, 'superseded' in e])).toEqual([['main', true], ['ops', false]]);
+  });
+
+  it('the latest is the last recorded, in whatever order the rows come', () => {
+    ask();
+    answer(1, 'First.');
+    answer(1, 'Second.');
+    const rows = readThreads(db, WS, ['main-1']).get('main-1')!;
+    expect(marks([...rows].reverse())).toEqual([[1, 'answer', 'Second.'], [1, 'answer', 'First.', true], [1, 'asked', 'Why?']]);
+  });
+
+  it('nothing is removed: every answer is still stored and read', () => {
+    ask();
+    answer(1, 'One.');
+    answer(1, 'Two.');
+    expect(entries()).toEqual([[1, 'question', 'main', 'Why?'], [1, 'answer', 'main', 'One.'], [1, 'answer', 'main', 'Two.']]);
+    expect(read()).toHaveLength(3);
   });
 });
 
@@ -273,6 +339,16 @@ describe('withThreads', () => {
       { kind: 'answer', number: 1, name: 'main', time: '2026-12-11 02:06 UTC', instant: '2026-12-11T02:06:30.000Z', markdown: 'Because.' },
     ]);
     expect(item('ops-2').qa).toEqual([expect.objectContaining({ kind: 'asked', number: 1, to: 'ops', markdown: 'Which two?', answered: false })]);
+  });
+
+  it("marks only a recorded answer a later one replaces, never the file's own (Issue #2248)", () => {
+    ask();
+    answer(1, 'Because.');
+    answer(1, 'Because, corrected.');
+    expect(item('main-1').qa.map((e) => [e.kind, e.markdown, 'superseded' in e])).toEqual([
+      ['asked', 'pasted?', false], ['answer', 'pasted.', false],
+      ['asked', 'Why?', false], ['answer', 'Because.', true], ['answer', 'Because, corrected.', false],
+    ]);
   });
 
   it('says why nobody can be asked: neither the architect the id names nor the hub is one here', () => {

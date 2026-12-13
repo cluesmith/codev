@@ -75,8 +75,39 @@ export async function attentionAnswer(options: AttentionAnswerOptions): Promise<
   }
   const answer = answerText(options);
   const { name, workspace } = answeringArchitect();
-  await fromTower((client) => client.answerDecision(workspace, { id: options.id, number, answer, from: name }));
-  logger.success(`Answered question ${number} on ${options.id}; the owner sees it on the item.`);
+  const { document } = await fromTower((client) => client.answerDecision(workspace, { id: options.id, number, answer, from: name }));
+  const answers = document.items.find((item) => item.id === options.id)?.qa
+    .filter((entry): entry is Answer => entry.kind === 'answer' && entry.number === number) ?? [];
+  const { level, text } = answeredMessage(options.id, number, answers, { name, text: answer });
+  logger[level](text);
+}
+
+type Answer = Extract<DecisionQaEntry, { kind: 'answer' }>;
+
+/**
+ * What `afx attention answer` says once Tower has the answer, from the question's answers as Tower
+ * read them back after recording it (Issue #2248): the latest is the question's answer, and each
+ * earlier one shows as superseded.
+ */
+export function answeredMessage(
+  id: string,
+  number: number,
+  answers: readonly Answer[],
+  given: { name: string; text: string },
+): { level: 'success' | 'warn'; text: string } {
+  const superseded = answers.filter((entry) => entry.superseded).length;
+  const answered = `Answered question ${number} on ${id}`;
+  if (superseded === 0) return { level: 'success', text: `${answered}; the owner sees it on the item.` };
+  const latest = answers.find((entry) => !entry.superseded);
+  // Tower records an architect's same answer to a question once: given again, the one recorded stays where it is.
+  if (latest?.name !== given.name || latest.markdown !== given.text) {
+    return {
+      level: 'warn',
+      text: `You gave this answer to question ${number} on ${id} before, and a later answer replaces it, so it still shows as superseded. To give it again, change its words.`,
+    };
+  }
+  const earlier = superseded === 1 ? 'the earlier answer, which now shows' : `the ${superseded} earlier answers, which now show`;
+  return { level: 'success', text: `${answered}. It replaces ${earlier} as superseded on the item.` };
 }
 
 /** What an entry's first line says about a question still waiting. */
@@ -95,7 +126,7 @@ export function renderThread(thread: DecisionThread): string[] {
     const which = entry.number === undefined ? '' : ` ${entry.number}`;
     lines.push('', entry.kind === 'asked'
       ? `Question${which}${entry.to === undefined ? '' : ` to ${entry.to}`}, ${entry.time}${waitingNote(entry)}:`
-      : `${entry.name}'s answer${entry.number === undefined ? '' : ` to question ${entry.number}`}, ${entry.time}:`);
+      : `${entry.name}'s answer${entry.number === undefined ? '' : ` to question ${entry.number}`}, ${entry.time}${entry.superseded ? ' (superseded)' : ''}:`);
     lines.push(...entry.markdown.split('\n').map((line) => `  ${line}`.trimEnd()));
   }
   return lines;

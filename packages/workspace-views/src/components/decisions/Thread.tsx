@@ -60,19 +60,26 @@ function entryLabel(entry: DecisionQaEntry): string {
   return isRecorded(entry) ? entry.name : `${entry.name}'s answer`;
 }
 
+/** Whether a later answer to the same question replaces this one (Issue #2248). */
+function isSuperseded(entry: DecisionQaEntry): boolean {
+  return entry.kind === 'answer' && entry.superseded === true;
+}
+
 /**
  * An item's questions and answers, in the order Tower gives them: the ones the hub pasted into its
  * file, then (Spec 2209) each question asked on the page with its answers after it. Both are
- * rendered as the item's body is, so a script or raw tag in either does not run.
+ * rendered as the item's body is, so a script or raw tag in either does not run. An answer a later
+ * one replaces stays where it is, dimmed and struck through, and says so beside its time.
  */
 export function Thread({ entries }: { entries: readonly DecisionQaEntry[] }) {
   return (
     <ol className="decisions-thread" aria-label="Questions and answers">
       {entries.map((entry, index) => (
-        <li key={index} className={`decisions-thread-entry decisions-thread-${entry.kind}`}>
+        <li key={index} className={`decisions-thread-entry decisions-thread-${entry.kind}${isSuperseded(entry) ? ' decisions-thread-superseded' : ''}`}>
           <div className="decisions-thread-label">
             <span className="decisions-thread-who">{entryLabel(entry)}</span>
             {!stateSaysWhen(entry) && <><span className="decisions-thread-dot" aria-hidden="true">·</span><EntryTime entry={entry} text={entryTime(entry)} /></>}
+            {isSuperseded(entry) && <><span className="decisions-thread-dot" aria-hidden="true">·</span><span className="decisions-thread-superseded-tag">Superseded</span></>}
           </div>
           <DecisionsMarkdown source={entry.markdown} />
           {entry.kind === 'asked' && !entry.answered && <QuestionState entry={entry} />}

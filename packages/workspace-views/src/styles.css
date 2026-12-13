@@ -922,6 +922,21 @@ a.attention-row {
   color: inherit;
 }
 
+/* Issue #2248: an answer a later answer to the same question replaces. It keeps its place, dimmed,
+   its words struck through; the label's "Superseded" is not struck, so it reads plainly. */
+.decisions-thread-superseded {
+  opacity: 0.6;
+}
+
+.decisions-thread-superseded .decisions-markdown {
+  text-decoration: line-through;
+}
+
+.decisions-thread-superseded-tag {
+  font-style: italic;
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+}
+
 /* Spec 2209: the question box, above the ruling and apart from it. Its button is outlined, so that
    Submit stays the card's one filled button. */
 .decisions-ask {

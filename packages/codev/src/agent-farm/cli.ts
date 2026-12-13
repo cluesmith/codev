@@ -1497,7 +1497,7 @@ export async function runAgentFarm(args: string[]): Promise<void> {
 
   attentionCmd
     .command('answer <id> <number> [answer]')
-    .description("Answer the owner's question <number> on item <id>; run it from an architect's terminal")
+    .description("Answer the owner's question <number> on item <id>, or answer it again to replace the answer; run it from an architect's terminal")
     .option('--file <path>', 'Read the answer from a file instead')
     .action(async (id: string, number: string, answer: string | undefined, options: { file?: string }) => {
       const { attentionAnswer } = await import('./commands/attention.js');
