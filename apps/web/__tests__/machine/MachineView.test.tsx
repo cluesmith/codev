@@ -541,6 +541,19 @@ describe('#2250: off Overview and Attention, the Attention label and the chips f
     act(() => { input.update({ reading: reading({ alpha: 1 }, NOW + 500) }); });
     expect(label(host)).toBeNull();
   });
+
+  it('a decisions read that fails after answering keeps no hold on the label: a newer /api/machine reading gives it', () => {
+    const { host, input, reads } = leaveOverview({});
+    act(() => { reads.set({ decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1')])]), readAt: NOW, failure: null } }); });
+    expect(label(host)).toBe('1');
+    // The read now fails; its last good answer stays, and /api/machine has two more items.
+    act(() => { reads.set({ decisions: { ...reads.getState().decisions, failure: { kind: 'refused', reason: 'Tower answered 503', at: NOW + 1000 } } }); });
+    act(() => { input.update({ reading: reading({ alpha: 3 }, NOW + 2000) }); });
+    expect(label(host)).toBe('3');
+    // It answers again: it gives the counts once more.
+    act(() => { reads.set({ decisions: { data: decisionsReport([decisionsWorkspace('alpha', [item('main-1'), item('main-2')])]), readAt: NOW + 3000, failure: null } }); });
+    expect(label(host)).toBe('2');
+  });
 });
 
 describe('Spec 2093: the Machine block\'s charts', () => {

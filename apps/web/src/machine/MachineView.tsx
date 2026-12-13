@@ -94,11 +94,11 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
   // #2250: the decisions read runs only while Overview or Attention is shown (R4), so elsewhere its last
   // answer holds the counts as they were when the person left. `/api/machine`, which the page reads on
   // every tab, carries each running workspace's count too. While the decisions read runs and has
-  // answered since it started, it gives the counts (it is the 2 s read, and the one a ruling re-reads);
-  // otherwise whichever of the two answered last does.
+  // answered since it started, and its latest read did not fail, it gives the counts (it is the 2 s
+  // read, and the one a ruling re-reads); otherwise whichever of the two answered last does.
   const [whenShown, setWhenShown] = useState({ shown: decisionsShown, readAt: state.decisions.readAt });
   if (whenShown.shown !== decisionsShown) setWhenShown({ shown: decisionsShown, readAt: state.decisions.readAt });
-  const answeredWhileShown = decisionsShown && state.decisions.readAt !== whenShown.readAt;
+  const answeredWhileShown = decisionsShown && state.decisions.failure === null && state.decisions.readAt !== whenShown.readAt;
   const machineReadAt = page.reading === null ? null : Date.parse(page.reading.readAt);
   const countsFromDecisions = state.decisions.data !== null
     && (answeredWhileShown || machineReadAt === null || (state.decisions.readAt ?? 0) >= machineReadAt);
