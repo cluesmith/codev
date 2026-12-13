@@ -376,7 +376,8 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
   const submit = () => act(async () => { fireEvent.click(within(card()).getByRole('button', { name: 'Submit' })); });
   const ruled = (...qa: DecisionQaEntry[]) => documentOf(item({ currentRuling: 'keep', writable: false, qa }));
 
-  beforeEach(() => { quiet.rule.mockClear(); });
+  // A reset, not a clear: a ruling a failed test left queued must not answer the next test's Submit.
+  beforeEach(() => { quiet.rule.mockReset(); });
 
   describe('ruling an item with a question still in its box', () => {
     it('sends the question to its architect first, then the word, and says both went', async () => {
@@ -465,6 +466,26 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
       await submit();
 
       expect(ask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ question: 'Why?' }));
+      expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+      expect(screen.getByText('web-4: your question went to web, then your word.')).toBeInTheDocument();
+    });
+
+    it('sends a question once when it is held, typed again, and still on its way from the box', async () => {
+      show([ITEM]);
+      type('Why?');
+      push();
+      push(ITEM);
+      type('Why?');
+      const flight = deferred<DecisionRulingResult>();
+      ask.mockReturnValueOnce(flight.promise);
+      quiet.rule.mockResolvedValueOnce({ kind: 'document', document: ruled(asked(1, 'Why?')) });
+      await press();
+      choose();
+      await submit();
+      await act(async () => { flight.resolve({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) }); });
+
+      expect(ask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ question: 'Why?' }));
+      expect(quiet.rule).toHaveBeenCalledOnce();
       expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
       expect(screen.getByText('web-4: your question went to web, then your word.')).toBeInTheDocument();
     });
