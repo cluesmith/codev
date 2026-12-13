@@ -1411,7 +1411,7 @@ async function settleConversationHolders(sessionId: string, home: string, resumi
       if (Date.now() >= deadline) throw new Error(conversationHeldWords(holders(foreignPids)));
       if (!waiting) {
         waiting = true;
-        deps.log('INFO', `Machine Manager conversation ${sessionId.slice(0, 8)}… is held by ${holders(foreignPids).map(describeHolder).join(', ')}; waiting up to ${Math.round(wait.boundMs / 1000)} s for it to let go`);
+        deps.log('INFO', `Machine Manager conversation ${sessionId.slice(0, 8)}… is held by ${namedList(holders(foreignPids))}; waiting up to ${Math.round(wait.boundMs / 1000)} s for it to let go`);
       }
       await new Promise((resolve) => setTimeout(resolve, wait.pollMs));
       continue;
@@ -1435,6 +1435,12 @@ export function describeHolder(entry: Pick<ProcessEntry, 'pid' | 'program'>): st
   return entry.program ? `pid ${entry.pid} (${entry.program})` : `pid ${entry.pid}`;
 }
 
+/** Processes as a person reads a list of them: `pid 1`, `pid 1 and pid 2`, `pid 1, pid 2 and pid 3`. */
+function namedList(entries: Pick<ProcessEntry, 'pid' | 'program'>[]): string {
+  const named = entries.map(describeHolder);
+  return named.length <= 2 ? named.join(' and ') : `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
+}
+
 /**
  * Why a start that would resume did not start when the process table could not be read. Short:
  * shown on a phone. Each of these refusals gives the way on as a line of its own, so on a phone it
@@ -1449,7 +1455,7 @@ export const CONVERSATION_UNREADABLE_WORDS =
  * shown on a phone. A new conversation would not help: the earlier one would still be running.
  */
 export function earlierManagerRunningWords(shellpers: Pick<ProcessEntry, 'pid' | 'program'>[]): string {
-  const named = shellpers.map(describeHolder).join(' and ');
+  const named = namedList(shellpers);
   const those = shellpers.length === 1 ? 'that process' : 'those processes';
   return `an earlier Machine Manager is still running in ${named} and could not be stopped, so another was not started.\n` +
     `End ${those}, then start it again`;
@@ -1460,7 +1466,7 @@ export function earlierManagerRunningWords(shellpers: Pick<ProcessEntry, 'pid' |
  * on. Short: the landing page shows it on a phone.
  */
 export function conversationHeldWords(holders: Pick<ProcessEntry, 'pid' | 'program'>[]): string {
-  const named = holders.map(describeHolder).join(' and ');
+  const named = namedList(holders);
   const those = holders.length === 1 ? 'that process' : 'those processes';
   return `its conversation is open in ${named}, so it was kept and not started.\n` +
     `End ${those}, or run \`afx manager start --new-conversation\``;

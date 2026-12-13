@@ -618,5 +618,7 @@ describe('Issue #2252 — the words for a held conversation', () => {
   it('several holders are each named, and the way on is the same', () => {
     expect(conversationHeldWords([{ pid: 1, program: 'claude' }, { pid: 2, program: 'claude' }]))
       .toBe('its conversation is open in pid 1 (claude) and pid 2 (claude), so it was kept and not started.\nEnd those processes, or run `afx manager start --new-conversation`');
+    expect(conversationHeldWords([{ pid: 1, program: 'claude' }, { pid: 2 }, { pid: 3, program: 'node' }]))
+      .toMatch(/^its conversation is open in pid 1 \(claude\), pid 2 and pid 3 \(node\), so it was kept/);
   });
 });
