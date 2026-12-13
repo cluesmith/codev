@@ -6,6 +6,9 @@
  * push the document a poll would bring.
  */
 import { useCallback, useState } from 'react';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, within, fireEvent, act } from '@testing-library/react';
 import type { DecisionItem, DecisionQaEntry, DecisionsAskRequest, DecisionsDocument } from '@cluesmith/codev-types';
@@ -283,6 +286,47 @@ describe('what a question says', () => {
     expect(thread().querySelector('script, iframe, style, [onerror]')).toBeNull();
     expect((window as { hurt?: boolean }).hurt).toBeUndefined();
     expect(entries()).toEqual([expect.stringMatching(/Text[^]*end/), expect.stringMatching(/Text[^]*end/)]);
+  });
+});
+
+describe('an answer given again (Issue #2248)', () => {
+  const superseded = (entry: DecisionQaEntry): DecisionQaEntry => ({ ...entry, superseded: true } as DecisionQaEntry);
+  const items = () => within(thread()).getAllByRole('listitem');
+
+  it('one answer shows as it always has: no mark, nothing struck', () => {
+    show([item({ qa: [asked(1, 'Why?', { answered: true }), answer(1, 'Because.')] })]);
+    expect(thread().querySelector('.decisions-thread-superseded, .decisions-thread-superseded-tag')).toBeNull();
+    expect(plain(items()[1])).toBe('web·10:12 AMBecause.\n');
+  });
+
+  it('the earlier answer stays where it is, marked Superseded beside its time; the latest is the answer', () => {
+    show([item({ qa: [
+      asked(1, 'What does it cost?', { answered: true }),
+      superseded(answer(1, 'It costs $40.')),
+      answer(1, 'It costs $400.', at('10:30')),
+    ] })]);
+    const [question, first, second] = items();
+    expect(question.classList.contains('decisions-thread-superseded')).toBe(false);
+    expect(first.classList.contains('decisions-thread-superseded')).toBe(true);
+    expect(plain(first.querySelector('.decisions-thread-label')!)).toBe('web·10:12 AM·Superseded');
+    expect(first.textContent).toContain('It costs $40.');
+    expect(second.classList.contains('decisions-thread-superseded')).toBe(false);
+    expect(plain(second)).toBe('web·10:30 AMIt costs $400.\n');
+  });
+
+  it('each earlier answer of three is marked, and only answers to the question it answers', () => {
+    show([item({ qa: [
+      asked(1, 'One?', { answered: true }), superseded(answer(1, 'A.')), superseded(answer(1, 'B.')), answer(1, 'C.'),
+      asked(2, 'Two?', { answered: true }), answer(2, 'Only.'),
+    ] })]);
+    expect(items().map(entry => [entry.textContent!.includes('Superseded'), entry.classList.contains('decisions-thread-superseded')]))
+      .toEqual([[false, false], [true, true], [true, true], [false, false], [false, false], [false, false]]);
+  });
+
+  it('is dimmed and its words struck through by the shared stylesheet, the label left plain', () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'styles.css'), 'utf8');
+    expect(css).toMatch(/\.decisions-thread-superseded \{\s*opacity: 0\.6;/);
+    expect(css).toMatch(/\.decisions-thread-superseded \.decisions-markdown \{\s*text-decoration: line-through;/);
   });
 });
 

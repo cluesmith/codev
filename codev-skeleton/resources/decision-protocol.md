@@ -455,7 +455,10 @@ afx attention answer web-4 1 'No. A refresh that fails still signs the user out 
   item is written (section 2): plain words, for an owner who last thought about this a week
   ago, saying who checked what. If the answer changes the item, send the hub the rewritten item
   as well (3d).
-- **A correction** is another answer to the same question: both are shown, the later one last.
+- **A correction** is another answer to the same question, and it replaces the earlier one,
+  whoever gave either. The earlier answer stays where it was, dimmed, struck through and marked
+  Superseded (`(superseded)` in `afx attention show`); the command says that the new answer
+  replaces it. Nothing is deleted.
 - **A second question** while the first waits gets its own number, and each answer goes under
   its own question, whichever is answered first.
 - **Only an architect answers.** The command refuses any other terminal. It is refused, too, once

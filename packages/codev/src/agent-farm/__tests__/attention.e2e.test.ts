@@ -212,6 +212,24 @@ describe.skipIf(process.platform === 'win32')('Spec 2209 — asking on an Attent
     expect(stranger).toMatchObject({ code: 1, output: expect.stringContaining("No architect named 'nobody' is registered in this workspace") });
   }, 60_000);
 
+  it('answered again, by anyone: the command says it replaces the earlier answer, and show marks that one superseded (Issue #2248)', async () => {
+    const run = await afx('ops', 'attention', 'answer', 'main-1', '1', 'Because it is ready. It costs one review.');
+    expect(run, run.output).toMatchObject({
+      code: 0,
+      output: expect.stringContaining('Answered question 1 on main-1. It replaces the earlier answer, which now shows as superseded on the item.'),
+    });
+    const answers = (await qa('main-1')).filter((e) => e.kind === 'answer');
+    expect(answers.map((e) => [e.kind === 'answer' && e.name, 'superseded' in e])).toEqual([['main', true], ['ops', false]]);
+
+    const show = await afx('main', 'attention', 'show', 'main-1');
+    expect(show.code, show.output).toBe(0);
+    expect(show.output).toMatch(/main's answer to question 1, \d{4}-\d\d-\d\d \d\d:\d\d UTC \(superseded\):\n {2}Because it is ready\./);
+    expect(show.output).toMatch(/ops's answer to question 1, \d{4}-\d\d-\d\d \d\d:\d\d UTC:\n {2}Because it is ready\. It costs one review\./);
+    // Question 2 has no answer yet: nothing of question 1's replaces anything of it.
+    expect(show.output).not.toMatch(/to question 2[^\n]*superseded/);
+    expect(fs.readFileSync(file(), 'utf8')).toBe(FILE);
+  }, 60_000);
+
   it("with the hub's terminal stopped, another architect's item still takes a question and its answer", async () => {
     const hub = await terminalOf('main');
     const stopped = await fetch(`${tower.base}/api/terminals/${hub}`, { method: 'DELETE' });

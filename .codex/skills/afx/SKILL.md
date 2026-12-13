@@ -817,7 +817,9 @@ afx attention show <id>         # An item's questions and answers, open or close
 
 The owner's question arrives as a message, `QUESTION <id> #<n>: <title>`, with their words quoted
 after `> ` and the command that answers it; it goes to the architect the item's id names, else
-`main`. The answer shows on the item; the file is not touched.
+`main`. The answer shows on the item; the file is not touched. Answering the same question again
+replaces the answer: the earlier one stays on the item, struck through and marked superseded
+(`(superseded)` in `afx attention show`), and the command says so. Nothing is deleted.
 `afx decisions init` and `afx decisions lint` are the same commands, under their old name.
 
 ## Other commands

@@ -13,6 +13,8 @@
  *     its config never reuses a server already listening on the port.
  *   - Every workspace is a throwaway `mkdtemp` directory outside the repo, driven through
  *     `/workspace/<base64url(path)>/`, and removed afterwards. Nothing is written under the repo.
+ *     One the Tower page must list goes under ~/.agent-farm/test-workspaces, as in the other e2e
+ *     files, since Tower leaves a temp directory's workspace off that page.
  *     Tower serves decisions only for a running workspace (Issue #2156), so each one is started
  *     with a plain shell, or a stub architect (no harness), closed before its folder is removed.
  *   - It runs only through `playwright.decisions.config.ts`, which drops the default config's
@@ -34,7 +36,7 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import type { DecisionsReadResponse } from '@cluesmith/codev-types';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 
 const TOWER_PORT = process.env.TOWER_TEST_PORT;
@@ -108,9 +110,20 @@ interface Workspace {
 
 const workspaces: string[] = [];
 
-/** A throwaway workspace in the OS temp dir holding `files` (workspace-relative path → content), not running. */
-function makeFolder(files: Record<string, string>): Workspace {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'decisions-e2e-')));
+/**
+ * Where a workspace the Tower page must show goes. Tower leaves every workspace under a temp
+ * directory out of its listings and machine reads (`isTempDirectory`), so such a workspace goes
+ * where the other e2e files put one: a mkdtemp folder under ~/.agent-farm/test-workspaces.
+ */
+const LISTED_WORKSPACES = join(homedir(), '.agent-farm', 'test-workspaces');
+
+/**
+ * A throwaway workspace holding `files` (workspace-relative path → content), not running: in the OS
+ * temp dir, or with `listed` where the Tower page lists it. Either is removed after the suite.
+ */
+function makeFolder(files: Record<string, string>, listed = false): Workspace {
+  if (listed) mkdirSync(LISTED_WORKSPACES, { recursive: true });
+  const root = realpathSync(mkdtempSync(join(listed ? LISTED_WORKSPACES : tmpdir(), 'decisions-e2e-')));
   workspaces.push(root);
   if (!relative(REPO_ROOT, root).startsWith('..')) {
     throw new Error(`refusing a test workspace inside the repo: ${root}`);
@@ -134,11 +147,11 @@ async function makeWorkspace(files: Record<string, string>): Promise<Workspace> 
 }
 
 /** Run `body` in a workspace whose architect, `main`, is a stub: there is someone to ask (Spec 2209). */
-async function withArchitect(request: APIRequestContext, body: (ws: Workspace) => Promise<void>): Promise<void> {
+async function withArchitect(request: APIRequestContext, body: (ws: Workspace) => Promise<void>, { listed = false } = {}): Promise<void> {
   const ws = makeFolder({
     [DEFAULT_FILE]: FIXTURE,
     '.codev/config.json': JSON.stringify({ shell: { architect: `${process.execPath} ${STUB_ARCHITECT}` } }),
-  });
+  }, listed);
   const launched = await request.post(`${TOWER_URL}/api/launch`, { data: { workspacePath: ws.root } });
   expect(await launched.json()).toMatchObject({ success: true });
   try {
@@ -371,6 +384,69 @@ test.describe('Spec 1819: Attention tab (the Decisions tab before Spec 2209)', (
         await expect(main.getByRole('textbox')).toHaveCount(0);
         await expect(threadEntries(main)).toHaveCount(4);
       });
+    });
+  }
+
+  for (const [width, viewport] of [['a phone', { width: 390, height: 844 }], ['a desktop', { width: 1440, height: 900 }]] as const) {
+    test(`on ${width}: an answer given again shows the first struck through as Superseded, the second as the answer (Issue #2248)`, async ({ page, request }) => {
+      await page.setViewportSize(viewport);
+      await withArchitect(request, async (ws) => {
+        const answer = async (number: number, text: string) => {
+          const res = await request.post(`${ws.url}api/decisions/answer`, { data: { id: 'main-12', number, answer: text, from: 'main' } });
+          expect(res.ok(), await res.text()).toBe(true);
+        };
+        await openDecisions(page, ws);
+        const main = card(page, QUESTION.main);
+        for (const question of ['How many accounts did the scan miss?', 'Can it wait a day?']) {
+          await main.getByRole('textbox', { name: 'Ask main' }).fill(question);
+          await main.getByRole('button', { name: 'Ask', exact: true }).click();
+          await expect(threadEntries(main).filter({ hasText: question })).toBeVisible();
+        }
+
+        await answer(1, 'It missed 40 accounts.');
+        await answer(2, 'Not safely.');
+        await expect(threadEntries(main)).toHaveCount(4, { timeout: 10_000 });
+        // One answer to a question: as it always was.
+        await expect(main.locator('.decisions-thread-superseded')).toHaveCount(0);
+        await expect(main.getByText('Superseded', { exact: true })).toHaveCount(0);
+
+        await answer(1, 'It missed 400 accounts: the first count left out the accounts connected later.');
+        await expect(threadEntries(main)).toHaveCount(5, { timeout: 10_000 });
+        const [, first, second, , other] = await threadEntries(main).all();
+        await expect(first).toHaveClass(/decisions-thread-superseded/);
+        await expect(first.locator('.decisions-thread-label')).toContainText('Superseded');
+        await expect(first).toContainText('It missed 40 accounts.');
+        expect(await first.locator('.decisions-markdown').evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('line-through');
+        expect(Number(await first.evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(1);
+        expect(await first.locator('.decisions-thread-label').evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('none');
+        for (const current of [second, other]) {
+          await expect(current).not.toHaveClass(/decisions-thread-superseded/);
+          await expect(current).not.toContainText('Superseded');
+        }
+        await expect(second).toContainText('It missed 400 accounts');
+        expect(await scrollsSideways(page)).toBe(false);
+        await main.scrollIntoViewIfNeeded();
+        await screenshot(page, `decisions-superseded-${viewport.width}`);
+
+        // The Tower page's Attention list opens the same card, with the same mark.
+        await page.goto(`${TOWER_URL}/`);
+        const attention = page.getByRole('tab', { name: /^Attention\b/ });
+        await attention.click();
+        await expect(attention).toHaveAttribute('aria-selected', 'true');
+        const ref = `${basename(ws.root)} › main-12`;
+        const row = page.locator('#machine-tab-panel-decisions li.codev-machine-decision')
+          .filter({ has: page.locator('.codev-machine-decision__ref', { hasText: ref }) });
+        await row.getByRole('button', { name: `Show ${ref}` }).click();
+        const towerCard = row.getByRole('article', { name: QUESTION.main, exact: true });
+        await expect(threadEntries(towerCard)).toHaveCount(5, { timeout: 10_000 });
+        await expect(threadEntries(towerCard).nth(1)).toHaveClass(/decisions-thread-superseded/);
+        await expect(threadEntries(towerCard).nth(1).locator('.decisions-thread-label')).toContainText('Superseded');
+        await expect(threadEntries(towerCard).nth(2)).not.toHaveClass(/decisions-thread-superseded/);
+        expect(await page.evaluate(() => document.scrollingElement!.scrollWidth > document.scrollingElement!.clientWidth)).toBe(false);
+        await threadEntries(towerCard).nth(0).scrollIntoViewIfNeeded();
+        await screenshot(page, `tower-superseded-${viewport.width}`);
+        expect(readFileSync(ws.path(DEFAULT_FILE), 'utf8')).toBe(FIXTURE);
+      }, { listed: true });
     });
   }
 

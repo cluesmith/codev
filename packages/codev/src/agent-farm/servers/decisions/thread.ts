@@ -93,14 +93,23 @@ function recordedTime(at: number): { time: string; instant: string } {
   return { time: `${instant.slice(0, 10)} ${instant.slice(11, 16)} UTC`, instant };
 }
 
-/** One item's recorded questions and answers, as the page reads them. */
+/**
+ * One item's recorded questions and answers, as the page reads them. A question's latest answer,
+ * the last recorded, whoever gave it, is its answer; each earlier one is marked `superseded`
+ * (Issue #2248). Nothing is removed: the record stays whole.
+ */
 export function recordedEntries(db: Database.Database, rows: readonly DbAttentionThread[]): DecisionQaEntry[] {
-  const answered = new Set(rows.filter((row) => row.kind === 'answer').map((row) => row.number));
+  const latestAnswer = new Map<number, number>();
+  for (const row of rows) {
+    if (row.kind === 'answer' && row.id > (latestAnswer.get(row.number) ?? -Infinity)) latestAnswer.set(row.number, row.id);
+  }
   return rows.map((row): DecisionQaEntry => {
     const common = { number: row.number, ...recordedTime(row.at), markdown: row.text };
-    if (row.kind === 'answer') return { kind: 'answer', name: row.agent, ...common };
+    if (row.kind === 'answer') {
+      return { kind: 'answer', name: row.agent, ...common, ...(latestAnswer.get(row.number) === row.id ? {} : { superseded: true }) };
+    }
     // The table's CHECK gives every question its message.
-    return { kind: 'asked', ...common, to: row.agent, answered: answered.has(row.number), ...deliveryOf(db, row.agent, row.message_id!) };
+    return { kind: 'asked', ...common, to: row.agent, answered: latestAnswer.has(row.number), ...deliveryOf(db, row.agent, row.message_id!) };
   });
 }
 
