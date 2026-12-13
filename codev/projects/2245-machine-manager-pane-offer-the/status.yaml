@@ -11,22 +11,22 @@ plan_phases:
     status: complete
   - id: pane_conversation_view
     title: The Machine Manager's pane renders through AgentPane, with the setting from the landing page
-    status: in_progress
+    status: complete
   - id: machine_conversation_e2e
     title: End to end on a scratch Tower whose Machine Manager is the scripted stand-in
-    status: pending
-current_plan_phase: pane_conversation_view
+    status: in_progress
+current_plan_phase: machine_conversation_e2e
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-12T23:51:07.064Z'
-updated_at: '2026-12-13T01:44:46.261Z'
+updated_at: '2026-12-13T01:44:54.775Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -43,3 +43,5 @@ context_refreshes:
   - boundary: plan-phase:pane_conversation_view
     at: '2026-12-13T01:22:41.403Z'
     acknowledged_at: '2026-12-13T01:23:28.597Z'
+  - boundary: plan-phase:machine_conversation_e2e
+    at: '2026-12-13T01:44:54.671Z'
