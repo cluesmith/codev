@@ -42,3 +42,14 @@
 - VS Code unit tests 149 files pass. apps/web: under Node 26 it fails on the built-in web storage
   replacing jsdom's localStorage (known, not a flake); under Node 22 (installed via fnm, what CI
   runs) 109/109 files pass.
+
+## PR #2249
+
+- CMAP: codex APPROVE (high), claude APPROVE (high); no blocking issues. Claude's notes, weighed:
+  the CLI infers "nothing new was recorded" from name and words rather than being told. A lone
+  surrogate cannot reach it from the CLI (Node decodes argv and UTF-8 files with replacement), and
+  the race with another architect's answer between insert and read-back is real but narrow; exact
+  would need the answer route to return its outcome, an API change past this issue, so it is named
+  in the PR rather than built. The tag's contrast matches the thread's existing time styling; the
+  word, not the colour, carries the meaning. No code change from review.
+- Stopping at the `pr` gate: the human decides it.
