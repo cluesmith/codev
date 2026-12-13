@@ -280,3 +280,31 @@ Review round 5: codex COMMENT (no code defect), claude APPROVE. CI on that head:
   - the pane suites (spec-2041-two-pane, spec-2104): 10 pass;
   - the scratch-Tower e2e: 3 pass.
   - The screenshots were retaken.
+
+## Review round 6 (on d4bcee61a)
+
+- **codex: REQUEST_CHANGES, one point, real, in the shared reap.**
+  - `reapShellpers` sent SIGKILL, waited its grace, and returned without checking. Its own comment
+    says it confirms the death, but it never acted on that.
+  - So one of our own shellpers that outlived SIGKILL counted as reaped. A Machine Manager start
+    (`--new-conversation` included) made a second one beside it, and an architect resumed beside it.
+  - Fix: a target still alive after the SIGKILL grace is a failed teardown. Each caller then does
+    what it already does for one:
+    - an architect mints fresh;
+    - the Machine Manager refuses with `earlierManagerRunningWords`;
+    - the zombie reap in `tower-instances` already checks survivors itself, and now names the reason;
+    - the husk sweep rejects, as documented.
+  - Tests:
+    - `reapShellpers` rejects naming the survivor;
+    - architect side: reconcile mints fresh;
+    - Machine Manager side: a start refuses, resuming and in a new conversation (signals stubbed,
+      nothing signalled).
+    - All of them fail on the previous head.
+- **claude: APPROVE.** One of its non-blocking notes is fixed in place: a harness with no resume
+  (codex, opencode) no longer had its recorded id cleared at reconnect, a quiet change from the old
+  `persistSessionId(null)`.
+  - `toRecord` is now `undefined` for "nothing to write" and `null` for "clear it", as before.
+  - A test for it fails on the previous head.
+  - Left as they are: the refusal names our own pids, not the foreign holder (round 4's choice);
+    a refused start raises no notification; `sessionsWrittenSince` has no direct unit test (it is
+    covered through the reconnect tests).
