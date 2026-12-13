@@ -29,6 +29,8 @@ const holder = vi.hoisted(() => ({
   db: null as unknown as import('better-sqlite3').Database,
   rolePath: '',
   manager: null as unknown as Record<string, ReturnType<typeof import('vitest').vi.fn>>,
+  /** How many reads of the process table fail next, as a timed-out census would. */
+  censusFailures: 0,
 }));
 
 vi.mock('../db/index.js', async (importOriginal) => {
@@ -41,6 +43,20 @@ vi.mock('../utils/roles.js', async (importOriginal) => {
   return { ...actual, findMachineManagerRolePath: () => ({ path: holder.rolePath, source: 'bundled' as const }) };
 });
 
+vi.mock('../servers/architect-session-holder.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../servers/architect-session-holder.js')>();
+  return {
+    ...actual,
+    listProcessEntries: (...args: Parameters<typeof actual.listProcessEntries>) => {
+      if (holder.censusFailures > 0) {
+        holder.censusFailures -= 1;
+        return Promise.reject(new Error('the census timed out'));
+      }
+      return actual.listProcessEntries(...args);
+    },
+  };
+});
+
 vi.mock('../servers/tower-terminals.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../servers/tower-terminals.js')>();
   return { ...actual, getTerminalManager: () => holder.manager };
@@ -48,7 +64,7 @@ vi.mock('../servers/tower-terminals.js', async (importOriginal) => {
 
 const {
   initMachineManager, shutdownMachineManager, startMachineManager, machineManagerAction, adoptMachineManagerSessions,
-  getMachineManagerStatus, describeHolder, conversationHeldWords,
+  getMachineManagerStatus, describeHolder, conversationHeldWords, CONVERSATION_UNREADABLE_WORDS,
 } = await import('../servers/machine-manager.js');
 const { machineManagerAgentState } = await import('../servers/agent-state/machine-scope.js');
 const { machineManagerPresence } = await import('../servers/machine-manager-presence.js');
@@ -99,9 +115,9 @@ function refuseRecordWrites(): void {
   `);
 }
 
-/** The restart options the reconnect handed the shellper manager. */
-function reconnectRestart(): { args: string[]; crashRelaunch: { next: () => { args: string[] } | null } } {
-  return shellper.reconnectSession.mock.calls[0][4];
+/** The restart options the `n`th reconnect (0-based) handed the shellper manager. */
+function reconnectRestart(n = 0): { args: string[]; crashRelaunch: { next: () => { args: string[] } | null } } {
+  return shellper.reconnectSession.mock.calls[n][4];
 }
 
 /** The arguments of the `n`th launch (1-based) the shellper manager was asked for. */
@@ -160,6 +176,7 @@ beforeEach(() => {
     reconnectSession: vi.fn(async () => ({ waitForReplay: async () => Buffer.alloc(0) })),
   });
   holders = [];
+  holder.censusFailures = 0;
   holderWait = { boundMs: 20_000, pollMs: 100 };
   savedEnv = {
     HOME: process.env.HOME,
@@ -306,6 +323,23 @@ describe('Issue #2252 — a reconnect keeps or regains the conversation the Mach
     expect(logged()).not.toMatch(/it is in .*, recorded/);
   });
 
+  it('a record with no conversation: the fresh one its restart options start is recorded only once the shellper has answered', async () => {
+    const since = started();
+    expect(getMachineManagerRecord()?.sessionId ?? null).toBeNull();
+
+    shellper.reconnectSession.mockResolvedValueOnce(null);
+    await adoptMachineManagerSessions([row(since)]);
+    shellper.reconnectSession.mockResolvedValueOnce({ identityRefused: true, reason: 'not the recorded shellper' });
+    await adoptMachineManagerSessions([row(since)]);
+    expect(getMachineManagerRecord()?.sessionId ?? null).toBeNull();
+
+    await adoptMachineManagerSessions([row(since)]);
+    expect(getMachineManagerStatus().state).toBe('running');
+    const [flag, fresh] = reconnectRestart(2).args;
+    expect(flag).toBe('--session-id');
+    expect(getMachineManagerRecord()).toEqual({ sessionId: fresh, harness: 'claude' });
+  });
+
   it('CODEV_SKIP_RESUME: a reconnect starts the next run in a new conversation, not the recorded one', async () => {
     process.env.CODEV_SKIP_RESUME = '1';
     const since = started();
@@ -366,6 +400,39 @@ describe('Issue #2252 — a start never mints over a conversation another proces
     expect(launchArgs(2).slice(0, 2)).toEqual(['--resume', LIVE]);
     expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
     expect(logged()).toMatch(new RegExp(`is held by pid ${stopped.pid}(?: \\(node\\))?; waiting up to 20 s`));
+  });
+
+  it('a process table that cannot be read at first: the start tries again within the bound, and resumes once it reads', async () => {
+    holder.censusFailures = 2;
+
+    await startMachineManager();
+
+    expect(getMachineManagerStatus().state).not.toBe('failed');
+    expect(launchArgs(1).slice(0, 2)).toEqual(['--resume', LIVE]);
+    expect(logged()).toMatch(/could not be read \(the census timed out\); trying again for up to 20 s/);
+  });
+
+  it('a process table never read within the bound: the start fails, keeping the conversation; a new conversation still starts', async () => {
+    holderWait.boundMs = 500;
+    holder.censusFailures = Number.POSITIVE_INFINITY;
+
+    await startMachineManager();
+
+    const status = getMachineManagerStatus();
+    expect(status.state).toBe('failed');
+    expect(status.reason).toBe(CONVERSATION_UNREADABLE_WORDS);
+    expect(shellper.createSession).not.toHaveBeenCalled();
+    expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
+
+    // The way on: a new conversation resumes nothing, so it starts; its check for our own
+    // superseded shellper still runs, and its unreadable table is said, not taken as a holder.
+    log.mockClear();
+    const result = await machineManagerAction('start', { newConversation: true });
+    expect(result.machineManager.state).not.toBe('failed');
+    const [flag, fresh] = launchArgs(1);
+    expect(flag).toBe('--session-id');
+    expect(fresh).not.toBe(LIVE);
+    expect(logged()).toMatch(/session-holder check skipped: the census timed out/);
   });
 
   it('a holder still there at the bound: the start fails saying so, the record keeps the conversation, the holder is untouched', async () => {

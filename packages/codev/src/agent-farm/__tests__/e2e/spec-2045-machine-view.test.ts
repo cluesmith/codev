@@ -485,7 +485,7 @@ function fixtureMachineWorkspace(ws: MachineDecisionsWorkspace): MachineWorkspac
   const decisions = ws.open !== null
     ? { decisionsFile: true, openDecisions: ws.open.items.filter((entry) => entry.currentRuling === '').length, decisionsReason: null }
     : ws.hasFile === false
-      ? { decisionsFile: false, openDecisions: null, decisionsReason: `there is no Decisions file at ${ws.filePath}` }
+      ? { decisionsFile: false, openDecisions: null, decisionsReason: `there is no Decisions file in ${ws.name}` }
       : { decisionsFile: ws.hasFile, openDecisions: null, decisionsReason: ws.reason ?? 'no reason given' };
   return { path: ws.path, name: ws.name, running: true, agents: [], repository: null, repositoryReason: 'not read: a fixture workspace', ...decisions };
 }
