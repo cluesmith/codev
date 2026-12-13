@@ -332,3 +332,25 @@ PR #2232 opened. Codex and Claude both COMMENT; answers in the review's "PR Revi
   - unit 407; `apps/web` 1860; Tower e2e 9;
   - the whole Machine Manager browser config, 94 (4 opt-in skips).
 - Strays: none.
+
+## Verify (2026-12-13, after the human approved the pr gate at b110aa4; verify-approval not asked)
+
+- **What I ran.** The PR head's own build, b110aa41a plus porch's status.yaml commits only, rebuilt
+  from scratch with `npm run build`.
+  - It ran as a scratch Tower: its own port, agent-farm, socket and home directories, the stub Machine
+    Manager, `/bin/sh` as the shell. Not the live Tower.
+  - A headless browser drove it through `playwright.machine-manager.config.ts`, the spec-2225 suite.
+    That is the user's path at 1280 × 800, at 390 × 844, and behind Codev Cloud's `/t/<tower>/`
+    prefix:
+    - open the machine page and press + Shell;
+    - type `pwd` in the shell, which prints the home directory;
+    - open a second shell and reload;
+    - stop Tower and start it again;
+    - Close a shell, and its process ends;
+    - type `exit` in one, and it goes from the list.
+- **What I saw.** 7 passed.
+  - I looked at the desktop and phone screenshots myself. They show the strip (Machine Manager,
+    Shell 1, Shell 2, + Shell), Shell 2 chosen with its Close button, and the shell's own screen,
+    where `echo "SECOND" "SCREEN"` printed `SECOND SCREEN`.
+  - The right half shows main's renamed Attention tab, so the merge is in.
+- Strays after the run: none.
