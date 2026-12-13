@@ -150,5 +150,4 @@ describe('what the launch does with that verdict (test 15b)', () => {
       else process.env.CODEV_SKIP_RESUME = saved;
     }
   });
-
 });

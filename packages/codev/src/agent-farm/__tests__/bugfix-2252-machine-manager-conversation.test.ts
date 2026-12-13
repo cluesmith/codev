@@ -31,6 +31,8 @@ const holder = vi.hoisted(() => ({
   manager: null as unknown as Record<string, ReturnType<typeof import('vitest').vi.fn>>,
   /** How many reads of the process table fail next, as a timed-out census would. */
   censusFailures: 0,
+  /** Lines the process table reads besides the real ones (fixtures: no process behind them is touched). */
+  extraEntries: [] as { pid: number; cmdline: string; program: string }[],
 }));
 
 vi.mock('../db/index.js', async (importOriginal) => {
@@ -52,7 +54,7 @@ vi.mock('../servers/architect-session-holder.js', async (importOriginal) => {
         holder.censusFailures -= 1;
         return Promise.reject(new Error('the census timed out'));
       }
-      return actual.listProcessEntries(...args);
+      return actual.listProcessEntries(...args).then((entries) => [...entries, ...holder.extraEntries]);
     },
   };
 });
@@ -73,6 +75,7 @@ const { encodeClaudeProjectDir } = await import('../utils/claude-session-discove
 const { machineConversationAgent } = await import('../servers/conversation/tower.js');
 const { currentSessionId, findSessionRecord } = await import('../servers/conversation/session-record.js');
 const { createConversationCounters } = await import('../servers/conversation/counters.js');
+const { posixProcess } = await import('../../terminal/__tests__/census-fixtures.js');
 
 const STALE = '22520000-0000-4000-8000-00000000000b';
 const LIVE = '22520000-0000-4000-8000-00000000000c';
@@ -177,6 +180,7 @@ beforeEach(() => {
   });
   holders = [];
   holder.censusFailures = 0;
+  holder.extraEntries = [];
   holderWait = { boundMs: 20_000, pollMs: 100 };
   savedEnv = {
     HOME: process.env.HOME,
@@ -433,6 +437,26 @@ describe('Issue #2252 — a start never mints over a conversation another proces
     expect(flag).toBe('--session-id');
     expect(fresh).not.toBe(LIVE);
     expect(logged()).toMatch(/session-holder check skipped: the census timed out/);
+  });
+
+  // POSIX `ps` lines: the shellper identity reads a fixture as POSIX only on a POSIX host.
+  it.skipIf(process.platform === 'win32')('an earlier Machine Manager of ours that cannot be stopped fails a start that resumes nothing too: never two', async () => {
+    // Our own superseded shellper holds the conversation, beside a foreign holder that keeps the
+    // shared reconcile from reaping it. Fixtures only: pids no process of this run has.
+    const config = { command: 'claude', args: ['--session-id', LIVE], cwd: mmHome, env: { CODEV_MACHINE_MANAGER: '1', PATH: '/usr/bin' }, socketPath: '/var/run/codev/s.sock' };
+    holder.extraEntries = [
+      { pid: 999_991, ...posixProcess(`/usr/bin/node /opt/codev/dist/terminal/shellper-main.js ${JSON.stringify(config)}`) },
+      { pid: 999_992, ...posixProcess(`/usr/bin/claude --resume ${LIVE}`) },
+    ];
+
+    const result = await machineManagerAction('start', { newConversation: true });
+
+    expect(result.machineManager.state).toBe('failed');
+    expect(result.machineManager.reason).toBe(
+      'an earlier Machine Manager is still running in pid 999991 (node) and could not be stopped, so another was not started. End that process, then start it again',
+    );
+    expect(shellper.createSession).not.toHaveBeenCalled();
+    expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
   });
 
   it('a holder still there at the bound: the start fails saying so, the record keeps the conversation, the holder is untouched', async () => {
