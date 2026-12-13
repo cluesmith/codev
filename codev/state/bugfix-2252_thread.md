@@ -201,3 +201,25 @@ packages, because the spawn tests need the package's bundled skills (`pnpm build
     minting. This is the same fail-closed choice as for a foreign holder, since that shellper may
     still have the transcript open. It is named in the body's "existing case" section; no retry
     path was added.
+
+## Review round 3 (2026-12-13)
+
+- **Codex: REQUEST_CHANGES, two fail-open paths. Both hold.**
+  1. **The restart options still wrote a minted id before the reconnect confirmed the row.** This
+     applied to a missing record or `CODEV_SKIP_RESUME`. `machineManagerRestartPlan` now returns
+     the restart options and `toRecord`; the reconnect writes it only once the shellper has
+     answered. A dead or identity-refused row leaves even a missing record alone.
+     Codex also asked to defer until the new launch happens. Not done: for a harness with no
+     reporter, an unrecorded minted id would make the next crash relaunch run `--session-id <id>`
+     again over its own transcript.
+  2. **An unreadable process census let a resuming start go ahead blind.** It now keeps trying
+     through the same bound, then fails, keeping the conversation. The words are short enough for
+     a phone, and the reason goes to the log. A start that would not resume still skips the check.
+  The new tests fail on the previous head and pass now. One mocks the census to fail twice and
+  then recover (it resumes); the other has it never recover (it refuses, and `--new-conversation`
+  still starts).
+- **Claude: APPROVE.**
+  - **Non-blocking, fixed here:** `--new-conversation` skipped the #1224 reclaim of our own
+    superseded shellper, which could leave two Machine Managers. The recorded id is now settled
+    with `resuming` false, so the reclaim runs; the test shows the check runs on that path.
+  - **Fixture nit:** "no Decisions file at null" now names the workspace.
