@@ -172,6 +172,7 @@ test.describe('Issue #2252 — a held conversation: the header names the holder 
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         let node: Node | null = walker.nextNode();
         let wayOnLines = -1;
+        let wayOnRects: string[] = [];
         while (node) {
           const at = (node.textContent ?? '').indexOf(wayOn);
           if (at !== -1) {
@@ -179,6 +180,7 @@ test.describe('Issue #2252 — a held conversation: the header names the holder 
             range.setStart(node, at);
             range.setEnd(node, at + wayOn.length);
             wayOnLines = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+            wayOnRects = [...range.getClientRects()].map((rect) => `${Math.round(rect.left)},${Math.round(rect.top)} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
             break;
           }
           node = walker.nextNode();
@@ -194,6 +196,10 @@ test.describe('Issue #2252 — a held conversation: the header names the holder 
           right: box.right,
           lines: Number.isNaN(lineHeight) ? null : Math.round(box.height / lineHeight),
           wayOnLines,
+          // For a failure's message: what the browser laid out, and in what.
+          wayOnRects,
+          width: Math.round(box.width),
+          font: `${style.fontSize} ${style.fontFamily}`,
           docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         };
       }, WAY_ON);
@@ -204,7 +210,7 @@ test.describe('Issue #2252 — a held conversation: the header names the holder 
       expect(fit.right).toBeLessThanOrEqual(360);
       expect(fit.docOverflow).toBeLessThanOrEqual(0);
       expect(fit.wayOnLines).toBeGreaterThanOrEqual(1);
-      expect(fit.wayOnLines).toBeLessThanOrEqual(2);
+      expect(fit.wayOnLines, JSON.stringify(fit)).toBeLessThanOrEqual(2);
       test.info().annotations.push({ type: 'lines at 360 px', description: `header ${fit.lines}, the way on ${fit.wayOnLines}` });
       await screenshot(page, 'held-conversation-phone');
 
