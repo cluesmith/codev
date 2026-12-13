@@ -287,7 +287,7 @@ export function useRulingState(
   const latest = useRef(ruling);
   latest.current = ruling;
   // #2244: each question send in flight, by item id (from its box) or held key, so a ruling can wait for it.
-  const askFlights = useRef(new Map<string, Promise<boolean>>());
+  const askFlights = useRef(new Map<string, { text: string; flight: Promise<boolean> }>());
   const heldFlights = useRef(new Map<number, Promise<boolean>>());
 
   // Edits only reach a card that is not submitting: its controls are read-only while it is.
@@ -326,7 +326,7 @@ export function useRulingState(
       setRuling(prev => withQuestion(prev, item.id, { ...draft, sent, refusal: result.message }, false));
       return false;
     })();
-    askFlights.current.set(item.id, flight);
+    askFlights.current.set(item.id, { text: draft.text.trim(), flight });
     return flight;
   }, [onDocument, host]);
 
@@ -365,24 +365,31 @@ export function useRulingState(
   }, [onDocument, host]);
 
   /**
-   * #2244: before the owner's word on an item, the owner's questions to its architect that have not gone (those
-   * held for it, then the one in its box) go to that architect, oldest first, so they arrive before the
-   * word. One already on its way is waited for, so it too arrives first; one that does not go stays where it
-   * was. The box's text is not sent again when a held copy of it just went. How many went.
+   * #2244: before the owner's word on an item, the owner's questions to its architect that have not gone go to
+   * that architect, so they arrive before the word: one already on its way from the box is waited for, then
+   * those held for it go, then the one in its box. One that does not go stays where it was. A text that has
+   * just gone is not sent again: a held copy of it is dropped, and so is the box's. How many went.
    */
   const sendUnsent = useCallback(async (item: DecisionItem): Promise<number> => {
     if (!host.ask || typeof item.questionTo !== 'string') return 0;
     let went = 0;
     const wentTexts = new Set<string>();
+    const asking = askFlights.current.get(item.id);
+    if (asking && await asking.flight) {
+      went += 1;
+      wentTexts.add(asking.text);
+    }
     for (const held of latest.current.held) {
       if (held.kind !== 'question' || held.id !== item.id) continue;
-      if (await sendHeld(held.key)) {
+      if (wentTexts.has(held.text.trim())) {
+        setRuling(prev => ({ ...prev, held: prev.held.filter(draft => draft.key !== held.key) }));
+      } else if (await sendHeld(held.key)) {
         went += 1;
         wentTexts.add(held.text.trim());
       }
     }
-    const asking = askFlights.current.get(item.id);
-    if (asking) return went + (await asking ? 1 : 0);
+    // The box's question was the one on its way: it went, or it stays in the box with why.
+    if (asking) return went;
     const typed = latest.current.questions.get(item.id);
     const text = typed?.text.trim() ?? '';
     if (!typed || text === '') return went;
