@@ -14,6 +14,7 @@ import { pasteImageFailureNotice } from '../lib/paste-image.js';
 import { ScrollController } from '../lib/scrollController.js';
 import { EscapeBuffer } from '../lib/escapeBuffer.js';
 import { attachImeInput, type ImeInputBridge } from '../lib/imeInput.js';
+import { keepCursorLineInView } from '../lib/keyboardWindow.js';
 import { handleOsc52, nativeSelectKey, paneIsSeen } from '../lib/osc52.js';
 import { BackoffController, classifyUpgradeError } from '@cluesmith/codev-sdk/reconnect-policy';
 import { isTerminalSizePayload, terminalWsProtocols, type TerminalSizePayload, type TerminalTakeReason } from '@cluesmith/codev-types';
@@ -269,6 +270,8 @@ function handleNativePaste(event: ClipboardEvent, term: XTerm, allowImagePaste: 
  */
 export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPermanentClose, allowImagePaste = true, covered = false, link, autoFocus = false }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  /** Issue #2253: the window over the grid, which the on-screen keyboard shortens instead of the grid. */
+  const keyboardWindowRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -364,6 +367,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     // Open terminal in the container
     term.open(containerRef.current);
     if (autoFocus) term.focus();
+    const stopKeepingCursorLine = keyboardWindowRef.current ? keepCursorLineInView(term, keyboardWindowRef.current) : null;
 
     // Try WebGL renderer for performance, fall back to canvas on failure
     // or context loss (common Chrome/macOS GPU bug with Metal backend)
@@ -1286,6 +1290,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       if (clipboardNoteTimer.current) clearTimeout(clipboardNoteTimer.current);
       containerRef.current?.removeEventListener('paste', onNativePaste, true);
       resizeObserver.disconnect();
+      stopKeepingCursorLine?.();
       document.removeEventListener('visibilitychange', handleVisibility);
       containerRef.current?.removeEventListener('pointerdown', onPointerDownTake, true);
       term.textarea?.removeEventListener('focus', onTextareaFocus);
@@ -1316,17 +1321,19 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         </div>
       )}
       <div style={{ width: '100%', flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
-        <div
-          ref={containerRef}
-          className="terminal-container"
-          style={{
-            width: '100%',
-            flex: 1,
-            minHeight: 0,
-            overflow: 'hidden',
-            backgroundColor: '#1a1a1a',
-          }}
-        />
+        <div ref={keyboardWindowRef} className="terminal-keyboard-window">
+          <div
+            ref={containerRef}
+            className="terminal-container"
+            style={{
+              width: '100%',
+              flex: 1,
+              minHeight: 0,
+              overflow: 'hidden',
+              backgroundColor: '#1a1a1a',
+            }}
+          />
+        </div>
         {sizeLine && (
           <div ref={sizeLineRef} className="terminal-size-line-wrap">
             <SizeLine state={sizeLine} onTake={() => takeSizeRef.current?.()} />
