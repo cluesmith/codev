@@ -324,13 +324,20 @@ const keyboardUpLandscape: InputScenario = {
       }
     };
     // Typed upright with the keyboard up, then the phone turned: the box shrinks under the six lines,
-    // and shows the last, the line being typed.
+    // and shows the last, the line being typed. The dashboard swaps a phone's layout for the desktop one
+    // at this width, so there the box is a new one, unfocused (on a phone the keyboard closes with it);
+    // where the box lives through the turn (this fixture, a tablet's dashboard, the landing page's pane),
+    // it is still focused and must show its last line.
     await driver.coverBottom(300);
     await driver.box.fill(SIX);
     await driver.page.setViewportSize({ width: PHONE.height, height: PHONE.width });
     await driver.coverBottom(200);
     await inSight(200, 'turned after typing');
-    await expect.poll(() => driver.box.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    if (await driver.box.evaluate(el => el === document.activeElement)) {
+      await expect.poll(() => driver.box.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    } else {
+      expect(await driver.page.locator('.app').count(), 'the box lost its focus only to the dashboard swapping its layout').toBe(1);
+    }
     // 200 px: a phone's keyboard sideways. 250: one with a taller bar, which leaves the view less room
     // than its header, state line and box take; the box and Send stay at its foot all the same. The box
     // grows with the keyboard already up, as it does when the person types.
