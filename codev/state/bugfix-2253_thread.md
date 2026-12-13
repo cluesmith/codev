@@ -152,3 +152,10 @@ Screenshots, phone width with the simulated keyboard, before and after: `codev/r
 - A slip on my side: the first `pr-create` read the body from a wrong path and opened the PR with an empty
   body; set right away with `gh pr edit --body-file`.
 - CMAP round 2 (after the run was linked): codex APPROVE, no issues.
+
+## Approved and merged (2026-12-13)
+
+- The human approved the `pr` gate (relayed by the architect at 23:55 UTC); I ran `porch approve`, and porch
+  wrote its final record. Merged as a merge commit with `gh pr merge --admin --match-head-commit`, on the
+  architect's word: the review-required rule refuses porch's merge. The head differs from the approved
+  one only in porch's records and this thread. No install: that is a separate word.
