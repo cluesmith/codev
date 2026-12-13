@@ -53,3 +53,7 @@
   in the PR rather than built. The tag's contrast matches the thread's existing time styling; the
   word, not the colour, carries the meaning. No code change from review.
 - Stopping at the `pr` gate: the human decides it.
+- `pr` gate approved by the human (relayed by the architect, 17:58 UTC). Porch's merge command is
+  refused by GitHub's review-required rule; the human's ruling is that I merge with `--admin`, a
+  merge commit, matched to the head porch names, once `codev check pr` reports CLEAR on it and the
+  head differs from the approved one only in porch's record and this thread.
