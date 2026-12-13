@@ -22,7 +22,7 @@ import { getTerminalManager, isStartupReconcileSettled, whenStartupReconcileSett
 import { normalizeWorkspacePath } from './tower-utils.js';
 import { decodeWorkspacePath } from '../lib/tower-client.js';
 import { addSubscriber, removeSubscriber } from './tower-messages.js';
-import { interruptWritten, isClaudeCodeTerminal } from './conversation/tower.js';
+import { interruptWritten, isClaudeCodeTerminal, type TerminalScope } from './conversation/tower.js';
 import { LineChannel, isLineFrame, type LineFrameType } from './conversation/input/line-channel.js';
 
 // ============================================================================
@@ -50,8 +50,17 @@ const CTRL_C = '\x03';
  * O(screen) snapshot, whose parser flush awaits. Input/close handlers are
  * registered BEFORE that await so the client can type during the flush and a
  * close can never race the registration.
+ *
+ * `scope` is the route the connection came by (Spec 2245): the machine's root route or a
+ * workspace's. It decides only which agent takes the conversation view's lines and keys; the raw
+ * input, sizes and replay are the same either way.
  */
-export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession, req: http.IncomingMessage): Promise<void> {
+export async function handleTerminalWebSocket(
+  ws: WebSocket,
+  session: PtySession,
+  req: http.IncomingMessage,
+  scope: TerminalScope = { kind: 'workspace' },
+): Promise<void> {
   // Support resume via header (server-to-server) or query param (browser WebSocket)
   const reqUrl = new URL(req.url || '/', `http://localhost`);
   const resumeSeq = req.headers['x-session-resume'] || reqUrl.searchParams.get('resume');
@@ -129,10 +138,12 @@ export async function handleTerminalWebSocket(ws: WebSocket, session: PtySession
   };
 
   // Lines and keys from the conversation view (Spec 2141): a separate kind of frame on this connection.
-  // Not keyboard input, so never the size holder's business (Spec 2202), and never typed raw.
+  // Not keyboard input, so never the size holder's business (Spec 2202), and never typed raw. Taken only
+  // for a Claude Code agent of the connection's own scope (Spec 2245): the Machine Manager by the root
+  // route, a workspace's agent by its workspace's route.
   const lines = new LineChannel({
     session,
-    isClaudeCode: () => isClaudeCodeTerminal(session.id),
+    isClaudeCode: () => isClaudeCodeTerminal(session.id, scope),
     interrupted: () => interruptWritten(session.id),
     send: (message) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(encodeControl(message));
@@ -386,8 +397,9 @@ export function setupUpgradeHandler(
         return;
       }
 
+      // Spec 2245: the root route is the machine's. Its line channel takes lines only for the Machine Manager.
       wss.handleUpgrade(req, socket, head, (ws) => {
-        handleTerminalWebSocket(ws, session, req).catch((err) => {
+        handleTerminalWebSocket(ws, session, req, { kind: 'machine' }).catch((err) => {
           logTerminal('ERROR', `terminal WS handler failed for ${terminalId}: ${String(err)}`);
           ws.close();
         });
@@ -464,7 +476,7 @@ export function setupUpgradeHandler(
       }
 
       wss.handleUpgrade(req, socket, head, (ws) => {
-        handleTerminalWebSocket(ws, session, req).catch((err) => {
+        handleTerminalWebSocket(ws, session, req, { kind: 'workspace' }).catch((err) => {
           logTerminal('ERROR', `terminal WS handler failed for ${terminalId}: ${String(err)}`);
           ws.close();
         });

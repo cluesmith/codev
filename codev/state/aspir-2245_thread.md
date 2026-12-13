@@ -67,3 +67,34 @@ works, before the PR; stop at the pr gate.
   (three), and `spec-2041-machine-manager-session.e2e` (five, on its scratch Tower).
 - The worktree had no `node_modules`; installed with `pnpm install --offline --frozen-lockfile`
   (local store only, nothing downloaded).
+
+## Phase 2: machine_conversation_server (2026-12-12)
+
+- `conversation/machine-agent.ts`: `MachineManagerAgentLookup` finds the live Machine Manager's terminal
+  and nothing else (a workspace agent's, a machine shell's, an exited Machine Manager's terminal are
+  not found). Kind `machine-manager`, id `machine-manager`, store key `MACHINE_SCOPE_KEY` twice. Harness
+  by the mailbox's profile resolver for the `machine-manager` agent, launch session from its record,
+  both remembered for `AGENT_MEMO_MS`.
+- `agents.ts`: `ConversationAgentKind` gains `machine-manager`; the workspace directory's own kinds
+  are now `WorkspaceAgentKind`, so its launch-session branch can never see the machine kind.
+  `ConversationAgent.kind` (types) gains it too.
+- `conversation/tower.ts`: machine streams (cap 16), entries, live cards and interrupt watch on the
+  machine-scope store, sharing only the record readers, counters, setting and Claude home.
+  `isClaudeCodeTerminal(id, scope)` branches on scope; `interruptWritten` routes by terminal (the live
+  Machine Manager's arms the machine watch). The machine live cards start and stop with Tower's.
+- `tower-routes.ts`: root `GET /api/conversation/:id/stream|entries` (400 `INVALID_TERMINAL_ID` for an
+  undecodable id). Workspace route untouched.
+- `tower-websocket.ts`: the root `/ws/terminal/:id` upgrade is machine scope, the workspace upgrade
+  workspace scope; a connection opened without one is workspace scope, as before.
+- Callers of the changed functions (grep across packages and apps): `tower-websocket.ts` and
+  `tower-routes.ts` (interrupts, unchanged signature), and the tests. No web code switches on the
+  agent kind.
+- Test changed in meaning, to name in the PR: `spec-2141-input.test.ts`'s `lineAndKey` now names the
+  route; the control-only line to the architect goes by the workspace route (where it still tests
+  content), and the codex and shell calls are refused on both routes.
+- `stopConversationView` also drops the machine lookup, so a test's remembered harness never leaks
+  into the next (found by the scope matrix failing on a codex case).
+- Verified: build passes; the unit files around the change (routes, websocket, conversation, agent
+  state, Spec 2041) 57 files, 1831 tests passed; the real-Tower conversation suite
+  (`playwright.conversation.config.ts`, scratch Towers on their own ports) 94 passed, 16 skipped
+  (evidence-only), the changed `spec-2141-input` call included. No stray processes after.

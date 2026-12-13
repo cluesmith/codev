@@ -47,6 +47,8 @@ import { forceHostPlatform } from '../../__tests__/helpers/host-platform.js';
 import { PeerSendHeldOnFaultError, type PeerSendRequest, type PeerSendResult, type Sender } from '../peer/sender.js';
 import { setSwitch } from '../peer/switch.js';
 import { setMachineManagerPresence } from '../servers/machine-manager-presence.js';
+import { stopConversationView } from '../servers/conversation/tower.js';
+import { conversationViewSetting } from '../servers/conversation/setting.js';
 import { OwnerInputRecorder } from '../servers/owner-time.js';
 import { DECISIONS_API, type MachineAgentsReport, type MachineDecisionsReport, type MachineManagerState } from '@cluesmith/codev-types';
 
@@ -258,11 +260,23 @@ vi.mock('../servers/analytics.js', () => ({
 }));
 
 // Spec 2141 R7.5: an ESC or ^C written to an agent arms the interrupt watch (`conversation/tower.ts`).
-const { mockInterruptWritten } = vi.hoisted(() => ({ mockInterruptWritten: vi.fn((_terminalId: string): void => undefined) }));
-vi.mock('../servers/conversation/tower.js', async (importActual) => ({
-  ...(await importActual<typeof import('../servers/conversation/tower.js')>()),
-  interruptWritten: mockInterruptWritten,
+// Spec 2245: the Machine Manager's conversation handlers are watched for dispatch, and run as they are.
+const { mockInterruptWritten, mockMachineConversationStream, mockMachineConversationPage } = vi.hoisted(() => ({
+  mockInterruptWritten: vi.fn((_terminalId: string): void => undefined),
+  mockMachineConversationStream: vi.fn(),
+  mockMachineConversationPage: vi.fn(),
 }));
+vi.mock('../servers/conversation/tower.js', async (importActual) => {
+  const actual = await importActual<typeof import('../servers/conversation/tower.js')>();
+  mockMachineConversationStream.mockImplementation(actual.handleMachineConversationStream);
+  mockMachineConversationPage.mockImplementation(actual.handleMachineConversationPage);
+  return {
+    ...actual,
+    interruptWritten: mockInterruptWritten,
+    handleMachineConversationStream: mockMachineConversationStream,
+    handleMachineConversationPage: mockMachineConversationPage,
+  };
+});
 
 // Spec 2045: the machine's agents read takes the builder list and the held forge facts from here.
 const { mockListWorkspaceBuilders, mockPeekForgeFacts } = vi.hoisted(() => ({
@@ -6291,6 +6305,94 @@ describe('tower-routes', () => {
         // The scheduled ^C arms the interrupt watch too (Spec 2141 R7.5).
         expect(mockInterruptWritten).toHaveBeenCalledTimes(1);
       });
+    });
+  });
+
+  describe('the Machine Manager\'s conversation at the root (Spec 2245)', () => {
+    /** The Machine Manager live on `term-mm`, as its module registers itself. */
+    function machineManagerLive(): void {
+      setMachineManagerPresence({
+        terminalId: () => 'term-mm',
+        state: () => ({ state: 'running', reason: null, harness: 'claude', terminalId: 'term-mm' }) as unknown as MachineManagerState,
+      });
+    }
+
+    afterEach(() => {
+      setMachineManagerPresence(null);
+      stopConversationView();
+      if (conversationViewSetting.get() !== 'off') conversationViewSetting.set('off');
+    });
+
+    it('dispatches stream and entries to the machine handlers, with the terminal id decoded', async () => {
+      const answered = async (_req: http.IncomingMessage, res: http.ServerResponse) => {
+        res.writeHead(204);
+        res.end();
+      };
+      mockMachineConversationStream.mockImplementationOnce(answered);
+      mockMachineConversationPage.mockImplementationOnce(answered);
+      const ctx = makeCtx();
+
+      const stream = makeRes();
+      await handleRequest(makeReq('GET', '/api/conversation/term%2Dmm/stream?after=c1'), stream.res, ctx);
+      expect(stream.statusCode()).toBe(204);
+      expect(mockMachineConversationStream).toHaveBeenCalledTimes(1);
+      const [, , log, terminalId, url] = mockMachineConversationStream.mock.calls[0];
+      expect([log, terminalId, (url as URL).searchParams.get('after')]).toEqual([ctx.log, 'term-mm', 'c1']);
+
+      const page = makeRes();
+      await handleRequest(makeReq('GET', '/api/conversation/term-mm/entries?before=c0'), page.res, ctx);
+      expect(page.statusCode()).toBe(204);
+      expect(mockMachineConversationPage.mock.calls[0][3]).toBe('term-mm');
+    });
+
+    it('answers 400 INVALID_TERMINAL_ID for an id that cannot be decoded, and runs no handler', async () => {
+      for (const route of ['stream', 'entries']) {
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('GET', `/api/conversation/%E0%A4%A/${route}`), res, makeCtx());
+        expect(statusCode()).toBe(400);
+        expect(JSON.parse(body())).toEqual({ error: 'INVALID_TERMINAL_ID' });
+      }
+      expect(mockMachineConversationStream).not.toHaveBeenCalled();
+      expect(mockMachineConversationPage).not.toHaveBeenCalled();
+    });
+
+    it('answers 405 to anything but GET', async () => {
+      const { res, statusCode } = makeRes();
+      await handleRequest(makeReq('POST', '/api/conversation/term-mm/stream'), res, makeCtx());
+      expect(statusCode()).toBe(405);
+    });
+
+    it('a workspace agent\'s terminal at the root is 404 while the Machine Manager is live', async () => {
+      machineManagerLive();
+      conversationViewSetting.set('on');
+      vi.mocked(getWorkspaceTerminals).mockReturnValue(new Map([['/test/workspace', {
+        architects: new Map([['main', 'term-arch']]), builders: new Map(), shells: new Map(), fileTabs: new Map(),
+      }]]));
+      mockGetSession.mockImplementation((id: string) => (id === 'term-arch' || id === 'term-mm' ? { id, command: 'claude', launchArgs: [], cwd: '/test/workspace' } : undefined));
+      for (const route of ['stream', 'entries?before=c0']) {
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('GET', `/api/conversation/term-arch/${route}`), res, makeCtx());
+        expect(statusCode(), route).toBe(404);
+        expect(JSON.parse(body())).toEqual({ error: 'NOT_FOUND' });
+      }
+    });
+
+    it('the Machine Manager\'s terminal under a workspace is 404', async () => {
+      machineManagerLive();
+      conversationViewSetting.set('on');
+      vi.mocked(getWorkspaceTerminals).mockReturnValue(new Map([['/test/workspace', {
+        architects: new Map([['main', 'term-arch']]), builders: new Map(), shells: new Map(), fileTabs: new Map(),
+      }]]));
+      mockGetSession.mockImplementation((id: string) => (id === 'term-arch' || id === 'term-mm' ? { id, command: 'claude', launchArgs: [], cwd: '/test/workspace' } : undefined));
+      const encoded = Buffer.from('/test/workspace').toString('base64url');
+      for (const route of ['stream', 'entries?before=c0']) {
+        const { res, statusCode, body } = makeRes();
+        await handleRequest(makeReq('GET', `/workspace/${encoded}/api/conversation/term-mm/${route}`), res, makeCtx());
+        expect(statusCode(), route).toBe(404);
+        expect(JSON.parse(body())).toEqual({ error: 'NOT_FOUND' });
+      }
+      expect(mockMachineConversationStream).not.toHaveBeenCalled();
+      expect(mockMachineConversationPage).not.toHaveBeenCalled();
     });
   });
 });

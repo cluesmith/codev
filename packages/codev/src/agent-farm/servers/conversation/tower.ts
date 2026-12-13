@@ -3,31 +3,58 @@
  * over Tower's terminals, the record readers under Claude Code's directory as Tower's environment
  * names it, and the streams. Made on first use, so a Tower whose setting stays off builds nothing
  * beyond the directory `/api/state` never asks while the setting is off.
+ *
+ * The Machine Manager's conversation (Spec 2245) is its own case: it belongs to no workspace, so it
+ * has its own lookup (`machine-agent.ts`), its own store (the machine-scope one), and its own streams,
+ * live cards and interrupt watch over them, served by the root route pair alone. The workspace pieces
+ * never find it, and the machine pieces find nothing else. Only the record readers, the counters, the
+ * setting and Claude Code's directory are shared: they are keyed by record path and hold no agent.
  */
 
 import { readFileSync } from 'node:fs';
 import type http from 'node:http';
 import type { PtySession } from '../../../terminal/pty-session.js';
-import { getArchitectByName } from '../../state.js';
+import { getArchitectByName, getMachineManagerRecord } from '../../state.js';
 import { normalizeWorkspacePath } from '../../utils/workspace-path.js';
 import { InterruptWatch } from '../agent-state/interrupt-watch.js';
-import { agentStateStore } from '../agent-state/store.js';
+import { MACHINE_SCOPE_KEY, machineManagerAgentState } from '../agent-state/machine-scope.js';
+import { agentStateStore, type AgentStateStore } from '../agent-state/store.js';
+import { machineManagerPresence } from '../machine-manager-presence.js';
 import { resolveProfileForSession } from '../mailbox-wiring.js';
 import { getTerminalManager, getWorkspaceTerminals, logTerminal } from '../tower-terminals.js';
-import { ConversationAgentDirectory } from './agents.js';
+import { ConversationAgentDirectory, type ConversationAgentInfo } from './agents.js';
 import { conversationCounters } from './counters.js';
 import { handleConversationEntries } from './entries-route.js';
 import { claudeHome } from './record-location.js';
 import { RecordReaderRegistry } from './record-reader.js';
 import { conversationViewSetting } from './setting.js';
 import { LiveCards, liveExtractionOn } from './live/tracker.js';
+import { MachineManagerAgentLookup } from './machine-agent.js';
 import { ConversationStreams, type ConversationDeps, type ConversationLog } from './stream.js';
+
+/**
+ * The most streams of the Machine Manager's conversation Tower holds open at once: a handful of pages
+ * on one agent. Apart from the workspace streams' cap, so the two together stay bounded.
+ */
+export const MACHINE_CONVERSATION_STREAM_CAP = 16;
+
+/**
+ * Which route a terminal connection came by (Spec 2245): a workspace's (`/workspace/…/ws/terminal/:id`),
+ * or the machine's root route (`/ws/terminal/:id`). It decides which agent may take the view's lines.
+ */
+export type TerminalScope = { kind: 'workspace' } | { kind: 'machine' };
 
 let directory: ConversationAgentDirectory<PtySession> | null = null;
 let deps: ConversationDeps | null = null;
 let streams: ConversationStreams | null = null;
 let live: LiveCards | null = null;
 let interrupts: InterruptWatch | null = null;
+
+let machineLookup: MachineManagerAgentLookup<PtySession> | null = null;
+let machineDeps: ConversationDeps | null = null;
+let machineStreams: ConversationStreams | null = null;
+let machineLive: LiveCards | null = null;
+let machineInterrupts: InterruptWatch | null = null;
 
 /** Tower's agent directory. */
 export function conversationAgents(): ConversationAgentDirectory<PtySession> {
@@ -43,23 +70,72 @@ export function conversationAgents(): ConversationAgentDirectory<PtySession> {
   return directory;
 }
 
-/**
- * The live cards (R6), started with Tower so a turn's mark is set while no page is open yet. They do
- * nothing while the setting is off. `CODEV_CONVERSATION_LIVE_EXTRACTION=off` in Tower's environment
- * forces every card to the fallback (SC1.12); it is read here, once.
- */
-export function startConversationLive(log: ConversationLog): LiveCards {
-  live ??= new LiveCards({
+/** Tower's Machine Manager lookup (Spec 2245): its live terminal, and nothing else. */
+export function machineConversationAgent(): MachineManagerAgentLookup<PtySession> {
+  machineLookup ??= new MachineManagerAgentLookup<PtySession>({
+    // Through the presence module: the Machine Manager's own module imports the mailbox wiring this
+    // module does, so importing it here would close a cycle (`machine-manager-presence.ts`).
+    liveTerminalId: () => machineManagerPresence()?.terminalId() ?? null,
+    sessionOf: terminalId => getTerminalManager().getSession(terminalId),
+    harnessOf: session => resolveProfileForSession(session, { kind: 'machine-manager', scope: null, name: null })?.app ?? null,
+    recordSessionId: () => getMachineManagerRecord()?.sessionId ?? null,
+  });
+  return machineLookup;
+}
+
+/** Whether `terminalId` is the live Machine Manager's terminal. */
+function isMachineManagerLive(terminalId: string): boolean {
+  return machineManagerPresence()?.terminalId() === terminalId;
+}
+
+/** Live cards over one store and the directory that finds its agents. */
+function liveCards(
+  store: AgentStateStore,
+  agents: { findByStateKey(workspacePath: string, agentId: string): ConversationAgentInfo | null },
+  log: ConversationLog,
+): LiveCards {
+  return new LiveCards({
     setting: conversationViewSetting,
-    store: agentStateStore,
-    agents: conversationAgents(),
+    store,
+    agents,
     screenOf: terminalId => getTerminalManager().getSession(terminalId)?.gateScreen ?? null,
     counters: conversationCounters,
     log,
     extraction: liveExtractionOn(process.env),
     interrupted: (terminalId, at) => interruptWritten(terminalId, at),
   });
+}
+
+/**
+ * The live cards (R6), started with Tower so a turn's mark is set while no page is open yet: the
+ * workspaces' cards, returned, and the Machine Manager's on the machine-scope store (Spec 2245). They
+ * do nothing while the setting is off. `CODEV_CONVERSATION_LIVE_EXTRACTION=off` in Tower's environment
+ * forces every card to the fallback (SC1.12); it is read here, once.
+ */
+export function startConversationLive(log: ConversationLog): LiveCards {
+  live ??= liveCards(agentStateStore, conversationAgents(), log);
+  startMachineConversationLive(log);
   return live;
+}
+
+function startMachineConversationLive(log: ConversationLog): LiveCards {
+  machineLive ??= liveCards(machineManagerAgentState().store, machineConversationAgent(), log);
+  return machineLive;
+}
+
+/** An interrupt watch over one store, for the terminals `agentOf` finds. */
+function watchOver(store: AgentStateStore, agentOf: (terminalId: string) => ConversationAgentInfo | null): InterruptWatch {
+  return new InterruptWatch({
+    store,
+    targetOf: terminalId => {
+      const agent = agentOf(terminalId);
+      if (agent === null || agent.harness !== 'claude') return null;
+      const session = getTerminalManager().getSession(terminalId);
+      if (session === undefined) return null;
+      return { workspacePath: agent.stateKey.workspacePath, agentId: agent.stateKey.agentId, session };
+    },
+    log: logTerminal,
+  });
 }
 
 /**
@@ -68,28 +144,25 @@ export function startConversationLive(log: ConversationLog): LiveCards {
  * dashboard, `afx status`).
  */
 function interruptWatch(): InterruptWatch {
-  interrupts ??= new InterruptWatch({
-    store: agentStateStore,
-    targetOf: terminalId => {
-      const agent = conversationAgents().agentOfTerminal(terminalId);
-      if (agent === null || agent.harness !== 'claude') return null;
-      const session = getTerminalManager().getSession(terminalId);
-      if (session === undefined) return null;
-      return { workspacePath: agent.stateKey.workspacePath, agentId: agent.stateKey.agentId, session };
-    },
-    log: logTerminal,
-  });
+  interrupts ??= watchOver(agentStateStore, terminalId => conversationAgents().agentOfTerminal(terminalId));
   return interrupts;
+}
+
+/** The Machine Manager's interrupt watch (Spec 2245), on the machine-scope store, made on first use. */
+function machineInterruptWatch(): InterruptWatch {
+  machineInterrupts ??= watchOver(machineManagerAgentState().store, terminalId => machineConversationAgent().agentOfTerminal(terminalId));
+  return machineInterrupts;
 }
 
 /**
  * An Esc or Ctrl+C reached `terminalId` (through Tower, after the write; `at` now by default), or the
  * record of its agent shows an interrupt at `at`: the interrupt watch looks for the turn's end on the
- * screen. Nothing happens for a terminal that is not Claude Code's or an agent in no turn.
+ * screen. The live Machine Manager's terminal arms the machine watch, any other the workspaces' (Spec
+ * 2245). Nothing happens for a terminal that is not Claude Code's or an agent in no turn.
  * Never throws.
  */
 export function interruptWritten(terminalId: string, at?: number): void {
-  interruptWatch().arm(terminalId, at);
+  (isMachineManagerLive(terminalId) ? machineInterruptWatch() : interruptWatch()).arm(terminalId, at);
 }
 
 function towerDeps(log: ConversationLog): ConversationDeps {
@@ -135,6 +208,55 @@ export function handleConversationPage(
 }
 
 /**
+ * The Machine Manager's conversation pieces (Spec 2245): its lookup and the machine-scope store, with
+ * the workspaces' record readers, counters, setting and Claude Code directory.
+ */
+function machineConversationDeps(log: ConversationLog): ConversationDeps {
+  if (machineDeps === null) {
+    const shared = towerDeps(log);
+    machineDeps = {
+      setting: shared.setting,
+      agents: machineConversationAgent(),
+      store: machineManagerAgentState().store,
+      registry: shared.registry,
+      claudeHome: shared.claudeHome,
+      counters: shared.counters,
+      log,
+      streamCap: MACHINE_CONVERSATION_STREAM_CAP,
+      live: startMachineConversationLive(log),
+    };
+  }
+  return machineDeps;
+}
+
+/**
+ * `GET /api/conversation/{terminalId}/stream` at the root: the live Machine Manager's conversation, and
+ * nothing else (Spec 2245). Any other terminal is 404, as one of another workspace is under a workspace.
+ */
+export function handleMachineConversationStream(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  log: ConversationLog,
+  terminalId: string,
+  url: URL,
+): Promise<void> {
+  machineStreams ??= new ConversationStreams(machineConversationDeps(log));
+  // The scope argument names no workspace: the machine lookup does not read it.
+  return machineStreams.handle(req, res, MACHINE_SCOPE_KEY, terminalId, url);
+}
+
+/** `GET /api/conversation/{terminalId}/entries` at the root: the live Machine Manager's, and nothing else. */
+export function handleMachineConversationPage(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  log: ConversationLog,
+  terminalId: string,
+  url: URL,
+): Promise<void> {
+  return handleConversationEntries(req, res, machineConversationDeps(log), MACHINE_SCOPE_KEY, terminalId, url);
+}
+
+/**
  * The harness of the agent behind each terminal, for `/api/state` (R2.1, R2.4), whether the setting
  * is on or off (the architect's ruling of 2026-12-09, 12:21 UTC, over plan point 3): the page offers
  * the view, and with the setting off "Turn on", only on Claude Code tabs. Null for a terminal whose
@@ -145,22 +267,40 @@ export function harnessOfTerminal(workspacePath: string, terminalId: string, log
 }
 
 /**
- * Whether Tower identifies the agent behind a terminal as Claude Code: the only terminals that take a
- * line or a key from the view (Spec 2141, detail 6). False for a shell and for a terminal no workspace
- * registers; throws when the identification itself fails.
+ * Whether Tower identifies the agent behind a terminal as Claude Code, for a connection that came by
+ * `scope`'s route: the only terminals that take a line or a key from the view (Spec 2141, detail 6).
+ * A connection's scope is its route (Spec 2245): by the machine's root route only the live Machine
+ * Manager may, by a workspace's route only a workspace's agent may, so neither route's page reaches the
+ * other's agent. False for a shell and for a terminal of the other scope; throws when the
+ * identification itself fails.
  */
-export function isClaudeCodeTerminal(terminalId: string): boolean {
-  return conversationAgents().agentOfTerminal(terminalId)?.harness === 'claude';
+export function isClaudeCodeTerminal(terminalId: string, scope: TerminalScope = { kind: 'workspace' }): boolean {
+  const agent = scope.kind === 'machine'
+    ? machineConversationAgent().agentOfTerminal(terminalId)
+    : conversationAgents().agentOfTerminal(terminalId);
+  return agent?.harness === 'claude';
 }
 
-/** End every stream, stop the live cards, the interrupt watch and every reader (Tower shutting down). */
+/**
+ * End every stream, stop the live cards, the interrupt watches and every reader, the Machine Manager's
+ * too (Tower shutting down).
+ */
 export function stopConversationView(): void {
   streams?.stop();
+  machineStreams?.stop();
   live?.stop();
+  machineLive?.stop();
   interrupts?.stop();
+  machineInterrupts?.stop();
   deps?.registry.stopAll();
   streams = null;
+  machineStreams = null;
   live = null;
+  machineLive = null;
   interrupts = null;
+  machineInterrupts = null;
   deps = null;
+  machineDeps = null;
+  // What it remembered of the Machine Manager's harness and launch session goes with it.
+  machineLookup = null;
 }
