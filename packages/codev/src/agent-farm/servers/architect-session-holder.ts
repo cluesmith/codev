@@ -58,9 +58,19 @@ export function sessionIdNeedles(sessionId: string): string[] {
   ]);
 }
 
-/** True when a process's argv references `sessionId` as a session-flag argument. */
+/** Claude Code's `--fork-session`, as a flag of its own in any of the argv forms above. */
+const FORK_SESSION_FLAG = /(?:^|[\s"',])--fork-session(?=$|[\s"',=])/;
+
+/**
+ * True when a process's argv references `sessionId` as a session-flag argument.
+ *
+ * Issue #2252: with `--fork-session`, the id after `--resume` is only the source of a fork. That
+ * process writes a new conversation (Claude Code's documented flag), so it does not hold the
+ * source; only `--session-id <id>` names what it holds there.
+ */
 export function cmdlineHoldsSession(cmdline: string, sessionId: string): boolean {
-  const needles = sessionIdNeedles(sessionId);
+  const forks = FORK_SESSION_FLAG.test(cmdline);
+  const needles = sessionIdNeedles(sessionId).filter((needle) => !forks || needle.includes('--session-id'));
   return needles.some((needle) => cmdline.includes(needle));
 }
 
@@ -166,6 +176,8 @@ export interface SessionHolderClassification {
   reclaimable: number[];
   /** True when some holder is NOT positively ours — must not be touched. */
   foreign: boolean;
+  /** PIDs of those foreign holders, to name them (Issue #2252). */
+  foreignPids: number[];
 }
 
 /**
@@ -174,7 +186,7 @@ export interface SessionHolderClassification {
  * (identity-matched); any other holder (a bare `claude`, a shellper for a
  * different identity, an unparseable match) is foreign.
  *
- * On `ps` failure returns `{reclaimable: [], foreign: false}` — no positive
+ * On `ps` failure returns `{reclaimable: [], foreign: false, foreignPids: []}` — no positive
  * evidence, so the caller resumes as it would have before this guard existed.
  */
 export function classifyArchitectSessionHolder(opts: {
@@ -190,11 +202,11 @@ export function classifyArchitectSessionHolder(opts: {
   try {
     entries = list();
   } catch {
-    return { reclaimable: [], foreign: false };
+    return { reclaimable: [], foreign: false, foreignPids: [] };
   }
 
   const reclaimable: number[] = [];
-  let foreign = false;
+  const foreignPids: number[] = [];
   for (const entry of entries) {
     const { pid } = entry;
     if (opts.selfPid !== undefined && pid === opts.selfPid) continue;
@@ -203,10 +215,10 @@ export function classifyArchitectSessionHolder(opts: {
     if (isOwnShellper(entry, opts.identity)) {
       reclaimable.push(pid);
     } else {
-      foreign = true;
+      foreignPids.push(pid);
     }
   }
-  return { reclaimable, foreign };
+  return { reclaimable, foreign: foreignPids.length > 0, foreignPids };
 }
 
 /**

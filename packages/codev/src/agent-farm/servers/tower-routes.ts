@@ -396,9 +396,9 @@ const ROUTES: Record<string, RouteEntry> = {
   // Spec 2041: the Machine Manager's state and controls. Not tunnel-blocked on purpose: the
   // landing page's Start, Stop and Restart work through Codev Cloud's proxy, as launch does.
   'GET /api/machine-manager': (_req, res) => handleMachineManagerState(res),
-  'POST /api/machine-manager/start':   (_req, res) => handleMachineManagerAction(res, 'start'),
-  'POST /api/machine-manager/stop':    (_req, res) => handleMachineManagerAction(res, 'stop'),
-  'POST /api/machine-manager/restart': (_req, res) => handleMachineManagerAction(res, 'restart'),
+  'POST /api/machine-manager/start':   (_req, res, url) => handleMachineManagerAction(res, 'start', url),
+  'POST /api/machine-manager/stop':    (_req, res, url) => handleMachineManagerAction(res, 'stop', url),
+  'POST /api/machine-manager/restart': (_req, res, url) => handleMachineManagerAction(res, 'restart', url),
   // Spec 2041: how the machine stands (machine status), behind the key like every non-public route.
   'GET /api/machine':        (_req, res, _url, ctx) => handleMachineStatus(res, ctx),
   // Spec 2045: every running workspace's open decisions, for the landing page's Machine view. Machine
@@ -2173,8 +2173,15 @@ function handleMachineManagerState(res: http.ServerResponse): void {
  * idempotent in `machine-manager.ts`; the answer is a `MachineManagerActionResponse`, 200 even when a
  * start failed, whose state then says `failed` and why.
  */
-async function handleMachineManagerAction(res: http.ServerResponse, action: MachineManagerAction): Promise<void> {
-  const result = await machineManagerAction(action);
+async function handleMachineManagerAction(res: http.ServerResponse, action: MachineManagerAction, url: URL): Promise<void> {
+  // Issue #2252: `?conversation=new` starts it in a new conversation instead of the recorded one.
+  const conversation = url.searchParams.get('conversation');
+  if (conversation !== null && (conversation !== 'new' || action === 'stop')) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: action === 'stop' ? 'a stop takes no conversation' : `unknown conversation "${conversation}"; the only one is "new"` }));
+    return;
+  }
+  const result = await machineManagerAction(action, { newConversation: conversation === 'new' });
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(result));
 }

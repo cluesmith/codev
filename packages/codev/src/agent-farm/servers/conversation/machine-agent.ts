@@ -31,6 +31,8 @@ export interface MachineAgentDeps<S extends SessionIdentity> {
   harnessOf(session: S): string | null;
   /** The session id on the Machine Manager's record, or null. Throws when the record cannot be read. */
   recordSessionId(): string | null;
+  /** Issue #2252: whether Tower cannot tell which conversation the Machine Manager is in. */
+  conversationUndetermined?(): boolean;
   now?: () => number;
 }
 
@@ -85,6 +87,7 @@ export class MachineManagerAgentLookup<S extends SessionIdentity = SessionIdenti
         if (remembered.launchSessionId === undefined) remembered.launchSessionId = this.deps.recordSessionId();
         return remembered.launchSessionId;
       },
+      sessionUndetermined: () => this.deps.conversationUndetermined?.() ?? false,
     };
   }
 

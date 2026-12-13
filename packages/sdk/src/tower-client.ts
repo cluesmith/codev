@@ -1135,11 +1135,13 @@ export class TowerClient {
    * current state. A start that fails still answers, with `state: 'failed'` and its reason, so
    * the caller reads the state to judge the outcome.
    */
-  async machineManagerAction(action: MachineManagerAction): Promise<
+  async machineManagerAction(action: MachineManagerAction, choice: { newConversation?: boolean } = {}): Promise<
     { ok: true; result: MachineManagerActionResponse } | MachineManagerFailure
   > {
+    // Issue #2252: a start or restart in a new conversation instead of the recorded one.
+    const query = choice.newConversation && action !== 'stop' ? '?conversation=new' : '';
     const result = await this.request<MachineManagerActionResponse>(
-      `/api/machine-manager/${action}`,
+      `/api/machine-manager/${action}${query}`,
       { method: 'POST' },
       MACHINE_MANAGER_ACTION_TIMEOUT_MS,
     );

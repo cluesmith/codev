@@ -98,6 +98,8 @@ export interface FeedSnapshot {
   sessionId: string | null;
   /** Whether the session's record has been found (R3.9); null before the first `session` event. */
   recordFound: boolean | null;
+  /** Issue #2252: with no record found, whether Tower cannot tell which session the agent is in. */
+  sessionUndetermined: boolean;
   /** The session that replaced an earlier one while this page held the feed (R3.2's divider). */
   newSession: string | null;
   entries: readonly ConversationEntry[];
@@ -154,6 +156,7 @@ const INITIAL: FeedSnapshot = {
   version: null,
   sessionId: null,
   recordFound: null,
+  sessionUndetermined: false,
   newSession: null,
   entries: [],
   entriesRevision: 0,
@@ -316,7 +319,11 @@ export class ConversationFeed {
   onMisfit: (() => void) | null = null;
 
   private session(event: ConversationSessionEvent): void {
-    const change: Partial<FeedSnapshot> = { sessionId: event.sessionId, recordFound: event.recordFound };
+    const change: Partial<FeedSnapshot> = {
+      sessionId: event.sessionId,
+      recordFound: event.recordFound,
+      sessionUndetermined: event.undetermined === true,
+    };
     if (event.sessionId !== this.state.sessionId && this.state.sessionId !== null) {
       // The session ended or another began: the previous session's items go (R3.2), and its cards,
       // frozen ones included (R6.9).
