@@ -208,6 +208,24 @@ describe('reapShellpers (Issue #1224)', () => {
     // It kept polling after SIGKILL rather than returning immediately.
     expect(waits.length).toBeGreaterThan(3);
   });
+
+  it('Issue #2252: rejects when a target is still alive after SIGKILL and its grace, naming it', async () => {
+    const kill = vi.fn();
+    const waits: number[] = [];
+    await expect(reapShellpers([10, 20], {
+      kill,
+      // 10 dies on SIGTERM; 20 outlives SIGKILL too.
+      isAlive: (pid) => pid === 20 || !kill.mock.calls.some(([p]) => p === 10),
+      wait: async (ms) => { waits.push(ms); },
+      graceMs: 300,
+      killGraceMs: 400,
+      pollMs: 100,
+    })).rejects.toThrow(/^shellper teardown incomplete: pid 20: still running after SIGKILL$/);
+    expect(kill).toHaveBeenCalledWith(20, 'SIGKILL');
+    expect(kill).not.toHaveBeenCalledWith(10, 'SIGKILL');
+    // It waited out both graces before saying so.
+    expect(waits.length).toBe(7);
+  });
 });
 
 describe('reapShellpers with an asynchronous teardown (Spec 1658)', () => {
@@ -250,6 +268,20 @@ describe('reconcileArchitectSessionHolder when the reap fails (Spec 1658)', () =
     const r = await reconcileArchitectSessionHolder({ sessionId: SID, identity: { workspacePath: WS, architectName: 'main' }, list, reap, log });
     expect(r).toEqual({ foreignHolder: true, reclaimedPids: [] });
     expect(log).toHaveBeenCalledWith('WARN', expect.stringContaining('could not be reclaimed'));
+  });
+
+  it('Issue #2252: an own shellper still alive after SIGKILL is not reclaimed, so the architect mints fresh rather than resume beside it', async () => {
+    const list = (): ProcessEntry[] => [
+      { pid: 61274, ...posixProcess(shellperCmdline({ sessionId: SID, architectName: 'main', cwd: WS })) },
+    ];
+    const kill = vi.fn();
+    // The shared reap itself, its signals stubbed: the target outlives SIGTERM and SIGKILL alike.
+    const reap = (pids: number[]) => reapShellpers(pids, { kill, isAlive: () => true, wait: async () => {}, graceMs: 200, killGraceMs: 200, pollMs: 100 });
+    const log = vi.fn();
+    const r = await reconcileArchitectSessionHolder({ sessionId: SID, identity: { workspacePath: WS, architectName: 'main' }, list, reap, log });
+    expect(kill).toHaveBeenCalledWith(61274, 'SIGKILL');
+    expect(r).toEqual({ foreignHolder: true, reclaimedPids: [] });
+    expect(log).toHaveBeenCalledWith('WARN', expect.stringMatching(/could not be reclaimed \(shellper teardown incomplete: pid 61274: still running after SIGKILL\); minting a fresh session/));
   });
 });
 

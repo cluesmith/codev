@@ -35,6 +35,9 @@ const holder = vi.hoisted(() => ({
   extraEntries: [] as { pid: number; cmdline: string; program: string }[],
   /** The options of each read of the process table. */
   censusReads: [] as unknown[],
+  /** The shared reap meets a target that outlives SIGKILL (its signals stubbed: nothing is signalled). */
+  reapSurvives: false,
+  reapKills: [] as [number, string][],
 }));
 
 vi.mock('../db/index.js', async (importOriginal) => {
@@ -59,6 +62,18 @@ vi.mock('../servers/architect-session-holder.js', async (importOriginal) => {
       }
       return actual.listProcessEntries(...args).then((entries) => [...entries, ...holder.extraEntries]);
     },
+    reconcileArchitectSessionHolder: (opts: Parameters<typeof actual.reconcileArchitectSessionHolder>[0]) => actual.reconcileArchitectSessionHolder(
+      holder.reapSurvives
+        ? {
+          ...opts,
+          reap: (pids: number[]) => actual.reapShellpers(pids, {
+            kill: (pid, signal) => { holder.reapKills.push([pid, signal]); },
+            isAlive: () => true,
+            wait: async () => {},
+          }),
+        }
+        : opts,
+    ),
   };
 });
 
@@ -185,6 +200,8 @@ beforeEach(() => {
   holder.censusFailures = 0;
   holder.extraEntries = [];
   holder.censusReads = [];
+  holder.reapSurvives = false;
+  holder.reapKills = [];
   holderWait = { boundMs: 20_000, pollMs: 100 };
   savedEnv = {
     HOME: process.env.HOME,
@@ -360,6 +377,16 @@ describe('Issue #2252 — a reconnect keeps or regains the conversation the Mach
     expect([STALE, LIVE]).not.toContain(minted);
     expect(getMachineManagerRecord()).toEqual({ sessionId: minted, harness: 'claude' });
   });
+
+  it('a harness with no conversations to resume: the reconnect clears an id an earlier harness recorded, as it always has', async () => {
+    fs.mkdirSync(path.join(process.env.HOME!, '.codev'), { recursive: true });
+    fs.writeFileSync(path.join(process.env.HOME!, '.codev', 'config.json'), JSON.stringify({ shell: { machineManagerHarness: 'codex' } }));
+    setMachineManagerRecord({ sessionId: STALE, harness: 'claude' });
+
+    await adoptMachineManagerSessions([row(started())]);
+
+    expect(getMachineManagerRecord()).toEqual({ sessionId: null, harness: 'codex' });
+  });
 });
 
 describe('Issue #2252 — the record follows the conversation a report names', () => {
@@ -462,6 +489,29 @@ describe('Issue #2252 — a start never mints over a conversation another proces
     expect(result.machineManager.reason).toBe(
       'an earlier Machine Manager is still running in pid 999991 (node) and could not be stopped, so another was not started.\nEnd that process, then start it again',
     );
+    expect(shellper.createSession).not.toHaveBeenCalled();
+    expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
+  });
+
+  // POSIX `ps` lines, as above.
+  it.skipIf(process.platform === 'win32')('an earlier Machine Manager of ours still alive after SIGKILL is not taken as stopped: a start refuses, resuming or in a new conversation', async () => {
+    // Only our own superseded shellper holds the conversation, and it outlives the shared reap.
+    const config = { command: 'claude', args: ['--resume', LIVE], cwd: mmHome, env: { CODEV_MACHINE_MANAGER: '1', PATH: '/usr/bin' }, socketPath: '/var/run/codev/s.sock' };
+    holder.extraEntries = [
+      { pid: 999_991, ...posixProcess(`/usr/bin/node /opt/codev/dist/terminal/shellper-main.js ${JSON.stringify(config)}`) },
+    ];
+    holder.reapSurvives = true;
+    const words =
+      'an earlier Machine Manager is still running in pid 999991 (node) and could not be stopped, so another was not started.\nEnd that process, then start it again';
+
+    await startMachineManager();
+    expect(getMachineManagerStatus().state).toBe('failed');
+    expect(getMachineManagerStatus().reason).toBe(words);
+    expect(holder.reapKills).toContainEqual([999_991, 'SIGKILL']);
+
+    const fresh = await machineManagerAction('start', { newConversation: true });
+    expect(fresh.machineManager.state).toBe('failed');
+    expect(fresh.machineManager.reason).toBe(words);
     expect(shellper.createSession).not.toHaveBeenCalled();
     expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
   });
