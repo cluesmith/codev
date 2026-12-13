@@ -77,8 +77,10 @@ function HeldCards({ held, domId, onDiscard, send, scope }: Omit<HeldDraftsProps
             </div>
             {draft.question && <div className="decisions-held-question">{draft.question}</div>}
             <div className="decisions-notice" role="note">
-              {HELD_REASON_TEXT[draft.reason](draft.id, what)}
-              {sendable && <> {draft.id} takes questions again, so you can send it.</>}
+              {/* #2244: Send is judged by the item as it reads now, so the notice is too: the reason it was held no longer holds. */}
+              {sendable
+                ? <>This question was not sent. {draft.id} takes questions again, so you can send it.</>
+                : HELD_REASON_TEXT[draft.reason](draft.id, what)}
             </div>
             <pre className="decisions-ruling-text decisions-held-text">{draft.text}</pre>
             {draft.refusal && <div className="decisions-error" role="alert">{draft.refusal}</div>}
