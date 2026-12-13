@@ -151,3 +151,35 @@ packages, because the spawn tests need the package's bundled skills (`pnpm build
   still in flight when the test ended. An `afterEach` now calls `unrouteAll({ behavior:
   'ignoreErrors' })` to drop it. The whole file passes: 33 tests, 4 skipped (the screenshot-only
   tests). This is its own commit.
+
+## Review round 1 (2026-12-13)
+
+- **Codex: REQUEST_CHANGES, three points, checked against the code.**
+  1. Holds: under `CODEV_SKIP_RESUME`, a reconnect kept an unowned recorded id. It now mints, as
+     the comment says. The reconnect also no longer looks for the running conversation under that
+     flag, because a record it wrote would be overwritten by the minted one.
+  2. Does not hold. A start passes no `keepUnownedId`, so a recorded id with no transcript gets a
+     freshly minted id, never `--session-id <recorded>`. The cited test now asserts the minted id,
+     so this is pinned.
+  3. Holds. The adoption wrote the record before `reconnectSession` had confirmed the shellper and
+     its identity. It is now split:
+     - `findRunningConversation` reads only;
+     - the restart options take the found id as `runningSessionId`;
+     - the record is written once the shellper has answered.
+     New test: a dead row and an identity-refused row both leave the record untouched.
+  Both new tests fail against the previous code.
+- **Claude: APPROVE.** Its notes:
+  - the skip-resume comment, which is point 1 above;
+  - a Restart while the conversation is undetermined starts a new one. This is unavoidable when
+    it is not known which of several it was in; it is named under known limits.
+  - the Windows run, which I am watching.
+- **The architect (their Codex integration review), two changes:**
+  - **The fork rule is removed.** It was tested on the flattened command line, so the text
+    `--fork-session` inside another argument would have hidden a real holder, in the check
+    architects share. Argument boundaries cannot be recovered from a flattened POSIX command line.
+    A fork's source counts as a holder again, as at the branch point; the refusal plus
+    `--new-conversation` is the way on. The only remaining change to the shared check is
+    `foreignPids`, which names the holders.
+  - **A holder is shown and logged as `pid N (program)` only**, never an argument, because
+    arguments can carry a token or prompt text. A test with a token-like argument pins this. The
+    screenshots were retaken.
