@@ -11,7 +11,24 @@ gates:
     status: pending
 iteration: 1
 build_complete: true
-history: []
+history:
+  - iteration: 1
+    build_output: ''
+    reviews:
+      - model: codex
+        verdict: REQUEST_CHANGES
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2245/codev/projects/2245-machine-manager-pane-offer-the/2245-plan-iter1-codex.txt
+      - model: claude
+        verdict: COMMENT
+        file: >-
+          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2245/codev/projects/2245-machine-manager-pane-offer-the/2245-plan-iter1-claude.txt
 opt_in_reviews: true
 started_at: '2026-12-12T23:51:07.064Z'
-updated_at: '2026-12-13T00:11:06.926Z'
+updated_at: '2026-12-13T00:20:44.618Z'
+force_advanced:
+  phase: plan
+  iteration: 1
+  max_iterations: 1
+  rebuttal_file: 2245-plan-iter1-rebuttals.md
+  at: '2026-12-13T00:20:44.527Z'
