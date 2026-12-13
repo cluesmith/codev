@@ -132,3 +132,23 @@ Not done: `interactive-widget` (Chrome only, and it would resize the grid).
   then re-applied): landscape fails (box to 268, visible to 190).
 
 Screenshots, phone width with the simulated keyboard, before and after: `codev/reviews/bugfix-2253/`.
+
+## PR #2255 and review (2026-12-13)
+
+- CMAP round 1: codex REQUEST_CHANGES, only because the final-head browser run was not yet linked; no
+  code issues. claude APPROVE, with non-blocking notes:
+  - the terminal could still be resized if the keyboard were taller than the terminal's whole area: the
+    window can't go below zero. No phone size tried comes close; stated as a known limit in the PR;
+  - the landing page's inset depends on the pane script loading; noted, not duplicated inline;
+  - the size container's other effects: the CSS comment now says them (`d70917d6e`);
+  - the 35% cap also applies to short desktop panes: intended.
+- `dashboard-e2e`, dispatched: green on `4a19e5fea` (run 49171515706) and on `d70917d6e` (run
+  49172211311). The conversation scenarios ran in Chromium, Firefox and WebKit (272 passed); the keyboard
+  suite in the Decisions step (60 passed, 1 skipped, not mine).
+- Flaky, pre-existing, left running and named in the PR: `spec-823-builder-attribution.test.ts:193`
+  (flaky on main too) and `spec-2045-machine-view.test.ts:1545` (new with #2250). Both are a
+  `route.fetch()` in flight as the page closes, after their checks passed. Not touched: bugfix-2252 is
+  in a Machine Manager browser test file.
+- A slip on my side: the first `pr-create` read the body from a wrong path and opened the PR with an empty
+  body; set right away with `gh pr edit --body-file`.
+- CMAP round 2 (after the run was linked): codex APPROVE, no issues.
