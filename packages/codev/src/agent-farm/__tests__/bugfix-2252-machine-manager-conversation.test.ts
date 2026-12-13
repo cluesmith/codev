@@ -33,6 +33,8 @@ const holder = vi.hoisted(() => ({
   censusFailures: 0,
   /** Lines the process table reads besides the real ones (fixtures: no process behind them is touched). */
   extraEntries: [] as { pid: number; cmdline: string; program: string }[],
+  /** The options of each read of the process table. */
+  censusReads: [] as unknown[],
 }));
 
 vi.mock('../db/index.js', async (importOriginal) => {
@@ -50,6 +52,7 @@ vi.mock('../servers/architect-session-holder.js', async (importOriginal) => {
   return {
     ...actual,
     listProcessEntries: (...args: Parameters<typeof actual.listProcessEntries>) => {
+      holder.censusReads.push(args[0]);
       if (holder.censusFailures > 0) {
         holder.censusFailures -= 1;
         return Promise.reject(new Error('the census timed out'));
@@ -181,6 +184,7 @@ beforeEach(() => {
   holders = [];
   holder.censusFailures = 0;
   holder.extraEntries = [];
+  holder.censusReads = [];
   holderWait = { boundMs: 20_000, pollMs: 100 };
   savedEnv = {
     HOME: process.env.HOME,
@@ -404,6 +408,9 @@ describe('Issue #2252 — a start never mints over a conversation another proces
     expect(launchArgs(2).slice(0, 2)).toEqual(['--resume', LIVE]);
     expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
     expect(logged()).toMatch(new RegExp(`is held by pid ${stopped.pid}(?: \\(node\\))?; waiting up to 20 s`));
+    // Each read of the table is fresh: Windows' census would otherwise serve one from before the stop.
+    expect(holder.censusReads.length).toBeGreaterThan(0);
+    expect(holder.censusReads.every((read) => (read as { fresh?: boolean } | undefined)?.fresh === true)).toBe(true);
   });
 
   it('a process table that cannot be read at first: the start tries again within the bound, and resumes once it reads', async () => {
@@ -453,7 +460,7 @@ describe('Issue #2252 — a start never mints over a conversation another proces
 
     expect(result.machineManager.state).toBe('failed');
     expect(result.machineManager.reason).toBe(
-      'an earlier Machine Manager is still running in pid 999991 (node) and could not be stopped, so another was not started. End that process, then start it again',
+      'an earlier Machine Manager is still running in pid 999991 (node) and could not be stopped, so another was not started.\nEnd that process, then start it again',
     );
     expect(shellper.createSession).not.toHaveBeenCalled();
     expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
@@ -467,8 +474,8 @@ describe('Issue #2252 — a start never mints over a conversation another proces
 
     const status = getMachineManagerStatus();
     expect(status.state).toBe('failed');
-    // It names the holder (pid and command), says the conversation was kept, and the ways on.
-    expect(status.reason).toMatch(new RegExp(`^its conversation is open in pid ${other.pid}(?: \\(node\\))?, so it was kept and not started\\. End that process, or run \`afx manager start --new-conversation\`$`));
+    // It names the holder (its pid, and its program where the kernel names it), says the conversation was kept, and the ways on.
+    expect(status.reason).toMatch(new RegExp(`^its conversation is open in pid ${other.pid}(?: \\(node\\))?, so it was kept and not started\\.\\nEnd that process, or run \`afx manager start --new-conversation\`$`));
     expect(shellper.createSession).not.toHaveBeenCalled();
     expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
     expect(other.exitCode).toBeNull();
@@ -542,6 +549,6 @@ describe('Issue #2252 — the words for a held conversation', () => {
 
   it('several holders are each named, and the way on is the same', () => {
     expect(conversationHeldWords([{ pid: 1, program: 'claude' }, { pid: 2, program: 'claude' }]))
-      .toBe('its conversation is open in pid 1 (claude) and pid 2 (claude), so it was kept and not started. End those processes, or run `afx manager start --new-conversation`');
+      .toBe('its conversation is open in pid 1 (claude) and pid 2 (claude), so it was kept and not started.\nEnd those processes, or run `afx manager start --new-conversation`');
   });
 });

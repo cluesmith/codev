@@ -62,7 +62,7 @@ describe('afx manager --new-conversation (Issue #2252)', () => {
   });
 
   it('a start refused for a held conversation fails with the reason, which names the way on', async () => {
-    const reason = 'its conversation is open in pid 4242 (claude), so it was kept and not started. End that process, or run `afx manager start --new-conversation`';
+    const reason = 'its conversation is open in pid 4242 (claude), so it was kept and not started.\nEnd that process, or run `afx manager start --new-conversation`';
     tower.machineManagerAction.mockResolvedValue({ ok: true, result: { action: 'start', changed: false, machineManager: state('failed', reason) } });
 
     await expect(managerControl('start')).rejects.toThrow(`Machine Manager did not start: failed (claude): ${reason}`);

@@ -105,7 +105,7 @@ describe.skipIf(process.platform === 'win32')('Issue #2252 — the Machine Manag
     const restart = await tower.post<MachineManagerActionResponse>('/api/machine-manager/restart');
 
     expect(restart.machineManager.state).toBe('failed');
-    expect(restart.machineManager.reason).toMatch(new RegExp(`^its conversation is open in pid ${other.pid}(?: \\(node\\))?, so it was kept and not started\\. End that process, or run \`afx manager start --new-conversation\`$`));
+    expect(restart.machineManager.reason).toMatch(new RegExp(`^its conversation is open in pid ${other.pid}(?: \\(node\\))?, so it was kept and not started\\.\\nEnd that process, or run \`afx manager start --new-conversation\`$`));
     expect(tower.identity()?.session_id).toBe(live);
     expect(alive(other.pid!)).toBe(true);
     expect(tower.runs()).toHaveLength(before);

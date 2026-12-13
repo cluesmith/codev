@@ -158,7 +158,7 @@ test.describe('Issue #2252 — a held conversation: the header names the holder 
       expect(await machineManagerAction(page, 'restart')).toBe(200);
       // The program's name where the kernel's was read (macOS); elsewhere the pid alone.
       const failed = new RegExp(`^Failed \\(claude\\): its conversation is open in pid ${holder.pid}(?: \\(node\\))?, ` +
-        `so it was kept and not started\\. ${WAY_ON.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+        `so it was kept and not started\\.\\s+${WAY_ON.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
       await expect(paneStatus(page)).toHaveText(failed, { timeout: 30_000 });
       await shotOf(page, page.locator('#machine-manager-column'), 'held-conversation-desktop', 240);
 
