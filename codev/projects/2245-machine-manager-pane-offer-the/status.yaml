@@ -1,7 +1,7 @@
 id: '2245'
 title: machine-manager-pane-offer-the
 protocol: aspir
-phase: verify
+phase: verified
 plan_phases:
   - id: machine_lifecycle_reporting
     title: The Machine Manager reports its lifecycle into a machine-scope store
@@ -30,7 +30,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-12T23:51:07.064Z'
-updated_at: '2026-12-13T07:36:40.631Z'
+updated_at: '2026-12-13T07:39:09.328Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -59,3 +59,5 @@ pr_history:
     branch: builder/aspir-2245
     created_at: '2026-12-13T02:41:46.230Z'
 pr_ready_for_human: false
+context:
+  verify_skip_reason: not requested
