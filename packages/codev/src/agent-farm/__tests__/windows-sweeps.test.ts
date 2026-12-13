@@ -154,7 +154,7 @@ describe('architect session-holder on Windows', () => {
     censusMock.list.mockResolvedValue([shellper(100)]);
     const entries = await listProcessEntries();
     expect(classifyArchitectSessionHolder({ sessionId: SID, identity: { workspacePath: WS, architectName: 'main' }, list: () => entries }))
-      .toEqual({ reclaimable: [100], foreign: false });
+      .toEqual({ reclaimable: [100], foreign: false, foreignPids: [] });
   });
 
   it('a reclaim ends the session job too: the job name is read from the raw command line (#2201)', async () => {

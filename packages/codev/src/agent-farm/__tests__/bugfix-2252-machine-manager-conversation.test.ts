@@ -1,0 +1,375 @@
+/**
+ * Issue #2252: the Machine Manager's record follows the conversation it is in.
+ *
+ * - A reconnect never replaces the record's conversation with a minted one. A record naming a
+ *   conversation with no transcript takes the one transcript written since its shellper started
+ *   (the conversation its harness moved to while Tower was not told); with none it is kept; with
+ *   several it is kept and the conversation is undetermined. The restart options resume what the
+ *   record ends up naming.
+ * - A report naming another conversation (a `/clear` while running) is recorded, so a restart
+ *   resumes it.
+ * - A start that resumes a conversation another process holds waits for it, bounded, and fails
+ *   saying so rather than mint over it.
+ *
+ * In-process, with the shellper and terminal managers as fakes, a scratch global.db schema, and a
+ * scratch HOME holding the transcripts. The holders are short-lived node processes this test starts,
+ * whose arguments name the conversation as a harness's would.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import { GLOBAL_SCHEMA } from '../db/schema.js';
+
+const holder = vi.hoisted(() => ({
+  db: null as unknown as import('better-sqlite3').Database,
+  rolePath: '',
+  manager: null as unknown as Record<string, ReturnType<typeof import('vitest').vi.fn>>,
+}));
+
+vi.mock('../db/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../db/index.js')>();
+  return { ...actual, getGlobalDb: () => holder.db, getDb: () => holder.db, closeDb: () => {} };
+});
+
+vi.mock('../utils/roles.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/roles.js')>();
+  return { ...actual, findMachineManagerRolePath: () => ({ path: holder.rolePath, source: 'bundled' as const }) };
+});
+
+vi.mock('../servers/tower-terminals.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../servers/tower-terminals.js')>();
+  return { ...actual, getTerminalManager: () => holder.manager };
+});
+
+const {
+  initMachineManager, shutdownMachineManager, startMachineManager, machineManagerAction, adoptMachineManagerSessions,
+  getMachineManagerStatus, describeHolder, conversationHeldWords,
+} = await import('../servers/machine-manager.js');
+const { machineManagerAgentState } = await import('../servers/agent-state/machine-scope.js');
+const { machineManagerPresence } = await import('../servers/machine-manager-presence.js');
+const { getMachineManagerRecord, setMachineManagerRecord } = await import('../state.js');
+const { encodeClaudeProjectDir } = await import('../utils/claude-session-discovery.js');
+const { machineConversationAgent } = await import('../servers/conversation/tower.js');
+const { currentSessionId, findSessionRecord } = await import('../servers/conversation/session-record.js');
+const { createConversationCounters } = await import('../servers/conversation/counters.js');
+
+const STALE = '22520000-0000-4000-8000-00000000000b';
+const LIVE = '22520000-0000-4000-8000-00000000000c';
+const OTHER = '22520000-0000-4000-8000-00000000000d';
+const OLD = '22520000-0000-4000-8000-00000000000a';
+
+let root: string;
+let mmHome: string;
+let savedEnv: Record<string, string | undefined>;
+let shellper: EventEmitter & Record<string, ReturnType<typeof vi.fn>>;
+/** The start's wait for a held conversation, shortened or lengthened per test. */
+let holderWait: { boundMs: number; pollMs: number };
+let holders: ChildProcess[];
+const log = vi.fn();
+
+/** A transcript of `sessionId` in the Machine Manager's home's project folder, last written at `mtime`. */
+function writeTranscript(sessionId: string, mtime?: Date): void {
+  const dir = path.join(process.env.HOME!, '.claude', 'projects', encodeClaudeProjectDir(mmHome));
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${sessionId}.jsonl`);
+  fs.writeFileSync(file, `{"sessionId":"${sessionId}"}\n`);
+  if (mtime) fs.utimesSync(file, mtime, mtime);
+}
+
+/** The Machine Manager's terminal row, as the startup reconcile hands it over, its shellper started at `startTime`. */
+function row(startTime: number): never {
+  return {
+    id: 'mm-reconnected', workspace_path: null, type: 'machine-manager', role_id: null, pid: 1, label: 'Machine Manager',
+    shellper_socket: '/var/run/codev/mm-2252.sock', shellper_pid: 424_252, shellper_start_time: startTime,
+    shellper_session_id: 's', shellper_secret: 'k', cwd: null, command: process.execPath,
+    created_at: '2026-12-13T00:00:00.000Z',
+  } as never;
+}
+
+/** The restart options the reconnect handed the shellper manager. */
+function reconnectRestart(): { args: string[]; crashRelaunch: { next: () => { args: string[] } | null } } {
+  return shellper.reconnectSession.mock.calls[0][4];
+}
+
+/** The arguments of the `n`th launch (1-based) the shellper manager was asked for. */
+function launchArgs(n: number): string[] {
+  return (shellper.createSession.mock.calls[n - 1][0] as { args: string[] }).args;
+}
+
+/** A report from the Machine Manager's harness, naming the conversation it is in now. */
+function report(sessionId: string): void {
+  expect(machineManagerAgentState().apply({ agent: { kind: 'machine-manager' }, sessionId, event: 'session-started', at: Date.now() })).toBe('changed');
+}
+
+/** A process holding `sessionId` as a harness would (its arguments name it), alive for `script`'s life. */
+function startHolder(sessionId: string, script: string, extra: string[] = []): ChildProcess {
+  const child = spawn(process.execPath, ['-e', script, '--', '--resume', sessionId, ...extra], { stdio: 'ignore' });
+  holders.push(child);
+  return child;
+}
+
+function exited(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => child.once('exit', () => resolve()));
+}
+
+function logged(): string {
+  return log.mock.calls.map((call) => call.join(' ')).join('\n');
+}
+
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bugfix-2252-')));
+  holder.db = new Database(path.join(root, 'global.db'));
+  holder.db.exec(GLOBAL_SCHEMA);
+  holder.rolePath = path.join(root, 'machine-manager.md');
+  fs.writeFileSync(holder.rolePath, 'ROLE');
+  const agentFarmDir = path.join(root, 'agent-farm');
+  mmHome = path.join(agentFarmDir, 'site-manager');
+  const pty = {
+    attachShellper: vi.fn(),
+    on: vi.fn(),
+    restartOnExit: false,
+    command: process.execPath,
+    launchArgs: [] as string[],
+    cwd: mmHome,
+  };
+  holder.manager = {
+    createSessionRaw: vi.fn((opts: { id?: string }) => ({ id: opts.id ?? 'mm-terminal' })),
+    getSession: vi.fn(() => pty),
+    killSession: vi.fn(() => true),
+    listSessions: vi.fn(() => []),
+  };
+  let nextPid = 600_000;
+  shellper = Object.assign(new EventEmitter(), {
+    createSession: vi.fn(async () => ({ waitForReplay: async () => Buffer.alloc(0) })),
+    getSessionInfo: vi.fn(() => ({ pid: ++nextPid, startTime: Date.now(), socketPath: `/var/run/codev/mm-${nextPid}.sock`, shellperSessionId: 's', secret: 'k' })),
+    killSession: vi.fn(async () => {}),
+    reconnectSession: vi.fn(async () => ({ waitForReplay: async () => Buffer.alloc(0) })),
+  });
+  holders = [];
+  holderWait = { boundMs: 20_000, pollMs: 100 };
+  savedEnv = {
+    HOME: process.env.HOME,
+    USERPROFILE: process.env.USERPROFILE,
+    CODEV_TOWER_MACHINE_MANAGER: process.env.CODEV_TOWER_MACHINE_MANAGER,
+    CODEV_TOWER_MACHINE_MANAGER_COMMAND: process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND,
+  };
+  // The conversation store is found under os.homedir(): HOME on POSIX, USERPROFILE on Windows.
+  process.env.HOME = path.join(root, 'home');
+  process.env.USERPROFILE = process.env.HOME;
+  delete process.env.CODEV_TOWER_MACHINE_MANAGER;
+  // An absolute command that exists, so the PATH check passes; nothing is ever run. Claude's harness.
+  process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND = process.execPath;
+  log.mockClear();
+  initMachineManager({ log, shellperManager: shellper as never, agentFarmDir, conversationHolderWait: holderWait });
+});
+
+afterEach(async () => {
+  shutdownMachineManager();
+  for (const child of holders) {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+      await exited(child);
+    }
+  }
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  holder.db.close();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe('Issue #2252 — a reconnect keeps or regains the conversation the Machine Manager is in', () => {
+  // Its shellper started a minute ago; a transcript written before then is an earlier run's.
+  const started = () => Date.now() - 60_000;
+
+  it('the record names a conversation with no transcript, and one was written since it started: the record takes it, nothing is minted, and a restart resumes it', async () => {
+    const since = started();
+    setMachineManagerRecord({ sessionId: STALE, harness: 'claude' });
+    writeTranscript(OLD, new Date(since - 3_600_000));
+    writeTranscript(LIVE);
+
+    await adoptMachineManagerSessions([row(since)]);
+
+    expect(getMachineManagerStatus().state).toBe('running');
+    expect(getMachineManagerRecord()).toEqual({ sessionId: LIVE, harness: 'claude' });
+    const restart = reconnectRestart();
+    expect(restart.args.slice(0, 2)).toEqual(['--resume', LIVE]);
+    expect(restart.crashRelaunch.next()!.args.slice(0, 2)).toEqual(['--resume', LIVE]);
+    expect(machineManagerPresence()!.conversationUndetermined!()).toBe(false);
+
+    // The conversation view reads the session the record names, and finds its record.
+    machineConversationAgent().forget();
+    const agent = machineConversationAgent().agentOfTerminal('mm-reconnected')!;
+    const store = machineManagerAgentState().store;
+    expect(currentSessionId(agent, store)).toBe(LIVE);
+    expect(findSessionRecord(agent, LIVE, store, path.join(process.env.HOME!, '.claude'), createConversationCounters())).not.toBeNull();
+
+    // A person's Restart resumes it too.
+    const result = await machineManagerAction('restart');
+    expect(result.machineManager.state).not.toBe('failed');
+    expect(launchArgs(1).slice(0, 2)).toEqual(['--resume', LIVE]);
+    expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
+  });
+
+  it('several written since it started: the record is kept, nothing is minted, and the conversation is undetermined until a report names it', async () => {
+    const since = started();
+    setMachineManagerRecord({ sessionId: STALE, harness: 'claude' });
+    writeTranscript(LIVE);
+    writeTranscript(OTHER);
+
+    await adoptMachineManagerSessions([row(since)]);
+
+    expect(getMachineManagerRecord()).toEqual({ sessionId: STALE, harness: 'claude' });
+    expect(reconnectRestart().args.slice(0, 2)).toEqual(['--session-id', STALE]);
+    expect(machineManagerPresence()!.conversationUndetermined!()).toBe(true);
+
+    report(LIVE);
+    expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
+    expect(machineManagerPresence()!.conversationUndetermined!()).toBe(false);
+  });
+
+  it('none written since it started: the record is kept, and nothing is minted', async () => {
+    const since = started();
+    setMachineManagerRecord({ sessionId: STALE, harness: 'claude' });
+    writeTranscript(OLD, new Date(since - 3_600_000));
+
+    await adoptMachineManagerSessions([row(since)]);
+
+    expect(getMachineManagerRecord()).toEqual({ sessionId: STALE, harness: 'claude' });
+    expect(reconnectRestart().args.slice(0, 2)).toEqual(['--session-id', STALE]);
+    expect(machineManagerPresence()!.conversationUndetermined!()).toBe(false);
+  });
+});
+
+describe('Issue #2252 — the record follows the conversation a report names', () => {
+  it('a session change while running (a /clear): the record takes it, and a restart resumes it', async () => {
+    await startMachineManager();
+    const first = getMachineManagerRecord()!.sessionId!;
+    expect(launchArgs(1).slice(0, 2)).toEqual(['--session-id', first]);
+
+    writeTranscript(LIVE);
+    report(LIVE);
+    expect(getMachineManagerRecord()).toEqual({ sessionId: LIVE, harness: 'claude' });
+
+    await machineManagerAction('restart');
+    expect(launchArgs(2).slice(0, 2)).toEqual(['--resume', LIVE]);
+    expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
+  });
+});
+
+describe('Issue #2252 — a start never mints over a conversation another process holds', () => {
+  beforeEach(() => {
+    setMachineManagerRecord({ sessionId: LIVE, harness: 'claude' });
+    writeTranscript(LIVE);
+  });
+
+  it('a Restart while what it stopped still holds the conversation: the start waits for it to let go, then resumes it', async () => {
+    await startMachineManager();
+    expect(launchArgs(1).slice(0, 2)).toEqual(['--resume', LIVE]);
+
+    const stopped = startHolder(LIVE, 'setTimeout(() => {}, 1500)');
+    const result = await machineManagerAction('restart');
+
+    expect(result.machineManager.state).not.toBe('failed');
+    expect(launchArgs(2).slice(0, 2)).toEqual(['--resume', LIVE]);
+    expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
+    expect(logged()).toMatch(new RegExp(`is held by pid ${stopped.pid} \\(node.*\\); waiting up to 20 s`));
+  });
+
+  it('a holder still there at the bound: the start fails saying so, the record keeps the conversation, the holder is untouched', async () => {
+    holderWait.boundMs = 1_000;
+    const other = startHolder(LIVE, 'setInterval(() => {}, 1000)');
+
+    await startMachineManager();
+
+    const status = getMachineManagerStatus();
+    expect(status.state).toBe('failed');
+    // It names the holder (pid and command), says the conversation was kept, and the ways on.
+    expect(status.reason).toMatch(new RegExp(`^its conversation is open in pid ${other.pid} \\(node.*\\), so it was kept and not started\\. End that process, or run \`afx manager start --new-conversation\`$`));
+    expect(shellper.createSession).not.toHaveBeenCalled();
+    expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
+    expect(other.exitCode).toBeNull();
+    expect(other.signalCode).toBeNull();
+
+    // Once it lets go, a start resumes the conversation.
+    other.kill();
+    await exited(other);
+    await machineManagerAction('start');
+    expect(launchArgs(1).slice(0, 2)).toEqual(['--resume', LIVE]);
+  });
+
+  it('the way on while it is still held: a start in a new conversation records the new one and leaves the holder alone', async () => {
+    holderWait.boundMs = 500;
+    const other = startHolder(LIVE, 'setInterval(() => {}, 1000)');
+    await startMachineManager();
+    expect(getMachineManagerStatus().state).toBe('failed');
+
+    const result = await machineManagerAction('start', { newConversation: true });
+
+    expect(result.changed).toBe(true);
+    expect(result.machineManager.state).not.toBe('failed');
+    const args = launchArgs(1);
+    expect(args[0]).toBe('--session-id');
+    expect(args[1]).not.toBe(LIVE);
+    expect(getMachineManagerRecord()).toEqual({ sessionId: args[1], harness: 'claude' });
+    expect(other.exitCode).toBeNull();
+    expect(other.signalCode).toBeNull();
+    // The conversation before is left on disk.
+    expect(fs.existsSync(path.join(process.env.HOME!, '.claude', 'projects', encodeClaudeProjectDir(mmHome), `${LIVE}.jsonl`))).toBe(true);
+  });
+
+  it('a restart in a new conversation on a live one: the new conversation, not a resume', async () => {
+    await startMachineManager();
+    expect(launchArgs(1).slice(0, 2)).toEqual(['--resume', LIVE]);
+
+    await machineManagerAction('restart', { newConversation: true });
+
+    expect(launchArgs(2)[0]).toBe('--session-id');
+    expect(launchArgs(2)[1]).not.toBe(LIVE);
+    expect(getMachineManagerRecord()!.sessionId).toBe(launchArgs(2)[1]);
+  });
+
+  it('a fork of the conversation (--fork-session) is not a holder: the start resumes at once', async () => {
+    holderWait.boundMs = 500;
+    startHolder(LIVE, 'setInterval(() => {}, 1000)', ['--fork-session']);
+
+    await startMachineManager();
+
+    expect(getMachineManagerStatus().state).not.toBe('failed');
+    expect(launchArgs(1).slice(0, 2)).toEqual(['--resume', LIVE]);
+    expect(logged()).not.toContain('waiting up to');
+  });
+
+  it('a start that would not resume (the conversation has no transcript) does not wait for a holder', async () => {
+    setMachineManagerRecord({ sessionId: STALE, harness: 'claude' });
+    startHolder(STALE, 'setInterval(() => {}, 1000)');
+
+    await startMachineManager();
+
+    expect(getMachineManagerStatus().state).not.toBe('failed');
+    expect(launchArgs(1)[0]).toBe('--session-id');
+    expect(logged()).not.toContain('waiting up to');
+  });
+});
+
+describe('Issue #2252 — the words for a held conversation', () => {
+  it('a holder is its pid and its command, shortened: paths to their last part, long words to their start', () => {
+    expect(describeHolder({ pid: 4242, cmdline: `/opt/homebrew/bin/claude --resume ${LIVE} --model opus --append-system-prompt You are` }))
+      .toBe('pid 4242 (claude --resume 22520000… --model opus…)');
+    expect(describeHolder({ pid: 7, cmdline: `"C:\\Program Files\\nodejs\\node.exe" C:\\tools\\claude.js --resume ${LIVE}` }))
+      .toBe('pid 7 (node.exe claude.js --resume 22520000…)');
+    expect(describeHolder({ pid: 9, cmdline: '' })).toBe('pid 9');
+  });
+
+  it('several holders are each named, and the way on is the same', () => {
+    expect(conversationHeldWords([{ pid: 1, cmdline: 'claude' }, { pid: 2, cmdline: 'claude' }]))
+      .toBe('its conversation is open in pid 1 (claude) and pid 2 (claude), so it was kept and not started. End those processes, or run `afx manager start --new-conversation`');
+  });
+});

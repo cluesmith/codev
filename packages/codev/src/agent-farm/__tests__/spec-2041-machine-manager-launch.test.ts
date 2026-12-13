@@ -81,7 +81,7 @@ afterEach(() => {
 /** Tower's spawn, up to the point where it hands the command to the shellper. */
 function buildLaunch(shell: MachineManagerShell): { command: string; launch: MachineManagerLaunch; roleFile: string } {
   const role = prepareMachineManagerHome(mmHome, { homeDir: home, skeletonDir: skeleton });
-  const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: null, foreignHolder: false, homeDir: home });
+  const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: null, homeDir: home });
   return { command: splitCommand(shell.command).command, launch, roleFile: role.file };
 }
 
@@ -179,7 +179,7 @@ describe('the Machine Manager launch, for every harness', () => {
       // No stand-in: the installed package's role and skills, as Tower launches it.
       const role = prepareMachineManagerHome(mmHome, { homeDir: home });
       // The launch builds with it, and the role file every harness is pointed at carries the section.
-      resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: null, foreignHolder: false, homeDir: home });
+      resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: null, homeDir: home });
       expect(fs.readFileSync(role.file, 'utf-8')).toBe(role.content);
       const what = role.content.indexOf('## What Codev is');
       expect(what).toBeGreaterThan(0);

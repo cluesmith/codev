@@ -18,8 +18,9 @@
  *
  * The scenarios' fixture driver controls it through `__stub/`:
  *
- * - `PUT __stub/conversation/<id>` `{ entries, sessionId?, recordFound? }`: a conversation whose record
- *   holds these; `recordFound: false`, a session whose record is not there yet (R3.9);
+ * - `PUT __stub/conversation/<id>` `{ entries, sessionId?, recordFound?, undetermined? }`: a conversation
+ *   whose record holds these; `recordFound: false`, a session whose record is not there yet (R3.9);
+ *   with `undetermined: true` too, one Tower cannot determine (Issue #2252);
  * - `POST __stub/conversation/<id>/events` `{ events }`: `entries` events append to the record and reach
  *   every open stream with their cursor; any other event reaches them as it is. As Tower does, a stream
  *   that opens later is sent the session's frozen cards (`live`, then their `live-end not-recorded`;
@@ -56,6 +57,8 @@ interface StubConversation {
   streams: Set<ServerResponse>;
   downUntil: number;
   recordFound: boolean;
+  /** Issue #2252: Tower cannot tell which conversation the agent is in; sent while the record is not found. */
+  undetermined: boolean;
   state: ConversationStateEvent | null;
   /** The open live cards' last events, in the order they began. */
   live: Map<string, ConversationLiveEvent>;
@@ -167,7 +170,10 @@ function openStream(tower: StubTower, conversation: StubConversation, id: string
     clearInterval(ping);
   });
   send(res, { type: 'hello', protocol: CONVERSATION_PROTOCOL, supported: true, agent: { kind: 'builder', id }, verified: true, version: '2.1.340' });
-  send(res, { type: 'session', sessionId: conversation.sessionId, recordFound: conversation.recordFound });
+  send(res, {
+    type: 'session', sessionId: conversation.sessionId, recordFound: conversation.recordFound,
+    ...(conversation.undetermined && !conversation.recordFound ? { undetermined: true as const } : {}),
+  });
   if (conversation.recordFound) sendWindow(res, conversation, after);
   // As Tower: the frozen cards, every open card after the window, then the state (`stream.ts`'s start).
   for (const card of conversation.frozen) for (const event of card) send(res, event);
@@ -320,6 +326,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       entries?: ConversationEntry[];
       sessionId?: string;
       recordFound?: boolean;
+      undetermined?: boolean;
       events?: ConversationStreamEvent[];
       ms?: number;
     };
@@ -332,6 +339,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
         streams: new Set(),
         downUntil: 0,
         recordFound: body.recordFound ?? true,
+        undetermined: body.undetermined === true,
         state: null,
         live: new Map(),
         frozen: [],

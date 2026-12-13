@@ -12,7 +12,10 @@
  * - it prints a prompt and stays up;
  * - `stub-command` in its home, written by a test, makes it leave: `exit` with code 0, `crash`
  *   with code 1 (the file is removed first); `screen:<name>` makes it draw that screen;
- * - `stub-mode` in its home holding `crash-resume` makes every resumed run exit 1 at once;
+ * - `stub-mode` in its home holding `crash-resume` makes every resumed run exit 1 at once; holding
+ *   `no-record`, a `--session-id` run writes no transcript (a conversation not written yet);
+ * - `switch:<id>` as a `stub-command` writes `<id>`'s transcript: the harness has moved to that
+ *   conversation while running, as a `/clear` or an in-session resume moves claude (Issue #2252);
  * - `stub-screen` in its home names the screen each run draws first (`trust`, `ready` or
  *   `unreadable`, from `machine-manager-stub-screens.mjs`) in place of its plain prompt;
  * - `afx:<JSON array of arguments>` as a `stub-command` runs the built `afx` with exactly those
@@ -61,13 +64,15 @@ if (readFile('stub-mode') === 'crash-resume' && args.includes('--resume')) {
   process.exit(1);
 }
 
-const sessionFlag = args.indexOf('--session-id');
-if (sessionFlag !== -1) {
+function writeTranscript(sessionId) {
   const encoded = process.platform === 'win32' ? cwd.replace(/[^A-Za-z0-9]/g, '-') : cwd.replace(/[/.]/g, '-');
   const store = path.join(os.homedir(), '.claude', 'projects', encoded);
   fs.mkdirSync(store, { recursive: true });
-  fs.writeFileSync(path.join(store, `${args[sessionFlag + 1]}.jsonl`), '{"type":"stub"}\n');
+  fs.writeFileSync(path.join(store, `${sessionId}.jsonl`), '{"type":"stub"}\n');
 }
+
+const sessionFlag = args.indexOf('--session-id');
+if (sessionFlag !== -1 && readFile('stub-mode') !== 'no-record') writeTranscript(args[sessionFlag + 1]);
 
 function draw(name) {
   const screen = STUB_SCREENS[name];
@@ -86,6 +91,7 @@ setInterval(() => {
   if (command === 'exit') process.exit(0);
   if (command === 'crash') process.exit(1);
   if (command.startsWith('screen:')) draw(command.slice('screen:'.length));
+  if (command.startsWith('switch:')) writeTranscript(command.slice('switch:'.length));
   if (command.startsWith('afx:')) runAfx(JSON.parse(command.slice('afx:'.length)));
 }, 100);
 

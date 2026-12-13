@@ -304,7 +304,7 @@ describe('Spec 2245 — every Machine Manager launch carries the lifecycle repor
     endsWithReporter(launched(restart.freshLaunch!.next()));
 
     const launch = resolveMachineManagerLaunch({
-      shell, home, role: prepareMachineManagerHome(home), storedSessionId: conversation, foreignHolder: false,
+      shell, home, role: prepareMachineManagerHome(home), storedSessionId: conversation,
     });
     expect(launch.resumed).toBe(true);
     endsWithReporter(launch.args);
@@ -328,14 +328,14 @@ describe('Spec 2245 — every Machine Manager launch carries the lifecycle repor
     const role = prepareMachineManagerHome(home);
     const opencode = resolveMachineManagerShell({ shell: { machineManager: 'opencode' } });
     expect(opencode.harness.buildDirectoryRoleFiles).toBeDefined();
-    hasNoReporter(resolveMachineManagerLaunch({ shell: opencode, home, role, storedSessionId: null, foreignHolder: false }).args);
+    hasNoReporter(resolveMachineManagerLaunch({ shell: opencode, home, role, storedSessionId: null }).args);
 
     // withRole's early return for directory role files appends the reporter too.
     const withReporter = {
       ...opencode,
       harness: { ...OPENCODE_HARNESS, buildLifecycleReporterInjection: BUILTIN_HARNESSES.claude.buildLifecycleReporterInjection },
     };
-    expect(resolveMachineManagerLaunch({ shell: withReporter, home, role, storedSessionId: null, foreignHolder: false }).args).toEqual(reporterArgs);
+    expect(resolveMachineManagerLaunch({ shell: withReporter, home, role, storedSessionId: null }).args).toEqual(reporterArgs);
   });
 });
 
