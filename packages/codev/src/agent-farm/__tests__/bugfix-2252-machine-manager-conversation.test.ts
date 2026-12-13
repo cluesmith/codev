@@ -365,7 +365,7 @@ describe('Issue #2252 — a start never mints over a conversation another proces
     expect(result.machineManager.state).not.toBe('failed');
     expect(launchArgs(2).slice(0, 2)).toEqual(['--resume', LIVE]);
     expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
-    expect(logged()).toMatch(new RegExp(`is held by pid ${stopped.pid} \\(node\\); waiting up to 20 s`));
+    expect(logged()).toMatch(new RegExp(`is held by pid ${stopped.pid}(?: \\(node\\))?; waiting up to 20 s`));
   });
 
   it('a holder still there at the bound: the start fails saying so, the record keeps the conversation, the holder is untouched', async () => {
@@ -377,7 +377,7 @@ describe('Issue #2252 — a start never mints over a conversation another proces
     const status = getMachineManagerStatus();
     expect(status.state).toBe('failed');
     // It names the holder (pid and command), says the conversation was kept, and the ways on.
-    expect(status.reason).toMatch(new RegExp(`^its conversation is open in pid ${other.pid} \\(node\\), so it was kept and not started\\. End that process, or run \`afx manager start --new-conversation\`$`));
+    expect(status.reason).toMatch(new RegExp(`^its conversation is open in pid ${other.pid}(?: \\(node\\))?, so it was kept and not started\\. End that process, or run \`afx manager start --new-conversation\`$`));
     expect(shellper.createSession).not.toHaveBeenCalled();
     expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
     expect(other.exitCode).toBeNull();
@@ -438,20 +438,19 @@ describe('Issue #2252 — a start never mints over a conversation another proces
 });
 
 describe('Issue #2252 — the words for a held conversation', () => {
-  it('a holder is its pid and its program\'s name, never an argument: a token or prompt text stays out', () => {
+  it('a holder is its pid and the program the kernel names, never its command line: a token or prompt text stays out', () => {
     const secret = 'sk-ant-api03-PRIVATE-0123456789';
-    const words = describeHolder({ pid: 4242, cmdline: `/opt/homebrew/bin/claude --resume ${LIVE} --api-key ${secret} --append-system-prompt "my private notes"` });
-    expect(words).toBe('pid 4242 (claude)');
-    expect(words).not.toContain(secret);
-    expect(conversationHeldWords([{ pid: 4242, cmdline: `claude --api-key ${secret}` }])).not.toContain(secret);
-    // A short first word that is not a path is the program; a Windows path in quotes is one word.
-    expect(describeHolder({ pid: 7, cmdline: `"C:\\Program Files\\nodejs\\node.exe" C:\\tools\\claude.js --resume ${LIVE}` })).toBe('pid 7 (node.exe)');
-    expect(describeHolder({ pid: 8, cmdline: `node /home/a/.secret-dir/holder.mjs --resume ${LIVE}` })).toBe('pid 8 (node)');
-    expect(describeHolder({ pid: 9, cmdline: '' })).toBe('pid 9');
+    // argv[0] is whatever the process was given: here, the secret itself.
+    const entry = { pid: 4242, program: 'claude', cmdline: `${secret} --resume ${LIVE} --api-key ${secret} --append-system-prompt "my private notes"` };
+    expect(describeHolder(entry)).toBe('pid 4242 (claude)');
+    expect(conversationHeldWords([entry])).not.toContain(secret);
+    expect(conversationHeldWords([entry])).not.toContain('private notes');
+    // The census did not read the program (Windows; Linux, for a process that is not a shellper): the pid alone.
+    expect(describeHolder({ pid: 7, cmdline: `${secret} --resume ${LIVE}` } as never)).toBe('pid 7');
   });
 
   it('several holders are each named, and the way on is the same', () => {
-    expect(conversationHeldWords([{ pid: 1, cmdline: 'claude' }, { pid: 2, cmdline: 'claude' }]))
+    expect(conversationHeldWords([{ pid: 1, program: 'claude' }, { pid: 2, program: 'claude' }]))
       .toBe('its conversation is open in pid 1 (claude) and pid 2 (claude), so it was kept and not started. End those processes, or run `afx manager start --new-conversation`');
   });
 });
