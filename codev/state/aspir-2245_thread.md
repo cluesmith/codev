@@ -168,3 +168,14 @@ works, before the PR; stop at the pr gate.
 - Verified: the suite 14 passed (third run; the first two found the issues above); the new and touched
   test files typecheck clean with a scratch tsconfig (the build excludes `__tests__`). No stray processes;
   the run folders removed.
+
+## Review (2026-12-13)
+
+- `main` merged after phase 4 (PR #2246, bugfix-2244; no file overlap). Build and the codev unit suite
+  re-run on the merged head before the PR.
+- Review written (`codev/reviews/2245-machine-manager-pane-offer-the.md`). Cold tier only: arch.md gains
+  "The Machine Manager's conversation (Spec 2245)" under The Conversation View, plus the landing page's
+  `towerEvent`. lessons-learned.md gains six [From 2245] entries (Architecture 2, Testing 3, UI/UX 1). No hot change.
+- Screenshots committed beside the review, as Spec 2209's were. The desktop shots showed this machine's
+  load, memory and disk on the Overview, so that block is blanked before commit; the phone shots show none.
+- PR #2232 (machine shell) still open, so no second merge of `main` yet.
