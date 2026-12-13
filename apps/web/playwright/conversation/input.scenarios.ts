@@ -5,7 +5,7 @@
  *
  * SC2.1's page half (Enter, Shift+Enter, an IME composition), SC2.5's page half (a Tower without
  * support), SC2.16 at 0 and 300 ms, SC2.17's page half (no `resize` or `take` while typing and sending),
- * SC2.18 (the keyboard up), SC2.21 (a connection given up), SC2.23 (a drop while a line awaits its
+ * SC2.18 (the keyboard up, and Issue #2253's landscape case), SC2.21 (a connection given up), SC2.23 (a drop while a line awaits its
  * result), SC2.24's matching as drawn, SC2.28 (D1) idle and working, SC2.29 (D3, D2), R8.1's focus rule,
  * every refused result's notice, and axe.
  *
@@ -268,7 +268,8 @@ const keyboardUp: InputScenario = {
     await driver.open(entries);
     const covered = 300;
     await driver.coverBottom(covered);
-    await expect(driver.view).toHaveAttribute('data-keyboard-inset', String(covered));
+    // Issue #2253: the page, not the view, follows the keyboard.
+    await expect.poll(() => keyboardInset(driver.page)).toBe(`${covered}px`);
     const visibleBottom = PHONE.height - covered;
     for (const target of [driver.box, driver.sendButton, driver.stopButton]) {
       const box = await target.boundingBox();
@@ -297,9 +298,47 @@ const keyboardUp: InputScenario = {
       expect(box?.height ?? 0, await button.textContent() ?? '').toBeGreaterThanOrEqual(44);
     }
 
-    // The keyboard goes: so does the padding.
+    // The keyboard goes: the page is its whole height again.
     await driver.coverBottom(0);
-    await expect(driver.view).toHaveAttribute('data-keyboard-inset', '0');
+    await expect.poll(() => keyboardInset(driver.page)).toBe('0px');
+  },
+};
+
+/** The page's `--keyboard-inset` (Issue #2253, `lib/visibleArea.ts`). */
+async function keyboardInset(page: Page): Promise<string> {
+  return await page.evaluate(() => document.documentElement.style.getPropertyValue('--keyboard-inset'));
+}
+
+const keyboardUpLandscape: InputScenario = {
+  name: 'Issue #2253: turned to landscape with the keyboard up, a box grown to six lines keeps itself and Send above the keyboard',
+  viewports: [PHONE],
+  async run(driver) {
+    await driver.open(session());
+    await driver.page.setViewportSize({ width: PHONE.height, height: PHONE.width });
+    // 200 px: a phone's keyboard sideways. 250: one with a taller bar, which leaves the view less room
+    // than its header, state line and box take; the box and Send stay at its foot all the same. The box
+    // grows with the keyboard already up, as it does when the person types.
+    for (const covered of [200, 250]) {
+      await driver.box.fill('');
+      await driver.coverBottom(covered);
+      await driver.box.fill('One\nTwo\nThree\nFour\nFive\nSix');
+      const visibleBottom = PHONE.width - covered;
+      // As typed, and with the view scrolled to its top, as by a person reading its header.
+      for (const scrolled of ['as typed', 'view scrolled to its top']) {
+        if (scrolled !== 'as typed') await driver.view.evaluate(view => { view.scrollTop = 0; });
+        for (const target of [driver.box, driver.sendButton]) {
+          await expect.poll(async () => {
+            const box = await target.boundingBox();
+            return box === null ? Infinity : box.y + box.height;
+          }, { message: `keyboard ${covered} px, ${scrolled}` }).toBeLessThanOrEqual(visibleBottom + 0.5);
+        }
+      }
+      // The box scrolls within itself instead: its last line is the one in view.
+      expect(await driver.box.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+    }
+    // Nothing scrolls sideways.
+    expect(await driver.view.evaluate(view => view.scrollWidth - view.clientWidth)).toBeLessThanOrEqual(0);
+    await driver.coverBottom(0);
   },
 };
 
@@ -909,6 +948,7 @@ export const inputScenarios: readonly InputScenario[] = [
   unsupported,
   composition,
   keyboardUp,
+  keyboardUpLandscape,
   givenUp,
   droppedMidLine,
   focusRule,
