@@ -452,12 +452,17 @@ function onHarnessRelaunch(sessionKey: string): void {
  * that re-executes itself changes without Tower launching anything. The record takes it, so a
  * restart or a crash relaunch resumes that conversation, and the view, which reads the record until
  * a report names one, shows it.
+ *
+ * Under #1149's `CODEV_SKIP_RESUME` the record names only what Tower launched, as before #2252: a
+ * reconnect records a new conversation for the next run, and a report from the harness still in the
+ * one skipped must not put that back for a crash relaunch to resume. The view still follows reports.
  */
 function followReportedSession(notice: AgentLifecycleNotice): void {
   const deps = _deps;
   const live = _live;
   if (!deps || !live) return;
   _conversationUndetermined = false;
+  if (process.env['CODEV_SKIP_RESUME'] === '1') return;
   try {
     const record = getMachineManagerRecord();
     if (record?.sessionId === notice.sessionId) return;
