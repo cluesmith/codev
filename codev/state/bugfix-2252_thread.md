@@ -1,0 +1,153 @@
+# bugfix-2252 thread
+
+Issue #2252: the Machine Manager's record loses the running conversation when the session id
+changes; the conversation view is empty and a restart would not resume.
+
+## Investigate (2026-12-13)
+
+Evidence read on the owner's machine, read-only (the database with `sqlite3 -readonly`, file
+names in the Machine Manager's project folder, `ps` argv, Tower's log). Session ids are called
+A, B and C here, as in the issue.
+
+How the record went stale, in order:
+
+1. **A restart minted A.** The Machine Manager was restarted (stop, then start about 100 ms
+   later). The start's session-holder check found the stored conversation C held by a process
+   it called foreign, so the launch minted A and recorded it. Tower's log has the "held by a
+   foreign process; minting a fresh session" line in the same second as the stop.
+   *Correction (later the same day):* I first told the architect the holder was the harness the
+   stop had just ended, still exiting. Tower's log says otherwise: the stop's tree kill reported
+   the session exited about 100 ms before the holder check ran. So the holder was a process
+   outside the killed tree whose arguments named C. What it was cannot be told now. One
+   candidate is one of Claude Code's own background processes, which carry a session id in their
+   arguments and live outside any shellper. The fix does not depend on which: the start now
+   waits for any holder and refuses rather than mint over it.
+2. **The harness moved itself back to C.** The running harness process has the same pid and
+   start time as its first launch, but its argv now reads `--resume C` plus model, permission and
+   allowed-tools flags Tower never passed: Claude Code re-executed itself onto C. A never got a
+   transcript, and C is the only transcript in the home's project folder. That Machine Manager
+   had no lifecycle reporter (no `--settings` in its launch; it predates Spec 2245), so nothing
+   told Tower.
+3. **Each reconnect minted over it.** `buildMachineManagerRestartOptions` calls
+   `resolveMachineManagerLaunch`; stored A has no transcript, so it mints and persists a fresh
+   id. Today's reconnect wrote B, and the record's `updated_at` is that reconnect's second.
+   The architects' reconnect bake deliberately does not persist a minted id (tower-utils.ts,
+   #2066: "the reconnected harness may still be the one that writes it"). The Machine Manager's
+   copy diverged.
+
+Find-first answers:
+
+- **Do reports carry the current session?** Yes. Every lifecycle report carries the hook's
+  `session_id`. SessionStart and UserPromptSubmit also carry `transcript_path`.
+- **How do workspace agents follow a change?** Only in memory. The agent-state store keeps the
+  newest session, and the conversation view reads the store first, then the launch session.
+  Nothing persists a reported session for architects either: only Tower's own launches write
+  the architect row.
+- **Does a Machine Manager started on this build (with its reporter) keep the record current?**
+  No. Its reports go only to the in-memory machine-scope store (`MachineManagerAgentState`), and
+  nothing writes the `machine_manager` record from a report. So the gap is general. A `/clear`
+  leaves the record on the old conversation, a Tower restart empties the store (the view falls
+  back to the record), and the reconnect mints over a record whose session has no transcript.
+
+The Claude Code docs, as checked: `/clear` starts a new conversation, and `--resume <id>` keeps
+`<id>` (only `--fork-session`, `/fork` and `/branch` make a new one). In-session `/resume`
+switches conversations, and `/compact` continues the same one. SessionStart fires for each of
+these with `source` set to startup, resume, clear, compact or fork. The docs do not say whether
+a running process re-executes itself; this one did.
+
+Adjacent finding, sent to the architect as their call: the restart race in step 1 (a restart's
+start minting over a conversation another process still held) is how C was lost first. The
+architect put it in this PR: a bounded wait, then fail closed.
+
+Fix plan, sent to the architect before any code:
+(a) A reconnect never persists a minted id.
+(b) An applied Machine Manager report whose session differs from the record writes it to the
+    record.
+(c) At reconnect, a stored session with no transcript is replaced by the one transcript in the
+    home's project folder written since that shellper started. With none, the stored id stays.
+    With several, it also stays: never guess, and mark the conversation undetermined.
+(d) The view says "Conversation not found for this session" when undetermined.
+
+## Fix (2026-12-13)
+
+The architect approved (a)–(d) and added the restart race to this PR: a bounded wait, then fail
+closed, because a refused start can be retried and a lost conversation cannot be recovered.
+
+What went in:
+- **Reconnect never mints over a stored conversation.** `buildMachineManagerRestartOptions` keeps
+  a stored id that has no transcript, as the architects' reconnect does (#2066). Only a null
+  record, or `CODEV_SKIP_RESUME`, is minted and persisted at reconnect.
+- **The record follows reports.** An applied Machine Manager lifecycle report naming another
+  session writes it to the record (`followReportedSession`, subscribed to `AGENT_LIFECYCLE_EVENT`
+  on the machine-scope store).
+- **Reconnect regains a lost conversation.** If the stored session has no transcript, the
+  reconnect looks for transcripts in the home's project folder written since the shellper
+  started (`writtenSince` on the Claude harness). Exactly one is adopted into the record. With
+  none, the record is kept. With several, the record is kept and the conversation is marked
+  undetermined. This is the path for an already-affected machine: nothing to do after
+  installing, because the next Tower reconnect finds the one live transcript.
+- **The view says so.** An undetermined session with no record sends `undetermined: true` on the
+  stream's `session` event. The page then shows "Conversation not found for this session. The
+  terminal shows what it is doing." instead of "No conversation yet…".
+- **Restart race.** A start that resumes waits up to 10 s for any foreign holder of the
+  conversation. If one is still there, the start fails and the record is untouched.
+
+The architect then asked that a refused start leave a way forward, since a long-lived holder
+(e.g. a Claude Code background process) would refuse every restart:
+- The failure names each holder as its pid and a shortened command (paths cut to their last
+  part, long words to 8 characters, at most 40 characters). It says the conversation was kept,
+  and ends "End that process, or run `afx manager start --new-conversation`".
+- Telling holders apart in general is not reliable, so it is not guessed. Background-process
+  argv shapes are undocumented, and a wrong guess puts two writers on one transcript. The one
+  reliable case is Claude Code's documented `--fork-session`: the id after `--resume` is only
+  the fork's source, and the process writes a new conversation. That case no longer counts as a
+  holder. The rule lives in the shared `cmdlineHoldsSession`, so architects benefit too: they
+  resume beside a fork instead of minting fresh. Tests cover both sides.
+- The way on is a CLI choice: `afx manager start|restart --new-conversation` (route
+  `?conversation=new`). It records a new conversation in place of the held one, whose
+  transcript stays on disk unresumed. There is no page control: the architect ruled that a
+  person with only the page has the machine shell and the architects for the CLI.
+
+Existing behavior changed: Spec 2041's "held by a foreign process: a fresh conversation" is now
+a refusal after the wait, for every start that resumes, including Tower's boot start. That test
+was removed from the launch-rule unit tests; the start-level tests cover the refusal.
+
+Environment notes: the worktree had no `node_modules`. I installed with
+`pnpm install --offline --frozen-lockfile` (local store, no downloads) and built the workspace
+packages, because the spawn tests need the package's bundled skills (`pnpm build`).
+
+## Tests (2026-12-13)
+
+- **Without the fix:** with the pre-fix sources put back temporarily (then restored from HEAD),
+  20 of the new tests fail. They cover the reconnect, report following, holder wait, way on,
+  fork rule, wording, CLI and stream.
+- **Unit suites:**
+  - codev: 16,793 pass. The 5 skill-parity failures were mine and are now fixed: the fourth afx
+    skill copy at `.codex/skills/afx/` was out of sync, and the shipped-skill hash list was
+    regenerated.
+  - SDK: 626 pass.
+  - web: 1,889 pass.
+- **Web suite on Node 26:** the suite fails 255 tests (AgentPane, MachineManagerPane, Terminal
+  and others) because Node's own experimental `localStorage` shadows jsdom's. With
+  `NODE_OPTIONS=--no-experimental-webstorage` all pass. CI runs Node 22. This is environmental
+  and not touched by this PR.
+- **E2E on scratch Towers:**
+  - vitest: 3 tests pass. A conversation change then a Tower restart regains the conversation,
+    nothing is minted, and a crash relaunch resumes it. A restart with a holder that lets go
+    resumes. A holder that stays gets the refusal, and `?conversation=new` is the way on.
+  - Playwright, the Machine Manager suite: my pane test passes at 1280 and 360 px. The way-on
+    sentence takes two lines at 360 px.
+  - I first placed the pane test in a new file. It sorted first, left the off Tower stopped,
+    and broke Spec 2041's test 24, which expects that Tower off. It now lives in the Spec 2104
+    file, which already leaves that Tower stopped.
+- **Pre-existing failure:** Spec 2045's "the tree, from fixed reports" failed at my branch point.
+  Bugfix #2250 made the counts off Overview and Attention come from `/api/machine`, and the
+  fixture only routed the decisions read. The architect asked me to fix it here as its own
+  commit. The fixture's `/api/machine` now carries the fixture's workspaces, counted as the real
+  route counts them. No real case loses a chip: both routes count the same unruled items from
+  one shared read.
+  After the fix, the tree test passed. It had been masking a second fault: the next test in the
+  same serial block (360 px) hit `route.fetch` on a page that had already closed. A poll was
+  still in flight when the test ended. An `afterEach` now calls `unrouteAll({ behavior:
+  'ignoreErrors' })` to drop it. The whole file passes: 33 tests, 4 skipped (the screenshot-only
+  tests). This is its own commit.
