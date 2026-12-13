@@ -1,7 +1,7 @@
 /**
  * Spec 2136, migration v28: the owner's settings (`owner_settings`). Driven through the real
  * production runner, against a database at v27 (Spec 2125's step, the newest before it) and one at
- * v26 (which gets v27, then v28), each of which v29 (Spec 2178) and v30 (Spec 2209) then follow, and compared with a
+ * v26 (which gets v27, then v28), each of which v29 (Spec 2178), v30 (Spec 2209) and v31 (Spec 2225) then follow, and compared with a
  * fresh install's table. The full chain from v20
  * on real tables is `peer-storage-migration.test.ts`'s, which asserts both steps' lines in order.
  */
@@ -18,6 +18,7 @@ const V27_LOG = "[info] Added the account's coordinator and remote reads to Towe
 const V28_LOG = '[info] Added the owner_settings table (Spec 2136)';
 const V29_LOG = '[info] Added the launch record columns to architect (Spec 2178)';
 const V30_LOG = '[info] Added the attention_thread table (Spec 2209)';
+const V31_LOG = '[info] terminal_sessions may hold a shell on the machine (Spec 2225)';
 
 let dir: string;
 let db: Database.Database;
@@ -56,8 +57,8 @@ afterEach(() => {
 });
 
 describe('Spec 2136 — migration v28 (owner_settings)', () => {
-  it('is not the newest step: v29 (Spec 2178) and v30 (Spec 2209) follow it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(30);
+  it('is not the newest step: v29 (Spec 2178), v30 (Spec 2209) and v31 (Spec 2225) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(31);
   });
 
   it('walks a v27 database through v28: it adds the table empty, and no step touches what was there', () => {
@@ -65,8 +66,8 @@ describe('Spec 2136 — migration v28 (owner_settings)', () => {
     const before = tableNames();
     migrate();
 
-    expect(logs).toEqual([V28_LOG, V29_LOG, V30_LOG]);
-    expect(markers()).toEqual(Array.from({ length: 30 }, (_, i) => i + 1));
+    expect(logs).toEqual([V28_LOG, V29_LOG, V30_LOG, V31_LOG]);
+    expect(markers()).toEqual(Array.from({ length: 31 }, (_, i) => i + 1));
     expect(tableNames()).toEqual([...before, 'owner_settings', 'attention_thread'].sort());
     expect(db.prepare('SELECT workspace_path, name FROM known_workspaces').all()).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
     expect(db.prepare('SELECT * FROM owner_settings').all()).toEqual([]);
@@ -77,12 +78,12 @@ describe('Spec 2136 — migration v28 (owner_settings)', () => {
     expect(() => insert.run('other', 'x', null)).toThrow(/NOT NULL/);
   });
 
-  it('walks a v26 database through the steps in order: v27 (Spec 2125), v28, v29 (Spec 2178), then v30 (Spec 2209)', () => {
+  it('walks a v26 database through the steps in order: v27 (Spec 2125), v28, v29 (Spec 2178), v30 (Spec 2209), then v31 (Spec 2225)', () => {
     buildAt(26);
     migrate();
 
-    expect(logs).toEqual([V27_LOG, V28_LOG, V29_LOG, V30_LOG]);
-    expect(markers()).toEqual(Array.from({ length: 30 }, (_, i) => i + 1));
+    expect(logs).toEqual([V27_LOG, V28_LOG, V29_LOG, V30_LOG, V31_LOG]);
+    expect(markers()).toEqual(Array.from({ length: 31 }, (_, i) => i + 1));
     expect(tableNames()).toContain('peer_coordinator_changes');
     expect(tableNames()).toContain('owner_settings');
     expect(db.prepare('SELECT * FROM owner_settings').all()).toEqual([]);

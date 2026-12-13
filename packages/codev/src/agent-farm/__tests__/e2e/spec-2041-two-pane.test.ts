@@ -55,8 +55,11 @@ const tabsColumn = (page: Page) => page.locator('#tabs-column');
 const paneStatus = (page: Page) => page.locator('.codev-mm-pane__status');
 const divider = (page: Page) => page.getByRole('separator', { name: 'Resize the Machine Manager pane' });
 const paneSwitch = (page: Page) => page.getByRole('group', { name: 'Pane shown' });
-/** The pane's controls (its terminal has buttons of its own). */
-const paneControls = (page: Page) => page.locator('.codev-mm-pane__header').getByRole('button');
+/**
+ * The Machine Manager's controls (its terminal has buttons of its own). Since Spec 2225 its line also
+ * holds the pane's + Shell, which is not one of them.
+ */
+const paneControls = (page: Page) => page.locator('.codev-mm-pane__header .codev-mm-pane__controls').getByRole('button');
 const hatch = (page: Page) => page.locator('#machine-hatch');
 
 test.beforeAll(async ({ browser }) => {

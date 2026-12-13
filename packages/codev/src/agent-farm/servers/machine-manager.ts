@@ -878,10 +878,10 @@ export function buildMachineManagerRestartOptions(opts: {
 // Reconnect (the startup reconcile's machine-scope branch, and on the fly)
 // ============================================================================
 
-/** Rows of the Machine Manager's terminal sessions, which only it has in machine scope. */
+/** The Machine Manager's terminal rows. Asked for by type: a machine shell's row has no workspace either (Spec 2225). */
 function persistedMachineManagerRows(): DbTerminalSession[] {
   return getGlobalDb()
-    .prepare('SELECT * FROM terminal_sessions WHERE workspace_path IS NULL')
+    .prepare("SELECT * FROM terminal_sessions WHERE workspace_path IS NULL AND type = 'machine-manager'")
     .all() as DbTerminalSession[];
 }
 

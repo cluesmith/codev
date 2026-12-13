@@ -207,6 +207,19 @@ export class TerminalManager {
     return session.info;
   }
 
+  /** How many terminals this manager holds at most; one that has ended counts until it is dropped. */
+  get maxSessions(): number {
+    return this.config.maxSessions;
+  }
+
+  /**
+   * Whether a new terminal would be refused (Spec 2225: asked before anything is started).
+   * `uncounted` is terminals the caller knows of that this manager does not hold.
+   */
+  atLimit(uncounted = 0): boolean {
+    return this.sessions.size + uncounted >= this.config.maxSessions;
+  }
+
   /** List all sessions. */
   listSessions(): PtySessionInfo[] {
     return Array.from(this.sessions.values()).map(s => s.info);

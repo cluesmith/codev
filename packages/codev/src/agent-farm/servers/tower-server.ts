@@ -43,6 +43,7 @@ import {
   registerKnownWorkspace,
   getKnownWorkspacePaths,
   getInstances,
+  stopTerminal,
 } from './tower-instances.js';
 import {
   initTerminals,
@@ -69,6 +70,7 @@ import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from '
 import { startConversationLive, stopConversationView } from './conversation/tower.js';
 import { shutdownDelayedSends } from './delayed-send.js';
 import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
+import { initMachineShells, shutdownMachineShells, adoptMachineShells } from './machine-shells.js';
 import { harnessSnapshot, refreshTowerHarness, startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
 import { initSignInGate, restartSignInScreens, shutdownSignInGate } from './sign-in-gate.js';
 import { signInScreenCandidates, towerBuilderHarnesses } from './sign-in-screens.js';
@@ -283,6 +285,10 @@ async function gracefulShutdown(signal: string): Promise<void> {
   // 7b. Spec 2041: forget the Machine Manager's handle. Its shellper keeps running, as every
   // agent's does, and the next Tower reconnects it.
   shutdownMachineManager();
+
+  // 7c. Spec 2225: forget the machine shells' handles. Their session processes keep running, and
+  // the next Tower reconnects them.
+  shutdownMachineShells();
 
   // 8. Tear down terminal module (Spec 0105 Phase 4) — shuts down terminal manager. Awaited: a
   // local session's teardown reads the process table before it signals (#1813), and the exit
@@ -797,8 +803,17 @@ async function bootSequence(): Promise<void> {
   log('INFO', 'Shellper session manager initialized');
 
   // Spec 2041: the Machine Manager's module, before the reconcile, which hands it the Machine
-  // Manager's persisted row through `adoptMachineScopeSessions`.
+  // Manager's persisted row through `adoptMachineManagerSessions`.
   initMachineManager({ log, towerPort: port, shellperManager, agentFarmDir: AGENT_FARM_DIR, notify: broadcastNotification });
+
+  // Spec 2225: the machine shells' module, before the reconcile, which hands it their persisted rows
+  // through `adoptMachineShells`. It listens for each shell's exit from here on.
+  initMachineShells({
+    log,
+    towerPort: port,
+    shellperManager,
+    stopTerminal: (terminalId) => stopTerminal(getTerminalManager(), terminalId, 'Machine shell close'),
+  });
 
   // Spec 0105 Phase 4: Initialize terminal management module
   initTerminals({
@@ -807,7 +822,8 @@ async function bootSequence(): Promise<void> {
     shellperManager,
     registerKnownWorkspace,
     getKnownWorkspacePaths,
-    adoptMachineScopeSessions: adoptMachineManagerSessions,
+    adoptMachineManagerSessions,
+    adoptMachineShells,
   });
 
   // Spec 2136: the conversation view's live cards, listening for turn starts from now on (they do

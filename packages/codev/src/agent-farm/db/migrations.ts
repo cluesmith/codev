@@ -40,7 +40,7 @@ import {
 } from './schema.js';
 
 /** Current migration version — bump when adding new migrations. */
-export const GLOBAL_CURRENT_VERSION = 30;
+export const GLOBAL_CURRENT_VERSION = 31;
 
 /**
  * The migration that gives an architect row its launch record (Spec 2178). A Tower whose
@@ -854,13 +854,30 @@ export function runGlobalMigrations(
     })();
     log('[info] Added the attention_thread table (Spec 2209)');
   }
+
+  // Migration v31: a shell on the machine (Spec 2225). `terminal_sessions` is rebuilt from the shared
+  // column text (SQLite cannot alter a CHECK), whose CHECK lets a machine-scope row be a shell as well
+  // as the Machine Manager; no row is changed. A database that came through v22 or v25 on this
+  // version already has that text, and the rebuild changes nothing. One transaction: a failure leaves
+  // the old table as it was, and no marker. Its number must be its own (the Spec 2178 migration test
+  // fails when two steps record one).
+  const v31 = db.prepare('SELECT version FROM _migrations WHERE version = 31').get();
+  if (!v31) {
+    db.transaction(() => {
+      rebuildTable(db, 'terminal_sessions', TERMINAL_SESSIONS_COLUMNS, TERMINAL_SESSIONS_INDEXES, {
+        temporary: 'terminal_sessions_v31',
+      });
+      db.prepare('INSERT INTO _migrations (version) VALUES (31)').run();
+    })();
+    log('[info] terminal_sessions may hold a shell on the machine (Spec 2225)');
+  }
 }
 
 /** The columns migration v29 adds to `architect`, in order. GLOBAL_SCHEMA declares the same, last. */
 const V29_ARCHITECT_LAUNCH_COLUMNS: readonly string[] = ['profile', 'harness', 'command'];
 
 /**
- * Rebuild `table` with `columns` (migrations v22, v25 and v27): create the new shape under a temporary
+ * Rebuild `table` with `columns` (migrations v22, v25, v27 and v31): create the new shape under a temporary
  * name, copy every row by column name, drop the old table, rename, and recreate the indexes.
  * Copying by the columns both shapes share keeps rows intact whatever order the old table's
  * columns arrived in (later columns were added by ALTER TABLE, at the end). `expressions` gives a

@@ -1977,7 +1977,7 @@
         return;
       }
       try {
-        pane.mount(document.getElementById('machine-manager-pane'));
+        pane.mount(document.getElementById('machine-manager-pane'), nameManagerPaneSwitch);
       } catch (err) {
         showMachineManagerPaneMissing(err.message);
         return;
@@ -1986,6 +1986,12 @@
       // Through the guard, as every later update: a pane that throws here must not stop the Machine
       // view from mounting after it.
       updateMachineManagerPane(machineManagerState);
+    }
+
+    // Spec 2225: the phone's switch names the left pane by what it holds: the Machine Manager, and
+    // the machine shells while there is one. The pane says which, at first and whenever it changes.
+    function nameManagerPaneSwitch(shellsPresent) {
+      document.getElementById('pane-switch-manager').textContent = shellsPresent ? 'Manager and shells' : 'Machine Manager';
     }
 
     function updateMachineManagerPane(state) {

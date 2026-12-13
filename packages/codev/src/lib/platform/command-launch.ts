@@ -85,6 +85,12 @@ export interface CommandLaunch {
   terminalProfile(requestedCommand: string | undefined): TerminalProfile;
   /** The interactive shell a workspace shell terminal runs. `configuredShell` is read only where it is used. */
   workspaceShell(workspacePath: string, configuredShell: () => string): Launch;
+  /**
+   * The interactive shell a machine shell terminal runs (Spec 2225): a workspace shell's, with no
+   * workspace. POSIX: `$SHELL`, else the account's login shell; throws when neither is known.
+   * Windows: the machine config's `shell.shell`, read only here, through `configuredShell`.
+   */
+  machineShell(configuredShell: () => string): Launch;
 }
 
 /** The host's command launch implementation. */

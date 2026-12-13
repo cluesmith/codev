@@ -222,6 +222,8 @@ describe('Spec 2093 — terminalWorkspace', () => {
     expect(terminalWorkspace(terminals, 't2')).toBe('/w/one');
     expect(terminalWorkspace(terminals, 't3')).toBe('/w/two');
     expect(terminalWorkspace(terminals, 'machine-manager-terminal')).toBeNull();
+    // Spec 2225: a machine shell is in no workspace's shells, so its owner's input counts for none.
+    expect(terminalWorkspace(terminals, 'machine-shell-terminal')).toBeNull();
     // Keys are names; only a terminal id matches.
     expect(terminalWorkspace(terminals, 'a0')).toBeNull();
   });

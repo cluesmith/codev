@@ -10,8 +10,9 @@ import type { MachineViewHost, MachineViewInput } from '../machine/machineInput.
 import { createMachineReads } from '../machine/machineReads.js';
 import { MachineView } from '../machine/MachineView.js';
 import type { MachineViewPanels } from '../machine/MachineView.js';
-import { MachineManagerPane } from './MachineManagerPane.js';
+import { MachinePane } from './MachinePane.js';
 import { createMachineManagerStore } from './machineManagerStore.js';
+import { createMachineShellsStore } from './machineShellsStore.js';
 
 /**
  * Spec 2045, Issue #2060: the Machine view, mounted by the Tower page into its Overview, Decisions and
@@ -30,12 +31,15 @@ export interface CodevMachinePaneApi {
 
 /**
  * What the pane's script gives the page that hosts it (Spec 2041), as `window.codevMachineManagerPane`,
- * the bundle's one global: `mount` renders the Machine Manager's pane into an element, once; `update`
- * hands it the Machine Manager's state from the page's status poll (`/api/status`'s `machineManager`),
- * before or after mounting; `machine` is the Machine view (Spec 2045; its three tabs since #2060).
+ * the bundle's one global: `mount` renders the left pane into an element, once: the Machine Manager's
+ * terminal and, since Spec 2225, the machine shells', calling `onShellsPresent` with whether there is a
+ * machine shell, at first and whenever that changes (the page names its phone switch's button by it);
+ * `update` hands it the Machine Manager's state from the page's status poll (`/api/status`'s
+ * `machineManager`), before or after mounting; `machine` is the Machine view (Spec 2045; its three tabs
+ * since #2060).
  */
 export interface CodevMachineManagerPaneApi {
-  mount(element: HTMLElement): void;
+  mount(element: HTMLElement, onShellsPresent?: (present: boolean) => void): void;
   update(state: MachineManagerState | null): void;
   machine: CodevMachinePaneApi;
 }
@@ -128,10 +132,30 @@ export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
   const store = createMachineManagerStore();
   let root: Root | null = null;
   return {
-    mount(element) {
+    mount(element, onShellsPresent) {
       if (root !== null) throw new Error('The Machine Manager pane is already mounted');
+      if (onShellsPresent !== undefined && typeof onShellsPresent !== 'function') {
+        throw new TypeError("The pane's onShellsPresent must be a function");
+      }
+      const shellsStore = createMachineShellsStore({
+        fetch: (url, init) => window.fetch(url, init),
+        authHeaders: getAuthHeaders,
+        baseUrl: getApiBase(),
+        isVisible: () => document.visibilityState === 'visible',
+        onVisibilityChange: (listener) => {
+          document.addEventListener('visibilitychange', listener);
+          return () => document.removeEventListener('visibilitychange', listener);
+        },
+      });
       root = createRoot(element);
-      root.render(<MachineManagerPane store={store} />);
+      root.render(
+        <MachinePane
+          managerStore={store}
+          shellsStore={shellsStore}
+          storage={browserStorage()}
+          onShellsPresent={onShellsPresent}
+        />,
+      );
     },
     update(state) {
       store.set(state);
