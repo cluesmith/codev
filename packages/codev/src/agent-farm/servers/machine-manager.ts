@@ -1380,22 +1380,21 @@ async function settleConversationHolders(sessionId: string, home: string, resumi
 }
 
 /**
- * A process holding the conversation, for a person: its pid and its program's name, the first word
- * of its command without its folder. `pid 4242 (claude)`. Never an argument: an arbitrary process's
- * arguments can carry a token or private prompt text, and this is shown on the page and logged.
+ * A process holding the conversation, for a person: its pid, and the name of the program it runs
+ * where the census read that from the kernel (`ProcessEntry.program`: macOS for every process,
+ * Linux for a shellper), else the pid alone. `pid 4242 (claude)`, or `pid 4242`. Never its command
+ * line: argv[0] and the arguments are whatever the process was given, and can carry a token or
+ * private prompt text, and these words are shown on the page and logged.
  */
-export function describeHolder(entry: Pick<ProcessEntry, 'pid' | 'cmdline'>): string {
-  // A quoted first word (a Windows path with spaces) is one word.
-  const first = entry.cmdline.trim().match(/^"[^"]*"|^\S+/)?.[0].replace(/^["']+|["']+$/g, '') ?? '';
-  const program = first.split(/[\\/]/).filter(Boolean).pop() ?? '';
-  return program === '' ? `pid ${entry.pid}` : `pid ${entry.pid} (${program})`;
+export function describeHolder(entry: Pick<ProcessEntry, 'pid' | 'program'>): string {
+  return entry.program ? `pid ${entry.pid} (${entry.program})` : `pid ${entry.pid}`;
 }
 
 /**
  * Why a start that would resume a conversation another process holds did not start, and the ways
  * on. Short: the landing page shows it on a phone.
  */
-export function conversationHeldWords(holders: Pick<ProcessEntry, 'pid' | 'cmdline'>[]): string {
+export function conversationHeldWords(holders: Pick<ProcessEntry, 'pid' | 'program'>[]): string {
   const named = holders.map(describeHolder).join(' and ');
   const those = holders.length === 1 ? 'that process' : 'those processes';
   return `its conversation is open in ${named}, so it was kept and not started. ` +
