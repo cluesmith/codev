@@ -56,3 +56,23 @@ words that both went; a question that fails stays held and visible while the rul
   held ruling draft keeps Discard alone.
 - Pre-existing, unrelated: `apps/web/__tests__/machine/MachineView.test.tsx` "mounts the view once,
   into its three panels…" fails here on main as well (no Workspaces treegrid within 1 s).
+
+## The empty line, and the Tower page (2026-12-12)
+
+A second report of the same incident: the held card sat under "Attention · 0 waiting" and "Nothing
+needs your attention." The architect asked that the line not show while anything is held, with no new
+control. It was a few lines in the same components: the workspace's tab reads its own store; on the
+Tower page each workspace's store reports whether it holds anything, and the list leaves the line
+out while any does. The count is unchanged. 3 Tower page tests (send before the rule route, Send
+through the workspace's ask route, the empty line) and 1 more workspace-tab test fail on main and
+pass with the fix. Porch's build and the `packages/codev` suite passed.
+
+Two browser tests at phone width on a scratch Tower (own port and state, stub architect, temporary
+workspaces) take the screenshots for the PR: type then rule; and a question held through an empty
+mid-write read, sent once the item is back.
+
+The first held-card screenshot showed the old reason ("main-12 is no longer under ## Open …") above
+"takes questions again", with the item open right below it: a contradiction. Send is judged by the
+item as it reads now, so the notice is too: a sendable held question reads "This question was not
+sent. main-12 takes questions again, so you can send it." Browser suite on the scratch Tower: 24/24
+before this change, the two #2244 tests again after it. Screenshots in `codev/reviews/bugfix-2244/`.
