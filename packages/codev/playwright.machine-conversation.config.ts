@@ -69,6 +69,9 @@ export default defineConfig({
         CODEV_CLAUDE_BIN: tower.claudeCheck,
         // The workspace's config names its architect, the echo stub: an override here would replace it.
         TOWER_ARCHITECT_CMD: '',
+        // A machine shell (Spec 2225) is `/bin/sh` with a plain prompt, never the person's shell and its startup files.
+        SHELL: '/bin/sh',
+        ENV: tower.shellStartup,
         ...emptyUsageHome(path.join(tower.dirs.home, 'empty-usage-home')),
       },
     },

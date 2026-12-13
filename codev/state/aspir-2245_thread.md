@@ -191,3 +191,15 @@ works, before the PR; stop at the pr gate.
     a new unit test reproduces it on macOS (failed before, passes after).
   - Also fixed type errors in this branch's Phase 1 tests (nothing typechecks test files). Two errors
     that `main`'s copies already have are left alone.
+- Windows rerun on 25c09c949: green. The human approved the `pr` gate on terms: PR #2232 (machine shell)
+  merges first, then this branch merges `main`, re-runs, and the architect looks at the combined pane
+  before the merge.
+- PR #2232 landed (main 6d13cdf73). Merge commit 7c32b11a6 holds only the resolution: five conflicted
+  files (tower.html, MachineManagerPane.tsx, paneApi.tsx, MachineManagerPane.test.tsx, arch.md), each with
+  additions from both sides at the same place, plus `MachinePane` taking the setting store and passing it to
+  the Machine Manager's line, and two of #2232's tests given what they now need. Build, web typecheck, web
+  suite and codev unit passed on it before it was committed.
+- A follow-up commit adds the combined check to the scratch-Tower suite: with a machine shell open, the
+  strip reads Machine Manager | Shell 1 | + Shell. The shell's tab has no conversation control; the Machine
+  Manager's keeps its control and conversation, and comes back on it after visiting the shell. Machine shells
+  there are `/bin/sh` with a plain prompt. 16/16 passed; six new screenshots in the review folder.

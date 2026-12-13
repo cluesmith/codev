@@ -9,7 +9,9 @@
  * workspace page shows no toast or notification, and the pane follows it (SC11). Isolation both ways,
  * through the real Tower's routes and sockets of the test's own (SC6). Screenshots of the pane at both
  * widths, terminal and conversation (SC13), attached to the results, and written to
- * `MACHINE_CONVERSATION_EVIDENCE=<dir>` when it is set.
+ * `MACHINE_CONVERSATION_EVIDENCE=<dir>` when it is set. Last, with a machine shell open (Spec 2225): the
+ * strip names both, the Machine Manager's tab keeps its control and conversation, and the shell's has
+ * none; screenshotted at both widths too.
  *
  * SC5 (the Machine Manager on another harness) and SC9 (one started before this version) are shown at unit
  * level: another harness would need its own sign-in check on the scratch Tower, and an older Machine
@@ -375,6 +377,65 @@ for (const width of [DESKTOP, PHONE]) {
       await expect(exactly(parts.view, word)).toBeVisible();
       await screenshot(page, `machine-manager-${label}-conversation`);
       keepEvidence(`machine-manager-${label}-conversation`);
+    });
+  });
+}
+
+// Spec 2225's machine shells beside the Machine Manager's conversation. Last in the file: the shell it
+// opens is closed again, and while it is open the strip and the phone's switch name it.
+for (const width of [DESKTOP, PHONE]) {
+  test.describe(`with a machine shell (Spec 2225), ${width.name}`, () => {
+    test.use({ viewport: { width: width.width, height: width.height }, hasTouch: width.phone, isMobile: width.phone });
+
+    test('the strip names the Machine Manager, the shell and + Shell; the Machine Manager keeps its control and conversation, the shell\'s tab has none', async ({ page }) => {
+      const parts = await openPane(page, width);
+      const label = width.phone ? 'phone' : 'desktop';
+      const strip = parts.pane.getByRole('tablist', { name: 'Terminals' });
+      const managerTab = strip.getByRole('tab', { name: /^Machine Manager/ });
+      const shellTab = strip.getByRole('tab', { name: 'Shell 1', exact: true });
+      try {
+        await parts.pane.getByRole('button', { name: '+ Shell', exact: true }).click();
+
+        // The shell, chosen as it opens: its terminal alone, with no Conversation control.
+        await expect(strip.getByRole('tab')).toHaveText([/^Machine Manager/, 'Shell 1']);
+        await expect(shellTab).toHaveAttribute('aria-selected', 'true');
+        await expect(parts.pane.getByRole('button', { name: '+ Shell', exact: true })).toBeVisible();
+        if (width.phone) await expect(page.getByRole('group', { name: 'Pane shown' }).getByRole('button', { name: 'Manager and shells' })).toBeVisible();
+        await expect(parts.pane.locator('.xterm-screen')).toBeVisible();
+        await expect(parts.control).toHaveCount(0);
+        await expect(parts.agentPane).toHaveCount(0);
+        await screenshot(page, `with-shell-${label}-shell`);
+        keepEvidence(`with-shell-${label}-shell`);
+
+        // The Machine Manager's tab: its terminal with the control, then its conversation.
+        await managerTab.click();
+        await expect(managerTab).toHaveAttribute('aria-selected', 'true');
+        await expect(parts.agentPane).toHaveAttribute('data-mode', 'terminal');
+        await expect(parts.control).toBeVisible();
+        await screenshot(page, `with-shell-${label}-machine-manager-terminal`);
+        keepEvidence(`with-shell-${label}-machine-manager-terminal`);
+        await showConversation(parts);
+        const word = width.phone ? 'meadow' : 'compass';
+        await parts.box.fill(`Reply with only the word ${word}.`);
+        await parts.send.click();
+        await expect(exactly(parts.view, word)).toBeVisible();
+        await screenshot(page, `with-shell-${label}-machine-manager-conversation`);
+        keepEvidence(`with-shell-${label}-machine-manager-conversation`);
+
+        // Back to the shell and back again: the shell's tab still has no control, and the Machine
+        // Manager's comes back on its conversation, as this device left it.
+        await shellTab.click();
+        await expect(parts.control).toHaveCount(0);
+        await expect(parts.view).toHaveCount(0);
+        await managerTab.click();
+        await expect(parts.agentPane).toHaveAttribute('data-mode', 'conversation');
+        await expect(exactly(parts.view, word)).toBeVisible();
+      } finally {
+        // Close every machine shell, so nothing after this test sees one.
+        const { shells } = await CALLS.json<{ shells: Array<{ id: string }> }>('GET', '/api/machine-shells');
+        for (const shell of shells) await CALLS.json('DELETE', `/api/machine-shells/${encodeURIComponent(shell.id)}`);
+      }
+      await expect(strip).toHaveCount(0);
     });
   });
 }

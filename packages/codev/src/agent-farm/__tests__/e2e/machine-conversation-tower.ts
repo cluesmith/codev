@@ -16,6 +16,9 @@
  *
  * A workspace architect for the isolation checks runs the conversation suite's echo stub named `claude`
  * (`conversation-tower-driver.ts`'s `Workspace`).
+ *
+ * A machine shell (Spec 2225) runs `/bin/sh` (`SHELL`) in the scratch HOME, and reads {@link
+ * MachineConversationTower.shellStartup} first (`ENV`): a plain prompt, which names no machine or path.
  */
 
 import fs from 'node:fs';
@@ -38,6 +41,8 @@ export interface MachineConversationTower extends ConversationTower {
   recordDir: string;
   /** The stand-in's log, beside its Claude directory: what it ran, and which identity variables it was given. */
   standInLog: string;
+  /** Every machine shell's startup file (`ENV`): a plain prompt. */
+  shellStartup: string;
 }
 
 /** The suite's Tower on `port`, in the run's directories. */
@@ -51,6 +56,7 @@ export function machineConversationTower(runDirs: PeersDirs, port: number): Mach
     claudeHome,
     recordDir: path.join(claudeHome, 'projects', encodeClaudeProjectDir(machineManagerHome(main.dirs.agentFarm))),
     standInLog: path.join(main.dirs.home, 'stand-in.log'),
+    shellStartup: path.join(root, 'shell-startup.sh'),
   };
 }
 
@@ -78,6 +84,11 @@ export function prepareMachineConversationTower(tower: MachineConversationTower)
     `exec ${shellQuote(process.execPath)} ${shellQuote(tsx)} ${shellQuote(STAND_IN)} "$@"`,
     '',
   ].join('\n'), { mode: 0o755 });
+  fs.writeFileSync(tower.shellStartup, [
+    "# Spec 2245's suite: every machine shell on this Tower reads this first ($ENV): a plain prompt.",
+    "PS1='$ '",
+    '',
+  ].join('\n'));
 }
 
 /** One entry of a session record, as far as the suite reads it. */

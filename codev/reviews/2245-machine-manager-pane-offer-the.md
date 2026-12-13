@@ -23,7 +23,7 @@ merge of `main`.
 - [x] SC9: A Machine Manager with no reports gets the control, view and box. Its first `state` carries `activity: null` ("State not known yet", Stop disabled). Shown at unit level (Phases 1–2, the plan's SC9 note).
 - [x] SC10: Terminal by default, remembered per device under tab key `machine-manager`. Header, status and Start unchanged; `allowImagePaste` stays false; no new setting; nothing else added (Phase 3).
 - [x] SC11: No toast or notification on the landing page when the setting changes, and the control follows without a reload. Page test plus before/after screenshots (Phase 3 unit; Phase 4 end to end and by hand).
-- [x] SC12: The machine lookup finds only the live Machine Manager's terminal, so a machine shell gets no control, 404 from the root routes and `rejected` lines (Phase 2 units). The shell itself (Spec 2225, PR #2232) is not on `main` yet. When it lands, `main` is merged here and its pane checked.
+- [x] SC12: The machine lookup finds only the live Machine Manager's terminal, so a machine shell gets no control, 404 from the root routes and `rejected` lines (Phase 2 units). The shell itself (Spec 2225, PR #2232) has since landed and is merged here. On a scratch Tower at both widths, a shell's tab shows its terminal with no control, and the Machine Manager's tab keeps its control and conversation beside it (`with a machine shell (Spec 2225)` in the suite; screenshots `with-shell-*.png`).
 - [x] SC13: Screenshots at phone and desktop widths, terminal and conversation, in `codev/reviews/2245-machine-manager-pane-offer-the/` and linked from the PR. The machine's own load, memory and disk figures are blanked in the desktop shots.
 - [x] SC14: Spec 2136/2141 unit and page suites, Spec 2041's pane and landing-page suites and the stylesheet class check pass. Every test changed in meaning is named in the PR (all phases).
 - [x] SC15: The pane reads the setting once at mount. A failed read shows the unreadable control with "try again". It reads again when the landing page's stream comes back after a gap (Phase 3).
@@ -114,6 +114,8 @@ Both reviewers approved.
   - **`tower-machine.test.ts`, interrupt routing**: the test's expectation. The workspace watch keys an architect by the directory's normalised path, which on Windows is a drive letter and backslashes. The test expected `/test/workspace`; it now expects `normalizeWorkspacePath(WS)`.
   - **`spec-2041-machine-manager-controls`, the reconnect run** (`future`, not `changed`): a fault in the code, though only a test can hit it. `MachineManagerAgentState` took `now = Date.now` as a default, so the lazily made singleton held the `Date.now` that existed at its first use. Under this file's fake timers, that was an earlier test's fake clock, stopped when that test ended. On the slow runner a later report looked more than 60 s ahead. The default is now `() => Date.now()`. A new unit test makes the holder under one fake clock and uses it under another; it failed (`future`) on macOS before the fix and passes after. In production Tower has no fake clock, so the held function was the real one and the behaviour is unchanged.
 
+- **Merging the machine shell (PR #2232).** It landed after this PR's gate item and changed the same pane. Five files conflicted, each with additions from both sides at the same place. All the hand resolution is in the merge commit, which lists each file. One change had no conflict marker. #2232 wraps the Machine Manager's line in a new `MachinePane`, so the conversation setting store now goes through it. Two of #2232's tests needed the store too. A third handed one `Response` object to every `fetch`; the setting read now consumes that body first, so the test now makes a fresh `Response` per request. One of my tests expected exactly one request at mount; mounting now also reads the shell list.
+
 ### What Would Be Done Differently
 
 - Look at every screenshot from the first evidence run before trusting the suite's green. It found a wrong-reason pass that no assertion did.
@@ -128,6 +130,7 @@ Both reviewers approved.
 
 - Routed: cold — `codev/resources/arch.md`, The Conversation View: a new paragraph, "The Machine Manager's conversation (Spec 2245)". It covers the `machine-manager` identity, the separate machine-scope store and its runs, the machine lookup and root route pair, connection scope by route, interrupt routing by terminal, and the pane's setting store and `towerEvent`.
 - Routed: cold — `codev/resources/arch.md`, The Machine Manager and Machine Scope, Landing page: the global gains `towerEvent`; the page hands it the setting broadcast and never toasts it.
+- Routed: cold — `codev/resources/arch.md`, the same paragraph's Page bullet, after merging PR #2232: the Machine Manager's line is `MachinePane`'s Machine Manager tab. It comes back on the view this device left it on, and a shell's tab has no control.
 - No hot change. `arch-critical.md` already says a NULL workspace is machine scope, which readers must branch on. This work applies that rule; it adds no new cross-cutting fact.
 
 ## Lessons Learned Updates
@@ -165,6 +168,5 @@ No flaky tests encountered.
 ## Follow-up Items
 
 - **#2124** (open): under phone emulation, hardware key presses into a terminal send a capital and every space twice. Shift+letter capitals were added there as a comment, with fixture steps. A real tablet with a keyboard needs a device to tell. Not fixed here.
-- **Spec 2225 / PR #2232** (machine shell, open): when it lands, merge `main` into this branch, check that its shell renders with no control, and re-run the suites.
 - A Machine Manager started before this version has no reporter until it is restarted (`afx manager restart`, or Stop then Start). Until then its view says "State not known yet" and Stop is disabled. The release notes could say so.
 - SC5 at page level, on a second real harness, would need that harness's sign-in stub on the scratch Tower.
