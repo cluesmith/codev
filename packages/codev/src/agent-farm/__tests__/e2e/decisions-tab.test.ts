@@ -829,6 +829,12 @@ test.describe('Spec 1819: Attention tab at phone width', () => {
       await expect(page.getByRole('region', { name: 'Held drafts' })).toHaveCount(0);
       expect(await scrollsSideways(page)).toBe(false);
       await screenshot(page, 'decisions-2244-sent-phone');
+
+      // The stub holds main's mail, so its inbox shows the order main will read it in: the question, then the word.
+      const rows = await (await request.get(`${ws.url}api/inbox`)).json() as Array<{ id: string; toAgent: string }>;
+      const bodies = await Promise.all(rows.filter((row) => row.toAgent === 'main').map(async (row) =>
+        (await (await request.get(`${TOWER_URL}/api/inbox/${encodeURIComponent(row.id)}`)).json() as { body: string }).body));
+      expect(bodies).toEqual([expect.stringContaining(question), expect.stringContaining('RULED main-12: rework')]);
     });
   });
 

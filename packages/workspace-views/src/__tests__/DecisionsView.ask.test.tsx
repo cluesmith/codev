@@ -287,7 +287,7 @@ describe('what a question says', () => {
 });
 
 describe('beside a ruling', () => {
-  it('leaves a half-typed ruling, and a half-typed question, as they were when an answer arrives', async () => {
+  it('leaves a half-typed ruling, and a half-typed question, as they were when an answer arrives, and sends the question with the word (#2244)', async () => {
     ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?'), asked(2, 'And then?')] })) });
     quiet.rule.mockResolvedValueOnce({ kind: 'document', document: documentOf() });
     show([item({ qa: [asked(1, 'Why?')] })]);
@@ -434,6 +434,59 @@ describe('#2244: the owner\'s words on an item never stay behind', () => {
       await submit();
       expect(ask).not.toHaveBeenCalled();
       expect(screen.queryByText(/went to web/)).not.toBeInTheDocument();
+    });
+
+    it('waits for a question already on its way, so it too arrives first and is counted', async () => {
+      const flight = deferred<DecisionRulingResult>();
+      ask.mockReturnValueOnce(flight.promise);
+      quiet.rule.mockResolvedValueOnce({ kind: 'document', document: ruled(asked(1, 'Why?')) });
+      show([ITEM]);
+      type('Why?');
+      await press();
+      choose();
+      await submit();
+      expect(quiet.rule).not.toHaveBeenCalled();
+
+      await act(async () => { flight.resolve({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) }); });
+      expect(ask).toHaveBeenCalledOnce();
+      expect(quiet.rule).toHaveBeenCalledOnce();
+      expect(screen.getByText('web-4: your question went to web, then your word.')).toBeInTheDocument();
+    });
+
+    it('sends a question once when it is both held and typed again in the box', async () => {
+      show([ITEM]);
+      type('Why?');
+      push();
+      push(ITEM);
+      type('Why?');
+      ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] })) });
+      quiet.rule.mockResolvedValueOnce({ kind: 'document', document: ruled(asked(1, 'Why?')) });
+      choose();
+      await submit();
+
+      expect(ask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ question: 'Why?' }));
+      expect(screen.queryByRole('region', { name: 'Held drafts' })).not.toBeInTheDocument();
+      expect(screen.getByText('web-4: your question went to web, then your word.')).toBeInTheDocument();
+    });
+
+    it('keeps one line: a later ruling that carried a question replaces it', async () => {
+      const other = item({ id: 'web-5', question: 'Close the old page?', fingerprint: 'fp-web-5' });
+      const otherCard = () => screen.getByRole('article', { name: other.question });
+      show([ITEM, other]);
+      type('Why?');
+      ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ qa: [asked(1, 'Why?')] }), other) });
+      quiet.rule.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ currentRuling: 'keep', writable: false, qa: [asked(1, 'Why?')] }), other) });
+      choose();
+      await submit();
+      expect(screen.getByText('web-4: your question went to web, then your word.')).toBeInTheDocument();
+
+      fireEvent.change(within(otherCard()).getByRole('textbox', { name: 'Ask web' }), { target: { value: 'And this one?' } });
+      ask.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ currentRuling: 'keep', writable: false, qa: [asked(1, 'Why?')] }), { ...other, qa: [asked(1, 'And this one?')] }) });
+      quiet.rule.mockResolvedValueOnce({ kind: 'document', document: documentOf(item({ currentRuling: 'keep', writable: false, qa: [asked(1, 'Why?')] }), { ...other, currentRuling: 'keep', writable: false, qa: [asked(1, 'And this one?')] }) });
+      fireEvent.click(within(otherCard()).getAllByRole('radio')[0]);
+      await act(async () => { fireEvent.click(within(otherCard()).getByRole('button', { name: 'Submit' })); });
+
+      expect(screen.getAllByRole('status').map(line => line.textContent)).toEqual(['web-5: your question went to web, then your word.']);
     });
 
     it('drops the line once the item leaves ## Open', async () => {
