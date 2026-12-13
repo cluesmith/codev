@@ -40,3 +40,7 @@ the tree, and the plan is revised:
 - One existing page test would silently change meaning: Spec 2141's `lineAndKey` sends its
   control-only line over the root route, which will now refuse workspace agents for scope. That
   call moves to the workspace route.
+
+Plan sent to the architect; their word (2026-12-13 00:21 UTC): build it. Keep in view: merge main
+when the machine-shell PR lands and re-run the suite; send the four screenshots when the pane first
+works, before the PR; stop at the pr gate.
