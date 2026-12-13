@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { DecisionThread } from '@cluesmith/codev-types';
+import type { DecisionQaEntry, DecisionThread } from '@cluesmith/codev-types';
 
 const sender = vi.hoisted(() => ({ from: 'architect:main', workspace: '/w/one' as string | undefined, root: '/w/one' as string | null }));
 vi.mock('../commands/send.js', () => ({
@@ -18,7 +18,7 @@ vi.mock('../commands/send.js', () => ({
 const client = vi.hoisted(() => ({ probeHealth: vi.fn(), answerDecision: vi.fn(), getDecisionThread: vi.fn() }));
 vi.mock('../lib/tower-client.js', () => ({ getTowerClient: () => client }));
 
-const { attentionAnswer, attentionShow, renderThread } = await import('../commands/attention.js');
+const { answeredMessage, attentionAnswer, attentionShow, renderThread } = await import('../commands/attention.js');
 
 let dir: string;
 let printed: string[];
@@ -27,7 +27,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attention-cli-'));
   Object.assign(sender, { from: 'architect:main', workspace: '/w/one', root: '/w/one' });
   client.probeHealth.mockReset().mockResolvedValue({ state: 'running' });
-  client.answerDecision.mockReset().mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, document: {} } });
+  client.answerDecision.mockReset().mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, document: { items: [] } } });
   client.getDecisionThread.mockReset();
   printed = [];
   vi.spyOn(console, 'log').mockImplementation((...args) => { printed.push(args.join(' ')); });
@@ -46,6 +46,50 @@ describe('afx attention answer', () => {
     await attentionAnswer({ id: 'main-1', number: '2', answer: 'Because.' });
     expect(client.answerDecision.mock.calls).toEqual([['/w/two', { id: 'main-1', number: 2, answer: 'Because.', from: 'mobile-web' }]]);
     expect(printed.join('\n')).toContain('Answered question 2 on main-1');
+  });
+
+  describe('says when the answer replaces an earlier one (Issue #2248)', () => {
+    type Answer = Extract<DecisionQaEntry, { kind: 'answer' }>;
+    const reply = (name: string, markdown: string, superseded = false): Answer =>
+      ({ kind: 'answer', number: 2, name, time: '2026-12-11 02:06 UTC', markdown, ...(superseded ? { superseded: true as const } : {}) });
+    /** Tower's answer: the item read back after recording, with `qa` on it. */
+    const answered = (qa: DecisionQaEntry[]) =>
+      client.answerDecision.mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, document: { items: [{ id: 'main-1', qa }] } } });
+    const asked: DecisionQaEntry = { kind: 'asked', number: 2, time: '2026-12-11 02:05 UTC', markdown: 'Why?', to: 'main', answered: true };
+
+    it("the question's first answer: as before", async () => {
+      answered([asked, reply('main', 'Because.')]);
+      await attentionAnswer({ id: 'main-1', number: '2', answer: 'Because.' });
+      expect(printed).toEqual([expect.stringContaining('Answered question 2 on main-1; the owner sees it on the item.')]);
+    });
+
+    it('a second answer replaces the first, which now shows as superseded', async () => {
+      answered([asked, reply('main', 'It costs $40.', true), reply('main', 'It costs $400.')]);
+      await attentionAnswer({ id: 'main-1', number: '2', answer: 'It costs $400.' });
+      expect(printed).toEqual([expect.stringContaining('Answered question 2 on main-1. It replaces the earlier answer, which now shows as superseded on the item.')]);
+    });
+
+    it('a third replaces both earlier ones; whoever gave them', () => {
+      expect(answeredMessage('main-1', 2, [reply('ops', 'One.', true), reply('main', 'Two.', true), reply('main', 'Three.')], { name: 'main', text: 'Three.' }))
+        .toEqual({ level: 'success', text: 'Answered question 2 on main-1. It replaces the 2 earlier answers, which now show as superseded on the item.' });
+    });
+
+    it("an answer to another question, or another item's, replaces nothing", async () => {
+      client.answerDecision.mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, document: { items: [
+        { id: 'main-1', qa: [{ ...reply('main', 'Old.', true), number: 1 }, { ...reply('main', 'New.'), number: 1 }, reply('main', 'Because.')] },
+        { id: 'main-2', qa: [reply('main', 'Other.', true), reply('main', 'Other, corrected.')] },
+      ] } } });
+      await attentionAnswer({ id: 'main-1', number: '2', answer: 'Because.' });
+      expect(printed).toEqual([expect.stringContaining('Answered question 2 on main-1; the owner sees it on the item.')]);
+    });
+
+    it('the same answer given again after a later one: says it is still superseded, and warns', async () => {
+      // Tower keeps one copy of an architect's same answer to a question, so nothing new was recorded.
+      answered([asked, reply('main', 'It costs $40.', true), reply('main', 'It costs $400.')]);
+      await attentionAnswer({ id: 'main-1', number: '2', answer: 'It costs $40.' });
+      expect(printed).toEqual([expect.stringContaining('[warn]')]);
+      expect(printed[0]).toContain('You gave this answer to question 2 on main-1 before, and a later answer replaces it, so it still shows as superseded. To give it again, change its words.');
+    });
   });
 
   it('reads the answer from a file', async () => {
@@ -114,7 +158,8 @@ describe('afx attention show', () => {
       { kind: 'asked', time: '6:07 am', markdown: 'pasted?', answered: true },
       { kind: 'answer', name: 'Main', time: '6:09 am', markdown: 'pasted.' },
       { kind: 'asked', number: 1, time: '2026-12-11 02:05 UTC', markdown: 'Why?\n\nAnd when?', to: 'main', answered: true, delivery: 'delivered' },
-      { kind: 'answer', number: 1, name: 'main', time: '2026-12-11 02:06 UTC', markdown: 'Because.' },
+      { kind: 'answer', number: 1, name: 'main', time: '2026-12-11 02:06 UTC', markdown: 'Because.', superseded: true },
+      { kind: 'answer', number: 1, name: 'ops', time: '2026-12-11 02:06 UTC', markdown: 'Because, corrected.' },
       { kind: 'asked', number: 2, time: '2026-12-11 02:07 UTC', markdown: 'a', to: 'main', answered: false, delivery: 'delivered' },
       { kind: 'asked', number: 3, time: '2026-12-11 02:08 UTC', markdown: 'b', to: 'main', answered: false, delivery: 'held', deliveryReason: 'busy:user-text' },
       { kind: 'asked', number: 4, time: '2026-12-11 02:09 UTC', markdown: 'c', to: 'ops', answered: false, delivery: 'held' },
@@ -122,7 +167,7 @@ describe('afx attention show', () => {
     ],
   };
 
-  it("prints each question and answer in order, and what is still waiting", async () => {
+  it("prints each question and answer in order, what is still waiting, and which answer is superseded", async () => {
     client.getDecisionThread.mockResolvedValue({ kind: 'verdict', status: 200, verdict: { ok: true, thread: THREAD } });
     await attentionShow({ id: 'main-1' });
     expect(client.getDecisionThread.mock.calls).toEqual([['/w/one', 'main-1']]);
@@ -131,7 +176,8 @@ describe('afx attention show', () => {
       '', 'Question, 6:07 am:', '  pasted?',
       '', "Main's answer, 6:09 am:", '  pasted.',
       '', 'Question 1 to main, 2026-12-11 02:05 UTC:', '  Why?', '', '  And when?',
-      '', "main's answer to question 1, 2026-12-11 02:06 UTC:", '  Because.',
+      '', "main's answer to question 1, 2026-12-11 02:06 UTC (superseded):", '  Because.',
+      '', "ops's answer to question 1, 2026-12-11 02:06 UTC:", '  Because, corrected.',
       '', 'Question 2 to main, 2026-12-11 02:07 UTC (no answer yet):', '  a',
       '', 'Question 3 to main, 2026-12-11 02:08 UTC (not yet delivered: busy:user-text):', '  b',
       '', 'Question 4 to ops, 2026-12-11 02:09 UTC (not yet delivered):', '  c',

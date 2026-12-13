@@ -1693,7 +1693,7 @@ afx attention answer web-4 1 --file answer.md
 afx attention answer web-4 1 'No. A refresh that fails still signs the user out and says why.'
 ```
 
-The owner's question reaches the architect the item's id names as a message, `QUESTION <id> #<n>: <title>` with the owner's words quoted after `> `, ending with this command. Give the answer once: in quotes after the question's number, or in a file with `--file`. Tower records it, and the owner sees it under the question at the tab's next read; the decisions file is not touched. Answering the same question again adds a correction, shown after the first answer. Refused, saying why: from any terminal but an architect's, a question number the item does not have, an empty answer or one over 10,000 characters, an item that has left `## Open`, and a workspace that is not running. A Tower older than questions says so.
+The owner's question reaches the architect the item's id names as a message, `QUESTION <id> #<n>: <title>` with the owner's words quoted after `> `, ending with this command. Give the answer once: in quotes after the question's number, or in a file with `--file`. Tower records it, and the owner sees it under the question at the tab's next read; the decisions file is not touched. Answering the same question again replaces the answer, whoever gave it: the earlier one stays on the item where it was, dimmed, struck through and marked Superseded, and the command says that this answer replaces it. Nothing is deleted, and an answer to another question replaces nothing. The same words from the same architect are recorded once, so to give again an answer a later one replaced, change its words. Refused, saying why: from any terminal but an architect's, a question number the item does not have, an empty answer or one over 10,000 characters, an item that has left `## Open`, and a workspace that is not running. A Tower older than questions says so.
 
 ---
 
@@ -1705,7 +1705,7 @@ Print an item's questions and answers, whether or not it is still open (Spec 220
 afx attention show <id>
 ```
 
-Prints the item's id and whether it is open, then each question in order, with who it went to, when, and whether it is waiting, not yet delivered (with the inbox's reason) or dismissed, and each answer under its question. Questions the hub pasted into the item's text come first. Run it from the workspace.
+Prints the item's id and whether it is open, then each question in order, with who it went to, when, and whether it is waiting, not yet delivered (with the inbox's reason) or dismissed, and each answer under its question, `(superseded)` after the time of one a later answer replaces. Questions the hub pasted into the item's text come first. Run it from the workspace.
 
 ---
 

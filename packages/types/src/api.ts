@@ -892,6 +892,8 @@ export type DecisionQaEntry =
       markdown: string;
       /** The number of the question it answers. Absent on an entry from the file. */
       number?: number;
+      /** A later answer to the same question replaces this one (Issue #2248). Absent on the latest. */
+      superseded?: true;
     });
 
 export type DecisionItemProblem =
