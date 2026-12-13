@@ -26,7 +26,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-12T23:51:07.064Z'
-updated_at: '2026-12-13T02:33:15.699Z'
+updated_at: '2026-12-13T02:41:46.344Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -49,3 +49,8 @@ context_refreshes:
   - boundary: enter:review
     at: '2026-12-13T02:32:21.551Z'
     acknowledged_at: '2026-12-13T02:33:15.610Z'
+pr_history:
+  - phase: review
+    pr_number: 2247
+    branch: builder/aspir-2245
+    created_at: '2026-12-13T02:41:46.230Z'
