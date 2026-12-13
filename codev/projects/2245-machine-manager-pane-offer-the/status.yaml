@@ -1,7 +1,7 @@
 id: '2245'
 title: machine-manager-pane-offer-the
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: machine_lifecycle_reporting
     title: The Machine Manager reports its lifecycle into a machine-scope store
@@ -14,19 +14,19 @@ plan_phases:
     status: complete
   - id: machine_conversation_e2e
     title: End to end on a scratch Tower whose Machine Manager is the scripted stand-in
-    status: in_progress
-current_plan_phase: machine_conversation_e2e
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-12T23:51:07.064Z'
-updated_at: '2026-12-13T02:32:07.512Z'
+updated_at: '2026-12-13T02:32:21.643Z'
 force_advanced:
   phase: plan
   iteration: 1
@@ -46,3 +46,5 @@ context_refreshes:
   - boundary: plan-phase:machine_conversation_e2e
     at: '2026-12-13T01:44:54.671Z'
     acknowledged_at: '2026-12-13T01:45:44.867Z'
+  - boundary: enter:review
+    at: '2026-12-13T02:32:21.551Z'
