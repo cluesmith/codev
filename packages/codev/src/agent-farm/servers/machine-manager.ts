@@ -839,7 +839,7 @@ export function resolveMachineManagerLaunch(opts: {
       fallback: { args: fresh.args, env: fresh.env, sessionId: fallbackSessionId },
     };
   }
-  const sessionId = opts.keepUnownedId && storedSessionId !== null && !owned ? storedSessionId : crypto.randomUUID();
+  const sessionId = opts.keepUnownedId && !skipResume && storedSessionId !== null && !owned ? storedSessionId : crypto.randomUUID();
   return { ...withRole(shell, [...baseArgs, ...session.newSessionArgs(sessionId)], role, home), sessionId, resumed: false };
 }
 
@@ -942,10 +942,15 @@ export function buildMachineManagerRestartOptions(opts: {
   towerPort: number | undefined;
   includeFreshLaunch: boolean;
   log: Log;
+  /**
+   * #2252: the conversation the running harness is in ({@link findRunningConversation}), taken in
+   * place of the record's. The reconnect records it once the shellper has answered.
+   */
+  runningSessionId?: string;
 }): ReconnectRestartOptions {
   const { shell, home, log } = opts;
   const role = prepareMachineManagerHome(home);
-  const storedSessionId = getMachineManagerRecord()?.sessionId ?? null;
+  const storedSessionId = opts.runningSessionId ?? getMachineManagerRecord()?.sessionId ?? null;
   const launch = resolveMachineManagerLaunch({ shell, home, role, storedSessionId, keepUnownedId: true });
   if (launch.sessionId !== storedSessionId) persistSessionId(launch.sessionId, shell.harnessName, log);
   const baseEnv = machineManagerEnv(process.env, opts.towerPort);
@@ -968,8 +973,11 @@ export function buildMachineManagerRestartOptions(opts: {
 // Reconnect (the startup reconcile's machine-scope branch, and on the fly)
 // ============================================================================
 
-/** What {@link adoptRunningConversation} did with the record. */
-export type RunningConversation = 'kept' | 'adopted' | 'undetermined';
+/** What {@link findRunningConversation} found: keep the record, the conversation the harness is in, or not known. */
+export type RunningConversation =
+  | { kind: 'kept' }
+  | { kind: 'found'; sessionId: string }
+  | { kind: 'undetermined' };
 
 /**
  * #2252: before a running Machine Manager is reconnected, a record naming a conversation with no
@@ -979,15 +987,18 @@ export type RunningConversation = 'kept' | 'adopted' | 'undetermined';
  * that does not exist.
  *
  * - One transcript in its home's project folder written since its shellper started (`runningSince`,
- *   epoch ms): that is the conversation it is in, and the record takes it (`adopted`).
+ *   epoch ms): that is the conversation it is in (`found`).
  * - None: the record stays (`kept`); its harness may yet write the conversation it names.
  * - Several, or a store that cannot be read: the record stays, and which conversation it is in is
  *   `undetermined`. One is never guessed between several.
  *
- * A record whose conversation has a transcript, or a harness that cannot list its transcripts,
- * is kept as it is.
+ * A record whose conversation has a transcript, a harness that cannot list its transcripts, or
+ * `CODEV_SKIP_RESUME` (the restart options then start a new conversation), keeps the record.
+ *
+ * It writes nothing: the row may yet prove dead or not the Machine Manager's, so the reconnect
+ * records a found conversation only once its shellper has answered.
  */
-export function adoptRunningConversation(opts: {
+export function findRunningConversation(opts: {
   shell: MachineManagerShell;
   home: string;
   runningSince: number;
@@ -995,26 +1006,32 @@ export function adoptRunningConversation(opts: {
   homeDir?: string;
 }): RunningConversation {
   const { shell, home, log } = opts;
+  const kept: RunningConversation = { kind: 'kept' };
+  const undetermined: RunningConversation = { kind: 'undetermined' };
   const writtenSince = shell.harness.session?.writtenSince;
-  if (!writtenSince) return 'kept';
+  if (!writtenSince || process.env['CODEV_SKIP_RESUME'] === '1') return kept;
   const stored = getMachineManagerRecord()?.sessionId ?? null;
-  if (stored !== null && sessionIsOwned(shell, stored, home, opts.homeDir)) return 'kept';
+  if (stored !== null && sessionIsOwned(shell, stored, home, opts.homeDir)) return kept;
   let written: string[];
   try {
     written = writtenSince(home, opts.runningSince, { homeDir: opts.homeDir });
   } catch (err) {
     log('WARN', `The Machine Manager's conversations could not be listed, so the one it is in is not known: ${(err as Error).message}`);
-    return 'undetermined';
+    return undetermined;
   }
-  if (written.length === 0) return 'kept';
+  if (written.length === 0) return kept;
   if (written.length > 1) {
     log('WARN', `The Machine Manager's recorded conversation has no transcript, and ${written.length} were written since it started; which one it is in is not known`);
-    return 'undetermined';
+    return undetermined;
   }
-  const [live] = written;
-  if (!persistSessionId(live, shell.harnessName, log)) return 'undetermined';
-  log('INFO', `The Machine Manager's recorded conversation has no transcript; it is in ${live.slice(0, 8)}…, recorded`);
-  return 'adopted';
+  return { kind: 'found', sessionId: written[0] };
+}
+
+/** #2252: records the conversation a reconnected Machine Manager was found in; false (logged) when it could not be. */
+function recordFoundConversation(sessionId: string, harness: string, log: Log): boolean {
+  if (!persistSessionId(sessionId, harness, log)) return false;
+  log('INFO', `The Machine Manager's recorded conversation has no transcript; it is in ${sessionId.slice(0, 8)}…, recorded`);
+  return true;
 }
 
 /** The Machine Manager's terminal rows. Asked for by type: a machine shell's row has no workspace either (Spec 2225). */
@@ -1085,16 +1102,17 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
     // Adopt the first live one unless it is configured off; unknown settings still adopt.
     const keep = _live === null && settings?.enabled !== false;
     let restartOptions: ReconnectRestartOptions | undefined;
-    let conversation: RunningConversation = 'kept';
+    let conversation: RunningConversation = { kind: 'kept' };
     if (keep && settings?.enabled) {
       try {
         // Recreated if it went missing, so the restart options (which write the role there)
         // can be built and a reconnected Machine Manager keeps its auto-restart.
         ensureMachineManagerHome(deps.agentFarmDir);
         // #2252: first, so the restart options resume the conversation it is in.
-        conversation = adoptRunningConversation({ shell: settings.shell, home, runningSince: row.shellper_start_time, log: deps.log });
+        conversation = findRunningConversation({ shell: settings.shell, home, runningSince: row.shellper_start_time, log: deps.log });
         restartOptions = buildMachineManagerRestartOptions({
           shell: settings.shell, home, towerPort: deps.towerPort, includeFreshLaunch: true, log: deps.log,
+          ...(conversation.kind === 'found' ? { runningSessionId: conversation.sessionId } : {}),
         });
       } catch (err) {
         deps.log('WARN', `Machine Manager restart options unavailable; reconnecting without an auto-restart: ${(err as Error).message}`);
@@ -1127,6 +1145,13 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
       continue;
     }
 
+    // #2252: its shellper has answered as the Machine Manager's, so the conversation it was found in
+    // is recorded now, not before.
+    let undetermined = conversation.kind === 'undetermined';
+    if (conversation.kind === 'found' && settings?.enabled) {
+      undetermined = !recordFoundConversation(conversation.sessionId, settings.shell.harnessName, deps.log);
+    }
+
     const replay = await client.waitForReplay();
     const manager = getTerminalManager();
     const identitySeed = row.command ?? restartOptions?.command ?? null;
@@ -1155,7 +1180,7 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
     // Tower keeps no readiness across its own restart, so a reconnect is watched as a launch
     // is: a Machine Manager already at its prompt reads ready on the first sample.
     goLive(row.id, row.id, settings?.enabled ? settings.shell.harnessName : null, ptySession);
-    _conversationUndetermined = conversation === 'undetermined';
+    _conversationUndetermined = undetermined;
     deps.log('INFO', `Reconnected the Machine Manager → ${row.id} (shellper ${row.shellper_pid})`);
   }
 
@@ -1354,30 +1379,16 @@ async function settleConversationHolders(sessionId: string, home: string, resumi
   }
 }
 
-/** The most of a holder's command a person is shown: enough to tell what it is. */
-const HOLDER_COMMAND_CHARS = 40;
-
 /**
- * A process holding the conversation, for a person: its pid and its command shortened, each path
- * to its last part and each long word to its start. `pid 4242 (claude --resume 1a2b3c4d…)`.
+ * A process holding the conversation, for a person: its pid and its program's name, the first word
+ * of its command without its folder. `pid 4242 (claude)`. Never an argument: an arbitrary process's
+ * arguments can carry a token or private prompt text, and this is shown on the page and logged.
  */
 export function describeHolder(entry: Pick<ProcessEntry, 'pid' | 'cmdline'>): string {
-  // A quoted word (a Windows path with spaces) is one word.
-  const words = (entry.cmdline.match(/"[^"]*"|\S+/g) ?? []).map((word) => {
-    const bare = word.replace(/^["']+|["']+$/g, '');
-    const last = /[\\/]/.test(bare) ? bare.split(/[\\/]/).filter(Boolean).pop() ?? bare : bare;
-    return last.length > 16 ? `${last.slice(0, 8)}…` : last;
-  });
-  let command = '';
-  for (const word of words) {
-    const next = command === '' ? word : `${command} ${word}`;
-    if (next.length > HOLDER_COMMAND_CHARS) {
-      command = `${command}…`;
-      break;
-    }
-    command = next;
-  }
-  return command === '' ? `pid ${entry.pid}` : `pid ${entry.pid} (${command})`;
+  // A quoted first word (a Windows path with spaces) is one word.
+  const first = entry.cmdline.trim().match(/^"[^"]*"|^\S+/)?.[0].replace(/^["']+|["']+$/g, '') ?? '';
+  const program = first.split(/[\\/]/).filter(Boolean).pop() ?? '';
+  return program === '' ? `pid ${entry.pid}` : `pid ${entry.pid} (${program})`;
 }
 
 /**

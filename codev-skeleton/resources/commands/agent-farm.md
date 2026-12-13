@@ -1122,8 +1122,7 @@ A start resumes the conversation in its record, and the record follows the conve
 (a `/clear` moves it; Issue #2252). If another process holds that conversation, the start waits up
 to 10 s for it to let go, then fails, naming the process and keeping the conversation: end that
 process and start again, or start with `--new-conversation`, which records a new conversation in
-its place (the one before stays on disk and is not resumed). A process that names the conversation
-only as the source of a fork (`--fork-session`) does not hold it.
+its place (the one before stays on disk and is not resumed).
 
 ---
 

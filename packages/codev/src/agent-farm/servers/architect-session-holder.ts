@@ -58,19 +58,9 @@ export function sessionIdNeedles(sessionId: string): string[] {
   ]);
 }
 
-/** Claude Code's `--fork-session`, as a flag of its own in any of the argv forms above. */
-const FORK_SESSION_FLAG = /(?:^|[\s"',])--fork-session(?=$|[\s"',=])/;
-
-/**
- * True when a process's argv references `sessionId` as a session-flag argument.
- *
- * Issue #2252: with `--fork-session`, the id after `--resume` is only the source of a fork. That
- * process writes a new conversation (Claude Code's documented flag), so it does not hold the
- * source; only `--session-id <id>` names what it holds there.
- */
+/** True when a process's argv references `sessionId` as a session-flag argument. */
 export function cmdlineHoldsSession(cmdline: string, sessionId: string): boolean {
-  const forks = FORK_SESSION_FLAG.test(cmdline);
-  const needles = sessionIdNeedles(sessionId).filter((needle) => !forks || needle.includes('--session-id'));
+  const needles = sessionIdNeedles(sessionId);
   return needles.some((needle) => cmdline.includes(needle));
 }
 
