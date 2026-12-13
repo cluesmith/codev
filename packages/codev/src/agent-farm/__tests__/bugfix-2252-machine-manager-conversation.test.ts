@@ -91,6 +91,14 @@ function row(startTime: number): never {
   } as never;
 }
 
+/** Every write to the record refused from here on, as a full or read-only disk would refuse it. */
+function refuseRecordWrites(): void {
+  holder.db.exec(`
+    CREATE TRIGGER refuse_mm_insert BEFORE INSERT ON machine_manager BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;
+    CREATE TRIGGER refuse_mm_update BEFORE UPDATE ON machine_manager BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;
+  `);
+}
+
 /** The restart options the reconnect handed the shellper manager. */
 function reconnectRestart(): { args: string[]; crashRelaunch: { next: () => { args: string[] } | null } } {
   return shellper.reconnectSession.mock.calls[0][4];
@@ -246,9 +254,54 @@ describe('Issue #2252 — a reconnect keeps or regains the conversation the Mach
     expect(reconnectRestart().args.slice(0, 2)).toEqual(['--session-id', STALE]);
     expect(machineManagerPresence()!.conversationUndetermined!()).toBe(false);
   });
+
+  it('a project folder that cannot be listed is not "none written": the record is kept, and the conversation is undetermined, said in the log', async () => {
+    const since = started();
+    setMachineManagerRecord({ sessionId: STALE, harness: 'claude' });
+    // A file where the Machine Manager's project folder should be: listing it fails (ENOTDIR).
+    const dir = path.join(process.env.HOME!, '.claude', 'projects', encodeClaudeProjectDir(mmHome));
+    fs.mkdirSync(path.dirname(dir), { recursive: true });
+    fs.writeFileSync(dir, 'not a folder');
+
+    await adoptMachineManagerSessions([row(since)]);
+
+    expect(getMachineManagerStatus().state).toBe('running');
+    expect(getMachineManagerRecord()).toEqual({ sessionId: STALE, harness: 'claude' });
+    expect(reconnectRestart().args.slice(0, 2)).toEqual(['--session-id', STALE]);
+    expect(machineManagerPresence()!.conversationUndetermined!()).toBe(true);
+    expect(logged()).toMatch(/conversations could not be listed, so the one it is in is not known/);
+  });
+
+  it('the one written since cannot be recorded: the record is as it was, and the conversation is undetermined, said in the log', async () => {
+    const since = started();
+    setMachineManagerRecord({ sessionId: STALE, harness: 'claude' });
+    writeTranscript(LIVE);
+    refuseRecordWrites();
+
+    await adoptMachineManagerSessions([row(since)]);
+
+    expect(getMachineManagerStatus().state).toBe('running');
+    expect(getMachineManagerRecord()).toEqual({ sessionId: STALE, harness: 'claude' });
+    expect(machineManagerPresence()!.conversationUndetermined!()).toBe(true);
+    expect(logged()).toMatch(/Failed to persist the Machine Manager's session id: the disk is full/);
+    expect(logged()).not.toMatch(/it is in .*, recorded/);
+  });
 });
 
 describe('Issue #2252 — the record follows the conversation a report names', () => {
+  it('a report whose conversation cannot be recorded: the record is as it was, and the log says so, not that it was recorded', async () => {
+    await startMachineManager();
+    const before = getMachineManagerRecord()!.sessionId;
+    expect(before).not.toBe(LIVE);
+    refuseRecordWrites();
+
+    report(LIVE);
+
+    expect(getMachineManagerRecord()!.sessionId).toBe(before);
+    expect(logged()).toMatch(/Could not record the Machine Manager's conversation 22520000…: the disk is full/);
+    expect(logged()).not.toMatch(/in conversation 22520000… now; recorded/);
+  });
+
   it('a session change while running (a /clear): the record takes it, and a restart resumes it', async () => {
     await startMachineManager();
     const first = getMachineManagerRecord()!.sessionId!;
