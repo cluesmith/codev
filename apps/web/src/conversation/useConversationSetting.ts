@@ -136,13 +136,14 @@ export interface ConversationSetting extends SettingSnapshot {
   retry(): void;
 }
 
-/** The setting, for the dashboard (one use per page: the App, or a fixture page). */
-export function useConversationSetting(): ConversationSetting {
-  const settingStore = conversationSettingStore();
+/**
+ * The setting held by `settingStore`, read once when first used, with no event stream of its own: the
+ * caller hands the store its stream's frames (`onEvent`). The Machine Manager's pane on Tower's landing
+ * page uses this (Spec 2245), as the page's own stream is handed to it.
+ */
+export function useConversationSettingFrom(settingStore: ConversationSettingStore): ConversationSetting {
   const snapshot = useSyncExternalStore(settingStore.subscribe, settingStore.snapshot);
   useEffect(() => settingStore.start(), [settingStore]);
-  const onEvent = useCallback((payload?: unknown, info?: SSEFrameInfo) => settingStore.onEvent(payload, info), [settingStore]);
-  useSSE(onEvent);
   return useMemo(() => ({
     ...snapshot,
     set: (value: ConversationViewSettingValue) => settingStore.set(value),
@@ -150,4 +151,13 @@ export function useConversationSetting(): ConversationSetting {
       void settingStore.load();
     },
   }), [snapshot, settingStore]);
+}
+
+/** The setting, for the dashboard (one use per page: the App, or a fixture page), kept current from its `api/events`. */
+export function useConversationSetting(): ConversationSetting {
+  const settingStore = conversationSettingStore();
+  const setting = useConversationSettingFrom(settingStore);
+  const onEvent = useCallback((payload?: unknown, info?: SSEFrameInfo) => settingStore.onEvent(payload, info), [settingStore]);
+  useSSE(onEvent);
+  return setting;
 }

@@ -7,12 +7,19 @@
  * failed; no Stop or Restart in any state (they are `afx manager stop|restart`).
  *
  * The shared Terminal is stubbed to record its props: its own behaviour has its own tests.
+ *
+ * Spec 2245: the terminal renders through the real `AgentPane`, which gives a Machine Manager on Claude
+ * Code the Conversation control once the setting is read. The Spec 2041 cases below render with the
+ * setting not yet read (`settingStore()`), so the control waits and they see the header alone, as
+ * before; the Spec 2245 cases read it. The conversation view itself is stubbed: its own tests are
+ * Spec 2136's and 2141's.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, act, fireEvent, waitFor } from '@testing-library/react';
-import type { MachineManagerState, MachineManagerStateName } from '@cluesmith/codev-types';
+import { render, screen, cleanup, act, fireEvent, waitFor, within } from '@testing-library/react';
+import type { ConversationViewSettingValue, MachineManagerState, MachineManagerStateName } from '@cluesmith/codev-types';
 
 const terminalProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+const viewProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 
 vi.mock('../src/components/Terminal.js', () => ({
   Terminal: (props: Record<string, unknown>) => {
@@ -21,9 +28,18 @@ vi.mock('../src/components/Terminal.js', () => ({
   },
 }));
 
+vi.mock('../src/conversation/ConversationView.js', () => ({
+  default: (props: Record<string, unknown>) => {
+    viewProps.push(props);
+    return <div data-testid="conversation-view" data-shown={String(props.shown)} />;
+  },
+}));
+
 import { MachineManagerPane, paneSocketPath, describeMachineManager, startLabel } from '../src/pane/MachineManagerPane.js';
 import { createMachineManagerStore, type MachineManagerStore } from '../src/pane/machineManagerStore.js';
 import { createMachineManagerPaneApi } from '../src/pane/paneApi.js';
+import { ConversationSettingStore, type SettingDeps } from '../src/conversation/useConversationSetting.js';
+import { SHOW_CONVERSATION, SHOW_TERMINAL } from '../src/components/ConversationControl.js';
 
 function machineManager(state: MachineManagerStateName, overrides: Partial<MachineManagerState> = {}): MachineManagerState {
   const live = state === 'starting' || state === 'running' || state === 'not-ready';
@@ -58,6 +74,8 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   terminalProps.length = 0;
+  viewProps.length = 0;
+  window.localStorage.clear();
   fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);
   // The key Tower injects into the page it serves, which getWebKey reads first.
@@ -71,10 +89,16 @@ afterEach(() => {
   delete (window as unknown as { __CODEV_TOWER_KEY__?: string }).__CODEV_TOWER_KEY__;
 });
 
-function renderPane(state: MachineManagerState | null): MachineManagerStore {
+/** The pane's setting store, reading with `read`: by default a read that has not answered yet. */
+function settingStore(read: SettingDeps['read'] = () => new Promise<ConversationViewSettingValue>(() => {})) {
+  const deps = { read: vi.fn(read), write: vi.fn(async (value: ConversationViewSettingValue) => value) };
+  return { store: new ConversationSettingStore(deps), deps };
+}
+
+function renderPane(state: MachineManagerState | null, setting = settingStore().store): MachineManagerStore {
   const store = createMachineManagerStore();
   store.set(state);
-  render(<MachineManagerPane store={store} />);
+  render(<MachineManagerPane store={store} settingStore={setting} />);
   return store;
 }
 
@@ -340,5 +364,198 @@ describe('Spec 2041 — window.codevMachineManagerPane', () => {
     const host = document.createElement('div');
     act(() => { api.mount(host); });
     expect(() => api.mount(document.createElement('div'))).toThrow('already mounted');
+  });
+});
+
+describe('Spec 2245 — the conversation view on the Machine Manager pane', () => {
+  /** The pane's own state line (the Conversation control has a status region of its own). */
+  function stateLine(): HTMLElement {
+    return document.querySelector('.codev-mm-pane__status') as HTMLElement;
+  }
+
+  function icon(): HTMLElement {
+    return screen.getByRole('button', { name: 'Conversation view' });
+  }
+
+  function headerButtons(): string[] {
+    const header = document.querySelector('.codev-mm-pane__header') as HTMLElement;
+    return within(header).queryAllByRole('button').map((button) => button.textContent ?? '');
+  }
+
+  const settingEvent = (value: ConversationViewSettingValue) => ({
+    type: 'conversation-view-setting',
+    title: 'Conversation view',
+    body: JSON.stringify({ conversationView: value }),
+    id: 7,
+  });
+
+  it.each(['on', 'off'] as const)('on Claude Code with the setting read as %s, the control is over its terminal, which is shown (SC4, SC10)', async (value) => {
+    renderPane(machineManager('running'), settingStore(async () => value).store);
+    await waitFor(() => expect(icon()).toBeTruthy());
+    expect(icon()).toHaveAttribute('title', SHOW_CONVERSATION);
+    expect(icon()).toHaveAttribute('aria-pressed', 'false');
+    // The terminal is the default, and the header is as it was: its state line, and no button of its own.
+    expect(document.querySelector('.agent-pane')).toHaveAttribute('data-mode', 'terminal');
+    expect(screen.getByTestId('terminal')).toBeTruthy();
+    expect(screen.queryByTestId('conversation-view')).toBeNull();
+    expect(stateLine().textContent).toBe('Running (claude).');
+    expect(headerButtons()).toEqual([]);
+  });
+
+  it('a click shows its conversation, for its terminal under the tab id machine-manager, and a second shows the terminal (SC1)', async () => {
+    renderPane(machineManager('running'), settingStore(async () => 'on').store);
+    await waitFor(() => expect(icon()).toBeTruthy());
+
+    fireEvent.click(icon());
+
+    const view = await screen.findByTestId('conversation-view');
+    expect(view.dataset.shown).toBe('true');
+    expect(document.querySelector('.agent-pane')).toHaveAttribute('data-mode', 'conversation');
+    expect(viewProps.at(-1)).toMatchObject({ terminalId: 'term-1', tabId: 'machine-manager', pane: 'left', shown: true });
+    // The terminal stays mounted under the view, with the pane's own props.
+    expect(screen.getByTestId('terminal')).toBeTruthy();
+    expect(terminalProps.at(-1)).toMatchObject({ wsPath: '/ws/terminal/term-1', allowImagePaste: false });
+    // Remembered on this device under the tab key machine-manager (SC10).
+    expect(window.localStorage.getItem('codev.conversationView.v1.tab:||machine-manager')).toBe('conversation');
+
+    fireEvent.click(icon());
+    expect(icon()).toHaveAttribute('title', SHOW_CONVERSATION);
+    expect(document.querySelector('.agent-pane')).toHaveAttribute('data-mode', 'terminal');
+    expect(window.localStorage.getItem('codev.conversationView.v1.tab:||machine-manager')).toBe('terminal');
+  });
+
+  it('with the setting off, a click turns it on and shows the conversation, as an agent tab does (SC4)', async () => {
+    const { store, deps } = settingStore(async () => 'off');
+    renderPane(machineManager('running'), store);
+    await waitFor(() => expect(icon()).toBeTruthy());
+
+    fireEvent.click(icon());
+
+    await screen.findByTestId('conversation-view');
+    expect(deps.write).toHaveBeenCalledWith('on');
+    expect(icon()).toHaveAttribute('title', SHOW_TERMINAL);
+  });
+
+  it('opens on its conversation when this device last turned it there, under the Tower path from /t/<tower>/ (SC10)', async () => {
+    window.history.replaceState({}, '', '/t/tower-a/');
+    window.localStorage.setItem('codev.conversationView.v1.tab:/t/tower-a||machine-manager', 'conversation');
+    renderPane(machineManager('running'), settingStore(async () => 'on').store);
+    expect((await screen.findByTestId('conversation-view')).dataset.shown).toBe('true');
+    expect(terminalProps.at(-1)?.wsPath).toBe('/t/tower-a/ws/terminal/term-1');
+  });
+
+  it.each([['codex'], [null]] as const)('with the harness %s, there is no control, whatever the setting (SC5, SC12)', async (harness) => {
+    const { deps, store } = settingStore(async () => 'on');
+    renderPane(machineManager('running', { harness }), store);
+    await waitFor(() => expect(deps.read).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'Conversation view' })).toBeNull();
+    expect(screen.getByTestId('terminal')).toBeTruthy();
+    expect(terminalProps.at(-1)).toMatchObject({ allowImagePaste: false });
+  });
+
+  it('with no terminal, the body is the idle text alone (SC12)', async () => {
+    renderPane(machineManager('stopped'), settingStore(async () => 'on').store);
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'Conversation view' })).toBeNull();
+    expect(screen.queryByTestId('terminal')).toBeNull();
+    expect(screen.getByText('The Machine Manager has no terminal while it is not running.')).toBeTruthy();
+    expect(headerButtons()).toEqual(['Start']);
+  });
+
+  it('a setting that cannot be read shows the control in its unreadable state, with Try again, never nothing (SC15)', async () => {
+    const { store, deps } = settingStore(async () => { throw new Error('Reading the conversation view setting: Tower answered 500'); });
+    renderPane(machineManager('running'), store);
+    await waitFor(() => expect(icon()).toBeTruthy());
+
+    fireEvent.contextMenu(icon());
+    const panel = screen.getByRole('group', { name: 'Conversation view' });
+    expect(within(panel).getByText(/could not be read: Reading the conversation view setting: Tower answered 500/)).toBeTruthy();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(deps.read).toHaveBeenCalledTimes(2));
+  });
+
+  it('turned off from another page, the pane turns back to its terminal (SC4, through the store the page feeds)', async () => {
+    window.localStorage.setItem('codev.conversationView.v1.tab:||machine-manager', 'conversation');
+    const { store } = settingStore(async () => 'on');
+    renderPane(machineManager('running'), store);
+    await screen.findByTestId('conversation-view');
+
+    act(() => { store.onEvent(settingEvent('off'), { afterGap: false }); });
+
+    expect(document.querySelector('.agent-pane')).toHaveAttribute('data-mode', 'terminal');
+    expect(screen.queryByTestId('conversation-view')).toBeNull();
+  });
+
+  describe('through window.codevMachineManagerPane', () => {
+    function mountApi(state: MachineManagerState) {
+      const api = createMachineManagerPaneApi();
+      api.update(state);
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      act(() => { api.mount(host); });
+      return { api, host };
+    }
+
+    function settingReads(): Array<[string, RequestInit]> {
+      return (fetchMock.mock.calls as Array<[string, RequestInit]>).filter(([url]) => url.includes('conversation-view/setting'));
+    }
+
+    it('reads the setting once when it mounts, with a plain GET relative to the page and the key (SC15)', async () => {
+      fetchMock.mockResolvedValue(jsonResponse(200, { conversationView: 'on' }));
+      const { host } = mountApi(machineManager('running'));
+
+      await waitFor(() => expect(within(host).getByRole('button', { name: 'Conversation view' })).toBeTruthy());
+      expect(settingReads()).toEqual([['./api/conversation-view/setting', { headers: { 'codev-tower-key': 'pane-test-key' } }]]);
+      // Nothing else: the pane opens no event stream of its own.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      host.remove();
+    });
+
+    it('a setting broadcast the page hands it changes the control, before the read has answered too (SC11)', async () => {
+      fetchMock.mockReturnValue(new Promise<Response>(() => {}));
+      const { api, host } = mountApi(machineManager('running'));
+      expect(within(host).queryByRole('button', { name: 'Conversation view' })).toBeNull();
+
+      act(() => { api.towerEvent(settingEvent('on'), false); });
+      expect(within(host).getByRole('button', { name: 'Conversation view' })).toBeTruthy();
+
+      fireEvent.click(within(host).getByRole('button', { name: 'Conversation view' }));
+      expect((await within(host).findByTestId('conversation-view')).dataset.shown).toBe('true');
+      act(() => { api.towerEvent(settingEvent('off'), false); });
+      expect(within(host).queryByTestId('conversation-view')).toBeNull();
+      expect(host.querySelector('.agent-pane')).toHaveAttribute('data-mode', 'terminal');
+      host.remove();
+    });
+
+    it("reads the setting again when the page's stream comes back after a gap, and not on its first connect (SC15)", async () => {
+      fetchMock.mockImplementation(async () => jsonResponse(200, { conversationView: 'off' }));
+      const { api, host } = mountApi(machineManager('running'));
+      await waitFor(() => expect(settingReads()).toHaveLength(1));
+      await waitFor(() => expect(within(host).getByRole('button', { name: 'Conversation view' })).toBeTruthy());
+
+      act(() => { api.towerEvent({ type: 'connected' }, false); });
+      await act(async () => {});
+      expect(settingReads()).toHaveLength(1);
+
+      fetchMock.mockImplementation(async () => jsonResponse(200, { conversationView: 'on' }));
+      act(() => { api.towerEvent({ type: 'connected' }, true); });
+      await waitFor(() => expect(settingReads()).toHaveLength(2));
+      host.remove();
+    });
+
+    it('takes no other payload, and never throws on one', async () => {
+      fetchMock.mockResolvedValue(jsonResponse(200, { conversationView: 'on' }));
+      const { api, host } = mountApi(machineManager('running'));
+      await waitFor(() => expect(settingReads()).toHaveLength(1));
+
+      for (const payload of [null, undefined, 'connected', 42, { type: 'info', title: 'x', body: 'y' }, { type: 'conversation-view-setting', body: 'not json' }]) {
+        expect(() => api.towerEvent(payload, true)).not.toThrow();
+      }
+      await act(async () => {});
+      expect(settingReads()).toHaveLength(1);
+      expect(within(host).getByRole('button', { name: 'Conversation view' })).toBeTruthy();
+      host.remove();
+    });
   });
 });

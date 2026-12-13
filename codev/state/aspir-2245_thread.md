@@ -98,3 +98,36 @@ works, before the PR; stop at the pr gate.
   state, Spec 2041) 57 files, 1831 tests passed; the real-Tower conversation suite
   (`playwright.conversation.config.ts`, scratch Towers on their own ports) 94 passed, 16 skipped
   (evidence-only), the changed `spec-2141-input` call included. No stray processes after.
+
+## Phase 3: pane_conversation_view (2026-12-12)
+
+- `MachineManagerPane` renders its terminal through `AgentPane` (tab id `machine-manager`, pane `left`,
+  the harness from the Machine Manager's state, `allowImagePaste={false}`); header, idle text and Start
+  unchanged. `AgentPane` passes `allowImagePaste` on only when set.
+- Setting: `useConversationSettingFrom(store)` split out of `useConversationSetting()` (the dashboard's
+  is that plus its `useSSE`, unchanged). Deviation from the plan's wording: the pane API makes the
+  bundle's one `ConversationSettingStore` and hands it to the pane as a prop, instead of the module
+  singleton `conversationSettingStore()`. Same one store per bundle; tests get a fresh store each.
+- Pane API gains `towerEvent(payload, afterGap)` → `store.onEvent`. The landing page's
+  `handleTowerEvent` hands it the setting broadcast (no toast, no notification, no refresh; the Machine
+  view's nudge kept) and `{ type: 'connected' }` with `afterGap` read before `setStreamConnected`
+  overwrites it, through a guarded `handToPane`.
+- `pane.css`: the thirteen `--conversation-*` properties with the dashboard's values, and
+  `.codev-mm-pane__body > .agent-pane` filling the body. The bundle test's new check (every `var(--x)`
+  read with no fallback is set in the stylesheet) passes; no property read before this change failed it.
+- Bundle size, one-off `vite build -c vite.pane.config.ts`: script 1,126,550 → 1,240,392 bytes
+  (336,576 → 371,652 gzip); stylesheet 68,267 → 79,597 (11,733 → 13,976 gzip). The view is inlined
+  (no `import(`), as the bundle test requires.
+- Tests changed in meaning, to name in the PR:
+  - `MachineManagerPane.test.tsx`: `renderPane` takes a setting store, by default one whose read has not
+    answered, so the Spec 2041 cases see the header alone as before (the control has its own
+    `role="status"` span, which `getByRole('status')` would otherwise find twice).
+  - `machine/MachineView.test.tsx`: the global's keys now include `towerEvent`.
+  - `spec-2045-tower-page.test.ts`: `runEvent` evaluates the page's own `setStreamConnected` (so a
+    hand-off reading `streamConnected` after it fails the test) and records `handToPane`.
+- Local note: the web suite needs `NODE_OPTIONS=--no-experimental-webstorage` under Node 26 (lessons
+  #1819/2202); without it `AgentPane.test.tsx` fails on main too.
+- Verified: web suite 105 files, 1757 passed, 1 skipped; web `check-types` clean; codev build passes;
+  codev unit files near the change (tower page, pane assets, pane route) 87 passed; the landing-page
+  suites (`playwright.machine-manager.config.ts`, scratch Towers on their own ports) 87 passed, 4 skipped
+  (the opt-in screenshot tests). No stray processes after.

@@ -251,8 +251,19 @@ describe('Issue #2060: the tabs are Overview, Decisions, Workspaces and Machine'
 });
 
 describe('Spec 2045 R15: the event stream', () => {
-  function runEvent(data: Record<string, unknown>) {
-    const seen = { toasts: [] as string[], notifications: [] as string[], refreshes: 0, nudges: 0, connected: [] as boolean[] };
+  /**
+   * The page's `handleTowerEvent`, with its own `setStreamConnected` assigning the page's
+   * `streamConnected` (from `streamConnected` before the event), and `handToPane` a spy (Spec 2245).
+   */
+  function runEvent(data: Record<string, unknown>, streamConnected: boolean | null = null) {
+    const seen = {
+      toasts: [] as string[],
+      notifications: [] as string[],
+      refreshes: 0,
+      nudges: 0,
+      connected: [] as boolean[],
+      handed: [] as Array<[unknown, boolean]>,
+    };
     class FakeNotification {
       static permission = 'granted';
       constructor(title: string) { seen.notifications.push(title); }
@@ -260,16 +271,18 @@ describe('Spec 2045 R15: the event stream', () => {
     }
     const fakeWindow = { Notification: FakeNotification };
     const handle = new Function(
-      'window', 'Notification', 'showToast', 'refresh', 'nudgeMachineView', 'setStreamConnected', 'setTimeout',
-      `${fnSource('handleTowerEvent(data)')}\nreturn handleTowerEvent;`,
+      'window', 'Notification', 'showToast', 'refresh', 'nudgeMachineView', 'updateMachineView', 'handToPane', 'setTimeout', 'initialStreamConnected',
+      `let streamConnected = initialStreamConnected;\n${fnSource('setStreamConnected(connected)')}\n${fnSource('handleTowerEvent(data)')}\nreturn handleTowerEvent;`,
     )(
       fakeWindow,
       FakeNotification,
       (message: string) => seen.toasts.push(message),
       () => { seen.refreshes++; },
       () => { seen.nudges++; },
-      (connected: boolean) => seen.connected.push(connected),
+      (patch: { streamConnected: boolean }) => seen.connected.push(patch.streamConnected),
+      (payload: unknown, afterGap: boolean) => seen.handed.push([payload, afterGap]),
       () => 0,
+      streamConnected,
     ) as (d: Record<string, unknown>) => void;
     handle(data);
     return seen;
@@ -296,6 +309,70 @@ describe('Spec 2045 R15: the event stream', () => {
     expect(seen.connected).toEqual([true]);
     expect(seen.nudges).toBe(0);
     expect(seen.toasts).toEqual([]);
+  });
+
+  it('Spec 2245: the conversation view setting is handed to the pane once, and never toasted, notified or refreshed for', () => {
+    const data = { type: 'conversation-view-setting', title: 'Conversation view', body: '{"conversationView":"on"}', id: 3 };
+    const seen = runEvent(data);
+    expect(seen.handed).toEqual([[data, false]]);
+    expect(seen.toasts).toEqual([]);
+    expect(seen.notifications).toEqual([]);
+    expect(seen.refreshes).toBe(0);
+    // The Machine view's nudge, as every event but the hello gets.
+    expect(seen.nudges).toBe(1);
+  });
+
+  it("Spec 2245: the hello is handed to the pane, after a gap only when the stream had failed (read before it is marked connected)", () => {
+    expect(runEvent({ type: 'connected', id: 'c2' }, false).handed).toEqual([[{ type: 'connected' }, true]]);
+    expect(runEvent({ type: 'connected', id: 'c1' }, null).handed).toEqual([[{ type: 'connected' }, false]]);
+    expect(runEvent({ type: 'connected', id: 'c3' }, true).handed).toEqual([[{ type: 'connected' }, false]]);
+  });
+
+  it('Spec 2245: no other event is handed to the pane', () => {
+    expect(runEvent({ type: 'overview-changed', title: 'Agent state', body: 'main is idle', id: 1 }).handed).toEqual([]);
+    expect(runEvent({ type: 'info', title: 'Builder spawned', body: 'aspir-2045', id: 2 }).handed).toEqual([]);
+  });
+});
+
+describe("Spec 2245: handToPane, the page's guarded hand-off to the pane", () => {
+  function handToPane(mounted: boolean, pane: unknown) {
+    const errors: unknown[][] = [];
+    const fakeConsole = { error: (...args: unknown[]) => errors.push(args) };
+    const hand = new Function(
+      'window', 'machineManagerPaneMounted', 'console',
+      `${fnSource('handToPane(data, afterGap)')}\nreturn handToPane;`,
+    )({ codevMachineManagerPane: pane }, mounted, fakeConsole) as (data: unknown, afterGap: boolean) => void;
+    return { hand, errors };
+  }
+
+  it('hands the event and whether it came after a gap to a mounted pane', () => {
+    const towerEvent = vi.fn();
+    const { hand, errors } = handToPane(true, { towerEvent });
+    hand({ type: 'connected' }, true);
+    expect(towerEvent).toHaveBeenCalledWith({ type: 'connected' }, true);
+    expect(errors).toEqual([]);
+  });
+
+  it('does nothing when the pane is not mounted', () => {
+    const towerEvent = vi.fn();
+    handToPane(false, { towerEvent }).hand({ type: 'connected' }, false);
+    expect(towerEvent).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for an older pane script, with no towerEvent, or no script at all', () => {
+    for (const pane of [{ mount() {}, update() {} }, undefined]) {
+      const { hand, errors } = handToPane(true, pane);
+      expect(() => hand({ type: 'connected' }, false)).not.toThrow();
+      expect(errors).toEqual([]);
+    }
+  });
+
+  it("logs a pane's throw, and lets the page's stream go on", () => {
+    const { hand, errors } = handToPane(true, { towerEvent() { throw new Error('pane broke'); } });
+    expect(() => hand({ type: 'connected' }, false)).not.toThrow();
+    expect(errors).toHaveLength(1);
+    expect(errors[0][0]).toBe('Machine Manager pane event failed:');
+    expect((errors[0][1] as Error).message).toBe('pane broke');
   });
 });
 

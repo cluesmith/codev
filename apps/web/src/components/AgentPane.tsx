@@ -15,7 +15,8 @@
  * Every agent tab renders through this component, whatever its harness, so the terminal is never
  * remounted when Tower's identification of it arrives or changes; only a `claude` tab gets the
  * Conversation control, the one icon that flips the tab (Issue #2226). It lies over both views, in one
- * place, at the right end of the terminal's own controls.
+ * place, at the right end of the terminal's own controls. The Machine Manager's pane on Tower's landing
+ * page renders its terminal through it too, as the tab `machine-manager` (Spec 2245).
  *
  * A session the view cannot read (R11.2) hands the tab to its terminal with a banner over the
  * terminal's top saying why, and "Try the conversation view again" (R10.6).
@@ -53,6 +54,8 @@ export interface AgentPaneProps {
   persistent?: boolean;
   toolbarExtra?: ReactNode;
   onPermanentClose?: () => void;
+  /** The terminal's image paste, passed on only when set (the Machine Manager's pane sets false, Spec 2245). */
+  allowImagePaste?: boolean;
 }
 
 export function AgentPane({
@@ -67,6 +70,7 @@ export function AgentPane({
   persistent,
   toolbarExtra,
   onPermanentClose,
+  allowImagePaste,
 }: AgentPaneProps) {
   const place = useMemo(() => pagePlace(window.location.pathname), []);
   const [mode, setModeState] = useState<TabMode>(() => readTabMode(place.towerPath, place.workspace, tabId));
@@ -150,6 +154,8 @@ export function AgentPane({
           toolbarExtra={toolbarExtra}
           onPermanentClose={onPermanentClose}
           link={viewMounted ? link : undefined}
+          // Only when set, so an agent tab's terminal gets exactly the props it gets without it.
+          {...(allowImagePaste === undefined ? {} : { allowImagePaste })}
         />
       </div>
       {claude && bannerShown && handedBack === 'misfit' && (

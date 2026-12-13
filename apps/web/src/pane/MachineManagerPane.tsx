@@ -11,12 +11,20 @@
  * Start goes to `/api/machine-manager/start`, and its answer is the new state. Every URL is relative
  * to the page's directory, so the pane works from `/`, from `/index.html` and under Codev Cloud's
  * `/t/<tower>/` prefix.
+ *
+ * Spec 2245: its terminal renders through `AgentPane`, as an agent's tab does (the tab id
+ * `machine-manager`), so a Machine Manager on Claude Code gets the same Conversation control, view and
+ * box. The view reads the conversation from Tower's root routes, which serve only the Machine Manager's.
+ * The conversation view's setting is the pane's own store (`settingStore`): read once when the pane
+ * mounts, and kept current by the events the page hands it from its own stream (`towerEvent`). The
+ * pane still opens no `api/events` of its own; the view's conversation stream is the view's.
  */
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { MachineManagerActionResponse, MachineManagerState } from '@cluesmith/codev-types';
 import { firstRunScreenWords, isFirstRunScreen } from '@cluesmith/codev-sdk/hold-verdict';
-import { Terminal } from '../components/Terminal.js';
+import { AgentPane } from '../components/AgentPane.js';
+import { useConversationSettingFrom, type ConversationSettingStore } from '../conversation/useConversationSetting.js';
 import { getAuthHeaders } from '../lib/api.js';
 import { getApiBase } from '../lib/constants.js';
 import type { MachineManagerStore } from './machineManagerStore.js';
@@ -104,8 +112,9 @@ async function refusal(response: Response): Promise<string> {
   return `HTTP ${response.status}`;
 }
 
-export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
+export function MachineManagerPane({ store, settingStore }: { store: MachineManagerStore; settingStore: ConversationSettingStore }) {
   const state = useSyncExternalStore(store.subscribe, store.get);
+  const setting = useConversationSettingFrom(settingStore);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -176,8 +185,15 @@ export function MachineManagerPane({ store }: { store: MachineManagerStore }) {
       </header>
       <div className="codev-mm-pane__body">
         {terminalId !== null ? (
-          <Terminal
+          <AgentPane
             key={terminalId}
+            tabId="machine-manager"
+            terminalId={terminalId}
+            harness={state?.harness ?? null}
+            // The pane bundle holds this one feed: the pane id names a slot and nothing more.
+            pane="left"
+            active
+            setting={setting}
             wsPath={paneSocketPath(window.location.pathname, terminalId)}
             allowImagePaste={false}
             onPermanentClose={() => { void reread(); }}
