@@ -100,3 +100,16 @@ architect: the question's request has no timeout, so a hanging one holds the rul
 button and the ruling request had the same shape before. A `mockClear` in the tests let a ruling a
 failed test queued answer the next test; now `mockReset`. Workspace views 376/376, Tower page list
 27/27, Attention browser suite 24/24 and the #2244 browser tests again on the final head.
+
+## CI: the VS Code extension (2026-12-13)
+
+Unit Tests failed on the head named at the gate: `apps/vscode` `DecisionsApp.test.tsx` "posts one ruling…"
+read the posted messages right after the press and saw none. A real change, though small: Submit awaited
+`sendUnsent` even with nothing to send, so the ruling went out a microtask later than before. The issue
+says ruling behaviour must not change, so the code is fixed, not the test: with no question on its way,
+held, or in its box, Submit requests the word in the same press, as before (a test pins it; it fails on
+the previous head). The VS Code view shares the store and has an ask path (webview `decisions/ask` →
+the extension host's bridge → Tower's ask route), so two VS Code tests through the real postMessage host:
+a typed question posts `decisions/ask`, then `decisions/rule` once it has gone, and the page says both
+went; a refused question stays held and visible with why, and the ruling still posts. Both fail on main.
+CI's only failure was that one; `apps/web`'s MachineView test passes there (it fails only on this machine).
