@@ -333,6 +333,11 @@ export async function reapShellpers(
     // has not yet released the session lock — returning early would re-open the
     // very collision race this reap exists to close (codex review, Issue #1224).
     await pollUntilDead(killGraceMs);
+    // #2252: one still alive after that is not reaped, and the caller must not take it as reaped:
+    // an architect would resume beside it, a Machine Manager start would make a second one.
+    for (const pid of survivors) {
+      if (isAlive(pid)) failures.push(`pid ${pid}: still running after SIGKILL`);
+    }
   }
 
   if (failures.length > 0) {

@@ -955,12 +955,13 @@ interface MachineManagerRestartPlanOptions {
 
 /**
  * #2252: the restart options for a reconnected Machine Manager, and the conversation the record
- * must name for them (`toRecord`: the one found running, or a fresh id; null when the record names
+ * must name for them (`toRecord`: the one found running, or a fresh id; null for a harness with no
+ * conversations to resume, as the reconnect has always recorded it; undefined when the record names
  * it already). The reconnect records it only once the row's shellper has answered as the Machine
  * Manager's, so a dead or impostor row never rewrites the record. It is recorded then, not at the
  * relaunch: the crash relaunch reads the record to resume what the relaunched harness writes.
  */
-function machineManagerRestartPlan(opts: MachineManagerRestartPlanOptions): { restart: ReconnectRestartOptions; toRecord: string | null } {
+function machineManagerRestartPlan(opts: MachineManagerRestartPlanOptions): { restart: ReconnectRestartOptions; toRecord: string | null | undefined } {
   const { shell, home, log } = opts;
   const role = prepareMachineManagerHome(home);
   const recorded = getMachineManagerRecord()?.sessionId ?? null;
@@ -979,7 +980,7 @@ function machineManagerRestartPlan(opts: MachineManagerRestartPlanOptions): { re
   restart.crashRelaunch = crashRelaunchFor(shell, home, baseEnv, log);
   const crashLoopFallback = crashLoopFallbackFor(launch, baseEnv, shell, log);
   if (crashLoopFallback) restart.crashLoopFallback = crashLoopFallback;
-  return { restart, toRecord: launch.sessionId !== recorded ? launch.sessionId : null };
+  return { restart, toRecord: launch.sessionId !== recorded ? launch.sessionId : undefined };
 }
 
 // ============================================================================
@@ -1116,7 +1117,7 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
     const keep = _live === null && settings?.enabled !== false;
     let restartOptions: ReconnectRestartOptions | undefined;
     let conversation: RunningConversation = { kind: 'kept' };
-    let toRecord: string | null = null;
+    let toRecord: string | null | undefined;
     if (keep && settings?.enabled) {
       try {
         // Recreated if it went missing, so the restart options (which write the role there)
@@ -1167,8 +1168,8 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
     // #2252: its shellper has answered as the Machine Manager's, so the conversation it was found in,
     // or the fresh one its restart options start, is recorded now, not before.
     let undetermined = conversation.kind === 'undetermined';
-    if (toRecord !== null && settings?.enabled) {
-      if (conversation.kind === 'found' && toRecord === conversation.sessionId) {
+    if (toRecord !== undefined && settings?.enabled) {
+      if (toRecord !== null && conversation.kind === 'found' && toRecord === conversation.sessionId) {
         undetermined = !recordFoundConversation(toRecord, settings.shell.harnessName, deps.log);
       } else {
         persistSessionId(toRecord, settings.shell.harnessName, deps.log);
