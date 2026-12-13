@@ -1,34 +1,38 @@
 id: '2245'
 title: machine-manager-pane-offer-the
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: machine_lifecycle_reporting
+    title: The Machine Manager reports its lifecycle into a machine-scope store
+    status: in_progress
+  - id: machine_conversation_server
+    title: Tower serves the Machine Manager's conversation and lines in machine scope
+    status: pending
+  - id: pane_conversation_view
+    title: The Machine Manager's pane renders through AgentPane, with the setting from the landing page
+    status: pending
+  - id: machine_conversation_e2e
+    title: End to end on a scratch Tower whose Machine Manager is the scripted stand-in
+    status: pending
+current_plan_phase: machine_lifecycle_reporting
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
-history:
-  - iteration: 1
-    build_output: ''
-    reviews:
-      - model: codex
-        verdict: REQUEST_CHANGES
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2245/codev/projects/2245-machine-manager-pane-offer-the/2245-plan-iter1-codex.txt
-      - model: claude
-        verdict: COMMENT
-        file: >-
-          /Users/mwk/Development/cluesmith/codev/.builders/aspir-2245/codev/projects/2245-machine-manager-pane-offer-the/2245-plan-iter1-claude.txt
+build_complete: false
+history: []
 opt_in_reviews: true
 started_at: '2026-12-12T23:51:07.064Z'
-updated_at: '2026-12-13T00:20:44.618Z'
+updated_at: '2026-12-13T00:20:47.068Z'
 force_advanced:
   phase: plan
   iteration: 1
   max_iterations: 1
   rebuttal_file: 2245-plan-iter1-rebuttals.md
   at: '2026-12-13T00:20:44.527Z'
+context_refreshes:
+  - boundary: enter:implement
+    at: '2026-12-13T00:20:46.965Z'
