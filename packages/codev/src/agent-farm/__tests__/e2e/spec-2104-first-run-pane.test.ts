@@ -10,7 +10,7 @@
  * the page, then stops the Machine Manager through the route, as `afx manager stop` does.
  *
  * Issue #2252, on the same Tower and in the same header: a Restart whose conversation another process
- * holds fails, and the header says so: the holder (pid and command, shortened), that the conversation
+ * holds fails, and the header says so: the holder (its pid and program), that the conversation
  * was kept, and the way on, `afx manager start --new-conversation`, whose sentence fits two lines at
  * 360 px. Then the way on, taken with the holder still there. The holder is a node process the test
  * starts, whose arguments name the conversation as a harness's would; it is the only process the
@@ -156,7 +156,7 @@ test.describe('Issue #2252 — a held conversation: the header names the holder 
       holder = spawn(process.execPath, [script, '--resume', conversation], { stdio: 'ignore' });
 
       expect(await machineManagerAction(page, 'restart')).toBe(200);
-      const failed = `Failed (claude): its conversation is open in pid ${holder.pid} (node holder.mjs --resume ${conversation.slice(0, 8)}…), ` +
+      const failed = `Failed (claude): its conversation is open in pid ${holder.pid} (node), ` +
         `so it was kept and not started. ${WAY_ON}`;
       await expect(paneStatus(page)).toHaveText(failed, { timeout: 30_000 });
       await shotOf(page, page.locator('#machine-manager-column'), 'held-conversation-desktop', 240);

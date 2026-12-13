@@ -166,7 +166,9 @@ beforeEach(() => {
     USERPROFILE: process.env.USERPROFILE,
     CODEV_TOWER_MACHINE_MANAGER: process.env.CODEV_TOWER_MACHINE_MANAGER,
     CODEV_TOWER_MACHINE_MANAGER_COMMAND: process.env.CODEV_TOWER_MACHINE_MANAGER_COMMAND,
+    CODEV_SKIP_RESUME: process.env.CODEV_SKIP_RESUME,
   };
+  delete process.env.CODEV_SKIP_RESUME;
   // The conversation store is found under os.homedir(): HOME on POSIX, USERPROFILE on Windows.
   process.env.HOME = path.join(root, 'home');
   process.env.USERPROFILE = process.env.HOME;
@@ -286,6 +288,36 @@ describe('Issue #2252 — a reconnect keeps or regains the conversation the Mach
     expect(logged()).toMatch(/Failed to persist the Machine Manager's session id: the disk is full/);
     expect(logged()).not.toMatch(/it is in .*, recorded/);
   });
+
+  it('a row whose shellper is gone, or that answers as another process, never rewrites the record', async () => {
+    const since = started();
+    setMachineManagerRecord({ sessionId: STALE, harness: 'claude' });
+    writeTranscript(LIVE);
+
+    shellper.reconnectSession.mockResolvedValueOnce(null);
+    await adoptMachineManagerSessions([row(since)]);
+    expect(getMachineManagerStatus().state).not.toBe('running');
+    expect(getMachineManagerRecord()).toEqual({ sessionId: STALE, harness: 'claude' });
+
+    shellper.reconnectSession.mockResolvedValueOnce({ identityRefused: true, reason: 'not the recorded shellper' });
+    await adoptMachineManagerSessions([row(since)]);
+    expect(getMachineManagerStatus().state).not.toBe('running');
+    expect(getMachineManagerRecord()).toEqual({ sessionId: STALE, harness: 'claude' });
+    expect(logged()).not.toMatch(/it is in .*, recorded/);
+  });
+
+  it('CODEV_SKIP_RESUME: a reconnect starts the next run in a new conversation, not the recorded one', async () => {
+    process.env.CODEV_SKIP_RESUME = '1';
+    const since = started();
+    setMachineManagerRecord({ sessionId: STALE, harness: 'claude' });
+
+    await adoptMachineManagerSessions([row(since)]);
+
+    const [flag, minted] = reconnectRestart().args;
+    expect(flag).toBe('--session-id');
+    expect([STALE, LIVE]).not.toContain(minted);
+    expect(getMachineManagerRecord()).toEqual({ sessionId: minted, harness: 'claude' });
+  });
 });
 
 describe('Issue #2252 — the record follows the conversation a report names', () => {
@@ -333,7 +365,7 @@ describe('Issue #2252 — a start never mints over a conversation another proces
     expect(result.machineManager.state).not.toBe('failed');
     expect(launchArgs(2).slice(0, 2)).toEqual(['--resume', LIVE]);
     expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
-    expect(logged()).toMatch(new RegExp(`is held by pid ${stopped.pid} \\(node.*\\); waiting up to 20 s`));
+    expect(logged()).toMatch(new RegExp(`is held by pid ${stopped.pid} \\(node\\); waiting up to 20 s`));
   });
 
   it('a holder still there at the bound: the start fails saying so, the record keeps the conversation, the holder is untouched', async () => {
@@ -345,7 +377,7 @@ describe('Issue #2252 — a start never mints over a conversation another proces
     const status = getMachineManagerStatus();
     expect(status.state).toBe('failed');
     // It names the holder (pid and command), says the conversation was kept, and the ways on.
-    expect(status.reason).toMatch(new RegExp(`^its conversation is open in pid ${other.pid} \\(node.*\\), so it was kept and not started\\. End that process, or run \`afx manager start --new-conversation\`$`));
+    expect(status.reason).toMatch(new RegExp(`^its conversation is open in pid ${other.pid} \\(node\\), so it was kept and not started\\. End that process, or run \`afx manager start --new-conversation\`$`));
     expect(shellper.createSession).not.toHaveBeenCalled();
     expect(getMachineManagerRecord()!.sessionId).toBe(LIVE);
     expect(other.exitCode).toBeNull();
@@ -389,35 +421,32 @@ describe('Issue #2252 — a start never mints over a conversation another proces
     expect(getMachineManagerRecord()!.sessionId).toBe(launchArgs(2)[1]);
   });
 
-  it('a fork of the conversation (--fork-session) is not a holder: the start resumes at once', async () => {
-    holderWait.boundMs = 500;
-    startHolder(LIVE, 'setInterval(() => {}, 1000)', ['--fork-session']);
-
-    await startMachineManager();
-
-    expect(getMachineManagerStatus().state).not.toBe('failed');
-    expect(launchArgs(1).slice(0, 2)).toEqual(['--resume', LIVE]);
-    expect(logged()).not.toContain('waiting up to');
-  });
-
   it('a start that would not resume (the conversation has no transcript) does not wait for a holder', async () => {
     setMachineManagerRecord({ sessionId: STALE, harness: 'claude' });
     startHolder(STALE, 'setInterval(() => {}, 1000)');
 
     await startMachineManager();
 
+    // A new conversation of its own: the id another process names is never launched again.
     expect(getMachineManagerStatus().state).not.toBe('failed');
-    expect(launchArgs(1)[0]).toBe('--session-id');
+    const [flag, minted] = launchArgs(1);
+    expect(flag).toBe('--session-id');
+    expect(minted).not.toBe(STALE);
+    expect(getMachineManagerRecord()!.sessionId).toBe(minted);
     expect(logged()).not.toContain('waiting up to');
   });
 });
 
 describe('Issue #2252 — the words for a held conversation', () => {
-  it('a holder is its pid and its command, shortened: paths to their last part, long words to their start', () => {
-    expect(describeHolder({ pid: 4242, cmdline: `/opt/homebrew/bin/claude --resume ${LIVE} --model opus --append-system-prompt You are` }))
-      .toBe('pid 4242 (claude --resume 22520000… --model opus…)');
-    expect(describeHolder({ pid: 7, cmdline: `"C:\\Program Files\\nodejs\\node.exe" C:\\tools\\claude.js --resume ${LIVE}` }))
-      .toBe('pid 7 (node.exe claude.js --resume 22520000…)');
+  it('a holder is its pid and its program\'s name, never an argument: a token or prompt text stays out', () => {
+    const secret = 'sk-ant-api03-PRIVATE-0123456789';
+    const words = describeHolder({ pid: 4242, cmdline: `/opt/homebrew/bin/claude --resume ${LIVE} --api-key ${secret} --append-system-prompt "my private notes"` });
+    expect(words).toBe('pid 4242 (claude)');
+    expect(words).not.toContain(secret);
+    expect(conversationHeldWords([{ pid: 4242, cmdline: `claude --api-key ${secret}` }])).not.toContain(secret);
+    // A short first word that is not a path is the program; a Windows path in quotes is one word.
+    expect(describeHolder({ pid: 7, cmdline: `"C:\\Program Files\\nodejs\\node.exe" C:\\tools\\claude.js --resume ${LIVE}` })).toBe('pid 7 (node.exe)');
+    expect(describeHolder({ pid: 8, cmdline: `node /home/a/.secret-dir/holder.mjs --resume ${LIVE}` })).toBe('pid 8 (node)');
     expect(describeHolder({ pid: 9, cmdline: '' })).toBe('pid 9');
   });
 

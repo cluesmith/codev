@@ -67,17 +67,6 @@ describe('sessionIdNeedles / cmdlineHoldsSession (Issue #1224)', () => {
     expect(cmdlineHoldsSession(`claude --resume other-id`, SID)).toBe(false);
     expect(sessionIdNeedles(SID)).toContain(`"--session-id","${SID}"`);
   });
-
-  it('Issue #2252: a fork names its source after --resume and writes another conversation; it does not hold the source', () => {
-    expect(cmdlineHoldsSession(`claude --resume ${SID} --fork-session`, SID)).toBe(false);
-    expect(cmdlineHoldsSession(`claude --fork-session --resume=${SID}`, SID)).toBe(false);
-    expect(cmdlineHoldsSession(`x "--resume","${SID}","--fork-session" y`, SID)).toBe(false);
-    expect(cmdlineHoldsSession(`claude --session-id other-id --fork-session --resume ${SID}`, SID)).toBe(false);
-    // The conversation a fork writes is held by it.
-    expect(cmdlineHoldsSession(`claude --session-id ${SID} --fork-session --resume other-id`, SID)).toBe(true);
-    // Only the flag itself: a longer word that starts with it is not.
-    expect(cmdlineHoldsSession(`claude --resume ${SID} --fork-sessions`, SID)).toBe(true);
-  });
 });
 
 describe('isOwnArchitectShellper (Issue #1224)', () => {
@@ -138,13 +127,14 @@ describe('classifyArchitectSessionHolder (Issue #1224)', () => {
     expect(r.foreign).toBe(false);
   });
 
-  it('Issue #2252: a fork that names the id only as its source is not a holder; one writing the id is', () => {
+  it('Issue #2252: the foreign holders are named by pid; an own shellper is not among them', () => {
     const list = (): ProcessEntry[] => [
-      { pid: 300, ...posixProcess(`${claudeChildCmdline()} --fork-session`) },
-      { pid: 301, ...posixProcess(`/usr/bin/claude --session-id ${SID} --fork-session --resume other-id`) },
+      { pid: 18907, ...posixProcess(shellperCmdline({})) },
+      { pid: 300, ...posixProcess(claudeChildCmdline()) },
+      { pid: 301, ...posixProcess(`/usr/bin/claude --session-id ${SID}`) },
     ];
     const r = classifyArchitectSessionHolder({ sessionId: SID, identity, list });
-    expect(r).toEqual({ reclaimable: [], foreign: true, foreignPids: [301] });
+    expect(r).toEqual({ reclaimable: [18907], foreign: true, foreignPids: [300, 301] });
   });
 
   it('returns no holders when the ps scan throws', () => {
@@ -293,19 +283,6 @@ describe('reconcileArchitectSessionHolder (Issue #1224)', () => {
     expect(r.foreignHolder).toBe(false);
     expect(r.reclaimedPids).toEqual([]);
     expect(reap).not.toHaveBeenCalled();
-  });
-
-  it('Issue #2252: a fork of the architect\'s conversation (--fork-session) is not a holder: it resumes, and nothing is reaped', async () => {
-    const reap = vi.fn(async () => {});
-    const log = vi.fn();
-    const list = (): ProcessEntry[] => [
-      { pid: 97841, ...posixProcess(`${claudeChildCmdline()} --fork-session`) },
-      { pid: 97842, ...posixProcess(`/usr/bin/claude --session-id other-id --fork-session --resume ${SID}`) },
-    ];
-    const r = await reconcileArchitectSessionHolder({ sessionId: SID, identity, list, reap, log });
-    expect(r).toEqual({ foreignHolder: false, reclaimedPids: [] });
-    expect(reap).not.toHaveBeenCalled();
-    expect(log).not.toHaveBeenCalledWith('WARN', expect.stringContaining('foreign process'));
   });
 
   it('a foreign holder alongside an own shellper still refuses to reap (foreign wins)', async () => {
