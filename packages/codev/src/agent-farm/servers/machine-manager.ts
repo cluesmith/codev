@@ -1382,7 +1382,9 @@ async function settleConversationHolders(sessionId: string, home: string, resumi
   for (;;) {
     let snapshot: ProcessEntry[];
     try {
-      snapshot = await listProcessEntries();
+      // Fresh: Windows' census caches its table for a moment, and a holder that has just appeared,
+      // or just gone, must be seen as it is now.
+      snapshot = await listProcessEntries({ fresh: true });
     } catch (err) {
       if (!resuming) {
         deps.log('WARN', `Machine Manager session-holder check skipped: ${(err as Error).message}`);
@@ -1427,9 +1429,13 @@ export function describeHolder(entry: Pick<ProcessEntry, 'pid' | 'program'>): st
   return entry.program ? `pid ${entry.pid} (${entry.program})` : `pid ${entry.pid}`;
 }
 
-/** Why a start that would resume did not start when the process table could not be read. Short: shown on a phone. */
+/**
+ * Why a start that would resume did not start when the process table could not be read. Short:
+ * shown on a phone. Each of these refusals gives the way on as a line of its own, so on a phone it
+ * starts at the left edge and takes at most two lines, whatever ends the line before it.
+ */
 export const CONVERSATION_UNREADABLE_WORDS =
-  'whether another process has its conversation open could not be read, so it was kept and not started. ' +
+  'whether another process has its conversation open could not be read, so it was kept and not started.\n' +
   'Start it again, or run `afx manager start --new-conversation`';
 
 /**
@@ -1439,7 +1445,7 @@ export const CONVERSATION_UNREADABLE_WORDS =
 export function earlierManagerRunningWords(shellpers: Pick<ProcessEntry, 'pid' | 'program'>[]): string {
   const named = shellpers.map(describeHolder).join(' and ');
   const those = shellpers.length === 1 ? 'that process' : 'those processes';
-  return `an earlier Machine Manager is still running in ${named} and could not be stopped, so another was not started. ` +
+  return `an earlier Machine Manager is still running in ${named} and could not be stopped, so another was not started.\n` +
     `End ${those}, then start it again`;
 }
 
@@ -1450,7 +1456,7 @@ export function earlierManagerRunningWords(shellpers: Pick<ProcessEntry, 'pid' |
 export function conversationHeldWords(holders: Pick<ProcessEntry, 'pid' | 'program'>[]): string {
   const named = holders.map(describeHolder).join(' and ');
   const those = holders.length === 1 ? 'that process' : 'those processes';
-  return `its conversation is open in ${named}, so it was kept and not started. ` +
+  return `its conversation is open in ${named}, so it was kept and not started.\n` +
     `End ${those}, or run \`afx manager start --new-conversation\``;
 }
 

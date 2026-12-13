@@ -87,6 +87,8 @@
 
 .codev-mm-pane__status[data-state='failed'] {
   color: var(--status-error);
+  /* #2252: a refusal gives its way on as a line of its own. */
+  white-space: pre-line;
 }
 
 .codev-mm-pane__note {
