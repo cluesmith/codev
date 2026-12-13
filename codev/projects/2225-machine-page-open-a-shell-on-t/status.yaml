@@ -29,7 +29,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-11T15:20:00.425Z'
-updated_at: '2026-12-13T06:44:36.222Z'
+updated_at: '2026-12-13T06:44:42.696Z'
 context_refreshes:
   - boundary: enter:implement
     at: '2026-12-11T15:49:32.278Z'
@@ -49,3 +49,8 @@ context_refreshes:
 pr_ready_for_human: false
 context:
   verify_skip_reason: not requested
+pr_history:
+  - phase: verified
+    pr_number: 2232
+    branch: builder/aspir-2225
+    created_at: '2026-12-13T06:44:42.596Z'
