@@ -20,3 +20,23 @@
 - Line channel: a connection's scope is its route. Root route takes lines only for the Machine
   Manager; workspace routes never for it. A tightening for root-route connections to workspace
   agents (none in-tree send lines that way).
+
+## Plan (2026-12-12)
+
+Four phases, one commit each: machine-scope lifecycle reporting → machine-scope conversation server
+→ pane through AgentPane → end to end on a scratch Tower (own config, CI step on 14106).
+
+Plan review, iteration 1 (Codex REQUEST_CHANGES, Claude COMMENT). All key issues held up against
+the tree, and the plan is revised:
+- The run must begin before the Machine Manager's process is created, not at `goLive`, which runs
+  after the replay wait. Otherwise the first turn's hooks are lost.
+- The relaunch guard is split, so only the Machine Manager's own session resets its run.
+- Emptying the machine store must raise a change event. On a relaunch the terminal is the same, so
+  an open view would otherwise keep showing `working`.
+- The pane bundle lacks the view's thirteen `--conversation-*` colour properties (set only in the
+  dashboard's index.css). They are added to the pane, with a bundle test that every property read
+  is set.
+- `withRole` has an early return (directory role files) that must also append the reporter.
+- One existing page test would silently change meaning: Spec 2141's `lineAndKey` sends its
+  control-only line over the root route, which will now refuse workspace agents for scope. That
+  call moves to the workspace route.

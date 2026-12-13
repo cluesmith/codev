@@ -66,6 +66,11 @@ hold the Machine Manager's state from its own reports, which the unit tests show
     run).
   - `beginRun(at)`: empties the store and records the start.
   - `endRun()`: empties the store and clears the start.
+  - After emptying, both raise `AGENT_STATE_CHANGED` with the fixed key on the machine store, and
+    only there. `drop()` raises nothing itself (`store.ts:336`). On a relaunch the terminal stays the
+    same, so without this event an open stream and the live card would go on showing the ended
+    run's `working` until the new run's first report. With it they re-read and send
+    `activity: null`.
   - `apply(event)`: answers `'no-run'`, `'previous-run'` (an `at` before the run's start, ignored),
     or the store's own `ApplyOutcome`.
   - `store`, for the machine-scope conversation pieces of phase 2.
@@ -85,12 +90,22 @@ hold the Machine Manager's state from its own reports, which the unit tests show
 - `packages/codev/src/agent-farm/servers/machine-manager.ts`:
   - `withRole` and `resumeLaunch` append the reporter's injection (`resolveLifecycleReporterInjection`
     on the shell's harness: `--settings <path>` for Claude Code, nothing for a harness without one).
-    These two builders make every argument list: the fresh start, the resume, the crash-loop
-    fallback, the fresh rerun after a clean exit, the crash relaunch, and the restart options built at
-    reconnect.
-  - `goLive` calls `beginRun(now)`.
-  - `onHarnessRelaunch` calls `beginRun(now)` before its early return, so a relaunch of a harness
-    with no screen profile is a new run too.
+    This happens on both of `withRole`'s return paths, including the early return for a harness with
+    `buildDirectoryRoleFiles` (`machine-manager.ts:644`). These two builders make every argument list:
+    the fresh start, the resume, the crash-loop fallback, the fresh rerun after a clean exit, the crash
+    relaunch, and the restart options built at reconnect.
+  - Each run starts before its process can report:
+    - **Spawn**: `spawnMachineManager` calls `beginRun(now)` before `shellperManager.createSession`
+      (`machine-manager.ts:1187`), not at `goLive` (1228), which runs after the replay wait. A hook
+      from a fast first turn is then applied, not answered `no-run` or dropped as `previous-run`. The
+      rollback path (`rollbackSpawn`) calls `endRun()`.
+    - **Reconnect**: the reconnect path calls `beginRun(now)` before its `goLive` (1012). The process
+      is already running, and a report it sent while Tower was down is lost, as for any agent.
+    - **Relaunch**: in `onHarnessRelaunch`, the guard splits. When `live` is set and `live.sessionKey`
+      matches, `beginRun(now)` runs. Only then does it return early for a missing PTY or profile. An
+      unrelated session's relaunch changes nothing. Both relaunch events fire before the delayed
+      respawn (`session-manager.ts:1583` and `1686`; the spawn follows `restartDelay`), so the start
+      precedes the new child.
   - `dropLive` and `shutdownMachineManager` call `endRun()`.
 
 #### Deliverables
@@ -106,9 +121,10 @@ hold the Machine Manager's state from its own reports, which the unit tests show
   carry the reporter's `--settings` for Claude Code, and nothing for a harness without an injection.
 - [ ] SC16: a report from before the run's start is ignored after the store is emptied, and a new
   session id with a newer `at` in the same run supersedes.
-- [ ] SC7 (store half): a Machine Manager report changes nothing in the workspace `agentStateStore`
-  and raises nothing on it. `agentStateStore.agents()` (the liveness sweep's input) never lists it.
-  `serveAgentState` for every workspace agent is unchanged by it.
+- [ ] SC7: a Machine Manager report changes nothing in the workspace `agentStateStore`, and each
+  reader the spec names has its own test (below). The machine store is a separate instance that no
+  workspace reader is given, so these tests guard the wiring (a reader handed the wrong instance,
+  or the route writing to the workspace store) rather than a filter.
 - [ ] `pnpm build` and the unit tests pass.
 
 #### Test Plan
@@ -119,8 +135,18 @@ hold the Machine Manager's state from its own reports, which the unit tests show
   - `at` before the start gives `previous-run`, including after `endRun` then `beginRun`;
   - `/clear` (a new session, newer `at`) supersedes;
   - `endRun` empties;
-  - the store's events carry `MACHINE_SCOPE_KEY`, and the workspace singleton heard nothing (a
-    listener on `agentStateStore` sees no event).
+  - `beginRun` and `endRun` each raise one `AGENT_STATE_CHANGED` on the machine store, after which
+    `serveAgentState` for the fixed key gives `activity: null`;
+  - the store's events carry `MACHINE_SCOPE_KEY`.
+- SC7, one test per reader, each applying a Machine Manager report through the route handler with
+  real `agentStateStore` and machine instances:
+  - **broadcast**: no `AGENT_STATE_CHANGED` on `agentStateStore` or `agentLiveness`, the two sources
+    `tower-server.ts` turns into `overview-changed` (lines 500 and 921);
+  - **overview, machine agents and workspace state**: all three read through `serveAgentState`
+    (`serve.ts`), fed by `applyLiveAgentFacts` (`live-agents.ts`). The served state of a workspace
+    architect and builder is deep-equal before and after, and `agentStateStore.agents()` is unchanged;
+  - **liveness**: a sweep (`liveness.ts`) run after the report neither lists nor drops anything it
+    did not before, and the machine store's entry is still there.
 - `agent-state/__tests__/route.test.ts` gains:
   - `machine-manager` parses, and extra keys are refused;
   - applied through `machine`, with `resolve` never called;
@@ -134,12 +160,20 @@ hold the Machine Manager's state from its own reports, which the unit tests show
   - `resolveMachineManagerLaunch` (fresh and resume) and its `fallback`, `freshLaunchFor().next()`,
     `crashRelaunchFor().next()` and `buildMachineManagerRestartOptions` all include `--settings` and
     the reporter's settings path for the claude shell;
-  - none include it for a harness without `buildLifecycleReporterInjection`.
+  - none include it for codex, nor for a harness with `buildDirectoryRoleFiles`, so `withRole`'s
+    early return is covered; and the claude case holds for a harness with `buildDirectoryRoleFiles`
+    and an injection (a test harness), so the early return also appends.
 
   The reporter is installed into a temporary directory (`resolveLifecycleReporterInjection`'s `dir`,
   or the module's existing test seam), never under the person's `~/.agent-farm`.
-- A unit test drives `goLive`, `stopOnce` and a relaunch event through the module's test seams,
-  and asserts `beginRun` and `endRun` were called.
+- Run timing, through the module's test seams with a fake shellper manager:
+  - a report stamped while `createSession` is still pending (after the launch, before `goLive`) is
+    applied;
+  - a failed spawn's rollback ends the run, and a report then answers `no-run`;
+  - a relaunch event for the live session's key begins a new run, even with no PTY or profile;
+  - a relaunch event for another key changes nothing;
+  - reconnect begins a run;
+  - `stopOnce` ends it.
 
 ### Phase 2: Tower serves the Machine Manager's conversation and lines in machine scope
 
@@ -165,7 +199,8 @@ is unchanged.
     `{ kind: 'machine-manager', id: 'machine-manager', stateKey: { workspacePath: MACHINE_SCOPE_KEY, agentId: MACHINE_SCOPE_KEY } }`.
     Any other terminal (a workspace agent's, a machine shell's, an exited Machine Manager's) is
     `{ found: false }`.
-  - `findByStateKey(key, agentId)`: the Machine Manager only when both are `MACHINE_SCOPE_KEY`.
+  - `findByStateKey(workspacePath, agentId)`, the same two-argument shape `LiveDeps.agents` is typed
+    on (`tracker.ts:134`): the Machine Manager only when both are `MACHINE_SCOPE_KEY`.
   - `agentOfTerminal(terminalId)`.
   - Its inputs:
     - the live terminal id, from `machineManagerPresence()`, which avoids the import cycle the
@@ -204,9 +239,9 @@ is unchanged.
     `{ kind: 'workspace' }`.
   - The `LineChannel`'s `isClaudeCode` calls `isClaudeCodeTerminal(session.id, scope)`.
   - The raw input path, sizes and replay are untouched.
-- `packages/codev/src/agent-farm/servers/conversation/input/line-channel.ts`: the refusal's log words
-  name the scope ("its terminal is not the Machine Manager's" on a machine connection). No change
-  to the protocol.
+- `line-channel.ts` is not changed. Its `isClaudeCode()` dep answers a boolean, so a refusal on a
+  machine connection logs the same words as any refusal. The spec asks only that the frame is
+  `rejected` with nothing written.
 
 Repository-wide search before editing: `grep -rn "isClaudeCodeTerminal\|handleTerminalWebSocket\|interruptWritten\|ConversationAgentKind\|ConversationAgent\b"`
 across `packages` and `apps`. Every caller found is listed in the commit and updated or confirmed
@@ -216,6 +251,8 @@ unchanged. The current callers are `tower-websocket.ts` and `tower-routes.ts`, a
 
 - [ ] The machine lookup, the machine-scope conversation pieces, the root route pair, the scoped line
   channel, and interrupt routing.
+- [ ] Nothing in phase 1 or 2 changes what a person sees, since the pane does not yet ask. Each
+  commit is safe on its own.
 - [ ] Tests for this phase (below).
 
 #### Acceptance Criteria
@@ -230,6 +267,15 @@ unchanged. The current callers are `tower-websocket.ts` and `tower-routes.ts`, a
 - [ ] SC6 at unit level: all four route and scope combinations refuse, with nothing written.
 - [ ] Spec 2136's and 2141's existing unit suites pass, `tower-websocket-line.test.ts` included,
   whose connection has no scope and so is workspace scope.
+- [ ] SC14 at this phase: the real-Tower conversation suites pass
+  (`playwright.conversation.config.ts`, on a scratch port, in the background).
+  - One test changes in meaning, so it is changed and named in the PR. `spec-2141-input.test.ts`'s
+    `lineAndKey` (line 547) opens the root route `/ws/terminal/:id`. Its first call (line 495) sends a
+    control-only line to a Claude Code architect, to prove Tower refuses such a line. After this
+    change the root route refuses every workspace agent, so that call would still answer `rejected`,
+    but for scope, not content, and would no longer prove its point.
+  - `lineAndKey` gains the route to use. That call goes by the workspace route, where it still tests
+    content. The codex and shell calls stay on the root route, and are refused on both.
 - [ ] An Esc to the Machine Manager's terminal arms only the machine watch.
 - [ ] `pnpm build` and the unit tests pass.
 
@@ -244,6 +290,12 @@ unchanged. The current callers are `tower-websocket.ts` and `tower-routes.ts`, a
 - `conversation/__tests__/stream.test.ts` gains a machine-deps case: a `ConversationStreams` built
   with the machine lookup and a private store streams a fixture record. A `state` change on the
   machine store reaches it. A change on a second store (standing for the workspace one) does not.
+  Two further cases:
+  - **SC9, the empty store**: a machine stream opened with no report at all (a Machine Manager
+    started before the install) sends hello and window, and its first `state` event has
+    `activity: null`.
+  - **Run boundary**: with an open stream at `working`, `beginRun` (a relaunch) makes the stream
+    send `state` with `activity: null`.
 - `conversation/__tests__/` entries-route coverage gains the same machine-deps case.
 - `tower-routes` conversation tests (found by grep for `conversation/` in `__tests__/tower-routes*.test.ts`)
   gain the root pattern:
@@ -294,13 +346,21 @@ broadcast.
   It hands a `conversation-view-setting` event, or a `connected` frame after a gap, to the pane's
   setting store (`store.onEvent(payload, { afterGap })`, the store's existing method). It answers
   nothing and never throws on a payload it does not take.
-- `apps/web/src/pane/pane.css`: the body lays out `AgentPane` at full height, scoped under
-  `.codev-mm-pane` as every rule there is.
+- `apps/web/src/pane/pane.css`:
+  - the body lays out `AgentPane` at full height, scoped under `.codev-mm-pane` as every rule there
+    is;
+  - `.codev-mm-pane` also sets the thirteen `--conversation-*` properties the view reads, with the
+    dashboard's values (`apps/web/src/index.css:43-57`). The pane bundle does not load `index.css`,
+    and `conversation.css` and `terminal.css` read these properties. Without them the prompts,
+    messages, questions, errors and diffs would lose their colours in the pane.
+    `--conversation-agent-bg` is `var(--bg-primary)`, which the pane already sets.
 - `packages/codev/templates/tower.html`, in `handleTowerEvent`:
-  - for `connected`, it hands `{ type: 'connected' }` to the pane with `afterGap` true when
-    `streamConnected` was `false` (the stream had failed), and false on the first connect (`null`);
-  - for `conversation-view-setting`, it hands the event to the pane and returns: no nudge, no toast,
-    no notification and no refresh, since nothing in the status changed.
+  - for `connected`: `afterGap` is read from `streamConnected` before `setStreamConnected(true)`,
+    which overwrites it. It is true when the value was `false` (the stream had failed), and false on
+    the first connect (`null`). `{ type: 'connected' }` is then handed to the pane.
+  - for `conversation-view-setting`: after the Machine view nudge, which every event other than
+    `connected` gets today and which is kept so nothing else changes, it hands the event to the pane
+    and returns. There is no toast, no notification and no refresh.
 
   Both go through a guarded helper, `handToPane(data, afterGap)`, which does nothing when the pane is
   not mounted or has no `towerEvent` (an older bundle) and logs a throw, as `updateMachineManagerPane`
@@ -315,7 +375,7 @@ only `mount` and `update`, so it is unchanged) and the landing page tests.
 
 - [ ] `AgentPane` pass-through, the split setting hook, the pane on `AgentPane`, the pane API hand-off,
   and the landing page's hand-off with the toast fix.
-- [ ] The pane bundle's size before and after, recorded in the commit message and the PR.
+- [ ] The pane bundle's size before and after, recorded in the PR.
 - [ ] Tests for this phase (below).
 
 #### Acceptance Criteria
@@ -326,7 +386,13 @@ only `mount` and `update`, so it is unchanged) and the landing page tests.
 - [ ] `apps/web/__tests__/machine/paneBundle.test.ts` passes: one script and one stylesheet, no
   `import(`, no `eval` or `Function` constructor, no `data:` font, no class or animation the Tower
   page uses.
+- [ ] Every custom property the pane stylesheet reads is set in it (see the test below).
 - [ ] The dashboard's `AgentPane` and setting tests pass unchanged.
+- [ ] SC14 at this phase: Spec 2041's and 2045's landing-page suites pass
+  (`playwright.machine-manager.config.ts`, on a scratch port, in the background). They assert on the
+  pane's body (`spec-2041-pane.test.ts:139-175`: its controls, `.terminal-container`, the socket
+  URL) and on the page's toasts, both of which this phase changes. Any test changed is named in the
+  PR.
 - [ ] `pnpm build` (web and codev) and the unit tests pass.
 
 #### Test Plan
@@ -346,14 +412,19 @@ only `mount` and `update`, so it is unchanged) and the landing page tests.
   such key; with it, they do.
 - `packages/codev/src/agent-farm/__tests__/spec-2045-tower-page.test.ts`: `runEvent` gains a
   `handToPane` spy.
-  - `conversation-view-setting` gives no toast, no notification, no refresh and no nudge, and
-    exactly one hand-off;
+  - `conversation-view-setting` gives no toast, no notification and no refresh, one nudge (as
+    today), and exactly one hand-off;
   - `connected` after a `false` stream hands off with `afterGap: true`, and the first `connected`
-    hands off with `false`;
+    hands off with `false`. The harness's `setStreamConnected` must assign the page's variable, as
+    the page's does, so that a hand-off reading the value after the call would fail this test;
   - the existing cases are unchanged.
-- `apps/web/__tests__/machine/paneBundle.test.ts`: unchanged, and must pass. Its size is printed by
-  a one-off build (`pnpm --filter @cluesmith/codev-web exec vite build -c vite.pane.config.ts`),
-  before and after.
+- `apps/web/__tests__/machine/paneBundle.test.ts`: its existing checks are unchanged and must pass.
+  It gains one: every custom property the built `machine-manager-pane.css` reads with `var(--name)`
+  and no fallback is set somewhere in that same stylesheet. This would have caught the missing
+  `--conversation-*` properties. If a property read before this change fails the check, it is named
+  in the PR, not silently allowed.
+- The bundle's size is printed by a one-off build
+  (`pnpm --filter @cluesmith/codev-web exec vite build -c vite.pane.config.ts`), before and after.
 
 ### Phase 4: End to end on a scratch Tower whose Machine Manager is the scripted stand-in
 
@@ -376,7 +447,15 @@ This uses a scratch Tower only: never port 4100, and never the live Machine Mana
 
 #### Files to Create / Modify
 
-- `packages/codev/playwright.machine-conversation.config.ts` (new):
+- `packages/codev/playwright.machine-conversation.config.ts` (new). It is a config of its own, not a
+  Tower added to an existing config, for two reasons:
+  - **Not the Machine Manager config**: its Tower runs `machine-manager-stub.mjs` as the Machine
+    Manager, which Spec 2041's and 2045's suites depend on. The Machine Manager command is one per
+    Tower.
+  - **Not the conversation config**: its two Towers run with the Machine Manager off. A third Tower
+    there would start and stop with every run of suites that never use it.
+
+  The config:
   - one fresh Tower on `TOWER_TEST_PORT`, refused if it is 4100;
   - its own agent-farm, socket and home directories under a short run root, through
     `peers-isolation.ts`'s `peersDirs` and `checkPeersDir`, as the conversation config does;
@@ -476,6 +555,9 @@ after `pnpm build`, in the background.
 | The scripted stand-in does not take the Machine Manager's launch flags (`--session-id`, its role injection, `--settings`) | Medium | Medium | It parses `--settings` and ignores what it does not know, as it does for architects launched by Tower. Phase 4's first scenario fails fast with the stand-in's log if not. A fix would go into the stand-in (test code), not Tower. |
 | `import(` survives in the IIFE pane bundle, which its test forbids | Low | Medium | Vite inlines dynamic imports for an IIFE library build. The paneBundle test is the check. If it fails, the pane imports the view statically (`AgentPane` gains no change; the pane bundle simply has it). |
 | Bundle size growth | Certain | Low | Measured before and after, and reported in the PR. |
+| A hook from the Machine Manager's first turn arrives before its run begins | Medium | Medium | The run begins before the process is created, not when the terminal goes live (phase 1). A test stamps a report between launch and `goLive`. |
+| A relaunch leaves an open view showing the ended run's `working` | Medium | Medium | Emptying the machine store raises a change on it, so open streams and live cards re-read `activity: null` (phase 1, with a phase 2 stream test). |
+| The view renders without its colours in the pane | Certain without the fix | Medium | The thirteen `--conversation-*` properties are set on `.codev-mm-pane`. A bundle test requires every property the stylesheet reads to be set in it. |
 | Timing on the scratch Tower (Stop during a reply) is flaky | Medium | Low | The reply is long (about 400 words at a row per 350 ms). Assertions wait on states, not fixed sleeps, and CI runs `--retries 3` as every real-Tower suite does. |
 | A merge conflict with Spec 2225's PR on the Machine page | Medium | Low | The pane change stays in `MachineManagerPane.tsx`, `paneApi.tsx` and one helper in `tower.html`. Merge `main` after #2232 lands. |
 
