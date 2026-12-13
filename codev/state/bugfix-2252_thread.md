@@ -183,3 +183,21 @@ packages, because the spawn tests need the package's bundled skills (`pnpm build
   - **A holder is shown and logged as `pid N (program)` only**, never an argument, because
     arguments can carry a token or prompt text. A test with a token-like argument pins this. The
     screenshots were retaken.
+
+## Review round 2 (2026-12-13)
+
+- **Codex: REQUEST_CHANGES.**
+  - The holder's program was taken from argv[0], which a process sets as it likes, so a secret
+    could still reach the page and the log. It now comes only from the census's `program`,
+    which the kernel reports and arguments cannot change; where that is unread, only the pid is
+    shown. The census reads it on macOS for every process and on Linux for shellpers only.
+    `describeHolder` no longer reads the command line at all. A test whose argv[0] is a token pins
+    this. Linux CI shows `pid N` for a node holder, so the expectations accept both forms.
+  - Its other points were the PR body and the run links, which were stale. Both are rewritten.
+- **Claude: COMMENT.**
+  - The stale body: rewritten.
+  - The CLI test's example reason still had the old argument-bearing shape: updated.
+  - A reap of our own superseded shellper that fails now refuses a resuming start instead of
+    minting. This is the same fail-closed choice as for a foreign holder, since that shellper may
+    still have the transcript open. It is named in the body's "existing case" section; no retry
+    path was added.
