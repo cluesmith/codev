@@ -373,10 +373,21 @@ describe('requests (Spec 2269)', () => {
         { state: 'answered', pending: null }],
       ['held at the inbox: with main but not yet given', { id: A, qa: [askedEntry(1, 'Go.', HOUR, { delivery: 'held', deliveryReason: 'main is not running' })], waitingOn: 'architect' as const },
         { state: 'not yet with main', pending: null }],
-      ['a message someone dismissed', { id: A, qa: [askedEntry(1, 'Go.', HOUR, { delivery: 'dismissed' })], waitingOn: 'architect' as const },
+      ['a message someone dismissed', { id: A, qa: [askedEntry(1, 'Go.', HOUR, { delivery: 'dismissed' })], waitingOn: 'owner' as const },
         { state: 'main did not get it', pending: null }],
     ])('%s', (_what, req, expected) => {
       expect(requestState(req)).toEqual(expected);
+    });
+
+    it('one whose message was dismissed counts as waiting on the owner, never as responding; one held stays responding (Issue #2295)', () => {
+      const undelivered = (id: string, delivery: 'held' | 'dismissed', waitingOn: 'owner' | 'architect') => ({ id, qa: [askedEntry(1, `${delivery}.`, HOUR, { delivery })], waitingOn });
+      const report = decisionsReport([
+        decisionsWorkspace('codev', [], { requests: requestsOf('codev', [undelivered(A, 'dismissed', 'owner'), undelivered(B, 'held', 'architect')]) }),
+      ]);
+      const list = buildDecisionsList(report, NOW);
+      expect(list.requests.map((row) => [row.state, row.waitingOn])).toEqual([['main did not get it', 'owner'], ['not yet with main', 'architect']]);
+      expect([decisionsWaiting(list), respondingRequestCount(list)]).toEqual([1, 1]);
+      expect([...openDecisionCounts(report, null).values(), ...respondingCounts(report, null).values()]).toEqual([1, 1]);
     });
 
     it('is on the row, with its title from the first line of the first words', () => {

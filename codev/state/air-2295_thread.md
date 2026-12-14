@@ -86,3 +86,20 @@ afx skill has moved by then (#2290 changes it too).
 
 The dashboard suite passed on the last commit that changes code, and the PR's checks on the merge of main
 after it. At the `pr` gate, waiting for the owner's word.
+
+## A dismissed request waits on the owner
+
+Claude's second review asked whether a request `main` never got should count as responding. The
+architect's ruling: one whose message was dismissed waits on the owner, who must ask again or end it;
+one still on its way stays under Responding. The rule is Tower's alone (`waitsOnOwner` in
+`db/attention-thread.ts`, sent as `waitingOn`), so the counts and groups followed without a change in
+the views. Two places had taken "waits on the owner" to mean "answered" and now ask the thread itself:
+the landing page's row and `afx attention requests`.
+
+A limit that was there before: the inbox forgets a message 30 days after it is settled, and Tower then
+reads its question as delivered. A request left dismissed that long goes back to "main is responding".
+
+In one local run the browser scenario "with main offline … main started again" failed once on a desktop:
+the Attention view left the page while the test waited in it. Six more runs passed. The likely cause is
+in the test: the dashboard shows `main`'s new terminal when it appears, and the test goes back to
+Attention once, perhaps before that. Left running.

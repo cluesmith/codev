@@ -302,6 +302,14 @@ describe('the Requests group', () => {
     expect(topLine()).toHaveTextContent(/^Attention$/);
   });
 
+  it('shows a request main did not get with what waits on the owner, saying so (Issue #2295)', () => {
+    const dismissed: DecisionRequest = { ...PENDING, qa: [{ ...PENDING.qa[0], delivery: 'dismissed' } as DecisionQaEntry], waitingOn: 'owner' };
+    show(requestsOf([dismissed]));
+    expect(within(group()).getByRole('article', { name: PENDING_TITLE })).toHaveTextContent('main did not get this. Ask again.');
+    expect(screen.queryByRole('group', { name: 'Responding' })).not.toBeInTheDocument();
+    expect(topLine()).toHaveTextContent(/^Attention1 waiting$/);
+  });
+
   it('keeps the owner typing where they were when the answer moves the request (Issue #2295)', () => {
     show(requestsOf([PENDING]));
     replyBox(PENDING_TITLE).focus();

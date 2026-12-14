@@ -13,7 +13,8 @@
  *     Done while `main` still owes an answer sends it the DONE line;
  *   - a workspace with no decisions file: offered by the selector, its request shown on the Tower page;
  *   - Issue #2295: a sent request is counted as responding and not as waiting, on every surface that
- *     counts, and its answer moves it to waiting with no page loaded again.
+ *     counts, and its answer moves it to waiting with no page loaded again; so does its message being
+ *     dismissed, until the owner asks again.
  *
  * Isolation, as in `decisions-tab.test.ts`: it runs only through `playwright.decisions.config.ts`, which
  * refuses port 4100 and demands a state dir and a shellper socket dir of its own; every workspace is
@@ -33,7 +34,7 @@
 
 import { test, expect } from './tower-auth.js';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import type { DecisionRequest, DecisionRequests, MachineStatus, OverviewData } from '@cluesmith/codev-types';
+import type { DecisionRequest, DecisionRequests, HeldMessage, MachineStatus, OverviewData } from '@cluesmith/codev-types';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -560,6 +561,65 @@ test.describe('Spec 2269: requests to a workspace\'s main', () => {
           expect(await scrollsSideways(page)).toBe(false);
           await screenshot(page, 'longest-labels-360');
         }
+      });
+    });
+  }
+
+  for (const [width, viewport] of WIDTHS) {
+    test(`on ${width}: a request whose message is held counts as responding; dismissed, it waits on the owner until they ask again (Issue #2295)`, async ({ page, context, request }) => {
+      await page.setViewportSize(viewport);
+      const dashboard = await context.newPage();
+      await dashboard.setViewportSize(viewport);
+      await withMain(request, { decisionsFile: true, listed: true }, async (ws) => {
+        // A shell keeps the workspace running while main's terminal is closed, so its messages are held.
+        const shell = await request.post(`${ws.url}api/tabs/shell`, { data: {} });
+        expect(shell.ok(), await shell.text()).toBe(true);
+        expect((await request.delete(`${ws.url}api/tabs/architect`)).status()).toBe(204);
+        await openTowerAttention(page);
+        await openWorkspaceAttention(dashboard, ws);
+
+        const text = `Compare the two backup plans (${viewport.width})`;
+        const row = requestRow(page, ws, text);
+        const groupNames = () => page.locator('#machine-tab-panel-decisions').getByRole('group', { name: /^(Requests|Decisions|Responding)$/ })
+          .evaluateAll((all) => all.map((group) => group.getAttribute('aria-label')));
+        const expectCounts = async (waiting: number, responding: number) => {
+          const words = responding > 0 ? `${waiting} waiting · ${responding} responding` : `${waiting} waiting`;
+          await expect(page.locator('#machine-tab-decisions')).toHaveText(`Attention ${waiting}${responding > 0 ? ` ${responding} responding` : ''}`, { timeout: 15_000 });
+          await expect(page.locator('.codev-machine-decisions__header')).toHaveText(`Attention· ${words}by kind, oldest first`);
+          await expect(dashboard.locator('.decisions-view .decisions-count')).toHaveText(words, { timeout: 15_000 });
+          await expect(dashboard.getByRole('tab', { name: /Attention/ })).toHaveAttribute('title', `Attention: ${waiting} waiting on you${responding > 0 ? `, ${responding} responding` : ''}`, { timeout: 15_000 });
+          const machine = (await (await request.get(`${TOWER_URL}/api/machine`)).json()) as MachineStatus;
+          expect(machine.workspaces.find((w) => w.path === ws.root)).toMatchObject({ openDecisions: waiting, openRequests: { waiting: waiting - 1, responding } });
+        };
+
+        await sendFromTowerPage(page, ws, text);
+        const id = await requestIdOf(request, ws, text);
+        await closeRows(page);
+        await expect(row).toContainText('not yet with main', { timeout: 15_000 });
+        await expectCounts(1, 1);
+        expect(await groupNames()).toEqual(['Decisions', 'Responding']);
+
+        // What `afx inbox dismiss` does, to the one message held for this workspace's main.
+        const held = (await (await request.get(`${TOWER_URL}/api/inbox?workspace=${encodeURIComponent(ws.root)}`)).json()) as HeldMessage[];
+        const toMain = held.filter((message) => message.toAgent === 'main');
+        expect(toMain).toHaveLength(1);
+        const dismissed = await request.post(`${TOWER_URL}/api/inbox/${toMain[0].id}/dismiss`);
+        expect(dismissed.ok(), await dismissed.text()).toBe(true);
+        await expect(row).toContainText('main did not get it', { timeout: 15_000 });
+        await expectCounts(2, 0);
+        expect(await groupNames()).toEqual(['Requests', 'Decisions']);
+        await expect(dashboard.getByRole('group', { name: 'Requests' }).getByRole('article', { name: text, exact: true })).toContainText('main did not get this. Ask again.');
+        expect(await scrollsSideways(page)).toBe(false);
+        await screenshot(page, `dismissed-attention-${viewport.width}`);
+
+        // Asked again, it is on its way once more; then the owner ends it.
+        const card = await openRow(row, text);
+        await reply(card, 'Are you there?');
+        await expectCounts(1, 1);
+        expect(await groupNames()).toEqual(['Decisions', 'Responding']);
+        await card.getByRole('button', { name: 'Done', exact: true }).click();
+        await expectCounts(1, 0);
+        expect(await threadOpen(request, ws, id)).toBe(false);
       });
     });
   }

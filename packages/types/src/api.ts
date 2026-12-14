@@ -566,7 +566,7 @@ export interface OverviewAttention {
   /**
    * What waits on the owner: its items under `## Open` with nothing written below their
    * `**Your word:**` line, of every kind, an item with a fault included, and (Spec 2269) its open
-   * requests whose latest question has an answer; 0 with no file.
+   * requests whose turn is the owner's (`waitingOn`); 0 with no file.
    */
   waiting: number;
   /**
@@ -1090,7 +1090,10 @@ export type DecisionsThreadResponse =
 export interface DecisionRequest {
   id: string;
   qa: DecisionQaEntry[];
-  /** `owner` when its latest question has an answer; otherwise `architect`, who owes one. */
+  /**
+   * Whose turn it is: `owner` when its latest question has an answer, or (Issue #2295) when that
+   * question's message was dismissed, so the owner must ask again; otherwise `architect`.
+   */
   waitingOn: 'owner' | 'architect';
 }
 

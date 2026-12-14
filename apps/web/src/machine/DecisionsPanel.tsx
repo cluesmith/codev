@@ -328,7 +328,7 @@ function RequestRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
           <span className="codev-machine-decision__meta">
             {row.age && <span className="codev-machine-muted codev-machine-nowrap">{row.age}</span>}
             {state && (
-              <span className={row.waitingOn === 'owner' ? 'codev-machine-decision__answered' : 'codev-machine-muted'}>
+              <span className={state === 'answered' ? 'codev-machine-decision__answered' : 'codev-machine-muted'}>
                 {row.pending === null ? state : <PendingWord itemId={row.request.id} number={row.pending} label={state} showLabel />}
               </span>
             )}

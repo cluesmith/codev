@@ -67,7 +67,8 @@ through a host object your page implements (`DecisionsViewHost`, `WorkViewHost`;
 
 **Requests.** A Tower that takes requests carries, in its document, the workspace's open requests to
 its `main` architect (`document.requests`). One `main` has answered waits on the owner: it is in the
-view's waiting count and in a Requests group above the items. One `main` is still answering is not
+view's waiting count and in a Requests group above the items. So is one whose message was dismissed
+before `main` got it: the owner asks again, or ends it. One `main` is still answering is not
 (#2295): the view counts it as responding, beside the waiting count ("1 waiting · 1 responding", each
 only when it is not zero), and shows it in a Responding group below the items, saying "main is
 responding". A host has nothing to do for this: the view counts what the document carries. Two host members, both
@@ -92,7 +93,7 @@ keeps nothing of requests, as before. A request needs no decisions file, so a st
 requests keeps a reply when its `gone` is `'file-missing'`, and holds it only when the request
 leaves them or `gone` is `'workspace-stopped'`. `RequestForm`, `useRequestForm` and `RequestCard`
 are exported for such a page, with `requestTitle` (the first line of a request's first words) and
-`waitsOnOwner` (its last word is the architect's), which name and count a request as the view does;
+`waitsOnOwner` (its last word is the architect's, or its architect never got it), which name and count a request as the view does;
 its opposite `isResponding` and `respondingLabel("main")` ("main is responding"); and
 `attentionCounts({ waiting, responding })` ("1 waiting · 1 responding"; null with neither), with the
 short form `attentionCountsShort` for a menu, which say the counts in the view's words.
