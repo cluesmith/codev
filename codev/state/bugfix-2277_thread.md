@@ -171,3 +171,7 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
   code. Here it passed 60 of 60, and 18 of 18 with the page held busy right after the press. No cause found:
   the job keeps no snapshot of a failure. One guess, not shown: the press lasted over 500 ms on a slow
   runner, which the icon takes as a long press. Left running and named in the PR.
+- **That run stands for the issue's loaded full run** (the architect's decision, 17:43 UTC): real load, from two
+  other full suites in the other slots and whatever else ran; default limits; none failed. The run with
+  deliberate load is dropped. The browser scenario above is recorded as failed in 1 of 7, cause unknown, not
+  fixed. Left before the gate: Windows, once #2307 is merged.
