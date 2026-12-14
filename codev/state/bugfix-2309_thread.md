@@ -25,3 +25,23 @@ Two things that shape needs:
 - the wait limit (6 s) has to count per lock holder. Counted over the whole wait, the fourth and
   fifth caller run out of it and start together.
 - a review that ends after the 3 s has to be recorded, which the once-only `publish` refused.
+
+## Fix
+
+As planned: nothing is recorded at 3 s, the lock is let go, and the waiters take it in turn. The
+three new tests fail on the old code (5 starts where at most 2 are allowed) and pass on the new.
+
+Five separate `consult` processes from the built CLI, same stand-in as above:
+
+| Stand-in | Starts before | Starts after |
+|---|---|---|
+| banner at 3.4 s | 5 | 2 |
+| banner at 2 s | 1 | 1 |
+| banner at 7 s | not run | 3 |
+| signed in, 20 s review | not run | 5, at 0.9, 4.0, 7.1, 10.0 and 13.2 s |
+
+The last row is the price: signed in with no verdict recorded, each further caller starts about 3 s
+after the one before it, until the first review ends. A recorded verdict lasts 30 minutes.
+
+Side effect worth knowing: the cache now says "signed in" only after a review has finished. Tower's
+quota reader and `codev doctor` read that file, and no longer see a guess in it.
