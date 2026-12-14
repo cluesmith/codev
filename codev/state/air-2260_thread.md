@@ -44,3 +44,25 @@ The architect answered: MOVE, not mirror. The draft lives in one place at a time
   - A refused write alone is retried with the sweep before falling back to memory.
 - After the fix: 20 of 20 pass in Firefox.
 - At the architect's word, the #2256 fix went out ahead of the draft work, as its own PR #2265: one commit, cherry-picked onto main from a temporary checkout in scratch, with Dashboard E2E dispatched on its head. Its merge is the owner's word, outside this porch project. The same commit is on this branch, and will match main once #2265 lands and main is merged here.
+
+## 2026-12-13: tests on the trial Tower, main merged, PR #2265 merged
+
+- The browser scenarios for #2260 ran on a trial Tower with the stand-in, at phone and desktop width:
+  - terminal → view;
+  - view → terminal;
+  - there and back;
+  - the same line in both boxes;
+  - the differing notice with both actions, and the history checked;
+  - a paste placeholder;
+  - a Stop's hand-back sent again.
+- Three existing scenarios met the design and changed with it:
+  - C1 now types two rows at the terminal.
+  - The stub scenario that refused the handed-back line is now stub-only on a real Tower: sending the very line Claude Code's box holds is now Enter alone.
+  - The channel scenarios allow the take that entering the view sends.
+- Main merged in twice: first PR 2255 (the phone keyboard), then PR #2265 (#2256, merge commit 2fd201782, merged on the owner's word, which the architect relayed). Both merges were clean.
+- On the merged code:
+  - conversation suite: 108 passed;
+  - keyboard suite: 4 of 4;
+  - web unit tests: 1925 passed;
+  - Tower unit tests: 16,866 passed and one load timeout in `claude-cli.test.ts`, which passes 3 of 3 alone.
+- Screenshots are in `codev/reviews/air-2260/`.
