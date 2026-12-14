@@ -237,6 +237,36 @@ describe('the record (R8.3)', () => {
   });
 });
 
+describe('the draft saved alone, at each change typed (Issue #2256)', () => {
+  it('writes this tab\'s record without sweeping the others; the next ordinary write sweeps', () => {
+    const storage = new QuotaStorage();
+    const history = new TypingHistory(KEY, storage, clock);
+    // After the page's load sweep: a record expired since.
+    stored(storage, OTHER, { w: START - 30 * DAY, history: [], draft: { t: START - 30 * DAY, text: 'expired' } });
+    expect(history.saveDraft('half a thought', true)).toBe(false);
+    expect(storage.record(KEY)!.draft).toEqual({ t: START, text: 'half a thought' });
+    expect(storage.items.has(OTHER)).toBe(true);
+    now += 1_000;
+    history.saveDraft('half a thought, more');
+    expect(storage.items.has(OTHER)).toBe(false);
+  });
+
+  it('refused for want of room: tried again with the sweep, which makes it, before memory', () => {
+    const others: string[] = [];
+    const storage = new QuotaStorage(0);
+    for (let index = 0; index < 3; index += 1) {
+      const key = inputKey('', 'w1', `tab-${index}`);
+      others.push(key);
+      stored(storage, key, { w: START + index, history: [{ t: START + index, text: 'h'.repeat(1_000) }], draft: null });
+    }
+    storage.quota = storage.used() + 200;
+    const history = new TypingHistory(KEY, storage, clock);
+    expect(history.saveDraft('d'.repeat(500), true)).toBe(false);
+    expect(storage.record(KEY)!.draft!.text).toBe('d'.repeat(500));
+    expect(others.map(key => storage.items.has(key))).toEqual([false, true, true]);
+  });
+});
+
 describe('never kept (R8.4)', () => {
   const key = ['s', 'k-', 'a'.repeat(30)].join('');
 
