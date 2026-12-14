@@ -50,5 +50,11 @@ Scratch Tower on port 4974 (fixed: this checkout's build).
   state line: "State not known yet"
   PASS the line taken in C reads "Sent" (it reads "Sent"), desktop 1280×800
   screenshot ../../codev/reviews/bugfix-2274/fixed-desktop-restarted.png
+9. Issue #2274: a second holder takes C, the session the row names, and the architect's process is killed again.
+  PASS the relaunch resumes C as a copy in a new session E
+  PASS the architect's row names E
+  PASS Tower's log says in words that the holder is left alive
+  Tower's log: "Architect 'main': its session <C>… is held by another process (such as Claude Code's background daemon). It continues in this architect's own terminal as a new session <E>…, with its history; that process stays alive on session <C>…, idle; Codev does not stop it or touch it. (after a failing exit in <workspace>)"
+  PASS the second holder is still running
 
 All checks passed.

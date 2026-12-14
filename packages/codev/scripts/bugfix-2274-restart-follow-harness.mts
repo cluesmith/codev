@@ -18,13 +18,18 @@
  *   5. sends one more line that no record shows: with the state not known, the view must say it
  *      cannot tell and offer the terminal, never Press Enter;
  *   6. (issue #2275) moves the conversation as Claude Code's background daemon does: a holder process
- *      takes session D (`--session-id D` in its command line), record D is derived from B (via fork),
- *      and nothing is reported for it. The view must follow D, and a line sent there must read Sent;
+ *      whose parent is init, as the daemon's is, takes session D (`--session-id D` in its command
+ *      line), record D is derived from B (via fork), and nothing is reported for it. The view must
+ *      follow D, and a line sent there must read Sent;
  *   7. kills the architect's process (a failing exit): the relaunch must resume D as a copy in a new
  *      session C (`--resume D --fork-session --session-id C`), the row must name C, Tower's log must
  *      say in words that the holder is left alive, and the holder must still be running;
  *   8. writes record C (derived from D) as Claude Code would: the view must follow it, and a line sent
- *      there must read Sent.
+ *      there must read Sent;
+ *   9. (issue #2274, the case a move after the install leaves: the row names the session the daemon
+ *      holds) a second holder takes session C, and the architect's process is killed again: the
+ *      relaunch must resume C as a copy in a new session E, the row must name E, Tower's log must say
+ *      the holder is left alive, and the holder must still be running.
  *
  * Screenshots go to `--out`. `--tower-dist <dir>` runs another build's Tower and dashboard (the
  * `dist` of a checkout without the fix, to see the fault); the stand-in and records are this
@@ -179,8 +184,30 @@ function processTable(): Array<{ pid: number; args: string }> {
   });
 }
 
-/** Issue #2275: the stand-in for Claude Code's background daemon, holding a session by its command line. */
-let holder: ChildProcess | null = null;
+/** Issue #2275: the stand-ins for Claude Code's background daemon, each holding a session by its command line. */
+const holders: number[] = [];
+
+/** A holder of `sessionId` whose parent is init, as the daemon's is: started from a shell that exits at once. */
+function startHolder(sessionId: string): number {
+  const pid = Number(execFileSync('sh', ['-c', `"$0" -e 'setInterval(() => {}, 1000)' daemon-stand-in --session-id "$1" >/dev/null 2>&1 & echo $!`, process.execPath, sessionId], { encoding: 'utf8' }).trim());
+  if (!Number.isInteger(pid) || pid <= 1) throw new Error('The holder did not start');
+  holders.push(pid);
+  return pid;
+}
+
+/** Kill the architect's stand-in on `sessionId` (a failing exit), and wait for the relaunch that copies `from`. */
+async function killAndAwaitCopy(sessionId: string, from: string): Promise<{ pid: number; args: string } | undefined> {
+  const standIns = processTable().filter(entry => entry.args.includes('claude-stand-in.ts') && entry.args.includes(`--session-id ${sessionId}`));
+  if (standIns.length === 0) throw new Error('The architect\'s stand-in process was not found');
+  for (const entry of standIns) process.kill(entry.pid, 'SIGTERM');
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    await sleep(250);
+    const relaunched = processTable().find(entry => entry.args.includes('claude-stand-in.ts') && entry.args.includes(`--resume ${from} --fork-session`));
+    if (relaunched !== undefined) return relaunched;
+  }
+  return undefined;
+}
 
 // --- the workspace and its agent ---------------------------------------------------------------
 
@@ -420,22 +447,14 @@ async function run(): Promise<void> {
 
     note('6. Issue #2275: the conversation moves into a holder process (as Claude Code\'s background daemon), in record D derived from B; nothing is reported for it.');
     const moved = randomUUID();
-    holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'daemon-stand-in', '--session-id', moved], { stdio: 'ignore' });
+    const holder = startHolder(moved);
     const recordD = new RecordFile(recordPath(moved), moved, workspaceDir);
     appendFileSync(recordD.path, `${JSON.stringify({ type: 'derived-from', v: 1, sessionId: moved, sessions: [{ type: 'claude_code_session', id: derived, via: 'fork' }] })}\n`);
     let newestD = recordD.write([prompt('Carry on in the background'), assistant('m3', [text('Carrying on in the moved record.')])]).at(-1);
     for (const viewport of [PHONE, DESKTOP]) newestD = await followAndSend(browser, viewport, recordD, newestD, 'D', 'moved');
 
     note('7. The architect\'s process is killed (a failing exit); Tower relaunches it.');
-    const standIns = processTable().filter(entry => entry.args.includes('claude-stand-in.ts') && entry.args.includes(`--session-id ${launched}`));
-    if (standIns.length === 0) throw new Error('The architect\'s stand-in process was not found');
-    for (const entry of standIns) process.kill(entry.pid, 'SIGTERM');
-    let relaunched: { pid: number; args: string } | undefined;
-    const deadline = Date.now() + 30_000;
-    while (relaunched === undefined && Date.now() < deadline) {
-      await sleep(250);
-      relaunched = processTable().find(entry => entry.args.includes('claude-stand-in.ts') && entry.args.includes('--fork-session'));
-    }
+    const relaunched = await killAndAwaitCopy(launched, moved);
     const copy = relaunched === undefined ? null : /--session-id ([0-9a-f-]{36})/.exec(relaunched.args)?.[1] ?? null;
     check(relaunched !== undefined && relaunched.args.includes(`--resume ${moved} --fork-session --session-id ${copy}`), 'the relaunch resumes D as a copy in a new session C');
     check(copy !== null && copy !== moved && architectRow() === copy, 'the architect\'s row names C');
@@ -445,7 +464,7 @@ async function run(): Promise<void> {
     const said = logged.replace(/^.*?Architect/, 'Architect').replace(workspaceDir, '<workspace>')
       .replaceAll(moved.slice(0, 8), '<D>').replaceAll((copy ?? '').slice(0, 8) || '<none>', '<C>');
     note(`  Tower's log: "${said}"`);
-    check(holder.pid !== undefined && running(holder.pid), 'the holder is still running');
+    check(running(holder), 'the holder is still running');
 
     note('8. Claude Code writes the copy C (derived from D); the view follows the row.');
     if (copy === null) throw new Error('No copy session to write');
@@ -453,16 +472,30 @@ async function run(): Promise<void> {
     appendFileSync(recordC.path, `${JSON.stringify({ type: 'derived-from', v: 1, sessionId: copy, sessions: [{ type: 'claude_code_session', id: moved, via: 'fork' }] })}\n`);
     let newestC = recordC.write([prompt('Back in my own terminal'), assistant('m4', [text('Carrying on in the copy.')])]).at(-1);
     for (const viewport of [PHONE, DESKTOP]) newestC = await followAndSend(browser, viewport, recordC, newestC, 'C', 'restarted');
+
+    note('9. Issue #2274: a second holder takes C, the session the row names, and the architect\'s process is killed again.');
+    const second = startHolder(copy);
+    const again = await killAndAwaitCopy(copy, copy);
+    const copyE = again === undefined ? null : /--session-id ([0-9a-f-]{36})/.exec(again.args)?.[1] ?? null;
+    check(again !== undefined && copyE !== null && again.args.includes(`--resume ${copy} --fork-session --session-id ${copyE}`), 'the relaunch resumes C as a copy in a new session E');
+    check(copyE !== null && copyE !== copy && architectRow() === copyE, 'the architect\'s row names E');
+    const loggedE = readFileSync(towerLog, 'utf8').split('\n').find(line => line.includes(`its session ${copy.slice(0, 8)}… is held by another process`)) ?? '';
+    check(loggedE.includes(`stays alive on session ${copy.slice(0, 8)}…, idle; Codev does not stop it or touch it.`), 'Tower\'s log says in words that the holder is left alive');
+    const saidE = loggedE.replace(/^.*?Architect/, 'Architect').replace(workspaceDir, '<workspace>')
+      .replaceAll(copy.slice(0, 8), '<C>').replaceAll((copyE ?? '').slice(0, 8) || '<none>', '<E>');
+    note(`  Tower's log: "${saidE}"`);
+    check(running(second), 'the second holder is still running');
   } finally {
     await browser.close();
   }
 }
 
 async function teardown(): Promise<void> {
-  if (holder?.pid !== undefined && running(holder.pid)) {
-    holder.kill('SIGTERM');
-    for (let i = 0; i < 50 && running(holder.pid); i += 1) await sleep(100);
-    if (running(holder.pid)) console.error(`The holder (pid ${holder.pid}) did not exit`);
+  for (const pid of holders) {
+    if (!running(pid)) continue;
+    process.kill(pid, 'SIGTERM');
+    for (let i = 0; i < 50 && running(pid); i += 1) await sleep(100);
+    if (running(pid)) console.error(`A holder (pid ${pid}) did not exit`);
   }
   await call('POST', `/api/workspaces/${enc}/deactivate`).catch(() => undefined);
   await stopTower().catch(err => console.error(String(err)));
