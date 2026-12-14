@@ -26,8 +26,9 @@
  *   focus in the box, unless the focus is on a control of the tab's own (its switch, Issue #2226); on a
  *   touch device it does not (it would raise the keyboard on every tab switch).
  * - **History and draft** (R8.3, R8.4; plan phase 8), kept on the device by `history.ts`: Up and Down
- *   walk the lines sent, ending at the draft; Esc goes back to the draft. The draft is saved as it
- *   changes (debounced, and at once when the page goes away) and is in the box when the tab opens again.
+ *   walk the lines sent, ending at the draft; Esc goes back to the draft. The draft is saved at each
+ *   change typed (this tab's record alone), after any change (debounced, sweeping every tab's record),
+ *   and when the page goes away, and is in the box when the tab opens again (Issue #2256).
  *   Storage that fails says so once ("This browser is not keeping your typing history").
  * - **What stays in the terminal** (R10.1, R10.2): `/` or `@` as the box's first character shows one
  *   line saying their menus open in the terminal, with Open terminal; a bare command that opens a menu
@@ -131,22 +132,33 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
 
   useEffect(() => history.attach(), [history]);
 
-  /** Save the draft now: the box's text, or the draft set aside while walking the history. */
-  const saveDraft = useCallback(() => {
+  /**
+   * Save the draft now: the box's text, or the draft set aside while walking the history. `alone`: write
+   * this tab's record alone, without sweeping the others (Issue #2256).
+   */
+  const saveDraft = useCallback((alone = false) => {
     if (draftTimer.current !== null) clearTimeout(draftTimer.current);
     draftTimer.current = null;
     const text = walk.current === null ? valueNow.current : draft.current;
-    if (history.saveDraft(text) && live.current) setNotKeeping(true);
+    if (history.saveDraft(text, alone) && live.current) setNotKeeping(true);
   }, [history]);
 
-  // Saved as it changes (debounced), and at once when the page goes away or the box does.
+  // Issue #2256: Firefox, on a reload, mostly drops what `pagehide` writes to storage, without an error
+  // (SC2.2 lost the draft 20 times in 20, though the handler ran with the box's text). So each change the
+  // person types is saved at once, this tab's record alone (at most 64 KiB); the debounced save, after
+  // any change, sweeps the others too; and the page going away still tries.
+  const typed = useCallback((text: string) => {
+    valueNow.current = text;
+    setValueState(text);
+    saveDraft(true);
+  }, [saveDraft]);
   useEffect(() => {
     if (draftTimer.current !== null) clearTimeout(draftTimer.current);
-    draftTimer.current = setTimeout(saveDraft, DRAFT_SAVE_MS);
+    draftTimer.current = setTimeout(() => saveDraft(), DRAFT_SAVE_MS);
   }, [value, saveDraft]);
   useEffect(() => {
     const flush = () => {
-      if (draftTimer.current !== null) saveDraft();
+      if (draftTimer.current !== null) saveDraft(true);
     };
     window.addEventListener('pagehide', flush);
     return () => {
@@ -441,7 +453,7 @@ export function InputBox({ channel, lines, working, shown, onSent, seen, openTer
           enterKeyHint="send"
           autoComplete="off"
           spellCheck
-          onChange={event => setValue(event.target.value)}
+          onChange={event => typed(event.target.value)}
           onKeyDown={onKeyDown}
         />
         <SendButton disabled={empty} onSend={send} />

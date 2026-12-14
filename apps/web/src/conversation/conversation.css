@@ -820,7 +820,7 @@
   color: var(--text-secondary);
 }
 
-/* --- The controls: the fold control and Hide messages (R5.3, R5.13) --- */
+/* --- The controls: the fold control and "Also show" (R5.13, Issue #2258) --- */
 
 .cv-controls {
   display: flex;
@@ -853,12 +853,63 @@
   background: var(--conversation-prompt-bg);
 }
 
+.cv-also-show {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cv-also-show legend {
+  float: left;
+  margin-right: 4px;
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+.cv-also-show-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+/* "N steps hidden": quiet, like a time line, and a button that shows the run in place. */
+.cv-hidden-run {
+  /* The closed triangle sits in the item's left gutter, as on a folded line, so the words stay put. */
+  margin-left: -22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cv-hidden-run .cv-chevron {
+  display: inline-block;
+  width: 16px;
+  margin-right: 6px;
+}
+
+.cv-hidden-run:focus-visible {
+  outline: 2px solid var(--conversation-link);
+  outline-offset: 1px;
+}
+
 /* --- The phone (R14.4): buttons at least 44 px high --- */
 
 @media (pointer: coarse) {
   .cv-toggle,
   .cv-control,
-  .cv-show-all {
+  .cv-show-all,
+  .cv-hidden-run,
+  .cv-also-show-choice {
     min-height: 44px;
   }
 

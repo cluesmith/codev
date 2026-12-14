@@ -41,6 +41,8 @@ import { readOriginUrl, type OriginRead } from '../utils/git-origin.js';
 import { availableMemoryBasis, machineAvailableMemoryDeps, readAvailableMemory, type AvailableMemory } from './available-memory.js';
 import { listProcessCensus, type ProcessCensusEntry } from './process-census.js';
 import { getInstances } from './tower-instances.js';
+import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
+import { workspaceKey } from '../utils/workspace-path.js';
 import { getMachineManagerStatus } from './machine-manager.js';
 import { assertOneReadEach, machineWorkspaceDecisions, towerRunningDecisions } from './machine-decisions.js';
 import type { DecisionsFileRead } from './decisions/parse-cache.js';
@@ -152,6 +154,11 @@ export interface MachineStatusSources {
    * Read only for a workspace with a builder terminal.
    */
   builderOwners(workspacePath: string): ReadonlyMap<string, string>;
+  /**
+   * Issue #1897: whether the live session behind `terminal`, one of `workspacePath`'s, runs on a
+   * session process older than Issue #2234's fix. Optional: a source without it marks none.
+   */
+  predatesOutputFix?(workspacePath: string, terminal: TerminalEntry): boolean;
   codevVersion: string;
   harnesses(): MachineHarness[];
   machineManager(): MachineManagerState;
@@ -159,7 +166,11 @@ export interface MachineStatusSources {
 
 const AGENT_KINDS: ReadonlySet<string> = new Set(['architect', 'builder', 'shell']);
 
-function agentsOf(terminals: readonly TerminalEntry[], owners: () => ReadonlyMap<string, string>): MachineAgent[] {
+function agentsOf(
+  terminals: readonly TerminalEntry[],
+  owners: () => ReadonlyMap<string, string>,
+  predatesOutputFix: (terminal: TerminalEntry) => boolean = () => false,
+): MachineAgent[] {
   let byRoleId: ReadonlyMap<string, string> | null = null;
   return terminals
     .filter((t) => AGENT_KINDS.has(t.type))
@@ -174,6 +185,7 @@ function agentsOf(terminals: readonly TerminalEntry[], owners: () => ReadonlyMap
         id: t.id,
         name: t.type === 'architect' ? (t.architectName ?? t.label) : t.label,
         spawnedByArchitect,
+        predatesOutputFix: predatesOutputFix(t),
       };
     });
 }
@@ -283,7 +295,11 @@ export async function readMachineStatus(sources: MachineStatusSources): Promise<
       path: w.workspacePath,
       name: w.workspaceName,
       running: w.running,
-      agents: agentsOf(w.terminals, () => sources.builderOwners(w.workspacePath)),
+      agents: agentsOf(
+        w.terminals,
+        () => sources.builderOwners(w.workspacePath),
+        (t) => sources.predatesOutputFix?.(w.workspacePath, t) === true,
+      ),
     };
     if (!w.running) return { ...listed, ...NOT_READ_WHILE_STOPPED };
     const i = nextRead++;
@@ -329,6 +345,25 @@ export function workspaceShellpers(): Map<number, string> {
 }
 
 /** The machine and this Tower, as machine status reads them. */
+/**
+ * Issue #1897: the live binding for {@link MachineStatusSources.predatesOutputFix}: the terminal
+ * Tower's registry holds for that agent, and whether its session's process predates #2234's fix.
+ */
+function towerPredatesOutputFix(workspacePath: string, terminal: TerminalEntry): boolean {
+  const entry = getWorkspaceTerminals().get(workspaceKey(workspacePath));
+  if (!entry) return false;
+  const terminalId =
+    terminal.type === 'architect'
+      ? entry.architects.get(terminal.architectName ?? terminal.label)
+      : terminal.type === 'builder'
+        ? entry.builders.get(terminal.id)
+        : terminal.type === 'shell'
+          ? entry.shells.get(terminal.id)
+          : undefined;
+  if (terminalId === undefined) return false;
+  return getTerminalManager().getSession(terminalId)?.predatesOutputFix === true;
+}
+
 export function towerMachineStatusSources(shellperSocketDir: () => string | null): MachineStatusSources {
   return {
     loadavg: () => os.loadavg(),
@@ -354,6 +389,7 @@ export function towerMachineStatusSources(shellperSocketDir: () => string | null
     origin: (workspacePath) => readOriginUrl(workspacePath),
     decisions: (workspacePaths) => towerRunningDecisions(workspacePaths),
     builderOwners: (workspacePath) => builderOwnersOf(loadStoredBuilderIdentities(workspacePath)),
+    predatesOutputFix: towerPredatesOutputFix,
     codevVersion,
     harnesses: () => harnessSnapshot(),
     machineManager: () => getMachineManagerStatus(),

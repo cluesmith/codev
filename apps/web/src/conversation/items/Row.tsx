@@ -6,7 +6,7 @@ import { TextView, ThoughtView, ToolView } from './Agent.js';
 import { MessageView } from './Message.js';
 import {
   CompactedView,
-  HiddenMessagesView,
+  HiddenRunView,
   InterruptedView,
   QueuedView,
   SessionDividerView,
@@ -47,8 +47,8 @@ function Row({ row }: { row: ConversationRow }) {
       return <TimeLineView row={row} />;
     case 'session':
       return <SessionDividerView row={row} />;
-    case 'hidden-messages':
-      return <HiddenMessagesView row={row} />;
+    case 'hidden':
+      return <HiddenRunView row={row} />;
   }
 }
 

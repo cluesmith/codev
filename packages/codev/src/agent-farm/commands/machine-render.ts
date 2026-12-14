@@ -46,7 +46,7 @@ export interface MachineStatusView {
     path: string;
     name: string;
     running: boolean;
-    agents: Array<{ kind: 'architect' | 'builder' | 'shell'; name: string }>;
+    agents: Array<{ kind: 'architect' | 'builder' | 'shell'; name: string; predatesOutputFix?: boolean }>;
     repository: string | null;
     repositoryReason?: string | null;
     decisionsFile: boolean | null;
@@ -154,6 +154,16 @@ export function renderMachineStatus(machine: MachineStatusView): string[] {
     const noRepository = w.repositoryReason === undefined ? 'none' : `none (${w.repositoryReason ?? 'no reason given'})`;
     lines.push(`    repository: ${w.repository ?? noRepository}`);
     if (w.agents.length > 0) lines.push(`    agents: ${w.agents.map((a) => `${a.kind} ${a.name}`).join(', ')}`);
+    // Issue #1897: which of them still run on a session process from before Tower's fix for lost
+    // output, so a person can plan when to move each to a new one.
+    const oldProcess = w.agents.filter((a) => a.predatesOutputFix === true);
+    if (oldProcess.length > 0) {
+      lines.push(
+        `    on a session process older than Tower's fix for lost output (Issue #2234): ` +
+          `${oldProcess.map((a) => `${a.kind} ${a.name}`).join(', ')} ` +
+          '(stop its terminal and start the agent again to move it to a new one)',
+      );
+    }
     const decisions = decisionsLine(w);
     if (decisions !== null) lines.push(`    attention: ${decisions}`);
   }

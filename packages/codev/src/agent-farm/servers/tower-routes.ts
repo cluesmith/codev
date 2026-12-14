@@ -151,7 +151,7 @@ import {
 } from '../utils/message-format.js';
 import type { PtySession } from '../../terminal/pty-session.js';
 import { writeMessageToSession, writeEscapeToSession, writeStrategyForApp } from './message-write.js';
-import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, noInputBoxFor, withHeldFacts } from './mailbox-wiring.js';
+import { makeDeliveryPorts, getMailboxDrainer, resolveProfileForSession, agentKindOf, noInputBoxFor, predatesOutputFixFor, withHeldFacts } from './mailbox-wiring.js';
 import { keysRefusedMessage, lockedScreen, submitUnlessRecognisedScreen } from './recognised-screen.js';
 import { warnIfMailWillBeHeld } from './agent-profile.js';
 import { agentKey, deliverAgentMailSerialized, scopeLabel, type DeliveryOutcome, type DeliveryPorts } from './mailbox-delivery.js';
@@ -3800,8 +3800,9 @@ async function handleSend(
     mailboxId: row.id,
     bodyLength,
     ...recipientNoteFor(result.workspacePath),
-    // Issue #2214: no input box on the recipient's screen for a while, beside the verdict that says so.
-    ...(stored ? noInputBoxOf(stored) : {}),
+    // Issue #2214: no input box on the recipient's screen for a while, beside the verdict that says so;
+    // Issue #1897: and whether its session process is older than the lost-output fix (the sender reads it first).
+    ...(stored ? heldScreenFactsOf(stored) : {}),
   });
 }
 
@@ -3894,7 +3895,7 @@ export function handleInboxList(res: http.ServerResponse, url: URL, workspaceOve
     notBefore: r.not_before,
     // Spec 1967: mail from another Tower names its sender as its header does.
     ...remoteSenderOf(r),
-    ...noInputBoxOf(r, noInputBoxOnce),
+    ...heldScreenFactsOf(r, noInputBoxOnce),
   }));
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(projected));
@@ -3908,6 +3909,22 @@ export function handleInboxList(res: http.ServerResponse, url: URL, workspaceOve
 function noInputBoxOf(row: DbMailbox, noInputBox: (scope: MailScope, toAgent: string) => boolean = noInputBoxFor): { noInputBox?: true } {
   if (row.status !== 'held' || reportedMailboxReason(row) !== 'busy' || !isUnverifiedScreen(reportedMailboxDetail(row))) return {};
   return noInputBox(row.workspace_path, row.to_agent) ? { noInputBox: true } : {};
+}
+
+/**
+ * {@link noInputBoxOf}, and with it (Issue #1897) `predatesOutputFix: true` when the recipient's
+ * session process is older than Issue #2234's fix (`predatesOutputFixFor`): only beside
+ * `noInputBox`, whose words it replaces, so a hold that has not lasted is never worded as stuck.
+ */
+function heldScreenFactsOf(
+  row: DbMailbox,
+  noInputBox: (scope: MailScope, toAgent: string) => boolean = noInputBoxFor,
+): { noInputBox?: true; predatesOutputFix?: true } {
+  const missing = noInputBoxOf(row, noInputBox);
+  if (missing.noInputBox !== true) return missing;
+  return predatesOutputFixFor(row.workspace_path, row.to_agent, reportedMailboxDetail(row))
+    ? { ...missing, predatesOutputFix: true }
+    : missing;
 }
 
 /**
@@ -4136,7 +4153,7 @@ function handleInboxShow(
     // Spec 1967: for mail from another Tower, its sender's full address and its owner, and when a human released it.
     ...remoteSenderOf(row),
     releasedAt: row.released_at,
-    ...noInputBoxOf(row),
+    ...heldScreenFactsOf(row),
   });
 }
 
