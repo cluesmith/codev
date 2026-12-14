@@ -17,6 +17,8 @@
  *     the default too; an unrecorded builder, or one an older Tower served, carries no tag;
  *   - each program (Claude Code, Codex, Gemini, any other) its own icon, on tabs, the toolbar and
  *     cards alike, the default's included; a default whose command names no harness, the generic one;
+ *     Claude Code's, Codex's and Gemini's are those programs' own marks, filled (Issue #2257), with close-ups
+ *     at a plain display's 1x and a Retina display's 2x;
  *   - an architect that has yet to start: what it waits for in the Work view, and no tab;
  *   - a long profile name takes no more room than a short one: the icon is 12 px whatever the name,
  *     and at a normal dashboard width the titles lose no more than the icon.
@@ -29,7 +31,7 @@
  * (`SPEC_2178_SCREENSHOT_DIR=<dir>` names where the screenshots go.)
  */
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -123,6 +125,17 @@ async function show(page: Page, architects: ReturnType<typeof architect>[], buil
   await page.goto(dashUrl());
   await page.locator('#root').waitFor({ state: 'attached', timeout: 15_000 });
   await page.locator('.builder-row').first().waitFor({ state: 'attached', timeout: 15_000 });
+}
+
+/** Issue #2257: Claude Code, Codex and Gemini draw their programs' own marks, one filled path; the rest outline shapes. */
+async function expectDrawing(icon: Locator, kind: string): Promise<void> {
+  const svg = icon.locator('svg');
+  if (kind === 'claude-code' || kind === 'codex' || kind === 'gemini') {
+    await expect(svg).toHaveAttribute('fill', 'currentColor');
+    await expect(svg.locator('path')).toHaveCount(1);
+  } else {
+    await expect(svg).toHaveAttribute('fill', 'none');
+  }
 }
 
 const cardOf = (page: Page, issue: string) =>
@@ -321,7 +334,8 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
     { name: 'default', harness: null, icon: 'other', label: 'Unnamed program (profile default · (none named))' },
   ] as const;
 
-  for (const [name, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]] as const) {
+  const programCases = (sizes: ReadonlyArray<readonly [string, number, number]>) => {
+  for (const [name, width, height] of sizes) {
     test(`Issue #2229: each program its own icon, on tabs, toolbar and cards, the default's too; nothing for unrecorded (${name})`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       const builders = [
@@ -341,6 +355,7 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
         const icon = cardOf(page, String(101 + i)).getByRole('img', { name: `${p.program} (profile ${p.name} · ${p.harness})` });
         await expect(icon).toBeVisible();
         await expect(icon).toHaveClass(new RegExp(`launch-icon--${p.icon}\\b`));
+        await expectDrawing(icon, p.icon);
       }
       for (const [issue, d] of [['106', DEFAULTS[0]], ['107', DEFAULTS[1]]] as const) {
         const icon = cardOf(page, issue).getByRole('img', { name: d.label });
@@ -349,36 +364,50 @@ test.describe('Spec 2178: profiles on the dashboard', () => {
       }
       await expect(cardOf(page, '105').locator('.builder-profile')).toHaveCount(0);
       await expect(page.getByText(/^(unrecorded|default)$/)).toHaveCount(0);
-      if (name === 'desktop') {
+      if (name.startsWith('desktop')) {
         const tabs = page.getByLabel('Architect tabs').getByRole('tab');
         await expect(tabs).toHaveCount(PROGRAMS.length + 2);
         await expect(tabs.nth(0).getByRole('img', { name: DEFAULTS[0].label })).toBeVisible();
         for (const [i, p] of PROGRAMS.entries()) {
-          await expect(tabs.nth(i + 1).getByRole('img', { name: `${p.program} (profile ${p.name} · ${p.harness})` })).toBeVisible();
+          const icon = tabs.nth(i + 1).getByRole('img', { name: `${p.program} (profile ${p.name} · ${p.harness})` });
+          await expect(icon).toBeVisible();
+          await expectDrawing(icon, p.icon);
         }
         await expect(tabs.nth(PROGRAMS.length + 1).locator('.tab-profile')).toHaveCount(0);
+        await page.getByLabel('Architect tabs').screenshot({ path: screenshotPath(`programs-${name}-tabstrip`) });
       }
       await page.screenshot({ path: screenshotPath(`programs-${name}-tabs`), fullPage: false });
+      await page.locator('.builder-row').first().locator('..').screenshot({ path: screenshotPath(`programs-${name}-rows`) });
       await page.unrouteAll();
 
       // One architect: its program's icon in its toolbar, on the default too. A phone's architect
       // terminal has no toolbar extras (as since Spec 2178): its builder rows carry the tags.
       const solo = [
-        ...PROGRAMS.map((p) => ({ name: p.name, harness: p.harness, label: `${p.program} (profile ${p.name} · ${p.harness})`, shot: p.icon === 'codex' ? 'toolbar' : null })),
-        ...DEFAULTS.map((d, i) => ({ name: d.name, harness: d.harness, label: d.label, shot: i === 0 ? 'toolbar-default' : 'toolbar-default-unnamed' })),
+        ...PROGRAMS.map((p) => ({ name: p.name, harness: p.harness, icon: p.icon, label: `${p.program} (profile ${p.name} · ${p.harness})`, shot: `toolbar-${p.icon}` })),
+        ...DEFAULTS.map((d, i) => ({ name: d.name, harness: d.harness, icon: d.icon, label: d.label, shot: i === 0 ? 'toolbar-default' : 'toolbar-default-unnamed' })),
       ];
       for (const one of solo) {
         await show(page, [architect('main', { profile: one.name, harness: one.harness, launchUnreadable: null })], builders);
         const icon = page.locator('.architect-profile');
-        if (name === 'phone') {
+        if (name.startsWith('phone')) {
           await expect(icon).toHaveCount(0);
         } else {
           await expect(icon).toHaveAttribute('aria-label', one.label);
           await expect(icon).toBeVisible();
+          await expectDrawing(icon, one.icon);
         }
-        if (one.shot) await page.screenshot({ path: screenshotPath(`programs-${name}-${one.shot}`), fullPage: false });
+        await page.screenshot({ path: screenshotPath(`programs-${name}-${one.shot}`), fullPage: false });
         await page.unrouteAll();
       }
     });
   }
+  };
+  programCases([['phone', 390, 844], ['desktop', 1440, 900]]);
+
+  // Issue #2257: the same at a Retina display's 2x, so the close-ups show each mark as most screens
+  // draw its 12 px.
+  test.describe('at 2x', () => {
+    test.use({ deviceScaleFactor: 2 });
+    programCases([['phone-2x', 390, 844], ['desktop-2x', 1440, 900]]);
+  });
 });
