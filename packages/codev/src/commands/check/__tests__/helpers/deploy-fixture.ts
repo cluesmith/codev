@@ -6,6 +6,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { writeShScript } from '../../../../__tests__/helpers/warm-executables.js';
 import type { Fixture } from './git-fixture.js';
 import { prView, pushBranch, shPath } from './pr-fixture.js';
 
@@ -84,7 +85,7 @@ export function workflowRunsOverride(fx: Fixture): WorkflowRunsOverride {
   const dir = path.join(fx.root, 'forge-runs');
   fs.mkdirSync(dir, { recursive: true });
   const script = path.join(dir, 'workflow-runs.sh');
-  fs.writeFileSync(
+  writeShScript(
     script,
     [
       '#!/bin/sh',
@@ -95,7 +96,6 @@ export function workflowRunsOverride(fx: Fixture): WorkflowRunsOverride {
       "if [ -f \"$dir/runs.json\" ]; then cat \"$dir/runs.json\"; else echo '[]'; fi",
       '',
     ].join('\n'),
-    { mode: 0o755 },
   );
   return {
     script,

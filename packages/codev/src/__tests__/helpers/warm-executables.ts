@@ -18,12 +18,18 @@
  * contents in place. Call this from a hook, or before the timed call, never inside the part a
  * limit measures. The files are run concurrently: four take about as long as two in a row.
  *
+ * A stub that a test makes again and again should use `writeShScript` instead (#2277). The check
+ * takes new files one at a time for the whole machine, so under load each waits for every other
+ * process's new files too, and hooks that warmed two files a test ran past their 10 s.
+ *
  * Linux has no such cost and the extra run takes a few ms there; it still runs, so a broken helper
  * fails in CI too. Windows cannot exec a `#!` file, so there the files are only written.
  */
 
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const EXIT_AT_ONCE = '#!/bin/sh\nexit 0\n';
 
@@ -48,4 +54,34 @@ export async function writeWarmExecutables(files: Record<string, string>): Promi
   if (process.platform !== 'win32') await Promise.all(paths.map(runOnce));
   // In place: the same file, so it stays warm.
   for (const file of paths) fs.writeFileSync(file, files[file]);
+}
+
+const SH = '#!/bin/sh\n';
+const RUN_BESIDE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'run-beside.sh');
+
+// One run as the helper loads, outside every test's time: the first in a new checkout takes the
+// first-run cost for them all. Not the imported spawn, which some tests that use this have mocked.
+if (process.platform !== 'win32') {
+  const warmUp = process.getBuiltinModule('node:child_process').spawnSync(RUN_BESIDE, ['--warm-up']);
+  if (warmUp.status !== 0) throw new Error(`the warm-up run of ${RUN_BESIDE} failed`, { cause: warmUp.error });
+}
+
+/**
+ * Write a `#!/bin/sh` script that can be executed at `file`, with no new executable file and so no
+ * first-run cost, however many are written (#2277). `file` is a symlink to one committed script,
+ * which runs the contents, written beside it as `<file>.body`, with `sh`: there `$0` is that path.
+ * Nothing may write to or chmod `file` afterwards: that would change the committed script.
+ *
+ * On Windows `file` is the script itself: Git Bash runs one by its path, and a symlink needs a
+ * privilege there.
+ */
+export function writeShScript(file: string, script: string): void {
+  if (!script.startsWith(SH)) throw new Error(`${file} must start with #!/bin/sh: its #! line is not what starts it`);
+  if (process.platform === 'win32') {
+    fs.writeFileSync(file, script);
+    return;
+  }
+  fs.writeFileSync(`${file}.body`, script);
+  fs.rmSync(file, { force: true });
+  fs.symlinkSync(RUN_BESIDE, file);
 }
