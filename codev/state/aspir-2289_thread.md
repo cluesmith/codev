@@ -82,3 +82,13 @@
 - Full-suite runs now take turns across builders (the architect's rule).
 - Phase 4 (the page, its tests and scenarios) and phase 5 (the real-Tower suites, the documentation) are
   drafted, not yet in the tree and never run.
+- Phase 2's checks passed on the first run (build 77 s, tests 1,049 s), with main merged in first: main
+  had only PR 2292, which fixes the output-order fault `bugfix-1853-check-output.test.ts` can fail on. So
+  that test is not listed as flaky here. My one failure of it fits that fault but is not proof: the run was
+  stopped at its time limit before vitest printed the assertion.
+- Phase 4 was run first in a scratch copy of `apps/web`, so the tree stayed still while porch checked: types
+  clean, the conversation folder's 625 unit tests pass, the 11 new browser scenarios pass in Chromium, and
+  the button, an explanation and a failure were looked at, at 390 and 1280 px. Found there: a closed `Bash`
+  line shows the command and not its Description, so a test must look for the call by its command.
+- Local unit runs of `apps/web` on Node 26 need `NODE_OPTIONS=--no-experimental-webstorage` (known; CI is on
+  an older Node).
