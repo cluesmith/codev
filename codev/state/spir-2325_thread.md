@@ -43,3 +43,12 @@ Found while checking the code for the plan:
 - GitLab publishes all of a user's draft notes together, so posting must stop if some already exist.
 
 The plan adds four stricter rules where the spec is silent, listed there under "Rules this plan adds".
+
+Plan review round 1: Claude approved; Gemini and Codex requested changes, all accepted (answers in the
+rebuttal file). The main ones: clearing a dead queue lock could let two writers in; refs were written
+before the database row; the posting route did not define `find`. Main's asks are in too: room for a
+verdict and for thread replies in `pr-review`, `builder-diff-cache.ts` keeps its name (#2031), and the
+reason for a preview panel of its own.
+
+The owner asked whether PR comments share the builder's queue file. They do not, and phase 4's title now
+says so.
