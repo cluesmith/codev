@@ -63,3 +63,8 @@ does passes through what is removed.
   codex REQUEST_CHANGES on one item only: the dashboard browser suite had not finished. No code findings.
 - Dashboard browser suite dispatched on the branch. The first run, still queued, was cancelled when the
   rewrap moved the head, and dispatched again on the new head: run 49232590766.
+- Run 49232590766 on e1c7fa7ec: every step green (Playwright 60, decisions 60, peers 53, Machine
+  Manager 96, conversation 121 + 16, every-browser scenarios 308). One flaky, passed on retry:
+  spec-823-builder-attribution "N=3", a route handler's fetch after its page closed; unrelated, named
+  in the PR. The first watch of the run dropped on a GitHub TLS timeout, not a test failure.
+- Firing the pr gate. Stopping there.
