@@ -64,7 +64,8 @@ already on main: a text box drawn while hidden was left with no height.
       `codev/reviews/2269-attention-page-send-a-request-/` (Phase 7). `main` is the claude stand-in
       rather than a plain shell; see Deviations.
 - [x] The dashboard browser suite (`dashboard-e2e.yml`) was dispatched on the branch before the `pr`
-      gate, as run 49233843343. Its result is named in the PR.
+      gate. Run 49233843343 failed on two test mistakes (PR Phase, below); run 49241623735, on the
+      fixed head 27169a428, passed.
 
 ## Deviations from Plan
 
@@ -106,7 +107,7 @@ already on main: a text box drawn while hidden was left with no height.
     the workspace running, and starts it again with `/api/launch`.
   - Local runs set `CODEV_TEST_ISOLATION=1`, so the scratch Tower never runs the machine's real
     `claude`.
-  - The `useFitHeight` fix in Follow-up/Lessons below was added in place.
+  - The `useFitHeight` fix (UI/UX lesson, below) was added in place.
 
 ## Consultation Feedback
 
@@ -199,7 +200,7 @@ again.
     up by a name that was not exact. It now also found the new "Workspace to ask" selector. Its two
     locators now use `exact: true`.
 
-  The run was dispatched again on the fixed head and is named in the PR.
+  The run was dispatched again on the fixed head, 27169a428, and passed (run 49241623735).
 
 #### Claude (APPROVE)
 - **Concern**: `readRequests` read every row of every ended request on each poll, although the spec
@@ -347,4 +348,7 @@ alone. All were left running, not skipped.
   arises only across installs, since both ship in one package.
 - `attention_request_done` and an ended request's `attention_thread` rows are kept forever. Pruning
   them would need a retention rule (Claude's PR review).
+- Wording: `afx attention answer` on an ended request says "The owner ended request request.<id>", the
+  word doubled because the id begins with it. Seen in the verify run, after the PR was approved, so
+  left for a later change.
 - The pre-existing flaky tests above, for whoever owns those suites.

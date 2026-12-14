@@ -280,3 +280,47 @@
   moved within its 10 s poll); it passed alone three times in a row. Named for the review.
 - Locally: views 473 tests pass, apps/web 2012 (Node 22), check-types clean for the views, web and VS
   Code packages.
+
+## Review (2026-12-14)
+
+- PR #2285. The review document, arch.md (requests in State Management and the Attention View) and six
+  cold lessons are in.
+- PR review round 1: codex REQUEST_CHANGES, claude APPROVE. Codex's first run failed because the model was
+  at capacity, and it was run again. Fixed in b1efe0f23: a reply on an ended or unknown request is
+  refused as such before `main` is looked for, and a poll no longer reads ended requests' rows.
+- The first dashboard run (49233843343) failed on two mistakes in tests, both mine, fixed in 27169a428:
+  - The no-decisions-file fixture had no `codev/`, so launching it ran `npx codev adopt`. That works
+    only where codev is installed, which is why it had passed locally. The launch helper now fails if
+    a launch adopts the folder.
+  - An existing test (`spec-2045-machine-view`, S10) found the panel's "Workspace" menu by a name that
+    was not exact, and so also found the new "Workspace to ask" selector.
+- The second dashboard run (49241623735, on 27169a428) passed. Every check on the PR passed on d28393840,
+  the head the human approved.
+- The "Tests" runs for this branch sat unstarted in GitHub's queue for up to 80 minutes. I cancelled the
+  three for superseded heads; the current head's run started about ten minutes later.
+- The human approved the `pr` gate (relayed by the architect, 09:14 UTC).
+
+## Verify, before the merge (2026-12-14)
+
+- Ran the head's own build: its Tower on a scratch port with its own state and socket folders, a
+  browser on the Tower page at 390 px as the owner, and the head's `afx` as `main`. `main`'s program is the
+  claude stand-in. No code has changed since 27169a428. The browser suite answers through the route,
+  so this is the first run in which `main` answers with the real command. `verify-approval` was not asked.
+- What I saw:
+  - The owner sent a request. `main` received `REQUEST <id> #1` with the owner's words and the command
+    to answer it. `afx attention requests` listed it as waiting on main.
+  - That same command, run as printed with a file, recorded the answer, and the thread on the page showed
+    it. The tab read 2 with the answer in (the request and one open item), and 1 once the owner replied.
+  - `main` received `#2` and answered it. The page folded the first exchange behind "2 earlier questions
+    and answers".
+  - Done took the row away. `afx attention requests` said "No open requests.", `afx attention show` printed
+    the whole thread marked "(done)", and a late answer was refused with exit 1. `main` got no DONE line,
+    because its answer was last.
+  - A second request ended before any answer sent `main` its DONE line.
+  - `afx attention lint` reported an item id beginning `request.`.
+  - The decisions file was byte-identical afterwards, and nothing was left running.
+- Seen, not changed: the refusal reads "The owner ended request request.<id>", with the word doubled. It
+  is in the review's follow-ups, since a code change now would need a new read of the PR.
+- Main has moved since the approval. A test merge is clean, and the merged skill hash list keeps every
+  hash from both sides.
+- Left: porch's final record, then the merge of exactly the head it names, once `codev check pr` says CLEAR.
