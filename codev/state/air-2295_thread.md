@@ -103,3 +103,8 @@ In one local run the browser scenario "with main offline … main started again"
 the Attention view left the page while the test waited in it. Six more runs passed. The likely cause is
 in the test: the dashboard shows `main`'s new terminal when it appears, and the test goes back to
 Attention once, perhaps before that. Left running.
+
+The owner approved the `pr` gate on the condition that this correction is reviewed and green. #2302 (the
+fix for #2290) reached main first, so main is merged here and the skill hashes regenerated: the merged
+afx skill was a version neither branch had recorded. The last reviews and checks run on that head, and
+porch's approval waits for the architect's word on it.
