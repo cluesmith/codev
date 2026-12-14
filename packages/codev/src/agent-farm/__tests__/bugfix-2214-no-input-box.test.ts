@@ -9,7 +9,7 @@
  * stuck composer (`afx interrupt`). An app that exited to a shell, and one whose look really has
  * changed, read exactly the same, and Tower cannot tell the four apart. So once the hold has lasted
  * the liveness threshold, each surface says only what is true of all of them: no input box found;
- * look; if a panel is open, Esc; if the normal input box shows, Tower is not reading it. The reason
+ * look; if a panel is open, what it asks (#2286: no key is called safe); if the normal input box shows, Tower is not reading it. The reason
  * is unchanged, and Tower recognises no panel and sends no key.
  *
  * In process: a stand-in session (a real Tower session object fed through a fake session process),
@@ -52,7 +52,7 @@ vi.mock('../servers/tower-terminals.js', async (importActual) => ({
   getTerminalManager: () => holder.manager,
 }));
 
-import { DIALOGS, dialogGateDetail, FIRST_RUN_SCREENS, firstRunGateDetail, NO_INPUT_BOX_SCREEN, NO_INPUT_BOX_SUMMARY, NO_INPUT_BOX_WORDS, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
+import { DIALOGS, dialogGateDetail, FIRST_RUN_SCREENS, firstRunGateDetail, NO_INPUT_BOX_SCREEN, NO_INPUT_BOX_SUMMARY, NO_INPUT_BOX_WORDS, OPEN_PANEL_REMEDY, REDRAW_REMEDY } from '@cluesmith/codev-sdk/hold-verdict';
 import {
   formatLivenessWarning,
   formatOwnerNoticeBody,
@@ -123,9 +123,9 @@ const recoloured = (cols: number, rows: number): string => composerFrame(cols, r
 describe('the words', () => {
   it('claim only that no input box was found; the rest is what to do for each thing it may be', () => {
     expect(NO_INPUT_BOX_WORDS).toMatch(
-      /^Tower has found no input box in its terminal for a while\. Look at that terminal: if a panel or dialog is open [^;]+; if the app shows its normal input box, /,
+      /^Tower has found no input box in its terminal for a while\. Look at that terminal before pressing any key there: if a panel or dialog is open [^;]+; if the app shows its normal input box, /,
     );
-    expect(NO_INPUT_BOX_WORDS).toContain("Esc usually closes it (a person's key: Tower sends none) and delivery resumes by itself");
+    expect(NO_INPUT_BOX_WORDS).toContain(OPEN_PANEL_REMEDY);
     expect(NO_INPUT_BOX_WORDS.endsWith(REDRAW_REMEDY)).toBe(true);
     expect(NO_INPUT_BOX_WORDS).not.toMatch(/drift|interrupt/);
   });

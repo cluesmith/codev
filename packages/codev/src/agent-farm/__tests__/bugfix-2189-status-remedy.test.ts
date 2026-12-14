@@ -170,7 +170,7 @@ describe('Issue #2189 — afx status takes the held-mail remedy from the hold\'s
 
     expect(summary()).toEqual([
       '  Messages have been held past their escalation age — a stuck composer may be starving delivery.',
-      '  Inspect: afx inbox   ·   clear a stuck composer: afx interrupt <id>',
+      "  Look at that agent's terminal first. Only if it shows its normal input box, clear it: afx interrupt <id>   ·   Inspect: afx inbox",
     ]);
   });
 
@@ -219,13 +219,13 @@ describe('Issue #2189 — afx status takes the held-mail remedy from the hold\'s
     expect(summary()).toEqual([
       "  bugfix-8: held until it is resumed: it has no running session. To deliver them: 'afx spawn 8 --resume'.",
       '  Messages have been held past their escalation age — a stuck composer may be starving delivery.',
-      '  Inspect: afx inbox   ·   clear a stuck composer: afx interrupt <id>',
+      "  Look at that agent's terminal first. Only if it shows its normal input box, clear it: afx interrupt <id>   ·   Inspect: afx inbox",
     ]);
   });
 
   const COMPOSER = [
     '  Messages have been held past their escalation age — a stuck composer may be starving delivery.',
-    '  Inspect: afx inbox   ·   clear a stuck composer: afx interrupt <id>',
+    "  Look at that agent's terminal first. Only if it shows its normal input box, clear it: afx interrupt <id>   ·   Inspect: afx inbox",
   ];
   const AT_SCREEN = [
     '  Messages have been held past their escalation age; some wait at a screen only a person answers (the ↳ lines above).',
@@ -318,7 +318,7 @@ describe('Issue #2189 — afx status takes the held-mail remedy from the hold\'s
 
     expect(summary()).toEqual([
       '  Messages have been held past their escalation age — a stuck composer may be starving delivery.',
-      '  Inspect: afx inbox   ·   clear a stuck composer: afx interrupt <id>',
+      "  Look at that agent's terminal first. Only if it shows its normal input box, clear it: afx interrupt <id>   ·   Inspect: afx inbox",
     ]);
   });
 });

@@ -44,6 +44,8 @@ import {
 const FIXTURES = path.join(import.meta.dirname, 'fixtures', 'dialogs');
 const RECORDED = ['claude-account-dialog-98x46.txt', 'claude-account-dialog-168x83.txt'] as const;
 const QUOTED = 'claude-account-dialog-quoted-168x83.negative.txt';
+/** Issue #2286's: the recorded dialog with a line under it (`bugfix-2286-dialog-trailing-line.test.ts`). */
+const TRAILING_LINE = 'claude-account-dialog-trailing-line-168x103.txt';
 
 function fixture(name: string): string {
   return fs.readFileSync(path.join(FIXTURES, name), 'utf8');
@@ -89,8 +91,8 @@ function written(lines: readonly string[]): string {
 const ACCOUNT_WORDS = recognisedScreenWords('dialog:account')!;
 
 describe('Issue #2146 — the fixtures', () => {
-  it('are the two recorded draws and the quoted negative', () => {
-    expect(fs.readdirSync(FIXTURES).sort()).toEqual([...RECORDED, QUOTED].sort());
+  it('are the two recorded draws, the quoted negative, and #2286\'s line under the dialog', () => {
+    expect(fs.readdirSync(FIXTURES).sort()).toEqual([...RECORDED, QUOTED, TRAILING_LINE].sort());
   });
 
   it('carry no real account, machine path or workspace: every address is at a reserved example domain', () => {

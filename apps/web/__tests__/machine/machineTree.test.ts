@@ -144,7 +144,7 @@ describe('state mapping (R8)', () => {
 
   it('words an agent in whose terminal no input box is found as that, and as no dialog (Issue #2214)', () => {
     const none = statusOf(served('needs-input', { source: 'tower', needsInput: { kind: 'dialog', screen: 'no-input-box' } }), null);
-    expect(none.ask).toBe('no input box found in its terminal for a while; look there, and press Esc if a panel is open');
+    expect(none.ask).toBe('no input box found in its terminal for a while; look there before pressing any key');
   });
 
   it('reads a stale working as idle', () => {

@@ -48,6 +48,7 @@ import {
   NEW_SESSION_PROCESS_REMEDY,
   NO_INPUT_BOX_WORDS,
   OLD_SESSION_PROCESS_WORDS,
+  OPEN_PANEL_REMEDY,
   REDRAW_REMEDY,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import {
@@ -71,7 +72,7 @@ describe('the words', () => {
     expect(OLD_SESSION_PROCESS_WORDS).toMatch(/^Tower has found no input box in its terminal for a while\. /);
     expect(OLD_SESSION_PROCESS_WORDS).toContain("Its session process started before Tower's fix for lost output (Issue #2234)");
     expect(OLD_SESSION_PROCESS_WORDS).toContain("Tower rebuilds its copy of the screen from that process's own record of the output whenever the app has drawn, instead of asking for a redraw");
-    expect(OLD_SESSION_PROCESS_WORDS).toContain("if a panel or dialog is open in the app, Esc usually closes it (a person's key: Tower sends none)");
+    expect(OLD_SESSION_PROCESS_WORDS).toContain(`Look at that terminal before pressing any key there: ${OPEN_PANEL_REMEDY}`);
     expect(OLD_SESSION_PROCESS_WORDS.endsWith(`if the app shows its normal input box, ${NEW_SESSION_PROCESS_REMEDY}`)).toBe(true);
     expect(NEW_SESSION_PROCESS_REMEDY).toContain('relaunching the app inside the same terminal keeps the old process');
     // Asking for a redraw is what cuts it again; and nothing that ends a turn.
