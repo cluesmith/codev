@@ -112,3 +112,17 @@ code, its whole unit suite included.
 Reading the spec's criteria one by one for the review showed one that was met by less than it asks: the move of a
 log was tested between two databases, and the spec says a second Tower. The end-to-end test now exports the workspace
 from one scratch Tower and imports it on another, and compares the two logs entry for entry. It passes, 9 tests.
+
+## Review (14 December)
+
+`main` had moved by two merges, #2306 (Responding, #2295) and #2312. The spec had #2295 meeting this "Nowhere", and it
+did meet: both change how Tower reads open requests, in `db/attention-thread.ts` and `machine-decisions.ts`. Both
+changes were kept. The log needed none, since a request being answered is an open entry. One thing follows from the
+two together: on a moved workspace's copy, a request whose message never arrived reads "main is responding", since
+messages do not travel. The command reference now says to ask it again there.
+
+On the merged code: the build, 17,572 unit tests and the six end-to-end files this touches (28 tests) pass. One unit
+test failed, the tunnel's clean stop test, whose clock started too late on a busy machine. Its correction, from the
+work on #2294, is cherry-picked here on the architect's word (`05abc1c0b`), the third commit on this branch that is not
+this feature's. The dashboard's browser suite and the Windows workflow pass on GitHub on the merged code. Migration v33
+is still the next free number.

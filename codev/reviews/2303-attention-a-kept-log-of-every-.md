@@ -72,8 +72,8 @@ while the Machine Manager is on.
       the same bytes with and without the log (Phase 2: `spec-2303-capture`).
 - [ ] With 5,000 entries, `history` in under a second and `--json` in under five: **met but for one run of
       `history` in 30.** See the measurement below.
-- [x] The dashboard's existing browser suite passes on the branch: [run 49380490407](https://github.com/cluesmith/codev/actions/runs/49380490407),
-      on `25ab23372`. Since then only a test, documents and porch's records have changed.
+- [x] The dashboard's existing browser suite passes on the branch: [run 49391162691](https://github.com/cluesmith/codev/actions/runs/49391162691),
+      on `0c66fb2b9`, which has #2295's page changes merged in.
 
 ### The measurement
 
@@ -92,7 +92,7 @@ index, which would not have helped, so none was added. `--json` arrives whole th
 
 ### Windows
 
-The on-demand workflow on this branch passed, with the whole unit suite: [run 49380497128](https://github.com/cluesmith/codev/actions/runs/49380497128), on `25ab23372`.
+The on-demand workflow on this branch passed, with the whole unit suite: [run 49391167864](https://github.com/cluesmith/codev/actions/runs/49391167864), on `0c66fb2b9`.
 The log's end-to-end test is POSIX only, because its stand-in for an architect is a shell script; so is
 `spec-2303-move`, as workspace export and import are. The stored paths, which are what Windows spells differently, are
 covered there by the unit tests of the removal and of the path step.
@@ -105,12 +105,20 @@ covered there by the unit tests of the removal and of the path step.
 - **Phase 6**: the end-to-end test also moves the workspace to a second scratch Tower. The plan had the move
   checked between two databases only; the spec asks for two Towers.
 
-Two commits on this branch belong to others. Both were cherry-picked on the architect's word, change tests or test
+#2295 (Responding) merged while this was being reviewed, though the spec had the two meeting nowhere. Both change how
+Tower reads open requests, in `db/attention-thread.ts` and `machine-decisions.ts`. Both changes stand, and the log
+needed none: a request being answered is an open entry. One thing does follow from the two together. On a moved
+workspace's copy, a request whose message never arrived, or was dismissed, now reads "main is responding", since
+messages do not travel. The spec accepts that such a question is asked again; the command reference now says so.
+
+Three commits on this branch belong to others. All were cherry-picked on the architect's word, change tests or test
 settings alone, and leave this diff when their own PRs merge:
 
 - `8b01874f6`, from PR #2297 (bugfix 2277): `CODEV_TEST_LOADED_MACHINE=1` gives one run on a busy machine the longer
   limits Windows has.
 - `35725d267`, from the work on #2294: the cloud identity tests no longer wait for the file watcher (#2313).
+- `05abc1c0b`, also from the work on #2294 (`e74a06f90` there): the clean stop test of the tunnel times the old
+  connection's wait from when it was let go. No limit is longer.
 
 ## Consultation Feedback
 
@@ -215,7 +223,7 @@ The answers in full are in `codev/projects/2303-attention-a-kept-log-of-every-/2
 
 ## Flaky Tests
 
-Pre-existing tests that failed during porch's checks here, with several builders' suites running at once. None is in a
+Pre-existing tests that failed in whole-suite runs here, with several builders' suites running at once. None is in a
 file this feature changes, all pass alone, and none was skipped.
 
 | Test file | What was seen |
@@ -223,9 +231,13 @@ file this feature changes, all pass alone, and none was skipped.
 | `bootstrap-docs`, `forge`, `spec-1229-pr-state`, `ide-command`, `tripwire-wiring`, `spec-1229-base-guard`, `spec-1229-post-merge-notice` | 8 tests of 17,563 in one run, past the 5 and 10 second limits |
 | `spec-2093-usage-route` ("with a fixture home: the quota is read from it") | Once, the same |
 | `spec-1448-cleanup-verdict`, `spec-1448-cleanup`, `check-pr-forge` | One test each in one run, at 20 second limits the tests set themselves. PR #2297 changes their fixtures |
-| `bugfix-1871-cloud-identity`, `bugfix-2193-try-now-route` | Three tests in one run and one in another, "until: timed out": they wait for a file watcher that reports late (#2313). The first is fixed by the commit named above |
+| `bugfix-1871-cloud-identity`, `bugfix-2193-try-now-route` | Three tests in one run and one in another, "until: timed out": they wait for a file watcher that reports late (#2313). The first is fixed by `35725d267`, named above |
 
-The last checks, of Phases 4 to 6, passed first time.
+The last checks, of Phases 4 to 6, passed first time. One more run of the whole suite, after #2295 was merged in, passed
+17,572 tests and lost one: `bugfix-2193-clean-stop` ("waits, when it stops, for the close of a connection a reconnect let go a
+moment before") measured 1,219 ms where it expects at least 1,450. Its clock started after the second connection had
+signed in, so on a busy machine part of the wait it measures was already over. The third commit named above corrects
+the clock; the file passes with it.
 
 ## Follow-up Items
 
