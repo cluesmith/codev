@@ -14,11 +14,19 @@ function makeFakeAgyProc(opts: { stdout?: string; stderr?: string; code?: number
   const proc: any = new EventEmitter();
   proc.stdout = new EventEmitter();
   proc.stderr = new EventEmitter();
-  proc.kill = vi.fn();
+  proc.exitCode = null;
+  proc.signalCode = null;
+  const end = (code: number | null, signal: string | null) => {
+    proc.exitCode = code;
+    proc.signalCode = signal;
+    proc.emit('exit', code, signal);
+    proc.emit('close', code, signal);
+  };
+  proc.kill = vi.fn((signal: string) => { setImmediate(() => end(null, signal)); return true; });
   setImmediate(() => {
     if (opts.stdout) proc.stdout.emit('data', Buffer.from(opts.stdout));
     if (opts.stderr) proc.stderr.emit('data', Buffer.from(opts.stderr));
-    if (opts.closeAfter !== false) proc.emit('close', opts.code ?? 0);
+    if (opts.closeAfter !== false) end(opts.code ?? 0, null);
   });
   return proc;
 }
@@ -866,6 +874,7 @@ describe('consult command', () => {
         closeAfter: false,
       }));
 
+      const handlers = process.listenerCount('SIGTERM');
       const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
       try {
         let threw = false;
@@ -874,6 +883,8 @@ describe('consult command', () => {
         const written = stdoutSpy.mock.calls.map(c => String(c[0])).join('');
         expect(written).toContain('VERDICT: COMMENT');
         expect(written).toMatch(/not authenticated/i);
+        // #2293: once the stopped agy has closed, nothing of this run still handles signals.
+        await vi.waitFor(() => expect(process.listenerCount('SIGTERM')).toBe(handlers));
       } finally {
         stdoutSpy.mockRestore();
       }
