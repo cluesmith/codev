@@ -135,3 +135,12 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
   the PR.
 - **Full unit suite under load:** started at 15:03 UTC, stopped at 15:06 on the architect's word, as other
   builders needed the machine. No result from it. Still owed.
+- **Another sighting** (14 December), judged: `agy-auth-cache` 'spawns agy at most once across a 5-wide
+  burst', 5 spawns for 1. Not a time limit in the test; two causes that meet. The caller that checks
+  sign-in hears nothing from `agy` for 3 s and records "signed in" as a guess, and the four waiting
+  callers all start on it. Shown without load, with a fake that prints its sign-in banner after 3.4 s: the
+  guess at 3.0 s, four more starts at 3.1 s, the true verdict at 3.5 s. With the banner at 2 s: one start.
+  In the test the delay came from its fake being a new executable file. Fixed there with `writeShScript`.
+  That the two busy runs hit this is inferred: their start times were not recorded.
+  The product side is the architect's to decide: a signed-out `agy` that takes over 3 s to say so still
+  lets a whole burst through, once. The true verdict then stops the next burst.
