@@ -111,11 +111,11 @@ needed none: a request being answered is an open entry. One thing does follow fr
 workspace's copy, a request whose message never arrived, or was dismissed, now reads "main is responding", since
 messages do not travel. The spec accepts that such a question is asked again; the command reference now says so.
 
-Three commits on this branch belong to others. All were cherry-picked on the architect's word, change tests or test
-settings alone, and leave this diff when their own PRs merge:
+Three commits on this branch belong to others. All were cherry-picked on the architect's word and change tests or test
+settings alone. The first left this diff when its PR merged; the other two leave it when #2294's does:
 
-- `8b01874f6`, from PR #2297 (bugfix 2277): `CODEV_TEST_LOADED_MACHINE=1` gives one run on a busy machine the longer
-  limits Windows has.
+- `8b01874f6`, from PR #2297 (bugfix 2277), now on `main`: `CODEV_TEST_LOADED_MACHINE=1` gives one run on a busy
+  machine the longer limits Windows has.
 - `35725d267`, from the work on #2294: the cloud identity tests no longer wait for the file watcher (#2313).
 - `05abc1c0b`, also from the work on #2294 (`e74a06f90` there): the clean stop test of the tunnel times the old
   connection's wait from when it was let go. No limit is longer.
@@ -255,7 +255,7 @@ file this feature changes, all pass alone, and none was skipped.
 The last checks, of Phases 4 to 6, passed first time. One more run of the whole suite, after #2295 was merged in, passed
 17,572 tests and lost one: `bugfix-2193-clean-stop` ("waits, when it stops, for the close of a connection a reconnect let go a
 moment before") measured 1,219 ms where it expects at least 1,450. Its clock started after the second connection had
-signed in, so on a busy machine part of the wait it measures was already over. The third commit named above corrects
+signed in, so on a busy machine part of the wait it measures was already over. The third commit named above, `05abc1c0b`, corrects
 the clock; the file passes with it.
 
 ## Follow-up Items

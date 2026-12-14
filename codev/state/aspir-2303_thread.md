@@ -136,3 +136,9 @@ runs again on the new head. The answers are in the rebuttal next to the reviews.
 
 The owner's demo of the Attention tab at 23:00 UTC asked for builds at their gate by 22:20; this was not, with its
 GitHub checks still queued. It adds nothing to the tab, so the demo misses nothing of it.
+
+`main` moved again: PR #2297 (bugfix 2277) merged, with a guard test that fails a unit test writing a new executable.
+Merged in with no conflict. The guard passes on the merged tree: the one stub this branch writes is in its end-to-end
+test, which the guard leaves out. `8b01874f6`, taken from #2297, is now `main`'s and has left this diff. #2297 touched
+no skill, so the skill hashes stand. The suite run on the previous head was stopped, since the merge changed the code,
+and runs again on the merged head.
