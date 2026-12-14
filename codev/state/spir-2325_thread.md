@@ -64,3 +64,8 @@ approach", relayed by main). The plan had a second set of lenses, comment contro
 and 12 now share the builder's, keyed by `pr#<id>`; the queue file stays beside the worktree (D10). The
 spec needs no change: only the plan had asked for separate components. A regression test runs a builder
 and a PR side by side.
+
+Architect vscode accepted the shared components at `43537cdd5`, with two more changes, both added: the
+queue store picks one of two backends per key, and the forward commands refuse a PR instead of only hiding
+from its menus. While checking, found two more places that assumed a builder: the store's `loadState`, and
+the comment controller registering a worktree.

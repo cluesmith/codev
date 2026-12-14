@@ -94,8 +94,9 @@ Files that `pir-1131` is also editing, and exactly what this plan touches in the
 |---|---|
 | `markdown-preview/preview-provider.ts` | One check in the message handler, before its three comment branches (phase 8). Nothing in lines 282 to 342 |
 | `comments/plan-review.ts` | One condition in `isEligibleDocument` (phase 8) |
-| `contextual-panel/panel-provider.ts` | Nothing. The window passes a different pin from `extension.ts` (phase 7) |
-| `contextual-panel/webview/main.ts` | One sentence, in the empty Code Review list (phase 8) |
+| `contextual-panel/panel-provider.ts` | Phase 7: nothing, the window passes a different pin from `extension.ts`. Phase 8: `post()` passes on a queue's read error. Nothing in the Document Review body |
+| `contextual-panel/code-review.ts`, `webview/main.ts` | The read error, and the empty Code Review list's sentence (phase 8) |
+| `review-queue/queue.ts` | Comment types and helpers are re-exported from the sdk (phase 4). `wrapBracketedPaste`, which `pir-1131` imports, and `buildSubmitMessage` stay where they are |
 | `contextual-panel/document-review.ts` and the rest of the preview | Nothing |
 
 ## Test ground rules
@@ -310,7 +311,8 @@ One implementation of the PR queue file and of "where is this line now", used by
 extension. This is a new file, `.reviews/pr-<id>.comments.json`. The builder queue keeps its own file,
 `.codev/pending-comments.json`. The comment itself is one shape for both: `PendingComment`, `LineRange` and
 the add, edit and remove helpers move from the extension's `queue.ts` to the sdk, and `queue.ts` re-exports
-them. A PR comment adds `commit` and `outdated`.
+them. `wrapBracketedPaste` and `buildSubmitMessage` stay in `queue.ts`. A PR comment adds `commit` and
+`outdated`.
 
 #### Files to Create / Modify
 
@@ -527,11 +529,13 @@ The reviewer comments on the PR's real files, and the comments last.
 
 #### Files to Create / Modify
 
-- Create `apps/vscode/src/review-queue/owner.ts` (`reviewOwner`), `pr-review/files.ts` (registers a review
+- Create `apps/vscode/src/review-queue/owner.ts` (`reviewOwner`), `review-queue/backends.ts` (the two
+  backends), `pr-review/files.ts` (registers a review
   worktree's files), `pr-review/anchor.ts` (line mapping through git)
 - Modify the shared components: `diff-inject-codelens.ts`, `comments/builder-review.ts`,
   `review-queue/store.ts`, `review-queue/queue.ts`, `review-queue/submit.ts`, `review-queue/feedback.ts`,
-  `review-queue/overview-nudge.ts`, and one sentence in `contextual-panel/webview/main.ts`
+  `review-queue/overview-nudge.ts`, and for the Code Review list `contextual-panel/code-review.ts`,
+  `contextual-panel/panel-provider.ts` and `contextual-panel/webview/main.ts`
 - Modify `apps/vscode/src/commands/view-diff.ts`, `commands/diff-nav.ts`, `comments/plan-review.ts`,
   `markdown-preview/preview-provider.ts`, `commands/review.ts`, `views/pull-request-row.ts`, `extension.ts`,
   `package.json`
@@ -553,8 +557,23 @@ string today, the builder id. A PR uses `pr#<id>` there, which no builder id can
 | Line numbers | As in the file | As in the commit, so a refresh can move them |
 | Submit Review | Types into the prompt | The preview (phase 12) |
 
-The risk is code that takes every key for a builder. Each reader of the registry and the store was listed
-by search, and its answer for a PR is a deliverable below.
+**Inside the store.** `ReviewQueueStore` keeps its cache, events and watcher wiring, and gets one
+`QueueBackend` per owner kind, chosen once by `reviewOwner(key)`. Its methods hold no conditions on the
+kind. A backend says where a key's file is, which key a file belongs to, how to read it and how to change it.
+
+| In the store today | Builder backend | PR backend |
+|---|---|---|
+| `builderIdForQueuePath`: the folder two levels up is the worktree, and is registered | The same code, moved | `pr-42.comments.json` is `pr#42`. Registers nothing |
+| `handleExternalEvent` and `loadState`: a file that cannot be read or parsed is an empty queue | The same | An error for that key, never zero comments. Only a missing file is empty |
+| `mutate`: read, change, write, then `ensureExclude` | The same | Phase 4's locked change, which keeps `submission` and `lastReview`. No `ensureExclude`: checkout did it |
+| `markSent`, `clearSent`, `getSent` | The same | Not part of it. `getSent` is always empty for a PR, and the other two refuse |
+
+The comment controller also registers a worktree for each file it handles (`registerEntryWorktree`). For a
+PR key it does not: a PR's queue path comes from the workspace root and the key alone, so nothing can point
+it into the checkout.
+
+The other risk is code outside the store that takes every key for a builder. Each reader of the registry and
+the store was listed by search, and its answer for a PR is a deliverable below.
 
 #### Deliverables
 
@@ -566,15 +585,25 @@ by search, and its answer for a PR is a deliverable below.
 - [ ] Never a forward for a PR, whatever the mode: lenses say Comment, the comment box's button queues, and
       the forward commands, keys and mode switch are not offered on PR files. They use their own context
       key, `codev.activeEditorIsPullRequestFile`.
+- [ ] **Refused, not only hidden**, since the command palette and the Stream Deck reach a command without its
+      menu clause. With a PR key, `codev.forwardSelectionToBuilder`, `forwardCurrentFileToBuilder`,
+      `forwardCurrentHunkToBuilder`, `forwardCursorContextToBuilder` and the `forwardToBuilder` they share
+      return early and say: "This is a pull request's file, so there is no local builder to forward to. Use
+      Comment instead." Re-send and Mark Delivered also return early.
 - [ ] The other readers of the registry: file navigation goes to the PR's next file; the sidebar reveals the
-      PR's row; no `builder-active` event is sent; the Stream Deck's comment gestures work as on a builder
-      diff. A queue change on a PR does not ask Tower to refresh, since Tower does not serve that count and
+      PR's row; no `builder-active` event is sent. A queue change on a PR does not ask Tower to refresh, since Tower does not serve that count and
       each refresh makes forge calls.
 - [ ] The Codev panel's Code Review list shows a PR's pending comments, with Submit and Discard, when one of
-      its files is in front. Clicking one opens the PR's diff at that line: `codev.openBuilderDiffLocation`,
-      which the list calls, learns PR keys. `panel-provider.ts` needs no change for it; one sentence in the empty list
-      stops saying "this builder's diff". In a review worktree window the pin from phase 7 lets exactly
-      that PR's queue through.
+      its files is in front. Clicking one opens the PR's diff at that line: `openBuilderDiffLocation`, behind
+      the list's command `codev.openBuilderFileLocation`, learns PR keys. The empty list stops saying "this
+      builder's diff". A PR queue that cannot be read says so there, not "No pending review comments". In a
+      review worktree window the pin from phase 7 lets exactly that PR's queue through.
+- [ ] Known limit of that list: its rows carry file, line and text only, so outdated and locked comments look
+      like any other there. The editor threads and the preview say which they are.
+- [ ] **Stream Deck on a PR's file**, for that surface's owner. Its comment gestures (`feedback-file`,
+      `feedback-hunk`, `feedback-selection`) open the comment box and then queue, as on a builder diff; the
+      dial may still read "send" in forward mode. The relayed `forward-hunk`, `forward-file` and
+      `forward-selection` are refused with the message above. `send-queue` with a builder's id is unchanged.
 - [ ] **No `REVIEW` marker is ever written into a review worktree.** Such a comment would never reach the PR,
       and the changed file would block every refresh. Three places write markers, and all three are off for
       a path inside one, by the path rule:
@@ -590,17 +619,19 @@ by search, and its answer for a PR is a deliverable below.
       top, as builder file comments do.
 - [ ] Threads show at the line's present position. Outdated ones say so.
 - [ ] Edit, delete and Discard Review Comments. Locked comments say why they cannot change.
-- [ ] No third comment controller: PR threads belong to `codev-builder-review`. Its fixed prompt says "for
-      builder" today and becomes neutral, the one visible wording change for builders.
+- [ ] No third comment controller: PR threads belong to `codev-builder-review`. Its wording is fixed per
+      controller, so two texts become neutral: the comment box's prompt and placeholder, which say "builder"
+      today, and the label "Codev Builder Review", shown in the Comments view, which becomes "Codev Review".
+      These are the only visible changes for builders, and the PR lists them for the changelog.
 - [ ] The store also watches `.reviews/pr-*.comments.json` under the parent workspace, and loads those files
       at start as it does builders'. In a review worktree window that is outside the open folder, where VS
       Code watches one level only; this pattern needs only one. The row shows the pending count.
 
 #### Acceptance Criteria
 
-- [ ] Builders see no change beyond that prompt: the same lenses in both modes, the same queue file bytes, the
+- [ ] Builders see no change beyond those texts: the same lenses in both modes, the same queue file bytes, the
       same Submit, Re-send and Mark Delivered. Their behaviour tests pass unedited. Only expectations about
-      the prompt and the menu clauses may change, and the PR lists each one.
+      the texts and the menu clauses may change, and the PR lists each one.
 - [ ] A queue-named file or `.codev/pending-comments.json` committed by a PR adds no comment.
 
 #### Test Plan
@@ -614,8 +645,13 @@ by search, and its answer for a PR is a deliverable below.
   open together and the same number in both ids: each comment reaches only its own queue; the builder file
   is byte for byte what it was before this change; forward still reaches the builder's prompt; discarding
   or submitting one leaves the other alone; palette Submit Review offers both by name.
+- **Unit, the store's PR backend**: `pr-42.comments.json` maps to `pr#42` and registers no worktree, from the
+  watcher, the start-up scan and the comment controller alike; a PR queue that cannot be parsed is shown as
+  an error, at load and when it changes on disk, and its bytes are untouched after an add is tried; add,
+  edit and remove through the store leave `submission` and `lastReview` as they were.
 - **Unit, readers**: every registry and store reader listed above, given a PR key, never calls a builder
-  terminal or builder lookup.
+  terminal or builder lookup. The four forward commands, `forwardToBuilder`, Re-send and Mark Delivered are
+  called **directly** with a PR file in front, since the menus are not what protects them.
 - **Unit, menus**: no forward or plan-review action on a PR thread.
 
 ### Phase 9: Forge concept `pr-review`
