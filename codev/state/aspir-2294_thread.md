@@ -130,3 +130,19 @@ reading without the box brings it back.
   last state Claude Code gave is "needs input", with the agent back at an empty box. The rows were read
   in full before it was committed, and nothing was left running.
 - Only a read corrects the word; there is no timer. With only VS Code open, it changes at the next read.
+
+## Phase 4: the Stuck group in the shared view, the workspace's page and the Cockpit
+
+#2295's branch is merged in, as the count joins its one list of words ("3 waiting · 2 stuck · 1
+responding"). This pull request waits for that one too.
+
+- **The card has Open and nothing else to press.** Why and what to do are Tower's words, drawn as text.
+  Its age keeps counting while nothing else on the page changes.
+- **Open on a wide screen, for an architect:** its terminal is the left pane, beside the Attention tab.
+  Selecting its tab the way a builder's is selected would leave the right pane blank, so Open selects it
+  in its own pane, opens that pane if it was collapsed, and puts the cursor in the terminal.
+- **The number is shown only where the tab lists the items.** With no decisions file, or one that cannot
+  be read, the workspace's own page and the Cockpit list none and say no number. The landing page does.
+- **Tests on a newer Node:** three dashboard test files fail here on Node 26, with or without this
+  change, because that Node has a `localStorage` of its own that is undefined. With
+  `--no-experimental-webstorage` they pass.

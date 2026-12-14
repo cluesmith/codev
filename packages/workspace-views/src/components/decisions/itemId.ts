@@ -18,3 +18,11 @@ export const REQUEST_ID_PREFIX = 'request.';
 export function isRequestId(id: string): boolean {
   return id.startsWith(REQUEST_ID_PREFIX);
 }
+
+/** Spec 2294: how every stuck terminal's id begins. Equal to codev-types' `STUCK_ID_PREFIX`, as {@link REQUEST_ID_PREFIX} is to its own. */
+export const STUCK_ID_PREFIX = 'stuck.';
+
+/** Spec 2294: whether an Attention id is a stuck terminal's: one that begins {@link STUCK_ID_PREFIX}. */
+export function isStuckId(id: string): boolean {
+  return id.startsWith(STUCK_ID_PREFIX);
+}

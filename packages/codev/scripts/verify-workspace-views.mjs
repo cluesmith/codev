@@ -27,12 +27,15 @@ const VIEWS = `@cluesmith/codev/${WORKSPACE_VIEWS_DIR}`;
 const CONSUMER_TS = `import { createElement } from 'react';
 import { DecisionCard, DecisionsHostProvider, DecisionsView } from '${VIEWS}/index.js';
 import { DECISIONS_API } from '${VIEWS}/host.js';
-import type { DecisionItem, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsViewHost } from '${VIEWS}/host.js';
+import type { DecisionItem, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsViewHost, StuckTerminal } from '${VIEWS}/host.js';
 const host: DecisionsViewHost = {
   read: async () => ({ kind: 'not-found', message: 'There is no decisions file.' }),
   rule: async () => ({ kind: 'error', message: 'This page is read-only.' }),
   image: async () => ({ kind: 'not-loaded', message: 'This page shows no images.' }),
 };
+// Spec 2294: the host above opens no sessions; one that does gets the whole record.
+export const opened: Array<StuckTerminal['terminalId']> = [];
+export const openingHost: DecisionsViewHost = { ...host, openSession: (terminal) => { opened.push(terminal.terminalId); } };
 // @ts-expect-error a read that answers no promise is not a host: the declarations are real types, not any
 const notAHost: DecisionsViewHost = { ...host, read: () => 1 };
 const code: DecisionsRefusalCode = 'not-found';

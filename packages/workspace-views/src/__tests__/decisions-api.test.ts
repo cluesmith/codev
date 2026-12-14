@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   DECISIONS_API as SERVED,
   REQUEST_ID_PREFIX as TOWER_REQUEST_ID_PREFIX,
+  STUCK_ID_PREFIX as TOWER_STUCK_ID_PREFIX,
   isRequestId as towerIsRequestId,
+  isStuckId as towerIsStuckId,
   type DecisionsReadResponse as TowerReadResponse,
   type DecisionsRequestsResponse as TowerRequestsResponse,
   type DecisionsRuleResponse as TowerRuleResponse,
@@ -16,7 +18,7 @@ import {
   type DecisionsRuleResponse,
   type DecisionsViewHost,
 } from '../host.js';
-import { REQUEST_ID_PREFIX, isRequestId } from '../components/decisions/itemId.js';
+import { REQUEST_ID_PREFIX, STUCK_ID_PREFIX, isRequestId, isStuckId } from '../components/decisions/itemId.js';
 
 /**
  * #2155: a host compares a Tower's `decisionsApi` with the number these views export. The views keep
@@ -55,6 +57,17 @@ describe('a request id', () => {
 
   it.each(['request.3f9a2c1b', 'request.', 'request.x', 'main-1', 'request-3', 'requests.1', ''])('%j is judged as Tower judges it', (id) => {
     expect(isRequestId(id)).toBe(towerIsRequestId(id));
+  });
+});
+
+/** Spec 2294: the same for a stuck terminal's id. */
+describe("a stuck terminal's id", () => {
+  it('begins with the prefix Tower makes', () => {
+    expect(STUCK_ID_PREFIX).toBe(TOWER_STUCK_ID_PREFIX);
+  });
+
+  it.each(['stuck.architect.main', 'stuck.manager', 'stuck.', 'stuck-1', 'main-1', 'request.x', ''])('%j is judged as Tower judges it', (id) => {
+    expect(isStuckId(id)).toBe(towerIsStuckId(id));
   });
 });
 

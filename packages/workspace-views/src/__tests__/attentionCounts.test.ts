@@ -13,6 +13,16 @@ describe('the Attention counts in words', () => {
     expect(attentionCountsShort(counts)).toBe(short);
   });
 
+  it.each([
+    [{ waiting: 3, stuck: 2, responding: 1 }, '3 waiting · 2 stuck · 1 responding', '3 waiting · 2 stuck · 1 responding'],
+    [{ waiting: 3, stuck: 2, responding: 0 }, '3 waiting · 2 stuck', '3 waiting · 2 stuck'],
+    [{ waiting: 0, stuck: 1, responding: 0 }, '1 stuck', '1 stuck'],
+    [{ waiting: 3, stuck: 0, responding: 0 }, '3 waiting', '3'],
+  ])('%o: the stuck terminals between the two, in their own word (Spec 2294)', (counts, heading, short) => {
+    expect(attentionCounts(counts)).toBe(heading);
+    expect(attentionCountsShort(counts)).toBe(short);
+  });
+
   it('says the requests being answered alone, for a chip', () => {
     expect(respondingText(1)).toBe('1 responding');
     expect(respondingText(0)).toBeNull();

@@ -38,6 +38,8 @@ export interface Tab {
   count?: number;
   /** Issue #2295: the requests an architect is still answering, beside `count`; only when there are any. */
   responding?: number;
+  /** Spec 2294: the workspace's stuck terminals, beside `count` and never in it; only when there are any. */
+  stuck?: number;
 }
 
 /**
@@ -88,7 +90,12 @@ function buildArchitectTabs(state: DashboardState | null): Tab[] {
   });
 }
 
-function buildTabs(state: DashboardState | null, showDecisions: boolean, attention: OverviewAttention | null | undefined): Tab[] {
+function buildTabs(
+  state: DashboardState | null,
+  showDecisions: boolean,
+  attention: OverviewAttention | null | undefined,
+  stuckTerminals: number | undefined,
+): Tab[] {
   const tabs: Tab[] = [
     { id: 'work', type: 'work', label: 'Work', closable: false },
   ];
@@ -101,6 +108,9 @@ function buildTabs(state: DashboardState | null, showDecisions: boolean, attenti
     // when nothing waits, when the file cannot be read, and from a Tower that serves no count.
     const waiting = attention?.waiting ?? 0;
     if (waiting > 0) tab.count = waiting;
+    // Spec 2294: no number while the file is gone or cannot be read, as the tab then lists none.
+    const stuck = attention?.hasFile ? stuckTerminals ?? 0 : 0;
+    if (stuck > 0) tab.stuck = stuck;
     const responding = attention?.responding ?? 0;
     if (responding > 0) tab.responding = responding;
     tabs.push(tab);
@@ -158,9 +168,9 @@ function buildTabs(state: DashboardState | null, showDecisions: boolean, attenti
 
 /**
  * The dashboard's tabs. `attention` is the overview's (Spec 2209): the Decisions tab's number; absent
- * before the overview's first answer and from an older Tower.
+ * before the overview's first answer and from an older Tower. `stuck` is the overview's too (Spec 2294).
  */
-export function useTabs(state: DashboardState | null, attention?: OverviewAttention | null) {
+export function useTabs(state: DashboardState | null, attention?: OverviewAttention | null, stuck?: number) {
   const [activeTabId, setActiveTabId] = useState<string>('work');
   const knownTabIds = useRef<Set<string> | null>(null);
   const urlTabHandled = useRef(false);
@@ -173,7 +183,7 @@ export function useTabs(state: DashboardState | null, attention?: OverviewAttent
   // Spec 2045 (R10): the item a `?tab=decisions&item=<id>` link names, kept after the URL's
   // params are removed until the Decisions view has brought it into view.
   const [decisionsFocusItem, setDecisionsFocusItem] = useState<string | null>(null);
-  const tabs = buildTabs(state, decisionsSeen || state?.decisionsEnabled === true, attention);
+  const tabs = buildTabs(state, decisionsSeen || state?.decisionsEnabled === true, attention, stuck);
 
   // Handle URL ?tab= parameter on initial load (for deep linking from tower).
   //

@@ -50,8 +50,12 @@ export type { RequestCardProps } from './components/decisions/RequestCard.js';
 export { useRequestForm } from './components/decisions/useRequestForm.js';
 export { isResponding, requestTitle, respondingLabel, waitsOnOwner } from './components/decisions/requests.js';
 // Issue #2295: what waits on the owner and what an architect is still answering, in the view's words.
+// Spec 2294 adds the stuck terminals, a count of their own.
 export { attentionCounts, attentionCountsShort, respondingText } from './components/decisions/counts.js';
 export type { AttentionCounts } from './components/decisions/counts.js';
+// Spec 2294: a stuck terminal's card, for the Tower page's landing list, and the order the view lists them in.
+export { StuckCard, oldestStuckFirst } from './components/decisions/StuckCard.js';
+export type { StuckCardProps } from './components/decisions/StuckCard.js';
 export type { RequestFormState, SendRequest } from './components/decisions/useRequestForm.js';
 export type {
   Draft,
