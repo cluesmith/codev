@@ -1,17 +1,32 @@
 id: '2320'
 title: tower-answers-claude-code-s-th
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: setting_and_reading
+    title: The setting and a strict reading of the dialog
+    status: in_progress
+  - id: temporary_width
+    title: A terminal made wide for a moment and put back
+    status: pending
+  - id: answer_and_record
+    title: 'One answer: checks, keys, outcome, record'
+    status: pending
+  - id: check_and_say
+    title: The 10-second check, its rules, and what is said
+    status: pending
+  - id: trial_and_docs
+    title: The whole path on a trial Tower, and the documentation
+    status: pending
+current_plan_phase: setting_and_reading
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T20:21:15.677Z'
-updated_at: '2026-12-14T20:38:54.057Z'
+updated_at: '2026-12-14T20:45:12.050Z'
