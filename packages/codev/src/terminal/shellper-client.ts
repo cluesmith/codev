@@ -680,8 +680,10 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
    * client's connection, and everything it carries, as it is. It sends nothing after HELLO (no input,
    * no resize, no signal), so the app sees nothing. A shellper keeps every byte the app wrote in its
    * replay before it sends any of it on, so this holds output a shellper older than Issue #2234 never
-   * forwarded. Rejects when the connection or the replay does not come within `timeoutMs`; an empty
-   * `replay` is one the shellper did not send, never a screen with nothing on it.
+   * forwarded. Rejects when the connection does not come within `timeoutMs`. A replay that does not
+   * come resolves as an empty `replay` ({@link waitForReplay} resolves empty on its timeout, after
+   * at most 50 ms for a process that does not promise one): one the shellper did not send, never a
+   * screen with nothing on it.
    */
   async readReplay(timeoutMs: number = REREAD_TIMEOUT_MS, settleMs: number = REREAD_SETTLE_MS): Promise<ReplayRead> {
     const side = new ShellperClient(this.socketPath, 'terminal', this.auth);

@@ -286,7 +286,7 @@ export const NEW_SESSION_PROCESS_REMEDY =
 export const OLD_SESSION_PROCESS_WORDS =
   "Tower has found no input box in its terminal for a while. Its session process started before Tower's fix for " +
   'lost output (Issue #2234) and can cut a large draw short on its way to Tower, so Tower rebuilds its copy of the ' +
-  "screen from that process's own record of the output instead of asking for a redraw, and still finds no input box. " +
+  "screen from that process's own record of the output whenever the app has drawn, instead of asking for a redraw. " +
   'Look at that terminal: if a panel or dialog is open in the app, Esc usually closes it (a person\'s key: Tower ' +
   `sends none) and delivery resumes by itself; if the app shows its normal input box, ${NEW_SESSION_PROCESS_REMEDY}`;
 

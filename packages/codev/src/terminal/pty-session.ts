@@ -890,16 +890,23 @@ export class PtySession extends EventEmitter {
     const before = this.ringBuffer.bytesWritten;
     if (before === this._rereadAtBytes) return 'unchanged';
     if (Date.now() - this._lastDataAt < quietMs) return 'drawing';
-    this._rereadInFlight = true;
+    this._rereadInFlight = true; // held until the rebuilt copy is parsed, so passes never overlap
+    try {
+      return await this.rereadWith(client, before);
+    } finally {
+      this._rereadInFlight = false;
+    }
+  }
+
+  /** The read and the rebuild of {@link rereadFromSessionProcess}, once its checks have passed. */
+  private async rereadWith(client: IShellperClient, before: number): Promise<ReplayRereadOutcome> {
     const started = Date.now();
     let read: ReplayRead;
     try {
-      read = await client.readReplay();
+      read = await client.readReplay!();
     } catch (err) {
       this._lastReread = { bytes: 0, ms: Date.now() - started, error: err instanceof Error ? err.message : String(err) };
       return 'failed';
-    } finally {
-      this._rereadInFlight = false;
     }
     const { replay } = read;
     this._lastReread = { bytes: replay.length, ms: Date.now() - started };
@@ -920,6 +927,7 @@ export class PtySession extends EventEmitter {
     this._lastReread.ms = Date.now() - started;
     return 'reread';
   }
+
 
   /**
    * Issue #1897: whether the gate's copy is rebuilt from the session process's replay
