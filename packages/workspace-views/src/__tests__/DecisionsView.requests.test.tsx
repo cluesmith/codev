@@ -326,6 +326,15 @@ describe('the Requests group', () => {
     expect(formBox()).toHaveFocus();
   });
 
+  it('takes no focus when a request the owner was typing on left the list and came back (Issue #2295)', async () => {
+    show(requestsOf([PENDING]));
+    replyBox(PENDING_TITLE).focus();
+    push(requestsOf([]));
+    await Promise.resolve();
+    push(requestsOf([PENDING]));
+    expect(document.body).toHaveFocus();
+  });
+
   it('is not there with no open request, and then the view says nothing needs attention', () => {
     show(requestsOf([]));
     expect(screen.queryByRole('group', { name: 'Requests' })).not.toBeInTheDocument();

@@ -508,6 +508,16 @@ describe('requests (Spec 2269)', () => {
       // A workspace with no file has no count of open decisions: its answered requests are counted, as the list counts them.
       expect(Object.fromEntries(openDecisionCounts(null, reading))).toEqual({ '/Users/dev/codev': 4, '/Users/dev/nofile': 2, '/Users/dev/old-tower': 1 });
     });
+
+    it('a workspace whose file cannot be read has the same counts from either read: its requests', () => {
+      const unreadable = { decisionsFile: true, decisionsReason: 'x.md could not be read: EACCES', openRequests: { waiting: 1, responding: 1 } };
+      const fromMachine = machine(machineRow('codev', unreadable));
+      const fromDecisions = decisionsReport([answering('codev', { hasFile: true, open: null, reason: unreadable.decisionsReason })]);
+      for (const [decisions, reading] of [[null, fromMachine], [fromDecisions, null]] as const) {
+        expect(openDecisionCounts(decisions, reading).get('/Users/dev/codev')).toBe(1);
+        expect(respondingCounts(decisions, reading).get('/Users/dev/codev')).toBe(1);
+      }
+    });
   });
 
   describe("the form's workspaces", () => {

@@ -52,3 +52,29 @@ Its worktree has no spec or code yet. Both touch `machine-decisions.ts`, `machin
 `overview.ts` and the tab labels. The count words live in one file, `workspace-views/.../counts.ts`, and
 each chip is a field of its own (`respondingChip`), so dropping the per-workspace count is dropping a chip. #2299's Tracking list goes
 at the bottom, after the Responding group.
+
+## Checks
+
+- The first dashboard suite on GitHub failed on two browser tests of the machine view that I had not run
+  here: they expected "Attention · 0 waiting" and an overview with no `responding`. Both now expect the
+  new behaviour. A change to words on the Tower page needs the Machine Manager config's suite, not only
+  the suite of the feature.
+- Porch's test check was cut off once at its 30 minutes with the machine under heavy load; every
+  failure in it stopped at its own time limit, and the tests that had failed in the same way just
+  before all passed when run alone. Run again in its turn, the whole suite passed (15 minutes), and
+  that run is the one porch's implement phase advanced on.
+- On Node 26 the dashboard's unit tests failed in bulk here on an undefined `localStorage` (243 of
+  them). With `NODE_OPTIONS=--no-experimental-webstorage`, which turns off Node's own global, only one
+  test of this change was left failing. I did not run them on unchanged code.
+
+## Review
+
+PR #2306. Codex and Claude both found the feature sound and asked for changes. Fixed: a check in the VS
+Code harness that still looked for "0 waiting"; the reason requests could not be read, which was dropped
+for a workspace with no readable decisions file; the record of the reply box being typed in, which was
+never cleared when its request left the list. That record cannot be cleared in the old card's own
+cleanup: React runs it before the new card has read the record, so it is cleared just after the commit.
+
+Not taken: counting requests only for a workspace with no file, not for one whose file cannot be read.
+The decisions read counts such a workspace's requests too, so the label would have changed from tab to
+tab. The comment said otherwise and is corrected; a test now holds the two reads to the same numbers.

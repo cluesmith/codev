@@ -144,8 +144,8 @@ export interface MachineWorkspace {
    */
   openRequests?: MachineRequestCounts | null;
   /**
-   * Spec 2045: why `decisionsFile` or `openDecisions` is null; null when both are set, and for a
-   * stopped workspace.
+   * Spec 2045: why `decisionsFile`, `openDecisions` or `openRequests` is null; null when all are set,
+   * and for a stopped workspace.
    */
   decisionsReason: string | null;
 }

@@ -377,7 +377,13 @@ describe('Spec 2269 — the counts add the requests waiting on the owner where t
       decisionsFile: true, openDecisions: null, openRequests: null, decisionsReason: 'its requests could not be read: database is locked',
     });
     // With no file there was no count to lose; the requests are still unknown, never none.
-    expect(machineWorkspaceDecisions(noFile, unreadableRequests)).toMatchObject({ decisionsFile: false, openDecisions: null, openRequests: null });
+    expect(machineWorkspaceDecisions(noFile, unreadableRequests)).toEqual({
+      decisionsFile: false, openDecisions: null, openRequests: null,
+      decisionsReason: `there is no Decisions file at ${DEFAULT_DECISIONS_FILE}; its requests could not be read: database is locked`,
+    });
+    expect(machineWorkspaceDecisions(cannotTell, unreadableRequests)).toEqual({
+      decisionsFile: null, openDecisions: null, openRequests: null, decisionsReason: 'not a local path; its requests could not be read: database is locked',
+    });
   });
 
   it("GET /api/machine takes each running workspace's requests from its source, and reads none of a stopped one's", async () => {

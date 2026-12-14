@@ -111,13 +111,13 @@ function harnessLine(h: MachineHarnessView): string {
  * What waits on the owner in a workspace's Decisions file (Spec 2045; Spec 2209: the one count, items
  * with nothing under their word): the count, or why it is not known; and beside it, when there are any,
  * the requests its architect is responding to (Issue #2295). None for a workspace with no Decisions
- * file, which is not an error, unless it has an open request.
+ * file, which is not an error, unless it has an open request or its requests could not be read.
  */
 function decisionsLine(w: MachineStatusView['workspaces'][number]): string | null {
   const { waiting, responding } = w.openRequests ?? { waiting: 0, responding: 0 };
   const beside = responding > 0 ? `, ${responding} responding` : '';
   if (w.openDecisions !== null) return `${w.openDecisions} waiting${beside}`;
-  if (w.decisionsFile === false) return waiting + responding > 0 ? `${waiting} waiting${beside}` : null;
+  if (w.decisionsFile === false && w.openRequests !== null) return waiting + responding > 0 ? `${waiting} waiting${beside}` : null;
   return `${orReason(null, w.decisionsReason)}${beside}`;
 }
 

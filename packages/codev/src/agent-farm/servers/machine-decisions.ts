@@ -139,7 +139,8 @@ export function overviewAttention(read: DecisionsFileRead, requestCounts: Reques
 /**
  * The machine report's decisions fields (R12) for one workspace's read. A count adds the requests
  * waiting on the owner (Spec 2269); where there is no count (no file, or one that cannot be read) it
- * stays null with its reason, and requests that cannot be read make it null with theirs. The requests'
+ * stays null with its reason, and requests that cannot be read make it null with theirs, given beside
+ * the file's where both are missing. The requests'
  * own counts (Issue #2295) are given whatever the file, since the landing page lists a request of a
  * workspace with none; null when they cannot be read.
  */
@@ -158,10 +159,9 @@ export function machineWorkspaceDecisions(
     const openDecisions = openRequests === null ? null : unruledCount(read.open) + openRequests.waiting;
     return { decisionsFile: true, openDecisions, openRequests, decisionsReason: requestsReason };
   }
-  if (read.hasFile === false) {
-    return { decisionsFile: false, openDecisions: null, openRequests, decisionsReason: `there is no Decisions file at ${read.filePath}` };
-  }
-  return { decisionsFile: read.hasFile, openDecisions: null, openRequests, decisionsReason: read.reason ?? 'no reason given' };
+  const fileReason = read.hasFile === false ? `there is no Decisions file at ${read.filePath}` : read.reason ?? 'no reason given';
+  const decisionsReason = requestsReason === null ? fileReason : `${fileReason}; ${requestsReason}`;
+  return { decisionsFile: read.hasFile, openDecisions: null, openRequests, decisionsReason };
 }
 
 /** The one parse cache of this Tower process, shared by `/api/machine` and `/api/machine/decisions`. */
