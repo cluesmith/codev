@@ -98,3 +98,13 @@
   session brings no `hello`. Fixed, with a test that fails on the old draft. Builders clear their context at
   every phase, so it would have been met daily.
 - Phase 5's two suites type-check; they have not been run.
+
+## Phase 4, the button (14 Dec)
+
+- In the tree in two commits: the component with its unit tests, then the stub Tower and the browser
+  scenarios. Both type-checks clean, the conversation folder's 625 unit tests pass, and the 11 new browser
+  scenarios pass in Chromium, this time with the fix for a new session on the same stream in.
+- Not run yet: the new scenarios in Firefox and WebKit, and the other browser specs. The browser workflow
+  runs them on the branch before the `pr` gate.
+- Beyond the plan's words: the page stops waiting after 40 s (Tower's own 30 s and 10 more) and says
+  "Tower did not answer."
