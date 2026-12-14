@@ -44,8 +44,8 @@
 
 ## Plan
 
-- **Seven phases.** Noticing, telling, `afx notify`, showing, opening, the role with the documents and the
-  whole path, then Stuck items and tracked requests. Only the last one waits on #2294 and #2299, so the rest
+- **Eight phases.** Noticing, telling, the record and limit, `afx notify`, showing, opening, the role with the
+  documents and the whole path, then Stuck items and tracked requests. Only the last one waits on #2294 and #2299, so the rest
   can be finished first.
 - **The comparison uses Tower's in-memory list of running workspaces**, not the one the page's reads use: that
   one can reconnect a session, which a timer must not do with no page open.
@@ -57,3 +57,7 @@
 - **Small additions to the spec's tables**, each with its reason in the plan: an item's title beside what was
   last compared (a closed item is gone when its line is written), and an end for Tower's own "not listening"
   notification, so it is not shown after it has stopped being true.
+- **The review found a real fault.** With the Machine Manager turned off while a message was held, the old
+  message would have been delivered as soon as it started. It is now withdrawn, and its changes are told later.
+- **Files with a time-only stamp** are parsed on every read today, which would have broken the spec's cost rule.
+  The comparison may reuse their parse, since it uses no times from the file.
