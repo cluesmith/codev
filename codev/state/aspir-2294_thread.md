@@ -160,3 +160,23 @@ place; an agent's own row still says what it asks.
 - **The Machine Manager's Open** shows its own pane, with the Machine Manager chosen in it where a machine
   shell was, and the cursor in its terminal. A page showing the tabs alone opens the pane's page beside it.
 - **A workspace's terminal has no Open here yet:** that is the next phase.
+
+## Phase 6: the session opened in place on the landing page
+
+Open on a stuck agent shows its live session in the Attention tab, in place of the list: a header with
+Back, the workspace and agent and why it is stuck, and under it the same terminal and conversation view
+the workspace's own page shows, through that workspace's own routes.
+
+- **The terminal shows first, always.** A conversation view remembered for that agent is not used here,
+  and what is chosen here is not remembered.
+- **Nothing happens by itself.** The header says when the terminal is no longer stuck, or its session has
+  ended or been replaced; the person goes back when they choose.
+- **The list stays behind it, hidden,** so a half-written comment survives. The browser forgets where a
+  hidden list was scrolled to, so the position is put back by hand, and the focus goes to the Open that
+  was pressed.
+- **On a touch screen the terminal does not take the cursor,** which would raise the keyboard over the
+  screen the person came to read.
+- **A page showing the tabs alone, with no Machine Manager pane,** now hands the bundle the conversation
+  view's setting events too: before this there was nothing on it to use them.
+- **Bundle size, this phase:** the script from 1,286.0 kB to 1,289.3 kB (383.7 to 384.9 kB compressed), the
+  stylesheet from 85.1 kB to 86.7 kB (14.9 to 15.1 kB).

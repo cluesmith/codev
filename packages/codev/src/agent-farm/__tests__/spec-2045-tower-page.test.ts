@@ -371,13 +371,13 @@ describe('Spec 2045 R15: the event stream', () => {
 });
 
 describe("Spec 2245: handToPane, the page's guarded hand-off to the pane", () => {
-  function handToPane(mounted: boolean, pane: unknown) {
+  function handToPane(mounted: boolean, pane: unknown, viewMounted = false) {
     const errors: unknown[][] = [];
     const fakeConsole = { error: (...args: unknown[]) => errors.push(args) };
     const hand = new Function(
-      'window', 'machineManagerPaneMounted', 'console',
+      'window', 'machineManagerPaneMounted', 'machineViewMounted', 'console',
       `${fnSource('handToPane(data, afterGap)')}\nreturn handToPane;`,
-    )({ codevMachineManagerPane: pane }, mounted, fakeConsole) as (data: unknown, afterGap: boolean) => void;
+    )({ codevMachineManagerPane: pane }, mounted, viewMounted, fakeConsole) as (data: unknown, afterGap: boolean) => void;
     return { hand, errors };
   }
 
@@ -393,6 +393,12 @@ describe("Spec 2245: handToPane, the page's guarded hand-off to the pane", () =>
     const towerEvent = vi.fn();
     handToPane(false, { towerEvent }).hand({ type: 'connected' }, false);
     expect(towerEvent).not.toHaveBeenCalled();
+  });
+
+  it('hands the event when only the Machine view is mounted, whose Attention tab can hold a session (Spec 2294)', () => {
+    const towerEvent = vi.fn();
+    handToPane(false, { towerEvent }, true).hand({ type: 'conversation-view-setting', value: 'off' }, false);
+    expect(towerEvent).toHaveBeenCalledWith({ type: 'conversation-view-setting', value: 'off' }, false);
   });
 
   it('does nothing for an older pane script, with no towerEvent, or no script at all', () => {

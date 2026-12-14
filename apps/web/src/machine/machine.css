@@ -575,6 +575,97 @@
   list-style: none;
 }
 
+/* Spec 2294: a stuck agent's session in place of the list: it fills the tab's panel, which the page
+   positions, under a header that holds still. */
+.codev-machine .codev-machine-decisions:focus {
+  outline: none;
+}
+
+.codev-machine .codev-machine-session {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  background: var(--machine-bg);
+}
+
+.codev-machine .codev-machine-session__header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--machine-border);
+}
+
+.codev-machine .codev-machine-session__back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px 4px 6px;
+  border: 1px solid var(--machine-border-field);
+  border-radius: 6px;
+  background: var(--machine-bg-tertiary);
+  color: var(--machine-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.codev-machine .codev-machine-session__back:hover {
+  background: var(--machine-bg-hover);
+}
+
+.codev-machine .codev-machine-session__back:focus-visible {
+  outline: 2px solid var(--machine-accent);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  .codev-machine .codev-machine-session__back {
+    min-height: 44px;
+    padding-inline: 10px 14px;
+  }
+}
+
+.codev-machine .codev-machine-session__name {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Why it is stuck can hold a whole command: three lines of it here, and all of it on the screen below. */
+.codev-machine .codev-machine-session__why {
+  display: -webkit-box;
+  flex: 1 1 100%;
+  margin: 0;
+  overflow: hidden;
+  color: var(--machine-attention);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.codev-machine .codev-machine-session__why[data-state='cleared'] {
+  color: var(--machine-working);
+}
+
+.codev-machine .codev-machine-session__body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.codev-machine .codev-machine-session__body > .agent-pane {
+  position: absolute;
+  inset: 0;
+}
+
 /* Spec 2269: the request form under the heading, the workspace to ask chosen inside its label; or the
    one line in its place when no running workspace has a main architect. */
 .codev-machine .codev-machine-decisions__form {

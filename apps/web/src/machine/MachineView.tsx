@@ -18,6 +18,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import type { ConversationSettingStore } from '../conversation/useConversationSetting.js';
 import { buildDecisionsList, decisionsWaiting, openDecisionCounts, respondingCounts, respondingRequestCount, sameDecisionCounts } from './decisionsList.js';
 import type { MachineDecisionsList } from './decisionsList.js';
 import { DecisionsPanel } from './DecisionsPanel.js';
@@ -73,9 +74,11 @@ export interface MachineViewProps {
   clock: AgeClock;
   expansion: ExpansionMemory;
   panels: MachineViewPanels;
+  /** Spec 2294: the conversation view's setting, the page's one store, for a session opened on the Attention tab. */
+  conversationSetting: ConversationSettingStore;
 }
 
-export function MachineView({ host, input, reads, clock, expansion, panels }: MachineViewProps) {
+export function MachineView({ host, input, reads, clock, expansion, panels, conversationSetting }: MachineViewProps) {
   const page = useSyncExternalStore(input.subscribe, input.get);
   const state = useSyncExternalStore(reads.subscribe, reads.getState);
   const tick = useSyncExternalStore(clock.subscribe, clock.now);
@@ -255,6 +258,8 @@ export function MachineView({ host, input, reads, clock, expansion, panels }: Ma
                 onOpenIde={(folder) => host.openIde(folder)}
                 onRuled={() => reads.decisionsChanged()}
                 onShowMachineManager={() => host.showMachineManager()}
+                conversationSetting={conversationSetting}
+                active={page.shown && page.tab === 'decisions'}
                 showReadProblem={unreachable === null}
                 reveal={landing?.tab === 'decisions' ? landing : null}
               />

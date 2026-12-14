@@ -498,3 +498,41 @@ describe("the terminal's image paste (Spec 2245)", () => {
     expect(lastProps().allowImagePaste).toBe(allowImagePaste);
   });
 });
+
+describe("an agent of another workspace than the page's (Spec 2294)", () => {
+  const base = './workspace/L1dz/';
+
+  beforeEach(() => window.history.replaceState(null, '', '/t/mbp/'));
+
+  it('starts on its terminal with a conversation remembered, and remembers no choice made here', async () => {
+    window.localStorage.setItem(KEY, 'conversation');
+    const held = { ...window.localStorage };
+    render(pane({ workspaceBase: base }));
+    expect(icon()).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByTestId('conversation-view')).toBeNull();
+    fireEvent.click(icon());
+    await waitFor(() => expect(screen.getByTestId('conversation-view')).toHaveAttribute('data-shown', 'true'));
+    fireEvent.click(icon());
+    expect({ ...window.localStorage }).toEqual(held);
+  });
+
+  it("gives the view the workspace's base, and a tab of the page's own none", async () => {
+    const { unmount } = render(pane({ workspaceBase: base }));
+    fireEvent.click(icon());
+    await waitFor(() => expect(viewProps).toHaveBeenCalled());
+    expect(viewProps.mock.calls.at(-1)?.[0].workspaceBase).toBe(base);
+    unmount();
+    window.history.replaceState(null, '', '/t/mbp/workspace/L1dz/');
+    render(pane());
+    fireEvent.click(icon());
+    await waitFor(() => expect(screen.getByTestId('conversation-view')).toHaveAttribute('data-shown', 'true'));
+    expect(viewProps.mock.calls.at(-1)?.[0].workspaceBase).toBeUndefined();
+  });
+
+  it('its terminal takes the cursor only when asked', () => {
+    const { rerender } = render(pane({ workspaceBase: base }));
+    expect(terminalProps.mock.calls.at(-1)?.[0]).not.toHaveProperty('autoFocus');
+    rerender(pane({ workspaceBase: base, autoFocus: true }));
+    expect(terminalProps.mock.calls.at(-1)?.[0]).toMatchObject({ autoFocus: true });
+  });
+});

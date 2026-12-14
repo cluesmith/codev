@@ -85,7 +85,8 @@ function browserStorage(): ExpansionStorage | null {
   }
 }
 
-function createMachinePaneApi(): CodevMachinePaneApi {
+/** `settingStore`: the bundle's one store of the conversation view's setting (Spec 2294). */
+function createMachinePaneApi(settingStore: ConversationSettingStore): CodevMachinePaneApi {
   const input = createMachineInputStore();
   let root: Root | null = null;
   let nudge: (() => void) | null = null;
@@ -121,6 +122,7 @@ function createMachinePaneApi(): CodevMachinePaneApi {
           clock={createAgeClock()}
           expansion={createExpansionMemory(browserStorage())}
           panels={{ decisions: panels.decisions, workspaces: panels.workspaces }}
+          conversationSetting={settingStore}
         />,
       );
     },
@@ -142,7 +144,8 @@ function createMachinePaneApi(): CodevMachinePaneApi {
 
 export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
   const store = createMachineManagerStore();
-  // The conversation view's setting on this page: the bundle's own store, read when the pane mounts.
+  // The conversation view's setting on this page: the bundle's own store, read when the pane mounts, or
+  // when a session is opened on the Attention tab of a page that shows no pane (Spec 2294).
   const settingStore = new ConversationSettingStore();
   const managerRequests = createManagerRequests();
   let root: Root | null = null;
@@ -183,6 +186,6 @@ export function createMachineManagerPaneApi(): CodevMachineManagerPaneApi {
     showMachineManager() {
       managerRequests.ask();
     },
-    machine: createMachinePaneApi(),
+    machine: createMachinePaneApi(settingStore),
   };
 }

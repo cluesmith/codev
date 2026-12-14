@@ -645,6 +645,11 @@
       display: none;
     }
 
+    /* Spec 2294: a stuck agent's session, opened on this tab, fills the panel. */
+    #machine-tab-panel-decisions {
+      position: relative;
+    }
+
     .pane-switch {
       display: none;
       gap: 8px;
@@ -2009,11 +2014,13 @@
     }
 
     // Spec 2245: an event from this page's stream that is the pane's (the conversation view's setting,
-    // or the stream's return), with whether the stream came back after being down. Nothing when the
-    // pane is not mounted or is an older script with no towerEvent; a throw is logged, and the page's
-    // stream goes on.
+    // or the stream's return), with whether the stream came back after being down. Nothing when neither
+    // the pane nor the Machine view is mounted, or the script is an older one with no towerEvent; a
+    // throw is logged, and the page's stream goes on.
     function handToPane(data, afterGap) {
-      if (!machineManagerPaneMounted) return;
+      // The Machine view alone, on a page showing the tabs only, takes them too (Spec 2294): a session
+      // opened on its Attention tab has the conversation view.
+      if (!machineManagerPaneMounted && !machineViewMounted) return;
       const pane = window.codevMachineManagerPane;
       if (!pane || typeof pane.towerEvent !== 'function') return;
       try {

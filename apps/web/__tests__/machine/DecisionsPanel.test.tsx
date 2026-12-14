@@ -15,7 +15,11 @@ import { pendingWord } from '@cluesmith/codev-workspace-views';
 import { DecisionsPanel } from '../../src/machine/DecisionsPanel.js';
 import type { DecisionsPanelProps } from '../../src/machine/DecisionsPanel.js';
 import type { ReadSnapshot } from '../../src/machine/machineReads.js';
+import { ConversationSettingStore } from '../../src/conversation/useConversationSetting.js';
 import { ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, option, request, requestsOf, stuckManager, stuckTerminal } from './fixtures.js';
+
+// A session opened from the Stuck group holds a terminal (xterm), which needs a canvas jsdom lacks: StuckSession.test.tsx.
+vi.mock('../../src/components/Terminal.js', () => ({ Terminal: () => null }));
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -50,6 +54,8 @@ function renderPanel(report: MachineDecisionsReport | null, overrides: Partial<D
     onOpenIde,
     onRuled,
     onShowMachineManager,
+    conversationSetting: new ConversationSettingStore({ read: () => new Promise(() => {}), write: async (value) => value }),
+    active: true,
     showReadProblem: true,
     ...overrides,
   };

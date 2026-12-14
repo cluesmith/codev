@@ -26,6 +26,7 @@ import type { MachineInputStore, MachineViewHost, MachineViewInput, WorkspaceLau
 import type { ReadSnapshot, MachineReads, MachineReadsState } from '../../src/machine/machineReads.js';
 import type { AgeClock } from '../../src/machine/ageClock.js';
 import { createExpansionMemory } from '../../src/machine/machineExpansion.js';
+import { ConversationSettingStore } from '../../src/conversation/useConversationSetting.js';
 import { createMachineManagerPaneApi } from '../../src/pane/paneApi.js';
 import { agentsReport, ago, architect, builder, DAY, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, request, requestsOf, served, stuckManager, stuckTerminal, workspace } from './fixtures.js';
 
@@ -66,6 +67,8 @@ function fakeReads(initial: Partial<MachineReadsState> = {}) {
   };
   return reads satisfies MachineReads & { set: unknown };
 }
+
+const unreadSetting = () => new ConversationSettingStore({ read: () => new Promise(() => {}), write: async (value) => value });
 
 const fixedClock: AgeClock = { now: () => NOW, subscribe: () => () => {} };
 
@@ -134,7 +137,7 @@ function renderView(reads = fakeReads(), input: MachineInputStore = createMachin
   const host = hostDouble();
   const panels = pagePanels();
   const view = render(
-    <MachineView host={host} input={input} reads={reads} clock={fixedClock} expansion={createExpansionMemory(null)} panels={panels} />,
+    <MachineView host={host} input={input} reads={reads} clock={fixedClock} expansion={createExpansionMemory(null)} panels={panels} conversationSetting={unreadSetting()} />,
   );
   return { ...view, host, reads, input, panels, overview: view.container };
 }
