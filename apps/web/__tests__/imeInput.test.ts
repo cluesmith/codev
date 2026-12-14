@@ -229,7 +229,7 @@ describe('attachImeInput', () => {
 
   it('a soft backspace after other input deletes at the cursor', async () => {
     edit('src/comp');
-    bridge.noteForeignInput(); // a virtual Tab
+    bridge.noteForeignInput(); // a Tab key
     await Promise.resolve();
     edit('src/com', 'deleteContentBackward');
     expect(emitted).toEqual(['src/comp', DEL]);
@@ -305,7 +305,7 @@ describe('attachImeInput', () => {
 
   it('a cut reaching back past other input fails loud and deletes nothing it should not', async () => {
     edit('src/comp');
-    bridge.noteForeignInput(); // a virtual Tab
+    bridge.noteForeignInput(); // a Tab key
     await Promise.resolve();
     edit('src/', 'deleteByCut');
     // The Tab's completion sits after "src/comp" on the line; DELs would hit it.
@@ -320,17 +320,6 @@ describe('attachImeInput', () => {
     await Promise.resolve();
     edit('git ', 'deleteWordBackward');
     expect(emitted.at(-1)).toBe(DEL.repeat(6));
-    expect(errorSpy).not.toHaveBeenCalled();
-  });
-
-  it('a swallowed edit is never deleted, and nothing typed before it either', () => {
-    edit('ls ');
-    edit('ls c', 'insertText');
-    // A sticky Cmd turned the "c" into a copy; the PTY never got it.
-    bridge.noteSwallowedEdit();
-    edit('ls ', 'deleteContentBackward');
-    edit('ls x', 'insertText');
-    expect(emitted).toEqual(['ls ', 'c', 'x']);
     expect(errorSpy).not.toHaveBeenCalled();
   });
 

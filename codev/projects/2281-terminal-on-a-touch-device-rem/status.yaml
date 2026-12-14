@@ -1,0 +1,24 @@
+id: '2281'
+title: terminal-on-a-touch-device-rem
+protocol: air
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-14T07:54:28.438Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2283
+    approved_at: '2026-12-14T09:07:11.590Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T06:40:25.345Z'
+updated_at: '2026-12-14T09:07:22.864Z'
+pr_history:
+  - phase: pr
+    pr_number: 2283
+    branch: builder/air-2281
+    created_at: '2026-12-14T07:54:18.840Z'
+pr_ready_for_human: false

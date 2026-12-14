@@ -74,8 +74,8 @@ for (const [device, use] of Object.entries(devices)) {
       await page.keyboard.press('Enter');
       let dropped = 4;
       if (device === 'phone') {
-        // The phone's virtual Esc, and a soft-keyboard edit through the IME bridge.
-        await page.getByRole('button', { name: 'Esc' }).dispatchEvent('pointerdown');
+        // A hardware Esc, and a soft-keyboard edit through the IME bridge.
+        await page.keyboard.press('Escape');
         const cdp = await page.context().newCDPSession(page);
         await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 229, key: 'Unidentified' });
         await cdp.send('Input.insertText', { text: 'n' });

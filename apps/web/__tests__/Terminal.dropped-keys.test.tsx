@@ -3,13 +3,13 @@
  * and the Terminal says so ("N keys not sent: disconnected") until the next
  * key that does get through. They are never held and sent after the
  * reconnect: a replayed `y`, arrow, Enter or Ctrl+C would land in a screen the
- * person never saw. Every input path counts: xterm's keys, the phone's IME
- * bridge, and the virtual Esc/Tab keys.
+ * person never saw. Every input path counts: xterm's keys and the phone's IME
+ * bridge.
  *
  * The real-browser counterpart is playwright/dropped-keys.spec.ts.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, act, screen, fireEvent } from '@testing-library/react';
+import { render, cleanup, act } from '@testing-library/react';
 
 const wsInstances: MockWs[] = [];
 let capturedOnData: ((data: string) => void) | null = null;
@@ -171,13 +171,13 @@ describe('Terminal says when keys were dropped (Issue #2119)', () => {
     expect(notice()).toBe('1 key not sent: disconnected');
   });
 
-  it('counts the phone\'s virtual keys and keyboard edits, and clears on a delivered virtual key', () => {
+  it('counts a phone\'s keys and keyboard edits, and clears on a delivered key', () => {
     emulatePhone();
     render(<Terminal wsPath="/ws/terminal/t1" />);
     vi.spyOn(console, 'warn').mockImplementation(() => {}); // the bridge notes an undelivered edit
     connectThenDrop();
 
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Esc' }));
+    type('\x1b'); // Esc
     act(() => {
       mockTextarea.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, inputType: 'insertText' }));
       mockTextarea.value = 'y';
@@ -186,7 +186,7 @@ describe('Terminal says when keys were dropped (Issue #2119)', () => {
     expect(notice()).toBe('2 keys not sent: disconnected');
 
     reconnect();
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Tab' }));
+    type('\t'); // Tab
     expect(notice()).toBeFalsy();
     expect(sentData()).toEqual(['\t']);
   });

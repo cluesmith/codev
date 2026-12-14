@@ -252,6 +252,17 @@ test('a hardware keyboard on a touch device: fast double letters and held keys a
   expect((await pty(page)).frames).toEqual(['h', 'e', 'l', 'l', 'o', '\x7f', '\x7f', '\x7f', 'p', '!']);
 });
 
+test('a hardware keyboard on a touch device: Ctrl combinations, Esc and Tab arrive as themselves', async ({ page }) => {
+  // Issue #2281: no row of keys is drawn with the terminal; the keyboard's own Ctrl sends ^C.
+  await expect(page.getByRole('button', { name: 'Ctrl', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Control+c');
+  await page.keyboard.type('c');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect.poll(async () => (await pty(page)).frames).toEqual(['\x03', 'c', '\x1a', '\x1b', '\t']);
+});
+
 test.describe('desktop (fine pointer)', () => {
   test.use({ hasTouch: false, isMobile: false, viewport: { width: 1280, height: 800 } });
 
