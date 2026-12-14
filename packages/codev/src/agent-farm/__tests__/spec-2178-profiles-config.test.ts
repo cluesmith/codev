@@ -3,8 +3,8 @@
  * replaced whole in workspace config and removed by `null` in the local file resolves as stated,
  * and every malformed shape fails the load naming the profile and the file.
  *
- * HOME is a throwaway directory, as `src/__tests__/config.test.ts` makes it; the framework cache is
- * off.
+ * HOME is a throwaway directory, as `src/__tests__/config.test.ts` makes it, so no
+ * framework is synced.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -12,7 +12,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { configLayerFiles, loadConfig } from '../../lib/config.js';
-import { setFrameworkCacheDir } from '../../lib/skeleton.js';
 import { profilesOf } from '../utils/launch-profiles.js';
 
 let tmp: string;
@@ -37,7 +36,6 @@ beforeEach(() => {
   for (const name of ['HOME', 'USERPROFILE']) saved[name] = process.env[name];
   process.env.HOME = home;
   process.env.USERPROFILE = home;
-  setFrameworkCacheDir(null);
 });
 
 afterEach(() => {

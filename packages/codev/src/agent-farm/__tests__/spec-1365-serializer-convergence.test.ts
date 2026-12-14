@@ -167,7 +167,7 @@ describe('Issue #1365 — the gated write edge and the operator paths share one 
     const c = makeComposer();
 
     const delivery = deliveryWrite(c.session, MULTILINE);
-    const escape = submitToSession(c.session.id, () => writeEscapeToSession(c.session, false));
+    const escape = submitToSession(c.session.id, () => writeEscapeToSession(c.session));
     const [result] = await Promise.all([delivery, escape]);
 
     expect(c.submitted[0]).toBe(MULTILINE); // whole, not a tail of it
@@ -178,10 +178,10 @@ describe('Issue #1365 — the gated write edge and the operator paths share one 
     const c = makeComposer();
 
     writeMessageToSession(c.session, MULTILINE, false);
-    await submitToSession(c.session.id, () => writeEscapeToSession(c.session, false));
+    await submitToSession(c.session.id, () => writeEscapeToSession(c.session));
     await sleep(MULTILINE_DONE_MS + 20);
 
-    // The ESC discarded the lines written so far; the escape's own Enter then submitted the
+    // The ESC discarded the lines written so far; the delivery's own Enter then submitted the
     // remainder as if it were the whole message.
     expect(c.submitted[0]).not.toBe(MULTILINE);
     expect(MULTILINE.endsWith(c.submitted[0])).toBe(true); // a strict tail — i.e. truncated
@@ -251,7 +251,7 @@ describe('Issue #1365 — the gated write edge and the operator paths share one 
     await Promise.all([
       deliveryWrite(c.session, MULTILINE),
       submitToSession(c.session.id, interruptSubmission(c.session, 'INT')),
-      submitToSession(c.session.id, () => writeEscapeToSession(c.session, false)),
+      submitToSession(c.session.id, () => writeEscapeToSession(c.session)),
     ]);
     await sleep(10);
     expect(pendingSubmissionSessions()).toBe(0);

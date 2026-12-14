@@ -279,7 +279,8 @@ afx interrupt <builder>
 | `--force` | Send even when the builder shows a dialog only a person answers |
 
 A builder chaining foreground waits inside one turn queues every `afx send` unread — including your order
-to stop. ESC ends the turn so the queue processes. Distinct from `afx send --interrupt` (Ctrl+C).
+to stop. ESC ends the turn so the queue processes. Distinct from `afx send --interrupt` (Ctrl+C). The Enter
+goes only onto an input box Tower sees after the ESC; with a panel open none is sent, and the command says so.
 
 At a Claude Code dialog that waits for a person's choice (e.g. "This session belongs to another account",
 where Enter or Esc ends the session) or a first-run screen, Tower refuses the keys and says why; open the

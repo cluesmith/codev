@@ -1,0 +1,24 @@
+id: bugfix-2291
+title: machine-level-settings-can-com
+protocol: bugfix
+phase: verified
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: approved
+    requested_at: '2026-12-14T15:02:01.510Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2301
+    approved_at: '2026-12-14T17:53:52.423Z'
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T13:41:53.196Z'
+updated_at: '2026-12-14T17:54:04.343Z'
+pr_history:
+  - phase: pr
+    pr_number: 2301
+    branch: builder/bugfix-2291
+    created_at: '2026-12-14T14:11:30.722Z'
+pr_ready_for_human: false
