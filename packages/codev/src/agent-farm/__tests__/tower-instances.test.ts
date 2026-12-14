@@ -27,6 +27,7 @@ import {
   waitForTerminalExit,
   type InstanceDeps,
 } from '../servers/tower-instances.js';
+import { reconcileArchitectSessionHolder } from '../servers/architect-session-holder.js';
 import { encodeClaudeProjectDir } from '../utils/claude-session-discovery.js';
 // Spec 1658 (M6): the resolved workspace is keyed canonically on Windows; identity on POSIX.
 import { workspaceKey } from '../utils/workspace-path.js';
@@ -65,6 +66,7 @@ vi.mock('../servers/architect-session-holder.js', async (importOriginal) => {
     ...actual,
     findOwnArchitectShellpers: vi.fn(actual.findOwnArchitectShellpers),
     reapShellpers: vi.fn(actual.reapShellpers),
+    reconcileArchitectSessionHolder: vi.fn(actual.reconcileArchitectSessionHolder),
   };
 });
 
@@ -1067,6 +1069,49 @@ describe('tower-instances', () => {
         }
       },
     ), resumeLaunchTimeoutMs());
+
+    for (const place of ['outside', 'agent'] as const) {
+      it(`Issue #2274: main row whose session ${place === 'outside' ? 'a process outside every agent holds → resumes it as a copy, the row takes the copy, and says so' : 'another agent\'s process holds → a fresh conversation, as before'}`, withSetup(
+        null,
+        async (tmpDir, _fakeHome, _uuid) => {
+          const storedId = 'aaaaaaaa-2274-4000-8000-000000000001';
+          const resolvedTmpDir = fs.realpathSync(tmpDir);
+          const mockGet = vi.fn().mockReturnValue({
+            workspace_path: resolvedTmpDir, id: 'main', pid: 0, port: 0,
+            cmd: 'claude', started_at: 'x', terminal_id: null, session_id: storedId,
+          });
+          mockDbPrepare.mockReturnValue({ run: mockDbRun, all: mockDbAll, get: mockGet });
+          vi.mocked(reconcileArchitectSessionHolder).mockResolvedValueOnce({ foreignHolder: true, reclaimedPids: [], foreignPlace: place });
+          try {
+            for (const cwd of [tmpDir, resolvedTmpDir]) writePersonalClaudeSession(_fakeHome, cwd, storedId);
+
+            const { deps, createSession } = makeCapturingDeps();
+            initInstances(deps);
+
+            const result = await launchInstance(tmpDir);
+            expect(result.success).toBe(true);
+            expect(vi.mocked(reconcileArchitectSessionHolder)).toHaveBeenCalledWith(expect.objectContaining({ sessionId: storedId, agents: expect.any(Function) }));
+            const callArgs = (createSession.mock.calls[0][0] as { args: string[] }).args;
+            const newId = callArgs[callArgs.indexOf('--session-id') + 1];
+            expect(newId).not.toBe(storedId);
+            // The row takes the session launched.
+            expect(mockDbRun.mock.calls.some(call => JSON.stringify(call).includes(newId))).toBe(true);
+            if (place === 'outside') {
+              expect(callArgs).toEqual(expect.arrayContaining(['--resume', storedId, '--fork-session', '--session-id', newId]));
+              expect(result.launchNotices).toEqual(expect.arrayContaining([
+                expect.stringContaining('its session aaaaaaaa… is held by another process (such as Claude Code\'s background daemon)'),
+              ]));
+            } else {
+              expect(callArgs).not.toContain('--resume');
+              expect(callArgs).not.toContain('--fork-session');
+              expect(result.launchNotices ?? []).not.toEqual(expect.arrayContaining([expect.stringContaining('held by another process')]));
+            }
+          } finally {
+            mockDbPrepare.mockReturnValue({ run: mockDbRun, all: mockDbAll });
+          }
+        },
+      ), resumeLaunchTimeoutMs());
+    }
 
   });
 

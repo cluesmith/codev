@@ -42,7 +42,9 @@ import {
   findOwnArchitectShellpers,
   reapShellpers,
   listProcessEntries,
+  readAgentRoots,
   type ProcessEntry,
+  type SessionHolder,
 } from './architect-session-holder.js';
 import { shellperTeardownIdentities } from '../../terminal/shellper-cmdline.js';
 import {
@@ -838,12 +840,14 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
         // so this launch path is main's mint-or-reclaim site). Reap our own
         // superseded main shellper; a foreign holder forces a fresh session.
         let foreignMainHolder = false;
+        let mainHolderPlace: Exclude<SessionHolder, 'free'> | undefined;
         if (storedSessionId) {
-          ({ foreignHolder: foreignMainHolder } = await reconcileArchitectSessionHolder({
+          ({ foreignHolder: foreignMainHolder, foreignPlace: mainHolderPlace } = await reconcileArchitectSessionHolder({
             sessionId: storedSessionId,
             identity: { workspacePath: resolvedPath, architectName: DEFAULT_ARCHITECT_NAME },
             selfPid: process.pid,
             log: _deps.log,
+            agents: () => readAgentRoots(),
           }));
         }
         // Issue #2275: a conversation that went on in a derived session (moved to Claude Code's
@@ -860,6 +864,7 @@ export async function launchInstance(workspacePath: string, opts: { mainLaunch?:
           log: _deps.log,
           launch: mainLaunch.spec,
           ...(mainChain ? { chain: mainChain } : {}),
+          ...(mainHolderPlace ? { holderPlace: mainHolderPlace } : {}),
         });
         if (chainNotice) launchNotices.push(chainNotice);
         if (resumed && mainSessionId) {
@@ -1564,12 +1569,14 @@ export async function addArchitect(
   // it (mint-or-reclaim), and treat a foreign holder as "don't resume" so
   // resolveArchitectLaunch mints fresh instead of baking a colliding --resume.
   let foreignHolder = false;
+  let holderPlace: Exclude<SessionHolder, 'free'> | undefined;
   if (storedSessionId) {
-    ({ foreignHolder } = await reconcileArchitectSessionHolder({
+    ({ foreignHolder, foreignPlace: holderPlace } = await reconcileArchitectSessionHolder({
       sessionId: storedSessionId,
       identity: { workspacePath: resolvedPath, architectName: name },
       selfPid: process.pid,
       log: _deps.log,
+      agents: () => readAgentRoots(),
     }));
   }
   // Issue #1338: a retired architect harness (e.g. gemini) makes
@@ -1595,6 +1602,7 @@ export async function addArchitect(
       log: _deps.log,
       launch: launch.spec,
       ...(chain ? { chain } : {}),
+      ...(holderPlace ? { holderPlace } : {}),
     });
   } catch (err) {
     if (err instanceof RetiredHarnessError) return { success: false, error: err.message };

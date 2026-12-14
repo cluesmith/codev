@@ -23,7 +23,7 @@ import type { ArchitectLaunchSpec } from './architect-launch.js';
 import { resolveLifecycleReporterInjection, type ReporterIdentity } from '../utils/lifecycle-reporter.js';
 import { getArchitectByName, getArchitects, setArchitectSessionId } from '../state.js';
 import type { CrashLoopFallback, CrashRelaunch, FreshLaunch, ReconnectRestartOptions } from '../../terminal/session-manager.js';
-import { cmdlineHoldsSession, listProcessEntries } from './architect-session-holder.js';
+import { cmdlineHoldsSession, listProcessEntries, placeSessionHolders, readAgentRoots, type ProcessEntry, type SessionHolder } from './architect-session-holder.js';
 import { claudeProjectDirNames } from '../utils/claude-session-discovery.js';
 import { SessionLineage } from '../utils/session-lineage.js';
 import { isWindows } from '../../lib/platform.js';
@@ -448,8 +448,7 @@ export interface ArchitectLaunchFallback {
 }
 
 /** Issue #1149's emergency hatch: `CODEV_SKIP_RESUME=1` forces every architect launch fresh. */
-/** Issue #2275: whether a live process holds a session, as far as Tower can tell. */
-export type SessionHolder = 'held' | 'free' | 'unknown';
+export type { SessionHolder };
 
 /** Issue #2275: where an architect's stored conversation went on, and whether a live process holds it there. */
 export interface ArchitectChain {
@@ -499,15 +498,38 @@ export function architectConversationEnd(
   }
 }
 
+/** POSIX: every process's pid, parent and command line, read synchronously. Throws when `ps` fails. */
+function listProcessParents(): ProcessEntry[] {
+  // windows-console: posix-only (sessionHolderNow never reaches this on Windows)
+  const out = execFileSync('ps', ['-ww', '-A', '-o', 'pid=,ppid=,args='], {
+    encoding: 'utf-8',
+    timeout: 5000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const entries: ProcessEntry[] = [];
+  for (const line of out.split('\n')) {
+    const match = /^\s*(\d+)\s+(\d+)\s(.*)$/.exec(line);
+    if (match) entries.push({ pid: Number(match[1]), ppid: Number(match[2]), cmdline: match[3] });
+  }
+  return entries;
+}
+
 /**
- * Issue #2275: whether a live process holds `sessionId` now, read synchronously for the crash relaunch.
- * Windows has no synchronous read of command lines (see `sessionHasLiveHolder`), and a failed read
- * tells nothing: both are 'unknown', which the relaunch treats as possibly held.
+ * Issue #2274/#2275: where the holders of `sessionId` stand now (`SessionHolder`), read synchronously for
+ * the crash relaunch: this architect's own terminal is left out, since its child just exited. Windows
+ * has no synchronous read of command lines (see `sessionHasLiveHolder`), and a failed read tells
+ * nothing: both are 'unknown'.
  */
-export function sessionHolderNow(sessionId: string, opts?: { list?: () => string[] }): SessionHolder {
+export function sessionHolderNow(
+  sessionId: string,
+  own: { workspacePath: string; architectName: string },
+  opts?: { list?: () => ProcessEntry[]; agents?: () => ReturnType<typeof readAgentRoots> },
+): SessionHolder {
   if (!opts?.list && isWindows()) return 'unknown';
   try {
-    return (opts?.list ?? listProcessCommandLines)().some(cmdline => cmdlineHoldsSession(cmdline, sessionId)) ? 'held' : 'free';
+    const entries = (opts?.list ?? listProcessParents)();
+    const agents = (opts?.agents ?? (() => readAgentRoots(own)))();
+    return placeSessionHolders({ sessionId, entries, agents, skip: new Set([process.pid]), windows: false });
   } catch {
     return 'unknown';
   }
@@ -515,8 +537,9 @@ export function sessionHolderNow(sessionId: string, opts?: { list?: () => string
 
 /**
  * Issue #2275: for a launch that can wait (a workspace's start, a sibling's respawn): where the stored
- * session's conversation went on, and whether a process holds it there, read from the process census
- * on every platform (a census that cannot be read is 'unknown'). Undefined when it did not go on.
+ * session's conversation went on, and where any process holding it there stands, read from the process
+ * census on every platform (a census or terminal table that cannot be read is 'unknown'). Undefined
+ * when it did not go on.
  */
 export async function resolveArchitectChain(
   workspacePath: string,
@@ -533,7 +556,8 @@ export async function resolveArchitectChain(
   if (end === storedSessionId) return undefined;
   const holderOf = opts?.holderOf ?? (async (sessionId: string): Promise<SessionHolder> => {
     try {
-      return (await listProcessEntries({ fresh: true })).some(entry => cmdlineHoldsSession(entry.cmdline, sessionId)) ? 'held' : 'free';
+      const entries = await listProcessEntries({ fresh: true });
+      return placeSessionHolders({ sessionId, entries, agents: readAgentRoots(), skip: new Set([process.pid]) });
     } catch {
       return 'unknown';
     }
@@ -541,12 +565,27 @@ export async function resolveArchitectChain(
   return { end, holder: await holderOf(end) };
 }
 
+/** A launch that resumes session `from` as a copy under a new id (`forkResumeArgs`); null when the harness cannot. */
+function sessionCopyLaunch(
+  harness: HarnessProvider,
+  session: NonNullable<HarnessProvider['session']>,
+  baseArgs: string[],
+  identity: ReporterIdentity | undefined,
+  from: string,
+): { args: string[]; env: Record<string, string>; sessionId: string } | null {
+  if (!session.forkResumeArgs) return null;
+  const sessionId = crypto.randomUUID();
+  const reporter = lifecycleReporterLaunch(harness, identity);
+  return { args: [...baseArgs, ...session.forkResumeArgs(from, sessionId), ...reporter.args], env: reporter.env, sessionId };
+}
+
 /**
  * Issue #2275: the launch that brings an architect back in its conversation where it went on
- * (`chain.end`), in its own process. A session no process holds is resumed. One that a process may
- * hold (held, or not known) is resumed as a copy under a new id (`forkResumeArgs`), since resuming a
- * held session collides; the holder keeps its session. Null when the harness cannot copy a session that
- * may be held: the caller launches as before. `notice` says what happened, for a person.
+ * (`chain.end`), in its own process. A session no process holds is resumed. One a process outside
+ * every agent holds, or may hold (not known), is resumed as a copy under a new id, since resuming a
+ * held session collides; the holder keeps its session. Null when another agent's process holds it (the
+ * conversation is not followed there), or when the harness cannot copy: the caller launches as before.
+ * `notice` says what happened, for a person.
  */
 function movedConversationLaunch(
   harness: HarnessProvider,
@@ -566,17 +605,40 @@ function movedConversationLaunch(
       notice: `Architect '${name}': its conversation had moved on from session ${storedSessionId.slice(0, 8)}… to session ${end}…; resuming it there.`,
     };
   }
-  if (!session.forkResumeArgs) return null;
-  const sessionId = crypto.randomUUID();
-  const reporter = lifecycleReporterLaunch(harness, identity);
-  const holder = chain.holder === 'held'
+  if (chain.holder === 'agent') return null;
+  const copy = sessionCopyLaunch(harness, session, baseArgs, identity, chain.end);
+  if (!copy) return null;
+  const holder = chain.holder === 'outside'
     ? `another process still holds that session (such as Claude Code's background daemon). That process stays alive on session ${end}…, idle; Codev does not stop it or touch it.`
     : `Codev cannot tell whether another process still holds that session (such as Claude Code's background daemon). If one does, it stays alive on session ${end}…, idle; Codev does not stop it or touch it.`;
   return {
-    args: [...baseArgs, ...session.forkResumeArgs(chain.end, sessionId), ...reporter.args],
-    env: reporter.env,
-    sessionId,
-    notice: `Architect '${name}': its conversation had moved on to session ${end}…. It continues in this architect's own terminal as a new session ${sessionId.slice(0, 8)}…, with its history; ${holder}`,
+    ...copy,
+    notice: `Architect '${name}': its conversation had moved on to session ${end}…. It continues in this architect's own terminal as a new session ${copy.sessionId.slice(0, 8)}…, with its history; ${holder}`,
+  };
+}
+
+/**
+ * Issue #2274: the launch for an architect whose own session a process outside every agent Tower
+ * launched holds (Claude Code's background daemon took the conversation on): the conversation, resumed
+ * as a copy under a new id, so it collides with nothing and keeps its history. This narrows #1224's
+ * rule (a foreign holder means a fresh conversation), which came from two architects on one session
+ * and the crash loops that followed: a copy collides with nothing either. Another agent's holder still
+ * gets a fresh conversation. Null when the harness cannot copy.
+ */
+function heldConversationLaunch(
+  harness: HarnessProvider,
+  session: NonNullable<HarnessProvider['session']>,
+  baseArgs: string[],
+  workspacePath: string,
+  name: string,
+  sessionId: string,
+): { args: string[]; env: Record<string, string>; sessionId: string; notice: string } | null {
+  const copy = sessionCopyLaunch(harness, session, baseArgs, architectIdentity(workspacePath, name), sessionId);
+  if (!copy) return null;
+  const held = sessionId.slice(0, 8);
+  return {
+    ...copy,
+    notice: `Architect '${name}': its session ${held}… is held by another process (such as Claude Code's background daemon). It continues in this architect's own terminal as a new session ${copy.sessionId.slice(0, 8)}…, with its history; that process stays alive on session ${held}…, idle; Codev does not stop it or touch it.`,
   };
 }
 
@@ -605,6 +667,12 @@ export function resolveArchitectLaunch(opts: {
    * is another session of this workspace, that is what is resumed (see `movedConversationLaunch`).
    */
   chain?: ArchitectChain;
+  /**
+   * Issue #2274: where the stored session's live holder stands (`reconcileArchitectSessionHolder`'s
+   * `foreignPlace`). 'outside' resumes it as a copy (`heldConversationLaunch`); otherwise a holder
+   * means a fresh conversation, as before.
+   */
+  holderPlace?: Exclude<SessionHolder, 'free'>;
 }): {
   args: string[];
   env: Record<string, string>;
@@ -659,6 +727,22 @@ export function resolveArchitectLaunch(opts: {
     }
   }
   if (canResume && hasLiveHolder(storedSessionId!)) {
+    const held = opts.holderPlace === 'outside'
+      ? heldConversationLaunch(harness, harness.session, baseArgs, workspacePath, opts.name, storedSessionId!)
+      : null;
+    if (held) {
+      opts.log?.('INFO', `${held.notice} (${workspacePath})`);
+      const fallbackSessionId = crypto.randomUUID();
+      const fresh = buildArchitectArgs([...baseArgs, ...harness.session.newSessionArgs(fallbackSessionId)], workspacePath, harness, opts.name);
+      return {
+        args: held.args,
+        env: held.env,
+        sessionId: held.sessionId,
+        resumed: true,
+        fallback: { args: fresh.args, env: fresh.env, sessionId: fallbackSessionId },
+        notice: held.notice,
+      };
+    }
     opts.log?.('WARN', `Architect '${opts.name}' stored session ${storedSessionId!.slice(0, 8)}… is held by a live process; minting a fresh session to avoid a collision crash loop in ${workspacePath}`);
   } else if (canResume) {
     const fallbackSessionId = crypto.randomUUID();
@@ -888,7 +972,10 @@ export function buildArchitectFreshLaunch(opts: {
  * the harness is running. A failed read is logged and keeps the current args.
  *
  * No #1224 live-holder check, deliberately, as in `resolveArchitectRestart`: the
- * holder of this conversation was the child that just exited.
+ * holder of this conversation was the child that just exited. Issue #2274: except one, read with this
+ * architect's own terminal left out: a session a process outside every agent holds (Claude Code's
+ * background daemon) is resumed as a copy (`heldConversationLaunch`) and the row takes the copy. Any
+ * other reading resumes it as before.
  *
  * Spec 2104 S1 (#2102): the relaunch is held back while the architect's harness reports
  * signed out (the sign-in gate's last reading), and runs once it signs in. A harness that cannot
@@ -910,13 +997,23 @@ export function buildArchitectCrashRelaunch(opts: {
   log: (level: 'INFO' | 'ERROR' | 'WARN', message: string) => void;
   /** Spec 2178 (R5): the architect's launch from its record. */
   launch?: ArchitectLaunchSpec;
-  /** Issue #2275 test seams: the chain's end, and whether a process holds it. */
+  /** Issue #2275 test seams: the chain's end, and where a process holding a session stands. */
   chainEnd?: (sessionId: string) => string;
   holderOf?: (sessionId: string) => SessionHolder;
 }): CrashRelaunch {
   const { workspacePath, architectName, baseArgs, baseEnv, homeDir, log, launch } = opts;
   const chainEnd = opts.chainEnd ?? (sessionId => architectConversationEnd(workspacePath, architectName, sessionId, { homeDir, log }));
-  const holderOf = opts.holderOf ?? (sessionId => sessionHolderNow(sessionId));
+  const holderOf = opts.holderOf ?? (sessionId => sessionHolderNow(sessionId, { workspacePath, architectName }));
+  /** The launch taken in place of the plain resume: the row takes its session, and it is logged. */
+  const relaunchAs = (taken: { args: string[]; env: Record<string, string>; sessionId: string; notice: string }) => {
+    try {
+      setArchitectSessionId(workspacePath, architectName, taken.sessionId);
+    } catch (err) {
+      log('WARN', `Failed to record session ${taken.sessionId.slice(0, 8)}… on architect '${architectName}': ${err instanceof Error ? err.message : err}`);
+    }
+    log('INFO', `${taken.notice} (after a failing exit in ${workspacePath})`);
+    return { args: taken.args, env: { ...baseEnv, ...taken.env } };
+  };
   return {
     next: () => {
       let harness: HarnessProvider;
@@ -940,15 +1037,12 @@ export function buildArchitectCrashRelaunch(opts: {
       const end = chainEnd(sessionId);
       if (end !== sessionId && sessionIsOwned(harness, end, workspacePath, homeDir)) {
         const moved = movedConversationLaunch(harness, harness.session, baseArgs, workspacePath, architectName, sessionId, { end, holder: holderOf(end) });
-        if (moved) {
-          try {
-            setArchitectSessionId(workspacePath, architectName, moved.sessionId);
-          } catch (err) {
-            log('WARN', `Failed to record session ${moved.sessionId.slice(0, 8)}… on architect '${architectName}': ${err instanceof Error ? err.message : err}`);
-          }
-          log('INFO', `${moved.notice} (after a failing exit in ${workspacePath})`);
-          return { args: moved.args, env: { ...baseEnv, ...moved.env } };
-        }
+        if (moved) return relaunchAs(moved);
+      }
+      // Issue #2274: a session a process outside every agent holds would collide: a copy does not.
+      if (holderOf(sessionId) === 'outside') {
+        const held = heldConversationLaunch(harness, harness.session, baseArgs, workspacePath, architectName, sessionId);
+        if (held) return relaunchAs(held);
       }
       log('INFO', `Resuming architect '${architectName}' session ${sessionId.slice(0, 8)}… after a failing exit in ${workspacePath}`);
       const resume = architectResumeLaunch(harness, harness.session, baseArgs, sessionId, architectIdentity(workspacePath, architectName));
