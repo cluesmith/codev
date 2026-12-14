@@ -88,6 +88,11 @@ function realpathOrSelf(p: string): string {
   }
 }
 
+/** The names of the project folders resume looks in for a harness run in `absolutePath`: as given, and with links resolved. */
+export function claudeProjectDirNames(absolutePath: string): string[] {
+  return [...new Set([encodeClaudeProjectDir(absolutePath), encodeClaudeProjectDir(realpathOrSelf(absolutePath))])];
+}
+
 /**
  * Return the session UUID of the most-recently-modified jsonl in the Claude
  * project dir for the given cwd, or null if none exists.
@@ -194,11 +199,7 @@ export function findSessionFile(
   const projects = opts?.claudeDir !== undefined
     ? join(opts.claudeDir, 'projects')
     : join(opts?.homeDir ?? homedir(), '.claude', 'projects');
-  const candidateDirs = new Set([
-    encodeClaudeProjectDir(absolutePath),
-    encodeClaudeProjectDir(realpathOrSelf(absolutePath)),
-  ]);
-  for (const dir of candidateDirs) {
+  for (const dir of claudeProjectDirNames(absolutePath)) {
     const file = join(projects, dir, `${sessionId}${JSONL_EXT}`);
     if (existsSync(file)) return file;
   }

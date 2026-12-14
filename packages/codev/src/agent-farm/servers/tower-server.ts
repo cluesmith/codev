@@ -85,7 +85,8 @@ import { coalesceAgentStateChanges } from './agent-state/broadcast.js';
 import { registeredAgents, startAgentLiveness, stopAgentLiveness } from './agent-state/liveness.js';
 import { normalizeWorkspacePath } from '../utils/workspace-path.js';
 import { getGlobalDb } from '../db/index.js';
-import { workspaceCopyOf } from '../state.js';
+import { getArchitects, workspaceCopyOf } from '../state.js';
+import { pruneAgentSettings, setLifecycleReporterTowerPort } from '../utils/lifecycle-reporter.js';
 import {
   claimGlobalDbOwnership,
   defaultLockFile,
@@ -138,6 +139,8 @@ const args = program.args;
 const portArg = opts.port || args[0] || String(DEFAULT_TOWER_PORT);
 const port = parseInt(portArg, 10);
 const logFilePath = opts.logFile;
+// Issue #2274: each agent's own reporter settings file names this Tower's port.
+setLifecycleReporterTowerPort(port);
 
 // #983: stamped once at process boot so `GET /api/version` reports when *this*
 // running Tower started — distinguishing it from a freshly-installed binary.
@@ -916,6 +919,26 @@ async function bootSequence(): Promise<void> {
   // model causes the first client to be replaced, corrupting the session
   // and deleting the architect terminal's socket file (Bugfix #274).
   await reconcileTerminalSessions();
+
+  // Issue #2274: drop the reporter settings files of agents that are positively gone. Conservative:
+  // a folder that cannot be checked, or rows that cannot be read, keep the file.
+  try {
+    const deleted = pruneAgentSettings({
+      architectNames: workspacePath => getArchitects(workspacePath).map(row => row.name),
+      folderExists: folder => {
+        try {
+          fs.statSync(folder);
+          return true;
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+          throw err;
+        }
+      },
+    });
+    if (deleted > 0) log('INFO', `Removed ${deleted} reporter settings file(s) of agents no longer here`);
+  } catch (err) {
+    log('WARN', `Reporter settings files not pruned: ${(err as Error).message}`);
+  }
 
   // Issue #1809: drop global.db rows that recorded a builder worktree as a
   // workspace. Runs AFTER reconcile (liveness is known) and BEFORE the #341

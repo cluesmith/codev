@@ -32,9 +32,9 @@
  * @see codev/specs/1595-agent-attention-states-working.md
  */
 
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { AGENT_FARM_DIR } from '@cluesmith/codev-core/constants';
 import { DEFAULT_TOWER_PORT } from '@cluesmith/codev-sdk/constants';
 import { logger } from './logger.js';
@@ -139,20 +139,21 @@ function needsInputDetail(input) {
 }
 
 // Where Claude Code writes the session's record (Spec 2136), passed to Tower as
-// given: Tower checks it before reading. Undefined when absent or too long.
+// given on every event: Tower checks it before reading, and checks the session is
+// the named agent's (Issue #2274). Undefined when absent or too long.
 function recordPath(input) {
   const value = input.transcript_path;
   if (typeof value !== 'string' || !value || value.length > MAX_RECORD_LENGTH) return undefined;
   return value;
 }
 
-// Claude hook payload -> neutral { event, needsInput?, backgroundWork?, record? }, or null.
+// Claude hook payload -> neutral { event, needsInput?, backgroundWork? }, or null.
 function translate(input) {
   switch (input.hook_event_name) {
     case 'SessionStart':
-      return { event: 'session-started', record: recordPath(input) };
+      return { event: 'session-started' };
     case 'UserPromptSubmit':
-      return { event: 'turn-started', record: recordPath(input) };
+      return { event: 'turn-started' };
     case 'PostToolUse':
       return { event: 'tool-activity' };
     case 'PreToolUse':
@@ -266,7 +267,8 @@ function main(raw) {
   const event = { agent: agent, sessionId: sessionId, event: translated.event, at: at };
   if (translated.needsInput) event.needsInput = translated.needsInput;
   if (translated.backgroundWork !== undefined) event.backgroundWork = translated.backgroundWork;
-  if (translated.record !== undefined) event.record = translated.record;
+  const record = recordPath(input);
+  if (record !== undefined) event.record = record;
 
   const port = towerPort();
   if (port === null) return done();
@@ -314,8 +316,12 @@ export function buildLifecycleHookCommand(scriptPath: string): string {
   return `[ -f ${script} ] && node ${script} >/dev/null 2>&1; exit 0`;
 }
 
-/** The settings document wiring the reporter onto every Claude hook it translates. */
-export function buildLifecycleReporterSettings(scriptPath: string): string {
+/**
+ * The settings document wiring the reporter onto every Claude hook it translates. With `env`
+ * (Issue #2274), Claude Code sets those variables for the session it starts, hooks included,
+ * over what the process inherited.
+ */
+export function buildLifecycleReporterSettings(scriptPath: string, env?: Record<string, string>): string {
   const hook = {
     type: 'command',
     command: buildLifecycleHookCommand(scriptPath),
@@ -323,6 +329,7 @@ export function buildLifecycleReporterSettings(scriptPath: string): string {
     timeout: LIFECYCLE_HOOK_TIMEOUT_SECONDS,
   };
   const settings = {
+    ...(env === undefined ? {} : { env }),
     hooks: {
       SessionStart: [{ hooks: [hook] }],
       UserPromptSubmit: [{ hooks: [hook] }],
@@ -359,19 +366,137 @@ function writeFileIfChanged(path: string, content: string): void {
 }
 
 /**
+ * Issue #2274: the agent a launch is for, as its reporter names it. Identity reaches the reporter
+ * through the launch environment, but Claude Code's background daemon hosts a conversation moved
+ * to it in a process with the daemon's environment, and that conversation then reports under the
+ * environment of whoever started the daemon. The `--settings` argument does travel to that
+ * process, so a launch for a known agent gets a settings file of its own carrying the identity
+ * (and Tower's port) in Claude Code's `env` key. The launch environment carries the same values,
+ * so a Claude Code that ignored the file's `env` would report exactly as before.
+ */
+export type ReporterIdentity = (
+  | { kind: 'architect'; workspacePath: string; name: string }
+  | { kind: 'builder'; worktreePath: string }
+  | { kind: 'machine-manager' }
+) & {
+  /** The Tower the agent reports to, when the launching process knows it better than Tower's own. */
+  towerPort?: number;
+};
+
+/** Where per-agent settings files live: under the hooks folder of the agent-farm folder in use. */
+export function lifecycleReporterAgentsDir(dir: string = lifecycleReporterDir()): string {
+  return join(dir, 'agents');
+}
+
+let reporterTowerPort: number | undefined;
+
+/** Tower's own port, written into each per-agent file it installs (Tower calls this as it starts). */
+export function setLifecycleReporterTowerPort(port: number | undefined): void {
+  reporterTowerPort = port;
+}
+
+/**
+ * The environment naming `identity` to its reporter: the variables its launch sets, and every other
+ * identity variable set empty, which the reporter reads as unset. The process a daemon hosts
+ * inherits whatever named the agent that started the daemon; a variable the file did not name would
+ * outrank the file's (a builder's worktree is read first).
+ */
+export function reporterIdentityEnv(identity: ReporterIdentity, towerPort: number | undefined = identity.towerPort ?? reporterTowerPort): Record<string, string> {
+  const env: Record<string, string> = {
+    CODEV_BUILDER_WORKTREE: identity.kind === 'builder' ? identity.worktreePath : '',
+    CODEV_ARCHITECT_WORKSPACE: identity.kind === 'architect' ? identity.workspacePath : '',
+    CODEV_ARCHITECT_NAME: identity.kind === 'architect' ? identity.name : '',
+    [MACHINE_MANAGER_ENV]: identity.kind === 'machine-manager' ? MACHINE_MANAGER_ENV_VALUE : '',
+  };
+  if (towerPort !== undefined) env.CODEV_TOWER_PORT = String(towerPort);
+  return env;
+}
+
+/** A per-agent file's name: a hash of the environment it carries, so one agent keeps one file. */
+export function agentSettingsName(env: Record<string, string>): string {
+  const canonical = JSON.stringify(Object.keys(env).sort().map(key => [key, env[key]]));
+  return `${createHash('sha256').update(canonical).digest('hex').slice(0, 16)}.json`;
+}
+
+/** Where agent `identity`'s own settings file is (or would be) installed. */
+export function agentSettingsPath(identity: ReporterIdentity, dir: string = lifecycleReporterDir()): string {
+  return join(lifecycleReporterAgentsDir(dir), agentSettingsName(reporterIdentityEnv(identity)));
+}
+
+/**
  * Install the reporter script and its settings file, and return the absolute
- * settings path to hand to the harness. Directory mode 0700, files 0600,
+ * settings path to hand to the harness: the shared file, or for a known agent
+ * its own file (Issue #2274), which holds the same hooks plus the agent's
+ * identity in `env` and no secret. Directory mode 0700, files 0600,
  * set explicitly rather than left to the umask. Throws on a filesystem error;
  * callers use `resolveLifecycleReporterInjection`, which fails open.
  */
-export function ensureLifecycleReporterInstalled(dir: string = lifecycleReporterDir()): string {
+export function ensureLifecycleReporterInstalled(dir: string = lifecycleReporterDir(), identity?: ReporterIdentity): string {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
   const scriptPath = join(dir, LIFECYCLE_REPORTER_SCRIPT_NAME);
   const settingsPath = join(dir, LIFECYCLE_REPORTER_SETTINGS_NAME);
   writeFileIfChanged(scriptPath, LIFECYCLE_REPORTER_SCRIPT);
   writeFileIfChanged(settingsPath, buildLifecycleReporterSettings(scriptPath));
-  return settingsPath;
+  if (identity === undefined) return settingsPath;
+  const agents = lifecycleReporterAgentsDir(dir);
+  mkdirSync(agents, { recursive: true, mode: 0o700 });
+  chmodSync(agents, 0o700);
+  const agentPath = agentSettingsPath(identity, dir);
+  writeFileIfChanged(agentPath, buildLifecycleReporterSettings(scriptPath, reporterIdentityEnv(identity)));
+  return agentPath;
+}
+
+/** What the prune reads to tell that a per-agent file's agent is gone. */
+export interface AgentGoneChecks {
+  /** The architect rows of a workspace by name, or a throw when they cannot be read. */
+  architectNames(workspacePath: string): string[];
+  /** Whether a folder exists; a throw when that cannot be told. */
+  folderExists(path: string): boolean;
+}
+
+/**
+ * Issue #2274: delete each per-agent settings file whose agent is positively gone: a builder whose
+ * worktree folder no longer exists; an architect whose workspace folder no longer exists, or whose
+ * workspace's rows were read and name no such architect. Anything else is kept: a file that does
+ * not parse, a Machine Manager's, and any whose check could not be made, since a live process whose
+ * file vanished could lose its hooks. Returns how many were deleted.
+ */
+export function pruneAgentSettings(checks: AgentGoneChecks, dir: string = lifecycleReporterDir()): number {
+  const agents = lifecycleReporterAgentsDir(dir);
+  let names: string[];
+  try {
+    names = readdirSync(agents);
+  } catch {
+    return 0;
+  }
+  let deleted = 0;
+  for (const name of names) {
+    if (!/^[0-9a-f]{16}\.json$/.test(name)) continue;
+    const path = join(agents, name);
+    let gone = false;
+    try {
+      const env = (JSON.parse(readFileSync(path, 'utf8')) as { env?: Record<string, unknown> }).env ?? {};
+      const worktree = env.CODEV_BUILDER_WORKTREE;
+      const workspace = env.CODEV_ARCHITECT_WORKSPACE;
+      const architect = env.CODEV_ARCHITECT_NAME;
+      if (typeof worktree === 'string' && worktree !== '') {
+        gone = !checks.folderExists(worktree);
+      } else if (typeof workspace === 'string' && workspace !== '' && typeof architect === 'string' && architect !== '') {
+        gone = !checks.folderExists(workspace) || !checks.architectNames(workspace).includes(architect);
+      }
+    } catch {
+      gone = false;
+    }
+    if (!gone) continue;
+    try {
+      unlinkSync(path);
+      deleted += 1;
+    } catch {
+      // Kept: a later start tries again.
+    }
+  }
+  return deleted;
 }
 
 export type LifecycleReporterInjection = ReturnType<NonNullable<HarnessProvider['buildLifecycleReporterInjection']>>;
@@ -391,11 +516,12 @@ export type LifecycleReporterInjection = ReturnType<NonNullable<HarnessProvider[
 export function resolveLifecycleReporterInjection(
   harness: HarnessProvider,
   dir?: string,
+  identity?: ReporterIdentity,
 ): LifecycleReporterInjection | null {
   if (!harness.buildLifecycleReporterInjection) return null;
   let settingsPath: string;
   try {
-    settingsPath = ensureLifecycleReporterInstalled(dir);
+    settingsPath = ensureLifecycleReporterInstalled(dir, identity);
   } catch (err) {
     logger.warn(`Lifecycle reporter not installed; launching without it: ${err instanceof Error ? err.message : String(err)}`);
     return null;

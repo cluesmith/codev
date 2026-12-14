@@ -125,8 +125,9 @@ export interface AgentLifecycleEvent {
   backgroundWork?: boolean;
   /**
    * Spec 2136 (R3.1): where the harness writes the session's record (Claude Code's
-   * `transcript_path`), on `session-started` and `turn-started` only. An absolute path of at most
-   * 4096 characters; Tower uses it only after checking it lies inside the harness's own directory.
+   * `transcript_path`), on any event (Issue #2274: Tower refuses a report whose session it shows is
+   * not the named agent's). An absolute path of at most 4096 characters; Tower uses it only after
+   * checking it lies inside the harness's own directory.
    */
   record?: string;
 }

@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs';
 import type http from 'node:http';
 import type { PtySession } from '../../../terminal/pty-session.js';
-import { getArchitectByName, getMachineManagerRecord } from '../../state.js';
+import { getArchitectByName, getMachineManagerRecord, setArchitectSessionId } from '../../state.js';
 import { normalizeWorkspacePath } from '../../utils/workspace-path.js';
 import { InterruptWatch } from '../agent-state/interrupt-watch.js';
 import { MACHINE_SCOPE_KEY, machineManagerAgentState } from '../agent-state/machine-scope.js';
@@ -25,11 +25,12 @@ import { getTerminalManager, getWorkspaceTerminals, logTerminal } from '../tower
 import { ConversationAgentDirectory, type ConversationAgentInfo } from './agents.js';
 import { conversationCounters } from './counters.js';
 import { handleConversationEntries } from './entries-route.js';
-import { claudeHome } from './record-location.js';
+import { claudeHome, discoverRecord } from './record-location.js';
 import { RecordReaderRegistry } from './record-reader.js';
 import { conversationViewSetting } from './setting.js';
 import { LiveCards, liveExtractionOn } from './live/tracker.js';
 import { MachineManagerAgentLookup } from './machine-agent.js';
+import { SessionFollow } from './session-follow.js';
 import { ConversationStreams, type ConversationDeps, type ConversationLog } from './stream.js';
 
 /**
@@ -49,6 +50,7 @@ let deps: ConversationDeps | null = null;
 let streams: ConversationStreams | null = null;
 let live: LiveCards | null = null;
 let interrupts: InterruptWatch | null = null;
+let sessionFollow: SessionFollow | null = null;
 
 let machineLookup: MachineManagerAgentLookup<PtySession> | null = null;
 let machineDeps: ConversationDeps | null = null;
@@ -116,7 +118,28 @@ function liveCards(
 export function startConversationLive(log: ConversationLog): LiveCards {
   live ??= liveCards(agentStateStore, conversationAgents(), log);
   startMachineConversationLive(log);
+  startSessionFollow(log);
   return live;
+}
+
+/**
+ * Issue #2274: each applied report naming another session is written where a restart reads the agent's
+ * session (the architect's row, the builder's pinned file), whether or not the view's setting is on:
+ * a crash relaunch resumes from there too.
+ */
+function startSessionFollow(log: ConversationLog): void {
+  if (sessionFollow !== null) return;
+  sessionFollow = new SessionFollow({
+    store: agentStateStore,
+    agents: conversationAgents(),
+    architectSessionId: (workspacePath, name) => getArchitectByName(workspacePath, name)?.sessionId ?? null,
+    setArchitectSessionId,
+    readFile: path => readFileSync(path, 'utf8'),
+    resumable: (agent, sessionId) => 'path' in discoverRecord(agent.cwd, sessionId, claudeHome(process.env)),
+    skipResume: () => process.env['CODEV_SKIP_RESUME'] === '1',
+    log,
+  });
+  sessionFollow.start();
 }
 
 function startMachineConversationLive(log: ConversationLog): LiveCards {
@@ -296,6 +319,7 @@ export function stopConversationView(): void {
   machineLive?.stop();
   interrupts?.stop();
   machineInterrupts?.stop();
+  sessionFollow?.stop();
   deps?.registry.stopAll();
   streams = null;
   machineStreams = null;
@@ -303,6 +327,7 @@ export function stopConversationView(): void {
   machineLive = null;
   interrupts = null;
   machineInterrupts = null;
+  sessionFollow = null;
   deps = null;
   machineDeps = null;
   // What it remembered of the Machine Manager's harness and launch session goes with it.

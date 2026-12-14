@@ -20,7 +20,7 @@ import { notSignedInWords } from '../../lib/harness-checks.js';
 import { RetiredHarnessError, type HarnessProvider } from '../utils/harness.js';
 import { LaunchHarnessGoneError } from '../utils/launch-profiles.js';
 import type { ArchitectLaunchSpec } from './architect-launch.js';
-import { resolveLifecycleReporterInjection } from '../utils/lifecycle-reporter.js';
+import { resolveLifecycleReporterInjection, type ReporterIdentity } from '../utils/lifecycle-reporter.js';
 import { getArchitectByName, setArchitectSessionId } from '../state.js';
 import type { CrashLoopFallback, CrashRelaunch, FreshLaunch, ReconnectRestartOptions } from '../../terminal/session-manager.js';
 import { cmdlineHoldsSession } from './architect-session-holder.js';
@@ -207,6 +207,8 @@ export function buildArchitectArgs(
   baseArgs: string[],
   workspacePath: string,
   provider?: HarnessProvider,
+  /** Issue #2274: the architect's name, for its own reporter settings file; without it, the shared one. */
+  architectName?: string,
 ): { args: string[]; env: Record<string, string> } {
   const codevDir = path.join(workspacePath, 'codev');
   const bundledRolesDir = path.resolve(import.meta.dirname, '../../../skeleton/roles');
@@ -229,7 +231,7 @@ export function buildArchitectArgs(
   // Spec 1595: the lifecycle reporter rides on every launch built here, with or
   // without a role. The resume primary in resolveArchitectLaunch bypasses this
   // funnel and applies it itself.
-  const reporter = lifecycleReporterLaunch(harness);
+  const reporter = lifecycleReporterLaunch(harness, architectIdentity(workspacePath, architectName));
 
   const role = loadRolePrompt(config, 'architect');
   if (!role) return { args: [...baseArgs, ...reporter.args], env: reporter.env };
@@ -245,9 +247,14 @@ export function buildArchitectArgs(
   };
 }
 
+/** Issue #2274: the reporter identity of architect `name` of `workspacePath`, when its name is known. */
+function architectIdentity(workspacePath: string, name: string | undefined): ReporterIdentity | undefined {
+  return name === undefined ? undefined : { kind: 'architect', workspacePath, name };
+}
+
 /** Spec 1595: the reporter's argv and env for an architect launch, empty when the harness has none. */
-function lifecycleReporterLaunch(harness: HarnessProvider): { args: string[]; env: Record<string, string> } {
-  const injection = resolveLifecycleReporterInjection(harness);
+function lifecycleReporterLaunch(harness: HarnessProvider, identity?: ReporterIdentity): { args: string[]; env: Record<string, string> } {
+  const injection = resolveLifecycleReporterInjection(harness, undefined, identity);
   if (!injection) return { args: [], env: {} };
   return { args: injection.args, env: injection.env };
 }
@@ -472,7 +479,7 @@ export function resolveArchitectLaunch(opts: {
 
   // 1. No resumable-session support → plain fresh, nothing to persist.
   if (!harness.session) {
-    return { ...buildArchitectArgs(baseArgs, workspacePath, harness), sessionId: null, resumed: false };
+    return { ...buildArchitectArgs(baseArgs, workspacePath, harness, opts.name), sessionId: null, resumed: false };
   }
 
   // Issue #1149: emergency escape hatch. When the stored id passes the
@@ -499,9 +506,10 @@ export function resolveArchitectLaunch(opts: {
       [...baseArgs, ...harness.session.newSessionArgs(fallbackSessionId)],
       workspacePath,
       harness,
+      opts.name,
     );
     return {
-      ...architectResumeLaunch(harness, harness.session, baseArgs, storedSessionId),
+      ...architectResumeLaunch(harness, harness.session, baseArgs, storedSessionId, architectIdentity(workspacePath, opts.name)),
       sessionId: storedSessionId,
       resumed: true,
       fallback: { args: fresh.args, env: fresh.env, sessionId: fallbackSessionId },
@@ -510,7 +518,7 @@ export function resolveArchitectLaunch(opts: {
 
   // 3. Fresh: mint an id, pin the session to it, persist it via the returned id.
   const sessionId = crypto.randomUUID();
-  const built = buildArchitectArgs([...baseArgs, ...harness.session.newSessionArgs(sessionId)], workspacePath, harness);
+  const built = buildArchitectArgs([...baseArgs, ...harness.session.newSessionArgs(sessionId)], workspacePath, harness, opts.name);
   return { ...built, sessionId, resumed: false };
 }
 
@@ -525,8 +533,9 @@ function architectResumeLaunch(
   session: NonNullable<HarnessProvider['session']>,
   baseArgs: string[],
   sessionId: string,
+  identity?: ReporterIdentity,
 ): { args: string[]; env: Record<string, string> } {
-  const reporter = lifecycleReporterLaunch(harness);
+  const reporter = lifecycleReporterLaunch(harness, identity);
   return { args: [...baseArgs, ...session.resumeArgs(sessionId), ...reporter.args], env: reporter.env };
 }
 
@@ -677,7 +686,7 @@ export function buildArchitectFreshLaunch(opts: {
       // No resumable-session concept for this harness: there is no recovery to
       // disable, so a plain rebuild of the launch args is already "fresh".
       if (!harness.session) {
-        const built = buildArchitectArgs(baseArgs, workspacePath, harness);
+        const built = buildArchitectArgs(baseArgs, workspacePath, harness, architectName);
         return { args: built.args, env: { ...baseEnv, ...built.env } };
       }
       const sessionId = crypto.randomUUID();
@@ -685,6 +694,7 @@ export function buildArchitectFreshLaunch(opts: {
         [...baseArgs, ...harness.session.newSessionArgs(sessionId)],
         workspacePath,
         harness,
+        architectName,
       );
       try {
         setArchitectSessionId(workspacePath, architectName, sessionId);
@@ -757,7 +767,7 @@ export function buildArchitectCrashRelaunch(opts: {
       if (!harness.session || !sessionId) return null;
       if (!sessionIsOwned(harness, sessionId, workspacePath, homeDir)) return null;
       log('INFO', `Resuming architect '${architectName}' session ${sessionId.slice(0, 8)}… after a failing exit in ${workspacePath}`);
-      const resume = architectResumeLaunch(harness, harness.session, baseArgs, sessionId);
+      const resume = architectResumeLaunch(harness, harness.session, baseArgs, sessionId, architectIdentity(workspacePath, architectName));
       return { args: resume.args, env: { ...baseEnv, ...resume.env } };
     },
     holdBack: () => {

@@ -47,8 +47,6 @@ const EVENT_NAMES: ReadonlySet<string> = new Set<AgentLifecycleEventName>([
 /** The kinds an agent may report. `dialog` is not one: Tower reads it off the screen (Issue #2146). */
 const NEEDS_INPUT_KINDS: ReadonlySet<string> = new Set<NeedsInputDetail['kind']>(['permission', 'question', 'other']);
 const EVENT_KEYS: ReadonlySet<string> = new Set(['agent', 'sessionId', 'event', 'at', 'needsInput', 'backgroundWork', 'record']);
-/** The events that may carry the session's record (Spec 2136, R3.1). */
-const RECORD_EVENTS: ReadonlySet<string> = new Set<AgentLifecycleEventName>(['session-started', 'turn-started']);
 const BUILDER_KEYS: ReadonlySet<string> = new Set(['kind', 'worktreePath']);
 const ARCHITECT_KEYS: ReadonlySet<string> = new Set(['kind', 'workspacePath', 'name']);
 const MACHINE_MANAGER_KEYS: ReadonlySet<string> = new Set(['kind']);
@@ -63,6 +61,68 @@ export interface AgentLifecycleDeps {
   resolve: (identity: WorkspaceLaunchIdentity) => ResolvedAgent | null;
   /** Spec 2245: the machine-scope holder, which takes `machine-manager` reports. */
   machine: { apply(event: AgentLifecycleEvent): MachineApplyOutcome };
+  /** Issue #2274: where a report that did not take effect is logged. */
+  log?: (level: 'WARN', message: string) => void;
+  /** The live terminal of a resolved agent, for that line; null when it has none. */
+  terminalOf?: (agent: ResolvedAgent) => string | null;
+  /**
+   * Issue #2274: whether the report's session is positively not the named agent's
+   * (`foreign-session.ts`). Such a report is refused and changes nothing.
+   */
+  foreign?: (identity: WorkspaceLaunchIdentity, event: AgentLifecycleEvent) => boolean;
+  now?: () => number;
+}
+
+/** Issue #2274: the shortest time between two lines for the same agent and reason. */
+export const UNAPPLIED_LOG_EVERY_MS = 60_000;
+
+const unappliedLogged = new Map<string, number>();
+
+/** Tests: forget which reports were logged. */
+export function resetUnappliedLog(): void {
+  unappliedLogged.clear();
+}
+
+/** The agent a body names, for the log: its kind and name or path, nothing the agent wrote. */
+function namedAgent(identity: AgentLaunchIdentity | null): string {
+  if (identity === null) return 'an agent it does not name';
+  switch (identity.kind) {
+    case 'architect':
+      return `architect '${identity.name}' of ${identity.workspacePath}`;
+    case 'builder':
+      return `builder at ${identity.worktreePath}`;
+    default:
+      return 'the Machine Manager';
+  }
+}
+
+/** The most agent-and-reason pairs remembered; past it they are forgotten together. */
+const UNAPPLIED_LOG_KEYS = 1_000;
+
+/**
+ * Issue #2274: a report Tower refused, or took without applying because it names another session
+ * than the stored one (`STALE_SESSION`), is logged with its reason and the agent it names (and that
+ * agent's terminal when Tower knows it), never anything it reported. At most once a minute for the
+ * same agent and reason, so a refusal repeated on every hook stays one line.
+ */
+function logUnapplied(deps: AgentLifecycleDeps, code: string, identity: AgentLaunchIdentity | null, agent: ResolvedAgent | null): void {
+  if (deps.log === undefined) return;
+  const named = namedAgent(identity);
+  const key = `${code}\0${named}`;
+  const now = (deps.now ?? Date.now)();
+  const last = unappliedLogged.get(key);
+  if (last !== undefined && now - last < UNAPPLIED_LOG_EVERY_MS) return;
+  if (unappliedLogged.size >= UNAPPLIED_LOG_KEYS) unappliedLogged.clear();
+  unappliedLogged.set(key, now);
+  let terminal: string | null = null;
+  if (agent !== null) {
+    try {
+      terminal = deps.terminalOf?.(agent) ?? null;
+    } catch {
+      terminal = null;
+    }
+  }
+  deps.log('WARN', `Lifecycle report not applied (${code}) for ${named}${terminal === null ? '' : ` (terminal ${terminal})`}`);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -122,7 +182,7 @@ function parseDetail(value: unknown): NeedsInputDetail | null {
  * Validate a parsed body against the `AgentLifecycleEvent` contract, or `null`.
  * Strict: unknown keys anywhere are rejected, `needsInput` is accepted only on a
  * `needs-input` event, `backgroundWork` only on `turn-ended`, and `record` (an absolute
- * path, Spec 2136) only on `session-started` and `turn-started`.
+ * path, Spec 2136) on any event: Issue #2274 checks every report's session against it.
  */
 export function parseLifecycleEvent(value: unknown): AgentLifecycleEvent | null {
   if (!isRecord(value) || !hasOnlyKeys(value, EVENT_KEYS)) return null;
@@ -149,7 +209,7 @@ export function parseLifecycleEvent(value: unknown): AgentLifecycleEvent | null 
     event.backgroundWork = value.backgroundWork;
   }
   if (value.record !== undefined) {
-    if (!RECORD_EVENTS.has(event.event) || !isAbsolutePath(value.record)) return null;
+    if (!isAbsolutePath(value.record)) return null;
     event.record = value.record;
   }
   return event;
@@ -171,8 +231,10 @@ export async function handleAgentLifecycle(
     raw = await readBody(req, MAX_LIFECYCLE_BODY_BYTES);
   } catch (err) {
     if (err instanceof BodyTooLargeError) {
+      logUnapplied(deps, 'BODY_TOO_LARGE', null, null);
       refuseOversizedBody(req, res, { error: 'BODY_TOO_LARGE' });
     } else {
+      logUnapplied(deps, 'UNREADABLE_BODY', null, null);
       reject(res, 400, 'UNREADABLE_BODY');
     }
     return;
@@ -182,12 +244,14 @@ export async function handleAgentLifecycle(
   try {
     parsed = JSON.parse(raw);
   } catch {
+    logUnapplied(deps, 'INVALID_JSON', null, null);
     reject(res, 400, 'INVALID_JSON');
     return;
   }
 
   const event = parseLifecycleEvent(parsed);
   if (event === null) {
+    logUnapplied(deps, 'INVALID_EVENT', isRecord(parsed) ? parseIdentity(parsed.agent) : null, null);
     reject(res, 400, 'INVALID_EVENT');
     return;
   }
@@ -196,10 +260,12 @@ export async function handleAgentLifecycle(
     // Machine scope (Spec 2245): its own store, never resolved as a workspace agent.
     const outcome = deps.machine.apply(event);
     if (outcome === 'no-run') {
+      logUnapplied(deps, 'UNKNOWN_AGENT', event.agent, null);
       reject(res, 404, 'UNKNOWN_AGENT');
       return;
     }
     if (outcome === 'future') {
+      logUnapplied(deps, 'AT_IN_FUTURE', event.agent, null);
       reject(res, 400, 'AT_IN_FUTURE');
       return;
     }
@@ -210,14 +276,28 @@ export async function handleAgentLifecycle(
 
   const agent = deps.resolve(event.agent);
   if (agent === null) {
+    logUnapplied(deps, 'UNKNOWN_AGENT', event.agent, null);
     reject(res, 404, 'UNKNOWN_AGENT');
     return;
   }
 
-  if (deps.store.apply(agent.workspacePath, agent.agentId, event) === 'future') {
+  // 409, never 400: the reporter sends a refused 400 again without its record, which would pass.
+  if (deps.foreign?.(event.agent, event) === true) {
+    logUnapplied(deps, 'FOREIGN_SESSION', event.agent, agent);
+    reject(res, 409, 'FOREIGN_SESSION');
+    return;
+  }
+
+  const storedSession = deps.store.get(agent.workspacePath, agent.agentId)?.sessionId;
+  const applied = deps.store.apply(agent.workspacePath, agent.agentId, event);
+  if (applied === 'future') {
+    logUnapplied(deps, 'AT_IN_FUTURE', event.agent, agent);
     reject(res, 400, 'AT_IN_FUTURE');
     return;
   }
+  // Answered as taken, as it always was. Out of order within a session is routine (parallel tool
+  // calls); one naming another session than the stored one is worth a line.
+  if (applied === 'stale' && storedSession !== event.sessionId) logUnapplied(deps, 'STALE_SESSION', event.agent, agent);
 
   res.writeHead(204);
   res.end();

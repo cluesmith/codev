@@ -14,7 +14,10 @@
  *
  * A line written that the record has not shown for {@link NOT_TAKEN_AFTER_MS}, with no turn started
  * since it was sent, is **not taken yet** (R8.11, plan phase 6): its item says so and offers Press Enter
- * in the terminal ({@link notTaken}).
+ * in the terminal ({@link lineDoubt}). Only while the view can tell (Issue #2274): the agent reports its
+ * state (so a turn starting would have been seen), and Tower has not found Claude Code's input box
+ * without the line. Otherwise the line may have been taken into a record the view does not show, and
+ * its item says the view **cannot tell**, with Open terminal instead of Press Enter.
  */
 
 import { PASTE_PLACEHOLDER, type ConversationEntry } from '@cluesmith/codev-types';
@@ -164,12 +167,30 @@ export function turnStartedSince(atSend: TurnSeen, now: TurnSeen): boolean {
   return atSend.activity !== 'working' && now.activity === 'working';
 }
 
+/** The word on a line the view cannot place (Issue #2274). */
+export const CANNOT_TELL_WORD = 'The view cannot tell whether Claude Code took this line';
+
+/** What the view says of a line the record does not show: not taken yet, or that it cannot tell. */
+export type LineDoubt = 'not-taken' | 'cannot-tell';
+
+/** What the view knows beside the record, for {@link lineDoubt}. */
+export interface DoubtFacts {
+  /** A turn started since the line was sent ({@link turnStartedSince}). */
+  turnStarted: boolean;
+  /** The agent reports its state: without it no turn start can be seen. */
+  stateKnown: boolean;
+  /** Tower found Claude Code's input box does not hold the line (Press Enter refused `not-the-line`). */
+  notInBox: boolean;
+}
+
 /**
  * R8.11: written at least {@link NOT_TAKEN_AFTER_MS} ago (`writtenAt`, epoch ms; `now` the same clock),
- * the record showing neither its prompt nor its enqueue, and no turn started since it was sent.
+ * the record showing neither its prompt nor its enqueue, and no turn started since it was sent: null
+ * otherwise. Then `not-taken` while the view can tell, else `cannot-tell` (Issue #2274).
  */
-export function notTaken(progress: LineProgress, seen: LineSeen, writtenAt: number | null, now: number, turnStarted: boolean): boolean {
-  return progress === 'written' && seen.seen === 'no' && writtenAt !== null && now - writtenAt >= NOT_TAKEN_AFTER_MS && !turnStarted;
+export function lineDoubt(progress: LineProgress, seen: LineSeen, writtenAt: number | null, now: number, facts: DoubtFacts): LineDoubt | null {
+  if (progress !== 'written' || seen.seen !== 'no' || writtenAt === null || now - writtenAt < NOT_TAKEN_AFTER_MS || facts.turnStarted) return null;
+  return facts.stateKnown && !facts.notInBox ? 'not-taken' : 'cannot-tell';
 }
 
 /** The small word on a line the page drew as sent (D3), or null when the page does not draw it. */
