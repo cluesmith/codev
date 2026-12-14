@@ -70,3 +70,22 @@ here on the architect's word; it leaves this diff when that PR merges. GitHub's 
 
 While waiting, the tests of phases 3 to 5 were read against the plan's lists and the spec's scenarios: nothing is
 missing.
+
+**history_command** is not through yet; its code is done. Two checks of it failed, each on 3 tests of 17,563, a
+different three each time, none in a file this branch changes, and all passing when run alone. The first three
+waited on 20 second limits the tests set themselves; PR 2297 changes the fixtures behind them. The other three were
+tunnel tests on 5 and 10 second limits, at a time when the machine reported file changes late; they have an issue
+of their own now.
+
+**docs_proof** was written meanwhile, on the architect's word, ahead of its turn in porch.
+
+- The documents, in both trees: the decision protocol has a new section 3g, "What is kept". It says that a word
+  given in chat is kept only by the closing line, so that line has to carry the word and the comment.
+- The acceptance path runs on a scratch Tower, through the built `afx`: `spec-2303-log.e2e.test.ts`. It covers an
+  upgrade from v32, an item read and then ruled, one ruled before anything had read it, an ended request, the export
+  against the database, a restart, a removal, a new workspace at the same path, and Tower's log searched for
+  planted words. `spec-2041-workspace-remove.e2e.test.ts`, which this branch changes, passes too.
+- With 5,000 entries, over 30 runs on a busy machine: Tower answers `history` in 15 ms (median; 48 at most). The
+  whole command took 637 ms (median), of which starting `afx` is 520, and one run of the 30 took over a second.
+  `--json` took 1 to 2.5 seconds for 19.8 MB, and arrives whole through a pipe. No index was added: the query is
+  not where the time goes.
