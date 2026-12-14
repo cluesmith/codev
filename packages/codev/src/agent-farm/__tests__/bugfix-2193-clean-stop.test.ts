@@ -219,14 +219,16 @@ describe('issue #2193: a Tower stopping closes its tunnel before it exits', () =
     // New credentials on disk, then the body-less connect: the Tower lets the old client go and
     // signs in with a new one (what a re-registration or the config watcher does).
     writeCloudConfig({ ...readCloudConfig()!, api_key: 'ctk_Bugfix2193Key0003' });
+    // The old connection's wait begins here, not at the stop: the new sign-in, however long, is part of it.
+    const letGo = Date.now();
     expect((await call('connect', 'POST')).status).toBe(200);
     await waitFor(() => cloud.authKeys.length === 2);
 
-    const started = Date.now();
+    const stopping = Date.now();
     await shutdownTunnel();
     // Not only the new client's close: the old one's, answered or dropped at the bound.
-    expect(Date.now() - started).toBeGreaterThanOrEqual(CLOSE_WAIT_MS - 50);
-    expect(Date.now() - started).toBeLessThan(CLOSE_WAIT_MS + 1_000);
+    expect(Date.now() - letGo).toBeGreaterThanOrEqual(CLOSE_WAIT_MS - 50);
+    expect(Date.now() - stopping).toBeLessThan(CLOSE_WAIT_MS + 1_000);
     cloud.disconnectAll();
   });
 
