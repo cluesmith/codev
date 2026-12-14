@@ -94,3 +94,9 @@
   All passed the first time, with the requests suite (8), whose helpers moved to `requests-suite.ts` because both need them. The
   track suite was run once more so that the pictures of the opened group show its reply box and Done on a phone.
 - The read of requests that Track adds costs about 0.03 ms of a 2.2 ms read, with 100 open requests, 50 of them tracked.
+- **Porch's storage step passed on its fourth run.** The three before it failed on the 5-second test limit only, each on
+  different tests that write a stub program and start it at once, none in a file changed here: 63 failures, then two
+  (`bugfix-2021-codex-isolation.test.ts`, `bugfix-2049-agy-failure-reasons.test.ts`), then one (`bugfix-1880-codex-binary.test.ts`). The
+  architect had one commit made for this, from PR #2297: `CODEV_TEST_LOADED_MACHINE=1` gives POSIX the longer limits Windows
+  already has, for one run; the default is unchanged. It is cherry-picked here and set for porch's
+  checks from the next step on.
