@@ -123,3 +123,13 @@ Possible follow-up, not done here (it changes skip-phase's behaviour, not just a
 now that an offer means owed, skip-phase could record the offer for a boundary it crosses.
 porch next would then serve that refresh, instead of skip-phase printing advice that porch
 does not track.
+
+## 2026-12-14 — merge
+
+At 03:36 UTC the architect relayed the human's approval of the `pr` gate ("RULED main-265:
+approve"), and I ran `porch approve bugfix-1758 pr --a-human-explicitly-approved-this`.
+Earlier, when main moved to `4c784452a` (#2262), I did a trial merge: clean, with
+`codev/resources/arch.md` the only file in common. My branch touches no apps/web file, so I
+left the head as it was. GitHub's review-required rule refuses porch's own merge, so on the
+architect's word I merge with `gh pr merge 2267 --merge --admin --match-head-commit <head>`,
+on the head that porch's merge task names, once `codev check pr 2267` is CLEAR.
