@@ -44,11 +44,14 @@ const READY = 'wrapper ready\r\n';
  * A shellper that answers HELLO with WELCOME, REPLAY and `data` in ONE socket write, closed by a
  * PONG: frames are handled in order, so the client's 'pong' means every DATA frame before it was.
  */
-function backToBackShellper(socketPath: string, replay: string, data: string[], after: Buffer[] = []): net.Server {
+function backToBackShellper(
+  socketPath: string, replay: string, data: string[], after: Buffer[] = [], onFrame: (frame: ParsedFrame) => void = () => {},
+): net.Server {
   const server = net.createServer((socket) => {
     const parser = createFrameParser();
     socket.pipe(parser);
     parser.on('data', (frame: ParsedFrame) => {
+      onFrame(frame);
       if (frame.type !== FrameType.HELLO) return;
       socket.write(Buffer.concat([
         encodeWelcome({ version: PROTOCOL_VERSION, pid: 4242, cols: 80, rows: 24, startTime: Date.now(), alwaysSendsReplay: true }),
@@ -239,5 +242,29 @@ describe('Issue #2131: DATA arriving with WELCOME and REPLAY is not lost', () =>
 
     expect(exits).toEqual([['ended', 3]]);
     expect(manager.holdsSession('ended')).toBe(false);
+  });
+
+  // An architect's session restarts its program when it exits. One that ended while Tower was stopped
+  // used to be started again only when its EXIT happened to arrive late enough to be heard.
+  it.skipIf(process.platform === 'win32')('Bugfix #2277: a reconnect to a program that ended starts it again when the session restarts its program', async () => {
+    const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shellper-early-exit-'));
+    const socketPath = path.join(socketDir, 'shellper-ended.sock');
+    let started!: (spawn: unknown) => void;
+    const spawned = new Promise((resolve) => { started = resolve; });
+    const server = backToBackShellper(socketPath, '', [], [encodeExit({ code: 0, signal: null })], (frame) => {
+      if (frame.type === FrameType.SPAWN) started(JSON.parse(frame.payload.toString('utf-8')));
+    });
+    const manager = new SessionManager({ socketDir, shellperScript: '/nonexistent/shellper.js', nodeExecutable: process.execPath });
+    cleanups.push(() => manager.shutdown());
+    cleanups.push(() => server.close());
+    cleanups.push(() => fs.rmSync(socketDir, { recursive: true, force: true }));
+
+    const client = await manager.reconnectSession('ended', socketPath, process.pid, (await getProcessStartTime(process.pid))!, {
+      command: 'agent', args: ['--go'], cwd: '/', env: {}, restartDelay: 0,
+    });
+    if (!(client instanceof ShellperClient)) throw new Error('expected a connected client');
+
+    expect(await spawned).toMatchObject({ command: 'agent', args: ['--go'] });
+    expect(manager.holdsSession('ended')).toBe(true);
   });
 });
