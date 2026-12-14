@@ -215,10 +215,14 @@ export function sweepExpired(storage: InputStorage | null, now: number): void {
  * Write this tab's record (null: remove it), after sweeping every other, within the 512 KiB total (the
  * records written longest ago dropped to fit). A refused write is tried once more after dropping the
  * oldest records, as many as free the record's size. Whether it was stored.
+ *
+ * `sweep: false` writes this tab's record alone: the box saves its draft so at each change typed (Issue
+ * #2256), where reading and parsing every tab's record each time would cost too much. A later write
+ * sweeps.
  */
-export function writeRecord(storage: InputStorage, key: string, record: InputRecord | null, now: number): boolean {
+export function writeRecord(storage: InputStorage, key: string, record: InputRecord | null, now: number, sweep = true): boolean {
   try {
-    const others = sweepOthers(storage, now, key).sort((a, b) => a.w - b.w);
+    const others = sweep ? sweepOthers(storage, now, key).sort((a, b) => a.w - b.w) : [];
     const fitted = record === null ? null : fitRecord(key, record);
     if (fitted === null) {
       storage.removeItem(key);
@@ -320,14 +324,15 @@ export class TypingHistory {
 
   /**
    * The box's text as it stands, when it is the draft (the box debounces). A draft that may not be kept
-   * (R8.4) removes the one kept. True as for `add`.
+   * (R8.4) removes the one kept. True as for `add`. `alone`: this tab's record is written alone
+   * (`writeRecord`'s `sweep: false`, Issue #2256).
    */
-  saveDraft(text: string): boolean {
+  saveDraft(text: string, alone = false): boolean {
     const keep = draftMayBeKept(text) ? text : '';
     if (keep === this.lastDraft) return false;
     this.lastDraft = keep;
     const now = this.clock();
-    return this.change(now, record => ({ ...record, draft: keep === '' ? null : { t: now, text: keep } }));
+    return this.change(now, record => ({ ...record, draft: keep === '' ? null : { t: now, text: keep } }), !alone);
   }
 
   /** "Clear this tab's history and draft": this tab's key, and what it holds in memory. */
@@ -370,11 +375,14 @@ export class TypingHistory {
     return this.lastRead;
   }
 
-  /** Read fresh, change, write. On a failed write, memory from then on: true the first time. */
-  private change(now: number, edit: (record: InputRecord) => InputRecord): boolean {
+  /** Read fresh, change, write (sweeping the other records unless `sweep` is false). On a failed write, memory from then on: true the first time. */
+  private change(now: number, edit: (record: InputRecord) => InputRecord, sweep = true): boolean {
     const base = this.read() ?? { v: 1, w: now, history: [], draft: null };
     const next = pruneRecord({ ...edit(base), w: now }, now);
-    if (this.memory === null && this.storage !== null && writeRecord(this.storage, this.key, next, now)) {
+    // A write alone that storage refuses is tried with the sweep, which makes room, before memory.
+    const write = (storage: InputStorage): boolean =>
+      writeRecord(storage, this.key, next, now, sweep) || (!sweep && writeRecord(storage, this.key, next, now, true));
+    if (this.memory === null && this.storage !== null && write(this.storage)) {
       this.lastRead = next;
       return false;
     }
