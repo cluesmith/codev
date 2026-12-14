@@ -200,3 +200,17 @@ screenshots are in the review's folder. Writing them found four things:
 
 One thing was left as it is: Tower's own four-second notice of an agent with no input box lies over the new
 item on a phone while it shows.
+
+## Porch's check of phase 2: a failure that was not this branch's, and a change to the order of causes
+
+- **Three tunnel tests failed in the check, none of them in code this branch touches.** Two depended on how soon the
+  operating system reports a change in Tower's config folder, and it was reporting late. They now fire Tower's watcher
+  themselves (`c7b6a8d12`, for #2313). The third started its clock too late; its correction is #2299's, taken line for
+  line. The second check passed, whole suite.
+- **What that cost:** no test now checks what Tower does after a real report from the system's file watcher. #2313 has
+  the request to bring one back with the product's fix.
+- **An agent's own ask now names it before "no input box found".** The item said "At a permission prompt: Bash ls",
+  then changed to the vaguer words once a message had been held for ten checks, though the prompt is what hides the
+  box. The architect left the choice here; the spec, the plan and `arch.md` say the new order. At a porch gate nothing
+  changed.
+- **#2290 is merged, and #2295 is approved.** Both are in this branch.
