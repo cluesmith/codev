@@ -14,7 +14,7 @@
  * Under `CODEV_SKIP_RESUME` an architect's row names the fresh conversation a restart baked, and a
  * report from the harness still in the skipped one must not put it back: the row is left alone then.
  *
- * Only an id a launch can carry is written (`[A-Za-z0-9-]`), and only once the agent's own resume
+ * Only an id a launch can carry is written (`[A-Za-z0-9-]`, not starting with `-`), and only once the agent's own resume
  * can open it: its record is where Claude Code looks from the agent's working folder. A report can
  * name a session that is not the agent's. Claude Code's background daemon hosts a conversation moved
  * to it in a process with the daemon's environment, so its reports carry the identity of whichever
@@ -24,14 +24,15 @@
  * applied report.
  */
 
-import { renameSync, writeFileSync } from 'node:fs';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AGENT_LIFECYCLE_EVENT, type AgentLifecycleNotice } from '../agent-state/store.js';
 import type { ConversationAgentInfo } from './agents.js';
 import type { ConversationLog } from './stream.js';
 
 /** A session id as a launch takes it, and as `agents.ts` reads a builder's pinned one. */
-const SESSION_ID = /^[A-Za-z0-9-]+$/;
+// Never a leading '-': the id reaches `claude --resume` as an argument.
+const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 
 /** The builder launch loop's file naming its conversation (`spawn-worktree.ts`). */
 export const BUILDER_SESSION_FILE = '.builder-session-id';
@@ -56,8 +57,13 @@ export interface SessionFollowDeps {
 
 function writeAtomic(path: string, text: string): void {
   const temporary = `${path}.${process.pid}.tmp`;
-  writeFileSync(temporary, text);
-  renameSync(temporary, path);
+  try {
+    writeFileSync(temporary, text);
+    renameSync(temporary, path);
+  } catch (err) {
+    rmSync(temporary, { force: true });
+    throw err;
+  }
 }
 
 function builderSessionId(readFile: (path: string) => string, worktree: string): string | null {

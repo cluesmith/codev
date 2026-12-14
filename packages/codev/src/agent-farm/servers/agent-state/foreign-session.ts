@@ -11,9 +11,11 @@
  * (an architect's workspace, a builder's worktree), and a resume from the agent's folder does not
  * find that session either: a folder that could not be read never makes a report foreign. A record that
  * cannot be found at all (a session's first report comes before Claude Code writes it), or one
- * outside the projects folder, is not judged: such a report is applied as before. A verdict once
- * reached for an agent and session is kept, so a later report of the same session carrying no
- * record is judged the same.
+ * outside the projects folder, is not judged: such a report is applied as before. Each report that
+ * carries its record is judged afresh: a sibling's lineage may be written into the record after its
+ * first report, and a fact behind a foreign verdict may pass. The last foreign verdict for an agent
+ * and session is kept only for a report of that session carrying no record. A check that throws (the
+ * rows unreadable) judges nothing.
  *
  * Two architects of one workspace share a project folder, so the folder cannot tell them apart. For
  * an architect, a record found there is foreign too when the sessions it says it was derived from
@@ -22,13 +24,13 @@
  * read; a longer lineage is issue #2275's.
  */
 
-import { closeSync, openSync, readSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import type { WorkspaceLaunchIdentity } from '@cluesmith/codev-types';
 
 export type SessionVerdict = 'own' | 'foreign' | 'unknown';
 
-/** The most verdicts kept; past it they are forgotten together and reached again. */
+/** The most foreign verdicts kept; past it they are forgotten together and reached again. */
 const MAX_VERDICTS = 2_000;
 
 export interface ForeignSessionDeps {
@@ -36,14 +38,32 @@ export interface ForeignSessionDeps {
   claudeHome(): string;
   /** The checked path of a reported record (exists, named for the session, under `projects`), or why not. */
   acceptRecord(record: string, sessionId: string, home: string): { path: string } | { rejected: string };
-  /** The session's record where a resume from `folder` looks, or null. */
-  findFromFolder(folder: string, sessionId: string, home: string): string | null;
   /** The names of the project folders a resume from `folder` looks in. */
   projectDirNames(folder: string): string[];
+  /** Whether the session's record is where a resume from `folder` looks (see {@link lookupSessionInDirs}). */
+  lookupSession(folder: string, sessionId: string, home: string): FolderLookup;
   /** The sessions a record says it was derived from (its head's `derived-from` lines). */
   derivedFrom(recordPath: string): string[];
   /** Each architect of the workspace by name, with the session on its row. */
   architectRows(workspacePath: string): Array<{ name: string; sessionId: string | null }>;
+}
+
+/** A session's record in an agent's project folders: there, positively not there, or not known (a read failed). */
+export type FolderLookup = 'found' | 'absent' | 'unreadable';
+
+/** Look for `<home>/projects/<name>/<session>.jsonl` under each of `dirNames`; only "no such file" counts as absent. */
+export function lookupSessionInDirs(home: string, dirNames: readonly string[], sessionId: string): FolderLookup {
+  let unreadable = false;
+  for (const name of dirNames) {
+    try {
+      statSync(join(home, 'projects', name, `${sessionId}.jsonl`));
+      return 'found';
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') unreadable = true;
+    }
+  }
+  return unreadable ? 'unreadable' : 'absent';
 }
 
 /** How much of a record's head is read for its `derived-from` lines. */
@@ -98,29 +118,41 @@ export function agentFolder(identity: WorkspaceLaunchIdentity): string {
 }
 
 export class ForeignSessions {
-  private readonly verdicts = new Map<string, 'own' | 'foreign'>();
+  /** The agent-and-session keys judged foreign. */
+  private readonly foreign = new Set<string>();
 
   constructor(private readonly deps: ForeignSessionDeps) {}
 
   judge(identity: WorkspaceLaunchIdentity, sessionId: string, record: string | undefined): SessionVerdict {
     const folder = agentFolder(identity);
     const key = `${folder}\0${identity.kind === 'architect' ? identity.name : ''}\0${sessionId}`;
-    const known = this.verdicts.get(key);
-    if (known !== undefined) return known;
-    if (record === undefined) return 'unknown';
-    const home = this.deps.claudeHome();
-    const reported = this.deps.acceptRecord(record, sessionId, home);
-    if (!('path' in reported)) return 'unknown';
-    const verdict = this.elsewhere(folder, sessionId, home, reported.path) || this.siblings(identity, reported.path) ? 'foreign' : 'own';
-    if (this.verdicts.size >= MAX_VERDICTS) this.verdicts.clear();
-    this.verdicts.set(key, verdict);
+    if (record === undefined) return this.foreign.has(key) ? 'foreign' : 'unknown';
+    let verdict: SessionVerdict;
+    try {
+      const home = this.deps.claudeHome();
+      const reported = this.deps.acceptRecord(record, sessionId, home);
+      verdict = 'path' in reported ? this.verdict(identity, folder, sessionId, home, reported.path) : 'unknown';
+    } catch {
+      return this.foreign.has(key) ? 'foreign' : 'unknown';
+    }
+    if (verdict === 'foreign') {
+      if (this.foreign.size >= MAX_VERDICTS) this.foreign.clear();
+      this.foreign.add(key);
+    } else {
+      this.foreign.delete(key);
+    }
     return verdict;
   }
 
-  /** Whether the record (a real path directly inside a project folder) is in another project's folder, and the agent's own holds no such session. */
-  private elsewhere(folder: string, sessionId: string, home: string, recordPath: string): boolean {
-    if (this.deps.projectDirNames(folder).includes(basename(dirname(recordPath)))) return false;
-    return this.deps.findFromFolder(folder, sessionId, home) === null;
+  /** The verdict on a record that exists (a real path directly inside a project folder). */
+  private verdict(identity: WorkspaceLaunchIdentity, folder: string, sessionId: string, home: string, recordPath: string): SessionVerdict {
+    if (!this.deps.projectDirNames(folder).includes(basename(dirname(recordPath)))) {
+      // In another project's folder: foreign only if the agent's own folder positively lacks it.
+      const lookup = this.deps.lookupSession(folder, sessionId, home);
+      if (lookup === 'absent') return 'foreign';
+      if (lookup === 'unreadable') return 'unknown';
+    }
+    return this.siblings(identity, recordPath) ? 'foreign' : 'own';
   }
 
   /** Whether the record was derived from a session a sibling architect's row names, and this one's does not. */

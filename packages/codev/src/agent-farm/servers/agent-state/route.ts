@@ -105,7 +105,12 @@ const UNAPPLIED_LOG_KEYS = 1_000;
  * agent's terminal when Tower knows it), never anything it reported. At most once a minute for the
  * same agent and reason, so a refusal repeated on every hook stays one line.
  */
-function logUnapplied(deps: AgentLifecycleDeps, code: string, identity: AgentLaunchIdentity | null, agent: ResolvedAgent | null): void {
+/** A session's first eight characters, enough to tell conversations apart in a log line; never content. */
+function sessionPrefix(sessionId: string): string {
+  return `${sessionId.slice(0, 8)}…`;
+}
+
+function logUnapplied(deps: AgentLifecycleDeps, code: string, identity: AgentLaunchIdentity | null, agent: ResolvedAgent | null, sessionId?: string): void {
   if (deps.log === undefined) return;
   const named = namedAgent(identity);
   const key = `${code}\0${named}`;
@@ -122,7 +127,8 @@ function logUnapplied(deps: AgentLifecycleDeps, code: string, identity: AgentLau
       terminal = null;
     }
   }
-  deps.log('WARN', `Lifecycle report not applied (${code}) for ${named}${terminal === null ? '' : ` (terminal ${terminal})`}`);
+  const session = sessionId === undefined ? '' : `, session ${sessionPrefix(sessionId)}`;
+  deps.log('WARN', `Lifecycle report not applied (${code}) for ${named}${terminal === null ? '' : ` (terminal ${terminal})`}${session}`);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -283,7 +289,7 @@ export async function handleAgentLifecycle(
 
   // 409, never 400: the reporter sends a refused 400 again without its record, which would pass.
   if (deps.foreign?.(event.agent, event) === true) {
-    logUnapplied(deps, 'FOREIGN_SESSION', event.agent, agent);
+    logUnapplied(deps, 'FOREIGN_SESSION', event.agent, agent, event.sessionId);
     reject(res, 409, 'FOREIGN_SESSION');
     return;
   }
@@ -297,7 +303,7 @@ export async function handleAgentLifecycle(
   }
   // Answered as taken, as it always was. Out of order within a session is routine (parallel tool
   // calls); one naming another session than the stored one is worth a line.
-  if (applied === 'stale' && storedSession !== event.sessionId) logUnapplied(deps, 'STALE_SESSION', event.agent, agent);
+  if (applied === 'stale' && storedSession !== event.sessionId) logUnapplied(deps, 'STALE_SESSION', event.agent, agent, event.sessionId);
 
   res.writeHead(204);
   res.end();

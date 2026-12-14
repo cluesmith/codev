@@ -1038,7 +1038,7 @@ codev_persist_session_id() {
 codev_adopt_session_id() {
   codev_recorded_id="$(cat '.builder-session-id' 2>/dev/null)"
   case "$codev_recorded_id" in
-    ''|*[!A-Za-z0-9-]*) ;;
+    ''|-*|*[!A-Za-z0-9-]*) ;;
     *) codev_session_id="$codev_recorded_id" ;;
   esac
 }

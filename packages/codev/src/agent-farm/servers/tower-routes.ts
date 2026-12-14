@@ -213,9 +213,9 @@ import {
 import { agentStateStore } from './agent-state/store.js';
 import { resolveAgentIdentity } from './agent-state/identity.js';
 import { machineManagerAgentState } from './agent-state/machine-scope.js';
-import { ForeignSessions, derivedFromRecord } from './agent-state/foreign-session.js';
+import { ForeignSessions, derivedFromRecord, lookupSessionInDirs } from './agent-state/foreign-session.js';
 import { acceptReportedRecord, claudeHome } from './conversation/record-location.js';
-import { claudeProjectDirNames, findSessionFile } from '../utils/claude-session-discovery.js';
+import { claudeProjectDirNames } from '../utils/claude-session-discovery.js';
 import { architectsNotStarted } from './architects-not-started.js';
 import { applyLiveAgentFacts, liveArchitects, liveBuilderRoleIds } from './live-agents.js';
 import {
@@ -296,8 +296,8 @@ const machineAgentsRead = new SharedMachineAgentsRead(towerMachineAgentsSources(
 const foreignSessions = new ForeignSessions({
   claudeHome: () => claudeHome(process.env),
   acceptRecord: acceptReportedRecord,
-  findFromFolder: (folder, sessionId, home) => findSessionFile(folder, sessionId, { claudeDir: home }),
   projectDirNames: claudeProjectDirNames,
+  lookupSession: (folder, sessionId, home) => lookupSessionInDirs(home, claudeProjectDirNames(folder), sessionId),
   derivedFrom: derivedFromRecord,
   architectRows: workspacePath => getArchitects(workspacePath).map(row => ({ name: row.name, sessionId: row.sessionId ?? null })),
 });
