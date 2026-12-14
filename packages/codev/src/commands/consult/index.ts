@@ -1975,6 +1975,8 @@ async function runAgyConsultation(
       attempt = await runAgyOnce(bin, args, workspaceRoot, preflight, limitMs);
     }
   } finally {
+    // A spawn that throws never settles its run, which is what lets go of the lock otherwise.
+    preflight.release();
     if (tempFile && fs.existsSync(tempFile)) {
       try { fs.unlinkSync(tempFile); } catch { /* best-effort */ }
     }
