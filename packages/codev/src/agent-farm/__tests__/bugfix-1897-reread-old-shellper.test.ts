@@ -41,6 +41,9 @@ const RULE = '─'.repeat(80);
 /** The stand-in app's input rows at 80x24, drawn last, as agy draws them. */
 const COMPOSER = `\x1b[21;1H${RULE}\x1b[22;1H\x1b[2K${MARK} ${HINT}\x1b[23;1H${RULE}\x1b[24;1H\x1b[2K  standin-model   ~/ws\x1b[22;3H`;
 
+/** A panel drawn over the whole screen, with no input rows (a dialog waiting for a person). */
+const PANEL = '\x1b[H\x1b[2J' + 'Allow this command?\r\n  1. Yes\r\n  2. No\r\n';
+
 /** A whole small frame: a few transcript rows, then the input rows. */
 function smallFrame(): string {
   return '\x1b[?1049h\x1b[H\x1b[2J' + 'transcript\r\n'.repeat(19) + COMPOSER;
@@ -185,6 +188,38 @@ describe('#1897 the pre-fix session process keeps in its replay what it never se
     expect(await t.session.rereadFromSessionProcess(0)).toBe('reread');
   }, 20_000);
 
+  it("the app draws just after the replay is taken while Tower's connection is backed up: the replay is not used", async () => {
+    const t = await towerOn('pre-fix');
+    t.pty.draw(smallFrame());
+    await settled(t.session);
+    await drawWhileBackedUp(t, largeFrame());
+    expect(await detail(t.session)).toBe('no-composer-marker');
+
+    // Tower's connection is backed up again, so the process drops what the app writes now; and the
+    // app writes the moment the second connection has its replay: a panel with no input box.
+    const [[, tower]] = [...t.connections()].filter(([, c]) => c.clientType === 'tower');
+    tower.paused = true;
+    const connections = t.connections();
+    const register = connections.set.bind(connections);
+    connections.set = (id: string, c: ShellperConnection) => {
+      const result = register(id, c);
+      if (c.clientType === 'terminal') setImmediate(() => t.pty.draw(PANEL));
+      return result;
+    };
+    const ring = t.session.ringBuffer.bytesWritten;
+    expect(await t.session.rereadFromSessionProcess(0)).toBe('drew-during');
+    expect(t.session.ringBuffer.bytesWritten).toBe(ring); // Tower never saw the panel
+    expect(await detail(t.session)).toBe('no-composer-marker'); // the cut copy stays: never the stale replay's input box
+
+    // Once drained, the next re-read takes the replay with the panel in it: still no input box, so still held.
+    connections.set = register;
+    tower.paused = false;
+    expect(await t.session.rereadFromSessionProcess(0)).toBe('reread');
+    expect(await detail(t.session)).not.toBe('empty');
+    expect(t.pty.writes).toEqual([]);
+    expect(t.pty.resizes).toEqual([]);
+  }, 20_000);
+
   it('a session on a current session process is never re-read: its output reaches Tower whole', async () => {
     const t = await towerOn('current');
     expect(t.client.reportsGaps).toBe(true);
@@ -256,21 +291,24 @@ interface StandInClient extends IShellperClient {
   resizeCalls: Array<{ cols: number; rows: number }>;
   /** What `readReplay` does when called. */
   onRead: () => Promise<Buffer>;
+  /** Output the second connection receives after the replay. */
+  bytesAfter: number;
 }
 
 /** A session process (older than #2234 unless `reportsGaps`) whose replay read is scripted per test. */
-function standInClient(reportsGaps = false): StandInClient {
+function standInClient(reportsGaps = false, connected: () => boolean = () => true): StandInClient {
   const emitter = new EventEmitter() as unknown as StandInClient;
   emitter.resizeCalls = [];
   emitter.onRead = () => Promise.resolve(Buffer.from(smallFrame()));
+  emitter.bytesAfter = 0;
   Object.defineProperty(emitter, 'lastDataAt', { get: () => 0 });
-  Object.defineProperty(emitter, 'connected', { get: () => true });
+  Object.defineProperty(emitter, 'connected', { get: connected });
   Object.defineProperty(emitter, 'welcomeCols', { get: () => null });
   Object.defineProperty(emitter, 'welcomeRows', { get: () => null });
   Object.defineProperty(emitter, 'reportsGaps', { get: () => reportsGaps });
   emitter.write = () => true;
   emitter.resize = (cols: number, rows: number) => { emitter.resizeCalls.push({ cols, rows }); return true; };
-  emitter.readReplay = () => emitter.onRead();
+  emitter.readReplay = async () => ({ replay: await emitter.onRead(), bytesAfter: emitter.bytesAfter });
   return emitter;
 }
 
@@ -290,6 +328,7 @@ async function cutSession(client: StandInClient, logDir?: string, id = 'term-plo
 describe('#1897 a re-read changes nothing when it cannot be sure of the replay', () => {
   it.each([
     ['the app drew while the replay was read', 'drew-during', (c: StandInClient) => { c.onRead = async () => { c.emit('data', Buffer.from('more')); return Buffer.from(smallFrame()); }; }],
+    ['the app drew after the replay was taken, seen only on the second connection', 'drew-during', (c: StandInClient) => { c.bytesAfter = 12; }],
     ['the process sent no replay', 'empty', (c: StandInClient) => { c.onRead = () => Promise.resolve(Buffer.alloc(0)); }],
     ['the second connection failed', 'failed', (c: StandInClient) => { c.onRead = () => Promise.reject(new Error('no replay from the session process within 5000 ms')); }],
   ] as const)('%s: %s, the copy as it was, and no ask', async (_what, outcome, script) => {
@@ -310,6 +349,18 @@ describe('#1897 a re-read changes nothing when it cannot be sure of the replay',
       expect(logs[0][1]).toContain(`did not rebuild it from its session process's replay (${outcome})`);
     }
     if (outcome === 'failed') expect(session.lastReread?.error).toBe('no replay from the session process within 5000 ms');
+  });
+
+  it("Tower's connection to the session process is down: unavailable, and nothing is read", async () => {
+    let up = true;
+    const client = standInClient(false, () => up);
+    const session = await cutSession(client);
+    let reads = 0;
+    client.onRead = () => { reads++; return Promise.resolve(Buffer.from(smallFrame())); };
+    up = false;
+    expect(await session.rereadFromSessionProcess(0)).toBe('unavailable');
+    expect(reads).toBe(0);
+    expect(await detail(session)).toBe('no-composer-marker');
   });
 
   it("ShellperClient.readReplay gives up on a process that does not answer, and closes its connection", async () => {

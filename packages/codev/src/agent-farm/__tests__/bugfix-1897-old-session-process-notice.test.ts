@@ -132,8 +132,8 @@ class StandInShellper extends EventEmitter {
   disconnect(): void {
     this.connected = false;
   }
-  readReplay(): Promise<Buffer> {
-    return Promise.resolve(Buffer.alloc(0));
+  readReplay(): Promise<{ replay: Buffer; bytesAfter: number }> {
+    return Promise.resolve({ replay: Buffer.alloc(0), bytesAfter: 0 });
   }
 }
 
