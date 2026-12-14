@@ -187,3 +187,8 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
 - **Dashboard run** 49358111607 on 5ea1bc91e: every step green.
 - The PR's own checks are green on the same commit. Second review round started, as the stub change grew a lot
   since the first.
+- **Second review round**, on 0e6e2bc27: codex APPROVE (high confidence), claude APPROVE (medium), nothing
+  blocking. Taken, in test code only: the shared stub script learns of its warm-up from an environment variable,
+  not an argument a stub could be given; the helper works on Node 22.0 again; one stale comment. Not taken: two
+  harmless notes on `Terminal.tsx`, since the browser runs are on that code.
+- Next: the `pr` gate, once this head's checks are green.

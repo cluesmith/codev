@@ -91,7 +91,7 @@ function atV20(): { db: Database.Database; dir: string } {
   return h;
 }
 
-/** A fresh install, exactly as ensureGlobalDatabase builds one. */
+/** A fresh install: the schema ensureGlobalDatabase writes, in one commit. */
 function freshDb(): Database.Database {
   const { db } = openDb();
   db.exec(`BEGIN;\n${GLOBAL_SCHEMA}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)

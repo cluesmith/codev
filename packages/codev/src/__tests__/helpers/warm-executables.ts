@@ -28,6 +28,7 @@
 
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -60,9 +61,10 @@ const SH = '#!/bin/sh\n';
 const RUN_BESIDE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'run-beside.sh');
 
 // One run as the helper loads, outside every test's time: the first in a new checkout takes the
-// first-run cost for them all. Not the imported spawn, which some tests that use this have mocked.
+// first-run cost for them all. Required, not imported: some tests that use this mock the import.
 if (process.platform !== 'win32') {
-  const warmUp = process.getBuiltinModule('node:child_process').spawnSync(RUN_BESIDE, ['--warm-up']);
+  const { spawnSync } = createRequire(import.meta.url)('node:child_process') as typeof import('node:child_process');
+  const warmUp = spawnSync(RUN_BESIDE, { env: { ...process.env, CODEV_STUB_WARM_UP: '1' } });
   if (warmUp.status !== 0) throw new Error(`the warm-up run of ${RUN_BESIDE} failed`, { cause: warmUp.error });
   // Read-only, so a test that writes to its stub, and so through the link, fails instead of changing
   // the script every other test runs. Set here: git keeps no write permission.
