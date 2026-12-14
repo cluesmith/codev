@@ -1,0 +1,50 @@
+# bugfix-2271 thread
+
+Issue #2271: `porch rollback` to a reviewed phase keeps the old review round as spent, so the redone
+phase reaches its gate without a new review.
+
+## Investigate
+
+What `porch next` reads to call a round spent is not in `status.yaml`: rollback already clears
+`iteration`, `build_complete` and `history`. It is the review files on disk. `findReviewFiles`
+(next.ts) looks for `<id>-<phase>-iter<iteration>-<model>.txt`; rollback resets `iteration` to 1,
+so the redone phase's round 1 is the old round 1. Once `porch done` marks the build complete, `next`
+finds the old files and requests the gate (all approve), or finds the old rebuttal too and
+force-advances at the round limit of 1.
+
+The other two paths named in the issue reach the gate as well:
+
+- `done` globs `iter*`: any round on file satisfies it, and a second `porch done` requests the gate
+  with the old files counted as "3 of 3 reviewers ran".
+- `gate` checks no review at all: rollback cleared `requested_at`, so `porch gate` requests it at once.
+
+Also found: `consult` without `--output` (what the BUGFIX/AIR PR prompts run) writes
+`iter<status iteration>`, so after a rollback it would overwrite the old record.
+
+Reproduced all three with a throwaway vitest (specify review → approve → plan → rollback to specify).
+
+Proposed fix, sent to the architect before building: rollback records `prior_review_rounds` per
+phase and plan phase it resets (the highest round on disk); every reader and writer of round files
+names a round as `iter<prior + iteration>`; `done` counts only the current round; `gate` refuses an
+unrequested build_verify gate until the build and the current round's reviews are in.
+
+Out of scope, to name in the PR: a pre-approved artifact (`approved:` frontmatter) still makes
+`next` skip a redone phase.
+
+## Fix
+
+The architect approved the five points, with three conditions: the gate check follows what each
+phase's verify requires (consultation off, and lanes that skip without blocking, reach the gate as
+before); a status.yaml from before the fix reads as zero, and the PR says what that means; merge
+main once the context-refresh fix lands, since it touches the same files.
+
+Built as proposed. `review-round.ts` holds the round numbering and the reads. `done` and `gate`
+share one check of the current round, and the reviewer count leaves out rounds from before the
+last rollback. The rollback notice lists the phases that owe a new round, in protocol order: the
+first full-suite run caught the order following the directory listing instead. A "Rolling back"
+section in the porch skill (all four copies) tells builders that `porch next` hands out the new
+round, so they don't run it by hand.
+
+Regression test: 13 cases. The 6 covering the bug fail without the fix; the other 7 pin what must
+not change and pass either way. In a fresh worktree, four porch suites fail until the package is
+built (they read the built skeleton); after `npm run build` they pass.
