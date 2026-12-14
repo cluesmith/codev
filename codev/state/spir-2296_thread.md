@@ -24,5 +24,13 @@
   `stuck.<kind>.<agent>`, the cause and since when. The same agent stuck again has the same id, so the
   start time is compared too.
 - **The review ran twice.** The channel decision arrived while the first round was reading the old draft.
-  Codex had finished; its points on the parts that stayed are taken in. Claude's run was stopped. Both
-  then review the text that goes to the gate.
+  Codex had finished; its points on the parts that stayed were taken in. Claude's run was stopped. Both
+  then reviewed the rewritten text, and both asked for changes; nearly all were taken.
+- **Items are named by a code Tower makes**, not by `<workspace>:<id>` as first written. Nothing limits what
+  an id in a decisions file may hold, a Windows path holds a colon, and a workspace's name can change.
+- **`POST /api/notify` already exists** (it broadcasts an event to open pages), so the new routes are
+  `/api/notifications`.
+- **A behaviour that shipped stops**: Spec 0081's browser notification for every Tower event. The spec lists
+  what is lost and what stays. Its gate, blocked and build-failed notices are never sent: nothing calls them.
+- **Wrong in an earlier version, corrected:** "no phone browser shows a notification from a tab". Firefox on
+  Android is listed as able to. A phone stops a page it is not showing, so the conclusion stands.
