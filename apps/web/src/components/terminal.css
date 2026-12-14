@@ -221,8 +221,8 @@
 
 /*
  * Spec 2136: an agent's tab (AgentPane): the terminal, with the conversation view over the whole
- * terminal area. The terminal keeps its size under
- * the view (R2.6): the view is laid over it, never beside it.
+ * terminal area. The terminal keeps its size under the view (R2.6): the view is laid over it, never
+ * beside it.
  */
 .agent-pane {
   position: relative;

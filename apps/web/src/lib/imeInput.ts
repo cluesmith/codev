@@ -48,10 +48,10 @@ export interface SyncResult {
  * What the PTY holds of the textarea's text, counted in code points.
  *
  * - Below `replaceFloor`, other input reached the PTY after the text (a key,
- *   a paste). A replace cannot reach back past it, because its
- *   DELs would hit that input instead. Only a backspace still deletes there:
- *   the user is deleting what the line shows at the cursor, as stock xterm
- *   does. A cut or undo of hidden textarea text cannot, and fails loud.
+ *   a paste). A replace cannot reach back past it, because its DELs would
+ *   hit that input instead. Only a backspace still deletes there: the user
+ *   is deleting what the line shows at the cursor, as stock xterm does. A
+ *   cut or undo of hidden textarea text cannot, and fails loud.
  * - Below `deleteFloor`, the text never reached the PTY at all, for example
  *   the selection xterm puts in the textarea for the context menu. Nothing
  *   may DEL it.

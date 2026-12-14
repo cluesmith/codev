@@ -1,8 +1,8 @@
 /**
  * An architect's or builder's tab (Spec 2136, R2.1, R2.4–R2.7): its terminal, and for a Claude Code
- * agent whose tab the person has flipped (Issue #2226), the conversation view as an overlay over the whole terminal area.
- * The terminal stays mounted and connected under the view,
- * so switching either way is immediate (R2.6). Under the view it is a window nobody sees, which imposes
+ * agent whose tab the person has flipped (Issue #2226), the conversation view as an overlay over the
+ * whole terminal area. The terminal stays mounted and connected under the view, so switching either
+ * way is immediate (R2.6). Under the view it is a window nobody sees, which imposes
  * no size on the agent's terminal; shown, it says once what it fits, and Tower applies that unless
  * another window holds the size (Spec 2202). In Conversation mode the terminal is blurred and takes no
  * keys.
