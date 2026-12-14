@@ -55,3 +55,9 @@
   render gate delivers. It makes no model call, and its `input.jsonl` shows what main received. The
   offline case uses `architect-stub.mjs`, whose prompt the gate does not know.
 - Issue 2268 has not merged yet. Merge main when it does, and before Phase 6's screenshots.
+- Plan review round 1 (codex and claude both REQUEST_CHANGES), all taken in. Done's notice decision
+  is made inside the Done transaction. Both request routes refuse an item id. Held reply drafts live
+  in the ruling store, sharing one key space and one HeldDrafts. The landing page gets a separate
+  requests patch, not patchedReport. The request-id predicate is in codev-types, with a literal copy
+  in the views held to it by a test. The counts take a normalized key. Phase 2 is split, giving
+  seven phases. The offline e2e also checks delivery once main is back.
