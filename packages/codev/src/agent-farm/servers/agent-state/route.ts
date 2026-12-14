@@ -99,17 +99,18 @@ function namedAgent(identity: AgentLaunchIdentity | null): string {
 /** The most agent-and-reason pairs remembered; past it they are forgotten together. */
 const UNAPPLIED_LOG_KEYS = 1_000;
 
-/**
- * Issue #2274: a report Tower refused, or took without applying because it names another session
- * than the stored one (`STALE_SESSION`), is logged with its reason and the agent it names (and that
- * agent's terminal when Tower knows it), never anything it reported. At most once a minute for the
- * same agent and reason, so a refusal repeated on every hook stays one line.
- */
 /** A session's first eight characters, enough to tell conversations apart in a log line; never content. */
 function sessionPrefix(sessionId: string): string {
   return `${sessionId.slice(0, 8)}…`;
 }
 
+/**
+ * Issue #2274: a report Tower refused, or took without applying because it names another session
+ * than the stored one (`STALE_SESSION`), is logged with its reason and the agent it names (and that
+ * agent's terminal when Tower knows it, and for those two the session's prefix), never anything it
+ * reported. At most once a minute for the same agent and reason, so a refusal repeated on every hook
+ * stays one line.
+ */
 function logUnapplied(deps: AgentLifecycleDeps, code: string, identity: AgentLaunchIdentity | null, agent: ResolvedAgent | null, sessionId?: string): void {
   if (deps.log === undefined) return;
   const named = namedAgent(identity);

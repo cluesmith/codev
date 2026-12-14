@@ -18,10 +18,11 @@
  * rows unreadable) judges nothing.
  *
  * Two architects of one workspace share a project folder, so the folder cannot tell them apart. For
- * an architect, a record found there is foreign too when the sessions it says it was derived from
- * (its `derived-from` lines, read from the record's head) include one that a sibling's row names
- * and this architect's does not: the daemon moved the sibling's conversation. Only that one step is
- * read; a longer lineage is issue #2275's.
+ * an architect, a session is foreign too when a sibling's row names it, or names one of the sessions
+ * its record says it was derived from (its `derived-from` lines, read from the record's head), and
+ * this architect's row does not: the daemon moved the sibling's conversation. Only that one step is
+ * read; a longer lineage is issue #2275's. A record's lineage is read again only when its size has
+ * changed, so a line appended later is still seen.
  */
 
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
@@ -120,6 +121,8 @@ export function agentFolder(identity: WorkspaceLaunchIdentity): string {
 export class ForeignSessions {
   /** The agent-and-session keys judged foreign. */
   private readonly foreign = new Set<string>();
+  /** Each record's lineage, with the size it had when read. */
+  private readonly lineage = new Map<string, { size: number; from: string[] }>();
 
   constructor(private readonly deps: ForeignSessionDeps) {}
 
@@ -153,16 +156,26 @@ export class ForeignSessions {
       if (lookup === 'absent') return 'foreign';
       if (lookup === 'unreadable') return 'unknown';
     }
-    return this.siblings(identity, recordPath) ? 'foreign' : 'own';
+    return this.siblings(identity, sessionId, recordPath) ? 'foreign' : 'own';
   }
 
-  /** Whether the record was derived from a session a sibling architect's row names, and this one's does not. */
-  private siblings(identity: WorkspaceLaunchIdentity, recordPath: string): boolean {
-    if (identity.kind !== 'architect') return false;
+  /** The sessions the record says it was derived from, read again only when its size has changed. */
+  private derivedFrom(recordPath: string): string[] {
+    const size = statSync(recordPath).size;
+    const known = this.lineage.get(recordPath);
+    if (known !== undefined && known.size === size) return known.from;
     const from = this.deps.derivedFrom(recordPath);
-    if (from.length === 0) return false;
+    if (this.lineage.size >= MAX_VERDICTS) this.lineage.clear();
+    this.lineage.set(recordPath, { size, from });
+    return from;
+  }
+
+  /** Whether a sibling architect's row names the session, or one it was derived from, and this one's does not. */
+  private siblings(identity: WorkspaceLaunchIdentity, sessionId: string, recordPath: string): boolean {
+    if (identity.kind !== 'architect') return false;
+    const sessions = [sessionId, ...this.derivedFrom(recordPath)];
     const rows = this.deps.architectRows(identity.workspacePath);
     const mine = rows.find(row => row.name === identity.name)?.sessionId ?? null;
-    return rows.some(row => row.name !== identity.name && row.sessionId !== null && row.sessionId !== mine && from.includes(row.sessionId));
+    return rows.some(row => row.name !== identity.name && row.sessionId !== null && row.sessionId !== mine && sessions.includes(row.sessionId));
   }
 }
