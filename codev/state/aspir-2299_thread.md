@@ -42,3 +42,11 @@
   the rendered count would have made Track a no-op on any folded thread. It is the number of answer
   entries in the document held.
 - Six phases: storage, Tower, command line and role and docs, shared view, landing page, browser.
+- Plan reviewed by two models, both approving with comments. Taken: the landing page keeps tracked rows
+  in a list of their own rather than flagged among `requests` (the spec's rejected approach, one layer
+  up); what Done answers when the manager's line cannot be saved; every malformed `answers`; both copies
+  of the architect role; the packed type check is CI's, not the build's. Porch moved on to Implement.
+- From `main`, for awareness: #2296 also tells the manager "tracked" and "no longer tracked", and adds role
+  text about tracked requests to the same file. This project's `TRACK` line stays. Whichever merges second
+  fits its words to the first, so the role section ends with how to tell the owner, where a "how to
+  notify" paragraph can follow.

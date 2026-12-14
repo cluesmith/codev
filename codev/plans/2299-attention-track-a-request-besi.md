@@ -69,14 +69,14 @@ Record a press of Track, and answer for any request whether it is set aside and 
   - `recordRequestTracked(db, { workspacePath, id, answers? }, saveMessage, now)`, one immediate
     transaction: status first (`request-unknown`, `request-done`); then the recorded answers are
     counted; `answers` absent means all of them, more than them is `answers-unknown`; a row that covers
-    as many or more is `already`; otherwise the row is inserted and `saveMessage` called last.
-  - `recordRequestDone` gains an optional callback, called last and only when Done is newly recorded on a
-    request that has a Track row. A throw rolls back Done, as the spec asks of a tracked request.
+    as many or more is `already`; otherwise the row is inserted and `saveMessage(firstWords)` called last,
+    with the owner's first words, read with the thread, for the line's title.
+  - `recordRequestDone` gains an optional callback, called last, with the first words too, and only when
+    Done is newly recorded on a request that has a Track row. A throw rolls back Done, as the spec asks of a tracked request.
   - `StoredRequest` gains `trackedAt` (the latest row's time, or null) and `setAside`. `readRequests`
     fills them with one grouped query over the workspace's rows, leaving out ended requests unless
     `includeDone`, and not run when there are no requests.
   - `waitingRequestCount` leaves out requests set aside.
-  - `requestTitleSource(db, workspacePath, id)`: the owner's first words, for the Machine Manager's line.
 - `AF/db/canonicalize-workspace-paths.ts`: the table in its list, and its rows moved as
   `moveRequestsDone` moves its own (update or ignore, drop what both spellings hold, report).
 - `AF/servers/workspace-removal.ts`, `AF/lib/workspace-removal-contract.ts`,
@@ -130,15 +130,22 @@ the inbox and the gate.
   - `trackNotice` and `trackedDoneNotice`, the spec's two lines, and the title rule (first line of the
     first words, control characters removed, 120 characters by code point, "…" when cut). The command's
     words go through `shellWord`.
-- `AF/servers/decisions/routes.ts`: `handleRequestsTrack`; `handleRequestsDone` saves the Machine
+- `AF/servers/decisions/routes.ts`: `handleRequestsTrack`, which refuses as `invalid-request` an `id` that
+  is no request's, an `answers` that is not a whole number from 0 (negative, fractional, a string, null,
+  not safe as an integer), and one over the recorded count; `handleRequestsDone` saves the Machine
   Manager's line in Done's transaction for a tracked request and offers it after the response, apart from
-  `main`'s own best-effort line; `'track'` in `DecisionsRouteKind` with its stopped wording.
+  `main`'s own best-effort line; `'track'` in `DecisionsRouteKind` with its stopped wording. When the
+  line cannot be saved, Track and Done both throw before answering, and the dispatcher answers its
+  ordinary 500, as a request whose message cannot be saved does today. Nothing is recorded, and the card
+  shows the failure.
 - `AF/servers/tower-routes.ts`: the route in `DECISIONS_ROUTES` and the dispatch; `saveTabMessage` and
-  `deliverTabMessage` take a machine-scope recipient; the Attention tab's frame in
+  `deliverTabMessage` take a machine-scope recipient (its log line names a workspace's folder today, and
+  has none to name there: `scopeLabel`); the Attention tab's frame in
   `formatMessageForTarget`'s machine-scope branch; `decisionsThreadPorts` wires `manager`, with
   `printableAddressName` for the workspace's name.
 - `AF/servers/mailbox-wiring.ts`: `escalateHeldToSenders` skips the Attention tab's rows, without a log
-  line.
+  line. (Saving the row with no sending workspace would also skip it, but that path logs a line at every
+  drainer tick while the row is held, and the row would not say which workspace it came from.)
 - Tests: `AF/__tests__/decisions-requests.test.ts`, `tower-routes.test.ts`, `message-format.test.ts`,
   `spec-2041-mailbox-machine-scope.test.ts` (delivery states and the held notice),
   `machine-decisions.test.ts`, and the fakes of `ThreadPorts` those files hold.
@@ -150,9 +157,10 @@ the inbox and the gate.
 
 #### Acceptance Criteria
 
-- [ ] `POST …/requests/track` answers as the spec's contract says, for success and each refusal.
+- [ ] `POST …/requests/track` answers as the spec's contract says, for success and each refusal, every
+      malformed `answers` above and the workspace-stopped wording included.
 - [ ] One mark and one line, saved together; a failure saving the line answers an error and leaves no
-      mark.
+      mark; likewise Done on a tracked request, which stays open.
 - [ ] The line is delivered at an empty prompt, held otherwise, in every state the spec lists.
 - [ ] `open` and `tracked` in `GET decisions`, `GET decisions/requests`, both POST answers and
       `GET /api/machine/decisions`; the version changes on Track and on the return.
@@ -189,12 +197,15 @@ architects and terminals have the same view.
   address name or the path, prints threads with `renderThread`, and says when a workspace's requests
   could not be read.
 - `codev-skeleton/roles/machine-manager.md`: the section **Requests the owner tracks** after "Workspace
-  work goes to its architect", and two lines under Commands. Skeleton only.
+  work goes to its architect", and two lines under Commands. Skeleton only: there is no copy in `codev/`.
+  How to tell the owner comes last in it, so that #2296's paragraph on its notify command can follow or
+  replace it; whichever of the two merges second fits its words to the first.
 - `codev/resources/decision-protocol.md` and `codev-skeleton/resources/decision-protocol.md`, section 3f.
 - `codev/resources/commands/agent-farm.md` and its skeleton copy.
 - The four `afx` skill copies, and `packages/codev/src/lib/shipped-skill-hashes.ts`, regenerated with
   `pnpm --filter @cluesmith/codev generate-skill-hashes`, never edited by hand.
-- `codev-skeleton/roles/architect.md`, its one line on requests.
+- `codev/roles/architect.md` and `codev-skeleton/roles/architect.md`, the bullet on answering a request:
+  one sentence, that a tracked request takes answers as before and a new one brings it back.
 - `codev/resources/arch.md`: the Attention view, the table, the frame, the role.
 - Tests: `AF/__tests__/attention-cli.test.ts`, `decision-protocol-doc.test.ts`, new
   `AF/__tests__/spec-2299-machine-manager-role.test.ts`.
@@ -242,6 +253,8 @@ come back.
 - `packages/workspace-views/src/styles.css`: the gap between the two buttons, and the group.
 - `apps/web/src/lib/api.ts`, `apps/web/src/lib/decisionsHost.ts`: the call and the host member;
   `isDecisionRequests` accepts an absent `tracked` and refuses one that is not a list.
+- `packages/codev/scripts/verify-workspace-views.mjs`: the consumer it type-checks keeps its old host as
+  it is, and gains a second one with `trackRequest` and `DecisionsRequestTrackBody`.
 - `docs/workspace-views.md`: the member, the route, the fields, the group, the mixed versions.
 - Tests: `packages/workspace-views/src/__tests__/DecisionsView.requests.test.tsx`, `decisions-api.test.ts`,
   `fakeHost.ts`; `apps/web/__tests__/postDecisionRequest.test.ts`, `createDecisionsHost.test.ts`.
@@ -260,8 +273,9 @@ come back.
 
 #### Test Plan
 
-Component tests with the fake host. The packed type check that already guards the shipped declarations
-runs in the build. The VS Code webview gets the group through the shared view; its host is unchanged, and
+Component tests with the fake host. The packed check (`verify-workspace-views.mjs`, which CI's
+`test.yml` runs, not the build) proves an old host still compiles and the new types are real; it is run
+here once by hand too, if it needs no download. The VS Code webview gets the group through the shared view; its host is unchanged, and
 a test with a host that has no request members shows the group read-only.
 
 ### Phase 5: Landing page: the Tracking group across workspaces
@@ -274,9 +288,11 @@ The landing page's Attention panel offers the same, over every running workspace
 
 #### Files to Create / Modify
 
-- `apps/web/src/machine/decisionsList.ts`: tracked rows in the list, in the workspace menu with a count of
-  0, narrowed with it; kept out of `waitingRequestCount`, `openDecisionCounts`, `decisionsWaiting` and
-  `initialDecisionExpansion`; given to `rulingInputs`, so their cards work.
+- `apps/web/src/machine/decisionsList.ts`: a separate `tracked` list beside `requests`, not a flag inside
+  it, so `waitingRequestCount`, `openDecisionCounts`, `decisionsWaiting` and `initialDecisionExpansion`
+  leave it out with no change. What changes: `buildDecisionsList` fills it, `decisionsMenu` lists a
+  workspace that has only tracked rows with a count of 0, `narrowDecisionsList` narrows it, and
+  `rulingInputs` gives its requests to the cards.
 - `apps/web/src/machine/DecisionsPanel.tsx`: the group, last in the panel, its rows open when the group is
   opened and foldable; `trackRequest` patched into the report as Done's answer is.
 - `apps/web/src/machine/reportShapes.ts`: `tracked` accepted when absent, refused when not a list.
@@ -338,6 +354,15 @@ it also runs the command in the delivered line from a directory in no workspace,
 Run only while the machine's 1-minute load is under 30, with both folders in a scratch directory, a port
 of its own and no IDE. Afterwards nothing is left running.
 
+## What the PR says
+
+Checked item by item before the `pr` gate: where this meets #2294 (page groups, migration number), #2295
+(counts read `open` only) and #2296 (its "tracked" and "no longer tracked" lines beside this one's, and
+the same role file); the migration number taken; every addition to the shared views package, by name
+(host member, exports, route, fields, no new refusal code); that a running Machine Manager gets the role
+section only with a new conversation, the owner's decision; the weak spot in how the owner is told; the
+dispatched runs.
+
 ## Every criterion and its test
 
 | Criterion (spec) | Test |
@@ -355,9 +380,10 @@ of its own and no IDE. Afterwards nothing is left running.
 | The line's command works as printed | `attention-cli.test.ts`; `e2e/spec-2299-manager-line.test.ts` |
 | `track`, `requests`, `tracked`, `show --workspace` | `attention-cli.test.ts` |
 | Role section | `spec-2299-machine-manager-role.test.ts` |
-| Existing host and older Tower unchanged | `decisions-api.test.ts`; the build's type check; `DecisionsView.requests.test.tsx` |
+| Existing host and older Tower unchanged | `decisions-api.test.ts`; `verify-workspace-views.mjs`; `DecisionsView.requests.test.tsx` |
 | Removal deletes rows | `spec-2041-purge-route.test.ts` |
 | New route needs the key | `tower-routes.test.ts` |
+| Malformed `answers`; workspace stopped | `decisions-requests.test.ts`; `tower-routes.test.ts` |
 | Screenshots; `dashboard-e2e.yml` | review folder; the run named in the PR |
 
 ## Build, packaging and CI
@@ -367,9 +393,8 @@ the shared views into the published package. CI's unit suites and `dashboard-e2e
 above. The change touches stored paths (canonicalization), so `windows.yml` is dispatched on the branch
 too; what #2298 reports failing on main is named apart from anything new.
 
-**Cost:** no new poll or request. One grouped query more per workspace read. It is measured once, on a
-scratch database with 200 open and 2,000 ended requests, before and after, and the figures go in the
-review.
+**Cost:** no new poll or request. One grouped query more per workspace read. It is timed once
+on a scratch database, with a throwaway script that is not committed, and the figure goes in the review.
 
 ## Risks and Mitigation
 
