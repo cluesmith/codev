@@ -40,6 +40,11 @@ function noRecipientText(item: DecisionItem): string {
  * Empty, it is as tall as its placeholder: one row wherever the hint fits on a line, and two rather
  * than a hint cut off where a wider font wraps it (Chrome counts a placeholder's lines in
  * `scrollHeight`). Measured again when the window's width changes, which changes the wrapping.
+ *
+ * A box drawn while hidden (on the Tower page, a panel behind another tab) has nothing to measure and
+ * would stay with no height; so it is measured again whenever its own width changes, which it does
+ * when it is shown. That fit waits a frame, so the height it sets is never a change inside the
+ * observer's own callback.
  */
 export function useFitHeight(text: string, shown: boolean) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -53,7 +58,20 @@ export function useFitHeight(text: string, shown: boolean) {
     };
     fit();
     window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    let width = box.clientWidth;
+    let frame = 0;
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (box.clientWidth === width) return;
+      width = box.clientWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
+    observer?.observe(box);
+    return () => {
+      window.removeEventListener('resize', fit);
+      observer?.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [text, shown]);
   return ref;
 }

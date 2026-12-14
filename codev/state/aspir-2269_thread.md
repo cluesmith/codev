@@ -232,3 +232,51 @@
   changes for the embedding page).
 - `reportShapes`: a decisions workspace's optional `requests` is checked down to each entry; a read
   without it (older Tower) still passes.
+
+## Implement: Phase 7, browser acceptance on a scratch Tower
+- New suite `packages/codev/src/agent-farm/__tests__/e2e/spec-2269-requests.test.ts`, in
+  `playwright.decisions.config.ts` (`REQUESTS_SUITE`, which the default config ignores). `main` is the
+  claude stand-in (`helpers/agent-stand-in.mjs`, installed by `installAgentStandIns`, named by absolute
+  path in `shell.architect`): it draws a prompt the render gate knows and records every line it is
+  sent. The test answers for `main` through the answer route, as the Attention tab suite does. Four
+  scenarios, each on a phone (390 px) and then a desktop (1440 px):
+  - The Tower page: the selector, send, `main` receives `REQUEST <id> #1`, the pending word, the
+    answer, the owner's reply (`#2` reaches `main`), the second answer folded behind "2 earlier
+    questions and answers" (#2268), Done. The row leaves, the thread route says `open: false`, `main`
+    gets no DONE line (its answer was last), and the decisions file is byte-identical.
+  - The workspace's Attention tab: the same path, and the form has no selector.
+  - `main` offline: a shell keeps the workspace running and `DELETE api/tabs/architect` closes main's
+    terminal (main stays registered). The request shows "Not yet with main: main is not running";
+    nothing reaches the stand-in. `/api/launch` starts main again, the held message is delivered, the
+    pending word shows. Done while main owes the answer sends it the DONE line.
+  - A workspace with no decisions file: the selector offers it, its request shows on the Tower page
+    (answered, then a reply, then Done with the DONE line), and its dashboard has no Attention tab.
+  - Every scenario checks there is no sideways scroll.
+- Run locally with `CODEV_TEST_ISOLATION=1`: the scratch Tower is then under a test runner and runs no
+  harness CLI for its sign-in check, so the real `claude` on this machine is never run. (A browser-suite
+  Tower is otherwise not "under test" and checks the harnesses on PATH at start.) CI has no claude.
+- Two things the run showed about the page, not the feature:
+  - When `main` starts again, the dashboard selects its new Architect tab; the test goes back to
+    Attention.
+  - The stand-in records what it is sent without drawing it, so Tower's on-screen check (#1584) calls
+    each delivery unconfirmed and the Tower page shows a toast for 4 s. Screenshots wait for it to go.
+- Bug found and fixed (adjacent, pre-existing): a text box drawn while hidden was left with no height.
+  `useFitHeight` measured on mount, on its text changing and on a window resize, and a box measured in
+  a hidden panel (`display: none`) gets 0. On the Tower page opened on its Overview, the Attention
+  panel is drawn behind it once the first read lands, so the new request form's box, and a lone item's
+  "Ask main" box (Spec 2209, opened by itself, Spec 2045 R3), were squashed to their padding when the
+  owner opened Attention, the hint cut off, until they typed. On main the item's box had this already.
+  Fix: `useFitHeight` also observes the box's width (`ResizeObserver`, where there is one) and fits it
+  a frame after the width changes, which it does when the box is shown; a height change alone (its own
+  fit) is ignored. New `packages/workspace-views/src/__tests__/fitHeight.test.tsx` (4 tests; 3 fail
+  without the fix), and the suite's first scenario opens the Tower page on its Overview, waits for the
+  panel to be drawn hidden, opens Attention and checks no box in the panel is drawn shorter than what
+  it holds (it named both boxes before the fix).
+- Screenshots in `codev/reviews/2269-attention-page-send-a-request-/`, phone first: the selector, a
+  sent request ("Sending to main…"), a pending one (the pending word), an answered thread folded, the
+  held request, the tab's answered thread, the no-file workspace.
+- Flaky, pre-existing: `bugfix-2210-refresh.test.ts` ("Refresh makes the program redraw at an unchanged
+  size, from any window") failed once in a full run of the decisions config (the size holder had not
+  moved within its 10 s poll); it passed alone three times in a row. Named for the review.
+- Locally: views 473 tests pass, apps/web 2012 (Node 22), check-types clean for the views, web and VS
+  Code packages.
