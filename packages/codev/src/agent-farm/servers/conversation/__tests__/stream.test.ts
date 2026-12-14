@@ -1515,6 +1515,8 @@ describe('the Machine Manager\'s conversation, in machine scope (Spec 2245)', ()
   let machine: MachineManagerAgentState;
   let machineTerminal: string | null;
   let machineRecordSession: string | null;
+  /** Issue #2252: whether Tower cannot tell which conversation the Machine Manager is in. */
+  let machineUndetermined: boolean;
 
   function buildMachineDeps(): ConversationDeps {
     const lookup = new MachineManagerAgentLookup({
@@ -1522,6 +1524,7 @@ describe('the Machine Manager\'s conversation, in machine scope (Spec 2245)', ()
       sessionOf: terminalId => sessions.get(terminalId),
       harnessOf: session => (session as unknown as { harness: string | null }).harness,
       recordSessionId: () => machineRecordSession,
+      conversationUndetermined: () => machineUndetermined,
       now: () => directoryNow,
     });
     return { ...buildDeps(), agents: lookup, store: machine.store };
@@ -1557,6 +1560,7 @@ describe('the Machine Manager\'s conversation, in machine scope (Spec 2245)', ()
     machine = new MachineManagerAgentState();
     machineTerminal = 't-mm';
     machineRecordSession = null;
+    machineUndetermined = false;
     sessions.set('t-mm', { command: 'claude', launchArgs: [], cwd: MM_CWD, harness: 'claude' });
     serveMachine();
   });
@@ -1627,6 +1631,51 @@ describe('the Machine Manager\'s conversation, in machine scope (Spec 2245)', ()
     expect(await stream.next()).toMatchObject({ type: 'state', activity: 'working' });
     machine.beginRun(clock + 1);
     expect(await stream.next()).toEqual({ type: 'state', activity: null, since: null, turnStart: null, needsInput: null });
+  });
+
+  describe('Issue #2252: a conversation Tower cannot determine', () => {
+    const LIVE = '5e55a0b1-2252-4c3d-9e8f-0000000000c1';
+
+    it('with its record\'s session not found and no report, the session says undetermined, not begun', async () => {
+      machine.beginRun(clock);
+      machineRecordSession = MM_SESSION;
+      machineUndetermined = true;
+      const stream = await openStream(streamPath('t-mm', undefined, 'm'));
+      const { session } = await firstEvents(stream);
+      expect(session).toEqual({ type: 'session', sessionId: MM_SESSION, recordFound: false, undetermined: true });
+    });
+
+    it('a session Tower can tell, still without a record, is not begun: no undetermined', async () => {
+      machine.beginRun(clock);
+      machineRecordSession = MM_SESSION;
+      const stream = await openStream(streamPath('t-mm', undefined, 'm'));
+      const { session } = await firstEvents(stream);
+      expect(session).toEqual({ type: 'session', sessionId: MM_SESSION, recordFound: false });
+    });
+
+    it('a report naming its session: the stream follows it, with its record and no undetermined', async () => {
+      machine.beginRun(clock);
+      machineRecordSession = MM_SESSION;
+      machineUndetermined = true;
+      const stream = await openStream(streamPath('t-mm', undefined, 'm'));
+      await firstEvents(stream);
+      writeRecord(LIVE, lines(prompt(1), reply(1)), MM_CWD);
+      machineReport(LIVE, 'turn-started', recordPath(LIVE, MM_CWD));
+      const session = await stream.until(event => event.type === 'session');
+      expect(session).toEqual({ type: 'session', sessionId: LIVE, recordFound: true, verified: false, version: VERSION });
+      expect(uuids(await stream.until(isEntries))).toEqual(['p-1', 'r-1']);
+    });
+
+    it('the mark lifted with the session unchanged (a relaunch): the session is said again, not begun', async () => {
+      machine.beginRun(clock);
+      machineRecordSession = MM_SESSION;
+      machineUndetermined = true;
+      const stream = await openStream(streamPath('t-mm', undefined, 'm'));
+      await firstEvents(stream);
+      machineUndetermined = false;
+      const session = await stream.until(event => event.type === 'session');
+      expect(session).toEqual({ type: 'session', sessionId: MM_SESSION, recordFound: false });
+    });
   });
 
   it('pages its earlier entries through the entries route', async () => {

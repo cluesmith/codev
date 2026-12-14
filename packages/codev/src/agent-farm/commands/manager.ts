@@ -19,6 +19,11 @@ export interface ManagerOptions {
   port?: number;
 }
 
+export interface ManagerControlOptions extends ManagerOptions {
+  /** Issue #2252: a start or restart in a new conversation (`--new-conversation`). */
+  newConversation?: boolean;
+}
+
 /** The states in which the Machine Manager has a terminal. */
 const LIVE_STATES: ReadonlySet<MachineManagerStateName> = new Set(['starting', 'running', 'not-ready']);
 
@@ -105,8 +110,9 @@ export async function managerStatus(options: ManagerOptions & { json?: boolean }
  * Manager, stop on one that is not), saying so. A start or restart that does not leave it live
  * fails with its state and reason.
  */
-export async function managerControl(action: MachineManagerAction, options: ManagerOptions = {}): Promise<void> {
-  const result = await getTowerClient(options.port).machineManagerAction(action);
+export async function managerControl(action: MachineManagerAction, options: ManagerControlOptions = {}): Promise<void> {
+  const newConversation = options.newConversation === true && action !== 'stop';
+  const result = await getTowerClient(options.port).machineManagerAction(action, newConversation ? { newConversation } : {});
   if (!result.ok) throw towerFailure(result);
   const { changed, machineManager: mm } = result.result;
   const live = isLiveState(mm.state);
@@ -123,9 +129,11 @@ export async function managerControl(action: MachineManagerAction, options: Mana
   }
   if (!changed) {
     logger.info(`Machine Manager is already live: ${described}`);
+    // A live one keeps its conversation: only a restart starts it in a new one.
+    if (newConversation) logger.info('  It keeps its conversation; `afx manager restart --new-conversation` starts it in a new one');
     return;
   }
-  logger.success(`Machine Manager ${action === 'restart' ? 'restarted' : 'started'}: ${described}`);
+  logger.success(`Machine Manager ${action === 'restart' ? 'restarted' : 'started'}${newConversation ? ' in a new conversation' : ''}: ${described}`);
   // Why its readiness cannot be read, whatever the cause; when its mail will be held, this carries
   // the line that says so and names the setting (Issue #2083).
   if (!mm.readinessKnown && mm.reason) logger.warn(`  ${mm.reason}`);

@@ -17,6 +17,11 @@ export interface MachineManagerPresence {
   terminalId(): string | null;
   /** Its lifecycle state, as `/api/machine-manager` reports it. */
   state(): MachineManagerState;
+  /**
+   * Issue #2252: whether Tower cannot tell which conversation it is in, so its conversation view
+   * says the conversation is not found rather than not begun. Absent: it can always tell.
+   */
+  conversationUndetermined?(): boolean;
 }
 
 let presence: MachineManagerPresence | null = null;

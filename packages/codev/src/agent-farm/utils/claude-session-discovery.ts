@@ -142,6 +142,41 @@ export function verifySessionOwnership(
 }
 
 /**
+ * The sessions run in `absolutePath` whose transcripts were written at or after
+ * `sinceMs` (epoch ms, by mtime): what a process running there since then can
+ * have written (Issue #2252). Both encodings of the directory are read, as
+ * {@link findSessionFile} tries them. A store that does not exist has none; any
+ * other failure to read it throws, so it is never taken for an empty store.
+ */
+export function sessionsWrittenSince(
+  absolutePath: string,
+  sinceMs: number,
+  opts?: { homeDir?: string },
+): string[] {
+  const projects = join(opts?.homeDir ?? homedir(), '.claude', 'projects');
+  const dirs = new Set([
+    join(projects, encodeClaudeProjectDir(absolutePath)),
+    join(projects, encodeClaudeProjectDir(realpathOrSelf(absolutePath))),
+  ]);
+  const sessions = new Set<string>();
+  for (const dir of dirs) {
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw err;
+    }
+    for (const name of names) {
+      if (!name.endsWith(JSONL_EXT)) continue;
+      const stats = statSync(join(dir, name), { throwIfNoEntry: false });
+      if (stats?.isFile() && stats.mtimeMs >= sinceMs) sessions.add(name.slice(0, -JSONL_EXT.length));
+    }
+  }
+  return [...sessions];
+}
+
+/**
  * The on-disk transcript of session `sessionId` run in `absolutePath`, or null
  * when there is none. Claude keys the store dir by its process cwd, which the
  * OS may report in physical (symlink-resolved) form — e.g. /tmp/ws vs

@@ -264,7 +264,7 @@ describe('a harness without resume', () => {
     const mmHome = path.join(root, 'mm');
     const launch = resolveMachineManagerLaunch({
       shell, home: mmHome, role: { content: 'ROLE', file: path.join(mmHome, MACHINE_MANAGER_ROLE_FILE) },
-      storedSessionId: 'stale-id', foreignHolder: false,
+      storedSessionId: 'stale-id',
     });
     expect(launch.sessionId).toBeNull();
     expect(launch.resumed).toBe(false);

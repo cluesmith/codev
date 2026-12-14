@@ -1026,6 +1026,19 @@ describe('tower-routes', () => {
     });
   });
 
+  describe('a start in a new conversation (Issue #2252)', () => {
+    it.each([
+      ['POST', '/api/machine-manager/start?conversation=old', 'unknown conversation "old"; the only one is "new"'],
+      ['POST', '/api/machine-manager/restart?conversation=', 'unknown conversation ""; the only one is "new"'],
+      ['POST', '/api/machine-manager/stop?conversation=new', 'a stop takes no conversation'],
+    ])('%s %s is refused, 400, and nothing is done', async (method, route, error) => {
+      const { res, statusCode, body } = makeRes();
+      await handleRequest(makeReq(method, route), res, makeCtx());
+      expect(statusCode()).toBe(400);
+      expect(JSON.parse(body())).toEqual({ error });
+    });
+  });
+
   describe('GET /api/machine/agents (Spec 2045)', () => {
     const builderRow = {
       id: '7', issueId: '7', issueTitle: 'slug-of-7', phase: 'implement', protocolPhase: 'implement', mode: 'strict',

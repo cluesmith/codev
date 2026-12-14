@@ -23,6 +23,16 @@ export function currentSessionId(agent: ConversationAgentInfo, store: AgentState
 }
 
 /**
+ * Issue #2252: whether Tower cannot tell which session the agent is in: no report names one, and the
+ * session it would fall back to is marked undetermined. Its missing record is then a conversation not
+ * found, not one not begun.
+ */
+export function sessionUndetermined(agent: ConversationAgentInfo, store: AgentStateStore): boolean {
+  if (store.get(agent.stateKey.workspacePath, agent.stateKey.agentId) !== undefined) return false;
+  return agent.sessionUndetermined?.() === true;
+}
+
+/**
  * The resolved path of session `sessionId`'s record for `agent`, or null while there is none that
  * R3.1 accepts (the record not written yet, or every candidate refused and counted).
  */

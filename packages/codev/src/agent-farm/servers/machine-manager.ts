@@ -65,7 +65,12 @@ import type { GateProfile } from './render-gate.js';
 import { resolveProfile } from './gate-profiles.js';
 import { classifyAgentScreen, resolveProfileForSession } from './mailbox-wiring.js';
 import { warnIfMailWillBeHeld, type SessionAgent } from './agent-profile.js';
-import { reconcileArchitectSessionHolder } from './architect-session-holder.js';
+import {
+  classifyArchitectSessionHolder,
+  listProcessEntries,
+  reconcileArchitectSessionHolder,
+  type ProcessEntry,
+} from './architect-session-holder.js';
 import { persistableCommand } from './tower-utils.js';
 import {
   capRingSeed,
@@ -83,6 +88,7 @@ import { MACHINE_MANAGER_KEY, signInGate } from './sign-in-gate.js';
 import { notSignedInWords, signInNotCheckedWords } from '../../lib/harness-checks.js';
 import { resolveLifecycleReporterInjection } from '../utils/lifecycle-reporter.js';
 import { machineManagerAgentState } from './agent-state/machine-scope.js';
+import { AGENT_LIFECYCLE_EVENT, type AgentLifecycleNotice } from './agent-state/store.js';
 
 // ============================================================================
 // Names and switches
@@ -98,6 +104,12 @@ const MACHINE_MANAGER_LABEL = 'Machine Manager';
 /** The architects' restart policy (`launchInstance`), so the crash-loop guard is theirs. */
 const RESTART_DELAY_MS = 2000;
 const MAX_RESTARTS = 50;
+/**
+ * #2252: how long a start that resumes the conversation waits for another process to let go of it,
+ * and how often it looks. A restart's start can run while what its stop ended still holds it.
+ */
+export const CONVERSATION_HOLDER_WAIT_MS = 10_000;
+const CONVERSATION_HOLDER_POLL_MS = 250;
 
 // The home has its own module, so a CLI command can name it without loading Tower.
 export { machineManagerHome };
@@ -341,6 +353,8 @@ export interface MachineManagerDeps {
   agentFarmDir: string;
   /** Tower's notifications (its SSE broadcast), which the landing page shows. */
   notify?: (notification: { type: string; title: string; body: string }) => void;
+  /** The start's wait for a held conversation ({@link CONVERSATION_HOLDER_WAIT_MS}); tests shorten it. */
+  conversationHolderWait?: { boundMs: number; pollMs: number };
 }
 
 /** The live Machine Manager: its terminal, and the key its shellper session has in the SessionManager. */
@@ -357,6 +371,11 @@ interface LiveMachineManager {
 
 let _deps: MachineManagerDeps | null = null;
 let _live: LiveMachineManager | null = null;
+/**
+ * #2252: Tower cannot tell which conversation the live Machine Manager is in (its reconnect found
+ * several it could be). Cleared by a report, which names it, and by a relaunch or an end.
+ */
+let _conversationUndetermined = false;
 let _status: MachineManagerState = initialStatus();
 /**
  * Every start, stop, restart and reconnect runs after the one before it has finished, so two
@@ -414,6 +433,8 @@ function onHarnessRelaunch(sessionKey: string): void {
   // Spec 2245: a relaunch is a new run of the Machine Manager, whatever its screen can tell. Both
   // relaunch events fire before the delayed respawn, so the run begins before the new child.
   machineManagerAgentState().beginRun(Date.now());
+  // #2252: the relaunched harness runs the conversation its arguments name, which the record names.
+  _conversationUndetermined = false;
   if (!live.ptySession || !live.profile) return;
   const ptySession = live.ptySession;
   _deps?.log('INFO', "The Machine Manager's harness is being relaunched; watching for its ready prompt again");
@@ -425,21 +446,56 @@ function onHarnessRelaunch(sessionKey: string): void {
   watchLaunch(live, ptySession, live.profile, relaunch);
 }
 
+/**
+ * #2252: the record follows the running conversation. Each report applied to the Machine Manager's
+ * run names the session its harness is in now, which a `/clear`, an in-session resume or a harness
+ * that re-executes itself changes without Tower launching anything. The record takes it, so a
+ * restart or a crash relaunch resumes that conversation, and the view, which reads the record until
+ * a report names one, shows it.
+ *
+ * Under #1149's `CODEV_SKIP_RESUME` the record names only what Tower launched, as before #2252: a
+ * reconnect records a new conversation for the next run, and a report from the harness still in the
+ * one skipped must not put that back for a crash relaunch to resume. The view still follows reports.
+ */
+function followReportedSession(notice: AgentLifecycleNotice): void {
+  const deps = _deps;
+  const live = _live;
+  if (!deps || !live) return;
+  _conversationUndetermined = false;
+  if (process.env['CODEV_SKIP_RESUME'] === '1') return;
+  try {
+    const record = getMachineManagerRecord();
+    if (record?.sessionId === notice.sessionId) return;
+    setMachineManagerRecord({ sessionId: notice.sessionId, harness: record?.harness ?? live.harness });
+  } catch (err) {
+    deps.log('WARN', `Could not record the Machine Manager's conversation ${notice.sessionId.slice(0, 8)}…: ${(err as Error).message}`);
+    return;
+  }
+  deps.log('INFO', `The Machine Manager is in conversation ${notice.sessionId.slice(0, 8)}… now; recorded`);
+}
+
 export function initMachineManager(deps: MachineManagerDeps): void {
   _deps = deps;
   for (const event of RELAUNCH_EVENTS) deps.shellperManager?.on(event, onHarnessRelaunch);
+  machineManagerAgentState().store.on(AGENT_LIFECYCLE_EVENT, followReportedSession);
   // The mail path finds it through this, not by importing this module (Spec 2041, phase 5).
-  setMachineManagerPresence({ terminalId: getMachineManagerTerminalId, state: getMachineManagerStatus });
+  setMachineManagerPresence({
+    terminalId: getMachineManagerTerminalId,
+    state: getMachineManagerStatus,
+    conversationUndetermined: () => _conversationUndetermined,
+  });
 }
 
 /** Forget the module state. The Machine Manager's shellper outlives Tower, as every agent's does. */
 export function shutdownMachineManager(): void {
   _live?.readiness?.cancel();
   for (const event of RELAUNCH_EVENTS) _deps?.shellperManager?.off(event, onHarnessRelaunch);
+  machineManagerAgentState().store.off(AGENT_LIFECYCLE_EVENT, followReportedSession);
   setMachineManagerPresence(null);
   machineManagerAgentState().endRun();
   _deps = null;
   _live = null;
+  _conversationUndetermined = false;
   _queue = Promise.resolve();
   _machineManagerTerminals.clear();
   _status = initialStatus();
@@ -569,6 +625,7 @@ function dropLive(): LiveMachineManager | null {
   const live = _live;
   live?.readiness?.cancel();
   _live = null;
+  _conversationUndetermined = false;
   if (live) machineManagerAgentState().endRun();
   return live;
 }
@@ -751,18 +808,23 @@ export interface MachineManagerLaunch {
 /**
  * Resume the stored conversation, or start a fresh one: `resolveArchitectLaunch`'s rules for
  * the Machine Manager. A harness without resume starts fresh with nothing to persist. A stored id
- * is resumed only when the harness confirms it (its transcript exists for this home) and no
- * foreign process holds it; otherwise a new id is minted and pinned. A resume carries no role
- * injection (the conversation has it) and a precomputed fresh fallback for the crash-loop guard.
+ * is resumed only when the harness confirms it (its transcript exists for this home); otherwise a
+ * new id is minted and pinned, or, with `keepUnownedId`, the stored one is pinned again. A resume
+ * carries no role injection (the conversation has it) and a precomputed fresh fallback for the
+ * crash-loop guard. Whether another process holds the conversation is the start's to settle
+ * (#2252: it waits, and never mints over a held one).
  */
 export function resolveMachineManagerLaunch(opts: {
   shell: MachineManagerShell;
   home: string;
   role: { content: string; file: string };
   storedSessionId: string | null;
-  foreignHolder: boolean;
+  /**
+   * #2252: a stored id with no transcript yet is pinned again rather than replaced. At a reconnect
+   * the running harness may still be the one that writes it: minting belongs to a launch.
+   */
+  keepUnownedId?: boolean;
   homeDir?: string;
-  log?: Log;
 }): MachineManagerLaunch {
   const { shell, home, role, storedSessionId } = opts;
   const { baseArgs } = splitCommand(shell.command);
@@ -771,10 +833,8 @@ export function resolveMachineManagerLaunch(opts: {
     return { ...withRole(shell, baseArgs, role, home), sessionId: null, resumed: false };
   }
   const skipResume = process.env['CODEV_SKIP_RESUME'] === '1';
-  const canResume = !skipResume && storedSessionId !== null && sessionIsOwned(shell, storedSessionId, home, opts.homeDir);
-  if (canResume && opts.foreignHolder) {
-    opts.log?.('WARN', `Machine Manager stored session ${storedSessionId!.slice(0, 8)}… is held by a foreign process; minting a fresh session`);
-  } else if (canResume) {
+  const owned = storedSessionId !== null && sessionIsOwned(shell, storedSessionId, home, opts.homeDir);
+  if (!skipResume && owned) {
     const fallbackSessionId = crypto.randomUUID();
     const fresh = withRole(shell, [...baseArgs, ...session.newSessionArgs(fallbackSessionId)], role, home);
     return {
@@ -784,7 +844,7 @@ export function resolveMachineManagerLaunch(opts: {
       fallback: { args: fresh.args, env: fresh.env, sessionId: fallbackSessionId },
     };
   }
-  const sessionId = crypto.randomUUID();
+  const sessionId = opts.keepUnownedId && !skipResume && storedSessionId !== null && !owned ? storedSessionId : crypto.randomUUID();
   return { ...withRole(shell, [...baseArgs, ...session.newSessionArgs(sessionId)], role, home), sessionId, resumed: false };
 }
 
@@ -799,11 +859,14 @@ function resumeLaunch(
   return { args: [...baseArgs, ...session.resumeArgs(sessionId), ...reporter.args], env: reporter.env };
 }
 
-function persistSessionId(sessionId: string | null, harness: string, log: Log): void {
+/** Record the Machine Manager's conversation; false (logged) when it could not be written. */
+function persistSessionId(sessionId: string | null, harness: string, log: Log): boolean {
   try {
     setMachineManagerRecord({ sessionId, harness });
+    return true;
   } catch (err) {
     log('WARN', `Failed to persist the Machine Manager's session id: ${(err as Error).message}`);
+    return false;
   }
 }
 
@@ -873,20 +936,42 @@ function crashRelaunchFor(shell: MachineManagerShell, home: string, baseEnv: Rec
  * The restart options for a reconnected Machine Manager: when its harness exits, the shellper
  * reruns it resuming the stored conversation (no live-holder check: the holder at this point
  * is its own child, as for architects), with the crash-loop fallback and, when asked, the
- * clean-exit rerun.
+ * clean-exit rerun. A stored conversation with no transcript is pinned again, never replaced by
+ * a minted one (#2252): the running harness may be the one that writes it, as the architects'
+ * reconnect keeps theirs (#2066). Only a record with no conversation, or `CODEV_SKIP_RESUME`,
+ * gets a fresh id here. Nothing is recorded: {@link machineManagerRestartPlan} says what to.
  */
-export function buildMachineManagerRestartOptions(opts: {
+export function buildMachineManagerRestartOptions(opts: MachineManagerRestartPlanOptions): ReconnectRestartOptions {
+  return machineManagerRestartPlan(opts).restart;
+}
+
+interface MachineManagerRestartPlanOptions {
   shell: MachineManagerShell;
   home: string;
   towerPort: number | undefined;
   includeFreshLaunch: boolean;
   log: Log;
-}): ReconnectRestartOptions {
+  /**
+   * #2252: the conversation the running harness is in ({@link findRunningConversation}), taken in
+   * place of the record's. The reconnect records it once the shellper has answered.
+   */
+  runningSessionId?: string;
+}
+
+/**
+ * #2252: the restart options for a reconnected Machine Manager, and the conversation the record
+ * must name for them (`toRecord`: the one found running, or a fresh id; null for a harness with no
+ * conversations to resume, as the reconnect has always recorded it; undefined when the record names
+ * it already). The reconnect records it only once the row's shellper has answered as the Machine
+ * Manager's, so a dead or impostor row never rewrites the record. It is recorded then, not at the
+ * relaunch: the crash relaunch reads the record to resume what the relaunched harness writes.
+ */
+function machineManagerRestartPlan(opts: MachineManagerRestartPlanOptions): { restart: ReconnectRestartOptions; toRecord: string | null | undefined } {
   const { shell, home, log } = opts;
   const role = prepareMachineManagerHome(home);
-  const storedSessionId = getMachineManagerRecord()?.sessionId ?? null;
-  const launch = resolveMachineManagerLaunch({ shell, home, role, storedSessionId, foreignHolder: false, log });
-  if (launch.sessionId !== storedSessionId) persistSessionId(launch.sessionId, shell.harnessName, log);
+  const recorded = getMachineManagerRecord()?.sessionId ?? null;
+  const storedSessionId = opts.runningSessionId ?? recorded;
+  const launch = resolveMachineManagerLaunch({ shell, home, role, storedSessionId, keepUnownedId: true });
   const baseEnv = machineManagerEnv(process.env, opts.towerPort);
   const restart: ReconnectRestartOptions = {
     command: splitCommand(shell.command).command,
@@ -900,12 +985,73 @@ export function buildMachineManagerRestartOptions(opts: {
   restart.crashRelaunch = crashRelaunchFor(shell, home, baseEnv, log);
   const crashLoopFallback = crashLoopFallbackFor(launch, baseEnv, shell, log);
   if (crashLoopFallback) restart.crashLoopFallback = crashLoopFallback;
-  return restart;
+  return { restart, toRecord: launch.sessionId !== recorded ? launch.sessionId : undefined };
 }
 
 // ============================================================================
 // Reconnect (the startup reconcile's machine-scope branch, and on the fly)
 // ============================================================================
+
+/** What {@link findRunningConversation} found: keep the record, the conversation the harness is in, or not known. */
+export type RunningConversation =
+  | { kind: 'kept' }
+  | { kind: 'found'; sessionId: string }
+  | { kind: 'undetermined' };
+
+/**
+ * #2252: before a running Machine Manager is reconnected, a record naming a conversation with no
+ * transcript is matched to the one its harness is writing. The harness can move to another session
+ * while Tower is not told (a `/clear`, an in-session resume, a harness that re-executes itself, all
+ * before Spec 2245's reporter or while Tower was down), and the record then names a conversation
+ * that does not exist.
+ *
+ * - One transcript in its home's project folder written since its shellper started (`runningSince`,
+ *   epoch ms): that is the conversation it is in (`found`).
+ * - None: the record stays (`kept`); its harness may yet write the conversation it names.
+ * - Several, or a store that cannot be read: the record stays, and which conversation it is in is
+ *   `undetermined`. One is never guessed between several.
+ *
+ * A record whose conversation has a transcript, a harness that cannot list its transcripts, or
+ * `CODEV_SKIP_RESUME` (the restart options then start a new conversation), keeps the record.
+ *
+ * It writes nothing: the row may yet prove dead or not the Machine Manager's, so the reconnect
+ * records a found conversation only once its shellper has answered.
+ */
+export function findRunningConversation(opts: {
+  shell: MachineManagerShell;
+  home: string;
+  runningSince: number;
+  log: Log;
+  homeDir?: string;
+}): RunningConversation {
+  const { shell, home, log } = opts;
+  const kept: RunningConversation = { kind: 'kept' };
+  const undetermined: RunningConversation = { kind: 'undetermined' };
+  const writtenSince = shell.harness.session?.writtenSince;
+  if (!writtenSince || process.env['CODEV_SKIP_RESUME'] === '1') return kept;
+  const stored = getMachineManagerRecord()?.sessionId ?? null;
+  if (stored !== null && sessionIsOwned(shell, stored, home, opts.homeDir)) return kept;
+  let written: string[];
+  try {
+    written = writtenSince(home, opts.runningSince, { homeDir: opts.homeDir });
+  } catch (err) {
+    log('WARN', `The Machine Manager's conversations could not be listed, so the one it is in is not known: ${(err as Error).message}`);
+    return undetermined;
+  }
+  if (written.length === 0) return kept;
+  if (written.length > 1) {
+    log('WARN', `The Machine Manager's recorded conversation has no transcript, and ${written.length} were written since it started; which one it is in is not known`);
+    return undetermined;
+  }
+  return { kind: 'found', sessionId: written[0] };
+}
+
+/** #2252: records the conversation a reconnected Machine Manager was found in; false (logged) when it could not be. */
+function recordFoundConversation(sessionId: string, harness: string, log: Log): boolean {
+  if (!persistSessionId(sessionId, harness, log)) return false;
+  log('INFO', `The Machine Manager's recorded conversation has no transcript; it is in ${sessionId.slice(0, 8)}…, recorded`);
+  return true;
+}
 
 /** The Machine Manager's terminal rows. Asked for by type: a machine shell's row has no workspace either (Spec 2225). */
 function persistedMachineManagerRows(): DbTerminalSession[] {
@@ -975,14 +1121,24 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
     // Adopt the first live one unless it is configured off; unknown settings still adopt.
     const keep = _live === null && settings?.enabled !== false;
     let restartOptions: ReconnectRestartOptions | undefined;
+    let conversation: RunningConversation = { kind: 'kept' };
+    let toRecord: string | null | undefined;
     if (keep && settings?.enabled) {
       try {
         // Recreated if it went missing, so the restart options (which write the role there)
         // can be built and a reconnected Machine Manager keeps its auto-restart.
         ensureMachineManagerHome(deps.agentFarmDir);
-        restartOptions = buildMachineManagerRestartOptions({
+        // #2252: first, so the restart options resume the conversation it is in.
+        conversation = findRunningConversation({ shell: settings.shell, home, runningSince: row.shellper_start_time, log: deps.log });
+        // Recorded even when the restart options below cannot be built: it is the conversation the
+        // running harness is in, whatever restarts it later.
+        if (conversation.kind === 'found') toRecord = conversation.sessionId;
+        const plan = machineManagerRestartPlan({
           shell: settings.shell, home, towerPort: deps.towerPort, includeFreshLaunch: true, log: deps.log,
+          ...(conversation.kind === 'found' ? { runningSessionId: conversation.sessionId } : {}),
         });
+        restartOptions = plan.restart;
+        toRecord = plan.toRecord;
       } catch (err) {
         deps.log('WARN', `Machine Manager restart options unavailable; reconnecting without an auto-restart: ${(err as Error).message}`);
       }
@@ -1014,6 +1170,17 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
       continue;
     }
 
+    // #2252: its shellper has answered as the Machine Manager's, so the conversation it was found in,
+    // or the fresh one its restart options start, is recorded now, not before.
+    let undetermined = conversation.kind === 'undetermined';
+    if (toRecord !== undefined && settings?.enabled) {
+      if (toRecord !== null && conversation.kind === 'found' && toRecord === conversation.sessionId) {
+        undetermined = !recordFoundConversation(toRecord, settings.shell.harnessName, deps.log);
+      } else {
+        persistSessionId(toRecord, settings.shell.harnessName, deps.log);
+      }
+    }
+
     const replay = await client.waitForReplay();
     const manager = getTerminalManager();
     const identitySeed = row.command ?? restartOptions?.command ?? null;
@@ -1042,6 +1209,7 @@ async function adoptSessions(deps: MachineManagerDeps, rows: DbTerminalSession[]
     // Tower keeps no readiness across its own restart, so a reconnect is watched as a launch
     // is: a Machine Manager already at its prompt reads ready on the first sample.
     goLive(row.id, row.id, settings?.enabled ? settings.shell.harnessName : null, ptySession);
+    _conversationUndetermined = undetermined;
     deps.log('INFO', `Reconnected the Machine Manager → ${row.id} (shellper ${row.shellper_pid})`);
   }
 
@@ -1066,6 +1234,16 @@ function isLive(): boolean {
   return _live !== null;
 }
 
+/** A person's choices for a start or restart. */
+export interface MachineManagerStartChoice {
+  /**
+   * Issue #2252: start in a new conversation, recorded in place of the one before, instead of
+   * resuming it (`afx manager start --new-conversation`). The way on when the recorded conversation
+   * is held by another process; the one before stays on disk and is not resumed.
+   */
+  newConversation?: boolean;
+}
+
 /**
  * A person's start, stop or restart (`afx manager`, the landing page). Each waits for any
  * control already running, and is idempotent: Start on a live Machine Manager and Stop on one that
@@ -1073,11 +1251,11 @@ function isLive(): boolean {
  * `machineManager.enabled: false` for this Tower session. Restart is a stop followed by a start.
  * Never throws: a start that fails answers `failed` with its reason.
  */
-export function machineManagerAction(action: MachineManagerAction): Promise<MachineManagerActionResponse> {
+export function machineManagerAction(action: MachineManagerAction, choice: MachineManagerStartChoice = {}): Promise<MachineManagerActionResponse> {
   return serialise(async () => {
     let changed = false;
     if (action === 'stop' || action === 'restart') changed = (await stopOnce()) || changed;
-    if (action === 'start' || action === 'restart') changed = (await startOnce(true)) || changed;
+    if (action === 'start' || action === 'restart') changed = (await startOnce(true, choice)) || changed;
     return { action, changed, machineManager: getMachineManagerStatus() };
   });
 }
@@ -1087,7 +1265,7 @@ export function machineManagerAction(action: MachineManagerAction): Promise<Mach
  * is reconnected first; one whose process is alive but cannot be reached is not started twice.
  * Returns whether a Machine Manager was started or reconnected.
  */
-async function startOnce(startedByPerson: boolean): Promise<boolean> {
+async function startOnce(startedByPerson: boolean, choice: MachineManagerStartChoice = {}): Promise<boolean> {
   const deps = _deps;
   if (!deps || isLive()) return false;
   let settings: MachineManagerSettings;
@@ -1139,14 +1317,14 @@ async function startOnce(startedByPerson: boolean): Promise<boolean> {
           harness,
           agents: [MACHINE_MANAGER_ADDRESS],
           workspacePath: null,
-          start: () => serialise(async () => { await startOnce(startedByPerson); }),
+          start: () => serialise(async () => { await startOnce(startedByPerson, choice); }),
         });
         setState('not-signed-in', { harness, reason: notSignedInWords(harness) });
         return false;
       }
       gate.release(MACHINE_MANAGER_KEY);
     }
-    await spawnMachineManager(deps, settings.shell);
+    await spawnMachineManager(deps, settings.shell, choice);
     return true;
   } catch (err) {
     setState('failed', { harness, reason: (err as Error).message });
@@ -1189,27 +1367,131 @@ async function stopOnce(): Promise<boolean> {
   return true;
 }
 
-async function spawnMachineManager(deps: MachineManagerDeps, shell: MachineManagerShell): Promise<void> {
+/**
+ * Settle who holds the recorded conversation before a start runs. Our own superseded shellper
+ * holding it is reclaimed (#1224); one that cannot be (its reap failed, or a foreign holder kept the
+ * reconcile from reaping) fails the start, resumed or not, so two Machine Managers never run.
+ * Another process holding it, when the start resumes it, is waited for, bounded (#2252): a
+ * restart's start can run while what its stop ended still holds it, and a fresh conversation in its
+ * place would lose this one. Still held at the bound, the start fails, naming the holder and the
+ * ways on: a refused start can be tried again, a lost conversation cannot be got back. A process
+ * table that cannot be read is tried again within the same bound when the start resumes, then fails
+ * it the same way; a start that does not resume logs it and goes on, as before, and leaves another
+ * holder alone.
+ */
+async function settleConversationHolders(sessionId: string, home: string, resuming: boolean, deps: MachineManagerDeps): Promise<void> {
+  const identity = { machineManagerHome: home };
+  const wait = deps.conversationHolderWait ?? { boundMs: CONVERSATION_HOLDER_WAIT_MS, pollMs: CONVERSATION_HOLDER_POLL_MS };
+  const deadline = Date.now() + wait.boundMs;
+  let waiting = false;
+  let unreadable = false;
+  for (;;) {
+    let snapshot: ProcessEntry[];
+    try {
+      // Fresh: Windows' census caches its table for a moment, and a holder that has just appeared,
+      // or just gone, must be seen as it is now.
+      snapshot = await listProcessEntries({ fresh: true });
+    } catch (err) {
+      if (!resuming) {
+        deps.log('WARN', `Machine Manager session-holder check skipped: ${(err as Error).message}`);
+        return;
+      }
+      // #2252: who holds the conversation to resume cannot be read, so it is not resumed blind.
+      if (Date.now() >= deadline) throw new Error(CONVERSATION_UNREADABLE_WORDS);
+      if (!unreadable) {
+        unreadable = true;
+        deps.log('WARN', `Whether another process holds Machine Manager conversation ${sessionId.slice(0, 8)}… could not be read (${(err as Error).message}); trying again for up to ${Math.round(wait.boundMs / 1000)} s`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait.pollMs));
+      continue;
+    }
+    const { reclaimable, foreignPids } = classifyArchitectSessionHolder({ sessionId, identity, selfPid: process.pid, list: () => snapshot });
+    const holders = (pids: number[]) => snapshot.filter((entry) => pids.includes(entry.pid));
+    if (resuming && foreignPids.length > 0) {
+      if (Date.now() >= deadline) throw new Error(conversationHeldWords(holders(foreignPids)));
+      if (!waiting) {
+        waiting = true;
+        deps.log('INFO', `Machine Manager conversation ${sessionId.slice(0, 8)}… is held by ${namedList(holders(foreignPids))}; waiting up to ${Math.round(wait.boundMs / 1000)} s for it to let go`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait.pollMs));
+      continue;
+    }
+    if (reclaimable.length === 0) return;
+    const reclaimed = await reconcileArchitectSessionHolder({ sessionId, identity, selfPid: process.pid, log: deps.log, list: () => snapshot });
+    // Our own superseded shellper is still running: a start now would make a second Machine Manager.
+    if (reclaimed.foreignHolder) throw new Error(earlierManagerRunningWords(holders(reclaimable)));
+    return;
+  }
+}
+
+/**
+ * A process holding the conversation, for a person: its pid, and the name of the program it runs
+ * where the census read that from the kernel (`ProcessEntry.program`: macOS for every process,
+ * Linux for a shellper), else the pid alone. `pid 4242 (claude)`, or `pid 4242`. Never its command
+ * line: argv[0] and the arguments are whatever the process was given, and can carry a token or
+ * private prompt text, and these words are shown on the page and logged.
+ */
+export function describeHolder(entry: Pick<ProcessEntry, 'pid' | 'program'>): string {
+  return entry.program ? `pid ${entry.pid} (${entry.program})` : `pid ${entry.pid}`;
+}
+
+/** Processes as a person reads a list of them: `pid 1`, `pid 1 and pid 2`, `pid 1, pid 2 and pid 3`. */
+function namedList(entries: Pick<ProcessEntry, 'pid' | 'program'>[]): string {
+  const named = entries.map(describeHolder);
+  return named.length <= 2 ? named.join(' and ') : `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
+}
+
+/**
+ * Why a start that would resume did not start when the process table could not be read. Short:
+ * shown on a phone. Each of these refusals gives the way on as a line of its own, so on a phone it
+ * starts at the left edge and takes at most two lines, whatever ends the line before it.
+ */
+export const CONVERSATION_UNREADABLE_WORDS =
+  'whether another process has its conversation open could not be read, so it was kept and not started.\n' +
+  'Start it again, or run `afx manager start --new-conversation`';
+
+/**
+ * Why a start did not start when an earlier Machine Manager of ours could not be stopped. Short:
+ * shown on a phone. A new conversation would not help: the earlier one would still be running.
+ */
+export function earlierManagerRunningWords(shellpers: Pick<ProcessEntry, 'pid' | 'program'>[]): string {
+  const named = namedList(shellpers);
+  const those = shellpers.length === 1 ? 'that process' : 'those processes';
+  return `an earlier Machine Manager is still running in ${named} and could not be stopped, so another was not started.\n` +
+    `End ${those}, then start it again`;
+}
+
+/**
+ * Why a start that would resume a conversation another process holds did not start, and the ways
+ * on. Short: the landing page shows it on a phone.
+ */
+export function conversationHeldWords(holders: Pick<ProcessEntry, 'pid' | 'program'>[]): string {
+  const named = namedList(holders);
+  const those = holders.length === 1 ? 'that process' : 'those processes';
+  return `its conversation is open in ${named}, so it was kept and not started.\n` +
+    `End ${those}, or run \`afx manager start --new-conversation\``;
+}
+
+async function spawnMachineManager(deps: MachineManagerDeps, shell: MachineManagerShell, choice: MachineManagerStartChoice = {}): Promise<void> {
   const shellperManager = deps.shellperManager;
   if (!shellperManager) {
     throw new Error('Tower has no shellper session manager, and the Machine Manager runs only in a persistent terminal');
   }
   const home = ensureMachineManagerHome(deps.agentFarmDir);
   const role = prepareMachineManagerHome(home);
-  const storedSessionId = getMachineManagerRecord()?.sessionId ?? null;
-
-  // #1224: our own superseded shellper holding the stored conversation is reclaimed; any other
-  // holder is foreign, left alone, and a fresh conversation is started.
-  let foreignHolder = false;
-  if (storedSessionId && shell.harness.session) {
-    ({ foreignHolder } = await reconcileArchitectSessionHolder({
-      sessionId: storedSessionId,
-      identity: { machineManagerHome: home },
-      selfPid: process.pid,
-      log: deps.log,
-    }));
+  const recordedSessionId = getMachineManagerRecord()?.sessionId ?? null;
+  // #2252: a person's choice of a new conversation: the recorded one is neither resumed nor waited
+  // for, and the new one is recorded in its place below.
+  const storedSessionId = choice.newConversation ? null : recordedSessionId;
+  if (choice.newConversation && recordedSessionId) {
+    deps.log('INFO', `Starting the Machine Manager in a new conversation, on request; ${recordedSessionId.slice(0, 8)}… is left as it is`);
   }
-  const launch = resolveMachineManagerLaunch({ shell, home, role, storedSessionId, foreignHolder, log: deps.log });
+
+  const launch = resolveMachineManagerLaunch({ shell, home, role, storedSessionId });
+  // #1224: our own superseded shellper holding the recorded conversation is reclaimed, in a new
+  // conversation too, so two Machine Managers never run. #2252: a conversation to resume that another
+  // process holds is waited for, never replaced by a fresh one.
+  if (recordedSessionId && shell.harness.session) await settleConversationHolders(recordedSessionId, home, launch.resumed, deps);
   if (launch.resumed) deps.log('INFO', `Resuming the Machine Manager's session ${launch.sessionId!.slice(0, 8)}…`);
 
   const { command } = splitCommand(shell.command);

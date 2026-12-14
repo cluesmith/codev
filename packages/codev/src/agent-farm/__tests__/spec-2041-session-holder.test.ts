@@ -4,8 +4,9 @@
  * The Machine Manager resumes its conversation the way an architect does (#1224), but has no
  * workspace and no architect name. Its own superseded shellper is proven by
  * shellper-main.js + the session id + cwd equal to its home + `CODEV_MACHINE_MANAGER=1`, and is
- * reclaimed so the conversation resumes. Any other holder of its conversation id is foreign:
- * never touched, and a fresh conversation is started.
+ * reclaimed so the conversation resumes. Any other holder of its conversation id is foreign and
+ * never touched. Issue #2252: a start no longer mints a fresh conversation over it; it waits for the
+ * holder, and fails if it stays (`bugfix-2252-machine-manager-conversation.test.ts`).
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -79,7 +80,7 @@ describe('classify and reconcile a stored Machine Manager conversation (test 15b
       { pid: 501, ...posixProcess(machineManagerShellper()) },
       { pid: 502, ...posixProcess(machineManagerShellper({ flag: '--resume' })) },
     ];
-    expect(classifyArchitectSessionHolder({ sessionId: SID, identity, list })).toEqual({ reclaimable: [501, 502], foreign: false });
+    expect(classifyArchitectSessionHolder({ sessionId: SID, identity, list })).toEqual({ reclaimable: [501, 502], foreign: false, foreignPids: [] });
   });
 
   it('any other holder is foreign: a bare claude, an architect shellper, a Machine Manager shellper of another home', () => {
@@ -89,7 +90,7 @@ describe('classify and reconcile a stored Machine Manager conversation (test 15b
       machineManagerShellper({ cwd: '/elsewhere/site-manager' }),
     ]) {
       const list = (): ProcessEntry[] => [{ pid: 777, cmdline }];
-      expect(classifyArchitectSessionHolder({ sessionId: SID, identity, list })).toEqual({ reclaimable: [], foreign: true });
+      expect(classifyArchitectSessionHolder({ sessionId: SID, identity, list })).toEqual({ reclaimable: [], foreign: true, foreignPids: [777] });
     }
   });
 
@@ -129,7 +130,7 @@ describe('what the launch does with that verdict (test 15b)', () => {
   const role = { content: 'ROLE', file: path.join(mmHome, '.machine-manager-role.md') };
 
   it('reclaimed (no foreign holder): resumes the stored conversation', () => {
-    const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: SID, foreignHolder: false, homeDir });
+    const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: SID, homeDir });
     expect(launch.resumed).toBe(true);
     // Spec 2245: with the lifecycle reporter, as every Machine Manager launch carries it.
     expect(launch.args).toEqual(['--resume', SID, '--settings', REPORTER_SETTINGS]);
@@ -140,7 +141,7 @@ describe('what the launch does with that verdict (test 15b)', () => {
     const saved = process.env.CODEV_SKIP_RESUME;
     process.env.CODEV_SKIP_RESUME = '1';
     try {
-      const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: SID, foreignHolder: false, homeDir });
+      const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: SID, homeDir });
       expect(launch.resumed).toBe(false);
       expect(launch.sessionId).not.toBe(SID);
       expect(launch.args).toEqual(['--session-id', launch.sessionId, '--append-system-prompt', 'ROLE', '--settings', REPORTER_SETTINGS]);
@@ -148,12 +149,5 @@ describe('what the launch does with that verdict (test 15b)', () => {
       if (saved === undefined) delete process.env.CODEV_SKIP_RESUME;
       else process.env.CODEV_SKIP_RESUME = saved;
     }
-  });
-
-  it('held by a foreign process: a fresh conversation, with the role, and a new id', () => {
-    const launch = resolveMachineManagerLaunch({ shell, home: mmHome, role, storedSessionId: SID, foreignHolder: true, homeDir });
-    expect(launch.resumed).toBe(false);
-    expect(launch.sessionId).not.toBe(SID);
-    expect(launch.args).toEqual(['--session-id', launch.sessionId, '--append-system-prompt', 'ROLE', '--settings', REPORTER_SETTINGS]);
   });
 });
