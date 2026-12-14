@@ -48,7 +48,10 @@ export type { RequestFormProps } from './components/decisions/RequestForm.js';
 export { RequestCard } from './components/decisions/RequestCard.js';
 export type { RequestCardProps } from './components/decisions/RequestCard.js';
 export { useRequestForm } from './components/decisions/useRequestForm.js';
-export { requestTitle, waitsOnOwner } from './components/decisions/requests.js';
+export { isResponding, requestTitle, respondingLabel, waitsOnOwner } from './components/decisions/requests.js';
+// Issue #2295: what waits on the owner and what an architect is still answering, in the view's words.
+export { attentionCounts, attentionCountsShort, respondingText } from './components/decisions/counts.js';
+export type { AttentionCounts } from './components/decisions/counts.js';
 export type { RequestFormState, SendRequest } from './components/decisions/useRequestForm.js';
 export type {
   Draft,

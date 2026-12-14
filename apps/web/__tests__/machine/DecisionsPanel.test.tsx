@@ -502,7 +502,9 @@ describe('Spec 2269: requests on the landing page', () => {
   const selector = () => within(form()).getByRole<HTMLSelectElement>('combobox', { name: 'Workspace to ask' });
   const groupHeading = () => requestsGroup().querySelector('.codev-machine-decisions__group-heading');
   const requestsGroup = () => screen.getByRole('group', { name: 'Requests' });
-  const requestRows = () => [...requestsGroup().querySelectorAll<HTMLElement>('.codev-machine-request')];
+  const respondingGroup = () => screen.getByRole('group', { name: 'Responding' });
+  const requestRows = () => [...document.querySelectorAll<HTMLElement>('.codev-machine-request')];
+  const header = () => screen.getByRole('heading', { name: 'Attention' }).parentElement;
   const requestRow = (title: string) => {
     const row = requestRows().find((r) => r.querySelector('.codev-machine-decision__question')?.textContent === title);
     if (!row) throw new Error(`No request row ${title}`);
@@ -606,13 +608,13 @@ describe('Spec 2269: requests on the landing page', () => {
   });
 
   describe('the Requests group', () => {
-    it('lists every workspace\'s open requests above the kind groups, oldest first, each row with its workspace, words, age and where it stands', () => {
+    it('lists the answered requests above the kind groups and those being answered under them (Issue #2295), each row with its workspace, words, age and where it stands', () => {
       renderPanel(decisionsReport([
         decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [PENDING]) }),
         decisionsWorkspace('beta', [], { requests: requestsOf('beta', [ANSWERED]) }),
       ]));
       const groups = screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'));
-      expect(groups).toEqual(['Requests', 'Decisions']);
+      expect(groups).toEqual(['Requests', 'Decisions', 'Responding']);
       expect(requestRows().map((r) => r.querySelector('.codev-machine-decision__question')?.textContent))
         .toEqual(['Which port does the trial Tower use?', 'Rebuild the docs index']);
       const pending = requestRow('Rebuild the docs index');
@@ -621,28 +623,32 @@ describe('Spec 2269: requests on the landing page', () => {
       // Issue #2268: with main, it shows the pending word, as an item's row does.
       const word = pending.querySelector('.decisions-pending')!;
       expect(word.querySelector('[aria-hidden="true"]')).toHaveTextContent(new RegExp(`^${pendingWord(A, 1)}…$`));
-      expect(word.querySelector('.decisions-visually-hidden')).toHaveTextContent('waiting for main');
+      // Issue #2295: and beside it, for everyone to read, that main is responding; never that it waits.
+      expect(word).toHaveTextContent(/ · main is responding$/);
+      expect(word.querySelector('.decisions-visually-hidden')).toBeNull();
+      expect(pending).not.toHaveTextContent(/waiting/i);
       expect(within(requestRow('Which port does the trial Tower use?')).getByText('answered')).toHaveClass('codev-machine-decision__answered');
       // The row's link opens its workspace's Attention tab.
       const link = within(pending).getByRole('link', { name: "Open alpha's Attention tab" });
       expect(link.getAttribute('href')).toBe(`./workspace/${encodeWorkspacePath(ALPHA)}/?tab=decisions`);
     });
 
-    it('counts only the requests waiting on the owner: in the heading, the group and the menu', () => {
+    it('counts the requests waiting on the owner, and beside them those main is answering (Issue #2295): in the heading, the group and the menu', () => {
       renderPanel(decisionsReport([
         decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [PENDING]) }),
         decisionsWorkspace('beta', [], { requests: requestsOf('beta', [ANSWERED]) }),
       ]));
-      expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 2 waiting');
+      expect(header()).toHaveTextContent(/^Attention· 2 waiting · 1 respondingby kind, oldest first$/);
       expect(groupHeading()).toHaveTextContent(/^Requests1$/);
+      expect(within(respondingGroup()).getByRole('heading', { name: /^Responding/ })).toHaveTextContent(/^Responding1$/);
       const menu = screen.getByRole('combobox', { name: 'Workspace' });
-      expect(within(menu).getAllByRole('option').map((o) => o.textContent)).toEqual(['All workspaces (2)', 'alpha (1)', 'beta (1)']);
+      expect(within(menu).getAllByRole('option').map((o) => o.textContent)).toEqual(['All workspaces (2 waiting · 1 responding)', 'alpha (1 waiting · 1 responding)', 'beta (1)']);
     });
 
-    it('has no group count while every request waits on main, and never says nothing needs attention while one is open', () => {
+    it('says only what main is responding to while no request waits on the owner, and never that nothing needs attention while one is open', () => {
       renderPanel(decisionsReport([decisionsWorkspace('alpha', [], { requests: requestsOf('alpha', [PENDING]) })]));
-      expect(groupHeading()).toHaveTextContent(/^Requests$/);
-      expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 0 waiting');
+      expect(screen.queryByRole('group', { name: 'Requests' })).toBeNull();
+      expect(header()).toHaveTextContent(/^Attention· 1 respondingby kind, oldest first$/);
       expect(screen.queryByText('Nothing needs your attention.')).toBeNull();
     });
 
@@ -652,12 +658,28 @@ describe('Spec 2269: requests on the landing page', () => {
         decisionsWorkspace('beta', [], { hasFile: false, open: null, requests: requestsOf('beta', [PENDING]) }),
       ]));
       const menu = () => screen.getByRole('combobox', { name: 'Workspace' });
-      expect(within(menu()).getAllByRole('option').map((o) => o.textContent)).toEqual(['All workspaces (1)', 'alpha (1)', 'beta (0)']);
+      expect(within(menu()).getAllByRole('option').map((o) => o.textContent)).toEqual(['All workspaces (1 waiting · 1 responding)', 'alpha (1)', 'beta (1 responding)']);
       act(() => { fireEvent.change(menu(), { target: { value: ALPHA } }); });
-      expect(screen.queryByRole('group', { name: 'Requests' })).toBeNull();
+      expect(requestRows()).toHaveLength(0);
       act(() => { fireEvent.change(menu(), { target: { value: BETA } }); });
       expect(requestRows()).toHaveLength(1);
       expect(rows().filter((r) => !r.classList.contains('codev-machine-request'))).toHaveLength(0);
+    });
+
+    it('an answer moves an open row up with its card, and the owner goes on typing in it (Issue #2295)', () => {
+      const alpha = (request: DecisionRequest) => snapshot(decisionsReport([decisionsWorkspace('alpha', [item('main-1')], { requests: requestsOf('alpha', [request]) })]));
+      const { rerender, props } = renderPanel(alpha(PENDING).data!);
+      showRequest('alpha', 'Rebuild the docs index');
+      const box = () => within(screen.getByRole('article', { name: 'Rebuild the docs index' })).getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask main' });
+      act(() => { box().focus(); });
+      act(() => { fireEvent.change(box(), { target: { value: 'And the search index.' } }); });
+      expect(respondingGroup()).toContainElement(box());
+      const answered: DecisionRequest = { ...PENDING, qa: [{ ...PENDING.qa[0], answered: true } as DecisionRequest['qa'][number], answerEntry(1, 'Rebuilt.', 0)], waitingOn: 'owner' };
+      rerender(<DecisionsPanel {...props} snapshot={alpha(answered)} />);
+      expect(requestsGroup()).toContainElement(box());
+      expect(screen.queryByRole('group', { name: 'Responding' })).toBeNull();
+      expect(box()).toHaveValue('And the search index.');
+      expect(box()).toHaveFocus();
     });
 
     it('opens a lone request in place, to its card with its thread', () => {
@@ -698,8 +720,8 @@ describe('Spec 2269: requests on the landing page', () => {
       expect(onRuled).toHaveBeenCalledTimes(1);
       expect(within(card()).getByRole('textbox', { name: 'Ask main' })).toHaveValue('');
       expect(card()).toHaveTextContent('Yes, start it.');
-      // No longer waiting on the owner.
-      expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 1 waiting');
+      // No longer waiting on the owner: main is answering it.
+      expect(screen.getByRole('heading', { name: 'Attention' }).parentElement).toHaveTextContent('Attention· 1 waiting · 1 responding');
     });
 
     it('ends the request with Done through the done route, and its row leaves at once', async () => {

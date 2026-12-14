@@ -564,10 +564,17 @@ export interface OverviewAttention {
   /** Whether there is a Decisions file at the configured path. */
   hasFile: boolean;
   /**
-   * Its items under `## Open` with nothing written below their `**Your word:**` line, of every kind,
-   * an item with a fault included; 0 with no file.
+   * What waits on the owner: its items under `## Open` with nothing written below their
+   * `**Your word:**` line, of every kind, an item with a fault included, and (Spec 2269) its open
+   * requests whose latest question has an answer; 0 with no file.
    */
   waiting: number;
+  /**
+   * Issue #2295: its open requests an architect is still answering (`waitingOn` is `architect`), which
+   * `waiting` never counts: a request moves from here to `waiting` when its answer arrives. Absent with
+   * no file, as the workspace then has no Attention tab, and from a Tower older than this field.
+   */
+  responding?: number;
 }
 
 // --- Worktree config (GET /api/worktree-config) ---

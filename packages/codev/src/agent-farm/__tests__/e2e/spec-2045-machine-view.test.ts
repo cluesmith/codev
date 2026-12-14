@@ -1545,7 +1545,7 @@ test.describe('Issue #2060 — the Overview, from fixed reports', () => {
     // The decisions read (every 2 s on the Overview): none open, no number.
     fixture.decisions = { ...decisionsFixture(), workspaces: decisionsFixture().workspaces.map((ws) => ({ ...ws, open: { ...ws.open!, items: [] } })) };
     await expect(machineViewTab(page, 'Attention')).toHaveText('Attention', { timeout: 10_000 });
-    await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName('Attention · 0 waiting');
+    await expect(overviewBlock(page, 'Attention')).toHaveAccessibleName('Attention');
     await expect(overviewBlock(page, 'Attention')).toContainText('Nothing needs your attention.');
   });
 

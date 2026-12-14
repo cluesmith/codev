@@ -14,3 +14,13 @@ export function requestTitle(request: Pick<DecisionRequest, 'id' | 'qa'>): strin
 export function waitsOnOwner(request: Pick<DecisionRequest, 'waitingOn'>): boolean {
   return request.waitingOn === 'owner';
 }
+
+/** Issue #2295: whether an architect is still answering a request, so that nothing of it waits on the owner. */
+export function isResponding(request: Pick<DecisionRequest, 'waitingOn'>): boolean {
+  return !waitsOnOwner(request);
+}
+
+/** Issue #2295: what a request says while its architect has it: "main is responding". */
+export function respondingLabel(architect: string): string {
+  return `${architect} is responding`;
+}

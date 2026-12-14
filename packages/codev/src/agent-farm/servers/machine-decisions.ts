@@ -14,10 +14,11 @@ import {
   DECISIONS_API,
   type MachineDecisionsOpen,
   type MachineDecisionsReport,
+  type MachineRequestCounts,
   type MachineWorkspace,
   type OverviewAttention,
 } from '@cluesmith/codev-types';
-import { waitingRequestCount } from '../db/attention-thread.js';
+import { openRequestCounts } from '../db/attention-thread.js';
 import { getGlobalDb } from '../db/index.js';
 import { getArchitects } from '../state.js';
 import { DecisionsParseCache, type DecisionsFileRead } from './decisions/parse-cache.js';
@@ -88,10 +89,10 @@ export function unruledCount(open: MachineDecisionsOpen): number {
 }
 
 /**
- * Spec 2269: how many of the workspace's open requests wait on the owner, read only when a count
+ * The workspace's open requests by whose turn it is (Spec 2269, Issue #2295), read only when a count
  * takes them in. It throws when they cannot be read.
  */
-export type WaitingRequests = () => number;
+export type RequestCounts = () => MachineRequestCounts;
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -100,13 +101,15 @@ function message(err: unknown): string {
 /**
  * Spec 2209: the overview's `attention` for one workspace's read: the waiting count, 0 with no file,
  * and null when the file cannot be read or whether there is one cannot be told, never a 0. With a
- * file, the count adds the requests waiting on the owner (Spec 2269), since that is when the
- * workspace's Attention tab, which shows them, exists; requests that cannot be read make it null too.
+ * file, the count adds the requests waiting on the owner (Spec 2269), and those an architect is still
+ * answering are counted apart (Issue #2295), since that is when the workspace's Attention tab, which
+ * shows them, exists; requests that cannot be read make it null too.
  */
-export function overviewAttention(read: DecisionsFileRead, waitingRequests: WaitingRequests): OverviewAttention | null {
+export function overviewAttention(read: DecisionsFileRead, requestCounts: RequestCounts): OverviewAttention | null {
   if (read.open !== null) {
     try {
-      return { hasFile: true, waiting: unruledCount(read.open) + waitingRequests() };
+      const { waiting, responding } = requestCounts();
+      return { hasFile: true, waiting: unruledCount(read.open) + waiting, responding };
     } catch {
       return null;
     }
@@ -118,23 +121,29 @@ export function overviewAttention(read: DecisionsFileRead, waitingRequests: Wait
 /**
  * The machine report's decisions fields (R12) for one workspace's read. A count adds the requests
  * waiting on the owner (Spec 2269); where there is no count (no file, or one that cannot be read) it
- * stays null with its reason, and requests that cannot be read make it null with theirs.
+ * stays null with its reason, and requests that cannot be read make it null with theirs. The requests'
+ * own counts (Issue #2295) are given whatever the file, since the landing page lists a request of a
+ * workspace with none; null when they cannot be read.
  */
 export function machineWorkspaceDecisions(
   read: DecisionsFileRead,
-  waitingRequests: WaitingRequests,
-): Pick<MachineWorkspace, 'decisionsFile' | 'openDecisions' | 'decisionsReason'> {
+  requestCounts: RequestCounts,
+): Pick<MachineWorkspace, 'decisionsFile' | 'openDecisions' | 'openRequests' | 'decisionsReason'> {
+  let openRequests: MachineRequestCounts | null = null;
+  let requestsReason: string | null = null;
+  try {
+    openRequests = requestCounts();
+  } catch (err) {
+    requestsReason = `its requests could not be read: ${message(err)}`;
+  }
   if (read.open) {
-    try {
-      return { decisionsFile: true, openDecisions: unruledCount(read.open) + waitingRequests(), decisionsReason: null };
-    } catch (err) {
-      return { decisionsFile: true, openDecisions: null, decisionsReason: `its requests could not be read: ${message(err)}` };
-    }
+    const openDecisions = openRequests === null ? null : unruledCount(read.open) + openRequests.waiting;
+    return { decisionsFile: true, openDecisions, openRequests, decisionsReason: requestsReason };
   }
   if (read.hasFile === false) {
-    return { decisionsFile: false, openDecisions: null, decisionsReason: `there is no Decisions file at ${read.filePath}` };
+    return { decisionsFile: false, openDecisions: null, openRequests, decisionsReason: `there is no Decisions file at ${read.filePath}` };
   }
-  return { decisionsFile: read.hasFile, openDecisions: null, decisionsReason: read.reason ?? 'no reason given' };
+  return { decisionsFile: read.hasFile, openDecisions: null, openRequests, decisionsReason: read.reason ?? 'no reason given' };
 }
 
 /** The one parse cache of this Tower process, shared by `/api/machine` and `/api/machine/decisions`. */
@@ -153,7 +162,7 @@ export function towerRunningDecisions(runningPaths: readonly string[]): Promise<
  * machine reads: an unchanged file costs a stat, and is not read again.
  */
 export async function towerWorkspaceAttention(workspacePath: string): Promise<OverviewAttention | null> {
-  return overviewAttention(await towerDecisionsCache.readOne(workspacePath), () => towerWaitingRequests(workspacePath));
+  return overviewAttention(await towerDecisionsCache.readOne(workspacePath), () => towerRequestCounts(workspacePath));
 }
 
 /**
@@ -170,10 +179,10 @@ export function towerThreadReader(workspacePath: string): ThreadReader {
   };
 }
 
-/** Spec 2269: how many of a workspace's open requests wait on the owner, in Tower's records. */
-export function towerWaitingRequests(workspacePath: string): number {
+/** A workspace's open requests by whose turn it is (Spec 2269, Issue #2295), in Tower's records. */
+export function towerRequestCounts(workspacePath: string): MachineRequestCounts {
   const reader = towerThreadReader(workspacePath);
-  return waitingRequestCount(reader.db, reader.workspacePath);
+  return openRequestCounts(reader.db, reader.workspacePath);
 }
 
 /** Tower's workspaces and its parse cache, as the decisions read reads them. */
