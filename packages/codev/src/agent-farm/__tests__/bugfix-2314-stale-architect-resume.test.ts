@@ -98,7 +98,7 @@ function derivedRecord(id: string, until: number): void {
 function daemonHolds(id: string): void {
   const args = `--session-id ${id} --fork-session --resume ${recordPath(STORED)}`;
   holder.processes = [
-    { pid: 900_001, ppid: 1, cmdline: `claude --bg-pty-host /tmp/pty.sock 80 24 -- claude ${args}`, creationTime: 1 },
+    { pid: 900_001, ppid: 1, cmdline: `claude --bg-pty-host pty.sock 80 24 -- claude ${args}`, creationTime: 1 },
     { pid: 900_002, ppid: 900_001, cmdline: `claude ${args}`, creationTime: 2 },
   ];
 }
