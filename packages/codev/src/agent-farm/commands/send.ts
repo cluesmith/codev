@@ -30,6 +30,7 @@ import { parseAddress, MACHINE_MANAGER_ADDRESS } from '@cluesmith/codev-sdk/addr
 import {
   MAX_REQUEST_BODY_BYTES,
   REMOTE_HELD_ON_FAULT_ERROR,
+  REMOTE_REFUSED_ERROR,
   type RemoteSendAnswer,
   type SendAllJson,
   type SendJsonRemote,
@@ -929,6 +930,10 @@ async function sendOneJson(
   if (!result.ok) {
     const older = await explainNotFound(client, target, result);
     if (older !== null) throw new Error(older);
+    // A refusal by another Tower without its reason and refuser is half an answer, as in `peer show`.
+    if (result.errorCode === REMOTE_REFUSED_ERROR && result.refusal === undefined) {
+      throw new Error(result.error || 'The message was refused, without the reason.');
+    }
   }
   printJson(sendJsonResult(target, result));
   return classify(result);

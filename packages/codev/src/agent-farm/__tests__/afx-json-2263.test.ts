@@ -9,9 +9,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach, expectTypeOf } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { ResolveError } from '../servers/tower-messages.js';
 import {
   PEER_REACH_ANSWERS,
   PEER_SENDER_CHECKS,
@@ -27,6 +29,7 @@ import {
   type PeerOutboxMessage,
   type PeerTowersResponse,
   type RemoteReasonCode,
+  type SendRefusalCode,
 } from '@cluesmith/codev-types';
 
 const sendMessageMock = vi.fn();
@@ -139,6 +142,23 @@ describe('the contract (field names and codes are not renamed or removed)', () =
 
   it('covers every reason the wire contract can answer with', () => {
     expectTypeOf<Exclude<PeerAnswerReason, RemoteReasonCode | HeldMailReason>>().toEqualTypeOf<never>();
+  });
+
+  it('lists every code /api/send refuses with', () => {
+    // The resolvers' codes, at compile time; `NO_CONTEXT` goes on the wire as `INVALID_PARAMS`.
+    type ResolveWireCode = Exclude<ResolveError['code'], 'NO_CONTEXT'> | 'INVALID_PARAMS';
+    expectTypeOf<Exclude<ResolveWireCode, SendRefusalCode>>().toEqualTypeOf<never>();
+    // The codes the send route and its stopped-import refusal write as literals.
+    const routes = readFileSync(fileURLToPath(new URL('../servers/tower-routes.ts', import.meta.url)), 'utf8');
+    const body = (name: string): string => {
+      const start = routes.indexOf(`function ${name}(`);
+      expect(start, name).toBeGreaterThan(-1);
+      const rest = routes.slice(start + 1);
+      return rest.slice(0, rest.search(/\n(export )?(async )?function /));
+    };
+    const written = [...['handleSend', 'refusedAsStoppedImported'].map(body).join('\n').matchAll(/error: '([A-Z_]+)'/g)].map((m) => m[1]);
+    expect(written).toEqual(expect.arrayContaining(['INVALID_PARAMS', 'NOT_FOUND', 'STOPPED_IMPORTED']));
+    expect(written.filter((code) => !(SEND_REFUSAL_CODES as readonly string[]).includes(code))).toEqual([]);
   });
 });
 
@@ -267,6 +287,13 @@ describe('afx send --json', () => {
     // Never the receiving Tower's words: only codes.
     expect(JSON.stringify(json)).not.toContain('ask the owner');
     expect(process.exitCode).toBe(result.ok ? undefined : 1);
+  });
+
+  it('a refusal by another Tower without its reason is { error }, never a refused without its code', async () => {
+    sendMessageMock.mockResolvedValue({ ok: false, error: 'studio refused the message.', errorCode: 'REMOTE_REFUSED' });
+    await runAgentFarm(['send', TO, 'hello', '--json']);
+    expect(printed()).toEqual({ error: 'studio refused the message.' });
+    expect(process.exitCode).toBe(1);
   });
 
   it('--all prints one entry per builder, and exits as without --json', async () => {
@@ -536,6 +563,7 @@ describe('afx peer show --json', () => {
   it.each([
     ['offline', refused('cloud', 'tower-offline'), { reach: 'unknown', reason: 'tower-offline', by: 'cloud' }, null],
     ['limited', refused('peer', 'rate-limited', 30), { reach: 'unknown', reason: 'rate-limited', by: 'peer' }, 30],
+    ['clocks apart', refused('peer', 'clock-skew'), { reach: 'unknown', reason: 'clock-skew', by: 'peer' }, null],
     ['its switch off', refused('peer', 'remote-off'), { reach: 'no', reason: 'remote-off', by: 'peer' }, null],
     ['this switch off', refused('this-tower', 'remote-off'), { reach: 'no', reason: 'remote-off', by: 'this-tower' }, null],
     ['not one of mine', refused('this-tower', 'unknown-tower'), { reach: 'no', reason: 'unknown-tower', by: 'this-tower' }, null],

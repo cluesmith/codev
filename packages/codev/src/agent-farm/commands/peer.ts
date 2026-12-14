@@ -884,7 +884,8 @@ export function peerListJson(answer: PeerTowersResponse): PeerListJson {
 
 /**
  * The refusals of a query that may pass by themselves: an offline Tower, a cloud or Tower that did
- * not answer or failed, a limit, an answer that did not verify. They leave the answer `unknown`;
+ * not answer or failed, a limit, an answer that did not verify, clocks too far apart (they say
+ * nothing of the grants, and pass once a clock is put right). They leave the answer `unknown`;
  * every other refusal is `no`.
  */
 const PASSING_REFUSALS: ReadonlySet<string> = new Set([
@@ -898,6 +899,7 @@ const PASSING_REFUSALS: ReadonlySet<string> = new Set([
   'registration-changed',
   'invalid-answer',
   'not-verified',
+  'clock-skew',
 ]);
 
 function refusalReach(refusal: RemoteSendRefusal): PeerArchitectsReach {

@@ -13,7 +13,7 @@
  */
 
 import type { HeldMailReason, PeerGrantView, PeerListedTowerView, PeerMarkView, PeerOutboxStateName, PeerQueuePause, PeerShownAddress, PeerTowersResponse } from './api.js';
-import type { RemoteHeldWhere, RemoteRefuser } from './messaging.js';
+import { REMOTE_HELD_ON_FAULT_ERROR, type RemoteHeldWhere, type RemoteRefuser } from './messaging.js';
 import type { PeerReadName } from './peer-wire.js';
 
 /** What a command prints, with a non-zero exit, when it cannot answer at all. */
@@ -52,7 +52,7 @@ export type SendRefusalCode = (typeof SEND_REFUSAL_CODES)[number];
  * outbox has stopped or failed (`POST /api/send`'s `REMOTE_HELD_ON_FAULT`). It is sent once the
  * fault clears; sending it again would deliver it twice.
  */
-export const REMOTE_HELD_ON_FAULT_CODE = 'REMOTE_HELD_ON_FAULT';
+export const REMOTE_HELD_ON_FAULT_CODE = REMOTE_HELD_ON_FAULT_ERROR;
 
 /**
  * Why a delivery is `unverified`: the header never appeared (`no-echo`), input raced the write
@@ -196,6 +196,10 @@ export type PeerReachAnswer = (typeof PEER_REACH_ANSWERS)[number];
  * Can this Tower reach that Tower's architects? With `no`, why, and whose state or answer it is; with
  * `unknown`, why when that is known (an offline Tower, a cloud that did not answer). This is the
  * Tower's answer: a builder is still refused by the builder rule, whatever it says.
+ *
+ * In `afx peer list`, `not-connected` and `not-registered` are read from the listing's last refresh
+ * (`listing.problem`), where the sender reads its registration at the moment of sending, so the two
+ * can differ for as long as that listing is stale.
  */
 export interface PeerArchitectsReach {
   reach: PeerReachAnswer;

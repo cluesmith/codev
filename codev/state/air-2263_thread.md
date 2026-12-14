@@ -62,3 +62,12 @@ apps/web build exit 0; apps/web unit suite 111 files / 1900 tests passed with
 undefined: Node 26's own web storage shadows jsdom's, a known local environment issue (noted by
 earlier builders), unrelated to either change. The 14 codev test files that read tower.html: 589
 passed.
+
+PR #2266 opened. CMAP: codex REQUEST_CHANGES (a remote refusal arriving without its reason
+printed `refused`/`REMOTE_REFUSED`, a half answer) — fixed: `{error}`, exit 1, as `peer show`
+does. claude APPROVE with comments, taken: `clock-skew` is `unknown` (says nothing of grants,
+clears when a clock is put right); `SEND_REFUSAL_CODES` tied to Tower (resolver codes at compile
+time, the send route's literal codes read from its source); `REMOTE_HELD_ON_FAULT_CODE` is the
+messaging constant; the reach type says peer list reads registration from the last listing.
+Left: `detail` on DIALOG_SHOWING (the wire carries only prose there); peer commands printing via
+their injected output. 60 tests in the file; neighbouring codev suites 1154 and sdk 89 passed.

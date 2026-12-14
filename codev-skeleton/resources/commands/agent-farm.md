@@ -1716,7 +1716,7 @@ list, and `unknown` when none does in a list that Tower trimmed. A refusal is an
 too: `answered` is `false`, the answer's fields are `null`, and `architects` is `no` with the
 refusal's reason and who refused, or `unknown` with them when the refusal may pass (`tower-offline`,
 `no-answer`, `cloud-error`, `tower-error`, `cloud-unreachable`, `rate-limited`, `busy`,
-`not-verified`, …). A refusal exits 1, as without `--json`. The answer is the Tower's: a builder
+`not-verified`, `clock-skew`, …). A refusal exits 1, as without `--json`. The answer is the Tower's: a builder
 is still refused by the builder rule.
 
 ```
