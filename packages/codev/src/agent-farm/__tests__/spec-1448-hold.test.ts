@@ -14,6 +14,7 @@ import type { Builder, BuilderType } from '../types.js';
 import { createFixture, REAL_GIT, type Fixture } from '../../commands/check/__tests__/helpers/git-fixture.js';
 import { useFakeHome } from '../../commands/check/__tests__/helpers/fake-home.js';
 import { parseWorktreeList } from '../../commands/check/roots.js';
+import { writeShScript } from '../../__tests__/helpers/warm-executables.js';
 
 const shared = vi.hoisted(() => ({
   workspaceRoot: '',
@@ -297,7 +298,7 @@ exit $code
 
 function withGitStub(mode: string): () => void {
   const dir = fs.mkdtempSync(path.join(fx.root, 'stub-'));
-  fs.writeFileSync(path.join(dir, 'git'), GIT_STUB, { mode: 0o755 });
+  writeShScript(path.join(dir, 'git'), GIT_STUB);
   const saved = { PATH: process.env.PATH, STUB_DIR: process.env.STUB_DIR, STUB_MODE: process.env.STUB_MODE, REAL_GIT: process.env.REAL_GIT };
   Object.assign(process.env, { PATH: `${dir}${path.delimiter}${process.env.PATH ?? ''}`, STUB_DIR: dir, STUB_MODE: mode, REAL_GIT });
   return () => {

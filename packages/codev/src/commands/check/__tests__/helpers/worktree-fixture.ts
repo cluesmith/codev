@@ -8,6 +8,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { GUARD_SCRIPT_RELPATH, GUARD_SETTINGS_RELPATH } from '../../../../agent-farm/utils/worktree-write-guard.js';
+import { writeShScript } from '../../../../__tests__/helpers/warm-executables.js';
 import type { Fixture } from './git-fixture.js';
 import { prView, shPath } from './pr-fixture.js';
 
@@ -114,7 +115,7 @@ export function prSearchOverride(fx: Fixture): PrSearchOverride {
   const dir = path.join(fx.root, 'forge-search');
   fs.mkdirSync(dir, { recursive: true });
   const script = path.join(dir, 'pr-search.sh');
-  fs.writeFileSync(
+  writeShScript(
     script,
     [
       '#!/bin/sh',
@@ -124,7 +125,6 @@ export function prSearchOverride(fx: Fixture): PrSearchOverride {
       "if [ -f \"$dir/items.json\" ]; then cat \"$dir/items.json\"; else echo '[]'; fi",
       '',
     ].join('\n'),
-    { mode: 0o755 },
   );
   return {
     script,

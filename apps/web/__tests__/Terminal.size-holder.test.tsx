@@ -334,6 +334,28 @@ describe('Terminal with size holders (Spec 2202)', () => {
 
   });
 
+  it('a click made while the connection is still opening takes the size once the replay is in, once (Bugfix #2277)', () => {
+    const click = () => act(() => { document.querySelector('.terminal-container')!.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+    const takes = (ws: MockSocket) => sentSizes(ws).filter((m) => m.type === 'take');
+    render(<Terminal wsPath="/ws/terminal/t" />);
+    const ws = sockets[0];
+    click();
+    act(() => { ws.onopen?.(new Event('open')); });
+    deliver(ws, control('size', { cols: 177, rows: 60, holder: 'other', by: 'Chrome on macOS' }));
+    deliver(ws, data('old screen\r\n'));
+    // Not before the replay is written: it goes into a grid of the real size (rule 8).
+    expect(takes(ws)).toEqual([]);
+    deliver(ws, control('replay-complete', { repaint: true }));
+    expect(takes(ws)).toEqual([{ type: 'take', payload: { cols: 87, rows: 30, reason: 'focused' } }]);
+
+    // Only for that connection: one made again afterwards takes nothing by itself.
+    act(() => { ws.onclose?.({ code: 1006 } as CloseEvent); vi.advanceTimersByTime(10_000); });
+    const again = sockets.at(-1)!;
+    expect(again).not.toBe(ws);
+    connect(again, { cols: 177, rows: 60, holder: 'other', by: 'Chrome on macOS' });
+    expect(takes(again)).toEqual([]);
+  });
+
   it('Refresh asks Tower for a redraw, and sends no size, whether or not this window holds it (Issue #2210)', () => {
     render(<Terminal wsPath="/ws/terminal/t" />);
     const ws = sockets[0];

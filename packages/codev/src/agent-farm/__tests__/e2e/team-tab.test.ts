@@ -113,6 +113,11 @@ test.describe('Team tab: UI visibility', () => {
 });
 
 test.describe('Team tab: review-blocking rendering (spec 694)', () => {
+  // #2277: a poll of `/api/state` still in flight when the test ends has no page left to answer.
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
   test('renders both-direction sentences with a mocked /api/team response', async ({ page }) => {
     const mockedTeam = {
       enabled: true,

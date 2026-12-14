@@ -264,6 +264,11 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
   // Issue #2234: output lost while DATA was held (a GAP frame, or the oldest held frames trimmed
   // past the bound), emitted as one 'gap' after the held DATA is handed over.
   private heldGap: GapMessage | null = null;
+  // Bugfix #2277: the EXIT of the program now ended, until a SPAWN replaces it. An 'exit' listener
+  // added after it arrived is told of it too. The shellper sends an ended program's EXIT once, right
+  // after WELCOME and REPLAY (#905), so like the DATA above it often came before anyone subscribed:
+  // the program was gone and its terminal stayed open, with Tower holding it as running.
+  private receivedExit: ExitMessage | null = null;
 
   constructor(
     private readonly socketPath: string,
@@ -275,11 +280,23 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
     // as a microtask: after the subscriber's synchronous code, before any
     // further socket read. A frame dispatched in between is still held, which
     // keeps arrival order.
-    this.on('newListener', (event: string | symbol) => {
+    this.on('newListener', (event: string | symbol, listener: (exit: ExitMessage) => void) => {
       if (event === 'data' && this.heldData !== null) {
         queueMicrotask(() => this.releaseHeldData());
       }
+      const exit = this.receivedExit;
+      if (event === 'exit' && exit !== null) {
+        queueMicrotask(() => this.tellExit(listener, exit));
+      }
     });
+  }
+
+  /** Tell an 'exit' listener of an EXIT that arrived before it was added, if it is still added and the exit still stands. */
+  private tellExit(listener: (exit: ExitMessage) => void, exit: ExitMessage): void {
+    if (this.receivedExit !== exit) return;
+    // A `once` listener is held in a wrapper that removes it: call what is held.
+    const held = this.rawListeners('exit').find((raw) => raw === listener || (raw as { listener?: unknown }).listener === listener);
+    held?.call(this, exit);
   }
 
   private holdData(payload: Buffer): void {
@@ -628,6 +645,7 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
       case FrameType.EXIT: {
         try {
           const exit = parseJsonPayload<ExitMessage>(frame.payload);
+          this.receivedExit = exit;
           this.emit('exit', exit);
         } catch {
           this.safeEmitError(new Error('Invalid EXIT payload'));
@@ -740,6 +758,7 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
   spawn(msg: SpawnMessage): void {
     if (!this._connected || !this.socket) return;
     this.socket.write(encodeSpawn(msg));
+    this.receivedExit = null; // the program that exited is replaced (#2277)
     // PIR #1475: Tower issued this relaunch, so the identity it just asked for
     // is the identity the shellper will report on its next WELCOME. Adopt it now
     // rather than waiting for a reconnect that an ordinary SPAWN never triggers —

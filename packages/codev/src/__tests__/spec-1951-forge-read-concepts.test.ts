@@ -22,6 +22,7 @@ import {
   resolveAllConcepts,
 } from '../lib/forge.js';
 import type { CommitChecksResult, PrViewResult, WorkflowRunsResult } from '../lib/forge-contracts.js';
+import { writeShScript } from './helpers/warm-executables.js';
 
 const forgeScripts = path.resolve(import.meta.dirname, '..', '..', 'scripts', 'forge');
 const NEW_CONCEPTS = ['commit-checks', 'workflow-runs'] as const;
@@ -82,9 +83,7 @@ esac
 `;
 
 function writeStub(dir: string, name: string, body: string): void {
-  const file = path.join(dir, name);
-  fs.writeFileSync(file, body);
-  fs.chmodSync(file, 0o755);
+  writeShScript(path.join(dir, name), body);
 }
 
 function withPath(dir: string): Record<string, string> {

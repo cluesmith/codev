@@ -96,7 +96,7 @@ beforeEach(async () => {
   await startRelay();
   dir = mkdtempSync(join(tmpdir(), 'peer-list-'));
   db = new Database(join(dir, 'global.db'));
-  db.exec(GLOBAL_SCHEMA);
+  db.exec(`BEGIN;\n${GLOBAL_SCHEMA}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)
   registration = { serverUrl: relay.url, towerId: mbp.towerId, towerName: 'ana-s-mbp', deregistered: false };
   wire();
 });

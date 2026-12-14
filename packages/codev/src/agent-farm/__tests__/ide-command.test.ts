@@ -9,9 +9,10 @@
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { writeShScript } from '../../__tests__/helpers/warm-executables.js';
 
 interface TowerCall {
   method: string;
@@ -81,8 +82,7 @@ let output: string[];
 let savedPath: string | undefined;
 
 function writeExecutable(path: string, content: string): string {
-  writeFileSync(path, content);
-  chmodSync(path, 0o755);
+  writeShScript(path, content);
   return path;
 }
 
@@ -382,7 +382,9 @@ describe('ideStatus (Scenario 22)', () => {
 describe('ideInstall (Scenario 24)', () => {
   /** A fake `npm`: `i -g` installs a fake server into its own dir, or fails like EACCES when told to. */
   function fakeNpmInstall(binDir: string, failWith?: number): void {
-    let install = `printf '#!/bin/sh\\nprintf "1.138.0\\\\nabc123\\\\narm64\\\\n"\\n' > '${binDir}/codev-ide-server'\n/bin/chmod +x '${binDir}/codev-ide-server'\nexit 0`;
+    // Moved into place, both parts of it (see writeShScript): npm must not make a new executable here.
+    const server = fakeServer(join(dir('npm-package'), 'codev-ide-server'));
+    let install = `/bin/mv '${server}' '${server}.body' '${binDir}/'\nexit 0`;
     if (failWith !== undefined) {
       install = `echo 'npm error code EACCES' >&2\nexit ${failWith}`;
     }

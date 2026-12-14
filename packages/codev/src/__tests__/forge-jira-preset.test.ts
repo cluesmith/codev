@@ -16,11 +16,12 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { gitBashEnv, gitBashScript } from '../lib/platform/windows/git-bash-launch.js';
+import { writeShScript } from './helpers/warm-executables.js';
 
 const jiraDir = resolve(__dirname, '..', '..', 'scripts', 'forge', 'jira');
 
@@ -176,8 +177,7 @@ function fixture(name: string, value: unknown) {
 
 beforeAll(() => {
   fakeBin = mkdtempSync(join(tmpdir(), 'codev-fake-acli-'));
-  writeFileSync(join(fakeBin, 'acli'), FAKE_ACLI);
-  chmodSync(join(fakeBin, 'acli'), 0o755);
+  writeShScript(join(fakeBin, 'acli'), FAKE_ACLI);
 });
 
 afterAll(() => {
