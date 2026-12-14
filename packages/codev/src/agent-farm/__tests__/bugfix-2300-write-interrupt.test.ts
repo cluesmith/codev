@@ -147,20 +147,35 @@ describe('Issue #2300 — an interrupt\'s two looks', () => {
   });
 });
 
-/** Why an ask gets Esc: what Claude Code 2.1.347 drew after one Ctrl+C at its permission prompt, sent by Tower. */
-it('recorded: one Ctrl+C leaves the permission prompt up, and no input box comes back', async () => {
-  const { interrupt } = loadCapture('permission-ctrl-c').expected;
-  const after = [...shownFrom('permission-ctrl-c', interrupt!.sentAt)];
-  const readings = [];
-  for (const { bytes } of after) {
-    const screen = new SessionScreen(110, 40);
-    screen.feed(bytes);
-    await screen.read();
-    readings.push(readBox({ gateScreen: screen, lastInputAt: 0 }, T0));
+describe('recorded at the permission prompt of a real Claude Code 2.1.347, the key written by Tower', () => {
+  /** How the box reads after every frame from the interrupt on. */
+  async function readingsAfterInterrupt(name: string) {
+    const { interrupt } = loadCapture(name).expected;
+    const readings = [];
+    for (const { bytes } of shownFrom(name, interrupt!.sentAt)) {
+      const screen = new SessionScreen(110, 40);
+      screen.feed(bytes);
+      await screen.read();
+      readings.push(readBox({ gateScreen: screen, lastInputAt: 0 }, T0));
+    }
+    return { interrupt, readings };
   }
-  // The prompt; "ctrl+c again to cancel" in its footer, which reads as no settled screen; the prompt again.
   const prompt = expect.objectContaining({ box: 'none', ask: true });
-  expect(readings).toEqual([prompt, { settled: false, why: 'drawing' }, prompt, prompt]);
+
+  it('one Ctrl+C leaves the prompt up, and no input box comes back: why an ask gets Esc', async () => {
+    const { interrupt, readings } = await readingsAfterInterrupt('permission-ctrl-c');
+    expect(interrupt!.delivered).toBe(false);
+    // "ctrl+c again to cancel" in its footer reads as no settled screen; then the prompt again.
+    expect(readings).toEqual([prompt, { settled: false, why: 'drawing' }, prompt, prompt]);
+  });
+
+  it('Esc brings the empty box back, and the message goes into it', async () => {
+    const { interrupt, readings } = await readingsAfterInterrupt('interrupt-permission');
+    expect(interrupt).toMatchObject({ delivered: true, note: null });
+    const boxes = readings.filter(reading => reading.settled).map(reading => (reading.box === 'text' ? reading.text : reading.box === 'none' ? 'the prompt' : 'empty'));
+    expect(boxes.slice(0, 3)).toEqual(['the prompt', 'empty', 'Do not run that command. Reply with only the word stopped.']);
+    expect(boxes.slice(3).every(box => box === 'empty')).toBe(true);
+  });
 });
 
 describe('the key of an interrupt whose message waits in the inbox (--delay)', () => {

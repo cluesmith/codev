@@ -72,3 +72,8 @@
   code. Taken from Claude's comments: a delayed `--interrupt` looked once and still sent its Ctrl+C when that look
   could not read the screen, the one exception to the rule here; it now takes the same look as the immediate one. An
   existing test had been passing on that gap (its screen double carried no input time) and now expects no key.
+- **The second real run, on the final code (Claude Code 2.1.347): it works.** At the permission prompt Tower wrote Esc;
+  within 100 ms Claude Code showed "Interrupted" and its empty box; the message went in and Claude Code answered it.
+  Tower said "delivered" after 373 ms, the declined command never ran, and nothing was left running. The recording is
+  the `interrupt-permission` fixture. A question (rather than a permission) was not tried on the real one.
+- Full suite and build on the merged code: pass.
