@@ -59,3 +59,9 @@ PR #2301. Codex and Claude both approve, no blocking findings. Taken from Claude
 opts out of a framework named in `~/.codev/config.json`. Left: the lookup is not remembered, so it reads
 up to three small files each time. That is the point of the fix; if it ever shows in a profile, pass the
 answer down rather than bring back a shared variable.
+
+## Gate
+
+The owner approved the `pr` gate on 14 December, relayed by the architect. Every check was green on
+`ac6188146`, the last commit that changes code, with the dashboard browser suite among them; what follows
+it is porch's records and this log. Still to do at the merge: read main's checks on the merge commit.
