@@ -31,3 +31,10 @@
   say they model Windows' hidden parked cursor; now they hide it. Their expectations are unchanged.
 - The contract check now also asks the gate at each menu it opens. The architect allowed one run on the real
   Claude Code, after the reviews.
+- First full run: one failure in 17,363, `bugfix-1871-cloud-identity.test.ts`, which waits on how soon the system reports a
+  file write (#2313; nothing to do with this fix). Took its test-only fix, c7b6a8d12, from the sibling branch on the
+  architect's word.
+- Browser test on a throwaway Tower with the stand-in: a message to an agent at an echoed panel is held as no input box,
+  the phone page lists the agent as "No input box found", no key reaches the panel, and the message goes once it closes.
+- Seen, not changed: when the forge cannot be read, the Work tab draws that error in place of the whole list, so the
+  agents waiting at a dialog disappear from it too. Told the architect.
