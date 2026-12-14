@@ -40,12 +40,13 @@ does passes through what is removed.
   terminal reaches its pane's bottom with no keyboard, and the terminal's window (not the row) in sight
   under a copy's banner. The machine-shell suite's check that the row showed at phone width is gone.
 - Browser, apps/web: a new test that a hardware keyboard on a touch device sends Ctrl-C, Ctrl-Z, Esc and
-  Tab as themselves, with no Ctrl button on the page (it fails on main at that check).
+  Tab as themselves, with no Ctrl button on the page (main draws the row at 390 px, so that check
+  would fail there; not run against main).
 
 ## Verified (2026-12-14)
 
 - `npm run build` passes; apps/web `check-types` clean; web unit suite 111 files, 1926 passed, 1 skipped.
-- apps/web browser specs `ime-replace` and `replay-and-dropped-keys`, both projects: 38 passed.
+- apps/web browser specs `ime-replace` and `replay-and-dropped-keys`, both projects: 36 passed, then the new test 2 passed.
 - The phone-keyboard Tower suite (bugfix-2253) on a scratch Tower (own port, own state and socket
   dirs, Machine Manager off): 4 passed. Screenshots at 390 px, keyboard down and up, dashboard shell
   tab and landing-page machine shell: `codev/reviews/air-2281/`. The terminal reaches the screen's
