@@ -1085,6 +1085,16 @@ export interface DecisionRequest {
   qa: DecisionQaEntry[];
   /** `owner` when its latest question has an answer; otherwise `architect`, who owes one. */
   waitingOn: 'owner' | 'architect';
+  /** Spec 2299: when the owner last pressed Track on it (ISO-8601 UTC); absent when never. */
+  trackedAt?: string;
+}
+
+/**
+ * Spec 2299: the line that names a request, from the owner's first words: the first that is not
+ * blank, trimmed, or null when there is none. The views keep a copy, held to this one by a test.
+ */
+export function requestTitleLine(firstWords: string): string | null {
+  return firstWords.split('\n').map((line) => line.trim()).find((line) => line !== '') ?? null;
 }
 
 /** Spec 2269: a workspace's open requests, oldest first, and whom a new one goes to. */
@@ -1093,7 +1103,14 @@ export interface DecisionRequests {
   to: string | null;
   /** The workspace's name, for "Ask <name>'s main architect". */
   workspaceName: string;
+  /** The requests in the owner's open list, which every count reads. One set aside is not in it. */
   open: DecisionRequest[];
+  /**
+   * Spec 2299: the requests the owner tracked and no architect has answered since, oldest first as
+   * `open` is: set aside, still taking answers and replies. A request is in `open` or here, never both.
+   * `[]` when there are none; absent from a Tower older than Track.
+   */
+  tracked?: DecisionRequest[];
 }
 
 /**
@@ -1115,9 +1132,20 @@ export interface DecisionsRequestDoneBody {
   id: string;
 }
 
+/** POST …/api/decisions/requests/track (Spec 2299): the owner tracks request `id`. */
+export interface DecisionsRequestTrackBody {
+  id: string;
+  /**
+   * How many of the request's answers the owner had been shown: the entries of kind `answer` its `qa`
+   * held in the document the page was showing, superseded and folded ones included. The press covers
+   * those, so an answer that arrived since keeps the request in the open list. Absent: all recorded so far.
+   */
+  answers?: number;
+}
+
 /**
- * GET and POST …/api/decisions/requests, and POST …/requests/done (Spec 2269): the workspace's open
- * requests. A POST names the request it recorded or ended as `id`.
+ * GET and POST …/api/decisions/requests, POST …/requests/done (Spec 2269) and POST …/requests/track
+ * (Spec 2299): the workspace's requests. A POST names the request it recorded, ended or tracked as `id`.
  */
 export type DecisionsRequestsResponse =
   | { ok: true; id?: string; requests: DecisionRequests }

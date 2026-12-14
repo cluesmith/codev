@@ -56,7 +56,7 @@ export async function readMachineDecisions(sources: MachineDecisionsSources): Pr
 
 /**
  * The decisions read with the questions and answers on each workspace's items (Spec 2209), and each
- * workspace's open requests (Spec 2269), which need no Decisions file: a workspace with `open: null`
+ * workspace's requests, open and tracked (Spec 2269), which need no Decisions file: one with `open: null`
  * carries them too.
  */
 export function withMachineThreads(

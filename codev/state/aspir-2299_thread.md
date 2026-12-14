@@ -60,3 +60,13 @@
   not requests, and one request may have several.
 - The worktree had no dependencies installed. An offline install from the local store worked; nothing was
   downloaded.
+- **Built ahead of porch, by the architect's word.** The phases are committed here in order, and porch's
+  steps are then run in order, none skipped. Until porch has run a phase's checks, what ran by hand is
+  named with the phase.
+- **Tower.** One change from the plan. It skipped the page's lines where the Machine Manager's senders are
+  told of held mail; they are now left out of the three mailbox queries those notices are judged by. With
+  the skip alone, an old `TRACK` line still set the age, so an agent that wrote to a Machine Manager that is
+  off would have been told at once that its own new message was stuck. By hand: types clean, the 15 test
+  files that touch this pass (901 tests).
+- `record-reader.test.ts` ("reads the same entries both ways, wherever lines and chunks end") timed out once
+  in a full run on a busy machine and passed alone. Not touched here; to be named in the PR as flaky.

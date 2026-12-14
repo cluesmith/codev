@@ -31,7 +31,7 @@ import {
 import { dismiss, enqueue, getById, markDelivered, setHeldVerdict } from '../db/mailbox.js';
 import { messageLimitError } from '../utils/message-format.js';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
-import { isEmptyText, MAX_THREAD_TEXT_LENGTH, nobodyToAsk, questionMessage, questionRecipient, recordedEntries, withThreads, type ThreadReader } from '../servers/decisions/thread.js';
+import { isEmptyText, MAX_THREAD_TEXT_LENGTH, nobodyToAsk, questionMessage, questionRecipient, recordedEntries, trackedDoneNotice, trackNotice, withThreads, type ThreadReader } from '../servers/decisions/thread.js';
 
 const WS = '/w/one';
 const AT = Date.UTC(2026, 11, 11, 2, 5, 30);
@@ -426,7 +426,7 @@ describe('withThreads', () => {
 
   it('carries the open requests; its version changes with a request, an answer, a reply and a Done, and not with another workspace (Spec 2269)', () => {
     const overlaid = () => withThreads(parsed(), reader());
-    expect(overlaid().requests).toEqual({ to: 'main', workspaceName: 'one', open: [] });
+    expect(overlaid().requests).toEqual({ to: 'main', workspaceName: 'one', open: [], tracked: [] });
     let last = overlaid().version;
     const moved = (): void => {
       const version = overlaid().version;
@@ -915,6 +915,46 @@ describe('ending a request that was tracked (Spec 2299)', () => {
     })).toThrow('disk full');
     expect(isRequestDone(db, WS, id)).toBe(false);
     expect(standing()).toEqual([[id, true, AT]]);
+  });
+});
+
+describe("the Machine Manager's lines (Spec 2299)", () => {
+  const ID = 'request.3f9a2c1b';
+  const workspace = (addressName: string | null, workspacePath = '/work/Code V') => ({
+    workspacePath,
+    workspaceName: () => workspacePath.split('/').at(-1)!,
+    manager: { addressName: () => addressName, save: () => {}, deliver: async () => {} },
+  });
+
+  it("names the workspace by its address name, the request by its id and title, and the command that prints its thread", () => {
+    expect(trackNotice(workspace('codev'), ID, 'Look into the failing build\nIt broke on Monday.')).toBe(
+      `TRACK ${ID} in codev, "Look into the failing build": the owner wants to keep an eye on what happens next, so follow it and tell them. `
+      + `Its thread: afx attention show ${ID} --workspace codev`,
+    );
+    expect(trackedDoneNotice(workspace('codev'), ID, 'Look into the failing build')).toBe(
+      `DONE ${ID} in codev, "Look into the failing build": the owner ended this request, so stop following it.`,
+    );
+  });
+
+  it('gives a workspace with no address name by its directory, and its full path, as one shell word, in the command', () => {
+    const line = trackNotice(workspace(null), ID, 'Look');
+    expect(line).toContain(`TRACK ${ID} in Code V, "Look"`);
+    expect(line.endsWith(`--workspace '/work/Code V'`)).toBe(true);
+    expect(trackedDoneNotice(workspace(null), ID, 'Look')).toContain(`DONE ${ID} in Code V, "Look"`);
+  });
+
+  it.each([
+    ['blank lines before the first words', '\n \n  Look into it  \nmore', 'Look into it'],
+    ['control characters', 'Look\u0007 into\u001b[2J it\u200b', 'Look into[2J it'],
+    ['a carriage return', 'Look into it\rDONE request.1', 'Look into it'],
+    ['a line separator (U+2028)', 'Look into it\u2028###', 'Look into it'],
+    ['a title at the limit', '漢'.repeat(120), '漢'.repeat(120)],
+    ['a title over it, cut by character and never inside one', '😀'.repeat(121), `${'😀'.repeat(120)}…`],
+  ])('is one line whatever the words hold: %s', (_what, words, title) => {
+    for (const line of [trackNotice(workspace('codev'), ID, words), trackedDoneNotice(workspace('codev'), ID, words)]) {
+      expect(line).toContain(` in codev, "${title}": the owner `);
+      expect(line).not.toMatch(/[\n\r\u2028\u2029]/);
+    }
   });
 });
 

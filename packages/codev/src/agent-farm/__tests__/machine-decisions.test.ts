@@ -22,7 +22,7 @@ import { DECISIONS_API, type MachineDecisionsReport, type MachineDecisionsWorksp
 import { DecisionsParseCache, type DecisionsFileRead } from '../servers/decisions/parse-cache.js';
 import { parseDecisions, toDecisionsDocument } from '../servers/decisions/parse.js';
 import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
-import { recordAnswer, recordQuestion, recordRequest, recordRequestDone } from '../db/attention-thread.js';
+import { recordAnswer, recordQuestion, recordRequest, recordRequestDone, recordRequestTracked } from '../db/attention-thread.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import {
   readMachineDecisions,
@@ -194,6 +194,30 @@ describe('Spec 2045 — the machine decisions read', () => {
       }
       expect(plain).toEqual(before);
       for (const w of plain.workspaces) expect(w).not.toHaveProperty('requests');
+    } finally {
+      db.close();
+    }
+  });
+
+  it("a page's read carries each workspace's tracked requests apart from its open ones (Spec 2299)", async () => {
+    const a = workspace('a', true, null);
+    const b = workspace('b', true, null);
+    const db = new Database(':memory:');
+    try {
+      db.exec(GLOBAL_SCHEMA);
+      const ids = [a, b].map(({ workspacePath }) => {
+        const made = recordRequest(db, { workspacePath, to: 'main', text: 'Look at the flaky test?', requestId: 'p' }, () => {}, { now: NOW.getTime() });
+        if (!made.recorded) throw new Error('not recorded');
+        return made.id;
+      });
+      expect(recordRequestTracked(db, { workspacePath: b.workspacePath, id: ids[1], answers: 0 }, () => {}, NOW.getTime())).toBe('recorded');
+      const forPage = withMachineThreads(await readMachineDecisions(sources([a, b])), (workspacePath) => ({
+        db, workspacePath, architects: () => ['main'], workspaceName: () => 'one',
+      }));
+      expect(forPage.workspaces.map((w) => [w.requests!.open.map((r) => r.id), w.requests!.tracked!.map((r) => [r.id, r.trackedAt])])).toEqual([
+        [[ids[0]], []],
+        [[], [[ids[1], NOW.toISOString()]]],
+      ]);
     } finally {
       db.close();
     }
