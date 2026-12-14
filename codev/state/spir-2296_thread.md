@@ -36,4 +36,7 @@
   Android is listed as able to. A phone stops a page it is not showing, so the conclusion stands.
 - **Tracked requests added at the gate, on the architect's word.** #2299 adds Track on a request. Tracked and
   no longer tracked are told, and every line about a tracked request says so. The spec works without #2299.
+- **Tracked needs no rule.** I first wrote that a tracked request notifies only when a rule covers it. The
+  architect reads the owner's words otherwise: pressing Track is the word. The message and the role text say
+  so, judgment still applies, and it stops at Done.
 - **At `spec-approval`.** The spec is with the owner.

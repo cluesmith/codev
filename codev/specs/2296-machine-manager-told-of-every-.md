@@ -72,9 +72,14 @@ before:
 machine manager should track it." So every line about a request that is tracked carries the word
 "tracked", whatever happened to it, and the Machine Manager knows which changes it is following. A tracked
 request moves to the page's Tracking list; that is told as tracked, never as ended, and the request is
-still compared, can still be named to `afx notify`, and still opens from a notification. What the Machine
-Manager does to follow one is #2299's role text. Tracked is not a notification rule by itself, but the
-person can make it one in plain words: "notify me when anything I track is answered."
+still compared, can still be named to `afx notify`, and still opens from a notification. What else the
+Machine Manager does to follow one is #2299's role text.
+
+**Pressing Track is itself the person's word that they want to hear what happens next on that request**, so
+a change to it calls for a notification with no rule written. This is the architect's reading of the
+owner's words: "a track button as well that notifies the machine manager that I want to keep an eye on what
+happens next". Judgment still applies: one notification for what matters, such as an answer, not one for
+each small change, and none for the person's own presses and replies. It stops when they press Done.
 
 Three things are not told. A workspace stopping or starting moves its items off and onto the page
 without changing them: while it is stopped nothing of it is read, and when it runs again its list is
@@ -113,15 +118,15 @@ The person's notification rules (notification-rules.md):
 > Notify me whenever any attention request or stuck comes in.   (2026-12-14)
 
 If a change above matches a rule, run: afx notify --item <its code in brackets> "<one line for the person>"
-If none matches, send none.
-Line 2 is a request the person asked you to track.
+Line 2 is tracked: the person asked to be told what happens next on it. That needs no rule; use judgment.
+Otherwise send none.
 ```
 
 - One line for each item, with what happened to it in the order it happened: the latest five, and how many
   came before them.
 - The code in brackets names the item for `afx notify`. Tower makes it, so it is safe in a command whatever
   the item's own id holds.
-- The last line is there only when a request named above is tracked.
+- The line on tracked requests is there only when one is named above.
 - Lines are in three groups: Stuck items, then what waits on the person, then the rest. Within a group,
   the item whose latest change is oldest comes first.
 - Titles are the item's own, or the first line of a request, on one line, control characters removed,
@@ -134,7 +139,7 @@ Line 2 is a request the person asked you to track.
 | `notification-rules.md` | The message says |
 |---|---|
 | Has text | The text, whole up to 4 KB; past that the first 4 KB and the file's name |
-| Missing or empty | "The person has given no notification rule, so none of this calls for a notification." |
+| Missing or empty | "The person has given no notification rule, so none of this calls for a notification." With a tracked request named above: "The person has given no notification rule, so only the tracked requests here can call for one." |
 | Cannot be read | "The person's rules could not be read: <reason>. Tell the person; do not assume there are none." |
 
 **A burst does not bury it.** Changes are gathered for 5 seconds before a message, and the next message
@@ -301,8 +306,10 @@ each message of changes. Tower does not interpret it.
   read the whole list back.
 - When they ask what the rules are, read the file; do not answer from memory.
 - On a message of changes, weigh each change against the rules. A match gets one notification, and
-  several matches at once fit in one. With no match, send none and say nothing. A tracked request is
-  still followed, as #2299's part of the role text says.
+  several matches at once fit in one. With no match, send none and say nothing.
+- A tracked request is one the person asked to be told about, so it needs no rule. Notify them of what
+  matters on it, such as an answer or that the work is finished, and not of each small change or of what they
+  did themselves. Stop when it is no longer tracked.
 - Write for someone glancing up: what it is, which workspace, what is wanted. Never a password, a key or
   anything private.
 - It acts only when a message arrives. If the person asks for something it cannot keep, such as "every
@@ -316,11 +323,12 @@ words, and each change names its workspace.
 
 **When the Machine Manager itself is not listening.** With it stopped or at a dialog, no rule is applied,
 and the person would take silence for "nothing happened". So when a change has waited untold for 15
-minutes and a rule exists, or the rules cannot be read, Tower sends one notification of its own: "The
-Machine Manager is not listening, so you are not being notified of changes. Open this page to see why."
-Once, until a message is delivered again. It is the only one the Machine Manager does not decide, and it
-is a choice for the owner (Open Questions). With the Machine Manager off, or `attentionChanges` false,
-nothing is compared, so nothing waits and this is never sent: the person turned it off.
+minutes, and a rule exists, or the rules cannot be read, or the change is to a tracked request, Tower
+sends one notification of its own: "The Machine Manager is not listening, so you are not being notified of
+changes. Open this page to see why." Once, until a message is delivered again. It is the only one the
+Machine Manager does not decide, and it is a choice for the owner (Open Questions). With the Machine
+Manager off, or `attentionChanges` false, nothing is compared, so nothing waits and this is never sent:
+the person turned it off.
 
 ### Edges
 
@@ -419,6 +427,9 @@ reference, and `arch.md`.
       passes 40 KB, also with 70 items at the longest line and 4 KB of rules.
 - [ ] With #2299 merged: tracking a request and pressing Done on a tracked one are told; every line about a
       tracked request says "tracked", and no other line does; tracking one is never told as ended.
+- [ ] With #2299 merged and no rule written: a message naming a tracked request says the person asked to be
+      told about it, and one naming none says nothing calls for a notification. After Done, no message says
+      so of that request.
 - [ ] With the Machine Manager stopped, 20 changes over several minutes leave exactly one held message;
       once it runs, it receives that one message naming every changed item.
 - [ ] What is different after Tower was down is told once when it starts.
@@ -552,6 +563,8 @@ gate):
 - **This version does not reach a phone.** On a phone, the page shows what waited when it is opened.
 - **A behaviour that shipped stops**: the Tower page no longer asks for permission on loading, and Tower's
   other events no longer show as browser notifications. "What stops" lists them and what is kept.
+- **Tracking a request is enough to be notified about it** (with #2299), with no rule to write. This is the
+  architect's reading of the owner's words; the owner can say otherwise.
 
 **Nice to know**:
 
@@ -583,7 +596,7 @@ Functional:
 10. Every state of the page's line; permission given, refused, withdrawn; a browser granted long ago; a
     browser without notifications; a page not on https.
 11. A press on the Attention tab, on another tab, at phone width, and under Codev Cloud's address.
-12. Rules: none, one, over 4 KB, unreadable, changed between two messages.
+12. Rules: none, one, over 4 KB, unreadable, changed between two messages; none, with a tracked request named.
 
 Non-functional:
 
@@ -600,7 +613,7 @@ Non-functional:
 | The person expects the phone to buzz, and it does not | High | High | Said in this spec's first section, on the page's line, and by the Machine Manager when a rule is given. The command is ready for a channel that does |
 | The person takes silence for "nothing happened" | Medium | High | Tower's own notification; the page's line when the Machine Manager is not running |
 | A browser puts the hidden tab to sleep, so nothing shows until it is looked at | Medium | Medium | Nothing is lost: it waits and shows then. `afx notify` answers "waiting", so the Machine Manager knows |
-| Every change costs the Machine Manager a turn, and on a busy machine that is many a day | High | Medium | One message a minute at most, one line an item, "do nothing" said plainly; the off switch |
+| Every change costs the Machine Manager a turn, and on a busy machine that is many a day | High | Medium | One message a minute at most, one line an item, "send none" said plainly; the off switch |
 | The Machine Manager misjudges a plain-words rule | Medium | Medium | It reads the list back; each message quotes the rules; the record shows what was sent |
 | Too many notifications, and the person turns them off | Medium | High | Judgment in the role text, the hard floor, several waiting shown as one |
 | Another agent's words in an item steer the Machine Manager | Low | Medium | Titles are cut, on one line and quoted; the most it can do here is send the owner a notification, inside the limit |
