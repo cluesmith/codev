@@ -68,3 +68,17 @@ CMAP: codex REQUEST_CHANGES, claude COMMENT.
 (`▸`, `.cv-chevron`, muted), in the same left gutter, so the words do not move and the row is no
 taller. The hover underline is gone (no underline, as asked; folded lines have none either). Browser
 checks read the line's words without the triangle (`runWords`). Screenshots retaken.
+
+## 2026-12-14 — the pr gate and the merge
+
+- dashboard-e2e passed on 99e185e9b (run 49192689951): real-Tower conversation 104 passed (16 skipped),
+  Machine Manager pane 16/16, page scenarios in Chromium, Firefox, WebKit. One unrelated flaky test,
+  Spec 823 builder attribution "three sibling architects" (failed once, passed on retry); named in the PR.
+- Gate message sent; `pr` gate requested.
+- PR 2255 (phone keyboard) merged to main as 3fdcf12e6. The trial merge was clean, but three files were
+  changed on both sides (ConversationView.tsx, conversation.css, input.scenarios.ts), so I merged main
+  into the branch: cc681cfe9, no conflicts. Re-run locally after the merge: typecheck, apps/web unit
+  1907 passed (1 skipped), conversation browser specs 104/104. dashboard-e2e run 49197635200 dispatched on cc681cfe9.
+- The human approved the `pr` gate (relayed by the architect, 02:36 UTC); `porch approve` run by me.
+  Merge per the architect: only once run 49197635200 has passed and `codev check pr` is CLEAR, with
+  `gh pr merge --merge --admin --match-head-commit` (GitHub's review-required rule refuses porch's own merge).
