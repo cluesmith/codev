@@ -54,7 +54,7 @@ import {
 } from './codex-commands.js';
 import { windowsZeroCommandsMessage } from './windows/codex-sandbox.js';
 import { extractUsage, extractReviewText, type ClaudeResultLike, type UsageData } from './usage-extractor.js';
-import { executeForgeCommandSync } from '../../lib/forge.js';
+import { executeForgeCommandDetailed } from '../../lib/forge.js';
 import { preflightAgyAuth, recordAgyAuthState, type AgyAuthPreflight, type AgyAuthState } from './agy-auth-cache.js';
 import { readDotenvFile } from '../../lib/dotenv.js';
 import {
@@ -2356,56 +2356,103 @@ function getDiffStat(workspaceRoot: string, ref: string): { stat: string; files:
 }
 
 /**
- * Fetch PR metadata via forge concept commands (no diff — that's fetched separately).
+ * One forge read for a review, with the command this workspace's forge settings name (#2304).
+ * Null means the command succeeded and printed nothing (or, unless `raw`, nothing that is JSON).
+ *
+ * @throws when the command fails, times out or is disabled, naming it: a failed read must never
+ * reach a reviewer as an empty one.
  */
-function fetchPRData(prId: string): { info: string; changedFiles: string[]; comments: string } {
-  console.error(`Fetching PR #${prId} data...`);
-
-  try {
-    const prView = executeForgeCommandSync('pr-view', {
-      CODEV_PR_NUMBER: prId,
-    });
-    const info = typeof prView === 'string' ? prView : JSON.stringify(prView);
-
-    const diffResult = executeForgeCommandSync('pr-diff', {
-      CODEV_PR_NUMBER: prId,
-      CODEV_DIFF_NAME_ONLY: '1',
-    }, { raw: true });
-    const nameOnly = typeof diffResult === 'string' ? diffResult : '';
-    const changedFiles = nameOnly.trim().split('\n').filter(Boolean);
-
-    let comments = '(No comments)';
-    try {
-      // Fetch PR comments via pr-view concept with CODEV_INCLUDE_COMMENTS flag
-      const commentsResult = executeForgeCommandSync('pr-view', {
-        CODEV_PR_NUMBER: prId,
-        CODEV_INCLUDE_COMMENTS: '1',
-      }, { raw: true });
-      if (commentsResult && typeof commentsResult === 'string' && commentsResult.trim()) {
-        comments = commentsResult;
-      }
-    } catch {
-      // No comments or error fetching
-    }
-
-    return { info, changedFiles, comments };
-  } catch (err) {
-    throw new Error(`Failed to fetch PR data: ${err}`);
+async function readForge(
+  workspaceRoot: string,
+  concept: string,
+  env: Record<string, string>,
+  raw = false,
+): Promise<unknown | null> {
+  const { data, error } = await executeForgeCommandDetailed(concept, env, { cwd: workspaceRoot, workspaceRoot, raw });
+  if (error) {
+    const reason = error.timedOut ? 'it timed out' : error.stderr.trim() || error.message;
+    throw new Error(`The ${concept} forge command failed: ${reason}`);
   }
+  return data;
 }
 
 /**
- * Fetch the full PR diff via the pr-diff forge concept command.
+ * Fetch PR metadata via forge concept commands (no diff — that's fetched separately).
  */
-function fetchPRDiff(prId: string): string {
-  try {
-    const result = executeForgeCommandSync('pr-diff', {
-      CODEV_PR_NUMBER: prId,
-    }, { raw: true });
-    return typeof result === 'string' ? result : '';
-  } catch (err) {
-    throw new Error(`Failed to fetch PR diff for #${prId}: ${err}`);
+async function fetchPRData(workspaceRoot: string, prId: string): Promise<{ view: Record<string, unknown>; comments: string }> {
+  console.error(`Fetching PR #${prId} data...`);
+
+  const view = await readForge(workspaceRoot, 'pr-view', { CODEV_PR_NUMBER: prId });
+  if (view === null || typeof view !== 'object') {
+    throw new Error(`The pr-view forge command printed no JSON for PR #${prId}.`);
   }
+
+  // A review can do without the comments, but the prompt must not say there are none when the read failed.
+  let comments: string;
+  try {
+    const text = await readForge(workspaceRoot, 'pr-view', { CODEV_PR_NUMBER: prId, CODEV_INCLUDE_COMMENTS: '1' }, true);
+    comments = typeof text === 'string' ? text : '(No comments)';
+  } catch (err) {
+    comments = `(Comments could not be read. ${err instanceof Error ? err.message : String(err)})`;
+  }
+
+  return { view: view as Record<string, unknown>, comments };
+}
+
+/**
+ * Fetch the full PR diff via the pr-diff forge concept command. It is empty only when `view`, the
+ * PR as `pr-view` reported it, says that no file changed.
+ */
+async function fetchPRDiff(workspaceRoot: string, prId: string, view: Record<string, unknown>): Promise<string> {
+  const diff = await readForge(workspaceRoot, 'pr-diff', { CODEV_PR_NUMBER: prId }, true);
+  if (typeof diff === 'string') return diff;
+  if (view.changedFiles === 0) return '';
+  throw new Error(
+    `The pr-diff forge command printed nothing for PR #${prId}, and pr-view ` +
+    (typeof view.changedFiles === 'number'
+      ? `counts ${view.changedFiles} changed file(s).`
+      : 'does not say that the PR has no changes (it reports no `changedFiles` count).'),
+  );
+}
+
+/**
+ * The files a unified diff changes, from its file headers. Read from the diff rather than asked
+ * for separately: not every `pr-diff` command has a names-only form (GitLab's `glab` has none).
+ * Hunks are skipped by their line counts, so a changed line that looks like a header is not one.
+ */
+function filesInDiff(diff: string): string[] {
+  const files: string[] = [];
+  let oldLeft = 0;
+  let newLeft = 0;
+  let oldPath = '';
+  let fromGitLine = false;
+  for (const line of diff.split('\n')) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (line.startsWith('\\')) continue;
+      if (!line.startsWith('+')) oldLeft--;
+      if (!line.startsWith('-')) newLeft--;
+      continue;
+    }
+    const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+    const gitLine = /^diff --git .* "?b\/(.*?)"?$/.exec(line);
+    const oldFile = /^--- "?a\/(.*?)"?\t?$/.exec(line);
+    const newFile = /^\+\+\+ (?:"?b\/(.*?)"?|\/dev\/null)\t?$/.exec(line);
+    if (hunk) {
+      oldLeft = Number(hunk[1] ?? 1);
+      newLeft = Number(hunk[2] ?? 1);
+    } else if (gitLine) {
+      // The only header of a rename, a mode change or a binary file; `+++` is exact where there is one.
+      files.push(gitLine[1]);
+      fromGitLine = true;
+    } else if (oldFile) {
+      oldPath = oldFile[1];
+    } else if (newFile) {
+      if (fromGitLine) files.pop();
+      files.push(newFile[1] ?? oldPath);
+      fromGitLine = false;
+    }
+  }
+  return [...new Set(files)];
 }
 
 /**
@@ -2426,7 +2473,9 @@ function composePRQueryText(params: {
   diffLines: number;
 }): string {
   const { prId, info, changedFiles, comments, diffPath, diffBytes, diffLines } = params;
-  const fileList = changedFiles.map(f => `- ${f}`).join('\n');
+  const fileList = changedFiles.length === 0 && diffBytes > 0
+    ? '(No file header was recognized in the diff; see the diff file for the files it changes.)'
+    : changedFiles.map(f => `- ${f}`).join('\n');
   const diffSizeKb = (diffBytes / 1024).toFixed(1);
 
   return `Review Pull Request #${prId}
@@ -2573,13 +2622,18 @@ function computeLocalPRDiff(
  * OS /tmp rotation handles cleanup.
  *
  * When `localDiff` is provided (the `--type integration` base-override path,
- * #1113), its diff and changed-file list are used instead of `gh pr diff` /
- * the host-recorded base — PR info and comments are still fetched normally.
+ * #1113), its diff and changed-file list are used and the forge's `pr-diff` is
+ * not run: the host's diff can be too large to read there. PR info and comments
+ * are still fetched normally.
  */
-function buildPRQuery(prId: string, localDiff?: { diff: string; changedFiles: string[] }): string {
-  const prData = fetchPRData(prId);
-  const diff = localDiff ? localDiff.diff : fetchPRDiff(prId);
-  const changedFiles = localDiff ? localDiff.changedFiles : prData.changedFiles;
+async function buildPRQuery(
+  workspaceRoot: string,
+  prId: string,
+  localDiff?: { diff: string; changedFiles: string[] },
+): Promise<string> {
+  const { view, comments } = await fetchPRData(workspaceRoot, prId);
+  const diff = localDiff ? localDiff.diff : await fetchPRDiff(workspaceRoot, prId, view);
+  const changedFiles = localDiff ? localDiff.changedFiles : filesInDiff(diff);
 
   // Private-per-user dir to avoid world-readable /tmp diffs + symlink/clobber
   // races: consultSandboxDir() is a fresh mkdtempSync dir owned by us (and the
@@ -2594,9 +2648,9 @@ function buildPRQuery(prId: string, localDiff?: { diff: string; changedFiles: st
 
   return composePRQueryText({
     prId,
-    info: prData.info,
+    info: JSON.stringify(view),
     changedFiles,
-    comments: prData.comments,
+    comments,
     diffPath,
     diffBytes,
     diffLines,
@@ -2841,15 +2895,20 @@ KEY_ISSUES: [List of critical issues if any, or "None"]`;
 }
 
 /**
+ * Search PRs via the pr-search forge concept. An empty list is the forge's answer, never a failed read.
+ */
+async function searchPRs(workspaceRoot: string, query: string): Promise<Array<{ number: number; headRefName: string; baseRefName?: string }>> {
+  const prs = await readForge(workspaceRoot, 'pr-search', { CODEV_SEARCH_QUERY: query });
+  if (!Array.isArray(prs)) throw new Error('The pr-search forge command printed no JSON list.');
+  return prs;
+}
+
+/**
  * Find PR number for the current branch via pr-search forge concept.
  */
-function findPRForCurrentBranch(workspaceRoot: string): string {
+async function findPRForCurrentBranch(workspaceRoot: string): Promise<string> {
   const branchName = execSync('git branch --show-current', { cwd: workspaceRoot, encoding: 'utf-8' }).trim();
-  const result = executeForgeCommandSync('pr-search', {
-    CODEV_SEARCH_QUERY: `head:${branchName}`,
-  }, { cwd: workspaceRoot });
-
-  const prs = Array.isArray(result) ? result as Array<{ number: number }> : [];
+  const prs = await searchPRs(workspaceRoot, `head:${branchName}`);
   if (prs.length === 0 || !prs[0]?.number) {
     throw new Error(`No PR found for branch: ${branchName}`);
   }
@@ -2872,12 +2931,8 @@ function findPRForCurrentBranch(workspaceRoot: string): string {
  * override (which is the kind of thing users only discover at the worst
  * possible moment), substitute the repo's default branch and warn loudly.
  */
-function findPRForIssue(workspaceRoot: string, issueId: string): { number: number; headRefName: string; baseRefName: string } {
-  const result = executeForgeCommandSync('pr-search', {
-    CODEV_SEARCH_QUERY: issueId,
-  }, { cwd: workspaceRoot });
-
-  const prs = Array.isArray(result) ? result as Array<{ number: number; headRefName: string; baseRefName?: string }> : [];
+async function findPRForIssue(workspaceRoot: string, issueId: string): Promise<{ number: number; headRefName: string; baseRefName: string }> {
+  const prs = await searchPRs(workspaceRoot, issueId);
   if (prs.length === 0 || !prs[0]?.number) {
     throw new Error(`No PR found for issue #${issueId}`);
   }
@@ -2926,7 +2981,7 @@ export function phaseScopeLines(workspaceRoot: string, planPhase: string, scope:
 /**
  * Resolve query for builder context (auto-detected from porch state)
  */
-function resolveBuilderQuery(workspaceRoot: string, type: string, options: ConsultOptions): string {
+async function resolveBuilderQuery(workspaceRoot: string, type: string, options: ConsultOptions): Promise<string> {
   const projectState = getBuilderProjectState(workspaceRoot, options.projectId);
   const projectId = projectState.id;
 
@@ -2964,9 +3019,9 @@ function resolveBuilderQuery(workspaceRoot: string, type: string, options: Consu
     }
 
     case 'pr': {
-      const prId = findPRForCurrentBranch(workspaceRoot);
+      const prId = await findPRForCurrentBranch(workspaceRoot);
       console.error(`PR: #${prId}`);
-      return buildPRQuery(prId);
+      return await buildPRQuery(workspaceRoot, prId);
     }
 
     case 'phase': {
@@ -2983,7 +3038,7 @@ function resolveBuilderQuery(workspaceRoot: string, type: string, options: Consu
     }
 
     case 'integration': {
-      const prId = findPRForCurrentBranch(workspaceRoot);
+      const prId = await findPRForCurrentBranch(workspaceRoot);
       console.error(`PR: #${prId} (integration review)`);
       const base = resolveIntegrationBase(workspaceRoot, options.base);
       if (base) {
@@ -2991,9 +3046,9 @@ function resolveBuilderQuery(workspaceRoot: string, type: string, options: Consu
         const headRef = execSync('git branch --show-current', { cwd: workspaceRoot, encoding: 'utf-8' }).trim();
         console.error(`Integration base: origin/${base} (three-dot diff vs origin/${headRef})`);
         const localDiff = computeLocalPRDiff(workspaceRoot, base, headRef);
-        return buildPRQuery(prId, localDiff);
+        return await buildPRQuery(workspaceRoot, prId, localDiff);
       }
-      return buildPRQuery(prId);
+      return await buildPRQuery(workspaceRoot, prId);
     }
 
     default:
@@ -3008,14 +3063,15 @@ function resolveBuilderQuery(workspaceRoot: string, type: string, options: Consu
  *   1. Explicit `--branch <ref>` → read from that ref.
  *   2. PR exists for the issue → read from `origin/<headRefName>`. This is
  *      the routine "architect supplying missing consult" case.
- *   3. Neither → fall back to the local workspace, with a warning so the
- *      architect knows the verdict may target a stale artifact.
+ *   3. Neither, or the PR search failed → fall back to the local workspace,
+ *      with a warning that says which, so the architect knows the verdict may
+ *      target a stale artifact.
  */
-function resolveArtifactSource(
+async function resolveArtifactSource(
   workspaceRoot: string,
   issueId: string,
   branchOption: string | undefined,
-): { resolver: ArtifactResolver; sourceLabel: string } {
+): Promise<{ resolver: ArtifactResolver; sourceLabel: string }> {
   if (branchOption) {
     return {
       resolver: new GitRefResolver(workspaceRoot, branchOption),
@@ -3024,15 +3080,15 @@ function resolveArtifactSource(
   }
 
   try {
-    const pr = findPRForIssue(workspaceRoot, issueId);
+    const pr = await findPRForIssue(workspaceRoot, issueId);
     const ref = `origin/${pr.headRefName}`;
     return {
       resolver: new GitRefResolver(workspaceRoot, ref),
       sourceLabel: `${ref} (PR #${pr.number})`,
     };
-  } catch {
+  } catch (err) {
     console.error(
-      `Warning: no PR found for issue #${issueId} and no --branch given; ` +
+      `Warning: ${err instanceof Error ? err.message : String(err)}\nNo --branch given; ` +
       `reading spec/plan from local workspace. Verdicts may not reflect ` +
       `the in-progress version.`,
     );
@@ -3046,7 +3102,7 @@ function resolveArtifactSource(
 /**
  * Resolve query for architect context (requires --issue)
  */
-function resolveArchitectQuery(workspaceRoot: string, type: string, options: ConsultOptions): string {
+async function resolveArchitectQuery(workspaceRoot: string, type: string, options: ConsultOptions): Promise<string> {
   if (type === 'phase') {
     throw new Error('--type phase requires a builder worktree. Phases only exist in builders and require the phase commit to exist.');
   }
@@ -3062,7 +3118,7 @@ function resolveArchitectQuery(workspaceRoot: string, type: string, options: Con
 
   switch (type) {
     case 'spec': {
-      const { resolver, sourceLabel } = resolveArtifactSource(workspaceRoot, issueId, options.branch);
+      const { resolver, sourceLabel } = await resolveArtifactSource(workspaceRoot, issueId, options.branch);
       const spec = findSpecContent(workspaceRoot, issueId, resolver);
       if (!spec) throw new Error(`Spec ${issueId} not found at ${sourceLabel}`);
       const plan = findPlanContent(workspaceRoot, issueId, resolver);
@@ -3073,7 +3129,7 @@ function resolveArchitectQuery(workspaceRoot: string, type: string, options: Con
     }
 
     case 'plan': {
-      const { resolver, sourceLabel } = resolveArtifactSource(workspaceRoot, issueId, options.branch);
+      const { resolver, sourceLabel } = await resolveArtifactSource(workspaceRoot, issueId, options.branch);
       const plan = findPlanContent(workspaceRoot, issueId, resolver);
       if (!plan) throw new Error(`Plan ${issueId} not found at ${sourceLabel}`);
       const spec = findSpecContent(workspaceRoot, issueId, resolver);
@@ -3084,7 +3140,7 @@ function resolveArchitectQuery(workspaceRoot: string, type: string, options: Con
     }
 
     case 'impl': {
-      const pr = findPRForIssue(workspaceRoot, issueId);
+      const pr = await findPRForIssue(workspaceRoot, issueId);
       // Fetch both the PR head and its base so the diff has local refs to
       // work with. Fetch failures are non-fatal in the already-cached case,
       // but auth/network failures can leave us with stale local tracking
@@ -3156,21 +3212,21 @@ function resolveArchitectQuery(workspaceRoot: string, type: string, options: Con
     }
 
     case 'pr': {
-      const pr = findPRForIssue(workspaceRoot, issueId);
+      const pr = await findPRForIssue(workspaceRoot, issueId);
       console.error(`PR: #${pr.number}`);
-      return buildPRQuery(String(pr.number));
+      return await buildPRQuery(workspaceRoot, String(pr.number));
     }
 
     case 'integration': {
-      const pr = findPRForIssue(workspaceRoot, issueId);
+      const pr = await findPRForIssue(workspaceRoot, issueId);
       console.error(`PR: #${pr.number} (integration review)`);
       const base = resolveIntegrationBase(workspaceRoot, options.base);
       if (base) {
         console.error(`Integration base: origin/${base} (three-dot diff vs origin/${pr.headRefName})`);
         const localDiff = computeLocalPRDiff(workspaceRoot, base, pr.headRefName);
-        return buildPRQuery(String(pr.number), localDiff);
+        return await buildPRQuery(workspaceRoot, String(pr.number), localDiff);
       }
-      return buildPRQuery(String(pr.number));
+      return await buildPRQuery(workspaceRoot, String(pr.number));
     }
 
     default:
@@ -3274,9 +3330,9 @@ export async function consult(options: ConsultOptions): Promise<void> {
     const inBuilder = isBuilderContext() && !options.issue;
 
     if (inBuilder) {
-      query = resolveBuilderQuery(workspaceRoot, type, options);
+      query = await resolveBuilderQuery(workspaceRoot, type, options);
     } else {
-      query = resolveArchitectQuery(workspaceRoot, type, options);
+      query = await resolveArchitectQuery(workspaceRoot, type, options);
     }
   } else {
     // General mode
@@ -3355,6 +3411,7 @@ export {
   computePersistentOutputPath as _computePersistentOutputPath,
   getBuilderProjectState as _getBuilderProjectState,
   resolveBuilderQuery as _resolveBuilderQuery,
+  filesInDiff as _filesInDiff,
   MODEL_CONFIGS as _MODEL_CONFIGS,
   MODEL_ALIASES as _MODEL_ALIASES,
   runAgyConsultation as _runAgyConsultation,
