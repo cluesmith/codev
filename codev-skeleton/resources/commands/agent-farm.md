@@ -375,7 +375,9 @@ holding the current directory. The archive is one `.tar.gz` file, mode `0600`, h
   and rulings, the questions and answers, and the requests, open and ended. A Codev older than the
   history refuses an archive that has it; `--no-attention-history` makes one it takes.
   Nothing else in `global.db` travels: not terminal sessions, peer grants, held messages, the Machine
-  Manager, Codev Cloud settings, the local key or the machine id.
+  Manager, Codev Cloud settings, the local key or the machine id. Since no message travels, a
+  question or request that had not reached its architect, or was dismissed, reads on the copy as sent
+  and being answered: ask it again there.
 - **The agents' Claude Code conversations**, chosen per session: a transcript under
   `~/.claude/projects/` travels when every `cwd` it records is the workspace, one of its worktrees
   or a folder inside the workspace. The output says, for each agent, `carried (N sessions, size)` or
