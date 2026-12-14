@@ -1,0 +1,14 @@
+id: '2281'
+title: terminal-on-a-touch-device-rem
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T06:40:25.345Z'
+updated_at: '2026-12-14T06:40:25.652Z'
