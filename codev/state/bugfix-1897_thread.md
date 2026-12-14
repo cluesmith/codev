@@ -151,3 +151,20 @@ passes never overlap; tests for the session moving to another process mid-read a
 pass during a re-read; `readReplay`'s comment now says a missing replay comes back empty, not as
 an error; the old-session-process words no longer claim a rebuild happened on that very pass. In
 the PR: a re-read's listen is paid inside the drainer's serial pass, once per change of screen.
+
+## 2026-12-14 gate and merge
+
+Codex round 3: it accepted the answer on the round-2 race ("adequately answered"); its remaining
+REQUEST_CHANGES was "Part of #1897" instead of "Fixes", which is the architect's decision, and CI
+links on an older head, since updated. Claude APPROVE in both rounds. CI green on the reviewed
+head: every PR check, the Windows suites and dashboard-e2e.
+
+The architect's decisions: a redraw request followed by a re-read, for old session processes,
+goes to #2259 (this PR leaves the request unreachable for them); the `afx machine` list stays
+here, as asked for; "Part of #1897" stays and #1897 stays open after the merge.
+
+A trial merge with main was clean and shared no file, so the head was left as it was. PR 2266
+also changes `commands/inbox.ts` and `commands/send.ts`; this PR merges first, so 2266 merges
+main before its own merge.
+
+The owner approved the pr gate (relayed by the architect).
