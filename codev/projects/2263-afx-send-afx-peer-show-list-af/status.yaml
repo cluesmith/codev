@@ -1,0 +1,14 @@
+id: '2263'
+title: afx-send-afx-peer-show-list-af
+protocol: air
+phase: implement
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T01:30:23.098Z'
+updated_at: '2026-12-14T01:30:23.256Z'
