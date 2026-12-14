@@ -32,3 +32,13 @@ Two failures, both in tests. Neither is a fault in Codev on Windows.
   match within single lines or compare two files of the same checkout.
 - Checked that the new test can fail: with `towerThreadReader` keying by the path as given, both
   spellings fail on macOS. Put back.
+
+## Runs
+
+- Windows, the targeted job of run 49305891633 on 415a14d2b: `tower-routes.test.ts` 437 passed, none
+  skipped, so the 8.3 short name case ran. The product is right on Windows.
+- Porch's local check failed on four tests in three files this branch does not touch. Three are named in
+  #2277, the tests that fail only on a busy machine: two in `record-reader.test.ts` and one in
+  `tripwire-wiring.test.ts`. The fourth has the same shape and is not on that list yet:
+  `consult/__tests__/bugfix-1754-dotenv-auth.test.ts`, "still writes the review when the result is a
+  real success", a 5 s timeout. The check needs a green run before the fix phase can end.
