@@ -17,3 +17,16 @@ Root cause, two parts:
    places, and two more offer `afx interrupt`, which sends Esc, with nothing said first.
 
 The second matters beyond this dialog: any dialog the gate does not know falls to those words.
+
+## Fix
+
+- The footer may now have up to six non-empty lines under it. What tells a live dialog from a quoted
+  one is what those lines are: a composer's or panel's rule, a `❯`, or a transcript row means a quote.
+  Leaning tolerant on purpose: naming a dialog wrongly only relabels a hold, while missing one leaves
+  `afx interrupt` free to send the Esc that ends the session.
+- First-run screens keep their stricter rule: reading one as `sign-in` lets Tower restart the agent.
+  A trust question with the line under it now reads as a dialog, which is right in words and in keys.
+- No key is named for a screen Tower has not recognised, anywhere. `afx interrupt` (an Esc) is offered
+  only for a terminal someone has looked at and seen the normal input box in.
+- Considered and left out: checking that the cursor sits on the selected choice. It does in both
+  recordings, but nobody recorded it for the incident's screen, so a wrong guess would miss the dialog.
