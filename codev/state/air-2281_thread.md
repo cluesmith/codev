@@ -53,3 +53,13 @@ does passes through what is removed.
   bottom; with the keyboard up the prompt sits right on it. Before: `codev/reviews/bugfix-2253/after-dashboard-terminal-390.png`.
 - Not run here: the machine-shell suite (Spec 2225; my change there is one deleted assertion), left to
   the dashboard browser suite in CI. Nothing left running from the scratch Tower or the fixture server.
+
+## PR (2026-12-14)
+
+- Merged origin/main (porch-only changes, no overlap with apps/web). PR #2283 opened, the review in its body.
+- CMAP: claude APPROVE (no defects; three comments left ragged by the cut, now rewrapped; screenshot
+  links now pinned to commits; the jsdom Ctrl test guards only `onData`, the browser test covers
+  xterm's own translation; a phone with no hardware keyboard has no Esc/Tab/Ctrl, as the issue asks).
+  codex REQUEST_CHANGES on one item only: the dashboard browser suite had not finished. No code findings.
+- Dashboard browser suite dispatched on the branch. The first run, still queued, was cancelled when the
+  rewrap moved the head, and dispatched again on the new head: run 49232590766.
