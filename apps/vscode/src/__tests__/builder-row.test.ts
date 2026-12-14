@@ -275,7 +275,7 @@ describe('builderRowLabel over a served state (Spec 1595)', () => {
 
   it('no input box found in its terminal reads as that, in one short line, and as no dialog (Issue #2214)', () => {
     const b = builder({ issueId: '794', issueTitle: 'x', agentState: served('needs-input', { needsInput: { kind: 'dialog', screen: 'no-input-box' } }) });
-    expect(builderRowLabel(b, 'needs-input', NOW, '')).toBe('#794 x no input box found in its terminal for a while; look there, and press Esc if a panel is open [3m]');
+    expect(builderRowLabel(b, 'needs-input', NOW, '')).toBe('#794 x no input box found in its terminal for a while; look there before pressing any key [3m]');
   });
 
   it('a served idle reads "turn ended"; a dead agent reads "agent exited"', () => {

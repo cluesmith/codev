@@ -173,7 +173,7 @@ describe('BuilderCard — Spec 1595 agent state', () => {
     const none = served('needs-input', { source: 'tower', needsInput: { kind: 'dialog', screen: 'no-input-box' } });
     for (const gate of [{}, { blocked: 'plan review', blockedGate: 'plan-approval' }]) {
       renderBuilder({ builder: makeBuilder({ ...none, ...gate }) });
-      expect(stateCell().textContent).toBe('Needs input: no input box found in its terminal for a while; look there, and press Esc if a panel is open');
+      expect(stateCell().textContent).toBe('Needs input: no input box found in its terminal for a while; look there before pressing any key');
       cleanup();
     }
   });

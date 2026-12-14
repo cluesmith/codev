@@ -265,6 +265,16 @@ export const REDRAW_REMEDY =
   "in the dashboard, Refresh in the terminal's toolbar asks it to redraw again";
 
 /**
+ * Issue #2286: what a person does at a panel or dialog on a screen Tower has not recognised. It calls
+ * no key safe, because Tower cannot know what one does there: at Claude Code's account dialog Esc,
+ * which closes most panels, ends the session. What a dialog's keys do is said only for a dialog Tower
+ * has recognised ({@link recognisedScreenKeys}).
+ */
+export const OPEN_PANEL_REMEDY =
+  'if a panel or dialog is open in the app, read what it asks and answer or close it as it says (on some, one key ' +
+  'ends the session, so Tower sends none), and delivery resumes by itself';
+
+/**
  * Issue #1897: what ends the losses of a session process older than Issue #2234's fix. Exiting the
  * app lets Tower relaunch it inside the SAME session process, which keeps the old code; only a new
  * terminal starts a new one.
@@ -287,8 +297,8 @@ export const OLD_SESSION_PROCESS_WORDS =
   "Tower has found no input box in its terminal for a while. Its session process started before Tower's fix for " +
   'lost output (Issue #2234) and can cut a large draw short on its way to Tower, so Tower rebuilds its copy of the ' +
   "screen from that process's own record of the output whenever the app has drawn, instead of asking for a redraw. " +
-  'Look at that terminal: if a panel or dialog is open in the app, Esc usually closes it (a person\'s key: Tower ' +
-  `sends none) and delivery resumes by itself; if the app shows its normal input box, ${NEW_SESSION_PROCESS_REMEDY}`;
+  `Look at that terminal before pressing any key there: ${OPEN_PANEL_REMEDY}; if the app shows its normal input box, ` +
+  NEW_SESSION_PROCESS_REMEDY;
 
 /**
  * Issue #2214: a hold on a screen the gate could not verify ({@link isUnverifiedScreen}) that has
@@ -299,9 +309,9 @@ export const OLD_SESSION_PROCESS_WORDS =
  * shell, so the words claim only that, and send a person to look. Tower sends the app no key.
  */
 export const NO_INPUT_BOX_WORDS =
-  'Tower has found no input box in its terminal for a while. Look at that terminal: if a panel or dialog is open ' +
-  "in the app, Esc usually closes it (a person's key: Tower sends none) and delivery resumes by itself; if the app " +
-  `shows its normal input box, Tower is not reading it, most likely because its look has changed: ${REDRAW_REMEDY}`;
+  'Tower has found no input box in its terminal for a while. Look at that terminal before pressing any key there: ' +
+  `${OPEN_PANEL_REMEDY}; if the app shows its normal input box, Tower is not reading it, most likely because its look ` +
+  `has changed: ${REDRAW_REMEDY}`;
 
 /**
  * Issue #2214: the screen id a served `needs-input` carries for an agent held this way, as a
@@ -317,7 +327,7 @@ export const NO_INPUT_BOX_LABEL = 'No input box found';
  * The one line a served `needs-input` carries for it (`NeedsInputDetail.summary`, at most 200
  * characters). A surface with room for {@link NO_INPUT_BOX_WORDS} words the screen id instead.
  */
-export const NO_INPUT_BOX_SUMMARY = 'no input box found in its terminal for a while; look there, and press Esc if a panel is open';
+export const NO_INPUT_BOX_SUMMARY = 'no input box found in its terminal for a while; look there before pressing any key';
 
 /** {@link NO_INPUT_BOX_WORDS} for {@link NO_INPUT_BOX_SCREEN}, else null. */
 export function noInputBoxScreenWords(screen: string | null | undefined): string | null {

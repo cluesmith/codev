@@ -47,6 +47,7 @@ import {
   noSessionHold,
   NO_INPUT_BOX_WORDS,
   OLD_SESSION_PROCESS_WORDS,
+  OPEN_PANEL_REMEDY,
   recognisedScreenKeys,
   REDRAW_REMEDY,
 } from '@cluesmith/codev-sdk/hold-verdict';
@@ -736,20 +737,24 @@ export function formatOwnerNoticeBody(
   }
   if (isUnverifiableVerdict(info.reason, info.detail)) {
     // The DEFECT class: the gate could not verify the composer at all, so nothing will clear
-    // this without intervention.
+    // this without intervention. An interrupt is an Esc, which ends the session at some dialogs, and
+    // the gate does not know this screen: so a person looks first, and the interrupt is named only
+    // for a screen they have seen to be the normal input box (Issue #2286).
     return (
       `${head} The render gate CANNOT VERIFY that composer — this is not a busy human, it is a ` +
       `classifier that cannot find a bounded composer region, so the held messages will never deliver on ` +
-      `their own. Usual causes: a drifted TUI profile, a torn/mid-repaint frame, or Tower's ` +
-      `terminal dimensions diverging from the real PTY (Issue #1482). ` +
-      `Remedy: 'afx inbox' to inspect; resizing the viewer forces a repaint; ` +
-      `'afx interrupt ${info.toAgent}' clears a stuck composer.`
+      `their own. Usual causes: a panel or dialog open in the app, a drifted TUI profile, a torn/mid-repaint ` +
+      `frame, or Tower's terminal dimensions diverging from the real PTY (Issue #1482). ` +
+      `Remedy: look at its terminal before any key or interrupt: ${OPEN_PANEL_REMEDY}; only if the app shows its ` +
+      `normal input box, resizing the viewer forces a repaint and 'afx interrupt ${info.toAgent}' clears a stuck ` +
+      `composer. 'afx inbox' inspects the queue.`
     );
   }
   return (
     `${head} Its composer never classifies as a ready prompt, so nothing is being delivered ` +
     `(cron nudges included). ` +
-    `Remedy: run 'afx inbox' to inspect; 'afx interrupt ${info.toAgent}' clears a stuck composer.`
+    `Remedy: run 'afx inbox' to inspect; look at its terminal before any key or interrupt, and only if the app ` +
+    `shows its normal input box, 'afx interrupt ${info.toAgent}' clears a stuck composer.`
   );
 }
 
@@ -881,18 +886,19 @@ function screenPeers(): ScreenPeer[] {
   return peers;
 }
 
-/** Who else shows the dialog a starving builder's held mail waits at (Issue #2146); undefined for any other hold. */
+/** Who else shows the dialog a starving agent's held mail waits at (Issue #2146); undefined for any other hold. */
 function othersAtStarvingScreen(workspacePath: string, toAgent: string, detail: string | null): OthersAtScreen | undefined {
   if (!isRecognisedScreen(detail) || dialogOfDetail(detail) === null) return undefined;
   const key = workspaceKey(workspacePath);
-  const self = getWorkspaceTerminals().get(key)?.builders.get(toAgent) ?? null;
+  const entry = getWorkspaceTerminals().get(key);
+  const self = entry?.builders.get(toAgent) ?? entry?.architects.get(toAgent) ?? null;
   return othersAtScreen(detail, screenPeers(), key, self);
 }
 
 /**
  * Raise a starvation notice to a starving agent's OWNER architect (Spec 1313 round 3, change
  * 3). An agent that is itself an architect is noticed only when Tower cannot verify its screen
- * (Issue #1897), to the workspace's front door, and never when it is the front door: the alarm
+ * (Issue #1897) or finds it at a dialog (Issue #2286), to the workspace's front door, and never when it is the front door: the alarm
  * would land in the same starved mailbox. The recipient is the starving builder's spawning
  * architect (affinity), else the workspace's `main`, else the first-registered architect — via
  * the shared registry resolver. The last step is this notice's own: the builder's own
@@ -909,12 +915,12 @@ function othersAtStarvingScreen(workspacePath: string, toAgent: string, detail: 
 function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   // The Machine Manager has no owner: its senders are told instead (Spec 2041).
   if (info.workspacePath === null) return escalateHeldToSenders({ ...info, workspacePath: null }, log);
-  // An architect's held mail is noticed only when Tower cannot verify its screen (Issue #1897): a
-  // draft, an input settle or a redraw in progress clears by itself, and a person typing is never
-  // reported. The notice goes to the workspace's front door, never to the architect itself, whose
+  // An architect's held mail is noticed only when Tower cannot verify its screen (Issue #1897), or
+  // finds it at a dialog a person must answer (Issue #2286): a draft, an input settle or a redraw in
+  // progress clears by itself, and a person typing is never reported. The notice goes to the workspace's front door, never to the architect itself, whose
   // mailbox is the one that is stuck; when the stuck one IS the front door, there is no one to tell.
   const architect = getArchitectByName(info.workspacePath, info.toAgent) !== null;
-  if (architect && !isUnverifiedScreen(info.detail)) return false;
+  if (architect && !isUnverifiedScreen(info.detail) && dialogOfDetail(info.detail) === null) return false;
   // Issue #2182: once per episode, across Tower restarts. The drainer's guard is in memory and
   // starts empty on boot; the rows say whether this episode was already told (a notice since
   // which the agent's mail has stayed held), so a restart (an install, say) does not tell it again.
@@ -1290,8 +1296,8 @@ export function redrawnNoInputBoxWords(asked: number): string {
   return (
     `Tower asked the app to redraw its screen ${times} (a resize; Tower sends no key) and its copy of the screen still ` +
     "shows no input box. If that terminal shows the app's normal input box, Tower's copy is missing part of the " +
-    "screen: press Refresh in the terminal's toolbar in the Tower dashboard, which asks the app to draw it again. If a " +
-    "panel or dialog is open in the app, Esc usually closes it (a person's key) and delivery resumes by itself"
+    "screen: press Refresh in the terminal's toolbar in the Tower dashboard, which asks the app to draw it again. " +
+    `Otherwise, look at that terminal before pressing any key there: ${OPEN_PANEL_REMEDY}`
   );
 }
 

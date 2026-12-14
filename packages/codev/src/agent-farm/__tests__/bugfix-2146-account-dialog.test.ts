@@ -44,6 +44,8 @@ import {
 const FIXTURES = path.join(import.meta.dirname, 'fixtures', 'dialogs');
 const RECORDED = ['claude-account-dialog-98x46.txt', 'claude-account-dialog-168x83.txt'] as const;
 const QUOTED = 'claude-account-dialog-quoted-168x83.negative.txt';
+/** Issue #2286's: the recorded dialog with a line under it (`bugfix-2286-dialog-trailing-line.test.ts`). */
+const TRAILING_LINE = 'claude-account-dialog-trailing-line-168x103.txt';
 
 function fixture(name: string): string {
   return fs.readFileSync(path.join(FIXTURES, name), 'utf8');
@@ -89,8 +91,8 @@ function written(lines: readonly string[]): string {
 const ACCOUNT_WORDS = recognisedScreenWords('dialog:account')!;
 
 describe('Issue #2146 — the fixtures', () => {
-  it('are the two recorded draws and the quoted negative', () => {
-    expect(fs.readdirSync(FIXTURES).sort()).toEqual([...RECORDED, QUOTED].sort());
+  it('are the two recorded draws, the quoted negative, and #2286\'s line under the dialog', () => {
+    expect(fs.readdirSync(FIXTURES).sort()).toEqual([...RECORDED, QUOTED, TRAILING_LINE].sort());
   });
 
   it('carry no real account, machine path or workspace: every address is at a reserved example domain', () => {
@@ -169,7 +171,7 @@ describe('Issue #2146 — anchored to the live bottom of the screen', () => {
     expect(recognizeDialog('claude', ['─'.repeat(40), ...choice].join('\n'))).toBe('choice');
   });
 
-  it('a footer that does not end the screen, or no selected choice, or a rule between them, is not a dialog', () => {
+  it('a footer with a composer below it, or no selected choice, or a rule between them, is not a dialog', () => {
     expect(recognizeDialog('claude', [...choice, '─'.repeat(40), '❯ ', '─'.repeat(40), '  status line'].join('\n'))).toBeNull();
     expect(recognizeDialog('claude', [choice[0], choice[3], choice[5]].join('\n'))).toBeNull();
     expect(recognizeDialog('claude', [choice[0], choice[2], '─'.repeat(40), choice[5]].join('\n'))).toBeNull();
