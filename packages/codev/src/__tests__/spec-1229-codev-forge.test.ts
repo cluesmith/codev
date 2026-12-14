@@ -12,6 +12,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { FORGE_RUN_REFUSED, forgeRun } from '../commands/forge.js';
+import { writeShScript } from './helpers/warm-executables.js';
 
 const TOKEN = 'tok-SECRET-codev-forge-1229';
 
@@ -28,7 +29,7 @@ afterEach(() => {
 
 function script(name: string, body: string): string {
   const file = path.join(root, name);
-  fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  writeShScript(file, `#!/bin/sh\n${body}\n`);
   return file;
 }
 

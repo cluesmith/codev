@@ -125,6 +125,12 @@ async function mockState(
   });
 }
 
+// #2277: the page polls `/api/state`, so a read can still be on its way to Tower when its test ends; its
+// answer then has no page to go to. Dropped here, so it does not fail the test.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test.describe('Spec 823 Phase 1: dashboard builder attribution', () => {
   test('N=1 — no attribution spans rendered (baseline parity)', async ({ page }) => {
     await mockState(

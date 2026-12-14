@@ -14,7 +14,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, chmodSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -30,6 +30,7 @@ import {
 import { CLAUDE_HARNESS, BUILTIN_HARNESSES } from '../utils/harness.js';
 import { harnessFromLaunchScript } from '../commands/reset/context.js';
 import { SPAWNING_TEST_TIMEOUT_MS } from '../../__tests__/helpers/spawning-test-timeout.js';
+import { writeShScript } from '../../__tests__/helpers/warm-executables.js';
 
 // Every test here runs the generated loop under real bash with a fake agent, and each restart
 // waits through the loop's real `sleep 2`: 0.3 s alone, 2.3 s with one restart, 8.3 s with four,
@@ -43,20 +44,21 @@ let dir: string;
 
 /** Same fake-agent contract as the #1267 suite: argv appended to argv.log
  * (one `|`-separated line per invocation, from `"$@"` so argument boundaries
- * are observable), exit code scripted per invocation via `codes`. */
-function writeFakeAgent(exitCodes: number[]): string {
+ * are observable), exit code scripted per invocation via `codes`. `duringFirstRun`
+ * is a command its first invocation runs. */
+function writeFakeAgent(exitCodes: number[], duringFirstRun = ':'): string {
   const agent = join(dir, 'fake-agent');
-  writeFileSync(
+  writeShScript(
     agent,
-    `#!/bin/bash
+    `#!/bin/sh
 { printf '%s|' "$@"; printf '\\n'; } >> '${dir}/argv.log'
 n=$(cat '${dir}/count')
+[ "$n" = 0 ] && ${duringFirstRun}
 echo $((n + 1)) > '${dir}/count'
 code=$(sed -n "$((n + 1))p" '${dir}/codes')
 exit "\${code:-0}"
 `,
   );
-  chmodSync(agent, '755');
   writeFileSync(join(dir, 'count'), '0\n');
   writeFileSync(join(dir, 'codes'), exitCodes.join('\n') + '\n');
   return agent;
@@ -83,7 +85,6 @@ function buildLoop(agent: string, opts?: { initial?: string; sessionId?: string 
 function runLoop(loop: string, enterPresses: number, env?: Record<string, string>): string[] {
   const script = join(dir, 'start.sh');
   writeFileSync(script, `#!/bin/bash\ncd '${dir}'\n${loop}`);
-  chmodSync(script, '755');
   // Run it the way Tower does on Windows (the resolved Git Bash, never a bare `bash`
   // that may be the System32 WSL launcher); POSIX keeps the PATH `bash`.
   let launch = { command: 'bash', args: [script] };
@@ -126,33 +127,20 @@ describe('PIR #1233 — crash restarts resume the conversation', () => {
 
   it('Issue #2274: a crash resumes the session Tower recorded in .builder-session-id (a compaction moved the conversation), not the launch one', () => {
     const forked = 'bbbbbbbb-5555-6666-7777-888888888888';
-    const agent = writeFakeAgent([137, 0]);
     // While the first run is alive, Tower records the session its reports name.
-    writeFileSync(join(dir, 'before-first-exit'), forked);
-    writeFileSync(agent, readFileSync(agent, 'utf-8').replace(
-      `n=$(cat '${dir}/count')`,
-      `n=$(cat '${dir}/count')\n[ "$n" = 0 ] && printf '%s\\n' "$(cat '${dir}/before-first-exit')" > .builder-session-id`,
-    ));
+    const agent = writeFakeAgent([137, 0], `printf '%s\\n' '${forked}' > .builder-session-id`);
     const invocations = runLoop(buildLoop(agent), 0);
     expect(argvOf(invocations[1])).toEqual(['--resume', forked, CRASH_RESUME_NUDGE]);
   });
 
   it('Issue #2274: an id in .builder-session-id that a launch does not take is ignored; the crash resumes the loop\'s own', () => {
-    const agent = writeFakeAgent([137, 0]);
-    writeFileSync(agent, readFileSync(agent, 'utf-8').replace(
-      `n=$(cat '${dir}/count')`,
-      `n=$(cat '${dir}/count')\n[ "$n" = 0 ] && printf '%s\\n' 'not an id; rm -rf x' > .builder-session-id`,
-    ));
+    const agent = writeFakeAgent([137, 0], `printf '%s\\n' 'not an id; rm -rf x' > .builder-session-id`);
     const invocations = runLoop(buildLoop(agent), 0);
     expect(argvOf(invocations[1])).toEqual(['--resume', SPAWN_ID, CRASH_RESUME_NUDGE]);
   });
 
   it('Issue #2274: an id starting with "-" is ignored, so it never reaches the harness as an option', () => {
-    const agent = writeFakeAgent([137, 0]);
-    writeFileSync(agent, readFileSync(agent, 'utf-8').replace(
-      `n=$(cat '${dir}/count')`,
-      `n=$(cat '${dir}/count')\n[ "$n" = 0 ] && printf '%s\\n' '--help' > .builder-session-id`,
-    ));
+    const agent = writeFakeAgent([137, 0], `printf '%s\\n' '--help' > .builder-session-id`);
     const invocations = runLoop(buildLoop(agent), 0);
     expect(argvOf(invocations[1])).toEqual(['--resume', SPAWN_ID, CRASH_RESUME_NUDGE]);
   });

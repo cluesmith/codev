@@ -532,6 +532,8 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       baseCell: null as Cell | null,
       /** The fit last sent on this connection. */
       lastSent: null as Size | null,
+      /** Whether the person clicked here while this connection was opening: a take not sent yet. */
+      clicked: false,
       /** Whether the pane was seen at the last layout; becoming seen sends the fit again. */
       seen: false,
     };
@@ -809,6 +811,7 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
       sizing.size = null;
       sizing.lastSent = null;
       sizing.seen = false;
+      sizing.clicked = false;
       // A connection without `resume` gets the whole terminal back (a snapshot, or every
       // ring line from an older Tower); Tower's replay-complete may say so for a resume.
       rc.repaint = resumeSeq === undefined;
@@ -828,6 +831,8 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
         const sendResize = () => {
           if (sizing.mode === 'new') {
             reportFit(false);
+            if (sizing.clicked) takeSize('focused');
+            sizing.clicked = false;
             return;
           }
           if (coveredRef.current) return;
@@ -1163,7 +1168,12 @@ export function Terminal({ wsPath, onFileOpen, persistent, toolbarExtra, onPerma
     // Using this window takes the size (Spec 2202, rule 2): a click or tap in the terminal
     // (captured, so a click in an already-focused terminal or the start of a selection counts),
     // the terminal taking focus, or the browser window coming back with it focused.
-    const onPointerDownTake = () => takeSize('focused');
+    // A click while the connection is still opening counts once Tower has said the size (#2277): on a
+    // slow machine it was lost, and the window went on drawing another's size until clicked again.
+    const onPointerDownTake = () => {
+      sizing.clicked = sizing.mode === 'unknown';
+      takeSize('focused');
+    };
     containerRef.current.addEventListener('pointerdown', onPointerDownTake, true);
     const onTextareaFocus = () => takeSize('focused');
     term.textarea?.addEventListener('focus', onTextareaFocus);

@@ -188,7 +188,7 @@ describe('PIR #1475 — profile resolution through the real seam', () => {
     // backstop is what identifies the harness. Hydration must not disturb this.
     const worktree = fs.mkdtempSync(path.join(os.tmpdir(), 'pir1475-builder-'));
     const scriptPath = path.join(worktree, '.builder-start.sh');
-    fs.writeFileSync(scriptPath, '#!/bin/bash\nexec claude --dangerously-skip-permissions\n', { mode: 0o755 });
+    fs.writeFileSync(scriptPath, '#!/bin/bash\nexec claude --dangerously-skip-permissions\n');
     try {
       const s = attached('/bin/bash', new FakeShellper('/bin/bash', [scriptPath]), worktree);
       expect(s.identitySource).toBe('welcome');

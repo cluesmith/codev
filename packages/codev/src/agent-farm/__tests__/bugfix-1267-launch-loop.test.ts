@@ -15,7 +15,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, chmodSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { buildLaunchLoop, builderScriptLaunch } from '../commands/spawn-worktree.js';
@@ -71,7 +71,6 @@ function writeFakeAgent(exitCodes: number[]): string {
 function runLoop(loop: string, enterPresses: number): string[] {
   const script = join(dir, 'start.sh');
   writeFileSync(script, `#!/bin/bash\ncd '${dir}'\n${loop}`);
-  chmodSync(script, '755');
   // Run it the way Tower does on Windows (the resolved Git Bash, never a bare `bash`
   // that may be the System32 WSL launcher); POSIX keeps the PATH `bash`.
   let launch = { command: 'bash', args: [script] };

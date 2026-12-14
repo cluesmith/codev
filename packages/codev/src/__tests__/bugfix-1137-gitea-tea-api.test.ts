@@ -54,7 +54,6 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
-  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -64,6 +63,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { writeShScript } from './helpers/warm-executables.js';
 
 const giteaDir = resolve(__dirname, '..', '..', 'scripts', 'forge', 'gitea');
 
@@ -341,9 +341,7 @@ describe.skipIf(!jqAvailable)('bugfix #1137: gitea preset routes reads through `
     mkdirSync(binDir, { recursive: true });
     mkdirSync(repoDir, { recursive: true });
 
-    const teaPath = join(binDir, 'tea');
-    writeFileSync(teaPath, FAKE_TEA, { mode: 0o755 });
-    chmodSync(teaPath, 0o755);
+    writeShScript(join(binDir, 'tea'), FAKE_TEA);
 
     // Throwaway repo with a scp-style gitea remote → owner/repo = acme/widgets.
     execFileSync('git', ['init', '-q'], { cwd: repoDir });
