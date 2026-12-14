@@ -28,3 +28,18 @@ approval renewed.
 
 Main's notes for the plan: say which parts are extension work (the vscode seat reviews that half at
 plan and PR). The revised spec had no second review round, so the plan review is its next outside look.
+
+## Plan
+
+Thirteen phases in three parts (runnable PRs; lenses and queue; delivery), one PR. Extension work is
+phases 7, 8 and 12, plus part of 13.
+
+Found while checking the code for the plan:
+
+- `codev check`'s worktree checks refuse a detached HEAD and ignore root `.builder-*` files, so review
+  worktrees need their own "what would be lost" check.
+- `git rev-list HEAD --not --all` never sees a local commit on a detached HEAD, since `--all` includes
+  that HEAD. `--not --glob=refs/*` does.
+- GitLab publishes all of a user's draft notes together, so posting must stop if some already exist.
+
+The plan adds four stricter rules where the spec is silent, listed there under "Rules this plan adds".

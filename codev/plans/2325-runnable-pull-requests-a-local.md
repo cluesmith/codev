@@ -1,0 +1,774 @@
+# Plan: Runnable pull requests, and review feedback that reaches the author
+
+**Specification**: [codev/specs/2325-runnable-pull-requests-a-local.md](../specs/2325-runnable-pull-requests-a-local.md), approved 2026-12-14 at head `81b120d0c`. `D1` to `D13` below are its decisions.
+
+## Executive Summary
+
+The spec's Approach 1: a review worktree is its own kind, with its own folder, table and commands. It
+shares the setup, dev and safe-removal code that builders use.
+
+Thirteen phases, each one commit, all in one PR. They fall into the spec's three parts, and each part
+works without the next.
+
+| Part | Phases | Works at the end |
+|---|---|---|
+| A. Runnable PRs | 1 to 7 | Check out, run, refresh and remove a PR, from the CLI and then from its row |
+| B. Lenses and queue | 8 | Comment on the real files; comments survive a reload and a refresh |
+| C. Delivery | 9 to 12 | One review on the PR, then an optional message to the owning builder |
+| Docs and whole-feature checks | 13 | Adopter docs, native Windows run, rendered check |
+
+**The extension half, for the vscode seat:** phases 7, 8 and 12, plus the extension sections of 13.
+Phases 4 and 6 define the shared code and the served data that half uses. Every other phase is CLI,
+Tower or forge scripts.
+
+## Phases (Machine Readable)
+
+```json
+{
+  "phases": [
+    {"id": "state_and_paths", "title": "Review worktree path rule and state"},
+    {"id": "checkout", "title": "Check out a PR: fork confirmation, guarded setup, afx pr checkout and list"},
+    {"id": "dev", "title": "Run a PR's dev server: afx dev --pr"},
+    {"id": "queue_core", "title": "Shared comment queue file and line mapping"},
+    {"id": "refresh_remove", "title": "Refresh and remove: afx pr refresh and remove"},
+    {"id": "served_state", "title": "Served review worktrees, PR state, and workspace remove and export"},
+    {"id": "ext_rows", "title": "Extension: row actions, merged rows and review worktree windows"},
+    {"id": "ext_comments", "title": "Extension: worktree diffs, comment lenses and the PR queue"},
+    {"id": "forge_review", "title": "Forge concept pr-review for GitHub, GitLab and Gitea"},
+    {"id": "review_routes", "title": "Tower routes: review context and posting"},
+    {"id": "owner_lookup", "title": "Find the builder that owns a PR"},
+    {"id": "ext_submit", "title": "Extension: Submit Review preview, posting and the message"},
+    {"id": "docs_and_checks", "title": "Adopter docs, rendered check and native Windows run"}
+  ]
+}
+```
+
+## What the code says
+
+Read or run for this plan. These facts decided the design.
+
+| Fact | Consequence |
+|---|---|
+| `assessWorktreeLocal` (`commands/check/worktree.ts`) throws on a detached HEAD | Refresh and remove need their own check, built from the parts it uses: `parseStatus`, `linkAt`, `isSpawnMade`, `listKeepCandidates` |
+| `isBuilderScaffold` ignores any root `.builder-*` file and `opencode.json` | In a review worktree those could be the reviewer's files, so they count as changes |
+| `git rev-list HEAD --not --all` gives 0 for a local commit on a detached HEAD: `--all` includes that HEAD. `--not --glob=refs/*` gives 1 | Remove uses the second form |
+| `git worktree add` refuses a path git still lists but whose folder is gone. `git worktree remove --force` clears that one entry and exits 0 | Recreating a `missing` worktree clears its own entry first. No `git worktree prune`, which would touch others |
+| Pointing `core.hooksPath` at an empty directory stops the PR's `post-checkout` in both `worktree add` and `checkout` | Codev uses an empty directory of its own. This needs no `/dev/null`, which was only tried on macOS |
+| `symlinkConfigFiles` and `syncLocalConfigSnapshot` create parents with `mkdirSync` and follow a linked parent | They take an optional guard. Builders pass none and behave as today |
+| `afx dev` finds the running server by its `Dev: ` label. `GET /api/terminals` has no folder, but `PtySession.cwd` exists | The list adds `cwd` |
+| Dev terminals are never put in Tower's agent maps (`handleTerminalCreate`) | `pr#<id>` cannot enter a roster that way |
+| `OverviewCache.resolvePrStates` uses the lists, then its cache, then one `pr-view`. An open PR outside the list is held for an hour | Review worktrees join that call. No new reader |
+| `refs/codev/pr/<id>/` is pruned when a PR leaves the open list | Codev's own `refs/codev/review/<id>/` refs back merged rows |
+| `afx workspace remove` calls every worktree inside the workspace a builder's, and counts detached commits on no remote as unsaved | It needs its own words for review worktrees, and must not count the PR's own head |
+| `parseJsonBody` stops at 1 MB by default | The review route sets its own limit |
+| `jq` is already used by GitHub, GitLab and Gitea scripts | The new scripts may use it |
+| `gh api --input`, `glab api --input` and `tea api -d @file` all send a JSON body from a file (`tea` 0.14.1, `glab` 1.102.0) | No argument-length limits |
+
+### Rules this plan adds
+
+The spec leaves these open. Each is the stricter reading.
+
+1. **A `.codev/config.local.json` that the PR tracks is not overwritten.** The copy is skipped with a
+   warning. Otherwise Codev's own copy would look like a reviewer's change and block every refresh.
+2. **GitLab posting stops if the reviewer already has unpublished draft notes on the merge request.**
+   GitLab publishes all of a user's drafts together, so those would go out without being in the
+   preview.
+3. **Refreshing a merged PR keeps the stored base ref.** After a merge the base contains the head, so
+   a new base would make the diff empty.
+4. **Setup and dev refuse when `origin` is not `same` and `fork_confirmed_sha` is not `head_sha`.**
+   This is a second lock behind the checkout confirmation.
+
+The `forge` skill is not shipped in `codev-skeleton/`: it has two copies, not four. Adopters read about
+concepts in `codev-skeleton/resources/commands/codev.md`. Phase 13 updates both, and does not start
+shipping the skill, which is a separate decision (`spec-1280-skills-parity.test.ts`).
+
+## Test ground rules
+
+- **Never the live Tower.** Tests that need a Tower start one with `startTower`
+  (`__tests__/helpers/tower-test-utils.ts`): own port, database, agent-farm directory and home. The
+  built `afx` binary connects to port 4100, so CLI commands run in-process, as `two-towers.ts` does.
+- **Never a real forge.** A test workspace's `.codev/config.json` overrides `pr-view`, `pr-list` and
+  `pr-review` with scripts that print a fixture. Script tests put a fake `gh`, `glab` or `tea` on `PATH`,
+  as `bugfix-1137-gitea-tea-api.test.ts` does.
+- **Real git.** A bare upstream whose PR head is on a hidden ref and which serves commits by SHA, as in
+  `apps/vscode/src/__tests__/pr-git-fixture.ts`. Phase 2 writes the CLI's version,
+  `__tests__/helpers/review-pr-fixture.ts`, with a second push, a hostile tree and a fork flag.
+
+Paths: `AF/` is `packages/codev/src/agent-farm/`. Every phase also needs a green build, type check and
+unit suite, so that is not repeated below.
+
+## Phase Breakdown
+
+### Phase 1: Review worktree path rule and state
+
+**Dependencies**: None
+
+#### Objective
+
+Codev can recognise a review worktree path everywhere it must, and can record one.
+
+#### Files to Create / Modify
+
+- Create `packages/sdk/src/review-worktree.ts` and `packages/sdk/src/__tests__/review-worktree.test.ts`;
+  modify `packages/sdk/package.json` (export `./review-worktree`)
+- Modify `AF/db/schema.ts`, `AF/db/migrations.ts` (v33); create `AF/db/review-worktrees.ts`
+- Modify the callers of the builder path rule that decide what a workspace is:
+  `AF/servers/tower-instances.ts` (registration, two lists, activation), `AF/servers/workspace-removal.ts`,
+  `AF/commands/workspace-remove.ts` (target refusal), `AF/lib/workspace-import/validate.ts`,
+  `AF/commands/send.ts` (`detectWorkspaceRoot`)
+- Modify `packages/codev/src/lib/gitignore.ts`, `.gitignore`, `.vscode/settings.json`,
+  `packages/codev/vitest.config.ts`
+- Create `AF/lib/review-exclude.ts`
+- Tests: create `AF/__tests__/spec-2325-migration-v33.test.ts`, `spec-2325-review-state.test.ts`,
+  `spec-2325-review-paths.test.ts`; modify the tests that pin the newest version
+  (`spec-2269-migration-v32`, `issue-2126-migration-v25`, `send-architect-identity`)
+
+#### Deliverables
+
+- [ ] `parseReviewWorktreePath(p)` returns `{ workspaceRoot, prId, worktreePath }` for a path at or
+      inside `.reviews/pr-<digits>`, on either separator. The last match wins. It does not match
+      `.reviews/pr-42.comments.json`.
+- [ ] `isManagedWorktreePath(p)`: a builder's or a review worktree. The workspace lists, registration,
+      import and removal use it. Activation refuses a review worktree and names the parent workspace.
+- [ ] `afx send` from a review worktree resolves the parent workspace, as from a builder worktree.
+- [ ] Migration v33 adds `review_worktrees` and `review_operations` with D2's columns, in one
+      transaction. Column checks cover `origin`, `setup_state` and `op`. Fresh installs get the same text
+      through `GLOBAL_SCHEMA`.
+- [ ] `db/review-worktrees.ts`: read, write and delete rows, and take or release a claim. A claim is one
+      `INSERT`. It is taken over only when its process is gone, or that pid's process started after the
+      claim (`getProcessStartTime`), by an `UPDATE` that names the old pid and time. So one of two
+      takers wins.
+- [ ] `ensureReviewsExcluded(workspaceRoot)` adds a `.reviews/` line to the shared `info/exclude` when no
+      such line exists, whatever else the file holds.
+- [ ] `.reviews/` in the new-project `.gitignore` entries, and in this repository's own ignore and test
+      exclusions.
+
+#### Acceptance Criteria
+
+- [ ] No Tower route or command can make a review worktree a workspace.
+- [ ] A v32 database migrates without touching any other table, and matches a fresh install.
+
+#### Test Plan
+
+- **Unit**: the path rule (POSIX and Windows spellings, nesting, the queue file); migration and state on
+  a temporary database; two claims at once, a dead pid, a reused pid; the exclude line with the file
+  absent, empty, without a final newline, and already holding the existing Codev block.
+
+### Phase 2: Check out a PR
+
+**Dependencies**: Phase 1
+
+#### Objective
+
+`afx pr checkout <id>` makes a runnable, detached checkout, and no fork's code arrives unconfirmed.
+
+#### Files to Create / Modify
+
+- Modify `packages/codev/src/lib/forge-contracts.ts`, `packages/types/src/api.ts` (`PRView`),
+  `packages/codev/scripts/forge/{github,gitlab,gitea}/pr-view.sh`
+- Create `AF/lib/review-pr.ts` (read and check one PR), `AF/lib/review-git.ts` (git with hooks off),
+  `AF/lib/review-setup.ts` (write guard, setup), `AF/lib/review-prompts.ts` (fork question, terminal
+  check)
+- Modify `AF/commands/spawn-worktree.ts` (list setup entries once; optional guard),
+  `AF/commands/setup.ts`, `AF/cli.ts`
+- Create `AF/commands/pr.ts` (checkout, list), `AF/__tests__/helpers/review-pr-fixture.ts`
+- Tests: create `AF/__tests__/spec-2325-checkout.test.ts`, `spec-2325-setup-guard.test.ts`,
+  `spec-2325-fork-prompt.test.ts`, `packages/codev/src/__tests__/spec-2325-pr-view-origin.test.ts`;
+  extend `setup.test.ts` and `spec-1951-forge-read-concepts.test.ts`
+
+#### Deliverables
+
+- [ ] `pr-view` reports `isCrossRepository` and `headRepository`. GitHub: `isCrossRepository` and
+      `headRepository.nameWithOwner`. GitLab and Gitea compare source and target; a deleted source is a
+      fork with no name. A preset that cannot tell omits the fields, and the PR is `unknown`.
+- [ ] The PR id must be a positive whole number. The base branch must pass `git check-ref-format`.
+      Titles, authors and repository names are printed through `printable`, so a PR cannot put control
+      characters in the terminal.
+- [ ] One function lists what setup links or copies. Both the fork question and setup use it, so the
+      question cannot leave out a file.
+- [ ] The fork question exactly as in D3. Without a terminal it refuses with exit 1.
+      `--a-human-allows-fork-code <full SHA>` must equal the head.
+- [ ] Order: read the PR, ask, take the claim, read the PR and row again and stop if either changed, add
+      the exclude line, fetch the head by SHA and the base branch into `refs/codev/review/<id>/`, write
+      the row, `git worktree add --detach`, set up, release the claim.
+- [ ] `reviewGit` runs every command that creates or moves a review worktree with `core.hooksPath` set to
+      an empty private directory and `submodule.recurse=false`.
+- [ ] The write guard, checked before each link, copy and `mkdir`: the deepest existing parent's real
+      path is inside the worktree, and the target is not a link other than Codev's own. Rule 1 above
+      applies to the copy. A skipped entry is a warning.
+- [ ] `afx setup --pr <id>` takes the claim and records `running`, then `done` or `failed`.
+- [ ] `afx pr list [--json]`. Dev shows as `unknown` while Tower is stopped. The PR state comes from
+      Tower's overview when it runs, and is `unknown` otherwise: `list` makes no forge call itself.
+      (Phase 6 serves the state; until then it is `unknown`.)
+- [ ] All `--pr` and `afx pr` commands refuse inside a builder or review worktree and name the root. Exit
+      codes as in D7.
+
+**What survives a crash.** The row is written before the folder, so nothing on disk is unrecorded. A
+claim with no live process marks the row `incomplete`. Running `checkout` again resumes. It deletes a
+half-made folder only when the dead claim was a `checkout` and git does not list the folder, or still
+holds its own `initializing` lock. Otherwise it keeps the folder and runs setup. A `missing` folder is
+recreated at the recorded commit, after clearing git's entry for that one path.
+
+#### Acceptance Criteria
+
+- [ ] D3's and D4's rules hold for a same-repository PR, a fork, an unknown origin, a merged PR, a forge
+      with no head SHA, and a shallow clone.
+- [ ] `afx setup <builder>` and `afx spawn` behave as before: their existing tests pass unchanged.
+
+#### Test Plan
+
+- **Unit**: `pr-view` scripts with fake CLIs; the question's text and each answer.
+- **Integration**, real git: detached at the head; no local branch; `git push` fails; no agent is
+  started; links, copy and `postSpawn` applied; a `post-checkout` hook in the PR under a relative
+  `core.hooksPath` never runs; links committed at `.env`, at `.codev/config.local.json` and at either
+  parent cause no outside write; a fork that is cancelled, has no terminal, or has the wrong SHA leaves
+  no folder, ref or row; two checkouts at once; killed between each pair of steps, then resumed; a stray
+  folder and a stray queue file refused and left alone; `git status` in main stays clean.
+
+### Phase 3: Run a PR's dev server
+
+**Dependencies**: Phase 2
+
+#### Objective
+
+`afx dev --pr <id>` serves the PR at main's ports, in the existing single slot.
+
+#### Files to Create / Modify
+
+- Modify `AF/commands/dev.ts`, `AF/cli.ts`, `AF/servers/tower-routes.ts` (`handleTerminalList`),
+  `packages/codev/src/terminal/pty-session.ts` (optional `cwd` on the info type),
+  `packages/sdk/src/tower-client.ts` (`TowerTerminal.cwd`), `AF/lib/worktree-users.ts`
+  (`LiveTerminal.cwd`)
+- Create `AF/lib/dev-terminal.ts` (find and stop the running dev, moved from `dev.ts`)
+- Tests: extend `AF/__tests__/dev.test.ts`; create `AF/__tests__/spec-2325-dev.e2e.test.ts`
+
+#### Deliverables
+
+- [ ] Target `pr#<id>`, label `Dev: pr#<id>`, folder from the row. `--pr` with a builder id is an error.
+- [ ] Each item of `GET /api/terminals` has `cwd`. A running `pr#<id>` in another folder is a different
+      target and gets the swap question. With no `cwd`, it is taken to be this workspace's.
+- [ ] `devCommand` is read from the workspace, never from the PR's tree.
+
+#### Acceptance Criteria
+
+- [ ] Swapping among main, a builder and a PR asks first, and `afx dev --stop` stops a PR's server.
+
+#### Test Plan
+
+- **Unit**: each swap pair; the same PR number in two workspaces; a list without `cwd`.
+- **End to end**, test Tower: a PR that changes a small server's reply. `afx dev --pr` serves the PR's
+  reply at the same port that main's dev used.
+
+### Phase 4: Shared comment queue file and line mapping
+
+**Dependencies**: None (used by phases 5, 8 and 12)
+
+#### Objective
+
+One implementation of the queue file and of "where is this line now", used by the CLI and the extension.
+
+#### Files to Create / Modify
+
+- Create `packages/sdk/src/pr-review-queue.ts` (schema, checks, changes; pure),
+  `packages/sdk/src/line-map.ts` (hunks and mapping; pure),
+  `packages/sdk/src/node/pr-review-queue-file.ts` (path, lock, read, replace, key)
+- Modify `packages/sdk/package.json` (three exports)
+- Tests: create `packages/sdk/src/__tests__/pr-review-queue.test.ts`, `line-map.test.ts`,
+  `pr-review-queue-file.test.ts`
+
+It lives in the sdk because the extension and the CLI both already use it. File access stays in its
+`/node` part, which `import-boundary.test.ts` enforces.
+
+#### Deliverables
+
+- [ ] D10's schema. A file that cannot be parsed, or has another version, is an error that names the
+      path. It is never read as empty and never overwritten.
+- [ ] Every change: take `pr-<id>.comments.json.lock` with an exclusive create holding pid and time, read
+      again, apply, write a temporary file beside it, rename. It fails after 5 seconds.
+- [ ] Takeover of a dead lock is a rename to a unique name, then a check that the renamed file is the
+      dead one. If it is not, it is put back with an exclusive link. Two waiters cannot both win.
+- [ ] On Windows the final rename retries while another process has the file open.
+- [ ] Comments named by an unsettled `submission` cannot be edited or deleted.
+- [ ] `submissionKey(ids)`: SHA-256 of the sorted ids.
+- [ ] `mapLines(hunks, range, direction)`: the new range, or `changed`. `parseZeroContextDiff` reads
+      `git diff -U0` output with renames.
+- [ ] `remapComments`: each comment is mapped from its **own** recorded commit, so running it twice
+      changes nothing and a missed run is repaired by the next. Nothing is dropped.
+
+#### Acceptance Criteria
+
+- [ ] Two processes adding comments at once keep every comment.
+
+#### Test Plan
+
+- **Unit**: lines shifted, changed, at either edge of a hunk, in a renamed file, in a deleted file;
+  bad and future-version files; locked comments.
+- **Integration**: several real child processes writing one file; a lock held by a dead pid, by a live
+  one past 5 seconds, and taken over by two at once.
+
+### Phase 5: Refresh and remove
+
+**Dependencies**: Phases 2, 3, 4
+
+#### Objective
+
+A review worktree follows its PR and can be removed, and the reviewer's work is never lost silently.
+
+#### Files to Create / Modify
+
+- Create `AF/lib/review-loss.ts` (what would be lost)
+- Modify `AF/commands/pr.ts` (refresh, remove), `AF/lib/review-git.ts`, `AF/lib/cleanup-verdict.ts` (let
+  `readWorktreeUsers` take a target that is not a builder's), `AF/cli.ts`
+- Tests: create `AF/__tests__/spec-2325-loss.test.ts`, `spec-2325-refresh.test.ts`,
+  `spec-2325-remove.test.ts`, `spec-2325-remove.windows.test.ts`
+
+#### Deliverables
+
+- [ ] `review-loss.ts` lists: changed, staged and untracked files (`status --ignore-submodules=none`, so
+      a PR's `.gitmodules` cannot hide any); keep-list files; Codev's copies that differ from their
+      source; commits no other ref holds (`--not --glob=refs/*`); work inside an initialised submodule;
+      unposted comments, even with the folder gone. Codev's own links and matching copies are not
+      listed. Root `.builder-*` files are. A check that cannot run is an entry, never a pass.
+- [ ] **Refresh**, as D5. Local commits are those reachable from HEAD but not from the old head, the new
+      head or Codev's head ref, so a refresh that crashed after moving is not mistaken for local work.
+- [ ] Refresh order: ask everything, take the claim, read again, stop dev, fetch the commit without
+      moving a ref, `checkout --detach --no-overwrite-ignore`, move Codev's refs, update the row with
+      `setup_state` `none`, remap the comments, set up. Until the checkout succeeds nothing has changed.
+- [ ] Each later step is safe to repeat. `refresh` at the same head finishes a run that stopped: it
+      remaps, and runs setup unless it completed at this commit.
+- [ ] **Remove**, as D6. Refuses on a git lock, from inside the worktree, when any process but its own dev
+      server uses it, or when that cannot be read. Users are read again after dev stops.
+- [ ] Remove order: folder (`removeWorktreeDirectory`, which never follows a link), git's entry for this
+      path, the two refs, the queue file, the row last. A failure names what is left. Every step accepts
+      that its target is already gone.
+- [ ] Both need Tower, and tell it to refresh the overview when done, as `afx cleanup` does.
+
+#### Acceptance Criteria
+
+- [ ] D5's and D6's rules hold, including the spec's test scenarios 7 and 9.
+
+#### Test Plan
+
+- **Unit**: each kind of loss alone and together.
+- **Integration**, real git: a refresh that moves and runs setup again; each refusal leaves HEAD, refs,
+  files and row as they were; an ignored file the new commit tracks; a reviewer's own branch, with and
+  without commits; a fork asked again; dev running; a merged PR keeps its base ref; a kill after each
+  step, then a second run. Remove: each question and refusal; the loss list changing during the
+  question; every link's source still intact; nothing outside D6's list gone.
+- **Windows**: junctions, hard links and copies; a busy file named in the error.
+
+### Phase 6: Served review worktrees, PR state, and workspace remove and export
+
+**Dependencies**: Phases 2, 4, 5
+
+#### Objective
+
+Tower serves review worktrees, and commands that act on a whole workspace handle them correctly.
+
+#### Files to Create / Modify
+
+- Modify `packages/types/src/api.ts`, `packages/types/src/index.ts` (`OverviewReviewWorktree`,
+  `OverviewData.reviewWorktrees`), `AF/servers/overview.ts`, `AF/commands/pr.ts` (list shows the PR state)
+- Modify `AF/commands/workspace-remove.ts`, `AF/servers/workspace-removal.ts`,
+  `AF/lib/workspace-removal-contract.ts`
+- Modify `AF/lib/workspace-export/walk.ts`, `AF/commands/workspace-export.ts`
+- Tests: create `AF/__tests__/spec-2325-overview.test.ts`, `spec-2325-rosters.e2e.test.ts`; extend
+  `spec-2041-workspace-remove.test.ts`, `spec-2041-purge-route.test.ts`, `spec-2104-export.test.ts`
+
+#### Deliverables
+
+- [ ] `reviewWorktrees`: the row, `presence` (`present`, `missing`, `incomplete`) and `prState` (`open`,
+      `merged`, `closed`, `unknown`). A Tower with this change always sends the array, so absent means an
+      older one.
+- [ ] Their PR numbers join the set already given to `resolvePrStates`. A failed read is `unknown`.
+- [ ] `afx workspace remove` names review worktrees apart from builders', adds unposted comments to the
+      unsaved work, does not count the PR's own head as unsaved, and purges both tables.
+- [ ] `afx workspace export` leaves out `.reviews/` and says so. On the imported copy, `afx pr checkout`
+      works despite git's leftover entry.
+
+#### Acceptance Criteria
+
+- [ ] No review worktree in any builder roster.
+- [ ] No additional forge call for a review worktree whose PR is in the open list.
+
+#### Test Plan
+
+- **Unit**: each PR state, a failed list, a PR that fell off the list, a rate limit; a counted forge over
+  a simulated idle hour with and without open-PR review worktrees.
+- **End to end**, test Tower with a real review worktree and a real builder: `afx status`, the overview's
+  `builders`, the machine's agents, `afx workspace list`, porch's project list, and activation refused.
+- **Measured**: overview build time with none and with ten review worktrees, recorded in the review.
+
+### Phase 7: Extension: row actions, merged rows and review worktree windows
+
+**Dependencies**: Phases 3, 5, 6. **Extension work.**
+
+#### Objective
+
+Everything part A does is available from the PR's row.
+
+#### Files to Create / Modify
+
+- Modify `apps/vscode/src/views/pull-requests.ts`, `views/builder-diff-cache.ts`, `views/dev-format.ts`,
+  `views/overview-signature.ts`, `load-worktree-config.ts`, `extension.ts`, `package.json`
+- Create `apps/vscode/src/views/pull-request-row.ts` (description and `contextValue`; pure),
+  `apps/vscode/src/commands/pull-request-worktree.ts`
+- Modify for windows opened on a review worktree: `workspace-detector.ts`, `connection-manager.ts`,
+  `terminal-resolve.ts`, `commands/dev-shared.ts`
+- Tests: create `__tests__/pull-request-row.test.ts`, `pull-request-worktree-commands.test.ts`,
+  `review-worktree-window.test.ts`; extend `pull-requests-provider.test.ts`, `menu-when-clauses.test.ts`,
+  `contributes-commands.test.ts`, `workspace-detector.test.ts`, `workspace-dev-slot.test.ts`
+
+#### Deliverables
+
+- [ ] `contextValue` is `pull-request` against an older Tower, which is today's value; otherwise
+      `pull-request:checkout` or `pull-request:review`, with `:posted` added when there is a last review
+      (phase 12). The three existing `viewItem == pull-request` clauses become
+      `viewItem =~ /^pull-request(:|$)/`, so they keep matching PR rows and never file rows.
+- [ ] D9's actions, except the review ones (phases 8 and 12). Run and Stop Dev use the existing
+      `codev.hasDevCommand` key. Run Worktree Setup uses a new `codev.hasWorktreeSetup` key, set at the
+      same place from the same config read.
+- [ ] Checkout, setup, refresh and remove run the CLI in a visible terminal at the main workspace root.
+      Only a numeric id is ever put in the command. Dev uses the existing `startDevForTarget`.
+- [ ] Review worktrees whose PR is not in the open list follow the open rows, with D9's description.
+      Their files are listed from Codev's own refs, with no forge call and no fetch.
+- [ ] A window opened on a review worktree attaches read-only to the parent, hides what a builder
+      worktree window hides, and has the PR as its dev target.
+
+#### Acceptance Criteria
+
+- [ ] Without `reviewWorktrees` in the overview, rows and menus are as they were.
+- [ ] Builder rows and menus are unchanged: their tests pass unedited.
+
+#### Test Plan
+
+- **Unit**: every menu clause against every row value, and against file and folder rows; description for
+  each state; each command's exact terminal text and folder, including from a review worktree window; a
+  merged row's file list makes no forge call.
+
+### Phase 8: Extension: worktree diffs, comment lenses and the PR queue
+
+**Dependencies**: Phases 4, 7. **Extension work.**
+
+#### Objective
+
+The reviewer comments on the PR's real files, and the comments last.
+
+#### Files to Create / Modify
+
+- Create `apps/vscode/src/pr-review/files.ts` (which files, changed ranges), `pr-review/codelens.ts`,
+  `pr-review/comments.ts` (threads), `pr-review/store.ts`, `pr-review/anchor.ts` (line mapping through
+  git)
+- Modify `apps/vscode/src/commands/view-diff.ts`, `commands/diff-nav.ts`, `comments/plan-review.ts`,
+  `views/pull-request-row.ts`, `extension.ts`, `package.json`
+- Tests: create `__tests__/pr-review-files.test.ts`, `pr-review-codelens.test.ts`,
+  `pr-review-comments.test.ts`, `pr-review-store.test.ts`, `pr-review-anchor.test.ts`; extend
+  `pull-request-diff.test.ts`, `pull-request-nav.test.ts`, `contributes-review-queue.test.ts`
+
+**Separate from the builder code on purpose.** The builder lens registry also drives Forward to Builder,
+the hunk keys and the Agents tree. A PR entry in it would be read as a builder id. So PR files get their
+own provider, comment controller and context key, and reuse only the pure helpers
+(`buildAllLensDescriptors`, `parseHunkRanges`, `clampAnchorLines`).
+
+#### Deliverables
+
+- [ ] When the review worktree is at the loaded diff's head, a file row opens the merge base against the
+      worktree file. Otherwise it opens the read-only diff. Next and previous file still work.
+- [ ] Comment lenses, gutter `+` and a context-menu action on every tracked file of a review worktree,
+      however it was opened. Single-change lenses only for files in the PR's diff. Never a forward lens.
+- [ ] The plan-review comment surface stays off these files: it would write into the reviewer's checkout.
+- [ ] Lines are recorded as in Codev's head ref. A line only in the reviewer's edit, an unsaved file, and
+      a file that is not in the commit are refused with the reason, and the text stays in its box.
+- [ ] Threads show at the line's present position. Outdated ones say so.
+- [ ] Edit, delete and Discard Review Comments. Locked comments say why they cannot change.
+- [ ] The store uses phase 4's file and watches `.reviews/pr-*.comments.json` under the parent workspace.
+      The row shows the pending count.
+
+#### Acceptance Criteria
+
+- [ ] Builder lenses, queue and Submit Review are unchanged: their tests pass unedited.
+- [ ] A queue-named file or `.codev/pending-comments.json` committed by a PR adds no comment.
+
+#### Test Plan
+
+- **Unit**: each refusal; mapping with edits above, on and below the line; two stores on one file; a
+  reload; remap after a refresh; a tracked, an untracked and an ignored file; no builder command ever
+  receives a PR id.
+
+### Phase 9: Forge concept `pr-review`
+
+**Dependencies**: None
+
+#### Objective
+
+Post one review, or find it again by its key, on each supported forge.
+
+#### Files to Create / Modify
+
+- Modify `packages/codev/src/lib/forge-contracts.ts` (input and output types), `packages/codev/src/lib/forge.ts`
+  (`KNOWN_CONCEPTS`; `CODEV_REVIEW_FILE` in `PATH_INPUTS`)
+- Create `packages/codev/scripts/forge/{github,gitlab,gitea}/pr-review.sh` (executable)
+- Tests: create `packages/codev/src/__tests__/spec-2325-pr-review-scripts.test.ts`; extend
+  `forge.test.ts`, `forge-windows-launcher.test.ts`
+
+#### Deliverables
+
+- [ ] D13's contract. Each script captures a call's output before parsing it, checks its shape, and
+      declares `# forge-executable:`. Linear and Jira fall through to GitHub's script, as their other PR
+      concepts do.
+- [ ] **GitHub**: one `POST …/pulls/<n>/reviews` with `event: COMMENT` and the commit. Ranges are sent as
+      ranges.
+- [ ] **GitLab**: checks that the merge request's head is the expected commit, refuses on existing drafts
+      (rule 2), stages one draft per comment and one for the review text, then publishes. On a failure it
+      deletes the drafts it made. A range goes on its last line and says its lines.
+- [ ] **Gitea**: one review with `new_position`; ranges as on GitLab. `tea api` exits 0 on an HTTP error,
+      so the answer's shape decides.
+- [ ] `post` looks for the key first. `find` reads every page.
+- [ ] The GitLab and Gitea headers say they are not verified against a live server.
+
+#### Acceptance Criteria
+
+- [ ] Each script sends exactly the expected body for: line, range, context line, renamed file, text only.
+
+#### Test Plan
+
+- **Integration**, fake CLIs that record calls and serve recorded answers: post; find on page 2; find
+  nothing; an existing key returned and not posted again; an HTTP error body; a failure half way through
+  GitLab's drafts leaves none behind; bodies with quotes, backticks, newlines and non-ASCII text.
+
+### Phase 10: Tower routes: review context and posting
+
+**Dependencies**: Phases 2, 9
+
+#### Objective
+
+Tower posts exactly what it is given, once, and says honestly when it does not know the result.
+
+#### Files to Create / Modify
+
+- Create `AF/servers/pr-review.ts`; modify `AF/servers/tower-routes.ts`
+- Modify `packages/types/src/api.ts`, `packages/types/src/index.ts`, `packages/sdk/src/tower-client.ts`
+- Tests: create `AF/__tests__/spec-2325-review-routes.test.ts`, `spec-2325-review-routes.e2e.test.ts`;
+  extend `packages/sdk/src/__tests__/tower-client.test.ts`
+
+#### Deliverables
+
+- [ ] `GET /api/pr/review-context`: whether the concept is available and why not, the posting account, the
+      head and the base branch. On a Linear or Jira project the account comes from GitHub's script.
+- [ ] `POST /api/pr/review`: checks input and limits (100 comments, 60,000 characters each), reads the PR
+      again, and answers `changed` without posting when the head or base differs. One post per PR at a
+      time; a second gets `busy`.
+- [ ] The input file is in a private temporary directory, removed afterwards.
+- [ ] How a result is decided:
+
+  | The script | Then | Answer |
+  |---|---|---|
+  | Succeeds with a URL | | `posted` |
+  | Fails, not by timeout | `find` finds it | `posted` |
+  | Fails, not by timeout | `find` finds nothing | `failed`, with the forge's words |
+  | Times out | `find` finds it | `posted` |
+  | Times out | anything else | `unknown`: it may still arrive |
+  | Fails | `find` fails too | `unknown` |
+
+- [ ] The route takes up to 32 MB, since 100 full-size comments pass the 1 MB default. The post may run
+      for 120 seconds, and the client waits longer than that.
+
+#### Acceptance Criteria
+
+- [ ] Both routes need the local key, like the other non-public ones.
+
+#### Test Plan
+
+- **Unit**: every row of the table; changed head; changed base; busy; disabled concept; each limit.
+- **End to end**, test Tower with a forge override that records posts: a post whose answer is lost,
+  followed by `find`, leaves one review; no key gives 401.
+
+### Phase 11: Find the builder that owns a PR
+
+**Dependencies**: Phase 2
+
+#### Objective
+
+Name the owning builder's address on this Tower or another, or say why it is not known.
+
+#### Files to Create / Modify
+
+- Create `AF/servers/pr-owner.ts`, `AF/utils/repository-identity.ts`
+- Modify `AF/servers/tower-routes.ts`, `packages/types/src/api.ts`, `packages/types/src/index.ts`,
+  `packages/sdk/src/tower-client.ts`
+- Tests: create `AF/__tests__/spec-2325-repository-identity.test.ts`, `spec-2325-pr-owner.test.ts`,
+  `spec-2325-pr-owner.e2e.test.ts` (on `helpers/two-towers.ts`)
+
+#### Deliverables
+
+- [ ] `GET /api/pr/builders`: D12's three steps, stopping at the first that finds one. A fork or unknown
+      origin has no owner.
+- [ ] Step 1 and 2 use the recorded branch (`getBuilders`) and the PR number porch recorded
+      (`discoverBuildersWithStatus`). Step 3 uses the existing `machine` and `agents` reads, both under the
+      `read` grant: the first gives each workspace's repository, the second each builder's PR.
+- [ ] Other Towers are read together, within 10 seconds in all. Each one not read is returned with its
+      reason.
+- [ ] Addresses are written with the sdk's `tryFormatAddress`, so they are the ones `afx send` takes.
+- [ ] `sameRepository` compares host and path for `https`, `ssh` and `git@host:path` spellings.
+
+#### Acceptance Criteria
+
+- [ ] No change to what one Tower may read of another: no new read, field or grant.
+
+#### Test Plan
+
+- **Unit**: each step; a tie; the order; `builder/<id>` with no PR recorded; a fork with that branch name.
+- **End to end**, two test Towers: found with the grant; named with its reason without it, and when
+  offline; the address returned is accepted by the send route.
+
+### Phase 12: Extension: Submit Review preview, posting and the message
+
+**Dependencies**: Phases 8, 10, 11. **Extension work.**
+
+#### Objective
+
+The reviewer sees exactly what will be sent, confirms once, and the author gets it.
+
+#### Files to Create / Modify
+
+- Create `apps/vscode/src/pr-review/submission.ts` (grouping, text, payload; pure),
+  `pr-review/submit.ts` (the flow), `webviews/pull-request-review-panel.ts`,
+  `webviews/pull-request-review.template.ts`
+- Modify `views/pull-request-row.ts`, `extension.ts`, `package.json`
+- Tests: create `__tests__/pr-submission.test.ts`, `pr-submit-flow.test.ts`,
+  `pull-request-review-template.test.ts`
+
+The panel is plain HTML with a strict content policy, like the backlog search panel, so there is no new
+webview bundle. Every value from a PR or comment is escaped.
+
+#### Deliverables
+
+- [ ] Grouping by D11: a fresh base fetch and merge base, a three-line-context diff, and all lines of the
+      comment on the new side of one hunk. Everything else goes in the text with its reason. A comment
+      whose commit is not the head counts as outdated.
+- [ ] The preview shows D11's items. It is usable while the owner lookup runs. No recipient is selected
+      by default. A typed address is checked with the sdk's `parseAddress`.
+- [ ] What is confirmed is the snapshot on screen. If the queue file differs from it, or Tower answers
+      `changed`, nothing is posted and a new preview is needed.
+- [ ] `submission` is written as `unknown` before the post. `posted` removes those comments and sets
+      `lastReview`. `failed`, `changed`, `busy` and `unsupported` clear it. `unknown` leaves it.
+- [ ] With an unsettled `submission`, Submit Review first asks the forge by that key, as D11 says.
+- [ ] The message goes through `client.sendMessage` only after `posted`, with D12's text and no comment
+      text. Its result is shown as Tower gives it.
+- [ ] Send Review Link to Builder, on rows with a `lastReview`.
+
+#### Acceptance Criteria
+
+- [ ] Closing the preview, or any refusal, sends nothing and keeps the queue.
+
+#### Test Plan
+
+- **Unit**: grouping for line, range, whole-file, two-hunk, outdated and renamed comments; the payload
+  equals the preview's model; each answer's effect on the queue file; a reload between the write and the
+  answer; a comment added before the retry; posted but message failed; hostile text in the template.
+
+### Phase 13: Adopter docs, rendered check and native Windows run
+
+**Dependencies**: All earlier phases
+
+#### Objective
+
+Adopters can learn the feature, and the whole of it is shown working.
+
+#### Files to Create / Modify
+
+- The `afx` and `runnable-worktrees` skills, all four copies each; the `forge` skill, both copies
+- `codev/resources/commands/agent-farm.md` and `codev-skeleton/resources/commands/agent-farm.md`;
+  `codev/resources/commands/forge.md`; `codev/resources/commands/codev.md` and its skeleton copy
+- `apps/vscode/README.md`
+- `apps/vscode/scripts/cockpit-harness/fixtures.mjs`, `cockpit-verify.mjs` and its stubs
+- Tests: create `packages/codev/src/__tests__/spec-2325-docs.test.ts`
+
+#### Deliverables
+
+- [ ] The commands, the fork rule, what Codev does not guarantee, refresh and removal, and the
+      `pr-review` contract.
+- [ ] A scripted check in the isolated editor and Tower: check out from the row, run dev, open a file,
+      comment, reload, preview, post to the stub forge, remove. With screenshots.
+- [ ] Windows: `gh workflow run windows.yml --ref builder/spir-2325 -f purpose='Spec 2325 review worktrees'
+      -f suites=true`, linked in the PR. An earlier targeted run after phase 5 (`-f filter=spec-2325`) finds
+      platform problems while they are cheap.
+
+#### Acceptance Criteria
+
+- [ ] Every command and flag in `AF/cli.ts` for this feature appears in the shipped docs.
+- [ ] Bundle size before and after is recorded in the review.
+
+#### Test Plan
+
+- **Unit**: the docs test; the existing skill parity test.
+- **Manual, needs the owner's word first**: one real review posted with `gh` on this project's own PR. It
+  is visible to others, so I ask main before doing it. Without it, the review says GitHub posting was
+  tested against recorded answers only.
+
+## Every success criterion and its test
+
+Test names are short for `spec-2325-<name>.test.ts` unless a full name is given.
+
+| Spec criterion | Phase | Test |
+|---|---|---|
+| Checkout: detached at the head, setup applied, no agent | 2 | `checkout` |
+| `afx dev --pr` at main's ports; swap asks | 3 | `dev.e2e`, `dev.test.ts` |
+| Each D9 action from the row; none for dev or setup unconfigured | 7, 8, 12 | `menu-when-clauses.test.ts`, `pull-request-worktree-commands.test.ts`, rendered check |
+| Fork or unknown: nothing until confirmed; exit 1; wrong SHA | 2 | `fork-prompt`, `checkout` |
+| Fork refresh asks again first | 5 | `refresh` |
+| The PR's hook never runs | 2, 5 | `checkout`, `refresh` |
+| Links in the PR cause no outside write | 2 | `setup-guard` |
+| `git push` fails; no local branch | 2 | `checkout` |
+| Refresh moves and sets up; local changes stop it | 5 | `refresh` |
+| Remove asks or refuses; only D6's items go | 5 | `remove`, `loss` |
+| Merged row stays, marked, with lenses | 6, 7, 8 | `overview`, `pull-requests-provider.test.ts`, `pr-review-codelens.test.ts` |
+| `git status` in main stays clean | 1, 2 | `review-state`, `checkout` |
+| Two first checkouts: one worktree, one refusal | 2 | `checkout` |
+| In no roster | 6 | `rosters.e2e` |
+| Same forge call count when idle | 6 | `overview` |
+| Lenses work; comments survive reload and refresh | 8, 5 | `pr-review-comments.test.ts`, `pr-review-store.test.ts`, `refresh` |
+| A PR's own queue files add nothing | 8 | `pr-review-store.test.ts` |
+| Nothing before the confirm; sent equals preview | 12 | `pr-submit-flow.test.ts`, `pr-submission.test.ts` |
+| GitHub: one review, comments in their groups | 9, 12 | `pr-review-scripts`, `pr-submission.test.ts` |
+| A lost answer is not posted again | 10, 12 | `review-routes.e2e`, `pr-submit-flow.test.ts` |
+| Nothing when head or base changed | 10, 12 | `review-routes`, `pr-submit-flow.test.ts` |
+| Two windows: both comments kept | 4, 8 | `pr-review-queue-file.test.ts`, `pr-review-store.test.ts` |
+| Owner found here and on another Tower; message arrives; no grant names the Tower | 11, 12 | `pr-owner.e2e`, `pr-submit-flow.test.ts` |
+| `pr-review` disabled: said, queue kept | 10, 12 | `review-routes`, `pr-submit-flow.test.ts` |
+| Builder rows, lenses, queue and submit unchanged | 7, 8, 12 | The existing tests, unedited |
+| Native Windows | 5, 13 | The linked workflow runs |
+| Adopter docs | 13 | `docs` |
+
+## Build, packaging and CI
+
+- No new dependency and no new webview bundle. The sdk gains four exports. `packages/codev` and
+  `apps/vscode` already depend on it at run time.
+- The scripts ship with `packages/codev/scripts`. `bugfix-693-forge-exec-bit.test.ts` checks that they are
+  executable.
+- `*.e2e.test.ts` files need the built Tower. CI's `test.yml` already runs them with
+  `vitest.e2e.config.ts`. Porch's phase checks run the unit suite only, so I run each phase's end-to-end
+  tests myself before `porch done`.
+- An older extension ignores the new overview field. A newer extension with an older Tower shows today's
+  view.
+
+## Risks and Mitigation
+
+| Risk | Probability | Impact | Mitigation |
+|------|-------------|--------|------------|
+| Sharing setup code changes builder setup | Medium | High | The guard is optional and builders pass none; their tests stay unedited |
+| Another branch takes migration 33 first | Medium | Low | Renumber at the merge; a test fails when two steps share a number |
+| A step killed part way leaves a state no command accepts | Medium | Medium | The row is first in and last out; tests kill after every step |
+| An editor or language server on the folder blocks removal | High | Low | Intended; the message names the process |
+| GitHub rejects an anchor the local diff allowed | Medium | Medium | Same merge base and context as GitHub; a rejection keeps the queue and shows its words |
+| The GitLab or Gitea script is wrong on a live server | Medium | Medium | Recorded answers, an honest header, and a failure that keeps the queue |
+| PR text reaches a terminal or the preview as code | Low | High | `printable` in the terminal, escaping and a strict policy in the panel, only a numeric id in commands |
+| The change is large to review | High | Medium | Three parts that stand alone; the architect can ask for a PR after phase 7 |
+
+## Documentation Updates
+
+- Phase 13: the adopter docs listed there.
+- Review phase: `codev/resources/arch.md` (review worktrees, the two tables, the `pr-review` concept, the
+  routes) and `lessons-learned.md`. The hot files change only if a fact there becomes wrong: "Worktrees in
+  `.builders/`" may need a word about `.reviews/`.
+- Changelog entries are added outside this PR, by the usual process.
