@@ -13,6 +13,7 @@
  *   CODEV_ALLOW_REAL_AGY=1 pnpm --filter @cluesmith/codev test:e2e
  */
 
+import '../../scripts/test-run-temp.mjs'; // first: this run's temp folder (#2293)
 import { defineConfig } from 'vitest/config';
 import { MAX_WORKERS } from './vitest-workers';
 
