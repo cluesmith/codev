@@ -197,9 +197,9 @@ plus three of its own.
 
 | Shape | Looks like a credential when |
 |---|---|
-| Assigned | a **secret name**, then `=` (spaces allowed around it), then a **literal value**; or a secret name in quotes, then `:`, then a literal value in quotes (JSON) |
+| Assigned | a **secret name**, then `=` (spaces allowed around it), then a **literal value**; or a secret name in quotes, then `:`, then a literal value in quotes (JSON; each quote may have a backslash before it) |
 | Option | an option (`-` or `--`) whose name ends in a secret name, then white space, then a literal value that does not start with `-` |
-| In a URL | `://`, a user name, `:`, a password, `@`, where the password does not start with `$` |
+| In a URL | `://`, a user name or none, `:`, a password, `@`, where the password does not start with `$` |
 
 A **secret name** is any name *ending* in `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`,
 `api key`, `access key` or `private key` (any case; the two-word ones joined by `_`, `-` or nothing).
