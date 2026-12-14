@@ -56,3 +56,11 @@ one local run (`CODEV_TEST_LOADED_MACHINE=1`); the second run passed whole. CI k
 
 Fixed along the way: #1596, the re-probe test in `agy-auth-cache.test.ts`, which set a 50 ms limit
 and then checked an answer that could already be older than that.
+
+## Reviews (PR #2312)
+
+Codex COMMENT, Claude APPROVE. Taken: the test file's header still promised "at most once", and a
+spawn that throws kept the lock for a minute (there before this change; one line in the `finally`,
+with a test). Not taken: a limit on the total wait, because the callers past it would start together
+again, which is this bug; and a looser bound in the burst test, because the issue asks for at most 2.
+Left alone: the lock is also kept if writing a long prompt's temp file fails, just before the run.
