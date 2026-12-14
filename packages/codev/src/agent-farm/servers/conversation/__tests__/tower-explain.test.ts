@@ -11,8 +11,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadMachineConfig } from '../../../../lib/config.js';
-import { setFrameworkCacheDir } from '../../../../lib/skeleton.js';
 import { holds, startExplainProviderStub, type ExplainProviderStub } from '../../../__tests__/helpers/explain-provider-stub.js';
 import { conversationViewSetting } from '../setting.js';
 import type { ConversationDeps } from '../stream.js';
@@ -67,7 +65,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   stopConversationView();
-  setFrameworkCacheDir(null);
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await new Promise<void>(resolve => {
@@ -143,18 +140,6 @@ describe('explaining a command, wired to Tower (Spec 2289)', () => {
     await offered();
     await explain();
     expect(lines).toEqual([line, line]);
-  });
-
-  it('the framework cache\'s config, which a project chooses, never sets it (R1.2)', async () => {
-    const cache = join(home, 'cache');
-    mkdirSync(cache);
-    writeFileSync(join(cache, 'config.json'), JSON.stringify({ tower: { explainCommands: block() } }));
-    setFrameworkCacheDir(cache);
-    // The machine config the other `tower` settings are read from does inherit it.
-    expect(loadMachineConfig().tower?.explainCommands).toEqual(block());
-    expect(await explain()).toEqual({ error: 'NOT_CONFIGURED' });
-    expect(await offered()).toEqual([false, false]);
-    expect(stub.requests).toHaveLength(0);
   });
 
   it('one explainer serves every request, and Tower\'s shutdown aborts what it is asking', async () => {

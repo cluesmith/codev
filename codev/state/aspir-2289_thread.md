@@ -132,3 +132,9 @@
   that an absent block logs nothing, and in the documentation, that any OpenAI-compatible model can be asked
   and that an endpoint needing no key still needs the file. A second kind of API is not built; the room for it
   is one file (`explain/provider.ts`) and one optional setting.
+- With that fix the whole Machine Manager suite passes, 18 of 18.
+- main merged in before porch's checks. It brought the fix for #2291: the machine's settings no longer inherit
+  the framework cache. The unit test that showed the inheritance is gone with it; a scratch Tower still shows
+  that neither a project's files nor that cache can set this block. Comments, the architecture text and the
+  spec's two mentions say so now. The block keeps a reader of its own: the shared one fails for a fault in any
+  other section, and quotes a file that is not JSON.

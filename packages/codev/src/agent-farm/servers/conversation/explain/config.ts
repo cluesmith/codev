@@ -4,7 +4,9 @@
  *
  * That one file is read and nothing else: not a project's config, and not the framework cache's, which
  * a project chooses. The block names an endpoint and a file whose contents are sent to it, so a file
- * that arrives with a clone must never set it. This is why `lib/config.ts`'s loaders are not used here.
+ * that arrives with a clone must never set it. `lib/config.ts`'s `loadMachineConfig` reads the same file
+ * (Issue #2291), but fails for a fault in any other section, and its error for a file that is not JSON
+ * quotes the file's text.
  *
  * A person may paste the key itself anywhere in the block, so no problem given here quotes a value, nor
  * an error's own message (a JSON error quotes the text it failed on). Nothing is logged here.

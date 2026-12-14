@@ -27,9 +27,9 @@ second window to look a flag up in.
   (Spec 2245). An agent on another harness has no conversation view, so none of its commands are drawn.
 - **No explanation.** Nothing in the view explains a command. A person copies it into another tool.
 - **Machine-level Tower settings** live in the `tower` block of `~/.codev/config.json`
-  (`tower.quotaCalls`, `tower.reportTime`). A `tower` block in a project's file is not read. Under
-  `~/.codev/config.json` lies one more layer: the config of a remote framework's cache, when there is
-  one. Which cache that is comes from a project's `framework.source`.
+  (`tower.quotaCalls`, `tower.reportTime`). A `tower` block in a project's file is not read. When this
+  was written, one more layer lay under `~/.codev/config.json`: the config of a remote framework's
+  cache, which a project's `framework.source` chooses. Issue #2291 has since taken it out.
 - **Secret shapes.** The view's typing box already knows common credential shapes (Spec 2136 R8.4)
   and never keeps text holding one on the device.
 
@@ -73,8 +73,8 @@ no such guard: misspelt, it is an absent block (R1.6), and the documentation say
 no button appears.
 
 R1.2. **The owner's file only.** The block is read from `~/.codev/config.json` and nowhere else: not a
-project's `.codev/config.json` or `.codev/config.local.json`, and not the framework cache's config,
-which `tower`'s other settings do inherit. The reason is safety. A project's file arrives with a clone,
+project's `.codev/config.json` or `.codev/config.local.json`, and not the framework cache's config
+(which, until Issue #2291, `tower`'s other settings did inherit). The reason is safety. A project's file arrives with a clone,
 and it also chooses the framework cache. If either could set this block, a repository could name its
 own endpoint and any private file on the machine as `apiKeyFile`, and the first press would send that
 file's contents out as the key. The owner's file also serves the Machine Manager, which belongs to no
