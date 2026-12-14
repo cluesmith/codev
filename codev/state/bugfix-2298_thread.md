@@ -42,3 +42,11 @@ Two failures, both in tests. Neither is a fault in Codev on Windows.
   `tripwire-wiring.test.ts`. The fourth has the same shape and is not on that list yet:
   `consult/__tests__/bugfix-1754-dotenv-auth.test.ts`, "still writes the review when the result is a
   real success", a 5 s timeout. The check needs a green run before the fix phase can end.
+- The same Windows run's unit suite: both files of this issue pass, and one other test failed, a 60 s
+  `beforeEach` timeout in `peer-commands.test.ts`. Cause: the hook creates the whole schema in a
+  database on disk, one synced transaction per statement, before each of 101 tests. On Windows that
+  file took 562 s in this run and 244 s in main's. `tower-routes.test.ts` builds the same schema in
+  memory, 437 tests in 26 s. Nothing in `peer-commands` reopens the file, so it is in memory now too.
+- Other files build the schema on disk per test and are slow on Windows the same way, among them
+  `spec-2178-architect-choice`, `spec-2225-machine-shells`, `peer-list` and
+  `spec-2041-machine-manager-controls`. They passed, so they are reported for #2277 and not changed here.
