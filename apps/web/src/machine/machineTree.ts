@@ -16,6 +16,7 @@ import {
   machineActivityState,
 } from '@cluesmith/codev-sdk/builder-helpers';
 import type { MachineActivity, MachineActivityReading } from '@cluesmith/codev-sdk/builder-helpers';
+import { respondingText } from '@cluesmith/codev-workspace-views';
 import { compareArchitectNames, compareBuilders, compareText, compareWorkspaces } from './machineOrder.js';
 import { MACHINE_NOUN } from './machineNoun.js';
 
@@ -176,6 +177,8 @@ export interface MachineWorkspaceNode {
   decisions: number;
   /** "3 waiting on you"; null when nothing waits. */
   decisionsChip: string | null;
+  /** Issue #2295: "1 responding", its requests an architect is still answering; null with none. */
+  respondingChip: string | null;
   /** Its agents asking. */
   asking: number;
   /** "1 asking"; null when none is. */
@@ -373,7 +376,7 @@ function architectNodes(
     ));
 }
 
-function runningWorkspaceNode(ws: MachineAgentsWorkspace, decisions: number, now: number): MachineWorkspaceNode {
+function runningWorkspaceNode(ws: MachineAgentsWorkspace, decisions: number, responding: number, now: number): MachineWorkspaceNode {
   const live = new Map(ws.architects.map((row) => [row.name, { row, reading: machineActivityState(row.agentState, row.lastDataAt, now) }]));
   const builderReadings = ws.builders.map((b) => machineActivityState(b.agentState, b.lastDataAt, now));
   const builders = ws.builders.map((b, i) => builderNode(ws.path, b, builderReadings[i], now));
@@ -404,6 +407,7 @@ function runningWorkspaceNode(ws: MachineAgentsWorkspace, decisions: number, now
     summary: `${countOrNone(ws.architects.length, 'architect', 'architects')} · ${countOrNone(ws.builders.length, 'builder', 'builders')}`,
     decisions,
     decisionsChip: decisions > 0 ? `${decisions} waiting on you` : null,
+    respondingChip: respondingText(responding),
     asking,
     askingChip: askingChip(asking),
     working,
@@ -418,14 +422,16 @@ export interface MachineTreeInput {
   agents: MachineAgentsReport;
   /** Open decisions by workspace path (`openDecisionCounts`); a path not in it has none. */
   openDecisions: ReadonlyMap<string, number>;
+  /** Issue #2295: requests being answered, by workspace path (`respondingCounts`); a path not in it has none. */
+  responding?: ReadonlyMap<string, number>;
   now: number;
 }
 
-export function buildMachineTree({ agents, openDecisions, now }: MachineTreeInput): MachineTree {
+export function buildMachineTree({ agents, openDecisions, responding, now }: MachineTreeInput): MachineTree {
   const decisionsOf = (path: string) => openDecisions.get(path) ?? 0;
   const running = agents.workspaces
     .filter((ws) => ws.running)
-    .map((ws) => runningWorkspaceNode(ws, decisionsOf(ws.path), now))
+    .map((ws) => runningWorkspaceNode(ws, decisionsOf(ws.path), responding?.get(ws.path) ?? 0, now))
     .sort(compareWorkspaces);
   const stoppedWorkspaces: MachineStoppedWorkspaceNode[] = agents.workspaces
     .filter((ws) => !ws.running)

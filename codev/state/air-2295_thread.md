@@ -1,0 +1,54 @@
+# air-2295: a Responding count beside Waiting (Issue #2295)
+
+## What the pages said before (a throwaway Tower, phone width, the stand-in as `main`)
+
+One open decision, then a request sent to `main`, then its answer:
+
+- No count had the unanswered request in it. Tab label, heading, Overview, the workspace's chip,
+  `openDecisions`, `attention.waiting` and `afx machine` all stayed at 1 on the send and went to 2 on
+  the answer.
+- It was *worded* as waiting in four places. It sat in the list headed "everything waiting on you, by
+  kind, oldest first"; its row's state was "waiting for main" and its card's "Waiting for main's
+  answer" (both only for a screen reader or a resting pointer; the eye saw "Considering…"); and
+  `afx attention requests` said "waiting on main for an answer to question 1".
+- Nothing anywhere said how many requests were being answered.
+
+## Decisions
+
+- Responding is the issue's own rule, `waitingOn` the architect. So a request held at the inbox, or
+  whose message was dismissed, counts there too; its row says which ("not yet with main", "main did
+  not get it") rather than "main is responding".
+- New fields are optional and separate: `attention.responding` on the overview, and `openRequests:
+  { waiting, responding }` per running workspace on `GET /api/machine`. `attention.waiting` and
+  `openDecisions` mean what they did.
+- Fixed in place: off Overview and Attention, the Tower page's labels come from `/api/machine`, whose
+  `openDecisions` is null for a workspace with no decisions file. Such a workspace's answered request
+  was in the label on one tab and gone from it on the next. `openRequests` is given for it, so the
+  label now holds.
+- A question on a decision *item* still says "asked, waiting for web": it is not a request, and the
+  item itself does wait on the owner.
+- What another Tower may read (`afx machine --tower`) is an allowlist, and it is unchanged.
+
+## The architect's decisions (14 December), after the finding
+
+The owner saw it "At the top of the attention page". The number there was right; the line under it,
+"everything waiting on you, by kind, oldest first", with the unanswered request as the first row below
+it, is what called the request waiting. I had written a first version before the architect asked for
+the finding first; I said so and held until they answered.
+
+- The top line says "1 waiting · 1 responding", each only when it is not zero. So "0 waiting" is gone.
+- The line under it no longer says everything waits on the owner.
+- The requests being answered sit below everything that waits on the owner: an answered request in the
+  Requests group at the top, one being answered in a Responding group under the kinds.
+- Any answer counts as complete. An early "on it" moves the request to waiting; there is no "not final".
+- The count line takes a third word (Stuck, #2294) without rework: one list of words in `counts.ts`.
+
+Moving a card has one cost: it is drawn anew in the other group, and an owner typing a follow-up there
+lost the cursor mid-word. `RequestCard` now hands the focus and the cursor to the new box.
+
+## Where this meets #2294 (Stuck; the per-workspace count)
+
+Its worktree has no spec or code yet. Both touch `machine-decisions.ts`, `machineTree.ts`,
+`overview.ts` and the tab labels. The count words live in one file, `workspace-views/.../counts.ts`, and
+each chip is a field of its own (`respondingChip`), so dropping the per-workspace count is dropping a chip. #2299's Tracking list goes
+at the bottom, after the Responding group.

@@ -734,6 +734,18 @@ describe('the Attention entry', () => {
   });
 
   it.each([
+    ['beside what waits', { hasFile: true, waiting: 2, responding: 1 }, '2 · 1 responding', '2 waiting on you, 1 responding.'],
+    ['alone, with nothing waiting', { hasFile: true, waiting: 0, responding: 1 }, '1 responding', 'Nothing is waiting on you. 1 responding.'],
+    ['not at all, with none', { hasFile: true, waiting: 2, responding: 0 }, '2', '2 waiting on you.'],
+  ] as const)('says the requests being answered %s (Issue #2295)', async (_case, attention, description, about) => {
+    const data = overview([], [architect('main')], { attention });
+    const w = world({ fleet: [entry(wsRow(HERE, 'codev', true), data)], here: data });
+    const row = (await decisionsOf(w.provider, 'codev')).row;
+    expect(row.description).toBe(description);
+    expect(String(row.tooltip)).toContain(about);
+  });
+
+  it.each([
     ['no file', { hasFile: false, waiting: 0 }, 'no file', 'It has no decisions file.'],
     ['a file that cannot be read', null, 'not read', 'Its decisions file could not be read.'],
     ['nothing waiting', { hasFile: true, waiting: 0 }, undefined, 'Nothing is waiting on you.'],

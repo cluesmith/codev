@@ -15,6 +15,7 @@ import {
   askedBefore,
   isRequestDone,
   newRequestId,
+  openRequestCounts,
   readRequests,
   readThreads,
   recordAnswer,
@@ -22,7 +23,6 @@ import {
   recordRequest,
   recordRequestDone,
   recordRequestReply,
-  waitingRequestCount,
   waitsOnOwner,
   type NewQuestion,
   type NewRequest,
@@ -703,7 +703,7 @@ describe("reading a workspace's requests (Spec 2269)", () => {
     expect(all.map((r) => [r.id, r.done])).toEqual([[first, false], [later, false], [ended, true]]);
   });
 
-  it("counts the open requests that wait on the owner: those whose latest question has an answer", () => {
+  it("counts the open requests by whose turn it is: waiting on the owner once the latest question has an answer, else responding", () => {
     const answered = sent();
     recordAnswer(db, { workspacePath: WS, itemId: answered, number: 1, from: 'main', text: 'Done.' }, AT);
     const replied = sent();
@@ -715,7 +715,7 @@ describe("reading a workspace's requests (Spec 2269)", () => {
     recordRequestDone(db, WS, ended, AT);
 
     expect(readRequests(db, WS).map(waitsOnOwner)).toEqual([true, false, false]);
-    expect(waitingRequestCount(db, WS)).toBe(1);
-    expect(waitingRequestCount(db, '/w/two')).toBe(0);
+    expect(openRequestCounts(db, WS)).toEqual({ waiting: 1, responding: 2 });
+    expect(openRequestCounts(db, '/w/two')).toEqual({ waiting: 0, responding: 0 });
   });
 });

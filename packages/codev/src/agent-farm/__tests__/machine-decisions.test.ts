@@ -67,8 +67,9 @@ const WORKSPACE_FIELDS = Object.keys({
 
 const NOW = new Date('2026-12-02T12:00:00.000Z');
 
-/** A workspace with no request waiting on the owner (Spec 2269). */
-const noRequests = (): number => 0;
+/** A workspace with no open request (Spec 2269), and those counts as the machine report gives them. */
+const NONE = { waiting: 0, responding: 0 };
+const noRequests = () => NONE;
 
 const item = (id: string, ruling = ''): string =>
   `### ${id} · 2026-12-01 9:45 pm PT · Merge ${id}?\n\n- **Context:** the change for ${id}.\n- **Recommendation (main):** \`approve\`.\n\n` +
@@ -263,18 +264,18 @@ describe("Spec 2045 — the machine report's decisions fields", () => {
     const a = workspace('a', true, decisionsFile([item('main-1'), item('main-2', '`hold`'), item('main-3')]));
     const fileRead = await new DecisionsParseCache().read(a.workspacePath);
     expect(unruledCount(fileRead.open!)).toBe(2);
-    expect(machineWorkspaceDecisions(fileRead, noRequests)).toEqual({ decisionsFile: true, openDecisions: 2, decisionsReason: null });
+    expect(machineWorkspaceDecisions(fileRead, noRequests)).toEqual({ decisionsFile: true, openDecisions: 2, openRequests: NONE, decisionsReason: null });
   });
 
   it('no file: false, no count, and why; cannot be told or read: the reason', () => {
     expect(machineWorkspaceDecisions(read({ hasFile: false, filePath: DEFAULT_DECISIONS_FILE }), noRequests)).toEqual({
-      decisionsFile: false, openDecisions: null, decisionsReason: `there is no Decisions file at ${DEFAULT_DECISIONS_FILE}`,
+      decisionsFile: false, openDecisions: null, openRequests: NONE, decisionsReason: `there is no Decisions file at ${DEFAULT_DECISIONS_FILE}`,
     });
     expect(machineWorkspaceDecisions(read({ hasFile: null, reason: 'not a local path' }), noRequests)).toEqual({
-      decisionsFile: null, openDecisions: null, decisionsReason: 'not a local path',
+      decisionsFile: null, openDecisions: null, openRequests: NONE, decisionsReason: 'not a local path',
     });
     expect(machineWorkspaceDecisions(read({ hasFile: true, filePath: 'x.md', reason: 'x.md could not be read: EACCES' }), noRequests)).toEqual({
-      decisionsFile: true, openDecisions: null, decisionsReason: 'x.md could not be read: EACCES',
+      decisionsFile: true, openDecisions: null, openRequests: NONE, decisionsReason: 'x.md could not be read: EACCES',
     });
   });
 });
@@ -295,7 +296,7 @@ describe("Spec 2209 — the overview's attention: the one count", () => {
     ]));
     const fileRead = await new DecisionsParseCache().read(a.workspacePath);
     expect(fileRead.open!.items.map((i) => i.problems.length > 0 || i.kind === 'unknown')).toEqual([false, false, false, false, true, true]);
-    expect(overviewAttention(fileRead, noRequests)).toEqual({ hasFile: true, waiting: 5 });
+    expect(overviewAttention(fileRead, noRequests)).toEqual({ hasFile: true, waiting: 5, responding: 0 });
     // The Tower page's count of the same file is the same number.
     expect(machineWorkspaceDecisions(fileRead, noRequests).openDecisions).toBe(5);
   });
@@ -318,12 +319,12 @@ describe("Spec 2209 — the overview's attention: the one count", () => {
     await cache.readMany([a.workspacePath, b.workspacePath], [a.workspacePath, b.workspacePath]);
     expect(reads).toHaveLength(2);
 
-    expect(overviewAttention(await cache.readOne(a.workspacePath), noRequests)).toEqual({ hasFile: true, waiting: 1 });
-    expect(overviewAttention(await cache.readOne(b.workspacePath), noRequests)).toEqual({ hasFile: true, waiting: 2 });
+    expect(overviewAttention(await cache.readOne(a.workspacePath), noRequests)).toEqual({ hasFile: true, waiting: 1, responding: 0 });
+    expect(overviewAttention(await cache.readOne(b.workspacePath), noRequests)).toEqual({ hasFile: true, waiting: 2, responding: 0 });
     expect(reads).toHaveLength(2);
 
     fs.writeFileSync(path.join(a.workspacePath, DEFAULT_DECISIONS_FILE), decisionsFile([item('main-1'), item('main-4'), item('main-5')]));
-    expect(overviewAttention(await cache.readOne(a.workspacePath), noRequests)).toEqual({ hasFile: true, waiting: 3 });
+    expect(overviewAttention(await cache.readOne(a.workspacePath), noRequests)).toEqual({ hasFile: true, waiting: 3, responding: 0 });
     expect(reads).toHaveLength(3);
   });
 
@@ -340,12 +341,13 @@ describe("Spec 2209 — the overview's attention: the one count", () => {
   });
 });
 
-describe('Spec 2269 — the counts add the requests waiting on the owner where there is a count', () => {
+describe('Spec 2269 — the counts add the requests waiting on the owner where there is a count; Issue #2295 — those being answered are counted apart', () => {
   const read = (over: Partial<DecisionsFileRead>): DecisionsFileRead => ({ hasFile: null, filePath: null, open: null, reason: null, ...over });
   const noFile = read({ hasFile: false, filePath: DEFAULT_DECISIONS_FILE });
   const cannotTell = read({ hasFile: null, reason: 'not a local path' });
   const unreadable = read({ hasFile: true, filePath: 'x.md', reason: 'x.md could not be read: EACCES' });
-  const twoWaiting = vi.fn(() => 2);
+  const COUNTS = { waiting: 2, responding: 3 };
+  const twoWaiting = vi.fn(() => COUNTS);
   const unreadableRequests = () => { throw new Error('database is locked'); };
 
   beforeEach(() => twoWaiting.mockClear());
@@ -353,18 +355,18 @@ describe('Spec 2269 — the counts add the requests waiting on the owner where t
   it("with a file: the overview's waiting and the open decisions are its unruled items and its waiting requests", async () => {
     const a = workspace('a', true, decisionsFile([item('main-1'), item('main-2', '`hold`'), item('main-3')]));
     const fileRead = await new DecisionsParseCache().read(a.workspacePath);
-    expect(overviewAttention(fileRead, twoWaiting)).toEqual({ hasFile: true, waiting: 4 });
-    expect(machineWorkspaceDecisions(fileRead, twoWaiting)).toEqual({ decisionsFile: true, openDecisions: 4, decisionsReason: null });
+    expect(overviewAttention(fileRead, twoWaiting)).toEqual({ hasFile: true, waiting: 4, responding: 3 });
+    expect(machineWorkspaceDecisions(fileRead, twoWaiting)).toEqual({ decisionsFile: true, openDecisions: 4, openRequests: COUNTS, decisionsReason: null });
   });
 
-  it('with no file, or one that cannot be told or read, they stay as they were and the requests are not read', () => {
+  it("with no file, or one that cannot be told or read, the overview's and the open decisions stay as they were; the machine report still counts the requests", () => {
     expect(overviewAttention(noFile, twoWaiting)).toEqual({ hasFile: false, waiting: 0 });
     expect(overviewAttention(cannotTell, twoWaiting)).toBeNull();
     expect(overviewAttention(unreadable, twoWaiting)).toBeNull();
-    expect(machineWorkspaceDecisions(noFile, twoWaiting)).toMatchObject({ decisionsFile: false, openDecisions: null });
-    expect(machineWorkspaceDecisions(cannotTell, twoWaiting)).toMatchObject({ decisionsFile: null, openDecisions: null, decisionsReason: 'not a local path' });
-    expect(machineWorkspaceDecisions(unreadable, twoWaiting)).toMatchObject({ decisionsFile: true, openDecisions: null });
     expect(twoWaiting).not.toHaveBeenCalled();
+    expect(machineWorkspaceDecisions(noFile, twoWaiting)).toMatchObject({ decisionsFile: false, openDecisions: null, openRequests: COUNTS });
+    expect(machineWorkspaceDecisions(cannotTell, twoWaiting)).toMatchObject({ decisionsFile: null, openDecisions: null, openRequests: COUNTS, decisionsReason: 'not a local path' });
+    expect(machineWorkspaceDecisions(unreadable, twoWaiting)).toMatchObject({ decisionsFile: true, openDecisions: null, openRequests: COUNTS });
   });
 
   it('requests that cannot be read make the count unknown, never a count without them', async () => {
@@ -372,20 +374,25 @@ describe('Spec 2269 — the counts add the requests waiting on the owner where t
     const fileRead = await new DecisionsParseCache().read(a.workspacePath);
     expect(overviewAttention(fileRead, unreadableRequests)).toBeNull();
     expect(machineWorkspaceDecisions(fileRead, unreadableRequests)).toEqual({
-      decisionsFile: true, openDecisions: null, decisionsReason: 'its requests could not be read: database is locked',
+      decisionsFile: true, openDecisions: null, openRequests: null, decisionsReason: 'its requests could not be read: database is locked',
     });
+    // With no file there was no count to lose; the requests are still unknown, never none.
+    expect(machineWorkspaceDecisions(noFile, unreadableRequests)).toMatchObject({ decisionsFile: false, openDecisions: null, openRequests: null });
   });
 
-  it("GET /api/machine's openDecisions takes each running workspace's waiting requests from its source", async () => {
+  it("GET /api/machine takes each running workspace's requests from its source, and reads none of a stopped one's", async () => {
     const a = workspace('a', true, decisionsFile([item('main-1')]));
     const b = workspace('b', true, null);
+    const off = workspace('off', false, decisionsFile([item('main-1')]));
     const asked: string[] = [];
     const status = await readMachineStatus({
-      ...machine([a, b], new DecisionsParseCache()),
-      waitingRequests: (workspacePath) => { asked.push(workspacePath); return 3; },
+      ...machine([a, b, off], new DecisionsParseCache()),
+      requestCounts: (workspacePath) => { asked.push(workspacePath); return { waiting: 3, responding: 1 }; },
     });
-    expect(status.workspaces.map((w) => [w.name, w.openDecisions])).toEqual([['a', 4], ['b', null]]);
-    expect(asked).toEqual([a.workspacePath]);
+    expect(status.workspaces.map((w) => [w.name, w.openDecisions, w.openRequests])).toEqual([
+      ['a', 4, { waiting: 3, responding: 1 }], ['b', null, { waiting: 3, responding: 1 }], ['off', null, null],
+    ]);
+    expect(asked).toEqual([a.workspacePath, b.workspacePath]);
   });
 });
 
@@ -406,7 +413,7 @@ function machine(list: MachineDecisionsWorkspaceSource[], cache: DecisionsParseC
     statfs: async () => ({ free: 1, total: 1 }),
     origin: async () => ({ url: null, reason: 'stand-in' }),
     decisions: (paths) => cache.readMany(paths, paths),
-    waitingRequests: () => 0,
+    requestCounts: noRequests,
     builderOwners: () => new Map(),
     codevVersion: '9.9.9',
     harnesses: () => [],

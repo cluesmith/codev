@@ -13,7 +13,7 @@
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { REQUEST_ID_PREFIX, isRequestId } from '@cluesmith/codev-types';
+import { REQUEST_ID_PREFIX, isRequestId, type MachineRequestCounts } from '@cluesmith/codev-types';
 import type { DbAttentionThread } from './types.js';
 
 /**
@@ -376,9 +376,14 @@ export function waitsOnOwner(request: Pick<StoredRequest, 'rows'>): boolean {
   return request.rows.some((r) => r.kind === 'answer' && r.number === latest);
 }
 
-/** How many of the workspace's open requests wait on the owner: the count the Attention surfaces add. */
-export function waitingRequestCount(db: Database.Database, workspacePath: string): number {
-  return readRequests(db, workspacePath).filter(waitsOnOwner).length;
+/**
+ * The workspace's open requests, counted by whose turn it is (Issue #2295): those waiting on the owner,
+ * the count the Attention surfaces add, and those an architect is still answering.
+ */
+export function openRequestCounts(db: Database.Database, workspacePath: string): MachineRequestCounts {
+  const open = readRequests(db, workspacePath);
+  const waiting = open.filter(waitsOnOwner).length;
+  return { waiting, responding: open.length - waiting };
 }
 
 function hasThread(db: Database.Database, workspacePath: string, itemId: string): boolean {

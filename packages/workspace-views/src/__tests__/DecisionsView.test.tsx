@@ -151,12 +151,12 @@ describe('DecisionsView shell', () => {
     showItems(makeItem('main-1', 'Ruled, not yet closed', { kind: 'task', currentRuling: '`done`' }));
     const groups = kindGroups();
     expect(groups.map((g) => groupHeading(g))).toEqual(['Tasks']);
-    expect(screen.getByText('0 waiting')).toBeInTheDocument();
+    expect(screen.queryByText(/waiting/)).not.toBeInTheDocument();
   });
 
   it('says nothing needs the owner\'s attention for an empty ## Open', () => {
     showState({ status: 'ready', document: makeDocument() });
-    expect(screen.getByText('0 waiting')).toBeInTheDocument();
+    expect(screen.queryByText(/waiting/)).not.toBeInTheDocument();
     expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
   });
 
