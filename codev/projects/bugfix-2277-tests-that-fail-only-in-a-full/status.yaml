@@ -1,0 +1,14 @@
+id: bugfix-2277
+title: tests-that-fail-only-in-a-full
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T13:24:59.582Z'
+updated_at: '2026-12-14T13:24:59.899Z'
