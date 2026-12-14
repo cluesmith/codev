@@ -28,6 +28,9 @@ current_plan_phase: null
 gates:
   pr:
     status: pending
+    requested_at: '2026-12-14T08:11:12.359Z'
+    reviewers: 2 of 2 reviewers ran
+    pr: 2285
   verify-approval:
     status: pending
 iteration: 1
@@ -35,7 +38,7 @@ build_complete: true
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T02:57:41.582Z'
-updated_at: '2026-12-14T07:34:02.341Z'
+updated_at: '2026-12-14T08:11:12.449Z'
 context_refreshes:
   - boundary: plan-phase:tower_routes
     at: '2026-12-14T04:24:09.005Z'
@@ -63,3 +66,4 @@ pr_history:
     pr_number: 2285
     branch: builder/aspir-2269
     created_at: '2026-12-14T07:33:40.649Z'
+pr_ready_for_human: true
