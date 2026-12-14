@@ -27,6 +27,7 @@ import type { AddressBookResponse, OverviewData, TerminalSizePayload } from '@cl
 import type { RouteContext } from '../servers/tower-routes.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import * as mailbox from '../db/mailbox.js';
+import { recordAnswer, recordRequest } from '../db/attention-thread.js';
 import { MAX_MESSAGE_BYTES, MAX_SENDER_ID_LENGTH } from '../utils/message-format.js';
 import { workspaceKey } from '../utils/workspace-path.js';
 import { SessionScreen } from '../../terminal/session-screen.js';
@@ -2868,6 +2869,22 @@ describe('tower-routes', () => {
 
       it('no file: hasFile false and 0 waiting', async () => {
         expect((await overviewOf(attentionWorkspace('no-file', null))).attention).toEqual({ hasFile: false, waiting: 0 });
+      });
+
+      it("adds the workspace's requests that wait on the owner, where it has a file (Spec 2269)", async () => {
+        const withFile = attentionWorkspace('requests-with-file', '# Decisions\n\n## Open\n\n### main-1 · Ship it?\n\n**Your word:** `yes` / `no`\n');
+        const noFile = attentionWorkspace('requests-no-file', null);
+        for (const workspacePath of [withFile, noFile]) {
+          for (const text of ['Answered, so it waits on the owner', 'Still with main']) {
+            const made = recordRequest(sendDbHolder.db, { workspacePath, to: 'main', text, requestId: text }, () => {});
+            if (!made.recorded) throw new Error('not recorded');
+            if (text.startsWith('Answered')) {
+              expect(recordAnswer(sendDbHolder.db, { workspacePath, itemId: made.id, number: 1, from: 'main', text: 'Done.' })).toBe('recorded');
+            }
+          }
+        }
+        expect((await overviewOf(withFile)).attention).toEqual({ hasFile: true, waiting: 2 });
+        expect((await overviewOf(noFile)).attention).toEqual({ hasFile: false, waiting: 0 });
       });
 
       it('a file that cannot be read is null, never 0 waiting', async () => {

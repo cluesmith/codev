@@ -964,6 +964,11 @@ export interface DecisionsDocument {
   /** `## Ruled` section content (markdown), '' when absent. */
   ruledMarkdown: string;
   problems: DecisionsFileProblem[];
+  /**
+   * Spec 2269: the workspace's open requests to its `main` architect, laid over the file by the
+   * workspace's own Tower (its `version` covers them). Absent from an older Tower.
+   */
+  requests?: DecisionRequests;
 }
 
 export interface DecisionsRuleRequest {

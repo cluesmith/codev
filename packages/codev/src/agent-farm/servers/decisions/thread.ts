@@ -16,7 +16,7 @@
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { heldForAgentWords } from '@cluesmith/codev-sdk/hold-verdict';
-import type { DecisionItem, DecisionQaEntry, DecisionRequests, DecisionsDocument, DecisionThread } from '@cluesmith/codev-types';
+import { isRequestId, type DecisionItem, type DecisionQaEntry, type DecisionRequests, type DecisionsDocument, type DecisionThread } from '@cluesmith/codev-types';
 import { isRequestDone, readRequests, readThreads, waitsOnOwner } from '../../db/attention-thread.js';
 import { getById as getMessage, reportedDetail, reportedReason } from '../../db/mailbox.js';
 import type { DbAttentionThread } from '../../db/types.js';
@@ -171,21 +171,41 @@ function hasOwnId(item: DecisionItem): boolean {
   return item.id !== '' && !item.problems.includes('duplicate-id');
 }
 
+function versionOf(parts: unknown): string {
+  return createHash('sha256').update(JSON.stringify(parts), 'utf8').digest('hex');
+}
+
 /**
- * A document with its items' recorded questions and answers, and who each may ask. The document
- * given is left as it is: Tower hands one parse to several readers. Each item keeps its
- * `fingerprint`, the hash of its text in the file, which a ruling is checked against.
+ * A document's items with their recorded questions and answers, and who each may ask; its `version`
+ * covers them. The document given is left as it is: Tower hands one parse to several readers. Each
+ * item keeps its `fingerprint`, the hash of its text in the file, which a ruling is checked against.
+ * The machine read lays this over each workspace's open section, whose requests it carries beside it.
  */
-export function withThreads<T extends Pick<DecisionsDocument, 'version' | 'items'>>(document: T, reader: ThreadReader): T {
+export function withItemThreads<T extends Pick<DecisionsDocument, 'version' | 'items'>>(document: T, reader: ThreadReader): T {
   const architects = reader.architects();
-  const threads = readThreads(reader.db, reader.workspacePath, document.items.map((item) => item.id));
-  const added = document.items.map((item) => ({
-    questionTo: hasOwnId(item) ? questionRecipient(item.id, architects) : null,
-    recorded: recordedEntries(reader.db, threads.get(item.id) ?? []),
-  }));
+  // Spec 2269: an id beginning `request.` is kept for requests. An item the file gives one takes no
+  // question and shows no request's thread, so an item and a request never share one.
+  const threads = readThreads(reader.db, reader.workspacePath, document.items.map((item) => item.id).filter((id) => !isRequestId(id)));
+  const added = document.items.map((item) => (isRequestId(item.id)
+    ? { questionTo: null, recorded: [] }
+    : {
+        questionTo: hasOwnId(item) ? questionRecipient(item.id, architects) : null,
+        recorded: recordedEntries(reader.db, threads.get(item.id) ?? []),
+      }));
   return {
     ...document,
     items: document.items.map((item, i) => ({ ...item, questionTo: added[i].questionTo, qa: [...item.qa, ...added[i].recorded] })),
-    version: createHash('sha256').update(JSON.stringify([document.version, added]), 'utf8').digest('hex'),
+    version: versionOf([document.version, added]),
   };
+}
+
+/**
+ * A workspace's document as its page reads it: {@link withItemThreads}, and the workspace's open
+ * requests (Spec 2269), which its `version` covers too, so a poll sees a new request, an answer and
+ * a Done.
+ */
+export function withThreads(document: DecisionsDocument, reader: ThreadReader): DecisionsDocument {
+  const threaded = withItemThreads(document, reader);
+  const requests = recordedRequests(reader);
+  return { ...threaded, requests, version: versionOf([threaded.version, requests]) };
 }

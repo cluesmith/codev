@@ -5,8 +5,9 @@
  *
  * Both reads share one {@link DecisionsParseCache} per Tower process: a poll with nothing changed
  * resolves each configured path and stats each file, and neither reads nor parses one. Neither read
- * spawns a process or makes a network call. The questions and answers on the items (Spec 2209) are
- * laid over this Tower's own read alone ({@link withMachineThreads}), never over a peer's.
+ * spawns a process or makes a network call. The questions and answers on the items (Spec 2209), and
+ * each workspace's open requests (Spec 2269), are laid over this Tower's own read alone
+ * ({@link withMachineThreads}), never over a peer's.
  */
 
 import {
@@ -16,9 +17,13 @@ import {
   type MachineWorkspace,
   type OverviewAttention,
 } from '@cluesmith/codev-types';
+import { waitingRequestCount } from '../db/attention-thread.js';
+import { getGlobalDb } from '../db/index.js';
+import { getArchitects } from '../state.js';
 import { DecisionsParseCache, type DecisionsFileRead } from './decisions/parse-cache.js';
-import { withThreads, type ThreadReader } from './decisions/thread.js';
+import { recordedRequests, withItemThreads, type ThreadReader } from './decisions/thread.js';
 import { getInstances } from './tower-instances.js';
+import { getWorkspaceName, normalizeWorkspacePath } from './tower-utils.js';
 
 /** A workspace as Tower lists it (the fields the decisions read uses). */
 export interface MachineDecisionsWorkspaceSource {
@@ -49,14 +54,21 @@ export async function readMachineDecisions(sources: MachineDecisionsSources): Pr
   };
 }
 
-/** The decisions read with the questions and answers on each workspace's items (Spec 2209). */
+/**
+ * The decisions read with the questions and answers on each workspace's items (Spec 2209), and each
+ * workspace's open requests (Spec 2269), which need no Decisions file: a workspace with `open: null`
+ * carries them too.
+ */
 export function withMachineThreads(
   report: MachineDecisionsReport,
   threads: (workspacePath: string) => ThreadReader,
 ): MachineDecisionsReport {
   return {
     ...report,
-    workspaces: report.workspaces.map((w) => (w.open === null ? w : { ...w, open: withThreads(w.open, threads(w.path)) })),
+    workspaces: report.workspaces.map((w) => {
+      const reader = threads(w.path);
+      return { ...w, open: w.open === null ? null : withItemThreads(w.open, reader), requests: recordedRequests(reader) };
+    }),
   };
 }
 
@@ -76,18 +88,49 @@ export function unruledCount(open: MachineDecisionsOpen): number {
 }
 
 /**
- * Spec 2209: the overview's `attention` for one workspace's read: the waiting count, 0 with no file,
- * and null when the file cannot be read or whether there is one cannot be told, never a 0.
+ * Spec 2269: how many of the workspace's open requests wait on the owner, read only when a count
+ * takes them in. It throws when they cannot be read.
  */
-export function overviewAttention(read: DecisionsFileRead): OverviewAttention | null {
-  if (read.open !== null) return { hasFile: true, waiting: unruledCount(read.open) };
+export type WaitingRequests = () => number;
+
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Spec 2209: the overview's `attention` for one workspace's read: the waiting count, 0 with no file,
+ * and null when the file cannot be read or whether there is one cannot be told, never a 0. With a
+ * file, the count adds the requests waiting on the owner (Spec 2269), since that is when the
+ * workspace's Attention tab, which shows them, exists; requests that cannot be read make it null too.
+ */
+export function overviewAttention(read: DecisionsFileRead, waitingRequests: WaitingRequests): OverviewAttention | null {
+  if (read.open !== null) {
+    try {
+      return { hasFile: true, waiting: unruledCount(read.open) + waitingRequests() };
+    } catch {
+      return null;
+    }
+  }
   if (read.hasFile === false) return { hasFile: false, waiting: 0 };
   return null;
 }
 
-/** The machine report's decisions fields (R12) for one workspace's read. */
-export function machineWorkspaceDecisions(read: DecisionsFileRead): Pick<MachineWorkspace, 'decisionsFile' | 'openDecisions' | 'decisionsReason'> {
-  if (read.open) return { decisionsFile: true, openDecisions: unruledCount(read.open), decisionsReason: null };
+/**
+ * The machine report's decisions fields (R12) for one workspace's read. A count adds the requests
+ * waiting on the owner (Spec 2269); where there is no count (no file, or one that cannot be read) it
+ * stays null with its reason, and requests that cannot be read make it null with theirs.
+ */
+export function machineWorkspaceDecisions(
+  read: DecisionsFileRead,
+  waitingRequests: WaitingRequests,
+): Pick<MachineWorkspace, 'decisionsFile' | 'openDecisions' | 'decisionsReason'> {
+  if (read.open) {
+    try {
+      return { decisionsFile: true, openDecisions: unruledCount(read.open) + waitingRequests(), decisionsReason: null };
+    } catch (err) {
+      return { decisionsFile: true, openDecisions: null, decisionsReason: `its requests could not be read: ${message(err)}` };
+    }
+  }
   if (read.hasFile === false) {
     return { decisionsFile: false, openDecisions: null, decisionsReason: `there is no Decisions file at ${read.filePath}` };
   }
@@ -110,7 +153,27 @@ export function towerRunningDecisions(runningPaths: readonly string[]): Promise<
  * machine reads: an unchanged file costs a stat, and is not read again.
  */
 export async function towerWorkspaceAttention(workspacePath: string): Promise<OverviewAttention | null> {
-  return overviewAttention(await towerDecisionsCache.readOne(workspacePath));
+  return overviewAttention(await towerDecisionsCache.readOne(workspacePath), () => towerWaitingRequests(workspacePath));
+}
+
+/**
+ * Spec 2209: a workspace's questions and answers (and Spec 2269 requests) in Tower's records, and the
+ * architects who may be asked. Every reader of them keys the workspace here, so a respelled path
+ * reads the same records.
+ */
+export function towerThreadReader(workspacePath: string): ThreadReader {
+  return {
+    db: getGlobalDb(),
+    workspacePath: normalizeWorkspacePath(workspacePath),
+    architects: () => getArchitects(workspacePath).map((architect) => architect.name),
+    workspaceName: () => getWorkspaceName(workspacePath),
+  };
+}
+
+/** Spec 2269: how many of a workspace's open requests wait on the owner, in Tower's records. */
+export function towerWaitingRequests(workspacePath: string): number {
+  const reader = towerThreadReader(workspacePath);
+  return waitingRequestCount(reader.db, reader.workspacePath);
 }
 
 /** Tower's workspaces and its parse cache, as the decisions read reads them. */

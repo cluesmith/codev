@@ -416,6 +416,49 @@ describe('withThreads', () => {
     expect(withThreads({ ...parsed(), version: 'another file' }, reader()).version).not.toBe(version());
   });
 
+  /** A request to `main` in this workspace (Spec 2269), its first message saved as Tower saves it. */
+  function request(text: string, workspacePath = WS): string {
+    const made = recordRequest(db, { workspacePath, to: 'main', text, requestId: `press-${++press}` }, (_id, messageId) => saveMessage('main', workspacePath)(1, messageId), { now: AT });
+    if (!made.recorded) throw new Error('not recorded');
+    return made.id;
+  }
+
+  it('carries the open requests; its version changes with a request, an answer, a reply and a Done, and not with another workspace (Spec 2269)', () => {
+    const overlaid = () => withThreads(parsed(), reader());
+    expect(overlaid().requests).toEqual({ to: 'main', workspaceName: 'one', open: [] });
+    let last = overlaid().version;
+    const moved = (): void => {
+      const version = overlaid().version;
+      expect(version).not.toBe(last);
+      last = version;
+    };
+    const id = request('Can you look at the flaky test?');
+    moved();
+    expect(overlaid().requests!.open).toEqual([expect.objectContaining({ id, waitingOn: 'architect' })]);
+    expect(recordAnswer(db, { workspacePath: WS, itemId: id, number: 1, from: 'main', text: 'Looking.' }, AT + 60_000)).toBe('recorded');
+    moved();
+    expect(overlaid().requests!.open[0].waitingOn).toBe('owner');
+    expect(recordRequestReply(db, { workspacePath: WS, itemId: id, to: 'main', text: 'And the other one?', requestId: 'reply' }, saveMessage('main'), AT + 120_000))
+      .toMatchObject({ recorded: true, number: 2 });
+    moved();
+    expect(overlaid().requests!.open[0].waitingOn).toBe('architect');
+    expect(recordRequestDone(db, WS, id).outcome).toBe('recorded');
+    moved();
+    expect(overlaid().requests!.open).toEqual([]);
+    request('Not this workspace', '/w/two');
+    expect(overlaid().version).toBe(last);
+  });
+
+  it("gives an item whose id begins request. no one to ask and no recorded thread, not even its namesake request's (Spec 2269)", () => {
+    const id = request('Can you look at the flaky test?');
+    const file = FILE.replace('## Ruled', `### ${id} · Kept for requests\n\n**Your word:** \`yes\` / \`no\`\n\n## Ruled`);
+    const overlaid = withThreads(toDecisionsDocument(parseDecisions(file), 'codev/decisions.md'), reader());
+    expect(overlaid.items.map((i) => [i.id, i.questionTo, i.qa.length])).toEqual([
+      ['main-1', 'main', 2], ['ops-2', 'ops', 0], ['ops-9', null, 0], ['ops-9', null, 0], [id, null, 0],
+    ]);
+    expect(overlaid.requests!.open.map((r) => [r.id, r.qa.length])).toEqual([[id, 1]]);
+  });
+
   describe("what it says of a question's message", () => {
     const state = () => {
       const entry = item('main-1').qa.at(-1)!;

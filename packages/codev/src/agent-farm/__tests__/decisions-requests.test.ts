@@ -1,6 +1,7 @@
 /**
  * Spec 2269 — the owner's requests to a workspace's `main` architect, at the routes: GET and POST
- * …/requests, POST …/requests/done, and a request's answer and thread through …/answer and …/thread.
+ * …/requests, POST …/requests/done, a request's answer and thread through …/answer and …/thread, and
+ * the open requests on the document GET …/api/decisions answers with.
  * Against a real temporary workspace and a real database; the inbox is the test's.
  */
 
@@ -11,13 +12,14 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import type http from 'node:http';
 import Database from 'better-sqlite3';
-import type { DecisionRequests } from '@cluesmith/codev-types';
+import type { DecisionRequests, DecisionsDocument } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { enqueue } from '../db/mailbox.js';
 import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 import {
   handleDecisionsAnswer,
   handleDecisionsAsk,
+  handleDecisionsGet,
   handleDecisionsThread,
   handleRequestsDone,
   handleRequestsGet,
@@ -413,5 +415,43 @@ describe("a request's answer and thread", () => {
     expect(r.status()).toBe(400);
     expect(r.json()).toMatchObject({ code: 'invalid-request', message: `${id} is a request, not an item: a reply on it is sent from its own card, so the question was not sent.` });
     expect(entryCount()).toBe(1);
+  });
+});
+
+describe('GET decisions: the document carries the open requests', () => {
+  async function document(): Promise<DecisionsDocument> {
+    const r = makeRes();
+    await handleDecisionsGet(r.res, workspace, ports());
+    expect(r.status()).toBe(200);
+    return r.json().document;
+  }
+
+  it('carries what the requests route answers, and its version moves with a request, an answer, a reply and a Done', async () => {
+    let last = (await document()).version;
+    const moved = async (): Promise<void> => {
+      const version = (await document()).version;
+      expect(version).not.toBe(last);
+      last = version;
+    };
+    expect((await document()).requests).toEqual({ to: 'main', workspaceName: 'alpha', open: [] });
+    const id = await sent();
+    await moved();
+    expect((await document()).requests).toEqual(requests());
+    expect((await answer({ id })).status).toBe(200);
+    await moved();
+    expect((await document()).requests!.open).toEqual([expect.objectContaining({ id, waitingOn: 'owner' })]);
+    expect((await send({ id, text: 'And the other one?' })).status).toBe(200);
+    await moved();
+    expect((await done(id)).status).toBe(200);
+    await moved();
+    expect((await document()).requests).toEqual({ to: 'main', workspaceName: 'alpha', open: [] });
+  });
+
+  it("gives an item the file names with a request's id no recipient and no thread; the request keeps its own", async () => {
+    const id = await sent();
+    fs.writeFileSync(decisionsFile, FILE.replace('## Ruled', `### ${id} · Kept for requests\n\n**Your word:** \`yes\` / \`no\`\n\n## Ruled`));
+    const read = await document();
+    expect(read.items.map((i) => [i.id, i.questionTo, i.qa])).toEqual([['main-1', 'main', []], [id, null, []]]);
+    expect(read.requests!.open).toEqual([expect.objectContaining({ id, qa: [expect.objectContaining({ kind: 'asked', number: 1 })] })]);
   });
 });
