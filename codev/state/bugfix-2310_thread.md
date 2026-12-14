@@ -60,3 +60,8 @@
   /workflows, /config) and the gate called each one `no-composer-marker`. No limit or account dialog came up. 2.1.347 is
   now on the list of checked versions. `/agents` opens no menu on this version.
 - Run folders removed; nothing left running.
+- Dashboard browser suite and the Windows suites on the merged tree: green.
+- The PR's Tower integration tests found one more hand-made draft with the cursor left outside its box
+  (`attention.e2e.test.ts`): still held, under the other label. Porch's suite does not run the end-to-end files, so it had
+  not shown. That screen and the same one in `send-integration.e2e.test.ts` now put the cursor where the text ends;
+  expectations unchanged.
