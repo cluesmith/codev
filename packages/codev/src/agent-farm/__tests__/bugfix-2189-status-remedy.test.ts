@@ -15,7 +15,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { HeldAgentReason } from '@cluesmith/codev-types';
-import { NO_INPUT_BOX_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
+import { NO_INPUT_BOX_WORDS, OLD_SESSION_PROCESS_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 
 const mockLoadState = vi.fn();
 const mockGetOverview = vi.fn();
@@ -181,6 +181,16 @@ describe('Issue #2189 — afx status takes the held-mail remedy from the hold\'s
     await status();
 
     expect(summary()).toEqual([`  bugfix-9: ${NO_INPUT_BOX_WORDS}. 'afx inbox' lists them.`]);
+    expect(printed().join('\n')).not.toContain('interrupt');
+  });
+
+  it('no input box found for a while, on a session process older than #2234: its own words (#1897)', async () => {
+    mockGetOverview.mockResolvedValue(
+      overviewWith({ agent: 'bugfix-9', reason: 'busy', escalated: true, noInputBox: true, predatesOutputFix: true }, 'no-composer-marker'),
+    );
+    await status();
+
+    expect(summary()).toEqual([`  bugfix-9: ${OLD_SESSION_PROCESS_WORDS}. 'afx inbox' lists them.`]);
     expect(printed().join('\n')).not.toContain('interrupt');
   });
 

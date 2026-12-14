@@ -15,7 +15,7 @@
 import { homedir } from 'node:os';
 import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
 import { PEER_MIN_RETENTION_DAYS } from '../peer/store.js';
-import { terminalDeliverySignals, type PtySession, type RepaintNudgeCause } from '../../terminal/pty-session.js';
+import { terminalDeliverySignals, type PtySession, type RepaintNudgeCause, type ReplayRereadOutcome } from '../../terminal/pty-session.js';
 import type { SessionScreen } from '../../terminal/session-screen.js';
 import { getWorkspaceTerminals, getTerminalManager } from './tower-terminals.js';
 import { broadcastMessage, resolveAgentInRegistry, isResolveError, liveGrantWorld, senderAgent } from './tower-messages.js';
@@ -46,7 +46,9 @@ import {
   isUnverifiedScreen,
   noSessionHold,
   NO_INPUT_BOX_WORDS,
+  OLD_SESSION_PROCESS_WORDS,
   recognisedScreenKeys,
+  REDRAW_REMEDY,
 } from '@cluesmith/codev-sdk/hold-verdict';
 import { othersAtScreen, type OthersAtScreen, type ScreenPeer } from './recognised-screen.js';
 import {
@@ -278,6 +280,35 @@ export function noInputBoxFor(scope: MailScope, toAgent: string, session?: Deliv
 }
 
 /**
+ * Issue #1897: is `toAgent`'s held mail on a screen the gate cannot verify, at a session whose
+ * process predates Issue #2234's fix ({@link PtySession.predatesOutputFix})? Such a process can
+ * drop the end of a redraw on its way to Tower without a word, so every surface that words the
+ * hold names that cause and its remedy (the sdk's `OLD_SESSION_PROCESS_WORDS`) in place of the
+ * no-input-box guess. `detail` is the hold's gate detail; false for any other hold, and with no
+ * live session.
+ */
+export function predatesOutputFixFor(
+  scope: MailScope,
+  toAgent: string,
+  detail: string | null | undefined,
+  session?: DeliverySession | null,
+): boolean {
+  return isUnverifiedScreen(detail) && sessionPredatesOutputFix(scope, toAgent, session);
+}
+
+/** Issue #1897: does `toAgent`'s live session run on a process older than Issue #2234's fix? False with none. */
+function sessionPredatesOutputFix(scope: MailScope, toAgent: string, session?: DeliverySession | null): boolean {
+  const live = session === undefined ? resolveLiveSessionForAgent(scope, toAgent) : session;
+  return (live as PtySession | null)?.predatesOutputFix === true;
+}
+
+/** Issue #1897: where the session's terminal log stood, so a replay can stop at this moment. */
+function diskLogWords(pty: PtySession): string {
+  const length = typeof pty.diskLogLength === 'undefined' ? null : pty.diskLogLength;
+  return length === null ? 'no terminal log length for it' : `its terminal log stood at byte ${length}`;
+}
+
+/**
  * The live binding for {@link DeliveryPorts.composerFingerprint} (Issue #1664) — the delivery
  * path's composer-stability signal.
  *
@@ -320,7 +351,16 @@ const repaintSkipLogged = new WeakSet<DeliverySession>();
  */
 export async function requestRepaintForSession(session: DeliverySession, log: LogFn, profile: GateProfile): Promise<boolean> {
   const pty = session as PtySession;
+  // Issue #1897: a session process older than #2234's fix cuts large draws short on their way here,
+  // its answer to a redraw request included, so asking would only cut the copy again. Its replay
+  // holds every byte: rebuild the copy from that instead, and never ask.
+  if (pty.canRereadReplay === true) {
+    return rereadForSession(pty, log, profile);
+  }
   if (typeof pty.nudgeRepaint !== 'function') return false;
+  // Issue #1897: taken before the ask, whose answer the log then holds too; the gate's no-composer
+  // read was just before this call.
+  const readAt = diskLogWords(pty);
   const outcome = await pty.nudgeRepaint();
   // Nothing was changed: nothing new on the screen to read.
   if (outcome === 'not-armed' || outcome === 'unavailable') {
@@ -333,7 +373,7 @@ export async function requestRepaintForSession(session: DeliverySession, log: Lo
       }
       log(
         'INFO',
-        `[inbox] terminal ${pty.id}: no composer on the screen copy the gate reads; did not ask the app ` +
+        `[inbox] terminal ${pty.id}: no composer on the screen copy the gate reads (${diskLogWords(pty)}); did not ask the app ` +
           `to redraw (${outcome}): ${pty.repaintNudgeSkipReason}. What the gate read (masked, shape only):\n` +
           shape.map((line) => `  ${line}`).join('\n'),
       );
@@ -344,11 +384,58 @@ export async function requestRepaintForSession(session: DeliverySession, log: Lo
   const cause = pty.repaintNudgeCause;
   log(
     outcome === 'restore-failed' ? 'WARN' : 'INFO',
-    `[inbox] terminal ${pty.id}: no composer on the screen copy the gate reads; asked the app to redraw` +
+    `[inbox] terminal ${pty.id}: no composer on the screen copy the gate reads (${readAt}); asked the app to redraw` +
       `${pty.repaintNudgesRun > 1 ? ' again, the last time' : ''} (one-row resize and back): ${outcome}` +
       `${cause ? `. Why: ${REPAINT_CAUSE_WORDS[cause]}` : ''}`,
   );
   return true;
+}
+
+/** Issue #1897: why a re-read changed nothing, for Tower's log (`drawing` is not logged: the next pass tries). */
+const REREAD_SKIP_WORDS: Record<Exclude<ReplayRereadOutcome, 'reread' | 'drawing'>, string> = {
+  unchanged: 'the app has drawn nothing since the last re-read, so its replay would rebuild the same screen',
+  'drew-during': 'the app drew while the replay was read, so the replay was not used; the next pass reads it again',
+  empty: 'the session process sent no replay',
+  failed: 'the second connection or its replay did not come',
+  unavailable: "the session cannot be re-read now (Tower's connection to its session process is down or changed, or a re-read is already in progress)",
+};
+
+/**
+ * Issue #1897: the re-read in place of a redraw request, for a session whose process predates
+ * #2234's fix ({@link PtySession.rereadFromSessionProcess}), and its line in Tower's log: what it
+ * cost when it ran, and once per hold why it did not (with the masked shape of what the gate read).
+ * Resolves true only when the copy was rebuilt, so the gate reads it again.
+ */
+async function rereadForSession(pty: PtySession, log: LogFn, profile: GateProfile): Promise<boolean> {
+  const readAt = diskLogWords(pty);
+  const outcome = await pty.rereadFromSessionProcess();
+  if (outcome === 'reread') {
+    repaintSkipLogged.delete(pty);
+    const cost = pty.lastReread;
+    log(
+      'INFO',
+      `[inbox] terminal ${pty.id}: no composer on the screen copy the gate reads (${readAt}); its session process predates ` +
+        "Issue #2234's fix and can cut a draw short on its way to Tower, so Tower rebuilt the copy from that process's " +
+        `replay instead of asking the app to redraw (${cost ? `${cost.bytes} bytes in ${cost.ms} ms, ` : ''}` +
+        'over a second read-only connection: no key, no resize)',
+    );
+    return true;
+  }
+  if (outcome === 'drawing' || repaintSkipLogged.has(pty)) return false;
+  repaintSkipLogged.add(pty);
+  let shape = ['no screen copy: the session has drawn nothing'];
+  if (pty.gateScreen) {
+    const { term, cols, rows } = await pty.gateScreen.read();
+    shape = describeScreenShape(term, cols, rows, profile);
+  }
+  const error = outcome === 'failed' && pty.lastReread?.error ? ` (${pty.lastReread.error})` : '';
+  log(
+    outcome === 'failed' || outcome === 'empty' ? 'WARN' : 'INFO',
+    `[inbox] terminal ${pty.id}: no composer on the screen copy the gate reads (${readAt}); did not rebuild it from its ` +
+      `session process's replay (${outcome}): ${REREAD_SKIP_WORDS[outcome]}${error}. What the gate read (masked, shape only):\n` +
+      shape.map((line) => `  ${line}`).join('\n'),
+  );
+  return false;
 }
 
 /** Why the app was asked to redraw, for the line that says it was (Issue #2234). */
@@ -536,6 +623,10 @@ export function formatOwnerNoticeBody(
     othersAtScreen?: OthersAtScreen;
     /** Issue #2214: no input box on its screen for a while ({@link noInputBoxFor}). */
     noInputBox?: boolean;
+    /** Issue #1897: its session process predates Issue #2234's fix ({@link predatesOutputFixFor}). */
+    predatesOutputFix?: boolean;
+    /** Issue #1897: the held agent is an architect (the notice then goes to the workspace's front door). */
+    recipientKind?: 'architect' | 'builder';
   },
 ): string {
   const mins = Math.max(1, Math.round(info.ageMs / 60_000));
@@ -543,7 +634,7 @@ export function formatOwnerNoticeBody(
   if (info.reason === 'no-live-pty') return noSessionNoticeBody(info, mins, plural);
   const confirmed = info.streak > 1 ? `, re-confirmed across ${info.streak} consecutive gate checks` : '';
   const head =
-    `Message delivery is STUCK for builder '${info.toAgent}' @ ${path.basename(info.workspacePath)}. ` +
+    `Message delivery is STUCK for ${info.recipientKind ?? 'builder'} '${info.toAgent}' @ ${path.basename(info.workspacePath)}. ` +
     `${info.heldCount} ${plural} held ~${mins}m (${formatVerdict(info.reason, info.detail)}${confirmed}).`;
 
   const dialog = dialogOfDetail(info.detail);
@@ -621,8 +712,20 @@ export function formatOwnerNoticeBody(
   if (info.noInputBox === true) {
     // Issue #2214: what Tower knows of that screen, and what a person does about each thing it may
     // be. It names no command that writes to that terminal, and no interrupt, which would end the
-    // builder's turn and leave an open panel open.
-    return `${head} ${NO_INPUT_BOX_WORDS}. 'afx inbox' inspects the queue.`;
+    // builder's turn and leave an open panel open. Issue #1897: for a session process older than
+    // #2234's fix, whose copy Tower rebuilds from its replay, the words that say so and its remedy.
+    const words = info.predatesOutputFix === true ? OLD_SESSION_PROCESS_WORDS : NO_INPUT_BOX_WORDS;
+    return `${head} ${words}. 'afx inbox' inspects the queue.`;
+  }
+  if (info.recipientKind === 'architect' && isUnverifiedScreen(info.detail)) {
+    // Issue #1897: an architect's hold on a screen Tower cannot verify. Opening its terminal makes the
+    // app redraw; an interrupt would end the architect's turn, so none is named. An old session
+    // process's redraw would be cut, so its own words.
+    if (info.predatesOutputFix === true) return `${head} ${OLD_SESSION_PROCESS_WORDS}. 'afx inbox' inspects the queue.`;
+    return (
+      `${head} Tower finds no input box on its copy of that architect's screen, so the held messages ` +
+      `do not deliver on their own. Remedy: ${REDRAW_REMEDY}. 'afx inbox' inspects the queue.`
+    );
   }
   if (info.reason === 'no-profile') {
     // Issue #2083: no profile matches the app, so the gate never reads its screen at all. Nothing
@@ -665,8 +768,10 @@ export function withHeldFacts(heldReasons: Record<string, HeldAgentReason>, work
       if (held.reason === 'no-live-pty') return [key, { ...held, session: noSessionFacts(workspacePath, held.agent) }];
       if (held.reason === 'no-profile') return [key, { ...held, agentKind: agentKindOf(workspacePath, held.agent) }];
       // Issue #2214: no input box on its screen for a while, read live as the owner notice reads it.
-      if (held.reason === 'busy' && noInputBoxFor(workspacePath, held.agent)) return [key, { ...held, noInputBox: true }];
-      return [key, held];
+      if (held.reason !== 'busy' || !noInputBoxFor(workspacePath, held.agent)) return [key, held];
+      // Issue #1897: and its session process is older than #2234's fix, so the cause that fits is named.
+      const old = sessionPredatesOutputFix(workspacePath, held.agent) ? { predatesOutputFix: true as const } : {};
+      return [key, { ...held, noInputBox: true, ...old }];
     }),
   );
 }
@@ -786,8 +891,9 @@ function othersAtStarvingScreen(workspacePath: string, toAgent: string, detail: 
 
 /**
  * Raise a starvation notice to a starving agent's OWNER architect (Spec 1313 round 3, change
- * 3). Skips agents that are themselves architects — the alarm would land in the same starved
- * mailbox, and `afx status` covers that case. The recipient is the starving builder's spawning
+ * 3). An agent that is itself an architect is noticed only when Tower cannot verify its screen
+ * (Issue #1897), to the workspace's front door, and never when it is the front door: the alarm
+ * would land in the same starved mailbox. The recipient is the starving builder's spawning
  * architect (affinity), else the workspace's `main`, else the first-registered architect — via
  * the shared registry resolver. The last step is this notice's own: the builder's own
  * `afx send architect` is refused there (Spec 755), where a notice still needs a reader. Then enqueues
@@ -795,16 +901,20 @@ function othersAtStarvingScreen(workspacePath: string, toAgent: string, detail: 
  * path. No-op when no architect can be resolved (nowhere to send).
  *
  * RETURNS `true` iff this episode has its notice: enqueued now, or already, by an earlier Tower
- * lifetime (Issue #2182); `false` on every no-op path (recipient is
- * itself an architect / no architect resolvable / would notify the agent about itself). The
+ * lifetime (Issue #2182); `false` on every no-op path (an architect whose hold is not one to notice /
+ * no architect resolvable / would notify the agent about itself, as for a stuck front door). The
  * drainer arms its once-per-episode guard only on `true`, so a no-op retries next tick rather
  * than silently suppressing the alarm for the episode.
  */
 function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   // The Machine Manager has no owner: its senders are told instead (Spec 2041).
   if (info.workspacePath === null) return escalateHeldToSenders({ ...info, workspacePath: null }, log);
-  // An architect-addressed row gets no notice (it would starve in the same mailbox).
-  if (getArchitectByName(info.workspacePath, info.toAgent)) return false;
+  // An architect's held mail is noticed only when Tower cannot verify its screen (Issue #1897): a
+  // draft, an input settle or a redraw in progress clears by itself, and a person typing is never
+  // reported. The notice goes to the workspace's front door, never to the architect itself, whose
+  // mailbox is the one that is stuck; when the stuck one IS the front door, there is no one to tell.
+  const architect = getArchitectByName(info.workspacePath, info.toAgent) !== null;
+  if (architect && !isUnverifiedScreen(info.detail)) return false;
   // Issue #2182: once per episode, across Tower restarts. The drainer's guard is in memory and
   // starts empty on boot; the rows say whether this episode was already told (a notice since
   // which the agent's mail has stayed held), so a restart (an install, say) does not tell it again.
@@ -818,8 +928,10 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
   // is refused; this notice is Tower's, not the builder's, so it goes to the workspace's front
   // door, which is then the first registered. Someone must hear that mail is starving.
   const workspace: string = info.workspacePath;
-  let owner = resolveAgentInRegistry({ kind: 'architect' }, { id: info.toAgent, workspace });
-  if (isResolveError(owner)) owner = resolveAgentInRegistry({ kind: 'architect' }, { workspace });
+  let owner = architect
+    ? resolveAgentInRegistry({ kind: 'architect' }, { workspace })
+    : resolveAgentInRegistry({ kind: 'architect' }, { id: info.toAgent, workspace });
+  if (isResolveError(owner) && !architect) owner = resolveAgentInRegistry({ kind: 'architect' }, { workspace });
   if (isResolveError(owner)) {
     log('INFO', `[inbox] starvation notice for ${info.toAgent} skipped: no architect to notify (${owner.message})`);
     return false;
@@ -833,6 +945,8 @@ function escalateHeldToOwner(info: HeldOwnerNoticeInfo, log: LogFn): boolean {
     othersAtScreen: othersAtStarvingScreen(workspace, info.toAgent, info.detail),
     // Only beside the verdict the notice prints for it, so it never contradicts its own head.
     noInputBox: isUnverifiedScreen(info.detail) && noInputBoxFor(workspace, info.toAgent),
+    predatesOutputFix: predatesOutputFixFor(workspace, info.toAgent, info.detail),
+    recipientKind: architect ? 'architect' : 'builder',
   });
   supersedeMailbox(getGlobalDb(), info.workspacePath, noticeSupersedeKey(info.toAgent), {
     workspacePath: info.workspacePath,
@@ -1099,7 +1213,11 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
   if (session === null) return; // it ended since the pass that crossed: there is no screen to speak of
   const hasRecentOutput = Date.now() - session.lastDataAt <= LIVENESS_RECENT_OUTPUT_MS;
   if (!hasRecentOutput && info.noInputBox !== true) return; // dormant unknown session → no loud alarm (still in `afx inbox`)
-  const warning = formatLivenessWarning(info, (session as PtySession).repaintNudgesRun ?? 0);
+  const warning = formatLivenessWarning(
+    info,
+    (session as PtySession).repaintNudgesRun ?? 0,
+    predatesOutputFixFor(info.workspacePath, info.toAgent, info.detail, session),
+  );
   log('WARN', warning.log);
   mailboxBroadcaster?.({ type: 'notification', title: warning.title, body: warning.body, ...workspaceOf(info.workspacePath) });
 }
@@ -1117,7 +1235,11 @@ function surfaceLiveness(info: LivenessInfo, log: LogFn): void {
  * does not claim recent output. When some of the run's checks were `no-profile`, which looks at no
  * screen, "for a while" is not true yet, so it says only that the screen could not be verified.
  */
-export function formatLivenessWarning(info: LivenessInfo, redrawsAsked = 0): { log: string; title: string; body: string } {
+export function formatLivenessWarning(
+  info: LivenessInfo,
+  redrawsAsked = 0,
+  predatesOutputFix = false,
+): { log: string; title: string; body: string } {
   const where = `${info.toAgent} @ ${scopeLabel(info.workspacePath)}`;
   const held = `[inbox] LIVENESS: ${where} held ${formatVerdict(info.reason, info.detail)} for ${info.streak} consecutive checks`;
   if (info.reason === 'no-profile') {
@@ -1141,7 +1263,13 @@ export function formatLivenessWarning(info: LivenessInfo, redrawsAsked = 0): { l
       body: `${where}: ${unverified}.`,
     };
   }
-  const words = redrawsAsked > 0 ? redrawnNoInputBoxWords(redrawsAsked) : NO_INPUT_BOX_WORDS;
+  // Issue #1897: a session process older than #2234's fix is never asked to redraw (its answer would
+  // be cut); its copy is rebuilt from its replay, and the remedy differs.
+  const words = predatesOutputFix
+    ? OLD_SESSION_PROCESS_WORDS
+    : redrawsAsked > 0
+      ? redrawnNoInputBoxWords(redrawsAsked)
+      : NO_INPUT_BOX_WORDS;
   return {
     log: `${held}: ${words}`,
     title: 'Messages held: no input box found',

@@ -155,6 +155,13 @@ export interface MachineAgent {
    * architects, shells, and a builder with none recorded.
    */
   spawnedByArchitect: string | null;
+  /**
+   * Issue #1897: true when its live session runs on a session process (shellper) started before
+   * Issue #2234's fix, which can cut a large draw short on its way to Tower; only a new terminal
+   * replaces it (relaunching the app inside the same terminal keeps the process). An older Tower
+   * omits it, which a reader takes as false.
+   */
+  predatesOutputFix: boolean;
 }
 
 /** Spec 2093 (R8): `gemini` is the Antigravity CLI (`agy`), the gemini consult lane's harness. */
