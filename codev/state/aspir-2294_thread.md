@@ -214,3 +214,18 @@ item on a phone while it shows.
   box. The architect left the choice here; the spec, the plan and `arch.md` say the new order. At a porch gate nothing
   changed.
 - **#2290 is merged, and #2295 is approved.** Both are in this branch.
+
+## Review phase: the review, the lessons, the pull request
+
+- **Main had not moved** since the last merge (#2318), so nothing was merged in this phase.
+- **The two test corrections, against main.** The cloud-identity test's change (for #2313) is main's now: #2318 carried it,
+  so it has left this diff. The clean-stop test's change is not on main; it is byte for byte the file in #2299's open
+  pull request, #2324, so whichever merges first, the other carries nothing for it. `CODEV_TEST_LOADED_MACHINE` is main's
+  too, through #2297.
+- **#2310's pull request, #2317, is still open,** so the third limit (a command echoed above its panel) stands in the spec, the
+  documents and the pull request as written.
+- **Two lessons** went to `lessons-learned.md`, under Architecture and UI/UX. Nothing to the hot file.
+- **The browser tests again, on the head the pull request opens with:** this spec's six (phone width, then desktop) and
+  the conversation suite beside them, on scratch Towers: 71 passed, 15 skipped by that suite's own rules, none failed.
+  The dashboard browser workflow was dispatched on the branch and is named in the pull request.
+- **The skill hashes** were generated again after the last merge of main: no change.
