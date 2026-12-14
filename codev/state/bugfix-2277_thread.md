@@ -118,3 +118,6 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
   files still write their own scripts; none has been reported, so they are left alone.
 - **Windows run** 49303588010: eight failures in two files this branch does not touch, the same eight as
   on `main` without it (#2298). Export selection took 0.7 s there, against 29 s and 66 s before.
+- **Nothing goes to GitHub for now** (architect, 14 December 14:44 UTC): no push, PR edit, comment or
+  workflow dispatch until the architect names a new remote. `porch done` and `porch approve` push by
+  themselves, so neither is run before then. Local commits go on as before.
