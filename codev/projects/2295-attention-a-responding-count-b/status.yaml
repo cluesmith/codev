@@ -1,7 +1,7 @@
 id: '2295'
 title: attention-a-responding-count-b
 protocol: air
-phase: pr
+phase: verified
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -15,7 +15,7 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T13:56:32.440Z'
-updated_at: '2026-12-14T19:38:40.443Z'
+updated_at: '2026-12-14T19:38:46.507Z'
 pr_history:
   - phase: pr
     pr_number: 2306
