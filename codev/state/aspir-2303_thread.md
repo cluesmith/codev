@@ -126,3 +126,13 @@ test failed, the tunnel's clean stop test, whose clock started too late on a bus
 work on #2294, is cherry-picked here on the architect's word (`05abc1c0b`), the third commit on this branch that is not
 this feature's. The dashboard's browser suite and the Windows workflow pass on GitHub on the merged code. Migration v33
 is still the next free number.
+
+PR #2327 is open. Its first reviews: Claude approved, with notes; Codex asked for changes. Codex's first point is the
+timing run missed once in 30; that is left for the owner, as the spec is approved. Its second, a clean whole-suite
+run on the final code, was done on `60321b01e`: 17,573 tests and the six end-to-end files, no failure. Claude's first
+note was a real fault: with a workspace registered under a symlink's path, `afx attention show <closed-id>` stopped
+with "Tower has no record of a workspace" where it used to print the questions. Fixed, with a test, and the suite
+runs again on the new head. The answers are in the rebuttal next to the reviews.
+
+The owner's demo of the Attention tab at 23:00 UTC asked for builds at their gate by 22:20; this was not, with its
+GitHub checks still queued. It adds nothing to the tab, so the demo misses nothing of it.

@@ -206,7 +206,12 @@ describe('afx attention show, for a closed item', () => {
     await attentionShow({ id: 'web-2' });
     client.getAttentionHistory.mockResolvedValue({ kind: 'unreadable', status: 404 });
     await attentionShow({ id: 'web-2' });
-    expect(printed).toEqual(['web-2 (closed)', '', 'No questions.', 'web-2 (closed)', '', 'No questions.']);
+    // The log knows no workspace by this spelling of the root (one registered under a symlink's).
+    client.getAttentionHistory.mockResolvedValue({
+      kind: 'verdict', status: 404, verdict: { ok: false, code: 'workspace-unknown', message: 'Tower has no record of a workspace at /w/shop.' },
+    });
+    await attentionShow({ id: 'web-2' });
+    expect(printed).toEqual(['web-2 (closed)', '', 'No questions.', 'web-2 (closed)', '', 'No questions.', 'web-2 (closed)', '', 'No questions.']);
     neverAsked();
     await expect(attentionShow({ id: 'web-2' })).rejects.toThrow('There is no open item web-2.');
   });

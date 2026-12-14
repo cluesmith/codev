@@ -104,13 +104,16 @@ export function renderHistory(entries: readonly AttentionHistoryEntry[], more: b
 
 /**
  * The closed entries of item `id` in the workspace at this path, newest first. None from a Tower that
- * keeps no log, where the caller has the item's questions as before. A removed workspace that was at the
- * same path is not this one.
+ * keeps no log, where the caller has the item's questions as before. None either when the log knows no
+ * workspace by this spelling of the path (one registered under a symlink's), for the same reason. A
+ * removed workspace that was at the same path is not this one.
  */
 export async function closedEntries(client: ReturnType<typeof getTowerClient>, workspacePath: string, id: string): Promise<AttentionHistoryEntry[]> {
   const result = await client.getAttentionHistory({ workspace: workspacePath, id });
   if (result.kind === 'unreadable' && result.status === 404) return [];
-  const { entries } = accepted(answered(result, OLDER_TOWER_LACKS));
+  const verdict = answered(result, OLDER_TOWER_LACKS);
+  if (!verdict.ok && verdict.code === 'workspace-unknown') return [];
+  const { entries } = accepted(verdict);
   return entries.filter((entry) => entry.type === 'item' && entry.workspace.removedAt === null);
 }
 

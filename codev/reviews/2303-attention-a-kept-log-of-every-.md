@@ -169,6 +169,25 @@ The answers in full are in `codev/projects/2303-attention-a-kept-log-of-every-/2
 - **Concern**: the route's parameters and the message for an older Tower were not deliverables → **Addressed**.
 - **Concern**: Phase 4 does not need Phase 3 → **Addressed**: the dependency says what it is for.
 
+### PR Phase (Round 1)
+
+The answers in full are in `codev/projects/2303-attention-a-kept-log-of-every-/2303-review-iter1-rebuttals.md`.
+
+#### Codex (REQUEST_CHANGES)
+- **Concern**: the 5,000-entry criterion was missed once → **Rebutted**: not changed. The spec is approved, and whether
+  the criterion stands is the owner's word. What was measured is above, unchecked, and the time is `afx`'s start.
+- **Concern**: no clean full-suite run on the final commit → **Addressed**: on `60321b01e` the build, 17,573 unit tests
+  and the six end-to-end files passed with no failure; after the fix below, again on the new head.
+
+#### Claude (APPROVE)
+- **Concern**: `show <closed-id>` fails when the log knows no workspace by the root's spelling (a symlink's) →
+  **Addressed**: read as "nothing logged", so `show` prints what it did before; tested.
+- **Concern**: a `removed:` key with no row fails the whole read → **Rebutted**: both rows are written in one
+  transaction, so it means a damaged database, and failing loudly beats printing a key as a workspace.
+- **Concern**: import refuses a path with log rows also without a log part → **Rebutted**: on purpose; a copy must
+  not take another workspace's history.
+- **Concern**: `limit` bounds the answer, not the work → **N/A**: accepted by the spec at this volume.
+
 ## Lessons Learned
 
 ### What Went Well
