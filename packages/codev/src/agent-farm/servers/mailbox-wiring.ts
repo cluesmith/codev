@@ -12,8 +12,7 @@
  * exactly one delivery path (and one per-agent write serializer).
  */
 
-import { homedir } from 'node:os';
-import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
+import { loadMachineLayers, resolvePeerSettings } from '../../lib/config.js';
 import { PEER_MIN_RETENTION_DAYS } from '../peer/store.js';
 import { terminalDeliverySignals, type PtySession, type RepaintNudgeCause, type ReplayRereadOutcome } from '../../terminal/pty-session.js';
 import type { SessionScreen } from '../../terminal/session-screen.js';
@@ -1142,14 +1141,14 @@ let drainer: MailboxDrainer | undefined;
 /**
  * The terminal-row retention window (days) for the prune. This is a Tower-GLOBAL
  * policy — the drainer prunes rows across every workspace in the user-global
- * `global.db` — so it is read from the user-global `~/.codev/config.json` layer via
- * `loadConfig` (rooted at home), not any single workspace's config. Spec default 30
+ * `global.db` — so it is read from the machine's config (`~/.codev/config.json`), not
+ * any single workspace's. Spec default 30
  * (already `DEFAULT_CONFIG.mailbox.retentionDays`). A malformed config never stops
  * the drainer from booting — it falls back to the default.
  */
 function configuredRetentionDays(): number {
   try {
-    return loadConfig(homedir()).mailbox?.retentionDays ?? 30;
+    return loadMachineLayers().mailbox?.retentionDays ?? 30;
   } catch {
     return 30;
   }
@@ -1163,7 +1162,7 @@ function configuredRetentionDays(): number {
  */
 function configuredEscalationMs(): number {
   try {
-    return (loadConfig(homedir()).mailbox?.escalationSeconds ?? 60) * 1000;
+    return (loadMachineLayers().mailbox?.escalationSeconds ?? 60) * 1000;
   } catch {
     return 60_000;
   }
@@ -1177,7 +1176,7 @@ function configuredEscalationMs(): number {
  */
 function configuredPeerRecordRetentionDays(): number {
   try {
-    return resolvePeerSettings(loadConfig(homedir())).recordRetentionDays;
+    return resolvePeerSettings(loadMachineLayers()).recordRetentionDays;
   } catch {
     return PEER_MIN_RETENTION_DAYS;
   }

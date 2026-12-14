@@ -9,25 +9,15 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
-import { homedir } from 'node:os';
 import { execSync } from 'node:child_process';
 import chalk from 'chalk';
 import { loadConfig } from '../lib/config.js';
 import { executeForgeCommand } from '../lib/forge.js';
+import { getCacheDir } from '../lib/skeleton.js';
 
 export interface SyncOptions {
   force?: boolean;
   status?: boolean;
-}
-
-/**
- * Get the cache directory for a given source and ref.
- */
-export function getCacheDir(source: string, ref?: string): string {
-  const sourceHash = createHash('sha256').update(source).digest('hex').slice(0, 12);
-  const refPart = ref || 'default';
-  return path.join(homedir(), '.codev', 'cache', 'framework', sourceHash, refPart);
 }
 
 /**
@@ -213,28 +203,4 @@ export async function sync(options: SyncOptions = {}): Promise<void> {
   }
 
   console.log(chalk.green('Framework cached successfully.'));
-}
-
-/**
- * Get the framework cache directory if it exists.
- * Returns null if no remote source is configured or cache doesn't exist.
- */
-export function getFrameworkCacheDir(workspaceRoot: string): string | null {
-  try {
-    const config = loadConfig(workspaceRoot);
-    const framework = config.framework;
-
-    if (!framework?.source || framework.source === 'local') {
-      return null;
-    }
-
-    const cacheDir = getCacheDir(framework.source, framework.ref);
-    if (fs.existsSync(cacheDir)) {
-      return cacheDir;
-    }
-
-    return null;
-  } catch {
-    return null;
-  }
 }

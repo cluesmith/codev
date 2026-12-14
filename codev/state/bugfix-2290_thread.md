@@ -70,3 +70,5 @@ a letter into a panel on a real Claude Code.
 - Before the gate: `main` merged in and the skill hashes regenerated (no further change). On the reviewed head the
   Dashboard browser suite passed, and Windows failed only the 8 tests that fail on `main`. Every check of the
   pull request is green on the merged head. Gate `pr` requested.
+- The owner approved the `pr` gate on 2026-12-14 for head `d0f6cb644`, relayed by the architect. The merge follows
+  porch's merge task. `afx send --interrupt` is the follow-up, #2300.

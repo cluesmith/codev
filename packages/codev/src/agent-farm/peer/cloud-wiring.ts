@@ -10,11 +10,10 @@
  * Nothing here imports the tunnel module, which route tests replace with a stub.
  */
 
-import os from 'node:os';
 import type { PeerSwitchReport, PeerSwitchState } from '@cluesmith/codev-types';
 import { getGlobalDb } from '../db/index.js';
 import { readCloudConfig, updateCloudConfig } from '../lib/cloud-config.js';
-import { loadConfig, resolvePeerSettings } from '../../lib/config.js';
+import { loadMachineLayers, resolvePeerSettings } from '../../lib/config.js';
 import type { TunnelPeerSession, TunnelRelayStatus } from '../lib/tunnel-client.js';
 import type { PeerCloudRouteDeps } from '../servers/peer-routes.js';
 import { CloudClient } from './cloud-client.js';
@@ -177,8 +176,8 @@ function peerSending(): { outbox: Outbox; sender: Sender } {
     list,
     outbox,
     client,
-    // Tower-global, from the user-global layer, as the mailbox settings are read.
-    limits: () => resolvePeerSettings(loadConfig(os.homedir())).limits,
+    // Tower-global, from the machine's config, as the mailbox settings are read.
+    limits: () => resolvePeerSettings(loadMachineLayers()).limits,
     log: (level, message) => log(level, message),
   });
   sending = { outbox, sender };
