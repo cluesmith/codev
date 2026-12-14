@@ -129,6 +129,14 @@ Claude Code 2.1.346, Haiku by the command line, a scratch Tower with its own run
 2. **`/agents` as a menu.** On 2.1.346 it is not one. It stays on `CLAUDE_MENU_COMMANDS` (the architect,
    2026-12-12): older versions still open a menu for it, and refusing a bare `/agents` writes nothing.
 
+**Corrected on 2026-12-14 (Issue #2290).** Two statements here are wrong. The Esc did draw: 2.1.346's
+`/config` opens in its search field (footer "esc to go back"), the first Esc moves to the list (footer "esc
+to close"), and a second one closes it; the terminal log of a later run holds that change about 0.1 s after
+the Esc. And the next paragraph's "With a menu open in the terminal, Tower reads no input box" was not true
+of a panel whose command is echoed above it: the view read the echo row as a box holding `/config`, so Clear
+it would have written Ctrl+U into the panel, and Press Enter an Enter when that command was the last line
+sent from the view. #2290 fixes the reading.
+
 Every other item of the check has run on real Claude Code and passed (runs 4 and 5), and the other four
 menus opened and closed as the check expects.
 
@@ -431,7 +439,7 @@ too, a CRLF bug from main, fixed above.
 ## Follow-up Items
 
 - Esc closing `/config` on real Claude Code: not verified (runs 4 and 5); why its panel stays open after one
-  Esc is not known.
+  Esc is not known. (Known since #2290: the first Esc only leaves the panel's search field.)
 - 2.1.346 in the versions file: only after a full real pass, with the report's numbers here. Until then the
   stand-in pass (`--stand-in`, `claude-stand-in-scripted.ts`) runs the whole check to its end.
 - Issue #2230: answering permissions, questions and plans on their cards (SC2.10–SC2.13).
