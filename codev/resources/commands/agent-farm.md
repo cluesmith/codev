@@ -1073,16 +1073,19 @@ Prints Tower's machine status (`GET /api/machine`, which `--json` prints as is):
   spawner: `spawnedByArchitect`, null when none is), and its repository (`origin`, with any
   credential removed), read without a network call;
 - a stopped workspace is listed (path, name, stopped) so it can be started, and nothing of it is
-  read (#2156): in JSON its `repository`, `repositoryReason`, `decisionsFile`, `openDecisions` and
-  `decisionsReason` are all null, and the text prints no repository or decisions line for it;
+  read (#2156): in JSON its `repository`, `repositoryReason`, `decisionsFile`, `openDecisions`,
+  `openRequests` and `decisionsReason` are all null, and the text prints no repository or decisions line for it;
 - each running workspace's Attention items (Spec 2045; Spec 2209): how many items under `## Open`
   in its decisions file (`dashboard.decisionsFile`, default `codev/state/pending-decisions.md`)
   wait on the owner, that is, have nothing written under their word line, whatever their kind,
   as the dashboard's Attention tab parses it, printed as `attention: N waiting`. It is the same
   count as the Attention tab's, the Tower page's and the VS Code Cockpit's. In JSON:
   `decisionsFile` (whether the file is there), `openDecisions` (the count) and `decisionsReason`
-  (why either is null). A workspace with no decisions file prints no attention line; one whose
-  file cannot be read prints the reason;
+  (why either is null). Requests `main` is still answering are not waiting on the owner: they are
+  counted beside it, `attention: N waiting, M responding`, only when there are any (#2295), and
+  JSON gives a workspace's open requests as `openRequests: { waiting, responding }`, with a
+  decisions file or without one. A workspace with no decisions file prints an attention line only
+  while it has an open request; one whose file cannot be read prints the reason;
 - the installed Codev version;
 - each harness (claude, codex, opencode, gemini): installed, and signed in, from `codev doctor`'s
   checks; in JSON, `plan` is Claude's plan. Gemini (`agy`) is signed in by the last `agy usage`
@@ -1953,7 +1956,7 @@ Print an item's questions and answers, whether or not it is still open (Spec 220
 afx attention show <id>
 ```
 
-Prints the item's id and whether it is open, then each question in order, with who it went to, when, and whether it is waiting, not yet delivered (with the inbox's reason) or dismissed, and each answer under its question, `(superseded)` after the time of one a later answer replaces. Questions the hub pasted into the item's text come first. A request's id prints the request's thread, with `(open)` or, once the owner has ended it, `(done)` after the id. Run it from the workspace.
+Prints the item's id and whether it is open, then each question in order, with who it went to, when, and whether it has no answer yet, is not yet delivered (with the inbox's reason) or was dismissed, and each answer under its question, `(superseded)` after the time of one a later answer replaces. Questions the hub pasted into the item's text come first. A request's id prints the request's thread, with `(open)` or, once the owner has ended it, `(done)` after the id. Run it from the workspace.
 
 ---
 
@@ -1965,7 +1968,7 @@ List the owner's open requests to the workspace's `main` architect (Spec 2269).
 afx attention requests
 ```
 
-Prints each open request: its id, whether it waits on `main` (with the number of the question owed) or on the owner, when it started, and the first line of the owner's latest words. Those waiting on `main` come first, then those waiting on the owner, each oldest first. With none, it prints `No open requests.` Read-only, from any terminal in the workspace. [`afx attention answer`](#afx-attention-answer) answers one, and [`afx attention show`](#afx-attention-show) prints its thread. A request the owner ended is not listed.
+Prints each open request: its id, whether `main` is responding (with the number of the question owed; or that the question has not reached `main`, and why) or it is answered and waits on the owner, when it started, and the first line of the owner's latest words. Those `main` is responding to come first, then those waiting on the owner, each oldest first. With none, it prints `No open requests.` Read-only, from any terminal in the workspace. [`afx attention answer`](#afx-attention-answer) answers one, and [`afx attention show`](#afx-attention-show) prints its thread. A request the owner ended is not listed.
 
 ---
 
@@ -2647,7 +2650,7 @@ When a workspace has a pending-decisions file, the dashboard shows an **Attentio
 
 **Questions.** Above its word, every open item has a box to ask the architect that owns it, named by the item's id ("Ask web" on `web-4`), or the hub when no architect of that name is registered. The question goes through the inbox and its gate, under a `[USER via Attention tab]` header, as `QUESTION <id> #<n>: <title>` with the owner's words quoted after `> ` and the command that answers it, [`afx attention answer`](#afx-attention-answer). Asking never touches the file or the ruling being written below it, and can be done any number of times. Each question shows on the item with its state (waiting for the answer, not yet delivered and why, or dismissed) and, once answered, its answers. The file is not the only state: Tower keeps the questions and answers in its database, under the workspace and the item's id, and they survive a restart and a rewrite of the item. [`afx attention show`](#afx-attention-show) prints them, also once the item has closed.
 
-**Requests.** At the top of the view, the owner can send the workspace's `main` architect a request ("Ask <workspace>'s main architect"); on the machine's landing page, for a running workspace they choose. A request is not an item and never enters the file: Tower keeps it as a thread of its own under an id it makes, `request.` and eight hex characters (`afx attention lint` reports an item whose id takes that prefix). It reaches `main` through the inbox and its gate as `REQUEST <request-id> #1 from the owner`, with the owner's words quoted after `> ` and the command that answers it. `main` answers with [`afx attention answer`](#afx-attention-answer), and asks the owner anything back inside its answer; the owner replies in the request's card, and each reply is the next number. The requests show in a Requests group above the items, and one whose last entry is an answer counts as waiting on the owner. The owner ends a request with Done; if `main` still owed an answer, it is sent `DONE <request-id>: the owner ended this request; no answer is needed.` [`afx attention requests`](#afx-attention-requests) lists the open ones.
+**Requests.** At the top of the view, the owner can send the workspace's `main` architect a request ("Ask <workspace>'s main architect"); on the machine's landing page, for a running workspace they choose. A request is not an item and never enters the file: Tower keeps it as a thread of its own under an id it makes, `request.` and eight hex characters (`afx attention lint` reports an item whose id takes that prefix). It reaches `main` through the inbox and its gate as `REQUEST <request-id> #1 from the owner`, with the owner's words quoted after `> ` and the command that answers it. `main` answers with [`afx attention answer`](#afx-attention-answer), and asks the owner anything back inside its answer; the owner replies in the request's card, and each reply is the next number. One whose last entry is an answer counts as waiting on the owner, and shows in a Requests group above the items. One `main` is still answering does not: it counts as responding, shown beside the waiting count wherever that count is ("2 waiting · 1 responding", each only when it is not zero), and it shows in a Responding group below the items, saying "main is responding" (#2295). When an answer arrives, any answer, it moves from responding to waiting by itself. The owner ends a request with Done; if `main` still owed an answer, it is sent `DONE <request-id>: the owner ended this request; no answer is needed.` [`afx attention requests`](#afx-attention-requests) lists the open ones.
 
 The file's format and the process around it are in [`decision-protocol.md`](../decision-protocol.md): one hub architect, `main`, is the only agent that edits the file, other architects send it their items, and the hub relays each word. The tab reads exactly the item format that document describes.
 
