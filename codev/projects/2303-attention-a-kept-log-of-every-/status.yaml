@@ -17,22 +17,22 @@ plan_phases:
     status: complete
   - id: move_carries
     title: Export and import carry the log
-    status: in_progress
+    status: complete
   - id: docs_proof
     title: The documents, and the whole path shown running
-    status: pending
-current_plan_phase: move_carries
+    status: in_progress
+current_plan_phase: docs_proof
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:37:09.577Z'
-updated_at: '2026-12-14T20:32:23.477Z'
+updated_at: '2026-12-14T20:33:19.785Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T15:12:02.273Z'
@@ -49,3 +49,5 @@ context_refreshes:
   - boundary: plan-phase:move_carries
     offered_at: '2026-12-14T20:03:04.579Z'
     acknowledged_at: '2026-12-14T20:05:03.392Z'
+  - boundary: plan-phase:docs_proof
+    offered_at: '2026-12-14T20:33:19.497Z'
