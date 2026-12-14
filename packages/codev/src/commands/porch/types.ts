@@ -348,6 +348,9 @@ export interface PorchTask {
 // Check Results
 // ============================================================================
 
+/** The stream of a check's output that a line was written to */
+export type CheckStream = 'stdout' | 'stderr';
+
 /**
  * Result of running a check
  */
@@ -360,6 +363,8 @@ export interface CheckResult {
   duration_ms?: number;
   /** A failed shell check's stdout and stderr, interleaved in the order porch read them (#1853) */
   transcript?: string;
+  /** The stream each line of `transcript` came from: one entry per line, in the same order (#2288) */
+  transcript_streams?: CheckStream[];
   /** Where porch saved a failed shell check's full output (#1853) */
   log_path?: string;
   /** Why that output could not be saved, when it could not */
