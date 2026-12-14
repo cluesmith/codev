@@ -20,3 +20,25 @@ partial cleanup of their own.
 everything else inside it through `TMPDIR`/`TEMP`/`TMP`. Not a hook per folder: a killed worker runs
 none. It sits under `/tmp` on POSIX because a Unix socket path inside it must stay under 104 bytes on
 macOS.
+
+## Fix
+
+**consult.** `commands/consult/run-lifetime.ts` owns the folder. It goes in the process's `exit` event,
+not at the end of a lane: the gemini lane retries with the same folder, and a timed-out agy is still
+stopping after its lane has settled. A signal ends a process without that event, so while a run is
+held, SIGINT, SIGTERM and SIGHUP stop the reviewer, wait for it to exit, and then exit. The claude lane
+had its own handler for two of those; it uses the shared one now. The other three lanes used to leave
+their reviewer running on its own. The role file (codex) and a long prompt (hermes) moved into the
+folder too. SIGKILL still leaves it: nothing runs then.
+
+Checked before adding SIGHUP: Node resets an inherited ignored SIGHUP at start, so `nohup consult` never
+survived a hang-up, and a handler takes nothing away.
+
+**Test runs.** `scripts/test-run-temp.mjs`, the first import of every vitest and Playwright config. A
+run killed outright cannot clean up; the next run removes a folder whose process is gone.
+
+**Proof.** The consult test fails 10 of 10 on the old `index.ts` and passes 10 of 10 now. The run test
+fails 7 of 9 with the removal switched off.
+
+**Seen, not fixed here.** `consult --type pr` fetches the PR's description and diff without passing the
+workspace to the forge layer, so a workspace on another forge gets the GitHub scripts. Told the architect.

@@ -55,7 +55,7 @@ if (ending === 'wait') {
     note('stopped.json', { diffStillThere: fs.existsSync(diff) });
     process.exit(0);
   }, 500));
-  setInterval(() => {}, 1000);
+  setTimeout(() => process.exit(1), 60_000); // if consult leaves it running, it still ends
 }
 note('started.json', { pid: process.pid, diff: fs.readFileSync(diff, 'utf-8') });
 if (ending === 'fail') { console.error('the stand-in reviewer fails'); process.exit(9); }

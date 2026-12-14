@@ -1769,8 +1769,8 @@ function runAgyOnce(
     });
     // Until agy has exited, not until the lane has settled: after a timeout it is still stopping.
     const doneReviewing = reviewing('GEMINI', (gone) => stopChild(proc, gone));
-    proc.once('exit', doneReviewing);
-    proc.once('error', doneReviewing);
+    proc.on('close', doneReviewing);
+    proc.on('error', doneReviewing);
 
     const outChunks: Buffer[] = [];
     let scanBuf = '';
@@ -2228,8 +2228,8 @@ async function dispatchConsultation(
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     const doneReviewing = reviewing(model.toUpperCase(), (gone) => stopChild(proc, gone));
-    proc.once('exit', doneReviewing);
-    proc.once('error', doneReviewing);
+    proc.on('close', doneReviewing);
+    proc.on('error', doneReviewing);
 
     const chunks: Buffer[] = [];
 
