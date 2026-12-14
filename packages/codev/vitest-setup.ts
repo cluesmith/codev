@@ -35,6 +35,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { realAgyOptIn, realClaudeOptIn, runTestResets } from './src/lib/test-env.js';
 import { npmCmdShim } from './src/__tests__/helpers/npm-cmd-shim.js';
+import { writeShScript } from './src/__tests__/helpers/warm-executables.js';
 import { BUILDER_WORKTREE_ENV, TOWER_PORT_ENV } from './src/lib/agent-env.js';
 import { SHELLPER_SESSION_ENV } from './src/terminal/shellper-endpoint.js';
 import { MACHINE_MANAGER_ENV } from './src/agent-farm/utils/machine-manager-identity.js';
@@ -154,7 +155,7 @@ const realDir = g[REAL_AGENT_FARM_KEY] as string;
 // the suites. CODEV_ALLOW_REAL_AGY is the single, named way through.
 if (!realAgyOptIn()) {
   const fakeAgy = join(sandbox, 'agy');
-  writeFileSync(fakeAgy, FAKE_AGY, { mode: 0o755 });
+  writeShScript(fakeAgy, FAKE_AGY);
   process.env.CODEV_AGY_BIN = fakeAgy;
 }
 
@@ -169,7 +170,7 @@ if (!realClaudeOptIn()) {
     process.env.CODEV_CLAUDE_BIN = fakeClaude;
   } else {
     const fakeClaude = join(sandbox, 'claude');
-    writeFileSync(fakeClaude, FAKE_CLAUDE, { mode: 0o755 });
+    writeShScript(fakeClaude, FAKE_CLAUDE);
     process.env.CODEV_CLAUDE_BIN = fakeClaude;
   }
 }

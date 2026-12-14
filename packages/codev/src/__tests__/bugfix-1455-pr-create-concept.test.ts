@@ -27,6 +27,7 @@ import {
   resolveAllConcepts,
   validateForgeConfig,
 } from '../lib/forge.js';
+import { writeShScript } from './helpers/warm-executables.js';
 
 const codevPkgRoot = path.resolve(import.meta.dirname, '..', '..');
 const repoRoot = path.resolve(codevPkgRoot, '..', '..');
@@ -141,9 +142,7 @@ describe('#1455 — pr-create scripts honour the contract', () => {
 
   /** Install a fake CLI on PATH that records its argv. */
   function stub(name: string, body: string): void {
-    const file = path.join(tmp, name);
-    fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-    fs.chmodSync(file, 0o755);
+    writeShScript(path.join(tmp, name), `#!/bin/sh\n${body}\n`);
   }
 
   function run(provider: string, env: Record<string, string>): string {

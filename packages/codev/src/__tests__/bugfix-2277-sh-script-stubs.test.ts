@@ -49,6 +49,12 @@ describe('bugfix #2277: writeShScript', () => {
     expect(fs.readFileSync(COMMITTED, 'utf-8')).toBe(before);
   });
 
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a write to the stub itself fails: it would change the script every other test runs', () => {
+    const tool = path.join(dir, 'tool');
+    writeShScript(tool, '#!/bin/sh\necho one\n');
+    expect(() => fs.writeFileSync(tool, '#!/bin/sh\necho two\n')).toThrow(/EACCES/);
+  });
+
   it('refuses a script that sh would not be what runs', () => {
     expect(() => writeShScript(path.join(dir, 'tool'), '#!/usr/bin/env bash\necho x\n')).toThrow(/must start with #!\/bin\/sh/);
   });
@@ -68,5 +74,54 @@ describe('bugfix #2277: writeShScript', () => {
       claude.cleanup();
       fx.cleanup();
     }
+  });
+});
+
+/** Files that may still write an executable themselves, and why. */
+const MAY_WRITE_EXECUTABLES: Record<string, string> = {
+  '__tests__/helpers/warm-executables.ts': 'the helper',
+  'agent-farm/__tests__/spec-2104-archive.test.ts': 'the mode is what it tests; the file is never run',
+  'agent-farm/__tests__/helpers/agent-stand-in.ts': 'end-to-end tests only: written once a file, and not timed',
+  'agent-farm/__tests__/helpers/machine-manager-test-tower.ts': 'end-to-end tests only: written once a file, and not timed',
+  'agent-farm/__tests__/helpers/two-towers.ts': 'end-to-end tests only: written once a file, and not timed',
+};
+
+/** The places in `source` that write a file and give it an executable mode, as `line: text`. */
+function executableWrites(source: string): string[] {
+  const runs = (mode: string) => (Number.parseInt(mode, 8) & 0o111) !== 0;
+  const at = (index: number) => {
+    const line = source.slice(0, index).split('\n').length;
+    return `${line}: ${source.split('\n')[line - 1].trim()}`;
+  };
+  return [
+    ...[...source.matchAll(/mode: 0o([0-7]+)/g)].filter((m) => runs(m[1]) && !/mkdir/.test(at(m.index))),
+    // A chmod counts when the same file writes that path: the others give a directory its mode back.
+    ...[...source.matchAll(/chmodSync\((.+), (?:0o|')([0-7]+)'?\)/g)].filter((m) =>
+      runs(m[2]) && source.replace(/writeFileSync\(\s+/g, 'writeFileSync(').includes(`writeFileSync(${m[1]},`)),
+  ].map((m) => at(m.index));
+}
+
+describe('bugfix #2277: no unit test writes a new executable file', () => {
+  it('finds one written with its mode, and one given its mode after', () => {
+    expect(executableWrites("fs.writeFileSync(\n  bin,\n  SOURCE,\n  { mode: 0o755 },\n);")).toEqual(['4: { mode: 0o755 },']);
+    for (const mode of ['0o755', "'755'"]) {
+      expect(executableWrites(`writeFileSync(join(a, 'b'), S);\nchmodSync(join(a, 'b'), ${mode});`)).toHaveLength(1);
+    }
+    expect(executableWrites("mkdirSync(d, { mode: 0o700 });\nchmodSync(d, 0o755);\nwriteFileSync(f, S, { mode: 0o600 });")).toEqual([]);
+  });
+
+  it('a stand-in program goes through writeShScript or writeNodeScript', () => {
+    const src = path.join(import.meta.dirname, '..');
+    const found: Record<string, string[]> = {};
+    for (const entry of ['../vitest-setup.ts', ...fs.readdirSync(src, { recursive: true, encoding: 'utf-8' })]) {
+      const name = entry.split(path.sep).join('/');
+      if (!/(^|\/)(__tests__\/.*|vitest-setup)\.ts$/.test(name) || /\/e2e\/|\.e2e\.test\.ts$/.test(name)) continue;
+      if (path.join(src, entry) === import.meta.filename) continue;
+      const writes = executableWrites(fs.readFileSync(path.join(src, entry), 'utf-8'));
+      if (writes.length > 0) found[name] = writes;
+    }
+    // On macOS the first run of a new executable waits its turn behind every other one on the machine.
+    expect(Object.fromEntries(Object.entries(found).filter(([name]) => !(name in MAY_WRITE_EXECUTABLES)))).toEqual({});
+    expect(Object.keys(found).sort()).toEqual(Object.keys(MAY_WRITE_EXECUTABLES).sort());
   });
 });

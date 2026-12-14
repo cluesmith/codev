@@ -64,13 +64,17 @@ const RUN_BESIDE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'run-
 if (process.platform !== 'win32') {
   const warmUp = process.getBuiltinModule('node:child_process').spawnSync(RUN_BESIDE, ['--warm-up']);
   if (warmUp.status !== 0) throw new Error(`the warm-up run of ${RUN_BESIDE} failed`, { cause: warmUp.error });
+  // Read-only, so a test that writes to its stub, and so through the link, fails instead of changing
+  // the script every other test runs. Set here: git keeps no write permission.
+  fs.chmodSync(RUN_BESIDE, 0o555);
 }
 
 /**
  * Write a `#!/bin/sh` script that can be executed at `file`, with no new executable file and so no
  * first-run cost, however many are written (#2277). `file` is a symlink to one committed script,
  * which runs the contents, written beside it as `<file>.body`, with `sh`: there `$0` is that path.
- * Nothing may write to or chmod `file` afterwards: that would change the committed script.
+ * To change the script, call this again: writing to `file` itself fails, as the committed script is
+ * made read-only. Nothing may chmod it.
  *
  * On Windows `file` is the script itself: Git Bash runs one by its path, and a symlink needs a
  * privilege there.

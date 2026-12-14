@@ -22,6 +22,7 @@ import type { MachineHarnessName } from '@cluesmith/codev-types';
 import type { HarnessCheckResult } from '../servers/quota/gemini-harness.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { makeStandIn, removeStandIn } from './helpers/stand-in-program.js';
+import { writeShScript } from '../../__tests__/helpers/warm-executables.js';
 
 const holder = vi.hoisted(() => ({ db: null as unknown as import('better-sqlite3').Database }));
 
@@ -127,7 +128,7 @@ function startTower(opts: { mainRunning?: boolean } = {}) {
  * the start adopts it with, is a stand-in that only makes the directory: the real one is never run.
  */
 function newDirectory(): { fresh: string; adopted: () => boolean; registered: () => boolean } {
-  fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\nmkdir codev\n', { mode: 0o755 });
+  writeShScript(path.join(bin, 'npx'), '#!/bin/sh\nmkdir codev\n');
   process.env.PATH = `${bin}${path.delimiter}${savedEnv.PATH}`;
   const dir = path.join(root, 'new');
   fs.mkdirSync(path.join(dir, '.codev'), { recursive: true });
