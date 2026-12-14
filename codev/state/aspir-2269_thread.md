@@ -22,3 +22,25 @@
   A workspace with no decisions file has no Attention tab. The reply uses a new route, not `ask`.
   The counts that are about one workspace add requests only where its Attention view exists. And
   #2248's superseding means `main` asks back inside its answer.
+- The architect's answers (2026-12-14), from the three hardest points I sent: no Attention tab
+  for a workspace without a decisions file. The new insert-only Done table, yes. One default
+  changed: Done while the request still waits for main sends main a one-line `DONE <id>` notice
+  through the inbox and gate. No notice when main's answer was the last entry, and a later answer
+  is still refused `request-done`. The `request.<8 hex>` id, the lint and the new route are agreed,
+  as are the note without a check, asking back inside the answer, and VS Code read-only. The PR
+  must list what changed in the views' props and routes for the embedding page, and say an install
+  runs migration v32.
+- I sent the three points from the main root by mistake; I corrected it from the worktree. Every
+  afx command goes from here.
+- Spec review round 1 (codex, claude) is running in the background.
+- Spec review round 1: codex REQUEST_CHANGES, claude COMMENT. Changes made:
+  - A new request's id is drawn again until unused, inside the transaction.
+  - A repeated press of a new request is resolved by its press id first (`askedBefore` compares
+    item ids, which a new request mints per press).
+  - The owner may reply while main owes an answer.
+  - A repeated press after Done answers as the first did.
+  - Any registered architect may answer, as for items.
+  - The parser problem `reserved-id` is dropped: the lint, plus the overlay keeping such an item off
+    the request path, is enough.
+  - A tab whose file cannot be read has no form; requests are then on the landing page.
+  - An older afx answering a request records the answer and then fails to print.
