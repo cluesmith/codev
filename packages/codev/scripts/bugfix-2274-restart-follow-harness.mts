@@ -16,7 +16,15 @@
  *      line that wraps is typed and sent, the stand-in takes it, and the harness writes it into B
  *      as Claude Code would: the line must read Sent, never "not taken";
  *   5. sends one more line that no record shows: with the state not known, the view must say it
- *      cannot tell and offer the terminal, never Press Enter.
+ *      cannot tell and offer the terminal, never Press Enter;
+ *   6. (issue #2275) moves the conversation as Claude Code's background daemon does: a holder process
+ *      takes session D (`--session-id D` in its command line), record D is derived from B (via fork),
+ *      and nothing is reported for it. The view must follow D, and a line sent there must read Sent;
+ *   7. kills the architect's process (a failing exit): the relaunch must resume D as a copy in a new
+ *      session C (`--resume D --fork-session --session-id C`), the row must name C, Tower's log must
+ *      say in words that the holder is left alive, and the holder must still be running;
+ *   8. writes record C (derived from D) as Claude Code would: the view must follow it, and a line sent
+ *      there must read Sent.
  *
  * Screenshots go to `--out`. `--tower-dist <dir>` runs another build's Tower and dashboard (the
  * `dist` of a checkout without the fix, to see the fault); the stand-in and records are this
@@ -163,6 +171,17 @@ function running(pid: number): boolean {
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/** Every process's pid and command line. */
+function processTable(): Array<{ pid: number; args: string }> {
+  return execFileSync('ps', ['-ww', '-A', '-o', 'pid=,args='], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }).split('\n').flatMap(line => {
+    const match = /^\s*(\d+)\s+(.*)$/.exec(line);
+    return match ? [{ pid: Number(match[1]), args: match[2] }] : [];
+  });
+}
+
+/** Issue #2275: the stand-in for Claude Code's background daemon, holding a session by its command line. */
+let holder: ChildProcess | null = null;
+
 // --- the workspace and its agent ---------------------------------------------------------------
 
 const site = { root } as ConversationSite;
@@ -284,6 +303,36 @@ async function shot(page: Page, name: string): Promise<void> {
   note(`  screenshot ${path.relative(process.cwd(), file)}`);
 }
 
+/**
+ * Open the view at `viewport`, check it follows `record` (its newest entry is `newest`), send a long
+ * line, write it into `record` once taken (as Claude Code would), and check it reads Sent. The newest
+ * entry after.
+ */
+async function followAndSend(browser: Browser, viewport: Viewport, record: RecordFile, newest: string | undefined, what: string, name: string): Promise<string | undefined> {
+  const tag = viewport.touch ? 'phone' : 'desktop';
+  const page = await openView(browser, viewport);
+  const following = await page.waitForFunction(
+    wanted => document.querySelector('.cv-view')?.getAttribute('data-newest') === wanted,
+    newest,
+    { timeout: 15_000 },
+  ).then(() => true, () => false);
+  check(following, `the view follows ${what} (its newest entry is ${what}'s), ${viewport.name}`);
+  const stateLine = (await page.locator('.cv-view').first().locator('.cv-state-line').textContent())?.trim() ?? '';
+  note(`  state line: "${stateLine}"`);
+  const line = `${tag} ${name}: a long line that wraps across the rows of the box and of the terminal, `.repeat(4).trim();
+  await send(page, viewport, line);
+  await untilTaken(line);
+  const after = record.write([prompt(line)]).at(-1);
+  await page.waitForFunction(wanted => document.querySelector('.cv-view')?.getAttribute('data-newest') === wanted, after, { timeout: 10_000 }).catch(() => undefined);
+  await sleep(3_500);
+  const word = await wordOf(page, line);
+  check(word === 'Sent', `the line taken in ${what} reads "Sent" (it reads "${word}"), ${viewport.name}`);
+  await shot(page, `${tag}-${name}`);
+  await endTurn();
+  await page.context().close();
+  return after;
+}
+
 // --- the run -----------------------------------------------------------------------------------
 
 const failures: string[] = [];
@@ -368,12 +417,53 @@ async function run(): Promise<void> {
       await endTurn();
       await page.context().close();
     }
+
+    note('6. Issue #2275: the conversation moves into a holder process (as Claude Code\'s background daemon), in record D derived from B; nothing is reported for it.');
+    const moved = randomUUID();
+    holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'daemon-stand-in', '--session-id', moved], { stdio: 'ignore' });
+    const recordD = new RecordFile(recordPath(moved), moved, workspaceDir);
+    appendFileSync(recordD.path, `${JSON.stringify({ type: 'derived-from', v: 1, sessionId: moved, sessions: [{ type: 'claude_code_session', id: derived, via: 'fork' }] })}\n`);
+    let newestD = recordD.write([prompt('Carry on in the background'), assistant('m3', [text('Carrying on in the moved record.')])]).at(-1);
+    for (const viewport of [PHONE, DESKTOP]) newestD = await followAndSend(browser, viewport, recordD, newestD, 'D', 'moved');
+
+    note('7. The architect\'s process is killed (a failing exit); Tower relaunches it.');
+    const standIns = processTable().filter(entry => entry.args.includes('claude-stand-in.ts') && entry.args.includes(`--session-id ${launched}`));
+    if (standIns.length === 0) throw new Error('The architect\'s stand-in process was not found');
+    for (const entry of standIns) process.kill(entry.pid, 'SIGTERM');
+    let relaunched: { pid: number; args: string } | undefined;
+    const deadline = Date.now() + 30_000;
+    while (relaunched === undefined && Date.now() < deadline) {
+      await sleep(250);
+      relaunched = processTable().find(entry => entry.args.includes('claude-stand-in.ts') && entry.args.includes('--fork-session'));
+    }
+    const copy = relaunched === undefined ? null : /--session-id ([0-9a-f-]{36})/.exec(relaunched.args)?.[1] ?? null;
+    check(relaunched !== undefined && relaunched.args.includes(`--resume ${moved} --fork-session --session-id ${copy}`), 'the relaunch resumes D as a copy in a new session C');
+    check(copy !== null && copy !== moved && architectRow() === copy, 'the architect\'s row names C');
+    const logged = readFileSync(towerLog, 'utf8').split('\n').find(line => line.includes('stays alive on session')) ?? '';
+    check(logged.includes(`stays alive on session ${moved.slice(0, 8)}…, idle; Codev does not stop it or touch it.`), 'Tower\'s log says in words that the holder is left alive');
+    // The ids are this run's own, written as the record's letters (public text carries no session ids).
+    const said = logged.replace(/^.*?Architect/, 'Architect').replace(workspaceDir, '<workspace>')
+      .replaceAll(moved.slice(0, 8), '<D>').replaceAll((copy ?? '').slice(0, 8) || '<none>', '<C>');
+    note(`  Tower's log: "${said}"`);
+    check(holder.pid !== undefined && running(holder.pid), 'the holder is still running');
+
+    note('8. Claude Code writes the copy C (derived from D); the view follows the row.');
+    if (copy === null) throw new Error('No copy session to write');
+    const recordC = new RecordFile(recordPath(copy), copy, workspaceDir);
+    appendFileSync(recordC.path, `${JSON.stringify({ type: 'derived-from', v: 1, sessionId: copy, sessions: [{ type: 'claude_code_session', id: moved, via: 'fork' }] })}\n`);
+    let newestC = recordC.write([prompt('Back in my own terminal'), assistant('m4', [text('Carrying on in the copy.')])]).at(-1);
+    for (const viewport of [PHONE, DESKTOP]) newestC = await followAndSend(browser, viewport, recordC, newestC, 'C', 'restarted');
   } finally {
     await browser.close();
   }
 }
 
 async function teardown(): Promise<void> {
+  if (holder?.pid !== undefined && running(holder.pid)) {
+    holder.kill('SIGTERM');
+    for (let i = 0; i < 50 && running(holder.pid); i += 1) await sleep(100);
+    if (running(holder.pid)) console.error(`The holder (pid ${holder.pid}) did not exit`);
+  }
   await call('POST', `/api/workspaces/${enc}/deactivate`).catch(() => undefined);
   await stopTower().catch(err => console.error(String(err)));
   if (!keep) {

@@ -173,3 +173,65 @@ Consequences, and what the architect decided:
 - For the architect, not changed: after one refused Press Enter, that line offers only the
   terminal from then on; and the #2275 sibling case (a sibling's row stale by two compactions or
   more) can write the moved conversation into this architect's row, not only misread it.
+
+## Issue #2275 taken in (the architect's decision, after the owner's second screenshot)
+
+- The owner's second screenshot showed exactly the predicted case: a conversation already moved
+  into Claude Code's background daemon before this install gets nothing from the per-agent file.
+  Its reports stay refused, its row keeps the old record, and the view stays a day behind. So the
+  lineage came into this project, as separate commits:
+  - (a) the view follows the chain;
+  - (b) an architect's restart resumes where the chain went.
+- Cut, by the architect's agreement: (c), reassigning a foreign report to the one agent whose
+  chain holds it. Proving "exactly one" means listing every agent across workspaces from inside
+  the ingestion route, which is more than a few lines. The refusal stays as it is. (b) is for
+  architects only; a builder's resume is unchanged.
+- The chain is `utils/session-lineage.ts`.
+  - A child is a record in the agent's own project folders whose head `derived-from` names the
+    session and which was written no earlier. File times only narrow the read; they never decide.
+  - A fork copies history. A record that also names another record derived from the same parent
+    descends from that record.
+  - At a fork it stops at the record before it.
+  - An architect's chain never enters a session a sibling's row names.
+  - A failed read keeps the session.
+- Surprise found on my own record: in this Claude Code a compaction can stay in the same record.
+  It then writes a `derived-from` naming its own session, megabytes into the file. Self-references
+  are ignored; a fork's line sits at line 3.
+- The second real Claude Code run, on the architect's terms: one holder process (stream-json -p)
+  held session X, and a `-p --resume X --fork-session --session-id Y` run asked one question.
+  - Y's record has `derived-from` X (via fork) at its head.
+  - Y answered a word only X's history held.
+  - X's record was byte-identical across the fork, and the holder answered a second turn
+    afterwards.
+  - The holder was ended with one SIGTERM, and nothing is left running.
+- (b)'s design:
+  - A plain `--resume` of the session the daemon holds collides, and the #1224 guard would then
+    mint a fresh conversation. So when the chain's end differs from the row and a process holds
+    it, the launch forks: `--resume <end> --fork-session --session-id <new>`.
+  - A free end is resumed as it is.
+  - The row takes the session launched.
+  - When Codev cannot tell, it forks too. A fork never collides; a plain resume of a held session
+    would collide and spend the crash loop. Cannot-tell means Windows' synchronous read in the
+    crash relaunch, or a failed census.
+  - The paths that follow the chain are the workspace start, a sibling's respawn and the crash
+    relaunch. The restart bake does not: it records nothing, so a copy it named would never be
+    written.
+  - The holder is left alive and untouched. The launch says so in words, in `afx workspace
+    start`'s notices and Tower's log.
+- Evidence on this head (scratch Tower, own port, both folders set; the Machine Manager off).
+  The acceptance harness now runs three more steps:
+  - 6: the move into a holder process. Record D is derived from B, and nothing is reported for it.
+  - 7: the architect's process is killed.
+  - 8: the copy C is written.
+  All 24 checks pass at phone and desktop width:
+  - the view follows D, then C, and a line sent in each reads Sent;
+  - the relaunch's command line is `--resume D --fork-session --session-id C`;
+  - the row names C;
+  - Tower's log says in words that the holder stays alive, untouched;
+  - the holder was still running.
+  The first rerun stopped at step 7 on the harness's own `ps` read (the default 1 MB buffer
+  overflowed on this machine). Tower's own read already has `-ww` and 16 MB. Nothing was left
+  running or on disk after either run.
+- CI's Tower Integration Tests failed on the previous head. The Machine Manager e2e test still
+  expected the shared reporter settings file, which I missed in the per-agent change. It is fixed,
+  and passes locally 8/8 on a fresh build. The full codev suite: 16984 passed.
