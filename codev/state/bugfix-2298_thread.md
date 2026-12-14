@@ -56,3 +56,11 @@ Two failures, both in tests. Neither is a fault in Codev on Windows.
   `spec-823-builder-attribution.test.ts`, already listed in #2277.
 - Porch's local check passed on the third try. The second was stopped at its 30 minute limit with 27
   failures on a busy machine, in files this branch does not touch; none of them came back. The PR names them.
+
+## PR
+
+- PR #2307. Reviews of e0b7feae8: codex APPROVE, claude APPROVE, both with high confidence and nothing
+  blocking.
+- Claude suggests a follow-up: pin the skeleton's Markdown to LF in `.gitattributes`, which would end the
+  line-ending fault at the checkout instead of in each test. Not done here: it changes what every Windows
+  checkout holds. Passed to the architect.
