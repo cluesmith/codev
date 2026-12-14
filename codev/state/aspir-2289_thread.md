@@ -43,3 +43,9 @@
 - Page sizes before any change (minified, then gzipped): the view's chunk 113.06 kB / 35.06, its CSS
   11.56 / 2.83, the main bundle 1,347.63 / 402.12, the pane's script 1,280.44 / 382.85, its CSS
   84.19 / 14.73. Phase 4 compares with these.
+- Flaky tests met (both a 5 s limit on a busy machine; both pass alone and in the run
+  before; left running, to be named in the review):
+  - `packages/codev/src/__tests__/spec-1229-pr-state.test.ts`, "any other failure is not checked:
+    unavailable, with the first stderr line": got "timed out after 5s".
+  - `packages/codev/src/agent-farm/__tests__/spec-2093-agy-quota.test.ts`, "another failure keeps the last
+    reading, with the first line of agy's error, capped": the test's own 5 s timeout.
