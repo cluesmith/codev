@@ -111,7 +111,9 @@ export type ExplainResult = { explanation: string } | { failure: string };
 const EXPLAIN_WAIT_MS = EXPLAIN_TIMEOUT_MS + 10_000;
 
 function isExplanation(body: unknown): body is ConversationExplainReply {
-  return typeof body === 'object' && body !== null && typeof (body as Partial<ConversationExplainReply>).explanation === 'string';
+  if (typeof body !== 'object' || body === null) return false;
+  const { explanation } = body as { explanation?: unknown };
+  return typeof explanation === 'string' && explanation.trim() !== '';
 }
 
 /** Ask Tower to explain a shell command (Spec 2289, R2, R6.3). Never throws: every failure is its line. */

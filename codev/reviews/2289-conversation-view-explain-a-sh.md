@@ -78,7 +78,17 @@ Two reviewers, Codex and Claude, as this repository's configuration sets. No rev
 
 ### Review Phase (Round 1)
 
-The PR's consultation runs after this document is first committed; its points are added here then.
+#### Codex (REQUEST_CHANGES)
+- **Concern**: a key in quotes that holds the other kind of quote (`'a"b'`) is refused, against R1.4. → **Addressed**: each kind of quote now ends only at its own; a test for both.
+- **Concern**: the browser and Windows workflows had not finished. → **Addressed**: both must be green before the `pr` gate is brought to the human; the PR names the runs and their results.
+- **Concern**: this section was a placeholder. → **Addressed**: it can only be written after the round it reports.
+
+#### Claude (APPROVE)
+- **Concern**: the page takes an empty explanation as an answer. → **Addressed**: "Tower did not answer."
+- **Concern**: the name of the key's line goes into a pattern unchecked at that place. → **Addressed**: the line's name is read by one fixed pattern and compared, so no name is ever a pattern.
+- **Concern**: of a terminal colour code, the escape is removed and `[31m` stays. → **Rebutted**: R3.3 removes control characters only; what stays is harmless plain text, and an explanation seldom holds one.
+- **Concern**: the configuration is read synchronously at each `hello` and request. → **Rebutted**: it is one small local file, and reading it each time is what spares a restart (R1.5).
+- **Concern**: two commits from other branches are in the diff. → **N/A**: named under *Deviations from Plan* and in the PR, for the architect.
 
 ## Lessons Learned
 

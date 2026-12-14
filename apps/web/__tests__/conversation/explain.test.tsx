@@ -265,6 +265,7 @@ describe('the request', () => {
     ['a request that does not reach Tower', () => Promise.reject(new TypeError('network'))],
     ['an answer that is not JSON', () => Promise.resolve(new Response('<html>', { status: 502 }))],
     ['a 200 with no explanation', () => Promise.resolve(answer(200, {}))],
+    ['a 200 whose explanation is empty', () => Promise.resolve(answer(200, { explanation: ' ' }))],
     ['a 200 whose explanation is not text', () => Promise.resolve(answer(200, { explanation: 4 }))],
     ['a refusal outside the contract', () => Promise.resolve(answer(404, { error: 'Not found' }))],
   ])('%s is "Tower did not answer."', async (_what, reply) => {

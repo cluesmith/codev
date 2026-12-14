@@ -60,8 +60,14 @@ export const EXPLAIN_NAMES_FILE_MAX_BYTES = 64 * 1024;
 
 const SETTINGS: readonly string[] = ['endpoint', 'model', 'apiKeyFile', 'apiKeyName', 'reasoningEffort'];
 
-/** A name a shell can give a variable. It goes into a pattern as it is. */
+/** A name a shell can give a variable. */
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** A `NAME=value` line: the name, and all that follows the `=`. */
+const NAMED_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/u;
+
+/** A value in one pair of quotes, which may hold the other kind, and a comment after it. */
+const IN_QUOTES = /^(?:"([^"]*)"|'([^']*)')\s*(?:#.*)?$/u;
 
 /** The hosts plain `http:` may name: this machine. As `URL` gives them. */
 const THIS_MACHINE: readonly string[] = ['localhost', '127.0.0.1', '[::1]'];
@@ -173,13 +179,13 @@ export function readExplainConfig(file: string, home: string = homedir()): Expla
  * as it stands. No other line's value is kept or named.
  */
 function valueNamed(content: string, name: string): { value: string } | { problem: string } {
-  const line = new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=(.*)$`, 'u');
-  const found = content.split(/\r?\n/).map(text => line.exec(text)?.[1].trim()).filter(value => value !== undefined).at(-1);
+  const found = content.split(/\r?\n/).map(text => NAMED_LINE.exec(text)).filter(line => line?.[1] === name).at(-1)?.[2].trim();
   if (found === undefined) return { problem: 'the key file has no line with this name' };
-  const quoted = /^(["'])([^"']*)\1\s*(?:#.*)?$/u.exec(found);
+  const quoted = IN_QUOTES.exec(found);
   if (quoted === null && /^["']/.test(found)) return { problem: 'the quotes around its value do not match' };
-  const value = quoted === null ? found.replace(/(?:^|\s)#.*$/u, '') : quoted[2];
-  if (quoted?.[1] !== "'" && /[$`\\]/.test(value)) return { problem: 'its value holds $, ` or \\, which Tower does not expand' };
+  const inSingle = quoted?.[2];
+  const value = inSingle ?? quoted?.[1] ?? found.replace(/(?:^|\s)#.*$/u, '');
+  if (inSingle === undefined && /[$`\\]/.test(value)) return { problem: 'its value holds $, ` or \\, which Tower does not expand' };
   return { value };
 }
 

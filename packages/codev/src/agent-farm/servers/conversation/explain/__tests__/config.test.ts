@@ -188,8 +188,13 @@ describe('readExplainKey, one line of a file of names (R1.4)', () => {
     });
   }
 
-  it('keeps a # and an = that are part of the value, and a $ in single quotes', async () => {
-    for (const [line, key] of [['MODEL_KEY=a#b=c==', 'a#b=c=='], ["MODEL_KEY='a$b'", 'a$b']]) {
+  it('keeps what is part of the value: a #, an =, a $ in single quotes, and the other kind of quote', async () => {
+    for (const [line, key] of [
+      ['MODEL_KEY=a#b=c==', 'a#b=c=='],
+      ["MODEL_KEY='a$b'", 'a$b'],
+      [`MODEL_KEY='a"b'`, 'a"b'],
+      [`MODEL_KEY="a'b" # from the console`, "a'b"],
+    ]) {
       writeFileSync(file, around(line));
       expect(await readExplainKey(file, 'MODEL_KEY')).toEqual({ ok: true, key });
     }
@@ -225,6 +230,11 @@ describe('readExplainKey, one line of a file of names (R1.4)', () => {
     expect(await readExplainKey(file, 'MODEL_KEY')).toEqual({ ok: true, key: MARKER });
     writeFileSync(file, line + '#'.repeat(EXPLAIN_NAMES_FILE_MAX_BYTES - line.length + 1));
     expect(await readExplainKey(file, 'MODEL_KEY')).toEqual({ ok: false, setting: 'apiKeyFile', problem: 'the key file is larger than 64 KB' });
+  });
+
+  it('looks for the name itself, never as a pattern', async () => {
+    writeFileSync(file, around(`MODEL_KEY=${MARKER}`));
+    expect(await readExplainKey(file, 'MODEL.KEY')).toEqual({ ok: false, setting: 'apiKeyName', problem: 'the key file has no line with this name' });
   });
 
   it('without a name such a file is refused, not sent whole', async () => {
