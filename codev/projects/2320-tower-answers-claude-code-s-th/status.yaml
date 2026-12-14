@@ -29,7 +29,7 @@ build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T20:21:15.677Z'
-updated_at: '2026-12-14T22:42:28.860Z'
+updated_at: '2026-12-14T22:43:29.719Z'
 context_refreshes:
   - boundary: plan-phase:temporary_width
     offered_at: '2026-12-14T21:49:27.097Z'
@@ -42,3 +42,4 @@ context_refreshes:
     acknowledged_at: '2026-12-14T22:29:58.571Z'
   - boundary: plan-phase:trial_and_docs
     offered_at: '2026-12-14T22:42:28.668Z'
+    acknowledged_at: '2026-12-14T22:43:29.576Z'
