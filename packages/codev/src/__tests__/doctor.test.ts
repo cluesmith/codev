@@ -36,6 +36,7 @@ vi.mock('../agent-farm/lib/tower-client.js', async (importOriginal) => ({
 import { CLAUDE_INSTALL_HINT, CLAUDE_MIN_VERSION } from '../lib/claude-cli.js';
 import {
   createStubClaude,
+  STUB_LOGGED_IN_STATUS,
   STUB_LOGGED_OUT_STATUS,
   type StubClaude,
   type StubClaudeOptions,
@@ -1590,10 +1591,17 @@ describe('doctor command', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    it('a logged-in claude at 2.1.326: ok rows with the version and the auth method (scenario 27)', async () => {
+    it('a logged-in claude at 2.1.326: ok rows with the version, the auth method and the plan (scenario 27)', async () => {
       pinStub();
       const { claudeRows } = await runDoctor();
-      expect(claudeRows).toEqual([`  ✓ ${CLAUDE} 2.1.326`, `  ✓ ${CLAUDE} logged in (claude.ai)`]);
+      // The stub reports `max` with no planTier: Max or Ultra, so it is shown as reported (#2270).
+      expect(claudeRows).toEqual([`  ✓ ${CLAUDE} 2.1.326`, `  ✓ ${CLAUDE} logged in (claude.ai) · max`]);
+    });
+
+    it('#2270: a login on the Ultra plan is shown as Ultra', async () => {
+      pinStub({ authStatus: { stdout: `${JSON.stringify({ ...STUB_LOGGED_IN_STATUS, planTier: 'max_20x' })}\n` } });
+      const { claudeRows } = await runDoctor();
+      expect(claudeRows).toEqual([`  ✓ ${CLAUDE} 2.1.326`, `  ✓ ${CLAUDE} logged in (claude.ai) · Ultra`]);
     });
 
     it('claude not on PATH: a warning with the install hint, and codex alone still satisfies doctor (scenario 28)', async () => {
@@ -1647,7 +1655,7 @@ describe('doctor command', () => {
       const stub = pinStub();
       const { lines, claudeRows } = await runDoctor();
       expect(claudeRows[1]).toBe(
-        `  ✓ ${CLAUDE} logged in (claude.ai) (ignoring ANTHROPIC_API_KEY (from .env) — ` +
+        `  ✓ ${CLAUDE} logged in (claude.ai) · max (ignoring ANTHROPIC_API_KEY (from .env) — ` +
         'set consult.claudeAuth to "api-key" to bill the API instead)'
       );
       expect(stub.invocations('authStatus')[0].env.ANTHROPIC_API_KEY).toBeUndefined();
@@ -1695,7 +1703,7 @@ describe('doctor command', () => {
       delete process.env.CODEV_CLAUDE_BIN;
       fs.writeFileSync(path.join(workspace, '.env'), `CODEV_CLAUDE_BIN=${stub.bin}\n`);
       const { claudeRows } = await runDoctor();
-      expect(claudeRows).toEqual([`  ✓ ${CLAUDE} 2.1.326`, `  ✓ ${CLAUDE} logged in (claude.ai)`]);
+      expect(claudeRows).toEqual([`  ✓ ${CLAUDE} 2.1.326`, `  ✓ ${CLAUDE} logged in (claude.ai) · max`]);
       expect(stub.invocations().map((inv) => inv.argv)).toEqual([['--version'], ['auth', 'status', '--json']]);
       expect(process.env.CODEV_CLAUDE_BIN).toBeUndefined();
     });

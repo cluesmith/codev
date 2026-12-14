@@ -67,6 +67,8 @@ interface MachineHarnessView {
   name: string;
   installed: boolean | null;
   signedIn: boolean | null;
+  /** The plan its sign-in reports; absent from another Tower's read. */
+  plan?: string | null;
   reason?: string | null;
   checkedAt: string | null;
   error?: string | null;
@@ -93,7 +95,7 @@ function harnessLine(h: MachineHarnessView): string {
   let state: string;
   if (h.installed === null) state = `not known${why}`;
   else if (!h.installed) state = h.reason ?? 'not installed';
-  else if (h.signedIn === true) state = 'installed, signed in';
+  else if (h.signedIn === true) state = `installed, signed in${h.plan ? ` · ${h.plan}` : ''}`;
   else if (h.signedIn === false) state = `installed, not signed in${why}`;
   else state = `installed, sign-in not known${why}`;
   const parts = [`${h.name.padEnd(9)} ${state}`];

@@ -577,6 +577,18 @@ describe('Spec 2041 — afx machine, for a person', () => {
     ]);
   });
 
+  it('#2270: a signed-in harness\'s line names its plan, as the report names it', async () => {
+    const { renderMachineStatus } = await import('../commands/machine.js');
+    const machine = (harness: MachineHarness): MachineStatus => ({
+      load: null, loadReason: 'not read', cpus: 8,
+      memory: { total: null, available: null, availableBasis: null, availableReason: null, free: null, fleetRss: null, byWorkspace: [], reason: 'not read' },
+      volumes: [], workspaces: [], codevVersion: '9.9.9', harnesses: [harness], machineManager: MACHINE_MANAGER,
+    });
+    const lines = (harness: MachineHarness) => renderMachineStatus(machine(harness)).filter((line) => line.startsWith('  claude'));
+    expect(lines({ ...HARNESSES[0], plan: 'Ultra' })).toEqual([expect.stringMatching(/^ {2}claude {4}installed, signed in · Ultra \[checked .+\]$/)]);
+    expect(lines({ ...HARNESSES[0], plan: null })).toEqual([expect.stringMatching(/^ {2}claude {4}installed, signed in \[checked .+\]$/)]);
+  });
+
   it('Spec 2045: afx machine --json prints the report as served, the decisions and owner fields included', async () => {
     const served = {
       path: '/ws/a', name: 'a', running: true,

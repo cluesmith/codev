@@ -70,7 +70,7 @@ export interface HarnessRowView {
   signInNote: string | null;
   /** The sign-in check's reason, for a tooltip; null when there is none. */
   signInDetail: string | null;
-  /** "Max", "Pro"; null when not known. */
+  /** "Ultra", "Pro"; null when not known. */
   plan: string | null;
   /** The quota's account (an email); null when there is none to show. */
   account: string | null;
@@ -110,6 +110,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 function capitalised(word: string): string {
   return word === '' ? word : word[0].toUpperCase() + word.slice(1);
+}
+
+/**
+ * A plan as shown. Claude's arrives named by Tower (`Ultra`, `Max`), or as the login reported it when
+ * Tower does not know it, so it is shown unchanged (#2270): capitalising a raw `max` would name it
+ * Max when it may be Ultra. The others' are the harness's own words, capitalised.
+ */
+function planText(harness: MachineHarnessName, plan: string): string {
+  return harness === 'claude' ? plan : capitalised(plan);
 }
 
 function percentText(value: number): string {
@@ -162,7 +171,7 @@ function otherAccountText(harness: MachineHarnessName, account: MachineQuotaAcco
   const windows = account.groups.flatMap((g) => g.windows)
     .filter((w) => w.usedPercent !== null)
     .map((w) => `${w.label} ${percentText(w.usedPercent!)}`);
-  const plan = account.plan === null ? '' : ` · ${capitalised(account.plan)}`;
+  const plan = account.plan === null ? '' : ` · ${planText(harness, account.plan)}`;
   return `${lead}${plan}${windows.length > 0 ? ` · ${windows.join(' · ')}` : ''}`;
 }
 
@@ -279,7 +288,7 @@ export function harnessesView(input: HarnessesInput, format: HarnessesFormat): H
       key: name,
       title: HARNESS_TITLES[name],
       ...signIn,
-      plan: plan === null ? null : capitalised(plan),
+      plan: plan === null ? null : planText(name, plan),
       ...rest,
       quotaNote: repeated ? null : rest.quotaNote,
     });

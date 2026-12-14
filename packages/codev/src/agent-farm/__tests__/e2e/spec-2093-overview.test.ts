@@ -148,7 +148,8 @@ test('the Harnesses block shows each harness\'s sign-in, plan, account and quota
   }
   const claude = rows.nth(0);
   await expect(claude.locator('.codev-machine-harness__head')).toContainText('signed in');
-  await expect(claude.locator('.codev-machine-harness__head')).toContainText('Max');
+  // #2270: an Ultra login (planTier max_20x) is named Ultra, not max.
+  await expect(claude.locator('.codev-machine-harness__head')).toContainText('Ultra');
   await expect(claude.locator('.codev-machine-harness__head')).toContainText('owner@example.com');
   await expect(windows('Claude quota')).toHaveText(['31%', '58%', '17%']);
 

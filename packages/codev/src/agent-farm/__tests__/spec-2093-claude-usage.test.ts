@@ -329,7 +329,7 @@ describe('Spec 2093 — Claude usage: the credential', () => {
     expect(quota.state).toBe('read');
     expect(quota.accounts.map((a) => ({ label: a.label, current: a.current, plan: a.plan, asOf: a.asOf }))).toEqual([
       // .claude.json still names the first account, so the new one has no email to show.
-      { label: CLAUDE_UNNAMED_ACCOUNT, current: true, plan: 'pro', asOf: new Date(START + 10 * MINUTE).toISOString() },
+      { label: CLAUDE_UNNAMED_ACCOUNT, current: true, plan: 'Pro', asOf: new Date(START + 10 * MINUTE).toISOString() },
       { label: 'owner@example.com', current: false, plan: 'max', asOf: new Date(START).toISOString() },
     ]);
 
@@ -341,6 +341,19 @@ describe('Spec 2093 — Claude usage: the credential', () => {
       ['owner@example.com', true],
       [CLAUDE_UNNAMED_ACCOUNT, false],
     ]);
+  });
+
+  it('#2270: the plan is named from the credential\'s rateLimitTier, as `claude auth status` names the login', async () => {
+    const { read, state, advance } = setup();
+    state.credential = credential({ rateLimitTier: 'default_claude_max_20x' });
+    expect((await read()).accounts[0].plan).toBe('Ultra');
+    advance(10 * MINUTE);
+    state.credential = credential({ rateLimitTier: 'default_claude_max_5x' });
+    expect((await read()).accounts[0].plan).toBe('Max');
+    // A tier Codev does not know is not guessed: `max` stays as reported.
+    advance(10 * MINUTE);
+    state.credential = credential({ rateLimitTier: 'default_claude_max_40x' });
+    expect((await read()).accounts[0].plan).toBe('max');
   });
 
   it('no credential, or one with no subscription sign-in, reads `unavailable` with no call', async () => {

@@ -28,14 +28,14 @@ function harness(name: MachineHarness['name'], extra: Partial<MachineHarness> = 
 }
 
 const HARNESSES: MachineHarness[] = [
-  harness('claude', { plan: 'max' }),
+  harness('claude', { plan: 'Ultra' }),
   harness('codex'),
   harness('opencode', { installed: false, signedIn: null, reason: 'not installed: npm install -g opencode-ai' }),
   harness('gemini', { reason: 'as the Gemini consult lane last recorded it, 3 h ago' }),
 ];
 
 function account(extra: Partial<MachineQuotaAccount> = {}): MachineQuotaAccount {
-  return { label: 'owner@example.com', current: true, plan: 'max', asOf: iso(NOW - 20 * MIN), groups: [], ...extra };
+  return { label: 'owner@example.com', current: true, plan: 'Ultra', asOf: iso(NOW - 20 * MIN), groups: [], ...extra };
 }
 
 function quota(harnessName: MachineHarnessQuota['harness'], extra: Partial<MachineHarnessQuota> = {}): MachineHarnessQuota {
@@ -131,7 +131,7 @@ describe('the rows', () => {
 
   it('Claude: sign-in, plan, account, the reading\'s time and each window\'s bar, share and reset', () => {
     const claude = row(view(), 'claude');
-    expect(claude).toMatchObject({ signIn: 'signed in', signInTone: 'normal', plan: 'Max', account: 'owner@example.com', asOf: 'as of 09:40', quotaNote: null });
+    expect(claude).toMatchObject({ signIn: 'signed in', signInTone: 'normal', plan: 'Ultra', account: 'owner@example.com', asOf: 'as of 09:40', quotaNote: null });
     expect(claude.groups).toHaveLength(1);
     expect(claude.groups[0].name).toBeNull();
     expect(claude.groups[0].windows.map(({ label, used, fraction, reset, tone }) => ({ label, used, fraction, reset, tone }))).toEqual([
@@ -193,7 +193,7 @@ describe('the rows', () => {
         account({
           label: 'second@example.com',
           current: false,
-          plan: 'pro',
+          plan: 'Pro',
           asOf: iso(NOW - 55 * MIN),
           groups: [{ name: null, windows: [{ label: '5-hour', usedPercent: null, resetsAt: null }, { label: 'weekly', usedPercent: 74, resetsAt: null }] }],
         }),
@@ -248,10 +248,20 @@ describe('sign-in, whatever the quota says (R7e)', () => {
   });
 
   it('the plan is the harness check\'s, else the current account\'s; a Tower answering without one falls back', () => {
-    expect(row(view(), 'claude').plan).toBe('Max');
+    expect(row(view(), 'claude').plan).toBe('Ultra');
     const older = { ...harness('claude'), plan: undefined } as unknown as MachineHarness;
-    expect(row(view({ harnesses: [older] }), 'claude').plan).toBe('Max');
-    expect(row(view({ harnesses: [harness('claude', { plan: 'pro' })] }), 'claude').plan).toBe('Pro');
+    expect(row(view({ harnesses: [older] }), 'claude').plan).toBe('Ultra');
+    expect(row(view({ harnesses: [harness('claude', { plan: 'Pro' })] }), 'claude').plan).toBe('Pro');
+  });
+
+  it('#2270: Claude\'s plan is shown as Tower names it, a raw value unchanged; the others\' are capitalised', () => {
+    const withPlan = (plan: string) => view({ harnesses: [harness('claude', { plan }), harness('codex', { plan: 'pro' })] });
+    expect(row(withPlan('Ultra'), 'claude').plan).toBe('Ultra');
+    // `max` with no known tier is Max or Ultra: capitalising it would name it Max.
+    expect(row(withPlan('max'), 'claude').plan).toBe('max');
+    expect(row(withPlan('max'), 'codex').plan).toBe('Pro');
+    const claude = quota('claude', { accounts: [account(), account({ label: 'second@example.com', current: false, plan: 'max' })] });
+    expect(row(withQuota(claude), 'claude').others.map((o) => o.text)).toEqual(['other account seen today: second@example.com · max']);
   });
 });
 
@@ -280,7 +290,7 @@ describe('quota states (R7e)', () => {
     expect(claude.quotaNote).toBe(note);
     expect(claude.quotaTone).toBe(tone);
     // Sign-in and plan come from the harness check, and show regardless.
-    expect(claude).toMatchObject({ signIn: 'signed in', plan: 'Max' });
+    expect(claude).toMatchObject({ signIn: 'signed in', plan: 'Ultra' });
   });
 
   it('the last reading stays beside the reason, with its time', () => {
@@ -295,7 +305,7 @@ describe('quota states (R7e)', () => {
     for (const key of ['claude', 'gemini'] as const) {
       expect(row(v, key)).toMatchObject({ quotaNote: OFF, groups: [], others: [], asOf: null, signIn: 'signed in' });
     }
-    expect(row(v, 'claude').plan).toBe('Max');
+    expect(row(v, 'claude').plan).toBe('Ultra');
     expect(row(v, 'codex').groups[0].windows).toHaveLength(2);
   });
 
@@ -314,7 +324,7 @@ describe('the reads behind it', () => {
   it('before the usage read answers, each row says reading…', () => {
     const v = view({ usage: { data: null, readAt: null, failure: null } });
     expect(v.rows.map((r) => r.quotaNote)).toEqual(['reading…', 'reading…', 'reading…']);
-    expect(v.rows[0]).toMatchObject({ signIn: 'signed in', plan: 'Max' });
+    expect(v.rows[0]).toMatchObject({ signIn: 'signed in', plan: 'Ultra' });
   });
 
   it('an older Tower without the usage read: quota is not available on its version', () => {
