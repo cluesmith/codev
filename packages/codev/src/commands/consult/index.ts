@@ -10,7 +10,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawn, execSync, execFileSync, type ChildProcess } from 'node:child_process';
-import { tmpdir, homedir } from 'node:os';
+import { homedir } from 'node:os';
 import { createRequire } from 'node:module';
 import chalk from 'chalk';
 import * as yaml from 'js-yaml';
@@ -30,6 +30,7 @@ import { getResolver, GitRefResolver, type ArtifactResolver } from '../porch/art
 import { LANE_SKIPPED_FIELD } from '../porch/verdict.js';
 import { reviewRoundNumber } from '../porch/review-round.js';
 import { MetricsDB } from './metrics.js';
+import { consultSandboxDir, holdSignals, reviewing, stopChild, terminateChild } from './run-lifetime.js';
 import {
   buildCodexReviewConfig,
   codexSandboxReadByHand,
@@ -816,8 +817,17 @@ export async function runCodexConsultation(
   console.error(`[CODEX] auth: ${describeCodexAuth(process.env, dotenvKeys)}`);
 
   // Write role to temp file — SDK requires file path for instructions
-  const tempFile = path.join(tmpdir(), `codev-role-${Date.now()}.md`);
-  fs.writeFileSync(tempFile, role);
+  const tempFile = path.join(consultSandboxDir(), `codev-role-${Date.now()}.md`);
+  fs.writeFileSync(tempFile, role, { mode: 0o600 });
+
+  // The SDK keeps the codex process to itself: aborting the turn stops it, and the event stream
+  // below ends once it is gone.
+  const abort = new AbortController();
+  let codexGone: (() => void) | undefined;
+  const doneReviewing = reviewing('CODEX', (gone) => {
+    codexGone = gone;
+    abort.abort();
+  });
 
   let binary: CodexBinary | undefined;
   let threadStarted = false;
@@ -849,7 +859,7 @@ export async function runCodexConsultation(
     });
 
     threadStarted = true;
-    const { events } = await thread.runStreamed(queryText);
+    const { events } = await thread.runStreamed(queryText, { signal: abort.signal });
 
     for await (const event of events) {
       if (event.type === 'item.completed') {
@@ -903,6 +913,8 @@ export async function runCodexConsultation(
     // A thread that never started cannot have rejected the model, so there is nothing to annotate.
     throw binary && threadStarted ? annotateModelError(err, 'codex', choice, binary.description) : err;
   } finally {
+    codexGone?.();
+    doneReviewing();
     // Clean up temp file
     if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
 
@@ -967,9 +979,6 @@ export function resolveClaudeReviewCaps(workspaceRoot: string): ClaudeReviewCaps
 
 /** The stderr tail a failure message quotes, bounded like `AGY_FAILURE_TAIL_MAX_CHARS`. */
 const CLAUDE_STDERR_TAIL_MAX_CHARS = 2000;
-
-/** How long a `claude` child gets to exit after SIGTERM before it is sent SIGKILL. */
-const CLAUDE_KILL_GRACE_MS = 5000;
 
 /**
  * Appended to the claude lane's system prompt, after the role. `consultant.md` and the review
@@ -1172,15 +1181,6 @@ interface ClaudeReviewRun {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** SIGTERM now, SIGKILL if the child is still alive after `CLAUDE_KILL_GRACE_MS`. */
-function terminateChild(child: ChildProcess): void {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  child.kill('SIGTERM');
-  const escalate = setTimeout(() => child.kill('SIGKILL'), CLAUDE_KILL_GRACE_MS);
-  escalate.unref();
-  child.once('exit', () => clearTimeout(escalate));
 }
 
 /**
@@ -1438,8 +1438,8 @@ function classifyClaudeRun(
  * on success, is written verbatim to `outputPath`.
  *
  * Any failure (preflight or review) throws, writes no output, removes a stale one and records a
- * metrics row with exit code 1. SIGINT/SIGTERM mid-review terminates the child, removes the temp
- * file and any stale output, and exits 130/143 without a metrics row, as the other lanes do.
+ * metrics row with exit code 1. A signal mid-review terminates the child, removes any stale output
+ * and exits without a metrics row, as the other lanes do (see run-lifetime.ts).
  * `process.env` is never modified: the child gets its own env from the preflight.
  */
 export async function runClaudeConsultation(
@@ -1484,24 +1484,10 @@ export async function runClaudeConsultation(
     systemPromptFile = undefined;
   };
 
-  let interrupted = false;
-  const onSignal = (signal: NodeJS.Signals) => {
-    const exit = () => {
-      removeSystemPromptFile();
-      discardStaleOutput(outputPath);
-      process.exit(signal === 'SIGINT' ? 130 : 143);
-    };
-    if (interrupted || !child || child.exitCode !== null || child.signalCode !== null) {
-      exit();
-      return;
-    }
-    interrupted = true;
-    console.error(`\n[CLAUDE] ${signal} received: stopping the review`);
-    child.once('exit', exit);
-    terminateChild(child);
-  };
-  process.on('SIGINT', onSignal);
-  process.on('SIGTERM', onSignal);
+  const doneReviewing = reviewing('CLAUDE', (gone) => {
+    discardStaleOutput(outputPath);
+    stopChild(child, gone);
+  });
 
   try {
     try {
@@ -1567,8 +1553,7 @@ export async function runClaudeConsultation(
     // Only a binary that passed its preflight can have rejected the model.
     throw preflight ? annotateModelError(err, 'claude', choice, preflight.binaryLine) : err;
   } finally {
-    process.off('SIGINT', onSignal);
-    process.off('SIGTERM', onSignal);
+    doneReviewing();
     removeSystemPromptFile();
     removeClaudeTmpDir();
 
@@ -1698,24 +1683,6 @@ function agySkipContent(reason: string, detail: AgySkipDetail = {}): string {
   return lines.join('\n');
 }
 
-/**
- * Per-process sandbox temp dir for consult artifacts (the PR diff written by
- * buildPRQuery, and the large-prompt file written by runAgyConsultation).
- *
- * Created once per CLI invocation (each `consult` run is its own process), so the
- * sandboxed `agy` reviewer can be granted exactly this directory via `--add-dir`
- * instead of the entire OS temp dir — keeping the grant scoped to the artifacts
- * this flow creates. `mkdtempSync` yields a private, user-owned dir; callers still
- * write with mode 0o600 / flag 'wx' to defeat symlink/clobber races.
- */
-let _consultSandboxDir: string | null = null;
-function consultSandboxDir(): string {
-  if (!_consultSandboxDir) {
-    _consultSandboxDir = fs.mkdtempSync(path.join(tmpdir(), 'codev-consult-'));
-  }
-  return _consultSandboxDir;
-}
-
 function writeConsultOutput(outputPath: string | undefined, content: string): void {
   if (!outputPath || content.length === 0) return;
   const outputDir = path.dirname(outputPath);
@@ -1800,6 +1767,10 @@ function runAgyOnce(
       cwd: workspaceRoot,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    // Until agy has exited, not until the lane has settled: after a timeout it is still stopping.
+    const doneReviewing = reviewing('GEMINI', (gone) => stopChild(proc, gone));
+    proc.once('exit', doneReviewing);
+    proc.once('error', doneReviewing);
 
     const outChunks: Buffer[] = [];
     let scanBuf = '';
@@ -2233,8 +2204,8 @@ async function dispatchConsultation(
     // For very large prompts, write the full prompt to a temp file and pass
     // an instruction that points Hermes at that file.
     if (hermesPrompt.length > CLI_PROMPT_INLINE_MAX_CHARS) {
-      tempFile = path.join(tmpdir(), `codev-consult-prompt-${Date.now()}.md`);
-      fs.writeFileSync(tempFile, hermesPrompt);
+      tempFile = path.join(consultSandboxDir(), `codev-consult-prompt-${Date.now()}.md`);
+      fs.writeFileSync(tempFile, hermesPrompt, { mode: 0o600 });
       const instruction = [
         `Read the full consultation prompt from this file: ${tempFile}`,
         'You have file access. Read files directly from disk to review code.',
@@ -2256,6 +2227,9 @@ async function dispatchConsultation(
       cwd: workspaceRoot,
       stdio: ['ignore', 'pipe', 'inherit'],
     });
+    const doneReviewing = reviewing(model.toUpperCase(), (gone) => stopChild(proc, gone));
+    proc.once('exit', doneReviewing);
+    proc.once('error', doneReviewing);
 
     const chunks: Buffer[] = [];
 
@@ -2569,8 +2543,8 @@ function computeLocalPRDiff(
  * (#684); it also bloats prompts for Claude/Codex. This mirrors the pattern
  * used by buildImplQuery.
  *
- * The temp file is left in place for the model to read during consultation.
- * OS /tmp rotation handles cleanup.
+ * The file stays for as long as the model may read it and goes with this process's folder, when
+ * the process ends (see run-lifetime.ts). It is the whole PR: it must not outlive the review.
  *
  * When `localDiff` is provided (the `--type integration` base-override path,
  * #1113), its diff and changed-file list are used instead of `gh pr diff` /
@@ -3182,6 +3156,16 @@ function resolveArchitectQuery(workspaceRoot: string, type: string, options: Con
  * Main consult entry point
  */
 export async function consult(options: ConsultOptions): Promise<void> {
+  // From before a PR's diff is written until the review is over (see run-lifetime.ts).
+  const release = holdSignals();
+  try {
+    await consultOnce(options);
+  } finally {
+    release();
+  }
+}
+
+async function consultOnce(options: ConsultOptions): Promise<void> {
   const hasPrompt = !!options.prompt || !!options.promptFile;
   const hasType = !!options.type;
 
