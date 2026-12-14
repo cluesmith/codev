@@ -17,9 +17,9 @@
  * - takes keys as Claude Code does: typed text, LF as a new line, a bracketed paste (a long one shown as
  *   its placeholder, one of several lines recorded inside `<pasted_content>`), Enter, Esc, Up (queued
  *   lines pulled back), Backspace and Ctrl+U;
- * - opens the menu commands the check opens, each a panel with a footer that Esc closes (`/mcp` prints a
- *   line instead, as Claude Code does with no servers), and a permission dialog for a command the
- *   workspace's allow rules do not name.
+ * - opens the menu commands the check opens, each a panel with a footer that Esc closes (`/config` on the
+ *   second Esc, as 2.1.346's does; `/mcp` prints a line instead, as Claude Code does with no servers), and
+ *   a permission dialog for a command the workspace's allow rules do not name.
  *
  * Which turn it plays is read from the prompt's words (the check's own prompts). Its replies are written
  * prose, made up here, long enough for what the check does mid-reply.
@@ -59,9 +59,17 @@ const AFTER_TOOL_MS = 600;
 /** The background command's wait before its notification. */
 const BACKGROUND_MS = 3_000;
 
-/** The menus it opens, by command: the panel's rows above its footer. `/mcp` opens none (no servers). */
-const MENUS: Record<string, { rows: string[]; footer: string }> = {
-  '/config': { rows: [' Settings', '', ' ❯ Auto-compact                          true', '   Show tips                             true', '   Theme                                 Dark mode'], footer: ' esc to go back' },
+/**
+ * The menus it opens, by command: the panel's rows above its footer. `/mcp` opens none (no servers). With
+ * `afterEsc`, the first Esc only leaves a field: the panel stays, with that footer, and the next Esc closes
+ * it (2.1.346's `/config`, which opens in its search field; Issue #2290).
+ */
+const MENUS: Record<string, { rows: string[]; footer: string; afterEsc?: string }> = {
+  '/config': {
+    rows: ['  Settings  Status   Config   Usage   Stats', '', '  ⌕ Search settings…', '', '  ❯ Auto-compact                                    off', '    Show tips                                       on'],
+    footer: '  ↓ to navigate · ↑ to switch tabs · esc to go back',
+    afterEsc: '  ↑/↓ to navigate · space to toggle · / to search · esc to close',
+  },
   '/permissions': { rows: [' Permissions:  Allow   Ask   Deny', '', ' ❯ 1. Add a new rule…', '   2. Bash(true)', '   3. Read'], footer: ' ↑/↓ to navigate · enter to select · esc to cancel' },
   '/agents': { rows: [' Agents', '', ' ❯ Create new agent', '', '   Built-in agents', '   general-purpose'], footer: ' ↑/↓ to navigate · enter to select · esc to go back' },
   '/hooks': { rows: [' Hooks', '', ' ❯ 1. PreToolUse', '   2. PostToolUse', '   3. UserPromptSubmit'], footer: ' enter to select · esc to cancel' },
@@ -156,6 +164,8 @@ class ScriptedClaude {
   private turn: Turn | null = null;
   private dialog: { answer: (yes: boolean) => void } | null = null;
   private menu: string | null = null;
+  /** The open menu's first Esc has come, and only left its field (`afterEsc`). */
+  private menuFieldLeft = false;
   private lastUuid: string | null = null;
   private drawing: Promise<void> = Promise.resolve();
   private messageCount = 0;
@@ -437,6 +447,12 @@ class ScriptedClaude {
     }
     if (this.menu !== null) {
       const menu = this.menu;
+      const { afterEsc } = MENUS[menu];
+      if (afterEsc !== undefined && !this.menuFieldLeft) {
+        this.menuFieldLeft = true;
+        void this.draw(() => this.drawMenu(menu, afterEsc));
+        return;
+      }
       this.menu = null;
       this.system('local_command', { content: `<local-command-stdout>${menu.slice(1)} dialog dismissed</local-command-stdout>` });
       this.redraw();
@@ -729,9 +745,13 @@ class ScriptedClaude {
       return;
     }
     this.menu = command;
-    const cols = process.stdout.columns || 80;
+    this.menuFieldLeft = false;
     await this.draw(() => this.screen.rows([echo, ''], null));
-    await this.draw(() => this.screen.dialog(['─'.repeat(cols), ...menu.rows, '', menu.footer]));
+    await this.draw(() => this.drawMenu(command, menu.footer));
+  }
+
+  private drawMenu(command: string, footer: string): Promise<void> {
+    return this.screen.dialog(['─'.repeat(process.stdout.columns || 80), ...MENUS[command].rows, '', footer]);
   }
 
   /** A slash command's echo, as Claude Code records it. */

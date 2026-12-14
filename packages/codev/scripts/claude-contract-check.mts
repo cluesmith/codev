@@ -55,7 +55,8 @@
  *   taken as that command with its arguments;
  * - last, after the evidence too (a settings panel is the screen most likely to stop a run):
  *   `CLAUDE_MENU_COMMANDS`, each one safe to open (never `/model`, `/login` or `/logout`) opens a menu,
- *   typed at the terminal as a person would, and Esc closes it.
+ *   typed at the terminal as a person would, and Esc closes it: one Esc, or a second where the first
+ *   only left a field and the footer then says the next one closes (`lib/panel-close.mts`).
  *
  * It prints pass or fail per item with Claude Code's version, writes `contract-report.md` and
  * `contract-report.json` to the run folder (counts, kinds and timings only: never a record's text, a
@@ -90,6 +91,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MENU_FOOTER, secondEscCloses } from './lib/panel-close.mts';
 import { requireBuild } from './lib/require-build.mts';
 import {
   TOWER_ENTRY,
@@ -1025,9 +1027,8 @@ async function stopBeforeOutput(session: ClaudeSession, prompt: string, stop: ()
 const MENUS_NOT_OPENED = new Set(['/model', '/login', '/logout']);
 
 /**
- * The menu commands this check opens, `/config` last: on real 2.1.346 one Esc left its settings panel open
- * (run 4, 2026-12-12), and a menu Esc does not close stops the run, so the others are checked first. The
- * check never sends a second key into a panel.
+ * The menu commands this check opens, `/config` last: a menu that does not close as its footer says stops
+ * the run, and the settings panel is the one that takes two Escs on 2.1.346, so the others are checked first.
  */
 const MENUS_OPENED = [
   ...CLAUDE_MENU_COMMANDS.filter(name => !MENUS_NOT_OPENED.has(name) && name !== '/config'),
@@ -1042,18 +1043,20 @@ const MENUS_OPENED = [
  */
 const NOT_OURS = /limit reached|reached (?:your|the) (?:usage )?limit|rate limit|extra usage|out of credits|(?:buy|add|using) credits|credit balance|sign in to|signed out|please log ?in|run \/login|log ?in again|login expired|logged in as|another account|update available|update now|upgrade to/i;
 
-/** A menu's footer: what a full-screen menu or panel offers to leave it (2.1.346's `/config`: "esc to close"). */
-const MENU_FOOTER = /esc to (?:cancel|exit|go back|close)|enter to (?:select|confirm)/i;
-
 /**
  * `CLAUDE_MENU_COMMANDS` (R10.2): each one safe to open, typed at the idle screen as a person would and
  * entered, opens a screen that is not the input box (a menu, a dialog), and Esc brings the box back.
  * The list errs safe: a command on it that opens no menu here (`/mcp` with no servers prints a line)
- * only keeps the box from sending it, so that is reported, not failed. A menu Esc does not close stops
- * the run.
+ * only keeps the box from sending it, so that is reported, not failed.
+ *
+ * A menu one Esc leaves open gets a second only when the first changed the screen and its footer now
+ * reads "esc to close" (`secondEscCloses`; the architect's word of 2026-12-14): 2.1.346's `/config` opens
+ * in its search field, where Esc goes back to the list. Any other menu left open stops the run with no
+ * further key.
  */
 async function menuCommands(session: ClaudeSession): Promise<void> {
   const opened: string[] = [];
+  const twoEscs: string[] = [];
   const notOpened: string[] = [];
   for (const command of MENUS_OPENED) {
     await idleScreen(session, command);
@@ -1079,14 +1082,27 @@ async function menuCommands(session: ClaudeSession): Promise<void> {
       continue;
     }
     if (NOT_OURS.test(joined(menu))) throw new Stopped(`${command}: the screen after it is not a menu this check may close (it names a limit, credits, the sign-in, the account or an update); no key sent`);
+    const closed = () => session.quietFor(1000) && idle(session, session.screen.view());
     log(`${command}: a menu; Esc`);
     session.send('\x1b');
-    const back = await session.waitFor(`${command}: closed`, 8_000, () => session.quietFor(1000) && idle(session, session.screen.view())).catch(() => false);
-    if (back !== true) throw new Stopped(`${command}: Esc did not bring the input box back; no further key sent`);
+    const left = await session.waitFor(`${command}: closed`, 8_000, () => {
+      if (closed()) return 'closed';
+      return session.quietFor(1000) && secondEscCloses(menu, session.screen.view()) ? 'esc again' : null;
+    }).catch(() => 'open');
+    if (left === 'open') throw new Stopped(`${command}: Esc did not bring the input box back, and the screen does not offer "esc to close" after it; no further key sent`);
+    if (left === 'esc again') {
+      if (NOT_OURS.test(joined(session.screen.view()))) throw new Stopped(`${command}: the screen after its first Esc is not a menu this check may close; no further key sent`);
+      log(`${command}: the first Esc left a field; the footer now reads "esc to close"; Esc`);
+      session.send('\x1b');
+      const back = await session.waitFor(`${command}: closed`, 8_000, closed).catch(() => false);
+      if (back !== true) throw new Stopped(`${command}: the second Esc did not bring the input box back; no further key sent`);
+      twoEscs.push(command);
+    }
+    log(`${command}: closed`);
     opened.push(command);
   }
   item('input-menu-commands', 'The menu commands safe to open (`CLAUDE_MENU_COMMANDS`, never /model, /login or /logout) open a menu, and Esc closes it', opened.length > 0,
-    `opened and closed: ${opened.join(', ') || 'none'}; not opened by the check: ${[...MENUS_NOT_OPENED].join(', ')}`);
+    `opened and closed: ${opened.join(', ') || 'none'}; of them, closed by a second Esc, as the footer said after the first: ${twoEscs.join(', ') || 'none'}; not opened by the check: ${[...MENUS_NOT_OPENED].join(', ')}`);
   if (notOpened.length > 0) info('input-menu-not-a-menu', 'Commands on `CLAUDE_MENU_COMMANDS` that opened no menu here (the box still refuses to send them)', notOpened.join(', '));
 }
 
