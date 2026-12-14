@@ -2,85 +2,94 @@
 
 ## Problem Statement
 
-The person learns that something needs them only by opening the Attention page. Away from it, on a
-phone in a pocket, nothing reaches them: a decision, an answered request or a stuck terminal waits
-until they next look.
+The person learns that something needs them only by looking at the Attention page. A decision, an
+answered request or a stuck terminal waits until they next look.
 
-The Machine Manager is the agent that could decide what is worth interrupting them for, but it
-cannot: nothing tells it what changes on the Attention page, and it has no way to reach the person
-outside its own terminal.
+The Machine Manager is the agent that could decide what is worth interrupting them for, but nothing
+tells it what changes on the Attention page, and it has no way to reach the person outside its own
+terminal.
 
 The owner asked for three things:
 
 1. Tower tells the Machine Manager about every change on the Attention tab, across all workspaces.
-2. The Machine Manager can send the person a notification that reaches their phone.
-3. The Machine Manager decides what triggers one, from what the person told it in plain words
-   ("notify me whenever any attention request or stuck comes in").
+2. The Machine Manager can notify the person.
+3. The Machine Manager decides what triggers a notification, from what the person told it in plain
+   words ("notify me whenever any attention request or stuck comes in").
+
+For the second, the owner has chosen the first channel: "For now use web browser tab notifications."
+A Tower page open in a browser on a computer shows the notification. **This version does not reach a
+phone in a pocket**: no phone browser shows a notification from an open tab. On a phone, the page shows
+what waited when it is next opened. "For now" means the command, the rules and the record do not depend
+on the channel, so one that reaches a phone can be added later.
 
 Who is affected: the person who owns the machine; the Machine Manager; anyone who installs Codev and
-runs a Machine Manager, since both the changes and the command ship to them.
+runs a Machine Manager.
 
 ## Current State
 
-- **The Attention tab** on Tower's landing page lists, for every running workspace, the open items of
-  its decisions file and the person's open requests to its `main` architect (Specs 2209, 2269). Stuck
-  terminals are being added to it now (#2294). The page reads this list every 2 seconds while it is
-  open. With no page open, nothing reads it.
-- **Nothing notices a change.** The items live in a file the architects edit; Tower keeps each file's
-  parse until the file changes, but compares nothing between reads. Requests, questions and answers are
-  rows in Tower's database. Only single events are announced, each to one architect: a ruling to the
-  workspace's `main`, a question to the item's architect.
-- **The Machine Manager is never told.** It can run `afx machine attention`, which prints the items
-  but not the person's requests. It belongs to no workspace, and receives messages at `manager` through
-  the inbox and its render gate, as every agent does.
-- **Nothing in Codev reaches a phone.** Tower's "notifications" are lines on an open page. The page has
-  no web app manifest and no service worker.
-- **The person reaches Tower from elsewhere through Codev Cloud**, which serves the landing page over
-  https under `/t/<tower>/`. The content policy it puts on those pages already allows a service worker
-  and a manifest from the page's own origin.
-- **The Machine Manager has a place for notes**: its own directory, which survives a restart, an
-  upgrade and a new conversation. Nothing tells it to keep the person's wishes there, and a new
-  conversation starts without knowing them.
+- **The Attention tab** of the Tower page lists, for every running workspace, the open items of its
+  decisions file and the person's open requests to its `main` architect (Specs 2209, 2269). Stuck
+  terminals are being added (#2294). The page reads this list every 2 seconds while it is shown. With
+  no page open, nothing reads it.
+- **Nothing notices a change.** Items live in a file the architects edit. Tower keeps each file's parse
+  until the file changes, but compares nothing between reads. Single events are announced to one
+  architect each: a ruling to `main`, a question to the item's architect.
+- **The Machine Manager is never told.** `afx machine attention`, which it can run, prints the items but
+  not the person's requests. It belongs to no workspace, and receives messages at `manager` through the
+  inbox and its render gate, as every agent does.
+- **The Tower page already shows browser notifications, and in the wrong way for this.** It asks for
+  permission as soon as it loads (Spec 0081). Where that was granted, every open tab shows every event
+  Tower broadcasts (a builder spawned, a held message, a cron result), each tab its own copy, closed
+  after 5 seconds, with nothing behind a press. No one decides what is worth showing.
+- **The Machine Manager has a place for notes**, its own directory, which survives a restart, an upgrade
+  and a new conversation. Nothing tells it to keep the person's wishes there.
 
 ## Desired State
 
 ### In one paragraph
 
-The person tells the Machine Manager once: "notify me whenever any attention request or stuck comes
-in." It writes the rule down and reads it back. Later an agent's terminal gets stuck. Within about 20
-seconds Tower sends the Machine Manager one message naming what changed, with the person's rules quoted
-under it. The Machine Manager runs `afx notify`, the phone shows "shannon: builder spir-44 is at a
-dialog that needs your choice", and pressing it opens that item on the Attention page.
+The person presses **Turn on notifications** once on the Tower page, and tells the Machine Manager once:
+"notify me whenever any attention request or stuck comes in." It writes the rule down and reads it back.
+Later an agent's terminal gets stuck. Within about 20 seconds Tower sends the Machine Manager one message
+naming what changed, with the person's rules quoted under it. The Machine Manager runs `afx notify`. The
+Tower page, open in a tab behind the person's other work, shows "shop: builder spir-44 is at a dialog
+that needs your choice". Pressing it brings that tab forward with the item open. Had no page been open,
+the notification would have waited, and shown when one opened.
 
 ### Part 1: Tower tells the Machine Manager
 
-**What counts as a change.** Every running workspace's Attention list is compared with what it held
+**What counts as a change.** Each running workspace's Attention list is compared with what it held
 before:
 
 | On the tab | Changes told |
 |---|---|
 | An item (decision, task, information, operational) | filed; its text edited; a question asked on it; a question answered; ruled, with the word; closed (it left the open list) |
 | A request | sent; answered; the person replied; ended |
-| A Stuck item (#2294) | appeared, with its cause; cleared |
+| A Stuck item (#2294) | appeared, with its cause; cleared. One that cleared and came back between two comparisons is told by its newer start time |
 | A workspace's decisions file | cannot be read, with the reason; can be read again |
 
-Two things are not changes. A workspace stopping or starting moves its items off and onto the page
+Three things are not told. A workspace stopping or starting moves its items off and onto the page
 without changing them: while it is stopped nothing of it is read, and when it runs again its list is
-compared with the last one. And nothing about another Tower is included.
+compared with the last one. Another Tower's items are not included. And the Machine Manager's own Stuck
+item is not told to it, since the message could arrive only once it is no longer stuck.
 
-**How changes are noticed.** Tower compares the lists itself, every 5 seconds, whether or not a page
-is open. A decisions file is compared once it has been the same in two reads in a row, so a file caught
-half-written is not reported as items closing and opening. What was last compared, and every change not
-yet told, are kept in Tower's database, so a Tower restart loses neither: the first comparison after a
-restart finds what changed in between.
+**How changes are noticed.** Tower compares the lists itself, every 5 seconds, whether or not a page is
+open. A decisions file is compared once it has been the same in two reads in a row, so a file caught
+half-written is not taken for items closing and opening. What was last compared, and every change not
+yet told, are kept in Tower's database. A Tower restart loses neither, and the first comparison after it
+finds what is different from before.
 
-**What the Machine Manager receives.** One message through the inbox and render gate, like any other
-message, from the sender `af-attention`. Nothing is written to its terminal directly.
+**The limit of comparing.** It finds differences, not history. Something filed and removed between two
+comparisons is not seen: within about 10 seconds while Tower runs, or at any time while Tower is down.
+An item edited three times while Tower was down is told as edited, once.
+
+**What the Machine Manager receives.** One message through the inbox and render gate, like any other,
+from the sender `af-attention`. Nothing is written to its terminal directly.
 
 ```
 ATTENTION: 3 changes on the Attention page
 
-1. shannon:stuck.spir-44 · stuck since 14:02 · appeared: at a dialog that needs a person's choice
+1. shop:stuck.builder.builder-spir-44 · stuck since 14:02 · appeared: at a dialog that needs a person's choice
 2. codev:request.3f9a2c1b · request · answered by main, waits on the person: "Look into the nightly failure"
 3. codev:main-120 · decision · filed, then ruled `approve`: "Which channel carries notifications"
 
@@ -93,323 +102,358 @@ If a change above matches a rule, run: afx notify --item <its name above> "<one 
 If none matches, do nothing.
 ```
 
-- One line for each item, however many times it changed, in the order it changed. Stuck items come
-  first, then what waits on the person, then the rest.
+- One line for each item, with what happened to it in the order it happened.
+- Lines are in three groups: Stuck items, then what waits on the person, then the rest. Within a group,
+  the item whose latest change is oldest comes first.
 - Titles are the item's own, or the first line of a request, on one line, control characters removed,
   cut at 120 characters.
-- At most 50 lines; past that, the last line says how many more there are and names
-  `afx machine attention`.
-- The rules are quoted whole up to 4 KB; past that, the message quotes the first 4 KB and names the
-  file.
-- With no rule on record, the last part reads: "The person has given no notification rule, so none of
-  this calls for a notification."
+- At most 50 items. With more, the last line says how many follow, and they are told in the next
+  message, not dropped.
+- The rules part, by what the file holds:
 
-**A burst does not bury it.** Changes are gathered for 5 seconds before the first message, and the next
-message follows no sooner than 60 seconds after the last one was delivered. So an ordinary change is in
-the Machine Manager's inbox within about 20 seconds, and during a burst within about 80.
+| `notification-rules.md` | The message says |
+|---|---|
+| Has text | The text, whole up to 4 KB; past that the first 4 KB and the file's name |
+| Missing or empty | "The person has given no notification rule, so none of this calls for a notification." |
+| Cannot be read | "The person's rules could not be read: <reason>. Tell the person; do not assume there are none." |
 
-**One message waits, never a queue.** While a message is still held (the Machine Manager is stopped,
-starting, signed out, at a dialog, or someone is typing at its prompt), later changes do not add a
-second one: the held message is replaced by one that carries everything not yet told. When it can be
-delivered, the Machine Manager gets one message, up to date. A change counts as told only when the
-message carrying it was delivered, or when the person dismissed that message from the inbox. A busy Machine Manager needs nothing special: the inbox delivers to
-its prompt and it reads the message after its current turn.
+**A burst does not bury it.** Changes are gathered for 5 seconds before a message, and the next message
+follows no sooner than 60 seconds after the last one was delivered. An ordinary change is in the inbox
+within about 20 seconds; during a burst, within about 80.
 
-**The Machine Manager can look for itself.** `afx machine attention` on this Tower also prints the
-open requests and the Stuck items, so it can check before it acts on an old message. A read of another
-Tower is unchanged.
+**One message waits, never a queue.** While a message is held (the Machine Manager is stopped, starting,
+signed out, at a dialog, or someone is typing at its prompt), later changes do not add a second one. The
+held message is replaced by one that carries everything not yet told. So when it is listening again, the
+Machine Manager gets one message, up to date. A change counts as told only when the message naming it was
+delivered, or when the person dismissed that message from the inbox. A busy Machine Manager needs nothing
+special: the inbox delivers to its prompt, and it reads the message after its current turn.
+
+**The Machine Manager can look for itself.** `afx machine attention` on this Tower also prints the open
+requests and the Stuck items. A read of another Tower is unchanged.
 
 **Turning it off.** `machineManager.attentionChanges: false` in `~/.codev/config.json` stops the
-messages, for a person who does not want the Machine Manager to spend a turn on each. Default on, since
-the owner asked for every change.
+messages, for a person who does not want the Machine Manager to spend a turn on each. The default is on.
 
-### Part 2: a notification that reaches the phone
+### Part 2: the notification
 
-**The recommended channel is a browser push from Tower's own page** (Web Push). The choice is the
-owner's; the options and their costs are under Solution Approaches.
-
-**Turning it on, once per device.** The landing page's Attention tab gets one line at its foot:
-
-| This device | The line |
-|---|---|
-| Off, and can be turned on | **Turn on notifications on this device** (a button) |
-| On | "Notifications are on for this device." and **Turn off**; when the Machine Manager is not running, also "The Machine Manager is not running, so none will be sent." |
-| An iPhone or iPad, in a browser tab | "To get notifications on this iPhone: Share, then Add to Home Screen, then open Codev from there and turn them on." |
-| Refused earlier in the browser | "Notifications are blocked for this page in this device's settings." |
-| A page opened without https, other than on this machine | "Notifications need this page's Codev Cloud address." |
-| A browser without push | "This browser cannot show notifications." |
-| Tower's notification file cannot be read | "Notifications are not working: <reason>." |
-
-Pressing the button asks the browser's permission, registers the device with Tower and at once sends a
-real notification, "Notifications are on for this device." So the person sees it work, or sees on that
-line why it did not.
-
-- **iPhone or iPad** (iOS 16.4 or later): the page must first be added to the Home Screen; Apple allows
-  push only there. It opens as an app named "Codev", and may ask for the Codev Cloud sign-in once.
-- **Android, and desktop browsers**: the button in the page is enough.
-- No account, key or app is needed, and nothing changes in Codev Cloud.
-
-**The command.**
+**The command**, which names no channel:
 
 ```
 afx notify [<text>] [--item <workspace>:<id>] [--file <path>] [--json]
 afx notify --status [--json]
 ```
 
-- The text is one line of at most 300 characters. Line breaks become spaces; control characters are
+- The text is one line of at most 300 characters. Line breaks become spaces and control characters are
   removed. It comes from the argument or from `--file`, never both. `--file` keeps another agent's words
   out of a shell command.
-- `--item` names an item on the Attention page as the messages name it. The notification then opens
-  that item, and its title names the workspace and the item. With no text, Tower uses the item's own
-  title. An item no longer on the page is refused, and nothing is sent: the person has dealt with it.
-- With neither text nor item it is refused.
-- It prints who it went to: `Sent to 2 devices: iPhone, Chrome on Mac.` followed by any that failed
-  and why. Exit 0 when at least one push service accepted it, 1 otherwise. Accepted is not shown: a
-  push service does not say whether the phone displayed it, and the output never claims it.
-- `--status` prints the devices with notifications on, the last 20 notifications with what became of
-  each, and how many more may be sent now.
+- `--item` names an item as the messages name it. Pressing the notification then opens that item, and
+  its title names the workspace and the item. With no text, Tower uses the item's own title. An item no
+  longer on the page is refused, since the person has dealt with it.
+- With neither a text nor an item it is refused.
+- Tower records the notification, offers it to the open pages, and waits up to 5 seconds for one to say
+  it was shown. Then the command says one of:
+  - `Shown on: Chrome on Mac.`
+  - `Waiting: no open Tower page has shown it. It shows when one opens, for up to 24 hours.`
+- Both exit 0. A refusal exits 1 with its reason. "Shown" means the browser reported it shown. A
+  computer set to Do Not Disturb may still keep it quiet, and Tower cannot know that.
+- `--status` prints the browsers with notifications on and when each was last seen, the last 20
+  notifications with what became of each, and how many more may be sent now.
 
 **Who may run it.** The Machine Manager, and the person from a plain shell. Architects and builders are
 refused: "Notifications are the Machine Manager's. Put what the person must see on the Attention page;
-the Machine Manager is told of it." One sender means the person has one place to say what may interrupt
-them. The check reads the terminal's identity, as `afx whoami` does. It is a guard against habit, not
-against a hostile agent: every agent on the machine holds the same local key. The limit and the record
-below apply to every sender.
+the Machine Manager is told of it." So the person has one place to say what may interrupt them. The
+check reads the terminal's identity, as `afx whoami` does. It guards against habit, not against a hostile
+agent: every agent on the machine holds the same local key. The limit and the record apply to every
+sender.
 
 **The limit.** Judgment is the Machine Manager's, in its role text. Below it is a hard floor against a
-loop: at most 10 notifications in any 10 minutes and 100 in any 24 hours, counted in the database so a
-restart does not reset it. Past it the command is refused, saying when the next may be sent and that
-several changes fit in one notification.
+loop: at most 10 notifications in any 10 minutes and 100 in any 24 hours. Every recorded notification
+counts, shown or waiting, whoever sent it, Tower's own included. A refused one does not. The count and
+the new row are one database transaction, so two at once cannot pass it and a restart does not reset it.
+Past it the command is refused, saying when the next may be sent and that several changes fit in one
+notification.
 
-**The record.** Every notification is a row: when, who sent it, the item, the words, and for each
-device whether its push service accepted it. Kept 30 days, read with `afx notify --status`. Tower's log
-gets a line without the words.
+**The record.** Each notification is a row: when, who sent it, the item, the words; and for each browser
+whether it was shown, pressed or closed. Kept 30 days, read with `afx notify --status`. Tower's log gets
+a line without the words.
 
-**On the phone.**
+#### Turning it on
 
-- The title names the workspace and item ("codev · main-120"), or "Machine Manager" with no item. The
-  words are under it.
-- A later notification about the same item replaces the earlier one on the screen.
-- Pressing it opens Tower's page at the address this device was registered from, on the Attention tab,
-  with that item open and in view. If Codev Cloud asks for a sign-in, the person lands on the item
-  after it.
-- If the item has gone meanwhile, the tab opens and says "main-120 is no longer open."
-- It has no buttons. The word is given on the page.
+The Tower page stops asking for permission when it loads. It asks only when the person presses the
+button. The Attention tab gets one line at its foot:
+
+| This browser | The line |
+|---|---|
+| Can notify, off | **Turn on notifications in this browser** (a button) |
+| On | "Notifications show in this browser while this page is open in a tab." and **Turn off**. When the Machine Manager is not running, also: "The Machine Manager is not running, so none will be sent." |
+| Refused earlier | "This browser blocks notifications for this page. Its site settings can allow them." |
+| A phone or tablet browser, or one that cannot notify from a tab | "This browser cannot show notifications from a page. What you missed shows here when you open it." |
+| Not https, and not this computer | "Browsers allow notifications only on https, or on the computer Tower runs on." |
+
+Pressing the button asks the browser's permission. Once it is given, the page shows a first notification,
+"Notifications are on", and says beside the button: "You should have just seen one. If not, this
+computer's settings hide this browser's notifications." Permission given in the past, when the page asked
+on loading, does not turn it on: the person presses once.
+
+#### What it reaches
+
+| Where the Tower page is open | Shows a notification? |
+|---|---|
+| Chrome, Edge, Firefox or Safari on a computer, in any tab, behind other windows or minimised | Yes |
+| The same, with the computer asleep, the browser closed, or the tab put to sleep by the browser to save power or memory | Not then. It waits, and shows when the page runs again |
+| A private window | Not in Chrome. Others may differ |
+| An Android phone or tablet | No. Chrome there refuses a notification made by a page. The page shows what waited when opened |
+| An iPhone or iPad | No. Safari there offers a tab no notifications. The page shows what waited when opened |
+| A workspace's dashboard, the Codev IDE, or another site that embeds the Attention views | No. A dashboard stops listening to Tower while it is hidden, so it could not be relied on. Only the Tower page shows them |
+
+#### When, and in which tab
+
+- **Once in each browser, not once in each tab.** Every open tab hears of a notification and asks Tower
+  for it under one id that the browser's tabs share. Tower gives it to the first and answers the rest
+  "taken". The check is one database insert that cannot succeed twice.
+- **Each browser gets its own**, because Tower cannot know which computer the person is at. A browser
+  left open at home must not swallow what the laptop should show.
+- **It waits for a browser until** it has been shown there, or the person pressed it in any browser, or
+  its item has left the page, or 24 hours have passed. A page asks for what waits when it loads, when its
+  connection to Tower returns, and when it is looked at again.
+- **More than three waiting together show as one**: "5 notifications while this page was closed."
+  Pressing it opens the Attention tab.
+- **Where the browser cannot notify, or notifications are off**, what waits shows in the page itself, as
+  the page's own small message at its corner, which stays until pressed or closed. Three at most, then
+  "and 4 more". So on a phone nothing is lost; it is only late.
+- **It stays** until pressed or closed, as far as the browser and the computer allow. The page does not
+  close it.
+- **A later notification about the same item replaces the earlier one** in that browser.
+
+#### Pressing it
+
+The tab that showed it comes forward, on the Attention tab, with the item open and in view. At phone
+width, where one pane shows at a time, that pane is chosen too. If the item has gone meanwhile, the tab
+says "main-120 is no longer open." With no item, the press brings the page forward. It has no buttons:
+the word is given on the page. A notification whose tab has since been closed may do nothing when
+pressed, since the page that would answer is gone. The item is still on the Attention page.
+
+#### What stops
+
+The Tower page no longer turns Tower's other events into browser notifications. With permission granted
+they would show beside the Machine Manager's, from every tab, and the person's rule would not govern
+them. Their messages inside the page stay exactly as they are.
 
 ### Part 3: the Machine Manager decides
 
 **The rule lives in the Machine Manager's directory**, in `notification-rules.md`: the person's own
-words, one rule to a line, each with its date. It is the one copy. It survives a restart, an upgrade
-and a new conversation because it is a file, and it reaches every conversation because Tower quotes it
-in each message of changes. Tower does not interpret it.
+words, one rule to a line, each with its date. It is the one copy. It survives a restart, an upgrade and
+a new conversation because it is a file, and it reaches every conversation because Tower quotes it in
+each message of changes. Tower does not interpret it.
 
 **The person sees and changes it by talking.** The role text tells the Machine Manager:
 
 - When the person says what to notify them about, or to stop, write it in the file in their words, then
-  read the whole list back to them.
+  read the whole list back.
 - When they ask what the rules are, read the file; do not answer from memory.
-- On a message of changes, weigh each change against the rules. A match gets one notification; several
-  matches at once fit in one. With no match, do nothing and say nothing.
-- Words for a lock screen: what it is, which workspace, what is wanted. Never a password, a key or
+- On a message of changes, weigh each change against the rules. A match gets one notification, and
+  several matches at once fit in one. With no match, do nothing and say nothing.
+- Write for someone glancing up: what it is, which workspace, what is wanted. Never a password, a key or
   anything private.
 - It acts only when a message arrives. If the person asks for something it cannot keep, such as "every
   morning at 8", say so rather than write it down.
-- If the person asks to be notified and no device has notifications on, tell them where to turn them
-  on.
-- If `afx notify` fails, say so in the conversation, and put it in the next notification that gets
-  through if it still matters.
+- Say where it reaches: a Tower page open in a browser on a computer, not a phone. If no browser has
+  notifications on, say where to turn them on.
+- A notification that is "waiting" is recorded. Do not send it again.
 
-A rule about one workspace ("only codev", "not at night") needs nothing more: it is words, and each
-line names its workspace and time.
+A rule about one workspace or a time of day ("only codev", "not at night") needs nothing more: it is
+words, and each change names its workspace.
 
-**When the Machine Manager itself is not listening.** With it stopped or at a dialog, no rule is
-applied and the person would take silence for "nothing happened". So Tower sends one notification of its
-own, the only one it decides: when a change has waited untold for 15 minutes, rules exist and a device
-is on: "The Machine Manager is stopped, so you are not being notified. Open Tower to see why." Once,
-until a message is delivered again. This is a choice for the owner (Open Questions, 2).
+**When the Machine Manager itself is not listening.** With it stopped or at a dialog, no rule is applied,
+and the person would take silence for "nothing happened". So when a change has waited untold for 15
+minutes and a rule exists, Tower sends one notification of its own: "The Machine Manager is not
+listening, so you are not being notified of changes. Open this page to see why." Once, until a message is
+delivered again. It is the only one the Machine Manager does not decide, and it is a choice for the owner
+(Open Questions).
 
 ### Edges
 
 | Situation | What happens |
 |---|---|
 | The Machine Manager is stopped, failed, signed out or at a dialog | One message is held and kept up to date; it is delivered when its prompt is clear |
-| The Machine Manager is off (`machineManager.enabled: false`), or `attentionChanges` is false | Nothing is compared or sent. When it is on again, the first comparison tells what differs from the last one |
+| The Machine Manager is off (`machineManager.enabled: false`), or `attentionChanges` is false | Nothing is compared or sent. When on again, the first comparison tells what differs from the last one |
 | First comparison of a workspace ever (a new one, or the first run of this version) | One line for the workspace ("12 open, 3 wait on the person"), not one per item |
-| Tower restarts | Untold changes, the comparison, the limit and the devices survive. The first comparison waits until Tower has found its running workspaces again |
-| An item is filed and removed inside about 10 seconds | Not seen. Everything that lasts longer is |
-| A question is asked and answered between two comparisons | Both told, on one line |
-| A workspace is removed | Its comparison and its untold changes go with its other records |
-| The person dismisses the held message (`afx inbox`) | Its changes are not sent again; later ones are |
+| Tower restarts | Untold changes, the last comparison, the limit, the record and what waits all survive. Comparing starts once Tower has found its running workspaces again |
+| A question asked and answered between two comparisons | Both told, on one line |
+| A workspace is removed (`afx workspace remove`) | Its comparison and untold changes go with its other records. This is the one case where an untold change is dropped: the person removed what it was about |
 | A message is delivered at the instant it is being replaced | Its changes may be told twice; none is lost |
-| A device is offline or asleep | Its push service keeps the notification for up to 24 hours, then drops it; a later one about the same item replaces one still waiting |
-| A push service says a device's registration has ended | The device is removed, and the command's output and the record say so. Opening the page on that device registers it again if its permission still stands |
-| A push service refuses, is down, or the machine is offline | That device is reported failed with the reason. Nothing is retried or queued: the Machine Manager sees the failure and may run it again |
-| Two notifications sent at once | Each is counted against the limit in one transaction, so the limit holds |
-| No device has notifications on | Refused, naming where to turn them on |
-| The same phone opened through Codev Cloud, and a browser on the machine itself | Two devices. Each opens the address it was registered from |
-| The Tower is connected to Codev Cloud anew under another address | The Home Screen app's old address no longer answers; the person adds the page again |
-| The notification file is missing | A new one is made; devices that open the page register again |
-| The notification file is there but cannot be read | Refused with the reason. It is never replaced by itself, since that would silently disconnect every device |
+| A tab is given a notification and dies before showing it | After 30 seconds without a report it is offered again. It may then show twice; it is not lost |
+| The browser fails to show it | Recorded as failed with the browser's reason; the page shows it as its own message instead |
+| The same computer opens the page at two addresses (through Codev Cloud, and locally) | The browser keeps them apart, so they count as two browsers, and with both on it shows twice. Turning one off stops that |
+| The browser's stored data is cleared, or permission is withdrawn | That browser is off; the line says so. One not seen for 30 days leaves the list |
+| Two notifications at once | Two rows, each offered; the limit holds across both |
+| Tower is unreachable from the page | Nothing shows; what waits shows when the connection returns |
+| A page from before the upgrade is still open | It shows the event as one of its ordinary messages, "The Machine Manager has a notification: reload this page". The notification itself waits |
 | `afx` is newer than the running Tower | "This Tower is older: …", as other commands say |
 | The Machine Manager was started by an older Codev | It lacks the new role text until `afx manager restart`, but each message carries the rules and the command |
-| A notification was pressed while the page was fully closed | Opens the item; on iPhones where the system opens the app's start page instead, the page finds what was pressed and opens it |
 
 ### Contracts
 
 **Message sender**: `af-attention`, reserved in codev-types beside the Attention tab's sender. Its mail
-to the Machine Manager carries a supersede key, so replacing a held one is the inbox's own atomic
-operation.
+carries a supersede key, so replacing a held one is the inbox's own atomic operation.
 
-**Item names**: `<workspace>:<id>`, with the workspace's address name (its path when it has none) and
-the item's id, `request.<8 hex>` or the id #2294 gives a Stuck item. `--item` accepts exactly what the
-message printed for an item that is on the page now.
+**Item names**: `<workspace>:<id>`, with the workspace's address name (its path when it has none) and the
+item's id: the decisions file's, `request.<8 hex>`, or #2294's `stuck.<kind>.<agent>`. `--item` accepts
+exactly what a message prints for an item on the page now. The Machine Manager's own Stuck item, which
+has no workspace, is `stuck.manager` alone.
 
 **Tables** (one migration, the next free number in merge order; also in the base schema):
 
 | Table | Holds |
 |---|---|
-| `attention_seen` | Each item last compared: workspace, id, kind, a digest of its state |
-| `attention_changes` | Each change: when, workspace, id, kind, what happened, title, and the inbox message that carries it. A told one is deleted after 30 days; an untold one never |
-| `notifications` | The record above |
+| `attention_seen` | Each item last compared: workspace, id, kind, a digest of its state, a Stuck item's start |
+| `attention_changes` | Each change: when, workspace, id, kind, what happened, title, and the inbox message naming it. A told one is deleted after 30 days; an untold one only with its workspace |
+| `notifications` | id, when, sender (`manager`, `person`, `tower`), workspace and item (or neither), title, words |
+| `notification_targets` | Each browser with notifications on: its id, its name ("Chrome on Mac"), the channel (`browser-tab`), when added, when last seen |
+| `notification_shows` | One row for each notification and browser: the channel, `taken`, `shown`, `failed`, `pressed` or `closed`, and when. Unique on the pair |
 
-**The notification file**: `notify.json` in Tower's own directory (`~/.agent-farm/`), readable by the
-person's account only, replaced atomically: the key pair that identifies this Tower to push services,
-and each device's push address and encryption keys. None of these is in the database, a log, a command
-line or an answer of any route, except the public key the browser needs.
+The channel is a column of the last two tables and of the answers, and nowhere in the command. A later
+channel adds a value there, not a new command. No secret is involved in this one: a browser's id is a
+random value that gives access to nothing.
 
-**Routes** (behind the local key; refusals are `{ ok: false, code, message }`):
+**Routes** (behind the local key, like every other; refusals are `{ ok: false, code, message }`):
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /api/notify` | none | `{ publicKey, devices: [{ id, name, addedAt, lastSentAt, lastResult }], sent: […], remaining: { tenMinutes, day }, manager: { live, reason }, problem }` |
-| `POST /api/notify` | `{ text?, item?, from: 'manager' \| 'person' }` | `{ ok: true, id, accepted: [name], failed: [{ name, reason }] }`. Refused when it comes through Codev Cloud's tunnel: only `afx` sends |
-| `POST /api/notify/devices` | `{ subscription, name }`, the browser's own push subscription | `{ ok: true, device }`, after the first notification was accepted; the same device again replaces itself |
-| `DELETE /api/notify/devices/<id>` | none | `{ ok: true }` |
+| `POST /api/notify` | `{ text?, item?, from: 'manager' \| 'person' }` | `{ ok: true, id, state: 'shown' \| 'waiting', shown: [{ name, channel }] }`. Refused through Codev Cloud's tunnel: only `afx` on the machine sends |
+| `GET /api/notify` | none | `{ targets: [{ name, channel, addedAt, lastSeenAt }], recent: [...], remaining: { tenMinutes, day } }` |
+| `PUT /api/notify/targets/<browser id>` | `{ on: boolean, name }` | `{ ok: true, on }` |
+| `POST /api/notify/take` | `{ browser, name }` | `{ notifications: [{ id, title, text, workspace, item, at }], managerLive }`: everything waiting for that browser, now taken by this tab |
+| `POST /api/notify/<id>/report` | `{ browser, state: 'shown' \| 'failed' \| 'pressed' \| 'closed', reason? }` | `{ ok: true }` |
 
-Refusal codes: `invalid` (400), `not-allowed` (403), `item-not-open` (409), `no-devices` (409),
-`too-many-devices` (409, past 20), `rate-limited` (429), `send-failed` (502), `store-unreadable` (500).
+Refusal codes: `invalid` (400), `not-allowed` (403), `item-not-open` (409), `rate-limited` (429).
 
-**Public files** (no key, no secret, exact names only): `/notify-worker.js`, `/tower.webmanifest` and
-the icons it names. The worker shows notifications and handles the press. It does not intercept, cache
-or serve any page.
+**The event**: `notification-waiting` on Tower's existing event stream. It carries no words of the
+notification. The page opens no second stream.
 
-**The page's address for an item**: `./?workspace=<encoded path>&item=<id>`, the path encoded as
-workspace links already encode it. A query and not a `#` part, so it survives a sign-in. The page takes
-it off its address once used.
+**The page's address for an item**: `./?workspace=<encoded path>&item=<id>`, the path encoded as workspace
+links already encode it. The page removes it from its address once used.
 
-**Where Tower may send**: only https addresses of the browser makers' push services (Apple, Google,
-Mozilla, Microsoft), from a fixed list. A device with any other address is refused at registration.
-The contact Tower gives them is Codev's public project address, never the person's email.
+**Configuration**: `machineManager.attentionChanges` (true or false, default true), machine config only,
+checked like its neighbours.
 
-**Configuration**: `machineManager.attentionChanges` (true or false, default true), machine config
-only, checked like its neighbours.
+**Codev Cloud**: nothing is needed from it. The person opens the Tower page through it as today, in a tab
+of its own, and the page does the rest. If its own Attention page should show these notifications too,
+that is a later piece of work on its side, using `take` and `report` above.
 
 **Documents**: the Machine Manager's role, the `afx` skill in every copy that ships, the command
 reference, and `arch.md`.
 
 ## Success Criteria
 
-- [ ] **End to end, on the owner's phone**: the person says the rule once in the Machine Manager's
-      conversation; a request is answered in a workspace; the phone, locked and away from the page,
-      shows a notification; pressing it opens that request. Shown before the merge.
-- [ ] Each change in Part 1's table, made on a trial Tower with no page open, reaches the Machine
-      Manager's inbox in one message within 30 seconds when none was sent in the last minute.
-- [ ] 100 changes to 40 items within a minute give at most 3 messages, and every changed item is named
-      in them.
+- [ ] **End to end**: with the Tower page in a background tab of a desktop browser and notifications on,
+      the person says the rule once to the Machine Manager; a request is answered in a workspace; a
+      notification shows; pressing it opens that request. Shown running before the merge.
+- [ ] The same with no page open: the notification waits, and shows once when the page is opened.
+- [ ] The same at phone width in a browser that cannot notify: the page's own message shows on opening,
+      and pressing it opens the request.
+- [ ] Each change in Part 1's table, made on a trial Tower with no page open, is in the Machine Manager's
+      inbox within 30 seconds when none was sent in the last minute.
+- [ ] 100 changes to 40 items within a minute give at most 3 messages, and every item is named in them.
+      With 70 items changed at once, the first message names 50 and the next names the other 20.
 - [ ] With the Machine Manager stopped, 20 changes over several minutes leave exactly one held message;
       once it runs, it receives that one message naming every changed item.
-- [ ] Changes made while Tower was down are told after it starts, once each.
+- [ ] What is different after Tower was down is told once when it starts.
 - [ ] Nothing in this feature writes to a terminal except through the inbox and its gate.
 - [ ] A workspace stopping and starting again, with no item changed, tells nothing.
-- [ ] The rules file is quoted as it is when the message is written; with no file, the message says no
-      rule exists.
-- [ ] A new Machine Manager conversation applies a rule given in an earlier one, with nothing said to
-      it.
+- [ ] The message quotes the rules as they are when it is written, and tells no rules from rules that
+      cannot be read.
+- [ ] A new Machine Manager conversation applies a rule given in an earlier one, with nothing said to it.
 - [ ] `afx machine attention` prints open requests and Stuck items.
-- [ ] `afx notify` reaches every registered device and says which accepted it; an architect's or a
-      builder's terminal is refused; an item that has gone is refused; with no device it is refused.
-- [ ] The 11th notification in 10 minutes is refused, also when Tower restarted in between.
-- [ ] Pressing a notification opens the Attention tab with its item open, with the page closed, with it
-      open on another tab, and at phone width; an item that has gone is said to be gone.
-- [ ] The page works under Codev Cloud's prefix and content policy: the worker registers, the manifest
-      loads, the press lands under `/t/<tower>/`.
-- [ ] No push address, device key or private key appears in the database, in Tower's log or in any
-      route's answer.
-- [ ] With changes untold for 15 minutes, rules present and a device on, one notification says the
-      Machine Manager is not listening, and no second follows until a message has been delivered. (If
-      the owner keeps choice 2.)
-- [ ] Browser tests cover each state of the page's line, screenshots at phone width first. No test sends
-      to a real push service.
+- [ ] `afx notify` is refused in an architect's and a builder's terminal, for an item that has gone, and
+      with neither text nor item.
+- [ ] The 11th notification in 10 minutes is refused, also when Tower restarted in between, and when two
+      are sent at once.
+- [ ] Three tabs of one browser show a notification once between them. Two browsers show it once each.
+      After a press in one, a browser opened later does not show it.
+- [ ] The page asks for permission on the press and never on loading, also in a browser that has never
+      been asked.
+- [ ] With permission granted, Tower's other events show no browser notification, and their messages in
+      the page are unchanged.
+- [ ] The page works under Codev Cloud's `/t/<tower>/` address: the press and every request stay under it.
+- [ ] With a change untold for 15 minutes and a rule present, one notification says the Machine Manager is
+      not listening, and no second follows until a message has been delivered. (If the owner keeps it.)
+- [ ] Browser tests cover each state of the page's line, with screenshots at phone width first. The
+      dashboard browser suite has passed on the branch before the `pr` gate, with the run named in the PR.
 
 ## Constraints
 
-- **No baked decisions** are in the issue. Its requirements: messages through the inbox and its gate,
-  never a direct write; a change is not lost because the manager was not listening; no new outside
-  service without the owner's word; no secret in a command line, a log or the database; the rule lives
-  with the Machine Manager, not in a settings page.
-- **Stuck items are #2294's.** This work reads its one judgment and adds no detector. Its builder has
-  been told what is needed: one server-side read, a stable id, the cause and since when. The Stuck part
-  is built on it once it has merged, and this work's PR does not reach its gate without it.
+- **The owner's decision on the channel**, 14 December 2026: "For now use web browser tab notifications."
+  So: the browser's own notifications from an open Tower page; permission asked on the person's press,
+  never on loading; no push service, no change to Codev Cloud, no new outside service. The command's
+  interface does not depend on the channel. Only this channel is built.
+- **The issue's requirements**: messages through the inbox and its gate, never a direct write; a change is
+  not lost because the manager was not listening; no secret in a command line, a log or the database; the
+  rule lives with the Machine Manager, not in a settings page. The issue has no Baked Decisions section.
+- **Stuck items are #2294's.** This work reads its one judgment and adds no detector. Agreed with its
+  builder: one read of every running workspace's Stuck items that needs no page; the ids above, the
+  `stuck.` prefix reserved as `request.` is; the cause, what to do there, and since when. The Stuck part is
+  built on it once it has merged, and this work's PR does not reach its gate without it.
 - **What waits on the person** is the one count every Attention surface uses, as #2295 leaves it: an
   unanswered request does not wait on them.
 - **Only running workspaces are read.** An unchanged decisions file costs a look at its date and size.
-- **Least UI**: one line on the Attention tab. No panel, no settings page, no other tab or default
-  changes.
-- **Testing**: never the live Tower, its database, the live Machine Manager or the real decisions file.
-  Trial Towers have their own port and directories. A Tower under test sends only to a local stand-in.
-- **Two trees**: what ships to adopters changes in `codev-skeleton/`, and in `codev/` where a copy
-  exists.
+- **Least UI**: one line on the Attention tab. No panel, no settings page.
+- **Testing** (the architect's): never the live Tower, its database, the live Machine Manager or the real
+  decisions file. A trial Tower has `CODEV_AGENT_FARM_DIR` and `SHELLPER_SOCKET_DIR` in a scratch folder,
+  its own port and no IDE. No real Claude, Codex or agy as a test subject, so the Machine Manager in tests
+  is a script. No downloads. Heavy runs only when the machine's load allows. Nothing is left running.
+- **Public text** carries no machine names, paths, session ids, load figures, other workspaces' item ids,
+  or anything about how Codev Cloud works inside.
+- **Two trees**: what ships to adopters changes in `codev-skeleton/`, and in `codev/` where a copy exists.
 
 ## Assumptions
 
-- #2294 gives each Stuck item an id that stays the same while the terminal stays stuck.
-- The Machine Manager's harness lets it run `afx` without asking each time, as it does today for its
-  other commands. If it asks, the Machine Manager stops at that dialog and no notification goes out;
-  choice 2 covers exactly that silence.
-- The machine can reach the push services over https.
-- The person's phone runs iOS 16.4 or later, or Android with a current browser.
+- #2294 merges with the read and the ids agreed above.
+- The Machine Manager's harness lets it run `afx` without asking each time, as it does today for its other
+  commands. If it asks, it stops at that dialog and no notification goes out; Tower's own one covers that
+  silence.
+- The person keeps the Tower page open in a tab on the computer they work at. Where they do not, they
+  learn of things when they open it, as today.
 
 ## Solution Approaches
 
-### Approach 1: How Tower learns of changes: compare the list (recommended)
+### Approach 1: Learn of changes by comparing the list (recommended)
 
 Tower compares each running workspace's Attention list with the last one, on a timer.
 
-- For: every change is caught however it was made, including an architect editing the file by hand, and
-  what changed while Tower was down. One place decides what a change is. It reuses the parse the page
-  already uses.
-- Against: up to 10 seconds of delay, and something that comes and goes inside that is not seen.
+- For: every lasting change is caught however it was made, including an architect editing the file by
+  hand. One place decides what a change is. It reuses the parse the page already uses.
+- Against: up to 10 seconds of delay, and something that comes and goes between two comparisons is not
+  seen.
 - Complexity: medium. Risk: low.
 
-### Approach 2: How Tower learns of changes: announce at each writer
+### Approach 2: Learn of changes at each writer
 
 Each route that rules, asks, answers, sends or ends announces it.
 
 - For: immediate and exact for what goes through Tower.
-- Against: items are filed and closed by editing a file, which passes no route, so the file would have
-  to be watched anyway: two mechanisms that can disagree. A change made while Tower is down is lost.
+- Against: items are filed and closed by editing a file, which passes no route, so the file would have to
+  be compared anyway: two mechanisms that can disagree.
 
-### The channel: five options for the owner
+### The channel
 
-| | Person does | Codev Cloud does | Who else sees the words | Opens the item |
-|---|---|---|---|---|
-| **A. Browser push from Tower's page (recommended)** | Once per device: one button; on an iPhone, Add to Home Screen first | Nothing | No one: encrypted from Tower to the device. The push service of the phone's browser (Apple, Google) sees that a message of some size went to that device, and when | Yes |
-| **B. Browser push through Codev Cloud** | The same, once for all their Towers | New routes, storage, a page control and a release, in its own repository | Codev Cloud; the push service as in A | Yes |
-| **C. Email through Codev Cloud** | Nothing; perhaps a mail filter | A new route and limits | Codev Cloud, its mail provider, the person's mail provider | By a link |
-| **D. A push app with its own service** (ntfy, Pushover, Telegram, Slack) | Install an app, make an account or a topic, give Tower its token | Nothing | That service, in clear | By a link |
-| **E. The Claude app** (Claude Code's own push) | Keep Remote Control on, turn two settings on, use the Claude app | Nothing | Anthropic, as the rest of the conversation | No, it opens the conversation |
+Decided by the owner: the first row. The others are recorded for when "for now" ends.
 
-**A is recommended.** It needs nothing from Codev Cloud and no account or token, it is the only one
-where nobody but the phone can read the words, and the press lands on the item. Its costs: the Home
-Screen step on an iPhone, and one registration per device and Tower. Its one new contact with the
-outside is Tower sending encrypted messages to the push service the person's own browser names. That is
-new traffic from the machine, so it needs the owner's word; approving A gives it.
+| Channel | Reaches a phone away from the page | What it needs |
+|---|---|---|
+| **Notifications from an open Tower page tab (chosen)** | No | One press in each browser; the page open |
+| Browser push (Web Push) from Tower | Yes: Android in the browser; iPhone once the page is on the Home Screen | A worker file on the page; keys kept by Tower; Tower sending encrypted messages to the push service of the phone's browser maker, which is a new outside service |
+| Browser push or email sent by Codev Cloud | Yes | Work in Codev Cloud; the words pass through it |
+| A push app with its own service (ntfy, Pushover, Telegram, Slack) | Yes | That service's app and account, its token kept by Tower; the words are readable there |
+| The Claude app, through Claude Code's own push | Yes | Claude Code as the harness with Remote Control on; it opens the conversation, not the item |
 
-B is the better shape once a person has several Towers to hear from, and A does not stand in its way:
-the command, the record and the rules stay the same. C is slow and buries itself among mail, and a fault
-becomes a mail flood. D hands the words and a secret to a new service. E works only while the Machine
-Manager runs Claude Code, keeps no record or limit of ours, decides by itself when to stay silent, and
-has open reports of notifications not arriving.
+### Showing it once: Tower decides, or the tabs agree
+
+| Option | Why (not) |
+|---|---|
+| **Tower gives it to the first tab that asks, per browser (recommended)** | One insert decides it. The same row is the record, and what makes a waiting one wait |
+| The tabs of a browser elect one among themselves | Nothing remembers what was shown when no tab is open |
+| Once across all browsers | A browser left open elsewhere takes it, and the person never sees it |
 
 ### Where the rule lives
 
@@ -417,79 +461,82 @@ has open reports of notifications not arriving.
 |---|---|
 | **A file in the Machine Manager's directory, quoted by Tower in each message (recommended)** | Survives everything, readable by the person, and no conversation can have forgotten it |
 | The same file, read by the Machine Manager when it starts | A long or compacted conversation forgets it, silently |
-| Tower's database, through a command | A settings page by another name, which the owner asked not to have |
+| Tower's database, through a command | A settings page by another name |
 | Tower matches rules itself | Plain words would have to become a rule language |
 
 ## Open Questions
 
 **Critical**: none.
 
-**Important** (the owner's; approving the spec takes the recommendation, and each can be changed at the
+**Important** (the owner's; approving the spec takes the recommendation, and it can be changed at the
 gate):
 
-1. **The channel.** Recommended: A, the browser push from Tower's own page.
-2. **May Tower send one notification of its own when the Machine Manager is not listening?**
-   Recommended: yes. It is the one exception to "the Machine Manager decides", and without it silence
-   has two meanings.
+1. **May Tower send one notification of its own when the Machine Manager is not listening?** Recommended:
+   yes. It is the one exception to "the Machine Manager decides"; without it, silence has two meanings. It
+   can be left out without touching the rest.
 
-**Nice to know** (none blocks):
+**For the owner to know** (no answer needed):
 
-- The words show on a locked phone unless the phone hides previews. That is the phone's setting; the
-  role text keeps private matters out of them.
-- Codev Cloud could later carry one registration for all of a person's Towers (option B).
+- The Tower page stops asking for permission on loading, and its other events stop showing as browser
+  notifications. Anyone who relied on those sees them only inside the page.
+
+**Nice to know**:
+
+- Which channel reaches a phone, when "for now" ends. The table above is the starting point.
 
 ## Test Scenarios
 
 Functional:
 
-1. The headline path on a trial Tower with a scripted Machine Manager and a stand-in push service: rule
-   in the file, request answered, message delivered, `afx notify`, notification shown by the worker,
-   press, item open. Then the same on the owner's phone with the PR's head.
-2. Each change in Part 1's table, alone; two changes to one item; a ruling typed into the file by hand.
-3. A burst; a held message replaced; a delivery racing a replacement; Tower restarted with changes
-   untold; changes made while it was down.
+1. The headline path on a trial Tower with a scripted Machine Manager: rule in the file, request answered,
+   message delivered, `afx notify`, notification shown in a background tab, press, item open.
+2. Each change in Part 1's table, alone; two changes to one item; a ruling typed into the file by hand; a
+   Stuck item that cleared and came back between two comparisons.
+3. A burst; 70 items at once; a held message replaced; a delivery racing a replacement; Tower restarted
+   with changes untold; changes made while it was down.
 4. Workspace stopped, started, removed; a decisions file made unreadable and readable; a file caught
    half-written.
 5. First run on a machine with items already open.
 6. `attentionChanges: false`, then true; the Machine Manager off, then on.
-7. `afx notify` from each kind of terminal; with a text, an item, both, neither, a file; an item that
-   has gone; text with quotes, backticks and `$( )`; text too long.
-8. The limit at its edge and across a restart; two sends at once.
-9. A push service that accepts, says the registration has ended, refuses, times out; one device failing
-   and one accepting.
-10. Registration: allowed, refused, an address off the list, the same device twice, the 21st device.
-11. Every state of the page's line; a press with the page closed, open, signed out; under the Codev
-    Cloud prefix and policy.
-12. Rules: none, one, over 4 KB, changed between two messages.
+7. `afx notify` from each kind of terminal; with a text, an item, both, neither, a file; an item that has
+   gone; text with quotes, backticks and `$( )`; text too long.
+8. The limit at its edge, across a restart, and with two at once.
+9. One tab; three tabs; two browsers; no tab, then one; a tab that dies holding one; the connection lost and
+   returned; five waiting; one pressed elsewhere; one older than 24 hours; one whose item has gone.
+10. Every state of the page's line; permission given, refused, withdrawn; a browser granted long ago; a
+    browser without notifications; a page not on https.
+11. A press on the Attention tab, on another tab, at phone width, and under Codev Cloud's address.
+12. Rules: none, one, over 4 KB, unreadable, changed between two messages.
 
 Non-functional:
 
 13. A comparison with nothing changed reads and parses no file and starts no process.
-14. No secret in the database, the log or an answer, searched for after scenario 1.
-15. Windows: the file's permissions and the watcher, through the on-demand workflow.
+14. Words from an item are shown as text in the page and the notification, never as markup.
+15. The words are not in Tower's log or in the event.
+16. Windows: the comparison and the rules file, through the on-demand workflow.
 
 ## Risks and Mitigation
 
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
+| The person expects the phone to buzz, and it does not | High | High | Said in this spec's first section, on the page's line, and by the Machine Manager when a rule is given. The command is ready for a channel that does |
+| The person takes silence for "nothing happened" | Medium | High | Tower's own notification; the page's line when the Machine Manager is not running |
+| A browser puts the hidden tab to sleep, so nothing shows until it is looked at | Medium | Medium | Nothing is lost: it waits and shows then. `afx notify` answers "waiting", so the Machine Manager knows |
 | Every change costs the Machine Manager a turn, and on a busy machine that is many a day | High | Medium | One message a minute at most, one line an item, "do nothing" said plainly; the off switch |
-| A notification pressed on an older iPhone opens the start page, a reported system fault | Medium | High | The worker keeps what was pressed and the page opens it; tried on the owner's phone before the merge |
-| The person takes silence for "nothing happened" | Medium | High | Choice 2; the page's line says when the Machine Manager is not running. A machine that is off or offline still sends nothing |
-| The Machine Manager misjudges a plain-words rule | Medium | Medium | It reads the list back when told; each message quotes the rules; the record shows what was sent |
-| Too many notifications, and the person turns them off | Medium | High | Judgment in the role text, one per item on the screen, the hard floor |
+| The Machine Manager misjudges a plain-words rule | Medium | Medium | It reads the list back; each message quotes the rules; the record shows what was sent |
+| Too many notifications, and the person turns them off | Medium | High | Judgment in the role text, the hard floor, several waiting shown as one |
 | Another agent's words in an item steer the Machine Manager | Low | Medium | Titles are cut, on one line and quoted; the most it can do here is send the owner a notification, inside the limit |
-| Apple or Google change their rules for push | Low | High | Standard Web Push only; a failure is reported by the command, never silent |
-| #2294 merges late or changes shape | Medium | Medium | Its builder has the needs in writing; items and requests do not depend on it |
+| #2294 merges late or changes shape | Medium | Medium | The four points are agreed with its builder; items and requests do not depend on it |
 
 ## References
 
 - Issue #2296; related #2294 (Stuck items) and #2295 (Responding and Waiting counts).
-- Specs 2209 and 2269 (the Attention tab and requests), 2041 (the Machine Manager), 1313 (the inbox and
-  render gate), 2045 (the landing page).
-- Web Push on iPhone: [WebKit, Web Push for Web Apps on iOS and iPadOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
-  (Home Screen only, from 16.4, on the person's press, no Apple developer account).
-- The protocol: [RFC 8030](https://www.rfc-editor.org/rfc/rfc8030) (acceptance is not delivery),
-  [RFC 8291](https://www.rfc-editor.org/rfc/rfc8291) (encryption to the device),
-  [RFC 8292](https://www.rfc-editor.org/rfc/rfc8292) (identifying the sender).
-- The iPhone press fault: [WebKit bug 263687](https://bugs.webkit.org/show_bug.cgi?id=263687).
-- Claude Code's own push: [Remote Control](https://code.claude.com/docs/en/remote-control).
+- Specs 2209 and 2269 (the Attention tab and requests; PR 2285), 2041 (the Machine Manager), 1313 (the
+  inbox and render gate), 2045 (the Tower page), 0081 (its first browser notifications). PR 2287 (the words
+  for a stuck terminal). `docs/workspace-views.md`.
+- What a tab's notification reaches:
+  [MDN, Notification()](https://developer.mozilla.org/en-US/docs/Web/API/Notification/Notification) and its
+  [browser support data](https://github.com/mdn/browser-compat-data/blob/main/api/Notification.json);
+  [asking on a press](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API).
+- Tabs put to sleep: [Chrome, freezing on Energy Saver](https://developer.chrome.com/blog/freezing-on-energy-saver).
+- For a later channel: [WebKit, Web Push on iPhone](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/).
