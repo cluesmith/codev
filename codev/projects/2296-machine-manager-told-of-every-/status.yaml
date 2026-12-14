@@ -20,14 +20,14 @@ plan_phases:
     status: complete
   - id: press_opens
     title: Pressing a notification opens its item, and what waited shows in the page
-    status: in_progress
+    status: complete
   - id: role_docs_proof
     title: The Machine Manager's role, the documents, and the whole path shown running
-    status: pending
+    status: in_progress
   - id: stuck_tracked
     title: Stuck items and tracked requests
     status: pending
-current_plan_phase: press_opens
+current_plan_phase: role_docs_proof
 gates:
   spec-approval:
     status: approved
@@ -44,11 +44,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-14T22:40:17.075Z'
+updated_at: '2026-12-14T22:40:51.034Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-14T14:27:39.850Z'
@@ -71,3 +71,5 @@ context_refreshes:
   - boundary: plan-phase:press_opens
     offered_at: '2026-12-14T21:38:19.103Z'
     acknowledged_at: '2026-12-14T21:39:20.324Z'
+  - boundary: plan-phase:role_docs_proof
+    offered_at: '2026-12-14T22:40:50.848Z'
