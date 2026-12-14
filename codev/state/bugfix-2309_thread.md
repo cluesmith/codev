@@ -64,3 +64,6 @@ spawn that throws kept the lock for a minute (there before this change; one line
 with a test). Not taken: a limit on the total wait, because the callers past it would start together
 again, which is this bug; and a looser bound in the burst test, because the issue asks for at most 2.
 Left alone: the lock is also kept if writing a long prompt's temp file fails, just before the run.
+
+Merged main after PR #2308 landed: one conflict, two import lines in `consult/index.ts`, each side's
+own line kept. Build and the 605 consult and doctor tests pass on the merge.
