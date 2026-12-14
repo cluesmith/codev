@@ -179,3 +179,23 @@ Screenshots, phone width with the simulated keyboard, before and after: `codev/r
   `__tests__/conversation/ScrollKeeper.resize.test.tsx` plays the frame's order (scroll event, then the
   resize observation). Without the fix the list stays at 702, not 1002; with it, all 3 pass, including a
   reader who scrolled up, who stays where they were. SC2.18 with the fix: 120 of 120.
+
+## Main merged in; SC2.2 in Firefox is main's (issue 2256)
+
+- PR 2254 merged, so I merged main (`e6bcd5942`). Local, all green: apps/web vitest 1900 passed; apps/web
+  Playwright chromium 120; the keyboard e2e 4; the Machine Manager page suites that 2254 changed 35; the
+  real-Tower landscape and SC2.18 cases 2.
+- The browser suite on `e6bcd5942` ([run 49185826338](https://github.com/cluesmith/codev/actions/runs/49185826338))
+  passed every step but one test: SC2.2 in Firefox (a draft typed just before a reload is gone after
+  it), 4 of 4 tries. SC2.18 and the landscape case passed in all three browsers. Same Firefox build (1511)
+  and runner image as the four earlier green runs, where SC2.2 Firefox passed first time.
+- Neither my diff nor 2254's touches drafts, storage or unloading. Locally, the Firefox build already in
+  the cache (1522; Playwright pins 1511) fails SC2.2 on every version of the code, main before 2254
+  included: there, a probe at the top of the box's flush handler never ran on Playwright's reload. So it
+  is no stand-in for CI and settled nothing.
+- The architect asked for a comparison, not a re-run: the same suite on `builder/air-2257` at
+  `02e1780c1` (main after 2254, no conversation-view change), [run 49190275048](https://github.com/cluesmith/codev/actions/runs/49190275048).
+  SC2.2 in Firefox failed there too (first try; passed on the retry). So it is main's: issue 2256,
+  being fixed by air-2260. Named in the PR as the one known failure. On the architect's go for
+  `b53fbadc2` and that comparison, the merge goes ahead once `codev check pr 2255` is CLEAR.
+
