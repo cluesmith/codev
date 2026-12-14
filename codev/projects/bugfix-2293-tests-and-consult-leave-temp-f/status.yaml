@@ -1,0 +1,14 @@
+id: bugfix-2293
+title: tests-and-consult-leave-temp-f
+protocol: bugfix
+phase: investigate
+plan_phases: []
+current_plan_phase: null
+gates:
+  pr:
+    status: pending
+iteration: 1
+build_complete: false
+history: []
+started_at: '2026-12-14T13:53:13.801Z'
+updated_at: '2026-12-14T13:53:14.019Z'
