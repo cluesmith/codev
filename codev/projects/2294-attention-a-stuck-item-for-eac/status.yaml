@@ -14,28 +14,28 @@ plan_phases:
     status: complete
   - id: shared_view
     title: The Stuck group in the shared view, the workspace page and the Cockpit
-    status: in_progress
+    status: complete
   - id: landing_items
     title: Stuck items and counts on the landing page
-    status: pending
+    status: in_progress
   - id: landing_session
     title: The session opened in place on the landing page
     status: pending
   - id: browser_proof
     title: Browser proof, screenshots and documents
     status: pending
-current_plan_phase: shared_view
+current_plan_phase: landing_items
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:55:03.072Z'
-updated_at: '2026-12-14T21:52:34.760Z'
+updated_at: '2026-12-14T21:52:46.097Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T14:23:46.783Z'
@@ -49,3 +49,5 @@ context_refreshes:
   - boundary: plan-phase:shared_view
     offered_at: '2026-12-14T20:50:45.826Z'
     acknowledged_at: '2026-12-14T20:51:46.049Z'
+  - boundary: plan-phase:landing_items
+    offered_at: '2026-12-14T21:52:45.715Z'
