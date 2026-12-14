@@ -1,3 +1,4 @@
+import { useId, useState } from 'react';
 import type { DecisionQaEntry } from '@cluesmith/codev-types';
 import { DecisionsMarkdown } from './DecisionsMarkdown.js';
 
@@ -34,25 +35,62 @@ function isRecorded(entry: DecisionQaEntry): boolean {
   return entry.number !== undefined;
 }
 
+/**
+ * Issue #2268: whether a question is with its architect, waiting for the answer: recorded, unanswered,
+ * and neither held nor dismissed by the inbox. Only such a question is shown as pending.
+ */
+export function isPendingQuestion(entry: DecisionQaEntry): entry is Asked & { number: number } {
+  return entry.kind === 'asked' && isRecorded(entry) && !entry.answered && entry.delivery !== 'held' && entry.delivery !== 'dismissed';
+}
+
+/** Issue #2268: the words a pending question may show, one per question. */
+export const PENDING_WORDS = ['Consulting', 'Debating', 'Considering', 'Deliberating', 'Conferring', 'Pondering', 'Weighing'] as const;
+
+/**
+ * The word a pending question shows: picked by its item and number, so it looks chosen at random but
+ * stays the same for that question on every read, and wherever the question is drawn.
+ */
+export function pendingWord(itemId: string, number: number): string {
+  // FNV-1a over the item and number.
+  let hash = 0x811c9dc5;
+  for (const char of `${itemId}#${number}`) {
+    hash ^= char.codePointAt(0)!;
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return PENDING_WORDS[(hash >>> 0) % PENDING_WORDS.length];
+}
+
+/**
+ * A pending question's word and three dots drawn one by one (still, with reduced motion). A screen
+ * reader hears `label`, what the line said before the word: who the question waits for.
+ */
+export function PendingWord({ itemId, number, label }: { itemId: string; number: number; label: string }) {
+  return (
+    <span className="decisions-pending">
+      <span aria-hidden="true">{pendingWord(itemId, number)}<span className="decisions-pending-dots">…</span></span>
+      <span className="decisions-visually-hidden">{label}</span>
+    </span>
+  );
+}
+
 function EntryTime({ entry, text }: { entry: DecisionQaEntry; text: string }) {
   if (entry.instant === undefined) return <span className="decisions-thread-time">{text}</span>;
   return <time className="decisions-thread-time" dateTime={entry.instant} title={entry.time}>{text}</time>;
 }
 
 /** What an unanswered question is waiting for. */
-function QuestionState({ entry }: { entry: Asked }) {
+function QuestionState({ itemId, entry }: { itemId: string; entry: Asked }) {
   if (!isRecorded(entry)) return <div className="decisions-thread-awaiting">Awaiting an answer</div>;
   const { to, delivery, deliveryReason } = entry;
   if (delivery === 'dismissed') return <div className="decisions-thread-awaiting">{to} did not get this. Ask again.</div>;
   if (delivery === 'held') {
     return <div className="decisions-thread-awaiting">{deliveryReason === undefined ? `Sending to ${to}…` : `Not yet with ${to}: ${deliveryReason}`}</div>;
   }
-  return <div className="decisions-thread-awaiting">Waiting for {to}'s answer · asked <EntryTime entry={entry} text={askedWhen(entry)} /></div>;
-}
-
-/** Whether the state under a question says when it was asked, so that its label need not. */
-function stateSaysWhen(entry: DecisionQaEntry): boolean {
-  return entry.kind === 'asked' && isRecorded(entry) && !entry.answered && entry.delivery !== 'held' && entry.delivery !== 'dismissed';
+  return (
+    <div className="decisions-thread-awaiting">
+      <PendingWord itemId={itemId} number={entry.number!} label={`Waiting for ${to}'s answer`} /> · asked <EntryTime entry={entry} text={askedWhen(entry)} />
+    </div>
+  );
 }
 
 function entryLabel(entry: DecisionQaEntry): string {
@@ -65,26 +103,93 @@ function isSuperseded(entry: DecisionQaEntry): boolean {
   return entry.kind === 'answer' && entry.superseded === true;
 }
 
+/** An instant to order answers by; -Infinity for one with none. */
+function instantOf(entry: DecisionQaEntry): number {
+  const at = entry.instant === undefined ? NaN : Date.parse(entry.instant);
+  return Number.isNaN(at) ? -Infinity : at;
+}
+
+/**
+ * Issue #2268: the entries a folded thread leaves out, by their place in it. The thread is read as
+ * exchanges, in its order: a question and the answers after it (answers before any question are one
+ * exchange of their own). An exchange folds when it is answered and holds neither the last question
+ * nor the newest answer (the latest by its time, the later in the thread on a tie). An answer a later
+ * one replaced folds wherever it is. A question still unanswered never folds: what it says may need
+ * the person.
+ */
+export function foldedEntries(entries: readonly DecisionQaEntry[]): ReadonlySet<number> {
+  // Each entry's exchange, named by the place of its question; -1 before any question.
+  const exchangeOf: number[] = [];
+  let lastQuestion = -1;
+  let newest = -1;
+  entries.forEach((entry, index) => {
+    if (entry.kind === 'asked') lastQuestion = index;
+    exchangeOf.push(lastQuestion);
+    if (entry.kind === 'answer' && !isSuperseded(entry) && (newest === -1 || instantOf(entry) >= instantOf(entries[newest]))) newest = index;
+  });
+  const kept = new Set<number>();
+  if (lastQuestion !== -1) kept.add(lastQuestion);
+  if (newest !== -1) kept.add(exchangeOf[newest]);
+  const folded = new Set<number>();
+  entries.forEach((entry, index) => {
+    const exchange = exchangeOf[index];
+    const question = exchange === -1 ? undefined : entries[exchange] as Asked;
+    const answered = question === undefined || question.answered;
+    if (isSuperseded(entry) || (answered && !kept.has(exchange))) folded.add(index);
+  });
+  return folded;
+}
+
+/** What the fold line says it holds: "3 earlier questions and answers", "1 earlier answer". */
+export function foldedLabel(entries: readonly DecisionQaEntry[], folded: ReadonlySet<number>): string {
+  const questions = [...folded].filter(index => entries[index].kind === 'asked').length;
+  const count = folded.size;
+  if (questions === 0) return `${count} earlier ${count === 1 ? 'answer' : 'answers'}`;
+  if (questions === count) return `${count} earlier ${count === 1 ? 'question' : 'questions'}`;
+  return `${count} earlier questions and answers`;
+}
+
+function ThreadEntry({ itemId, entry }: { itemId: string; entry: DecisionQaEntry }) {
+  const superseded = isSuperseded(entry);
+  return (
+    <li className={`decisions-thread-entry decisions-thread-${entry.kind}${superseded ? ' decisions-thread-superseded' : ''}`}>
+      <div className="decisions-thread-label">
+        <span className="decisions-thread-who">{entryLabel(entry)}</span>
+        {/* A pending question's state says when it was asked, so its label need not. */}
+        {!isPendingQuestion(entry) && <><span className="decisions-thread-dot" aria-hidden="true">·</span><EntryTime entry={entry} text={entryTime(entry)} /></>}
+        {superseded && <><span className="decisions-thread-dot" aria-hidden="true">·</span><span className="decisions-thread-superseded-tag">Superseded</span></>}
+      </div>
+      <DecisionsMarkdown source={entry.markdown} />
+      {entry.kind === 'asked' && !entry.answered && <QuestionState itemId={itemId} entry={entry} />}
+    </li>
+  );
+}
+
 /**
  * An item's questions and answers, in the order Tower gives them: the ones the hub pasted into its
  * file, then (Spec 2209) each question asked on the page with its answers after it. Both are
  * rendered as the item's body is, so a script or raw tag in either does not run. An answer a later
- * one replaces stays where it is, dimmed and struck through, and says so beside its time.
+ * one replaces is dimmed and struck through, and says so beside its time.
+ *
+ * Issue #2268: the thread shows the last question and the newest answer; the earlier exchanges
+ * {@link foldedEntries} names sit behind one line that opens them in place, in the thread's order.
+ * Open or folded lasts while the card is drawn: a new question or answer does not fold it again.
  */
-export function Thread({ entries }: { entries: readonly DecisionQaEntry[] }) {
+export function Thread({ itemId, entries }: { itemId: string; entries: readonly DecisionQaEntry[] }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const folded = foldedEntries(entries);
   return (
-    <ol className="decisions-thread" aria-label="Questions and answers">
-      {entries.map((entry, index) => (
-        <li key={index} className={`decisions-thread-entry decisions-thread-${entry.kind}${isSuperseded(entry) ? ' decisions-thread-superseded' : ''}`}>
-          <div className="decisions-thread-label">
-            <span className="decisions-thread-who">{entryLabel(entry)}</span>
-            {!stateSaysWhen(entry) && <><span className="decisions-thread-dot" aria-hidden="true">·</span><EntryTime entry={entry} text={entryTime(entry)} /></>}
-            {isSuperseded(entry) && <><span className="decisions-thread-dot" aria-hidden="true">·</span><span className="decisions-thread-superseded-tag">Superseded</span></>}
-          </div>
-          <DecisionsMarkdown source={entry.markdown} />
-          {entry.kind === 'asked' && !entry.answered && <QuestionState entry={entry} />}
-        </li>
-      ))}
-    </ol>
+    <div className="decisions-thread">
+      {folded.size > 0 && (
+        <button type="button" className="decisions-thread-fold" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(was => !was)}>
+          <span className="decisions-thread-fold-mark" aria-hidden="true">{open ? '▾' : '▸'}</span>
+          {foldedLabel(entries, folded)}
+        </button>
+      )}
+      <ol id={listId} className="decisions-thread-list" aria-label="Questions and answers">
+        {entries.map((entry, index) => (open || !folded.has(index)) && <ThreadEntry key={index} itemId={itemId} entry={entry} />)}
+      </ol>
+    </div>
   );
 }

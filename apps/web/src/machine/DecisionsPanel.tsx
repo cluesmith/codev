@@ -30,6 +30,7 @@ import {
   DecisionCard,
   DecisionsHostProvider,
   HeldDrafts,
+  PendingWord,
   useRulingState,
 } from '@cluesmith/codev-workspace-views';
 import type { DecisionsViewHost } from '@cluesmith/codev-workspace-views';
@@ -215,7 +216,11 @@ function DecisionRowView({ row, expanded, onToggle, bodyRef, ide, onOpenIde }: {
           <span className="codev-machine-decision__meta">
             {row.recommendation && <span className="codev-machine-muted codev-machine-nowrap">{row.recommendation}</span>}
             {row.age && <span className="codev-machine-muted codev-machine-nowrap">{row.age}</span>}
-            {asked && <span className={asked === 'answered' ? 'codev-machine-decision__answered' : 'codev-machine-muted'}>{asked}</span>}
+            {asked && (
+              <span className={asked === 'answered' ? 'codev-machine-decision__answered' : 'codev-machine-muted'}>
+                {row.pending === null ? asked : <PendingWord itemId={row.item.id} number={row.pending} label={asked} />}
+              </span>
+            )}
           </span>
         </div>
         <OpenIcons

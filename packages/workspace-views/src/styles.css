@@ -878,10 +878,40 @@ a.attention-row {
 }
 
 .decisions-thread {
-  list-style: none;
   margin: 0 0 8px;
   padding-left: 10px;
   border-left: 2px solid var(--codev-wv-border, #333333);
+}
+
+.decisions-thread-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Issue #2268: the line the earlier questions and answers fold behind. */
+.decisions-thread-fold {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  background: none;
+  border: none;
+  padding: 2px 0;
+  margin-bottom: 6px;
+  font-family: inherit;
+  font-size: var(--codev-wv-font-size-xs, 11px);
+  color: var(--codev-wv-fg-secondary, #a0a0a0);
+  text-align: left;
+  cursor: pointer;
+}
+
+.decisions-thread-fold:hover {
+  color: var(--codev-wv-fg, #e0e0e0);
+}
+
+.decisions-thread-fold-mark {
+  display: inline-block;
+  width: 1em;
 }
 
 .decisions-thread-entry + .decisions-thread-entry {
@@ -920,6 +950,39 @@ a.attention-row {
 
 .decisions-thread-awaiting .decisions-thread-time {
   color: inherit;
+}
+
+/* Issue #2268: a question with its architect: a word, then three dots drawn one by one. The dots are
+   one "…", uncovered a third at a time, so the line keeps its width; with reduced motion, it is still. */
+.decisions-pending-dots {
+  display: inline-block;
+  animation: decisions-pending-dots 1.6s step-end infinite;
+}
+
+@keyframes decisions-pending-dots {
+  0% { clip-path: inset(0 100% 0 0); }
+  25% { clip-path: inset(0 66% 0 0); }
+  50% { clip-path: inset(0 33% 0 0); }
+  75% { clip-path: inset(0 0 0 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .decisions-pending-dots {
+    animation: none;
+  }
+}
+
+/* Read by a screen reader, not drawn. */
+.decisions-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 /* Issue #2248: an answer a later answer to the same question replaces. It keeps its place, dimmed,

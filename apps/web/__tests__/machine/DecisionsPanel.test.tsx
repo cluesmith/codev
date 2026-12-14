@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within, waitFor } from '@testing-library/react';
 import type { DecisionItem, DecisionsDocument, MachineDecisionsReport } from '@cluesmith/codev-types';
 import { encodeWorkspacePath } from '@cluesmith/codev-sdk/workspace';
+import { pendingWord } from '@cluesmith/codev-workspace-views';
 import { DecisionsPanel } from '../../src/machine/DecisionsPanel.js';
 import type { DecisionsPanelProps } from '../../src/machine/DecisionsPanel.js';
 import type { ReadSnapshot } from '../../src/machine/machineReads.js';
@@ -308,6 +309,10 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     expect(row()).not.toHaveTextContent('asked, waiting for main');
     act(() => { fireEvent.click(within(row()).getByRole('button', { name: 'Hide alpha › main-1' })); });
     expect(row()).toHaveTextContent('asked, waiting for main');
+    // Issue #2268: drawn as the card draws it, the word and dots; a screen reader still hears who it waits for.
+    const pending = row().querySelector('.decisions-pending')!;
+    expect(pending.querySelector('[aria-hidden="true"]')).toHaveTextContent(new RegExp(`^${pendingWord('main-1', 1)}…$`));
+    expect(pending.querySelector('.decisions-visually-hidden')).toHaveTextContent('asked, waiting for main');
     const withAnswer = item('main-1', { questionTo: 'main', qa: [{ ...question, answered: true }, { kind: 'answer', name: 'main', number: 1, time: 't', instant: ago(0), markdown: 'Because.' }] });
     rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [withAnswer, items[1]])]))} />);
     expect(within(row()).getByText('answered')).toBeInTheDocument();

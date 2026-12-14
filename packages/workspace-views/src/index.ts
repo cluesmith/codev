@@ -39,6 +39,8 @@ export {
 } from './components/decisions/kinds.js';
 export type { KindGroup as DecisionKindGroup } from './components/decisions/kinds.js';
 export { architectOfItemId as architectOfDecisionId } from './components/decisions/itemId.js';
+// Issue #2268: a question with its architect, as the Machine list's closed row shows it too.
+export { isPendingQuestion, PendingWord, pendingWord } from './components/decisions/Thread.js';
 export type {
   Draft,
   DocumentGone,
