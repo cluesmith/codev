@@ -32,3 +32,21 @@ Decisions:
   marks, from Simple Icons.
 - The dashboard has one (dark) theme: no light variant to shoot. The same component draws the
   VS Code Work view's builder rows in VS Code's description colour, light or dark as VS Code is.
+
+Verification:
+- workspace-views unit tests 387/387 (new `LaunchIcon.test.tsx` pins each `d` by SHA-256); build and
+  the codev unit suite pass (porch checks).
+- e2e `spec-2178-profile-labels` (peers config, throwaway Tower on its own port and folders, stopped
+  at teardown): 11/11. It now asserts filled mark vs outline on tabs, toolbar and rows, shoots every
+  program's toolbar and close-ups of the tab strip and rows, and runs the per-program cases at 2x.
+- The architect looked at the screenshots: all three are the real marks and read at a glance at
+  12 px; OpenAI's is the weakest at 1x (its interlace softens), accepted since the hover title names
+  the program. Nothing to change.
+- Seen, not changed: the phone layout puts architects in the page's top tab bar with no program icon
+  and has no toolbar icon, as #2229 left it.
+
+## 2026-12-13 — pr
+
+PR #2261 opened, review in its body. CMAP skipped (AIR's optional pass: small UI change, artwork
+pinned by hash, rendered result reviewed by the architect). Browser suite (dashboard-e2e) dispatched
+on the head that carries this entry.
