@@ -1,7 +1,7 @@
 id: '2269'
 title: attention-page-send-a-request-
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: request_storage
     title: 'Request storage: the Done table and request records'
@@ -23,19 +23,19 @@ plan_phases:
     status: complete
   - id: browser_acceptance
     title: Browser acceptance on a scratch Tower
-    status: in_progress
-current_plan_phase: browser_acceptance
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T02:57:41.582Z'
-updated_at: '2026-12-14T07:28:11.458Z'
+updated_at: '2026-12-14T07:28:20.470Z'
 context_refreshes:
   - boundary: plan-phase:tower_routes
     at: '2026-12-14T04:24:09.005Z'
@@ -55,3 +55,5 @@ context_refreshes:
   - boundary: plan-phase:browser_acceptance
     at: '2026-12-14T06:42:28.400Z'
     acknowledged_at: '2026-12-14T06:43:25.806Z'
+  - boundary: enter:review
+    at: '2026-12-14T07:28:20.378Z'
