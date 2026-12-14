@@ -133,7 +133,7 @@ export function writeSignedInClaudeStub(file: string): void {
     'case "$1" in',
     // The check refuses a claude older than the review lane's floor.
     `  --version) echo "${CLAUDE_MIN_VERSION} (Claude Code)" ;;`,
-    `  auth) echo '${JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'max' })}' ;;`,
+    `  auth) echo '${JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'max', planTier: 'max_20x' })}' ;;`,
     'esac',
   ]);
 }
@@ -160,7 +160,10 @@ export function prepareUsageTower(tower: UsageTower): void {
   // The fixture home: Claude's credential and account, Codex's rollout and sign-in, agy's verdict.
   const home = tower.usageHome;
   writeJson(path.join(home, '.claude', '.credentials.json'), {
-    claudeAiOauth: { accessToken: 'made-up-token-for-the-stub-server', expiresAt: now + 30 * 24 * HOUR, subscriptionType: 'max', accountUuid: CLAUDE_ACCOUNT },
+    claudeAiOauth: {
+      accessToken: 'made-up-token-for-the-stub-server', expiresAt: now + 30 * 24 * HOUR,
+      subscriptionType: 'max', rateLimitTier: 'default_claude_max_20x', accountUuid: CLAUDE_ACCOUNT,
+    },
   });
   writeJson(path.join(home, '.claude.json'), { oauthAccount: { accountUuid: CLAUDE_ACCOUNT, emailAddress: 'owner@example.com' } });
   writeJson(path.join(home, '.codex', 'auth.json'), { auth_mode: 'chatgpt', tokens: { account_id: CODEX_ACCOUNT } });
