@@ -47,6 +47,22 @@ Each settles something the spec leaves to the plan. The reviewers should look at
 | D7 | The workspace's name in the log is its explicit address name, else its directory's name | Whatever is printed can be typed back to `--workspace` |
 | D8 | The new route has refusal codes of its own, not new members of `DecisionsRefusalCode` | That type is exported to pages that embed the views, and one of them may map every code |
 
+## The tables
+
+One migration, v33, in one transaction; the same text in the base schema. Times are epoch ms.
+
+| Table | Columns |
+|---|---|
+| `attention_item` | `id` (key), `workspace_path`, `item_id`, `first_seen_at`, `left_at` (null while open), `closing_line` (null when there was none) |
+| `attention_item_text` | `id`, `item` (an `attention_item.id`), `at`, `digest` (SHA-256 of the text), `kind`, `title`, `text` |
+| `attention_item_ruling` | `id`, `item`, `at`, `route` (`tab` or `file`), `word` (null when none), `text`, `lifted_at` (null while it stands) |
+| `attention_removed_workspace` | `id` (a UUID), `workspace_path`, `name`, `removed_at` |
+
+Rows are only added, but for three columns: `left_at` is set when an item leaves, `closing_line` follows the
+file's line, and both are cleared if the item comes back with the same text; `lifted_at` is set once. A removed
+workspace's rows, in `attention_item`, `attention_thread` and `attention_request_done`, carry `removed:<id>` in
+`workspace_path`.
+
 ## Phase Breakdown
 
 ### Phase 1: The log's tables, and the one function that fills them
@@ -68,7 +84,7 @@ Create:
 
 Modify:
 
-- `AF/db/schema.ts`: `ATTENTION_LOG_SCHEMA` (the spec's four tables and their indexes), in `GLOBAL_SCHEMA`.
+- `AF/db/schema.ts`: `ATTENTION_LOG_SCHEMA` (the four tables above and their indexes), in `GLOBAL_SCHEMA`.
 - `AF/db/migrations.ts`: one migration running the same text, as v32 does.
 - `AF/db/types.ts`: the rows.
 - `AF/db/canonicalize-workspace-paths.ts`: `attention_item` moves with the others; a `removed:` key is not a path
@@ -213,6 +229,9 @@ Modify:
 - [ ] **`history`**: 50 without `--since`; `--json` writes nothing but the file to standard output.
 - [ ] **`show`**: an open item and a request print what they print today, from the same call. A closed one asks
       the log by id. With an older Tower it prints what it prints today.
+- [ ] **`show <id> --workspace <name>`**: from the log alone, whatever the workspace's state: each entry of that id,
+      open ones too, and a request's thread.
+- [ ] Text under the word line with no word in it is headed "Comment", not "Ruling".
 - [ ] **Control characters** other than line breaks and tabs are removed from everything printed, names and ids
       included (`normalizeRemoteBody`, which the inbox uses).
 - [ ] Tests for this phase.
@@ -267,7 +286,8 @@ Modify:
 #### Test Plan
 
 - `spec-2303-removal.test.ts`: the above on a temporary database; the history read afterwards; counts; a log with
-  requests and no items; the Windows path step leaves the kept rows alone.
+  requests and no items; the Windows path step leaves the kept rows alone, also after a second removal of the
+  same path.
 
 ### Phase 5: Export and import carry the log
 
@@ -283,7 +303,8 @@ A workspace moved to another machine has the same log there.
   refusal names.
 - `AF/lib/workspace-export/rows.ts`: the source's optional tables (threads v30, ended requests v32, the log), and
   the part when there is anything to carry.
-- `AF/commands/workspace-export.ts`: its line.
+- `AF/commands/workspace-export.ts`: its line, `--no-attention-history`, and the refusal of rows over the
+  archive's 64 MiB; `AF/cli.ts`.
 - `AF/lib/workspace-import/validate.ts`; create `AF/lib/workspace-import/validate-attention.ts`.
 - `AF/servers/workspace-import.ts`: the refusal when rows are there already, and the write.
 - `AF/commands/workspace-import.ts`: its counts.
@@ -293,7 +314,9 @@ A workspace moved to another machine has the same log there.
 #### Deliverables
 
 - [ ] **Export** from a v17 to v33 source, read-only. A source with threads but no log tables carries its threads.
-- [ ] **Nothing logged**: no part, and the archive is as today, byte for byte in `rows.json`.
+- [ ] **Nothing logged, or `--no-attention-history`**: no part, and `rows.json` is as today, byte for byte.
+- [ ] **Too large**: rows over the archive reader's 64 MiB with the log in them are refused before anything is
+      written, naming the option and `afx attention history --json`.
 - [ ] **Validation**: exact keys; text, whole non-negative times, and the fixed words of `kind` and `route`; a digest
       is not carried but worked out; a question's number used once; an answer only to a question that is there; an
       ended request only for a request that is there; texts under the limit the archive allows as a whole, since

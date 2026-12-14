@@ -64,7 +64,7 @@ For each item of any kind (decision, task, information, operational), of every w
 |---|---|
 | **Its text** | The item exactly as written in the file, from its heading to the end of its word line. Each different text Tower saw is kept with its time. The last one is the item's text |
 | **When it was first seen** | Tower's clock. What the heading says is in the text |
-| **Each ruling** | The text under the word line; the word, when its first line is one of the item's options; when; and the route: `tab` (the Attention page, wherever it is shown) or `file` (found under the word line in the file). A ruling later taken out from under the word line, as `main` does with a question, is kept and marked with when |
+| **Each ruling** | The text under the word line; the word, when its first line is one of the item's options; when; and the route: `tab` (the Attention page, wherever it is shown) or `file` (found under the word line in the file). Text with no word in it is kept the same way and called a comment, not a ruling, wherever it is printed. One later taken out from under the word line, as `main` does with a question typed there, is kept and marked with when |
 | **When it left the open list** | And its line in the file's `## Ruled` section (`- **<id>** …`), as written. It is taken when it appears, at the same save or a later one, and follows the file while it is there, because `main` adds what happened to it (`→ DONE …`). Once the line is gone from the file, the last one seen stays |
 
 Requests and their threads, and the questions and answers on items, are already kept. The log reads them
@@ -115,7 +115,11 @@ Until #2296, Tower sees only what something asked it to read. So these are misse
 
 - an item filed and removed while nothing was reading;
 - an edit that nothing read before the item changed again or left;
-- a word typed into the file, if `main` moved the item before anything read it (its closing line is kept).
+- a word typed into the file, if `main` moved the item before anything read it (its closing line is kept);
+- what only one read saw. A page reads again after 2 seconds, but a single `afx machine`, or a page opened and
+  closed at once, records nothing by itself;
+- a ruling the database refused to store, if `main` moved the item before the next read that could store it
+  (its closing line is kept).
 
 Times are when Tower saw a thing, not when it was typed, except a ruling made on the page, which is exact.
 
@@ -142,24 +146,26 @@ part of this work.
 
 ```
 afx attention history [--workspace <name>] [--since <date>] [--json]
-afx attention show <id>
+afx attention show <id> [--workspace <name>]
 ```
 
 **`history`** runs from any terminal and covers every workspace Tower has a record of: running, stopped or
 removed. It lists what is over, one line an entry, newest first: when, workspace, id, how it ended, title.
 
-| Entry | How it ended | When |
+| Entry, the first row that applies | How it ended | When |
 |---|---|---|
-| An item with a ruling | the word; with no word, the first line of the comment | the ruling |
+| An item with a ruling, that left or whose workspace was removed | the word; with no word, the first line of the comment | the ruling |
 | An item that left without one Tower saw | "closed" | when it left |
-| A request | "ended" | Done |
-| Anything still open when its workspace was removed | "workspace removed" | the removal |
+| A request the owner ended | "ended" | Done |
+| Anything else still open when its workspace was removed | "workspace removed" | the removal |
+
+So an item ruled on the page whose workspace is removed before `main` moves it is listed by its word.
 
 - With several rulings, the last one still under the word line when the item left is the one shown.
 - What is still on the Attention page is not listed, including an item that has its word and is waiting for
   `main` to move it.
 - Without `--since` it prints the latest 50 and says when there are more. With `--since` it prints all of them
-  since then. With nothing to list it prints "Nothing yet."
+  since then, however many. With nothing to list it prints "Nothing yet."
 - **`--workspace`** takes a name as `afx workspace list` prints it, or a full path. Removed workspaces are found
   by the name or path they had, and are listed together with one that has it now, marked "(removed)". An
   unknown name is refused. One that two workspaces Tower still has share is refused, naming both paths.
@@ -167,14 +173,19 @@ removed. It lists what is over, one line an entry, newest first: when, workspace
   (`2026-12-01T09:00:00Z`). Anything else is refused.
 
 **`history --json` is the complete export**: every entry the log holds, the open ones too, each with every
-text, ruling, question and answer. It is one read of the database, so it is the state of one moment.
+text, ruling, question and answer. It is one read of the database, so it is the state of one moment, and one answer
+held whole in memory: some 20 MB for a busy machine's year.
 `--workspace` and `--since` narrow it in the same way; an open entry's time is when it was first seen.
 
 **`show <id>`** works for a closed item: its title and kind, when it was first seen and when it left, its
 rulings with their times and routes, its full text, its closing line, then its questions and answers. If the id
 was used more than once, each closed entry is printed, newest first. For an open item and for a request, ended
 ones included, it prints what it prints today. It reads the workspace it is run in, which must be running, as
-today; `history` has no such need.
+today.
+
+**`show <id> --workspace <name>`** reads the log alone, so it works for a stopped workspace and for a removed
+one, from any terminal. The name is taken as `history` takes it. It prints each entry of that id, an open one
+too, and a request's thread.
 
 **Text is printed as text**: control characters other than line breaks and tabs are removed, so an item cannot
 move the cursor or colour the terminal. `--json` has every character as stored, escaped as JSON escapes it.
@@ -190,7 +201,8 @@ for a record that is kept, and the removed workspace's folder is exactly when no
 - What was still open counts as ended at the removal.
 - Its entries say "(removed)" after the workspace's name.
 - **They can never join another workspace.** The kept rows are moved, in the removal's own transaction, to a
-  key that no folder can have. A workspace later made at the same path starts with an empty log, and none of
+  key that no folder can have: `removed:` and a new UUID. An absolute path begins with `/` or `\`, or on Windows
+  with a drive, which is one letter before its colon. A workspace later made at the same path starts with an empty log, and none of
   the removed one's requests appear open on it.
 - The command says what it kept: "Kept: its Attention history, 41 items and 12 requests (afx attention
   history --workspace shop)." Its preview says so before anything is deleted.
@@ -207,6 +219,10 @@ for a record that is kept, and the removed workspace's folder is exactly when no
   something logged. **An older Codev refuses an archive that has the part**, naming it, as it refuses anything
   it does not know. Export says so: "Attention history: 41 items and 12 requests. Importing this archive needs
   a Codev with Attention history." One without the part is as it is today.
+- **`afx workspace export --no-attention-history`** leaves it out, and says so. It is for importing on an older
+  Codev, and for a log too large to travel: an archive's rows may be 64 MiB, and an export whose rows are over
+  that because of the log is refused before anything is written, naming this option and `history --json`.
+  Nothing is lost either way, since an export never deletes the source.
 - **Import treats it as untrusted**, like the rest: every field's type, every fixed word, every number, and
   that rulings and answers belong to something in the archive. Anything else refuses the import, naming the
   row. It refuses, too, if Tower already holds log rows for that path. It is written in the import's one
@@ -232,7 +248,7 @@ for a record that is kept, and the removed workspace's folder is exactly when no
 | An item with no word line, or two | Its whole text is kept. It has no ruling |
 | An item edited back to an earlier text | The earlier text is stored again as the latest |
 | A very long item | Kept whole. The log sets no limit of its own |
-| A stopped workspace | `afx attention history` lists its entries, from the database alone. `afx attention show` in it is refused, as today |
+| A stopped workspace | `afx attention history` lists its entries, and `afx attention show <id> --workspace <name>` prints one, from the database alone. Plain `afx attention show` in it is refused, as today |
 | A workspace renamed | Its entries show the new name. One already removed keeps the name it had |
 | A workspace's path spelled two ways (Windows) | The log's rows move with the workspace's others when Tower starts |
 | Tower is not running | Both commands say so, as the other `afx attention` commands do |
@@ -248,31 +264,21 @@ for a record that is kept, and the removed workspace's folder is exactly when no
 
 ### Contracts
 
-**Tables.** One migration, the next free number in merge order (33 today; #2299 and #2296 each add one), in
-one transaction, adding tables and changing none. The same text is in the base schema. Times are epoch ms.
-
-| Table | Columns |
-|---|---|
-| `attention_item` | `id` (key), `workspace_path`, `item_id`, `first_seen_at`, `left_at` (null while open), `closing_line` (null when there was none) |
-| `attention_item_text` | `id`, `item` (an `attention_item.id`), `at`, `digest` (SHA-256 of the text), `kind`, `title`, `text` |
-| `attention_item_ruling` | `id`, `item`, `at`, `route` (`tab` or `file`), `word` (null when none), `text`, `lifted_at` (null while it stands) |
-| `attention_removed_workspace` | `id`, `workspace_path`, `name`, `removed_at` |
-
-Rows are only added, with three exceptions: `left_at` is set when an item leaves; `closing_line` follows the
-file's line; both are cleared if the item comes back with the same text. `lifted_at` is set once. A removed workspace's rows, in
-`attention_item`, `attention_thread` and `attention_request_done`, carry `removed:<id>` in `workspace_path`,
-which is no path on any platform.
+**Storage.** One migration, adding tables and changing none, in one transaction; the next free number in merge
+order (#2299 and #2296 each add one). Rows are only added, but for what must follow the file: when an item
+left, its closing line, and when a ruling was taken out. The tables are in the plan.
 
 **Route**: one, `GET /api/machine/attention-history`, behind the local key. It is refused when the request came
-through Codev Cloud's tunnel (403, `NOT_OVER_TUNNEL`, as for releasing a message): only `afx` on this machine
-asks for it.
+through Codev Cloud's tunnel, before anything is read, with the 403 body every such refusal has
+(`{ error: "NOT_OVER_TUNNEL", message }`): only `afx` on this machine asks for it, so no reader of the route
+meets that body.
 
 | Parameter | Meaning |
 |---|---|
 | `workspace` | A name or a path; absent, every workspace |
 | `id` | Only entries of this item id |
 | `since` | ISO 8601 with a zone; only entries whose `at` is then or later |
-| `limit` | 1 to 1000, the newest so many; absent, all |
+| `limit` | 1 to 1000, the newest so many; absent, all of them, with no ceiling |
 | `open` | `1`: open entries too |
 
 It answers `{ ok: true, entries: AttentionHistoryEntry[], more: boolean }` or `{ ok: false, code, message }`:
@@ -292,7 +298,7 @@ It answers `{ ok: true, entries: AttentionHistoryEntry[], more: boolean }` or `{
 | `at` | The time the entry is listed and ordered by. For an open entry, `startedAt` |
 | `startedAt`, `endedAt` | First seen (an item) or sent (a request); left or ended, null while open |
 | `texts` | `{ at, text }`, oldest first; empty for a request |
-| `rulings` | `{ at, route, word, text, liftedAt }`, oldest first; empty for a request |
+| `rulings` | All that stood under the word line: `{ at, route, word, text, liftedAt }`, oldest first; empty for a request. `word` is null for a comment with none, which may be a question |
 | `closingLine` | Or null |
 | `qa` | The questions and answers Tower recorded, as the thread route gives them. Those written in the item itself are in its text |
 
@@ -329,7 +335,8 @@ reference and the `afx` skill copies; and `arch.md`.
 - [ ] A file caught half-written records nothing. A file deleted and restored leaves its items open, with no
       second entry.
 - [ ] A read of an unchanged list makes no query for the log. No timer is added, and no read of any file.
-- [ ] A read through the shared cache with no page open records: the read #2296's comparison makes.
+- [ ] Two reads of one version through the shared cache, a second or more apart and with no page open, record it:
+      what #2296's comparison makes every 5 seconds. One read records nothing.
 - [ ] With the log's tables made unwritable, the page still shows its list, a ruling is still written, and
       Tower's log has one line with nothing of the item in it.
 - [ ] No word of an item, ruling, question or request is in Tower's log file.
@@ -338,9 +345,11 @@ reference and the `afx` skill copies; and `arch.md`.
 - [ ] An item holding escape sequences prints as plain text.
 - [ ] The route is refused through the tunnel.
 - [ ] `afx workspace remove` keeps the log, says what it kept, and a new workspace at the same path shows none
-      of it. `afx attention history --workspace <its name>` still prints it.
+      of it. `afx attention history --workspace <its name>` still lists it, and `show <id> --workspace <its name>`
+      prints an item of it whole.
 - [ ] A workspace exported and imported on a second trial Tower has the same log, entry for entry. An archive
-      with a malformed `attention` part is refused, naming the row, and nothing is written.
+      with a malformed `attention` part is refused, naming the row, and nothing is written. An export with
+      `--no-attention-history` is one an older Codev takes.
 - [ ] No file of the dashboard, the landing page, the shared views package or the VS Code extension changes, and
       the answers of the routes they use are the same, byte for byte, as before.
 - [ ] With 5,000 entries, `history` answers in under a second and `--json` in under five, measured and written in
@@ -440,7 +449,8 @@ As in Desired State.
    requests. **Default: yes, as "closed".** A ruling given in chat looks exactly like this to Tower, so leaving
    them out would lose real decisions.
 2. **Is it right that an older Codev refuses an archive that carries the log?** **Default: yes.** Leaving the
-   log out silently would lose it on the move. Export says which version is needed.
+   log out silently would lose it on the move. Export says what is needed, and `--no-attention-history` makes an
+   archive an older Codev takes.
 
 **Nice to know**:
 
@@ -473,7 +483,8 @@ As in Desired State.
 **Unit, the commands and the archive**:
 
 10. `history` with each option, an older Tower, no Tower, a name that is unknown, shared, or removed; `show` for
-    a closed item with and without questions, an id used twice, an open item, a request; escape sequences.
+    a closed item with and without questions, an id used twice, an open item, a request; `show --workspace` for
+    a stopped and a removed workspace; escape sequences.
 11. Export and import whole; with nothing logged; from a database before this version; each kind of malformed
     row; rows already there.
 
