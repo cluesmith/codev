@@ -274,10 +274,8 @@ export function recordRequestReply(
     .transaction((): RecordReplyResult => {
       const before = askedBefore(db, question);
       if (before !== 'no') return { recorded: false, before };
-      if (!isRequestId(question.itemId) || !hasThread(db, question.workspacePath, question.itemId)) {
-        return { recorded: false, refused: 'request-unknown' };
-      }
-      if (isRequestDone(db, question.workspacePath, question.itemId)) return { recorded: false, refused: 'request-done' };
+      const status = requestStatus(db, question.workspacePath, question.itemId);
+      if (status !== 'open') return { recorded: false, refused: status };
       return insertQuestion(db, question, saveMessage, now);
     })
     .immediate();
@@ -320,6 +318,17 @@ export function isRequestDone(db: Database.Database, workspacePath: string, id: 
   return db.prepare('SELECT 1 FROM attention_request_done WHERE workspace_path = ? AND item_id = ?').get(workspacePath, id) !== undefined;
 }
 
+/**
+ * Where request `id` stands in this workspace: `open`, ended by the owner (`request-done`), or not one
+ * of its requests (`request-unknown`). The reply route reads it before it looks for a recipient, so an
+ * ended or unknown request is refused as such whoever is registered; recordRequestReply reads it again
+ * in its own transaction, which a Done racing the reply cannot pass.
+ */
+export function requestStatus(db: Database.Database, workspacePath: string, id: string): 'open' | 'request-done' | 'request-unknown' {
+  if (!isRequestId(id) || !hasThread(db, workspacePath, id)) return 'request-unknown';
+  return isRequestDone(db, workspacePath, id) ? 'request-done' : 'open';
+}
+
 /** A request as stored: its rows in thread order, and whether the owner ended it. */
 export interface StoredRequest {
   id: string;
@@ -336,12 +345,18 @@ export function readRequests(
   workspacePath: string,
   options: { includeDone?: boolean } = {},
 ): StoredRequest[] {
+  // An ended request's rows are left in the table, not read: every poll reads only the open ones.
+  const openOnly = options.includeDone
+    ? ''
+    : ' AND NOT EXISTS (SELECT 1 FROM attention_request_done d WHERE d.workspace_path = attention_thread.workspace_path AND d.item_id = attention_thread.item_id)';
   const rows = db
-    .prepare(`SELECT * FROM attention_thread WHERE workspace_path = ? AND ${REQUEST_RANGE} ORDER BY item_id, number, kind = 'answer', id`)
+    .prepare(`SELECT * FROM attention_thread WHERE workspace_path = ? AND ${REQUEST_RANGE}${openOnly} ORDER BY item_id, number, kind = 'answer', id`)
     .all(workspacePath) as DbAttentionThread[];
   const done = new Set(
-    (db.prepare(`SELECT item_id FROM attention_request_done WHERE workspace_path = ? AND ${REQUEST_RANGE}`).all(workspacePath) as Array<{ item_id: string }>)
-      .map((r) => r.item_id),
+    options.includeDone
+      ? (db.prepare(`SELECT item_id FROM attention_request_done WHERE workspace_path = ? AND ${REQUEST_RANGE}`).all(workspacePath) as Array<{ item_id: string }>)
+        .map((r) => r.item_id)
+      : [],
   );
   const requests = new Map<string, StoredRequest>();
   for (const row of rows) {

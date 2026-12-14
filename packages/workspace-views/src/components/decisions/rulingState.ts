@@ -318,6 +318,8 @@ export function reconcile(
     replies.delete(id);
     const text = draft.text.trim();
     if (!text) continue;
+    // A held reply carries no `sent`: its request is ended or unreadable, so it is never sent again
+    // (sendHeld sends only a held question); the owner copies or discards it.
     held.push({
       key: nextHeldKey++, kind: 'reply', id, question: draft.title, text, reason: target,
       ...(draft.refusal !== undefined && { refusal: draft.refusal }),

@@ -48,6 +48,7 @@ import {
   recordRequestDone,
   recordRequestReply,
   requestedBefore,
+  requestStatus,
 } from '../../db/attention-thread.js';
 import { DEFAULT_ARCHITECT_NAME } from '../../utils/architect-name.js';
 import { messageLimitError } from '../../utils/message-format.js';
@@ -608,6 +609,9 @@ export async function handleRequestsPost(
 
   const respond = (requested: string): void => send(res, 200, { ok: true, id: requested, requests: recordedRequests(threads) });
   const reused = (): void => refuse(refusal('invalid-request', `This request id was already used for other words, so ${lost}.`), id);
+  const notOpen = (status: 'request-done' | 'request-unknown', request: string): void => status === 'request-done'
+    ? refuse(refusal('request-done', `You ended request ${request}, so ${lost}.`), request)
+    : refuse(refusal('request-unknown', `There is no request ${request} in this workspace, so ${lost}.`), request);
   const workspacePath = threads.workspacePath;
   // A repeated press is answered first: `main` may have gone, or the request ended, since the press it repeats.
   if (id === undefined) {
@@ -618,6 +622,9 @@ export async function handleRequestsPost(
     const before = askedBefore(threads.db, { workspacePath, itemId: id, text, requestId });
     if (before === 'same') return respond(id);
     if (before === 'different') return reused();
+    // An ended or unknown request is refused as such before the recipient is looked for (Spec 2269).
+    const status = requestStatus(threads.db, workspacePath, id);
+    if (status !== 'open') return notOpen(status, id);
   }
 
   const to = DEFAULT_ARCHITECT_NAME;
@@ -642,11 +649,7 @@ export async function handleRequestsPost(
     const result = recordRequestReply(threads.db, { workspacePath, itemId: id, to, text, requestId }, (number, messageId) =>
       threads.saveMessage(to, requestMessage({ id, number, text }), messageId));
     if (!result.recorded) {
-      if ('refused' in result) {
-        return result.refused === 'request-done'
-          ? refuse(refusal('request-done', `You ended request ${id}, so ${lost}.`), id)
-          : refuse(refusal('request-unknown', `There is no request ${id} in this workspace, so ${lost}.`), id);
-      }
+      if ('refused' in result) return notOpen(result.refused, id);
       return result.before === 'same' ? respond(id) : reused();
     }
     recorded = { id, ...result };

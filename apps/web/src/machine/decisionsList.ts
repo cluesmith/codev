@@ -388,7 +388,9 @@ export interface RequestTarget {
 /**
  * Spec 2269: the request form's workspace choices, by name: the running workspaces whose `main` is
  * registered, and no others. Null when the read carries no requests at all (a Tower older than
- * requests): the page then shows no form.
+ * requests): the page then shows no form. A read with no running workspace cannot tell the two
+ * apart; it gives an empty list, whose one line ("No running workspace has a main architect.") is
+ * true of either Tower.
  */
 export function requestTargets(report: MachineDecisionsReport): RequestTarget[] | null {
   if (report.workspaces.length > 0 && report.workspaces.every((ws) => ws.requests === undefined)) return null;

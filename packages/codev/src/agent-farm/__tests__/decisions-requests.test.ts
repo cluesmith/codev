@@ -298,6 +298,28 @@ describe("POST decisions/requests: the owner's reply", () => {
     ]);
   });
 
+  it('refuses an ended or unknown request as such when main has also gone, recording and sending nothing', async () => {
+    const id = await sent();
+    await done(id);
+    const savedBefore = saved().length;
+    architects = ['ops'];
+    expect(await send({ id, text: 'After Done.' })).toMatchObject({
+      status: 409,
+      body: { code: 'request-done', message: `You ended request ${id}, so the reply was not sent.` },
+    });
+    expect(await send({ id: 'request.00000009', text: 'Unknown.' })).toMatchObject({
+      status: 404,
+      body: { code: 'request-unknown', message: 'There is no request request.00000009 in this workspace, so the reply was not sent.' },
+    });
+    expect(saved()).toHaveLength(savedBefore);
+    expect(entryCount()).toBe(1);
+    // An open request in that workspace is the case main's absence refuses.
+    architects = ['main', 'ops'];
+    const open = await sent();
+    architects = ['ops'];
+    expect(await send({ id: open, text: 'Still there?' })).toMatchObject({ status: 409, body: { code: 'no-recipient' } });
+  });
+
   it('refuses a reply press id used on another request', async () => {
     const one = await sent();
     const two = await sent();
