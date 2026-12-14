@@ -33,3 +33,11 @@ Cause confirmed, in `packages/codev/src/commands/porch/checks.ts`. It is the one
   (`23 earlier lines`, no summary); the new code prints the summary. A real failing vitest file ends in its FAIL block and
   summary.
 - The #1853 test is untouched. The porch skill's sentence about the tail is updated in its four copies, hashes regenerated.
+
+## PR
+
+- PR #2292. Porch's build and full unit suite passed. Dashboard browser suite dispatched on the branch: run 49300791105.
+- CMAP: codex APPROVE (no issues), claude APPROVE (three nits). Taken: the type comment now states the line-for-line
+  alignment, and the PR body counts the gap markers in the cost. Not taken: rewording `... (n earlier lines)`, which the
+  #1853 tests assert and which is still true at each gap.
+- Outcome recorded on #2277.

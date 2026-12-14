@@ -363,7 +363,7 @@ export interface CheckResult {
   duration_ms?: number;
   /** A failed shell check's stdout and stderr, interleaved in the order porch read them (#1853) */
   transcript?: string;
-  /** The stream each line of `transcript` came from (#2288) */
+  /** The stream each line of `transcript` came from: one entry per line, in the same order (#2288) */
   transcript_streams?: CheckStream[];
   /** Where porch saved a failed shell check's full output (#1853) */
   log_path?: string;
