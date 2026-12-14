@@ -1,7 +1,7 @@
 id: bugfix-1897
 title: render-gate-an-idle-architect-
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T00:39:57.167Z'
-updated_at: '2026-12-14T00:52:01.608Z'
+updated_at: '2026-12-14T01:42:19.235Z'
