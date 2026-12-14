@@ -14,22 +14,22 @@ plan_phases:
     status: complete
   - id: page_control
     title: The Explain button on the page
-    status: in_progress
+    status: complete
   - id: real_towers_and_docs
     title: Real-Tower proof, documentation and screenshots
-    status: pending
-current_plan_phase: page_control
+    status: in_progress
+current_plan_phase: real_towers_and_docs
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:26:18.333Z'
-updated_at: '2026-12-14T17:32:56.235Z'
+updated_at: '2026-12-14T17:33:09.966Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T13:49:57.990Z'
@@ -43,3 +43,5 @@ context_refreshes:
   - boundary: plan-phase:page_control
     offered_at: '2026-12-14T17:06:31.701Z'
     acknowledged_at: '2026-12-14T17:07:22.774Z'
+  - boundary: plan-phase:real_towers_and_docs
+    offered_at: '2026-12-14T17:33:09.687Z'
