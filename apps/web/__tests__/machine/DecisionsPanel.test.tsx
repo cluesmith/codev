@@ -2,7 +2,7 @@
  * Spec 2045 Phase 6: the Decisions list as rendered. Rows (R2), expanding in place to the Decisions
  * tab's own card and ruling through the workspace's rule route (R3), held drafts at the top, the
  * failure and note lines (R2, R13a), an image that does not load (the card's note; the item can
- * still be ruled), and item content that stays inert (R19a).
+ * still be ruled), and item content that stays inert (R19a). Spec 2294: the Stuck group.
  *
  * `fetch` is stubbed: the cards' host is the dashboard's own (`createDecisionsHost`), at each
  * workspace's `./workspace/<enc>/`.
@@ -15,7 +15,7 @@ import { pendingWord } from '@cluesmith/codev-workspace-views';
 import { DecisionsPanel } from '../../src/machine/DecisionsPanel.js';
 import type { DecisionsPanelProps } from '../../src/machine/DecisionsPanel.js';
 import type { ReadSnapshot } from '../../src/machine/machineReads.js';
-import { ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, option, request, requestsOf } from './fixtures.js';
+import { ago, answerEntry, askedEntry, decisionsReport, decisionsWorkspace, HOUR, item, MIN, NOW, option, request, requestsOf, stuckManager, stuckTerminal } from './fixtures.js';
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -42,17 +42,19 @@ function snapshot(report: MachineDecisionsReport | null, failure: ReadSnapshot<M
 function renderPanel(report: MachineDecisionsReport | null, overrides: Partial<DecisionsPanelProps> = {}) {
   const onOpenIde = vi.fn();
   const onRuled = vi.fn();
+  const onShowMachineManager = vi.fn();
   const props: DecisionsPanelProps = {
     snapshot: snapshot(report),
     now: NOW,
     ide: { available: true, reason: null },
     onOpenIde,
     onRuled,
+    onShowMachineManager,
     showReadProblem: true,
     ...overrides,
   };
   const view = render(<DecisionsPanel {...props} />);
-  return { ...view, props, onOpenIde, onRuled };
+  return { ...view, props, onOpenIde, onRuled, onShowMachineManager };
 }
 
 function rows(): HTMLElement[] {
@@ -487,6 +489,67 @@ describe('Spec 2045 Phase 6: the Decisions list as rendered', () => {
     renderPanel(decisionsReport([decisionsWorkspace('alpha', [item('main-1', { bodyMarkdown: '[the PR](https://example.com/pr/1)' })])]));
     act(() => { fireEvent.click(screen.getByText('the PR')); });
     expect(open).toHaveBeenCalledWith('https://example.com/pr/1', '_blank', 'noopener');
+  });
+});
+
+describe('Spec 2294: stuck terminals on the landing page', () => {
+  const report = () => decisionsReport([
+    decisionsWorkspace('alpha', [item('main-1')], { stuck: [stuckTerminal('main', 4 * MIN, { heldMessages: 2 })] }),
+    // With no Decisions file.
+    decisionsWorkspace('beta', [], { hasFile: false, open: null, stuck: [stuckTerminal('review', 12 * MIN, { why: 'review asks permission to run <b>npm test</b>.', action: 'Answer it in its terminal.' })] }),
+  ], { machineManagerStuck: stuckManager(20 * MIN) });
+  const cards = () => screen.queryAllByRole('article').filter((el) => el.classList.contains('decisions-stuck-card'));
+  const menu = () => screen.getByRole('combobox', { name: 'Workspace' }) as HTMLSelectElement;
+
+  it('come above every other group, oldest first across workspaces, each open with its reason and what to do', () => {
+    renderPanel(report());
+    const groups = screen.getAllByRole('group').filter((el) => el.classList.contains('codev-machine-decisions__group'));
+    expect(groups.map((el) => el.getAttribute('aria-label'))).toEqual(['Stuck', 'Decisions']);
+    expect(cards().map((card) => card.querySelector('h3')?.textContent)).toEqual(['Machine Manager', 'beta › review', 'alpha › main']);
+    // Tower's words, as text: what they hold is never markup.
+    expect(cards()[1]).toHaveTextContent('review asks permission to run <b>npm test</b>.');
+    expect(cards()[1]).toHaveTextContent('Answer it in its terminal.');
+    expect(cards()[1].querySelector('b')).toBeNull();
+    expect(cards()[2]).toHaveTextContent('2 messages are held for it.');
+    expect(screen.getByRole('heading', { name: 'Attention', level: 2 }).parentElement).toHaveTextContent('Attention· 1 waiting · 3 stuck');
+  });
+
+  it("the menu counts them, and narrows them to one workspace; the Machine Manager's is under every workspace only", () => {
+    renderPanel(report());
+    expect([...menu().options].map((o) => o.textContent)).toEqual(['All workspaces (1 waiting · 3 stuck)', 'alpha (1 waiting · 1 stuck)', 'beta (1 stuck)']);
+    act(() => { fireEvent.change(menu(), { target: { value: BETA } }); });
+    expect(cards().map((card) => card.querySelector('h3')?.textContent)).toEqual(['beta › review']);
+    act(() => { fireEvent.change(menu(), { target: { value: '' } }); });
+    expect(cards()).toHaveLength(3);
+  });
+
+  it('leave with the read that no longer lists them, and only then is there nothing to do', () => {
+    const only = decisionsReport([decisionsWorkspace('alpha', [], { stuck: [stuckTerminal('main', MIN)] })]);
+    const { rerender, props } = renderPanel(only);
+    expect(cards()).toHaveLength(1);
+    expect(screen.queryByText('Nothing needs your attention.')).toBeNull();
+    rerender(<DecisionsPanel {...props} snapshot={snapshot(decisionsReport([decisionsWorkspace('alpha', [], { stuck: [] })]))} />);
+    expect(cards()).toHaveLength(0);
+    expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
+  });
+
+  it("the Machine Manager's Open shows its pane; it has none with no running session", () => {
+    const { onShowMachineManager, rerender, props } = renderPanel(report());
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Open Machine Manager' })); });
+    expect(onShowMachineManager).toHaveBeenCalledTimes(1);
+    rerender(<DecisionsPanel {...props} snapshot={snapshot({ ...report(), machineManagerStuck: stuckManager(MIN, { terminalId: null }) })} />);
+    expect(screen.queryByRole('button', { name: 'Open Machine Manager' })).toBeNull();
+  });
+
+  it('the one the Overview sent the person to is shown, ringed and focused, and the menu gives way to it', () => {
+    const { rerender, props } = renderPanel(report());
+    act(() => { fireEvent.change(menu(), { target: { value: ALPHA } }); });
+    const key = `stuck:${JSON.stringify([BETA, 'stuck.architect.review'])}`;
+    rerender(<DecisionsPanel {...props} reveal={{ key, seq: 1 }} />);
+    expect(menu().value).toBe('');
+    const card = screen.getByRole('article', { name: 'beta › review' });
+    expect(document.activeElement).toBe(card);
+    expect(card).toHaveAttribute('data-linked');
   });
 });
 

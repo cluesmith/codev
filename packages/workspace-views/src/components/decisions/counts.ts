@@ -28,6 +28,11 @@ export function attentionCountsShort(counts: AttentionCounts): string | null {
   return said === `${counts.waiting} waiting` ? String(counts.waiting) : said;
 }
 
+/** "2 stuck", for a chip of its own (Spec 2294); null for none. */
+export function stuckText(stuck: number): string | null {
+  return attentionCounts({ waiting: 0, stuck, responding: 0 });
+}
+
 /** "1 responding", for a chip of its own; null for none. */
 export function respondingText(responding: number): string | null {
   return attentionCounts({ waiting: 0, responding });

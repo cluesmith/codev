@@ -52,7 +52,7 @@ describe('Spec 2045 Phase 6: the Machine view\'s section boundaries', () => {
     document.body.append(panels.decisions, panels.workspaces);
     const { container: overview } = render(
       <MachineView
-        host={{ openIde: () => {}, startWorkspace: async () => ({}), stopWorkspace: async () => {}, selectTab: () => {}, showTabCounts: () => {}, showFallback: () => {} }}
+        host={{ openIde: () => {}, startWorkspace: async () => ({}), stopWorkspace: async () => {}, selectTab: () => {}, showTabCounts: () => {}, showMachineManager: () => {}, showFallback: () => {} }}
         input={createMachineInputStore()}
         reads={idleReads()}
         clock={{ now: () => NOW, subscribe: () => () => {} }}

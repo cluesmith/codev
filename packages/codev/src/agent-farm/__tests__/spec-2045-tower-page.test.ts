@@ -104,6 +104,7 @@ function machinePage(mode = 'both'): MachinePage {
     function startWorkspace() {}
     function stopWorkspace() {}
     function showMachineTabFocused() {}
+    function showMachineManager() {}
     ${sources.join('\n')}
     return {
       mountMachineView, updateMachineView, nudgeMachineView, renderMachineHatch,
@@ -228,34 +229,60 @@ describe('Issue #2060: the tabs are Overview, Decisions, Workspaces and Machine'
     expect(page.synced).toEqual(['overview', 'workspaces', 'machine']);
   });
 
-  it('the Decisions label carries the open count and the Workspaces label the asking chip, and each drops it', () => {
+  it('the Attention label carries the open count, what is stuck (Spec 2294) and what is being answered (Issue #2295), each alone or beside the others, and drops each; no other label carries a number', () => {
     const page = tabsPage();
     page.initMachineTabs();
     const [, decisions, workspaces] = tabButtons();
     decisions.focus();
-    page.showMachineTabCounts({ decisions: '3', workspaces: '2 asking' });
+    page.showMachineTabCounts({ decisions: '3', stuck: null, responding: null });
     expect(decisions.textContent).toBe('Attention 3');
-    expect(workspaces.textContent).toBe('Workspaces 2 asking');
-    expect(workspaces.querySelector('.machine-tab-count--asking')?.textContent).toBe('2 asking');
-    expect(decisions.querySelector('.machine-tab-count--asking')).toBeNull();
+    expect(decisions.querySelector('.machine-tab-count--stuck')).toBeNull();
     // The very same button, so a focused tab keeps its focus.
     expect(document.activeElement).toBe(decisions);
-    page.showMachineTabCounts({ decisions: null, workspaces: '1 asking' });
+    page.showMachineTabCounts({ decisions: null, stuck: null, responding: null });
     expect(decisions.textContent).toBe('Attention');
-    expect(workspaces.textContent).toBe('Workspaces 1 asking');
-    // Issue #2295: the requests being answered, beside the count or alone.
-    page.showMachineTabCounts({ decisions: '3', responding: '1 responding', workspaces: '1 asking' });
+    page.showMachineTabCounts({ decisions: '3', stuck: '2 stuck', responding: '1 responding' });
+    expect(decisions.textContent).toBe('Attention 3 2 stuck 1 responding');
+    expect(decisions.querySelector('.machine-tab-count--stuck')?.textContent).toBe('2 stuck');
+    page.showMachineTabCounts({ decisions: null, stuck: '1 stuck', responding: null });
+    expect(decisions.textContent).toBe('Attention 1 stuck');
+    page.showMachineTabCounts({ decisions: '3', stuck: null, responding: '1 responding' });
     expect(decisions.textContent).toBe('Attention 3 1 responding');
     expect(decisions.querySelector('.machine-tab-count--responding')?.textContent).toBe('1 responding');
-    page.showMachineTabCounts({ decisions: null, responding: '2 responding', workspaces: '1 asking' });
+    page.showMachineTabCounts({ decisions: null, stuck: null, responding: '2 responding' });
     expect(decisions.textContent).toBe('Attention 2 responding');
-    expect(workspaces.textContent).toBe('Workspaces 1 asking');
-    page.showMachineTabCounts({ decisions: '4', responding: null, workspaces: '1 asking' });
+    page.showMachineTabCounts({ decisions: '4', stuck: '', responding: null });
     expect(decisions.textContent).toBe('Attention 4');
-    page.showMachineTabCounts({ decisions: '<b>', workspaces: '' });
-    expect(decisions.querySelector('b')).toBeNull();
-    expect(decisions.textContent).toBe('Attention <b>');
+    page.showMachineTabCounts({ decisions: '<b>', stuck: '<i>', responding: null });
+    expect(decisions.querySelector('b, i')).toBeNull();
+    expect(decisions.textContent).toBe('Attention <b> <i>');
     expect(workspaces.textContent).toBe('Workspaces');
+  });
+});
+
+describe("Spec 2294: a stuck Machine Manager's Open, as the page answers it", () => {
+  /** The page's `showMachineManager`, in a page that shows `mode`; `calls` in the order made. */
+  function runShow(mode: 'both' | 'tabs' | 'manager', href = 'https://tower.example/t/tower-a/') {
+    const calls: unknown[][] = [];
+    const fakeWindow = {
+      location: { href },
+      open: (...args: unknown[]) => { calls.push(['open', ...args]); },
+      codevMachineManagerPane: { showMachineManager: () => { calls.push(['pane']); } },
+    };
+    new Function('window', 'paneMode', 'showNarrowPane', `${fnSource('showMachineManager()')}\nshowMachineManager();`)(
+      fakeWindow, () => mode, (pane: string) => { calls.push(['narrow', pane]); },
+    );
+    return calls;
+  }
+
+  it('shows the Machine Manager\'s pane, which a narrow page hides behind its switch, then the Machine Manager in it', () => {
+    expect(runShow('both')).toEqual([['narrow', 'manager'], ['pane']]);
+  });
+
+  it("with the tabs alone, opens the pane's own page beside this one, keeping the rest of the address", () => {
+    expect(runShow('tabs', 'https://tower.example/t/tower-a/?pane=tabs&x=1')).toEqual([
+      ['open', 'https://tower.example/t/tower-a/?pane=manager&x=1', '_blank', 'noopener'],
+    ]);
   });
 });
 
@@ -397,7 +424,7 @@ describe('Spec 2045 R19b: the Machine view is mounted, and the hatch stands in w
     expect(panels.overview.closest('#machine-tab-panel-overview')).not.toBeNull();
     expect(panels.decisions.closest('#machine-tab-panel-decisions')).not.toBeNull();
     expect(panels.workspaces.closest('#machine-tab-panel-workspaces')).not.toBeNull();
-    expect(Object.keys(host).sort()).toEqual(['openIde', 'selectTab', 'showFallback', 'showTabCounts', 'startWorkspace', 'stopWorkspace']);
+    expect(Object.keys(host).sort()).toEqual(['openIde', 'selectTab', 'showFallback', 'showMachineManager', 'showTabCounts', 'startWorkspace', 'stopWorkspace']);
     expect(Object.values(host).every((fn) => typeof fn === 'function')).toBe(true);
     expect(calls.update).toEqual([{
       reading: null,

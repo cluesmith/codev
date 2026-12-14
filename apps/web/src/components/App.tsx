@@ -9,6 +9,7 @@ import { useOverview } from '../hooks/useOverview.js';
 import { MOBILE_BREAKPOINT } from '../lib/constants.js';
 import { getTerminalWsPath, createFileTab, fetchInbox, fetchWaitingForPeer, removeArchitect as removeArchitectApi } from '../lib/api.js';
 import { readActiveArchitect, writeActiveArchitect } from '../lib/architectPersistence.js';
+import { focusShownTerminal } from '../lib/focusTerminal.js';
 import { SplitPane } from './SplitPane.js';
 import { TabBar } from './TabBar.js';
 import { ArchitectTabStrip } from './ArchitectTabStrip.js';
@@ -36,16 +37,6 @@ export function buildOverviewTitle(hostname?: string, workspaceName?: string): s
     return `${w} overview`;
   }
   return 'overview';
-}
-
-/**
- * Spec 2294: put the cursor in the terminal the architect pane shows. That pane is usually on screen
- * already, beside the Attention tab, so this is what shows where Open went. Nothing under the
- * conversation view, whose terminal is inert.
- */
-function focusArchitectTerminal() {
-  const boxes = document.querySelectorAll<HTMLElement>('.split-left .xterm-helper-textarea');
-  [...boxes].find((box) => box.offsetParent !== null)?.focus();
 }
 
 /**
@@ -103,7 +94,8 @@ export function App() {
   }, [activeTab?.id, activeTab?.type, activeTab?.architectName]);
 
   // Spec 2294: a stuck terminal's Open on the Attention tab shows that agent's tab. On a wide screen an
-  // architect's tab is its own pane, beside this one, which keeps showing Attention. A tab this page has
+  // architect's tab is its own pane, beside this one, which keeps showing Attention: the cursor goes to its
+  // terminal, as it may have been on screen all along. A tab this page has
   // not heard of yet is read for, and a new tab is selected as it arrives (useTabs).
   // The handler is one function for the life of the page, as the Decisions view needs of its host.
   const openSessionRef = useRef<(terminal: StuckTerminal) => void>(() => {});
@@ -115,7 +107,7 @@ export function App() {
       setActiveArchitectName(tab.architectName);
       writeActiveArchitect(tab.architectName);
       setCollapsedPane(pane => (pane === 'left' ? null : pane));
-      requestAnimationFrame(focusArchitectTerminal);
+      requestAnimationFrame(() => focusShownTerminal(document.querySelector('.split-left')));
     } else {
       selectTab(tab.id);
     }

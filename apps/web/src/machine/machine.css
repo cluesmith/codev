@@ -565,6 +565,16 @@
   list-style: none;
 }
 
+/* Spec 2294: the stuck terminals' cards, open as they stand. */
+.codev-machine .codev-machine-decisions__stuck {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0 12px 10px;
+  list-style: none;
+}
+
 /* Spec 2269: the request form under the heading, the workspace to ask chosen inside its label; or the
    one line in its place when no running workspace has a main architect. */
 .codev-machine .codev-machine-decisions__form {
@@ -611,6 +621,7 @@
   color: var(--machine-fg-muted);
 }
 
+.codev-machine .codev-machine-decisions__group[data-kind='stuck'] .codev-machine-decisions__group-heading,
 .codev-machine .codev-machine-decisions__group[data-kind='operational'] .codev-machine-decisions__group-heading,
 .codev-machine .codev-machine-decisions__group[data-kind='unknown'] .codev-machine-decisions__group-heading {
   color: var(--machine-attention);
@@ -681,6 +692,7 @@
   color: var(--machine-fg-muted);
 }
 
+.codev-machine .codev-machine-decision__kind[data-kind='stuck'],
 .codev-machine .codev-machine-decision__kind[data-kind='operational'],
 .codev-machine .codev-machine-decision__kind[data-kind='unknown'] {
   color: var(--machine-attention);
@@ -1004,11 +1016,6 @@
 .codev-machine .codev-machine-overview__name {
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-
-.codev-machine .codev-machine-overview .codev-machine-asking {
-  flex: 1 1 14em;
-  min-width: 0;
 }
 
 /* Spec 2093 R3: the Workspaces block's table, one row per workspace; its name is a link to its row. */

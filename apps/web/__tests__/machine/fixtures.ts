@@ -15,6 +15,7 @@ import type {
   MachineBuilderRow,
   MachineDecisionsReport,
   MachineDecisionsWorkspace,
+  StuckTerminal,
 } from '@cluesmith/codev-types';
 
 export const NOW = Date.parse('2026-12-02T12:00:00.000Z');
@@ -124,8 +125,31 @@ export function decisionsWorkspace(name: string, items: DecisionItem[], extra: P
   };
 }
 
-export function decisionsReport(workspaces: MachineDecisionsWorkspace[]): MachineDecisionsReport {
-  return { generatedAt: new Date(NOW).toISOString(), workspaces };
+export function decisionsReport(workspaces: MachineDecisionsWorkspace[], extra: Partial<MachineDecisionsReport> = {}): MachineDecisionsReport {
+  return { generatedAt: new Date(NOW).toISOString(), workspaces, ...extra };
+}
+
+/** Spec 2294: an architect whose terminal has stood at a screen only a person answers for `msAgo`. */
+export function stuckTerminal(agent: string, msAgo: number, extra: Partial<StuckTerminal> = {}): StuckTerminal {
+  return {
+    id: `stuck.architect.${agent}`,
+    kind: 'architect',
+    agent,
+    cause: 'screen',
+    since: ago(msAgo),
+    why: `${agent} is at a sign-in screen.`,
+    action: 'Sign in there.',
+    heldMessages: 0,
+    tabId: agent === 'main' ? 'architect' : `architect:${agent}`,
+    terminalId: `term-${agent}`,
+    harness: 'claude',
+    ...extra,
+  };
+}
+
+/** Spec 2294: the Machine Manager's. */
+export function stuckManager(msAgo: number, extra: Partial<StuckTerminal> = {}): StuckTerminal {
+  return stuckTerminal('manager', msAgo, { id: 'stuck.manager', kind: 'machine-manager', tabId: null, ...extra });
 }
 
 /** Spec 2269: the owner's question `number` on a request, `msAgo` before `NOW`; with `main` and unanswered unless said. */

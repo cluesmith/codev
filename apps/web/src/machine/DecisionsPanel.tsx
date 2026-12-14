@@ -5,6 +5,10 @@
  *
  * - **By kind** (Spec 2209, D5): operational, tasks, decisions, information, each under its heading
  *   and count, oldest first within it; an empty group is not shown.
+ * - **Stuck terminals** (Spec 2294) come above every other group, oldest first, each as the workspace
+ *   tab's own card, open as it stands: why, what to do there, and Open. The Machine Manager's belongs to no
+ *   workspace, so it shows only with every workspace's.
+ *
  * - **The workspace menu** (Spec 2209, D5), when more than one workspace has something waiting. It is
  *   not remembered: a reload shows everything. It gives way: a row the Overview sends the person to
  *   is shown whatever the menu hid, and a chosen workspace with nothing left shows everything again.
@@ -39,6 +43,7 @@ import {
   PendingWord,
   RequestCard,
   RequestForm,
+  StuckCard,
   attentionCounts,
   attentionCountsShort,
   isResponding,
@@ -59,7 +64,7 @@ import {
   requestTargets,
   rulingInputs,
 } from './decisionsList.js';
-import type { MachineDecisionRow, MachineDecisionsList, MachineDecisionsNote, MachineRequestRow, RequestTarget } from './decisionsList.js';
+import type { MachineDecisionRow, MachineDecisionsList, MachineDecisionsNote, MachineRequestRow, MachineStuckRow, RequestTarget } from './decisionsList.js';
 import { capitalized, MACHINE_NOUN } from './machineNoun.js';
 import { readProblem, readProblemText } from './machineReads.js';
 import type { ReadSnapshot } from './machineReads.js';
@@ -75,6 +80,8 @@ export interface DecisionsPanelProps {
   onOpenIde: (folder: string) => void;
   /** A ruling was written: read the decisions again at once. */
   onRuled: () => void;
+  /** Spec 2294: show the Machine Manager's pane: the Open of its stuck terminal. */
+  onShowMachineManager: () => void;
   /** False while the page says once that Tower cannot be reached: the read's own line is then not repeated. */
   showReadProblem: boolean;
   /** The Tower page's base for workspace routes, ending in `/`; default `./`. */
@@ -115,7 +122,7 @@ function patchedReport(report: MachineDecisionsReport, patch: Omit<ReportPatch, 
       const requests = patch.requests.get(ws.path);
       let next = ws;
       if (doc) {
-        const { ruledMarkdown: _ruled, requests: _requests, ...open } = doc;
+        const { ruledMarkdown: _ruled, requests: _requests, stuck: _stuck, ...open } = doc;
         next = { ...next, hasFile: true, filePath: open.path, open, reason: null };
       }
       if (requests) next = { ...next, requests };
@@ -144,6 +151,7 @@ function panelList(list: MachineDecisionsList): PanelList {
   return {
     notes: list.notes,
     requests: list.requests,
+    stuck: list.stuck,
     rows: list.rows.map(panelRow),
     groups: list.groups.map((group) => ({ ...group, items: group.items.map(panelRow) })),
   };
@@ -379,6 +387,31 @@ function LandingRequestForm({ targets, send }: { targets: readonly RequestTarget
   );
 }
 
+/** Spec 2294: the stuck terminals as a group of their own, oldest first, with how many; nothing for none. */
+function StuckGroup({ rows, onShowMachineManager }: { rows: readonly MachineStuckRow[]; onShowMachineManager: () => void }) {
+  if (rows.length === 0) return null;
+  return (
+    <div className="codev-machine-decisions__group" data-kind="stuck" role="group" aria-label="Stuck">
+      <h3 className="codev-machine-decisions__group-heading">
+        Stuck
+        <span className="codev-machine-decisions__group-count">{rows.length}</span>
+      </h3>
+      <ul className="codev-machine-decisions__stuck">
+        {rows.map((row) => (
+          <li key={row.key} data-row-key={row.key}>
+            <StuckCard
+              terminal={row.terminal}
+              name={row.name}
+              scope={row.workspacePath ?? ''}
+              onOpen={row.terminal.kind === 'machine-manager' ? onShowMachineManager : undefined}
+            />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function NoteLine({ note }: { note: MachineDecisionsNote }) {
   return (
     <p className="codev-machine-note" role="note">
@@ -390,7 +423,7 @@ function NoteLine({ note }: { note: MachineDecisionsNote }) {
   );
 }
 
-export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showReadProblem, baseUrl = './', reveal = null }: DecisionsPanelProps) {
+export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, onShowMachineManager, showReadProblem, baseUrl = './', reveal = null }: DecisionsPanelProps) {
   const headingId = useId();
   const menuId = useId();
   const sectionRef = useRef<HTMLElement>(null);
@@ -443,7 +476,7 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
     setRevealed(reveal);
     setExpanded((prev) => new Set(prev ?? []).add(reveal.key));
     // The menu gives way to a row it hid.
-    const target = view?.rows.find((row) => row.key === reveal.key) ?? view?.requests.find((row) => row.key === reveal.key);
+    const target = [...(view?.rows ?? []), ...(view?.requests ?? []), ...(view?.stuck ?? [])].find((row) => row.key === reveal.key);
     if (target !== undefined && chosen !== null && target.workspacePath !== chosen) setChosen(null);
   }
   useEffect(() => {
@@ -453,7 +486,17 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
     // An item ruled or gone since the Overview listed it: the tab alone is shown.
     if (!row) return;
     row.scrollIntoView({ block: 'start' });
-    row.querySelector<HTMLElement>('.codev-machine-chevron')?.focus({ preventScroll: true });
+    const control = row.querySelector<HTMLElement>('.codev-machine-chevron');
+    if (control !== null) {
+      control.focus({ preventScroll: true });
+      return;
+    }
+    // Spec 2294: a stuck terminal's card opens nothing: it is ringed itself, as the workspace tab rings a linked card.
+    const card = row.querySelector<HTMLElement>('.decisions-card');
+    if (card === null) return;
+    card.setAttribute('data-linked', '');
+    card.addEventListener('blur', () => card.removeAttribute('data-linked'), { once: true });
+    card.focus({ preventScroll: true });
   }, [revealed]);
   const open = expanded ?? new Set<string>();
   const toggle = (key: string) => setExpanded((prev) => {
@@ -588,9 +631,11 @@ export function DecisionsPanel({ snapshot, now, ide, onOpenIde, onRuled, showRea
       {view === null && problem === null && showReadProblem && <p className="codev-machine-note">Reading what waits on you…</p>}
       {byName.map(([path]) => <div key={path} className="codev-machine-decisions__held" ref={refFor(`held:${path}`)} />)}
       {view && view.notes.map((note) => <NoteLine key={note.key} note={note} />)}
-      {view && view.rows.length === 0 && view.requests.length === 0 && holding.size === 0 && (
+      {view && view.rows.length === 0 && view.requests.length === 0 && view.stuck.length === 0 && holding.size === 0 && (
         <p className="codev-machine-empty">Nothing needs your attention.</p>
       )}
+      {/* Spec 2294: above everything that waits: an agent is stopped until someone acts. */}
+      {shown && <StuckGroup rows={shown.stuck} onShowMachineManager={onShowMachineManager} />}
       {/* Issue #2295: what needs the owner comes first; the requests being answered come after all of it. */}
       {shown && requestGroup('requests', 'Requests', shown.requests.filter(waitsOnOwner))}
       {shown && shown.groups.map((group) => (

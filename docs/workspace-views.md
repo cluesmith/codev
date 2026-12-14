@@ -112,7 +112,8 @@ markup, and a page that shows them elsewhere must not either. One host member, o
   so a page finds the session by its `tabId` or its `terminalId`, whichever it uses.
 
 A host without it shows the items with no Open, and a document with no `stuck` shows no group.
-`StuckCard` and `oldestStuckFirst` are exported for a page that lists several workspaces' items.
+`StuckCard` is exported for a page that lists several workspaces' items: give it a `name` that says which
+workspace ("alpha › main").
 
 **Content policy.** A workspace image reaches the view as a `Blob` from `host.image()`, and the view
 shows it through a `blob:` URL, or a `data:` URL for an SVG. A page with a Content-Security-Policy

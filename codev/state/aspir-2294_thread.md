@@ -143,6 +143,20 @@ responding"). This pull request waits for that one too.
   in its own pane, opens that pane if it was collapsed, and puts the cursor in the terminal.
 - **The number is shown only where the tab lists the items.** With no decisions file, or one that cannot
   be read, the workspace's own page and the Cockpit list none and say no number. The landing page does.
-- **Tests on a newer Node:** three dashboard test files fail here on Node 26, with or without this
-  change, because that Node has a `localStorage` of its own that is undefined. With
-  `--no-experimental-webstorage` they pass.
+- **Tests on a newer Node:** some dashboard test files fail here on Node 26, whose own `localStorage` is
+  undefined. With `--no-experimental-webstorage` they pass.
+
+## Phase 5: the landing page lists and counts stuck terminals; "N asking" is gone
+
+The Attention tab has a Stuck group above all others: every running workspace's stuck terminals, with or
+without a decisions file, and the Machine Manager's. The Overview puts them first too. The Workspaces
+label, the workspace rows and the Overview's table no longer say "N asking", and nothing stands in its
+place; an agent's own row still says what it asks.
+
+- **The number is right on every tab.** The decisions read used to stop off Overview and Attention. It now
+  goes on there every 15 s, and every 5 s while something is stuck, so a number whose cause has cleared is
+  gone within 20 s. A hidden page still reads nothing. The waiting count keeps #2250's rule: whichever
+  read answered last gives it.
+- **The Machine Manager's Open** shows its own pane, with the Machine Manager chosen in it where a machine
+  shell was, and the cursor in its terminal. A page showing the tabs alone opens the pane's page beside it.
+- **A workspace's terminal has no Open here yet:** that is the next phase.

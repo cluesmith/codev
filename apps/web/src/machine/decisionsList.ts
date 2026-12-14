@@ -20,6 +20,8 @@
  *   that cannot be read, lists its requests too. One counts as waiting on the owner while its last word
  *   is the architect's; one the architect is still answering is listed, and counted apart as responding
  *   (Issue #2295), never as waiting.
+ * - **Stuck terminals** (Spec 2294): each workspace's, with a Decisions file or without, and the Machine
+ *   Manager's, which belongs to no workspace. Oldest first, in a list of their own, counted apart too.
  */
 
 import type {
@@ -33,6 +35,7 @@ import type {
   MachineDecisionsReport,
   MachineDecisionsWorkspace,
   MachineStatus,
+  StuckTerminal,
 } from '@cluesmith/codev-types';
 import { formatAgeWords } from '@cluesmith/codev-sdk/builder-helpers';
 import {
@@ -93,6 +96,20 @@ export interface MachineRequestRow {
   age: string | null;
 }
 
+/** Spec 2294: one stuck terminal of the machine, as the list's Stuck group shows it. */
+export interface MachineStuckRow {
+  /** Unique in the list, stable across reads: the workspace and the terminal's id. */
+  key: string;
+  /** Null for the Machine Manager's, which belongs to no workspace. */
+  workspacePath: string | null;
+  workspaceName: string | null;
+  terminal: StuckTerminal;
+  /** "alpha › main"; "Machine Manager". */
+  name: string;
+  /** How long it has been stuck, in words ("12 min"). */
+  age: string | null;
+}
+
 export type MachineDecisionsNote =
   | { key: string; kind: 'file-problem'; workspacePath: string; workspaceName: string; problem: DecisionsFileProblem }
   | { key: string; kind: 'unreadable'; workspacePath: string; workspaceName: string; reason: string };
@@ -106,6 +123,8 @@ export interface MachineDecisionsList {
   notes: MachineDecisionsNote[];
   /** Spec 2269: every running workspace's open requests, oldest first, waiting on the owner or not. */
   requests: MachineRequestRow[];
+  /** Spec 2294: every running workspace's stuck terminals and the Machine Manager's, oldest first. */
+  stuck: MachineStuckRow[];
 }
 
 /** Spec 2269: how many of the list's requests wait on the owner. */
@@ -124,8 +143,8 @@ export function decisionsWaiting(list: Pick<MachineDecisionsList, 'rows' | 'requ
 }
 
 /** Issue #2295: what the list counts, for the words its headings say it in (`attentionCounts`). */
-export function listCounts(list: Pick<MachineDecisionsList, 'rows' | 'requests'>): AttentionCounts {
-  return { waiting: decisionsWaiting(list), responding: respondingRequestCount(list) };
+export function listCounts(list: Pick<MachineDecisionsList, 'rows' | 'requests' | 'stuck'>): AttentionCounts {
+  return { waiting: decisionsWaiting(list), stuck: list.stuck.length, responding: respondingRequestCount(list) };
 }
 
 /** "alpha › main-14": a row's workspace and item id, as the list and the Overview name it. */
@@ -271,6 +290,25 @@ function compareRequests(a: MachineRequestRow & { position: number }, b: Machine
     || a.position - b.position;
 }
 
+function stuckRow(terminal: StuckTerminal, ws: Pick<MachineDecisionsWorkspace, 'path' | 'name'> | null, now: number): MachineStuckRow {
+  return {
+    key: `stuck:${JSON.stringify([ws?.path ?? null, terminal.id])}`,
+    workspacePath: ws?.path ?? null,
+    workspaceName: ws?.name ?? null,
+    terminal,
+    name: ws === null ? 'Machine Manager' : `${ws.name} › ${terminal.agent}`,
+    age: formatAgeWords(terminal.since, now),
+  };
+}
+
+/** Spec 2294: the report's stuck terminals, oldest first; none from a Tower that sends none. */
+function stuckRows(report: MachineDecisionsReport, now: number): MachineStuckRow[] {
+  return [
+    ...(report.machineManagerStuck ? [stuckRow(report.machineManagerStuck, null, now)] : []),
+    ...report.workspaces.flatMap((ws) => (ws.stuck ?? []).map((terminal) => stuckRow(terminal, ws, now))),
+  ].sort((a, b) => Date.parse(a.terminal.since) - Date.parse(b.terminal.since) || compareText(a.name, b.name) || compareText(a.key, b.key));
+}
+
 function workspaceNotes(ws: MachineDecisionsWorkspace): MachineDecisionsNote[] {
   const base = { workspacePath: ws.path, workspaceName: ws.name };
   if (ws.reason !== null) {
@@ -292,43 +330,47 @@ export function buildDecisionsList(report: MachineDecisionsReport, now: number):
     groups,
     notes: byName.flatMap(workspaceNotes),
     requests: byName.flatMap((ws) => workspaceRequests(ws, now)).sort(compareRequests).map(({ position: _position, ...row }) => row),
+    stuck: stuckRows(report, now),
   };
 }
 
 /**
  * One workspace in the list's menu (Spec 2209): its name, how many of its items and requests wait on
- * the owner, and how many of its requests are being answered (Issue #2295).
+ * the owner, how many of its terminals are stuck (Spec 2294), and how many of its requests are being
+ * answered (Issue #2295).
  */
 export interface DecisionsMenuWorkspace {
   path: string;
   name: string;
   waiting: number;
+  stuck: number;
   responding: number;
 }
 
 /**
- * The workspaces the list's menu offers, by name: those with something listed, an item or a request
- * (Spec 2269), each counting what of it waits on the owner, and what is being answered. Empty when fewer than two have, since a
- * menu of one would hide nothing.
+ * The workspaces the list's menu offers, by name: those with something listed, an item, a request
+ * (Spec 2269) or a stuck terminal (Spec 2294), each counting what of it waits on the owner, is stuck and
+ * is being answered. Empty when fewer than two have, since a menu of one would hide nothing. The Machine
+ * Manager belongs to no workspace, so its stuck terminal is in none.
  */
-export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'requests'>): DecisionsMenuWorkspace[] {
+export function decisionsMenu(list: Pick<MachineDecisionsList, 'rows' | 'requests' | 'stuck'>): DecisionsMenuWorkspace[] {
   const byPath = new Map<string, DecisionsMenuWorkspace>();
-  const add = (row: { workspacePath: string; workspaceName: string }, waits: boolean) => {
-    const entry = byPath.get(row.workspacePath) ?? { path: row.workspacePath, name: row.workspaceName, waiting: 0, responding: 0 };
-    if (waits) entry.waiting += 1;
-    else entry.responding += 1;
-    byPath.set(row.workspacePath, entry);
+  const add = (path: string, name: string, counted: 'waiting' | 'stuck' | 'responding') => {
+    const entry = byPath.get(path) ?? { path, name, waiting: 0, stuck: 0, responding: 0 };
+    entry[counted] += 1;
+    byPath.set(path, entry);
   };
-  for (const row of list.rows) add(row, true);
-  for (const row of list.requests) add(row, waitsOnOwner(row));
+  for (const row of list.rows) add(row.workspacePath, row.workspaceName, 'waiting');
+  for (const row of list.requests) add(row.workspacePath, row.workspaceName, waitsOnOwner(row) ? 'waiting' : 'responding');
+  for (const row of list.stuck) if (row.workspacePath !== null && row.workspaceName !== null) add(row.workspacePath, row.workspaceName, 'stuck');
   if (byPath.size < 2) return [];
   return [...byPath.values()].sort((a, b) => compareText(a.name, b.name) || compareText(a.path, b.path));
 }
 
 /**
- * The list as the menu narrows it: the chosen workspace's rows and requests alone, each group with
- * what is left in it, an emptied group left out. `null` chooses every workspace. The notes are not
- * narrowed: each says a file could not be read, which a menu must not hide.
+ * The list as the menu narrows it: the chosen workspace's rows, requests and stuck terminals alone,
+ * each group with what is left in it, an emptied group left out. `null` chooses every workspace, and
+ * alone shows the Machine Manager's stuck terminal. The notes are not narrowed: each says a file could not be read, which a menu must not hide.
  */
 export function narrowDecisionsList(list: MachineDecisionsList, workspacePath: string | null): MachineDecisionsList {
   if (workspacePath === null) return list;
@@ -340,6 +382,7 @@ export function narrowDecisionsList(list: MachineDecisionsList, workspacePath: s
     groups,
     notes: list.notes,
     requests: list.requests.filter((row) => row.workspacePath === workspacePath),
+    stuck: list.stuck.filter((row) => row.workspacePath === workspacePath),
   };
 }
 

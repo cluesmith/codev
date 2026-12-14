@@ -212,10 +212,10 @@ describe('a stuck terminal', () => {
     expect(card('main')).toHaveFocus();
   });
 
-  it('names its workspace on a page that lists several, in its Open too', () => {
-    render(<StuckCard terminal={stuck()} workspace="shop" scope="/w/shop" onOpen={() => {}} />);
-    expect(screen.getByRole('article').querySelector('h3')?.textContent).toBe('shop · main');
-    expect(screen.getByRole('button', { name: 'Open shop · main' })).toBeInTheDocument();
+  it('takes the name a page that lists several workspaces gives it, in its Open too', () => {
+    render(<StuckCard terminal={stuck()} name="shop › main" scope="/w/shop" onOpen={() => {}} />);
+    expect(screen.getByRole('article', { name: 'shop › main' }).querySelector('h3')?.textContent).toBe('shop › main');
+    expect(screen.getByRole('button', { name: 'Open shop › main' })).toBeInTheDocument();
     expect(screen.getByRole('article').id).not.toBe('decisions-item:stuck.architect.main');
   });
 });
