@@ -72,8 +72,12 @@ docs, the shared view, the Tower page, and browser acceptance.
     words for "nothing to count" would have left empty brackets.
   - On the Tower page, a card the owner is typing a reply in comes back open when an answer brings its request
     back, with the words and the cursor, as #2306 does for a card moving between its two groups.
-- **Main merged once more before the gate** (#2297, the busy-machine test repair): no conflict. Its new guard, that no unit test writes a
-  new executable, passes on the merged tree.
+- **Main merged twice more before the gate** (#2297, the busy-machine test repair, then #2318): no conflict. #2297's new guard, that no unit
+  test writes a new executable, passes on the merged tree.
+- **The Windows run found three faults in this branch's own tests**, none in its code. The test of the counts on the Overview stored a request
+  under the temp path as given, which on Windows can be an 8.3 short name, while Tower keys rows by the full spelling. Two `--workspace`
+  tests named a workspace `/w/Two`, which on Windows a typed path resolves onto the current drive. Each now uses what Tower would hold
+  on that system.
 - **A tracked request whose reply was dismissed stays in Tracking.** #2306 made a request whose message was
   dismissed from the inbox wait on the owner. A tracked one is set aside until an answer comes, so it stays
   where it is and its thread says that `main` did not get it.
@@ -239,7 +243,8 @@ All of these are from before this change, in files it does not touch, and all ar
   at the stop, and the wait it measures starts at the reconnect. Fixed here, in the test only; six runs of six pass.
 - `packages/codev/src/agent-farm/__tests__/bugfix-1871-cloud-identity.test.ts`, "invalid_api_key after a successful connect
   marks the config deregistered and stops retrying" (#2313): failed porch's check once, waiting for the system to report a
-  file change. Fixed by a commit cherry-picked from #2294's branch, in that test file only.
+  file change. Fixed by a commit cherry-picked from #2294's branch. That fix is on main now, so the file is no longer in this
+  change.
 - The answer to the first two is already on main: `CODEV_TEST_LOADED_MACHINE=1` gives macOS and Linux the limits Windows
   has, for one run. It was set for porch's checks from the second phase on.
 - Environment, not a flake: `apps/web/__tests__/machine/MachineView.test.tsx`, "mounts the view once…", fails on

@@ -136,3 +136,8 @@
   hashes stand. On the merged tree, main's new guard (no unit test writes a new executable) passes, as do the two test files both branches change and this
   branch's own (8 files, 339 tests), and the type check is clean. This branch adds no test that writes an executable. Its two test fixes stay: #2297 does
   not touch those files.
+- **The Windows run on db37f4ed9 failed three of this branch's tests**, all faults in the tests: the Overview count test stored a request under the raw temp
+  path (an 8.3 short name on Windows) where Tower keys by `normalizeWorkspacePath`, and two `--workspace` tests named `/w/Two`, which Windows resolves onto
+  the current drive. Fixed. Main merged again (#2318, and #2294's cloud identity test fix, the same as the cherry-pick, so that file left this diff). On the
+  merged tree the guard and the six files around the fix pass (666 tests), and the type check is clean. Everything else on that head was green: the PR's
+  checks, the dashboard run, and the Windows probes, CLI tests and install check.
