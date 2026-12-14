@@ -457,13 +457,14 @@ describeOffWindows('gemini lane burst behaviour (#1077 regression)', () => {
   }, 30_000);
 
   it('re-probes after the unauth TTL lapses, recovering once the user signs in', async () => {
-    process.env.CODEV_AGY_AUTH_CACHE_TTL_UNAUTH_MS = '50';
     setMode('unauth');
     muteStdout();
 
     await runLane(1);
     expect(checkCachedAgyAuth(fakeAgy)).toBe('unauth');
 
+    // Shortened only now: on a busy machine 50 ms passed before the check above (#1596).
+    process.env.CODEV_AGY_AUTH_CACHE_TTL_UNAUTH_MS = '50';
     // User completes OAuth in another window; the stale verdict times out.
     setMode('auth');
     await new Promise((r) => setTimeout(r, 80));
