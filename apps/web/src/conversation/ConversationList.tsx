@@ -147,8 +147,9 @@ export function ConversationList({
 
 /**
  * A hidden run opened in place: once it is drawn, its first item is brought into view and the focus,
- * which was on the line that went, moves to the first control of the items shown. Run after the
- * scroller has placed the reader, so a reader kept at the bottom still sees where the run starts.
+ * which was on the line that went, moves to the first control of the items shown, or to the first item
+ * when they have none. Run after the scroller has placed the reader, so a reader kept at the bottom
+ * still sees where the run starts.
  */
 function useOpenRun(openRun: ConversationPrefs['openRun']) {
   const list = useRef<HTMLDivElement>(null);
@@ -162,8 +163,16 @@ function useOpenRun(openRun: ConversationPrefs['openRun']) {
     if (ids === null || list.current === null) return;
     opened.current = null;
     const articles = ids.flatMap(id => list.current?.querySelector<HTMLElement>(`:scope > article[data-item-id="${CSS.escape(id)}"]`) ?? []);
-    articles[0]?.scrollIntoView({ block: 'nearest' });
-    articles.flatMap(article => article.querySelector<HTMLElement>('button') ?? [])[0]?.focus({ preventScroll: true });
+    const first = articles[0];
+    if (first === undefined) return;
+    first.scrollIntoView({ block: 'nearest' });
+    const control = articles.flatMap(article => article.querySelector<HTMLElement>('button') ?? [])[0];
+    if (control !== undefined) control.focus({ preventScroll: true });
+    else {
+      // A run with no control of its own (a queued message): its first item takes the focus.
+      first.tabIndex = -1;
+      first.focus({ preventScroll: true });
+    }
   });
   return { list, open };
 }

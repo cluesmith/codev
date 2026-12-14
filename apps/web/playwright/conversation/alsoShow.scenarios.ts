@@ -16,6 +16,7 @@ import {
   builderFrame,
   pasted,
   prompt,
+  queue,
   resetFixtures,
   system,
   text,
@@ -202,6 +203,23 @@ const openInPlace: Scenario = {
   },
 };
 
+const openWithoutControl: Scenario = {
+  name: 'Issue #2258: a hidden run with no control of its own (a queued agent message), opened in place, gives its item the focus',
+  async run(driver) {
+    const { page } = driver;
+    resetFixtures();
+    await openFirstVisit(driver, [
+      prompt('Tidy the README, please.'),
+      assistant('q1', [text('Tidied.')]),
+      queue('enqueue', builderFrame('builder-q', 'architect', 'Queued for you')),
+    ]);
+    await expect.poll(() => rowWords(page)).toEqual(['prompt', 'text', '1 step hidden']);
+    await hiddenRuns(page).locator('button').click();
+    await expect.poll(() => rowWords(page)).toEqual(['prompt', 'text', 'queued']);
+    await expect(rowsOf(page, 'queued')).toBeFocused();
+  },
+};
+
 /** A long session whose two pages before the latest window are tool calls only (window: 300 items). */
 function longSession(): ConversationEntry[] {
   resetFixtures();
@@ -290,4 +308,4 @@ const liveWhateverHidden: Scenario = {
   },
 };
 
-export const alsoShowScenarios: readonly Scenario[] = [firstVisitDefaults, eachBox, openInPlace, earlierAllHidden, liveWhateverHidden];
+export const alsoShowScenarios: readonly Scenario[] = [firstVisitDefaults, eachBox, openInPlace, openWithoutControl, earlierAllHidden, liveWhateverHidden];

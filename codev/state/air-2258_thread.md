@@ -19,8 +19,7 @@ Issue #2258. AIR, strict mode.
 - `model/items.ts`: `showGroupOf(item)` is the one kind→group table; `isMessageItem` is defined by it.
   `layoutConversation` takes `alsoShow` and `opened` and draws each run of hidden items as one
   `hidden` row ("N steps hidden") carrying the run's item ids and first uuid (so a frozen live card is
-  placed after it, `cards.ts`). A run holding any opened item is drawn whole, so an opened run stays
-  open as it grows at its end or as "Show earlier" joins items to its start.
+  placed after it, `cards.ts`). Opened items are drawn by id (as revised after CMAP, below).
 - `storage.ts`: `show.<group>` keys. With no `show.messages`, a stored `hideMessages` carries over
   turned round: `true` → hidden, `false` → shown (the device chose to see them). Nothing stored → all
   four hidden.
@@ -44,3 +43,23 @@ assertion of mine corrected: a reply row's text includes its fold chevron); view
 from HEAD, diff verified empty); `defaults-*`, `defaults-view-options-*`, `everything-shown-*`,
 `run-opened-*` are this branch. Main's default and this branch's everything-shown are identical, as
 they should be. Retake with `CONVERSATION_SCREENSHOTS=<dir>` and `playwright/conversation-screenshots.spec.ts`.
+
+## 2026-12-13 — PR #2262, CMAP round 1
+
+Architect looked at the phone pictures: nothing to change; state in the PR that a failed tool call is
+hidden with the rest (a red Error no longer shows by default). Done in the PR body.
+
+CMAP: codex REQUEST_CHANGES, claude COMMENT.
+- Both: opening a run whose items have no control (a queued agent message alone) left the focus on
+  `<body>`. Fixed: the first item takes it (`tabIndex = -1`). New scenario; confirmed it fails
+  without the fix.
+- Claude: an opened run swallowed whatever joined it, so opening the top line and pressing "Show
+  earlier" would draw a whole earlier page at once. Changed: opened is by item id, so a line opens
+  exactly the items it counted; what joins later (either end) is a line of its own. Simpler code too.
+- Claude: the run row's `uuid` (frozen live card placement) was untested. Added a `cards.test.ts` case;
+  confirmed it fails without the `uuid`.
+- Claude: `isMessageItem` had no production caller. Removed; tests use `showGroupOf`.
+- Not adopted: a touch affordance on the run line beyond the button itself (claude: on a phone it reads
+  as static text). The architect approved the look, and the issue asked for the time-marker style.
+  Raised with the architect instead.
+- Codex: the CI link was a placeholder. That was the PR body at creation. Dispatched and linked since.

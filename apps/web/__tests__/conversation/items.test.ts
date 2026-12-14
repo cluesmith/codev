@@ -9,7 +9,6 @@ import {
   TIME_LINE_GAP_MS,
   buildConversation,
   hiddenRunText,
-  isMessageItem,
   layoutConversation,
   primaryArgument,
   showGroupOf,
@@ -361,7 +360,7 @@ describe('queued lines (R8.10; SC1.15, model half)', () => {
   it('draws a queued message as a message', () => {
     const list = items([queue('enqueue', builderFrame('builder-y', 'architect', 'Queued while you worked'))]);
     expect(list[0]).toMatchObject({ kind: 'queued', message: true });
-    expect(isMessageItem(list[0])).toBe(true);
+    expect(showGroupOf(list[0])).toBe('messages');
   });
 
   it('ignores a dequeue or remove of a line it never held', () => {
@@ -578,7 +577,7 @@ describe('"Also show" and the hidden runs (Issue #2258)', () => {
     expect(rows.map(rowWord)).toEqual(['hidden 1', 'prompt', 'hidden 3']);
   });
 
-  it('draws a run opened in place whole, as it grows at its end and as earlier items join its start', () => {
+  it('draws a run opened in place, the items its line counted; items joining it later are a run of their own', () => {
     const ask = [prompt('Fix it')];
     const read = call('a', 'Read', { file_path: '/repo/a.ts' });
     const edit = call('b', 'Edit', { file_path: '/repo/a.ts' });
@@ -592,9 +591,13 @@ describe('"Also show" and the hidden runs (Issue #2258)', () => {
     // A run after the reply is another run, still hidden.
     const after = items([...ask, ...read, ...edit, ...reply, ...bash]);
     expect(layoutConversation(after, { ...DEFAULTS, opened }).rows.map(rowWord)).toEqual(['prompt', 'tool', 'tool', 'text', 'hidden 1']);
-    // Grown at its end (the agent still working) and joined at its start ("Show earlier"): drawn whole.
+    // Grown at its end (the agent still working) and joined at its start ("Show earlier"): the opened
+    // items stay drawn, and what joined is one line of its own, so a page of earlier calls never
+    // floods in unasked.
     const grown = items([...read, ...edit, ...bash]);
-    expect(layoutConversation(grown, { ...DEFAULTS, opened: new Set(['tool:b']) }).rows.map(rowWord)).toEqual(['tool', 'tool', 'tool']);
+    expect(layoutConversation(grown, { ...DEFAULTS, opened }).rows.map(rowWord)).toEqual(['tool', 'tool', 'hidden 1']);
+    const joined = items([...call('x', 'Grep', { pattern: 'a' }), ...call('y', 'Grep', { pattern: 'b' }), ...read, ...edit]);
+    expect(layoutConversation(joined, { ...DEFAULTS, opened }).rows.map(rowWord)).toEqual(['hidden 2', 'tool', 'tool']);
     expect(layoutConversation(grown, DEFAULTS).rows.map(rowWord)).toEqual(['hidden 3']);
   });
 
@@ -611,7 +614,7 @@ describe('"Also show" and the hidden runs (Issue #2258)', () => {
 
   it('counts the agent\'s own afx send, a message received and a queued message as messages, and nothing else', () => {
     const list = items(session());
-    expect(list.filter(isMessageItem).map(kindOf)).toEqual(['message', 'message', 'sent-message', 'queued message']);
+    expect(list.filter(item => showGroupOf(item) === 'messages').map(kindOf)).toEqual(['message', 'message', 'sent-message', 'queued message']);
   });
 });
 

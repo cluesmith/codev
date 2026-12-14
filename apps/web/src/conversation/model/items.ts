@@ -577,15 +577,10 @@ export function showGroupOf(item: ConversationItem): ShowGroup | null {
   }
 }
 
-/** Is this a message between agents (R5.3)? */
-export function isMessageItem(item: ConversationItem): boolean {
-  return showGroupOf(item) === 'messages';
-}
-
 export interface LayoutOptions {
   /** View options' "Also show" choices. */
   alsoShow: AlsoShow;
-  /** Items of hidden runs the person opened in place: a run holding any of them is drawn whole. */
+  /** Items of hidden runs the person opened in place: each is drawn, whatever its box says. */
   opened: ReadonlySet<string>;
   /** The session the items belong to, when it replaced an earlier one: the rows start with a divider. */
   newSession: string | null;
@@ -593,8 +588,10 @@ export interface LayoutOptions {
 
 /**
  * The rows the list draws: the session divider, the items, and a time line wherever two drawn items
- * are more than ten minutes apart. Each run of items the person has not chosen to show is one
- * "N steps hidden" row in its place, unless it was opened; time lines measure between the items drawn.
+ * are more than ten minutes apart. Each run of items the person has not chosen to show, and has not
+ * opened in place, is one "N steps hidden" row where it was: an opened run is the items its line
+ * counted, so items that join it later (the agent still working, "Show earlier") are a run of their own.
+ * Time lines measure between the items drawn.
  */
 export function layoutConversation(
   items: readonly ConversationItem[],
@@ -616,7 +613,7 @@ export function layoutConversation(
   };
   const isHidden = (item: ConversationItem) => {
     const group = showGroupOf(item);
-    return group !== null && !options.alsoShow[group];
+    return group !== null && !options.alsoShow[group] && !options.opened.has(item.id);
   };
   for (let index = 0; index < items.length;) {
     if (!isHidden(items[index])) {
@@ -627,11 +624,8 @@ export function layoutConversation(
     let end = index;
     while (end < items.length && isHidden(items[end])) end += 1;
     const run = items.slice(index, end);
-    if (run.some(item => options.opened.has(item.id))) run.forEach(draw);
-    else {
-      rows.push({ kind: 'hidden', id: `hidden:${run[0].id}`, uuid: run[0].uuid, itemIds: run.map(item => item.id) });
-      hidden += run.length;
-    }
+    rows.push({ kind: 'hidden', id: `hidden:${run[0].id}`, uuid: run[0].uuid, itemIds: run.map(item => item.id) });
+    hidden += run.length;
     index = end;
   }
   return { rows, hidden };
