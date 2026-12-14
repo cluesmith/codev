@@ -87,11 +87,12 @@ For a fork PR, Codev creates no checkout until a human has confirmed that its co
 
 - Outside `.builders/`, so no reader of that folder can take one for a builder.
 - Inside the workspace, so links, editor search exclusions and volumes behave as for builders.
-- `.reviews/` is hidden from git through the managed block Codev already keeps in the repository's
-  shared `info/exclude`. No committed `.gitignore` change is needed. New projects also get the
-  entry in their generated `.gitignore`.
-- If `.reviews/pr-<id>` exists and Codev has no record of it, checkout refuses and names the path.
-  It is never adopted or deleted.
+- `.reviews/` is hidden from git by a line in the repository's shared `info/exclude`. `afx pr
+  checkout` makes sure the line is there before it creates anything, whether or not the file already
+  has Codev's existing block (which is skipped whole once present, so it cannot carry a new line). No
+  committed `.gitignore` change is needed. New projects also get the entry in their `.gitignore`.
+- If `.reviews/pr-<id>` or its queue file (D10) exists and Codev has no record of the review worktree,
+  checkout refuses and names the path. It is never adopted or deleted.
 
 One shared path rule recognises a path inside `.reviews/pr-<id>/` for both Tower and the extension,
 as one does for `.builders/<id>/`. Tower refuses to activate such a path as a workspace. An editor
@@ -108,10 +109,10 @@ A new `review_worktrees` table in `global.db`, created by a migration:
 | `worktree` | Absolute path |
 | `title`, `url`, `author`, `head_ref`, `base_ref` | As `pr-view` reported at the last checkout or refresh |
 | `head_sha` | The commit Codev last checked out |
-| `fork` | 1 for a fork PR, including "the forge did not say" |
-| `fork_confirmed_sha` | The head a human confirmed; NULL for a PR that is not a fork |
+| `origin` | `same`, `fork` or `unknown` (the forge did not say). `unknown` is treated as a fork |
+| `head_repository` | The source repository's name; NULL when the forge gives none |
+| `fork_confirmed_sha` | The head a human confirmed; NULL when `origin` is `same` |
 | `setup_state`, `setup_sha` | `none`, `running`, `done` or `failed`, and the commit it ran at |
-| `op`, `op_pid`, `op_started_at` | The operation in progress, or NULL |
 | `created_at`, `updated_at` | |
 
 The PR's open, merged or closed state is **not** stored. It is read from the forge (D6).
@@ -120,9 +121,12 @@ The `afx pr` commands create, change and remove rows, as `afx spawn` and `afx cl
 builders. Tower serves them. The extension never writes the table or the worktree's git state: it
 runs the CLI in a visible terminal, as Run Worktree Setup does today. Prompts therefore exist once.
 
-**Two at once.** An operation claims the row's `op` in one transaction. A second operation on the
-same PR is refused, naming the first. A claim whose process is no longer running is taken over. A
-crash part way leaves a row that `afx pr list` shows as incomplete, and that `checkout` (resume) or
+**Two at once.** A second table, `review_operations` (`workspace_path`, `pr_id`, `op`, `pid`,
+`started_at`; keyed by the first two), holds a claim for the length of one operation. It needs no
+review worktree row, so it also covers two first checkouts. A second operation on the same PR is
+refused, naming the first; a claim whose process is no longer running is taken over. The claim is
+taken after any question is answered, and what the question was about (the head, the row, the list of
+things to lose) is then read again: if it changed, the operation stops. A crash part way leaves a row that `afx pr list` shows as incomplete, and that `checkout` (resume) or
 `remove` can act on.
 
 **Disk and record disagree.** A row whose directory is gone is shown as `missing`; `checkout`
@@ -144,12 +148,14 @@ Setup and dev run the PR's code with the workspace's env files linked in.
   PR #42 is from a fork: someone/codev, by @someone.
   Checking it out lets its code run on this machine:
     - setup runs its install scripts, and dev runs its code
-    - with your env files linked in: .env, packages/web/.env
+    - with these linked or copied in: .env, packages/web/.env, .codev/config.local.json
     - your editor may run configuration files it contains
   Commit: 3f2a…(full SHA)
   Type 42 to allow this commit to run, or press Enter to cancel:
   ```
 
+- The list names every file and folder setup will link or copy, not only env files. If the forge does
+  not name the source repository, the prompt says so in its place.
 - The confirmation covers **that commit only**. A refresh to a new head asks again, before the
   worktree moves.
 - Without a terminal to ask in, the command refuses. A human's decision can be passed as
@@ -160,13 +166,15 @@ Setup and dev run the PR's code with the workspace's env files linked in.
 
 What Codev guarantees on its own side, for every PR:
 
-- `postSpawn`, `devCommand` and `symlinks` are read from the **workspace's** configuration, never
-  from the PR's tree.
+- All configuration Codev acts on (`worktree`, `cleanup`, `forge`) is read from the **workspace**,
+  never from the PR's tree.
 - Every git command Codev runs to create or move a review worktree has hooks disabled and does not
   recurse into submodules.
-- Before linking or writing inside the worktree, Codev checks that the real parent directory is
-  still inside it. A PR that commits a symbolic link cannot redirect a write. Such an entry is
-  skipped with a warning.
+- Before linking or writing inside the worktree, Codev checks two things: that the real parent
+  directory is still inside it, and that the target itself is not a link other than the one Codev
+  made, dangling or not. An entry that fails either check is skipped with a warning. This stops a
+  link the PR commits from redirecting a write. It is a check before the write, so it does not
+  protect against code already running in the worktree.
 
 What it does not guarantee: once code is allowed to run, Codev does not sandbox it. The links are
 the reviewer's real env files.
@@ -177,8 +185,9 @@ the reviewer's real env files.
   Pull Requests view does. No local branch is created and no upstream is set. A plain `git push`
   is refused by git. A reviewer who names a branch on the command line can still push, if they have
   the access; Codev does not prevent that.
-- Codev holds the commit under its own ref, `refs/codev/review/<id>`, separate from the view's refs
-  so that the view's pruning cannot race it.
+- Codev holds the head and the base branch's tip under its own refs, `refs/codev/review/<id>/head`
+  and `refs/codev/review/<id>/base`. They are separate from the view's refs, which are deleted when
+  the PR leaves the open list, so the diff and its lenses keep working after a merge.
 - A forge that does not report the head SHA, a shallow clone, or a host that refuses to serve the
   commit is an error with its cause. There is no fallback to another commit.
 - Checkout refuses a PR that is merged or closed.
@@ -189,8 +198,10 @@ the reviewer's real env files.
 
 1. **Same head**: says so, and runs setup only if it has not completed at this commit.
 2. **New head**: refuses, changing nothing and naming each cause, if the worktree has uncommitted
-   changes, untracked files that are not ignored, or local commits. If dev is running from it, the
-   command asks to stop it; without a terminal it refuses.
+   changes, untracked files that are not ignored, or commits on top of `head_sha`. Links and copies
+   Codev made do not count while they still match their source. If the reviewer switched to a branch
+   of their own with no such commits, the worktree is detached again and the branch is left alone. If
+   dev is running from the worktree, the command asks to stop it; without a terminal it refuses.
 3. Asks the fork question again if it applies, then moves the worktree without overwriting ignored
    files. If the new commit tracks a file that is present as an ignored file, it stops and names it.
 4. **Runs setup again, every time the head moved.** Codev cannot know what a project's `postSpawn`
@@ -201,27 +212,29 @@ Setup that fails leaves the worktree at the new commit with `setup_state` `faile
 `afx setup --pr <id>` runs it again. Dev is not blocked by a failed setup, as for builders.
 
 The row shows that a refresh is available when the PR's head, as loaded for the view's diff, differs
-from `head_sha`. Codev never refreshes by itself.
+from `head_sha`. Codev never refreshes by itself. A merged or closed PR can be refreshed: it moves to
+the last head the forge reports.
 
 ### D6. When the PR merges or closes, and removal
 
-**Nothing is removed automatically.** The row stays in the view, marked `merged`, `closed` or
-`state unknown`, with Remove available. A PR that only fell off the end of the open list (the GitHub
+**Nothing is removed automatically.** The view lists the open PRs and, after them, every review
+worktree whose PR is not in that list, from the served record. Such a row is marked `merged`,
+`closed` or `state unknown`, and keeps all its actions. A PR that only fell off the end of the open list (the GitHub
 list stops at 30) reads as open and stays too.
 
 The state comes from the overview's lists and the PR-state cache Tower already uses for gates. Only a
 checked-out PR that neither holds costs one `pr-view`, under that cache's existing expiry and
 rate-limit rules. There is no new timer. A failed list never reads as "closed".
 
-`afx pr remove <id>` removes the worktree folder, its git worktree entry, `refs/codev/review/<id>`,
-the PR's queue file and the row. It touches nothing else. It first lists every one of these that
+`afx pr remove <id>` removes the worktree folder, its git worktree entry, the two
+`refs/codev/review/<id>/` refs, the PR's queue file and the row. It touches nothing else. It first lists every one of these that
 applies:
 
 - changed, staged or untracked files that are not ignored;
 - ignored files matching `cleanup.keepIgnored`, and files Codev copied (where it could not link)
   that now differ from the source;
 - commits that no other ref holds;
-- review comments not yet posted.
+- review comments not yet posted, which are checked even when the folder is already missing.
 
 With any of them, it asks before discarding; without a terminal it refuses unless `--discard` is
 given. It reads them again just before removing and stops if the list has changed. Other ignored
@@ -232,9 +245,6 @@ the worktree, when a process other than its dev server uses the worktree, or whe
 read. It offers to stop the dev server. Links are unlinked and never followed, on every platform. A
 removal that fails part way names what is left and keeps the row, so it can be run again.
 
-`afx pr remove --finished` does this for every review worktree whose PR is merged or closed, keeping
-and naming each one that has something to lose.
-
 ### D7. CLI
 
 | Command | Does |
@@ -242,21 +252,27 @@ and naming each one that has something to lose.
 | `afx pr checkout <id> [--no-setup] [--a-human-allows-fork-code <sha>]` | Create the review worktree and run setup |
 | `afx pr list [--json]` | List them: PR, commit, setup state, dev running, PR state, path |
 | `afx pr refresh <id> [--no-setup] [--a-human-allows-fork-code <sha>]` | D5 |
-| `afx pr remove <id> [--discard]`, `afx pr remove --finished` | D6 |
+| `afx pr remove <id> [--discard]` | D6 |
 | `afx setup --pr <id>` | Run setup again |
 | `afx dev --pr <id>` | Run dev; `afx dev --stop` stops it as today |
 
 `--pr` is a separate option so a PR id can never be confused with a builder id. Exit codes: 0 done,
-1 refused by a rule here, 2 failed. All run from the main workspace root. Checkout, refresh, setup
-and list work while Tower is stopped (`list` then shows dev as unknown); dev and remove need Tower.
+1 refused by a rule here, 2 failed. All run from the main workspace root, and refuse inside a builder
+or review worktree, naming the root. The extension always runs them from that root, including from a
+window opened on a review worktree. Checkout, setup and list work while Tower is stopped (`list` then
+shows dev as unknown). Dev, refresh and remove need Tower, since they must know whether dev runs.
+
+Submitting a review is done in the editor only: the preview is the safeguard, and it has no terminal
+form here. A queue left with an unknown result (D11) is therefore also settled from the editor.
 
 ### D8. Dev
 
 Dev for a PR is one more target of the existing single slot. It uses the same ports as main and the
-same swap question, and its terminal is labelled `Dev: pr#<id>` (`#` cannot occur in a builder id). A
-review dev is the same one only if its worktree path matches too, since two workspaces can have the
-same PR number. How each front end finds the running dev is unchanged, including that the extension
-sees only those its own window opened.
+same swap question, and its terminal is labelled `Dev: pr#<id>` (`#` cannot occur in a builder id).
+Two workspaces can have the same PR number, so a running `pr#<id>` whose folder is another
+workspace's counts as a different target and gets the swap question. For that, Tower's terminal list
+gains the terminal's folder (D13). Otherwise each front end finds the running dev as it does today,
+including that the extension sees only those its own window opened.
 
 ### D9. The Pull Requests view
 
@@ -264,10 +280,11 @@ sees only those its own window opened.
 |---|---|
 | No review worktree | Check Out for Review |
 | With one | Run Dev, Stop Dev, Run Worktree Setup, Open Worktree in New Window, Open Worktree Folder, Refresh, Submit Review, Discard Review Comments, Remove |
+| With a posted review (`lastReview`) | Send Review Link to Builder: D12's lookup, a preview of the message and a confirm |
 
 - Run Dev and Stop Dev appear only when `worktree.devCommand` is set, and Run Worktree Setup only
-  when `symlinks` or `postSpawn` is set. In a project without a `worktree` block the only new action
-  is Check Out for Review. It runs no project command there: it links only `.env` and the Codev
+  when `symlinks` or `postSpawn` is set. In a project without a `worktree` block those three are
+  absent and the rest are available. Checkout runs no project command there: it links only `.env` and the Codev
   configuration, as a builder worktree gets today.
 - The row's description shows the short commit, and `setup failed`, `update available`, `merged`,
   `closed`, `missing` or the pending comment count when they apply.
@@ -277,9 +294,12 @@ Review worktrees appear in no builder list, builder count, workspace list or age
 
 ### D10. Lenses and the queue
 
-- With a review worktree at the same commit as the loaded diff, a PR's file row opens the base commit
-  against the worktree file and registers comment lenses, the gutter `+` and the context-menu action.
-  Otherwise the row opens the read-only diff, as today.
+- With a review worktree at the same commit as the loaded diff, a PR's file row opens the merge base
+  against the worktree file. Otherwise the row opens the read-only diff, as today.
+- Comment lenses, the gutter `+` and the context-menu action work on every tracked file of a review
+  worktree, however it was opened: from the row, directly, or in a window opened on the worktree.
+  Lenses for single changes appear only where the file is in the PR's diff.
+- Queued comments can be edited and deleted until they are submitted, as builder comments can.
 - These files offer **comment** lenses only, whatever the codelens mode. There is no "Forward to
   Builder" on them, because there is no local prompt to type into.
 - **The queue is `.reviews/pr-<id>.comments.json`, beside the worktree and not inside it.** A file
@@ -301,13 +321,18 @@ Review worktrees appear in no builder list, builder count, workspace list or age
 
   `lineRange` is null for a whole-file comment. `submission` is present only while the result of a
   post is not known. A file that cannot be parsed is reported and not overwritten.
+- **Several writers** share this file: every editor window, and the CLI on refresh and remove. Each
+  change takes a lock file beside it, reads the queue again, applies its change and replaces the file
+  in one rename. A lock whose process is gone is taken over. A writer that cannot get the lock within
+  5 seconds fails visibly, and a comment being written stays in its box.
 - **Lines are recorded as they are in the commit**, not as in an edited working copy. If the
-  reviewer has edited the file, the line is mapped back through the local diff. A comment on a line
+  reviewer has edited the file, or committed on top, the line is mapped back through the diff from
+  `head_sha` to the file as it is. A comment on a line
   that exists only in the reviewer's edit is refused with that reason. An unsaved file must be
   saved first.
 - **On refresh**, each comment is mapped through the diff from its commit to the new one. If its
-  lines are unchanged, its line numbers and `commit` are updated. If they changed, or the file is
-  gone, the comment is kept as written and marked `outdated`. No comment is dropped.
+  lines are unchanged, its line numbers and `commit` are updated; a file git reports as renamed is
+  followed to its new path. If the lines changed, or the file is gone, the comment is kept as written and marked `outdated`. No comment is dropped.
 
 ### D11. Submit Review for a PR
 
@@ -315,31 +340,42 @@ Review worktrees appear in no builder list, builder count, workspace list or age
 that will post; the commit; every comment, in two groups, **on lines** and **in the review text**,
 with the reason for each in the second; and the message and recipient, if any. The confirm button
 says what it does, for example `Post 5 comments` or `Post 5 comments and message spir-42`. What is
-sent is what the preview showed. If the queue changes first, the confirm is refused and the preview
-is built again. Closing the preview sends nothing.
+sent is what the preview showed. If the queue, the PR's head or its base branch changes first, nothing
+is posted and the preview must be built and confirmed again. Closing the preview sends nothing.
 
 **One review.** The comments are posted together as one review that neither approves nor requests
 changes. The author gets one notification and the reviewer one link.
 
-**Which comments go on lines.** A comment is placed on its line when that line is on the new side of
-the PR's diff, with three lines of context. Whole-file, outdated and out-of-diff comments go into the
+**Which comments go on lines.** The diff is the one the forge shows: from the **merge base** of the
+base branch's tip and the head, to the head, with three lines of context. The base branch is fetched
+and the merge base worked out each time a preview is built. A comment goes on its lines when all of
+them are on the new side of one hunk of that diff. Whole-file, multi-hunk, outdated and out-of-diff
+comments go into the
 review text, with their path, lines and commit. A forge that takes only single-line comments gets
 the last line of a range, with the range stated in the comment.
 
-**The head moved.** Tower reads the PR again before posting. If its head is not the commit in the
-preview, nothing is posted, and the reviewer chooses between Refresh and **Post without line
-anchors**, which puts every comment in the review text. The second is there for a reviewer who
-cannot refresh yet. A push in the moment between the check and the post is not detected; the forge
-then shows the comments as outdated.
+**The head moved.** Tower reads the PR again before posting. If its head or base branch is not what
+the preview was built on, nothing is posted. After a new head the reviewer refreshes, which keeps and
+re-maps the comments. If local edits block the refresh, the comments wait in the queue until the edits
+are dealt with. A push in the moment between the check and the post is not detected; the forge then
+shows the comments as outdated. Posting to a merged or closed PR is allowed if the forge accepts it.
 
 **Failure and retry.** On success, the posted comments leave the queue and `lastReview` is set. On a
-definite failure the queue is unchanged and the forge's error is shown. If the outcome is unknown
-(a timeout, or Tower or the editor stopping), the queue is kept with `submission.state` `unknown`,
-and the next attempt first looks for the review on the PR. Each review carries an invisible marker
-with a key made from its comment ids, and a post whose marker is already there returns that review
-instead of posting again. This prevents duplicates while the marker can be read back. It does not
-cover a reviewer who submits a different set of the same comments from a second window at once; Tower
-runs one post per PR at a time and refuses the second while the first runs.
+definite failure `submission` is cleared, the comments stay queued and the forge's error is shown.
+
+Every review carries an invisible marker holding a key made from its comment ids. `submission`, with
+that key and those ids, is written to the queue before the post starts, as `unknown`. If the outcome is
+never learned (a timeout, or Tower or the editor stopping), it stays, and:
+
+- those comments cannot be edited or deleted, and nothing new can be posted for the PR, until it is
+  settled; new comments can still be queued;
+- the next Submit Review first asks the forge whether a review with **that key** exists. If so, its
+  comments leave the queue and `lastReview` is set. If not, `submission` is cleared and the reviewer
+  gets a new preview. If the forge cannot be asked, nothing changes.
+
+Tower runs one post per PR at a time and refuses a second while the first runs. This prevents
+duplicates as long as the forge returns the marker. It cannot when someone edits the marker out on the
+forge, or when the forge accepts a post only after it was asked about it.
 
 ### D12. Finding the builder that owns a PR
 
@@ -370,14 +406,15 @@ the cross-Tower grants. It is sent only after the review is posted, and it carri
 > there: &lt;review URL&gt;
 
 The result is reported as Tower gives it: delivered, held with its reason, waiting for the other
-Tower, or refused. A failed message never undoes the review. It can be sent again from the row while
-`lastReview` is there.
+Tower, or refused. A failed message never undoes the review. It can be sent
+again with the row's Send Review Link to Builder action.
 
 ### D13. Contracts
 
-**Forge concept `pr-view`** gains an optional `isCrossRepository` boolean, also on the `PRView` wire
-type. GitHub reports it directly. GitLab and Gitea derive it by comparing the source and target
-repositories; a deleted source repository counts as a fork. A preset that cannot tell omits it.
+**Forge concept `pr-view`** gains two optional fields, also on the `PRView` wire type:
+`isCrossRepository` (boolean) and `headRepository` (string, such as `someone/codev`). GitHub reports
+both directly. GitLab and Gitea derive the first by comparing the source and target repositories; a
+deleted source repository counts as a fork with no name. A preset that cannot tell omits the field.
 
 **Forge concept `pr-review`** (new), with typed input and output beside the other concept contracts:
 
@@ -385,15 +422,22 @@ repositories; a deleted source repository counts as a fork. A preset that cannot
   and argument-length limits on every platform.
 
   ```json
-  { "key": "<hex>", "commit": "<full SHA>", "baseCommit": "<full SHA>", "body": "…",
-    "comments": [ { "path": "src/a.ts", "oldLine": null, "startLine": 10, "line": 12, "body": "…" } ] }
+  { "action": "post", "key": "<hex>", "commit": "<full SHA>", "mergeBase": "<full SHA>", "body": "…",
+    "comments": [ { "path": "src/a.ts", "oldPath": "src/a.ts", "oldLine": null,
+                    "startLine": 10, "line": 12, "body": "…" } ] }
   ```
 
-  `oldLine` is the matching old-side line for an unchanged context line, which some forges need.
-- Output on exit 0: `{ "url": "…", "alreadyPosted": false }`. Any other exit means it failed, with
+  `line` is the last line of the comment and `startLine` the first, or null for a single line.
+  `oldLine` is the old-side line matching `line` when that is an unchanged context line, else null.
+  `body` is never empty: it holds at least the marker. With `"action": "find"`, only `key` is given
+  and nothing is posted.
+- Output on exit 0: `{ "url": "…" }`, or `{ "url": null }` when `find` finds nothing. `post` looks for
+  the key first and returns the existing review if there is one. Any other exit means it failed, with
   the reason on stderr.
 - GitHub, GitLab and Gitea implement it. On GitLab, which has no single review call, it stages draft
-  notes and publishes them together, deleting the drafts it made if a step fails.
+  notes and publishes them together, deleting the drafts it made if a step fails. The review text, with
+  the marker, is a note of its own there, and `find` reads the merge request's notes. GitLab's other
+  position commits are read from the merge request itself.
 - Linear and Jira projects use their code host's script, as for the other PR concepts.
 - Where the concept is disabled or missing, the preview says that this forge cannot post review
   comments. Posting and the message are then unavailable, and the queue is kept.
@@ -402,8 +446,16 @@ repositories; a deleted source repository counts as a fork. A preset that cannot
 
 | Route | Purpose |
 |---|---|
-| `POST /api/pr/review` | Post a review. Body: workspace, PR id, the concept's JSON, and `anchors: "lines"` or `"none"`. Answers `posted`, `head-moved`, `busy`, `unsupported`, `failed` or `unknown` |
+| `GET /api/pr/review-context?workspace=&pr=` | For the preview: whether `pr-review` is available and why not, the posting account, and the PR's current head and base branch |
+| `POST /api/pr/review` | Post or find a review. Body: workspace, PR id, expected base branch and the concept's JSON. Answers `posted`, `found`, `not-found`, `changed` (head or base branch), `busy`, `unsupported`, `failed` or `unknown` |
 | `GET /api/pr/builders?workspace=&pr=` | D12's candidates, and the Towers that could not be read |
+
+The posting account comes from the `user-identity` script of the **code host**. On a Jira or Linear
+project the overview's current user is the tracker's account, so it is not used. If the account cannot
+be read, the preview says "account unknown" and posting stays possible.
+
+**Terminal list**: each item of `GET /api/terminals` gains an optional `cwd`. When an older Tower omits
+it, a running `pr#<id>` is taken to be this workspace's.
 
 **Overview**: `OverviewData` gains an optional `reviewWorktrees` array with the served form of D2's
 row plus the PR's state. Absent means an older Tower. It is never merged into `builders`.
@@ -426,15 +478,18 @@ Runnable PRs:
 - [ ] Refreshing a fork PR to a new head asks again before the worktree changes.
 - [ ] With a relative `core.hooksPath` and a PR that ships a `post-checkout` hook, neither checkout
       nor refresh runs it.
-- [ ] A PR that commits a symbolic link where a configured link's parent should be causes no write
-      outside the worktree.
+- [ ] A PR that commits a symbolic link at a configured target, at `.codev/config.local.json`, or at
+      the parent of either, causes no write outside the worktree.
 - [ ] `git push` with no arguments in a review worktree fails, and no local branch was created.
 - [ ] Refresh moves to the new head and runs setup again. With local changes it changes nothing and
       names them.
 - [ ] Remove with local changes, local commits or unposted comments asks first, and refuses without a
       terminal. After removal, only the items named in D6 are gone, and the sources of every link
       are intact.
-- [ ] A merged PR's worktree remains, marked `merged`, until removed.
+- [ ] A merged PR's row and worktree remain, marked `merged`, with lenses working, until removed.
+- [ ] After the first checkout, `git status` in the main checkout does not show `.reviews/`, including
+      in a repository that already has Codev's exclude block.
+- [ ] Two first checkouts of one PR at once give one worktree and one refusal.
 - [ ] No review worktree appears in `afx status` builders, the overview's `builders`, the machine's
       agents, `afx workspace list` or porch's project list.
 - [ ] The forge call count over an hour of an idle open view is the same with and without open-PR
@@ -448,8 +503,10 @@ Feedback:
 - [ ] Nothing is sent before the confirm, and what is sent matches the preview.
 - [ ] On GitHub, a submit of line, range, whole-file and outdated comments makes one review, with each
       comment in the group the preview showed.
-- [ ] A post whose answer was lost is not repeated by the next attempt.
-- [ ] A head that moved is not posted to with line anchors.
+- [ ] A post whose answer was lost is not repeated by the next attempt, including when a comment was
+      added in between.
+- [ ] Nothing is posted when the head or the base branch changed after the preview.
+- [ ] Comments added from two windows at once are both kept.
 - [ ] For a PR owned by a local builder, and for one on another Tower that grants reads and mail, the
       builder is found and the message arrives. Without the grant, the preview names the Tower.
 - [ ] With `pr-review` disabled, the preview says so and the queue is kept.
@@ -501,7 +558,8 @@ Other commands that know about worktrees:
 - A project's `postSpawn` can be run again safely. `afx setup` already relies on it.
 - A builder's PR number is recorded by porch once its PR is opened.
 - The GitLab and Gitea scripts can be tested here against recorded answers only. Until someone runs
-  them against a live server, their headers say so, as the existing GitLab scripts do.
+  them against a live server, their headers say so, as the existing GitLab scripts do. The Gitea review
+  script would also be the first one here to send a JSON body through `tea api`.
 
 ## Solution Approaches
 
@@ -558,9 +616,14 @@ notification each, and a failure half way leaves part of the feedback posted.
 3. *Automatic removal after a merge.* Not included (D6). It could delete a checkout someone is
    reading.
 
+4. *Scope the reviewers suggested deferring*: finding a builder on another Tower (D12, step 3), and
+   the GitLab and Gitea `pr-review` scripts. Both stay, because the issue asks for the cross-Tower
+   route and for every supported forge. Each could be dropped without affecting the rest: the author
+   still gets the forge's own notification, and an unsupported forge is already reported visibly.
+
 **Nice to know**:
 
-4. Approving or requesting changes from the editor. Not asked for; the review contract leaves room.
+5. Approving or requesting changes from the editor. Not asked for; the review contract leaves room.
 
 **Order of work.** One PR, in three parts that each stand alone: runnable PRs; then lenses and queue;
 then the two delivery routes. The architect can ask for an earlier PR after the first part.
@@ -578,12 +641,13 @@ Functional:
 7. Refresh with changes, with local commits, with a new commit that tracks an ignored file, and with
    dev running.
 8. A PR that merges, one that closes, one that falls off the open list, and a forge outage.
-9. Remove with each kind of thing to lose, with a process using the folder, and from inside it.
+9. Remove with each kind of thing to lose, with a process using the folder, from inside it, and with
+   the folder already gone but comments still queued.
 10. Dev swaps among main, a builder and a PR; the same PR number in two workspaces.
 11. Comments: single line, range, whole file, a line the reviewer edited, an unsaved file.
 12. Comment mapping over a refresh: lines shifted, changed, file renamed, file deleted.
-13. Submit: all on lines; mixed; head moved, then each choice; queue changed while previewing; over a
-    limit; lost answer then retry; two windows.
+13. Submit: all on lines; mixed; a range across two hunks; head moved; PR retargeted; queue changed
+    while previewing; over a limit; two windows; lost answer, then a new comment, then retry.
 14. Owner lookup: local by branch, local by PR number, another workspace, another Tower, several,
     none, no grant, Tower offline, a fork with a branch named `builder/…`.
 15. Message: delivered, held, waiting for an offline Tower, refused; review posted but message failed.
@@ -609,7 +673,7 @@ Non-functional:
 | Always running setup makes refresh slow | Medium | Low | `--no-setup` |
 | Another Tower names the wrong builder | Low | Low | Never selected by default; the message carries links only |
 | A future reader of worktrees mistakes one for a builder | Low | Medium | Separate folder and table, and tests over every roster |
-| Review worktrees fill the disk | Medium | Low | `afx pr list`, marked rows, `afx pr remove --finished` |
+| Review worktrees fill the disk | Medium | Low | `afx pr list` and marked rows |
 
 ## References
 
