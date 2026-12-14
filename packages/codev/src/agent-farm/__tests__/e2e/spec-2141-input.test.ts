@@ -316,6 +316,36 @@ test.describe('the real-Tower criteria', () => {
     });
   });
 
+  test('Issue #2290: a command the view does not know opens a panel: every line after it is refused, the same command again too, with Open terminal, and no key reaches the panel', async ({ browser }) => {
+    await runInput(browser, DESKTOP, async driver => {
+      await driver.open(session());
+      await driver.setState(idle());
+      const notice = driver.view.locator('.cv-input-notice');
+      await driver.box.fill('/invented-panel');
+      await sendIt(driver);
+      await standInSays(driver, state => state.taken.map(taken => taken.text), ['/invented-panel']);
+      await driver.command({ op: 'end' });
+      await driver.command({ op: 'dialog', kind: 'panel' });
+
+      for (const line of ['/invented-panel', 'a line']) {
+        await driver.box.fill(line);
+        await sendIt(driver);
+        await expect(notice).toContainText('Not sent: Claude Code is showing something in the terminal.');
+        await expect(notice.getByRole('button', { name: 'Open terminal' })).toHaveCount(1);
+        await expect(driver.box).toHaveValue(line);
+        await driver.box.fill('');
+      }
+      expect(driver.standInState().keys.filter(key => key.on === 'panel')).toEqual([]);
+      expect(driver.standInState().taken).toHaveLength(1);
+
+      // Closed at the terminal, a line goes.
+      await driver.command({ op: 'close-dialog' });
+      await driver.box.fill('now it goes');
+      await sendIt(driver);
+      await standInSays(driver, state => state.taken.map(taken => taken.text), ['/invented-panel', 'now it goes']);
+    });
+  });
+
   test('Detail 5: Stop\'s refusals, each from its own screen (C2–C4): the account dialog, a screen not working, text in the box, a screen that never settles; no Esc reaches the stand-in', async ({ browser }) => {
     await runInput(browser, DESKTOP, async driver => {
       await driver.open(session());
