@@ -1730,8 +1730,8 @@ export class TowerClient {
      */
     enterSent?: boolean;
     /**
-     * Issue #2300: on a held `interrupt`, why its message was not written after its Ctrl+C, which
-     * was: in words for a person, saying that the message waits. Absent otherwise.
+     * Issue #2300: on a held `interrupt`, whether its Ctrl+C went and why its message did not: in
+     * words for a person, saying that the message waits. Absent otherwise.
      */
     interruptNote?: string;
     /**

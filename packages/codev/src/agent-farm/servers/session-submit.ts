@@ -165,6 +165,8 @@
  *     counted in {@link pendingOperators}, so the ceiling may pass it as it may a delivery, and
  *     `--interrupt` always gets through. With the hold bounded under the ceiling that happens only
  *     if the bound breaks, and the line's own {@link watchBypasses} then says so;
+ *   - a line or a key behind an `--interrupt` may wait out its `waitMs` and answer `busy`: the
+ *     interrupt's two looks (Issue #2300) can hold the lock for 2 s beside its write;
  *   - the view's keys (Stop among them) hold as `'operator'`: counted, so another operator waits
  *     for them in full. They are holders, not ceiling writers: behind a `'line'` they wait at most
  *     `waitMs`, which the bounded hold fits under, and on expiry answer `busy` without passing it;

@@ -120,7 +120,8 @@ function ctrlCStopper(session: EnterSession, profile: GateProfile): NoInputBox |
 
 /**
  * Whether a Ctrl+C whose message waits in the inbox (`afx send --interrupt --delay`) would leave that
- * message unwritten for sure: Tower has no profile for the app, or sees a screen with no input box.
+ * message unwritten for sure: Tower has no profile for the app, or sees a screen with no input box. A
+ * screen only a person answers is the caller's check (`lockedScreen`), which it makes first.
  */
 export function ctrlCWouldStrandMail(session: EnterSession, profile: GateProfile | null): 'no-profile' | 'no-box' | null {
   if (profile === null) return 'no-profile';
@@ -128,12 +129,13 @@ export function ctrlCWouldStrandMail(session: EnterSession, profile: GateProfile
 }
 
 /**
- * Why an interrupt's message was not written after its Ctrl+C: no input box to write it on, or the
- * terminal stopped taking bytes (`dropped`), in which case part of it may have gone in.
+ * Why an interrupt's message was not written: no input box to write it on after the Ctrl+C, or the
+ * terminal stopped taking bytes: at the Ctrl+C, so nothing went (`no-ctrl-c`), or at the message, part of
+ * which may have gone in (`dropped`).
  */
-export type NotWritten = NoInputBox | 'dropped';
+export type NotWritten = NoInputBox | 'no-ctrl-c' | 'dropped';
 
-/** What an interrupt came to. `refused`: not one key was written. `held`: the Ctrl+C was, the message was not. */
+/** What an interrupt came to. `refused`: Tower wrote nothing, by its look. `held`: the message waits in the inbox. */
 export type InterruptOutcome =
   | { status: 'written' }
   | { status: 'refused'; saw: NoInputBox }
@@ -175,12 +177,12 @@ export async function writeInterrupt(
   let doneIn: number;
   if (profile === null) {
     if (!withoutLooking) return { status: 'refused', saw: 'no-profile' };
-    if (!ctrlC()) return { status: 'held', saw: 'dropped' };
+    if (!ctrlC()) return { status: 'held', saw: 'no-ctrl-c' };
     doneIn = writeMessage(UNSEEN_MESSAGE_DELAY_MS);
   } else {
     const before = await onceClear(() => ctrlCStopper(session, profile), () => ({ took: ctrlC(), inputSince: session.inputSeq }), clock);
     if (!before.clear) return { status: 'refused', saw: before.saw };
-    if (!before.value.took) return { status: 'held', saw: 'dropped' };
+    if (!before.value.took) return { status: 'held', saw: 'no-ctrl-c' };
     const after = await onceClear(stopperAfterKey(session, profile, before.value.inputSince, clock), () => writeMessage(0), clock);
     if (!after.clear) return { status: 'held', saw: after.saw };
     doneIn = after.value;
@@ -199,16 +201,17 @@ export function interruptRefusedNote(agent: string, saw: 'no-box' | 'no-profile'
     );
   }
   return (
-    `Not sent, not even the Ctrl+C: '${agent}''s screen shows no input box, so a panel or menu is probably open there, and ` +
-    'the message and its Enter would go into it. Sent without --interrupt, the message waits and is delivered once the ' +
-    'input box is back. --force does not override this.'
+    `Not sent, not even the Ctrl+C: Tower sees no input box on '${agent}''s screen. A panel or menu is probably open there ` +
+    '(or the app has ended), and the message and its Enter would go into that. Look at its terminal (the Tower dashboard, ' +
+    "or 'afx attach'). Sent without --interrupt, the message waits and is delivered once the input box is back. " +
+    '--force does not override this.'
   );
 }
 
 /** What was there instead of an input box, for {@link notWrittenNote}; a recognised screen has its own words. */
 const INSTEAD: Record<Exclude<NoInputBox, RecognisedScreenDetail>, string> = {
   ask: 'it is still at a permission prompt or a question',
-  'no-box': 'its screen then showed no input box, so a panel or menu is probably open',
+  'no-box': 'its screen then showed no input box, so a panel or menu is probably open there',
   unread: 'Tower could not read its screen after that',
   'no-profile': 'Tower cannot read the screen of the app running there',
   input: 'something else was typed there after it',
@@ -216,6 +219,7 @@ const INSTEAD: Record<Exclude<NoInputBox, RecognisedScreenDetail>, string> = {
 
 /** Tells the sender of an interrupt to `agent` why its message was not written after the Ctrl+C, and that it waits. */
 export function notWrittenNote(agent: string, saw: NotWritten): string {
+  if (saw === 'no-ctrl-c') return `'${agent}''s terminal did not take the Ctrl+C, so nothing was sent. The message waits in the inbox.`;
   if (saw === 'dropped') {
     return `'${agent}''s terminal stopped taking input during the interrupt, so the message may not have arrived whole. It waits in the inbox.`;
   }

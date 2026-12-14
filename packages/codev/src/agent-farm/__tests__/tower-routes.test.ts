@@ -3902,7 +3902,7 @@ describe('tower-routes', () => {
         expect(written).toEqual([]);
         expect(status).toBe(409);
         expect(parsed.error).toBe('NO_INPUT_BOX');
-        expect(parsed.message).toContain("Not sent, not even the Ctrl+C: 'builder-bugfix-2300''s screen shows no input box, so a panel or menu is probably open");
+        expect(parsed.message).toContain("Not sent, not even the Ctrl+C: Tower sees no input box on 'builder-bugfix-2300''s screen. A panel or menu is probably open there");
         expect(parsed.message).toContain('Sent without --interrupt, the message waits');
         expect(parsed.message.endsWith('--force does not override this.')).toBe(true);
         expect(rows).toEqual([]);
@@ -3927,7 +3927,7 @@ describe('tower-routes', () => {
         expect(parsed).toMatchObject({ ok: true, delivered: false, held: true, deferred: true, reason: 'busy' });
         expect(parsed.interruptNote).toBe(
           `The Ctrl+C was sent to 'builder-bugfix-2300', but not the message: ${what.startsWith('a panel')
-            ? 'its screen then showed no input box, so a panel or menu is probably open'
+            ? 'its screen then showed no input box, so a panel or menu is probably open there'
             : 'it is still at a permission prompt or a question'}. The message waits in the inbox.`,
         );
         expect(rows.map(row => [row.id, row.status, row.body])).toEqual([[parsed.mailboxId, 'held', 'stop and report']]);
@@ -4001,10 +4001,13 @@ describe('tower-routes', () => {
         expect(rows.map(row => row.status)).toEqual(['held']);
       });
 
-      it('a terminal that stops taking bytes: never marked delivered', async () => {
-        const { parsed, rows } = await interrupted(IDLE, 32, { takes: written => written.length < 2 });
+      it.each<[string, number, string]>([
+        ['at the Ctrl+C', 0, 'did not take the Ctrl+C, so nothing was sent'],
+        ['at the Enter', 2, 'stopped taking input during the interrupt'],
+      ])('a terminal that stops taking bytes %s: never marked delivered', async (_what, taken, words) => {
+        const { parsed, rows } = await interrupted(IDLE, 32, { takes: written => written.length < taken });
         expect(parsed).toMatchObject({ delivered: false, held: true });
-        expect(parsed.interruptNote).toContain('stopped taking input during the interrupt');
+        expect(parsed.interruptNote).toContain(words);
         expect(rows.map(row => row.status)).toEqual(['held']);
       });
 
@@ -5940,22 +5943,23 @@ describe('tower-routes', () => {
       await holder;
     }, 10_000);
 
-    it('an interrupt refused after it crossed the ceiling wrote nothing, so the delivery it passed is not sent twice (Issue #2300)', async () => {
+    it.each<[string, string, number]>([
+      ['refused at an open panel', 'panels/claude-2.1.346-config-open-110x40.txt', 409],
+      ['whose Ctrl+C the terminal did not take', 'gate/claude-idle.clean.txt', 200],
+    ])('an interrupt %s after it crossed the ceiling wrote nothing, so the delivery it passed is not sent twice (Issue #2300)', async (_what, screen, code) => {
       mockParseJsonBody.mockResolvedValue({ to: 'architect', message: 'urgent', workspace: '/tmp/ws', options: { interrupt: true } });
       mockResolveTarget.mockReturnValue({ terminalId: 'term-ceiling', workspacePath: '/tmp/ws', agent: 'architect' });
-      const mockWrite = vi.fn();
       const gateScreen = new SessionScreen(110, 40);
-      gateScreen.feed(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'panels', 'claude-2.1.346-config-open-110x40.txt'), 'utf8'));
+      gateScreen.feed(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', screen), 'utf8'));
       mockGetTerminalManager.mockReturnValue({
-        getSession: () => ({ ...gateSession(mockWrite, '❯ ', true, 'term-ceiling'), gateScreen }),
+        getSession: () => ({ ...gateSession(() => undefined, '❯ ', true, 'term-ceiling'), gateScreen, write: () => false }),
         listSessions: () => [],
       });
       const passed = watchBypasses('term-ceiling');
       const holder = trySubmitToSession('term-ceiling', () => 4000);
       const { res, statusCode } = makeRes();
       await handleRequest(makeReq('POST', '/api/send'), res, makeCtx());
-      expect(statusCode()).toBe(409);
-      expect(mockWrite).not.toHaveBeenCalled();
+      expect(statusCode()).toBe(code);
       expect(passed.raced()).toBe(false);
       passed.release();
       await holder;

@@ -1536,8 +1536,8 @@ message, so neither goes into an open panel or dialog.
 | An app Tower has no render-gate profile for (not Claude Code, codex or agy) | Nothing, unless you add `--force`: then all of it, to whatever is on that screen, a dialog included |
 
 When the Ctrl+C has gone and no input box shows within a second (a dialog appeared, or someone typed), the
-message is **held** in the inbox like any other, and the command says that the Ctrl+C went and why the message
-did not. With `--delay`, the Ctrl+C is left out where Tower sees no input box, and the message waits.
+message is **held** in the inbox like any other, goes by the ordinary gate once the box is back, and the command
+says that the Ctrl+C went and why the message did not (with `--json`, on stderr). With `--delay`, the Ctrl+C is left out where Tower sees no input box, and the message waits.
 
 **How a body is typed (Issue #1567):** a frame under 4 lines and at most 256 bytes is one write plus
 Enter, as always. Anything longer is written as **one explicit bracketed paste** (`ESC[200~ … ESC[201~`,

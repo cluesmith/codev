@@ -772,6 +772,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
     // Broadcast to all builders
     const results = await sendToAll(client, message, workspace, from, options, retry);
     if (options.json) {
+      for (const { note } of results.held) if (note) console.error(note);
       const all: SendAllJson = { results: results.entries };
       printJson(all);
       return results.worst;
@@ -940,6 +941,7 @@ async function sendOneJson(
       throw new Error(result.error || 'The message was refused, without the reason.');
     }
   }
+  if (result.interruptNote) console.error(result.interruptNote); // a notice for a person: stdout has only the object
   printJson(sendJsonResult(target, result));
   return classify(result);
 }

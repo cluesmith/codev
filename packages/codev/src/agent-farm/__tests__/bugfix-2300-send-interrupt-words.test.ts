@@ -84,6 +84,26 @@ describe('Issue #2300 — afx send --interrupt', () => {
     expect(logged.filter(line => line === `warn: ${note}`)).toHaveLength(2);
   });
 
+  it.each<[string, { all?: boolean; builder: string; message?: string }, number]>([
+    ['one send', { builder: 'builder-spir-7', message: 'stop' }, 1],
+    ['--all', { all: true, builder: 'stop' }, 2],
+  ])('--json, %s: the object alone on stdout, the words on stderr', async (_what, options, times) => {
+    const note = notWrittenNote('builder-spir-7', 'no-box');
+    answer = { status: 200, body: { ok: true, resolvedTo: 'builder-spir-7', delivered: false, held: true, reason: 'busy', detail: 'user-text', mailboxId: 'm1', interruptNote: note } };
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const out = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const written = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      expect(await send({ ...options, interrupt: true, json: true })).toBe('held');
+      const stdout = [...out.mock.calls, ...written.mock.calls].map(([text]) => String(text)).join('');
+      expect(stdout).toContain('"outcome":"held"');
+      expect(stdout).not.toContain(note);
+      expect(err.mock.calls.filter(([text]) => text === note)).toHaveLength(times);
+    } finally {
+      for (const spy of [err, out, written]) spy.mockRestore();
+    }
+  });
+
   it('--force reaches Tower', async () => {
     answer = { status: 200, body: { ok: true, resolvedTo: 'builder-spir-7', delivered: true } };
     await send({ builder: 'builder-spir-7', message: 'stop', interrupt: true, force: true });

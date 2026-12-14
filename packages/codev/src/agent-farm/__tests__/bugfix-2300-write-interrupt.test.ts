@@ -98,7 +98,7 @@ describe('Issue #2300 — an interrupt\'s two looks', () => {
     const { session } = await interrupting(IDLE);
     const clock: BoxClock = { now: () => T0 + 10_000, sleep: async () => undefined };
     expect(await writeInterrupt(session, CLAUDE_PROFILE, { ctrlC: () => false, message: 'stop', noEnter: true, withoutLooking: false }, clock))
-      .toEqual({ status: 'held', saw: 'dropped' });
+      .toEqual({ status: 'held', saw: 'no-ctrl-c' });
   });
 });
 

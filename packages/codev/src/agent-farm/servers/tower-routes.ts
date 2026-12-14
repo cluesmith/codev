@@ -3648,11 +3648,11 @@ async function handleSend(
       outcome = await writeInterrupt(session, resolveProfileForSession(session, screenAgent), {
         ctrlC: () => {
           interruptedRow = enqueueRow();
+          if (!session.write('\x03')) return false;
           bytesGo();
-          const took = session.write('\x03');
           // Spec 2141 R7.5 (#2128): Claude Code reports no hook for the turn the Ctrl+C ends.
-          if (took) interruptWritten(result.terminalId);
-          return took;
+          interruptWritten(result.terminalId);
+          return true;
         },
         message: formattedMessage,
         noEnter,
