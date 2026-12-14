@@ -193,7 +193,6 @@ describe('happy path', () => {
       'challenge-marked',
       'clear-attempted',
       'clear',
-      'challenge-consumed',
     ]);
   });
 
@@ -257,7 +256,8 @@ describe('happy path', () => {
   it('consumes the challenge, so a second execute refuses', async () => {
     seedHappyPath();
     await run();
-    expect(fs.exists(challengePath)).toBe(false);
+    // Kept, marked consumed: it is porch's receipt (#1758).
+    expect(typeof JSON.parse(fs.read(challengePath) ?? '{}').consumedAt).toBe('number');
 
     const second = await run();
     expect(second.outcome).toBe('aborted');
@@ -824,16 +824,15 @@ describe('challenge burn', () => {
     expectNoClear(result);
   });
 
-  it('a challenge left on disk by a failed delete cannot be replayed', async () => {
-    // The precise hole: delete fails after a successful clear, so the file and
-    // the verified save both survive. Without the pre-clear mark, a second
+  it('the consumed challenge left on disk as the receipt cannot be replayed', async () => {
+    // The challenge and the verified save both survive a completed refresh (the
+    // challenge is porch's receipt, #1758). Without the pre-clear mark, a second
     // execute would sail through every gate and clear again.
     seedHappyPath();
-    fs.failRemoves.add(challengePath);
 
     const first = await run();
     expect(first.outcome).toBe('completed');
-    expect(fs.read(challengePath)).toBeTruthy(); // delete really did fail
+    expect(fs.read(challengePath)).toBeTruthy();
 
     terminal.raw = [];
     const second = await run();
@@ -844,11 +843,27 @@ describe('challenge burn', () => {
     expectNoClear(second);
   });
 
-  it('a completed refresh is not failed by a delete that could not run', async () => {
-    seedHappyPath();
-    fs.failRemoves.add(challengePath);
-    const result = await run();
+  it('leaves the challenge consumed and naming its boundary: the receipt porch reads (#1758)', async () => {
+    seedHappyPath(NONCE, 'plan-phase:phase_2');
+    const result = await run({ expectedBoundary: 'plan-phase:phase_2' });
+
     expect(result.outcome).toBe('completed');
+    const receipt = JSON.parse(fs.read(challengePath) ?? '{}');
+    expect(receipt.boundary).toBe('plan-phase:phase_2');
+    expect(typeof receipt.consumedAt).toBe('number');
+  });
+
+  it('a refused refresh leaves no receipt: the challenge stays unconsumed', async () => {
+    // Porch must keep the boundary owed after a refusal, so the refusal must not
+    // leave anything porch would read as done.
+    fs.write(challengePath, JSON.stringify({ nonce: NONCE, issuedAt: 1, boundary: 'enter:review' }));
+    fs.write(statePath, 'too short');
+
+    const result = await run({ expectedBoundary: 'enter:review' });
+
+    expect(result.outcome).toBe('aborted');
+    expect(JSON.parse(fs.read(challengePath) ?? '{}').consumedAt).toBeUndefined();
+    expectNoClear(result);
   });
 });
 
@@ -989,10 +1004,13 @@ describe('buildBoundarySaveRequest', () => {
 
     expect(request).toContain(nonceMarker(NONCE));
     expect(request).toMatch(/Pointers, not prose/i);
-    // The floor must be stated: a save under it loses a refresh that is never
-    // retried, and the builder cannot know that from the request otherwise.
+    // The floor must be stated: a save under it is refused, and the builder
+    // cannot know the size it must clear from the request otherwise.
     expect(request).toContain(String(DEFAULT_MIN_BYTES));
-    expect(request).toMatch(/AT MOST ONCE/);
+    // A rejected save must not read as the end of the refresh: the boundary
+    // stays owed and porch serves it again (#1758).
+    expect(request).toMatch(/clears nothing: fix it and run/);
+    expect(request).toMatch(/keeps this boundary owed/);
     expect(request).toMatch(/Do not restate them/i);
     // The mid-phase request's instruction must NOT leak into a boundary save.
     expect(request).not.toMatch(/Do not summarise for brevity/i);

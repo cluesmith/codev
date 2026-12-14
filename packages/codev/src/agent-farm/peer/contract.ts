@@ -41,6 +41,7 @@ import {
   PEER_READ_MAX_CURSOR_CHARS,
   PEER_READ_NAMES,
   PEER_ROLE_NAME_PATTERN,
+  PEER_SENDER_CHECKS,
   type PeerAnswer,
   type PeerAnswerReason,
   type PeerCloudLimits,
@@ -1522,18 +1523,10 @@ export function classifySwitchReportAnswer(call: RelayCallResult, context: { rel
  * - `unknown-tower`: a slug not in the peer list (or the cached one);
  * - `builder-rule`: a builder naming an architect that is not its own;
  * - `rate-limited`: 50 messages already waiting for that peer.
+ *
+ * The list itself is in codev-types (`PEER_SENDER_CHECKS`, Issue #2263), where `afx send --json`'s
+ * reason codes are listed once.
  */
-export const SENDER_CHECK_ORDER = [
-  'address',
-  'remote-off',
-  'not-connected',
-  'not-registered',
-  'no-relay',
-  'option-not-allowed',
-  'too-large',
-  'unknown-tower',
-  'builder-rule',
-  'rate-limited',
-] as const;
+export const SENDER_CHECK_ORDER = PEER_SENDER_CHECKS;
 
 export type SenderCheck = (typeof SENDER_CHECK_ORDER)[number];

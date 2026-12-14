@@ -25,6 +25,8 @@ porch repair [--apply]         List records stranded by the old merge order and 
 porch rollback <id> <phase>    Rewind to an earlier phase
 porch skip-phase <id> <plan-phase> --reason "..." --a-human-explicitly-approved-this
                                Drop one unbuilt plan phase from an approved plan
+porch skip-refresh [id] --reason "..."
+                               Record the owed context refresh as skipped (one that cannot be done, or the architect said to pass over)
 porch init <protocol> <id> <name>   Initialize a new project
 ```
 
@@ -88,6 +90,10 @@ The phase is marked `skipped` with the reason (keep it to one short line) and dr
 ## Rolling back
 
 `porch rollback <id> <phase>` resets that phase and every later one: gates, build state, plan phases. Each reset phase owes a new review round. Porch numbers it after the rounds already on file, so the old review files stay on disk as a record and no longer count. Run `porch next`: it hands out the build, then the new round's `consult` commands, then the gate. Do not run the reviews by hand.
+
+## Context refreshes
+
+At a boundary its protocol declares (SPIR and ASPIR: entering plan, implement and review, and each advance between plan phases), `porch next` hands a **context-refresh task** instead of the next build task. The boundary is then **owed**: every `porch next` serves that task again until it is **done** or **skipped**. Done is recorded when porch finds the receipt `afx self-refresh` leaves as it clears (`.builder-refresh-challenge`, marked consumed). Skipped is recorded by `porch skip-refresh`, which is only for a refresh that cannot be done (a harness with no in-session clear, a refusal that cannot be fixed) or one the architect said to pass over. Its reason is free text and is shown in `porch status`. A boundary that is done or skipped is never offered again. `porch status` lists each boundary as done (✓), skipped (⊘, with the reason), owed (…, or ! once it has been owed for 10 minutes), or, for records from before porch kept outcomes, "offered, outcome not recorded".
 
 ## Checking pending gates
 

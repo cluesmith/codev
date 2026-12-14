@@ -23,7 +23,8 @@
 //     when they are. `afx inbox show` and `afx inbox dismiss` take its id, which is the id
 //     `afx send` printed.
 
-import type { InboxDismissResponse, InboxReleaseResponse, PeerOutboxMessage, PeerOutboxResponse, PeerQueuePause } from '@cluesmith/codev-types';
+import type { InboxDismissResponse, InboxHeldJson, InboxJson, InboxReleaseResponse, PeerOutboxMessage, PeerOutboxResponse, PeerQueuePause } from '@cluesmith/codev-types';
+import { printJson } from '../utils/json-output.js';
 import { getTowerClient } from '../lib/tower-client.js';
 import { logger, fatal } from '../utils/logger.js';
 import { getConfig } from '../utils/config.js';
@@ -43,7 +44,7 @@ function workspaceLabel(workspacePath: string | null): string {
 }
 
 /** One held row as returned by GET /api/inbox — metadata only, never the body. */
-interface InboxRow {
+export interface InboxRow {
   id: string;
   /** null for machine-scope mail, to the Machine Manager (Spec 2041). */
   workspacePath: string | null;
@@ -77,6 +78,11 @@ interface InboxListOptions {
    */
   workspace?: string;
   port?: number;
+  /**
+   * Issue #2263: print one JSON object ({@link InboxJson}) and nothing else on stdout. A list that
+   * cannot be read whole, from a Tower older than the outbox included, prints `{ "error": … }`.
+   */
+  json?: boolean;
 }
 
 interface InboxDismissOptions {
@@ -321,16 +327,24 @@ function renderWaitingForPeer(outbox: PeerOutboxResponse, now: number): void {
  */
 export async function inboxList(options: InboxListOptions = {}): Promise<void> {
   const client = getTowerClient(options.port);
+  // Under --json a list that cannot be read throws, and the CLI prints `{ "error": … }` (Issue #2263).
+  // Typed on the const, so the compiler reads each call as one that never returns.
+  const fail: (why: string) => never = (why) => {
+    if (options.json) throw new Error(why);
+    return fatal(why);
+  };
 
   // Spec 2041: in the Machine Manager's terminal, with no --workspace, its own mail: machine
   // scope, which no workspace holds. It sends to no other Tower, so it has no outbox to list.
   const machineManager = readMachineManagerFlag();
   if (options.workspace === undefined && machineManager.state === 'retired') {
-    fatal(`Refusing to list the inbox: ${RETIRED_MACHINE_MANAGER_ENV_MESSAGE}`);
+    fail(`Refusing to list the inbox: ${RETIRED_MACHINE_MANAGER_ENV_MESSAGE}`);
   }
   if (options.workspace === undefined && machineManager.state === 'set') {
     const machine = await client.request<InboxRow[]>('/api/inbox?scope=machine');
-    if (!machine.ok) fatal(machine.error || 'Failed to fetch inbox');
+    if (!machine.ok) fail(machine.error || 'Failed to fetch inbox');
+    // The Machine Manager sends to no other Tower, so nothing of its waits for a peer.
+    if (options.json) return printJson(inboxJson(null, machine.data!, { paused: null, messages: [] }));
     renderInbox(machine.data!, null);
     return;
   }
@@ -343,7 +357,7 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
 
   const result = await client.request<InboxRow[]>(`/api/inbox?${query}`);
   if (!result.ok) {
-    fatal(result.error || 'Failed to fetch inbox');
+    fail(result.error || 'Failed to fetch inbox');
   }
   const rows = result.data!;
 
@@ -354,18 +368,70 @@ export async function inboxList(options: InboxListOptions = {}): Promise<void> {
   if (peerResult.ok) {
     outbox = peerResult.data!;
   } else if (!isUnknownRoute(peerResult)) {
-    fatal(peerResult.error || 'Failed to fetch the messages waiting for a peer');
+    fail(peerResult.error || 'Failed to fetch the messages waiting for a peer');
   }
 
+  if (options.json) {
+    // A list without its third group is half an answer: under --json it is no answer.
+    if (outbox === null) fail(olderTowerError('lists no messages waiting for a peer'));
+    printJson(inboxJson(workspace, rows, outbox));
+    return;
+  }
   renderInbox(rows, outbox);
   if (outbox === null) logger.warn(olderTowerError('lists no messages waiting for a peer'));
 }
 
+/** The two kinds of mailbox row: held for release is its own group, and only there. */
+function mailboxGroups(rows: readonly InboxRow[]): { forAgent: InboxRow[]; forRelease: InboxRow[] } {
+  return {
+    forAgent: rows.filter((row) => row.reason !== 'held-for-release'),
+    forRelease: rows.filter((row) => row.reason === 'held-for-release'),
+  };
+}
+
+/** One held row under `--json` (Issue #2263): its metadata, never its body. */
+function heldJson(row: InboxRow): InboxHeldJson {
+  return {
+    id: row.id,
+    to: row.toAgent,
+    from: row.remoteSender ?? row.fromAgent ?? null,
+    workspacePath: row.workspacePath,
+    reason: row.reason,
+    detail: row.detail ?? null,
+    escalated: row.escalated,
+    since: row.createdAt,
+    notBefore: row.notBefore ?? null,
+  };
+}
+
+/** `afx inbox --json` (Issue #2263): the groups `afx inbox` prints, as fields. `workspace` is `null` for machine scope. */
+export function inboxJson(workspace: string | null, rows: readonly InboxRow[], outbox: PeerOutboxResponse): InboxJson {
+  const { forAgent, forRelease } = mailboxGroups(rows);
+  return {
+    workspace,
+    waitingForLocalAgent: forAgent.map(heldJson),
+    heldForRelease: forRelease.map(heldJson),
+    waitingForPeer: outbox.messages.map((m) => ({
+      id: m.id,
+      to: m.to,
+      from: m.fromAgent,
+      tower: m.peerName,
+      state: m.state,
+      reason: m.reason,
+      since: m.sentAt,
+      expiresAt: m.expiresAt,
+      // As the list shows it: no next try while the queues are paused.
+      nextAttemptAt: outbox.paused === null ? m.nextAttemptAt : null,
+      inFlight: m.inFlight,
+      attempts: m.attempts,
+    })),
+    peerPaused: outbox.paused,
+  };
+}
+
 /** The held rows in their groups, and the mail waiting for a peer when there is a list of it. */
 function renderInbox(rows: InboxRow[], outbox: PeerOutboxResponse | null): void {
-  // The two kinds of mailbox row: held for release is its own group, and only there.
-  const forRelease = rows.filter((row) => row.reason === 'held-for-release');
-  const forAgent = rows.filter((row) => row.reason !== 'held-for-release');
+  const { forAgent, forRelease } = mailboxGroups(rows);
   const forPeer = outbox?.messages ?? [];
 
   if (forAgent.length + forRelease.length + forPeer.length === 0) {

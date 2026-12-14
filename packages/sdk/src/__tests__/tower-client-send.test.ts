@@ -373,6 +373,43 @@ describe('TowerClient.sendMessage — a send to another Tower', () => {
       ok: false,
       error: words,
       errorCode: 'REMOTE_HELD_ON_FAULT',
+      // Issue #2263: the id it is stored under, and the Tower it waits for, for `afx send --json`.
+      mailboxId: 'm-9',
+      remote: { peer: 'devvm', heldWhere: 'this-tower' },
     });
+  });
+});
+
+describe('TowerClient.getPeerShow — a refusal keeps its code (Issue #2263)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const answering = (status: number, body: Record<string, unknown>) =>
+    vi.fn(async () => ({ ok: status === 200, status, text: async () => JSON.stringify(body), json: async () => body }) as unknown as Response);
+
+  it('gives who refused, the reason code, the limit and the Tower beside the words', async () => {
+    const body = {
+      error: 'REMOTE_REFUSED',
+      message: 'studio is offline.',
+      refusedBy: 'cloud',
+      reason: 'tower-offline',
+      retryAfterSec: null,
+      peer: 'studio',
+    };
+    vi.stubGlobal('fetch', answering(403, body));
+    expect(await new TowerClient().getPeerShow('studio')).toEqual({
+      ok: false,
+      status: 403,
+      error: 'studio is offline.',
+      errorCode: 'REMOTE_REFUSED',
+      refusal: { refusedBy: 'cloud', reason: 'tower-offline', retryAfterSec: null, mailboxId: null, peer: 'studio', detail: null },
+    });
+  });
+
+  it('gives no refusal when the answer carries no code to read', async () => {
+    vi.stubGlobal('fetch', answering(403, { error: 'REMOTE_REFUSED', message: 'Refused.' }));
+    const result = await new TowerClient().getPeerShow('studio');
+    expect(result).toEqual({ ok: false, status: 403, error: 'Refused.', errorCode: 'REMOTE_REFUSED' });
   });
 });

@@ -16,6 +16,10 @@
  * a clear sent, a re-entry scheduled, the challenge consumed — not that a task
  * with the right subject appeared.
  *
+ * #1758 adds the return leg: the consumed challenge the orchestrator leaves is
+ * copied to the worktree porch reads, so the receipt porch accepts as "done" is
+ * the one the real orchestrator writes, byte for byte, not a hand-made double.
+ *
  * The fakes are the ones the Phase 3 unit tests use, imported rather than
  * re-declared, so this cannot drift into testing a differently-behaved double.
  */
@@ -25,9 +29,10 @@ import * as fsNode from 'node:fs';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
 import { next } from '../../commands/porch/next.js';
+import { skipRefresh } from '../../commands/porch/index.js';
 import { setPrStateReaderForTests } from '../../lib/pr-state-read.js';
 import { beginSelfRefresh, runSelfRefresh } from '../commands/reset/self.js';
-import { STATE_FILE_NAME } from '../commands/reset/constants.js';
+import { CHALLENGE_FILE_NAME, STATE_FILE_NAME } from '../commands/reset/constants.js';
 import { nonceMarker, stateFilePath } from '../commands/reset/receipt.js';
 import {
   FakeClock,
@@ -85,7 +90,8 @@ interface PerformedRefresh {
   steps: string[];
   cleared: boolean;
   reentryDelaySeconds: number | null;
-  challengeGone: boolean;
+  /** The challenge left on disk, consumed, naming this boundary: porch's receipt. */
+  receiptLeft: boolean;
   failure: string | null;
 }
 
@@ -98,8 +104,10 @@ interface PerformedRefresh {
  */
 async function driveWithRefresh(
   saveWriter: (nonce: string) => string | null,
-): Promise<{ performed: PerformedRefresh[]; finalStatus: string; refreshTasks: number }> {
+): Promise<{ performed: PerformedRefresh[]; finalStatus: string; refreshTasks: number; servedAgain: string[] }> {
   const performed: PerformedRefresh[] = [];
+  /** Boundaries porch served again after a refusal: owed, not consumed (#1758). */
+  const servedAgain: string[] = [];
   let refreshTasks = 0;
   let finalStatus = 'never-ran';
 
@@ -123,9 +131,20 @@ async function driveWithRefresh(
       refreshTasks++;
       const boundary = (state.context_refreshes ?? []).slice(-1)[0]?.boundary ?? '(none)';
 
+      // A boundary this driver already tried and saw refused: porch serves it
+      // again rather than letting the next build task through. The documented
+      // way on for a refresh that cannot be done is to skip it, on the record.
+      if (performed.some(r => r.boundary === boundary && r.failure !== null)) {
+        servedAgain.push(boundary);
+        await skipRefresh(root, PROJECT_ID, `refused at ${boundary}: the save cannot pass`);
+        continue;
+      }
+
       // The real handshake, both halves, against behavioural fakes.
       const fs = new FakeFs();
       const clock = new FakeClock();
+      // Wall-clock now: porch accepts a receipt consumed AFTER the offer only.
+      clock.t = Date.now();
       const terminal = new FakeTerminal();
       const git = new FakeGit();
 
@@ -146,6 +165,14 @@ async function driveWithRefresh(
         expectedBoundary: boundary,
       });
 
+      // The worktree is one directory: what the orchestrator left in it is what
+      // porch reads there on the builder's next `porch next`.
+      const challengeOnDisk = fs.read(path.join(WORKTREE, CHALLENGE_FILE_NAME));
+      if (challengeOnDisk !== null) {
+        fsNode.writeFileSync(path.join(root, CHALLENGE_FILE_NAME), challengeOnDisk);
+      }
+      const receipt = challengeOnDisk === null ? null : JSON.parse(challengeOnDisk);
+
       performed.push({
         boundary,
         // `.name`, not `.step`. The first draft guessed `.step`, every entry
@@ -156,7 +183,7 @@ async function driveWithRefresh(
         steps: result.steps.map(x => x.name),
         cleared: terminal.raw.some(t => t.includes('/clear')),
         reentryDelaySeconds: terminal.scheduled[0]?.delaySeconds ?? null,
-        challengeGone: !fs.exists(path.join(WORKTREE, '.builder-refresh-challenge')),
+        receiptLeft: receipt?.boundary === boundary && typeof receipt?.consumedAt === 'number',
         // `failure` is a plain string union, not an object. Reading `.code` off
         // it silently yielded `undefined`, so the assertion meant to surface an
         // abort reported "no failure" while the run had aborted — the second
@@ -184,7 +211,7 @@ async function driveWithRefresh(
     writeState(root, fresh);
   }
 
-  return { performed, finalStatus, refreshTasks };
+  return { performed, finalStatus, refreshTasks, servedAgain };
 }
 
 function setup(): void {
@@ -213,7 +240,16 @@ describe('porch emission composed with the real orchestrator', () => {
       expect(r.steps, `${r.boundary}: nothing cleared`).toContain('clear');
       expect(r.cleared, `${r.boundary}: no /clear reached the terminal`).toBe(true);
       expect(r.reentryDelaySeconds, `${r.boundary}: no re-entry scheduled`).toBe(15);
-      expect(r.challengeGone, `${r.boundary}: challenge left on disk`).toBe(true);
+      expect(r.receiptLeft, `${r.boundary}: no consumed challenge left as the receipt`).toBe(true);
+    }
+
+    // Porch read each receipt: every boundary is recorded done, none owed or
+    // skipped, and none was served a second time.
+    const records = readState(root).context_refreshes ?? [];
+    expect(records.map(r => r.boundary)).toEqual(performed.map(r => r.boundary));
+    for (const r of records) {
+      expect(r.acknowledged_at, `${r.boundary}: not recorded done`).toBeTruthy();
+      expect(r.skipped_at, `${r.boundary}: recorded skipped`).toBeUndefined();
     }
   });
 
@@ -232,12 +268,13 @@ describe('porch emission composed with the real orchestrator', () => {
     }
   });
 
-  it('a refused refresh clears nothing, and porch still completes the protocol', async () => {
-    // The fail-safe, composed: the builder writes a stub, every refresh is
-    // rejected, and the project must still finish. A refresh must never be able
-    // to wedge a protocol.
+  it('a refused refresh clears nothing, stays owed, and the protocol completes once it is skipped', async () => {
+    // The fail-safe, composed: the builder writes a stub and every refresh is
+    // rejected. Nothing clears; porch serves each boundary again rather than
+    // treating the refusal as done (#1758); the builder records the skip, and
+    // the project finishes. A refresh must never be able to wedge a protocol.
     setup();
-    const { performed, finalStatus } = await driveWithRefresh(() => 'too short');
+    const { performed, finalStatus, servedAgain } = await driveWithRefresh(() => 'too short');
 
     expect(performed.length).toBeGreaterThan(0);
     for (const r of performed) {
@@ -247,6 +284,13 @@ describe('porch emission composed with the real orchestrator', () => {
       expect(r.steps, `${r.boundary}: cleared on a rejected save`).not.toContain('clear');
       expect(r.cleared).toBe(false);
       expect(r.reentryDelaySeconds, `${r.boundary}: scheduled a re-entry it never earned`).toBeNull();
+    }
+    expect(servedAgain, 'a refused refresh was consumed instead of served again').toEqual(
+      performed.map(r => r.boundary),
+    );
+    for (const r of readState(root).context_refreshes ?? []) {
+      expect(r.acknowledged_at, `${r.boundary}: a refused refresh recorded done`).toBeUndefined();
+      expect(r.skip_reason, `${r.boundary}: skip not recorded`).toMatch(/refused at/);
     }
     expect(finalStatus, 'a refused refresh must not wedge the protocol').toBe('complete');
   });

@@ -11,7 +11,10 @@ import chalk from 'chalk';
 import type { ProjectState, Protocol, PlanPhase } from './types.js';
 import {
   stalledRefreshes,
-  unacknowledgedRefreshes,
+  owedRefresh,
+  owedRefreshes,
+  offeredAt,
+  refreshOutcome,
   shouldRefresh,
   declaresEnter,
   declaresPlanPhaseAdvance,
@@ -242,9 +245,12 @@ async function readStatusPr(workspaceRoot: string, state: ProjectState, protocol
  *   }
  *
  * `--json` also carries the Spec 1470 refresh fields: `context_refreshes` (the
- * full history, each with `boundary`, `at`, and `acknowledged_at` once a builder
- * has returned), `unacknowledged_refreshes` (the raw fact, any age), and
- * `stalled_refreshes` (only those past the grace period, each with `ageMs`).
+ * full history as recorded: `boundary`, `offered_at`, then `acknowledged_at` when
+ * done or `skipped_at` + `skip_reason` when skipped; a record from before #1758
+ * carries `at` instead of `offered_at` and no outcome), `unacknowledged_refreshes`
+ * (boundaries offered and still owed, any age, each `{ boundary, at }` with `at`
+ * the offer time), and `stalled_refreshes` (those owed past the grace period,
+ * each with `ageMs`).
  * Fields are ADDED; nothing pre-existing is removed or retyped.
  *
  * Spec 1229 adds the gate's PR, from the same single forge read the human
@@ -296,7 +302,8 @@ export async function status(
       // Spec 1470. Fields ADDED, none removed or retyped, so existing consumers
       // (dashboard, VS Code tree) keep parsing unchanged.
       context_refreshes: state.context_refreshes ?? [],
-      unacknowledged_refreshes: unacknowledgedRefreshes(state),
+      // Owed: offered, neither done nor skipped (#1758). Same key and item shape.
+      unacknowledged_refreshes: owedRefreshes(state),
       stalled_refreshes: stalledRefreshes(state, Date.now()),
       // #2152: added, like the fields above. Null for a protocol with no plan-step review.
       review_per_step: planStepReviewShape(workspaceRoot, state, protocol),
@@ -362,17 +369,27 @@ export async function status(
     console.log(chalk.bold('CONTEXT REFRESHES:'));
     console.log('');
     for (const r of refreshes) {
-      const done = r.acknowledged_at !== undefined;
-      const isStalled = stalled.some(sr => sr.boundary === r.boundary);
-      // Three states, not two: acknowledged, in flight, and stalled. Marking an
-      // in-flight refresh as a fault would cry wolf on every healthy one.
-      const mark = done ? chalk.green('✓') : isStalled ? chalk.yellow('!') : chalk.cyan('…');
-      const when = done
-        ? ''
-        : isStalled
-          ? chalk.yellow('  ← no builder has returned since')
-          : chalk.cyan('  ← refresh in flight');
-      console.log(`  ${mark} ${r.boundary}  ${chalk.gray(r.at)}${when}`);
+      // Four states (#1758): done, skipped, owed (in flight or stalled), and a
+      // record from before porch kept outcomes, which it cannot call either.
+      const outcome = refreshOutcome(r);
+      const offered = chalk.gray(`offered ${offeredAt(r) ?? '(no time recorded)'}`);
+      let line: string;
+      if (outcome === 'done') {
+        line = `${chalk.green('✓')} ${r.boundary}  ${offered}${chalk.gray(`, done ${r.acknowledged_at}`)}`;
+      } else if (outcome === 'skipped') {
+        line = `${chalk.gray('⊘')} ${r.boundary}  ${offered}${chalk.gray(`, skipped ${r.skipped_at}`)}` +
+          chalk.gray(` (skipped: ${r.skip_reason ?? 'no reason recorded'})`);
+      } else if (outcome === 'owed') {
+        // Owed is not a fault while a healthy refresh is in flight; past the
+        // grace period it is.
+        const isStalled = stalled.some(sr => sr.boundary === r.boundary);
+        line = isStalled
+          ? `${chalk.yellow('!')} ${r.boundary}  ${offered}${chalk.yellow('  ← still owed: not refreshed, or cleared and not back')}`
+          : `${chalk.cyan('…')} ${r.boundary}  ${offered}${chalk.cyan('  ← owed: porch next serves it until done or skipped')}`;
+      } else {
+        line = `${chalk.gray('?')} ${r.boundary}  ${offered}${chalk.gray(', outcome not recorded (recorded by an older porch)')}`;
+      }
+      console.log(`  ${line}`);
     }
 
     if (stalled.length > 0) {
@@ -382,13 +399,13 @@ export async function status(
       console.log('');
       console.log(
         chalk.yellow(
-          `  ⚠ ${stalled.length} refresh(es) recorded but never acknowledged. A builder that ` +
-            `cleared and did not return looks idle, not broken.`,
+          `  ⚠ ${stalled.length} refresh(es) offered and still owed. Either the builder has not run ` +
+            `it, or it cleared and did not return, which looks idle, not broken.`,
         ),
       );
       console.log(
         chalk.gray('    Recover with:  ') +
-          `afx send <builder> "Read .builder-reorient.md, then run porch next"`,
+          `afx send <builder> "If your context was cleared, read .builder-reorient.md first. Then run porch next."`,
       );
     }
   }
@@ -1170,6 +1187,38 @@ export async function verifySkip(workspaceRoot: string, projectId: string, reaso
 }
 
 /**
+ * porch skip-refresh [id] --reason "<why>"  (#1758)
+ *
+ * Records the owed context refresh as SKIPPED, with the reason, so `porch next`
+ * stops serving it and `porch status` shows it skipped, never done. For a
+ * refresh that cannot be done (a harness with no in-session clear, a refusal
+ * the builder cannot fix) or one the architect said to pass over. The builder
+ * runs it; it needs no human flag, and its use is not limited: the reason is
+ * the record.
+ */
+export async function skipRefresh(workspaceRoot: string, projectId: string, reason: string): Promise<void> {
+  const statusPath = findStatusPath(workspaceRoot, projectId);
+  if (!statusPath) throw new Error(`Project ${projectId} not found.`);
+  const state = readState(statusPath);
+  const what = `porch skip-refresh ${state.id}`;
+
+  const why = reason.trim();
+  if (why === '') throw new Error(`${what} refused: the reason is empty. Say why this refresh is not being done.`);
+  const owed = owedRefresh(state);
+  if (!owed) {
+    throw new Error(`${what} refused: no context refresh is owed. Nothing was written.`);
+  }
+
+  owed.skipped_at = new Date().toISOString();
+  owed.skip_reason = why;
+  await writeStateAndCommit(statusPath, state, `chore(porch): ${state.id} context refresh skipped at ${owed.boundary}: ${why}`);
+  console.log('');
+  console.log(chalk.green(`Context refresh at ${owed.boundary} recorded as skipped.`));
+  console.log(`  Reason: ${why}`);
+  console.log(`\n  Run: porch next ${state.id}`);
+}
+
+/**
  * porch rollback <id> <phase>
  * Rewinds project to an earlier phase, clearing downstream gates and resetting build state.
  */
@@ -1377,10 +1426,9 @@ export async function skipPhase(
   }
 
   // A skip that hands work on (to the next plan phase, or to review) crosses the
-  // same context-refresh boundary the normal advance would. Porch can only emit
-  // a refresh TASK from `porch next`, at the transition; recording the boundary
-  // here would mark it consumed without any builder ever receiving the task, and
-  // the next `porch next` would acknowledge it. So say so instead (#1900).
+  // same context-refresh boundary the normal advance would. skip-phase records no
+  // offer for it, so porch will not serve or track that refresh; it says so here
+  // instead (#1900), and the builder runs /builder-refresh on that advice.
   const crossed = moveToReview
     ? { boundary: enterBoundary(state.phase), declared: declaresEnter(protocol, state.phase) }
     : wasCurrent && state.current_plan_phase
@@ -1700,6 +1748,7 @@ function printHelp(): void {
   console.log('  rollback <id> <phase>    Rewind project to an earlier phase');
   console.log('  skip-phase <id> <plan-phase> --reason "..." --a-human-explicitly-approved-this');
   console.log('                           Drop one unbuilt plan phase from an approved plan');
+  console.log('  skip-refresh [id] --reason "..."  Record the owed context refresh as skipped: one that cannot be done, or the architect said to pass over');
   console.log('  init <protocol> <id> <name>  Initialize a new project');
   console.log('');
   console.log('Flags:');
@@ -1774,7 +1823,7 @@ export async function cli(args: string[]): Promise<void> {
   // overview-refresh so subscribed clients (VSCode sidebar, dashboard)
   // pick up the change immediately instead of waiting for an unrelated
   // SSE event to incidentally cause a re-fetch.
-  const MUTATING_COMMANDS = new Set(['next', 'done', 'gate', 'approve', 'rollback', 'skip-phase', 'verify', 'init']);
+  const MUTATING_COMMANDS = new Set(['next', 'done', 'gate', 'approve', 'rollback', 'skip-phase', 'skip-refresh', 'verify', 'init']);
 
   try {
     switch (command) {
@@ -1858,6 +1907,17 @@ export async function cli(args: string[]): Promise<void> {
         // A missing reason is reported by skipPhase AFTER the human-flag check — the more useful error first.
         const skipPhaseReason = reasonArg && !reasonArg.startsWith('--') ? reasonArg : undefined;
         await skipPhase(workspaceRoot, rest[0], rest[1], skipPhaseReason, rest.includes('--a-human-explicitly-approved-this'));
+        break;
+      }
+
+      case 'skip-refresh': {
+        const skipRefreshProjectId = rest[0] && !rest[0].startsWith('--') ? rest[0] : undefined;
+        const reasonIdx = rest.indexOf('--reason');
+        const skipRefreshReason = reasonIdx === -1 ? undefined : rest[reasonIdx + 1];
+        if (skipRefreshReason === undefined || skipRefreshReason.startsWith('--')) {
+          throw new Error('Usage: porch skip-refresh [id] --reason "why this refresh is not being done"');
+        }
+        await skipRefresh(workspaceRoot, getProjectId(skipRefreshProjectId), skipRefreshReason);
         break;
       }
 

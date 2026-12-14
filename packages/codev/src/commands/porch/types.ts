@@ -263,27 +263,36 @@ export interface ProjectState {
    */
   pr_ready_for_human?: boolean;
   /**
-   * Context-refresh boundaries already consumed for this project (Spec 1470).
+   * Context-refresh boundaries offered to this project (Spec 1470, #1758).
    *
    * Appended in the SAME state write as the transition that triggered the
-   * boundary, which is what makes at-most-once a property of the control flow
-   * rather than a guard. A refresh is destructive (`/clear` has no undo) and
-   * porch transitions can loop — #1408 reset every plan phase to `pending` —
-   * so "already refreshed here" must be a recorded fact, never inferred from
-   * phase or iteration.
+   * boundary, which is what makes "offered once per boundary" a property of the
+   * control flow rather than a guard. A refresh is destructive (`/clear` has no
+   * undo) and porch transitions can loop — #1408 reset every plan phase to
+   * `pending` — so a boundary is never offered twice, whatever its outcome.
    *
-   * `acknowledged_at` is set by PORCH (never by the builder, which is forbidden
-   * from writing this file) on the first normal-path `porch next` after the
-   * boundary. A boundary recorded but never acknowledged means the builder did
-   * not come back — the unattended-stall signal, which cannot be derived from
-   * `updated_at` because the normal task-emission path writes no state at all.
+   * Three facts, each written by PORCH (never by the builder):
+   *   - `offered_at`: porch served the refresh task. Until one of the next two
+   *     is set the boundary is OWED, and `porch next` serves the task again.
+   *   - `acknowledged_at`: DONE. Set only when porch finds the receipt
+   *     `afx self-refresh` leaves as it clears (its challenge, marked consumed).
+   *   - `skipped_at` + `skip_reason`: SKIPPED, by `porch skip-refresh`.
+   *
+   * `at` is the LEGACY offer time, written before #1758 when the offer and the
+   * outcome were one fact. A record carrying `at` and no `offered_at` is read
+   * under that contract: consumed at the offer, never served again, outcome not
+   * recorded. Its `acknowledged_at`, if any, meant "a builder asked for work
+   * since", not "refreshed".
    *
    * Optional so status files predating this field stay parseable.
    */
   context_refreshes?: Array<{
     boundary: string;
-    at: string;
+    at?: string;
+    offered_at?: string;
     acknowledged_at?: string;
+    skipped_at?: string;
+    skip_reason?: string;
   }>;
   /**
    * Set by `porch init` when the protocol the project starts with marks a review `opt_in` (#2152):
