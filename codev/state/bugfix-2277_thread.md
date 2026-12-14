@@ -57,12 +57,25 @@ start `node`, over and over (what other builders' suites do to a machine).
    of each case, 8 busy loops and 3 script loops: all passed.
 4. The same, five runs of each case, 18 busy loops and 5 script loops: "Refresh makes the program
    redraw…" failed in two of five, at a 10 s poll as in the sighting. Not at the redraw: at the click
-   before it. The second window is clicked to take the terminal's size, and the click came before that
-   window's connection was up. The page drops such a click without a word, so nothing after it happens.
-   A fault in the page: a person who clicks a terminal that is still opening has to click again.
+   before it. The second window is clicked to take the terminal's size, and the size never moved. The
+   page drops a click made before Tower has told it the size, without a word: shown by a unit test that
+   clicks then, which fails without the fix. That the click came that early in the two failed runs is
+   inferred, not seen. A fault in the page either way: a person who clicks a terminal that is still
+   opening has to click again.
 5. The paste case alone, 80 times, the same load: all passed, half of them within 2.5 s of a 15 s limit.
    **Not reproduced, and I have no cause for that sighting.** (An earlier try with Playwright's trace
    on is no evidence: the trace itself took each run from 2 s to 25 s.)
+
+**Loaded runs after the fix**
+
+1. The whole decisions browser suite with the fixed page, 8 busy loops and 2 script loops: 68 passed,
+   1 skipped.
+2. The Refresh suite, 15 runs of each case, 18 busy loops and 5 script loops: stopped in its first
+   minute on the architect's word, no case finished. No evidence either way.
+
+**Still owed**, held until the architect's word because another run needs the machine quiet: the Refresh
+case under the load that broke it, the listed unit files under load, a full unit suite run under load,
+and the full unit suite without load on the final commits.
 
 ### Not the full temp folder (#2293)
 
