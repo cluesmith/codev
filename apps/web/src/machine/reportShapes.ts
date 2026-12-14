@@ -153,6 +153,8 @@ const isDecisionsReport = shape({
 const isMachineReading = shape({
   volumes: arrayOf(shape({ path: isString, free: nullOr(isNumber), total: nullOr(isNumber), reason: nullOr(isString) })),
   codevVersion: isString,
+  // #2322: absent from an older Tower's answer.
+  codevCommit: optional(isString),
   // `plan` (Spec 2093) may be absent from an older Tower's answer.
   harnesses: arrayOf(shape({
     name: isString, installed: nullOr(isBoolean), signedIn: nullOr(isBoolean), plan: optional(nullOr(isString)), reason: nullOr(isString),

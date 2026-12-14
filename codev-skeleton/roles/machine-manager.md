@@ -121,8 +121,10 @@ Check the `afx` and `codev` skills for exact flags rather than guessing.
   agents, repository and open decisions, the installed Codev version, and each harness:
   installed, signed in. It reports numbers; judging "short of disk" is yours.
 - `afx status` — Tower, its workspaces and agents, and you.
-- `codev doctor` — dependencies and harness checks. `codev --version` gives the installed
-  version; `npm install -g @cluesmith/codev@latest` upgrades it (ask first).
+- `codev doctor` — dependencies and harness checks, and the commit the installed build was made
+  from. `afx tower status` gives the running Tower's, and says when the installed one is not live
+  yet. `codev --version` gives the installed version alone;
+  `npm install -g @cluesmith/codev@latest` upgrades it (ask first).
 
 **Workspaces**
 - `afx workspace list` — the workspaces Tower knows, running or not.

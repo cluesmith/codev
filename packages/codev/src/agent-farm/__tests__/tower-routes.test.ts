@@ -827,7 +827,13 @@ describe('tower-routes', () => {
 
       expect(statusCode()).toBe(200);
       const parsed = JSON.parse(body());
-      expect(parsed).toEqual({ version: '3.2.1', startedAt: '2026-06-06T12:00:00.000Z' });
+      // #2322: run from source, which carries no build stamp; the installed files are the running ones.
+      expect(parsed).toEqual({
+        version: '3.2.1',
+        startedAt: '2026-06-06T12:00:00.000Z',
+        build: { version: expect.any(String), commit: null, uncommitted: null, builtAt: null, unreadable: null },
+        notLive: null,
+      });
     });
   });
 

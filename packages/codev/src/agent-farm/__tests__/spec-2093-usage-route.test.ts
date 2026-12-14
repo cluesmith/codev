@@ -55,9 +55,9 @@ const ctx = {
   removeSseClient: vi.fn(),
 } as unknown as RouteContext;
 
-/** The fields `GET /api/machine` has always carried (Spec 2041, Spec 2045): no more. */
+/** The fields `GET /api/machine` carries (Spec 2041, Spec 2045, #2322): no more. */
 const MACHINE_STATUS_FIELDS: Array<keyof MachineStatus> = [
-  'codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'machineManager', 'memory', 'volumes', 'workspaces',
+  'codevCommit', 'codevVersion', 'cpus', 'harnesses', 'load', 'loadReason', 'machineManager', 'memory', 'volumes', 'workspaces',
 ];
 
 let server: http.Server;

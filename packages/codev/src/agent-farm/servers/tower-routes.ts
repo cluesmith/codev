@@ -23,6 +23,7 @@ import { decodeWorkspacePath } from '../lib/tower-client.js';
 import { readCloudConfig } from '../lib/cloud-config.js';
 import { fileURLToPath } from 'node:url';
 import { version } from '../../version.js';
+import { describeCommit, notLiveNotice, runningBuild } from '../../lib/build-info.js';
 import { sanitizeAgentEnv, withTowerPort } from '../../lib/agent-env.js';
 
 const execAsync = promisify(exec);
@@ -1170,10 +1171,16 @@ function handleShutdown(req: http.IncomingMessage, res: http.ServerResponse, ctx
  * so it reflects the code Tower is actually executing — not the on-disk binary
  * `codev --version` inspects. After an `npm install -g` upgrade without a Tower
  * restart, the two diverge; the VS Code preflight probes this to detect that.
+ * `build` and `notLive` (#2322) tell builds of one version apart, by their stamps.
  * Read-only, no auth beyond the existing Host/Origin gate (same as /health).
  */
 function handleVersion(res: http.ServerResponse, ctx: RouteContext): void {
-  const body: TowerVersionInfo = { version: ctx.version, startedAt: ctx.startedAt };
+  const body: TowerVersionInfo = {
+    version: ctx.version,
+    startedAt: ctx.startedAt,
+    build: runningBuild,
+    notLive: notLiveNotice(),
+  };
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 }
@@ -1191,6 +1198,7 @@ function handleLiveness(res: http.ServerResponse, ctx: RouteContext): void {
     status: 'healthy',
     version: ctx.version,
     startedAt: ctx.startedAt,
+    build: runningBuild,
     schemaVersion: GLOBAL_CURRENT_VERSION,
   };
   res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -4812,6 +4820,7 @@ async function handleWorkspaceState(
     annotations: [],
     workspaceName: path.basename(workspacePath),
     version,
+    commit: describeCommit(runningBuild),
     // A human-facing title (Spec 443): the display name the owner chose, not the
     // cloud's routing slug, which tower_name holds since #1871.
     hostname: (() => { try { const c = readCloudConfig(); return c ? (c.display_name ?? c.tower_name) : undefined; } catch { return undefined; } })(),

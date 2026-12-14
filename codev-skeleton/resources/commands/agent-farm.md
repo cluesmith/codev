@@ -767,6 +767,12 @@ Displays the current state of Tower, the registered architects, and every
 builder. Each architect's line ends with its profile and harness; each builder
 row shows its own, and what the builder is doing now:
 
+- **Build** - what the running Tower was built from: the version, the commit
+  (`+ uncommitted changes` when the build had some) and the build time, or
+  `commit not recorded`. When the installed build is another one, the line under
+  it says `Installed but not live`: a restart of Tower makes it live. With Tower
+  down, `Installed build` shows this program's own. In `--json`: `tower.build`,
+  `tower.notLive`, and `tower.buildError` when it could not be read
 - **Profile** - the profile and harness it was started on (see
   [afx profiles](#afx-profiles)): `default · claude` for the workspace's own
   command, nothing for an agent started before profiles, `unreadable`
@@ -790,6 +796,7 @@ row shows its own, and what the builder is doing now:
 ```
 Agent Farm Status
   Tower: running
+    Build: 4.0.0 · 0123abcde · built 2026-12-14 20:31Z
     Uptime: 1342s
     Active Workspaces: 1
     Memory: 87MB
@@ -2130,7 +2137,7 @@ afx tower deregister [options]
 
 #### afx tower status
 
-Show tower status including cloud connection info.
+Show tower status: its build (as in [afx status](#afx-status), with the line when the installed build is not live) and its cloud connection.
 
 ```bash
 afx tower status [options]

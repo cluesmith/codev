@@ -44,7 +44,7 @@ import { execFileSync } from 'node:child_process';
 /** Each type's fields, each named once: the compiler fails these if one is added or dropped. */
 const STATUS_FIELDS = Object.keys({
   load: true, loadReason: true, cpus: true, memory: true, volumes: true, workspaces: true,
-  codevVersion: true, harnesses: true, machineManager: true,
+  codevVersion: true, codevCommit: true, harnesses: true, machineManager: true,
 } satisfies Record<keyof MachineStatus, true>).sort();
 const MEMORY_FIELDS = Object.keys({
   total: true, available: true, availableBasis: true, availableReason: true, free: true, fleetRss: true, byWorkspace: true, reason: true,
@@ -149,6 +149,7 @@ function sources(m: Machine, statfsCalls: string[] = []): MachineStatusSources {
     requestCounts: m.requestCounts ?? (() => ({ waiting: 0, responding: 0 })),
     builderOwners: m.builderOwners ?? (() => new Map()),
     codevVersion: '9.9.9',
+    codevCommit: '0123abcde',
     harnesses: () => HARNESSES.map((h) => ({ ...h })),
     machineManager: () => ({ ...MACHINE_MANAGER }),
   };
@@ -183,6 +184,7 @@ describe('Spec 2041 — machine status', () => {
       byWorkspace: [{ workspace: a.workspacePath, rss: 2048 * 1024 }], reason: null,
     });
     expect(status.codevVersion).toBe('9.9.9');
+    expect(status.codevCommit).toBe('0123abcde');
     expect(status.harnesses).toEqual(HARNESSES);
     expect(status.machineManager).toEqual(MACHINE_MANAGER);
   });
@@ -544,11 +546,12 @@ describe('Spec 2041 — afx machine, for a person', () => {
         },
       ],
       codevVersion: '9.9.9',
+      codevCommit: '0123abcde',
       harnesses: HARNESSES,
       machineManager: MACHINE_MANAGER,
     };
     expect(renderMachineStatus(machine)).toEqual([
-      'Machine (Codev 9.9.9)',
+      'Machine (Codev 9.9.9, 0123abcde)',
       '  Load:        unknown (Windows keeps no load averages); 8 CPUs',
       '  Memory:      20.0 GB available of 32.0 GB, by THE BASIS',
       '  Fleet RSS:   2.0 GB',

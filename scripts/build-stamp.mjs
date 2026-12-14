@@ -18,6 +18,12 @@
 // repository for each file not already in it, as `git add` would, which git's own gc prunes once
 // nothing refers to it. Writing never fails a build: without git it records that the tree is unknown,
 // and `check` then refuses with that reason.
+//
+// The stamp ships in the package and is what `codev doctor`, `afx status` and Tower show (#2322,
+// `packages/codev/src/lib/build-info.ts`). `uncommitted` is for them: whether the build's sources
+// differed from `commit`. It counts any tracked file (again without `codev/`) and, of the files the
+// commit does not have, only those in the folders a build reads, so a stray note beside the
+// packages does not mark a build made from committed sources.
 
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -53,6 +59,19 @@ function headCommit() {
   }
 }
 
+/** Where a file the commit does not have can still enter a build. */
+const BUILD_SOURCES = ['packages', 'apps', 'scripts', 'codev-skeleton'];
+
+/** Whether `tree` (a {@link fingerprint}) holds changes `commit` does not; null when git cannot say. */
+function hasUncommitted(commit, tree) {
+  const differs = (filter, paths) => git(['diff-tree', '-r', '--name-only', `--diff-filter=${filter}`, commit, tree, '--', ...paths]) !== '';
+  try {
+    return differs('a', ['.', ':(exclude)codev']) || differs('A', BUILD_SOURCES);
+  } catch {
+    return null;
+  }
+}
+
 const [mode, stampFile] = process.argv.slice(2);
 if ((mode !== 'write' && mode !== 'check') || !stampFile) {
   console.error('usage: build-stamp.mjs write|check <stamp-file>');
@@ -67,7 +86,9 @@ if (mode === 'write') {
   } catch (err) {
     unknown = `the source tree could not be read when it was built: ${String(err.message ?? err).split('\n')[0]}`;
   }
-  writeFileSync(stampFile, `${JSON.stringify({ tree, commit: headCommit(), builtAt: new Date().toISOString(), unknown }, null, 2)}\n`);
+  const commit = headCommit();
+  const uncommitted = commit === null || tree === null ? null : hasUncommitted(commit, tree);
+  writeFileSync(stampFile, `${JSON.stringify({ tree, commit, uncommitted, builtAt: new Date().toISOString(), unknown }, null, 2)}\n`);
   process.exit(0);
 }
 

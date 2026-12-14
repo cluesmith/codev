@@ -196,6 +196,8 @@ export interface StartTowerOptions {
    * capture by then.
    */
   onOutput?: (chunk: string) => void;
+  /** The `tower-server.js` to run, when not this package's own (#2322: a scratch install's). */
+  server?: string;
 }
 
 /** How a process ended, or `null` while it runs. */
@@ -279,7 +281,7 @@ export async function startTower(
     CODEV_TOWER_MACHINE_MANAGER: 'off',
     ...extraEnv,
   };
-  const proc = spawn('node', [TOWER_SERVER_PATH, String(actualPort)], {
+  const proc = spawn('node', [opts?.server ?? TOWER_SERVER_PATH, String(actualPort)], {
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: false,
     env,

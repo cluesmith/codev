@@ -153,6 +153,8 @@ export interface DashboardState {
   annotations: Annotation[];
   workspaceName?: string;
   version?: string;
+  /** #2322: the commit the running Tower was built from, in words (`MachineStatus.codevCommit`). */
+  commit?: string;
   hostname?: string;
   /** Issue #2156: always false for a workspace that is not running; its files are not read. */
   teamEnabled?: boolean;
@@ -1973,6 +1975,28 @@ export interface TowerVersionInfo {
   version: string;
   /** ISO-8601 timestamp of when this Tower process started. */
   startedAt: string;
+  /** #2322: what the running Tower was built from, read when it started. Absent from an older Tower. */
+  build?: CodevBuild;
+  /**
+   * #2322: one line when the build installed now is not the one this Tower started with (a restart
+   * makes it live), or when the installed files could not be read to tell; null when they match.
+   * Read from disk per request, so `GET /api/version` carries it and the liveness route does not.
+   */
+  notLive?: string | null;
+}
+
+/** What a Codev build was made from (#2322), as its build stamp records it. */
+export interface CodevBuild {
+  /** The package version. */
+  version: string;
+  /** The full commit; null when not recorded: no stamp, or one whose source tree is unknown. */
+  commit: string | null;
+  /** Whether the sources held changes `commit` does not; null when not recorded. */
+  uncommitted: boolean | null;
+  /** When it was built (ISO-8601); null when not recorded. */
+  builtAt: string | null;
+  /** Why the stamp could not be read; null when it was read, or when there is none. */
+  unreadable: string | null;
 }
 
 // --- Launch profiles (Spec 2178) ---
