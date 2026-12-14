@@ -1,0 +1,46 @@
+# air-2258 — Conversation view: hide by type
+
+Issue #2258. AIR, strict mode.
+
+## 2026-12-13 — implement
+
+**Design check against the code, before building (architect ruled the same day):**
+- `slash` is the person's own command at the terminal, and a line sent from the box that starts with `/`
+  is matched to that slash item (`input/pending.ts`), so hiding it under Tool calls would make the
+  person's own line vanish. Ruled: shown always; Tool calls = `tool`, `subagent`.
+- A queued line that is only another agent's message was hidden with Hide messages
+  (`isMessageItem`); shown always it would appear while queued and vanish once taken. Ruled: it goes
+  with Messages between agents; the person's own queued lines stay shown always.
+- Failed tool calls hide with Tool calls; `terminal-only` stays shown always. Accepted as proposed.
+
+**What was built:**
+- `model/alsoShow.ts`: the four groups, kept out of the item model so the dashboard's main bundle
+  (which loads `storage.ts`) does not pull the model in.
+- `model/items.ts`: `showGroupOf(item)` is the one kind→group table; `isMessageItem` is defined by it.
+  `layoutConversation` takes `alsoShow` and `opened` and draws each run of hidden items as one
+  `hidden` row ("N steps hidden") carrying the run's item ids and first uuid (so a frozen live card is
+  placed after it, `cards.ts`). A run holding any opened item is drawn whole, so an opened run stays
+  open as it grows at its end or as "Show earlier" joins items to its start.
+- `storage.ts`: `show.<group>` keys. With no `show.messages`, a stored `hideMessages` carries over
+  turned round: `true` → hidden, `false` → shown (the device chose to see them). Nothing stored → all
+  four hidden.
+- `usePrefs.ts`: `alsoShow`/`setAlsoShow`; opened runs are page-lifetime module state (until reload,
+  shared by every view on the page, never stored).
+- The hidden-run line is a quiet button (time-line style); pressing it shows the run in place, brings
+  the first item into view and moves the focus to its first control (the line it was on is gone). Done
+  in a passive effect after the scroller has placed the reader, so ScrollKeeper is unchanged.
+
+**Tests:** model (every one of the 16 combinations, the carry-over, counts, opened runs), storage,
+prefs hook. Browser: the drivers' devices now start with every box ticked (Playwright `storageState`,
+applied once at context creation, in both the stub-Tower and real-Tower drivers), so the scenarios
+written before keep drawing every kind; the new scenarios forget that (`firstVisit`) and reload.
+
+**Verified locally (Chromium, stub Tower):** conversation unit tests 547/547; items spec 13/13 (one
+assertion of mine corrected: a reply row's text includes its fold chevron); view + live + input specs
+89/89 with the seeded devices.
+
+**Screenshots** (`codev/reviews/air-2258/`, phone 390 and desktop 1280): `before-*` are main's code
+(checked out from `origin/main` over the nine source files after committing this work, then restored
+from HEAD, diff verified empty); `defaults-*`, `defaults-view-options-*`, `everything-shown-*`,
+`run-opened-*` are this branch. Main's default and this branch's everything-shown are identical, as
+they should be. Retake with `CONVERSATION_SCREENSHOTS=<dir>` and `playwright/conversation-screenshots.spec.ts`.
