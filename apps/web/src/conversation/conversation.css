@@ -14,6 +14,14 @@
   min-width: 0;
   background: var(--conversation-agent-bg);
   color: var(--text-primary);
+  /* Issue #2253: the box's growth is measured against the view's height (`cqh`). A size container also
+     has layout containment: it is the containing block of any fixed-position descendant (none today) and
+     a stacking context, and its size never comes from its content (it fills `.agent-pane-view`). */
+  container-type: size;
+  /* Issue #2253: a view too short for its header, state line and box (a phone turned sideways with the
+     keyboard up) scrolls, with the box held at its foot (`.cv-input`); any other view fits and never does. */
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 /* Issue #2226: the tab's Conversation control lies over the right end (`.conversation-control`). */
@@ -450,6 +458,10 @@
   padding: 8px 12px;
   border-top: 1px solid var(--border-color);
   background: var(--bg-secondary);
+  /* Issue #2253: in a view too short for everything, the box and Send stay at its foot, over the state
+     line and header, which can be scrolled to. */
+  position: sticky;
+  bottom: 0;
 }
 
 .cv-input-row {
@@ -472,6 +484,9 @@
   line-height: 22px;
   resize: none;
   overflow-y: auto;
+  /* Issue #2253: six rows (InputBox) where the view has room, else a third of it, never under one row
+     (22 + 12 + 2 px): with the keyboard up in landscape, six rows would push the box under it. */
+  max-height: max(36px, 35cqh);
 }
 
 .cv-input-box:focus-visible {
