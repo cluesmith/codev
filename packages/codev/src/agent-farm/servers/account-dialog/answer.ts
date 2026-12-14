@@ -253,7 +253,7 @@ async function underLock(
     const { cols, rows: height } = session.info;
     opened.line(`${progress ? `Going on after ${progress.downs} Down(s)` : 'Answering'}: ${terminal.label}, terminal ${terminal.id}, ${cols}x${height}`);
     opened.line(`Started as ${reading.startedAs}, logged in as ${reading.loggedInAs}; the choice to take: ${CHOICE_WORDS.continue}`);
-    opened.line(logPosition(session));
+    opened.line(logPosition(terminal));
     return opened;
   };
 
@@ -325,10 +325,15 @@ function note(record: AccountDialogRecord, deps: AnswerDeps, write: (record: Acc
   }
 }
 
-/** Where the terminal's own log stands: its exact bytes can be replayed from there. It starts at 0 again past its size limit. */
-function logPosition(session: AnswerSession): string {
-  const length = session.diskLogLength;
-  return length === null ? 'This terminal keeps no log of its own' : `The terminal's own log stands at byte ${length}`;
+/**
+ * Where the terminal's own log stands, by its file in the same folder: its exact bytes can be replayed from
+ * there. The log starts at 0 again past its size limit, with the part before it moved to `.log.1`.
+ */
+function logPosition(terminal: DialogTerminal): string {
+  const length = terminal.session.diskLogLength;
+  if (length === null) return 'This terminal keeps no log of its own';
+  const log = `${terminal.id}.log`;
+  return `The terminal's own log (${log}, in this folder) stands at byte ${length}; a smaller number later means it passed its size limit in between, and the part before is in ${log}.1`;
 }
 
 /** The keys still missing after `sent` Downs, the first of them in the same step as the reading the caller just made. */
@@ -438,7 +443,7 @@ async function watch(terminal: DialogTerminal, held: Extract<Held, { entered: nu
   note(record, deps, (to) => {
     to.line(`Outcome, ${((clock.now() - entered) / 1000).toFixed(1)} s after the Enter: ${outcome}, ${detail}`);
     to.screen('The screen at the outcome', rows);
-    to.line(logPosition(session));
+    to.line(logPosition(terminal));
   });
   const left = WATCH_MS - (clock.now() - entered);
   if (left <= 0 || deps.stopping()) {
@@ -448,7 +453,7 @@ async function watch(terminal: DialogTerminal, held: Extract<Held, { entered: nu
       void screenRows(session).then((later) => {
         note(record, deps, (to) => {
           to.screen(`The screen ${WATCH_MS / 1000} s after the Enter${session.status === 'running' ? '' : ' (the session has ended)'}`, later);
-          to.line(logPosition(session));
+          to.line(logPosition(terminal));
         });
         record.close();
       });

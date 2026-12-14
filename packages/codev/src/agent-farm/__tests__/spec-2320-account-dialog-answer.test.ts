@@ -52,7 +52,7 @@ describe('Spec 2320 — the answer', () => {
     for (const part of [
       'main (demo)', 'term-1', '120x40', STARTED_AS, LOGGED_IN_AS, 'The screen before the first key',
       'Down, with the mark on "Exit Claude Code"', 'Enter, with the mark on "Continue, and don\'t ask again"',
-      'closed', "The terminal's own log stands at byte 4096", 'The screen 30 s after the Enter',
+      'closed', "The terminal's own log (term-1.log, in this folder) stands at byte 4096", 'the part before is in term-1.log.1', 'The screen 30 s after the Enter',
     ]) expect(text).toContain(part);
     expect(warnings).toEqual([]);
   });

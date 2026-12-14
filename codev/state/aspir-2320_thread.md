@@ -91,3 +91,13 @@ and nothing else. Two things a headless browser needs for these: WebGL off (its 
 and a device scale of 1. A script that starts a test Tower outside vitest must also point
 `CODEV_AGENT_FARM_DIR` at a scratch folder before codev-core loads, as the suites' setup does; otherwise the
 helper copies the machine's own local key into the test Tower's folder.
+
+## Review
+
+Reread the implementation against the spec, criterion by criterion; the review file maps each to its test.
+One gap: the record gave the terminal log's byte position but not the log's name, nor where the part before a
+rotation goes, which the plan promised. Fixed: the record now names `<id>.log` and `<id>.log.1`. arch.md also
+gets the plan's missing sentence in "One size, one holder" (the moment of width is not a size event), and the
+exceptions to the machine-wide stop. Two lessons to the cold file: bound a lock's hold by bounded waits inside
+it, never a race against a timer; and a script that starts a test Tower outside vitest must point
+`CODEV_AGENT_FARM_DIR` at scratch before codev-core loads. The Stuck item's screenshots wait for #2294.
