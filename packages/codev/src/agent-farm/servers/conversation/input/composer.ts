@@ -215,23 +215,28 @@ function bare(text: string): string {
 /**
  * Whether the box's text, as read, is exactly `text` (Issue #2260): what a draft is moved, emptied or
  * sent on. Exact but for white space the screen does not show: at a row break (Claude Code's word wrap
- * drops the space it breaks at, and a typed new line looks the same), at the text's end (trailing
- * spaces are not drawn), and the indent of a continuation row; a no-break space reads as a space.
- * `foo bar` is not `foobar`, nor `foo  bar`. Never by a paste placeholder.
+ * drops the space it breaks at, keeps trailing spaces it does not draw, and a typed new line looks the
+ * same) and at the text's end; a no-break space reads as a space. A continuation row's own leading
+ * spaces are text (`boxText` has taken off Claude Code's indent). `foo bar` is not `foobar`, nor
+ * `foo  bar`, nor `foo` over `  bar`. Never by a paste placeholder.
  */
 export function holdsDraft(boxText: string, text: string): boolean {
-  const want = text.replace(/ /gu, ' ').trimEnd();
-  const rows = boxText.replace(/ /gu, ' ').split('\n').map(row => row.trimEnd());
+  const want = text.replace(/\u00a0/gu, ' ').trimEnd();
+  const rows = boxText.replace(/\u00a0/gu, ' ').split('\n').map(row => row.trimEnd());
   if (want.trim() === '' || rows.every(row => row.trim() === '')) return false;
   let at = 0;
-  for (const [i, drawn] of rows.entries()) {
-    let row = drawn;
+  for (const [i, row] of rows.entries()) {
+    // At a break, some of the text's white space there may be unseen: as much as leaves the row's own.
+    let unseen = 0;
     if (i > 0) {
-      while (at < want.length && /\s/u.test(want[at]!)) at += 1;
-      row = row.trimStart();
+      let run = 0;
+      while (at + run < want.length && /\s/u.test(want[at + run]!)) run += 1;
+      while (unseen <= run && !want.startsWith(row, at + unseen)) unseen += 1;
+      if (unseen > run) return false;
+    } else if (!want.startsWith(row, at)) {
+      return false;
     }
-    if (!want.startsWith(row, at)) return false;
-    at += row.length;
+    at += unseen + row.length;
   }
   return at === want.length;
 }

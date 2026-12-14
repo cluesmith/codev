@@ -565,6 +565,11 @@ describe('drafts (Issue #2260)', () => {
     expect(drafts().at(-1)).toEqual({ id: 2, op: 'put', text: 'mine' });
     connection.answer('draft-result', { id: 2, status: 'put' });
     expect(await next).toEqual({ status: 'put' });
+    // A take's token, and a claim by it, go as given.
+    const claimed = channel.draft({ op: 'claim', text: '', token: 'ab12' });
+    expect(drafts().at(-1)).toEqual({ id: 3, op: 'claim', text: '', token: 'ab12' });
+    connection.answer('draft-result', { id: 3, status: 'taken', text: 'lost in a dead second' });
+    expect(await claimed).toEqual({ status: 'taken', text: 'lost in a dead second' });
   });
 
   it('a Tower whose input-ready says nothing of drafts (an older one): not sent, unsupported; lines still go', async () => {

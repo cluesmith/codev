@@ -92,3 +92,20 @@ The architect answered: MOVE, not mirror. The draft lives in one place at a time
   - Conversation suite: 119 passed.
   - The new two-page test failed only at desktop width, and only in its last step: the box there had focused itself, so `focus()` fired no event. The step now clicks away and back; it then passed 6 of 6.
   - Flaky under load: `record-reader.test.ts`, 4 failures in one run; it passes 56 of 56 alone.
+
+## 2026-12-14: CMAP round 2; the claim
+
+- Round 2, on the head with the fixes:
+  - codex REQUEST_CHANGES. Fixed:
+    - `holdsDraft` skipped a continuation row's own leading spaces; they now count as text, and only whitespace hidden at the break is unseen.
+    - Keep this one, when the box wasn't emptied, answered `not-cleared` with the view's text. It now names the terminal's text still there, and the page says so.
+  - claude COMMENT. The real one: a take that empties Claude Code's box and whose answer is lost leaves the text nowhere. The fix, which the architect agreed:
+    - each take carries a page token;
+    - Tower keeps a taken draft by its token in memory only (not logged, nor the token) for 30 minutes, and gives it once to a claim with that token on the same terminal;
+    - a claim never touches the box, waits for a take with its token still running, and is not refused as pending.
+  - Also fixed:
+    - over 50 rows a take writes nothing;
+    - a take landing while the person types says the draft went to the history;
+    - an empty reading clears a stale "holds text" notice.
+- While rewriting `holdsDraft` I found the earlier Edit had written literal U+00A0 bytes into its regexes; now the ` ` escape.
+- The browser test for the lost answer holds Tower's frames, then drops the socket: before the claim it fails at both widths (the box stays empty); with it, it passes. Conversation suite: 122 passed.

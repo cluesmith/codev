@@ -28,7 +28,7 @@ describe('takeEffect: entering the view', () => {
   });
 
   it('empty there: nothing changes here, a notice about the draft goes', () => {
-    expect(takeEffect({ status: 'empty' }, 'mine', 'enter')).toEqual({ notice: 'clear', forgetPut: true });
+    expect(takeEffect({ status: 'empty' }, 'mine', 'enter')).toEqual({ notice: 'clear', forgetPut: true, emptied: true });
   });
 
   it('both hold text that differs: one notice, quoting the terminal\'s, with its two actions', () => {
@@ -60,6 +60,11 @@ describe('takeEffect: the differing notice\'s actions', () => {
 
   it('Keep this one: the box keeps its text, the terminal\'s goes to the history', () => {
     expect(takeEffect({ status: 'taken', text: 'mine' }, 'mine', 'mine', 'theirs')).toEqual({ remember: 'theirs', notice: 'clear', forgetPut: true, emptied: true });
+    // Keep this one, and Claude Code's box still holds its other text: said so, with Clear it; nothing put in the history.
+    const kept = takeEffect({ status: 'not-cleared', text: 'theirs' }, 'mine', 'mine', 'theirs');
+    expect(kept.remember).toBeUndefined();
+    expect(kept.box).toBeUndefined();
+    expect(kept.notice).toMatchObject({ text: "Claude Code's input box still holds its other text: “theirs”. It could not be emptied there.", clearIt: true, openTerminal: true });
   });
 
   it('a refusal or a lost answer: said, nothing changed', () => {

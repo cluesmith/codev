@@ -473,6 +473,8 @@ describe('holdsDraft: the box holds exactly this text (Issue #2260)', () => {
     expect(holdsDraft('averyveryverylongwo\nrd', 'averyveryverylongword')).toBe(true);
     expect(holdsDraft('one\n\ntwo', 'one\n\ntwo')).toBe(true);
     expect(holdsDraft('  indented', '  indented')).toBe(true);
+    expect(holdsDraft('foo\n  bar', 'foo\n  bar')).toBe(true);
+    expect(holdsDraft('foo\nbar', 'foo   bar')).toBe(true);
   });
 
   it('white space the screen shows is part of the text; a prefix, more, a placeholder or nothing is not the text', () => {
@@ -481,6 +483,9 @@ describe('holdsDraft: the box holds exactly this text (Issue #2260)', () => {
     expect(holdsDraft('foo bar', 'foo  bar')).toBe(false);
     expect(holdsDraft('foo bar', 'foo\nbar')).toBe(false);
     expect(holdsDraft('  indented', 'indented')).toBe(false);
+    // A continuation row's own leading spaces are text: Claude Code's indent is already off.
+    expect(holdsDraft('foo\n  bar', 'foo bar')).toBe(false);
+    expect(holdsDraft('foo\n  bar', 'foo\nbar')).toBe(false);
     expect(holdsDraft('the same', 'the same line')).toBe(false);
     expect(holdsDraft('the same line and more', 'the same line')).toBe(false);
     expect(holdsDraft('[Pasted text #2 +1 lines]', 'a\tb')).toBe(false);

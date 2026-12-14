@@ -29,7 +29,7 @@ import type { DraftStatus } from '@cluesmith/codev-types';
 import { LINE_LOCK_WAIT_MS, holdSessionToRead, watchBypasses, type BypassWatch } from '../../session-submit.js';
 import { BOX_LOOK_INTERVAL_MS, BOX_LOOK_MS, holdsDraft, lookForSettledBox, readableDraft, realBoxClock, type BoxClock, type SettledBox } from './composer.js';
 import { frameDraft, type LineSession } from './deliver-line.js';
-import { CLEAR_KEY_GAP_MS, clearKeys } from './keys.js';
+import { CLEAR_KEY_GAP_MS, CLEAR_MAX_ROWS, clearKeys } from './keys.js';
 
 /** How long, after a take's last key, it looks for the reading that shows the box empty (the input settle included). */
 export const DRAFT_CONFIRM_MS = 900;
@@ -37,7 +37,7 @@ export const DRAFT_CONFIRM_MS = 900;
 /** What a draft came to, as `draft-result` says it. */
 export interface DraftOutcome {
   status: Exclude<DraftStatus, 'rejected'>;
-  /** With `taken`, `not-cleared` and `differs`: the draft. */
+  /** With `taken` and `differs`: the draft; with `not-cleared`, what Claude Code's box still holds. */
   text?: string;
 }
 
@@ -51,8 +51,13 @@ export interface TakeRequest {
   discard?: string;
 }
 
-/** What a reading decides for a take: an answer with nothing written, or the keys that empty the box. */
-export type TakeDecision = { outcome: DraftOutcome } | { clear: string[]; text: string };
+/**
+ * What a reading decides for a take: an answer with nothing written, or the keys that empty the box,
+ * with `text`, the draft the view is to hold, and `held`, what the box holds (they differ only for
+ * Keep this one: the view keeps its own, the box held the text dropped). A box not emptied answers
+ * `not-cleared` with `held`: what is still there.
+ */
+export type TakeDecision = { outcome: DraftOutcome } | { clear: string[]; text: string; held: string };
 
 /**
  * Whether the box's text is exactly `text` ({@link holdsDraft}: only white space the screen does not
@@ -73,13 +78,16 @@ export function decideTake(reading: SettledBox, request: TakeRequest): TakeDecis
   // The draft the view is to hold, when the box holds one it may: dropped text, its own, what it put, or
   // (its box empty) any it can read whole.
   let text: string | null = null;
-  if (holds(reading.text, request.discard) || holds(reading.text, own)) text = own;
-  else if (own === '' && holds(reading.text, request.put)) text = request.put;
-  else if (own === '' && readable !== null) text = readable;
-  if (text === null) return { outcome: readable === null ? { status: 'unreadable' } : { status: 'differs', text: readable } };
+  let held: string | null = null;
+  if (holds(reading.text, own)) text = held = own;
+  else if (holds(reading.text, request.discard)) [text, held] = [own, request.discard];
+  else if (own === '' && holds(reading.text, request.put)) text = held = request.put;
+  else if (own === '' && readable !== null) text = held = readable;
+  if (text === null || held === null) return { outcome: readable === null ? { status: 'unreadable' } : { status: 'differs', text: readable } };
   // Ctrl+U takes back the row up to the caret: with the caret elsewhere, text after it would be left.
-  if (!reading.caretAtEnd) return { outcome: { status: 'not-cleared', text } };
-  return { clear: clearKeys(reading.rows), text };
+  // Past CLEAR_MAX_ROWS the keys would empty only part of it. Either way, nothing written.
+  if (!reading.caretAtEnd || reading.rows > CLEAR_MAX_ROWS) return { outcome: { status: 'not-cleared', text: held } };
+  return { clear: clearKeys(reading.rows), text, held };
 }
 
 /** What a settled reading decides for a put of `text`, pure: write it, or an answer with nothing written. */
@@ -97,7 +105,7 @@ export interface DraftOptions {
 }
 
 /** Inside a hold: the answer, or the first byte written and the rest to follow. */
-type Started = DraftOutcome | { status: 'started'; rest: string[]; gapMs: number; text: string };
+type Started = DraftOutcome | { status: 'started'; rest: string[]; gapMs: number; text: string; held: string };
 
 /**
  * Take the terminal's draft into the view (Issue #2260): see the module's comment. Answers `busy` when
@@ -115,16 +123,16 @@ export async function takeDraft(session: LineSession, request: TakeRequest, opti
         if ('outcome' in decision) return decision.outcome;
         if (!session.writable || !session.write(decision.clear[0])) return { status: 'not-writable' };
         wrote = true;
-        return { status: 'started', rest: decision.clear.slice(1), gapMs: CLEAR_KEY_GAP_MS, text: decision.text };
+        return { status: 'started', rest: decision.clear.slice(1), gapMs: CLEAR_KEY_GAP_MS, text: decision.text, held: decision.held };
       },
       clock,
     );
     if (!look.settled) return { status: 'busy' };
     if (look.value.status !== 'started') return look.value as DraftOutcome;
-    const { rest, gapMs, text } = look.value as Extract<Started, { status: 'started' }>;
+    const { rest, gapMs, text, held } = look.value as Extract<Started, { status: 'started' }>;
     for (const key of rest) {
       await clock.sleep(gapMs);
-      if (!session.write(key)) return { status: 'not-cleared', text };
+      if (!session.write(key)) return { status: 'not-cleared', text: held };
     }
     // Moved only once a settled reading shows the box empty: looked for until the deadline, since
     // Claude Code may redraw the box after the input settle has passed.
@@ -132,7 +140,7 @@ export async function takeDraft(session: LineSession, request: TakeRequest, opti
     for (;;) {
       const look = await lookForSettledBox(session, until, reading => reading.box === 'empty', clock);
       if (look.settled && look.value) return { status: 'taken', text };
-      if (clock.now() >= until) return { status: 'not-cleared', text };
+      if (clock.now() >= until) return { status: 'not-cleared', text: held };
       await clock.sleep(BOX_LOOK_INTERVAL_MS);
     }
   }, { waitMs: LINE_LOCK_WAIT_MS, clock });
@@ -164,7 +172,7 @@ export async function putDraft(session: LineSession, text: string, options: Draf
           if (!session.writable) return { status: 'not-writable' };
           bypasses = watchBypasses(session.id);
           if (!session.write(framed.pieces[0])) return { status: 'not-writable' };
-          return { status: 'started', rest: framed.pieces.slice(1), gapMs: framed.gapMs, text };
+          return { status: 'started', rest: framed.pieces.slice(1), gapMs: framed.gapMs, text, held: text };
         },
         clock,
       );

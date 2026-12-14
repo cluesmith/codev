@@ -107,18 +107,23 @@ describe('decideTake: what a settled reading decides for a take', () => {
   });
 
   it('the view empty, a draft read whole: emptied there, and it comes into the view', () => {
-    expect(decideTake(text('half a thought'), { own: '' })).toEqual({ clear: [CTRL_U], text: 'half a thought' });
-    expect(decideTake(text('half a thought'), { own: '   ' })).toEqual({ clear: [CTRL_U], text: 'half a thought' });
+    expect(decideTake(text('half a thought'), { own: '' })).toEqual({ clear: [CTRL_U], text: 'half a thought', held: 'half a thought' });
+    expect(decideTake(text('half a thought'), { own: '   ' })).toEqual({ clear: [CTRL_U], text: 'half a thought', held: 'half a thought' });
   });
 
   it('the same text on both sides: the terminal\'s copy emptied, the view keeps its own', () => {
-    expect(decideTake(text('same words'), { own: 'same words ' })).toEqual({ clear: [CTRL_U], text: 'same words ' });
+    expect(decideTake(text('same words'), { own: 'same words ' })).toEqual({ clear: [CTRL_U], text: 'same words ', held: 'same words ' });
   });
 
   it('text that differs only in white space the screen shows is other text: differs, nothing emptied', () => {
     expect(decideTake(text('foobar'), { own: 'foo bar' })).toEqual({ outcome: { status: 'differs', text: 'foobar' } });
     expect(decideTake(text('foo bar'), { own: 'foo  bar' })).toEqual({ outcome: { status: 'differs', text: 'foo bar' } });
     expect(decideTake(text('foobar'), { own: 'mine', discard: 'foo bar' })).toEqual({ outcome: { status: 'differs', text: 'foobar' } });
+  });
+
+  it('Keep this one with the caret not at the end: not-cleared, naming the text still there, not the view\'s', () => {
+    expect(decideTake(text('theirs', { caretAtEnd: false }), { own: 'mine', discard: 'theirs' })).toEqual({ outcome: { status: 'not-cleared', text: 'theirs' } });
+    expect(decideTake(text('theirs'), { own: 'mine', discard: 'theirs' })).toEqual({ clear: [CTRL_U], text: 'mine', held: 'theirs' });
     expect(decidePut(text('foobar'), 'foo bar')).toEqual({ status: 'differs', text: 'foobar' });
   });
 
@@ -131,12 +136,12 @@ describe('decideTake: what a settled reading decides for a take', () => {
       expect(decideTake(reading, { own: '' })).toEqual({ outcome: { status: 'unreadable' } });
       expect(decideTake(reading, { own: 'mine' })).toEqual({ outcome: { status: 'unreadable' } });
     }
-    expect(decideTake(text('one two\nthree'), { own: 'one two three' })).toEqual({ clear: clearKeys(2), text: 'one two three' });
+    expect(decideTake(text('one two\nthree'), { own: 'one two three' })).toEqual({ clear: clearKeys(2), text: 'one two three', held: 'one two three' });
   });
 
   it('the draft the view put there, wrapped onto rows: emptied, and it comes back', () => {
     const put = 'a draft long enough to wrap onto a second row of the box';
-    expect(decideTake(text('a draft long enough to wrap onto\na second row of the box'), { own: '', put })).toEqual({ clear: clearKeys(2), text: put });
+    expect(decideTake(text('a draft long enough to wrap onto\na second row of the box'), { own: '', put })).toEqual({ clear: clearKeys(2), text: put, held: put });
   });
 
   it('a placeholder is never taken as the view\'s own: it does not say which paste it stands for', () => {
@@ -152,7 +157,7 @@ describe('decideTake: what a settled reading decides for a take', () => {
   });
 
   it('Keep this one: the terminal\'s text the person dropped is emptied, the view keeps its own', () => {
-    expect(decideTake(text('theirs'), { own: 'mine', discard: 'theirs' })).toEqual({ clear: [CTRL_U], text: 'mine' });
+    expect(decideTake(text('theirs'), { own: 'mine', discard: 'theirs' })).toEqual({ clear: [CTRL_U], text: 'mine', held: 'theirs' });
     // Changed there since the notice: not what was dropped, so not touched.
     expect(decideTake(text('theirs, more'), { own: 'mine', discard: 'theirs' })).toEqual({ outcome: { status: 'differs', text: 'theirs, more' } });
   });
@@ -220,6 +225,15 @@ describe('takeDraft on an idle Claude Code', () => {
       expect(session.writes).toEqual([]);
       expect(session.typed).toEqual([]);
     }
+  });
+
+  it('Keep this one, the box not emptied: not-cleared naming the terminal\'s text still there, not the view\'s', async () => {
+    const session = fakeSession(await idleScreen('theirs'));
+    vi.useFakeTimers();
+    const taken = takeDraft(session, { own: 'mine', discard: 'theirs' });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await taken).toEqual({ status: 'not-cleared', text: 'theirs' });
+    expect(session.writes.map(w => w.data)).toEqual([CTRL_U]);
   });
 
   it('the caret moved back into the text: not-cleared, nothing written', async () => {

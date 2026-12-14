@@ -37,6 +37,7 @@ export interface TakeEffect {
 export const UNREADABLE_TEXT = "Claude Code's input box holds text this view cannot show.";
 export const STILL_THERE_TEXT = "Claude Code's input box still holds this draft too: it could not be emptied there.";
 export const PUT_TEXT = "Your draft is in Claude Code's input box.";
+export const TO_HISTORY_TEXT = "Claude Code's draft is in your typing history: press Up in an empty box for it.";
 
 /** The notice when both boxes hold text and they differ. */
 export function differsNotice(theirs: string): BoxNotice {
@@ -52,6 +53,11 @@ export const PASTED_STAYS: BoxNotice = {
 
 const UNREADABLE: BoxNotice = { text: UNREADABLE_TEXT, openTerminal: true, draft: true };
 const STILL_THERE: BoxNotice = { text: STILL_THERE_TEXT, openTerminal: true, clearIt: true, draft: true };
+
+/** Keep this one, and Claude Code's box could not be emptied of its other text. */
+function stillHolds(theirs: string): BoxNotice {
+  return { text: `Claude Code's input box still holds its other text: “${theirs}”. It could not be emptied there.`, openTerminal: true, clearIt: true, draft: true };
+}
 
 /** Why a take the person asked for, or a put, did nothing: the end of a sentence. */
 function whyNot(answer: DraftAnswer): string {
@@ -85,11 +91,13 @@ export function takeEffect(answer: DraftAnswer, own: string, why: TakeWhy, disca
       const done: TakeEffect = answer.status === 'taken' ? { notice: 'clear', forgetPut: true, emptied: true } : { notice: STILL_THERE, forgetPut: true };
       const text = answer.text ?? '';
       if (why === 'theirs') return { ...done, box: text, remember: empty ? undefined : own };
+      // Keep this one, and Claude Code's box still holds its other text: said, and nothing kept of it.
+      if (why === 'mine' && answer.status === 'not-cleared' && text !== own) return { notice: stillHolds(text) };
       if (why === 'mine') return { ...done, remember: discard };
       return empty ? { ...done, box: text } : done;
     }
     case 'empty':
-      return { notice: 'clear', forgetPut: true };
+      return { notice: 'clear', forgetPut: true, emptied: true };
     case 'differs':
       return { notice: differsNotice(answer.text ?? '') };
     case 'unreadable':

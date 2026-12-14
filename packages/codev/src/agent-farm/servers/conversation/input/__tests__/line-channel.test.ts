@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { LINE_MAX_BYTES, type ControlMessage } from '@cluesmith/codev-types';
+import { DRAFT_KEPT_MS, LINE_MAX_BYTES, type ControlMessage } from '@cluesmith/codev-types';
 import type { BoxClock } from '../composer.js';
 import type { DeliverLineOptions, DeliveredStatus, LineSession } from '../deliver-line.js';
 import type { HandBack, KeyOutcome, LastLine, PressedKey, WatchHandBackOptions } from '../keys.js';
@@ -642,6 +642,81 @@ describe('LineChannel drafts (Issue #2260)', () => {
       { id: 0, status: 'rejected' },
     ]);
     expect([...takes, ...puts]).toEqual([]);
+  });
+
+  it('a claim with no token, or a token that is not one: rejected', async () => {
+    const { channel, takes, answers } = drafts();
+    channel.take(draft({ id: 1, op: 'claim', text: '' }));
+    channel.take(draft({ id: 2, op: 'claim', text: '', token: 'a b' }));
+    channel.take(draft({ id: 3, op: 'take', text: '', token: 'x'.repeat(65) }));
+    channel.take(draft({ id: 4, op: 'take', text: '', token: 7 }));
+    await channel.settled();
+    expect(answers()).toEqual([1, 2, 3, 4].map(id => ({ id, status: 'rejected' })));
+    expect(takes).toEqual([]);
+  });
+
+  it('a take that empties the box is kept by its token: a claim on the same terminal gets it once, from memory, the box untouched', async () => {
+    const session = { id: 'term-1' } as LineSession;
+    const first = drafts({ session });
+    first.channel.take(draft({ id: 1, op: 'take', text: '', token: 'tok-1' }));
+    first.takes[0].resolve({ status: 'taken', text: 'lost in a dead second' });
+    await first.channel.settled();
+    // The answer went out, but suppose it never arrived: the page, connected again, claims it.
+    const second = drafts({ session });
+    second.channel.take(draft({ id: 1, op: 'claim', text: '', token: 'tok-1' }));
+    await second.channel.settled();
+    second.channel.take(draft({ id: 2, op: 'claim', text: '', token: 'tok-1' }));
+    await second.channel.settled();
+    expect(second.answers()).toEqual([{ id: 1, status: 'taken', text: 'lost in a dead second' }, { id: 2, status: 'empty' }]);
+    expect([...second.takes, ...second.puts]).toEqual([]);
+    // Another terminal never has it.
+    const elsewhere = drafts();
+    elsewhere.channel.take(draft({ id: 1, op: 'take', text: '', token: 'tok-2' }));
+    elsewhere.takes[0].resolve({ status: 'taken', text: 'mine' });
+    await elsewhere.channel.settled();
+    const other = drafts({ session });
+    other.channel.take(draft({ id: 1, op: 'claim', text: '', token: 'tok-2' }));
+    await other.channel.settled();
+    expect(other.answers()).toEqual([{ id: 1, status: 'empty' }]);
+    for (const { message } of [...first.logs, ...second.logs]) {
+      expect(message).not.toContain('dead second');
+      expect(message).not.toContain('tok-1');
+    }
+  });
+
+  it('a claim while its take still runs waits for it, even on the same connection, and is not refused as pending', async () => {
+    const { channel, takes, answers } = drafts();
+    channel.take(draft({ id: 1, op: 'take', text: '', token: 'tok-1' }));
+    channel.take(draft({ id: 2, op: 'claim', text: '', token: 'tok-1' }));
+    await flush();
+    expect(answers()).toEqual([]);
+    takes[0].resolve({ status: 'taken', text: 'half a thought' });
+    await channel.settled();
+    expect(answers()).toEqual([
+      { id: 1, status: 'taken', text: 'half a thought' },
+      { id: 2, status: 'taken', text: 'half a thought' },
+    ]);
+  });
+
+  it('only a take that emptied the box is kept; and a kept draft is dropped at its time limit', async () => {
+    vi.useFakeTimers();
+    try {
+      const session = { id: 'term-1' } as LineSession;
+      const { channel, takes, answers } = drafts({ session });
+      channel.take(draft({ id: 1, op: 'take', text: '', token: 'differs' }));
+      takes[0].resolve({ status: 'differs', text: 'theirs' });
+      await channel.settled();
+      channel.take(draft({ id: 2, op: 'take', text: '', token: 'late' }));
+      takes[1].resolve({ status: 'taken', text: 'kept a while' });
+      await channel.settled();
+      await vi.advanceTimersByTimeAsync(DRAFT_KEPT_MS);
+      channel.take(draft({ id: 3, op: 'claim', text: '', token: 'differs' }));
+      channel.take(draft({ id: 4, op: 'claim', text: '', token: 'late' }));
+      await channel.settled();
+      expect(answers().slice(2)).toEqual([{ id: 3, status: 'empty' }, { id: 4, status: 'empty' }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a terminal that is not Claude Code\'s: rejected, its box untouched', async () => {

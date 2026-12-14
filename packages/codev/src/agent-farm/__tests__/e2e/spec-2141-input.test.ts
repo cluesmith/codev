@@ -773,5 +773,31 @@ test.describe('Issue #2260: one draft with Claude Code\'s input box, on the stan
         await standInSays(driver, state => state.box, '');
       });
     });
+
+    test(`a take whose answer is lost after Claude Code's box was emptied: claimed back once connected, the draft in the view's box, once (${viewport.name})`, async ({ browser }) => {
+      await runInput(browser, viewport, async driver => {
+        await driver.open(session());
+        await driver.setState(idle());
+        await toTerminal(driver);
+        await driver.typeAtTerminal('lost in a dead second');
+        await standInSays(driver, state => state.box, 'lost in a dead second');
+        // Tower's frames to the page held from here: the take's answer never arrives.
+        await driver.script({ resultDelayMs: Infinity });
+        await toView(driver);
+        await standInSays(driver, state => state.box, '');
+        await expect(driver.box).toHaveValue('');
+        // The connection dies with the answer in it, and comes back.
+        await driver.dropConnection(300);
+        await expect(driver.box).toHaveValue('lost in a dead second', { timeout: 15_000 });
+        await expect(driver.view).toHaveAttribute('data-lines', 'ready');
+        expect(driver.standInState().box).toBe('');
+        expect(driver.standInState().keys.map(key => key.key)).toEqual(['ctrl-u']);
+        // Once: nothing else came back, and sent from the view it is sent once.
+        await expect(driver.box).toHaveValue('lost in a dead second');
+        await sendIt(driver);
+        await standInSays(driver, state => state.taken.map(taken => taken.text), ['lost in a dead second']);
+        expect(await newestInHistory(driver)).toBe('lost in a dead second');
+      });
+    });
   }
 });

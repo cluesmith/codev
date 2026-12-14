@@ -50,7 +50,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import { STOP_WATCH_MS, cleanLine, lineIsPasted, menuCommand } from '@cluesmith/codev-types';
-import { PASTED_STAYS, putEffect, takeEffect, type TakeEffect, type TakeWhy } from './drafts.js';
+import { PASTED_STAYS, TO_HISTORY_TEXT, putEffect, takeEffect, type TakeEffect, type TakeWhy } from './drafts.js';
 import type { TypingHistory } from './history.js';
 import { InputNotice } from './InputNotice.js';
 import { boxKeyAction, caretLines } from './keys.js';
@@ -109,6 +109,13 @@ interface ShownNotice extends BoxNotice {
   unknownKeys: number[];
 }
 
+/** An unguessable name for a take: `crypto.getRandomValues` works on a page served over plain HTTP too. */
+function draftToken(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export function InputBox({ channel, lines, working, shown, terminalShown, onSent, seen, openTerminal, history, ref }: InputBoxProps) {
   // The tab's draft, when it is opened again (R8.3).
   const [value, setValueState] = useState(() => history.draft());
@@ -148,6 +155,9 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
   readinessNow.current = lines.readiness;
   const shownNow = useRef(shown);
   shownNow.current = shown;
+  /** A take whose answer was lost: claimed back from Tower by its token once connected. */
+  const unclaimed = useRef<{ token: string; own: string; why: TakeWhy; discard?: string } | null>(null);
+  const claimNow = useRef<() => void>(() => {});
 
   const setValue = useCallback((next: string) => {
     valueNow.current = next;
@@ -277,14 +287,20 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
   /** What a take's answer does to the box: its text, the history, the notice (Issue #2260). */
   const applyTake = useCallback((effect: TakeEffect, own: string) => {
     if (effect.forgetPut === true) lastPut.current = null;
+    let toHistory = false;
     if (effect.box !== undefined) {
       // Typed into meanwhile: what the box holds now stays, and the terminal's draft goes to the history.
       if (valueNow.current === own && walk.current === null) setValue(effect.box);
-      else remember(effect.box);
+      else {
+        remember(effect.box);
+        toHistory = effect.box.trim() !== '';
+      }
     }
     if (effect.remember !== undefined && effect.remember.trim() !== '') remember(effect.remember);
     if (effect.notice === 'clear') setNotice(current => (current?.draft === true || (effect.emptied === true && current?.clearIt === true) ? null : current));
     else if (effect.notice !== undefined) show(effect.notice);
+    // Said, so the terminal's text does not just vanish from where the person looked for it.
+    if (toHistory && (effect.notice === undefined || effect.notice === 'clear')) show({ text: TO_HISTORY_TEXT, openTerminal: false, draft: true });
   }, [remember, setValue, show]);
 
   /**
@@ -299,7 +315,8 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       return;
     }
     if (!channel.movesDrafts || moving.current || walk.current !== null) return;
-    const request: DraftRequest = { op: 'take', text: why === 'theirs' ? '' : own };
+    const token = draftToken();
+    const request: DraftRequest = { op: 'take', text: why === 'theirs' ? '' : own, token };
     if (lastPut.current !== null) request.put = lastPut.current;
     if (discard !== undefined) request.discard = discard;
     moving.current = true;
@@ -308,6 +325,12 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       // This take answers for an entering made while it was in flight.
       takeAfter.current = false;
       if (!live.current) return;
+      if (answer.status === 'unknown') {
+        // Claude Code's box may have been emptied with its text in the answer lost: claimed back once
+        // connected, and a connection asked for now.
+        unclaimed.current = { token, own, why, ...(discard === undefined ? {} : { discard }) };
+        channel.wake();
+      }
       applyTake(takeEffect(answer, own, why, discard), own);
       // Flipped to the terminal while this was in flight: the draft follows now.
       if (putAfter.current) {
@@ -316,6 +339,32 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
       }
     });
   }, [channel, applyTake]);
+
+  /**
+   * Claim back a take whose answer was lost (Issue #2260): Tower answers from what it kept by the take's
+   * token, never reading or writing Claude Code's box, so it may run on any page, focused or not.
+   */
+  const claim = useCallback(() => {
+    const lost = unclaimed.current;
+    if (lost === null || moving.current || !channel.movesDrafts) return;
+    moving.current = true;
+    void channel.draft({ op: 'claim', text: '', token: lost.token }).then(answer => {
+      moving.current = false;
+      if (!live.current) return;
+      if (answer.status === 'taken' || answer.status === 'empty') {
+        unclaimed.current = null;
+        if (answer.status === 'taken') applyTake(takeEffect(answer, lost.own, lost.why, lost.discard), lost.own);
+      }
+      if (putAfter.current) {
+        putAfter.current = false;
+        putNow.current();
+      } else if (takeAfter.current) {
+        takeAfter.current = false;
+        if (shownNow.current) enterNow.current();
+      }
+    });
+  }, [channel, applyTake]);
+  claimNow.current = claim;
 
   /** Put the box's draft into Claude Code's empty box, on flipping to this agent's terminal (Issue #2260). */
   const put = useCallback(() => {
@@ -380,8 +429,11 @@ export function InputBox({ channel, lines, working, shown, terminalShown, onSent
   // Connected: an entering made while not connected is taken now, and only on a page with focus. A
   // connection that comes back alone (a Tower restart, a network blip) takes nothing: a page left
   // open on another device must not empty Claude Code's box under the person typing at the terminal.
+  // A take whose answer was lost is claimed back first (it touches no box).
   useEffect(() => {
-    if (lines.readiness !== 'ready' || !enterPending.current) return;
+    if (lines.readiness !== 'ready') return;
+    if (unclaimed.current !== null) claimNow.current();
+    if (!enterPending.current) return;
     enterPending.current = false;
     if (shownNow.current && document.hasFocus()) enterNow.current();
   }, [lines.readiness]);

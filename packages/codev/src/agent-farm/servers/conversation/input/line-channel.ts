@@ -25,20 +25,25 @@
  *
  * A `draft` (Issue #2260: `take` on entering the view, `put` on flipping to the terminal) is answered by
  * one `draft-result` when it is done: `takeDraft` or `putDraft` decides and writes it, under the lock
- * like a line. It is `rejected`, with nothing written, when its id is not a whole number of at least 1
- * (answered with id 0), its op is not `take` or `put`, a text is not a string or is longer than
- * `LINE_MAX_BYTES`, a put's text is nothing but white space once its control characters are removed, a
- * draft is already pending on this connection, or the terminal's agent is not Claude Code. `input-ready`
- * says `drafts: true`, so a page sends them only to a Tower that takes them.
+ * like a line. A take that empties the box is kept by its `token`, in memory, for a `claim` from a page
+ * whose answer was lost: a claim is answered from there alone, once, never touching the box. A draft is
+ * `rejected`, with nothing written, when its id is not a whole number of at least 1 (answered with id
+ * 0), its op is not `take`, `put` or `claim`, a text is not a string or is longer than `LINE_MAX_BYTES`,
+ * a token is not one, a claim has none, a put's text is nothing but white space once its control
+ * characters are removed, a take or put is already pending on this connection, or the terminal's agent
+ * is not Claude Code. `input-ready` says `drafts: true`, so a page sends them only to a Tower that takes
+ * them.
  *
  * Nothing here is size: a line never takes or changes the terminal's size (Spec 2202), and the
  * connection hands these frames here before its keyboard input path, never through it.
  *
  * Logged: each line's id, length, status and time, never its text; each key's id, name, status and time;
- * each draft's id, op, length, status and time, never its text.
+ * each draft's id, op, length, status and time, never its text or token.
  */
 
 import {
+  DRAFT_KEPT_MS,
+  DRAFT_TOKEN_MAX,
   LINE_MAX_BYTES,
   cleanLine,
   lineIsPasted,
@@ -114,6 +119,55 @@ const stopWatches = new WeakMap<LineSession, number>();
 function stopWatchRunning(session: LineSession): boolean {
   const turn = stopWatches.get(session);
   return turn !== undefined && turn === boxTurnOf(session);
+}
+
+/**
+ * Each terminal's taken drafts, by their take's token (Issue #2260): a take emptied Claude Code's box and
+ * its answer alone carries the text, so it is kept for a claim should that answer be lost. In memory
+ * only, never logged or stored; given once, to a claim with that token on this terminal, and dropped
+ * there, at {@link DRAFT_KEPT_MS}, or, past {@link KEPT_MAX} on one terminal, the oldest first.
+ */
+const keptDrafts = new WeakMap<LineSession, Map<string, { text: string; until: number; timer: ReturnType<typeof setTimeout> }>>();
+
+/** A terminal's takes running now, by token: a claim waits for its take to finish. */
+const takesRunning = new WeakMap<LineSession, Map<string, Promise<unknown>>>();
+
+/** The most taken drafts kept for one terminal: a bound on memory, far past what a person makes in the time. */
+const KEPT_MAX = 32;
+
+/** A take's or claim's token: letters, digits, `-` and `_`. */
+const TOKEN = new RegExp(`^[A-Za-z0-9_-]{1,${DRAFT_TOKEN_MAX}}$`, 'u');
+
+function keepDraft(session: LineSession, token: string, text: string, now: number): void {
+  let kept = keptDrafts.get(session);
+  if (kept === undefined) {
+    kept = new Map();
+    keptDrafts.set(session, kept);
+  }
+  dropKept(session, token);
+  for (const oldest of kept.keys()) {
+    if (kept.size < KEPT_MAX) break;
+    dropKept(session, oldest);
+  }
+  const timer = setTimeout(() => dropKept(session, token), DRAFT_KEPT_MS);
+  timer.unref?.();
+  kept.set(token, { text, until: now + DRAFT_KEPT_MS, timer });
+}
+
+function dropKept(session: LineSession, token: string): void {
+  const kept = keptDrafts.get(session);
+  const entry = kept?.get(token);
+  if (entry === undefined) return;
+  clearTimeout(entry.timer);
+  kept!.delete(token);
+}
+
+/** The draft kept by `token`, given once: dropped as it is given. Null when none is kept, or its time is up. */
+function claimKept(session: LineSession, token: string, now: number): string | null {
+  const entry = keptDrafts.get(session)?.get(token);
+  if (entry === undefined) return null;
+  dropKept(session, token);
+  return now < entry.until ? entry.text : null;
 }
 
 /** A line Tower takes: its text as `cleanLine` left it, and how many control characters that removed. */
@@ -286,15 +340,18 @@ export class LineChannel {
       this.answerDraft({ id: id ?? 0, status: 'rejected' });
       return;
     }
-    this.draftPending = true;
-    this.track(this.drafted(id as number, op as 'take' | 'put', payload as Record<string, unknown>, bytes as number));
+    // A claim never touches the box: it waits on nothing pending, and nothing waits on it.
+    if (op !== 'claim') this.draftPending = true;
+    this.track(this.drafted(id as number, op as 'take' | 'put' | 'claim', payload as Record<string, unknown>, bytes as number));
   }
 
   /** Why a draft with a good id is not taken, or null when it is. */
   private draftRefusal(payload: unknown): string | null {
-    if (this.draftPending) return 'a draft is already pending on this connection';
-    const { op, text, put, discard } = payload as { op?: unknown; text?: unknown; put?: unknown; discard?: unknown };
-    if (op !== 'take' && op !== 'put') return 'its op is not take or put';
+    const { op, text, put, discard, token } = payload as { op?: unknown; text?: unknown; put?: unknown; discard?: unknown; token?: unknown };
+    if (op !== 'take' && op !== 'put' && op !== 'claim') return 'its op is not take, put or claim';
+    if (this.draftPending && op !== 'claim') return 'a draft is already pending on this connection';
+    if (token !== undefined && (typeof token !== 'string' || !TOKEN.test(token))) return 'its token is not one';
+    if (op === 'claim' && token === undefined) return 'a claim has no token';
     // A take's `put` and `discard` may be left out; its text and a put's may not.
     const texts = op === 'take' ? [text, ...[put, discard].filter(value => value !== undefined)] : [text];
     for (const value of texts) {
@@ -312,18 +369,39 @@ export class LineChannel {
    * the box is the watch's, and the hand-back as it was. Otherwise a put or take is a turn at the box: an
    * earlier Stop's watch does not take its text for a hand-back.
    */
-  private async drafted(id: number, op: 'take' | 'put', payload: Record<string, unknown>, bytes: number): Promise<void> {
+  private async drafted(id: number, op: 'take' | 'put' | 'claim', payload: Record<string, unknown>, bytes: number): Promise<void> {
     const started = this.now();
+    const session = this.deps.session;
+    const token = typeof payload.token === 'string' ? payload.token : null;
     let outcome: DraftOutcome;
     try {
-      if (stopWatchRunning(this.deps.session)) {
+      if (op === 'claim') {
+        // From memory only, never the box: after its take, should that still be running.
+        await takesRunning.get(session)?.get(token as string)?.catch(() => undefined);
+        const text = claimKept(session, token as string, this.now());
+        outcome = text === null ? { status: 'empty' } : { status: 'taken', text };
+      } else if (stopWatchRunning(session)) {
         outcome = { status: 'busy' };
       } else if (op === 'take') {
-        takeBoxTurn(this.deps.session);
+        takeBoxTurn(session);
         const request: TakeRequest = { own: payload.text as string };
         if (typeof payload.put === 'string') request.put = cleanLine(payload.put)?.text;
         if (typeof payload.discard === 'string') request.discard = payload.discard;
-        outcome = await (this.deps.take ?? takeDraft)(this.deps.session, request, { clock: this.deps.clock });
+        const taking = (this.deps.take ?? takeDraft)(session, request, { clock: this.deps.clock });
+        if (token !== null) {
+          let running = takesRunning.get(session);
+          if (running === undefined) {
+            running = new Map();
+            takesRunning.set(session, running);
+          }
+          running.set(token, taking);
+        }
+        try {
+          outcome = await taking;
+          if (token !== null && outcome.status === 'taken' && outcome.text !== undefined) keepDraft(session, token, outcome.text, this.now());
+        } finally {
+          if (token !== null && takesRunning.get(session)?.get(token) === taking) takesRunning.get(session)!.delete(token);
+        }
       } else {
         takeBoxTurn(this.deps.session);
         const line = cleanLine(payload.text as string) as { text: string };
@@ -335,7 +413,7 @@ export class LineChannel {
       this.deps.log('ERROR', `draft ${id} (${op}) on ${this.deps.session.id} failed: ${describe(err)}`);
       outcome = { status: op === 'put' ? 'dropped' : 'busy' };
     } finally {
-      this.draftPending = false;
+      if (op !== 'claim') this.draftPending = false;
     }
     this.deps.log('INFO', `draft ${id} (${op}) on ${this.deps.session.id}: ${outcome.status} (${bytes} bytes, ${this.now() - started} ms)`);
     this.answerDraft({ id, ...outcome });

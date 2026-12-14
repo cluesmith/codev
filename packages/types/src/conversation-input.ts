@@ -141,15 +141,28 @@ export const STOP_WATCH_MS = 4_000;
  * no Enter (`put`). Both are the person's own typing: no inbox row, the line's hold of the terminal's
  * submit lock, and the decision made on a settled reading in the same step as the first byte written.
  * Tower never logs a draft's text.
+ *
+ * A take that empties Claude Code's box carries the draft in its answer alone. Should that answer be
+ * lost (the connection gone in that moment), the page `claim`s it back by the take's `token` once
+ * connected: Tower keeps each taken draft by its token for {@link DRAFT_KEPT_MS}, in memory, and a claim
+ * answers from there only, never reading or writing the box.
  */
-export type DraftOp = 'take' | 'put';
+export type DraftOp = 'take' | 'put' | 'claim';
+
+/** How long Tower keeps a taken draft for a claim, after its take. */
+export const DRAFT_KEPT_MS = 30 * 60_000;
+
+/** The longest `token` a take or claim carries. */
+export const DRAFT_TOKEN_MAX = 64;
 
 /** `draft` (page → Tower). `id` counts from 1 on each connection, apart from lines' and keys'. */
 export interface DraftPayload {
   id: number;
   op: DraftOp;
-  /** take: the view's box as it stands (empty when it holds nothing). put: the draft to write. */
+  /** take: the view's box as it stands (empty when it holds nothing). put: the draft to write. claim: ''. */
   text: string;
+  /** take: the page's name for this take, unguessable; claim: the take whose answer was lost. */
+  token?: string;
   /** take: the draft the view last put into the terminal: Claude Code's box holding it is the view's own. */
   put?: string;
   /** take: the terminal's text the person chose to drop (the page keeps it in its history). */
@@ -162,13 +175,15 @@ export interface DraftPayload {
  *   or the one it put there); Tower emptied the box and a settled reading confirmed it empty. `text` is
  *   the draft;
  * - `not-cleared`: as `taken`, but the box could not be confirmed empty (or its caret was not at the end
- *   of its text, so it was not emptied): the draft is in both. `text` is the draft;
+ *   of its text, so it was not emptied). `text` is what Claude Code's box still holds: the draft, in
+ *   both; for Keep this one (`discard`), the terminal's text that was to be dropped;
  * - `empty`: Claude Code's box holds nothing;
  * - `differs`: Claude Code's box holds a draft the view can read whole (`text`), and the view's box
  *   (take) or the draft (put) other text: nothing written;
  * - `unreadable`: Claude Code's box holds text the view cannot read whole off the screen (more than one
  *   row, a placeholder, a suggestion drawn in it): nothing written;
  * - `put`: the draft is in Claude Code's box (written into the empty box, or there already);
+ * - a claim: `taken` with the draft its take took, or `empty` when Tower keeps none by that token;
  * - `busy`, `not-ready`, `not-writable`, `dropped`, `rejected`: as a line's.
  */
 export type DraftStatus =
@@ -188,7 +203,7 @@ export type DraftStatus =
 export interface DraftResultPayload {
   id: number;
   status: DraftStatus;
-  /** With `taken`, `not-cleared` and `differs`: the draft. */
+  /** With `taken` and `differs`: the draft; with `not-cleared`, what Claude Code's box still holds. */
   text?: string;
 }
 
