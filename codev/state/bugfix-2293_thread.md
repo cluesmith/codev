@@ -56,3 +56,7 @@ in the code. Taken from Claude's notes, all in tests:
 
 Claude asked whether a SIGHUP handler could end a `nohup consult` that survived before. Tested: a Node
 process started with SIGHUP ignored still exits on one, so there was nothing to lose.
+
+The dashboard suite passed and every PR check is green, the new leftovers step among them. Windows: this
+PR's tests pass; the unit job is red with the same 8 failures as main (#2298). With those linked, Codex
+approved on its second review. At the `pr` gate.
