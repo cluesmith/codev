@@ -195,4 +195,9 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
   programs a case, `bugfix-2293-temp-folder`; converted, its ten cases pass. Without this merge the guard would
   have turned main red. Any PR that lands first and adds such a test does the same, so check main once more
   before the merge.
-- Next: the `pr` gate, once this head's checks are green.
+- The checks were green on a589bc4b1 and the `pr` gate was requested.
+- **Approved by the owner** (14 December, 21:24 UTC), to be merged on one condition: Windows green on the final
+  head. Main merged in a last time (#2306, #2312), no conflicts; `agy-auth-cache` and `vitest.config.ts` had
+  changed on both sides, and both were read after the merge. The guard caught nothing new. The 86 changed and
+  merged test files pass: 2,884 tests, 1 skipped.
+- Left: Windows and the PR's checks on this head, the architect's read, `porch approve`, then porch's merge task.
