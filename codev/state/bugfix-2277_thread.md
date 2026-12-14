@@ -35,9 +35,35 @@ inside the test's limit.
   `refused: stale`. No race in the reader.
 - **3** measured: a newly written script takes about 200 ms to run the first time and 5 to 11 ms after;
   a symlink to a script that has already run, 9 to 20 ms its first time.
+  New scripts started together wait for each other: one took 0.4 s, 4 took 1.2 s, 8 took 2.3 s and
+  16 took 4 s. So under load a test waits for every other process's new scripts as well as its own.
 - **Attribution (Spec 823), in the browser suite:** the mocked `/api/state` calls `route.fetch()` on
   every poll of the page; one still on its way when the test ends fails it.
 
-**Load used for the loaded runs:** 16 processes in a busy loop, and 4 loops that each write a new
-script, run it, start `git` and start `node`, over and over, on an 18-core Mac. Started by one script,
-which ends them all when the run ends.
+**The load for the loaded runs** is made by one script, which starts it, runs the tests and ends it:
+some processes in a busy loop, and some loops that each write a new script, run it, start `git` and
+start `node`, over and over (what other builders' suites do to a machine).
+
+**Loaded runs before the fix**
+
+1. Full unit suite, 16 busy loops and 4 script loops. Stopped after three minutes: the machine got far
+   busier than in the sightings, which would have slowed everyone else for no more evidence.
+2. The listed unit files only, 8 busy loops and 3 script loops. Stopped near its end, with the stub-bin
+   file half done. The record reader failed as the issue says: the long-line case at 5 s, and three
+   others after it. No other listed test ran out of time in this run, but each was near it: a run of one
+   stub `claude` test took 1 to 3 s, a `codev check pr` test 5 to 7 s, and the stub-bin tests 2 to 4 s.
+
+## Fix
+
+- **Exit (product).** `ShellperClient` remembers the EXIT of a program that has ended, until a SPAWN
+  replaces it, and tells an `exit` listener added later. Every listener, not only the first: the
+  session manager subscribes first, and the terminal, several awaits later, missed it just the same.
+- Found beside it: on a Tower start, a workspace terminal with a large replay waited for that replay to
+  be drawn before its own exit handler was added. The wait is now the last step for that terminal.
+- **Record reader.** One case per chunk size (41), each with a time of its own.
+- **Stubs.** `writeShScript`: each stub is a symlink to one committed script that runs the stub's text
+  from beside it, so no test makes a new executable file. Used by the stub `claude`, the stub `git` and
+  `gh`, the `codev check` overrides and the forge script tests.
+- **Dynamic imports.** The tripwire and doctor tests load the module under test before the first test.
+- **Export selection (Windows).** The database is seeded in one commit instead of one per statement.
+- **Attribution (Spec 823).** Routes are dropped after each test, so a read in flight cannot fail it.
