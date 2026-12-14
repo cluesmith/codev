@@ -16,7 +16,7 @@ Issue #2258. AIR, strict mode.
 **What was built:**
 - `model/alsoShow.ts`: the four groups, kept out of the item model so the dashboard's main bundle
   (which loads `storage.ts`) does not pull the model in.
-- `model/items.ts`: `showGroupOf(item)` is the one kind→group table; `isMessageItem` is defined by it.
+- `model/items.ts`: `showGroupOf(item)` is the one kind→group table (`isMessageItem`, its earlier form, removed after CMAP).
   `layoutConversation` takes `alsoShow` and `opened` and draws each run of hidden items as one
   `hidden` row ("N steps hidden") carrying the run's item ids and first uuid (so a frozen live card is
   placed after it, `cards.ts`). Opened items are drawn by id (as revised after CMAP, below).
