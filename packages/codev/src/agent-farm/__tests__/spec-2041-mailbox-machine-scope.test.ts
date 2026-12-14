@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
-import type { MachineManagerState } from '@cluesmith/codev-types';
+import { ATTENTION_CHANGES_SENDER, type MachineManagerState } from '@cluesmith/codev-types';
 
 const holder = vi.hoisted(() => ({
   db: null as unknown as import('better-sqlite3').Database,
@@ -225,6 +225,34 @@ describe('Spec 2041 — every mailbox path matches the machine scope explicitly'
       { fromAgent: 'spir-1', fromWorkspace: WS_B, count: 2, stuckSince: NOW - 50 },
       { fromAgent: 'architect:main', fromWorkspace: WS_A, count: 1, stuckSince: NOW - 40 },
     ]);
+  });
+
+  // Spec 2296: Tower's message of Attention changes has no sender who could be told, and must not have an
+  // agent told at once that its own new message is stuck.
+  it('the message of Attention changes raises no held-mail notice, alone or beside an agent\'s message', () => {
+    const changes = { fromAgent: ATTENTION_CHANGES_SENDER, fromWorkspace: null };
+    const key = 'af-attention:changes';
+    mailbox.supersede(db, null, key, { workspacePath: null, toAgent: MANAGER, body: 'c', formattedMessage: 'c', ...changes }, NOW - 600_000);
+    expect(mailbox.findStarvingAgents(db, NOW)).toEqual([]);
+    expect(mailbox.findHeldSenders(db, null, MANAGER, NOW)).toEqual([]);
+
+    toManager({ fromAgent: 'architect:main', fromWorkspace: WS_A }, NOW - 40);
+    expect(mailbox.findStarvingAgents(db, NOW)).toEqual([expect.objectContaining({ toAgent: MANAGER, stuckSince: NOW - 40 })]);
+    expect(mailbox.findHeldSenders(db, null, MANAGER, NOW)).toEqual([expect.objectContaining({ fromAgent: 'architect:main', count: 1, stuckSince: NOW - 40 })]);
+    expect(mailbox.countHeld(db, null)).toBe(2); // it is held mail all the same
+  });
+
+  it('findHeldWithKey and lastDeliveredWithKey find the machine-scope row, not a workspace\'s under the same key', () => {
+    const row = { toAgent: MANAGER, body: 'n', formattedMessage: 'n' };
+    const machine = mailbox.supersede(db, null, 'k', { workspacePath: null, ...row }, NOW);
+    const other = mailbox.supersede(db, WS_A, 'k', { workspacePath: WS_A, ...row }, NOW);
+    expect(mailbox.findHeldWithKey(db, null, 'k')?.id).toBe(machine.id);
+    expect(mailbox.findHeldWithKey(db, null, 'other')).toBeNull();
+    mailbox.markDelivered(db, other.id, NOW + 5);
+    expect(mailbox.lastDeliveredWithKey(db, null, 'k')).toBeNull();
+    mailbox.markDelivered(db, machine.id, NOW + 9);
+    expect(mailbox.lastDeliveredWithKey(db, null, 'k')).toBe(NOW + 9);
+    expect(mailbox.findHeldWithKey(db, null, 'k')).toBeNull();
   });
 
   it('dismissHeldWithKeyPrefix clears every held local row under a prefix, and nothing else', () => {

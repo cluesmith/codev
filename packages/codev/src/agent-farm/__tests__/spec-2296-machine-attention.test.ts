@@ -1,0 +1,113 @@
+/**
+ * Spec 2296: `afx machine attention` on this Tower, with the owner's requests and the code that names each
+ * item in a message to the Machine Manager. The read is the real projection and the renderer the real one;
+ * the Tower client is a stand-in. With `--tower` nothing is added: `machine-commands.test.ts`.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DecisionRequest, MachineDecisionsReport } from '@cluesmith/codev-types';
+import { buildRead, type PeerReadSources } from '../peer/reads.js';
+import { decisionsReport } from './helpers/peer-read-fixtures.js';
+
+const tower = vi.hoisted(() => ({ getPeerRead: vi.fn(), getMachineDecisions: vi.fn() }));
+vi.mock('../lib/tower-client.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/tower-client.js')>()),
+  getTowerClient: () => tower,
+}));
+
+const { machineDecisions } = await import('../commands/machine.js');
+const { attentionItemCode } = await import('../utils/attention-item-code.js');
+
+const TIME = 'Mon 14 Dec, 10:00 am';
+const asked = (markdown: string, to?: string) => ({ kind: 'asked' as const, time: TIME, markdown, answered: false, ...(to === undefined ? {} : { to }) });
+const REQUESTS: DecisionRequest[] = [
+  { id: 'request.a1', waitingOn: 'owner', qa: [asked('\nLook into the nightly failure\nIt failed twice.', 'main'), { kind: 'answer', name: 'main', time: TIME, markdown: 'A full disk.' }] },
+  { id: 'request.b2', waitingOn: 'architect', qa: [asked('Tidy the labels', 'main')] },
+];
+
+let report: MachineDecisionsReport;
+let printed: string[];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  report = decisionsReport();
+  report.workspaces.forEach((w, i) => {
+    w.requests = { to: 'main', workspaceName: w.name, open: i === 0 ? REQUESTS : [] };
+  });
+  const sources = { decisions: async () => decisionsReport() } as PeerReadSources;
+  tower.getPeerRead.mockImplementation(async ({ read, workspace }: { read: 'decisions'; workspace?: string }) => ({
+    ok: true,
+    result: await buildRead(sources, read, workspace === undefined ? null : `/w/${workspace}`),
+  }));
+  tower.getMachineDecisions.mockImplementation(async () => ({ ok: true, report }));
+  printed = [];
+  vi.spyOn(console, 'log').mockImplementation((line: unknown) => void printed.push(String(line)));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const code = (id: string, workspace = '/w/b'): string => attentionItemCode(workspace, id);
+
+describe('Spec 2296 — afx machine attention on this Tower', () => {
+  it('prints codes and requests beside the items, and counts both', async () => {
+    expect(await machineDecisions({})).toBe(0);
+    expect(printed).toEqual([
+      'Attention',
+      '  a: /w/a (no Decisions file)',
+      '  b: /w/b (2 waiting)',
+      `    [${code('z-1')}] z-1: Ship it?`,
+      expect.stringMatching(/^ {6}waiting for your word, asked /),
+      `    [${code('a-2')}] a-2: Merge it?`,
+      '      your word: yes',
+      `    [${code('request.a1')}] your request: Look into the nightly failure`,
+      '      answered by main, waiting for your word',
+      `    [${code('request.b2')}] your request: Tidy the labels`,
+      "      waiting for main's answer",
+    ]);
+  });
+
+  it('--json has them as extra keys, and --workspace narrows both', async () => {
+    expect(await machineDecisions({ json: true, workspace: 'b' })).toBe(0);
+    const { workspaces } = JSON.parse(printed.join('\n')) as { workspaces: Array<Record<string, any>> };
+    expect(workspaces).toHaveLength(1);
+    expect(workspaces[0].items.map((item: any) => [item.id, item.code])).toEqual([['z-1', code('z-1')], ['a-2', code('a-2')]]);
+    expect(workspaces[0].requests).toEqual(REQUESTS.map((request) => ({ ...request, code: code(request.id) })));
+  });
+
+  it('a workspace with requests and no Decisions file shows them, and counts what waits', async () => {
+    report.workspaces[1].requests!.open = [REQUESTS[0]];
+    await machineDecisions({ workspace: 'a' });
+    expect(printed).toEqual([
+      'Attention',
+      '  a: /w/a (no Decisions file, 1 waiting)',
+      `    [${code('request.a1', '/w/a')}] your request: Look into the nightly failure`,
+      '      answered by main, waiting for your word',
+    ]);
+  });
+
+  it('a workspace that stopped between the two reads says its requests are missing; --json has null', async () => {
+    report.workspaces = [report.workspaces[0]];
+    await machineDecisions({});
+    expect(printed.slice(0, 3)).toEqual(['Attention', '  a: /w/a (no Decisions file)', '    its requests could not be read: it stopped meanwhile']);
+    printed.length = 0;
+    await machineDecisions({ json: true });
+    expect((JSON.parse(printed.join('\n')) as any).workspaces[0].requests).toBeNull();
+  });
+
+  it('requests that could not be asked for are an error, never an empty list', async () => {
+    tower.getMachineDecisions.mockResolvedValueOnce({ ok: false, error: 'its requests could not be read' });
+    await expect(machineDecisions({})).rejects.toThrow('Tower refused: its requests could not be read');
+    tower.getMachineDecisions.mockResolvedValueOnce({ ok: false, error: 'not found', unknownRoute: true });
+    await expect(machineDecisions({})).rejects.toThrow('this Tower is older');
+    delete report.workspaces[0].requests;
+    await expect(machineDecisions({})).rejects.toThrow('this Tower is older');
+    expect(printed).toEqual([]);
+  });
+
+  it('another Tower is asked for its read alone', async () => {
+    await machineDecisions({ tower: 'devvm' });
+    expect(tower.getMachineDecisions).not.toHaveBeenCalled();
+    expect(printed.join('\n')).not.toContain(code('z-1'));
+  });
+});

@@ -7,7 +7,7 @@
  *
  * - The JSON shapes: bare local `afx machine --json` is today's report; local `--workspace` is the
  *   narrowed machine read; `agents` and `decisions` are one object locally and remotely, apart from
- *   `remote`.
+ *   `remote` and, in the decisions, this Tower's own codes and requests (Spec 2296).
  * - One renderer for `afx machine` and `afx machine --tower` (a spy on `renderMachineStatus`), and
  *   fields a read leaves out are not printed.
  * - Exit codes: a refusal and an incomplete read exit non-zero.
@@ -18,7 +18,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import Database from 'better-sqlite3';
-import type { PeerReadName, PeerReadResponse, PeerReadResult } from '@cluesmith/codev-types';
+import type { MachineDecisionsReport, PeerDecisionsRead, PeerReadName, PeerReadResponse, PeerReadResult } from '@cluesmith/codev-types';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import { buildRead, projectAgents as projectAgentsRead, projectDecisions as projectDecisionsRead, projectMachine as projectMachineRead, type PeerReadSources } from '../peer/reads.js';
 import type { PeerReadAskResult } from '../peer/sender.js';
@@ -68,6 +68,7 @@ vi.mock('../utils/logger.js', () => ({
 
 import { renderMachineStatus } from '../commands/machine-render.js';
 import { machineAgents, machineDecisions, machineStatus } from '../commands/machine.js';
+import { attentionItemCode } from '../utils/attention-item-code.js';
 import { runAgentFarm } from '../cli.js';
 import { logger } from '../utils/logger.js';
 
@@ -86,6 +87,22 @@ const sources: PeerReadSources = {
   decisions: async () => decisionsReport(),
   workspaceNamed: (name) => (name === 'a' ? '/w/a' : name === 'b' ? '/w/b' : null),
 };
+
+/** This Tower's own decisions report: the fixtures', with the requests Tower lays over it. */
+function ownDecisions(): MachineDecisionsReport {
+  const report = decisionsReport();
+  return { ...report, workspaces: report.workspaces.map((w) => ({ ...w, requests: { to: 'main', workspaceName: w.name, open: [] } })) };
+}
+
+/** The decisions read as this Tower's own `--json` prints it (Spec 2296): with each item's code, and the requests. */
+const asOwn = (read: PeerDecisionsRead) => ({
+  ...read,
+  workspaces: read.workspaces.map((w) => ({
+    ...w,
+    items: w.items?.map((item) => ({ ...item, code: attentionItemCode(w.path, item.id) })) ?? null,
+    requests: [],
+  })),
+});
 
 interface Stand {
   /** What the other Tower's read comes to; by default, its answer from the same projection, one page. */
@@ -153,6 +170,12 @@ beforeEach(async () => {
     if (stand.olderTower && url.pathname === '/api/peer/read') {
       res.writeHead(404, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: 'NOT_FOUND', message: `No peer route ${url.pathname}` }));
+      return;
+    }
+    // Spec 2296: what `afx machine attention` adds on this Tower.
+    if (url.pathname === '/api/machine/decisions') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(ownDecisions()));
       return;
     }
     void handler(req, res, url);
@@ -231,12 +254,15 @@ describe('the JSON shapes (Spec 2125 section 7)', () => {
       const remote = await json(() => run({ json: true, tower: 'devvm' }));
       expect(remote.remote, read).toEqual(REMOTE);
       const { remote: _remote, ...rest } = remote;
-      expect(rest, read).toEqual(local);
+      // Another Tower's decisions read has neither this Tower's codes nor its requests (Spec 2296).
+      expect(read === 'decisions' ? asOwn(rest as unknown as PeerDecisionsRead) : rest, read).toEqual(local);
       expect(Object.keys(local).sort(), read).toEqual(['generatedAt', 'workspaces']);
       expect(JSON.stringify(local), read).not.toContain(SENTINEL);
     }
     expect(await json(() => machineAgents({ json: true }))).toEqual(asPrinted(projectAgents(agentsReport()).agents));
-    expect(await json(() => machineDecisions({ json: true }))).toEqual(projectDecisions(decisionsReport()).decisions);
+    expect(await json(() => machineDecisions({ json: true }))).toEqual(asOwn(projectDecisions(decisionsReport()).decisions));
+    const { remote: _remote, ...fromDevvm } = await json(() => machineDecisions({ json: true, tower: 'devvm' }));
+    expect(fromDevvm).toEqual(projectDecisions(decisionsReport()).decisions);
   });
 
   it('--workspace narrows agents and decisions locally, and is passed to the other Tower with --tower', async () => {

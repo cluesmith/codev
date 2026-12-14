@@ -1,7 +1,7 @@
 /**
  * Tower notices what changes on the Attention page, whether or not a page is open (Spec 2296): every
  * {@link ATTENTION_TICK_MS} it compares each running workspace's list with the one before and keeps the
- * differences in its database (`attention_changes`), from which the Machine Manager is told.
+ * differences in its database (`attention_changes`), from which the Machine Manager is told (`tell.ts`).
  *
  * - The lists are read with the page's own functions, so the page and the comparison cannot disagree.
  * - Items are compared once the Decisions file has been the same in two reads in a row, so a file caught
@@ -19,6 +19,7 @@
 import type Database from 'better-sqlite3';
 import type { MachineManagerStateName } from '@cluesmith/codev-types';
 import { pruneToldChanges, readSeen, recordComparison } from '../../db/attention-changes.js';
+import { waitingRequestCount } from '../../db/attention-thread.js';
 import { getGlobalDb } from '../../db/index.js';
 import type { DecisionsFileRead } from '../decisions/parse-cache.js';
 import { recordedRequests, withItemThreads, type ThreadReader } from '../decisions/thread.js';
@@ -26,8 +27,10 @@ import { assertOneReadEach, towerDecisionsToCompare, towerThreadReader, unruledC
 import { machineManagerPresence } from '../machine-manager-presence.js';
 import { runningWorkspacePaths } from '../tower-messages.js';
 import { compareAttention } from './compare.js';
+import type { WaitingNow } from './message.js';
 import { AttentionChangesSettingReader, type AttentionChangesSetting } from './settings.js';
 import { MAX_ATTENTION_REASON, fileReadDigest, itemEntries, requestEntries, type AttentionEntries, type AttentionFile } from './snapshot.js';
+import { AttentionTeller, towerAttentionTellerDeps } from './tell.js';
 import { oneLine } from '../../utils/one-line.js';
 
 /** How often the running workspaces' lists are compared. */
@@ -49,6 +52,8 @@ export interface AttentionComparerDeps {
   /** The Machine Manager's state; null when this Tower has none. */
   managerState(): MachineManagerStateName | null;
   setting(): AttentionChangesSetting;
+  /** Tells the Machine Manager what the comparisons found. */
+  teller: Pick<AttentionTeller, 'tell' | 'withdraw' | 'stop'>;
   log(level: 'INFO' | 'WARN' | 'ERROR', message: string): void;
 }
 
@@ -81,25 +86,36 @@ export class AttentionComparer {
     this.stopped = true;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    this.deps.teller.stop();
   }
 
-  /** One comparison of every running workspace. Never throws, and never runs beside another. */
+  /**
+   * One comparison of every running workspace, then the message to the Machine Manager when one is due. Never
+   * throws, and never runs beside another.
+   */
   async tick(): Promise<void> {
     if (this.ticking || this.stopped) return;
     this.ticking = true;
     try {
       this.prune();
-      if (this.isOn()) await this.compareRunning();
-      // Off, or not known to be on: a file must be seen twice again before its items are compared.
-      else this.lastRead.clear();
+      const on = this.isOn();
+      if (on === true) {
+        const reads = await this.compareRunning();
+        if (!this.stopped) await this.deps.teller.tell(() => this.waitingNow(reads));
+      } else {
+        // A file must be seen twice again before its items are compared.
+        this.lastRead.clear();
+        if (on === false) this.deps.teller.withdraw();
+      }
     } catch (err) {
-      this.logFailure('the Attention lists could not be compared', err);
+      this.logFailure('the Attention lists could not be compared, or their changes told', err);
     } finally {
       this.ticking = false;
     }
   }
 
-  private isOn(): boolean {
+  /** Whether the Machine Manager is to be told of changes; null when the machine config cannot be read. */
+  private isOn(): boolean | null {
     const state = this.deps.managerState();
     if (state === null || state === 'off') return false;
     const setting = this.deps.setting();
@@ -111,14 +127,16 @@ export class AttentionComparer {
       this.deps.log('WARN', `[attention] changes are not being compared, since the machine config cannot be read: ${setting.error}`);
       this.pausedOn = setting.error;
     }
-    return false;
+    return null;
   }
 
-  private async compareRunning(): Promise<void> {
+  /** Compare each running workspace's list. Returns their Decisions files, as they were read for it. */
+  private async compareRunning(): Promise<Map<string, DecisionsFileRead>> {
     const asked = this.deps.running();
     const reads = await this.deps.decisions(asked);
     assertOneReadEach(reads, asked.length);
-    if (this.stopped) return;
+    const compared = new Map<string, DecisionsFileRead>();
+    if (this.stopped) return compared;
 
     // One that stopped, or was removed, while the files were read is left as it was.
     const running = new Set(this.deps.running());
@@ -126,6 +144,7 @@ export class AttentionComparer {
     this.lastRead = new Map();
     asked.forEach((workspacePath, i) => {
       if (!running.has(workspacePath)) return;
+      compared.set(workspacePath, reads[i]);
       const digest = fileReadDigest(reads[i]);
       this.lastRead.set(workspacePath, digest);
       try {
@@ -134,6 +153,19 @@ export class AttentionComparer {
         this.logFailure(`the Attention list of ${workspacePath} could not be compared`, err);
       }
     });
+    return compared;
+  }
+
+  /** What waits on the person, as every Attention surface counts it: items with no word, and answered requests. */
+  private waitingNow(reads: ReadonlyMap<string, DecisionsFileRead>): WaitingNow {
+    const waiting: WaitingNow = { count: 0, unreadable: [] };
+    for (const [workspacePath, read] of reads) {
+      const reader = this.deps.threads(workspacePath);
+      waiting.count += waitingRequestCount(reader.db, reader.workspacePath);
+      if (read.open !== null) waiting.count += unruledCount(read.open);
+      else if (read.hasFile !== false) waiting.unreadable.push(reader.workspacePath);
+    }
+    return waiting;
   }
 
   private compareOne(workspacePath: string, read: DecisionsFileRead, settled: boolean): void {
@@ -187,6 +219,7 @@ export function towerAttentionComparerDeps(log: AttentionComparerDeps['log']): A
     threads: towerThreadReader,
     managerState: () => machineManagerPresence()?.state().state ?? null,
     setting: () => setting.read(),
+    teller: new AttentionTeller(towerAttentionTellerDeps(getGlobalDb, log)),
     log,
   };
 }

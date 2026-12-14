@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
+import { writeAttentionChangesConfig } from './attention-changes-config.js';
 import {
   createIsolatedAgentFarmDir,
   endMachineManagerShellper,
@@ -77,6 +78,8 @@ export class TestTower {
     const socketDir = fs.mkdtempSync(path.join(socketTempRoot(), 'codev-sock-mm-'));
     const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-mm-home-')));
     const [port] = await freeLoopbackPorts(1);
+    // Spec 2296: no message of Attention changes among what its Machine Manager receives.
+    writeAttentionChangesConfig(home, false);
     return new TestTower(port, agentFarmDir, socketDir, home, {
       CODEV_AGENT_FARM_DIR: agentFarmDir,
       SHELLPER_SOCKET_DIR: socketDir,

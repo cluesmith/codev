@@ -78,3 +78,14 @@
 - **Cost with nothing changed**: 0.3% of one processor core for 20 workspaces of 30 items and 5 requests each.
   The spec allows 1%, Stuck items included. To be measured again when those are in.
 - The migration is v33 for now. #2299 plans that number too; the second to merge takes the next.
+- **Phase 2, the Machine Manager is told (`manager_told`).** The changes go out as one inbox message from
+  `af-attention`, which replaces the one still waiting. It quotes the person's rules as they are when it is written.
+- **"Newer than the waiting message" is judged by a change's id, not by the clock.** A test showed the clock does
+  not do: a change in the same millisecond, or after the clock was set back, would not have refreshed it.
+  After a Tower restart a waiting message is rewritten once, since how far it went is not recorded.
+- **No notice about held mail is raised for these messages**, by leaving them out of the queries such notices are
+  judged by, as #2299 does for the Attention tab's. A skip further on, as the plan had it, would still have let one
+  that had waited long make another agent be told at once that its own new message was stuck.
+- **A line about a whole workspace has no code**, so the message then says to leave out `--item`.
+- **`afx machine attention` on this Tower makes a second read** for requests and codes. If that fails the command
+  fails: a list without its requests would look complete.

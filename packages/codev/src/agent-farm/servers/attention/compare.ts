@@ -55,6 +55,11 @@ function seenEntry(entry: AttentionEntry): SeenEntry {
   return { kind: entry.kind, item_id: entry.id, title: entry.title, state: JSON.stringify(entry.state) };
 }
 
+/** Whether an item or a request waits on the person now, from its row's `state`; one that is gone does not. */
+export function entryWaits(state: string | null): boolean {
+  return state !== null && (JSON.parse(state) as Partial<AttentionState>).waits === true;
+}
+
 function firstChange(...lists: AttentionEntries[]): AttentionChange[] {
   const counts: FirstCounts = {
     open: lists.reduce((n, list) => n + list.open, 0),

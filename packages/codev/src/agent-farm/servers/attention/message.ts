@@ -1,0 +1,213 @@
+/**
+ * The one message that tells the Machine Manager what changed on the Attention page (Spec 2296): a line
+ * for each item with what happened to it, how many items wait on the person now, and the person's
+ * notification rules, quoted. Pure.
+ *
+ * Items' titles, agents' names and the rules are other people's words. Each is on its line here, behind a
+ * number or a `> `, without control characters, so none can end the message or pass for part of it.
+ */
+
+import type { DbAttentionChange } from '../../db/types.js';
+import { attentionItemCode } from '../../utils/attention-item-code.js';
+import { oneLine } from '../../utils/one-line.js';
+import type { FirstCounts } from './compare.js';
+import { NOTIFICATION_RULES_FILE, type NotificationRules } from './rules.js';
+
+/** The most items one message names. */
+export const MAX_MESSAGE_ITEMS = 50;
+/** The longest message, in bytes, under the inbox's own limit. The frame around it is counted in. */
+export const MAX_MESSAGE_BYTES = 40 * 1024;
+/** The longest line of an item, in bytes; its code and its workspace are never cut. */
+export const MAX_LINE_BYTES = 600;
+/** How many of an item's changes its line tells: the latest ones. */
+export const MAX_LINE_CHANGES = 5;
+
+/** Room for the inbox's frame around the message. */
+const FRAME_BYTES = 256;
+/** The longest item id a line shows, in characters. Nothing limits what an id in a Decisions file holds. */
+const MAX_SHOWN_ID = 60;
+/** How many workspaces whose file cannot be read are named beside the count. */
+const MAX_UNREADABLE_NAMED = 3;
+
+/** An untold change, and whether its item waits on the person now. */
+export type UntoldChange = DbAttentionChange & { waits: boolean };
+
+/** How many items and requests wait on the person now, over the running workspaces. */
+export interface WaitingNow {
+  count: number;
+  /** The workspaces whose Decisions file could not be read, so their items are not in the count. */
+  unreadable: string[];
+}
+
+export interface AttentionMessageInput {
+  /** Every untold change, in the order Tower found them. At least one. */
+  changes: readonly UntoldChange[];
+  waiting: WaitingNow;
+  rules: NotificationRules;
+  /** A workspace's name, for reading; its path when it has none. */
+  nameOf(workspacePath: string): string;
+}
+
+export interface AttentionMessage {
+  body: string;
+  /** The changes it tells: those of the items it names. */
+  changeIds: number[];
+  /** How many items it names, and how many are left for the next message. */
+  items: number;
+  left: number;
+}
+
+/** One item, request, Stuck item or workspace, with its untold changes in order. */
+interface ChangedItem {
+  latest: UntoldChange;
+  changes: UntoldChange[];
+}
+
+const bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
+const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** `text` in at most `max` bytes, ending in `…` when it was cut. The cut never splits a character. */
+function cutToBytes(text: string, max: number): string {
+  if (bytes(text) <= max) return text;
+  const ellipsis = '…';
+  let kept = '';
+  let size = bytes(ellipsis);
+  if (size > max) return '';
+  for (const character of text) {
+    size += bytes(character);
+    if (size > max) break;
+    kept += character;
+  }
+  return `${kept.trimEnd()}${ellipsis}`;
+}
+
+function firstCounts(change: DbAttentionChange): FirstCounts {
+  return JSON.parse(change.detail ?? '') as FirstCounts;
+}
+
+/** What one change was, in a few words. */
+function happened(change: UntoldChange): string {
+  const { what, detail } = change;
+  switch (what) {
+    case 'asked':
+      return 'the person asked a question';
+    case 'answered':
+      return detail === null ? 'answered' : `answered by ${detail}`;
+    case 'ruled':
+      return detail === null ? 'ruled' : `ruled \`${detail.replace(/`/g, "'")}\``;
+    case 'replied':
+      return 'the person replied';
+    case 'unreadable':
+      return `its Decisions file cannot be read: ${detail ?? 'no reason given'}`;
+    case 'readable':
+      return 'its Decisions file can be read again';
+    case 'first': {
+      const { open, waiting } = firstCounts(change);
+      return `looked at for the first time: ${open} open, ${waiting} ${waiting === 1 ? 'waits' : 'wait'} on the person`;
+    }
+    case 'filed':
+    case 'edited':
+    case 'closed':
+    case 'sent':
+    case 'ended':
+      return what;
+  }
+}
+
+/** The items changed, in the order the message names them. */
+function inOrder(changes: readonly UntoldChange[]): ChangedItem[] {
+  const items = new Map<string, ChangedItem>();
+  for (const change of changes) {
+    const key = JSON.stringify([change.workspace_path, change.kind, change.item_id]);
+    const item = items.get(key);
+    if (item === undefined) items.set(key, { latest: change, changes: [change] });
+    else {
+      item.changes.push(change);
+      item.latest = change;
+    }
+  }
+  // Stuck items, then what waits on the person, then the rest; in a group, the longest unchanged first.
+  const group = ({ latest, changes: own }: ChangedItem): number => {
+    if (latest.kind === 'stuck') return 0;
+    return latest.waits || own.some((change) => change.what === 'first' && firstCounts(change).waiting > 0) ? 1 : 2;
+  };
+  return [...items.values()].sort((a, b) => group(a) - group(b) || a.latest.id - b.latest.id);
+}
+
+/** What kind of thing it is, and the id its workspace knows it by. */
+function described(change: UntoldChange): string {
+  if (change.kind !== 'item') return change.kind;
+  const id = oneLine(change.item_id, MAX_SHOWN_ID);
+  // An unknown kind is a fault in the file, which the page shows; here the item is simply an item.
+  return `${change.item_kind === null || change.item_kind === 'unknown' ? 'item' : change.item_kind} ${id}`;
+}
+
+function itemLine(n: number, { latest, changes }: ChangedItem, workspace: string): string {
+  const told = changes.slice(-MAX_LINE_CHANGES).map(happened);
+  const before = changes.length - told.length;
+  const history = [...(before === 0 ? [] : [plural(before, 'earlier change')]), ...told].join(', then ');
+  // The workspace's own line is about its whole list, so there is no item to name by a code.
+  if (latest.kind === 'workspace') {
+    const head = `${n}. ${workspace}`;
+    return head + cutToBytes(` · ${history}`, MAX_LINE_BYTES - bytes(head));
+  }
+  const head = `${n}. [${attentionItemCode(latest.workspace_path, latest.item_id)}] ${workspace}`;
+  const rest = ` · ${described(latest)} · ${history}${latest.waits ? ', waits on the person' : ''}: "${latest.title}"`;
+  return head + cutToBytes(rest, MAX_LINE_BYTES - bytes(head));
+}
+
+function waitingLine({ count, unreadable }: WaitingNow, nameOf: (workspacePath: string) => string): string {
+  if (unreadable.length === 0) return `Waiting on the person now: ${count}.`;
+  const named = unreadable.slice(0, MAX_UNREADABLE_NAMED).map(nameOf);
+  const more = unreadable.length - named.length;
+  const names = [...named, ...(more === 0 ? [] : [`${more} more`])].join(', ');
+  return `Waiting on the person now: ${count}, without ${names}: ${unreadable.length === 1 ? 'its Decisions file' : 'their Decisions files'} cannot be read.`;
+}
+
+/** The person's rules, and what to do with the changes above. */
+function rulesPart(rules: NotificationRules, withoutCode: boolean): string {
+  if (rules.state === 'none') return 'The person has given no notification rule, so none of this calls for a notification.';
+  if (rules.state === 'unreadable') {
+    return `The person's rules could not be read: ${rules.reason}. Tell the person; do not assume there are none.`;
+  }
+  const source = rules.cut ? `the first 4 KB of ${NOTIFICATION_RULES_FILE}; read the rest there` : NOTIFICATION_RULES_FILE;
+  return [
+    `The person's notification rules (${source}):`,
+    ...rules.text.split('\n').map((line) => `> ${line}`.trimEnd()),
+    '',
+    'If a change above matches a rule, run: afx notify --item <its code in brackets> "<one line for the person>"',
+    ...(withoutCode ? ['A line with no code is about a whole workspace: leave out --item, and name the workspace.'] : []),
+    'Otherwise send none.',
+  ].join('\n');
+}
+
+/**
+ * The message for `changes`: as many items as fit, at least one, and what is left over said. The items it
+ * does not name are told in the next message.
+ */
+export function attentionMessage({ changes, waiting, rules, nameOf }: AttentionMessageInput): AttentionMessage {
+  const name = (workspacePath: string): string => oneLine(nameOf(workspacePath), Infinity);
+  const items = inOrder(changes);
+  const heading = (n: number): string => `ATTENTION: ${plural(n, 'change')} on the Attention page`;
+  const leftLine = (n: number): string =>
+    `And ${n} more ${n === 1 ? 'item' : 'items'} changed, named in the next message.`;
+  const ending = [waitingLine(waiting, name), rulesPart(rules, items.some((item) => item.latest.kind === 'workspace'))].join('\n\n');
+
+  // Everything but the items' lines, at its longest, so adding a line never pushes it past the limit.
+  const around = bytes([heading(MAX_MESSAGE_ITEMS), '', '', leftLine(items.length), '', ending].join('\n'));
+  let room = MAX_MESSAGE_BYTES - FRAME_BYTES - around;
+  const lines: string[] = [];
+  for (const item of items.slice(0, MAX_MESSAGE_ITEMS)) {
+    const line = itemLine(lines.length + 1, item, name(item.latest.workspace_path));
+    room -= bytes(line) + 1;
+    if (room < 0 && lines.length > 0) break;
+    lines.push(line);
+  }
+  const left = items.length - lines.length;
+  return {
+    body: [heading(lines.length), '', ...lines, ...(left === 0 ? [] : [leftLine(left)]), '', ending].join('\n'),
+    changeIds: items.slice(0, lines.length).flatMap((item) => item.changes.map((change) => change.id)),
+    items: lines.length,
+    left,
+  };
+}

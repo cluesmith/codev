@@ -10,6 +10,7 @@
 
 import type Database from 'better-sqlite3';
 import type { Comparison, SeenEntry } from '../servers/attention/compare.js';
+import type { DbAttentionChange } from './types.js';
 
 /** How long a change is kept once told. An untold one goes only with its workspace. */
 export const TOLD_CHANGE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -38,6 +39,50 @@ export function recordComparison(db: Database.Database, workspacePath: string, c
     for (const row of remove) removeSeen.run(workspacePath, row.kind, row.item_id);
     for (const row of put) putSeen.run(workspacePath, row.kind, row.item_id, row.title, row.state);
   }).immediate();
+}
+
+/** Every change not yet told, as Tower found them, with the `state` last compared of its item; null once it is gone. */
+export function readUntold(db: Database.Database): Array<DbAttentionChange & { state: string | null }> {
+  return db
+    .prepare(
+      `SELECT c.*, s.state FROM attention_changes c
+         LEFT JOIN attention_seen s ON s.workspace_path = c.workspace_path AND s.kind = c.kind AND s.item_id = c.item_id
+        WHERE c.told_at IS NULL ORDER BY c.id`,
+    )
+    .all() as Array<DbAttentionChange & { state: string | null }>;
+}
+
+/** When the first change not yet told was found, of those recorded after the change `afterId`; null with none. */
+export function firstUntoldAt(db: Database.Database, afterId: number): number | null {
+  const { at } = db
+    .prepare('SELECT MIN(at) AS at FROM attention_changes WHERE told_at IS NULL AND id > ?')
+    .get(afterId) as { at: number | null };
+  return at;
+}
+
+/** The inbox messages that name changes not yet told. */
+export function untoldMessageIds(db: Database.Database): string[] {
+  const rows = db
+    .prepare('SELECT DISTINCT message_id FROM attention_changes WHERE told_at IS NULL AND message_id IS NOT NULL')
+    .all() as Array<{ message_id: string }>;
+  return rows.map((row) => row.message_id);
+}
+
+/** The changes `messageId` names are told. One already told keeps its time. */
+export function markTold(db: Database.Database, messageId: string, now: number): void {
+  db.prepare('UPDATE attention_changes SET told_at = ? WHERE told_at IS NULL AND message_id = ?').run(now, messageId);
+}
+
+/** No message names the changes not yet told: the one that did was withdrawn. */
+export function forgetMessages(db: Database.Database): void {
+  db.prepare('UPDATE attention_changes SET message_id = NULL WHERE told_at IS NULL AND message_id IS NOT NULL').run();
+}
+
+/** Of the changes not yet told, `messageId` now names `changeIds` and no other: it replaced the message before it. */
+export function nameInMessage(db: Database.Database, changeIds: readonly number[], messageId: string): void {
+  forgetMessages(db);
+  const name = db.prepare('UPDATE attention_changes SET message_id = ? WHERE id = ? AND told_at IS NULL');
+  for (const id of changeIds) name.run(messageId, id);
 }
 
 /** Delete the changes told {@link TOLD_CHANGE_RETENTION_MS} ago or earlier. Returns how many. */

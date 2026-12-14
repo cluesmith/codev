@@ -21,6 +21,7 @@ import { TOLD_CHANGE_RETENTION_MS } from '../db/attention-changes.js';
 import { GLOBAL_SCHEMA } from '../db/schema.js';
 import type { DbAttentionChange } from '../db/types.js';
 import { ATTENTION_PRUNE_MS, ATTENTION_TICK_MS, AttentionComparer, type AttentionComparerDeps } from '../servers/attention/comparer.js';
+import type { WaitingNow } from '../servers/attention/message.js';
 import { AttentionChangesSettingReader, type AttentionChangesSetting } from '../servers/attention/settings.js';
 import { CONFIGURED_PATH_MEMO_MS, DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 import { DecisionsParseCache, type DecisionsParseCacheDeps } from '../servers/decisions/parse-cache.js';
@@ -78,6 +79,7 @@ function tower(...running: string[]) {
     setting: { on: true } as AttentionChangesSetting,
     logs: [] as string[],
   };
+  const teller = { tell: vi.fn(async (_waitingNow: () => WaitingNow) => {}), withdraw: vi.fn(), stop: vi.fn() };
   const deps: AttentionComparerDeps = {
     db: () => db,
     now: () => Date.now(),
@@ -86,6 +88,7 @@ function tower(...running: string[]) {
     threads: (workspacePath) => ({ db, workspacePath, architects: () => ['main'], workspaceName: () => path.basename(workspacePath) }),
     managerState: () => state.manager,
     setting: () => state.setting,
+    teller,
     log: (level, message) => void state.logs.push(`${level} ${message}`),
   };
   const comparer = new AttentionComparer(deps);
@@ -95,7 +98,7 @@ function tower(...running: string[]) {
       await comparer.tick();
     }
   };
-  return { state, deps, disk, cache, comparer, tick };
+  return { state, deps, disk, cache, comparer, teller, tick };
 }
 
 const changes = (): DbAttentionChange[] => db.prepare('SELECT * FROM attention_changes ORDER BY id').all() as DbAttentionChange[];
@@ -326,7 +329,7 @@ describe('Spec 2296 — when it compares', () => {
     const running = t.deps.running;
     t.deps.running = () => { throw new Error('no terminals'); };
     await t.tick(2);
-    expect(t.state.logs).toEqual(['ERROR [attention] the Attention lists could not be compared: no terminals']);
+    expect(t.state.logs).toEqual(['ERROR [attention] the Attention lists could not be compared, or their changes told: no terminals']);
     t.deps.running = running;
     await t.tick(2);
     expect(changes()).toHaveLength(1);
@@ -497,5 +500,65 @@ describe('Spec 2296 — how long a change is kept', () => {
     vi.setSystemTime(now + 2 * ATTENTION_PRUNE_MS);
     await t.comparer.tick();
     expect(left()).toEqual(['untold']);
+  });
+});
+
+describe('Spec 2296 — when the Machine Manager is told', () => {
+  it('after each comparison, with what waits on the person: items with no word, answered requests, and files left out', async () => {
+    const shop = workspace('shop', block('main-1'), block('main-2', { word: '`yes`' }));
+    const books = workspace('books', block('main-7'));
+    const maps = workspace('maps');
+    fs.rmSync(decisionsFile(maps));
+    const sent = recordRequest(db, { workspacePath: books, to: 'main', text: 'Look into it', requestId: 'p1' }, () => {});
+    if (!sent.recorded) throw new Error('unreachable');
+    const t = tower(shop, books, maps);
+    await t.tick();
+    expect(t.teller.tell).toHaveBeenCalledTimes(1);
+    expect(t.teller.tell.mock.calls[0][0]()).toEqual({ count: 2, unreadable: [] }); // main-1 and main-7
+    recordAnswer(db, { workspacePath: books, itemId: sent.id, number: 1, from: 'main', text: 'Done so.' });
+    expect(t.teller.tell.mock.calls[0][0]()).toEqual({ count: 3, unreadable: [] });
+
+    t.disk.readFile.mockRejectedValue(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }));
+    write(shop, block('main-1'), block('main-2'), block('main-3'));
+    await t.tick();
+    expect(t.teller.tell.mock.calls[1][0]()).toEqual({ count: 2, unreadable: [shop] });
+    expect(t.teller.withdraw).not.toHaveBeenCalled();
+  });
+
+  it('off in the config, the Machine Manager off, or none: what is held is withdrawn, and nothing told', async () => {
+    const t = tower(workspace('shop'));
+    t.state.setting = { on: false };
+    await t.tick();
+    t.state.setting = { on: true };
+    t.state.manager = 'off';
+    await t.tick();
+    t.state.manager = null;
+    await t.tick();
+    expect(t.teller.withdraw).toHaveBeenCalledTimes(3);
+    expect(t.teller.tell).not.toHaveBeenCalled();
+    t.state.manager = 'stopped'; // not off: it is told once it starts
+    await t.tick();
+    expect(t.teller.tell).toHaveBeenCalledTimes(1);
+  });
+
+  it('a config that cannot be read is neither on nor off: a held message stays', async () => {
+    const t = tower(workspace('shop'));
+    t.state.setting = { error: 'not JSON' };
+    await t.tick(2);
+    expect(t.teller.withdraw).not.toHaveBeenCalled();
+    expect(t.teller.tell).not.toHaveBeenCalled();
+  });
+
+  it('stopping stops the teller, also while the files are read; a failure to tell is logged once and ends nothing', async () => {
+    const t = tower(workspace('shop'));
+    t.teller.tell.mockRejectedValue(new Error('database is locked'));
+    await t.tick(2);
+    expect(t.state.logs).toEqual([expect.stringContaining('database is locked')]);
+    t.teller.tell.mockClear();
+    const under = t.tick();
+    t.comparer.stop();
+    await under;
+    expect(t.teller.stop).toHaveBeenCalledTimes(1);
+    expect(t.teller.tell).not.toHaveBeenCalled();
   });
 });

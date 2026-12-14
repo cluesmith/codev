@@ -22,6 +22,13 @@ export const VSCODE_USER_SENDER = 'vscode-user';
 export const DECISIONS_TAB_SENDER = 'decisions-tab';
 
 /**
+ * Reserved `from` sender identity for Tower's message to the Machine Manager about what changed on the
+ * Attention page (Spec 2296). It is Tower's own, so it has no reply address, its frame says so, and no
+ * notice about held mail goes to it.
+ */
+export const ATTENTION_CHANGES_SENDER = 'af-attention';
+
+/**
  * A message address in structured form (Spec 1940). This is the wire contract: an address
  * crosses a process boundary as this object, never as text. The text forms
  * (`codev-cloud:architect:tunnel`, `afx://sam@studio/codev:architect:data`) are for people

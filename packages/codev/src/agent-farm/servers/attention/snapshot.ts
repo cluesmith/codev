@@ -150,17 +150,20 @@ export function itemEntries(items: readonly DecisionItem[]): AttentionEntry[] {
   return [...byId].map(([id, same]) => itemEntry(id, same));
 }
 
-/** The workspace's open requests. A request's title is the first line of its first words. */
+/** A request's title: the first line of its first words. */
+export function requestTitle(request: Pick<DecisionRequest, 'id' | 'qa'>): string {
+  const words = request.qa.find((entry) => entry.kind === 'asked')?.markdown ?? '';
+  const firstLine = words.split(/\r\n|\r|\n/).find((line) => oneLine(line, MAX_ATTENTION_TITLE) !== '') ?? '';
+  return oneLine(firstLine, MAX_ATTENTION_TITLE) || request.id;
+}
+
+/** The workspace's open requests. */
 export function requestEntries(requests: readonly DecisionRequest[]): AttentionEntry[] {
-  return requests.map((request) => {
-    const words = request.qa.find((entry) => entry.kind === 'asked')?.markdown ?? '';
-    const firstLine = words.split(/\r\n|\r|\n/).find((line) => oneLine(line, MAX_ATTENTION_TITLE) !== '') ?? '';
-    return {
-      kind: 'request',
-      id: request.id,
-      title: oneLine(firstLine, MAX_ATTENTION_TITLE) || request.id,
-      state: { ...threadState(request.qa), waits: request.waitingOn === 'owner' },
-      now: { word: null, ...threadNow(request.qa) },
-    };
-  });
+  return requests.map((request) => ({
+    kind: 'request',
+    id: request.id,
+    title: requestTitle(request),
+    state: { ...threadState(request.qa), waits: request.waitingOn === 'owner' },
+    now: { word: null, ...threadNow(request.qa) },
+  }));
 }

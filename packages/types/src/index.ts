@@ -156,6 +156,7 @@ export {
 export {
   VSCODE_USER_SENDER,
   DECISIONS_TAB_SENDER,
+  ATTENTION_CHANGES_SENDER,
   type AgentAddress,
   type WorkspaceAgentAddress,
   type AddressLocation,

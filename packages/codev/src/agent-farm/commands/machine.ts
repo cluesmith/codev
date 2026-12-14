@@ -13,7 +13,9 @@
  *   `--tower`, `--workspace` prints this Tower's `machine` read narrowed to that workspace.
  * - `afx machine agents [--tower <tower>] [--workspace <name>]`: each workspace's agents, and the
  *   builders waiting at a human gate first.
- * - `afx machine decisions [--tower <tower>] [--workspace <name>]`: what waits on the owner.
+ * - `afx machine attention [--tower <tower>] [--workspace <name>]`: what waits on the owner. On this Tower
+ *   it adds the owner's requests, and the code that names each item in a message to the Machine Manager
+ *   (Spec 2296), from `GET /api/machine/decisions`.
  *
  * Another Tower answers a read in pages, which its Tower follows and joins: printed, it is one read.
  * `--json` prints the read's object; a read of another Tower adds `remote` (`tower`, `readAt`,
@@ -22,10 +24,11 @@
  * after printing what it has.
  */
 
-import type { PeerAgentState, PeerReadName, PeerReadResponse } from '@cluesmith/codev-types';
+import type { PeerAgentState, PeerDecisionsRead, PeerReadName, PeerReadResponse } from '@cluesmith/codev-types';
 import { describePeerNeedsInput } from '@cluesmith/codev-sdk/builder-helpers';
 import { getTowerClient } from '../lib/tower-client.js';
-import { remoteLine, renderMachineAgents, renderMachineDecisions, renderMachineStatus, unlistedLine } from './machine-render.js';
+import { attentionItemCode } from '../utils/attention-item-code.js';
+import { remoteLine, renderMachineAgents, renderMachineDecisions, renderMachineStatus, unlistedLine, type AttentionRead } from './machine-render.js';
 
 export { renderMachineStatus } from './machine-render.js';
 
@@ -47,19 +50,42 @@ export interface MachineReadOptions extends MachineOptions {
 export async function machineStatus(options: MachineReadOptions = {}): Promise<number> {
   if (options.tower !== undefined || options.workspace !== undefined) return machineRead('machine', options);
   const result = await getTowerClient(options.port).getMachineStatus();
-  if (!result.ok) {
-    if (result.unknownRoute) {
-      throw new Error('this Tower is older: its Codev has no /api/machine (4.0.0 named it /api/site). Update it, then restart Tower');
-    }
-    if (result.unanswered) throw new Error(`Tower did not answer (${result.error}); is it running? Start it with \`afx tower start\``);
-    throw new Error(`Tower refused: ${result.error}`);
-  }
+  if (!result.ok) throw notAnswered(result, 'has no /api/machine (4.0.0 named it /api/site)');
   if (options.json) {
     console.log(JSON.stringify(result.machine, null, 2));
     return 0;
   }
   for (const line of renderMachineStatus(result.machine)) console.log(line);
   return 0;
+}
+
+/** Why one of Tower's machine routes gave no answer; `older` is what a Tower that has no such route lacks. */
+function notAnswered(failure: { error: string; unknownRoute?: boolean; unanswered?: boolean }, older: string): Error {
+  if (failure.unknownRoute) return new Error(`this Tower is older: its Codev ${older}. Update it, then restart Tower`);
+  if (failure.unanswered) return new Error(`Tower did not answer (${failure.error}); is it running? Start it with \`afx tower start\``);
+  return new Error(`Tower refused: ${failure.error}`);
+}
+
+/**
+ * This Tower's `decisions` read with the owner's requests and each item's code (Spec 2296). The requests are
+ * read after it, so a workspace that stopped between the two has none to show, and says so.
+ */
+async function withRequestsAndCodes(read: PeerDecisionsRead, port: number | undefined): Promise<AttentionRead> {
+  const result = await getTowerClient(port).getMachineDecisions();
+  if (!result.ok) throw notAnswered(result, 'has no /api/machine/decisions');
+  const own = new Map(result.report.workspaces.map((w) => [w.path, w]));
+  return {
+    ...read,
+    workspaces: read.workspaces.map((w) => {
+      const running = own.get(w.path);
+      if (running !== undefined && running.requests === undefined) throw notAnswered({ error: '', unknownRoute: true }, 'does not read the requests');
+      return {
+        ...w,
+        items: w.items?.map((item) => ({ code: attentionItemCode(w.path, item.id), ...item })) ?? null,
+        requests: running?.requests?.open.map((request) => ({ code: attentionItemCode(w.path, request.id), ...request })) ?? null,
+      };
+    }),
+  };
 }
 
 /** `afx machine agents [--tower <tower>] [--workspace <name>] [--json]`. Resolves to the exit code. */
@@ -137,6 +163,9 @@ async function machineRead(read: PeerReadName, options: MachineReadOptions): Pro
     throw new Error(`${result.error}${said}`);
   }
   const response = result.result;
+  if (response.read === 'decisions' && options.tower === undefined) {
+    response.decisions = await withRequestsAndCodes(response.decisions, options.port);
+  }
   if (options.json) console.log(JSON.stringify(readJson(response), null, 2));
   else for (const line of readLines(response)) console.log(line);
   if (response.remote !== undefined && !response.remote.complete) {

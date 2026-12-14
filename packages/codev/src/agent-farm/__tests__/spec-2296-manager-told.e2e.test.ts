@@ -1,0 +1,163 @@
+/**
+ * Spec 2296: the Machine Manager is told what changed on the Attention page, on a trial Tower with the stand-in
+ * Machine Manager, a real workspace and its Decisions file edited by hand, with no page open.
+ *
+ * - Stopped, changed several times: one held message, which names everything and quotes the person's rule.
+ * - Turned off in the machine config with one held, changed, turned on: the old one is withdrawn, and the
+ *   next names everything.
+ * - Started: that one message is delivered onto its prompt, through the render gate. Then an edit by hand,
+ *   and a request that was sent and answered, come in the next.
+ *
+ * The last two need a stand-in named `claude`, whose screen the gate can read: a shell script, so POSIX only.
+ * On Windows the held message is checked.
+ *
+ * On demand, after `pnpm build`, never in porch's tests check:
+ *
+ *   pnpm exec vitest run --config vitest.e2e.config.ts \
+ *     src/agent-farm/__tests__/spec-2296-manager-told.e2e.test.ts
+ */
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { DecisionRequests, MachineManagerState } from '@cluesmith/codev-types';
+import { NOTIFICATION_RULES_FILE } from '../servers/attention/rules.js';
+import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
+import { attentionItemCode } from '../utils/attention-item-code.js';
+import { writeAttentionChangesConfig } from './helpers/attention-changes-config.js';
+import { claudeNamedStub, TestTower } from './helpers/machine-manager-test-tower.js';
+import { encodeWorkspacePath } from './helpers/tower-test-utils.js';
+import { makeWorkspace } from './helpers/two-towers.js';
+
+const WINDOWS = process.platform === 'win32';
+/** The spec's bound on a change reaching the inbox when no message was sent in the last minute. */
+const TOLD_MS = 30_000;
+/** The same when one was. */
+const TOLD_NEXT_MS = 90_000;
+const RULE = 'Notify me whenever any attention request comes in.';
+
+interface Mail {
+  id: string;
+  workspace_path: string | null;
+  to_agent: string;
+  status: string;
+  formatted_message: string;
+}
+
+const block = (id: string, title: string, word = ''): string =>
+  `### ${id} · 2026-12-14 9:45 am PT · ${title}\n\n- **Context:** it is ready.\n\n**Your word:** \`yes\` / \`no\`\n${word === '' ? '' : `\n${word}\n`}`;
+
+describe('Spec 2296 — the Machine Manager is told of Attention changes, end to end', () => {
+  let root = '';
+  let tower: TestTower;
+  let shop = '';
+
+  const write = (...blocks: string[]): void =>
+    fs.writeFileSync(path.join(shop, DEFAULT_DECISIONS_FILE), `# Decisions\n\n_Zone: PT_\n\n## Open\n\n${blocks.join('\n')}\n\n## Ruled\n`);
+  const mail = (): Mail[] => tower.query<Mail>("SELECT * FROM mailbox WHERE from_agent = 'af-attention' ORDER BY rowid");
+  const held = (): Mail[] => mail().filter((row) => row.status === 'held');
+  const delivered = (): Mail[] => mail().filter((row) => row.status === 'delivered');
+  const stateIs = (name: MachineManagerState['state']): Promise<void> =>
+    tower.waitUntil(async () => (await tower.json<MachineManagerState>('/api/machine-manager')).state === name, 30_000, `the Machine Manager to be ${name}`);
+  const heldNames = (...words: string[]): Promise<void> =>
+    tower.waitUntil(() => held().some((row) => words.every((word) => row.formatted_message.includes(word))), TOLD_MS, `a held message with ${words.join(', ')}`);
+
+  async function post(route: string, body: unknown): Promise<void> {
+    const res = await fetch(`${tower.base}/workspace/${encodeWorkspacePath(shop)}/api/decisions/${route}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    expect(res.ok, `${route}: ${await res.clone().text()}`).toBe(true);
+  }
+
+  beforeAll(async () => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codev-2296-')));
+    const bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    tower = await TestTower.create(WINDOWS ? {} : { CODEV_TOWER_MACHINE_MANAGER_COMMAND: claudeNamedStub(bin) });
+    writeAttentionChangesConfig(tower.home, true);
+    tower.bootScreen('ready');
+    fs.writeFileSync(path.join(tower.machineManagerHome, NOTIFICATION_RULES_FILE), `${RULE}\n`);
+    await tower.start();
+
+    const inert = path.join(root, 'inert-agent.mjs');
+    fs.writeFileSync(inert, 'setInterval(() => {}, 1000);\n');
+    shop = makeWorkspace(path.join(root, 'shop'), `${process.execPath} ${inert}`);
+    fs.mkdirSync(path.dirname(path.join(shop, DEFAULT_DECISIONS_FILE)), { recursive: true });
+    write(block('main-1', 'Ship it?'), block('main-2', 'Which cover to print'));
+    await tower.waitUntil(() => tower.runs().length > 0, 30_000, 'the stand-in Machine Manager to run');
+    await tower.post('/api/machine-manager/stop');
+    await stateIs('stopped');
+    await tower.post(`/api/workspaces/${encodeWorkspacePath(shop)}/activate`);
+  }, 120_000);
+
+  afterAll(async () => {
+    if (tower?.handle && shop) {
+      // Its architect's shellper outlives Tower: stop the workspace first.
+      await fetch(`${tower.base}/api/workspaces/${encodeWorkspacePath(shop)}/deactivate`, { method: 'POST' }).catch(() => undefined);
+    }
+    await tower?.destroy();
+    if (root) fs.rmSync(root, { recursive: true, force: true });
+  }, 120_000);
+
+  it('stopped: what changes over time waits in one message, with the rule quoted', async () => {
+    await heldNames('shop · looked at for the first time: 2 open, 2 wait on the person');
+    write(block('main-1', 'Ship it?', '`yes`'), block('main-2', 'Which cover to print'));
+    await heldNames('looked at for the first time', 'decision main-1 · ruled `yes`: "Ship it?"');
+    write(block('main-2', 'Which cover to print'), block('main-3', 'Rename the shop?'));
+    await heldNames('looked at for the first time', 'ruled `yes`, then closed', 'decision main-3 · filed, waits on the person: "Rename the shop?"');
+
+    const rows = held();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ workspace_path: null, to_agent: 'manager' });
+    expect(rows[0].formatted_message).toContain(`> ${RULE}`);
+    expect(rows[0].formatted_message).toContain('Waiting on the person now: 2.');
+    expect(rows[0].formatted_message).toContain(`[${attentionItemCode(shop, 'main-3')}]`);
+    expect(delivered()).toEqual([]);
+  }, 120_000);
+
+  it('turned off with one held: it is withdrawn; turned on, the next names everything', async () => {
+    const [old] = held();
+    writeAttentionChangesConfig(tower.home, false);
+    await tower.waitUntil(() => held().length === 0, TOLD_MS, 'the held message to be withdrawn');
+    write(block('main-2', 'Which cover to print'), block('main-3', 'Rename the shop?'), block('main-4', 'Paint the door?'));
+    await new Promise((resolve) => setTimeout(resolve, 12_000)); // two comparisons, had it been on
+    expect(held()).toEqual([]);
+    writeAttentionChangesConfig(tower.home, true);
+    await heldNames('looked at for the first time', 'main-1', 'main-3', 'decision main-4 · filed');
+    expect(held()).toHaveLength(1);
+    expect(mail().find((row) => row.id === old.id)?.status).toBe('dismissed');
+  }, 120_000);
+
+  it.skipIf(WINDOWS)('started: one message is delivered onto its prompt, and the withdrawn one never', async () => {
+    const [waiting] = held();
+    await tower.post('/api/machine-manager/start');
+    await tower.waitUntil(() => delivered().length > 0, 60_000, 'the held message to be delivered');
+    expect(delivered().map((row) => row.id)).toEqual([waiting.id]);
+    await tower.waitUntil(
+      () => tower.query<{ n: number }>('SELECT COUNT(*) AS n FROM attention_changes WHERE told_at IS NULL')[0].n === 0,
+      TOLD_MS,
+      'the changes to be told',
+    );
+  }, 120_000);
+
+  it.skipIf(WINDOWS)('then a file edited by hand, and a request answered, in the next', async () => {
+    tower.command('screen:ready');
+    write(block('main-2', 'Which cover to print?'), block('main-3', 'Rename the shop?'), block('main-4', 'Paint the door?'));
+    await post('requests', { text: 'Look into the nightly failure', requestId: 'press-1' });
+    const res = await fetch(`${tower.base}/workspace/${encodeWorkspacePath(shop)}/api/decisions/requests`);
+    const { requests } = (await res.json()) as { requests: DecisionRequests };
+    const [request] = requests.open;
+    await post('answer', { id: request.id, number: 1, answer: 'A full disk.', from: 'main' });
+
+    await tower.waitUntil(() => delivered().length > 1, TOLD_NEXT_MS + 10_000, 'the next message to be delivered');
+    const { formatted_message: text } = delivered()[1];
+    expect(text).toContain('decision main-2 · edited, waits on the person: "Which cover to print?"');
+    expect(text).toContain(`[${attentionItemCode(shop, request.id)}] shop · request · sent, then answered by main, waits on the person: "Look into the nightly failure"`);
+    expect(text).not.toContain('main-3');
+    expect(text).toContain('Waiting on the person now: 4.');
+    expect(tower.log()).not.toContain('nightly failure'); // what is logged holds no words
+  }, 150_000);
+});

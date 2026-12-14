@@ -52,6 +52,7 @@ import {
   TOWER_KEY_HEADER,
   LEGACY_WEB_KEY_HEADER,
   VSCODE_USER_SENDER,
+  ATTENTION_CHANGES_SENDER,
   DECISIONS_TAB_SENDER,
   DECISIONS_API,
   TOWER_LIVENESS_ROUTE,
@@ -2714,11 +2715,11 @@ function liveTargetIdentity(result: ResolveResult | MachineManagerResolveResult)
 const UNKNOWN_SENDER_WORKSPACE = 'unknown';
 
 /**
- * Senders that are not agents: Tower's own cron and the two UIs that relay the owner's
- * word. None has an address to reply to, so each keeps its own frame whatever workspace the
- * recipient is in.
+ * Senders that are not agents: Tower's own cron and message of Attention changes (Spec 2296), and
+ * the two UIs that relay the owner's word. None has an address to reply to, so each keeps its own
+ * frame whatever workspace the recipient is in.
  */
-const NON_AGENT_SENDERS: ReadonlySet<string> = new Set([CRON_SENDER, VSCODE_USER_SENDER, DECISIONS_TAB_SENDER]);
+const NON_AGENT_SENDERS: ReadonlySet<string> = new Set([CRON_SENDER, ATTENTION_CHANGES_SENDER, VSCODE_USER_SENDER, DECISIONS_TAB_SENDER]);
 
 /**
  * Who a frame is from (Spec 1940). `workspace` is REQUIRED by the type so that no path can

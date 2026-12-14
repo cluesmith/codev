@@ -36,7 +36,7 @@
 
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { PEER_COORDINATOR_ROLE, type PeerHeldReason } from '@cluesmith/codev-types';
+import { ATTENTION_CHANGES_SENDER, PEER_COORDINATOR_ROLE, type PeerHeldReason } from '@cluesmith/codev-types';
 import { isRoleList, readWireSenderAddress, SLUG_PATTERN, STATEMENT_FIELD_RULES } from '../peer/contract.js';
 import {
   getAccepted,
@@ -90,7 +90,10 @@ export interface EnqueueInput {
   noEnter?: boolean;
   /** Initial why-held reason; null if it will be delivered immediately. */
   reason?: MailboxReason | null;
-  /** Cron-only coalescing key; null for direct sends. */
+  /**
+   * The key one held row at a time has in its scope: a cron task's, a held-mail notice's or the Attention
+   * changes' (Spec 2296). Null for direct sends.
+   */
   supersedeKey?: string | null;
   /**
    * Delayed-send due time in epoch-ms (Spec 1313 round 3 — `--delay`). null means
@@ -178,9 +181,10 @@ let localEnqueueObserver: ((event: LocalEnqueueEvent) => void) | null = null;
  * row is written; null to stop. Every accepted local message passes through `enqueue` exactly once
  * and a refused one never does, so this is where the owner's messages through a UI are counted. An
  * observer that throws is logged and never refuses or loses the message. (The callers inside a
- * transaction are {@link supersede}, cron's, and workspace import's first messages (Spec 2104),
- * whose senders are never counted, and an Attention question (Spec 2209), which is the owner's and
- * is counted: it calls this last, so nothing after it can roll back what was counted.)
+ * transaction are {@link supersede}, cron's and the Attention changes' (Spec 2296), and workspace
+ * import's first messages (Spec 2104), whose senders are never counted, and an Attention question
+ * (Spec 2209), which is the owner's and is counted: it calls this last, so nothing after it can roll
+ * back what was counted.)
  */
 export function setLocalEnqueueObserver(observer: ((event: LocalEnqueueEvent) => void) | null): void {
   localEnqueueObserver = observer;
@@ -841,6 +845,14 @@ export function markEscalatedDelivered(db: Database.Database, id: string, now: n
  */
 export const NOTICE_SUPERSEDE_PREFIX = 'mailbox-notice:';
 
+/**
+ * Leaves Tower's message of Attention changes to the Machine Manager (Spec 2296) out of every query a
+ * held-mail notice is judged by. The Machine Manager's senders are the ones told, and Tower is no agent: the
+ * notice would have no one to go to, and one that has waited long would have an agent told at once that its
+ * own new message is stuck.
+ */
+const NOT_ATTENTION_CHANGES_SQL = `NOT (workspace_path IS NULL AND from_agent IS '${ATTENTION_CHANGES_SENDER}')`;
+
 /** Per-agent aggregate over an agent's ELIGIBLE, non-notice held rows (Spec 1313 round 3). */
 export interface StarvingAgent {
   /** NULL is machine scope: the Machine Manager (Spec 2041). */
@@ -873,7 +885,8 @@ export interface StarvingAgent {
  * membership of the returned set to decide when a prior notice can be cleared (agent no longer
  * has any eligible non-notice held row → drained). PRE-DUE delayed rows are excluded (not
  * stuck), so a scheduled send never trips the alarm nor keeps one alive. So are rows held for
- * release (Spec 1967): an agent is not starving for mail a human has chosen to hold.
+ * release (Spec 1967): an agent is not starving for mail a human has chosen to hold; and the message of
+ * Attention changes ({@link NOT_ATTENTION_CHANGES_SQL}).
  */
 export function findStarvingAgents(db: Database.Database, now: number = Date.now()): StarvingAgent[] {
   return db
@@ -888,6 +901,7 @@ export function findStarvingAgents(db: Database.Database, now: number = Date.now
           AND release_hold = 0
           AND (not_before IS NULL OR not_before <= ?)
           AND (supersede_key IS NULL OR supersede_key NOT LIKE ?)
+          AND ${NOT_ATTENTION_CHANGES_SQL}
         GROUP BY workspace_path, to_agent`
     )
     .all(now, `${NOTICE_SUPERSEDE_PREFIX}%`) as StarvingAgent[];
@@ -947,7 +961,7 @@ export interface HeldSender {
  * Who sent the ELIGIBLE held mail waiting for one agent, grouped by sender, oldest first
  * (Spec 2041). The Machine Manager has no owner to tell that its mail is stuck, so its senders
  * are told instead. The same rows as {@link findStarvingAgents} counts: due, not held for
- * release, and not themselves notices.
+ * release, not themselves notices, and not the message of Attention changes.
  */
 export function findHeldSenders(
   db: Database.Database,
@@ -966,6 +980,7 @@ export function findHeldSenders(
           AND release_hold = 0
           AND (not_before IS NULL OR not_before <= ?)
           AND (supersede_key IS NULL OR supersede_key NOT LIKE ?)
+          AND ${NOT_ATTENTION_CHANGES_SQL}
         GROUP BY from_agent, from_workspace
         ORDER BY stuckSince ASC`
     )
@@ -1073,6 +1088,22 @@ export function countHeldWithKey(
   return row.n;
 }
 
+/** The held row sharing `(scope, supersedeKey)`, or null: {@link supersede} keeps it to one. */
+export function findHeldWithKey(db: Database.Database, scope: MailScope, supersedeKey: string): DbMailbox | null {
+  const row = db
+    .prepare(`SELECT * FROM mailbox WHERE ${SCOPE_MATCH} AND supersede_key = ? AND status = 'held' ORDER BY created_at DESC LIMIT 1`)
+    .get(scope, supersedeKey) as DbMailbox | undefined;
+  return row ?? null;
+}
+
+/** When the last row sharing `(scope, supersedeKey)` was delivered; null when none was, or none is kept. */
+export function lastDeliveredWithKey(db: Database.Database, scope: MailScope, supersedeKey: string): number | null {
+  const { at } = db
+    .prepare(`SELECT MAX(resolved_at) AS at FROM mailbox WHERE ${SCOPE_MATCH} AND supersede_key = ? AND status = 'delivered'`)
+    .get(scope, supersedeKey) as { at: number | null };
+  return at;
+}
+
 /**
  * Whether a notice about `toAgent` was already sent in its CURRENT episode (Issue #2182).
  * Read from the rows, so it holds across a Tower restart, which empties the drainer's in-memory
@@ -1114,6 +1145,7 @@ export function noticedThisEpisode(
          SELECT ${ESCALATION_START_SQL} AS since, resolved_at AS until FROM mailbox
           WHERE ${SCOPE_MATCH} AND to_agent = ?
             AND (supersede_key IS NULL OR supersede_key NOT LIKE ?)
+            AND ${NOT_ATTENTION_CHANGES_SQL}
             AND release_hold = 0
             AND NOT (remote_tower_id IS NOT NULL AND resolved_at IS NOT NULL AND released_at IS NULL)
        ),

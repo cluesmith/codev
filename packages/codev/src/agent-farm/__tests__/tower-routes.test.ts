@@ -4497,6 +4497,7 @@ describe('tower-routes', () => {
         // None of these has an address to reply to, whichever workspace the target is in.
         const notAgents: Array<[string | undefined, string, string]> = [
           ['af-cron', '### [BUILDER af-cron MESSAGE → tunnel | <time>] ###', 'ARCHITECT'],
+          ['af-attention', '### [BUILDER af-attention MESSAGE → tunnel | <time>] ###', 'ARCHITECT'],
           ['vscode-user', '### [USER via VS Code → tunnel | <time>] ###', 'ARCHITECT'],
           [DECISIONS_TAB_SENDER, '### [USER via Attention tab → tunnel | <time>] ###', 'ARCHITECT'],
           [undefined, '### [ARCHITECT INSTRUCTION → tunnel | <time>] ###', 'ARCHITECT'],
