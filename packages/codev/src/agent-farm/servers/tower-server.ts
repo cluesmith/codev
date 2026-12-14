@@ -67,6 +67,7 @@ import {
 } from './tower-websocket.js';
 import { handleRequest, deliverCronMessage, dropSharedBuilds, towerPeerReadSources } from './tower-routes.js';
 import { startAttentionComparer, stopAttentionComparer } from './attention/comparer.js';
+import { startNotifications, stopNotifications, towerNotificationDeps } from './notifications.js';
 import { startMailboxDrainer, stopMailboxDrainer, setMailboxBroadcaster } from './mailbox-wiring.js';
 import { startConversationLive, stopConversationView } from './conversation/tower.js';
 import { shutdownDelayedSends } from './delayed-send.js';
@@ -274,6 +275,8 @@ async function gracefulShutdown(signal: string): Promise<void> {
 
   // 4d. Spec 2296: stop comparing the Attention lists. What was last compared is in global.db.
   stopAttentionComparer();
+  // And answer the notifications still waiting for a browser. What waits is in global.db too.
+  stopNotifications();
 
   // 5. Stop cron scheduler (Spec 399)
   shutdownCron();
@@ -1040,6 +1043,9 @@ async function bootSequence(): Promise<void> {
     isCopy: (workspacePath) => workspaceCopyOf(workspacePath) !== null,
     port,
   });
+
+  // Spec 2296: notifications to the person, before the gate opens, so that their routes always have it.
+  startNotifications(towerNotificationDeps({ announce: broadcastNotification, log }));
 
   // Issue #1261: dependency wiring is complete — open the gate. Everything
   // below is maintenance or background service startup: it must not gate the

@@ -5,10 +5,11 @@
  * - Stopped, changed several times: one held message, which names everything and quotes the person's rule.
  * - Turned off in the machine config with one held, changed, turned on: the old one is withdrawn, and the
  *   next names everything.
+ * - A notification about an item, by the code that message gives it, reaches a page over Tower's event stream.
  * - Started: that one message is delivered onto its prompt, through the render gate. Then an edit by hand,
  *   and a request that was sent and answered, come in the next.
  *
- * The last two need a stand-in named `claude`, whose screen the gate can read: a shell script, so POSIX only.
+ * The last two tests need a stand-in named `claude`, whose screen the gate can read: a shell script, so POSIX only.
  * On Windows the held message is checked.
  *
  * On demand, after `pnpm build`, never in porch's tests check:
@@ -21,7 +22,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { DecisionRequests, MachineManagerState } from '@cluesmith/codev-types';
+import type { DecisionRequests, MachineManagerState, NotificationTakeResponse, NotifyResponse } from '@cluesmith/codev-types';
 import { NOTIFICATION_RULES_FILE } from '../servers/attention/rules.js';
 import { DEFAULT_DECISIONS_FILE } from '../servers/decisions/file.js';
 import { attentionItemCode } from '../utils/attention-item-code.js';
@@ -130,6 +131,36 @@ describe('Spec 2296 — the Machine Manager is told of Attention changes, end to
     expect(held()).toHaveLength(1);
     expect(mail().find((row) => row.id === old.id)?.status).toBe('dismissed');
   }, 120_000);
+
+  it('a notification about an item, by its code in the message: a page hears of it, takes it and reports it', async () => {
+    const code = /\[([0-9a-f]{8})\] shop · decision main-4 /.exec(held()[0].formatted_message)?.[1];
+    const send = async (method: string, route: string, body: unknown): Promise<unknown> => {
+      const res = await fetch(`${tower.base}${route}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      expect(res.ok, `${route}: ${await res.clone().text()}`).toBe(true);
+      return res.json();
+    };
+    await send('PUT', '/api/notifications/targets/a-browser-1', { on: true, name: 'Chrome on Mac' });
+    const page = new AbortController();
+    let heard = '';
+    const events = await fetch(`${tower.base}/api/events`, { signal: page.signal });
+    const listening = (async () => {
+      for await (const chunk of events.body!) heard += Buffer.from(chunk).toString('utf8');
+    })().catch(() => undefined); // ended by the abort
+    try {
+      const sending = send('POST', '/api/notifications', { from: 'manager', item: code, text: 'The door needs a colour' }) as Promise<NotifyResponse>;
+      await tower.waitUntil(() => heard.includes('notification-waiting'), 5_000, 'the page to hear of it');
+      expect(heard).not.toContain('colour');
+      const taken = (await send('POST', '/api/notifications/take', { browser: 'a-browser-1', name: 'Chrome on Mac', as: 'browser-tab' })) as NotificationTakeResponse;
+      expect(taken).toMatchObject({ manager: 'not-listening', notifications: [{ title: 'shop · main-4', text: 'The door needs a colour', item: 'main-4' }] });
+      await send('POST', `/api/notifications/${taken.notifications[0].id}/report`, { browser: 'a-browser-1', state: 'shown' });
+      expect(await sending).toEqual({ ok: true, id: taken.notifications[0].id, state: 'shown', shown: [{ name: 'Chrome on Mac', channel: 'browser-tab' }], targets: 1 });
+    } finally {
+      page.abort();
+      await listening;
+    }
+    expect(tower.log()).toContain(`from manager, item ${code}`);
+    expect(tower.log()).not.toContain('colour');
+  }, 60_000);
 
   it.skipIf(WINDOWS)('started: one message is delivered onto its prompt, and the withdrawn one never', async () => {
     const [waiting] = held();

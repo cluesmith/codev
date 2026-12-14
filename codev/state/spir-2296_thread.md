@@ -89,3 +89,15 @@
 - **A line about a whole workspace has no code**, so the message then says to leave out `--item`.
 - **`afx machine attention` on this Tower makes a second read** for requests and codes. If that fails the command
   fails: a list without its requests would look complete.
+- **Phase 3, notifications are kept (`notifications_kept`).** Tower records a notification, holds it to the limit, and gives
+  it to one tab of each browser. `afx notify` and the page that shows them come in the next phases.
+- **One the browser fails to show** waits after that only for the page's own message, so it is not offered to the same
+  browser again and again. The reason it failed is kept once the page has shown it.
+- **A report never takes back a later one**: a browser sends "closed" after a press, and the press is what counts.
+- **An item judged closed is judged again at the next read**, and nothing is written. A file caught half-written
+  delays its notification, and loses none.
+- **A code that no open item has** is refused, and the refusal names any workspace whose file cannot be read, since
+  the item may be there.
+- **The refusal at the limit says in how long the next may be sent**, not at what time, since the reader may be in
+  another time zone. The answer also carries the time itself, for a program.
+- **The clock set back** does not stop notifications for as long as it was ahead.

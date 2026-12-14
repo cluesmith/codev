@@ -130,6 +130,8 @@ import { addressBook } from './tower-address-book.js';
 import { handleCommandRoute, COMMAND_ROUTE } from './command-relay.js';
 import { handleCanvasRoute, CANVAS_ROUTE_PREFIX } from './canvas-relay.js';
 import { createPeerRouteHandler, PEER_ROUTE_PREFIX, type PeerRouteDeps } from './peer-routes.js';
+import { handleNotificationReport, handleNotificationsStatus, handleNotificationsTake, handleNotificationTarget, handleNotifyPerson } from './notification-routes.js';
+import { notificationService } from './notifications.js';
 import type { PeerReadSources } from '../peer/reads.js';
 import { peerCloudRouteDeps, peerOutbox, peerSender } from '../peer/cloud-wiring.js';
 import { outboxMessageBody, outboxMessageView, peerNamer } from '../peer/surfaces.js';
@@ -451,6 +453,10 @@ const ROUTES: Record<string, RouteEntry> = {
   'POST /api/overview/refresh': (_req, res, _url, ctx) => handleOverviewRefresh(res, ctx),
   'GET /api/events':      (req, res, _url, ctx) => handleSSEEvents(req, res, ctx),
   'POST /api/notify':     (req, res, _url, ctx) => handleNotify(req, res, ctx),
+  // Spec 2296: notifications to the person. The two routes that carry an id are in handleRequest.
+  'GET /api/notifications':       (_req, res) => handleNotificationsStatus(res, notificationService()),
+  'POST /api/notifications':      (req, res) => handleNotifyPerson(req, res, notificationService()),
+  'POST /api/notifications/take': (req, res) => handleNotificationsTake(req, res, notificationService()),
   // Spec 1595: write-only lifecycle ingestion; key-authenticated like every non-public route.
   'POST /api/agent-lifecycle': (req, res, _url, ctx) => handleAgentLifecycle(req, res, {
     store: agentStateStore,
@@ -792,6 +798,17 @@ export async function handleRequest(
     const machineShellMatch = url.pathname.match(/^\/api\/machine-shells\/([^/]+)$/);
     if (machineShellMatch && req.method === 'DELETE') {
       return await handleMachineShellClose(res, ctx, machineShellMatch[1]);
+    }
+
+    // Spec 2296: PUT /api/notifications/targets/:browser turns a browser's notifications on or off, and
+    // POST /api/notifications/:id/report says what became of one in a browser.
+    const notificationTargetMatch = url.pathname.match(/^\/api\/notifications\/targets\/([^/]+)$/);
+    if (notificationTargetMatch && req.method === 'PUT') {
+      return await handleNotificationTarget(req, res, notificationService(), notificationTargetMatch[1]);
+    }
+    const notificationReportMatch = url.pathname.match(/^\/api\/notifications\/([^/]+)\/report$/);
+    if (notificationReportMatch && req.method === 'POST') {
+      return await handleNotificationReport(req, res, notificationService(), notificationReportMatch[1]);
     }
 
     // Cron task routes: /api/cron/tasks/:name/* (Spec 399)

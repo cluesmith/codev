@@ -13,7 +13,7 @@
  * the read-only reader for standalone Node controllers).
  */
 
-import type { ArchitectNotStarted, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, DecisionsRequestsResponse, DecisionRequests, MachineDecisionsReport, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields } from '@cluesmith/codev-types';
+import type { ArchitectNotStarted, DashboardState, OverviewData, IssueView, PRView, IssueSearchResponse, ResolvedWorktreeConfig, ResolvedActivityHooks, TowerVersionInfo, TowerLiveness, CommandRequest, CanvasCommand, CanvasCommandRequest, CanvasCommandResult, CanvasCommandClientResult, CanvasCommandErrorCode, DecisionsDocument, DecisionsReadResponse, DecisionsRefusalCode, DecisionsRuleRequest, DecisionsRuleResponse, DecisionsAskRequest, DecisionsAskResponse, DecisionsAnswerRequest, DecisionsAnswerResponse, DecisionsThreadResponse, DecisionsRequestsResponse, DecisionRequests, MachineDecisionsReport, SetWorkspaceAddressNameRequest, SetWorkspaceAddressNameResponse, AddressBookResponse, PeerSwitchRequest, PeerSwitchResponse, PeerGrantsResponse, PeerGrantRequest, PeerGrantResponse, PeerRevokeRequest, PeerRevokeResponse, PeerLimitsResponse, PeerTowersResponse, PeerShowResponse, PeerReadName, PeerReadResponse, PeerStatusResponse, PeerLogResponse, RemoteSendAnswer, RemoteSendRefusal, REMOTE_HELD_ON_FAULT_ERROR, REMOTE_REFUSED_ERROR, DIALOG_SHOWING_ERROR, MAX_REQUEST_BODY_BYTES, PASTE_IMAGE_MAX_BYTES, MachineManagerState, MachineManagerAction, MachineManagerActionResponse, MachineStatus, TimeReporting, WorkspaceCopyOf, HeldStart, SignInNotChecked, SessionProcessNotEnded, PeerCoordinatorResponse, PeerCoordinatorRequest, PeerCoordinatorAnswerResponse, LaunchChoiceRequest, AgentLaunchFields, NotifyRequest, NotifyResponse, NotificationsResponse, NotificationRefusalCode } from '@cluesmith/codev-types';
 import { DEFAULT_TOWER_PORT } from './constants.js';
 import { isRemoteAddress, parseAddress } from './address.js';
 import { parseSseText, type SseEnvelope } from './sse.js';
@@ -32,6 +32,12 @@ const REQUEST_TIMEOUT_MS = 10000;
  * start can wait behind Tower's own start, and a start spawns the harness's shellper.
  */
 const MACHINE_MANAGER_ACTION_TIMEOUT_MS = 60_000;
+
+/**
+ * How long a notification to the person may take to answer (Spec 2296): Tower waits 5 seconds for a browser
+ * to show it. A call given up sooner would report as failed one that was recorded.
+ */
+const NOTIFY_PERSON_TIMEOUT_MS = 20_000;
 
 /**
  * How long a send to another Tower may take to answer (Spec 1967). The sending Tower may
@@ -668,6 +674,18 @@ function machineManagerFailure(result: { status: number; error?: string; errorCo
   return result.status === 0 ? { ...failure, unanswered: true } : failure;
 }
 
+/** A notifications call that failed (Spec 2296). `code` and `retryAt` are Tower's, when it refused. */
+export type NotificationsFailure = MachineManagerFailure & { code?: NotificationRefusalCode; retryAt?: string };
+
+function notificationsFailure(result: TowerRequestResult<unknown>): NotificationsFailure {
+  const { code, retryAt } = result.errorBody ?? {};
+  return {
+    ...machineManagerFailure(result),
+    ...(typeof code === 'string' ? { code: code as NotificationRefusalCode } : {}),
+    ...(typeof retryAt === 'string' ? { retryAt } : {}),
+  };
+}
+
 /** What {@link TowerClient.request} returns. */
 export interface TowerRequestResult<T> {
   ok: boolean;
@@ -1194,6 +1212,27 @@ export class TowerClient {
     const result = await this.request<MachineDecisionsReport>('/api/machine/decisions');
     if (!result.ok || result.data === undefined) return machineManagerFailure(result);
     return { ok: true, report: result.data };
+  }
+
+  // ── Notifications to the person (Spec 2296) ──
+
+  /**
+   * Send the person a notification (`POST /api/notifications`). Tower answers once a browser has shown it,
+   * or after 5 seconds with none, so this waits longer than other calls do. `unknownRoute` is set when the
+   * Tower is older than the route. Unlike {@link sendNotification}, which shows an event in the open pages.
+   */
+  async notifyPerson(request: NotifyRequest): Promise<{ ok: true; result: NotifyResponse } | NotificationsFailure> {
+    const timeoutMs = Math.max(NOTIFY_PERSON_TIMEOUT_MS, this.requestTimeoutMs);
+    const result = await this.request<NotifyResponse>('/api/notifications', { method: 'POST', body: JSON.stringify(request) }, timeoutMs);
+    if (!result.ok || result.data === undefined) return notificationsFailure(result);
+    return { ok: true, result: result.data };
+  }
+
+  /** The browsers with notifications on, the last notifications, and how many more may be sent (`GET /api/notifications`). */
+  async getNotifications(): Promise<{ ok: true; notifications: NotificationsResponse } | NotificationsFailure> {
+    const result = await this.request<NotificationsResponse>('/api/notifications');
+    if (!result.ok || result.data === undefined) return notificationsFailure(result);
+    return { ok: true, notifications: result.data };
   }
 
   // ── Peers: the remote-messaging switch and grants (Spec 1967) ──

@@ -6,7 +6,7 @@
  */
 
 import type { Builder, ArchitectState, UtilTerminal, Annotation, BuilderType, WorkspaceImportRecord } from '../types.js';
-import type { ImportedFrom, PeerWireSenderAddress, SourceTower } from '@cluesmith/codev-types';
+import type { ImportedFrom, NotificationChannel, NotificationSender, NotificationShowState, PeerWireSenderAddress, SourceTower } from '@cluesmith/codev-types';
 import type { RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import { storedLaunchOf } from '../utils/launch-profiles.js';
 
@@ -250,6 +250,42 @@ export interface DbAttentionChange {
   message_id: string | null;
   /** Epoch ms: when a message naming it was seen delivered or dismissed; null while it is untold. */
   told_at: number | null;
+}
+
+/** Database row type for the notifications table (Spec 2296). See NOTIFICATIONS_SCHEMA. Times are epoch ms. */
+export interface DbNotification {
+  id: string;
+  at: number;
+  sender: NotificationSender;
+  /** The item it is about, with its workspace; both null for one about no item. */
+  workspace_path: string | null;
+  item_id: string | null;
+  title: string;
+  text: string;
+  /** When Tower's own one stopped being true. */
+  ended_at: number | null;
+}
+
+/** Database row type for the notification_targets table (Spec 2296): a browser with notifications on. */
+export interface DbNotificationTarget {
+  browser: string;
+  name: string;
+  channel: NotificationChannel;
+  added_at: number;
+  last_seen_at: number;
+}
+
+/** Database row type for the notification_shows table (Spec 2296): one notification in one browser. */
+export interface DbNotificationShow {
+  notification_id: string;
+  browser: string;
+  name: string;
+  channel: NotificationChannel;
+  state: NotificationShowState;
+  /** When it came to this state. */
+  at: number;
+  /** Why the browser could not show it itself; kept once the page has shown it instead. */
+  reason: string | null;
 }
 
 /**
