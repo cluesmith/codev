@@ -55,7 +55,7 @@ import {
 import { windowsZeroCommandsMessage } from './windows/codex-sandbox.js';
 import { extractUsage, extractReviewText, type ClaudeResultLike, type UsageData } from './usage-extractor.js';
 import { executeForgeCommandSync } from '../../lib/forge.js';
-import { preflightAgyAuth, recordAgyAuthState, type AgyAuthPreflight, type AgyAuthState } from './agy-auth-cache.js';
+import { preflightAgyAuth, recordAgyAuthState, type AgyAuthPreflight } from './agy-auth-cache.js';
 import { readDotenvFile } from '../../lib/dotenv.js';
 import {
   CLAUDE_BIN_ENV,
@@ -1618,11 +1618,12 @@ const AGY_MARKER_SCAN_LIMIT = 8192;
 // message, so it is capped rather than accumulated.
 const AGY_FAILURE_TAIL_MAX_CHARS = 2000;
 /**
- * How long a prober waits, marker-free, before publishing `auth` to the shared
- * cache (#1077). The OAuth banner is the very first thing an unauthenticated agy
- * emits, so silence this far in is good evidence we are signed in — and it lets
- * the processes waiting on our verdict get moving instead of stalling behind a
- * review that may run for minutes.
+ * How long a prober waits, marker-free, before it lets the next waiting process
+ * start its own agy (#1077) instead of stalling it behind a review that may run
+ * for minutes. The OAuth banner is the very first thing an unauthenticated agy
+ * emits, so silence this far in suggests we are signed in. It is not recorded as
+ * a verdict: a slow agy is silent too, and a recorded guess let every waiting
+ * process start at once, each with its own browser tab (#2309).
  */
 const AGY_AUTH_GRACE_MS = 3000;
 // An older agy's print-timeout message: on an agentic task that outruns --print-timeout,
@@ -1811,16 +1812,10 @@ function runAgyOnce(
 
     // When we hold the probe lock, other consult processes are polling the cache
     // for our verdict — publish it as soon as it is knowable, and always release
-    // the lock, whatever this run turns into. Both are idempotent, so a retry's
-    // second attempt publishes nothing.
+    // the lock, whatever this run turns into.
     const graceTimer = preflight.isProber
-      ? setTimeout(() => preflight.publish('auth'), AGY_AUTH_GRACE_MS)
+      ? setTimeout(() => preflight.release(), AGY_AUTH_GRACE_MS)
       : null;
-    const publishAuth = (state?: AgyAuthState) => {
-      if (graceTimer) clearTimeout(graceTimer);
-      if (state) preflight.publish(state);
-      else preflight.release();
-    };
 
     const settle = (attempt: AgyAttempt, kill = false) => {
       if (settled) return;
@@ -1829,12 +1824,12 @@ function runAgyOnce(
       if (kill) {
         try { proc.kill('SIGTERM'); } catch { /* already gone */ }
       }
+      if (graceTimer) clearTimeout(graceTimer);
       // A real review is conclusive proof agy is signed in. Any other ending tells us nothing
       // about auth — release without a verdict and let the next call re-probe. (The OAuth-marker
-      // path has already published `unauth`, so this is a no-op there. So is a retry's review:
-      // the first attempt's release closed the probe, which is fail-open and harmless.)
-      if (attempt.kind === 'review') publishAuth('auth');
-      else publishAuth();
+      // path has already recorded `unauth`.)
+      if (attempt.kind === 'review') preflight.publish('auth');
+      else preflight.release();
       resolve(attempt);
     };
 
@@ -1851,18 +1846,11 @@ function runAgyOnce(
         scanBuf += buf.toString('utf-8');
         if (AGY_OAUTH_MARKERS.some((m) => scanBuf.includes(m))) {
           // The one place we have positive proof of being signed out, so it is
-          // written unconditionally rather than through the once-only publish:
-          //   - If our own grace timer already guessed `auth` (agy took longer
-          //     than AGY_AUTH_GRACE_MS to emit its banner), that guess would
-          //     otherwise stand for the full auth TTL and every burst in that
-          //     window would spawn tabs again.
-          //   - A non-prober that failed open and spawned holds real evidence
-          //     too; discarding it would leave a misfired guess uncorrected
-          //     until the TTL lapsed, instead of on the very next spawn.
-          // recordAgyAuthState carries its own disabled-guard, so this is safe
-          // on every path.
+          // written directly rather than through publish, which does nothing for
+          // a non-prober: one that failed open and spawned, or that went by a
+          // cached `auth`, holds real evidence too. recordAgyAuthState carries
+          // its own disabled-guard, so this is safe on every path.
           recordAgyAuthState('unauth', bin);
-          publishAuth('unauth');
           settle({ kind: 'unauth' }, true);
         }
       }
