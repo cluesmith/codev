@@ -14,25 +14,25 @@ plan_phases:
     status: complete
   - id: removal_keeps
     title: Removing a workspace keeps its log
-    status: in_progress
+    status: complete
   - id: move_carries
     title: Export and import carry the log
-    status: pending
+    status: in_progress
   - id: docs_proof
     title: The documents, and the whole path shown running
     status: pending
-current_plan_phase: removal_keeps
+current_plan_phase: move_carries
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:37:09.577Z'
-updated_at: '2026-12-14T20:02:57.423Z'
+updated_at: '2026-12-14T20:03:04.776Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T15:12:02.273Z'
@@ -46,3 +46,5 @@ context_refreshes:
   - boundary: plan-phase:removal_keeps
     offered_at: '2026-12-14T19:37:35.222Z'
     acknowledged_at: '2026-12-14T19:39:23.230Z'
+  - boundary: plan-phase:move_carries
+    offered_at: '2026-12-14T20:03:04.579Z'
