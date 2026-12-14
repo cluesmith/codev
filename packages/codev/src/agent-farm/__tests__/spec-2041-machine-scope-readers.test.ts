@@ -144,7 +144,7 @@ beforeEach(() => {
   holder.workspace = workspace;
   holder.path = path.join(tmpRoot, 'global.db');
   holder.db = new Database(holder.path);
-  holder.db.exec(GLOBAL_SCHEMA);
+  holder.db.exec(`BEGIN;\n${GLOBAL_SCHEMA}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)
   getWorkspaceTerminals().clear();
 });
 

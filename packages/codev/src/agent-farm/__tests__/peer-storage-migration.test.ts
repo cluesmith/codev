@@ -86,7 +86,7 @@ function migrate(db: Database.Database, dir: string): string[] {
 /** Today's database: the v20 fixture with markers 1 to 20, as an upgrading install has it. */
 function atV20(): { db: Database.Database; dir: string } {
   const h = openDb();
-  h.db.exec(FIXTURE_V20);
+  h.db.exec(`BEGIN;\n${FIXTURE_V20}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)
   stamp(h.db, 20);
   return h;
 }
@@ -94,7 +94,7 @@ function atV20(): { db: Database.Database; dir: string } {
 /** A fresh install, exactly as ensureGlobalDatabase builds one. */
 function freshDb(): Database.Database {
   const { db } = openDb();
-  db.exec(GLOBAL_SCHEMA);
+  db.exec(`BEGIN;\n${GLOBAL_SCHEMA}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)
   stamp(db, GLOBAL_CURRENT_VERSION);
   return db;
 }

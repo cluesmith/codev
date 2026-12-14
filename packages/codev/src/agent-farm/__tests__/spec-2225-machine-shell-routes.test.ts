@@ -149,7 +149,7 @@ beforeEach(() => {
   fs.mkdirSync(home);
   fs.mkdirSync(workspace);
   holder.db = new Database(path.join(root, 'global.db'));
-  holder.db.exec(GLOBAL_SCHEMA);
+  holder.db.exec(`BEGIN;\n${GLOBAL_SCHEMA}\nCOMMIT;`); // one commit, not one a statement: each waits for the disk, slow on Windows (#2277)
   holder.manager = new TerminalManager({ workspaceRoot: root, logDir: path.join(root, 'logs'), maxSessions: 100, diskLogEnabled: false });
   holder.settled = true;
   holder.alive.clear();
