@@ -987,12 +987,16 @@ const menuGuard: InputScenario = {
     await driver.open(session());
     await driver.setState(IDLE);
     await sendLine(driver, '/model haiku');
-    await driver.box.fill('/model');
-    await sendIt(driver);
     const notice = driver.view.locator('.cv-input-notice');
-    await expect(notice).toContainText('This opens a menu in the terminal.');
-    await expect(driver.box).toHaveValue('/model');
-    expect(await settledLines(driver)).toEqual(['/model haiku']);
+    // `/settings` is `/config` by another name (Issue #2290).
+    for (const bare of ['/settings', '/model']) {
+      await driver.box.fill(bare);
+      await expect(notice).toHaveCount(0);
+      await sendIt(driver);
+      await expect(notice).toContainText('This opens a menu in the terminal.');
+      await expect(driver.box).toHaveValue(bare);
+      expect(await settledLines(driver)).toEqual(['/model haiku']);
+    }
 
     const before = await driver.traffic();
     await pressIt(driver, notice.getByRole('button', { name: 'Open terminal' }));
