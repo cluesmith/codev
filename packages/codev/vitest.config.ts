@@ -13,9 +13,14 @@ import { MAX_WORKERS } from './vitest-workers';
  * seconds on a loaded runner, so tests that spawn or open native bindings ran past
  * vitest's 5 s test / 10 s hook defaults there. POSIX keeps the defaults; a test's
  * own timeout still wins.
+ *
+ * `CODEV_TEST_LOADED_MACHINE=1` gives POSIX the same limits (#2277). It is for one run on a
+ * developer's machine known to be saturated, such as several full suites at once, where a run is
+ * otherwise lost to a single test past 5 s. Not for CI, and not a fix for a slow test: unset,
+ * which is the normal case, nothing changes.
  */
 const timeouts: { testTimeout?: number; hookTimeout?: number } = {};
-if (process.platform === 'win32') {
+if (process.platform === 'win32' || process.env.CODEV_TEST_LOADED_MACHINE === '1') {
   timeouts.testTimeout = 30_000;
   timeouts.hookTimeout = 60_000;
 }
