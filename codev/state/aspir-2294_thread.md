@@ -37,3 +37,23 @@ Both reviews (Codex, Claude) asked for changes; every point is in the revised sp
   stuck on held messages.
 - **Recording**: the repo has real Claude Code output for a prompt approved, none for one refused. The
   architect allowed one short recording, only with the 1-minute load under 30. Not made yet.
+
+## Plan
+
+Seven phases, commits on one pull request: the judgment, the reads, the answered ask (#1851), the shared
+view with the workspace page and the Cockpit, the landing page's items and counts, the session opened in
+place, the browser proof and documents. Server first, so that every screen is drawn from real records.
+
+Choices a reader may wonder about:
+
+- **The notice's words move to their own module** (`held-words.ts`). The judgment needs them, and the
+  mailbox wiring needs the judgment's rule, so one of them would otherwise import the other in a circle.
+  The notice's text must not change by a character: nine existing test files stay as they are.
+- **A remembered dialog does not end on a half-drawn frame.** Opening the terminal on a phone resizes it,
+  and the whole dialog is drawn again. Without this the item would blink out and come back with a new age.
+- **"Past its ask" is held with the report, in the state store**, not in a side table. The state word and
+  the conversation view read the same entry, and any new report starts it clean.
+- **No timer.** Screens are read when a page (or, later, #2296) asks. With only VS Code open, the word
+  after an answered prompt changes at its next read.
+- Phase 3 waits for #2290; phases 4 and 5 build on #2295's words. If either has not merged when its phase
+  starts, its branch is merged into this one and the pull request waits for it.
