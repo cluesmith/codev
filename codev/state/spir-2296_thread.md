@@ -113,3 +113,7 @@
   anybody listens.
 - The wording for a Tower that is older or does not answer was the same in `afx machine` and `afx manager`. It is now
   one function, and `afx notify` uses it.
+- **Phase 4's first run of the checks failed on one test, whose clock was wrong**: `bugfix-2193-clean-stop.test.ts` ("waits, when
+  it stops, for the close of a connection a reconnect let go a moment before"). It failed alone too, one run in three. The
+  builder of #2299 had found the cause and fixed the test, and #2294 carries the same lines. They are taken here as well
+  (`e74a06f90`), so that all three branches agree. No limit is longer, and nothing is skipped.
