@@ -389,7 +389,11 @@ builder worktrees, and a summary of the files git ignores, which are not counted
 everything that blocks it. With `--yes`, every check runs again (an earlier dry run is never
 trusted), the tree is deleted, and then Tower removes its records: the registry entry (the
 workspace is no longer listed), architect and builder records, terminal-session rows, file tabs, cron
-state, peer grants, and the questions and answers on its Attention items (Spec 2209). Messages
+state and peer grants. Its Attention history is **kept** (Spec 2303): its items, rulings, questions,
+answers and requests, with what was still open counted as ended by the removal. Both the dry run and
+`--yes` say how many, and the command that reads them,
+[`afx attention history --workspace <name>`](#afx-attention-history). A workspace made later at the same
+path starts with an empty history. Messages
 still held for its agents are dismissed (kept as history, never delivered). Messages its agents sent that have not left yet are cancelled the same way, since no
 sender is left to answer: messages waiting for another Tower, and delayed sends not yet due.
 The dry run counts it. A message whose relay to another Tower is under way at that moment is
@@ -471,13 +475,14 @@ requests.
 Write one archive of a workspace for `afx workspace import` on another machine.
 
 ```bash
-afx workspace export [workspace] [-o <file>] [--include-env] [--exclude <pattern>]...
+afx workspace export [workspace] [-o <file>] [--include-env] [--exclude <pattern>]... [--no-attention-history]
 ```
 
 **Options:**
 - `-o, --output <file>` - The archive to write (default: `<name>-<YYYYMMDD-HHMMSS>.codev-workspace.tar.gz` in the current directory); never overwritten
 - `--include-env` - Carry the workspace's `.env`, `.env.*` and `.envrc` files (left out by default)
 - `--exclude <pattern>` - Leave out paths matching a gitignore-style pattern, relative to the workspace (repeatable)
+- `--no-attention-history` - Leave out the workspace's Attention history, which stays on this machine
 
 **Description:**
 
@@ -493,7 +498,10 @@ holding the current directory. The archive is one `.tar.gz` file, mode `0600`, h
   whatever its name (and is named), so `git status` on the copy reads as it does here. Symbolic
   links travel as links, never followed. Every file and folder left out is named in the output.
 - **Tower's rows of the workspace**: its `known_workspaces`, `architect`, `builders` and
-  `cron_tasks` rows, without runtime columns (pids, ports, terminals) and without cron output.
+  `cron_tasks` rows, without runtime columns (pids, ports, terminals) and without cron output, and its
+  [Attention history](#afx-attention-history) when it has one (Spec 2303): every item with its texts
+  and rulings, the questions and answers, and the requests, open and ended. A Codev older than the
+  history refuses an archive that has it; `--no-attention-history` makes one it takes.
   Nothing else in `global.db` travels: not terminal sessions, peer grants, held messages, the Machine
   Manager, Codev Cloud settings, the local key or the machine id.
 - **The agents' Claude Code conversations**, chosen per session: a transcript under
@@ -516,7 +524,8 @@ Refused, writing nothing: a workspace that is, or holds, the home directory, the
 directory, `~/.claude`, `~/.codex`, `~/.config`, `~/.ssh` or (macOS) `~/Library`; a git remote URL
 that carries a password or token, or an `Authorization` `http.extraheader` (named, with how to fix
 it); a folder that is not the top of a git repository; a workspace or worktree reached through a
-symbolic link; a copy that has not been cut over; native Windows.
+symbolic link; a copy that has not been cut over; an Attention history that makes Tower's rows more
+than the 64 MiB an archive holds of them (export with `--no-attention-history`); native Windows.
 
 #### afx workspace import
 
@@ -1947,13 +1956,18 @@ A request's id, such as `request.3f9a2c1b`, is answered the same way. The owner'
 
 ### afx attention show
 
-Print an item's questions and answers, whether or not it is still open (Spec 2209), or a request's (Spec 2269).
+Print an item's questions and answers (Spec 2209), or a request's (Spec 2269). Of an item that has closed, print all that Tower kept of it (Spec 2303).
 
 ```bash
 afx attention show <id>
+afx attention show web-2 --workspace shop   # from the kept history; also of a stopped or a removed workspace
 ```
 
-Prints the item's id and whether it is open, then each question in order, with who it went to, when, and whether it is waiting, not yet delivered (with the inbox's reason) or dismissed, and each answer under its question, `(superseded)` after the time of one a later answer replaces. Questions the hub pasted into the item's text come first. A request's id prints the request's thread, with `(open)` or, once the owner has ended it, `(done)` after the id. Run it from the workspace.
+Prints the item's id and whether it is open, then each question in order, with who it went to, when, and whether it is waiting, not yet delivered (with the inbox's reason) or dismissed, and each answer under its question, `(superseded)` after the time of one a later answer replaces. Questions the hub pasted into the item's text come first. A request's id prints the request's thread, with `(open)` or, once the owner has ended it, `(done)` after the id. Run it from the workspace, which must be running.
+
+A **closed item** is printed as the owner saw it: its title and kind, when it was first seen and when it left `## Open`, each ruling with its time and whether it was made on the Attention page or in the file, its full text, its line in `## Ruled`, then its questions and answers. Text under the word line that has none of the item's words in it is headed Comment. If the id was used more than once, each closed item is printed, newest first. An item that closed before Tower kept a history has only its questions and answers.
+
+`--workspace <name>` reads the history alone, from any terminal: each item of that id, an open one too, or the request's thread. It takes the name or path that [`afx attention history`](#afx-attention-history) takes.
 
 ---
 
@@ -1966,6 +1980,31 @@ afx attention requests
 ```
 
 Prints each open request: its id, whether it waits on `main` (with the number of the question owed) or on the owner, when it started, and the first line of the owner's latest words. Those waiting on `main` come first, then those waiting on the owner, each oldest first. With none, it prints `No open requests.` Read-only, from any terminal in the workspace. [`afx attention answer`](#afx-attention-answer) answers one, and [`afx attention show`](#afx-attention-show) prints its thread. A request the owner ended is not listed.
+
+---
+
+### afx attention history
+
+List what was decided, closed and ended on the Attention page, in every workspace of this machine (Spec 2303).
+
+```bash
+afx attention history [--workspace <name>] [--since <date>] [--json]
+afx attention history --since 2026-12-01
+afx attention history --json > attention-history.json
+```
+
+**Options:**
+- `--workspace <name>` - Only this workspace: a name as `afx workspace list` prints it, or a full path. A removed workspace is found by the name or path it had
+- `--since <date>` - Everything since a day (`2026-12-01`, from its start in this terminal's time zone) or a time with its zone (`2026-12-01T09:00:00Z`)
+- `--json` - Write the history as one JSON file to standard output
+
+**Description:**
+
+Prints one line for each entry, newest first: when, workspace, id, how it ended, title. How it ended is the owner's word, or the first line of a comment that has none of the item's words; `closed` for an item that left `## Open` with no word that Tower saw, such as one ruled in chat; `ended` for a request the owner ended with Done; `workspace removed` for what was still open when its workspace was removed. What is still on the Attention page is not listed. Without `--since` it prints the latest 50, and says when there are more. It reads Tower's database alone, so a stopped workspace's entries are listed too, and a removed one's, marked `(removed)`. A name Tower does not know is refused, and so is one that two of its workspaces share. [`afx attention show`](#afx-attention-show) prints one entry whole.
+
+`--json` is the complete record, what is still open included: each entry with every text it had, its rulings, its closing line, and its questions and answers. `--workspace` and `--since` narrow it.
+
+**What is kept.** Tower stores an item's text, rulings and closing line when a page or a command reads the decisions file and the file has stayed the same for a second, and a ruling made on the page at once. It deletes nothing. Not kept: an item filed and closed while nothing was reading, the text of items closed before this version, and pictures (their names and paths are). The history stays on this machine: it is not read through Codev Cloud, and nothing of it is written to Tower's log.
 
 ---
 
@@ -2646,6 +2685,8 @@ Turn the tab on with `afx attention init`. It creates the decisions file from it
 When a workspace has a pending-decisions file, the dashboard shows an **Attention** tab (Spec 1819; the Decisions tab before Spec 2209), with the number of items waiting on the owner beside its name. The tab is a view of that file. Each item under `## Open` is one of four kinds, named by a `**Kind:**` line under its heading: a **decision** to make, a **task** only the owner can do, **information** to see, or an **operational** problem with the running system; an item without the line is a decision. The items are grouped by kind (Operational, Tasks, Decisions, Information), each becoming a card with a click box per word (on a decision, the first, the recommended one, is marked) and a comment box. Submitting writes the chosen word, then the comment, on the lines right after the item's `**Your word:**` line, exactly as the owner would type them, and changes nothing else. `## Ruled` is shown below as a collapsed, read-only list under the label "Closed". An image in an item's markdown shows inline: a relative path is read from the decisions file's directory (keep the files in `decision-assets/` beside it), a `/`-rooted one from the workspace root, and only PNG, JPEG, GIF, WebP and SVG files up to 10 MB inside the workspace are shown; any other image appears as its alt text and path, marked not loaded. While the tab is open it re-reads the file every 2 seconds, so edits made elsewhere appear without a reload, and an unsent draft survives them.
 
 **Questions.** Above its word, every open item has a box to ask the architect that owns it, named by the item's id ("Ask web" on `web-4`), or the hub when no architect of that name is registered. The question goes through the inbox and its gate, under a `[USER via Attention tab]` header, as `QUESTION <id> #<n>: <title>` with the owner's words quoted after `> ` and the command that answers it, [`afx attention answer`](#afx-attention-answer). Asking never touches the file or the ruling being written below it, and can be done any number of times. Each question shows on the item with its state (waiting for the answer, not yet delivered and why, or dismissed) and, once answered, its answers. The file is not the only state: Tower keeps the questions and answers in its database, under the workspace and the item's id, and they survive a restart and a rewrite of the item. [`afx attention show`](#afx-attention-show) prints them, also once the item has closed.
+
+**History.** Tower keeps each item's full text, rulings and closing line, and every request (Spec 2303). No page shows them: [`afx attention history`](#afx-attention-history) lists what is over, and `afx attention show` prints a closed item as it was.
 
 **Requests.** At the top of the view, the owner can send the workspace's `main` architect a request ("Ask <workspace>'s main architect"); on the machine's landing page, for a running workspace they choose. A request is not an item and never enters the file: Tower keeps it as a thread of its own under an id it makes, `request.` and eight hex characters (`afx attention lint` reports an item whose id takes that prefix). It reaches `main` through the inbox and its gate as `REQUEST <request-id> #1 from the owner`, with the owner's words quoted after `> ` and the command that answers it. `main` answers with [`afx attention answer`](#afx-attention-answer), and asks the owner anything back inside its answer; the owner replies in the request's card, and each reply is the next number. The requests show in a Requests group above the items, and one whose last entry is an answer counts as waiting on the owner. The owner ends a request with Done; if `main` still owed an answer, it is sent `DONE <request-id>: the owner ended this request; no answer is needed.` [`afx attention requests`](#afx-attention-requests) lists the open ones.
 

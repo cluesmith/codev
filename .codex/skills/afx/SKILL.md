@@ -763,7 +763,8 @@ output. Stop the workspace first.
 Without `--yes` it deletes nothing: it reports what it would delete (with the files git ignores,
 which are not counted as work) and everything that blocks it. With `--yes` every check runs
 again, then the tree is deleted, then Tower removes its records: registry entry (it is no
-longer listed), architect and builder records, file tabs, cron state and peer grants; messages still held
+longer listed), architect and builder records, file tabs, cron state and peer grants. Its Attention
+history is kept, and the output says how to read it (`afx attention history --workspace <name>`). Messages still held
 for its agents are dismissed, and messages they sent that have not left (for another Tower, or a
 delayed send not yet due) are cancelled, counted in the dry run. Refused whatever the flags: a workspace Tower does not know (a
 builder worktree never is: use `afx cleanup`), one still running (anything a stop left behind is
@@ -782,10 +783,11 @@ the conversation folders its import created.
 
 **Moving a workspace to another machine** (`export`, `import`, `cutover`). On the old machine, while
 the workspace runs (a stop deletes builder rows): `afx workspace export [-o <file>] [--include-env]
-[--exclude <pattern>]`. It writes one `0600` archive: the folder (`.git`, worktrees and gitignored
+[--exclude <pattern>] [--no-attention-history]`. It writes one `0600` archive: the folder (`.git`, worktrees and gitignored
 state included; ignored dependency/build folders, untracked credential files and untracked `.env*`
 left out and named; a tracked file always travels), Tower's `known_workspaces`, `architect`,
-`builders` and `cron_tasks` rows (no runtime columns, no cron output, nothing else of `global.db`),
+`builders` and `cron_tasks` rows (no runtime columns, no cron output), its Attention history (a Codev
+older than that refuses the archive: `--no-attention-history` leaves it out), nothing else of `global.db`,
 and each agent's Claude Code sessions whose recorded `cwd`s all lie in the workspace (other
 harnesses' conversations are not carried). The archive holds conversations: treat it as sensitive.
 On the new machine: `afx workspace import <archive> --dry-run`, then without `--dry-run`. Import puts
@@ -884,7 +886,9 @@ afx attention init              # Create the decisions file; turns on the Attent
 afx attention lint [file]       # Check items before posting: exit 0 clean, 1 findings, 2 unreadable
 afx attention answer <id> <n> --file <path>   # Answer the owner's question <n> on item <id>, from an architect's terminal
 afx attention answer <id> <n> '<answer>'      # The same, with the answer in quotes
-afx attention show <id>         # An item's questions and answers, open or closed; a request's, open or done
+afx attention show <id>         # An item's questions and answers, a closed item's full text and rulings too; a request's thread
+afx attention show <id> --workspace <name>    # The same from the kept history: also of a stopped or removed workspace
+afx attention history [--workspace <name>] [--since <date>] [--json]   # What was decided, closed and ended, in every workspace
 afx attention requests          # The owner's open requests to main: whom each waits on, and the latest words
 ```
 
@@ -897,6 +901,10 @@ The owner can also send `main` a request from the Attention page, outside the fi
 `REQUEST <request-id> #<n>` (ids begin `request.`, which no item's id may) and is answered with
 the same `afx attention answer`; ask the owner anything back inside the answer. The owner ends it
 with Done, and `main`, if it still owed an answer, gets one `DONE <request-id>` line.
+Tower keeps each item's full text, rulings and closing line, and every request, and deletes none of it.
+`history` lists what is over, newest first (the latest 50; `--since 2026-12-01` for all since then), and
+`--json` writes the whole record, open items too. To cite an earlier ruling, print it with `show`. A word
+given in chat is kept only by the item's line in `## Ruled`, so such an item is listed as `closed`.
 `afx decisions init` and `afx decisions lint` are the same commands, under their old name.
 
 ## Other commands
