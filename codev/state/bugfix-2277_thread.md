@@ -180,3 +180,10 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
   timed out after 20s'). All three are covered: every stub they run comes from `pr-fixture`,
   `worktree-fixture` or `stub-bin`, which use the committed script. That the new stub was what took the 20 s
   is inferred. `CODEV_TEST_LOADED_MACHINE` does not change that limit.
+- **Main merged in** (5ea1bc91e), with the Windows test repair (#2307). No conflicts; the guard passes on main's new
+  tests too.
+- **Windows run** 49358051864 on 5ea1bc91e: all green, unit suite 16,445 passed, none failed. The 13 files whose
+  schema is now saved in one commit took 99 s together, against 1,745 s in run 49303588010.
+- **Dashboard run** 49358111607 on 5ea1bc91e: every step green.
+- The PR's own checks are green on the same commit. Second review round started, as the stub change grew a lot
+  since the first.
