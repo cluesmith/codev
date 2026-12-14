@@ -43,6 +43,19 @@ export interface WorkspaceRemovalCheck {
    * for a workspace that did not, and from a Tower older than workspace import.
    */
   importRecord?: ImportRecordForRemoval;
+  /**
+   * Spec 2303: the Attention history that removal keeps. Absent when the workspace has none, and from
+   * a Tower older than the history, which deletes its questions, answers and requests.
+   */
+  attentionKept?: AttentionKept;
+}
+
+/** The Attention history a removed workspace leaves (Spec 2303): it is never deleted. */
+export interface AttentionKept {
+  /** The name `afx attention history --workspace` finds it by. */
+  name: string;
+  items: number;
+  requests: number;
 }
 
 /** What removal needs from a workspace's import record (Spec 2104 C7). */
@@ -81,14 +94,16 @@ export interface PurgeCounts {
    * older than workspace import, which has no such records.
    */
   importRecords?: number;
+  /** Spec 2303: the Attention history kept, as {@link WorkspaceRemovalCheck.attentionKept} says. */
+  attentionKept?: AttentionKept;
   /**
-   * The questions and answers on the workspace's Attention items (Spec 2209). Absent from a Tower
-   * older than them.
+   * The questions and answers on the workspace's Attention items (Spec 2209) that were deleted. Only
+   * from a Tower older than the Attention history (Spec 2303), which keeps them.
    */
   threadEntries?: number;
   /**
    * The requests the owner ended on the workspace's Attention page (Spec 2269 `attention_request_done`);
-   * the requests' own entries are counted in `threadEntries`. Absent from a Tower older than requests.
+   * the requests' own entries are counted in `threadEntries`. Only from a Tower of before Spec 2303, too.
    */
   requestsEnded?: number;
 }

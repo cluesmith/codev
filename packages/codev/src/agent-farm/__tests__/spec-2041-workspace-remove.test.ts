@@ -932,3 +932,42 @@ describe("Spec 2041 — unsent mail in the report and the result (architect's ru
     ]);
   });
 });
+
+describe('Spec 2303 — the Attention history in the report and the result', () => {
+  const KEPT = { name: 'my shop', items: 41, requests: 1 };
+  const LINE = "Kept: its Attention history, 41 items and 1 request. It is not deleted. Read it with: afx attention history --workspace 'my shop'";
+
+  function towerKeeping(ws: string, kept: typeof KEPT | undefined) {
+    const stand = standInTower([ws]);
+    return async (request: RemoveRecordsRequest): Promise<RemoveRecordsResponse> => {
+      const answer = await stand.tower(request);
+      if (!answer.ok || kept === undefined) return answer;
+      return answer.dryRun
+        ? { ...answer, check: { ...answer.check, attentionKept: kept } }
+        : { ...answer, purged: { ...answer.purged, attentionKept: kept } };
+    };
+  }
+
+  it('says what is kept before --yes, and again once it is done', async () => {
+    const ws = cleanWorkspace();
+    const preview = await workspaceRemove({ workspace: ws }, deps(towerKeeping(ws, KEPT)));
+    expect(formatReport(preview.report, {})).toContain(LINE);
+    vi.mocked(logger.info).mockClear();
+    const result = await workspaceRemove({ workspace: ws, yes: true }, deps(towerKeeping(ws, KEPT)));
+    expect(result.outcome).toBe('removed');
+    expect(vi.mocked(logger.info).mock.calls.map((call) => call[0])).toContain(LINE);
+  });
+
+  it('with neither an item nor a request to count, says the questions are kept', async () => {
+    const ws = cleanWorkspace();
+    const { report } = await workspaceRemove({ workspace: ws }, deps(towerKeeping(ws, { ...KEPT, items: 0, requests: 0 })));
+    expect(formatReport(report, {})).toContain('Kept: the questions and answers on its Attention items. They are not deleted.');
+  });
+
+  it('says nothing of it when there is none, or when Tower (an older one) does not say', async () => {
+    const ws = cleanWorkspace();
+    const { report } = await workspaceRemove({ workspace: ws }, deps(towerKeeping(ws, undefined)));
+    expect(report.attentionKept).toBeNull();
+    expect(formatReport(report, {}).join('\n')).not.toContain('Kept:');
+  });
+});

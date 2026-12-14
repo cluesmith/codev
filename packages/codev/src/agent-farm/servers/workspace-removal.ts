@@ -12,7 +12,8 @@
  *   longer exists and that nothing runs, whatever the caller did before, and refuses otherwise.
  *   Then, in one transaction, it removes the registry entry (the workspace is no longer listed), the
  *   architect and builder records, terminal-session rows, file tabs, cron state and peer grants,
- *   and dismisses the mail still held for its agents (kept as history, never delivered).
+ *   and dismisses the mail still held for its agents (kept as history, never delivered). Its Attention
+ *   history is kept, under a key no workspace can have (Spec 2303): `afx attention history` still lists it.
  * - **Unsent mail** (architect's ruling, 2 Dec 2026): what its agents sent that has not left yet
  *   is cancelled, since no sender is left to answer: messages waiting here for another Tower
  *   (dismissed through the outbox, which leaves one whose relay call is in flight to its answer)
@@ -29,6 +30,7 @@ import path from 'node:path';
 import type http from 'node:http';
 import type Database from 'better-sqlite3';
 import { isBuilderWorktreePath } from '@cluesmith/codev-sdk/builder-worktree';
+import { countLogged, keepForRemovedWorkspace } from '../db/attention-log.js';
 import { getGlobalDb } from '../db/index.js';
 import { dismiss as dismissMail, dismissHeldForWorkspace, listUndueSends } from '../db/mailbox.js';
 import { peerOutbox } from '../peer/cloud-wiring.js';
@@ -38,6 +40,8 @@ import { readJsonStringField } from '../../terminal/shellper-config-field.js';
 import { isUnreadShellperInScope, shellperConfigOf } from '../../terminal/shellper-cmdline.js';
 import { normalizeWorkspacePath, workspaceKey } from '../utils/workspace-path.js';
 import { parseJsonBody, BodyTooLargeError, refuseOversizedBody } from '../utils/server-utils.js';
+import { loggedWorkspaceName } from './attention-history.js';
+import { forgetAttentionLogOf } from './machine-decisions.js';
 import { listProcessCensus } from './process-census.js';
 import { isTowerShellper } from './machine-status.js';
 import { getRecordedWorkspacePaths } from './tower-instances.js';
@@ -46,6 +50,7 @@ import { findRegisteredWorkspace, type WorkspaceLookup } from '../utils/workspac
 import { getTerminalManager, getWorkspaceTerminals } from './tower-terminals.js';
 import {
   isWithin,
+  type AttentionKept,
   type CancelledMail,
   type ImportRecordForRemoval,
   type PurgeCounts,
@@ -97,8 +102,8 @@ export interface WorkspaceRemovalDeps {
   now: () => number;
   /** This Tower's outbox: what the workspace's agents sent that waits for another Tower. */
   peerOutbox: PeerOutboxPort;
-  /** Told once the records are purged, so every window's overview refetches. */
-  onPurged?: () => void;
+  /** Told once a workspace's records are purged: every window's overview refetches, and Tower forgets what it had logged of it. */
+  onPurged?: (workspacePath: string) => void;
 }
 
 /** The outbox as the purge uses it: the held messages a workspace sent, and their dismissal. */
@@ -169,6 +174,18 @@ function importRecordFor(workspacePath: string, deps: WorkspaceRemovalDeps): Imp
   return record === null ? null : { copy: record.cutoverAt === null, conversationFolders: record.conversationFolders };
 }
 
+/** Spec 2303: the name a workspace's Attention history is found by once it is removed: the one it has now. */
+function historyName(db: Database.Database, workspacePath: string): string {
+  const row = db.prepare('SELECT address_name FROM known_workspaces WHERE workspace_path = ?').get(workspacePath) as { address_name: string | null } | undefined;
+  return loggedWorkspaceName(workspacePath, row?.address_name ?? null);
+}
+
+/** Spec 2303: the Attention history removal would keep; null when there is none. */
+function attentionToKeep(workspacePath: string, db: Database.Database): AttentionKept | null {
+  const counts = countLogged(db, workspacePath);
+  return counts === null ? null : { name: historyName(db, workspacePath), ...counts };
+}
+
 /**
  * The workspace's check: whether Tower knows it, what still runs, the other workspaces, and, for
  * one that came by import, its import record.
@@ -179,6 +196,7 @@ export async function checkWorkspaceForRemoval(target: string, deps: WorkspaceRe
   const match = isBuilderWorktreePath(key) ? undefined : known.find((p) => workspaceKey(p) === key);
   const workspacePath = match ?? null;
   const importRecord = workspacePath === null ? null : importRecordFor(workspacePath, deps);
+  const attentionKept = workspacePath === null ? null : attentionToKeep(workspacePath, deps.db());
   return {
     workspacePath,
     remains: await workspaceRemains(workspacePath ?? key, deps),
@@ -186,12 +204,13 @@ export async function checkWorkspaceForRemoval(target: string, deps: WorkspaceRe
     // Only a known workspace is purged, so only its unsent mail would be cancelled.
     ...(workspacePath !== null ? { unsent: unsentMail(workspacePath, deps) } : {}),
     ...(importRecord !== null ? { importRecord } : {}),
+    ...(attentionKept !== null ? { attentionKept } : {}),
   };
 }
 
 /**
- * Remove every record Tower keeps for the workspace, in one transaction, and dismiss its held
- * mail and its agents' delayed sends not yet due. The caller has checked that the directory is
+ * Remove every record Tower keeps for the workspace but its Attention history (Spec 2303), in one
+ * transaction, and dismiss its held mail and its agents' delayed sends not yet due. The caller has checked that the directory is
  * gone and nothing runs.
  */
 export function purgeWorkspaceRecords(
@@ -201,6 +220,9 @@ export function purgeWorkspaceRecords(
 ): Omit<PurgeCounts, 'cancelled'> & { delayedSendsCancelled: number } {
   return db.transaction(() => {
     const remove = (table: string) => db.prepare(`DELETE FROM ${table} WHERE workspace_path = ?`).run(workspacePath).changes;
+    // Its name is in the registry row deleted below.
+    const name = historyName(db, workspacePath);
+    const kept = keepForRemovedWorkspace(db, workspacePath, { name, now });
     return {
       registry: remove('known_workspaces'),
       architects: remove('architect'),
@@ -209,8 +231,7 @@ export function purgeWorkspaceRecords(
       fileTabs: remove('file_tabs'),
       cronTasks: remove('cron_tasks'),
       importRecords: remove('workspace_imports'),
-      threadEntries: remove('attention_thread'),
-      requestsEnded: remove('attention_request_done'),
+      ...(kept !== null && { attentionKept: { name, ...kept } }),
       peerGrants: removeGrantsForWorkspace(db, workspacePath),
       heldMailDismissed: dismissHeldForWorkspace(db, workspacePath, now),
       delayedSendsCancelled: undueSendsFrom(db, workspacePath, now).filter((id) => dismissMail(db, id, now)).length,
@@ -276,7 +297,7 @@ export async function answerRemoveRecords(
   // The outbox first: should it fail, the records are kept and a second run finds it all again.
   const peer = cancelPeerMessages(check.workspacePath, deps.peerOutbox);
   const { delayedSendsCancelled, ...records } = purgeWorkspaceRecords(deps.db(), check.workspacePath, deps.now());
-  deps.onPurged?.();
+  deps.onPurged?.(check.workspacePath);
   const purged: PurgeCounts = { ...records, cancelled: { ...peer, delayedSends: delayedSendsCancelled } };
   return { status: 200, body: { ok: true, dryRun: false, workspacePath: check.workspacePath, purged } };
 }
@@ -346,7 +367,10 @@ export function towerWorkspaceRemovalDeps(shellperSocketDir: () => string | null
       // The outbox is reached only when the workspace sent something that waits for a peer.
       dismiss: (messageId) => peerOutbox().dismiss(messageId).result,
     },
-    onPurged,
+    onPurged: (workspacePath) => {
+      forgetAttentionLogOf(workspacePath);
+      onPurged();
+    },
   };
 }
 
