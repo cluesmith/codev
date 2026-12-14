@@ -8,10 +8,10 @@ plan_phases:
     status: complete
   - id: stuck_reads
     title: Stuck terminals in Tower's reads
-    status: in_progress
+    status: complete
   - id: answered_asks
     title: An answered ask stops counting
-    status: pending
+    status: in_progress
   - id: shared_view
     title: The Stuck group in the shared view, the workspace page and the Cockpit
     status: pending
@@ -24,18 +24,18 @@ plan_phases:
   - id: browser_proof
     title: Browser proof, screenshots and documents
     status: pending
-current_plan_phase: stuck_reads
+current_plan_phase: answered_asks
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:55:03.072Z'
-updated_at: '2026-12-14T19:46:11.895Z'
+updated_at: '2026-12-14T19:46:26.399Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T14:23:46.783Z'
@@ -43,3 +43,5 @@ context_refreshes:
   - boundary: plan-phase:stuck_reads
     offered_at: '2026-12-14T17:48:30.985Z'
     acknowledged_at: '2026-12-14T17:52:53.794Z'
+  - boundary: plan-phase:answered_asks
+    offered_at: '2026-12-14T19:46:26.134Z'
