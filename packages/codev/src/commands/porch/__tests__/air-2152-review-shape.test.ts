@@ -18,6 +18,8 @@ import { done, status } from '../index.js';
 import { loadProtocol } from '../protocol.js';
 import { createInitialState } from '../state.js';
 import { gateNoticeCommand } from '../notify.js';
+import { owedRefresh } from '../context-refresh.js';
+import { CHALLENGE_FILE_NAME } from '../../../agent-farm/commands/reset/constants.js';
 import { _agySkipContent } from '../../consult/index.js';
 import type { ProjectState } from '../types.js';
 import {
@@ -133,6 +135,20 @@ function implementState(current: 'phase_a' | 'phase_b', overrides: Partial<Proje
 function expectNoApproval(text: string): void {
   expect(text).not.toContain('All reviewers approved');
   expect(text).not.toContain('reviewers that ran approved');
+}
+
+/**
+ * The shipped SPIR declares a context refresh at each plan-step advance, owed
+ * until done (#1758). These tests are about review shape, so the builder does
+ * its refresh: the receipt `afx self-refresh` leaves is what porch reads.
+ */
+function refreshIfOwed(): void {
+  const owed = owedRefresh(readState(root));
+  if (!owed) return;
+  fs.writeFileSync(
+    path.join(root, CHALLENGE_FILE_NAME),
+    JSON.stringify({ nonce: 'n', issuedAt: Date.now(), boundary: owed.boundary, consumedAt: Date.now() }),
+  );
 }
 
 function allText(response: { tasks?: Array<{ subject: string; description: string }> }): string {
@@ -299,6 +315,7 @@ describe('no review per plan step on a project started under the new default', (
     const first = await next(root, PROJECT_ID);
     expect(allText(first)).not.toContain('consult -m');
     expect(readState(root).current_plan_phase).toBe('phase_b');
+    refreshIfOwed();
 
     const s = readState(root);
     s.build_complete = true;
@@ -317,6 +334,7 @@ describe('no review per plan step on a project started under the new default', (
     expect(logSpy.mock.calls.flat().join('\n')).toContain('BUILD COMPLETE. No consultation for this review.');
     await next(root, PROJECT_ID);
     expect(readState(root).current_plan_phase).toBe('phase_b');
+    refreshIfOwed();
 
     await done(root, PROJECT_ID);
     await next(root, PROJECT_ID);

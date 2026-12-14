@@ -27,6 +27,7 @@ const {
   mockBeginSelfRefresh,
   mockExecFileSync,
   mockWriteFileSync,
+  harnessRefusal,
 } = vi.hoisted(() => ({
   mockGetBuilder: vi.fn(),
   mockSendMessage: vi.fn(),
@@ -40,6 +41,8 @@ const {
   mockBeginSelfRefresh: vi.fn(),
   mockExecFileSync: vi.fn(),
   mockWriteFileSync: vi.fn(),
+  /** When set, context resolution refuses: this harness has no in-session clear. */
+  harnessRefusal: { harness: null as string | null },
 }));
 
 // Spread the original: the CLI-parser tests import all of cli.ts, which pulls
@@ -108,7 +111,16 @@ vi.mock('../commands/reset/context.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../commands/reset/context.js')>();
   return {
     ...actual,
-    resolveBuilderContext: (opts: Record<string, unknown>) => ({
+    resolveBuilderContext: (opts: Record<string, unknown>) => {
+      if (harnessRefusal.harness) {
+        throw new actual.HarnessCannotResetError(
+          `Harness '${harnessRefusal.harness}' has no in-session context reset, so 'afx refresh' ` +
+            'cannot clear this builder\'s context. To give this builder a fresh window, stop it ' +
+            'and respawn without --resume.',
+          harnessRefusal.harness,
+        );
+      }
+      return {
       builderId: opts.builderId,
       worktree: opts.worktree,
       branch: opts.branch,
@@ -122,7 +134,8 @@ vi.mock('../commands/reset/context.js', async importOriginal => {
       planPath: null,
       issueNumber: opts.issueNumber,
       taskText: opts.taskText,
-    }),
+      };
+    },
   };
 });
 
@@ -158,6 +171,7 @@ async function importCommand() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  harnessRefusal.harness = null;
   process.exitCode = undefined;
   // These tests simulate running INSIDE a builder worktree, so cwd must say so.
   // Leaving it as the vitest cwd made the command's worktree-match check fire on
@@ -187,6 +201,38 @@ beforeEach(() => {
     reorientPath: '/tmp/ws/.builders/spir-1470/.builder-reorient.md',
     stateBytes: 2048,
     payload: { inline: 'INLINE FRAME', longForm: 'LONG', longFormFileName: '.builder-reorient.md' },
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #1758: a harness with no in-session clear names the way out
+// ---------------------------------------------------------------------------
+
+describe('a harness with no in-session clear', () => {
+  it('at a porch boundary, refuses naming porch skip-refresh with its reason ready', async () => {
+    // Porch serves an owed refresh on every porch next until it is done or
+    // skipped, and this refusal repeats on every attempt. Without the skip in
+    // the message the builder would circle.
+    harnessRefusal.harness = 'codex';
+    const { selfRefresh } = await importCommand();
+
+    await expect(selfRefresh({ boundary: 'plan-phase:phase_2' })).rejects.toThrow(
+      /porch skip-refresh --reason "harness codex has no in-session clear"/,
+    );
+    const message = String(mockFatal.mock.calls[0]?.[0]);
+    expect(message).toMatch(/Nothing was cleared/);
+    expect(message).toMatch(/porch next/);
+    expect(mockRunSelfRefresh).not.toHaveBeenCalled();
+    expect(mockSendMessage).not.toHaveBeenCalled();
+  });
+
+  it('with no boundary, refuses without a skip: there is nothing owed to skip', async () => {
+    harnessRefusal.harness = 'codex';
+    const { selfRefresh } = await importCommand();
+
+    await expect(selfRefresh({})).rejects.toThrow(/respawn without --resume/);
+    expect(String(mockFatal.mock.calls[0]?.[0])).not.toMatch(/skip-refresh/);
+    expect(mockRunSelfRefresh).not.toHaveBeenCalled();
   });
 });
 
@@ -810,7 +856,6 @@ describe('exit codes', () => {
     // column alignment is presentation, and pinning it makes the test fail on
     // formatting rather than on the property it cares about.
     const VERBS = [
-      'WOULD ATTEMPT TO DELETE',
       'WOULD REWRITE',
       'WOULD WRITE',
       'WOULD SEND',
@@ -821,7 +866,6 @@ describe('exit codes', () => {
       'WOULD SEND',
       'WOULD REWRITE',
       'WOULD SEND',
-      'WOULD ATTEMPT TO DELETE',
     ]);
     // The challenge rewrite must be reported BETWEEN the re-entry and the clear,
     // which is where it actually happens.
@@ -829,8 +873,8 @@ describe('exit codes', () => {
     const clearAt = listed.findIndex(l => l.includes('/clear'));
     expect(rewriteAt).toBeGreaterThan(0);
     expect(rewriteAt).toBeLessThan(clearAt);
-    // "attempt to delete" rather than "delete": the deletion is best-effort.
-    expect(listed.some(l => /ATTEMPT TO DELETE/.test(l))).toBe(true);
+    // Nothing is deleted: the consumed challenge stays as porch's receipt (#1758).
+    expect(listed.some(l => /DELETE/.test(l))).toBe(false);
   });
 
   it('does NOT exit non-zero on a clean dry run', async () => {
