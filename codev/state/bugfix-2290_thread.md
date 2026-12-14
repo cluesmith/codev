@@ -53,5 +53,8 @@ a letter into a panel on a real Claude Code.
   command that prints, which the view now refuses (it opens the usage panel), and my own expected a notice to
   go away on typing. Both fixed; the input suite passes whole. On Windows the only failure of this branch was the
   skill hash, fixed; `air-2282-machine-manager-role` and one `attention` test in `tower-routes` fail on `main` too.
-- **Paused before porch's next step** (architect, by the owner's word): work stays local, commits included, until
-  the architect says where it goes. `porch done` pushes, so it waits.
+- Paused for a quarter of an hour on the owner's word, then resumed on it: pushes and porch's steps as before.
+- Third `porch done`: the suite hit porch's 30-minute limit, with 5-second timeouts in tests that start newly
+  written scripts. On this Mac the malware scanner checks each new script on its first run, and with several
+  suites running at once that took about 3 seconds each (10 ms the second time). GitHub's checks are green on
+  the same commit.
