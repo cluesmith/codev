@@ -1,17 +1,35 @@
 id: '2289'
 title: conversation-view-explain-a-sh
 protocol: aspir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: shared_contract
+    title: Shared wire contract and credential table
+    status: in_progress
+  - id: explain_service
+    title: Tower asks the configured model
+    status: pending
+  - id: explain_route
+    title: The route and the stream's flag
+    status: pending
+  - id: page_control
+    title: The Explain button on the page
+    status: pending
+  - id: real_towers_and_docs
+    title: Real-Tower proof, documentation and screenshots
+    status: pending
+current_plan_phase: shared_contract
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:26:18.333Z'
-updated_at: '2026-12-14T13:45:25.090Z'
+updated_at: '2026-12-14T13:49:58.273Z'
+context_refreshes:
+  - boundary: enter:implement
+    offered_at: '2026-12-14T13:49:57.990Z'
