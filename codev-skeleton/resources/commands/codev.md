@@ -257,6 +257,8 @@ Codev's package lays them out, and name it in `.codev/config.json`:
 
 With `"type": "command"`, `source` is a shell command that puts the files in `$CODEV_OUTPUT_DIR`.
 Leave `ref` out for the default branch.
+A `framework` in `~/.codev/config.json` applies to all your projects; one that should not use it sets
+`"framework": { "source": "local" }` in its own config.
 
 Once synced, a project that names the source uses its files in place of the package's; the
 project's own files in `.codev/` and `codev/` still win. A `config.json` at the framework's root is

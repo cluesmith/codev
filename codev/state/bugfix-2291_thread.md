@@ -51,3 +51,11 @@ found one more, `checkDatabaseAvailability` in `db/errors.ts` (the same shape, n
 Trial Tower (temporary home, own port, stub Machine Manager): the workspace naming the framework
 started its architect on the framework's command, the other on its own, and the machine's message
 limits and Machine Manager stayed as they were, though the framework's config set both.
+
+## Review
+
+PR #2301. Codex and Claude both approve, no blocking findings. Taken from Claude's notes: the bare
+`require` scan covers every ES module package in the repo, and the `codev sync` docs say how a project
+opts out of a framework named in `~/.codev/config.json`. Left: the lookup is not remembered, so it reads
+up to three small files each time. That is the point of the fix; if it ever shows in a profile, pass the
+answer down rather than bring back a shared variable.

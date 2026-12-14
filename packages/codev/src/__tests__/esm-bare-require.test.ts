@@ -1,7 +1,7 @@
 /**
- * This package is ES modules, where `require` exists only if the file makes one with
+ * Most packages here are ES modules, where `require` exists only if the file makes one with
  * `createRequire`. Vitest supplies a global one, so a bare call passes every unit test and throws
- * in the built package. One such throw, inside a `catch`, hid the framework cache from releases
+ * in the built code. One such throw, inside a `catch`, hid the framework cache from releases
  * since 3.0.0 (Issue #2291).
  */
 
@@ -10,12 +10,12 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import ts from 'typescript';
 
-const SRC = path.resolve(import.meta.dirname, '..');
+const REPO = path.resolve(import.meta.dirname, '../../../..');
 
 /** The lines of `code` that use `require` in a file that does not define it. Text inside strings is not code. */
-function bareRequireLines(code: string): number[] {
+function bareRequireLines(code: string, name = 'file.ts'): number[] {
   if (!/\brequire\b/.test(code)) return [];
-  const file = ts.createSourceFile('file.ts', code, ts.ScriptTarget.Latest, true);
+  const file = ts.createSourceFile(name, code, ts.ScriptTarget.Latest, true);
   const lines: number[] = [];
   let defined = false;
   const visit = (node: ts.Node): void => {
@@ -40,12 +40,19 @@ describe('require in ES modules', () => {
     expect(bareRequireLines("const script = `const fs = require('node:fs');`;")).toEqual([]);
   });
 
-  it('no source file has a bare call', () => {
-    const files = fs.readdirSync(SRC, { recursive: true, encoding: 'utf-8' })
-      .filter((file) => file.endsWith('.ts') && !file.split(path.sep).includes('__tests__'));
-    expect(files.length).toBeGreaterThan(100);
+  it('no ES module package has a bare call in its source', () => {
+    const sources = ['packages', 'apps']
+      .flatMap((group) => fs.readdirSync(path.join(REPO, group)).map((name) => path.join(group, name)))
+      .filter((dir) => fs.existsSync(path.join(REPO, dir, 'package.json')) && fs.existsSync(path.join(REPO, dir, 'src')))
+      .filter((dir) => JSON.parse(fs.readFileSync(path.join(REPO, dir, 'package.json'), 'utf-8')).type === 'module')
+      .map((dir) => path.join(dir, 'src'));
+    expect(sources).toEqual(expect.arrayContaining(['codev', 'core', 'sdk'].map((name) => path.join('packages', name, 'src'))));
+
+    const files = sources.flatMap((src) => fs.readdirSync(path.join(REPO, src), { recursive: true, encoding: 'utf-8' })
+      .filter((file) => /\.tsx?$/.test(file) && !file.split(path.sep).includes('__tests__'))
+      .map((file) => path.join(src, file)));
     const found = files.flatMap((file) =>
-      bareRequireLines(fs.readFileSync(path.join(SRC, file), 'utf-8')).map((line) => `${file}:${line}`));
+      bareRequireLines(fs.readFileSync(path.join(REPO, file), 'utf-8'), file).map((line) => `${file}:${line}`));
     expect(found).toEqual([]);
   }, 30_000);
 });
