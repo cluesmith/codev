@@ -23,7 +23,9 @@ const SKELETON = path.join(REPO_ROOT, 'codev-skeleton');
 const ROLE = path.join(SKELETON, 'roles', 'machine-manager.md');
 const HEADING = '## Workspace work goes to its architect';
 
-const role = () => fs.readFileSync(ROLE, 'utf-8');
+const roleFile = () => fs.readFileSync(ROLE, 'utf-8');
+/** The role's text with LF line endings, which a Windows checkout's file does not have (Issue #2298). */
+const role = () => roleFile().replace(/\r\n/g, '\n');
 
 /** One `## ` section of the role, heading included, with its lines joined so phrases can wrap. */
 function section(text: string, heading: string): string {
@@ -115,7 +117,7 @@ describe('machine-manager.md: workspace work goes to its architect (#2282)', () 
       const mmHome = path.join(root, 'mm-home');
       fs.mkdirSync(mmHome);
       const written = writeMachineManagerRole(mmHome, { homeDir: path.join(root, 'home'), skeletonDir: SKELETON });
-      expect(written.content).toBe(role());
+      expect(written.content).toBe(roleFile());
       expect(fs.readFileSync(written.file, 'utf-8')).toContain(HEADING);
     });
   });

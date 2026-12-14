@@ -8,7 +8,9 @@
  * 4. <package>/skeleton/<path>  — npm package defaults
  */
 
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
+import { homedir } from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -76,7 +78,7 @@ export function resolveCodevFile(relativePath: string, workspaceRoot?: string): 
   }
 
   // 3. Check remote framework cache (fetched via codev sync)
-  const cacheDir = _getFrameworkCacheDir(root);
+  const cacheDir = getFrameworkCacheDir(root);
   if (cacheDir) {
     const cachePath = path.join(cacheDir, relativePath);
     if (fs.existsSync(cachePath)) {
@@ -118,64 +120,42 @@ export function resolveCodevIncludes(
   });
 }
 
+/** Where `codev sync` keeps the framework fetched from `source` at `ref`. */
+export function getCacheDir(source: string, ref?: string): string {
+  const sourceHash = createHash('sha256').update(source).digest('hex').slice(0, 12);
+  return path.join(homedir(), '.codev', 'cache', 'framework', sourceHash, ref || 'default');
+}
+
 /**
- * Framework cache directory management.
+ * The synced framework cache of the workspace whose config names a `framework.source`, or null when
+ * it names none or the source was never synced.
  *
- * Uses lazy initialization: the cache dir is computed on first access
- * by reading the config to find framework.source and checking if a
- * cache exists. This avoids requiring explicit startup wiring.
+ * Read for the workspace asked about, every time (Issue #2291): nothing is remembered, so one
+ * workspace's framework never reaches another, or the machine's settings. `framework` is merged from
+ * the same files, in the same order, as `loadConfig` gives `codev sync`. They are read here because
+ * `loadConfig` itself asks for this directory. A file that cannot be read or parsed is passed over:
+ * `loadConfig` is what reports it.
  */
-let _frameworkCacheDir: string | null | undefined;
-let _frameworkCacheDirWorkspace: string | null = null;
-let _frameworkCacheDirExplicit = false;
-
-export function setFrameworkCacheDir(dir: string | null): void {
-  _frameworkCacheDir = dir;
-  _frameworkCacheDirExplicit = true;
-}
-
-export function getFrameworkCacheDir(): string | null {
-  return _frameworkCacheDir ?? null;
-}
-
-function _getFrameworkCacheDir(workspaceRoot: string): string | null {
-  // If explicitly set (by test or startup), use that
-  if (_frameworkCacheDirExplicit) return _frameworkCacheDir ?? null;
-
-  // Return cached result if we already computed for this workspace
-  if (_frameworkCacheDir !== undefined && _frameworkCacheDirWorkspace === workspaceRoot) {
-    return _frameworkCacheDir;
-  }
-
-  // Lazy init: try to compute the cache dir from config
-  _frameworkCacheDirWorkspace = workspaceRoot;
-  try {
-    // Read config directly (minimal — just framework.source and framework.ref)
-    const configPath = path.join(workspaceRoot, '.codev', 'config.json');
-    if (!fs.existsSync(configPath)) {
-      _frameworkCacheDir = null;
-      return null;
+export function getFrameworkCacheDir(workspaceRoot: string): string | null {
+  let framework: { source?: unknown; ref?: unknown } = {};
+  for (const file of [
+    path.join(homedir(), '.codev', 'config.json'),
+    path.join(workspaceRoot, '.codev', 'config.json'),
+    path.join(workspaceRoot, '.codev', 'config.local.json'),
+  ]) {
+    let layer: unknown;
+    try {
+      layer = JSON.parse(fs.readFileSync(file, 'utf-8'))?.framework;
+    } catch {
+      continue;
     }
-    const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-    const source = config?.framework?.source;
-    if (!source || source === 'local') {
-      _frameworkCacheDir = null;
-      return null;
-    }
-
-    // Compute cache dir
-    const { createHash } = require('node:crypto') as typeof import('node:crypto');
-    const { homedir } = require('node:os') as typeof import('node:os');
-    const sourceHash = createHash('sha256').update(source).digest('hex').slice(0, 12);
-    const ref = config?.framework?.ref || 'default';
-    const cacheDir = path.join(homedir(), '.codev', 'cache', 'framework', sourceHash, ref);
-
-    _frameworkCacheDir = fs.existsSync(cacheDir) ? cacheDir : null;
-    return _frameworkCacheDir;
-  } catch {
-    _frameworkCacheDir = null;
-    return null;
+    if (layer === null) framework = {};
+    else if (typeof layer === 'object') framework = { ...framework, ...layer };
   }
+  const { source, ref } = framework;
+  if (typeof source !== 'string' || source === '' || source === 'local') return null;
+  const cacheDir = getCacheDir(source, typeof ref === 'string' ? ref : undefined);
+  return fs.existsSync(cacheDir) ? cacheDir : null;
 }
 
 /**
@@ -218,7 +198,7 @@ function protocolDirs(workspaceRoot?: string): string[] {
     path.join(root, '.codev', 'protocols'),
     path.join(root, 'codev', 'protocols'),
   ];
-  const cacheDir = _getFrameworkCacheDir(root);
+  const cacheDir = getFrameworkCacheDir(root);
   if (cacheDir) dirs.push(path.join(cacheDir, 'protocols'));
   dirs.push(path.join(getSkeletonDir(), 'protocols'));
   return dirs;

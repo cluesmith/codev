@@ -9,7 +9,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { setFrameworkCacheDir } from '../../lib/skeleton.js';
 import { listLaunchProfiles } from '../commands/profiles.js';
 
 let tmp: string;
@@ -33,7 +32,6 @@ beforeEach(() => {
   for (const name of ['HOME', 'USERPROFILE']) saved[name] = process.env[name];
   process.env.HOME = home;
   process.env.USERPROFILE = home;
-  setFrameworkCacheDir(null);
 });
 
 afterEach(() => {

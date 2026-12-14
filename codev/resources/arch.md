@@ -2224,7 +2224,7 @@ Spec 1313 replaced Spec 403's in-memory, timer-based, force-flushing `SendBuffer
 
 #### Escalation & visibility (never delivery)
 
-A held row past the escalation age (`DEFAULT_ESCALATION_MS`, default 60s; `.codev/config.json` `mailbox.escalationSeconds`) is flagged `escalated` and emits the `mailbox-escalation` SSE event — **visibility only, never a delivery trigger**. Every held-state change (hold/deliver/supersede/dismiss) fires `overview-changed` so the dashboard/VSCode held-count indicators stay live (`setMailboxBroadcaster(broadcastNotification)` wires the boot-time drainer, which has no `RouteContext`, into the SSE fan-out). `afx inbox` lists held rows (workspace-scoped; metadata only, never bodies), `afx inbox show <id>` displays a single row including its body (the one body-surfacing CLI view; works on a row of any status), and `afx inbox dismiss <id>` soft-marks a row dismissed (any workspace operator; CLI-only).
+A held row past the escalation age (`DEFAULT_ESCALATION_MS`, default 60s; `~/.codev/config.json` `mailbox.escalationSeconds`) is flagged `escalated` and emits the `mailbox-escalation` SSE event — **visibility only, never a delivery trigger**. Every held-state change (hold/deliver/supersede/dismiss) fires `overview-changed` so the dashboard/VSCode held-count indicators stay live (`setMailboxBroadcaster(broadcastNotification)` wires the boot-time drainer, which has no `RouteContext`, into the SSE fan-out). `afx inbox` lists held rows (workspace-scoped; metadata only, never bodies), `afx inbox show <id>` displays a single row including its body (the one body-surfacing CLI view; works on a row of any status), and `afx inbox dismiss <id>` soft-marks a row dismissed (any workspace operator; CLI-only).
 
 **The held COUNT and the held LIST disagree by design — do not "fix" it (Issue 1450).** The
 count (`heldSummaryForWorkspace`, behind `OverviewData.heldCount` and every badge/alarm surface)
@@ -2367,6 +2367,17 @@ skill directory as user-owned, never overwriting it. The two shipped provider
 trees are physical mirrors guarded by recursive path-and-byte parity tests;
 reviewed provider-specific skills must be named in the test's exception
 allowlist.
+
+**Configuration layers** (`lib/config.ts`). `loadConfig(workspace)` merges, lowest first: the
+defaults, the workspace's framework cache's `config.json`, `~/.codev/config.json`,
+`.codev/config.json`, `.codev/config.local.json`. The machine's settings (`tower.*`,
+`machineManager`, `shell.machineManager`, machine shells, `mailbox`, `peer`) have two layers only,
+the defaults and `~/.codev/config.json`: `loadMachineConfig()`, or `loadMachineLayers()` for a reader
+that checks its own section and must not fail on another's. Never read them with
+`loadConfig(homedir())`, which gives a framework named there a say. The cache directory is
+`getFrameworkCacheDir(workspace)` (`lib/skeleton.ts`), computed for the workspace asked about and
+never remembered (Issue #2291): one remembered value had let the last workspace resolved decide for
+the others and for the machine.
 
 ## Key Design Decisions
 
