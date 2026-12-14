@@ -1,7 +1,7 @@
 id: bugfix-2298
 title: windows-suites-fail-on-main-re
 protocol: bugfix
-phase: fix
+phase: pr
 plan_phases: []
 current_plan_phase: null
 gates:
@@ -11,4 +11,4 @@ iteration: 1
 build_complete: false
 history: []
 started_at: '2026-12-14T14:01:37.165Z'
-updated_at: '2026-12-14T14:03:27.070Z'
+updated_at: '2026-12-14T16:33:53.759Z'
