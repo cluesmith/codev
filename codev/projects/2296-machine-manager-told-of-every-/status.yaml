@@ -8,10 +8,10 @@ plan_phases:
     status: complete
   - id: manager_told
     title: The Machine Manager is told, in one message that waits
-    status: in_progress
+    status: complete
   - id: notifications_kept
     title: Notifications are recorded, limited and offered to each browser once
-    status: pending
+    status: in_progress
   - id: notify_command
     title: afx notify, and Tower's own notification when nobody is listening
     status: pending
@@ -27,7 +27,7 @@ plan_phases:
   - id: stuck_tracked
     title: Stuck items and tracked requests
     status: pending
-current_plan_phase: manager_told
+current_plan_phase: notifications_kept
 gates:
   spec-approval:
     status: approved
@@ -44,11 +44,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-14T18:11:50.769Z'
+updated_at: '2026-12-14T18:11:58.292Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-14T14:27:39.850Z'
@@ -59,3 +59,5 @@ context_refreshes:
   - boundary: plan-phase:manager_told
     offered_at: '2026-12-14T17:29:00.742Z'
     acknowledged_at: '2026-12-14T17:29:51.927Z'
+  - boundary: plan-phase:notifications_kept
+    offered_at: '2026-12-14T18:11:58.181Z'
