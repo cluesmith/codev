@@ -459,6 +459,12 @@ export interface ArchitectChain {
 /** One reader for every restart, remembering each record's head as the view's does. */
 const architectLineage = new SessionLineage();
 
+/** The project folders an architect of `workspacePath` has its records in. */
+function architectProjectDirs(workspacePath: string, homeDir: string | undefined): string[] {
+  const projects = path.join(homeDir ?? homedir(), '.claude', 'projects');
+  return claudeProjectDirNames(workspacePath).map(dir => path.join(projects, dir));
+}
+
 /**
  * Issue #2275: the end of the chain of records derived from the architect's stored session (see
  * `SessionLineage`): where its conversation went when Claude Code moved it on, as its background daemon
@@ -478,8 +484,7 @@ export function architectConversationEnd(
   },
 ): string {
   try {
-    const projects = path.join(opts?.homeDir ?? homedir(), '.claude', 'projects');
-    const dirs = claudeProjectDirNames(workspacePath).map(dir => path.join(projects, dir));
+    const dirs = architectProjectDirs(workspacePath, opts?.homeDir);
     let followed = architectLineage.follow(dirs, sessionId);
     // Siblings' rows are read only when the conversation went on (the walk again is from remembered heads).
     if (followed.end !== sessionId || followed.fork) {
@@ -496,6 +501,30 @@ export function architectConversationEnd(
     opts?.log?.('WARN', `Architect '${name}': could not read where its conversation went on from session ${sessionId.slice(0, 8)}… (${err instanceof Error ? err.message : err}); resuming that session in ${workspacePath}`);
     return sessionId;
   }
+}
+
+/**
+ * Issue #2314: the warning for a launch that resumes session `resumedFrom` although something was said
+ * later in a record derived from it, or that could not tell; undefined when it resumes the latest. Read
+ * from the records alone, whatever the launch decided and why, so no reason to resume an older record
+ * stays silent. The caller logs it and puts it in the launch notice.
+ */
+export function olderResumeWarning(
+  workspacePath: string,
+  name: string,
+  resumedFrom: string,
+  opts?: { homeDir?: string },
+): string | undefined {
+  const resumed = `${resumedFrom.slice(0, 8)}…`;
+  let later: ReturnType<SessionLineage['laterDerived']>;
+  try {
+    later = architectLineage.laterDerived(architectProjectDirs(workspacePath, opts?.homeDir), resumedFrom);
+  } catch (err) {
+    return `WARNING: architect '${name}' resumes session ${resumed}, and Codev could not read whether its conversation went on in another record (${err instanceof Error ? err.message : err}). What was said there, if it did, is missing from this one.`;
+  }
+  if (!later) return undefined;
+  const time = (ms: number): string => (Number.isFinite(ms) ? `was last spoken in at ${new Date(ms).toISOString()}` : 'was never spoken in');
+  return `WARNING: architect '${name}' resumes an older record of its conversation. Session ${resumed} ${time(later.fromSaid)}; session ${later.id}, derived from it, ${time(later.said)}, and what was said there is missing from this one. Codev follows a conversation only where exactly one later record goes on from it and no other agent has that record. To read the later one: claude --resume ${later.id} --fork-session`;
 }
 
 /** POSIX: every process's pid, parent and command line, read synchronously. Throws when `ps` fails. */
@@ -683,6 +712,8 @@ export function resolveArchitectLaunch(opts: {
   fallback?: ArchitectLaunchFallback;
   /** Issue #2275: what the launch did with a conversation that had moved on, for a person. */
   notice?: string;
+  /** Issue #2314: the session whose record is resumed, as it is or as a copy (see `olderResumeWarning`). */
+  resumedFrom?: string;
 } {
   const { workspacePath, baseArgs, storedSessionId, homeDir } = opts;
   const hasLiveHolder = opts.hasLiveHolder ?? sessionHasLiveHolder;
@@ -725,6 +756,7 @@ export function resolveArchitectLaunch(opts: {
         resumed: true,
         fallback: { args: fresh.args, env: fresh.env, sessionId: fallbackSessionId },
         notice: moved.notice,
+        resumedFrom: chain.end,
       };
     }
   }
@@ -743,6 +775,7 @@ export function resolveArchitectLaunch(opts: {
         resumed: true,
         fallback: { args: fresh.args, env: fresh.env, sessionId: fallbackSessionId },
         notice: held.notice,
+        resumedFrom: storedSessionId!,
       };
     }
     opts.log?.('WARN', `Architect '${opts.name}' stored session ${storedSessionId!.slice(0, 8)}… is held by a live process; minting a fresh session to avoid a collision crash loop in ${workspacePath}`);
@@ -759,6 +792,7 @@ export function resolveArchitectLaunch(opts: {
       sessionId: storedSessionId,
       resumed: true,
       fallback: { args: fresh.args, env: fresh.env, sessionId: fallbackSessionId },
+      resumedFrom: storedSessionId,
     };
   }
 
@@ -1006,14 +1040,19 @@ export function buildArchitectCrashRelaunch(opts: {
   const { workspacePath, architectName, baseArgs, baseEnv, homeDir, log, launch } = opts;
   const chainEnd = opts.chainEnd ?? (sessionId => architectConversationEnd(workspacePath, architectName, sessionId, { homeDir, log }));
   const holderOf = opts.holderOf ?? (sessionId => sessionHolderNow(sessionId, { workspacePath, architectName }));
+  const warnIfOlder = (resumedFrom: string): void => {
+    const warning = olderResumeWarning(workspacePath, architectName, resumedFrom, { homeDir });
+    if (warning) log('WARN', `${warning} (after a failing exit in ${workspacePath})`);
+  };
   /** The launch taken in place of the plain resume: the row takes its session, and it is logged. */
-  const relaunchAs = (taken: { args: string[]; env: Record<string, string>; sessionId: string; notice: string }) => {
+  const relaunchAs = (taken: { args: string[]; env: Record<string, string>; sessionId: string; notice: string }, resumedFrom: string) => {
     try {
       setArchitectSessionId(workspacePath, architectName, taken.sessionId);
     } catch (err) {
       log('WARN', `Failed to record session ${taken.sessionId.slice(0, 8)}… on architect '${architectName}': ${err instanceof Error ? err.message : err}`);
     }
     log('INFO', `${taken.notice} (after a failing exit in ${workspacePath})`);
+    warnIfOlder(resumedFrom);
     return { args: taken.args, env: { ...baseEnv, ...taken.env } };
   };
   return {
@@ -1039,14 +1078,15 @@ export function buildArchitectCrashRelaunch(opts: {
       const end = chainEnd(sessionId);
       if (end !== sessionId && sessionIsOwned(harness, end, workspacePath, homeDir)) {
         const moved = movedConversationLaunch(harness, harness.session, baseArgs, workspacePath, architectName, sessionId, { end, holder: holderOf(end) });
-        if (moved) return relaunchAs(moved);
+        if (moved) return relaunchAs(moved, end);
       }
       // Issue #2274: a session a process outside every agent holds would collide: a copy does not.
       if (holderOf(sessionId) === 'outside') {
         const held = heldConversationLaunch(harness, harness.session, baseArgs, workspacePath, architectName, sessionId);
-        if (held) return relaunchAs(held);
+        if (held) return relaunchAs(held, sessionId);
       }
       log('INFO', `Resuming architect '${architectName}' session ${sessionId.slice(0, 8)}… after a failing exit in ${workspacePath}`);
+      warnIfOlder(sessionId);
       const resume = architectResumeLaunch(harness, harness.session, baseArgs, sessionId, architectIdentity(workspacePath, architectName));
       return { args: resume.args, env: { ...baseEnv, ...resume.env } };
     },
