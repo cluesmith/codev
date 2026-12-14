@@ -346,7 +346,7 @@ describe.skipIf(process.platform === 'win32')('#2199 a held message on an adopte
     expect(rig.resizes).toEqual([]);
     expect(writes).toHaveLength(1);
     expect(logs.map(firstLine)).toEqual([
-      '[inbox] terminal term-heron: no composer on the screen copy the gate reads; did not ask the app to redraw ' +
+      '[inbox] terminal term-heron: no composer on the screen copy the gate reads (no terminal log length for it); did not ask the app to redraw ' +
         '(not-armed): the gate has read a composer on its screen copy since Tower adopted it or was told output was dropped. ' +
         'What the gate read (masked, shape only):',
     ]);
@@ -513,7 +513,7 @@ describe('#2199 a hold that is not nudged is logged once per hold episode', () =
       expect(await ask()).toBe(false);
     }
     expect(logs.map(firstLine)).toEqual([
-      '[inbox] terminal term-plover: no composer on the screen copy the gate reads; did not ask the app to redraw ' +
+      '[inbox] terminal term-plover: no composer on the screen copy the gate reads (no terminal log length for it); did not ask the app to redraw ' +
         '(unavailable): the resize to 80x23 could not be sent to its session process. ' +
         'What the gate read (masked, shape only):',
     ]);

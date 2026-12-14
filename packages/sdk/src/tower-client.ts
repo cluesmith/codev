@@ -670,6 +670,11 @@ export interface PeerRouteFailure {
   unknownRoute?: true;
   /** Beside a refused read (Spec 2125): the other Tower's own words, when it gave any. */
   detail?: string;
+  /**
+   * Beside a refused `afx peer show` (`REMOTE_REFUSED`): who refused it, its reason code and the
+   * Tower's name, when Tower's answer carried them (Issue #2263). `mailboxId` and `detail` are null.
+   */
+  refusal?: RemoteSendRefusal;
   /** Nothing is listening on the Tower's port. */
   notRunning?: true;
 }
@@ -1282,7 +1287,8 @@ export class TowerClient {
     // A refusal's words as Tower wrote them, as a refused send's are, with no code after them.
     const message = result.errorBody?.message;
     if (!result.ok && result.errorCode === REMOTE_REFUSED && typeof message === 'string') {
-      return { ok: false, status: result.status, error: message, errorCode: result.errorCode };
+      const refusal = readRemoteRefusal(result.errorBody);
+      return { ok: false, status: result.status, error: message, errorCode: result.errorCode, ...(refusal === undefined ? {} : { refusal }) };
     }
     return this.peerResult(result);
   }
@@ -1736,6 +1742,12 @@ export class TowerClient {
      * `NO_INPUT_BOX_WORDS`). Absent otherwise, and from older Towers.
      */
     noInputBox?: true;
+    /**
+     * Issue #1897: on such a hold, true when the recipient's session process is older than Issue
+     * #2234's fix and can drop the end of a redraw on its way to Tower (the sdk's
+     * `OLD_SESSION_PROCESS_WORDS`). Absent otherwise, and from older Towers.
+     */
+    predatesOutputFix?: true;
   }> {
     const body = JSON.stringify({
       to,
@@ -1781,6 +1793,7 @@ export class TowerClient {
       remote?: RemoteSendAnswer;
       recipientNote?: string;
       noInputBox?: boolean;
+      predatesOutputFix?: boolean;
     }>(
       '/api/send',
       { method: 'POST', body },
@@ -1794,7 +1807,16 @@ export class TowerClient {
       // Words that say the message is stored and not to send it again, or why Tower wrote no key
       // into a dialog (Issue #2146, whose words end on how to force it): those, and nothing appended.
       if ((result.errorCode === REMOTE_HELD_ON_FAULT || result.errorCode === DIALOG_SHOWING) && typeof message === 'string') {
-        return { ...failure, error: message, errorCode: result.errorCode };
+        // Issue #2263: a message held on a fault is stored, under an id, for a Tower named beside it.
+        const { mailboxId, peer } = result.errorBody ?? {};
+        const held =
+          result.errorCode === REMOTE_HELD_ON_FAULT
+            ? {
+                ...(typeof mailboxId === 'string' ? { mailboxId } : {}),
+                ...(typeof peer === 'string' ? { remote: { peer, heldWhere: 'this-tower' as const } } : {}),
+              }
+            : {};
+        return { ...failure, error: message, errorCode: result.errorCode, ...held };
       }
       const refusal = result.errorCode === REMOTE_REFUSED ? readRemoteRefusal(result.errorBody) : undefined;
       if (refusal === undefined || typeof message !== 'string') return { ...failure, errorCode: result.errorCode };
@@ -1820,6 +1842,7 @@ export class TowerClient {
       unverifiedCause: result.data!.unverifiedCause,
       ...(typeof result.data!.recipientNote === 'string' ? { recipientNote: result.data!.recipientNote } : {}),
       ...(result.data!.noInputBox === true ? { noInputBox: true as const } : {}),
+      ...(result.data!.predatesOutputFix === true ? { predatesOutputFix: true as const } : {}),
       ...(remote === undefined ? {} : { remote }),
     };
   }

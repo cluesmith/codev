@@ -265,6 +265,32 @@ export const REDRAW_REMEDY =
   "in the dashboard, Refresh in the terminal's toolbar asks it to redraw again";
 
 /**
+ * Issue #1897: what ends the losses of a session process older than Issue #2234's fix. Exiting the
+ * app lets Tower relaunch it inside the SAME session process, which keeps the old code; only a new
+ * terminal starts a new one.
+ */
+export const NEW_SESSION_PROCESS_REMEDY =
+  'restart that agent on a new session process: stop its terminal and start the agent again ' +
+  '(relaunching the app inside the same terminal keeps the old process)';
+
+/**
+ * Issue #1897: in place of {@link NO_INPUT_BOX_WORDS}, for an agent whose session process started
+ * before Issue #2234's fix. Such a process drops its output to Tower from the moment its socket
+ * backs up until it drains, without a word, so a large draw can reach Tower without its end, input
+ * box included, and so can the app's answer to a redraw request. Tower therefore never asks it to
+ * redraw: it rebuilds its copy of the screen from the process's replay, which holds every byte.
+ * When the hold lasts anyway, that rebuilt copy shows no input box either, so what is left is what
+ * the no-input-box words say, except that the remedy for a normal-looking input box is a new
+ * session process, since asking for a redraw only cuts the copy again.
+ */
+export const OLD_SESSION_PROCESS_WORDS =
+  "Tower has found no input box in its terminal for a while. Its session process started before Tower's fix for " +
+  'lost output (Issue #2234) and can cut a large draw short on its way to Tower, so Tower rebuilds its copy of the ' +
+  "screen from that process's own record of the output whenever the app has drawn, instead of asking for a redraw. " +
+  'Look at that terminal: if a panel or dialog is open in the app, Esc usually closes it (a person\'s key: Tower ' +
+  `sends none) and delivery resumes by itself; if the app shows its normal input box, ${NEW_SESSION_PROCESS_REMEDY}`;
+
+/**
  * Issue #2214: a hold on a screen the gate could not verify ({@link isUnverifiedScreen}) that has
  * lasted the liveness threshold, worded once for every surface that shows it, beside its reason.
  *

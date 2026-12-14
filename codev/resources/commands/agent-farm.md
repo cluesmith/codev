@@ -1434,6 +1434,7 @@ afx send [builder] [message] [options]
 - `--message-file <path>` - Read the message body from a file. It never passes through a shell, so quotes, `$` and newlines arrive as written; only the single line ending that terminates the file is dropped. Distinct from `--file`, which appends a file to the message; the two combine, and the 48 KB limit applies to the result.
 - `--exit-code` - Exit by outcome (see **Exit codes** below). Without it, exit codes are unchanged.
 - `--retry <n>` - Up to N retries in total, only when the request provably never reached Tower (connection refused, Tower not running). Backs off 1s, 2s, 4s, then 8s, and says on stderr what happened.
+- `--json` - Print one JSON object on stdout and nothing else there: the outcome, its reason code, the message id and the recipient (with `--all`, one entry per builder). The exit is as without it. See **JSON output** below.
 
 **Delayed delivery (`--delay`):**
 
@@ -1641,7 +1642,7 @@ afx inbox release <id> --a-human-explicitly-approved-this [options]
 afx inbox dismiss <id> [options]
 ```
 
-**`afx inbox`** — list every currently-held message in the workspace. Metadata only — message bodies are never shown in the list (or in logs); use `afx inbox show <id>` to read one:
+**`afx inbox`** — list every currently-held message in the workspace. Metadata only — message bodies are never shown in the list (or in logs); use `afx inbox show <id>` to read one. With `--json`, the same list as one JSON object (see **JSON output** below):
 
 | Column | Meaning |
 |---|---|
@@ -1721,7 +1722,7 @@ afx peer log [--peer <tower>] [-n <count>]
 afx peer limits
 ```
 
-Every one takes `-p, --port <port>` (default: `CODEV_TOWER_PORT`, else 4100). A refusal is printed and exits 1.
+Every one takes `-p, --port <port>` (default: `CODEV_TOWER_PORT`, else 4100). A refusal is printed and exits 1. `afx peer list` and `afx peer show` also take `--json` (see **JSON output** below).
 
 **Human only.** `afx peer on` and `afx peer grant` widen who may write into an agent's prompt or
 read this Tower, so each requires `--a-human-explicitly-approved-this` (the flag `porch approve`
@@ -1801,6 +1802,90 @@ is on. The held-messages indicator shows each count that is not zero: held, held
 puts it in its attention state) and waiting for a peer.
 
 ---
+
+### JSON output (`--json`)
+
+`afx send`, `afx peer list`, `afx peer show` and `afx inbox` take `--json` (Issue #2263), for a
+program that needs to know what became of a message, or whether a Tower's architects can be
+reached, without reading lines written for people. Each prints exactly one JSON object on stdout,
+on one line, and nothing else there; notices go to stderr. Without `--json` nothing they print
+changes.
+
+- **A contract.** The field names and reason codes are typed in `@cluesmith/codev-types`
+  (`afx-json.ts`, which lists every reason code once) and pinned by a test that fails when one is
+  renamed or removed.
+- **Unknown stays unknown.** A value Tower cannot determine is `null` or `"unknown"`, never a guess.
+  A field an older Tower leaves out is `null`.
+- **No half answers.** A command that cannot answer (Tower not running, a Tower older than the
+  command that lacks a route it needs, a refusal that comes without its code) prints
+  `{"error": "…"}` and exits 1. Times are epoch milliseconds.
+
+**`afx send --json`** prints `{to, resolvedTo, outcome, reason, detail, messageId, remote}`; with
+`--all`, `{"results": [ … ]}`, one per builder in the order sent. `to` is the recipient as
+addressed and `resolvedTo` as Tower resolved it. The exit code keeps its meaning with and without
+`--exit-code`: one failed send exits 1, `--all` exits 0 without `--exit-code`.
+
+| `outcome` | Meaning | `reason` |
+|---|---|---|
+| `delivered` | Written to the recipient and seen there | `null` |
+| `scheduled` | Stored for delivery after `--delay` | `null` |
+| `held` | Stored; delivered when it can be. Never resend it | The hold: `busy` (`detail` is the render gate's code: `user-text`, `recent-input`, `composer-redraw`, `no-region-end`, `no-composer-marker`, a first-run screen, `dialog:account`, `dialog`), `no-live-pty`, `no-profile`, `held-for-release`. To another Tower, held here: `queued`, `tower-offline`, `no-answer`, `rate-limited`, …; held on a fault: `REMOTE_HELD_ON_FAULT` (exits 1, as without `--json`) |
+| `unverified` | Written, not confirmed clean. Recorded as delivered; never resend it | `no-echo`, `input-raced`, `submit-wait-ceiling-expired` |
+| `refused` | Tower would not take it | Tower's code: `NOT_FOUND`, `REFUSED`, `MALFORMED_ADDRESS`, `AMBIGUOUS`, `INVALID_PARAMS`, `LOCAL_ADDRESS_ONLY`, `MESSAGE_TOO_LARGE`, `REQUEST_TOO_LARGE`, `TERMINAL_NOT_WRITABLE`, `DIALOG_SHOWING`, `STOPPED_IMPORTED`. To another Tower, the refusal's reason (`remote-off`, `no-grant`, `no-such-agent`, `unknown-tower`, `builder-rule`, …), with `remote.refusedBy` |
+| `unknown` | No answer this command could read (a timeout, a refused connection, an error with no code). Whether it is stored is not known: look in `afx inbox` before sending again | `null` |
+
+`remote` is `null` for a recipient on this Tower. For one on another Tower it is what is known of
+the far end: `tower` (its current name), `heldWhere` (`recipient` or `this-tower`), `ahead`,
+`duplicate`, `refusedBy` (`this-tower`, `cloud` or `peer`) and `retryAfterSec`, each `null` when
+not known. The receiving Tower's own words are never in it: only codes.
+
+```
+$ afx send afx://studio/codev:architect:local "CI is green" --json
+{"to":"afx://studio/codev:architect:local","resolvedTo":"afx://studio/codev:architect:local","outcome":"held","reason":"tower-offline","detail":null,"messageId":"01JHX…","remote":{"tower":"studio","heldWhere":"this-tower","ahead":0,"duplicate":null,"refusedBy":null,"retryAfterSec":null}}
+```
+
+**`afx peer list --json`** prints what the list says, as fields: Tower's peer list
+(`remoteMessaging`, this Tower's switch; `towerName`; `tunnel`; `relay`; `listing`;
+`clockSkewSince`; `coordinatorReminder`) and `towers`, each with `towerId`, `name`, `online`,
+`protocols`, `remoteMessaging` (its own switch, as listed), `mayMessage` and `mayRead` (its grants
+here, each with `scope`, `mode` and `recipient`), `coordinator`, `asCoordinator`, `marks`, and
+`architects`. `architects` is `{reach, reason, by}`: whether this Tower can reach that Tower's
+architects. From the list alone it is `no` when this Tower's own state refuses every send
+(`remote-off`, `not-connected`, `not-registered`, `no-relay`, by `this-tower`) or that Tower's
+switch is listed off (`remote-off`, by `peer`), and `unknown` otherwise: that Tower's grants are
+known only by asking it, with `afx peer show`. It is never `yes`.
+
+```
+$ afx peer list --json
+{"remoteMessaging":"on","towerName":"laptop","tunnel":"up","relay":{"state":"available","why":null},"listing":{"fresh":true,"refreshedAt":1765540800000,"problem":null,"retryAfterSec":null},"towers":[{"towerId":"01JS…","name":"studio","online":true,"protocols":[1],"remoteMessaging":"on","mayMessage":[{"subject":"tower","capability":"mail","scope":"architect","mode":"deliver","recipient":"codev:architect:local",…}],"mayRead":[],"coordinator":false,"asCoordinator":null,"marks":[],"architects":{"reach":"unknown","reason":null,"by":null}}],"clockSkewSince":null,"coordinatorReminder":null}
+```
+
+**`afx peer show <tower> --json`** prints `{asked, towerId, tower, answered, addresses, truncated,
+reads, architects, retryAfterSec}`; each address is `{address, live, architect}`. `architects` is
+`yes` when an address names an architect, `no` (`no-grant`, by `peer`) when none does in a whole
+list, and `unknown` when none does in a list that Tower trimmed. A refusal is an answer about reach
+too: `answered` is `false`, the answer's fields are `null`, and `architects` is `no` with the
+refusal's reason and who refused, or `unknown` with them when the refusal may pass (`tower-offline`,
+`no-answer`, `cloud-error`, `tower-error`, `cloud-unreachable`, `rate-limited`, `busy`,
+`not-verified`, `clock-skew`, …). A refusal exits 1, as without `--json`. The answer is the Tower's: a builder
+is still refused by the builder rule.
+
+```
+$ afx peer show studio --json
+{"asked":"studio","towerId":"01JS…","tower":"studio","answered":true,"addresses":[{"address":"afx://studio/codev:architect:local","live":true,"architect":true},{"address":"afx://studio/codev:spir-42","live":false,"architect":false}],"truncated":false,"reads":["machine","agents"],"architects":{"reach":"yes","reason":null,"by":null},"retryAfterSec":null}
+```
+
+**`afx inbox --json`** prints the three groups `afx inbox` prints: `waitingForLocalAgent` and
+`heldForRelease`, each message `{id, to, from, workspacePath, reason, detail, escalated, since,
+notBefore}`; `waitingForPeer`, each `{id, to, from, tower, state, reason, since, expiresAt,
+nextAttemptAt, inFlight, attempts}`; `peerPaused`, why no message for another Tower leaves now
+(`null` when the queues run); and `workspace` (`null` for the Machine Manager's own mail). `since`
+is when the message was sent. Never a message's text: that stays behind `afx inbox show <id>`.
+
+```
+$ afx inbox --json
+{"workspace":"/path/to/codev","waitingForLocalAgent":[{"id":"01JHX…","to":"builder-spir-42","from":"architect:main","workspacePath":"/path/to/codev","reason":"busy","detail":"user-text","escalated":false,"since":1765540800000,"notBefore":null}],"heldForRelease":[],"waitingForPeer":[],"peerPaused":null}
+```
 
 ### afx attention init
 

@@ -44,7 +44,7 @@ vi.mock('../utils/logger.js', () => ({
   fatal: vi.fn((msg: string) => { throw new Error(`FATAL: ${msg}`); }),
 }));
 
-import { NO_INPUT_BOX_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
+import { NO_INPUT_BOX_WORDS, OLD_SESSION_PROCESS_WORDS } from '@cluesmith/codev-sdk/hold-verdict';
 import { send } from '../commands/send.js';
 import { logger } from '../utils/logger.js';
 
@@ -119,6 +119,14 @@ describe('afx send — the unverifiable-hold warning (Issue #1482)', () => {
     expect(warnings()).toContain(NO_INPUT_BOX_WORDS);
     expect(warnings()).not.toContain('could not verify');
     expect(warnings()).not.toContain('will not clear by itself');
+  });
+
+  it('says, for an agent on a session process older than #2234, what Tower does and its remedy (Issue #1897)', async () => {
+    sendMessageMock.mockResolvedValue({ ...held('busy', 'no-composer-marker'), noInputBox: true, predatesOutputFix: true });
+    await send({ builder: 'pir-1482-target', message: 'hello' });
+    expect(output()).toContain('(busy:no-composer-marker)');
+    expect(warnings()).toContain(OLD_SESSION_PROCESS_WORDS);
+    expect(warnings()).not.toContain(NO_INPUT_BOX_WORDS);
   });
 
   it('DOES warn for an unrecognized app (no-profile), which has no detail', async () => {

@@ -564,6 +564,8 @@ We especially welcome contributions to **Agent Farm** - help us make it work wit
 
 MIT - See LICENSE file for details
 
+The Claude, OpenAI and Gemini marks the dashboard shows as program icons are trademarks of Anthropic, OpenAI and Google, used here only to say which program an agent runs.
+
 ---
 
 *Built with Codev - where context drives code*
