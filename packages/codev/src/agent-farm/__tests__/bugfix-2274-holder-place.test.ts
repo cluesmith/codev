@@ -87,12 +87,13 @@ describe('placeSessionHolders', () => {
 
 describe('reconcileArchitectSessionHolder with the agents (an architect\'s launch)', () => {
   const identity = { workspacePath: '/ws', architectName: 'main' };
+  // Creation times as the Windows census gives them (parents first), so each reads alike on every platform.
 
   it('places a foreign holder, and says where in its log line', async () => {
     const log = vi.fn();
     const list = () => [
-      { pid: 10, ppid: 1, cmdline: 'claude daemon' },
-      { pid: 11, ppid: 10, cmdline: `claude --resume ${S}` },
+      { pid: 10, ppid: 1, cmdline: 'claude daemon', creationTime: 1_000 },
+      { pid: 11, ppid: 10, cmdline: `claude --resume ${S}`, creationTime: 2_000 },
     ];
     expect(await reconcileArchitectSessionHolder({ sessionId: S, identity, list, log, agents: () => none }))
       .toEqual({ foreignHolder: true, reclaimedPids: [], foreignPlace: 'outside' });
@@ -101,8 +102,8 @@ describe('reconcileArchitectSessionHolder with the agents (an architect\'s launc
 
   it('another agent\'s holder is agent', async () => {
     const list = () => [
-      { pid: 20, ppid: 1, cmdline: 'node shellper-main.js' },
-      { pid: 21, ppid: 20, cmdline: `claude --resume ${S}` },
+      { pid: 20, ppid: 1, cmdline: 'node shellper-main.js', creationTime: 1_000 },
+      { pid: 21, ppid: 20, cmdline: `claude --resume ${S}`, creationTime: 2_000 },
     ];
     expect((await reconcileArchitectSessionHolder({ sessionId: S, identity, list, agents: () => ({ pids: new Set([20]) }) })).foreignPlace).toBe('agent');
   });
