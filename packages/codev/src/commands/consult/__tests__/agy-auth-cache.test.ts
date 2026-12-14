@@ -31,6 +31,7 @@ import {
 } from '../agy-auth-cache.js';
 import { _runAgyConsultation } from '../index.js';
 import { removeFakeCliTempDir } from './fake-cli-temp-dir.js';
+import { writeShScript } from '../../../__tests__/helpers/warm-executables.js';
 
 /**
  * Skipped on native Windows by owner ruling until #1925 finds and fixes the cause:
@@ -69,8 +70,7 @@ let spawnDir: string;
  * behaviour this issue is about: print the OAuth banner, then sit there waiting
  * for an interactive login that can never complete headlessly.
  */
-const FAKE_AGY_SOURCE = `#!/usr/bin/env node
-const fs = require('node:fs');
+const FAKE_AGY_SOURCE = `const fs = require('node:fs');
 fs.writeFileSync(require('node:path').join(process.env.FAKE_AGY_SPAWN_DIR, String(process.pid)), '');
 if (process.argv[2] === '--version') { console.log('1.0.10-fake'); process.exit(0); }
 if (process.env.FAKE_AGY_MODE === 'unauth' || process.env.FAKE_AGY_MODE === 'unauth-slow') {
@@ -89,19 +89,22 @@ if (process.env.FAKE_AGY_MODE === 'unauth' || process.env.FAKE_AGY_MODE === 'una
 
 /**
  * Install the fake agy the way the host installs a CLI and return the path to pin in
- * `CODEV_AGY_BIN`. POSIX: an executable node script. Native Windows cannot start an
- * extensionless script, so there the script sits beside an npm-style `.cmd` shim, which the
- * lane resolves to `node <entry>` exactly as it does for an npm-installed CLI.
+ * `CODEV_AGY_BIN`. POSIX: a script that execs node on it, so the PID stays the same. It is not a
+ * new executable file: on a busy Mac the first run of one took longer than the 3 s after which the
+ * lane takes a silent agy for signed in, and the whole burst was let through (#2277). Native Windows
+ * cannot start an extensionless script, so there the script sits beside an npm-style `.cmd` shim,
+ * which the lane resolves to `node <entry>` exactly as it does for an npm-installed CLI.
  */
 function installFakeAgy(installDir: string): string {
+  const source = path.join(installDir, 'agy.cjs');
+  fs.writeFileSync(source, FAKE_AGY_SOURCE);
   if (process.platform === 'win32') {
-    fs.writeFileSync(path.join(installDir, 'agy.cjs'), FAKE_AGY_SOURCE);
     const shim = path.join(installDir, 'agy.cmd');
     fs.writeFileSync(shim, '@ECHO off\r\nSETLOCAL\r\nSET dp0=%~dp0\r\n"%_prog%" "%dp0%\\agy.cjs" %*\r\n');
     return shim;
   }
   const bin = path.join(installDir, 'agy');
-  fs.writeFileSync(bin, FAKE_AGY_SOURCE, { mode: 0o755 });
+  writeShScript(bin, `#!/bin/sh\nexec "${process.execPath}" "${source}" "$@"\n`);
   return bin;
 }
 
