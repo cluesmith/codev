@@ -61,3 +61,25 @@ history. Two pre-existing tests timed out under load and pass alone: `record-rea
 the check passed: build and the full suite.
 
 ## PR
+
+PR #2279 opened. Dashboard browser suite and the Windows workflow dispatched on the branch (links in
+the PR). CMAP: codex APPROVE; claude COMMENT.
+
+Claude's main finding was mine and real: the new test ran `porch gate` with
+`porch.autoOpenArtifacts` unset in its mocked config, so each gate spawned a real `afx open`, which
+resolves the workspace from its working directory and calls whatever Tower answers. Confirmed with
+a stub `afx` on PATH (four calls per run of the file), and reported to the architect at once. The
+architect's read-only check found no trace of it on the running Tower. Fixed in the test, then made
+structural at the architect's request: `porch gate` opens nothing under vitest unless a test opts
+in with `CODEV_PORCH_TEST_AUTO_OPEN=1`, beside the existing guard that keeps git and forge IO off
+under test. Searched for other routes: `gate()` is the only place that spawns `afx`, and of the three
+test files that call it, one mocks the spawn and one already turned the setting off. The porch
+suite run with the stub on PATH records zero calls.
+
+Lesson for the next builder: a test that drives a porch command end to end should be run once
+with a recording stub for every external CLI the command can spawn (`afx`, `gh`, `git`). A mocked
+config hides which defaults are still live.
+
+Claude's two minor findings were also taken: `consult` names a status file it cannot parse, and the
+round helpers have direct tests. The lanes were not rerun after these follow-ups: they are confined
+to test hygiene and an error message, and the round logic is unchanged.
