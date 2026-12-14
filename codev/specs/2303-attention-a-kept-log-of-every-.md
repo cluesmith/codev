@@ -65,7 +65,7 @@ For each item of any kind (decision, task, information, operational), of every w
 | **Its text** | The item exactly as written in the file, from its heading to the end of its word line. Each different text Tower saw is kept with its time. The last one is the item's text |
 | **When it was first seen** | Tower's clock. What the heading says is in the text |
 | **Each ruling** | The text under the word line; the word, when its first line is one of the item's options; when; and the route: `tab` (the Attention page, wherever it is shown) or `file` (found under the word line in the file). A ruling later taken out from under the word line, as `main` does with a question, is kept and marked with when |
-| **When it left the open list** | And, if the file's `## Ruled` section then has a line for it (`- **<id>** …`), that line as written |
+| **When it left the open list** | And its line in the file's `## Ruled` section (`- **<id>** …`), as written. It is taken when it appears, at the same save or a later one, and follows the file while it is there, because `main` adds what happened to it (`→ DONE …`). Once the line is gone from the file, the last one seen stays |
 
 Requests and their threads, and the questions and answers on items, are already kept. The log reads them
 where they are and makes no second copy.
@@ -187,7 +187,7 @@ move the cursor or colour the terminal. `--json` has every character as stored, 
 questions, answers and requests. This changes today's rule, under which its threads went too. The owner asked
 for a record that is kept, and the removed workspace's folder is exactly when no other copy is left.
 
-- What was still open is recorded as left at the removal.
+- What was still open counts as ended at the removal.
 - Its entries say "(removed)" after the workspace's name.
 - **They can never join another workspace.** The kept rows are moved, in the removal's own transaction, to a
   key that no folder can have. A workspace later made at the same path starts with an empty log, and none of
@@ -227,6 +227,7 @@ for a record that is kept, and the removed workspace's folder is exactly when no
 | A word typed by hand into a file that is being saved as it is typed | Each text that stood for a second is a ruling. The last is the one shown |
 | The same word given again after it was taken out | On the page: a second ruling. By hand: a second one too, since the first is marked as taken out |
 | Two open items with one id | Each is its own entry, matched by its text. Both are kept |
+| Two closed entries with one id | Each line in `## Ruled` goes to one entry, the newest first. A line already held by an earlier entry is not taken again |
 | An item with no id | Not recorded, since nothing can name it again. The page already says it has no id |
 | An item with no word line, or two | Its whole text is kept. It has no ruling |
 | An item edited back to an earlier text | The earlier text is stored again as the latest |
@@ -257,8 +258,8 @@ one transaction, adding tables and changing none. The same text is in the base s
 | `attention_item_ruling` | `id`, `item`, `at`, `route` (`tab` or `file`), `word` (null when none), `text`, `lifted_at` (null while it stands) |
 | `attention_removed_workspace` | `id`, `workspace_path`, `name`, `removed_at` |
 
-Rows are only added, with three exceptions: `left_at` and `closing_line` are set when an item leaves and
-cleared if it comes back with the same text, and `lifted_at` is set once. A removed workspace's rows, in
+Rows are only added, with three exceptions: `left_at` is set when an item leaves; `closing_line` follows the
+file's line; both are cleared if the item comes back with the same text. `lifted_at` is set once. A removed workspace's rows, in
 `attention_item`, `attention_thread` and `attention_request_done`, carry `removed:<id>` in `workspace_path`,
 which is no path on any platform.
 
@@ -432,7 +433,8 @@ As in Desired State.
 
 **Critical**: none.
 
-**Important** (each has a default, taken here):
+**Important** (each has a default, taken here; the architect accepted both, and that removal keeps the log, on
+14 December 2026):
 
 1. **Should an item that left with no word Tower saw be listed?** The issue names ruled decisions and ended
    requests. **Default: yes, as "closed".** A ruling given in chat looks exactly like this to Tower, so leaving
