@@ -159,3 +159,23 @@ Screenshots, phone width with the simulated keyboard, before and after: `codev/r
   wrote its final record. Merged as a merge commit with `gh pr merge --admin --match-head-commit`, on the
   architect's word: the review-required rule refuses porch's merge. The head differs from the approved
   one only in porch's records and this thread. No install: that is a separate word.
+
+## Not merged: SC2.18 failed once in CI after approval (2026-12-14)
+
+- On head `ec016f6` (approved code plus porch's record and the thread), the PR check "Web Terminal
+  Browser Tests" failed SC2.18 once: the newest conversation item ended 199 px under the visible area
+  with the keyboard up. It had passed on the four earlier heads, which have the same code. I held the
+  merge and told the architect. The architect: reproduce; if confirmed, fix with a test, run the
+  reviewers, dispatch the browser suite, and send the commit for the architect's read before any merge.
+- Reproduced locally: 1 in 40, then 3 in 120 repeats of SC2.18 with 4 workers. ScrollKeeper's decisions,
+  dumped on a failure: the entries' update pins the list (scrollTop 702, height 670), which queues a
+  scroll event; in the next frame the keyboard shrinks the list to 370; that frame's scroll event
+  measures against the new height and saves "not at the bottom"; the resize observer, run right after,
+  trusts it and does not pin.
+- Mine: the old per-view hook re-rendered the view, so ScrollKeeper re-pinned in `componentDidUpdate` from
+  a fresh measurement. The CSS-only inset leaves only the resize observer. On a phone this is the
+  keyboard opening within a frame of a reply's update arriving.
+- Fix: the observer judges "at the bottom" also against the height the list had before this resize.
+  `__tests__/conversation/ScrollKeeper.resize.test.tsx` plays the frame's order (scroll event, then the
+  resize observation). Without the fix the list stays at 702, not 1002; with it, all 3 pass, including a
+  reader who scrolled up, who stays where they were. SC2.18 with the fix: 120 of 120.
