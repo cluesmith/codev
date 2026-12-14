@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: log_store
     title: The log's tables, and the one function that fills them
-    status: in_progress
+    status: complete
   - id: capture
     title: Tower records where it already reads, and at the ruling
-    status: pending
+    status: in_progress
   - id: history_command
     title: afx attention history, and show for a closed item
     status: pending
@@ -21,19 +21,21 @@ plan_phases:
   - id: docs_proof
     title: The documents, and the whole path shown running
     status: pending
-current_plan_phase: log_store
+current_plan_phase: capture
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:37:09.577Z'
-updated_at: '2026-12-14T16:24:38.512Z'
+updated_at: '2026-12-14T16:24:46.124Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T15:12:02.273Z'
     acknowledged_at: '2026-12-14T15:17:43.911Z'
+  - boundary: plan-phase:capture
+    offered_at: '2026-12-14T16:24:45.919Z'
