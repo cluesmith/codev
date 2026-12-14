@@ -100,3 +100,10 @@
   architect had one commit made for this, from PR #2297: `CODEV_TEST_LOADED_MACHINE=1` gives POSIX the longer limits Windows
   already has, for one run; the default is unchanged. It is cherry-picked here and set for porch's
   checks from the next step on.
+- **Main merged again** (#2291, the framework cache) before the command line phase's checks, so the steps left run on the merged tree.
+- **The command line phase's first run failed on one test, whose clock was wrong.** `bugfix-2193-clean-stop.test.ts` ("waits, when it
+  stops, for the close of a connection a reconnect let go a moment before") timed an old connection's 1.5 s from the stop, but
+  that wait starts at the reconnect. So any new sign-in slower than 50 ms failed it, alone too (one run in three). Measured: sign-in and
+  stop together took 1.50 to 1.58 s in five runs of five, the sign-in 25 to 395 ms of it. Fixed here, in the test only: it times from the
+  reconnect, and no limit is longer. With a fault planted in the stop it still fails, unless the machine is so busy that the new
+  connection's close takes as long as the old one's.
