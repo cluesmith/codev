@@ -28,6 +28,7 @@ vi.mock('../hooks/useDecisions.js', () => ({
 }));
 
 import { DecisionsView } from '../components/DecisionsView.js';
+import { pendingWord } from '../components/decisions/Thread.js';
 import { fakeDecisionsHost } from './fakeHost.js';
 
 const ask = vi.fn<(request: DecisionsAskRequest) => Promise<DecisionRulingResult>>();
@@ -76,6 +77,18 @@ const entries = () => within(thread()).getAllByRole('listitem').map(entry => ent
 
 /** An element's text, with the narrow space some engines put before AM and PM as an ordinary one. */
 const plain = (element: Element) => element.textContent!.replace(/\u202f/g, ' ');
+/** An element's text without the parts matching `selector`. */
+function without(element: Element, selector: string): string {
+  const copy = element.cloneNode(true) as Element;
+  copy.querySelectorAll(selector).forEach(part => part.remove());
+  return plain(copy);
+}
+/** What a screen reader hears of an element. */
+const heard = (element: Element) => without(element, '[aria-hidden="true"]');
+/** What is drawn of an element. */
+const drawn = (element: Element) => without(element, '.decisions-visually-hidden');
+/** The word web-4's first question shows while it is with web. */
+const WORD = pendingWord('web-4', 1);
 
 const at = (hhmm: string) => `2026-12-11T${hhmm}:00.000Z`;
 function asked(number: number, markdown: string, overrides: Partial<Extract<DecisionQaEntry, { kind: 'asked' }>> = {}): DecisionQaEntry {
@@ -227,19 +240,28 @@ describe('a question that did not go', () => {
 });
 
 describe('what a question says', () => {
+  // A screen reader hears what the line said before Issue #2268; a question with its architect is drawn as pending.
   it.each([
-    ['delivered', {}, "Waiting for web's answer · asked 10:05 AM"],
-    ['not offered yet', { delivery: 'held' }, 'Sending to web…'],
-    ['held', { delivery: 'held', deliveryReason: 'web is not running' }, 'Not yet with web: web is not running'],
-    ['dismissed', { delivery: 'dismissed' }, 'web did not get this. Ask again.'],
-    ['forgotten by the inbox', { instant: '2026-11-01T10:05:00.000Z' }, "Waiting for web's answer · asked 40 days ago"],
-    ['asked the day before', { instant: '2026-12-10T23:59:00.000Z' }, "Waiting for web's answer · asked yesterday"],
-    ['in a state a later Tower adds', { delivery: 'queued' as 'held' }, "Waiting for web's answer · asked 10:05 AM"],
-  ] as const)('%s', (_state, overrides, words) => {
+    ['delivered', {}, "Waiting for web's answer · asked 10:05 AM", `${WORD}… · asked 10:05 AM`],
+    ['not offered yet', { delivery: 'held' }, 'Sending to web…', 'Sending to web…'],
+    ['held', { delivery: 'held', deliveryReason: 'web is not running' }, 'Not yet with web: web is not running', 'Not yet with web: web is not running'],
+    ['dismissed', { delivery: 'dismissed' }, 'web did not get this. Ask again.', 'web did not get this. Ask again.'],
+    ['forgotten by the inbox', { instant: '2026-11-01T10:05:00.000Z' }, "Waiting for web's answer · asked 40 days ago", `${WORD}… · asked 40 days ago`],
+    ['asked the day before', { instant: '2026-12-10T23:59:00.000Z' }, "Waiting for web's answer · asked yesterday", `${WORD}… · asked yesterday`],
+    ['in a state a later Tower adds', { delivery: 'queued' as 'held' }, "Waiting for web's answer · asked 10:05 AM", `${WORD}… · asked 10:05 AM`],
+  ] as const)('%s', (_state, overrides, words, shown) => {
     show([item({ qa: [asked(1, 'Why?', overrides)] })]);
     const state = thread().querySelector('.decisions-thread-awaiting')!;
-    expect(plain(state)).toBe(words);
+    expect(heard(state)).toBe(words);
+    expect(drawn(state)).toBe(shown);
     expect(entries()[0]).toContain('Why?');
+  });
+
+  it('says a question the hub pasted is awaiting an answer, with no word', () => {
+    show([item({ qa: [{ kind: 'asked', markdown: 'Why?', time: '6:07 am', answered: false }] })]);
+    const state = thread().querySelector('.decisions-thread-awaiting')!;
+    expect(heard(state)).toBe('Awaiting an answer');
+    expect(drawn(state)).toBe('Awaiting an answer');
   });
 
   it('says nothing more once answered, even where its message never arrived', () => {
@@ -254,7 +276,8 @@ describe('what a question says', () => {
     expect(entries()).toEqual([
       expect.stringMatching(/One\?[^]*Waiting for web/), expect.not.stringContaining('Waiting'), expect.stringContaining('Second.'),
     ]);
-    push(item({ qa: [asked(1, 'One?', { answered: true }), answer(1, 'First.'), asked(2, 'Two?', { answered: true }), answer(2, 'Second.')] }));
+    // The first is answered last: its answer is the newest, so neither exchange folds (Issue #2268).
+    push(item({ qa: [asked(1, 'One?', { answered: true }), answer(1, 'First.', at('10:20')), asked(2, 'Two?', { answered: true }), answer(2, 'Second.')] }));
     expect(entries().map(text => /One\?|First\.|Two\?|Second\./.exec(text!)?.[0])).toEqual(['One?', 'First.', 'Two?', 'Second.']);
   });
 
@@ -292,6 +315,8 @@ describe('what a question says', () => {
 describe('an answer given again (Issue #2248)', () => {
   const superseded = (entry: DecisionQaEntry): DecisionQaEntry => ({ ...entry, superseded: true } as DecisionQaEntry);
   const items = () => within(thread()).getAllByRole('listitem');
+  /** Issue #2268: a replaced answer folds; open the thread to see it where it stands. */
+  const unfold = () => fireEvent.click(within(card()).getByRole('button', { name: /^\d+ earlier / }));
 
   it('one answer shows as it always has: no mark, nothing struck', () => {
     show([item({ qa: [asked(1, 'Why?', { answered: true }), answer(1, 'Because.')] })]);
@@ -305,6 +330,8 @@ describe('an answer given again (Issue #2248)', () => {
       superseded(answer(1, 'It costs $40.')),
       answer(1, 'It costs $400.', at('10:30')),
     ] })]);
+    expect(items()).toHaveLength(2);
+    unfold();
     const [question, first, second] = items();
     expect(question.classList.contains('decisions-thread-superseded')).toBe(false);
     expect(first.classList.contains('decisions-thread-superseded')).toBe(true);
@@ -319,6 +346,7 @@ describe('an answer given again (Issue #2248)', () => {
       asked(1, 'One?', { answered: true }), superseded(answer(1, 'A.')), superseded(answer(1, 'B.')), answer(1, 'C.'),
       asked(2, 'Two?', { answered: true }), answer(2, 'Only.'),
     ] })]);
+    unfold();
     expect(items().map(entry => [entry.textContent!.includes('Superseded'), entry.classList.contains('decisions-thread-superseded')]))
       .toEqual([[false, false], [true, true], [true, true], [false, false], [false, false], [false, false]]);
   });
@@ -327,6 +355,81 @@ describe('an answer given again (Issue #2248)', () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'styles.css'), 'utf8');
     expect(css).toMatch(/\.decisions-thread-superseded \{\s*opacity: 0\.6;/);
     expect(css).toMatch(/\.decisions-thread-superseded \.decisions-markdown \{\s*text-decoration: line-through;/);
+  });
+});
+
+describe('a long thread (Issue #2268)', () => {
+  const LONG = [
+    asked(1, 'One?', { answered: true }), answer(1, 'First.', at('10:06')),
+    asked(2, 'Two?', { answered: true }), answer(2, 'Second.', at('10:07')),
+    asked(3, 'Three?', { answered: true }), answer(3, 'Third.', at('10:08')),
+  ];
+  const fold = () => within(card()).queryByRole('button', { name: /earlier/ });
+  const words = () => entries().map(text => /One\?|First\.|Two\?|Second\.|Three\?|Third\.|Four\?|Fourth\./.exec(text!)?.[0]);
+
+  it('shows the last question and its answer, the rest behind one closed line not in the page', () => {
+    show([item({ qa: LONG })]);
+    expect(words()).toEqual(['Three?', 'Third.']);
+    expect(fold()).toHaveAccessibleName('4 earlier questions and answers');
+    expect(fold()).toHaveAttribute('aria-expanded', 'false');
+    expect(fold()).toHaveTextContent('▸4 earlier questions and answers');
+    expect(within(card()).queryByText('One?')).toBeNull();
+    expect(within(card()).queryByText('Second.')).toBeNull();
+  });
+
+  it('opens them in place, in order, above the last exchange, and folds them again', () => {
+    show([item({ qa: LONG })]);
+    fireEvent.click(fold()!);
+    expect(fold()).toHaveAttribute('aria-expanded', 'true');
+    expect(fold()).toHaveTextContent('▾4 earlier questions and answers');
+    expect(words()).toEqual(['One?', 'First.', 'Two?', 'Second.', 'Three?', 'Third.']);
+    fireEvent.click(fold()!);
+    expect(words()).toEqual(['Three?', 'Third.']);
+  });
+
+  it('stays open when a new question and its answer arrive, and a closed one folds the newly earlier exchange', () => {
+    const longer = [...LONG, asked(4, 'Four?', { answered: true }), answer(4, 'Fourth.', at('10:09'))];
+    show([item({ qa: LONG })]);
+    fireEvent.click(fold()!);
+    push(item({ qa: longer }));
+    expect(words()).toEqual(['One?', 'First.', 'Two?', 'Second.', 'Three?', 'Third.', 'Four?', 'Fourth.']);
+    expect(fold()).toHaveAccessibleName('6 earlier questions and answers');
+    fireEvent.click(fold()!);
+    expect(words()).toEqual(['Four?', 'Fourth.']);
+  });
+
+  it('shows one exchange as it always was, with no line', () => {
+    show([item({ qa: [asked(1, 'One?', { answered: true }), answer(1, 'First.')] })]);
+    expect(fold()).toBeNull();
+    expect(words()).toEqual(['One?', 'First.']);
+  });
+
+  it('keeps a pending last question in view, its word the same on every poll', () => {
+    show([item({ qa: [...LONG, asked(4, 'Four?')] })]);
+    expect(words()).toEqual(['Three?', 'Third.', 'Four?']);
+    const state = () => thread().querySelector('.decisions-thread-awaiting')!;
+    const word = pendingWord('web-4', 4);
+    expect(drawn(state())).toBe(`${word}… · asked 10:05 AM`);
+    expect(heard(state())).toBe("Waiting for web's answer · asked 10:05 AM");
+    // A pointer resting on the word shows who it waits for.
+    expect(state().querySelector('[aria-hidden="true"]')).toHaveAttribute('title', "Waiting for web's answer");
+    for (let poll = 0; poll < 5; poll++) {
+      push(item({ qa: [...LONG, asked(4, 'Four?')] }));
+      expect(drawn(state())).toBe(`${word}… · asked 10:05 AM`);
+    }
+  });
+
+  it('keeps an earlier question still waiting in view, and shows its state as it was', () => {
+    show([item({ qa: [asked(1, 'One?', { delivery: 'dismissed' }), ...LONG.slice(2)] })]);
+    expect(words()).toEqual(['One?', 'Three?', 'Third.']);
+    expect(within(card()).getByText('web did not get this. Ask again.')).toBeInTheDocument();
+    expect(fold()).toHaveAccessibleName('2 earlier questions and answers');
+  });
+
+  it('draws the dots one by one, and still when motion is reduced', () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'styles.css'), 'utf8');
+    expect(css).toMatch(/\.decisions-pending-dots \{[^}]*animation: decisions-pending-dots /);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.decisions-pending-dots \{\s*animation: none;/);
   });
 });
 

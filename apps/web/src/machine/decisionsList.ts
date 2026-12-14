@@ -20,6 +20,7 @@
 import type {
   DecisionItem,
   DecisionKind,
+  DecisionQaEntry,
   DecisionsDocument,
   DecisionsFileProblem,
   MachineDecisionsReport,
@@ -27,7 +28,7 @@ import type {
   MachineStatus,
 } from '@cluesmith/codev-types';
 import { formatAgeWords } from '@cluesmith/codev-sdk/builder-helpers';
-import { architectOfDecisionId, decisionKindOf, decisionKindRecommends, groupDecisionsByKind, isDecisionWaiting } from '@cluesmith/codev-workspace-views';
+import { architectOfDecisionId, decisionKindOf, decisionKindRecommends, groupDecisionsByKind, isDecisionWaiting, isPendingQuestion } from '@cluesmith/codev-workspace-views';
 import type { DecisionKindGroup, DocumentGone } from '@cluesmith/codev-workspace-views';
 import { compareText, compareWorkspaces } from './machineOrder.js';
 
@@ -47,6 +48,8 @@ export interface MachineDecisionRow {
   age: string | null;
   /** Spec 2209: where its questions stand ("asked, waiting for web"); null when none was asked. */
   asked: string | null;
+  /** Issue #2268: the number of the question `asked` names when it is with its architect: the row shows it pending. */
+  pending: number | null;
   /** Spec 2209: its kind, `unknown` for one the page does not know: the group it is listed in. */
   kind: DecisionKind | 'unknown';
 }
@@ -90,13 +93,26 @@ export function decisionRecommendation(item: Pick<DecisionItem, 'id' | 'options'
  * unanswered, else "answered"; null when none was asked.
  */
 export function decisionAsked(item: Pick<DecisionItem, 'qa'>): string | null {
-  const questions = item.qa.filter((entry) => entry.kind === 'asked');
-  if (questions.length === 0) return null;
-  const waiting = questions.filter((entry) => !entry.answered).at(-1);
+  if (!item.qa.some((entry) => entry.kind === 'asked')) return null;
+  const waiting = latestWaiting(item);
   if (waiting === undefined) return 'answered';
   // A question the hub pasted into the file names nobody.
   const to = waiting.to ?? 'an answer';
   return waiting.delivery === 'dismissed' ? `asked, ${to} did not get it` : `asked, waiting for ${to}`;
+}
+
+/** The latest question on an item still waiting for its answer, the one {@link decisionAsked} names. */
+function latestWaiting(item: Pick<DecisionItem, 'qa'>): Extract<DecisionQaEntry, { kind: 'asked' }> | undefined {
+  return item.qa.filter((entry): entry is Extract<DecisionQaEntry, { kind: 'asked' }> => entry.kind === 'asked' && !entry.answered).at(-1);
+}
+
+/**
+ * Issue #2268: the number of the question {@link decisionAsked} names, when it is with its architect
+ * waiting for the answer, so the row shows the word and dots the card does; null otherwise.
+ */
+export function decisionPending(item: Pick<DecisionItem, 'qa'>): number | null {
+  const waiting = latestWaiting(item);
+  return waiting !== undefined && isPendingQuestion(waiting) ? waiting.number : null;
 }
 
 /**
@@ -139,6 +155,7 @@ function workspaceRows(ws: MachineDecisionsWorkspace, now: number): MachineDecis
       recommendation: decisionRecommendation(item),
       age: instant === null ? null : formatAgeWords(new Date(instant).toISOString(), now),
       asked: decisionAsked(item),
+      pending: decisionPending(item),
       kind: decisionKindOf(item),
     });
   });

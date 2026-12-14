@@ -1858,6 +1858,121 @@ test.describe('Spec 2209 — screenshots of items asked about, from fixed report
   });
 });
 
+/**
+ * Issue #2268: an item whose thread is long, its earlier exchanges folded and an answer given again,
+ * and one whose last question waits on its architect.
+ */
+function foldedThreadItems(): DecisionItem[] {
+  const asked = (number: number, ago: number, markdown: string, answered = true): DecisionQaEntry => (
+    { kind: 'asked', number, time: stamp(ago), instant: iso(ago), markdown, to: 'web', answered, delivery: 'delivered' }
+  );
+  const answer = (number: number, ago: number, markdown: string, superseded = false): DecisionQaEntry => (
+    { kind: 'answer', number, name: 'web', time: stamp(ago), instant: iso(ago), markdown, ...(superseded && { superseded: true as const }) }
+  );
+  return [
+    {
+      ...item('web-4', 3 * HOUR, 'Keep the page when a session expires mid-edit, so nobody loses a draft?',
+        '- **Impact:** a person whose session runs out keeps what they typed.'),
+      questionTo: 'web',
+      qa: [
+        asked(1, 50 * MIN, 'Could retry hide a real sign-out from the user?'),
+        answer(1, 45 * MIN, 'No. It retries once, then shows the sign-in page.'),
+        asked(2, 40 * MIN, 'What happens to a draft if the second try fails?'),
+        answer(2, 35 * MIN, 'It stays in the page, and is offered back after sign-in.'),
+        asked(3, 30 * MIN, 'Does that hold on a phone?'),
+        answer(3, 25 * MIN, 'It does: the draft lives in the page, not the device.'),
+        asked(4, 10 * MIN, 'What does it cost?'),
+        answer(4, 8 * MIN, 'About a day.', true),
+        answer(4, 5 * MIN, 'About two days, with the phone tests.'),
+      ],
+    },
+    {
+      ...item('web-5', 2 * HOUR, 'Move the nightly backup to 3 AM?', '- **Why:** the 1 AM run collides with the log rotation.'),
+      questionTo: 'web',
+      qa: [
+        asked(1, 40 * MIN, 'Is anything else running at 3 AM?'),
+        answer(1, 35 * MIN, 'Only the cache warm-up, which takes a minute.'),
+        asked(2, 20 * MIN, 'How long does the backup take now?'),
+        answer(2, 15 * MIN, 'About forty minutes.'),
+        asked(3, 2 * MIN, 'Will it finish before people start work?', false),
+      ],
+    },
+  ];
+}
+
+/** Only with `CODEV_2268_SCREENSHOTS`, the folder to put them in: phone width first, then desktop. */
+test.describe('Issue #2268 — a folded thread and a pending question, from fixed reports', () => {
+  const folder = process.env.CODEV_2268_SCREENSHOTS;
+  const SIZES = [[390, 844], [1440, 900]] as const;
+  const PENDING = /^(Consulting|Debating|Considering|Deliberating|Conferring|Pondering|Weighing)… · asked /;
+  test.skip(!folder, 'Set CODEV_2268_SCREENSHOTS to a folder to take them.');
+
+  test("on a workspace's own tab, and the Tower page's Attention list", async ({ page, context }) => {
+    writeDecisions(ALPHA, decisionsFile(foldedThreadItems().map((entry, index) => ({ id: entry.id, ago: (index + 1) * HOUR, question: entry.question }))));
+    await page.route('**/api/decisions', (route) => route.fulfill({
+      json: { ok: true, document: { path: DECISIONS_FILE, version: 'v1', items: foldedThreadItems(), ruledMarkdown: '', problems: [] } },
+    }));
+    for (const [width, height] of SIZES) {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.goto(`/workspace/${b64url(ALPHA)}/?tab=decisions`);
+      const long = page.getByRole('article', { name: /^Keep the page when a session expires/ });
+      await expect(long).toBeVisible({ timeout: 15_000 });
+      const fold = long.getByRole('button', { name: '7 earlier questions and answers' });
+      await expect(fold).toHaveAttribute('aria-expanded', 'false');
+      await expect(threadEntries(long)).toHaveCount(2);
+      await long.screenshot({ path: path.join(folder!, `issue-2268-${width}-folded.png`) });
+      await fold.click();
+      await expect(threadEntries(long)).toHaveCount(9);
+      await long.screenshot({ path: path.join(folder!, `issue-2268-${width}-opened.png`) });
+
+      const waiting = page.getByRole('article', { name: 'Move the nightly backup to 3 AM?' });
+      const state = waiting.locator('.decisions-thread-awaiting');
+      await expect(waiting.getByRole('button', { name: '2 earlier questions and answers' })).toBeVisible();
+      await expect(state.locator('[aria-hidden="true"]')).toHaveText(/^\w+…$/);
+      await expect(state.locator('.decisions-visually-hidden')).toHaveText("Waiting for web's answer");
+      expect(await state.locator('.decisions-pending-dots').evaluate((el) => getComputedStyle(el).animationName)).toBe('decisions-pending-dots');
+      // The animation itself, held at each of its three steps: one dot, two, three.
+      for (const [dots, at] of [[1, 0], [2, 400], [3, 800]] as const) {
+        await state.locator('.decisions-pending-dots').evaluate((el, ms) => {
+          const [animation] = el.getAnimations();
+          animation.pause();
+          animation.currentTime = ms;
+        }, at);
+        await state.screenshot({ path: path.join(folder!, `issue-2268-${width}-dots-${dots}.png`) });
+      }
+      // Still dots, for the picture: all three drawn, as a person who asked for reduced motion sees them.
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      expect(await state.locator('.decisions-pending-dots').evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
+      expect(await state.evaluate((el) => {
+        const copy = el.cloneNode(true) as Element;
+        copy.querySelectorAll('.decisions-visually-hidden').forEach((part) => part.remove());
+        return copy.textContent;
+      })).toMatch(PENDING);
+      await waiting.screenshot({ path: path.join(folder!, `issue-2268-${width}-pending.png`) });
+    }
+
+    // The Tower page's list, from the fixed report; after the tab, whose page the fixture stands in for.
+    await serveFixture(page, context, { agents: agentsFixture(), decisions: { generatedAt: new Date().toISOString(), workspaces: [decisionsWorkspace('codev', foldedThreadItems())] } });
+    for (const [width, height] of SIZES) {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await openTower(page);
+      await showMachineViewTab(page, 'Attention');
+      const row = decisionRow(page, 'codev › web-5');
+      await expect(row.locator('.decisions-pending [aria-hidden="true"]')).toHaveText(/^\w+…$/, { timeout: 15_000 });
+      await expect(row.locator('.decisions-pending .decisions-visually-hidden')).toHaveText('asked, waiting for web');
+      await decisionsSection(page).screenshot({ path: path.join(folder!, `issue-2268-${width}-attention-rows.png`) });
+      // Opened, the row's card folds its thread as the tab does.
+      const long = decisionRow(page, 'codev › web-4');
+      await long.getByRole('button', { name: 'Show codev › web-4' }).click();
+      await expect(long.getByRole('button', { name: '7 earlier questions and answers' })).toHaveAttribute('aria-expanded', 'false');
+      await expect(threadEntries(long)).toHaveCount(2);
+      await long.screenshot({ path: path.join(folder!, `issue-2268-${width}-attention-card.png`) });
+    }
+  });
+});
+
 test.describe("Spec 2045 — under Codev Cloud's content policy", () => {
   test('a question asked on an item goes under the prefix, and its answer shows there (Spec 2209)', async ({ page }) => {
     writeDecisions(BETA, decisionsFile([]));
