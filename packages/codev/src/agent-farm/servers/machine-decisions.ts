@@ -17,10 +17,12 @@ import {
   type MachineWorkspace,
   type OverviewAttention,
 } from '@cluesmith/codev-types';
+import { recordList } from '../db/attention-log.js';
 import { waitingRequestCount } from '../db/attention-thread.js';
 import { getGlobalDb } from '../db/index.js';
 import { getArchitects } from '../state.js';
 import { DecisionsParseCache, type DecisionsFileRead } from './decisions/parse-cache.js';
+import { AttentionRecorder } from './decisions/recorder.js';
 import { recordedRequests, withItemThreads, type ThreadReader } from './decisions/thread.js';
 import { getInstances } from './tower-instances.js';
 import { getWorkspaceName, normalizeWorkspacePath } from './tower-utils.js';
@@ -137,8 +139,35 @@ export function machineWorkspaceDecisions(
   return { decisionsFile: read.hasFile, openDecisions: null, decisionsReason: read.reason ?? 'no reason given' };
 }
 
+/** Where a failure to record is said: Tower's log, once the server has one. */
+let warnOfLog: (message: string) => void = (message) => console.warn(message);
+
+/** Spec 2303: give the Attention log's recorder Tower's log, at startup. */
+export function setAttentionLogWarning(warn: (message: string) => void): void {
+  warnOfLog = warn;
+}
+
+/**
+ * Spec 2303: this Tower's one recorder of the Attention log, fed by every read of a decisions file
+ * here: the cache below, and each workspace's own routes ({@link towerThreadReader}). Whatever reads
+ * the running workspaces through the cache feeds the log by that alone.
+ */
+const towerAttentionLog = new AttentionRecorder({
+  store: (workspacePath, list, options) => recordList(getGlobalDb(), workspacePath, list, options),
+  now: () => Date.now(),
+  warn: (message) => warnOfLog(message),
+});
+
+/** Spec 2303: a workspace's records were removed, so its path has a log to fill afresh. */
+export function forgetAttentionLogOf(workspacePath: string): void {
+  // Its directory is gone, so its path may no longer normalize to the key it had; the registry holds that key.
+  towerAttentionLog.forget(workspacePath);
+  towerAttentionLog.forget(normalizeWorkspacePath(workspacePath));
+}
+
 /** The one parse cache of this Tower process, shared by `/api/machine` and `/api/machine/decisions`. */
-const towerDecisionsCache = new DecisionsParseCache();
+const towerDecisionsCache = new DecisionsParseCache(undefined, (workspacePath, version, text) =>
+  towerAttentionLog.seen(normalizeWorkspacePath(workspacePath), version, text));
 
 /**
  * The running workspaces' Decisions files for the machine report, from Tower's cache, which keeps
@@ -162,11 +191,16 @@ export async function towerWorkspaceAttention(workspacePath: string): Promise<Ov
  * reads the same records.
  */
 export function towerThreadReader(workspacePath: string): ThreadReader {
+  const key = normalizeWorkspacePath(workspacePath);
   return {
     db: getGlobalDb(),
-    workspacePath: normalizeWorkspacePath(workspacePath),
+    workspacePath: key,
     architects: () => getArchitects(workspacePath).map((architect) => architect.name),
     workspaceName: () => getWorkspaceName(workspacePath),
+    log: {
+      seen: (version, text) => towerAttentionLog.seen(key, version, text),
+      ruled: (version, text, id) => towerAttentionLog.ruled(key, version, text, id),
+    },
   };
 }
 

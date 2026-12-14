@@ -72,6 +72,7 @@ import { shutdownDelayedSends } from './delayed-send.js';
 import { initMachineManager, shutdownMachineManager, adoptMachineManagerSessions, startMachineManager } from './machine-manager.js';
 import { initMachineShells, shutdownMachineShells, adoptMachineShells } from './machine-shells.js';
 import { harnessSnapshot, refreshTowerHarness, startHarnessRefresher, stopHarnessRefresher } from './machine-status.js';
+import { setAttentionLogWarning } from './machine-decisions.js';
 import { initSignInGate, restartSignInScreens, shutdownSignInGate } from './sign-in-gate.js';
 import { signInScreenCandidates, towerBuilderHarnesses } from './sign-in-screens.js';
 import { startLoadHistory, stopLoadHistory } from './load-history.js';
@@ -859,6 +860,9 @@ async function bootSequence(): Promise<void> {
   // periodically redelivers held mail on a clean render-gate). Replaces the
   // retired Spec 403 SendBuffer.
   startMailboxDrainer(log);
+
+  // Spec 2303: the Attention log is fed by the reads Tower makes; a failure to store is said here.
+  setAttentionLogWarning((message) => log('WARN', message));
 
   // Issue #1118: one-time state.db → global.db consolidation. Runs once ever
   // (strict `_consolidation` marker), BEFORE initInstances() reads architect /

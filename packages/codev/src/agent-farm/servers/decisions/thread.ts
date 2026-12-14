@@ -23,6 +23,7 @@ import type { DbAttentionThread } from '../../db/types.js';
 import { shellWord } from '../../../lib/shell-quote.js';
 import { normalizeRemoteBody } from '../../peer/contract.js';
 import { DEFAULT_ARCHITECT_NAME } from '../../utils/architect-name.js';
+import type { AttentionLogPort } from './recorder.js';
 
 /** Longest question or answer accepted, in characters. */
 export const MAX_THREAD_TEXT_LENGTH = 10_000;
@@ -36,6 +37,8 @@ export interface ThreadReader {
   architects(): readonly string[];
   /** The workspace's name, as Tower shows it (Spec 2269: "Ask <name>'s main architect"). */
   workspaceName(): string;
+  /** Spec 2303: where the routes tell what they read and wrote of the file. Tower always gives it; a test may leave it out. */
+  log?: AttentionLogPort;
 }
 
 /** What asking needs besides: the inbox. */
