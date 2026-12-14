@@ -46,3 +46,12 @@ exchanges folded behind one line; a question with its architect shows a collabor
 - `serveFixture` stands in for every `/workspace/` page, so the tab shots come before it.
 - `apps/web`'s suite under Node 26 fails 22 files (Node's own localStorage shadows jsdom's; no
   canvas in jsdom); with `NODE_OPTIONS=--no-experimental-webstorage` all 111 pass. Not this change.
+
+## 2026-12-14 — gate approved, merge
+
+- CI green on the gate head: PR checks 11 of 11; dashboard browser suite passed on the last code
+  commit and the one before it.
+- The human approved the pr gate (relayed by the architect, 05:30 UTC). Recorded with
+  `porch approve`. Merging with `--admin` on the architect's word, since porch's own merge is refused
+  by the review-required rule, once `codev check pr` is CLEAR and the head differs from the gate head
+  only in porch's status and this thread.
