@@ -1,7 +1,7 @@
 id: '2299'
 title: attention-track-a-request-besi
 protocol: aspir
-phase: implement
+phase: review
 plan_phases:
   - id: track_storage
     title: 'Storage: the tracked table and what is set aside'
@@ -20,19 +20,19 @@ plan_phases:
     status: complete
   - id: browser_acceptance
     title: Browser acceptance on a scratch Tower, with screenshots
-    status: in_progress
-current_plan_phase: browser_acceptance
+    status: complete
+current_plan_phase: null
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:02:22.421Z'
-updated_at: '2026-12-14T21:15:21.900Z'
+updated_at: '2026-12-14T21:15:40.193Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T14:24:49.086Z'
@@ -52,3 +52,5 @@ context_refreshes:
   - boundary: plan-phase:browser_acceptance
     offered_at: '2026-12-14T20:33:47.096Z'
     acknowledged_at: '2026-12-14T20:34:27.003Z'
+  - boundary: enter:review
+    offered_at: '2026-12-14T21:15:39.949Z'
