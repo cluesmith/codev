@@ -265,10 +265,10 @@ export const REDRAW_REMEDY =
   "in the dashboard, Refresh in the terminal's toolbar asks it to redraw again";
 
 /**
- * Issue #2286: what a person does at a panel or dialog on a screen Tower has not recognised. It says
- * what no key does, because Tower cannot know: this used to say that Esc usually closes it, and on
- * Claude Code's account dialog Esc ends the session. What a dialog's keys do is said only for one
- * Tower has recognised ({@link recognisedScreenKeys}).
+ * Issue #2286: what a person does at a panel or dialog on a screen Tower has not recognised. It calls
+ * no key safe, because Tower cannot know what one does there: at Claude Code's account dialog Esc,
+ * which closes most panels, ends the session. What a dialog's keys do is said only for a dialog Tower
+ * has recognised ({@link recognisedScreenKeys}).
  */
 export const OPEN_PANEL_REMEDY =
   'if a panel or dialog is open in the app, read what it asks and answer or close it as it says (on some, one key ' +
