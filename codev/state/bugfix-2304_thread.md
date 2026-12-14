@@ -49,3 +49,6 @@ PR #2308. Codex: APPROVE, no issues. Claude: APPROVE, notes only. Taken up: the 
 and that nothing sets `CODEV_DIFF_NAME_ONLY`; CRLF file headers; a test of the "no file header" text; the PR body says that an
 integration review with `--base` stops on an empty diff too. Left: an option error still leaves an earlier verdict at
 `--output`, as before this change.
+
+Checks on the reviewed head: all CI checks and the dashboard browser suite are green. The Windows run fails the same eight
+tests in two files as `main`'s own run does (#2298 has them); this change's tests pass there.
