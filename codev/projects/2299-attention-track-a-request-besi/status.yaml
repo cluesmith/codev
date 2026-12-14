@@ -5,10 +5,10 @@ phase: implement
 plan_phases:
   - id: track_storage
     title: 'Storage: the tracked table and what is set aside'
-    status: in_progress
+    status: complete
   - id: tower_route_messages
     title: 'Tower: the Track route, the tracked list on every read, and the Machine Manager''s lines'
-    status: pending
+    status: in_progress
   - id: cli_role_docs
     title: Command line, the Machine Manager's role, and the docs
     status: pending
@@ -21,19 +21,21 @@ plan_phases:
   - id: browser_acceptance
     title: Browser acceptance on a scratch Tower, with screenshots
     status: pending
-current_plan_phase: track_storage
+current_plan_phase: tower_route_messages
 gates:
   pr:
     status: pending
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T14:02:22.421Z'
-updated_at: '2026-12-14T17:28:33.798Z'
+updated_at: '2026-12-14T17:28:45.346Z'
 context_refreshes:
   - boundary: enter:implement
     offered_at: '2026-12-14T14:24:49.086Z'
     acknowledged_at: '2026-12-14T14:26:06.596Z'
+  - boundary: plan-phase:tower_route_messages
+    offered_at: '2026-12-14T17:28:45.175Z'
