@@ -41,12 +41,12 @@ function known(table: Readonly<Record<string, string>>, key: string | null | und
 
 /**
  * The name to show for a login reporting `subscriptionType` and `planTier`, or null when it reports
- * neither. A known `max` tier names the plan; otherwise the subscription's name; otherwise the
- * reported value itself.
+ * no subscription (an API key, say). A known `max` tier names the plan; otherwise the subscription's
+ * name; otherwise the subscription as reported.
  */
 export function claudePlanName(login: { subscriptionType?: string | null; planTier?: string | null }): string | null {
   const { subscriptionType, planTier } = login;
-  if (!subscriptionType) return planTier || null;
+  if (!subscriptionType) return null;
   if (subscriptionType === 'max') return known(MAX_TIER_NAMES, planTier) ?? subscriptionType;
   return known(SUBSCRIPTION_NAMES, subscriptionType) ?? subscriptionType;
 }

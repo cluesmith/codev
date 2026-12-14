@@ -37,8 +37,9 @@ describe('#2270 — claudePlanName', () => {
     expect(claudePlanName({ subscriptionType: 'toString' })).toBe('toString');
   });
 
-  it('no subscriptionType: the planTier as reported, else nothing', () => {
-    expect(claudePlanName({ planTier: 'max_20x' })).toBe('max_20x');
+  it('no subscriptionType: no plan, whatever the tier', () => {
+    expect(claudePlanName({ planTier: 'max_20x' })).toBeNull();
+    expect(claudePlanName({ subscriptionType: null, planTier: planTierFromRateLimitTier('default_claude_max_20x') })).toBeNull();
     expect(claudePlanName({})).toBeNull();
     expect(claudePlanName({ subscriptionType: '', planTier: '' })).toBeNull();
   });

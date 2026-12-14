@@ -67,3 +67,14 @@ name; `max` with no known tier stays `max` as reported (pin both with tests). Do
   `spec-1951-forge-read-concepts.test.ts`, one in `spec-2104-sign-in-gate.test.ts`. They pass alone
   and passed in the first run. I reported them to the architect as flaky and waited for the load to
   drop under 25. The third `porch done`: build ✓, tests ✓. Advanced to the PR phase.
+
+## PR (2026-12-13)
+
+- PR #2278 opened. Dashboard browser suite dispatched on the branch: run 49211374298.
+- CMAP: codex APPROVE, claude APPROVE. Claude's minor points:
+  1. a `planTier` with no `subscriptionType` showed the raw tier (and the usage reader could reach
+     that with a derived `max_20x`): **fixed**, so no subscription means no plan, as before the fix;
+  2. a non-string `planTier` fails the auth read: **kept**, because the other display fields are
+     validated the same way and the project's rule is to fail fast;
+  3. doctor puts the plan into `version`: **kept**, because the alternative changes
+     `printStatus`'s signature.
