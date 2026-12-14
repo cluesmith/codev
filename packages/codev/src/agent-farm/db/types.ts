@@ -207,6 +207,51 @@ export interface DbAttentionThread {
   message_id: string | null;
 }
 
+/** Spec 2296: what an `attention_seen` or `attention_changes` row is about. `workspace` is the list itself. */
+export type AttentionKind = 'item' | 'request' | 'stuck' | 'workspace';
+
+/**
+ * Spec 2296: what happened to an Attention item (`filed` to `closed`), a request (`sent`, `answered`,
+ * `replied`, `ended`), a workspace's Decisions file (`unreadable`, `readable`), or that a workspace's list
+ * was compared for the first time (`first`).
+ */
+export type AttentionWhat =
+  | 'filed' | 'edited' | 'asked' | 'answered' | 'ruled' | 'closed'
+  | 'sent' | 'replied' | 'ended'
+  | 'unreadable' | 'readable'
+  | 'first';
+
+/** Database row type for the attention_seen table (Spec 2296). See ATTENTION_CHANGES_SCHEMA. */
+export interface DbAttentionSeen {
+  workspace_path: string;
+  kind: AttentionKind;
+  /** '' for the workspace's own row. */
+  item_id: string;
+  title: string;
+  /** JSON, written and read by `servers/attention/compare.ts`. */
+  state: string;
+}
+
+/** Database row type for the attention_changes table (Spec 2296). See ATTENTION_CHANGES_SCHEMA. */
+export interface DbAttentionChange {
+  id: number;
+  /** Epoch ms: when Tower found it. */
+  at: number;
+  workspace_path: string;
+  kind: AttentionKind;
+  item_id: string;
+  /** What an item asks of the owner; null for anything but an item. */
+  item_kind: string | null;
+  what: AttentionWhat;
+  /** A ruling's word, who answered, why a file cannot be read, or a first comparison's counts as JSON. */
+  detail: string | null;
+  title: string;
+  /** The last inbox message that named it. */
+  message_id: string | null;
+  /** Epoch ms: when a message naming it was seen delivered or dismissed; null while it is untold. */
+  told_at: number | null;
+}
+
 /**
  * Database row type for the attention_request_done table (Spec 2269): one request the owner ended.
  * See ATTENTION_REQUEST_DONE_SCHEMA.

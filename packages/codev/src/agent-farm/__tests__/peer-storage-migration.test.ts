@@ -332,6 +332,7 @@ describe('migration v21 on a database at today\'s schema', () => {
       '[info] Added the attention_thread table (Spec 2209)',
       '[info] terminal_sessions may hold a shell on the machine (Spec 2225)',
       '[info] Added the attention_request_done table (Spec 2269)',
+      '[info] Added the Attention changes and notifications tables (Spec 2296)',
     ]);
     expect(markers(db)).toContain(21);
     const after = db.prepare('SELECT * FROM mailbox ORDER BY id').all() as Array<Record<string, unknown>>;
@@ -548,15 +549,16 @@ describe('migration v27 on a database a Codev 4.0.0 install made', () => {
     // v20's database gets v27's shape from v21's PEER_SCHEMA; v27 finds it all present.
     const { db, dir } = atV20();
     const logs = migrate(db, dir);
-    // v27 logs its step, and v28 (Spec 2136), v29 (Spec 2178), v30 (Spec 2209), v31 (Spec 2225) and
-    // v32 (Spec 2269) then run after it.
-    expect(logs.slice(-6)).toEqual([
+    // v27 logs its step, and v28 (Spec 2136), v29 (Spec 2178), v30 (Spec 2209), v31 (Spec 2225),
+    // v32 (Spec 2269) and v33 (Spec 2296) then run after it.
+    expect(logs.slice(-7)).toEqual([
       "[info] Added the account's coordinator and remote reads to Tower-to-Tower messaging storage (Spec 2125)",
       '[info] Added the owner_settings table (Spec 2136)',
       '[info] Added the launch record columns to architect (Spec 2178)',
       '[info] Added the attention_thread table (Spec 2209)',
       '[info] terminal_sessions may hold a shell on the machine (Spec 2225)',
       '[info] Added the attention_request_done table (Spec 2269)',
+      '[info] Added the Attention changes and notifications tables (Spec 2296)',
     ]);
     expect(markers(db)).toContain(27);
     expect(columnNames(db, 'peer_grants').filter((c) => c === 'subject')).toHaveLength(1);

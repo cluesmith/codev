@@ -18,6 +18,9 @@ const V30_LOG = '[info] Added the attention_thread table (Spec 2209)';
 const V31_LOG = '[info] terminal_sessions may hold a shell on the machine (Spec 2225)';
 /** v32 (Spec 2269) runs after that, adding the table of ended requests. */
 const V32_LOG = '[info] Added the attention_request_done table (Spec 2269)';
+/** v33 (Spec 2296) runs last, adding five tables of its own. */
+const V33_LOG = '[info] Added the Attention changes and notifications tables (Spec 2296)';
+const V33_TABLES = ['attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications'];
 
 let dir: string;
 let db: Database.Database;
@@ -55,8 +58,8 @@ afterEach(() => {
 });
 
 describe('Spec 2209 — migration v30 (attention_thread)', () => {
-  it('is not the newest step: v31 (Spec 2225) and v32 (Spec 2269) follow it', () => {
-    expect(GLOBAL_CURRENT_VERSION).toBe(32);
+  it('is not the newest step: v31 (Spec 2225), v32 (Spec 2269) and v33 (Spec 2296) follow it', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(33);
   });
 
   it('walks a v29 database to v30: it adds the table empty and touches no other', () => {
@@ -64,9 +67,9 @@ describe('Spec 2209 — migration v30 (attention_thread)', () => {
     const before = tableNames();
     migrate();
 
-    expect(logs).toEqual([V30_LOG, V31_LOG, V32_LOG]);
+    expect(logs).toEqual([V30_LOG, V31_LOG, V32_LOG, V33_LOG]);
     expect(db.prepare('SELECT COUNT(*) AS n FROM _migrations WHERE version = 30').get()).toEqual({ n: 1 });
-    expect(tableNames()).toEqual([...before, 'attention_request_done', 'attention_thread'].sort());
+    expect(tableNames()).toEqual([...before, 'attention_request_done', 'attention_thread', ...V33_TABLES].sort());
     expect(db.prepare('SELECT * FROM attention_thread').all()).toEqual([]);
     expect(db.prepare('SELECT workspace_path, name FROM known_workspaces').all()).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
   });

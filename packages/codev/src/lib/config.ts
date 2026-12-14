@@ -12,7 +12,7 @@
  * directing the user to run `codev update` to migrate.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { getFrameworkCacheDir as _getFrameworkCacheDir } from './skeleton.js';
@@ -65,6 +65,11 @@ export interface CodevConfig {
     enabled?: boolean;
     /** Where `afx workspace setup` clones a repository when it is given no directory. */
     workspacesDir?: string;
+    /**
+     * Whether Tower tells the Machine Manager what changes on the Attention page (Spec 2296). Default
+     * true. False, nothing is compared, so it is told of no change and chooses no notification.
+     */
+    attentionChanges?: boolean;
   };
   /**
    * Tower (Spec 2093). Machine-level, like `machineManager`: read from `~/.codev/config.json` through
@@ -588,6 +593,21 @@ export function machineConfigFiles(): string[] {
 }
 
 /**
+ * What identifies `files` as they are on disk: each one's path, modification time at the file system's full
+ * resolution, size and inode, or that it is not there. While it stays the same a reader that polls need not
+ * read them again (Spec 2296). Take it before reading: an edit landing between the two then changes it.
+ * Throws when one cannot be looked at.
+ */
+export function configFilesStamp(files: readonly string[]): string {
+  return files
+    .map((file) => {
+      const stat = statSync(file, { bigint: true, throwIfNoEntry: false });
+      return stat === undefined ? `${file}\0none` : `${file}\0${stat.mtimeNs}\0${stat.size}\0${stat.ino}`;
+    })
+    .join('\n');
+}
+
+/**
  * The machine's config (Spec 2041): defaults, the framework cache and `~/.codev/config.json`,
  * with no project or project-local layer, since what reads it (the Machine Manager) belongs to no
  * project. Validates what a machine-level reader uses: custom harness definitions and the
@@ -636,6 +656,9 @@ function validateMachineManagerConfig(config: CodevConfig): void {
     }
     if (section.enabled !== undefined && typeof section.enabled !== 'boolean') {
       throw new Error(`machineManager.enabled in ~/.codev/config.json must be true or false, got ${JSON.stringify(section.enabled)}`);
+    }
+    if (section.attentionChanges !== undefined && typeof section.attentionChanges !== 'boolean') {
+      throw new Error(`machineManager.attentionChanges in ~/.codev/config.json must be true or false, got ${JSON.stringify(section.attentionChanges)}`);
     }
     if (section.workspacesDir !== undefined && (typeof section.workspacesDir !== 'string' || section.workspacesDir === '')) {
       throw new Error(`machineManager.workspacesDir in ~/.codev/config.json must be a directory path, got ${JSON.stringify(section.workspacesDir)}`);

@@ -1,0 +1,122 @@
+/**
+ * Spec 2296, migration v33: the Attention changes told to the Machine Manager (`attention_seen`,
+ * `attention_changes`), and the person's notifications (`notifications`, `notification_targets`,
+ * `notification_shows`). Driven through the real production runner against a database at v32 (Spec 2269's
+ * step, the newest before it), and compared with a fresh install's tables. The full chain from v20 on real
+ * tables is `peer-storage-migration.test.ts`'s.
+ */
+
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import Database from 'better-sqlite3';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { GLOBAL_SCHEMA } from '../db/schema.js';
+import { GLOBAL_CURRENT_VERSION, runGlobalMigrations } from '../db/migrations.js';
+
+const STEP = 33;
+const STEP_LOG = '[info] Added the Attention changes and notifications tables (Spec 2296)';
+const TABLES = ['attention_changes', 'attention_seen', 'notification_shows', 'notification_targets', 'notifications'];
+
+let dir: string;
+let db: Database.Database;
+let logs: string[];
+
+function migrate(): void {
+  runGlobalMigrations(db, { log: (m) => logs.push(m), runDir: join(dir, 'run') });
+}
+
+/** A database one step before this one, with a row the step must leave alone. */
+function buildV32(): void {
+  db.exec(`CREATE TABLE _migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+  for (let v = 1; v < STEP; v++) db.prepare('INSERT INTO _migrations (version) VALUES (?)').run(v);
+  db.exec(`CREATE TABLE known_workspaces (workspace_path TEXT PRIMARY KEY, name TEXT NOT NULL)`);
+  db.prepare(`INSERT INTO known_workspaces (workspace_path, name) VALUES ('/w/one', 'one')`).run();
+}
+
+const tableNames = (): string[] =>
+  (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).all() as Array<{ name: string }>).map((r) => r.name);
+
+const markers = (): number[] =>
+  (db.prepare('SELECT version FROM _migrations ORDER BY version').all() as Array<{ version: number }>).map((r) => r.version);
+
+/** The tables and their indexes as SQLite holds them, however the text was spaced. */
+const definitions = (target: Database.Database) =>
+  (target.prepare(`SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name`).all() as Array<{ type: string; name: string; tbl_name: string; sql: string | null }>)
+    .filter((row) => TABLES.includes(row.tbl_name))
+    .map((row) => ({ ...row, sql: row.sql?.replace(/\s+/g, ' ') ?? null }));
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'spec-2296-v33-'));
+  db = new Database(join(dir, 'global.db'));
+  logs = [];
+});
+
+afterEach(() => {
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('Spec 2296 — migration v33 (Attention changes and notifications)', () => {
+  it('is the newest step', () => {
+    expect(GLOBAL_CURRENT_VERSION).toBe(STEP);
+  });
+
+  it('walks a v32 database to v33: it adds the five tables empty and touches no other', () => {
+    buildV32();
+    const before = tableNames();
+    migrate();
+
+    expect(logs).toEqual([STEP_LOG]);
+    expect(markers()).toEqual(Array.from({ length: STEP }, (_, i) => i + 1));
+    expect(tableNames()).toEqual([...before, ...TABLES].sort());
+    for (const table of TABLES) expect(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
+    expect(db.prepare('SELECT workspace_path, name FROM known_workspaces').all()).toEqual([{ workspace_path: '/w/one', name: 'one' }]);
+  });
+
+  it('leaves the tables and their indexes exactly as a fresh install has them', () => {
+    buildV32();
+    migrate();
+
+    const fresh = new Database(':memory:');
+    try {
+      fresh.exec(GLOBAL_SCHEMA);
+      expect(definitions(db)).toEqual(definitions(fresh));
+      expect(definitions(fresh).filter((d) => d.type === 'table').map((d) => d.name)).toEqual(TABLES);
+      expect(definitions(fresh).filter((d) => d.sql !== null && d.type === 'index').map((d) => d.name)).toEqual(['idx_attention_changes_told', 'idx_notifications_at']);
+    } finally {
+      fresh.close();
+    }
+  });
+
+  it('running it twice changes nothing: no second log, the rows kept', () => {
+    buildV32();
+    migrate();
+    db.prepare(`INSERT INTO attention_seen (workspace_path, kind, item_id, title, state) VALUES ('/w/one', 'item', 'main-1', 'Ship?', '{}')`).run();
+    logs = [];
+    migrate();
+
+    expect(logs).toEqual([]);
+    expect(db.prepare('SELECT item_id FROM attention_seen').all()).toEqual([{ item_id: 'main-1' }]);
+  });
+
+  it('holds one row for an item, one for a notification in a browser, and an item or no item for a notification', () => {
+    buildV32();
+    migrate();
+    const seen = db.prepare(`INSERT INTO attention_seen (workspace_path, kind, item_id, title, state) VALUES ('/w/one', ?, 'x', 't', '{}')`);
+    seen.run('item');
+    seen.run('request');
+    expect(() => seen.run('item')).toThrow(/UNIQUE|PRIMARY KEY/);
+    expect(() => seen.run('other')).toThrow(/CHECK/);
+
+    const show = db.prepare(`INSERT INTO notification_shows (notification_id, browser, name, channel, state, at) VALUES ('n1', ?, 'Chrome on Mac', 'browser-tab', 'taken', 1)`);
+    show.run('b1');
+    show.run('b2');
+    expect(() => show.run('b1')).toThrow(/UNIQUE|PRIMARY KEY/);
+
+    const notification = db.prepare(`INSERT INTO notifications (id, at, sender, workspace_path, item_id, title, text) VALUES (?, 1, 'manager', ?, ?, 't', 'x')`);
+    notification.run('n1', '/w/one', 'main-1');
+    notification.run('n2', null, null);
+    expect(() => notification.run('n3', '/w/one', null)).toThrow(/CHECK/);
+  });
+});

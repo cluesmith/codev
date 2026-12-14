@@ -11,7 +11,9 @@
 //   CONFIGURED_PATH_MEMO_MS and the config is not read on every poll.
 // - Where the file system reports inode 0 (some Windows file systems), the key is the time and size.
 // - A file holding a time-only stamp, a question's or an answer's included, is parsed on every read, as the tab's route parses it: the
-//   parser reads such a stamp as today, so the same bytes give other instants after midnight.
+//   parser reads such a stamp as today, so the same bytes give other instants after midnight. A reader
+//   that uses no instant from the file asks for `anyDay` and is given the parse already made (Spec
+//   2296: Tower's comparison of the Attention lists, which runs all day with no page open).
 // - An edit that leaves time, size and inode all unchanged is missed until the next edit (accepted
 //   by the spec).
 // Nothing here writes, and nothing here is the source of truth: the file is.
@@ -40,11 +42,20 @@ const DISK_DEPS: DecisionsParseCacheDeps = {
   parse: (text, displayPath) => toDecisionsDocument(parseDecisions(text), displayPath),
 };
 
+/** How a read is to be answered. */
+export interface DecisionsReadOptions {
+  /**
+   * Reuse the parse of an unchanged file also when it holds a time-only stamp. Its instants may then be
+   * another day's, so only for a reader that uses none of them.
+   */
+  anyDay?: boolean;
+}
+
 interface Entry {
   key: string;
   /** Handed out by reference on every hit, to both machine reads: callers must not mutate it. */
   open: MachineDecisionsOpen;
-  /** It holds a time-only stamp, so it is parsed on every read. */
+  /** It holds a time-only stamp, so it is parsed on every read but an `anyDay` one. */
   timeOnly: boolean;
 }
 
@@ -83,27 +94,27 @@ export class DecisionsParseCache {
    * Read `workspacePaths`' Decisions files, after dropping the entries of workspaces not in `known`.
    * One workspace that cannot be read never fails the others: its answer carries the reason.
    */
-  async readMany(workspacePaths: readonly string[], known: readonly string[]): Promise<DecisionsFileRead[]> {
+  async readMany(workspacePaths: readonly string[], known: readonly string[], options: DecisionsReadOptions = {}): Promise<DecisionsFileRead[]> {
     const keep = new Set(known);
     for (const workspacePath of this.entries.keys()) {
       if (!keep.has(workspacePath)) this.entries.delete(workspacePath);
     }
-    return Promise.all(workspacePaths.map((workspacePath) => this.readOne(workspacePath)));
+    return Promise.all(workspacePaths.map((workspacePath) => this.readOne(workspacePath, options)));
   }
 
   /**
    * One workspace's Decisions file, keeping every other entry (Spec 2209: the overview's count). A
    * failure is the answer's reason, never a throw.
    */
-  readOne(workspacePath: string): Promise<DecisionsFileRead> {
-    return this.read(workspacePath).catch((err: unknown) => {
+  readOne(workspacePath: string, options: DecisionsReadOptions = {}): Promise<DecisionsFileRead> {
+    return this.read(workspacePath, options).catch((err: unknown) => {
       this.entries.delete(workspacePath);
       return cannotTell(`the Decisions file could not be read: ${message(err)}`);
     });
   }
 
   /** One workspace's Decisions file: from the cache when its key is unchanged, else read and parsed. */
-  async read(workspacePath: string): Promise<DecisionsFileRead> {
+  async read(workspacePath: string, options: DecisionsReadOptions = {}): Promise<DecisionsFileRead> {
     const drop = (read: DecisionsFileRead): DecisionsFileRead => {
       this.entries.delete(workspacePath);
       return read;
@@ -135,7 +146,7 @@ export class DecisionsParseCache {
       return drop(isMissing(err) ? noFile(displayPath) : unreadable(displayPath, err));
     }
     const cached = this.entries.get(workspacePath);
-    if (cached && cached.key === key && !cached.timeOnly) {
+    if (cached && cached.key === key && (!cached.timeOnly || options.anyDay === true)) {
       return { hasFile: true, filePath: displayPath, open: cached.open, reason: null };
     }
 

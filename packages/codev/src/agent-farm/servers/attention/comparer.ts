@@ -1,0 +1,210 @@
+/**
+ * Tower notices what changes on the Attention page, whether or not a page is open (Spec 2296): every
+ * {@link ATTENTION_TICK_MS} it compares each running workspace's list with the one before and keeps the
+ * differences in its database (`attention_changes`), from which the Machine Manager is told.
+ *
+ * - The lists are read with the page's own functions, so the page and the comparison cannot disagree.
+ * - Items are compared once the Decisions file has been the same in two reads in a row, so a file caught
+ *   half-written is not taken for items closing and opening. Requests are in the database and need no
+ *   second read.
+ * - What was last compared is in the database, so changes made while Tower was down, or while a workspace
+ *   was stopped, are found by the next comparison. A stopped workspace is not read.
+ * - It runs while the Machine Manager's state is not `off` and `machineManager.attentionChanges` is not
+ *   false. Paused, it loses nothing: the next comparison finds the difference.
+ * - With nothing changed it starts no process, makes no network call, and reads no file whose date and size
+ *   are the same. The running workspaces come from Tower's memory, never from a read that could reconnect a
+ *   session.
+ */
+
+import type Database from 'better-sqlite3';
+import type { MachineManagerStateName } from '@cluesmith/codev-types';
+import { pruneToldChanges, readSeen, recordComparison } from '../../db/attention-changes.js';
+import { getGlobalDb } from '../../db/index.js';
+import type { DecisionsFileRead } from '../decisions/parse-cache.js';
+import { recordedRequests, withItemThreads, type ThreadReader } from '../decisions/thread.js';
+import { assertOneReadEach, towerDecisionsToCompare, towerThreadReader, unruledCount } from '../machine-decisions.js';
+import { machineManagerPresence } from '../machine-manager-presence.js';
+import { runningWorkspacePaths } from '../tower-messages.js';
+import { compareAttention } from './compare.js';
+import { AttentionChangesSettingReader, type AttentionChangesSetting } from './settings.js';
+import { MAX_ATTENTION_REASON, fileReadDigest, itemEntries, requestEntries, type AttentionEntries, type AttentionFile } from './snapshot.js';
+import { oneLine } from '../../utils/one-line.js';
+
+/** How often the running workspaces' lists are compared. */
+export const ATTENTION_TICK_MS = 5_000;
+/** How often changes told long ago are deleted. */
+export const ATTENTION_PRUNE_MS = 60 * 60 * 1000;
+
+/** What the comparer reads, so a test can stand in for Tower and the clock. */
+export interface AttentionComparerDeps {
+  db(): Database.Database;
+  /** Epoch ms. */
+  now(): number;
+  /** The running workspaces, as Tower's terminal map spells them. */
+  running(): string[];
+  /** Their Decisions files, one answer each, in order. */
+  decisions(workspacePaths: readonly string[]): Promise<DecisionsFileRead[]>;
+  /** Their questions, answers and requests; its `workspacePath` is the key the rows are kept under. */
+  threads(workspacePath: string): ThreadReader;
+  /** The Machine Manager's state; null when this Tower has none. */
+  managerState(): MachineManagerStateName | null;
+  setting(): AttentionChangesSetting;
+  log(level: 'INFO' | 'WARN' | 'ERROR', message: string): void;
+}
+
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+export class AttentionComparer {
+  private timer: NodeJS.Timeout | null = null;
+  private stopped = false;
+  private ticking = false;
+  private prunedAt = -Infinity;
+  /** Each running workspace's file as the last tick read it ({@link fileReadDigest}). */
+  private lastRead = new Map<string, string>();
+  /** The failures logged, each once. */
+  private readonly logged = new Set<string>();
+  /** The config error the comparison is paused on, as last logged. */
+  private pausedOn: string | null = null;
+
+  constructor(private readonly deps: AttentionComparerDeps) {}
+
+  start(): void {
+    if (this.timer !== null || this.stopped) return;
+    this.timer = setInterval(() => void this.tick(), ATTENTION_TICK_MS);
+    this.timer.unref();
+  }
+
+  /** Stop for good. A tick under way writes nothing more. */
+  stop(): void {
+    this.stopped = true;
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** One comparison of every running workspace. Never throws, and never runs beside another. */
+  async tick(): Promise<void> {
+    if (this.ticking || this.stopped) return;
+    this.ticking = true;
+    try {
+      this.prune();
+      if (this.isOn()) await this.compareRunning();
+      // Off, or not known to be on: a file must be seen twice again before its items are compared.
+      else this.lastRead.clear();
+    } catch (err) {
+      this.logFailure('the Attention lists could not be compared', err);
+    } finally {
+      this.ticking = false;
+    }
+  }
+
+  private isOn(): boolean {
+    const state = this.deps.managerState();
+    if (state === null || state === 'off') return false;
+    const setting = this.deps.setting();
+    if ('on' in setting) {
+      this.pausedOn = null;
+      return setting.on;
+    }
+    if (this.pausedOn !== setting.error) {
+      this.deps.log('WARN', `[attention] changes are not being compared, since the machine config cannot be read: ${setting.error}`);
+      this.pausedOn = setting.error;
+    }
+    return false;
+  }
+
+  private async compareRunning(): Promise<void> {
+    const asked = this.deps.running();
+    const reads = await this.deps.decisions(asked);
+    assertOneReadEach(reads, asked.length);
+    if (this.stopped) return;
+
+    // One that stopped, or was removed, while the files were read is left as it was.
+    const running = new Set(this.deps.running());
+    const before = this.lastRead;
+    this.lastRead = new Map();
+    asked.forEach((workspacePath, i) => {
+      if (!running.has(workspacePath)) return;
+      const digest = fileReadDigest(reads[i]);
+      this.lastRead.set(workspacePath, digest);
+      try {
+        this.compareOne(workspacePath, reads[i], before.get(workspacePath) === digest);
+      } catch (err) {
+        this.logFailure(`the Attention list of ${workspacePath} could not be compared`, err);
+      }
+    });
+  }
+
+  private compareOne(workspacePath: string, read: DecisionsFileRead, settled: boolean): void {
+    const reader = this.deps.threads(workspacePath);
+    const db = this.deps.db();
+    const { open } = recordedRequests(reader);
+    const requests: AttentionEntries = {
+      entries: requestEntries(open),
+      open: open.length,
+      waiting: open.filter((request) => request.waitingOn === 'owner').length,
+    };
+    const found = compareAttention(readSeen(db, reader.workspacePath), {
+      file: settled ? settledFile(read, reader) : { state: 'unsettled' },
+      requests,
+    });
+    recordComparison(db, reader.workspacePath, found, this.deps.now());
+  }
+
+  private prune(): void {
+    const now = this.deps.now();
+    if (now - this.prunedAt < ATTENTION_PRUNE_MS) return;
+    pruneToldChanges(this.deps.db(), now);
+    this.prunedAt = now;
+  }
+
+  private logFailure(what: string, err: unknown): void {
+    const line = `[attention] ${what}: ${message(err)}`;
+    if (this.logged.has(line)) return;
+    this.logged.add(line);
+    this.deps.log('ERROR', line);
+  }
+}
+
+function settledFile(read: DecisionsFileRead, reader: ThreadReader): AttentionFile {
+  if (read.open !== null) {
+    const { items } = withItemThreads(read.open, reader);
+    return { state: 'read', items: { entries: itemEntries(items), open: items.length, waiting: unruledCount(read.open) } };
+  }
+  if (read.hasFile === false) return { state: 'read', items: { entries: [], open: 0, waiting: 0 } };
+  return { state: 'unreadable', reason: oneLine(read.reason ?? 'no reason given', MAX_ATTENTION_REASON) };
+}
+
+/** Tower's own: its memory, its database and the machine config. */
+export function towerAttentionComparerDeps(log: AttentionComparerDeps['log']): AttentionComparerDeps {
+  const setting = new AttentionChangesSettingReader();
+  return {
+    db: getGlobalDb,
+    now: () => Date.now(),
+    running: runningWorkspacePaths,
+    decisions: towerDecisionsToCompare,
+    threads: towerThreadReader,
+    managerState: () => machineManagerPresence()?.state().state ?? null,
+    setting: () => setting.read(),
+    log,
+  };
+}
+
+let towerComparer: AttentionComparer | null = null;
+
+/**
+ * Start Tower's comparison, once the startup reconcile has found the running workspaces again. Its first
+ * tick is one interval later.
+ */
+export function startAttentionComparer(log: AttentionComparerDeps['log']): void {
+  if (towerComparer !== null) return;
+  towerComparer = new AttentionComparer(towerAttentionComparerDeps(log));
+  towerComparer.start();
+}
+
+/** Stop it (Tower's shutdown). */
+export function stopAttentionComparer(): void {
+  towerComparer?.stop();
+  towerComparer = null;
+}

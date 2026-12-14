@@ -10,7 +10,7 @@
 import crypto from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
-import { loadConfig } from '../../../lib/config.js';
+import { configFilesStamp, configLayerFiles, loadConfig } from '../../../lib/config.js';
 import { KeyedSerializer } from '../write-queue.js';
 
 export const DEFAULT_DECISIONS_FILE = 'codev/state/pending-decisions.md';
@@ -18,7 +18,7 @@ export const DEFAULT_DECISIONS_FILE = 'codev/state/pending-decisions.md';
 /** The words `afx decisions lint` flags (Issue #2071), relative to the workspace root. */
 export const DECISION_WORDS_FILE = 'codev/resources/decision-words.md';
 
-/** How long the state flag may reuse a workspace's configured path. */
+/** How long a workspace's configured path is reused before its config files are looked at again. */
 export const CONFIGURED_PATH_MEMO_MS = 5_000;
 
 export type DecisionsLog = (level: 'INFO' | 'ERROR' | 'WARN', message: string) => void;
@@ -37,7 +37,14 @@ export type ResolvedDecisionsPath =
 
 type ConfiguredPathOutcome = { ok: true; path: string } | { ok: false; error: Error };
 
-const configuredPathMemo = new Map<string, { at: number; outcome: ConfiguredPathOutcome }>();
+interface ConfiguredPathMemo {
+  at: number;
+  outcome: ConfiguredPathOutcome;
+  /** The config files as they were when read; null when that could not be told. */
+  stamp: string | null;
+}
+
+const configuredPathMemo = new Map<string, ConfiguredPathMemo>();
 
 /** At most one write per canonical decisions file runs at a time. */
 export const decisionsWriteQueue = new KeyedSerializer();
@@ -58,12 +65,24 @@ function readConfiguredPath(workspacePath: string): ConfiguredPathOutcome {
   }
 }
 
+/** The workspace's config files as they are on disk, or null when that cannot be told. */
+function configStamp(workspacePath: string): string | null {
+  try {
+    return configFilesStamp(configLayerFiles(workspacePath));
+  } catch {
+    return null; // reading the config then says why
+  }
+}
+
 /**
  * The workspace's configured decisions path (relative to its root). `fresh` reads the
  * config now — the routes always do; otherwise a result up to
  * {@link CONFIGURED_PATH_MEMO_MS} old is reused, because the state flag is polled every
- * second by every open dashboard. The memo holds only the configured path (or the
- * config error), never the decisions file's content. Throws the config error.
+ * second by every open dashboard. An older one is reused too while every config file has the same
+ * date and size as when it was read (Spec 2296: Tower compares every running workspace's Attention
+ * list all day), but not a config error, which can have a cause outside those files. The memo holds
+ * only the configured path (or the config error), never the decisions file's content. Throws the
+ * config error.
  */
 export function configuredDecisionsPath(workspacePath: string, { fresh }: { fresh: boolean }): string {
   const memo = configuredPathMemo.get(workspacePath);
@@ -71,8 +90,11 @@ export function configuredDecisionsPath(workspacePath: string, { fresh }: { fres
   if (!fresh && memo && Date.now() - memo.at < CONFIGURED_PATH_MEMO_MS) {
     outcome = memo.outcome;
   } else {
-    outcome = readConfiguredPath(workspacePath);
-    configuredPathMemo.set(workspacePath, { at: Date.now(), outcome });
+    const at = Date.now();
+    const stamp = configStamp(workspacePath);
+    const unchanged = !fresh && memo?.outcome.ok === true && stamp !== null && memo.stamp === stamp;
+    outcome = unchanged ? memo.outcome : readConfiguredPath(workspacePath);
+    configuredPathMemo.set(workspacePath, { at, outcome, stamp });
   }
   if (!outcome.ok) throw outcome.error;
   return outcome.path;

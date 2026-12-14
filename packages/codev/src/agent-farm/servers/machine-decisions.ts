@@ -149,6 +149,15 @@ export function towerRunningDecisions(runningPaths: readonly string[]): Promise<
 }
 
 /**
+ * Spec 2296: the running workspaces' Decisions files for Tower's comparison of their Attention lists, from
+ * the same cache. An unchanged file is neither read nor parsed, one with a time-only stamp included, since
+ * the comparison uses no instant from a file.
+ */
+export function towerDecisionsToCompare(runningPaths: readonly string[]): Promise<DecisionsFileRead[]> {
+  return towerDecisionsCache.readMany(runningPaths, runningPaths, { anyDay: true });
+}
+
+/**
  * Spec 2209: one running workspace's `attention`, for its overview, from the same parse cache as the
  * machine reads: an unchanged file costs a stat, and is not read again.
  */

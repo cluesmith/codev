@@ -32,8 +32,10 @@
  *   row's id is recomputed, because cron ids hash the workspace path.
  * - `attention_thread` (Spec 2209): an item's questions from the moving spelling are numbered after
  *   those already under the canonical one, so neither's answers land under the other's question.
- * - `mailbox`, `file_tabs`: no workspace-scoped key, so every row moves (the
- *   mailbox's `from_workspace` too, including spellings that appear only there).
+ * - `attention_seen` (Spec 2296): one spelling's comparison is kept whole, the canonical one's when it has
+ *   one, so items are never compared with a mixture of the two.
+ * - `mailbox`, `file_tabs`, `attention_changes`, `notifications`: no workspace-scoped key, so every row
+ *   moves (the mailbox's `from_workspace` too, including spellings that appear only there).
  *
  * Paths that no longer exist canonicalize through the same fallback chain as
  * live ones (see workspace-path.ts), so they move only if that chain changes
@@ -81,6 +83,9 @@ const WORKSPACE_TABLES = [
   'file_tabs',
   'attention_thread',
   'attention_request_done',
+  'attention_seen',
+  'attention_changes',
+  'notifications',
 ] as const;
 
 function tableExists(db: Database.Database, name: string): boolean {
@@ -262,6 +267,20 @@ function moveRequestsDone(db: Database.Database, from: string, to: string, repor
   }
 }
 
+/**
+ * `attention_seen` (Spec 2296): what was last compared of one workspace. With a comparison under both
+ * spellings the canonical one is kept and the moving one dropped whole: the next comparison tells what
+ * differs from it. A mixture would tell items as closed that only the older comparison knew.
+ */
+function moveAttentionSeen(db: Database.Database, from: string, to: string, report: CanonicalizeReport): void {
+  if (db.prepare('SELECT 1 FROM attention_seen WHERE workspace_path = ? LIMIT 1').get(to) === undefined) {
+    db.prepare('UPDATE attention_seen SET workspace_path = ? WHERE workspace_path = ?').run(to, from);
+    return;
+  }
+  const dropped = db.prepare('DELETE FROM attention_seen WHERE workspace_path = ?').run(from).changes;
+  if (dropped > 0) report.dropped.push({ table: 'attention_seen', key: from });
+}
+
 /** Whether a surviving architect or builder row in `workspace` points at this terminal. */
 function referencedByAgent(db: Database.Database, workspace: string, terminalId: string): boolean {
   for (const table of ['architect', 'builders']) {
@@ -354,6 +373,8 @@ export function canonicalizeWorkspacePathRows(db: Database.Database, opts: Canon
           moveAttentionThread(db, from, to, report);
         } else if (table === 'attention_request_done') {
           moveRequestsDone(db, from, to, report);
+        } else if (table === 'attention_seen') {
+          moveAttentionSeen(db, from, to, report);
         } else {
           db.prepare(`UPDATE ${table} SET workspace_path = ? WHERE workspace_path = ?`).run(to, from);
         }

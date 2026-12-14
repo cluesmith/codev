@@ -189,6 +189,12 @@ export async function checkWorkspaceForRemoval(target: string, deps: WorkspaceRe
   };
 }
 
+/** Spec 2296: the notifications about the workspace's items, each with what its browsers made of it. */
+function removeNotificationsForWorkspace(db: Database.Database, workspacePath: string): number {
+  db.prepare('DELETE FROM notification_shows WHERE notification_id IN (SELECT id FROM notifications WHERE workspace_path = ?)').run(workspacePath);
+  return db.prepare('DELETE FROM notifications WHERE workspace_path = ?').run(workspacePath).changes;
+}
+
 /**
  * Remove every record Tower keeps for the workspace, in one transaction, and dismiss its held
  * mail and its agents' delayed sends not yet due. The caller has checked that the directory is
@@ -211,6 +217,9 @@ export function purgeWorkspaceRecords(
       importRecords: remove('workspace_imports'),
       threadEntries: remove('attention_thread'),
       requestsEnded: remove('attention_request_done'),
+      attentionSeen: remove('attention_seen'),
+      attentionChanges: remove('attention_changes'),
+      notifications: removeNotificationsForWorkspace(db, workspacePath),
       peerGrants: removeGrantsForWorkspace(db, workspacePath),
       heldMailDismissed: dismissHeldForWorkspace(db, workspacePath, now),
       delayedSendsCancelled: undueSendsFrom(db, workspacePath, now).filter((id) => dismissMail(db, id, now)).length,

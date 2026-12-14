@@ -61,3 +61,20 @@
   message would have been delivered as soon as it started. It is now withdrawn, and its changes are told later.
 - **Files with a time-only stamp** are parsed on every read today, which would have broken the spec's cost rule.
   The comparison may reuse their parse, since it uses no times from the file.
+
+## Building
+
+- **Phase 1, Tower notices every change (`changes_noticed`).** A timer compares each running workspace's list
+  every 5 seconds and writes what differs to Tower's database. Nothing reads those rows yet.
+- **One thing the plan missed.** The memo of a workspace's configured decisions path runs out after 5 seconds and
+  then read the config files again, so every comparison would have read them. The memo is now kept while
+  every config file has the same date and size. A config error is still looked into each time, since its cause
+  can be outside those files. `servers/decisions/file.ts` was not in the plan's list.
+- **Two columns beyond the spec's tables**, besides the plan's: `attention_changes.item_kind`, since a closed item's
+  line names its kind and the item is gone; and the browser's name on `notification_shows`, since a
+  browser that is not on has no row of its own to take it from.
+- **The first comparison waits for the file to settle**, so its one line counts everything. One whose file cannot
+  be read says so, and counts the items when it can be read.
+- **Cost with nothing changed**: 0.3% of one processor core for 20 workspaces of 30 items and 5 requests each.
+  The spec allows 1%, Stuck items included. To be measured again when those are in.
+- The migration is v33 for now. #2299 plans that number too; the second to merge takes the next.

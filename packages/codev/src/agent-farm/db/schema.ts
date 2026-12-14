@@ -501,6 +501,90 @@ CREATE TABLE IF NOT EXISTS attention_request_done (
 `;
 
 /**
+ * Spec 2296: what Tower last compared of each workspace's Attention list, and each change not yet told
+ * to the Machine Manager.
+ *
+ * `attention_seen` has a row for each open item and request, and one for the workspace itself
+ * (`kind` `workspace`, `item_id` ''), which says it was compared before. `title` is kept because an item
+ * that has closed is gone from the file when its line is written. `state` is JSON: short digests and
+ * counts, never the item's words (`servers/attention/compare.ts`).
+ *
+ * `attention_changes` has a row for each change found, at the time Tower found it. `item_kind` is what an
+ * item asks of the owner (its `**Kind:**`), `detail` what `what` needs said: a ruling's word, who answered,
+ * why a file cannot be read, or a first comparison's counts as JSON. `message_id` is the last inbox message
+ * that named it, and `told_at` is set once one was delivered or dismissed, and never cleared: the inbox
+ * forgets its messages sooner. Times are epoch ms. Removing a workspace removes its rows. Created by
+ * GLOBAL_SCHEMA and migration v33.
+ */
+export const ATTENTION_CHANGES_SCHEMA = `
+CREATE TABLE IF NOT EXISTS attention_seen (
+  workspace_path TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('item', 'request', 'stuck', 'workspace')),
+  item_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  state TEXT NOT NULL,
+  PRIMARY KEY (workspace_path, kind, item_id)
+);
+CREATE TABLE IF NOT EXISTS attention_changes (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  workspace_path TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('item', 'request', 'stuck', 'workspace')),
+  item_id TEXT NOT NULL,
+  item_kind TEXT,
+  what TEXT NOT NULL,
+  detail TEXT,
+  title TEXT NOT NULL,
+  message_id TEXT,
+  told_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_attention_changes_told ON attention_changes(told_at);
+`;
+
+/**
+ * Spec 2296: the notifications sent to the person, the browsers that show them, and what became of each
+ * notification in each browser.
+ *
+ * `notifications.workspace_path` and `item_id` name the Attention item it is about, or are both null.
+ * `ended_at` is set on Tower's own "not listening" notification once that has stopped being true: it is
+ * then offered to no browser. `notification_targets` has the browsers with notifications on.
+ * `notification_shows` has one row for each notification and browser, so a notification is given to one
+ * tab of a browser alone; a browser without notifications has rows there only, with the channel `page`.
+ * `browser` is a random id the browser keeps. Times are epoch ms. Created by GLOBAL_SCHEMA and migration v33.
+ */
+export const NOTIFICATIONS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  sender TEXT NOT NULL CHECK(sender IN ('manager', 'person', 'tower')),
+  workspace_path TEXT,
+  item_id TEXT,
+  title TEXT NOT NULL,
+  text TEXT NOT NULL,
+  ended_at INTEGER,
+  CHECK ((workspace_path IS NULL) = (item_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_at ON notifications(at);
+CREATE TABLE IF NOT EXISTS notification_targets (
+  browser TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  added_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notification_shows (
+  notification_id TEXT NOT NULL,
+  browser TEXT NOT NULL,
+  name TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('taken', 'shown', 'failed', 'pressed', 'closed')),
+  at INTEGER NOT NULL,
+  reason TEXT,
+  PRIMARY KEY (notification_id, browser)
+);
+`;
+
+/**
  * Global registry schema (global.db)
  * Stores terminal sessions and migrations across all workspaces
  */
@@ -665,4 +749,6 @@ ${OWNER_INPUT_BLOCKS_SCHEMA}
 ${WORKSPACE_IMPORTS_SCHEMA}
 ${OWNER_SETTINGS_SCHEMA}
 ${ATTENTION_THREAD_SCHEMA}
-${ATTENTION_REQUEST_DONE_SCHEMA}`;
+${ATTENTION_REQUEST_DONE_SCHEMA}
+${ATTENTION_CHANGES_SCHEMA}
+${NOTIFICATIONS_SCHEMA}`;
