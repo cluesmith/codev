@@ -24,8 +24,8 @@
  * `afx send --interrupt` looks BEFORE its key too, and the look chooses it: Ctrl+C on an input box; Esc on
  * an ask's dialog, which the Esc declines. One Ctrl+C does not (recorded on Claude Code 2.1.347: it shows
  * "ctrl+c again to cancel" for 800 ms and the dialog stays), and a second could end an idle Claude Code.
- * The screen alone does not say it is an ask: some panels draw a question's very footer ("enter to select ·
- * esc to cancel"). So the Esc also needs Claude Code's own report that it waits on one (`askReported`);
+ * The screen alone does not say it is an ask: a panel can end in a question's very footer ("enter to select ·
+ * esc to cancel"), and reads as one. So the Esc also needs Claude Code's own report that it waits on one (`askReported`);
  * without it such a screen counts as a panel.
  * On any other screen nothing is sent. An app with no profile cannot be looked at: it is written to only
  * when the sender chose to write without looking. Both looks, the key and the message are ONE hold of the

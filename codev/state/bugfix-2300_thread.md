@@ -47,3 +47,24 @@
 - The architect agrees with the one case kept (the Ctrl+C at a permission prompt) and asked for two things: a test
   of what becomes of the held message (it goes by the ordinary gate, once, when the box is back), and one look at
   what a real Claude Code draws after that Ctrl+C, after the reviews.
+
+## The real Claude Code, and Esc at a prompt
+
+- **Both reviews approved**, Codex after one fix: the interrupt was counted as racing a delivery before the terminal
+  had taken its Ctrl+C.
+- **The one look at the real Claude Code (2.1.347) broke an assumption of this fix.** One Ctrl+C does not decline a
+  permission prompt: its footer says "ctrl+c again to cancel" for 800 ms and the prompt stays up. The fix was safe
+  there (nothing typed into the prompt, the message held, the sender told), but it unblocked nobody. The recording is
+  a fixture now, `permission-ctrl-c`. The scripted stand-in had declined on one Ctrl+C too, which is why the
+  rehearsal passed; it now does what the real one does.
+- **The architect's ruling (2026-12-14)**: at a permission prompt or a question Tower writes Esc, the key the prompt
+  names, then the message once the box is back; never a second Ctrl+C; the Esc only when the look right before it
+  still shows that prompt; the words say Esc.
+- **The screen alone does not show that it is a prompt.** The reading takes any screen ending in "enter to select ·
+  esc to cancel" for a question, and panels can end in just that (the scripted stand-in
+  draws `/theme` and `/resume` so; no recording of those two is in the tests). An Esc on that reading would go into
+  a panel, the fault of this issue. Without a second way of recognising a panel: the Esc also needs Claude Code's own
+  report, through its hooks, that it waits on a permission or a question. In the recording that report came 91 ms
+  after the prompt was drawn. Without it the screen counts as a panel and nothing is sent.
+- **Esc leaves a draft in the box, Ctrl+C does not.** So after an Esc the message goes only onto an empty box;
+  otherwise its Enter would send somebody's draft with it. The message then waits, and the command says why.
