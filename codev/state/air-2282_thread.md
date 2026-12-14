@@ -31,3 +31,15 @@ passes work in a workspace's subject to that workspace's main architect.
 - Not tried on the live Machine Manager, per the architect.
 - Worktree had no node_modules; installed with `pnpm install --offline` from the local store
   (no download).
+
+## PR
+
+- PR #2284 opened, review in the body. Build and the unit suite passed at porch's checks; the new
+  test passes (8 tests).
+- CMAP: claude APPROVE, with two nits, both taken: a line past the file's wrap column (reflowed),
+  and a sentence in the PR body on why Spec 2041's old "does not do a workspace's work" stays
+  (a spec records what that project decided; arch.md is the living text). The first codex lane
+  got "model at capacity" and gave no verdict. Its tree-changed warning was my own reflow,
+  made while it ran. The retry, on the committed tree: codex APPROVE, no issues.
+- Dashboard browser suite dispatched on the branch; it is linked in a PR comment.
+- Stopping at the `pr` gate.
