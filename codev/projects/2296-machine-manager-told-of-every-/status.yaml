@@ -1,9 +1,33 @@
 id: '2296'
 title: machine-manager-told-of-every-
 protocol: spir
-phase: plan
-plan_phases: []
-current_plan_phase: null
+phase: implement
+plan_phases:
+  - id: changes_noticed
+    title: Tower notices every change on the Attention page
+    status: in_progress
+  - id: manager_told
+    title: The Machine Manager is told, in one message that waits
+    status: pending
+  - id: notifications_kept
+    title: Notifications are recorded, limited and offered to each browser once
+    status: pending
+  - id: notify_command
+    title: afx notify, and Tower's own notification when nobody is listening
+    status: pending
+  - id: page_shows
+    title: The Tower page shows each notification once in each browser
+    status: pending
+  - id: press_opens
+    title: Pressing a notification opens its item, and what waited shows in the page
+    status: pending
+  - id: role_docs_proof
+    title: The Machine Manager's role, the documents, and the whole path shown running
+    status: pending
+  - id: stuck_tracked
+    title: Stuck items and tracked requests
+    status: pending
+current_plan_phase: changes_noticed
 gates:
   spec-approval:
     status: approved
@@ -20,12 +44,14 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T13:58:49.739Z'
-updated_at: '2026-12-14T16:53:35.533Z'
+updated_at: '2026-12-14T16:53:38.781Z'
 context_refreshes:
   - boundary: enter:plan
     offered_at: '2026-12-14T14:27:39.850Z'
     acknowledged_at: '2026-12-14T14:28:44.536Z'
+  - boundary: enter:implement
+    offered_at: '2026-12-14T16:53:38.430Z'
