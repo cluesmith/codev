@@ -17,3 +17,14 @@ Found by testing git directly: with a relative `core.hooksPath` (husky style), a
 inside a worktree runs the PR's own `post-checkout` hook. `git worktree add` from main does not,
 since it resolves the path from main. So Codev's own checkouts must disable hooks. Also, checkout
 silently overwrites ignored files unless given `--no-overwrite-ignore`.
+
+Review round 1: all three reviewers requested changes; most accepted (answers in the rebuttal file).
+Kept against their advice, because the issue asks for both: the cross-Tower builder lookup, and the
+GitLab and Gitea review scripts.
+
+Owner approved `spec-approval` on 2026-12-14 (UTC), relayed by main, at head `81b120d0c`, including
+open questions 1 to 4 as the spec decides them. A substantive spec change after that head needs the
+approval renewed.
+
+Main's notes for the plan: say which parts are extension work (the vscode seat reviews that half at
+plan and PR). The revised spec had no second review round, so the plan review is its next outside look.
