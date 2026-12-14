@@ -2698,16 +2698,16 @@ The conversation view is the other way to see an agent's tab: the **Conversation
    }
    ```
 
-3. Reload the page, show an agent's conversation and open a command in it. Commands are behind the "N steps hidden" lines until you click one. Tower needs no restart.
+3. Reload the page, show an agent's conversation and open a command in it. Commands are behind the "N steps hidden" lines: click one, or tick **Tool calls** under **View options** to always see them. Tower needs no restart.
 
 | Key | Rule |
 |---|---|
 | `endpoint` | The full URL of an OpenAI-compatible chat-completions API, used as written. `https:`, or `http:` to this machine only (`localhost`, `127.0.0.1`, `[::1]`), so a model on your own machine works too. No user name or password in it. |
 | `model` | The model's id, as that provider writes it. |
-| `apiKeyFile` | The key file's path: absolute, or starting with `~/`. It is read at each call, so a new key needs no restart. The key goes in this file and nowhere else: never in `config.json`. |
+| `apiKeyFile` | The key file's path: absolute, or starting with `~/`. It is read at each call, so a new key needs no restart. An endpoint that needs no key still needs the file, with any one word in it. The key goes in this file and nowhere else: never in `config.json`. |
 | `reasoningEffort` | Optional. Sent as `reasoning_effort`; leave it out for an endpoint that refuses the field. |
 
-Two providers of Inkling 2 Mini, a small model that suits this. For either, set `reasoningEffort` to `"none"`: the model thinks at `"high"` otherwise, which is slower and can use up the room its answer has.
+Any model behind an OpenAI-compatible chat-completions API can be asked: to change it, change `endpoint`, `model` and the key in the file, and leave `reasoningEffort` out unless that model takes it. The example is Inkling 2 Mini, a small model that suits this, from either of two providers. For it, set `reasoningEffort` to `"none"`: it thinks at `"high"` otherwise, which is slower and can use up the room its answer has.
 
 | Provider | `endpoint` | `model` |
 |---|---|---|

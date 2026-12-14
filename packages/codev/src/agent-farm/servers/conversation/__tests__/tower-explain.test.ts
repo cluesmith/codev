@@ -107,6 +107,17 @@ describe('explaining a command, wired to Tower (Spec 2289)', () => {
     expect(await offered()).toEqual([false, false]);
   });
 
+  it('no block is a normal state: nothing is offered, a request is refused with its code, and nothing is logged', async () => {
+    const without = [() => rmSync(configFile(), { force: true }), () => write('{}'), () => write('{"tower":{}}'), () => configure(null)];
+    for (const leaveOut of without) {
+      leaveOut();
+      expect(await offered()).toEqual([false, false]);
+      expect(await explain()).toEqual({ error: 'NOT_CONFIGURED' });
+    }
+    expect(lines).toEqual([]);
+    expect(stub.requests).toHaveLength(0);
+  });
+
   it('the route reads the file at each request (R1.5)', async () => {
     expect(await explain()).toEqual({ error: 'NOT_CONFIGURED' });
     configure(block());

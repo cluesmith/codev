@@ -115,3 +115,20 @@
   same way): the view's chunk 113.06 / 34.98 to 114.35 / 35.39; its CSS 11.56 / 2.83 to 11.77 / 2.87; the
   main bundle 1,347.63 / 400.91 to 1,349.48 / 401.63; the pane's script 1,280.44 / 381.66 to
   1,283.54 / 382.98; its CSS 84.19 / 14.59 to 84.40 / 14.63.
+
+## Phase 5, real Towers, documentation, screenshots (14 Dec)
+
+- The set-up was followed from the written documentation alone on a scratch Tower (its own blocks, word for
+  word; the endpoint a stub). It found a gap: nothing said that the conversation view is off until turned on,
+  nor that commands are behind "N steps hidden" lines. Both are in the documentation now.
+- `spec-2289-explain.test.ts`: 5 of 5 on the first run. The whole conversation suite with it: 126 passed, 20
+  skipped, the first-paint budget (SC1.8) included.
+- The Machine Manager suite's new scenario failed at both widths: a race in the test. It opened the last
+  "steps hidden" line before the command had been read, and that line was the reply's thinking. It now ticks
+  "Tool calls" under View options instead.
+- The owner's direction, relayed by the architect: be robust to no model being defined, and design for other
+  models, starting with Inkling. Both were the design already (no block: no button, a refusal with its code,
+  nothing logged; endpoint, model and key file are settings, and no source file names a model). Added: a test
+  that an absent block logs nothing, and in the documentation, that any OpenAI-compatible model can be asked
+  and that an endpoint needing no key still needs the file. A second kind of API is not built; the room for it
+  is one file (`explain/provider.ts`) and one optional setting.
