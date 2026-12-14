@@ -162,3 +162,12 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
   of the runs reported here used it.
   - In #2307's list, `spec-1647-overview-bundle-script` 'settles promptly' failed at its 3 s limit. That a slow
     first run of the fake `gh` used those 3 s is inferred; that run's log does not say.
+- **Full unit suite on the busy machine** (14 December, 17:28 UTC, commit 7cb767430, default limits): 17,303
+  passed, 135 skipped, none failed. It ran in a suite slot while other builders' suites ran; I added no load
+  of my own. Other trees without this change lost runs under the same conditions that day.
+- **A browser scenario failed once on GitHub**, in the same push: `apps/web` `conversation-view.spec.ts`, 'Issue
+  #2226: one icon at one place…' (desktop). The icon's error mark did not appear within 5 s of a click that
+  Tower refused. Not on this issue's list. The job had passed 6 of 6 on this branch with the same product
+  code. Here it passed 60 of 60, and 18 of 18 with the page held busy right after the press. No cause found:
+  the job keeps no snapshot of a failure. One guess, not shown: the press lasted over 500 ms on a slow
+  runner, which the icon takes as a long press. Left running and named in the PR.
