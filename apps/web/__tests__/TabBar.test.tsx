@@ -68,6 +68,23 @@ describe('TabBar counts (Spec 2209)', () => {
     expect(tab.getAttribute('title')).toBe('Attention: 5 waiting on you');
   });
 
+  it.each([
+    ['beside the count', { count: 5, responding: 1 }, 'Attention51 responding', 'Attention: 5 waiting on you, 1 responding'],
+    ['alone', { responding: 2 }, 'Attention2 responding', 'Attention: 2 responding'],
+  ])('shows the requests being answered %s, in words (Issue #2295)', (_where, counts, text, title) => {
+    render(
+      <TabBar
+        tabs={[{ id: 'decisions', type: 'decisions', label: 'Attention', closable: false, ...counts }]}
+        activeTabId="decisions"
+        onSelectTab={() => {}}
+        onRefresh={() => {}}
+      />,
+    );
+    const tab = screen.getByRole('tab', { name: /Attention/ });
+    expect(tab.textContent).toContain(text);
+    expect(tab.getAttribute('title')).toBe(title);
+  });
+
   it('shows no number on a tab without a count', () => {
     render(
       <TabBar

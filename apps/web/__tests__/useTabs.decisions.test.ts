@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import type { DashboardState } from '@cluesmith/codev-types';
+import type { DashboardState, OverviewAttention } from '@cluesmith/codev-types';
 import { useTabs } from '../src/hooks/useTabs.js';
 
 function makeState(overrides: Partial<DashboardState>): DashboardState {
@@ -30,7 +30,7 @@ describe('useTabs — Decisions tab (Spec 1819)', () => {
   });
 
   it("carries the overview's count of what waits beside its label, and no number at none (Spec 2209)", () => {
-    const tabWith = (attention?: { hasFile: boolean; waiting: number } | null) => {
+    const tabWith = (attention?: OverviewAttention | null) => {
       const { result } = renderHook(() => useTabs(makeState({ decisionsEnabled: true }), attention));
       return result.current.tabs.find(t => t.type === 'decisions');
     };
@@ -39,6 +39,10 @@ describe('useTabs — Decisions tab (Spec 1819)', () => {
     for (const attention of [{ hasFile: true, waiting: 0 }, { hasFile: false, waiting: 0 }, null, undefined]) {
       expect(tabWith(attention)).not.toHaveProperty('count');
     }
+    // Issue #2295: the requests being answered are a number of their own, and none shows nothing.
+    expect(tabWith({ hasFile: true, waiting: 0, responding: 1 })).toEqual({ id: 'decisions', type: 'decisions', label: 'Attention', closable: false, responding: 1 });
+    expect(tabWith({ hasFile: true, waiting: 2, responding: 1 })).toMatchObject({ count: 2, responding: 1 });
+    expect(tabWith({ hasFile: true, waiting: 2, responding: 0 })).not.toHaveProperty('responding');
   });
 
   it('follows the count as the overview changes', () => {

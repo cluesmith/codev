@@ -184,9 +184,20 @@ export async function attentionShow({ id, workspace: named }: { id: string; work
 type Asked = Extract<DecisionQaEntry, { kind: 'asked' }>;
 
 /**
- * The workspace's open requests (Spec 2269), as `afx attention requests` prints them: those waiting
- * on `main` first, then those waiting on the owner, each oldest first. For each, its id, whom it
- * waits on (with the question owed), when it started and the first line of the owner's latest words.
+ * Where a request stands while its latest question has no answer (Issue #2295): who is responding to
+ * it, never that it waits; or that its message has not reached them, or never will.
+ */
+function unansweredState(latest: Asked): string {
+  const to = latest.to ?? 'main';
+  if (latest.delivery === 'dismissed') return `${to} did not get question ${latest.number}`;
+  if (latest.delivery === 'held') return `question ${latest.number} is not yet with ${to}${latest.deliveryReason ? `: ${latest.deliveryReason}` : ''}`;
+  return `${to} is responding to question ${latest.number}`;
+}
+
+/**
+ * The workspace's open requests (Spec 2269), as `afx attention requests` prints them: those `main` is
+ * responding to first, then those waiting on the owner (answered, or never received), each oldest first. For each, its id, where it
+ * stands (with the question owed), when it started and the first line of the owner's latest words.
  */
 export function renderRequests(requests: DecisionRequests): string[] {
   if (requests.open.length === 0) return ['No open requests.'];
@@ -201,9 +212,7 @@ export function renderRequests(requests: DecisionRequests): string[] {
     const latest = asked.at(-1);
     // Tower records a request with the owner's first words, so this is a fault, not an empty request.
     if (first === undefined || latest === undefined) throw new Error(`Tower sent request ${request.id} without the owner's words.`);
-    const state = request.waitingOn === 'architect'
-      ? `waiting${latest.to === undefined ? '' : ` on ${latest.to}`} for an answer to question ${latest.number}`
-      : 'answered, waiting on the owner';
+    const state = latest.answered ? 'answered, waiting on the owner' : unansweredState(latest);
     lines.push(`${request.id} · ${state} · started ${first.time}`, `  > ${latest.markdown.split('\n')[0]}`.trimEnd(), '');
   }
   lines.push('Answer one: afx attention answer <id> <n> --file <file>. Print its thread: afx attention show <id>.');
