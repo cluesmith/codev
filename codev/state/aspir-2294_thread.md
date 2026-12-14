@@ -180,3 +180,23 @@ the workspace's own page shows, through that workspace's own routes.
   view's setting events too: before this there was nothing on it to use them.
 - **Bundle size, this phase:** the script from 1,286.0 kB to 1,289.3 kB (383.7 to 384.9 kB compressed), the
   stylesheet from 85.1 kB to 86.7 kB (14.9 to 15.1 kB).
+
+## Phase 7: the browser proof and the documents
+
+Six browser tests on a scratch Tower, phone width first, then desktop: an agent at the account dialog, one
+at a permission prompt it reported, and one at a panel with a message held. They pass, and their 16
+screenshots are in the review's folder. Writing them found four things:
+
+- **Back put the list one text line away from where it was left.** A text box that fits its height to its
+  words measured itself while the list was hidden, and came back with no height. A hidden box now keeps the
+  height it had.
+- **A third limit of the Stuck item.** The delivery gate reads a command echoed above its panel (`/config`)
+  as text typed in the box. A builder there has a late item in the wrong words, and an architect has none.
+  The architect's decision: stated here, corrected in the gate by #2310.
+- **The browser tests' stand-in agent drew its input box, not its dialog, after a resize.** Real Claude Code
+  draws the dialog again, and so does the stand-in now.
+- **#2290 and #2295 together left the `afx` skill with no recorded hash,** as each recorded its own version.
+  Porch's phase 1 check found it. Any two branches that change a shipped skill will meet the same.
+
+One thing was left as it is: Tower's own four-second notice of an agent with no input box lies over the new
+item on a phone while it shows.
