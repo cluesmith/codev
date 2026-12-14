@@ -74,3 +74,9 @@
 - Main moved (PR 2297, a guard against tests that write executables). Merged again, no conflict. On that tree: the guard,
   the type check, the 10 test files around the change, both end-to-end files and the two browser tests pass; the 2,214
   readings are unchanged. The bugfix-1871 cherry-pick stays: main's copy of that test is still the old one.
+
+## Merge
+
+- Every PR check on 77d52e958 green on its first attempt. The `pr` gate approved on the human's word (main-290, relayed by
+  the architect), and porch's final record written. Main had moved again (PR 2318) and merged cleanly; on the architect's
+  word it was not taken. Merging with a merge commit, at the head porch names after this entry.
