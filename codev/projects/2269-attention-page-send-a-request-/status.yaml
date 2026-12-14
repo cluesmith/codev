@@ -1,7 +1,7 @@
 id: '2269'
 title: attention-page-send-a-request-
 protocol: aspir
-phase: review
+phase: verify
 plan_phases:
   - id: request_storage
     title: 'Request storage: the Done table and request records'
@@ -35,11 +35,11 @@ gates:
   verify-approval:
     status: pending
 iteration: 1
-build_complete: true
+build_complete: false
 history: []
 opt_in_reviews: true
 started_at: '2026-12-14T02:57:41.582Z'
-updated_at: '2026-12-14T09:18:54.707Z'
+updated_at: '2026-12-14T09:18:58.069Z'
 context_refreshes:
   - boundary: plan-phase:tower_routes
     at: '2026-12-14T04:24:09.005Z'
