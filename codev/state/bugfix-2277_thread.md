@@ -142,5 +142,5 @@ checked: export-selection (seen on Windows only) and spec-823 (a closed page, no
   guess at 3.0 s, four more starts at 3.1 s, the true verdict at 3.5 s. With the banner at 2 s: one start.
   In the test the delay came from its fake being a new executable file. Fixed there with `writeShScript`.
   That the two busy runs hit this is inferred: their start times were not recorded.
-  The product side is the architect's to decide: a signed-out `agy` that takes over 3 s to say so still
+  The product side is #2309, by the architect's decision: a signed-out `agy` that takes over 3 s to say so still
   lets a whole burst through, once. The true verdict then stops the next burst.
