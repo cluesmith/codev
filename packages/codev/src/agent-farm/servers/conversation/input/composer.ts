@@ -32,6 +32,7 @@
  */
 
 import type { Terminal as HeadlessTerminal } from '@xterm/headless';
+import { BOX_PLACEHOLDER, PASTE_PLACEHOLDER } from '@cluesmith/codev-types';
 import { isRecognisedScreen, type RecognisedScreenDetail } from '@cluesmith/codev-sdk/hold-verdict';
 import type { PtySession } from '../../../../terminal/pty-session.js';
 import type { ScreenView } from '../../../../terminal/session-screen.js';
@@ -52,8 +53,12 @@ export type UnsettledWhy = 'no-screen' | 'unparsed' | 'input' | 'drawing';
 /** A settled reading: what the box holds, and whether Claude Code shows itself working (detail 9). */
 export type SettledBox =
   | { settled: true; box: 'empty'; working: boolean }
-  /** `text`: the box's rows as drawn, the marker and the continuation indent taken off. */
-  | { settled: true; box: 'text'; text: string; working: boolean }
+  /**
+   * `text`: the box's rows as drawn, the marker and the continuation indent taken off; `rows`, how many
+   * rows that is; `caretAtEnd`, the cursor (Claude Code's caret) on the last of them, past its last
+   * character; `dim`, a character drawn dim among them (a suggestion, a hint: not the person's text).
+   */
+  | { settled: true; box: 'text'; text: string; working: boolean; rows: number; caretAtEnd: boolean; dim: boolean }
   /**
    * No input box on screen. `screen` names one only a person answers (C2: a first-run screen, the
    * account dialog, another choice dialog); `ask` says an ask's dialog is up (a permission, a
@@ -140,7 +145,8 @@ export function readBox(session: BoxSession, now: number): BoxReading {
     reading = { settled: true, box: 'none', working: true, screen: null, ask: true };
   } else if (isLocated(located) && verdict.detail === 'user-text') {
     const text = boxText(lines, located.markerRow, located.endRow);
-    reading = { settled: true, box: 'text', text, working: workingAround(lines, located.markerRow, located.endRow) };
+    const working = workingAround(lines, located.markerRow, located.endRow);
+    reading = { settled: true, box: 'text', text, working, ...textFacts(term, cols, located, text) };
   } else {
     reading = { settled: true, box: 'none', working: false, screen: null, ask: false };
   }
@@ -150,6 +156,97 @@ export function readBox(session: BoxSession, now: number): BoxReading {
   // Only the dialog's reading counts, and it can only refuse.
   if (reading.box === 'none' && (reading.screen !== null || reading.ask)) return reading;
   return { settled: false, why: 'drawing' };
+}
+
+/** Where the box's text ends on screen and whether any of it is drawn dim (Issue #2260). */
+function textFacts(
+  term: HeadlessTerminal,
+  cols: number,
+  located: { top: number; markerRow: number; endRow: number; cursorRow: number; cursorCol: number },
+  text: string,
+): { rows: number; caretAtEnd: boolean; dim: boolean } {
+  const buf = term.buffer.active;
+  const cell = buf.getNullCell();
+  const rows = text.split('\n').length;
+  const lastRow = located.markerRow + rows - 1;
+  let lastCol = -1;
+  let dim = false;
+  for (let row = located.markerRow; row < located.endRow; row += 1) {
+    const line = buf.getLine(located.top + row);
+    if (!line) continue;
+    for (let col = row === located.markerRow ? 1 : 0; col < cols; col += 1) {
+      line.getCell(col, cell);
+      const ch = cell.getChars();
+      if (ch === '' || /^\s$/u.test(ch)) continue;
+      if (cell.isDim()) dim = true;
+      if (row === lastRow) lastCol = col;
+    }
+  }
+  return { rows, caretAtEnd: located.cursorRow === lastRow && located.cursorCol > lastCol, dim };
+}
+
+/** A box reading that holds text. */
+export type TextReading = Extract<SettledBox, { box: 'text' }>;
+
+/**
+ * The box's draft when the view can read it whole off the screen (Issue #2260), else null. Only a box of
+ * one row is: Claude Code word-wraps its box (the captures at 40 and 110 columns), so a row ended by the
+ * wrap and one ended by a typed new line are drawn alike, and which it was cannot be read. A placeholder
+ * stands for text the screen does not show, and a dim character is Claude Code's, not the person's.
+ * Trailing spaces are not drawn, so they are not read.
+ */
+export function readableDraft(reading: TextReading): string | null {
+  if (reading.rows !== 1 || reading.dim || BOX_PLACEHOLDER.test(reading.text)) return null;
+  return reading.text;
+}
+
+/** The last line written on a connection: what Press Enter and the hand-back compare the box with. */
+export interface LastLine {
+  text: string;
+  /** Written as one bracketed paste (`lineIsPasted`): the box may show Claude Code's placeholder. */
+  pasted: boolean;
+}
+
+/** A text with every kind of white space taken out: the box wraps a line onto rows and draws no-break spaces. */
+function bare(text: string): string {
+  return text.replace(/[\s\u00a0]+/gu, '');
+}
+
+/**
+ * Whether the box's text, as read, is exactly `text` (Issue #2260): what a draft is moved, emptied or
+ * sent on. Exact but for white space the screen does not show: at a row break (Claude Code's word wrap
+ * drops the space it breaks at, keeps trailing spaces it does not draw, and a typed new line looks the
+ * same) and at the text's end; a no-break space reads as a space. A continuation row's own leading
+ * spaces are text (`boxText` has taken off Claude Code's indent). `foo bar` is not `foobar`, nor
+ * `foo  bar`, nor `foo` over `  bar`. Never by a paste placeholder.
+ */
+export function holdsDraft(boxText: string, text: string): boolean {
+  const want = text.replace(/\u00a0/gu, ' ').trimEnd();
+  const rows = boxText.replace(/\u00a0/gu, ' ').split('\n').map(row => row.trimEnd());
+  if (want.trim() === '' || rows.every(row => row.trim() === '')) return false;
+  let at = 0;
+  for (const [i, row] of rows.entries()) {
+    // At a break, some of the text's white space there may be unseen: as much as leaves the row's own.
+    let unseen = 0;
+    if (i > 0) {
+      let run = 0;
+      while (at + run < want.length && /\s/u.test(want[at + run]!)) run += 1;
+      while (unseen <= run && !want.startsWith(row, at + unseen)) unseen += 1;
+      if (unseen > run) return false;
+    } else if (!want.startsWith(row, at)) {
+      return false;
+    }
+    at += unseen + row.length;
+  }
+  return at === want.length;
+}
+
+/** Whether the box's text, as read, is `line` (C4, R7.3): its text white space aside, or its paste placeholder. */
+export function holdsLine(boxText: string, line: LastLine): boolean {
+  const held = bare(boxText);
+  if (held === '') return false;
+  if (held === bare(line.text)) return true;
+  return line.pasted && PASTE_PLACEHOLDER.test(boxText.replace(/[\s\u00a0]+/gu, ' ').trim());
 }
 
 /** The viewport's rows, right-trimmed, as the classifier reads them: for a screen with no box located. */

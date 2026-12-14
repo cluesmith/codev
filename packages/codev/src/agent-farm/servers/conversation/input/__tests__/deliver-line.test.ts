@@ -4,7 +4,7 @@
  *
  * - framing, byte for byte (detail 11);
  * - one line against an idle Claude Code: the pacing, the refusals, the look and the first byte as one
- *   step;
+ *   step; the box holding this very line already, Enter alone (Issue #2260);
  * - against the other writers of the per-terminal lock, on a controlled clock: a delivery before and
  *   after a line, a lock held past 2 s, an operator behind a line, and the bound on every answer;
  * - over Claude Code's recorded output: a line offered at every 100 ms of every capture is written only
@@ -241,6 +241,57 @@ describe('deliverLine on an idle Claude Code', () => {
     expect(await deliverLine(session, 'hello')).toBe('composer-busy');
     expect(session.writes).toEqual([]);
     expect(session.typed).toEqual([]);
+  });
+
+  it('the box holds this very line (typed at the terminal, or the view\'s draft put there): Enter alone, written, counted (Issue #2260)', async () => {
+    const screen = await idleScreen();
+    screen.feed('the same line');
+    await screen.read();
+    const session = fakeSession(screen);
+    expect(await deliverLine(session, 'the same line ')).toBe('written');
+    expect(session.writes.map(w => w.data)).toEqual(['\r']);
+    expect(session.typed).toHaveLength(1);
+  });
+
+  it('the box holds this line but for white space the screen shows: composer-busy, nothing written, never Enter on other text (Issue #2260)', async () => {
+    for (const [typed, line] of [['foobar', 'foo bar'], ['foo bar', 'foobar'], ['foo bar', 'foo  bar']]) {
+      const screen = await idleScreen();
+      screen.feed(typed);
+      await screen.read();
+      const session = fakeSession(screen);
+      expect(await deliverLine(session, line), `${typed} / ${line}`).toBe('composer-busy');
+      expect(session.writes).toEqual([]);
+    }
+  });
+
+  it('the box holds this line, which ends in an @ word (Claude Code\'s file picker may be open): a space, then Enter (Issue #2260)', async () => {
+    const screen = await idleScreen();
+    screen.feed('look at @src/a.ts');
+    await screen.read();
+    const session = fakeSession(screen);
+    expect(await deliverLine(session, 'look at @src/a.ts')).toBe('written');
+    expect(session.writes.map(w => w.data)).toEqual([' ', '\r']);
+    expect(session.typed).toHaveLength(1);
+  });
+
+  it('the box holds the start of this line, or more than it: composer-busy, nothing written (Issue #2260)', async () => {
+    for (const typed of ['the same', 'the same line and more']) {
+      const screen = await idleScreen();
+      screen.feed(typed);
+      await screen.read();
+      const session = fakeSession(screen);
+      expect(await deliverLine(session, 'the same line')).toBe('composer-busy');
+      expect(session.writes).toEqual([]);
+    }
+  });
+
+  it('a placeholder in the box, the line pasted whole: composer-busy (which paste it stands for is not known)', async () => {
+    const screen = await idleScreen();
+    screen.feed('[Pasted text #1 +0 lines]');
+    await screen.read();
+    const session = fakeSession(screen);
+    expect(await deliverLine(session, `a\t${'x'.repeat(40)}`)).toBe('composer-busy');
+    expect(session.writes).toEqual([]);
   });
 
   it('no input box (a first-run screen): not-ready, nothing written', async () => {

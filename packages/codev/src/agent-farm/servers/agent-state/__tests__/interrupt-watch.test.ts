@@ -356,7 +356,7 @@ describe('what arms the watch, and what ends it', () => {
 describe('signOf: the box shown, not working, and a positive sign', () => {
   const PROMPT = 'Write about windmills,\nin plain prose.';
   const empty = (working: boolean): SettledBox => ({ settled: true, box: 'empty', working });
-  const text = (body: string, working = false): SettledBox => ({ settled: true, box: 'text', text: body, working });
+  const text = (body: string, working = false): SettledBox => ({ settled: true, box: 'text', text: body, working, rows: body.split('\n').length, caretAtEnd: true, dim: false });
 
   it('the interrupt row under the turn\'s prompt, over an empty box or the person\'s next words', () => {
     expect(signOf(empty(false), true, PROMPT)).toBe('interrupt-row');

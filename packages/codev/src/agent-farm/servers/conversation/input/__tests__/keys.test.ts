@@ -161,7 +161,7 @@ async function fixtureScreen(dir: string, file: string, cols: number, rows: numb
 const reading = (box: SettledBox): SettledBox => box;
 const EMPTY_WORKING = reading({ settled: true, box: 'empty', working: true });
 const EMPTY_IDLE = reading({ settled: true, box: 'empty', working: false });
-const text = (body: string, working = false): SettledBox => ({ settled: true, box: 'text', text: body, working });
+const text = (body: string, working = false): SettledBox => ({ settled: true, box: 'text', text: body, working, rows: body.split('\n').length, caretAtEnd: true, dim: false });
 const ASK = reading({ settled: true, box: 'none', working: true, screen: null, ask: true });
 const ACCOUNT = reading({ settled: true, box: 'none', working: false, screen: 'dialog:account', ask: false });
 const UNKNOWN = reading({ settled: true, box: 'none', working: false, screen: null, ask: false });

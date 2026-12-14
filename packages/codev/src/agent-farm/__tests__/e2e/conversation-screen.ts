@@ -69,19 +69,50 @@ function statusLine(status: StatusFacts | null): string {
 const BOX_MARKER = '❯\u00a0';
 
 /**
- * The box's rows: its first after the marker, the rest indented two spaces, as Claude Code draws them; a
- * row wider than the screen wrapped onto further indented rows, so that no row wraps at the terminal's
- * edge (the region's rows are counted to clear it on the next frame). The empty box is the marker alone.
+ * The box's rows: its first after the marker, the rest indented two spaces, as Claude Code draws them.
+ * Each line of the box is word-wrapped onto further indented rows (Issue #2260: Claude Code 2.1.345's box
+ * at 40 and 110 columns, the `stop-text` captures, wraps at a word, its text at most `cols - 4` or
+ * `cols - 5` wide; this draws `cols - 4`), a word wider than that broken where it must be, so no row
+ * wraps at the terminal's edge (the region's rows are counted to clear it on the next frame). The empty
+ * box is the marker alone.
  */
-function boxRows(box: string, cols: number): string[] {
+export function boxRows(box: string, cols: number): string[] {
   if (box === '') return [BOX_MARKER];
-  const width = Math.max(1, cols - 2);
-  return box.split('\n').flatMap(row => {
-    const chars = Array.from(row);
-    const pieces: string[] = [];
-    for (let start = 0; start < chars.length || start === 0; start += width) pieces.push(chars.slice(start, start + width).join(''));
-    return pieces;
-  }).map((row, index) => (index === 0 ? `${BOX_MARKER}${row}` : `  ${row}`));
+  const width = Math.max(1, cols - 4);
+  return box.split('\n').flatMap(line => wordWrap(line, width)).map((row, index) => (index === 0 ? `${BOX_MARKER}${row}` : `  ${row}`));
+}
+
+/** `line` greedily wrapped at a word to rows at most `width` characters wide; a longer word broken. */
+function wordWrap(line: string, width: number): string[] {
+  const rows: string[] = [];
+  let row = '';
+  for (const word of line.split(' ')) {
+    let rest = Array.from(word);
+    const joined = row === '' ? word : `${row} ${word}`;
+    if (Array.from(joined).length <= width) {
+      row = joined;
+      continue;
+    }
+    if (row !== '') rows.push(row);
+    while (rest.length > width) {
+      rows.push(rest.slice(0, width).join(''));
+      rest = rest.slice(width);
+    }
+    row = rest.join('');
+  }
+  rows.push(row);
+  return rows;
+}
+
+/**
+ * Where Claude Code leaves the cursor once a frame is drawn: at its caret, the end of the box's text, two
+ * rows above the region's last (the box's bottom rule and the mode line are under it; the captures). The
+ * empty box keeps the cursor at the region's end, as this drawer always did. `up`: rows above the end.
+ */
+function caret(box: string, cols: number): { move: string; up: number } {
+  if (box === '') return { move: '', up: 0 };
+  const width = Array.from(boxRows(box, cols).at(-1) ?? '').length;
+  return { move: `\x1b[2A\r${width > 0 ? `\x1b[${width}C` : ''}`, up: 2 };
 }
 
 /** The box's hint while lines are queued, drawn dim as Claude Code draws a placeholder (2.1.340). */
@@ -147,6 +178,8 @@ export function promptRows(text: string, cols: number): string[] {
 export class ClaudeScreen {
   /** How many rows the bottom region (or a dialog in its place) took when last drawn; 0 before. */
   private regionRows = 0;
+  /** How many rows above the region's last the cursor was left (the caret, when the box holds text). */
+  private caretUp = 0;
   /** Rows written of each reply this turn, by the scenario's card id. */
   private written = new Map<string, number>();
   /** The box's text, drawn in every frame from the next one on (Spec 2141). */
@@ -212,7 +245,9 @@ export class ClaudeScreen {
     const cols = await this.cols();
     const rows = region(status, cols, this.box, this.queued);
     this.regionRows = rows.length;
-    await this.write(`\x1b[?25l\x1b[H\x1b[2J\x1b[3J${rows.join('\r\n')}\x1b[?25h`);
+    const at = caret(this.box, cols);
+    this.caretUp = at.up;
+    await this.write(`\x1b[?25l\x1b[H\x1b[2J\x1b[3J${rows.join('\r\n')}${at.move}\x1b[?25h`);
   }
 
   /** Rows finished above the bottom region (an interrupt row, a queued line), then the region. */
@@ -232,6 +267,7 @@ export class ClaudeScreen {
   async dialog(rows: string[]): Promise<void> {
     await this.write(`\x1b[?25l${this.clearRegion()}${rows.join('\r\n')}`);
     this.regionRows = rows.length;
+    this.caretUp = 0;
   }
 
   /** The bottom region redrawn and the frame never finished: the cursor stays hidden (detail 8). */
@@ -239,12 +275,14 @@ export class ClaudeScreen {
     const rows = region(status, await this.cols(), this.box, this.queued);
     await this.write(`\x1b[?25l${this.clearRegion()}${rows.join('\r\n')}`);
     this.regionRows = rows.length;
+    this.caretUp = 0;
   }
 
-  /** From the region's last row: back to its first, and everything from there down cleared. */
+  /** From where the cursor was left (the caret, or the region's last row): back to the region's first row, and everything from there down cleared. */
   private clearRegion(): string {
     if (this.regionRows === 0) return '';
-    return `${this.regionRows > 1 ? `\x1b[${this.regionRows - 1}A` : ''}\r\x1b[J`;
+    const up = this.regionRows - 1 - this.caretUp;
+    return `${up > 0 ? `\x1b[${up}A` : ''}\r\x1b[J`;
   }
 
   private async frame(lines: string[], status: StatusFacts | null): Promise<void> {
@@ -253,8 +291,10 @@ export class ClaudeScreen {
     for (const line of lines) out += `${line}\r\n`;
     const rows = region(status, cols, this.box, this.queued);
     out += rows.join('\r\n');
-    out += '\x1b[?25h';
+    const at = caret(this.box, cols);
+    out += `${at.move}\x1b[?25h`;
     this.regionRows = rows.length;
+    this.caretUp = at.up;
     await this.write(out);
   }
 }

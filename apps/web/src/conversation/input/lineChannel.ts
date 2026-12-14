@@ -32,6 +32,11 @@
  * `key-result` (Claude Code's box came to hold text, R7.3) names it when it was handed back. A key whose
  * answer does not come, or whose connection is lost, is `unknown`: it may have been pressed.
  *
+ * **Drafts** (Issue #2260: take on entering the view, put on flipping to the terminal) go as `draft`
+ * frames on the same connection, each answered by one `draft-result` ({@link LineChannel.draft}), only to
+ * a Tower whose `input-ready` said `drafts: true` ({@link LineChannel.movesDrafts}). One at a time; an
+ * answer that does not come, or a connection lost first, is `unknown`, as a key's.
+ *
  * A store: `subscribe` and `snapshot` suit `useSyncExternalStore`. Nothing here is drawn.
  */
 
@@ -39,6 +44,8 @@ import {
   LINE_MAX_BYTES,
   STOP_WATCH_MS,
   cleanLine,
+  type DraftPayload,
+  type DraftStatus,
   type KeyRefusal,
   type KeyStatus,
   type LineStatus,
@@ -117,6 +124,23 @@ export interface HandBack {
   line: { key: number; text: string } | null;
 }
 
+/** A draft to move: take the terminal's into the view, or put the view's into the terminal (Issue #2260). */
+export type DraftRequest = Omit<DraftPayload, 'id'>;
+
+/**
+ * What became of a draft: Tower's answer (with the draft, for `taken`, `not-cleared` and `differs`);
+ * `unknown`, when the connection was lost or stayed silent first (it may have been written); or
+ * `not-sent`, with why the page could not send it (`busy`: another draft is in flight).
+ */
+export type DraftAnswer =
+  | { status: DraftStatus; text?: string }
+  | { status: 'unknown' }
+  | { status: 'not-sent'; reason: Exclude<Readiness, 'ready'> | 'busy' };
+
+const DRAFT_STATUSES: ReadonlySet<string> = new Set<DraftStatus>([
+  'taken', 'not-cleared', 'empty', 'differs', 'unreadable', 'put', 'busy', 'not-ready', 'not-writable', 'dropped', 'rejected',
+]);
+
 /** How long the page listens for a Stop's hand-back after its answer: Tower watches for `STOP_WATCH_MS`. */
 export const HAND_BACK_WAIT_MS = STOP_WATCH_MS + 2_000;
 
@@ -170,6 +194,12 @@ export class LineChannel {
   private readonly keys = new Map<number, PendingKey>();
   /** The last line this connection wrote (Tower's `lastLine`): Press Enter and a hand-back are about it. */
   private lastWritten: { key: number; text: string } | null = null;
+  /** This connection's Tower takes drafts (its `input-ready` said so). */
+  private drafts = false;
+  /** The next `draft` id on this connection: ids count from 1 on each. */
+  private nextDraftId = 1;
+  /** The draft awaiting its answer. */
+  private pendingDraft: { id: number; resolve: (answer: DraftAnswer) => void; timer: ReturnType<typeof setTimeout> } | null = null;
 
   constructor(private readonly link: TerminalLink) {
     this.unlisten = link.listen(event => this.heard(event));
@@ -248,6 +278,39 @@ export class LineChannel {
     });
   }
 
+  /** Whether drafts may be moved now: connected to a Tower that takes them (Issue #2260). */
+  get movesDrafts(): boolean {
+    return this.readiness === 'ready' && this.drafts;
+  }
+
+  /**
+   * Move a draft (Issue #2260). Resolves with Tower's answer, `unknown` when the connection is lost or
+   * silent before it, or `not-sent` when the page may not send one now (another is in flight, or the
+   * Tower does not take drafts, or the page is not connected). Asks for no fresh connection: a draft is
+   * moved at a moment, never retried later by itself.
+   */
+  draft(request: DraftRequest): Promise<DraftAnswer> {
+    if (this.readiness !== 'ready') return Promise.resolve({ status: 'not-sent', reason: this.readiness });
+    if (!this.drafts) return Promise.resolve({ status: 'not-sent', reason: 'unsupported' });
+    if (this.pendingDraft !== null) return Promise.resolve({ status: 'not-sent', reason: 'busy' });
+    const id = this.nextDraftId++;
+    if (!this.link.send({ type: 'draft', payload: { id, ...request } })) {
+      this.readiness = 'not-connected';
+      this.publish();
+      return Promise.resolve({ status: 'not-sent', reason: 'not-connected' });
+    }
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        if (this.pendingDraft?.id !== id) return;
+        this.lost();
+        this.stale = true;
+        this.readiness = 'not-connected';
+        this.publish();
+      }, LINE_ANSWER_WAIT_MS);
+      this.pendingDraft = { id, resolve, timer };
+    });
+  }
+
   /** Forget a settled line: the page has drawn what became of it. A line still waiting or sending stays. */
   dismiss(key: number): void {
     const before = this.lines.length;
@@ -283,6 +346,8 @@ export class LineChannel {
   private opened(): void {
     this.nextId = 1;
     this.nextKeyId = 1;
+    this.nextDraftId = 1;
+    this.drafts = false;
     this.lastWritten = null;
     this.stale = false;
     this.readiness = 'checking';
@@ -315,13 +380,21 @@ export class LineChannel {
     this.settleKeys();
   }
 
-  /** The keys riding on the connection there was: unanswered ones may have been pressed; no hand-back will come. */
+  /**
+   * The keys and the draft riding on the connection there was: unanswered ones may have been written; no
+   * hand-back will come.
+   */
   private settleKeys(): void {
     for (const pending of this.keys.values()) {
       clearTimeout(pending.timer);
       pending.resolve?.({ status: 'unknown' });
     }
     this.keys.clear();
+    if (this.pendingDraft !== null) {
+      clearTimeout(this.pendingDraft.timer);
+      this.pendingDraft.resolve({ status: 'unknown' });
+      this.pendingDraft = null;
+    }
   }
 
   private frame(frame: LinkFrame): void {
@@ -332,6 +405,7 @@ export class LineChannel {
         this.clearHelloTimer();
         this.stale = false;
         this.readiness = 'ready';
+        this.drafts = frame.payload.drafts === true;
         return;
       case 'pong':
         // A pong with no `input-ready` before it: this Tower does not take lines (R8.9).
@@ -346,6 +420,9 @@ export class LineChannel {
         return;
       case 'key-result':
         this.keyResult(frame.payload);
+        return;
+      case 'draft-result':
+        this.draftResult(frame.payload);
         return;
       default:
         return;
@@ -394,6 +471,16 @@ export class LineChannel {
     this.keys.delete(id);
     if (composerBusy !== true) return;
     pending.onHandBack?.({ line: handedBack === true ? pending.last : null });
+  }
+
+  /** A draft's answer. */
+  private draftResult(payload: Record<string, unknown>): void {
+    const { id, status, text } = payload;
+    const pending = this.pendingDraft;
+    if (pending === null || id !== pending.id || typeof status !== 'string' || !DRAFT_STATUSES.has(status)) return;
+    clearTimeout(pending.timer);
+    this.pendingDraft = null;
+    pending.resolve(typeof text === 'string' ? { status: status as DraftStatus, text } : { status: status as DraftStatus });
   }
 
   /** Send a line on the open connection; it is in flight until its result. */
