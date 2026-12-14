@@ -108,3 +108,12 @@ The owner approved the `pr` gate on the condition that this correction is review
 fix for #2290) reached main first, so main is merged here and the skill hashes regenerated: the merged
 afx skill was a version neither branch had recorded. The last reviews and checks run on that head, and
 porch's approval waits for the architect's word on it.
+
+## Close
+
+The owner approved PR #2306 (main-283), and the architect read the final head and accepted it. Both
+reviewers approve it, and the dashboard suite and every check pass. After it come only a corrected
+comment in `machine-decisions.ts`, this entry and porch's record; then the merge.
+
+Left for #2294: Stuck does not carry requests; it is one more word in `counts.ts`. #2299's Tracking list
+goes below the Responding group.

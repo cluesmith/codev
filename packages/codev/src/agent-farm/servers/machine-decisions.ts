@@ -107,8 +107,9 @@ export function unruledCount(open: MachineDecisionsOpen): number {
 }
 
 /**
- * The workspace's open requests by whose turn it is (Spec 2269, Issue #2295), read only when a count
- * takes them in. It throws when they cannot be read.
+ * The workspace's open requests by whose turn it is (Spec 2269, Issue #2295), read when called: the
+ * overview calls it only for a decisions file it could read, the machine report for every running
+ * workspace. It throws when they cannot be read.
  */
 export type RequestCounts = () => MachineRequestCounts;
 
