@@ -269,14 +269,14 @@ export interface DeliveryPorts {
    */
   onLiveness(info: LivenessInfo): void;
   /**
-   * Raise a starvation notice to a starving NON-architect agent's OWNER (Spec 1313 round 3,
-   * change 3). Fired once per episode when the agent's oldest eligible held row has been stuck
-   * past the owner-notice threshold. The live binding resolves the recipient architect
-   * (spawning → workspace `main` → first-registered, mirroring `afx send architect`), skips
-   * agents that are themselves architects (a notice would land in the same starved mailbox —
-   * `afx status` covers that), and enqueues ONE coalesced (supersede-keyed), gate-delivered
-   * mailbox row — never a force path. OPTIONAL: unit fakes that don't exercise the notice omit
-   * it, so the drainer calls it via `?.`.
+   * Raise a starvation notice to a starving agent's OWNER (Spec 1313 round 3, change 3).
+   * Fired once per episode when the agent's oldest eligible held row has been stuck past the
+   * owner-notice threshold. The live binding resolves the recipient architect (spawning →
+   * workspace `main` → first-registered, mirroring `afx send architect`) and enqueues ONE
+   * coalesced (supersede-keyed), gate-delivered mailbox row — never a force path. An agent that
+   * is itself an architect is noticed only for a screen the gate cannot verify, and to the
+   * workspace's front door (Issue #1897); never to itself, whose mailbox is the starved one.
+   * OPTIONAL: unit fakes that don't exercise the notice omit it, so the drainer calls it via `?.`.
    *
    * RETURNS `true` iff this episode has its notice: enqueued now, or already by an earlier Tower
    * lifetime (Issue #2182, read from the notice rows); `false` on a no-op (recipient is itself
@@ -365,7 +365,7 @@ export interface HeldOwnerNoticeInfo {
    * Manager (Spec 2041), whose senders are told instead.
    */
   workspacePath: MailScope;
-  /** The starving NON-architect agent (a builder id). */
+  /** The starving agent: a builder id, or an architect's name (Issue #1897). */
   toAgent: string;
   /** Its current why-held reason (busy/no-profile/no-live-pty), if the gate set one. */
   reason: MailboxReason | null;
@@ -1860,7 +1860,7 @@ export class MailboxDrainer {
    * held row has been deliverable-but-stuck past the owner-notice threshold, alarm the agent's
    * OWNER exactly once per episode via {@link DeliveryPorts.escalateHeldToOwner} — the live
    * binding resolves the recipient architect (spawning → workspace `main` → first-registered),
-   * skips agents that are themselves architects, and enqueues ONE coalesced, gate-delivered
+   * notices an architect only for a screen it cannot verify (Issue #1897), and enqueues ONE coalesced, gate-delivered
    * notice. When a previously-notified agent's eligible held set drains, the pending notice is
    * cleared via {@link DeliveryPorts.clearHeldOwnerNotice}. VISIBILITY ONLY — never delivers.
    *
@@ -1868,7 +1868,7 @@ export class MailboxDrainer {
    * delayed rows (a scheduled send is not stuck) and NOTICE rows themselves (a notice can never
    * trigger a notice). The once-per-episode guard is {@link notifiedAgents}, armed ONLY after a
    * notice is actually enqueued (an `escalateHeldToOwner` that no-ops — no architect yet, or the
-   * recipient is itself an architect — leaves the guard unset and retries next tick). The guard
+   * held agent is an architect whose hold is not one to notice — leaves the guard unset and retries next tick). The guard
    * is in memory, so `escalateHeldToOwner` also answers true, without enqueuing, for an episode an
    * earlier Tower lifetime already told (Issue #2182).
    */
@@ -1885,7 +1885,7 @@ export class MailboxDrainer {
       withEligibleHeld.add(key);
       if (agent.stuckSince <= cutoff && !this.notifiedAgents.has(key)) {
         // Arm the once-per-episode guard ONLY when a notice was actually enqueued. The binding
-        // no-ops (returns false) when the recipient is itself an architect or no architect is
+        // no-ops (returns false) when the held agent is an architect whose hold is not noticed, or no architect is
         // registered yet; marking the agent notified on that no-op would suppress the alarm for
         // the rest of the episode even after an architect appears. A falsy/absent return leaves
         // the key unset so the next tick retries.

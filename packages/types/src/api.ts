@@ -2008,6 +2008,13 @@ export interface HeldAgentReason {
    * otherwise, and from an older Tower.
    */
   noInputBox?: true;
+  /**
+   * Issue #1897: beside `noInputBox`, true when the recipient's session process is older than Issue
+   * #2234's fix and can drop the end of a redraw on its way to Tower (the sdk's
+   * `OLD_SESSION_PROCESS_WORDS`, which a surface shows in place of `NO_INPUT_BOX_WORDS`). Absent
+   * otherwise, and from an older Tower.
+   */
+  predatesOutputFix?: true;
 }
 
 /**
@@ -2087,6 +2094,12 @@ export interface HeldMessage {
    * Absent otherwise, and from an older Tower.
    */
   noInputBox?: true;
+  /**
+   * Issue #1897: beside `noInputBox`, true when the recipient's session process is older than Issue
+   * #2234's fix (the sdk's `OLD_SESSION_PROCESS_WORDS`, shown in place of `NO_INPUT_BOX_WORDS`).
+   * Absent otherwise, and from an older Tower.
+   */
+  predatesOutputFix?: true;
 }
 
 /** Body of `POST /api/inbox/:id/release` (Spec 1967): refused unless `humanApproved` is `true`. */

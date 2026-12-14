@@ -49,6 +49,13 @@ export const DEFAULT_REPLAY_TIMEOUT_MS = 500;
 // sub-millisecond) — see waitForReplay() for the full rationale.
 export const LEGACY_REPLAY_TIMEOUT_MS = 50;
 
+/**
+ * Issue #1897: how long {@link ShellperClient.readReplay} waits for its connection and the replay
+ * together. A replay is at most REPLAY_PAYLOAD_MAX (8 MB) over a local socket; past this the read
+ * is abandoned and changes nothing.
+ */
+export const REREAD_TIMEOUT_MS = 5_000;
+
 // #2131: bound on PTY output held for a client nobody has subscribed to yet.
 // The hold normally spans microseconds (connect → attach); the bound only
 // matters for a connected client that is never consumed, which keeps the most
@@ -105,6 +112,12 @@ export interface IShellperClient extends EventEmitter {
   ping(): void;
   getReplayData(): Buffer | null;
   waitForReplay(timeoutMs?: number): Promise<Buffer>;
+  /**
+   * Issue #1897: the session process's replay as it is now, read over a second connection
+   * ({@link ShellperClient.readReplay}). Optional for the test-double reason given at
+   * {@link IShellperClient.welcomeCommand}; a client without it is never re-read.
+   */
+  readReplay?(timeoutMs?: number): Promise<Buffer>;
   readonly connected: boolean;
   /**
    * Epoch (ms) of the last PTY byte the shellper has seen.
@@ -641,6 +654,32 @@ export class ShellperClient extends EventEmitter implements IShellperClient {
 
   disconnect(): void {
     this.cleanup(true);
+  }
+
+  /**
+   * Issue #1897: the session process's replay as it is now, read over a SECOND connection to the
+   * same process, which is closed again as soon as the replay is in. That connection says HELLO as a
+   * `'terminal'` client: a shellper replaces only a `'tower'` connection, so this one leaves this
+   * client's connection, and everything it carries, as it is. It sends nothing after HELLO (no input,
+   * no resize, no signal), so the app sees nothing. A shellper keeps every byte the app wrote in its
+   * replay before it sends any of it on, so this holds output a shellper older than Issue #2234 never
+   * forwarded. Rejects when the connection or the replay does not come within `timeoutMs`; an empty
+   * buffer is a replay the shellper did not send, never a screen with nothing on it.
+   */
+  async readReplay(timeoutMs: number = REREAD_TIMEOUT_MS): Promise<Buffer> {
+    const side = new ShellperClient(this.socketPath, 'terminal', this.auth);
+    side.on('error', () => {}); // a failed read rejects below; nothing reaches this client
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`no replay from the session process within ${timeoutMs} ms`)), timeoutMs);
+    });
+    try {
+      await Promise.race([side.connect(), deadline]);
+      return await Promise.race([side.waitForReplay(timeoutMs), deadline]);
+    } finally {
+      clearTimeout(timer);
+      side.disconnect();
+    }
   }
 
   private cleanup(intentional = false): void {

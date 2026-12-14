@@ -234,6 +234,21 @@ type RepaintNudgeArm = 'launched' | 'armed' | 'asked-once' | 'composer-shown' | 
  */
 export type RepaintNudgeCause = 'adopted' | 'gap' | 'composer-lost';
 
+/**
+ * What {@link PtySession.rereadFromSessionProcess} did (Issue #1897). `reread`: the gate's screen
+ * copy was rebuilt from the session process's replay; `unchanged`: the app has drawn nothing since
+ * the last re-read, so the replay would rebuild the same screen; `drawing`: the app drew within the
+ * quiet window, so more may be on its way; `drew-during`: the app drew while the replay was read,
+ * so the replay may lack that output and was not used; `empty`: the session process sent no
+ * replay; `failed`: the second connection or its replay did not come in time; `unavailable`: no
+ * session process to read, one whose output reaches Tower whole (only a shellper older than Issue
+ * #2234's fix is re-read), or a re-read already in progress. Only `reread` changes anything.
+ */
+export type ReplayRereadOutcome = 'reread' | 'unchanged' | 'drawing' | 'drew-during' | 'empty' | 'failed' | 'unavailable';
+
+/** Issue #1897: how long the app's output must have been quiet before its replay is re-read. */
+export const REREAD_QUIET_MS = 1_500;
+
 /** Why a nudge is not armed, worded for Tower's log (Issue #2199). */
 const NUDGE_NOT_ARMED: Record<Exclude<RepaintNudgeArm, 'armed' | 'asked-once'>, string> = {
   launched: 'Tower launched this session itself, so its screen copy was fed live rather than rebuilt from a replay',
@@ -377,6 +392,10 @@ export class PtySession extends EventEmitter {
   // whole-ring re-render that #1205's partial cap could hand a torn frame. Lazily created on
   // the first output byte (see feedGateScreen); null until then and after teardown.
   private _gateScreen: SessionScreen | null = null;
+  /** Issue #1897: the ring's byte count when the gate's copy was last rebuilt from the replay, or null. */
+  private _rereadAtBytes: number | null = null;
+  private _rereadInFlight = false;
+  private _lastReread: { bytes: number; ms: number; error?: string } | null = null;
 
   private pty: IPty | null = null;
   private shellperClient: IShellperClient | null = null;
@@ -826,6 +845,97 @@ export class PtySession extends EventEmitter {
   /** The SessionManager session ID for this shellper-backed session, or null. */
   get shellperSessionId(): string | null {
     return this._shellperSessionId;
+  }
+
+  /**
+   * Whether this session's process is a shellper from before Issue #2234's fix (Issue #1897): one
+   * that does not say on WELCOME that it reports dropped output. Such a process drops every output
+   * frame to Tower from the moment its socket backs up until it drains, and says nothing, so a
+   * redraw larger than that backlog reaches Tower's copy of the screen without its end. A relaunch
+   * of the app keeps the process (Tower sends it SPAWN); only a new terminal replaces it. False for
+   * a session with no shellper.
+   */
+  get predatesOutputFix(): boolean {
+    // Said by the process, not inferred: the real client reads it off WELCOME (false for an old
+    // process), and a client that does not carry the field at all claims nothing.
+    return this._shellperBacked && this.shellperClient?.reportsGaps === false;
+  }
+
+  /**
+   * Issue #1897: rebuild the gate's screen copy from the session process's own replay, for a session
+   * whose process is older than Issue #2234's fix ({@link predatesOutputFix}). Such a process drops
+   * its output to Tower from the moment Tower's connection backs up until it drains, without a word,
+   * so any large draw (the app's own, or its answer to a redraw request) can reach the copy without
+   * its end. It keeps every byte in its replay first, though, and sends the replay whole on a new
+   * connection. So this reads it over a second, read-only connection
+   * ({@link IShellperClient.readReplay}) and rebuilds the copy from it, as an adoption does: no key,
+   * no resize, nothing to the app, and Tower's own connection and every window are left as they are.
+   *
+   * Bounded by what can change its answer: it runs only after the app has been quiet for
+   * `quietMs`, and only when the app has drawn since the last re-read (the same bytes rebuild the
+   * same screen). It changes nothing when the app drew while the replay was read (the replay may
+   * lack that output; a later call tries again), or when no replay came.
+   */
+  async rereadFromSessionProcess(quietMs: number = REREAD_QUIET_MS): Promise<ReplayRereadOutcome> {
+    const client = this.shellperClient;
+    if (!this.canRereadReplay || !client?.readReplay || this._rereadInFlight) return 'unavailable';
+    const before = this.ringBuffer.bytesWritten;
+    if (before === this._rereadAtBytes) return 'unchanged';
+    if (Date.now() - this._lastDataAt < quietMs) return 'drawing';
+    this._rereadInFlight = true;
+    const started = Date.now();
+    let replay: Buffer;
+    try {
+      replay = await client.readReplay();
+    } catch (err) {
+      this._lastReread = { bytes: 0, ms: Date.now() - started, error: err instanceof Error ? err.message : String(err) };
+      return 'failed';
+    } finally {
+      this._rereadInFlight = false;
+    }
+    this._lastReread = { bytes: replay.length, ms: Date.now() - started };
+    if (this.shellperClient !== client) return 'unavailable';
+    if (this.ringBuffer.bytesWritten !== before) return 'drew-during';
+    if (replay.length === 0) return 'empty';
+    // A full reset (RIS) first, so the copy is rebuilt from nothing as an adoption's is: nothing of
+    // the cut copy survives, and ESC ends any sequence a cut left unfinished in the parser. Fed, not
+    // swapped: live output after this point queues behind it in the same parser, in order.
+    this.feedGateScreen('\x1bc' + replay.toString('utf-8'));
+    this._gateScreen?.markSeeded();
+    this._rereadAtBytes = before;
+    await this._gateScreen?.read();
+    this._lastReread.ms = Date.now() - started;
+    return 'reread';
+  }
+
+  /**
+   * Issue #1897: whether the gate's copy is rebuilt from the session process's replay
+   * ({@link rereadFromSessionProcess}) rather than by asking the app to redraw: a process older
+   * than #2234's fix, through a client that can read its replay a second time.
+   */
+  get canRereadReplay(): boolean {
+    return this.predatesOutputFix && typeof this.shellperClient?.readReplay === 'function';
+  }
+
+  /** Issue #1897: the last re-read's replay size and time (read and rebuilt), or why it failed; null before any. */
+  get lastReread(): { bytes: number; ms: number; error?: string } | null {
+    return this._lastReread;
+  }
+
+  /**
+   * How long this session's terminal log file is right now, in bytes (Issue #1897), or null when
+   * the session keeps none or its length cannot be read. Live output is appended as it arrives, the
+   * same bytes the gate's screen copy is fed, so a replay of the file up to this length stops at
+   * the moment it was read (a reattach's replay seed is not in the file). Read from the file, not
+   * counted: the count starts again at each Tower start while the file is appended to.
+   */
+  get diskLogLength(): number | null {
+    if (!this.diskLogEnabled || this.logFd === null) return null;
+    try {
+      return fs.fstatSync(this.logFd).size;
+    } catch {
+      return null;
+    }
   }
 
 

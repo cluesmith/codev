@@ -25,7 +25,7 @@ import type { AgentLaunchFields, OverviewBuilder, OverviewData, ServedAgentState
 import { formatAge, launchLabel } from '@cluesmith/codev-sdk/builder-helpers';
 import { launchFieldsOf, launchNotStarted, notStartedWords, unrecordedArchitectNotice } from '../utils/launch-profiles.js';
 import { builderLaunchFields } from '../utils/builder-launch-record.js';
-import { isRecognisedScreen, noInputBoxScreenWords, noSessionHold, NO_INPUT_BOX_WORDS, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
+import { isRecognisedScreen, noInputBoxScreenWords, noSessionHold, NO_INPUT_BOX_WORDS, OLD_SESSION_PROCESS_WORDS, recognisedScreenWords } from '@cluesmith/codev-sdk/hold-verdict';
 import { readFileSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 import { join } from 'node:path';
@@ -372,7 +372,9 @@ function renderMailboxSummary(heldCount: number, escalated: boolean, overview: O
   // would end the agent's turn and leave an open panel open, so none is offered.
   const noInputBox = held.filter(([, r]) => r.noInputBox === true);
   for (const [, r] of noInputBox) {
-    logger.info(`  ${chalk.cyan(printable(r.agent))}: ${NO_INPUT_BOX_WORDS}. 'afx inbox' lists them.`);
+    // Issue #1897: on a session process older than #2234's fix, the words with its remedy.
+    const words = r.predatesOutputFix === true ? OLD_SESSION_PROCESS_WORDS : NO_INPUT_BOX_WORDS;
+    logger.info(`  ${chalk.cyan(printable(r.agent))}: ${words}. 'afx inbox' lists them.`);
   }
   // The other escalated holds, each by its own agent's newest detail: at a screen, or not (a stuck
   // composer); both lines when both kinds are held. A Tower older than #2189 serves no reasons, so
