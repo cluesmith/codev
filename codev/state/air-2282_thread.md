@@ -43,3 +43,11 @@ passes work in a workspace's subject to that workspace's main architect.
   made while it ran. The retry, on the committed tree: codex APPROVE, no issues.
 - Dashboard browser suite dispatched on the branch; it is linked in a PR comment.
 - Stopping at the `pr` gate.
+
+## Gate and merge
+
+- Dashboard browser suite passed on fd590e1. The commits after it are porch's records only.
+- The human approved the `pr` gate (relayed by the architect, 14 December); `porch approve` run.
+- Merge: GitHub's review-required rule refuses porch's own merge, so, on the architect's
+  instruction, `gh pr merge --merge --admin --match-head-commit` on the head porch names, once
+  `codev check pr` reports CLEAR.
