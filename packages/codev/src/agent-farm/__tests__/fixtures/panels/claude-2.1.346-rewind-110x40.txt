@@ -1,0 +1,23 @@
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ [1C[1mRewind
+
+[0m [1CRestore the code and/or conversation to the point[1Cbefore…
+
+ [1C  /resume 00000000-0000-4000-8000-000000000000[1C(previous[1Csession)
+
+
+ [3C/compact Keep only what the contract check[1Cneeds.[1C(contract[1Ccheck[1C2141:[1Ca[1Cslash[1Ccommand[1Cwith[1Carguments)
+[4C[38;5;246mNo code changes
+
+[0m [3C/agents
+[4C[38;5;246mNo code changes
+
+[4C[0m/export
+[4C[38;5;246mNo code changes
+
+[0m  [38;5;153m❯[0m [38;5;153;3m(current)
+
+
+
+[2C[38;5;246;23m↑/↓ to navigate · enter to continue · esc to cancel[4A[51D[0m[?2004h[?1004h[?25l

@@ -3,7 +3,7 @@
 # forge-executable: tea
 # Input: CODEV_PR_NUMBER
 # Output: JSON {title, body, state, url, author{login}, baseRefName, headRefName,
-#               additions, deletions, headRefOid?, isDraft?, mergeable?, mergeCommit,
+#               additions, deletions, changedFiles?, headRefOid?, isDraft?, mergeable?, mergeCommit,
 #               mergedAt, reviewDecision: null}  (see PrViewResult in forge-contracts.ts)
 #
 # `tea pulls view N --output json` returns a table header / empty list rather
@@ -74,6 +74,7 @@ printf '%s' "$PR" | jq '
 }
 # The optional fields Gitea may not supply are omitted rather than defaulted, so a
 # consumer reports them as unavailable instead of trusting an invented value.
++ (if (.changed_files | type) == "number" then {changedFiles: .changed_files} else {} end)
 + (if (.head.sha | type) == "string" then {headRefOid: .head.sha} else {} end)
 + (if (.draft | type) == "boolean" then {isDraft: .draft} else {} end)
 + (if (.mergeable | type) == "boolean"

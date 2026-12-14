@@ -262,12 +262,14 @@ export class ClaudeScreen {
 
   /**
    * A dialog in place of the bottom region: drawn with the cursor hidden, and left hidden while it
-   * waits, as Claude Code draws its dialogs (Spec 2141, detail 8's exception).
+   * waits, as Claude Code draws its dialogs (Spec 2141, detail 8's exception). With `cursor` it is left
+   * shown, that many rows above the last one, as in 2.1.346's `/config` (Issue #2290).
    */
-  async dialog(rows: string[]): Promise<void> {
-    await this.write(`\x1b[?25l${this.clearRegion()}${rows.join('\r\n')}`);
+  async dialog(rows: string[], cursor?: { up: number; col: number }): Promise<void> {
+    const shown = cursor === undefined ? '' : `\x1b[${cursor.up}A\x1b[${cursor.col}G\x1b[?25h`;
+    await this.write(`\x1b[?25l${this.clearRegion()}${rows.join('\r\n')}${shown}`);
     this.regionRows = rows.length;
-    this.caretUp = 0;
+    this.caretUp = cursor?.up ?? 0;
   }
 
   /** The bottom region redrawn and the frame never finished: the cursor stays hidden (detail 8). */
